@@ -3,6 +3,7 @@
 //! executed focus"). A test has the probe's entry, last in each list, run its
 //! script.
 
+use crate::Drain;
 use crate::commands::Pressed;
 use std::any::Any;
 
@@ -268,14 +269,14 @@ fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
 }
 
 #[test]
-fn a_pump_inside_a_commands_run_pending_leaves_its_round_so_a_later_key_runs_after_it() {
+fn a_pump_inside_a_commands_flush_leaves_its_round_so_a_later_key_runs_after_it() {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     let watch = rig.last(APP);
     let command = Job::new("command", |mut cx: Cx| async move {
         let (plan, _) = super::plan();
         let _ = cx.ask(&super::at(APP, 1), plan).await;
-        cx.run_pending(&Pressed::fixture()).await;
+        cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
         cx.say("command");
         Ok(())
     });
@@ -324,7 +325,7 @@ fn an_executed_focus_ends_every_event_that_ran_it_even_when_a_list_after_its_com
     first(&mut rig);
     rig.ran.clear();
     probe::script([runs_hide, REFOCUSES, PASSES, FAILS]);
-    assert_eq!(rig.tell(EventKind::Show, 3), ["ask 40 Read"]);
+    assert_eq!(rig.tell_pumped(EventKind::Show, 3), ["ask 40 Read"]);
     assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
     // Control 4, inside control 5, which is inside control 2 of the line.
     assert_eq!(
@@ -428,4 +429,34 @@ fn a_focus_after_an_executed_first_focus_stops_at_its_line() {
     reacted(&mut rig);
     assert_eq!(focuses(&mut rig, 6, 1), ["ask Listener Read Ancestors"]);
     assert_eq!(rig.until, Some(super::focus::stops_at(&[4, 5])));
+}
+
+/// An executed focus whose walk read no line commits it with no ancestors,
+/// as a UI Automation focus's does (`docs/design/live-focus.md`, section
+/// 6.4, step 1).
+#[test]
+fn an_executed_focus_whose_walk_read_no_line_commits_it_alone() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(
+        rig.probe(|mut cx: Cx| async move {
+            let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
+            let found = cx.ask(&super::at(APP, 1), read.with_node()).await?;
+            match cx.focus_now(found.node).await {
+                Err(Ended::Refocused(_)) => Ok(()),
+                Err(Ended::GaveUp(why)) => Err(why),
+            }
+        }),
+        ["ask 40 Read"]
+    );
+    assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
+    let mut read = control(4, 1);
+    read.node = fixtures::sent(104, 1);
+    let missing = verbatim_model::peer::batch::Missing::Object;
+    let steps = vec![
+        StepOutcome::Done(Done::Read(read)),
+        StepOutcome::NotThere(missing),
+    ];
+    let did = rig.answer(APP, super::answered(steps));
+    assert_eq!(did, ["ask 40 Follow", "stop all speech"]);
+    assert_eq!(held(&mut rig), live_said(2, Some(4), &[4], &[4], None));
 }

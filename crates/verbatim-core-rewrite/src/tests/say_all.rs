@@ -17,6 +17,7 @@ use crate::commands::{
     SkimReading, Sleep, UserMap, resolve_in,
 };
 use crate::features::{self, CommandName, probe};
+use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::settings::{Profile, ProfileName, Trigger};
 use crate::{Cx, HeldRange, Input, KeptNode, KeySpeech, Press, Pressed, TextPos};
 
@@ -150,8 +151,8 @@ fn a_question_about_its_node_once_the_reader_ended_is_answered_not_there_unsent(
 }
 
 /// Whether say-all keeps the ticket of another utterance, as it does only
-/// while it runs: a timer's a second away, which says "another" unless its
-/// ticket is dropped.
+/// while it runs: a timer's a second away, which says "another", at the pump
+/// its job asks for, unless its ticket is dropped.
 fn takes_another(rig: &mut Rig) -> bool {
     rig.probe(|mut cx: Cx| async move {
         cx.queue_after(SECOND, || says("another"))
@@ -159,7 +160,7 @@ fn takes_another(rig: &mut Rig) -> bool {
         Ok(())
     })
     .nothing();
-    let said = rig.pass(SECOND);
+    let said = rig.pass(SECOND + PUMP_MAX_DELAY);
     if said == ["say another"] {
         true
     } else {
@@ -220,7 +221,7 @@ fn a_key_that_cuts_stops_say_all_running_or_finishing_and_drops_its_tickets() {
             press(&mut rig, 1, CUTS, resolved()).nothing();
             assert_eq!(state(&mut rig), IDLE, "finishing {finishing}");
             // Its utterance's ticket went with it.
-            rig.pass(MINUTE).nothing();
+            rig.pass(MINUTE + PUMP_MAX_DELAY).nothing();
             assert!(rig.idle());
         }
     }
@@ -249,7 +250,8 @@ fn shift_and_a_key_that_leaves_speech_alone_leave_say_all_reading() {
     )
     .nothing();
     assert_eq!(state(&mut rig), RUNNING);
-    assert_eq!(rig.pass(MINUTE), ["say unspoken"]);
+    // The job a time queues waits for the pump it asks for.
+    assert_eq!(rig.pass(MINUTE + PUMP_MAX_DELAY), ["say unspoken"]);
     // Running, it keeps another utterance's ticket.
     assert!(takes_another(&mut rig));
 }

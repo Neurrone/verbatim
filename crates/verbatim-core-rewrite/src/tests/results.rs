@@ -1,6 +1,7 @@
 //! Late results: each becomes a job in its turn, unless its ticket is dropped
 //! before that job starts.
 
+use crate::Drain;
 use crate::commands::{Pressed, Refused, Resolved};
 use std::time::Duration;
 
@@ -74,11 +75,12 @@ fn awaits(rig: &mut Rig, of: Of, place: usize, then: fn() -> Job) -> RequestNumb
 #[track_caller]
 fn marks(rig: &mut Rig, utterance: u64, mark: u32) -> Did {
     let utterance = UtteranceId(utterance);
-    rig.step(Input::SpeechProgress(SpeechProgress::Mark {
+    let did = rig.step(Input::SpeechProgress(SpeechProgress::Mark {
         utterance,
         mark,
         reached: rig.now,
-    }))
+    }));
+    rig.pumped(did)
 }
 
 /// The utterance `utterance` ends.
@@ -100,12 +102,13 @@ fn tells(rig: &mut Rig, watch: RequestNumber, kind: EventKind) -> Did {
 /// `utterance`.
 #[track_caller]
 fn comes(rig: &mut Rig, of: Of, asked: RequestNumber, utterance: u64) -> Did {
-    match of {
+    let did = match of {
         Of::Call => rig.answers(APP, asked, activated()),
         Of::Watch => tells(rig, asked, EventKind::NameChange),
         Of::Time => rig.pass(DELAY),
         Of::Speech => marks(rig, utterance, 0),
-    }
+    };
+    rig.pumped(did)
 }
 
 /// The same, after Core cancelled the request: a call's answer or a
@@ -133,7 +136,8 @@ fn holds(rig: &mut Rig) {
 /// What was done then.
 #[track_caller]
 fn frees(rig: &mut Rig) -> Did {
-    rig.answer(OTHER, activated())
+    let did = rig.answer(OTHER, activated());
+    rig.pumped(did)
 }
 
 /// `did`, and then the cancel of a watch, which outlives the job a result
@@ -314,7 +318,7 @@ fn a_pump_ends_though_a_dropped_ticket_took_out_what_it_waited_for() {
     let asked = awaits(&mut rig, Of::Call, 0, first);
     holds(&mut rig);
     rig.probe(|mut cx| async move {
-        cx.run_pending(&Pressed::fixture()).await;
+        cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
         cx.say("resumed");
         Ok(())
     })

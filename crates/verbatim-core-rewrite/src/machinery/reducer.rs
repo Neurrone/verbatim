@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
+use super::acceptance::WhyNot;
 use verbatim_model::cause::{Began, Cause, Check, TraceNumber};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{MOST_ABANDONED, Malformed};
@@ -20,7 +21,7 @@ use verbatim_model::peer::{
     HeldView, Id, IdRef, ListenerAsk, NoPlace, Node, NonEmpty, Outcome, PeerGeneration, ProcessKey,
     ProcessRun, RequestNumber, Tell, Time, ToListener, Unanswered, WINDOW,
 };
-use verbatim_model::peer::{Backwards, Payload, Spent};
+use verbatim_model::peer::{Backwards, NotRead, Payload, Spent};
 use verbatim_model::property::PropertyId;
 use verbatim_model::request::{FollowGroup, Probe};
 use verbatim_model::stroke::{SentTransition, Stroke};
@@ -28,11 +29,13 @@ use verbatim_model::{
     CallerUtteranceId, HANDLING_DEADLINE, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle,
 };
 
+use super::acceptance::{Background, Requested};
 use super::applications;
 use super::commands::{self, Chord, Emulated, Refused, Resolved};
 use super::event::Event;
 use super::events::{self as lists, Outcome as Ran, Start};
 use super::failure::{GaveUp, NeverSent};
+use super::focus::Arrival;
 use super::focus::{self, Committed, FocusHandle};
 use super::harness::{self, ControlInput, Harness, HarnessNumber, IdleAnswer};
 use super::keys::{HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER};
@@ -44,7 +47,9 @@ use super::links::{
     Replied, Sending, ToChild, UnassignedOutpost, Unsent,
 };
 use super::peers::{self, Became};
-use super::queue::{Front, SharedTurn, Turn, Unsaid, WaitPoint, Waits};
+use super::pump::{Heard, PUMP_MAX_DELAY, Urgency};
+use super::queue::{Front, Placed, SharedTurn, Turn, Unsaid, WaitPoint, Waits};
+use super::settings::ReportBackgroundProgressBars;
 use super::settings::Stack;
 use super::speech::{Marked, Speech};
 use super::status::Status;
@@ -307,8 +312,70 @@ pub enum Decision {
     /// another type or a range value that is not a finite number; the event
     /// keeps what was known of the property.
     Unusable(PropertyId),
+    /// An event was refused, at its arrival or at the drain, so: no entry
+    /// was made of it.
+    Refused(Refusal),
+    /// An event was dropped, so, with no entry made of it.
+    Dropped(Dropped),
+    /// An event was beyond the limiter's caps at the drain.
+    Capped,
+    /// A focus repeated the last queued focus: valid, and nothing queued.
+    Repeat,
+    /// A focus older than the one the drain took, never tried.
+    Skipped,
     /// A defect of Core's own.
     Defect(Defect),
+}
+
+/// Why an event was refused (`docs/design/jobs-and-pump.md`, "Each
+/// candidate's fate, and its log").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// A focus on a menu bar's own object, at the limiter's add.
+    MenuBar,
+    /// A follow's focus, which only its watch takes.
+    Followed,
+    /// A UI Automation focus whose element is not native.
+    NotNative,
+    /// A UI Automation focus that repeats the last queued focus.
+    Repeat,
+    /// By acceptance, so.
+    Acceptance(WhyNot),
+    /// A UI Automation focus whose element has no keyboard focus.
+    NoKeyboardFocus,
+    /// A focus on a child window of an SDM window.
+    Sdm,
+    /// An MSAA event of a UI Automation window.
+    UiaWindow,
+    /// A candidate whose read had no answer, so.
+    Unread(NotRead),
+    /// A candidate without the focused state on itself or an ancestor.
+    NotFocused,
+    /// A foreground whose window is not in front.
+    NotInFront,
+    /// A foreground of the window the last queued focus is in.
+    FocusWithin,
+    /// A foreground with the last queued focus's event ids.
+    SameIds,
+    /// A menu start on an object that is no menu.
+    NotMenu,
+    /// A show of an object NVDA takes no show of.
+    ShowObject,
+    /// A candidate after the drain's due passed.
+    Due,
+}
+
+/// Why an event was dropped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dropped {
+    /// Its window had gone when the drain read it.
+    WindowGone,
+    /// The drain's read of its window had not started in time.
+    Unread,
+    /// The reader broke its own rule reading its window.
+    ReaderBroke,
+    /// Its listener ended before a drain took it.
+    ReaderEnded,
 }
 
 /// What was to be kept for a focus no longer committed.
@@ -395,6 +462,11 @@ pub enum Defect {
     /// meet the earcons' trace ids (`docs/design/logging-latency.md`,
     /// section 4.1).
     TraceBound,
+    /// The shell failed to read windows' acceptance facts, which user32's
+    /// reads of a window never do.
+    AcceptanceFailed,
+    /// The drain had no read of an event's window, which it asked for.
+    AcceptanceMissed,
 }
 
 /// Core's reducer.
@@ -927,7 +999,7 @@ impl Shared {
     }
 
     /// A cause of Core's own, made at this step.
-    fn own_cause(&mut self) -> Cause {
+    pub(super) fn own_cause(&mut self) -> Cause {
         self.begin_trace(Began::Core(self.core.now))
     }
 
@@ -992,7 +1064,11 @@ impl Shared {
             Input::Control(input) => self.control(input),
             Input::Quit(leaving) => self.quit(leaving),
             #[cfg(any(test, feature = "sim"))]
-            Input::Probe(job) => self.queue(job.into()),
+            // A probe stands for a command's job, which asks at once.
+            Input::Probe(job) => {
+                let cause = self.own_cause();
+                self.arrive_asking(Urgency::Now, Kind::Other, job.into(), (None, None), cause);
+            }
         }
     }
 
@@ -1007,7 +1083,8 @@ impl Shared {
         // The shell has cut speech already; say-all stops in turn.
         if press.speech == KeySpeech::Cancels {
             let cause = *cause.get_or_insert_with(|| self.begin_trace(began));
-            self.arrive(Kind::Other, commands::Job::Cut.into(), (None, None), cause);
+            let cut = commands::Job::Cut.into();
+            self.arrive_asking(Urgency::Now, Kind::Other, cut, (None, None), cause);
         }
         let held = press.held.map(|stroke| {
             let at = after(press.at, RELEASE_AFTER);
@@ -1038,7 +1115,7 @@ impl Shared {
             Resolved::Refused(Refused::Unbound) => {
                 let cause = *cause.get_or_insert_with(|| self.begin_trace(began));
                 let forget = commands::Job::Forget.into();
-                self.arrive(Kind::Other, forget, (None, None), cause);
+                self.arrive_asking(Urgency::Now, Kind::Other, forget, (None, None), cause);
                 KeyGoes::Yes
             }
             Resolved::Refused(Refused::Passes) => KeyGoes::Yes,
@@ -1188,16 +1265,16 @@ impl Shared {
         from: PeerGeneration,
         pair: Pair,
         of: Option<RequestNumber>,
-    ) -> Result<Option<ProcessKey>, Dropped> {
+    ) -> Result<Option<ProcessKey>, NotTaken> {
         let Some((peer, child)) = self.core.links.child(from) else {
             // Its generation was judged dead, and its pipe closed.
             if let Some(number) = of {
                 self.log(Decision::Late(number));
             }
-            return Err(Dropped);
+            return Err(NotTaken);
         };
         if child.ending() {
-            return Err(Dropped);
+            return Err(NotTaken);
         }
         // An outpost writes one message set in either of its states.
         let wrote = match peer {
@@ -1208,7 +1285,7 @@ impl Shared {
             // One of another pair's, or of a child with no pipe yet, which
             // wrote nothing.
             self.log(Decision::Malformed(from, Some(Malformed::Kind)));
-            return Err(Dropped);
+            return Err(NotTaken);
         };
         let Some(number) = of else {
             return Ok(None);
@@ -1223,7 +1300,7 @@ impl Shared {
         } else {
             self.log(Decision::Late(number));
         }
-        Err(Dropped)
+        Err(NotTaken)
     }
 
     /// Judges a probed peer by how its `Ping` ended: a healthy answer keeps
@@ -1301,8 +1378,6 @@ impl Shared {
             // The keys held were not for the desktop in front.
             self.core.keys.reset();
         }
-        let dropped = focus::dropped_on_arrival(&tell);
-        let kind = Kind::of_event(teller, &tell, dropped);
         let check = match &tell.checked {
             Some(checked) => Check::Checked(checked.worked),
             None => Check::Unchecked,
@@ -1319,6 +1394,7 @@ impl Shared {
                 };
                 let probe = told_probe(&tell);
                 self.core.verdicts.write(probe, self.core.now);
+                let kind = Kind::of_event(teller, &tell);
                 match each(*tell) {
                     Some(job) => {
                         let cause = self.begin_trace(began);
@@ -1330,23 +1406,78 @@ impl Shared {
             }
             Teller::Listener(_) => {
                 let probe = told_probe(&tell);
-                let job = match kind {
-                    Kind::Focus => focus::Job::parse(*tell).map(Job::from),
-                    Kind::Command | Kind::Event(..) | Kind::Other => {
-                        let event = Event::parse(*tell);
-                        event.map(|event| lists::Job::new(event.map(On::Element)).into())
-                    }
+                self.core.verdicts.write(probe, self.core.now);
+                let cause = self.begin_trace(began);
+                let background = if self.core.setting::<ReportBackgroundProgressBars>() {
+                    Background::Reported
+                } else {
+                    Background::NotReported
                 };
-                let Some(job) = job else {
-                    // The listener's events are of the desktop, and name no
-                    // followed node; a focus that waits names the object of
-                    // its own API.
+                let last = &self.core.queue.last_focus;
+                let arrival = focus::judge_arrival(&tell, last, background, &Requested::default());
+                self.arrived(from, teller, (tell, cause), arrival);
+            }
+        }
+    }
+
+    /// Applies what the arrival made of `tell`, a listener's, on the trace
+    /// of `cause` (`docs/design/live-focus.md`, section 6.2).
+    fn arrived(
+        &mut self,
+        from: PeerGeneration,
+        teller: Teller,
+        (tell, cause): (Box<Tell>, Cause),
+        arrival: Arrival,
+    ) {
+        let trace = cause.trace();
+        match arrival {
+            Arrival::Dropped(why) => self.log_of(trace, Decision::Refused(why)),
+            Arrival::Broken => self.log_of(trace, Decision::Dropped(Dropped::ReaderBroke)),
+            Arrival::Focus(queued) => {
+                let Some(job) = focus::Job::parse(*tell) else {
                     self.log(Decision::Malformed(from, Some(Malformed::Kind)));
                     return;
                 };
-                self.core.verdicts.write(probe, self.core.now);
-                let cause = self.begin_trace(began);
+                self.core.queue.last_focus.queue(queued);
+                self.arrive(Kind::Focus, job.into(), (None, None), cause);
+            }
+            Arrival::Event => {
+                let kind = Kind::of_event(teller, &tell);
+                let Some(event) = Event::parse(*tell) else {
+                    // The listener's events are of the desktop, and name no
+                    // followed node.
+                    self.log(Decision::Malformed(from, Some(Malformed::Kind)));
+                    return;
+                };
+                let job = lists::Job::new(event.map(On::Element)).into();
                 self.arrive(kind, job, (None, None), cause);
+            }
+            Arrival::Unsorted(ids) => {
+                let kind = tell.kind;
+                // D2: a foreground empties an unrelated last queued focus
+                // as it arrives (Dickson, 2026-12-09).
+                if kind == EventKind::Foreground {
+                    self.core.queue.last_focus.foreground_arrived(ids.window);
+                }
+                // NVDA's callback asks at once only for a focus
+                // (`internalWinEventHandler.py` 193).
+                let asks = if kind == EventKind::MsaaFocus {
+                    Urgency::Now
+                } else {
+                    Urgency::Delayed
+                };
+                let core = &mut self.core;
+                let at = after(core.now, PUMP_MAX_DELAY);
+                let heard = (from, Heard { ids, tell, cause });
+                let added = core
+                    .queue
+                    .add_unsorted(heard, asks, || core.timers.at(at, Timed::Pump));
+                if added.menu_bar {
+                    self.log_of(trace, Decision::Refused(Refusal::MenuBar));
+                }
+                for older in added.replaced {
+                    self.log_of(older.trace(), Decision::Replaced(teller));
+                }
             }
         }
     }
@@ -1366,6 +1497,29 @@ impl Shared {
         (key, of): (Option<HeldKey>, Option<Awaited>),
         cause: Cause,
     ) {
+        // A focus and a key ask at once (`eventHandler.py` 66, `inputCore.py`
+        // 583 to 604); so does Core's own bookkeeping of its peers, which
+        // stands for work NVDA does in place (Claude, 2026-12-10); any other
+        // entry within the pump's delay.
+        let asks = match kind {
+            Kind::Command | Kind::Focus => Urgency::Now,
+            Kind::Other if job.is_bookkeeping() => Urgency::Now,
+            Kind::Event(..) | Kind::Other => Urgency::Delayed,
+        };
+        self.arrive_asking(asks, kind, job, (key, of), cause);
+    }
+
+    /// Queues `job` as [`Shared::arrive`] does, asking for a pump as `asks`
+    /// says.
+    pub(super) fn arrive_asking(
+        &mut self,
+        asks: Urgency,
+        kind: Kind,
+        job: Job,
+        (key, of): (Option<HeldKey>, Option<Awaited>),
+        cause: Cause,
+    ) {
+        self.ask_pump(asks);
         let replaced = self.core.queue.replace(&kind);
         match kind {
             Kind::Event(teller, _) => {
@@ -1378,7 +1532,24 @@ impl Shared {
         }
         self.core
             .queue
-            .join((kind, job), (key, of), cause, self.core.now);
+            .join((kind, job), (key, of), (cause, Placed::Back), self.core.now);
+    }
+
+    /// Queues `job`, a desktop switch the drain chose, ahead of every
+    /// waiting entry, where NVDA handles it inside its drain: it runs in
+    /// the round that runs, and asks for no pump.
+    pub(super) fn arrive_front(&mut self, job: Job, cause: Cause) {
+        let now = self.core.now;
+        let joined = ((Kind::Focus, job), (None, None), (cause, Placed::Front));
+        self.core.queue.join(joined.0, joined.1, joined.2, now);
+    }
+
+    /// Asks for a pump, as `asks` says, NVDA's `requestPump`.
+    pub(in crate::machinery) fn ask_pump(&mut self, asks: Urgency) {
+        let core = &mut self.core;
+        let at = after(core.now, PUMP_MAX_DELAY);
+        core.queue
+            .ask_pump(asks, || core.timers.at(at, Timed::Pump));
     }
 
     // Timers and dropped tickets.
@@ -1415,6 +1586,7 @@ impl Shared {
                 let cause = self.own_cause();
                 self.core.queue.direct_due(by, cause, self.core.now);
             }
+            Timed::Pump => self.core.queue.pump_due(by),
         }
     }
 
@@ -2195,8 +2367,20 @@ impl Shared {
         self.core.links.start(peer, Child { generation, state });
         self.effects.push(Effect::ClosePipe(open));
         self.log(Decision::Ended(peer, generation));
+        if peer == Peer::Listener {
+            self.listener_ended(generation);
+        }
         self.answer_all(out, why);
         self.queue(peers::Job(Became::Closed(generation)).into());
+    }
+
+    /// The listener `generation` ended: the last queued focus's element of
+    /// it and its unsorted events go, so no record names its ids.
+    fn listener_ended(&mut self, generation: PeerGeneration) {
+        self.core.queue.last_focus.listener_ended(generation);
+        for cause in self.core.queue.drop_unsorted_of(generation) {
+            self.log_of(cause.trace(), Decision::Dropped(Dropped::ReaderEnded));
+        }
     }
 
     /// Queues the address's half of `peer`'s end, its pipe ended at `ended`.
@@ -2427,9 +2611,19 @@ impl Shared {
         let mut filters = self.core.features.filters();
         // The reducer drops the held keys at one.
         filters.kinds.insert(EventKind::DesktopSwitch);
-        // The focus job is Core's own.
-        filters.kinds.insert(EventKind::UiaFocus);
-        filters.kinds.insert(EventKind::MsaaFocus);
+        // The focus job is Core's own, and the drain's foreground rules,
+        // menu slot and fake focus read these, as NVDA's hook takes every
+        // `WinEvent` (`docs/design/live-focus.md`, section 6.2).
+        filters.kinds.extend([
+            EventKind::UiaFocus,
+            EventKind::MsaaFocus,
+            EventKind::Foreground,
+            EventKind::MenuStart,
+            EventKind::MenuEnd,
+            EventKind::PopupStart,
+            EventKind::PopupEnd,
+            EventKind::SwitchEnd,
+        ]);
         let Some(listener) = self.core.links.serving(Peer::Listener) else {
             return;
         };
@@ -2520,7 +2714,7 @@ fn unsent(requests: Vec<Unsent>) -> impl Iterator<Item = (RequestNumber, Out)> {
 }
 
 /// A child's message Core does not take.
-struct Dropped;
+struct NotTaken;
 
 /// What ended a request.
 #[derive(Clone, Copy)]

@@ -3,7 +3,7 @@
 mod steps;
 
 use super::batch::{
-    self, Ancestry, BatchStep, Check, Condition, Done, Malformed, Point, PointOf, Sealed,
+    self, Ancestry, BatchStep, Check, Condition, Done, Malformed, Point, PointOf, Redirect, Sealed,
     StepHolds, StepOutcome, StepPlace, StepRefusal, Subject, WalkEnd,
 };
 use super::fixtures::{ended, node_read, request, result, sent, tell, window};
@@ -223,7 +223,7 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
     };
     let known = || vec![batch::Known::Node(sent(8, 1))];
     let completion = plan::completion::<Named>(WindowHandle(5), known(), 6).with_verdicts(verdicts);
-    let object = plan::of_msaa_event::<Named>(msaa(0), known(), 6).with_verdicts(verdicts);
+    let object = plan::of_msaa_event::<Named>(msaa(0), Redirect::ListChild, known(), 6).with_verdicts(verdicts);
     // The set each reads, the node the walk ends at, and the walk's last
     // part: its depth, whether it includes its subject, and the verdicts.
     let set = r#""set":["Name","RuntimeId","MsaaAddress"]"#;

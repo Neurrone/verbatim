@@ -7,6 +7,7 @@ mod caret;
 mod commands;
 mod control;
 mod cx;
+mod drain;
 mod events;
 mod focus;
 mod front;
@@ -47,6 +48,7 @@ use verbatim_model::peer::batch::{
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::fixtures::{Of, Side};
 use verbatim_model::peer::step::Found;
+use verbatim_model::peer::window::WindowFacts;
 use verbatim_model::peer::{
     Answer, Ask, Baseline, FromListener, FromOutpost, HeldView, Id, IdRef, ListenerAsk,
     ListenerResult, NamesIds, Node, NodeWindow, NonEmpty, Outcome, OutpostAsk, OutpostResult,
@@ -62,6 +64,7 @@ use verbatim_model::stroke::SentTransition;
 use verbatim_model::{KeySeq, Pid, ReaderSettings, SegmentContent, UtteranceId, WindowHandle};
 
 use crate::features::ControlRead;
+use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::reducer::SILENT_FOR;
 use crate::machinery::settings::{ProfileName, Stack};
 use crate::machinery::tickets::{Wake, after};
@@ -154,6 +157,8 @@ struct Rig {
     descended: Option<String>,
     /// The verdicts the last walk sent was given.
     verdicts: Option<String>,
+    /// The last read step asked, as it shows.
+    read: Option<String>,
     /// The requests each check asked about.
     checked: Vec<Vec<RequestNumber>>,
     /// The check the shell has yet to answer.
@@ -258,6 +263,7 @@ impl Rig {
             until: None,
             descended: None,
             verdicts: None,
+            read: None,
             checked: Vec::new(),
             asked_of: None,
             hung: Vec::new(),
@@ -356,7 +362,9 @@ impl Rig {
             if woken.replace(at) == Some(at) {
                 let mut did = self.did[did..].iter();
                 let served = did.any(|it| it.starts_with("open ") || it.starts_with("launch "));
-                assert!(served, "a needless wake");
+                // A due's job asks for a pump, whose timer is later.
+                let later = self.reducer.next_due().is_none_or(|due| due.at() > at);
+                assert!(served || later, "a needless wake");
             }
         }
         self.now = end;
@@ -444,7 +452,12 @@ impl Rig {
                     | Decision::Ended(..)
                     | Decision::Exited(..)
                     | Decision::ManyHeld(..)
-                    | Decision::Unusable(_) => self.decisions.push(decision),
+                    | Decision::Unusable(_)
+                    | Decision::Refused(_)
+                    | Decision::Dropped(_)
+                    | Decision::Capped
+                    | Decision::Repeat
+                    | Decision::Skipped => self.decisions.push(decision),
                 }
                 return None;
             }
@@ -575,6 +588,9 @@ impl Rig {
             if let Op::Ancestors(walk) = step {
                 self.until = Some(format!("{:?}", walk.until));
                 self.verdicts = Some(format!("{:?}", walk.verdicts));
+            }
+            if let Op::Read(read) = step {
+                self.read = Some(format!("{read:?}"));
             }
             if let Op::Descendants(walk) = step {
                 self.descended = Some(format!("{:?} {:?}", walk.subject, walk.walk));
@@ -711,6 +727,45 @@ impl Rig {
         self.heard(fixtures::tell(kind, token))
     }
 
+    /// The shell answers the acceptance work last begun with the facts of
+    /// `windows`, each found.
+    #[track_caller]
+    fn accepts(&mut self, windows: impl IntoIterator<Item = Box<WindowFacts>>) -> Did {
+        let work = self.work.expect("a work was begun");
+        let reads = windows.into_iter().map(|facts| {
+            let handle = facts.window.handle;
+            (handle, crate::WindowRead::Found(facts))
+        });
+        let done = crate::WorkDone::Acceptance(reads.collect());
+        self.step(Input::Worked(work, Some(done)))
+    }
+
+    /// What `did` did, and then what the pump its step asked for did once
+    /// its delay passed: a job a result, a time or another job queued waits
+    /// for that pump (`queueHandler.py`'s `queueFunction` asks for a delayed
+    /// pump).
+    #[track_caller]
+    fn pumped(&mut self, did: Did) -> Did {
+        did.and(self.pass(PUMP_MAX_DELAY))
+    }
+
+    /// The listener tells an event of `kind`, which is no focus, about
+    /// element `token`: it waits for the pump's delay, and this is what the
+    /// pump then did.
+    #[track_caller]
+    fn tell_pumped(&mut self, kind: EventKind, token: u64) -> Did {
+        self.tell(kind, token).nothing();
+        self.pass(PUMP_MAX_DELAY)
+    }
+
+    /// The listener tells `tell`, which is no focus: it waits for the
+    /// pump's delay, and this is what the pump then did.
+    #[track_caller]
+    fn heard_pumped(&mut self, tell: Tell) -> Did {
+        self.heard(tell).nothing();
+        self.pass(PUMP_MAX_DELAY)
+    }
+
     /// The listener tells `tell`.
     #[track_caller]
     fn heard(&mut self, tell: Tell) -> Did {
@@ -721,6 +776,14 @@ impl Rig {
     #[track_caller]
     fn tells(&mut self, message: FromListener) -> Did {
         self.send(self.generation(Peer::Listener), message)
+    }
+
+    /// `app`'s outpost tells `tell`, an event of its follow `follow`: it
+    /// waits for the pump's delay, and this is what the pump then did.
+    #[track_caller]
+    fn followed_pumped(&mut self, app: AppOutpost, follow: RequestNumber, tell: Tell) -> Did {
+        self.followed(app, follow, tell).nothing();
+        self.pass(PUMP_MAX_DELAY)
     }
 
     /// `app`'s outpost tells `tell`, an event of its follow `follow`.
@@ -909,7 +972,7 @@ impl Rig {
         self.run(launched);
         let did = self.done();
         if self.deaf.contains(&generation) {
-            let filters = "Filters { kinds: {MsaaFocus, DesktopSwitch, UiaFocus} }";
+            let filters = "Filters { kinds: {MsaaFocus, Foreground, MenuStart, MenuEnd, PopupStart, PopupEnd, SwitchEnd, DesktopSwitch, UiaFocus} }";
             let watch = [
                 WATCHES_OWN.to_owned(),
                 format!("ask Listener SetFilters({filters})"),
@@ -1171,6 +1234,11 @@ fn decision(decision: &Decision) -> String {
         Decision::Exited(by, end) => format!("exited {} {end:?}", generation(by)),
         Decision::ManyHeld(by, count) => format!("many held {} {count}", generation(by)),
         Decision::Unusable(property) => format!("unusable {property:?}"),
+        Decision::Refused(why) => format!("refused {why:?}"),
+        Decision::Dropped(why) => format!("dropped {why:?}"),
+        Decision::Capped => "capped".to_owned(),
+        Decision::Repeat => "repeat".to_owned(),
+        Decision::Skipped => "skipped".to_owned(),
         Decision::Entry { .. }
         | Decision::Runs { .. }
         | Decision::Unmade { .. }

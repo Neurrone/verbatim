@@ -21,7 +21,7 @@ use verbatim_model::peer::{IdRef, Node, Tell};
 use verbatim_model::request::FollowGroup;
 
 use super::as_of::{AsOf, JudgesIs, JudgesStill};
-use super::commands::{Chord, Emulated, Pressed};
+use super::commands::{Chord, Emulated};
 use super::event::EventElement;
 use super::events::Nesting;
 use super::failure::{KeyEffect, NeverSent, WorkFailed};
@@ -199,7 +199,7 @@ impl Cx {
     }
 
     /// Waits for what `begin` has the reducer send.
-    async fn wait<T>(
+    pub(super) async fn wait<T>(
         &mut self,
         acts: bool,
         begin: impl FnOnce(&mut Shared, &SharedTurn, Sender<T>),
@@ -630,14 +630,22 @@ impl Cx {
         self.pose(Location::caller(), Thing::element(token), asked)
     }
 
-    /// Runs what waits in the queue, as NVDA's event pump does, before
-    /// going on. Only a command's job pumps, so it shows its press.
-    #[track_caller]
-    pub fn run_pending(&mut self, _command: &Pressed) -> impl Future<Output = ()> {
-        let at = Location::caller();
-        self.wait(false, move |_shared, turn, answer| {
-            turn.borrow_mut().pause(at, Pause::Round, answer);
-        })
+    /// Hands the reducer what a drain chose, which it joins with its kind.
+    pub(super) fn queued_event(&mut self, drained: super::drain::Drained) {
+        self.with(true, |shared| shared.drained(drained));
+    }
+
+    /// Carries the job's chain of requests on from `start`, a drain's own
+    /// start, after a wait of the drain's that ended it: the job goes on in
+    /// the drain's chain, as NVDA's watchdog counts from
+    /// `processPendingEvents` (`api.py` 388). Only the drain calls it.
+    pub(super) fn chain_from(&mut self, start: Time) {
+        self.with_turn(false, |_shared, turn| {
+            let mut turn = turn.borrow_mut();
+            if let Waits::Nothing { chain } = &mut turn.run.waits {
+                *chain = Some(start);
+            }
+        });
     }
 
     /// Runs the waiting items of the watch `of` that were queued before this

@@ -1,11 +1,13 @@
 //! The waiting line, its hooks, and "run what's pending".
 
+use crate::Drain;
 use crate::commands::Pressed;
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 
 use super::{APP, Rig, activated, ask, ids, says};
+use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::{self, Happened, Job};
 use crate::{Defect, Input, Peer};
 
@@ -74,13 +76,17 @@ fn an_event_of_the_current_round_is_not_replaced() {
     );
     rig.tell(EventKind::NameChange, 2).nothing();
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
+    assert_eq!(told(&rig), names(&rig, &[1]));
+    // The newer joined during the round, so it waits for the pump its
+    // arrival asked for, 10 ms after the round's end (`core.py` 1047 to 1048).
+    rig.pass(PUMP_MAX_DELAY).nothing();
     assert_eq!(told(&rig), names(&rig, &[1, 2]));
 }
 
 /// Pumps once the running job ends, then says "resumed".
 fn pumping() -> Job {
     Job::new("pumping", |mut cx| async move {
-        cx.run_pending(&Pressed::fixture()).await;
+        cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
         cx.say("resumed");
         Ok(())
     })
@@ -104,10 +110,11 @@ fn a_pump_runs_what_waited_and_nothing_that_arrives_later() {
             "say Ok(None)",
             "say waited",
             "say waited too",
-            "say resumed",
-            "say later"
+            "say resumed"
         ]
     );
+    // A job a job queues waits for the pump it asked for.
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), ["say later"]);
 }
 
 /// What the pump waits for is a round, so nothing replaces it.
@@ -127,6 +134,8 @@ fn a_pump_runs_an_entry_whose_successor_arrives_meanwhile() {
         rig.answer(APP, activated()),
         ["say Ok(None)", "say resumed"]
     );
+    assert_eq!(told(&rig), names(&rig, &[1]));
+    rig.pass(PUMP_MAX_DELAY).nothing();
     assert_eq!(told(&rig), names(&rig, &[1, 2]));
 }
 
@@ -155,7 +164,7 @@ fn a_pump_inside_a_pump_resumes_first() {
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
     for name in ["outer", "inner"] {
         rig.probe(move |mut cx| async move {
-            cx.run_pending(&Pressed::fixture()).await;
+            cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
             cx.say(name);
             Ok(())
         })
@@ -174,7 +183,7 @@ fn a_pump_waits_for_the_requests_of_the_jobs_it_runs() {
     assert_eq!(
         rig.probe(|mut cx| async move {
             cx.queue(holding());
-            cx.run_pending(&Pressed::fixture()).await;
+            cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
             cx.say("resumed");
             Ok(())
         }),
@@ -203,7 +212,7 @@ fn a_job_that_asks_after_its_pump_waits_at_its_ask() {
     assert_eq!(
         rig.probe(|mut cx| async move {
             cx.queue(holding());
-            cx.run_pending(&Pressed::fixture()).await;
+            cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
             ask(cx, APP, 2).await
         }),
         ["ask 40 Activate"]

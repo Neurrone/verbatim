@@ -98,6 +98,11 @@ fn entries(rig: &mut Rig) -> Vec<&'static str> {
         | Decision::Unmade { .. }
         | Decision::Refocused(_)
         | Decision::Unusable(_)
+        | Decision::Refused(_)
+        | Decision::Dropped(_)
+        | Decision::Capped
+        | Decision::Repeat
+        | Decision::Skipped
         | Decision::Defect(_)) => panic!("only entries: {other:?}"),
     })
     .collect()
@@ -287,7 +292,7 @@ fn a_progress_bar_outside_the_line_runs_its_entries() {
             .concat(),
         );
         tell.window = Ok(Some(window("msctls_progress32")));
-        rig.heard(tell).nothing();
+        rig.heard_pumped(tell).nothing();
         let ran = ["rules", "hooks", "default::value_change", "probe::scripted"];
         assert_eq!(entries(&mut rig), ran);
     }
@@ -330,6 +335,11 @@ fn a_focused_edit_fields_value_change_skips_the_default() {
             | Decision::Unmade { .. }
             | Decision::Refocused(_)
             | Decision::Unusable(_)
+            | Decision::Refused(_)
+            | Decision::Dropped(_)
+            | Decision::Capped
+            | Decision::Repeat
+            | Decision::Skipped
             | Decision::Defect(_)) => panic!("only entries: {other:?}"),
         })
         .collect();

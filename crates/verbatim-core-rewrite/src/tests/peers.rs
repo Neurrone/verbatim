@@ -240,7 +240,7 @@ fn a_new_generation_starts_afresh() {
         rig.ready(Peer::Listener),
         [
             WATCHES_OWN,
-            "ask Listener SetFilters(Filters { kinds: {MsaaFocus, DesktopSwitch, UiaFocus} })",
+            "ask Listener SetFilters(Filters { kinds: {MsaaFocus, Foreground, MenuStart, MenuEnd, PopupStart, PopupEnd, SwitchEnd, DesktopSwitch, UiaFocus} })",
         ]
     );
     let told = rig.read(|core| format!("{:?}", core.features.probe.told()));
@@ -622,11 +622,23 @@ fn set(rig: &mut Rig, filters: Filters) -> Did {
 /// What the listener is told when the features want `filters`: the reducer hears
 /// of desktop switches whatever they want.
 fn sent(mut filters: Filters) -> Filters {
-    filters.kinds.insert(EventKind::DesktopSwitch);
-    filters.kinds.insert(EventKind::UiaFocus);
-    filters.kinds.insert(EventKind::MsaaFocus);
+    filters.kinds.extend(MACHINERYS);
     filters
 }
+
+/// The kinds the machinery takes whatever the features want: the desktop
+/// switch, the focuses, and the foreground and menu kinds the drain reads.
+const MACHINERYS: [EventKind; 9] = [
+    EventKind::DesktopSwitch,
+    EventKind::UiaFocus,
+    EventKind::MsaaFocus,
+    EventKind::Foreground,
+    EventKind::MenuStart,
+    EventKind::MenuEnd,
+    EventKind::PopupStart,
+    EventKind::PopupEnd,
+    EventKind::SwitchEnd,
+];
 
 /// The listener's filters.
 fn change(filters: Filters) -> String {
@@ -643,17 +655,16 @@ pub(super) fn opening(filters: Filters, watched: &[ProcessRun]) -> Vec<String> {
     vec![watch, change(filters)]
 }
 
-/// And so are UI Automation focuses, which the focus job, Core's own, takes.
+/// And so are the focuses, which the focus job, Core's own, takes, and the
+/// foregrounds and the menu and task switcher events the drain reads, as
+/// NVDA's hook takes every `WinEvent` (`docs/design/live-focus.md`, section
+/// 6.2).
 #[test]
-fn desktop_switches_and_focuses_are_told_though_no_feature_wants_them() {
+fn desktop_switches_focuses_foregrounds_and_menus_are_told_though_no_feature_wants_them() {
     let mut rig = Rig::new();
     set(&mut rig, Filters::default()).nothing();
     let filters = Filters {
-        kinds: BTreeSet::from([
-            EventKind::DesktopSwitch,
-            EventKind::UiaFocus,
-            EventKind::MsaaFocus,
-        ]),
+        kinds: BTreeSet::from(MACHINERYS),
     };
     let change = format!("ask Listener SetFilters({filters:?})");
     assert_eq!(starts(&mut rig), [WATCHES_OWN.to_owned(), change]);

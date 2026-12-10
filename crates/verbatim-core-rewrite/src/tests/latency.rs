@@ -174,10 +174,12 @@ fn a_job_queued_by_a_job_carries_its_trace() {
         cx.queue(super::says("second"));
         Ok(())
     });
+    let joined = rig.now;
+    let did = rig.pumped(did);
     assert_eq!(did, ["say first", "say second"]);
     let (first, second) = (path(&rig, 0), path(&rig, 1));
     assert_eq!(first.cause(), second.cause());
-    assert_eq!(second.joined(), rig.now);
+    assert_eq!(second.joined(), joined);
 }
 
 /// The reducer's own inputs begin their own traces, numbered in order, so
@@ -260,7 +262,10 @@ fn a_drain_counts_the_time_it_ran_other_jobs() {
     let mut rig = Rig::with(&[APP]);
     let did = rig.probe(|mut cx: Cx| async move {
         cx.queue(Job::new("asks", |cx| ask(cx, APP, 1)));
-        cx.run_pending(&crate::commands::Pressed::fixture()).await;
+        cx.drain(crate::Drain::Flush(
+            crate::commands::Pressed::fixture().may_flush(),
+        ))
+        .await;
         cx.say("after");
         Ok(())
     });
@@ -292,6 +297,7 @@ fn a_marks_result_begins_a_trace_from_the_mark() {
         mark: 0,
         reached,
     }));
+    let did = rig.pumped(did);
     assert_eq!(did, ["say at mark"]);
     let marked = path(&rig, 1);
     assert_eq!(marked.cause().began(), Began::Mark(reached));
@@ -319,7 +325,7 @@ fn a_tells_utterance_carries_its_time_and_check() {
         kept: std::iter::empty().collect(),
     });
     let told = tell.at;
-    assert_eq!(rig.heard(tell), ["say shown"]);
+    assert_eq!(rig.heard_pumped(tell), ["say shown"]);
     let path = path(&rig, 0);
     let check = Check::Checked(worked);
     assert_eq!(path.cause().began(), Began::Event { at: told, check });

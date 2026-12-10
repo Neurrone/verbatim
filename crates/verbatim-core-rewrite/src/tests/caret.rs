@@ -131,7 +131,8 @@ fn a_ui_automation_focus_that_is_not_native_leaves_the_wait_running() {
             ["say beta"],
             "{name}"
         );
-        assert_eq!(rig.decided(), [""; 0], "{name}");
+        // It is refused as not native, on the tell's own trace.
+        assert_eq!(rig.decided(), ["refused NotNative"], "{name}");
     }
 }
 

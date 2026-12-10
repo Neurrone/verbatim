@@ -8,6 +8,7 @@ pub(crate) mod applications;
 pub(crate) mod as_of;
 pub mod commands;
 pub(crate) mod cx;
+pub(crate) mod drain;
 pub(crate) mod dump;
 pub(crate) mod event;
 pub(crate) mod events;
@@ -18,6 +19,7 @@ pub(crate) mod keys;
 pub(crate) mod kinds;
 pub(crate) mod links;
 pub(crate) mod peers;
+pub(crate) mod pump;
 pub(crate) mod queue;
 #[cfg(feature = "sim")]
 mod reads;

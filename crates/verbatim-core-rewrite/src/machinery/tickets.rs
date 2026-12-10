@@ -133,6 +133,8 @@ pub(crate) enum Timed {
     /// Makes this direct job ready
     /// ([`Cx::run_ahead_after`](super::cx::Cx::run_ahead_after)).
     Direct,
+    /// Makes a delayed pump due.
+    Pump,
 }
 
 /// The reducer's next wake, and whether it ends a job's sleep, which Core's

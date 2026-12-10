@@ -315,8 +315,9 @@ impl Replay {
     }
 
     /// At the end, once all is quiet, Core needs only what its focus record
-    /// holds, the last focus accepted's element, the committed focus's node
-    /// and its ancestors' (`Focus::held_ids`), and the elements of the last
+    /// holds, the last queued focus's element (`Core::queued_focus_id`), the
+    /// committed focus's node and its ancestors' (`Focus::held_ids`), and
+    /// the elements of the last
     /// two events the probe's record keeps. The replay stops if Core holds
     /// any other reference, which a record that keeps one for ever would,
     /// and then tells each reader what Core holds, as Core's next message to
@@ -324,6 +325,7 @@ impl Replay {
     fn leaks(&mut self) {
         let core = self.reducer.core();
         let mut needed = core.focus().held_ids();
+        needed.extend(core.queued_focus_id());
         let elements = core.features.probe.elements().iter();
         needed.extend(elements.filter_map(|(token, _)| Some((token.object()?.of(), token.id()))));
         drop(core);
@@ -710,7 +712,12 @@ impl Replay {
                 | Decision::Exited(..)
                 | Decision::WatchEnded(..)
                 | Decision::NotFocused(_)
-                | Decision::ManyHeld(..) => return,
+                | Decision::ManyHeld(..)
+                | Decision::Refused(_)
+                | Decision::Dropped(_)
+                | Decision::Capped
+                | Decision::Repeat
+                | Decision::Skipped => return,
             },
         };
         self.send(self.now, Coming::Core(answer));

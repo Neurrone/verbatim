@@ -1,5 +1,6 @@
 //! What a job's context does, and when.
 
+use crate::Drain;
 use crate::commands::Pressed;
 use std::sync::mpsc::{Sender, channel};
 
@@ -49,12 +50,20 @@ fn a_context_is_usable_before_the_first_wait_and_as_its_job_is_let_go() {
                     Goes::Pauses => {
                         last.0
                             .queue(crate::probe::Job::new("asks", |cx| ask(cx, APP, 1)));
-                        last.0.run_pending(&Pressed::fixture()).await;
+                        last.0
+                            .drain(Drain::Flush(Pressed::fixture().may_flush()))
+                            .await;
                     }
                 }
                 Ok(())
             }
         });
+        // The job it queued waits for the pump its queueing asked for,
+        // unless the job's own drain runs it.
+        let probed = match goes {
+            Goes::Ends | Goes::Strays => rig.pumped(probed),
+            Goes::Asks | Goes::Pauses => probed,
+        };
         let did: &[&str] = match goes {
             Goes::Ends | Goes::Strays => &["say first", "say dropped", "say next"],
             Goes::Asks => &["say first", "ask 40 Activate"],
@@ -146,7 +155,7 @@ mod sim {
             7 => drop(cx.queue_after(Duration::ZERO, || says("it"))),
             8 => drop(cx.ask(&at(APP, 1), plan().0).await),
             9 => drop(cx.blocking(Clipboard::read()).await),
-            _ => cx.run_pending(&Pressed::fixture()).await,
+            _ => cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await,
         }
     }
 
@@ -167,7 +176,7 @@ mod sim {
         assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
         rig.probe(move |mut cx| async move {
             before(&cx);
-            cx.run_pending(&Pressed::fixture()).await;
+            cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
             after(&cx);
             act(&mut cx, which).await;
             Ok(())
@@ -238,7 +247,7 @@ mod sim {
             let kept = kept.expect("a focus is committed");
             judge(&cx, &kept);
             drop(cx.ask(&at(APP, 1), plan().0).await);
-            cx.run_pending(&Pressed::fixture()).await;
+            cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
             cx.say("after");
             Ok(())
         });

@@ -4,17 +4,17 @@
 //!
 //! A job is an async function. It waits only through [`Cx::ask`],
 //! [`Cx::ask_focus`], [`Cx::read_event`], [`Cx::send_key_then_ask`],
-//! [`Cx::run_pending`] and [`Cx::blocking`], and anything may happen meanwhile,
+//! [`Cx::drain`] and [`Cx::blocking`], and anything may happen meanwhile,
 //! so it reads Core's records after a wait, not before. Its other calls act at
 //! once, in the order they are written. Each call fails with its own type, which
 //! `?` turns into [`GaveUp`]: a job that cannot go on says nothing, and its key
 //! goes.
 //!
 //! ```
-//! use verbatim_core_rewrite::{Core, Cx, GaveUp, Pressed};
+//! use verbatim_core_rewrite::{Core, Cx, Drain, GaveUp, Pressed};
 //!
 //! async fn job(mut cx: Cx, press: Pressed) -> Result<(), GaveUp> {
-//!     cx.run_pending(&press).await;
+//!     cx.drain(Drain::Flush(press.may_flush())).await;
 //!     cx.send_key()?;
 //!     let now = cx.read(Core::now);
 //!     cx.say(format!("{now:?}"));
@@ -82,11 +82,11 @@
 //! Nor does a job that joins two waits:
 //!
 //! ```compile_fail
-//! use verbatim_core_rewrite::{Cx, Pressed};
+//! use verbatim_core_rewrite::{Cx, Drain, Pressed};
 //!
 //! async fn job(mut cx: Cx, press: Pressed) {
-//!     let first = cx.run_pending(&press);
-//!     let second = cx.run_pending(&press);
+//!     let first = cx.drain(Drain::Flush(press.may_flush()));
+//!     let second = cx.drain(Drain::Flush(press.may_flush()));
 //!     first.await;
 //!     second.await;
 //! }
@@ -97,10 +97,10 @@
 //! only by its owner, as a read of the job's:
 //!
 //! ```
-//! use verbatim_core_rewrite::{Cx, FocusHandle, Pressed};
+//! use verbatim_core_rewrite::{Cx, Drain, FocusHandle, Pressed};
 //!
 //! async fn job(mut cx: Cx, press: Pressed, kept: FocusHandle) {
-//!     cx.run_pending(&press).await;
+//!     cx.drain(Drain::Flush(press.may_flush())).await;
 //!     if cx.is(&kept) {
 //!         cx.say_about(&kept, "still focused");
 //!     }
@@ -141,14 +141,15 @@
 //! }
 //! ```
 //!
-//! Only a command's job runs what is pending, as NVDA's scripts do, so a job
-//! that pumps shows the press it was bound to:
+//! Only a command's job runs what waits in the queue, as NVDA's scripts do,
+//! so a job that flushes shows the press it was bound to, and no other job
+//! makes what it shows:
 //!
-//! ```compile_fail,E0061
-//! use verbatim_core_rewrite::Cx;
+//! ```compile_fail,E0423
+//! use verbatim_core_rewrite::{Cx, Drain, MayFlush};
 //!
 //! async fn job(mut cx: Cx) {
-//!     cx.run_pending().await;
+//!     cx.drain(Drain::Flush(&MayFlush(()))).await;
 //! }
 //! ```
 //!
@@ -183,12 +184,12 @@
 //!
 //! ```
 //! use std::time::Duration;
-//! use verbatim_core_rewrite::{Cx, Pressed, probe};
+//! use verbatim_core_rewrite::{Cx, Drain, Pressed, probe};
 //!
 //! async fn job(mut cx: Cx, press: Pressed) {
 //!     cx.queue_after(Duration::ZERO, probe::fired)
 //!         .keep(|core, ticket| core.features.probe.keep_due(Some(ticket)));
-//!     cx.run_pending(&press).await;
+//!     cx.drain(Drain::Flush(press.may_flush())).await;
 //! }
 //! ```
 //!
@@ -224,11 +225,11 @@
 //!
 //! ```compile_fail
 //! use std::time::Duration;
-//! use verbatim_core_rewrite::{Cx, Pressed, probe};
+//! use verbatim_core_rewrite::{Cx, Drain, Pressed, probe};
 //!
 //! async fn job(mut cx: Cx, press: Pressed) {
 //!     let due = cx.queue_after(Duration::ZERO, probe::fired);
-//!     cx.run_pending(&press).await;
+//!     cx.drain(Drain::Flush(press.may_flush())).await;
 //!     due.keep(|core, ticket| core.features.probe.keep_due(Some(ticket)));
 //! }
 //! ```
@@ -237,23 +238,23 @@
 //!
 //! ```compile_fail
 //! use std::time::Duration;
-//! use verbatim_core_rewrite::{Cx, Pressed, probe};
+//! use verbatim_core_rewrite::{Cx, Drain, Pressed, probe};
 //!
 //! async fn job(mut cx: Cx, press: Pressed) {
 //!     let due = Some(cx.queue_after(Duration::ZERO, probe::fired));
-//!     cx.run_pending(&press).await;
+//!     cx.drain(Drain::Flush(press.may_flush())).await;
 //!     due.map(|due| due.keep(|core, ticket| core.features.probe.keep_due(Some(ticket))));
 //! }
 //! ```
 //!
 //! ```
 //! use std::time::Duration;
-//! use verbatim_core_rewrite::{Cx, Pressed, probe};
+//! use verbatim_core_rewrite::{Cx, Drain, Pressed, probe};
 //!
 //! async fn job(mut cx: Cx, press: Pressed) {
 //!     let due = Some(cx.queue_after(Duration::ZERO, probe::fired));
 //!     due.map(|due| due.keep(|core, ticket| core.features.probe.keep_due(Some(ticket))));
-//!     cx.run_pending(&press).await;
+//!     cx.drain(Drain::Flush(press.may_flush())).await;
 //! }
 //! ```
 //!
@@ -261,21 +262,21 @@
 //!
 //! ```compile_fail
 //! use std::time::Duration;
-//! use verbatim_core_rewrite::{Cx, Pressed, probe};
+//! use verbatim_core_rewrite::{Cx, Drain, Pressed, probe};
 //!
 //! async fn job(mut cx: Cx, press: Pressed) {
 //!     let _due = cx.queue_after(Duration::ZERO, probe::fired);
-//!     cx.run_pending(&press).await;
+//!     cx.drain(Drain::Flush(press.may_flush())).await;
 //! }
 //! ```
 //!
 //! ```
 //! use std::time::Duration;
-//! use verbatim_core_rewrite::{Cx, Pressed, probe};
+//! use verbatim_core_rewrite::{Cx, Drain, Pressed, probe};
 //!
 //! async fn job(mut cx: Cx, press: Pressed) {
 //!     drop(cx.queue_after(Duration::ZERO, probe::fired));
-//!     cx.run_pending(&press).await;
+//!     cx.drain(Drain::Flush(press.may_flush())).await;
 //! }
 //! ```
 //!
@@ -826,6 +827,7 @@ pub use features::announcement::{Change, Rewrite};
 pub use features::probe;
 pub use machinery::commands::{self, Emulated, Pressed};
 pub use machinery::cx::{Cx, Readable, Unkept, UnkeptFocus};
+pub use machinery::drain::{Drain, MayFlush};
 pub use machinery::dump::{DumpAnswer, DumpFailed, Dumped, DumpedNode};
 pub use machinery::event::{Event, EventElement, EventObject};
 pub use machinery::events::{

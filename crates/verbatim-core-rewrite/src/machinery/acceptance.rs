@@ -3,13 +3,6 @@
 //! over the facts of the event's window (ADR 0003, "Acceptance judged in
 //! Core"; `docs/design/live-focus.md`, section 6.1). The first rule that
 //! decides ends it.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "judged by the arrival and the drain, which the next step of live focus's second build adds"
-    )
-)]
 
 use verbatim_model::Pid;
 use verbatim_model::event_kind::EventKind;
@@ -79,7 +72,7 @@ pub(crate) enum Why {
 
 /// Why an event was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WhyNot {
+pub enum WhyNot {
     /// A hide (rule 4).
     Hide,
     /// A show from a class not among the six (rule 5).

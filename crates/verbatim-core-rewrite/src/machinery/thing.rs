@@ -2,6 +2,7 @@
 //! window (`docs/design/rewrite/design.md`, "Core").
 
 use verbatim_model::peer::NoAnswer;
+use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{IdRef, Node, Object, PeerGeneration, Token};
 use verbatim_model::peer::{NodeWindow, ProcessKey, ProgramOf, ServedBy, ThreadId};
 
@@ -117,8 +118,21 @@ impl<O: KeptElement> From<&Event<O>> for Thing {
             }
             None => program,
         };
-        thing.window = thing.window.or_else(|| window_of(event));
+        thing.window = thing
+            .window
+            .or_else(|| window_of(event.window(), event.program()));
         thing
+    }
+}
+
+impl Thing {
+    /// An MSAA object a tell names, which no reader keeps: asked of its
+    /// program in its tell's window.
+    pub(super) fn told(tell: &verbatim_model::peer::Tell) -> Self {
+        Self {
+            reader: Reader::Program(tell.program()),
+            window: window_of(&tell.window, tell.program()),
+        }
     }
 }
 
@@ -127,13 +141,13 @@ impl<O: KeptElement> From<&Event<O>> for Thing {
 /// window names thread 0 as it arrives (`Event::well_formed`), so the
 /// thread's parse here, of facts shared with the old crates as a bare
 /// number, always holds.
-fn window_of<O>(event: &Event<O>) -> Option<NodeWindow> {
-    match event.window() {
+fn window_of(window: &TellWindow, program: ProcessKey) -> Option<NodeWindow> {
+    match window {
         Ok(Some(facts)) => Some(NodeWindow {
             handle: facts.window.handle,
             top_level: facts.root.handle,
             root_owner: facts.root_owner.handle,
-            process: ServedBy::Process(event.program()),
+            process: ServedBy::Process(program),
             // A tell's window facts name no program; this window only
             // routes a request, by its serving process.
             program: ProgramOf::NotRead,

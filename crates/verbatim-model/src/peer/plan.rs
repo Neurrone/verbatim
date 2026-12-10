@@ -515,21 +515,20 @@ pub struct Reached<S> {
     pub line: Result<Line<S>, StepFailed>,
 }
 
-/// The read of the object an MSAA focus event names by `ids`, redirected to
-/// a list's focused child as NVDA's focus handler redirects it, with its
+/// The read of the object an MSAA focus event names by `ids`, redirected as
+/// `redirect` says (a focus's to a list's focused child, as NVDA's focus
+/// handler redirects it; a foreground's and a menu start's not), with its
 /// node, and of its ancestors up to one of `until`, at most `depth` of them.
 /// It fails as the object's read does: the walk's failure is its own.
 #[must_use]
 pub fn of_msaa_event<S: PropertySet>(
     ids: MsaaIds,
+    redirect: Redirect,
     until: Vec<Known>,
     depth: u32,
 ) -> Prepared<Reached<S>, NotRead> {
     let mut plan = Plan::new();
-    let subject = Subject::Msaa {
-        ids,
-        redirect: Redirect::ListChild,
-    };
+    let subject = Subject::Msaa { ids, redirect };
     let object = plan.add(Read::<S>::of(subject).with_node());
     // The object's read is the plan's first step.
     let line = plan.add(Ancestors::<S> {

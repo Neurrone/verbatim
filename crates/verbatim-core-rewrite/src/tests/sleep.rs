@@ -9,6 +9,7 @@ use std::time::Duration;
 use verbatim_model::event_kind::EventKind;
 
 use super::{APP, Rig, activated, ask, says, unheld};
+use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::tickets::after;
 use crate::probe::Job;
 use crate::{Cx, Input, Wake};
@@ -61,6 +62,9 @@ fn the_reducer_takes_inputs_while_a_job_sleeps() {
     rig.tell(EventKind::NameChange, 1).nothing();
     assert_eq!(rig.reducer.dump().waiting(), 1);
     assert_eq!(rig.pass(SLEEP), ["say woke"]);
+    // It asked for a pump as it joined, timed from the round's end.
+    assert_eq!(rig.reducer.core().features.probe.told().len(), 0);
+    rig.pass(PUMP_MAX_DELAY).nothing();
     assert_eq!(rig.reducer.core().features.probe.told().len(), 1);
 }
 

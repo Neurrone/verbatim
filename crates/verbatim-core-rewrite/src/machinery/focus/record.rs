@@ -1,5 +1,5 @@
 //! The focus's record: the committed focus's lifecycle and its generation,
-//! the last focus accepted, and the named transitions that write them. It
+//! and the named transitions that write them. It
 //! holds no job. It is the focus's record module for kept facts
 //! (`docs/design/live-focus.md`, "Kept facts"): only it makes a [`Seal`],
 //! so only it stamps, opens and judges an [`AsOf<Focus, T>`]. The focus job,
@@ -10,8 +10,7 @@ use std::iter;
 
 use verbatim_model::peer::batch::{Known, Subject, WalkEnd};
 use verbatim_model::peer::{
-    IdRef, Identity, Node, NodeWindow, Object, PeerGeneration, ProcessKey, ProcessRun, Token,
-    Unanswered,
+    IdRef, Identity, Node, NodeWindow, Object, PeerGeneration, ProcessKey, ProcessRun, Unanswered,
 };
 use verbatim_model::{Role, UtteranceId};
 
@@ -46,15 +45,13 @@ impl FactOwner for Focus {
     }
 }
 
-/// The focus's record: the committed focus's lifecycle, its generation, and
-/// the last focus accepted.
+/// The focus's record: the committed focus's lifecycle and its generation.
 #[derive(Debug)]
 pub struct Focus {
     now: Now,
     /// Bumped by every commit and reattach, never by a detach, which keeps
     /// its line: the starting state is the first generation.
     generation: Generation<Self>,
-    accepted: LastAccepted,
     _not_send: NotSend,
 }
 
@@ -150,31 +147,6 @@ pub enum Review {
         /// The range.
         range: Box<HeldRange>,
     },
-}
-
-/// The last focus accepted: the newest focus a reader read that Core executed
-/// (ADR 0003, "Terms").
-#[derive(Debug)]
-enum LastAccepted {
-    None,
-    /// A UI Automation element, by the listener's reference to it.
-    Element {
-        token: IdRef<Token>,
-    },
-    /// An MSAA object, by its identity as read, `None` when nothing tells
-    /// it from another, as nothing repeats it.
-    Object {
-        identity: Option<Identity>,
-    },
-}
-
-/// What a commit makes the last focus accepted.
-#[derive(Debug)]
-pub(super) enum Accepted {
-    /// A UI Automation element.
-    Element(IdRef<Token>),
-    /// An MSAA object.
-    Object(Option<Identity>),
 }
 
 /// The committed focus, as the control plane's focus report shows it.
@@ -335,25 +307,15 @@ pub(super) struct Reattach {
     line: Box<Line<()>>,
 }
 
-/// What the focus job judges a focus by, read once: the last focus
-/// accepted, and the line's stopping points for the walk, with the place in
-/// the held line of the entry each names, kept.
+/// What the focus job walks a focus's line by, read once: the line's
+/// stopping points for the walk, with the place in the held line of the
+/// entry each names, kept.
 #[derive(Debug)]
 pub(super) struct Walk {
-    /// The last focus accepted.
-    pub(super) accepted: Accept,
     /// The line's stopping points, for the walk.
     pub(super) until: Vec<Known>,
     /// The place of each.
     pub(super) held: AsOf<Focus, Held>,
-}
-
-/// The last focus accepted, as the repeat tests judge it.
-#[derive(Debug)]
-pub(super) enum Accept {
-    None,
-    Element(IdRef<Token>),
-    Object(Option<Identity>),
 }
 
 impl Default for Focus {
@@ -361,7 +323,6 @@ impl Default for Focus {
         Self {
             now: Now::Starting,
             generation: Generation::first(&SEAL),
-            accepted: LastAccepted::None,
             _not_send: NotSend::default(),
         }
     }
@@ -598,24 +559,6 @@ impl Focus {
             .collect()
     }
 
-    /// The last focus accepted's element, by the listener's id for it.
-    #[cfg(test)]
-    pub(crate) fn accepted_id(&self) -> Option<verbatim_model::peer::Id> {
-        match &self.accepted {
-            LastAccepted::Element { token } => Some(token.id()),
-            LastAccepted::None | LastAccepted::Object { .. } => None,
-        }
-    }
-
-    /// The last focus accepted's MSAA object, by its identity's text.
-    #[cfg(test)]
-    pub(crate) fn accepted_object(&self) -> Option<String> {
-        match &self.accepted {
-            LastAccepted::Object { identity } => Some(format!("{identity:?}")),
-            LastAccepted::None | LastAccepted::Element { .. } => None,
-        }
-    }
-
     /// The reference each ancestor of a live line holds, nearest first, by
     /// its id: `None` for one the listener read.
     #[cfg(test)]
@@ -630,9 +573,8 @@ impl Focus {
         kept.collect()
     }
 
-    /// Every id of a reader's object the focus record holds: the last
-    /// focus accepted's element, the committed focus's node and each node
-    /// kept for an ancestor. Once a replay is quiet these are all Core
+    /// Every id of a reader's object the focus record holds: the committed
+    /// focus's node and each node kept for an ancestor. Once a replay is quiet these are all Core
     /// needs, so its leak check judges Core's references by them.
     #[cfg(feature = "sim")]
     #[must_use]
@@ -643,9 +585,6 @@ impl Focus {
             Some((held.object()?.of(), held.id()))
         }
         let mut ids = std::collections::BTreeSet::new();
-        if let LastAccepted::Element { token } = &self.accepted {
-            ids.extend(of(token));
-        }
         if let Now::Live(live) = &self.now {
             if let Reach::Watched { node, .. } = &live.reach {
                 ids.extend(of(node));
@@ -772,19 +711,14 @@ impl Focus {
         self.generation.stamp(value, &SEAL)
     }
 
-    /// What the focus job judges a new focus by: the last focus accepted, and
-    /// the stopping points of the line held, however it was committed, as
+    /// What the focus job walks a new focus's line by: the stopping points
+    /// of the line held, however it was committed, as
     /// NVDA compares a new focus with whatever ancestors it holds (`api.py`
     /// 98 to 147).
     /// Each entry is given by its runtime id when its identity has one, and
     /// otherwise by the node kept for it, which a walk meets by NVDA's
     /// equality; an entry with neither stops no walk.
     pub(super) fn held(&self) -> Walk {
-        let accepted = match &self.accepted {
-            LastAccepted::Element { token } => Accept::Element(token.clone()),
-            LastAccepted::Object { identity } => Accept::Object(identity.clone()),
-            LastAccepted::None => Accept::None,
-        };
         let mut until = Vec::new();
         let mut places = Vec::new();
         let mut stop = |place: usize, entry: &LineEntry, node: Option<&IdRef<Node>>| {
@@ -818,7 +752,6 @@ impl Focus {
             }
         }
         Walk {
-            accepted,
             until,
             held: self.stamp(Held { places }),
         }
@@ -847,7 +780,6 @@ impl Focus {
             focus,
             walked,
             met,
-            accepted,
             held: _,
         } = commit;
         let Next(_bumped) = next;
@@ -909,11 +841,6 @@ impl Focus {
             reach,
             late,
         }));
-        match accepted {
-            Some(Accepted::Element(token)) => self.accepted = LastAccepted::Element { token },
-            Some(Accepted::Object(identity)) => self.accepted = LastAccepted::Object { identity },
-            None => {}
-        }
         Lent { gained, entered }
     }
 

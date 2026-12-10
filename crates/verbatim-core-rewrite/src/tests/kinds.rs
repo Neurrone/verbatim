@@ -1,5 +1,6 @@
 //! The kinds of job, against each other and against what a job may wait for.
 
+use crate::Drain;
 use crate::commands::Pressed;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::Payload;
@@ -21,7 +22,7 @@ fn kinds(teller: Teller) -> [Kind; 4] {
     [
         Kind::Command,
         Kind::Focus,
-        Kind::of_event(teller, &name, false),
+        Kind::of_event(teller, &name),
         Kind::Other,
     ]
 }
@@ -51,7 +52,7 @@ async fn works(mut cx: Cx) -> Result<(), GaveUp> {
 /// Waits for what is pending, which waits for an answer.
 async fn pumps(mut cx: Cx) -> Result<(), GaveUp> {
     cx.queue(Job::new("pumped", reads));
-    cx.run_pending(&Pressed::fixture()).await;
+    cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
     Ok(())
 }
 
@@ -195,7 +196,7 @@ fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
         caret_key(&mut rig, |mut cx| async move {
             let from = baseline(&mut cx).await;
             cx.queue(Job::new("pumped", reads));
-            cx.run_pending(&Pressed::fixture()).await;
+            cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
             watch(&mut cx, from).await;
             Ok(())
         }),
@@ -215,7 +216,7 @@ fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
 
 #[test]
 fn an_event_replaces_only_one_of_its_watch_and_key() {
-    let told = |watch, tell: Tell| Kind::of_event(watch, &tell, false);
+    let told = |watch, tell: Tell| Kind::of_event(watch, &tell);
     let changed = |property| {
         let payload = Payload::PropertyChanged {
             property,
@@ -250,7 +251,7 @@ fn an_event_replaces_only_one_of_its_watch_and_key() {
 /// merges nothing (`docs/parity/alerts.md`).
 #[test]
 fn an_event_of_an_element_with_an_empty_runtime_id_replaces_none() {
-    let told = |tell: Tell| Kind::of_event(Teller::Follow(fixtures::request(1)), &tell, false);
+    let told = |tell: Tell| Kind::of_event(Teller::Follow(fixtures::request(1)), &tell);
     let nameless = || {
         let mut tell = fixtures::tell(EventKind::UiaPropertyChanged, 1);
         tell.payload = Payload::PropertyChanged {

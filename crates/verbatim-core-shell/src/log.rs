@@ -42,7 +42,14 @@ pub const fn level(decision: &Decision) -> Level {
         | Decision::NotFocused(_)
         | Decision::Unmade { .. }
         | Decision::Refocused(_)
-        | Decision::Unusable(_) => Level::Debug,
+        | Decision::Unusable(_)
+        | Decision::Refused(_)
+        | Decision::Dropped(_)
+        | Decision::Repeat
+        | Decision::Skipped
+        // NVDA's limiter logs its cap at debug
+        // (`IAccessibleHandler/orderedWinEventLimiter.py` 104 to 105).
+        | Decision::Capped => Level::Debug,
     }
 }
 

@@ -14,16 +14,18 @@ use verbatim_model::peer::{AbortedBy, Answers, CancelReason, RequestNumber, Time
 use super::{Decision, Defect, Effect, PlanFault, Reducer, Shared, Traced};
 use crate::features::Job;
 use crate::machinery::cx::{Cx, Worked};
+use crate::machinery::drain;
 use crate::machinery::failure::{GaveUp, KeyEffect, WorkFailed};
 use crate::machinery::keys::KeyState;
 use crate::machinery::kinds::Kind;
 use crate::machinery::links::{Deliver, Halt, Owner, Posed};
+use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::queue::{Entry, Front, SharedTurn, Task, Turn, Waiting, Waits};
 #[cfg(feature = "sim")]
 use crate::machinery::reads::Reads;
 use crate::machinery::settings::MultiPressTimeout;
 use crate::machinery::thing::{Reader, Thing};
-use crate::machinery::tickets::after;
+use crate::machinery::tickets::{Timed, after};
 use crate::machinery::work::{ShellWork, WorkDone};
 
 /// How many calls jobs may make in one step before the `sim` build takes it for
@@ -103,9 +105,11 @@ impl Shared {
         }
         let more = if self.core.queue.front().is_some() {
             self.aborted()
-        } else if let Some(direct) = self.core.queue.take_ready_direct() {
+        } else if self.core.queue.direct_first()
+            && let Some(direct) = self.core.queue.take_ready_direct()
+        {
             // No job runs: a ready direct job goes ahead of the paused and
-            // the waiting.
+            // the waiting, and of a pump asked for after it.
             self.begin_entry(direct, task);
             true
         } else {
@@ -113,7 +117,7 @@ impl Shared {
             if let Some((trace, backwards)) = spoiled {
                 self.spoiled(trace, Err(backwards));
             }
-            resumed || self.start(task)
+            resumed || self.start(task) || self.pump(task)
         };
         if more { Next::Again } else { Next::Idle }
     }
@@ -140,6 +144,33 @@ impl Shared {
         true
     }
 
+    /// The round has run out with nothing running: a pump due now starts,
+    /// the pump job at the front when MSAA events wait unsorted, and a
+    /// delayed one asked during the round starts its timer; whether there is
+    /// more to run.
+    fn pump(&mut self, task: &dyn Fn(Job, SharedTurn) -> Task) -> bool {
+        if self.core.queue.any_paused() {
+            return false;
+        }
+        let direct = self.core.queue.ready_direct_order();
+        let core = &mut self.core;
+        let at = after(core.now, PUMP_MAX_DELAY);
+        let due = core
+            .queue
+            .round_ended(direct, || core.timers.at(at, Timed::Pump));
+        if !due {
+            // A direct job ready before the pump runs first.
+            return direct.is_some();
+        }
+        if self.core.queue.start_pump() {
+            let cause = self.own_cause();
+            let job = drain::Job::pump().into();
+            let entry = self.core.queue.pump_entry(job, cause, self.core.now);
+            self.begin_entry(entry, task);
+        }
+        true
+    }
+
     /// Puts `entry` at the front, its job made a task by `task`.
     fn begin_entry(&mut self, entry: Waiting, task: &dyn Fn(Job, SharedTurn) -> Task) {
         let (turn, job) = Turn::started(entry, self.core.now);
@@ -157,6 +188,7 @@ impl Shared {
             if let Err(why) = ended {
                 self.gave_up(&front.turn.borrow(), why);
             }
+            self.core.queue.pump_ended();
             return Some(front);
         }
         // A pause ends the job's chain.

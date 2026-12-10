@@ -1,6 +1,7 @@
 //! The key line: held strokes, what is deferred behind them, and the
 //! release.
 
+use crate::Drain;
 use crate::commands::{Chord, Emulated, Pressed, Refused, Resolved};
 use std::time::Duration;
 
@@ -163,7 +164,7 @@ fn a_key_let_go_behind_an_unsent_one_goes_with_it_in_press_order() {
 fn a_job_that_ends_sends_no_key_held_before_its_own() {
     let mut rig = busy();
     let pumps = Job::new("pumps", |mut cx: Cx| async move {
-        cx.run_pending(&Pressed::fixture()).await;
+        cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
         let state = cx.key_state();
         cx.say(format!("{state:?}"));
         Ok(())
@@ -189,7 +190,7 @@ fn a_deferred_key_with_none_held_ahead_of_it_goes_at_once() {
 /// its key.
 fn pumps() -> Job {
     Job::new("pumps", |mut cx: Cx| async move {
-        cx.run_pending(&Pressed::fixture()).await;
+        cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
         cx.send_key()?;
         cx.say("resumed");
         Ok(())
@@ -473,7 +474,7 @@ fn a_switch_away_from_the_users_desktop_drops_the_held_keys() {
 fn an_emulated_chord_never_overtakes_a_key_held_ahead_of_it() {
     let mut rig = busy();
     let pumps = Job::new("pumps", |mut cx: Cx| async move {
-        cx.run_pending(&Pressed::fixture()).await;
+        cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
         let state = cx.key_state();
         cx.say(format!("{state:?}"));
         Ok(())

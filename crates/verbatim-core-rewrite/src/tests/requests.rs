@@ -1,6 +1,7 @@
 //! Requests of the front entry and of records, each with its one ending,
 //! and the held views.
 
+use crate::Drain;
 use crate::commands::Pressed;
 use std::marker::PhantomData;
 use std::time::Duration;
@@ -317,6 +318,7 @@ fn a_focus_the_focus_job_would_drop_ends_no_caret_watch() {
         kept: std::iter::empty().collect(),
     });
     rig.heard(tell).nothing();
+    assert_eq!(rig.decided(), ["refused NoKeyboardFocus"]);
 }
 
 #[test]
@@ -512,7 +514,7 @@ fn a_watchs_ending_alone_is_logged_as_one() {
     let mut rig = Rig::new();
     let watch = watch_node(&mut rig);
     let tell = fixtures::tell(EventKind::NameChange, 7);
-    rig.followed(APP, watch, tell).nothing();
+    rig.followed_pumped(APP, watch, tell).nothing();
     let told = format!("{:?}", rig.reducer.core().features.probe.told());
     assert_eq!(
         told,
@@ -988,8 +990,9 @@ fn a_full_window_is_acknowledged() {
     // It sends events alone.
     rig.deaf.insert(rig.generation(Peer::Listener));
     rig.listening();
+    // Each event's job runs, and lets its element go, before the next.
     for number in 1..WINDOW {
-        rig.tell(EventKind::Selection, number).nothing();
+        rig.tell_pumped(EventKind::Selection, number).nothing();
     }
     assert_eq!(
         rig.tell(EventKind::Selection, WINDOW),
@@ -999,8 +1002,8 @@ fn a_full_window_is_acknowledged() {
     let kept = format!("{:?}", side.kept);
     assert_eq!(
         kept,
-        "{Id { keeper: Root, number: 63 }: Position(64), Id { keeper: Root, number: 64 }: Position(65)}",
-        "the record names the last two alone"
+        "{Id { keeper: Root, number: 62 }: Position(63), Id { keeper: Root, number: 63 }: Position(64), Id { keeper: Root, number: 64 }: Position(65)}",
+        "the record names the probe's last two, and the last, whose job waits for its pump"
     );
 }
 
@@ -1197,7 +1200,7 @@ fn a_paused_jobs_ids_are_kept() {
         rig.probe(|mut cx: Cx| async move {
             let node = node(&mut cx).await;
             cx.queue(Job::new("pumped", |cx| ask(cx, APP, 1)));
-            cx.run_pending(&Pressed::fixture()).await;
+            cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
             drop(node);
             Ok(())
         }),
@@ -1225,7 +1228,8 @@ fn queues_a_job_about_a_node(rig: &mut Rig) {
         }),
         ["ask 40 Read"]
     );
-    assert_eq!(rig.answer(APP, found(1)), ["ask 50 Activate"]);
+    let did = rig.answer(APP, found(1));
+    assert_eq!(rig.pumped(did), ["ask 50 Activate"]);
 }
 
 #[test]

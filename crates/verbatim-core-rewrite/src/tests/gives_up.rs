@@ -1,5 +1,6 @@
 //! A job that gives up with `?`, and what became of its key.
 
+use crate::Drain;
 use crate::commands::Pressed;
 use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::event_kind::EventKind;
@@ -19,7 +20,7 @@ use crate::{Clipboard, Cx, Decision, GaveUp, Input, KeyEffect, Peer, WorkDone, W
 
 /// Waits in every way there is, and gives up if any wait has no answer.
 async fn waits(mut cx: Cx) -> Result<(), GaveUp> {
-    cx.run_pending(&Pressed::fixture()).await;
+    cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
     let (plan, activate) = plan();
     let window = at(APP, 1);
     cx.ask(&window, plan).await?.get(activate)?;

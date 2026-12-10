@@ -23,7 +23,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus;
 use crate::machinery::queue::{Entry, Running};
-use crate::machinery::{applications, events as handling, peers};
+use crate::machinery::{applications, drain, events as handling, peers};
 
 property_set! {
     /// What Core keeps of the focus and of each ancestor it enters, in the
@@ -108,9 +108,26 @@ pub enum Job {
     EditableText(editable_text::Job),
     /// Verbatim's own windows'.
     Gui(gui::Job),
+    /// The pump job.
+    Pump(drain::Job),
 }
 
 impl Job {
+    /// Whether it is Core's own bookkeeping of its peers and their programs,
+    /// or a focus's, which asks at once as any focus does.
+    pub(crate) const fn is_bookkeeping(&self) -> bool {
+        match self {
+            Self::Peers(_) | Self::Applications(_) | Self::Focus(_) => true,
+            #[cfg(any(test, feature = "sim"))]
+            Self::Probe(_) => false,
+            Self::Event(_)
+            | Self::Commands(_)
+            | Self::EditableText(_)
+            | Self::Gui(_)
+            | Self::Pump(_) => false,
+        }
+    }
+
     /// The command whose press this job is, `None` for a job that is no
     /// feature's command.
     pub(crate) const fn command(&self) -> Option<CommandName> {
@@ -126,6 +143,7 @@ impl Job {
             | Self::Applications(_)
             | Self::Focus(_)
             | Self::Event(_)
+            | Self::Pump(_)
             | Self::Commands(_) => None,
         }
     }
@@ -217,5 +235,6 @@ entries!(
     Probe,
     Commands,
     EditableText,
-    Gui
+    Gui,
+    Pump
 );

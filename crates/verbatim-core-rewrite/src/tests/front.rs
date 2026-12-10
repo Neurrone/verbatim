@@ -1,6 +1,7 @@
 //! What becomes of a wait as the user leaves its window, and of the calls in
 //! the way of a newer one.
 
+use crate::Drain;
 use crate::commands::Pressed;
 use std::time::Duration;
 
@@ -274,7 +275,7 @@ fn another_kind_of_wait_starts_the_time_again() {
             rig.probe(move |mut cx: Cx| async move {
                 let _ = cx.ask(&at(APP, 1), plan().0).await;
                 if pumps {
-                    cx.run_pending(&Pressed::fixture()).await;
+                    cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
                 } else {
                     let _ = cx.blocking(Clipboard::read()).await;
                 }

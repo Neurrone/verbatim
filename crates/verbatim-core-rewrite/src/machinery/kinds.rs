@@ -30,13 +30,12 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
-    /// The kind of the job of `tell`, which `teller` told: a UI Automation
-    /// or MSAA focus dropped as it arrives, as `dropped` says, is no focus
-    /// waiting, as NVDA never queues it.
-    pub(crate) fn of_event(teller: Teller, tell: &Tell, dropped: bool) -> Self {
+    /// The kind of the job of `tell`, an event that `teller` told and that
+    /// is no focus the arrival queued: a follow's focus is no focus
+    /// waiting, as only its watch takes it.
+    pub(crate) fn of_event(teller: Teller, tell: &Tell) -> Self {
         match tell.kind {
-            EventKind::UiaFocus | EventKind::MsaaFocus if dropped => Self::Other,
-            EventKind::UiaFocus | EventKind::MsaaFocus => Self::Focus,
+            EventKind::UiaFocus | EventKind::MsaaFocus => Self::Other,
             EventKind::Foreground
             | EventKind::ShellForeground
             | EventKind::MenuStart

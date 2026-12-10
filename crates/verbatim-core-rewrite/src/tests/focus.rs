@@ -3,9 +3,9 @@
 //! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "The focus").
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::Checked;
 use verbatim_model::peer::PropertyReads;
 use verbatim_model::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
+use verbatim_model::peer::{Checked, NoAnswer, Tell};
 use verbatim_model::peer::{
     Id, IdRef, Keeper, NodeWindow, Outcome, ProcessKey, ProgramOf, ServedBy, Told, fixtures, step,
 };
@@ -24,7 +24,7 @@ use crate::{Decision, Input, NotKept, Peer, Thing};
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 
 /// The record, whole, as a test compares it: each field of the commit held,
-/// every field of each line entry, and the last focus accepted.
+/// every field of each line entry, and the last queued focus's element.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Held {
     pub(super) generation: Option<String>,
@@ -33,7 +33,7 @@ pub(super) struct Held {
     /// The focus, then its ancestors.
     pub(super) line: Vec<EntryFields>,
     pub(super) late: Vec<FocusSlot>,
-    pub(super) accepted: Option<Id>,
+    pub(super) queued: Option<Id>,
 }
 
 #[track_caller]
@@ -46,7 +46,7 @@ pub(super) fn held(rig: &mut Rig) -> Held {
             node: focus.node().map(|node| node.test_node().id()),
             line: focus.line_fields(),
             late: focus.late(),
-            accepted: focus.accepted_id(),
+            queued: core.queue.last_focus.element_id(),
         }
     })
 }
@@ -120,7 +120,7 @@ pub(super) fn live_said(
         node: found,
         line: line.collect(),
         late: Vec::new(),
-        accepted: accepted.map(|number| ids(&[number])[0]),
+        queued: accepted.map(|number| ids(&[number])[0]),
     }
 }
 
@@ -151,7 +151,7 @@ fn a_first_focus_found_is_watched_cuts_and_enters_every_ancestor() {
             node: None,
             line: Vec::new(),
             late: Vec::new(),
-            accepted: None,
+            queued: None,
         }
     );
     let did = gains(&mut rig, 1, (&[2, 3], WalkEnd::Top), 1);
@@ -229,10 +229,11 @@ fn a_focus_whose_read_fails_leaves_the_record_as_it_was() {
     let mut each_logged = [
         &["gave up focus after waiting: GaveUp(Unanswered(NotThere))"] as &[&str],
         &["gave up focus after waiting: GaveUp(Step(Failed(Call(TimedOut))))"] as &[&str],
-        &["gave up focus after waiting: GaveUp(Step(Failed(Call(TimedOut))))"] as &[&str],
     ]
     .into_iter();
-    let failures: [fn(&mut Rig) -> Did; 3] = [
+    // A walk that failed after its element's read is the walk that read no
+    // line, which commits (`a_walk_that_read_no_line_commits_by_its_failure`).
+    let failures: [fn(&mut Rig) -> Did; 2] = [
         |rig| rig.answer(Peer::Listener, Outcome::NotThere),
         |rig| {
             let steps = vec![
@@ -241,22 +242,20 @@ fn a_focus_whose_read_fails_leaves_the_record_as_it_was() {
             ];
             rig.answer(Peer::Listener, super::answered(steps))
         },
-        |rig| {
-            let element = StepOutcome::Done(Done::Read(control(4, 1)));
-            let steps = vec![element, StepOutcome::Failed(TIMED_OUT)];
-            rig.answer(Peer::Listener, super::answered(steps))
-        },
     ];
     for fails in failures {
         let mut rig = Rig::listening_with(&[APP]);
         first(&mut rig);
-        let before = held(&mut rig);
+        let mut before = held(&mut rig);
         assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
         fails(&mut rig).nothing();
+        // The focus became the last queued focus as it joined, as NVDA's
+        // `lastQueuedFocusObject` does, whatever its handling came to.
+        before.queued = ids(&[4]).first().copied();
         assert_eq!(held(&mut rig), before);
         assert_eq!(reacted(&mut rig), []);
         // The ping that `kept` sends to learn what the listener keeps.
-        assert_eq!(rig.kept(Peer::Listener), ids(&[1]));
+        assert_eq!(rig.kept(Peer::Listener), ids(&[4]));
         assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
         assert_eq!(rig.until, Some(stops_at(&[1, 2, 3])));
         assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
@@ -267,10 +266,11 @@ fn a_focus_whose_read_fails_leaves_the_record_as_it_was() {
 fn a_focus_whose_find_ends_unanswered_leaves_the_record_as_it_was() {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
-    let before = held(&mut rig);
+    let mut before = held(&mut rig);
     assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
     assert_eq!(hears(&mut rig, 4, 1, &[], WalkEnd::Met(1)), ["ask 40 Read"]);
     rig.answer(APP, Outcome::NotResponding).nothing();
+    before.queued = ids(&[4]).first().copied();
     assert_eq!(held(&mut rig), before);
     assert_eq!(reacted(&mut rig), []);
     assert_eq!(
@@ -333,7 +333,8 @@ fn a_focus_whose_name_read_failed_is_said_unnamed() {
     assert_eq!(reported, [unnamed; 2]);
 }
 
-/// It never has its focus, or is a repeat of the last focus accepted.
+/// It never has its focus, or is a repeat of the last queued focus: each
+/// refusal is logged on the tell's own trace.
 #[test]
 fn a_focus_that_is_not_accepted_is_dropped_unread() {
     let unfocused = Checked {
@@ -348,7 +349,11 @@ fn a_focus_that_is_not_accepted_is_dropped_unread() {
         keyboard_focus: None,
         kept: [(fixtures::sent(1, 1), Ok(true))].into_iter().collect(),
     };
-    for (number, checked) in [(4, unfocused), (1, repeated)] {
+    let refused = [
+        (4, unfocused, "refused NoKeyboardFocus"),
+        (1, repeated, "refused Repeat"),
+    ];
+    for (number, checked, logged) in refused {
         let mut rig = Rig::listening_with(&[APP]);
         first(&mut rig);
         let before = held(&mut rig);
@@ -356,6 +361,7 @@ fn a_focus_that_is_not_accepted_is_dropped_unread() {
         assert_eq!(rig.heard(tell), [""; 0], "{number}");
         assert_eq!(held(&mut rig), before);
         assert_eq!(reacted(&mut rig), []);
+        assert_eq!(rig.decided(), [logged]);
     }
 }
 
@@ -737,7 +743,7 @@ fn the_end_of_another_reader_leaves_the_focus_as_it_was() {
         let mut rig = Rig::listening_with(&[APP]);
         rig.up(OTHER);
         first(&mut rig);
-        let before = held(&mut rig);
+        let mut before = held(&mut rig);
         assert_eq!(
             rig.step(Input::PipeEnded(rig.generation(ends))),
             ["close gone"],
@@ -745,6 +751,11 @@ fn the_end_of_another_reader_leaves_the_focus_as_it_was() {
         );
         let passed = rig.pass(std::time::Duration::ZERO);
         assert_eq!(passed, serves, "{ends:?}");
+        // The listener's end empties the last queued focus of its element,
+        // so no record names an ended generation's id.
+        if ends == Peer::Listener {
+            before.queued = None;
+        }
         assert_eq!(held(&mut rig), before, "{ends:?}");
         assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
         assert_eq!(rig.ended(), each_ended.next().expect("a pass"));
@@ -852,7 +863,7 @@ fn a_late_result_for_an_older_commit_is_dropped_and_logged() {
     let fixture = Held {
         node: None,
         line: vec![fixture_entry()],
-        accepted: ids(&[1]).first().copied(),
+        queued: ids(&[1]).first().copied(),
         ..live(3, None, &[])
     };
     assert_eq!(held(&mut rig), fixture);
@@ -967,7 +978,7 @@ fn each_commit_is_numbered_one_more_than_the_last() {
     let fixture = Held {
         node: None,
         line: vec![fixture_entry()],
-        accepted: ids(&[1]).first().copied(),
+        queued: ids(&[1]).first().copied(),
         ..live(4, None, &[])
     };
     assert_eq!(held(&mut rig), fixture);
@@ -1121,4 +1132,153 @@ fn a_detach_keeps_the_generation_and_a_reattach_bumps_it() {
     ];
     assert_eq!(rig.decided(), ended);
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
+}
+
+/// The listener reads the focus on control 4, and its ancestors step fails
+/// with `failed`: the walk read no line.
+#[track_caller]
+pub(super) fn reads_no_line(rig: &mut Rig, failed: StepOutcome) -> Did {
+    let steps = vec![StepOutcome::Done(Done::Read(control(4, 1))), failed];
+    rig.answer(Peer::Listener, super::answered(steps))
+}
+
+/// A walk that read no line is resolved by its failure
+/// (`docs/design/live-focus.md`, section 6.4, step 1): the parent read with
+/// nothing found commits the focus with no ancestors, as NVDA's chain goes
+/// on to the desktop; a due passed ends the job with nothing committed; a
+/// broken rule ends it logged.
+#[test]
+fn a_walk_that_read_no_line_commits_by_its_failure() {
+    use verbatim_model::peer::Failure;
+    use verbatim_model::peer::batch::Missing;
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
+    let gone = StepOutcome::NotThere(Missing::Object);
+    assert_eq!(reads_no_line(&mut rig, gone), ["ask 40 Read"]);
+    // Met nothing: the speech is cut, the old watch withdrawn, and the line
+    // is the focus alone.
+    let cut = ["ask 40 Follow", "stop all speech", "cancel 40 Withdrawn"];
+    assert_eq!(finds(&mut rig, 4, 1), cut);
+    let line = held(&mut rig).line;
+    assert_eq!(line.len(), 1);
+    assert_eq!(reacted(&mut rig), [gained(4, true)]);
+    // The approved loss logs nothing; the broken rule is the job's failure.
+    let gave_up: &[&str] = &["gave up focus after waiting: GaveUp(Step(Failed(Defect)))"];
+    for (failure, logged) in [
+        (Failure::PastDue, &[] as &[&str]),
+        (Failure::Defect, gave_up),
+    ] {
+        let mut rig = Rig::listening_with(&[APP]);
+        first(&mut rig);
+        let before = held(&mut rig);
+        assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
+        reads_no_line(&mut rig, StepOutcome::Failed(failure)).nothing();
+        assert_eq!(reacted(&mut rig), []);
+        assert_eq!(held(&mut rig).line, before.line);
+        assert_eq!(rig.decided(), logged);
+    }
+}
+
+/// What the listener's check found of a focus: the element of `kept`
+/// still focused or not, and the keyboard focus `keyboard_focus`.
+fn checked_with(
+    kept: Vec<(u64, Result<bool, NoAnswer>)>,
+    keyboard_focus: Option<Result<bool, NoAnswer>>,
+) -> Checked {
+    Checked {
+        worked: fixtures::worked(0, 0, 0),
+        probe: None,
+        keyboard_focus,
+        kept: kept
+            .into_iter()
+            .map(|(number, kept)| (fixtures::sent(number, 1), kept))
+            .collect(),
+    }
+}
+
+/// The tell's window, with another top-level window in front and active.
+fn behind(mut tell: Tell) -> Tell {
+    use verbatim_model::tell::Relation;
+    if let Ok(Some(facts)) = &mut tell.window {
+        if let Some(front) = facts.foreground.as_mut() {
+            front.window_is = Relation::Outside;
+            front.root_owner_is = Relation::Outside;
+            front.same_root_owner = false;
+        }
+        if let Some(active) = facts.active.as_mut() {
+            active.window_is = Relation::Outside;
+        }
+    }
+    tell
+}
+
+/// The UI Automation arrival chain's checks run in NVDA's order, each tell
+/// refused by the first that refuses it (`UIAHandler/__init__.py` 887 to
+/// 922, then `eventHandler.shouldAcceptEvent`): not native, then the
+/// repeat, then acceptance, then the keyboard focus. Each refusal is logged
+/// on the tell's own trace, makes no entry and leaves the last queued focus
+/// as it was.
+#[test]
+fn the_arrival_chains_checks_run_in_order() {
+    let repeated = || checked_with(vec![(1, Ok(true))], None);
+    let unfocused = || checked_with(Vec::new(), Some(Ok(false)));
+    let foreign = |mut tell: Tell| {
+        tell.window = Ok(Some(fixtures::window_of_class(1, "Edit")));
+        tell
+    };
+    let cases: [(Tell, &str); 3] = [
+        (
+            foreign(focus_tell(1, 1, Some(repeated()))),
+            "refused NotNative",
+        ),
+        (behind(focus_tell(1, 1, Some(repeated()))), "refused Repeat"),
+        (
+            behind(focus_tell(4, 1, Some(unfocused()))),
+            "refused Acceptance(Unrelated)",
+        ),
+    ];
+    for (tell, logged) in cases {
+        let mut rig = Rig::listening_with(&[APP]);
+        first(&mut rig);
+        let before = held(&mut rig);
+        rig.heard(tell).nothing();
+        assert_eq!(held(&mut rig), before, "{logged}");
+        assert_eq!(rig.decided(), [logged]);
+    }
+}
+
+/// A repeat check with no answer drops nothing, as NVDA's `COMError` drops
+/// nothing (`UIAHandler/__init__.py` 902 to 922): the focus is read.
+#[test]
+fn a_repeat_check_with_no_answer_drops_nothing() {
+    use verbatim_model::peer::AppFailure;
+    for kept in [
+        Err(NoAnswer::Gone),
+        Err(NoAnswer::Failed(AppFailure::TimedOut)),
+        Err(NoAnswer::Defect),
+    ] {
+        let mut rig = Rig::listening_with(&[APP]);
+        first(&mut rig);
+        let name = format!("{kept:?}");
+        let tell = focus_tell(1, 1, Some(checked_with(vec![(1, kept)], None)));
+        assert_eq!(rig.heard(tell), ["ask Listener Read Ancestors"], "{name}");
+    }
+}
+
+/// A tell whose window the reader broke its rule reading is logged as the
+/// reader's break on its own trace, and makes no entry, never judged as one
+/// with no window.
+#[test]
+fn a_focus_whose_window_read_broke_the_readers_rule_is_logged() {
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    let before = held(&mut rig);
+    let tell = Tell {
+        window: Err(NoAnswer::Defect),
+        ..focus_tell(4, 1, None)
+    };
+    rig.heard(tell).nothing();
+    assert_eq!(held(&mut rig), before);
+    assert_eq!(rig.decided(), ["dropped ReaderBroke"]);
 }

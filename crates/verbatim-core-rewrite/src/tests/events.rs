@@ -109,7 +109,7 @@ fn a_handler_naming_another_plans_step_gives_up_as_a_defect() {
     }
     let mut rig = rig(&[|cx, on, data| Box::pin(misnames(cx, on, data))]);
     rig.defects = vec![Defect::Plan(PlanFault::no_place(NoPlace::OtherPlan))];
-    rig.tell(EventKind::Show, 1).nothing();
+    rig.tell_pumped(EventKind::Show, 1).nothing();
     let [rules, hooks, _] = top(1);
     let gave_up = Outcome::GaveUp(NoPlace::OtherPlan.into());
     let expected = [rules, hooks, entry(1, "probe::scripted", gave_up)];
@@ -120,7 +120,7 @@ fn a_handler_naming_another_plans_step_gives_up_as_a_defect() {
 #[test]
 fn a_told_event_runs_its_list_from_the_top() {
     let mut rig = rig(&[]);
-    rig.tell(EventKind::Show, 1).nothing();
+    rig.tell_pumped(EventKind::Show, 1).nothing();
     assert_eq!(ran(&mut rig), top(1));
 }
 
@@ -132,7 +132,7 @@ fn a_direct_call_skips_the_programs_entries_and_an_executed_event_runs_them() {
         Ok(Verdict::Pass)
     }
     let mut rig = rig(&[|cx, on, data| Box::pin(both(cx, on, data))]);
-    rig.tell(EventKind::Show, 1).nothing();
+    rig.tell_pumped(EventKind::Show, 1).nothing();
     let [rules, hooks, _] = top(1);
     let [nested_rules, nested_hooks, nested_probe] = top(3);
     let expected = [
@@ -167,7 +167,7 @@ fn a_stop_or_a_failure_inside_an_executed_event_ends_only_that_event_logged_once
     ];
     for (ends, ended) in nested {
         let mut rig = rig(&[|cx, on, data| Box::pin(runs_hide(cx, on, data)), ends]);
-        rig.tell(EventKind::Show, 1).nothing();
+        rig.tell_pumped(EventKind::Show, 1).nothing();
         let [rules, hooks, _] = top(1);
         let [nested_rules, nested_hooks, _] = top(2);
         let label = format!("{ended:?}");
@@ -194,7 +194,7 @@ fn a_failure_inside_a_direct_call_reaches_its_caller_and_ends_the_job() {
         |cx, on, data| Box::pin(calls_hide(cx, on, data)),
         |cx, on, data| Box::pin(fails(cx, on, data)),
     ]);
-    rig.tell(EventKind::Show, 1).nothing();
+    rig.tell_pumped(EventKind::Show, 1).nothing();
     let [rules, hooks, _] = top(1);
     let expected = [
         rules,
@@ -216,7 +216,7 @@ fn an_event_nested_past_the_deepest_is_refused_to_its_caller_and_ends_only_the_i
     let again: EntryScript = |cx, on, data| Box::pin(again(cx, on, data));
     let mut rig = rig(&[again; 5]);
     rig.defects.push(Defect::TooDeep);
-    rig.tell(EventKind::Show, 1).nothing();
+    rig.tell_pumped(EventKind::Show, 1).nothing();
     // Events 2 to 5 nest four deep; event 5's call is refused with the
     // failure, which ends event 5 only, so each outer event's probe passes.
     let mut expected = Vec::new();
@@ -265,7 +265,7 @@ const DROPPED_BY_A_RULE: &[Entry<Show>] = &[
 #[test]
 fn a_rule_that_matches_ends_the_list() {
     let mut rig = rig(&[|cx, on, _| Box::pin(runs_list(cx, on, DROPPED_BY_A_RULE))]);
-    rig.tell(EventKind::Show, 1).nothing();
+    rig.tell_pumped(EventKind::Show, 1).nothing();
     let [rules, hooks, _] = top(1);
     let stopped = Verdict::Stop(Because::Rule(RuleId::new(7)));
     let expected = [
@@ -315,8 +315,8 @@ fn a_hook_that_drops_ends_the_list_with_its_words_and_a_cancelled_one_answers_it
         |cx, on, _| Box::pin(runs_list(cx, on, DROPPED_BY_A_HOOK)),
         |cx, on, _| Box::pin(runs_list(cx, on, DROPPED_BY_A_CANCEL)),
     ]);
-    rig.tell(EventKind::Show, 1).nothing();
-    rig.tell(EventKind::Hide, 1).nothing();
+    rig.tell_pumped(EventKind::Show, 1).nothing();
+    rig.tell_pumped(EventKind::Hide, 1).nothing();
     let dropped = Because::Hook {
         hook: HookId::new(3),
         words: "busy".to_owned(),
@@ -371,7 +371,7 @@ fn a_rewrite_makes_the_diff_again() {
         |cx, on, data| Box::pin(says_gained(cx, on, data)),
     ]);
     assert_eq!(
-        rig.tell(EventKind::Show, 1),
+        rig.tell_pumped(EventKind::Show, 1),
         ["ask Listener Read Ancestors"]
     );
     // The control reports no states; the hook presents it as checked, and a
@@ -401,7 +401,7 @@ pub(super) fn states_now(rig: &mut Rig, watch: RequestNumber, states: &[State]) 
             states.iter().copied().collect(),
         ))),
     }]);
-    rig.followed(super::APP, watch, tell)
+    rig.followed_pumped(super::APP, watch, tell)
 }
 
 #[expect(clippy::unused_async, reason = "a script is a list's handler")]
@@ -456,7 +456,7 @@ fn told_now(
         property,
         value: Ok(Some(value)),
     };
-    rig.followed(super::APP, watch, tell)
+    rig.followed_pumped(super::APP, watch, tell)
 }
 
 /// The application tells, on the focus's watch `watch`, that `property`
@@ -541,7 +541,7 @@ fn a_value_told_as_failed_is_said_as_none() {
             property: PropertyId::Value,
             value,
         };
-        rig.followed(super::APP, watch, tell)
+        rig.followed_pumped(super::APP, watch, tell)
     };
     let on = || Ok(Some(PropertyValue::Text("on".to_owned())));
     let mut did = told(on());
@@ -599,7 +599,7 @@ fn a_hook_that_hands_on_runs_each_event_as_its_call_then_answers_its_then() {
         |_, _, _| Box::pin(async { Ok(Verdict::Pass) }),
     ]);
     assert_eq!(
-        rig.tell(EventKind::Show, 1),
+        rig.tell_pumped(EventKind::Show, 1),
         ["ask Listener Read Ancestors"]
     );
     hears(&mut rig, 1, 1, &[], WalkEnd::Top).nothing();

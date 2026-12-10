@@ -15,6 +15,7 @@ use verbatim_model::peer::Time;
 use verbatim_model::stroke::Modifier;
 
 use super::cx::Cx;
+use super::drain::MayFlush;
 use super::failure::GaveUp;
 use super::focus::{AncestorNode, FocusHandle};
 use super::queue::{Entry, Running};
@@ -273,15 +274,25 @@ pub enum SayAllAtPress {
 }
 
 /// A press bound to a command, as the command's job holds it: the proof that
-/// a job is a command's, which [`Cx::run_pending`] asks for. Only the
-/// machinery makes one, and it is not `Clone`.
+/// a job is a command's, which shows the [`MayFlush`] a drain's flush asks
+/// for. Only the machinery makes one, and it is not `Clone`.
 #[derive(Debug)]
 pub struct Pressed {
     command: &'static Command,
     say_all: SayAllAtPress,
 }
 
+/// The one [`MayFlush`] a command's job shows.
+static MAY_FLUSH: MayFlush = MayFlush::new();
+
 impl Pressed {
+    /// That its job may run what waits in the queue
+    /// ([`Drain::Flush`](super::drain::Drain::Flush)).
+    #[must_use]
+    pub const fn may_flush(&self) -> &'static MayFlush {
+        &MAY_FLUSH
+    }
+
     /// The command it runs.
     #[must_use]
     pub const fn command(&self) -> CommandName {
