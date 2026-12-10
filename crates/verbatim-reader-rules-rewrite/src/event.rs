@@ -24,7 +24,7 @@ use crate::platform::{
     Access, Ancestor, Call, CallError, Condition, Opens, Platform, UnopenedElement, Value, Walk,
     Windows,
 };
-use crate::values::{self, Unread, uia};
+use crate::values::{self, Nearest, Unread, uia};
 
 /// An event, as the callback that heard it posts it. The callback reads
 /// Windows' own state and the event's cache, and decides nothing.
@@ -264,7 +264,7 @@ pub fn uia_heard<P: Platform>(
         .runtime_id(&sender)
         .map_err(NotHeard::NoRuntimeId)?;
     let window = values::own_window(platform, &sender);
-    let nearest = nearest.or(window);
+    let nearest = Nearest::of(nearest, window);
     // A process that cannot be read is none: the event is not heard.
     let process = match platform.cached(&sender, PROCESS_ID, Access::Plain) {
         Ok(Value::I4(pid)) => u32::try_from(pid).ok().map(Pid),
@@ -336,7 +336,7 @@ const fn not_heard(unread: Unread) -> NotHeard {
 /// it gone (`Gone`), a refusal or a defect.
 fn property_changed<P: Platform>(
     platform: &mut P,
-    (sender, nearest): (&P::Element, Option<WindowHandle>),
+    (sender, nearest): (&P::Element, Nearest),
     (property, value): (PropertyId, Value),
 ) -> Result<Payload, NotHeard> {
     let value = match value {

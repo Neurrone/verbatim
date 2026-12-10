@@ -9,7 +9,9 @@ use verbatim_model::property::{Number, PropertyId, PropertyValue, RuntimeId};
 use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
 
-use super::{Object, Source, Unread, WindowSet, cache_for, own_window, read, read_element, uia};
+use super::{
+    Nearest, Object, Source, Unread, WindowSet, cache_for, own_window, read, read_element, uia,
+};
 use crate::platform::{CallError, Value, WindowFacts};
 use crate::scripted::{Named, Scripted};
 
@@ -76,7 +78,7 @@ fn readings(
     script: &mut Scripted,
     set: &[PropertyId],
 ) -> Vec<Result<Option<PropertyValue>, AppFailure>> {
-    let reads = read_element(script, &Named("e"), Some(WINDOW), set).expect("a read");
+    let reads = read_element(script, &Named("e"), Nearest::Known(WINDOW), set).expect("a read");
     reads.0.into_iter().map(|read| read.value).collect()
 }
 
@@ -565,7 +567,7 @@ fn a_call_made_on_what_is_gone_or_refused_fails_the_whole_read() {
             read_element(
                 &mut script,
                 &Named("e"),
-                Some(WINDOW),
+                Nearest::Known(WINDOW),
                 &[PropertyId::Suggestions]
             ),
             Err(unread)
@@ -582,7 +584,7 @@ fn a_runtime_id_is_read_live_and_one_that_failed_is_no_identity() {
         read_element(
             &mut script,
             &Named("e"),
-            Some(WINDOW),
+            Nearest::Known(WINDOW),
             &[PropertyId::RuntimeId],
         )
     };
@@ -605,7 +607,7 @@ fn a_runtime_id_is_read_live_and_one_that_failed_is_no_identity() {
 }
 
 #[test]
-fn the_nearest_windows_class_and_visibility_are_its_facts_and_none_without_it() {
+fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() {
     let mut script = element(&[]);
     script
         .then("window(256)", Some(facts("Edit", true)))
@@ -617,21 +619,28 @@ fn the_nearest_windows_class_and_visibility_are_its_facts_and_none_without_it() 
         ),
         [Ok(Some(shown("Edit"))), Ok(Some(PropertyValue::Flag(true)))]
     );
+    // A nearest window gone is gone, never one with no class.
     let mut script = element(&[]);
-    let reads = read_element(
-        &mut script,
-        &Named("e"),
-        None,
-        &[PropertyId::WindowClass, PropertyId::WindowShown],
-    )
-    .expect("a read");
+    script.then("window(256)", None::<WindowFacts>);
     assert_eq!(
-        reads
-            .0
-            .into_iter()
-            .map(|read| read.value)
-            .collect::<Vec<_>>(),
-        [Ok(None), Ok(None)]
+        read_element(
+            &mut script,
+            &Named("e"),
+            Nearest::Known(WINDOW),
+            &[PropertyId::WindowClass]
+        ),
+        Err(Unread::Gone)
+    );
+    // One the reader did not read is its own defect, never no class.
+    let mut script = element(&[]);
+    assert_eq!(
+        read_element(
+            &mut script,
+            &Named("e"),
+            Nearest::Unread,
+            &[PropertyId::WindowClass, PropertyId::WindowShown],
+        ),
+        Err(Unread::Defect)
     );
 }
 
@@ -945,6 +954,26 @@ fn an_msaa_objects_address_and_window_facts_need_no_field() {
             Ok(Some(shown("Button"))),
         ]
     );
+}
+
+/// A window gone fails a read of its facts, never reading as one with no
+/// class or process.
+#[test]
+fn a_window_gone_fails_a_read_of_its_facts() {
+    for id in [
+        PropertyId::WindowClass,
+        PropertyId::WindowShown,
+        PropertyId::Process,
+    ] {
+        let set = WindowSet::of(&[id]).expect("the window's facts");
+        let mut script = Scripted::new();
+        script.then("window(256)", None::<WindowFacts>);
+        assert_eq!(
+            read::<Scripted>(&mut script, WINDOW, Source::Window(&set)),
+            Err(CallError::Gone),
+            "{id:?}"
+        );
+    }
 }
 
 #[test]

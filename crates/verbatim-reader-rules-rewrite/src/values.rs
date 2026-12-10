@@ -4,14 +4,16 @@
 
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::window::ServingProcess;
-use verbatim_model::peer::{PropertyRead, PropertyReads};
+use verbatim_model::peer::{AppFailure, PropertyRead, PropertyReads};
 use verbatim_model::property::{
     MsaaRead, Number, PropertyId, PropertyValue, RuntimeId, UiaConversion, WindowRead,
 };
 use verbatim_model::request::HeldIds;
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
 
-use crate::platform::{Access, Call, CallError, Field, PlainFacts, Platform, Value};
+use crate::platform::{
+    Access, Call, CallError, Field, PlainFacts, Platform, Value, WindowFacts, Windows,
+};
 use crate::text;
 
 /// UI Automation's numbers for the properties the rules name.
@@ -156,7 +158,7 @@ pub fn read<P: Platform>(
             Object::Uia(element) => Uia {
                 platform,
                 element,
-                nearest: Some(window),
+                nearest: Nearest::Known(window),
             }
             .read(id),
             Object::Msaa(object) => Msaa {
@@ -245,9 +247,9 @@ pub fn read_plain<P: Platform>(
 }
 
 /// The properties `set` of a UI Automation element from its cache, as an
-/// event's callback reads its sender, with its nearest window `nearest`,
-/// `None` when the callback does not know it: a property of the nearest
-/// window then has no value.
+/// event's callback reads its sender, with its nearest window `nearest`:
+/// a property of a nearest window the callback did not read is a defect of
+/// the reader's sets.
 ///
 /// # Errors
 ///
@@ -256,7 +258,7 @@ pub fn read_plain<P: Platform>(
 pub fn read_element<P: Platform>(
     platform: &mut P,
     element: &P::Element,
-    nearest: Option<WindowHandle>,
+    nearest: Nearest,
     set: &[PropertyId],
 ) -> Result<PropertyReads, Unread> {
     answers(set.iter().map(|&id| (id, id)), |id| {
@@ -267,6 +269,27 @@ pub fn read_element<P: Platform>(
         }
         .read(id)
     })
+}
+
+/// An element's nearest window, as the reader that reads it knows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Nearest {
+    /// This window.
+    Known(WindowHandle),
+    /// Not read: the element names no window of its own, and the caller
+    /// was told none.
+    Unread,
+}
+
+impl Nearest {
+    /// The window the caller was told, else the element's own.
+    #[must_use]
+    pub fn of(told: Option<WindowHandle>, own: Option<WindowHandle>) -> Self {
+        match told.or(own) {
+            Some(window) => Self::Known(window),
+            None => Self::Unread,
+        }
+    }
 }
 
 /// Why a set of properties was not read: a property whose read merely
@@ -364,11 +387,29 @@ impl WindowSet {
 struct Uia<'a, P: Platform> {
     platform: &'a mut P,
     element: &'a P::Element,
-    /// Its nearest window, `None` when the reader does not know it.
-    nearest: Option<WindowHandle>,
+    /// Its nearest window, as the reader knows it.
+    nearest: Nearest,
 }
 
 impl<P: Platform> Uia<'_, P> {
+    /// What Windows says of the element's nearest window.
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::Gone`] when it does not exist, and
+    /// [`CallError::Defect`] when the reader asked for a nearest window's
+    /// property on a path that did not read the window.
+    fn nearest_facts(&mut self) -> Call<WindowFacts> {
+        match self.nearest {
+            Nearest::Known(window) => facts(self.platform, window),
+            Nearest::Unread => {
+                tracing::error!(target: DEFECT_TARGET,
+                    "a nearest window's property was asked where the window was not read");
+                Err(CallError::Defect)
+            }
+        }
+    }
+
     /// A property from the element's cache ([`cached`]).
     fn cached(&mut self, property: i32) -> Call<Value> {
         cached(self.platform, self.element, property)
@@ -560,12 +601,10 @@ impl<P: Platform> Uia<'_, P> {
                 }
             }
             UiaConversion::NearestWindowClass => {
-                let facts = self.nearest.and_then(|window| self.platform.window(window));
-                facts.map(|facts| PropertyValue::Text(facts.class))
+                Some(PropertyValue::Text(self.nearest_facts()?.class))
             }
             UiaConversion::NearestWindowShown => {
-                let facts = self.nearest.and_then(|window| self.platform.window(window));
-                facts.map(|facts| PropertyValue::Flag(facts.visible))
+                Some(PropertyValue::Flag(self.nearest_facts()?.visible))
             }
             UiaConversion::ParentAutomationId => {
                 parent_automation_id(self.platform, self.element)?.map(PropertyValue::Text)
@@ -786,6 +825,15 @@ struct Msaa<'a, P: Platform> {
     window: WindowHandle,
 }
 
+/// What Windows says of `window`.
+///
+/// # Errors
+///
+/// [`CallError::Gone`] when it does not exist.
+fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Call<WindowFacts> {
+    platform.window(window).ok_or(CallError::Gone)
+}
+
 /// `fact` of `window`, read from the window alone.
 fn read_window<P: Platform>(
     platform: &mut P,
@@ -794,27 +842,17 @@ fn read_window<P: Platform>(
 ) -> Call<Option<PropertyValue>> {
     Ok(match fact {
         WindowRead::Handle => Some(PropertyValue::Window(window)),
-        WindowRead::Process => {
-            let facts = platform.window(window);
-            // A window gone, or a console whose host cannot be read, has
-            // no process to give.
-            facts.and_then(|facts| match facts.process {
-                ServingProcess::Process(pid) => Some(PropertyValue::Process(pid)),
-                ServingProcess::UnreadConsole => None,
-            })
-        }
-        WindowRead::Class => {
-            let facts = platform.window(window);
-            facts.map(|facts| PropertyValue::Text(facts.class))
-        }
-        WindowRead::Shown => {
-            let facts = platform.window(window);
-            facts.map(|facts| PropertyValue::Flag(facts.visible))
-        }
-        WindowRead::SystemMenu => {
-            let facts = platform.window(window);
-            facts.map(|facts| PropertyValue::Flag(facts.system_menu))
-        }
+        // A window gone fails the read, as its probe's does: it is never
+        // read as one with no class or process.
+        WindowRead::Process => match facts(platform, window)?.process {
+            ServingProcess::Process(pid) => Some(PropertyValue::Process(pid)),
+            ServingProcess::UnreadConsole => {
+                return Err(CallError::Failed(AppFailure::Unreadable));
+            }
+        },
+        WindowRead::Class => Some(PropertyValue::Text(facts(platform, window)?.class)),
+        WindowRead::Shown => Some(PropertyValue::Flag(facts(platform, window)?.visible)),
+        WindowRead::SystemMenu => Some(PropertyValue::Flag(facts(platform, window)?.system_menu)),
         // A window gone has no probe, and fails the read.
         WindowRead::Provider => Some(PropertyValue::Probe(crate::node::probe(platform, window)?)),
     })

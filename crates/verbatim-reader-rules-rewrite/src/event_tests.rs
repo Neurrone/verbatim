@@ -28,7 +28,11 @@ fn notepad_program() -> Program {
 fn a_changed_text_or_number_is_its_value_and_anything_else_none() {
     let mut script = Scripted::new();
     let changed = |script: &mut Scripted, property, value| {
-        property_changed(script, (&Named("e"), None), (property, value))
+        property_changed(
+            script,
+            (&Named("e"), crate::values::Nearest::Unread),
+            (property, value),
+        )
     };
     assert_eq!(
         changed(
