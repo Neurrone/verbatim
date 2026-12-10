@@ -1732,19 +1732,26 @@ It is read when an entered dialog is spoken, as NVDA reads `description` when sp
 
 The first live run of the dialog's walk, on the branch `focus-dialog-text`, said "Open dialog File name: Encoding:" where NVDA says "Open dialog File name:", and the walk took 848 ms and 3612 calls in Notepad's outpost (`dialog_in_notepad`, ask 58 of the run's recording). The fault is a rule of NVDA's children that the walk down does not have. NVDA's `IAccessible._get_children` (`NVDAObjects/IAccessible/__init__.py` 1372 to 1417) takes each object `AccessibleChildren` gives. When an object's identity is a window's own object (object id 0 and child 0), NVDA does not keep that object. It takes the window instead, through `Window.findBestAPIClass(relation="parent")` (1403 to 1414): the window's client object when MSAA reads it, or its element when UI Automation does. So NVDA never walks a child window's title bar, system menu and scroll bars, and a UI Automation child window is read through UI Automation. The walk down reads every object `AccessibleChildren` gives (`execute.rs`, `children`, 1031), so it walks into each child window's own object and everything under it.
 
-The design: the walk down crosses into a child window as the walk up already does. In `children`, an MSAA child that is a window's own object of another window (`Finder::is_window_object`, `node.rs` 949, with its window read by `object_window`) is replaced by what `Finder::in_window` (965) reaches in that window with no object reached first. That is the window's element for a UI Automation window, or its client object for an MSAA window. The window's API is chosen by `Finder::api` (999): by its class, else Core's standing verdict, else a probe. A plain window, which is hung, gives no child, as a hung window gives no read: it is logged, and the walk goes on with the next child. A child in the subject's own window, or one that is not a window's own object, is kept as it is, as NVDA keeps it. The walk up's rule that the desktop ends a walk does not apply going down, since no child is the desktop.
+NVDA then drops every child whose window does not descend from the subject's (1415 to 1417, `isDescendantWindow`). A child window gone between `AccessibleChildren` and the fetch of its client is dropped by that filter: `findBestAPIClass` falls back to a plain `Window` of the dead handle, which descends from nothing. UI Automation children change API the same way, through `correctAPIForRelation` (`NVDAObjects/UIA/__init__.py` 2130 to 2134, on 2222 to 2231): a child element that is another window's root is read in that window's best API.
+
+The design: the walk down crosses into a child window as the walk up and `related` already do.
+- **MSAA children.** In `children` (`execute.rs` 1031), a child whose address (`object_address`, NVDA's `getIAccIdentity`) is object id 0 and child 0 of a window other than the subject's is replaced by what `Finder::in_window` (`node.rs` 965) reaches in that window with no object reached first: its element for a UI Automation window, its client object for an MSAA one. The test is by address alone, as NVDA's (1398 to 1402), with no role read: `Finder::is_window_object` (949) also reads the role, which NVDA's walk up needs for its `WindowRoot` class but its children do not, so the walk down saves that call on every child. A child in the subject's own window, or with no address or another address, is kept as it is.
+- **UI Automation children.** A child element whose own window (`own_window`, `values.rs` 898, a read of the cache) is not the subject's is replaced by what `in_window` reaches from it, as `related` does for a sibling or child (`node.rs` 758 to 770). The walk's cache request carries the native window handle when it crosses, so this read makes no call.
+- **The descendant filter.** Every child, kept or crossed, whose window does not descend from the subject's window (`Finder::descends`, `node.rs` 868) is dropped, as NVDA's filter drops it. A child in the subject's own window descends with no call; another is checked by `GA_PARENT` reads, local calls.
+- **The window's API** is chosen by `Finder::api` (999): by its class, else Core's standing verdict, else a probe. A probe that answers `TimedOut` reads the window through MSAA (`ProviderAnswer::backend`), as NVDA's cancelled check does.
+- **A child window gone as it is crossed** (`CallError::Gone` from the probe, the client fetch or the element fetch) is dropped and logged, and the walk goes on with the next child, as NVDA's fallback and filter drop it. Sequence: the window W of the Encoding box is destroyed between `AccessibleChildren` and its client's fetch. Without this rule the step fails and the dialog is said as "Open dialog"; with it W is dropped and the rest is said, "Open dialog File name:", as NVDA says it.
+- **A hung child window** is plain (`api`), so the step into it reaches no object: it is dropped and logged. NVDA's `Window` of it has no children and is not text, so a hung child yields no dialog text either way.
+- The walk up's rule that the desktop ends a walk does not apply going down, since no child is the desktop.
 
 The protocol gains two fields of existing messages, no new kind (ADR 0003, "A new command adds no kind of request"), so they are Claude's (Claude, 2026-12-11):
-- `Descendants` gains `verdicts: Vec<Verdict>`, as `Ancestors` carries them (`crates/verbatim-model/src/peer/batch.rs` 434). `Prepared::with_verdicts` (`crates/verbatim-model/src/peer/plan.rs` 229 to 260) fills them for every walk, up or down.
+- `Walk` gains `windows: Windows`, one enum `Windows { Raw, Cross { verdicts: Vec<Verdict> } }`. The dialog's walk is `Cross`; the tree dump's, which reads its walk raw as a tree, is `Raw`. `Prepared::with_verdicts` (`crates/verbatim-model/src/peer/plan.rs` 229 to 260) fills the verdicts of a `Cross` walk as it fills an `Ancestors` walk's (`crates/verbatim-model/src/peer/batch.rs` 434), and leaves a `Raw` walk alone, since it has none.
 - `Descended` gains `probes: Vec<Probe>`, as `Ancestry` carries them (686). `Results::probes` (1427) hands them to Core, which writes them as the answer arrives (`machinery/reducer.rs` 2940), as it writes an ancestors walk's.
-
-The tree dump reads its walk raw, as a tree. It sends no verdicts and asks no crossing, so the crossing is a walk's choice: a `cross_windows: bool` beside `descend` in `Walk`, set by the dialog's walk and clear in the dump's.
 
 ##### Facts
 
 | Fact | Owner | Writers | Readers |
 |---|---|---|---|
-| A window's UI Automation verdict, standing half a second | Core (`Verdicts`) | Core, from a probe an answer carries | Core, which sends the standing ones with the ask; the outpost, which judges by the copy sent until its walk ends |
+| A window's UI Automation verdict, standing half a second | Core (`Verdicts`) | Core, from a probe an answer carries | Core, which sends the standing ones with a `Cross` walk; the outpost, which judges by the copy sent until its walk ends |
 | A probe made during the walk | the outpost, until it is sent | the outpost's walk | Core, as the answer arrives |
 | Which object stands for a child window in the dialog's tree | the outpost's walk, for that ask only | `in_window` | the walk, then Core's `getDialogText` port |
 
@@ -1753,7 +1760,8 @@ The tree dump reads its walk raw, as a tree. It sends no verdicts and asks no cr
 | Decision | Facts it depends on | Does the deciding process see them, in order? |
 |---|---|---|
 | A child window's API, in the outpost | the window's hung state and class, read live; Core's verdicts, as sent with the ask | Yes. The class and hung state are live. The verdicts are the ones Core sent when the ask went out, as for the walk up. A verdict that lapses while the ask waits is still judged as sent, the same rule as the walk up's (`Prepared::with_verdicts`), and it can only cost a probe. |
-| Whether a child is a window's own object | the child's address and role, read live | Yes |
+| Whether a child is a window's own object | the child's address, read live | Yes |
+| Whether a child descends from the subject's window | the window parents, read live | Yes |
 
 The walk's answer reaches Core before the commit, which speaks the dialog's text; the probe is written on arrival. So the commit judges no verdict this walk wrote.
 
@@ -1761,8 +1769,8 @@ The walk's answer reaches Core before the commit, which speaks the dialog's text
 
 | New value | Invalid values it can hold | Why the type cannot remove them |
 |---|---|---|
-| `Walk.cross_windows` | `true` with no verdicts sent | `with_verdicts` fills every walk's verdicts as the ask goes out. An empty list is a valid one: no verdict stands. |
-| `Descended.probes` | probes in an answer whose walk did not cross | None: the walk pushes a probe only when it crosses. A test of the dump's walk asserts that its answer has none. |
+| `Walk.windows` | none: a `Raw` walk cannot carry verdicts, and an empty list in `Cross` is valid, no verdict standing | |
+| `Descended.probes` | probes in the answer of a `Raw` walk | The answer is a separate message from its step. The walk pushes a probe only when it crosses, and a test of the dump's walk asserts that its answer has none. |
 
 ##### Order
 
@@ -1779,27 +1787,41 @@ Nothing new. The probe is made, and the window's element or client is fetched, o
 
 | Failure | What it becomes |
 |---|---|
-| A probe refused or timed out | as in the walk up (`Finder::api`): the walk's step fails, and the dialog is said without its text, logged as `NoDialogText` |
-| A child window gone as it is crossed | the walk's step fails, as a node gone during the walk down fails it today (`execute.rs`, `children`), and the dialog is said without its text, logged |
-| A hung child window | no child, logged; the walk goes on |
+| A probe answers `TimedOut` or `Failed` | the window is read through MSAA (`ProviderAnswer::backend`), as NVDA's check answers no provider |
+| A probe refused, or a call refused while crossing | as in the walk up (`Finder::api`): the walk's step fails, and the dialog is said without its text, logged as `NoDialogText` |
+| A child window gone as it is crossed | the child is dropped and logged; the walk goes on, as NVDA's `Window` fallback and descendant filter drop it |
+| A hung child window | no child, logged; the walk goes on. NVDA's plain `Window` of it gives no text either |
+| A child whose window does not descend from the subject's | dropped, as NVDA's filter drops it |
 
 ##### Test tools
 
-The scripted platform can answer a window's own object as a child of any object, including one that no real window gives. The tests script only the shape the Open dialog's recording shows: a dialog client whose children are child windows' own objects. The world platform has no relations recorded and answers `object_children` only from a recording, so it cannot produce a crossing that did not happen.
+The scripted platform (`crates/verbatim-reader-rules-rewrite`'s tests) answers what a test scripts, and its tests script only shapes a recording shows: the Open dialog's client whose children are child windows' own objects, from the recording below. The replay of `dialog_in_notepad`'s recording checks the speech against the real dialog.
+
+The build's first step, before any code: record a `dialog_in_notepad` run on the current main and derive the text from the Open dialog's walk. The run on the branch (ask 58) was not kept: the scenario history keeps the logs only, and its recording was overwritten by later runs. What a capture of the same dialog already shows (the NVDA run `dialog_in_notepad-nvda-1`, its window tree): "File &name:" and "Encoding:" are both static child windows of the dialog's own window, each followed by its control's window, a `ComboBoxEx32` and a `ComboBox`. NVDA's `getDialogText` skips a static text whose name equals the next child's, unless that child is a window, pane, button, graphic, static text or separator (`NVDAObjects/behaviors.py` 156 to 172). The branch's walk gave the next child as a window's own object, role window, so no label was skipped. With the crossing, the next child is the combo box's client, which MSAA names by its label, so "Encoding:" is skipped as its label. "File name:" is said if the `ComboBoxEx32`'s client is not named "File name:" or has one of those roles; and "Files of type:", which neither the branch nor NVDA said, needs the same reading. These three are read from the new recording and written into a rig test of the `getDialogText` port over the recorded tree with the swap applied, which must give "File name:" alone before the build starts; if it does not, the difference is reported, not patched.
 
 Tests:
-- a reader test: a dialog client with three children: a child window's own object of an MSAA window, which becomes its client; one of a UI Automation window, which becomes its element; and a simple child, kept. The test asserts no read of the title bar or the system menu, and a probe in the answer for a window with no class rule or verdict;
-- the dump's walk unchanged: it reads window objects raw and its answer carries no probe;
+- a reader test: a dialog client with four children: a child window's own object of an MSAA window, which becomes its client; one of a UI Automation window, which becomes its element; a simple child, kept; and one whose window is gone as it is crossed, dropped. The test asserts no read of the title bar or the system menu, no role read for the address test, and a probe in the answer for a window with no class rule or verdict;
+- a reader test: a UI Automation child that is another window's root becomes that window's best API, and a child whose window does not descend from the subject's is dropped;
+- the dump's walk unchanged: a `Raw` walk reads window objects raw and its answer carries no probe;
 - a Core rig test that a walk's probe is written as a verdict before the commit;
 - live: `dialog_in_notepad` says "Open dialog File name:", and the walk's nodes, calls and time on the Open dialog and on a message box are reported (section 13.10).
 
 ##### Lifecycle states added and removed, and size
 
-None added: the probe and the verdicts are the walk up's, reused. The change is about 60 lines in the reader (the crossing in `children`, and the two fields), and none in Core beyond `with_verdicts` matching one more step. NVDA's rule is the 15 lines cited above.
+None added: the probe and the verdicts are the walk up's, reused. The change is about 80 lines in the reader (the crossing for both APIs, the filter and the two fields), and none in Core beyond `with_verdicts` matching one more step. NVDA's rule is the 15 lines of `_get_children` cited above and the 5 of the UI Automation correction.
 
 ##### Speech
 
-On Notepad's Open dialog: "Open dialog File name:", NVDA's, where the branch said "Open dialog File name: Encoding:". The walk's cost is expected to fall, since no child window's title bar, menus and scroll bars are walked. The figure is measured, not assumed.
+On Notepad's Open dialog: "Open dialog File name:", NVDA's, where the branch said "Open dialog File name: Encoding:".
+
+##### Cost
+
+The branch's walk took 848 ms and 3,612 calls in Notepad's outpost. The capture's window tree has 52 windows under the dialog, 38 of them visible. The estimate, to be replaced by the measurement:
+- Crossed windows: each visible child window the walk reaches, at most 38. For each, the walk reads its client or element where it read the window's own object, and no longer reads the window object's own children: its system menu, title bar, menu bar, two scroll bars and size grip, the non-client objects of every MSAA window object, each read with the walk's property set.
+- Subtrees dropped: the non-client objects of each crossed window, six for a window with every non-client part, so up to about 230 objects for 38 windows, each read with the walk's property set. How many of the 3,612 calls they took is not in the kept logs, which give the walk's total only; the new recording of the first step gives the count per object, and the estimate is replaced by it.
+- Added per crossed window: an address read in place of the role read, the API choice (a class read, local, or a probe for a window with no class rule or verdict), and one client or element fetch.
+
+The figure is measured on the Open dialog and a message box, not assumed.
 
 The shortcut's spelling replaces the `TODO(port)` in `features/announcement/speech.rs` (214): `getKeyboardShortcutsSpeech`, `_getKeyboardShortcutSpeech`, `_splitShortcut` and `_splitSequentialShortcut` ported as written, each key of one character said as the existing `SegmentContent::Character` (`crates/verbatim-model/src/speech.rs` 168 to 173), which the speech process says by the character table and as itself otherwise, NVDA's `processSpeechSymbol` and character mode together; a longer key is text. No call into the application, and no change to the speech messages. "Alt+n" becomes "Alt+" then the character "n", as NVDA's "Alt+ n". The pending entry "Keyboard shortcuts" closes as NVDA's.
 
@@ -1809,11 +1831,77 @@ Every focus path's walk reads `ControlRead` (`features.rs` 53 to 69) for each an
 
 ### 13.7 Verbatim's menu said as "Verbatim menu" alone
 
-NVDA's `prePopup` raises its frame only when another process is in front, and never shows it (`gui/__init__.py` 186 to 188); a focus on it is then an invisible object of unknown role, which `appModules/nvda.py` 204 to 207 silences. Verbatim's `pre_popup` shows its 1x1 frame and forces it to the front (`crates/verbatim-gui/src/lib.rs` 701 to 706), so its focus is a visible window named "Verbatim", said before the menu's start cancels it: the race of `docs/flaky-tests.md`, "Verbatim's hidden frame said or not as its menu opens".
+NVDA's user hears "NVDA menu" alone when NVDA+N opens NVDA's menu. In two captures at the pin (2026-12-11), each from a File Explorer window, the only speech NVDA queued was "NVDA  menu", 39 and 48 ms after the key. The capture records every sequence `speech.speak` receives, so NVDA queued no speech for its frame at all: its frame's focus is dropped or silenced, not cancelled before it is heard. Verbatim says "Verbatim", cut, then "Verbatim menu" (the two menu scenarios' snapshots, 40 of 40 local runs). Dickson's ruling (2026-12-10), "Verbatim menu" alone, is NVDA's behaviour. A suppression of the frame's name that NVDA does not make is ruled out.
 
-`pre_popup` calls `force_foreground` (`crates/verbatim-gui/src/foreground.rs`) without `show_frame`, and only when the foreground's process is not Verbatim's, as NVDA's. The build's first step, before the scenarios' snapshots change, is a live check on the desktop, kept as an API matrix case: the tray menu and Verbatim+V's menu open with the keyboard; the listener is told the menu's start and its items' focuses; Escape and Exit close it; `post_popup` returns the foreground; and the frame's MSAA read gives the invisible state and the unknown role. Then the silence rule of `features/own_program.rs` applies to the frame's focus, as NVDA's, and `named`, NVDA's app module's rule, already names the menu. The step's speech is "Verbatim menu" alone; the two menu scenarios' snapshots lose "cut Verbatim", and the flaky entry is removed. No menu annotation is made.
+#### Why Verbatim's frame is heard and NVDA's is not
 
-Fallback: if Windows does not give the menu the keyboard from a frame it never showed, `pre_popup` keeps showing it and the race stays, reported with its rate over the menu scenarios' runs for a ruling, not worked around.
+Verbatim, from the recording of a passing `verbatim_menu_exit` run (2026-12-11):
+- `pre_popup` raises the hidden frame unshown when another process holds the foreground (`crates/verbatim-gui/src/lib.rs` 697 to 707; `foreground::raise`). Windows then raises a foreground event and an MSAA focus event on the frame. The GUI thread goes on to `pop_menu` (`wxFrame::PopupMenu`), whose start raises the menu start event.
+- The listener told Core the frame's foreground at 0.0 ms, its MSAA focus at 3.5 ms, and the menu start at 9.1 ms. The menu's focus came later, at 30.7 ms, after the listener's own check of a UI Automation focus.
+- Core's pump is NVDA's: a foreground asks a pump within 10 ms and a focus asks one at once (`machinery/reducer.rs` 1583 to 1600, `PUMP_MAX_DELAY`), and one drain takes every tell heard by then and judges it as `IAccessibleHandler.pumpAll` does (`machinery/drain.rs`, `drain_unsorted`, 181 onwards). So the drain ran at the frame's focus, 3.5 ms in, with the foreground and the focus and without the menu start, which came 5.6 ms later. Its acceptance read (`machinery/focus.rs`, the port of `shouldAllowIAccessibleFocusEvent`, 1036) found the frame's client focused, and the job read it in 2 asks (19 calls, 9.3 ms of reads): an invisible client, which Verbatim presents as a pane named "Verbatim". It was spoken 37 ms after the foreground, and the sound started 2 ms later.
+- The menu start was drained alone after. With no valid focus in its drain, `menu_start` (`drain.rs` 588) put the focus on the menu, whose speech cut "Verbatim" 8 ms after it began.
+- So Verbatim's drain judges the frame's focus before the menu has started, because the GUI thread raises and pops on its own while the reducer drains each tell as it arrives.
+
+NVDA:
+- `prePopup` (`gui/__init__.py` 170 to 188) raises the frame, and `PopupMenu` runs on the same main thread. NVDA's WinEvent hook is out of context, set by that main thread (`IAccessibleHandler/internalWinEventHandler.py`, `initialize`), and Windows delivers an out-of-context hook's events through the hooking thread's message loop. So the raise's events reach `winEventCallback` only once the main thread pumps messages, inside the menu's modal loop, after the menu has started. The core pump also runs on that thread (`core.py` 1016 to 1031). The frame's foreground and focus and the menu's start are then in one `IAccessibleHandler.pumpAll` (1019 to 1094), and the frame is judged after the menu is up, whatever the timing. Check 1 below confirms this order from NVDA's log.
+- In that pump the foreground and focus events are tried newest first when the menu start is met (1061 to 1075). The focus goes through `processFocusWinEvent` (692) and `processFocusNVDAEvent` (762 to 783), which drops it unless the object or an ancestor has the focused state (`shouldAllowIAccessibleFocusEvent`, `NVDAObjects/IAccessible/__init__.py` 874 to 892), read then. Had the frame's focus been queued, its `gainFocus` would have run in the same `queueHandler.pumpAll` and its speech would be in the capture. If no focus is valid, the menu start fakes the focus (1093 onwards), which reads the object with the focus, the menu: "NVDA menu".
+- NVDA's app module also silences a focus on an invisible object of unknown role (`appModules/nvda.py` 204 to 207). NVDA's role for an MSAA client is a pane, as Verbatim's is (`IAccessibleHandler/__init__.py` 77, `NVDAObjects/IAccessible/__init__.py` 1060 to 1071), unless its role read fails, which gives unknown.
+
+Which of three causes NVDA's silence is the first live check, since each needs a different port:
+- **Refused:** once the menu is up, the frame's client has no focused state, so the focus is dropped by NVDA's acceptance rule.
+- **Silenced:** NVDA reads its own frame in process as an invisible object of unknown role.
+- **Never queued:** the foreground or focus is dropped earlier, for example by `processForegroundWinEvent` (816 to 866) or the duplicate test.
+
+#### The live checks the build makes first
+
+Each is made before any code changes. Each is kept as an API matrix case where it reads Verbatim's own windows, and its result is written here.
+1. NVDA with debug logging and the MSAA debug category, NVDA+N from a File Explorer window, at most 5 runs. Read from its log the win events of one pump in order, whether `processFocusWinEvent` dropped the frame's focus and why, and the `gainFocus` events executed with each object's role and states. This decides between the three causes.
+2. Verbatim's frame, raised by `pre_popup` with the menu open: its client's MSAA role and states read through the outpost as Core reads them, once the menu start has been raised. This gives what a read made after the menu start finds.
+3. Whether Windows gives the menu the keyboard, and the menu start and the items' focuses, when the frame is raised but never shown. This is already true in the 20 passing runs above.
+
+#### Options
+
+- **No focus reaches the frame.** `TrackPopupMenu` needs its owner window in the foreground, or the menu neither takes the keyboard nor closes when the user clicks away (Microsoft's documentation of `TrackPopupMenu`, the remarks on a notification icon's menu). Taking the foreground raises a foreground event, and a focus event when the window takes the focus. A frame that handles `WM_ACTIVATE` without taking the focus raises no focus event but still a foreground one, which NVDA's `processForegroundWinEvent` would queue. The old GUI showed the frame and forced it forward (before commit 50e91d455), which made the frame's focus a visible window's. This option changes what Windows sends, where NVDA receives both events and drops them. It does not match NVDA and is not taken.
+- **The frame's focus judged in one turn with the menu's start, after the menu is up.** This is NVDA's ordering, and it is what makes NVDA's acceptance read come after the menu is up. Verbatim's reducer and its GUI thread are two threads of Core's process. The faithful order is that the GUI's popup is one step whose tells Core judges after the popup's menu has started. Since Core's drain is already NVDA's pump, the faithful order needs only that Core does not pump while its own popup opens, as NVDA's main thread does not. The design for the refused cause:
+  - The GUI thread posts the reducer one input, `Input::Popup(Popup::Opening)`, before `pre_popup` raises the frame, and `Popup::Ended` after `pop_menu` returns, whether or not the menu was shown. The reducer has no input from the GUI thread today, so this is a new hand-off between two threads of Core's process, on the existing channel the shell hands the reducer its inputs by; it is not a message of Core's protocol.
+  - While the popup opens, Core's pump request (`machinery/pump.rs`, `By`, 47 to 59; merged in `machinery/queue.rs` 863 to 881) holds: tells are heard and queued as today, and no drain runs. The hold ends at the first of a menu start or popup start heard from Core's own program, `Popup::Ended`, or its deadline. Then the pump runs at once, and one drain takes the frame's foreground and focus with the menu start, as NVDA's one `pumpAll` does. The frame's focus is then read after the menu is up and refused by the ported acceptance rule if its focused state is gone, as in NVDA, and `menu_start` puts the focus on the menu: "Verbatim menu".
+  - The hold is one new variant of that request, `By::Held { until: Due }`, owned by the reducer: a pump is due when the hold ends. A request made while it holds, immediate or delayed, merges into it and is answered at its end, so no ask is lost; a drain that then finds nothing unsorted does nothing, as today. Tells of other programs wait with it, as NVDA's whole core waits for its menu.
+- **Silenced cause:** port the read that gives NVDA's role. If NVDA's in-process read gives unknown and Verbatim's out-of-process read gives a pane, the check names the call that differs, and Verbatim reads its own frame as NVDA does, with no hold.
+- **Never-queued cause:** port the drop where check 1 finds it, with no hold.
+
+The option taken is the one whose cause check 1 finds. The hold is built only for the refused cause, where it is the only order that matches NVDA's. It adds one state, a variant of the pump's existing one; the other two add none. The GUI's new input to the reducer is a hand-off between threads, listed for Dickson's ruling on which thread does what if the review thinks it one.
+
+#### Tables for the hold (refused cause only)
+
+| Fact | Owner | Writers | Readers |
+|---|---|---|---|
+| A popup is opening | the reducer, as the pump's `By::Held` state | the GUI thread, only through its two posted inputs; the menu start's tell; the deadline | the pump |
+| The frame's focused state | the application, Core's own GUI | Windows | the focus job's live read, after the hold ends |
+
+| Decision outside Core's running job | Facts | Seen in order? |
+|---|---|---|
+| None | | The GUI thread posts what it does and decides nothing about events. Ending the hold on a menu start is decided by the reducer, which sees the tells in the order the listener sent them. |
+
+- **States:** `By::Held` carries its due time, so a hold with no end cannot be written. A second `Opening` while holding is a defect of the GUI, which opens one popup at a time (its lifecycle's `request_menu`): it is logged, and the hold keeps the first. An `Ended` with no hold is the menu start having ended it first, and does nothing.
+- **Order:** the frame's tells are drained with the menu start, or after `Ended` or the deadline, kept by the pump's one state value. A menu start that arrives before the frame's focus would end the hold early and leave today's order; the recording shows the focus first (3.5 ms against 9.1 ms), and the 20 runs of check 3 count the order.
+- **Threads:** the GUI thread posts. The reducer alone reads and writes the hold. No lock and no shared flag.
+- **Lifetimes:** the hold lives from `Opening` to the first end. The deadline is the reducer's timer, dropped when the hold ends.
+- **Failures:** the menu fails to pop (`pop_menu` returns false): `Ended` ends the hold. The GUI thread hangs inside the raise: the deadline ends the hold. The deadline is 100 ms, past the 9 ms the recording shows between the foreground and the menu start; the menu scenarios' 20 runs measure it. A held tell's reader ends, as any queued tell's does today.
+- **Test tools:** Core's rig posts the inputs in any order, including a menu start before `Opening`. The live order, from the recording, is `Opening`, foreground, focus, menu start, `Ended`. The rig's tests use it, the replay of the menu scenarios' recordings checks the speech, and the deadline's test is the one order the rig makes that a recording does not show, kept for the hung GUI thread.
+
+#### Speech per sequence
+
+| Sequence | NVDA | Verbatim today | After |
+|---|---|---|---|
+| Verbatim+V or the tray, another program in front | "NVDA menu" | "Verbatim" cut, "Verbatim menu" | "Verbatim menu" |
+| Verbatim's own window already in front | "NVDA menu" (its frame is not raised, `gui/__init__.py` 186 to 188) | "Verbatim menu" | unchanged |
+| The menu fails to pop | nothing | "Verbatim" | nothing, or the frame as today if the deadline passes first; the GUI logs the failure |
+
+#### Cost
+
+For the refused cause, the hold delays every tell by the time to the menu start, 9 ms in the recording, and adds one wake-up of the reducer for each of the GUI's two inputs, and no ask or call; the frame's 2 asks and 19 calls go, since its focus is refused. "Verbatim menu" is spoken from the menu's focus as today; its latency does not change, since the frame's job no longer runs ahead of it. The two other causes add nothing on the speech path.
+
+Both menu scenarios' snapshots lose "cut Verbatim". The parity entry "The hidden frame as the menu opens" (`docs/parity/system.md`) closes as NVDA's.
 
 The hidden-frame marker (`crates/verbatim-gui/src/hidden_frame.rs`, `HIDDEN_FRAME_WINDOW_PROP`) has no reader in the rewrite: a grep finds its readers only in the old app's crates (`verbatim-core`, `verbatim-outpost`, `verbatim-listener`) and in `verbatim-win32`'s `window_is_hidden_frame`, `window_belongs_to_hidden_frame` and `window_facts`, which neither the rewrite's readers nor Core's shell call. The GUI is shared with the old app, which suppresses its frame by the marker and still runs every scenario not declared `reader rewrite`. So the marker, its constant and the old readers' checks are removed with the old app at its deletion (Claude, 2026-12-10); this build has no rewrite code of them to remove.
 
@@ -1840,7 +1928,7 @@ From the rewrite's verification strategy: Core's rig for logic, the reader rules
 - Section 13.4, scripted platform: a list view item's index and total; a tree item's level, index and total, and an old tree view whose child id is its item; none elsewhere. API matrix: `LVM_GETITEMCOUNT` and the tree view messages against real windows. Rig: "N of M" and "level 2" said, the level first only when it changed.
 - Section 13.5, rig: `getDialogText`'s rules each at its boundary (an invisible child, a container descended, a focused descendant under a refused descent, the grouping and graphic rules, the label for the next object, a read-only multi-line edit left out), over trees built from a capture of the Open dialog and one of a message box made with `verbatim-event-record`; a dialog with its own description keeps it; the shortcut's split for "Alt+n", "Control+Shift+F1", a sequential shortcut and two shortcuts. Scripted platform: `descend` walks only matching nodes' children. Live: `dialog_in_notepad`'s Control+O step against NVDA's reference.
 - Section 13.6, rig: an entered list says its shortcut and an entered group does not; the walk's set holds no value; each mapped reader of a line entry still gets its field. Shown failing with the shortcut read for every ancestor.
-- Section 13.7: the API matrix case first; then the two menu scenarios live, each 20 times locally, with "Verbatim menu" alone in every run; rig: the frame's focus, invisible with the unknown role, silent.
+- Section 13.7: the live checks first; then the two menu scenarios live, each 20 times locally, with "Verbatim menu" alone in every run; rig: the hold's ends in the live order and its deadline, for the refused cause.
 - Section 13.8, unit: the rewrite's bound and the old app's chosen by `Reader`, and the processes dumped for each. Shown failing with the guardian dumped.
 - Section 13.9: the startup tests above, each shown failing with its spoken line changed.
 - Section 13.10: the measurements, no test.
@@ -1867,7 +1955,7 @@ Each Claude's (2026-12-10), for Dickson to reverse:
 - Every object NVDA queues as `gainFocus` after building it, not only a foreground, reads its line at its job's turn, so one function reads and commits a node (section 13.2).
 - A reader ended between a drawn focus's drain and its turn says nothing, logged, and nothing restores the focus until a focus that is not a repeat: a difference from NVDA, recorded as pending in the parity ledger with both speeches (section 13.2, "A reader that ends before the job's turn").
 - `Walk` gains `descend`, a field of an existing request (section 13.5).
-- `Walk` gains `cross_windows`, `Descendants` gains `verdicts`, and `Descended` gains `probes`, fields of existing messages, so that the walk down crosses into a child window by its API, as NVDA's children do (section 13.5) (Claude, 2026-12-11).
+- `Walk` gains `windows`, one enum `Windows { Raw, Cross { verdicts } }`, and `Descended` gains `probes`, fields of existing messages, so that the walk down crosses into a child window by its API, as NVDA's children do (section 13.5) (Claude, 2026-12-11).
 - The window's style word replaces `system_menu` in the reader's `WindowFacts` (section 13.3).
 - An entered list's shortcut is read in the walk's own ask by a role-dependent property, `ListShortcut` (section 13.6).
 - The hidden-frame marker goes with the old app, not in this build (section 13.7).
