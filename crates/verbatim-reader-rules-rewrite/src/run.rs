@@ -15,7 +15,7 @@ use crate::node::AnswerPrograms;
 use crate::platform::UnopenedElement;
 
 /// What a later step may name of a step.
-#[derive(Clone, Debug, Default)]
+#[derive(serde::Serialize, Clone, Debug, Default)]
 pub(crate) struct Found {
     pub(crate) nodes: Vec<Id>,
     pub(crate) points: Vec<(PointOf, Id)>,
@@ -27,7 +27,7 @@ pub(crate) struct Found {
 /// read it when it opened the follow. A follow hears only its element's own
 /// events (`TreeScope_Element`), so its callbacks judge each by this window
 /// and make no call into the application to find it.
-#[derive(Debug)]
+#[derive(serde::Serialize, Debug)]
 pub struct FollowedElement<E> {
     /// The element.
     pub element: UnopenedElement<E>,
@@ -36,7 +36,7 @@ pub struct FollowedElement<E> {
 }
 
 /// What a follow found to register on.
-#[derive(Debug)]
+#[derive(serde::Serialize, Debug)]
 pub struct Opened<E> {
     /// The elements to register on, none for one whose events another
     /// reader hears.
@@ -46,7 +46,7 @@ pub struct Opened<E> {
 }
 
 /// A batch with what it has answered so far.
-#[derive(Debug)]
+#[derive(serde::Serialize, Debug)]
 pub struct Run {
     /// Its request.
     pub number: RequestNumber,
@@ -69,7 +69,7 @@ pub struct Run {
 }
 
 /// Whether a run reads the owners of the windows its outcomes name.
-#[derive(Debug)]
+#[derive(serde::Serialize, Debug)]
 pub(crate) enum Owners {
     /// It does, into these.
     Read(Programs),

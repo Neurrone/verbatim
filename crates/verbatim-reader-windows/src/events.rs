@@ -48,7 +48,7 @@ use crate::platform::{CallsOnly, Element, UIA, WinPlatform, failure};
 /// What an outpost's callback hands its root: an event of an element it
 /// follows under request `number`, with the facts of its nearest window.
 /// The listener's callbacks hand the event alone.
-#[derive(Debug)]
+#[derive(serde::Serialize, Debug)]
 pub struct FollowHeard {
     /// The follow's request.
     pub number: RequestNumber,

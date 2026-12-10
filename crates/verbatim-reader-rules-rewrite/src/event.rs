@@ -28,7 +28,7 @@ use crate::values::{self, Nearest, Unread, uia};
 
 /// An event, as the callback that heard it posts it. The callback reads
 /// Windows' own state and the event's cache, and decides nothing.
-#[derive(Debug)]
+#[derive(serde::Serialize, Debug)]
 pub struct Heard<E> {
     /// What it says.
     pub about: About,
@@ -37,7 +37,7 @@ pub struct Heard<E> {
 }
 
 /// What an event says beside its object.
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, Clone, Debug)]
 pub struct About {
     /// What happened.
     pub kind: EventKind,
@@ -112,7 +112,7 @@ impl About {
 }
 
 /// The object an event names.
-#[derive(Debug)]
+#[derive(serde::Serialize, Debug)]
 pub enum Object<E> {
     /// A UI Automation element.
     Uia {
@@ -126,7 +126,7 @@ pub enum Object<E> {
 }
 
 /// An MSAA object an event names, with what Windows says as it arrives.
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, Clone, Debug)]
 pub struct Msaa {
     /// Its ids.
     pub ids: MsaaIds,
@@ -137,7 +137,7 @@ pub struct Msaa {
 }
 
 /// What Windows says is in front, each `None` where Windows names none.
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, Clone, Debug)]
 pub struct Front {
     /// The foreground window, with its facts; `None` when Windows names
     /// none, or it has gone by the time its facts are read.
@@ -147,7 +147,7 @@ pub struct Front {
 }
 
 /// The foreground window, with the facts a window is judged against.
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, Clone, Debug)]
 pub struct Foreground {
     /// The window.
     pub handle: WindowHandle,
@@ -422,7 +422,7 @@ fn stamped<P: Platform>(
 }
 
 /// The calls to make as an event is delivered.
-#[derive(Debug)]
+#[derive(serde::Serialize, Debug)]
 pub struct EventCheck<E> {
     /// The event.
     pub about: About,
@@ -435,7 +435,7 @@ pub struct EventCheck<E> {
 }
 
 /// What the calls found.
-#[derive(Debug)]
+#[derive(serde::Serialize, Debug)]
 pub struct CheckedEvent<E> {
     /// The event, with the properties found beside those that came with it.
     pub about: About,
@@ -457,7 +457,7 @@ pub struct CheckedEvent<E> {
 
 /// A checked event's element, with the nearest window the same check found
 /// it in, in which its root can keep it.
-#[derive(Debug)]
+#[derive(serde::Serialize, Debug)]
 pub enum CheckedElement<E> {
     /// Found in its nearest window.
     Placed(Lent<E>),

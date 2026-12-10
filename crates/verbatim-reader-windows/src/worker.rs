@@ -14,6 +14,7 @@ use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
+use verbatim_recording::recorder::Stamped;
 use verbatim_win32::calls::{self, Charge};
 use verbatim_win32::threads::{MayBlock, Mta};
 
@@ -61,8 +62,9 @@ pub enum Done<R: Served> {
     Unstarted(String),
 }
 
-/// What the root sends a worker.
-#[derive(Debug)]
+/// What the root sends a worker, stamped by the root's `send` line.
+#[derive(Debug, serde::Serialize)]
+#[serde(bound = "")]
 pub enum ToWorker<R: Served> {
     /// A job, with the elements lent for it.
     Job(Job<Element, R>, Names<Element>),
@@ -82,7 +84,7 @@ pub fn spawn<R: Served, M: Programs + Send + 'static>(
     id: WorkerId,
     programs: M,
     leased: Leased,
-    jobs: Receiver<ToWorker<R>>,
+    jobs: Receiver<Stamped<ToWorker<R>>>,
     done: impl Fn(WorkerId, Done<R>) + Send + 'static,
 ) -> std::io::Result<JoinHandle<()>> {
     let name = format!("verbatim-worker-{}", id.get());
@@ -98,7 +100,7 @@ fn run<R: Served, M: Programs>(
     id: WorkerId,
     programs: M,
     leased: Leased,
-    jobs: &Receiver<ToWorker<R>>,
+    jobs: &Receiver<Stamped<ToWorker<R>>>,
     done: &impl Fn(WorkerId, Done<R>),
     may_block: &MayBlock,
 ) {
@@ -113,7 +115,7 @@ fn run<R: Served, M: Programs>(
     calls::install(Arc::new(leased));
     let mut worker = Worker::new(id, platform, may_block.clone());
     while let Ok(message) = jobs.recv() {
-        match message {
+        match verbatim_recording::recorder::get().take(message) {
             ToWorker::Job(job, names) => {
                 let began = Time(clock::now_us());
                 let outcome = worker.run(job, names);

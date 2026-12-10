@@ -26,6 +26,9 @@ pub struct Memory {
     bytes: Arc<Mutex<Vec<u8>>>,
 }
 
+/// The buffer a memory recorder appends to.
+type Bytes = Arc<Mutex<Vec<u8>>>;
+
 /// The sink: every line appended to one buffer.
 struct Buffer(Arc<Mutex<Vec<u8>>>);
 
@@ -70,8 +73,10 @@ impl Memory {
     /// The recorder could not start, or the process has one installed.
     pub fn install(id: LogId) -> Result<Self, String> {
         let (recorder, bytes) = Self::recorder(id)?;
-        crate::recorder::install(recorder)
-            .map_err(|_| "the process has a recorder installed".to_owned())?;
+        crate::recorder::install(recorder).map_err(|refused| {
+            drop(refused);
+            "the process has a recorder installed".to_owned()
+        })?;
         Ok(Self {
             recorder: crate::recorder::get(),
             id,
@@ -80,7 +85,7 @@ impl Memory {
     }
 
     /// The recorder and the buffer it appends to.
-    fn recorder(id: LogId) -> Result<(Recorder, Arc<Mutex<Vec<u8>>>), String> {
+    fn recorder(id: LogId) -> Result<(Recorder, Bytes), String> {
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let clock = AtomicU64::new(1);
         let header = Header {

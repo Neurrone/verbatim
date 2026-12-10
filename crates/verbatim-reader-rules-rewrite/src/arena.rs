@@ -29,7 +29,7 @@ use crate::values::Object;
 ///     Lent { element, window }
 /// }
 /// ```
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, Clone, Debug)]
 pub struct Lent<E> {
     /// The element.
     pub(crate) element: UnopenedElement<E>,

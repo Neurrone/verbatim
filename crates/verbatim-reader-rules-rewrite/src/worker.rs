@@ -14,7 +14,7 @@ use crate::role::Role;
 use crate::run::{Opened, Run};
 
 /// A job of a reader whose role is `M`.
-#[derive(Debug)]
+#[derive(serde::Serialize, Debug)]
 pub enum Job<E: Debug, M: Role<E>> {
     /// Run a batch's next steps.
     Steps(Run),
@@ -25,7 +25,7 @@ pub enum Job<E: Debug, M: Role<E>> {
 }
 
 /// The jobs only an outpost gives.
-#[derive(Debug)]
+#[derive(serde::Serialize, Debug)]
 pub enum OutpostJob {
     /// Find what a follow registers on, which the registration thread
     /// registers ([`crate::registration`]).
@@ -34,7 +34,7 @@ pub enum OutpostJob {
 
 /// A follow to open: what it follows, and the ids it names, which the root
 /// lends the worker.
-#[derive(Debug)]
+#[derive(serde::Serialize, Debug)]
 pub struct Opening {
     /// Its request.
     pub number: RequestNumber,
@@ -65,7 +65,7 @@ impl Opening {
 }
 
 /// What a job of a reader whose role is `M` gave.
-#[derive(Debug)]
+#[derive(serde::Serialize, Debug)]
 pub enum Outcome<E: Debug, M: Role<E>> {
     /// A batch, some steps further on.
     Ran(Run),
@@ -105,7 +105,7 @@ impl<E: Debug, M: Role<E>> Outcome<E, M> {
 
 /// What a follow found to register on, or how it ended: an outpost's
 /// opening's outcome.
-#[derive(Debug)]
+#[derive(serde::Serialize, Debug)]
 pub struct OpenedFollow<E> {
     /// The follow's request.
     pub number: RequestNumber,

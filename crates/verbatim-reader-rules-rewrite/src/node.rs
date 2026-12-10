@@ -358,7 +358,7 @@ pub(crate) fn top<P: Windows>(
 /// ended is kept as `None` for the rest of the answer.
 // TODO(port): when change 2's `Assign` lands, an outpost's starts with its
 // assigned run, so that its own process is never read.
-#[derive(Debug, Default)]
+#[derive(serde::Serialize, Debug, Default)]
 pub struct AnswerPrograms(BTreeMap<Pid, Option<Program>>);
 
 impl AnswerPrograms {

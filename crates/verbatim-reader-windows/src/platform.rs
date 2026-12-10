@@ -170,6 +170,26 @@ impl Range {
     }
 }
 
+/// An element, a range or an MSAA object is written in a hand-off's
+/// content as its recording id (`docs/design/recording.md`, section 3.3).
+impl serde::Serialize for Element {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.1.raw().serialize(serializer)
+    }
+}
+
+impl serde::Serialize for Range {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.id.raw().serialize(serializer)
+    }
+}
+
+impl serde::Serialize for Object {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.id.raw().serialize(serializer)
+    }
+}
+
 /// One reference's recording id: minted by the thread that received the
 /// reference, and written as a `release` line when the reference's wrapper
 /// drops, on whatever thread, after the reference is released. A clone is

@@ -16,7 +16,7 @@ use verbatim_model::peer::Program;
 
 /// Why a call has no answer, inside a reader: never sent as it is
 /// ([`CallError::sendable`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CallError {
     /// What it was made on is no longer there.
     Gone,
@@ -506,11 +506,13 @@ pub trait Opens<E> {}
 /// may be one that must not block: it is a defect, which the drop hands to
 /// its platform's [`Platform::stray`], which reports it and releases the
 /// element on a thread that may block.
+#[derive(serde::Serialize)]
 pub struct UnopenedElement<E> {
     /// The element, until it is opened or strays: only [`UnopenedElement::open`]
     /// and the drop take it, and each ends the wrapper.
     element: Option<E>,
     /// Where it goes when dropped on its way: its platform's.
+    #[serde(skip)]
     stray: fn(E),
 }
 

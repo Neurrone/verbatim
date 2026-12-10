@@ -46,7 +46,7 @@ fn ran(held: bool) -> (Outcome<crate::platform::Element, FromListener>, Worked) 
     let thread = spawn(WorkerId::mint(7), CallsOnly, leased, jobs, send).expect("a thread");
     let lease = held.then_some(lease);
     let before = clock::now_us();
-    to.send(ToWorker::Job(reads(), Names::new()))
+    to.send(verbatim_recording::recorder::get().send(ToWorker::Job(reads(), Names::new())))
         .expect("the worker waits");
     let (id, done) = answered.recv().expect("an answer");
     let after = clock::now_us();
@@ -57,7 +57,7 @@ fn ran(held: bool) -> (Outcome<crate::platform::Element, FromListener>, Worked) 
     // The job is timed on the run's clock, inside the test's own reads.
     assert!(worked.began().0 >= before, "{worked:?} before {before}");
     assert!(worked.ended().0 <= after, "{worked:?} after {after}");
-    to.send(ToWorker::End(Outcome::Done))
+    to.send(verbatim_recording::recorder::get().send(ToWorker::End(Outcome::Done)))
         .expect("the worker waits");
     thread.join().expect("the worker ends");
     drop(lease);

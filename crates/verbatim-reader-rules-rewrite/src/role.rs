@@ -67,7 +67,7 @@ pub enum ListenerAsks {
 }
 
 /// What the listener's process answers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListenerAnswer {
     /// Whether the desktop's registration was made: its one answer.
     Registered(Call<()>),
@@ -91,7 +91,7 @@ pub enum OutpostAsks<E> {
 /// What an outpost's process answers: whether a follow's registration was
 /// made, its one answer. Even one that failed may have registered some of
 /// its elements, so its follow still owes its removal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FollowRegistered {
     /// The follow's request.
     pub number: RequestNumber,

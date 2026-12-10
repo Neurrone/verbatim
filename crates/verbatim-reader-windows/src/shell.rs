@@ -28,7 +28,9 @@ use verbatim_model::peer::end::ReaderEnd;
 use verbatim_model::peer::{FromListener, FromOutpost};
 use verbatim_model::peer::{ProcessRun, Time, Worked};
 use verbatim_process::child::end_without_detach;
-use verbatim_process::link::{Inbox, PipeWriter, RootPort, Undecoded, Unsent, Woke, encode};
+use verbatim_process::link::{
+    Inbox, PipeWriter, RootPort, Undecoded, Unposted, Unsent, Woke, encode,
+};
 use verbatim_process::log;
 use verbatim_process::overlapped::Completion;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
@@ -49,6 +51,7 @@ use verbatim_process::recording::args::ChildRecording;
 use verbatim_process::recording::start::{Build, Starting};
 use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
 use verbatim_recording::line::{Apartment, Json};
+use verbatim_recording::recorder::Stamped;
 
 /// What a root takes besides Core's messages ([`Root::message`]).
 #[derive(Debug)]
@@ -68,10 +71,18 @@ pub enum ShellInput<S: Served> {
 /// its callbacks hand the root, and how the process makes what only that
 /// reader asks ([`Role::Asks`]).
 pub trait Served:
-    Role<Element, Job: Send, Done: Send, Asks: Send, Answer: Send> + serde::Serialize + Sized + 'static
+    Role<
+        Element,
+        Job: Send + serde::Serialize,
+        Done: Send + serde::Serialize,
+        Asks: Send,
+        Answer: Send + serde::Serialize,
+    > + serde::Serialize
+    + Sized
+    + 'static
 {
     /// What a callback hands the root.
-    type Heard: std::fmt::Debug + Send + 'static;
+    type Heard: std::fmt::Debug + Send + serde::Serialize + 'static;
 
     /// What the process waits on for it, dropped at the reader's end.
     type Waits: Default;
@@ -89,7 +100,7 @@ pub trait Served:
 /// the main thread's inbox, and the reader's own waits.
 pub struct Process<S: Served> {
     hearing: Hearing<S::Heard>,
-    inbox: Inbox<Item<S>>,
+    inbox: Posts<S>,
     waits: S::Waits,
 }
 
@@ -260,8 +271,10 @@ impl From<Undecoded> for Stop {
     }
 }
 
-/// What other threads send the main thread.
-#[derive(Debug)]
+/// What other threads send the main thread, each stamped by the `send`
+/// line its sender writes ([`Posts`]).
+#[derive(Debug, serde::Serialize)]
+#[serde(bound = "")]
 enum Item<S: Served> {
     Completed(WorkerId, Outcome<Element, S>, Worked),
     /// A worker that could not start, with why.
@@ -271,6 +284,51 @@ enum Item<S: Served> {
     /// or by the main thread itself for one that had exited.
     Answered(S::Answer),
     Delivered(S::Heard),
+}
+
+/// The main thread's inbox: each item is written in a `send` line by the
+/// thread that sends it, and stamped by that line, which the main thread's
+/// `take` names (`docs/design/recording.md`, section 3.3).
+struct Posts<S: Served>(Inbox<Stamped<Item<S>>>);
+
+impl<S: Served> Clone for Posts<S> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<S: Served> std::fmt::Debug for Posts<S> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl<S: Served> Posts<S> {
+    /// Sends `item`, stamped.
+    fn send(&self, item: Item<S>) -> Result<(), Box<Unposted<Stamped<Item<S>>>>> {
+        self.0
+            .send(verbatim_recording::recorder::get().send(item))
+            .map_err(Box::new)
+    }
+}
+
+/// A worker's channel: each job and end is written in a `send` line by
+/// the main thread and stamped by it, which the worker's `take` names.
+struct Jobs<S: Served>(Sender<Stamped<ToWorker<S>>>);
+
+impl<S: Served> std::fmt::Debug for Jobs<S> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl<S: Served> Jobs<S> {
+    /// Sends `message`, stamped.
+    fn send(&self, message: ToWorker<S>) -> Result<(), Box<mpsc::SendError<Stamped<ToWorker<S>>>>> {
+        self.0
+            .send(verbatim_recording::recorder::get().send(message))
+            .map_err(Box::new)
+    }
 }
 
 /// Why the reader ends.
@@ -294,7 +352,7 @@ enum Ending {
 
 /// A live worker, as the main thread reaches it.
 struct Live<S: Served> {
-    jobs: Sender<ToWorker<S>>,
+    jobs: Jobs<S>,
     lease: Leased,
     join: JoinHandle<()>,
 }
@@ -449,7 +507,7 @@ fn start<S: Served, M: Programs + Send + 'static, F: Fn() -> M>(
 
 /// The main thread's resources.
 struct Shell<S: Served, M, F> {
-    port: RootPort<Item<S>>,
+    port: RootPort<Stamped<Item<S>>>,
     process: Process<S>,
     reader: PortReader,
     writer: PipeWriter,
@@ -477,7 +535,7 @@ struct PipePlaces {
 /// the reader came to its end, kept unreleased until the process ends:
 /// they hold elements, which the main thread does not release.
 struct Left<S: Served> {
-    items: Vec<Item<S>>,
+    items: Vec<Stamped<Item<S>>>,
     effects: Vec<Effect<Element, S>>,
 }
 
@@ -491,7 +549,7 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
         refuse_calls();
         start_recorder(log);
         let mut port = RootPort::new()?;
-        let inbox = port.inbox();
+        let inbox = Posts(port.inbox());
         let delivering = inbox.clone();
         let deliver = Arc::new(move |delivered| {
             let _ = delivering.send(Item::Delivered(delivered));
@@ -575,7 +633,7 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
             Woke::Inbox(items) => {
                 let mut items = items.into_iter();
                 while let Some(item) = items.next() {
-                    let input = match item {
+                    let input = match verbatim_recording::recorder::get().take(item) {
                         Item::Completed(worker, outcome, figures) => {
                             ShellInput::Completed(worker, outcome, figures)
                         }
@@ -801,6 +859,7 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
         match worker::spawn(id, platform, leased, taken, done) {
             Ok(join) => {
                 let lease = Leased::Held(lease);
+                let jobs = Jobs(jobs);
                 self.workers.insert(id, Live { jobs, lease, join });
             }
             Err(error) => {
