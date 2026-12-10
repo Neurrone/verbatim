@@ -124,6 +124,9 @@ pub(super) enum Arrival {
     /// Its window read broke the reader's rule: logged
     /// `Dropped(ReaderBroke)`, and no entry is made.
     Broken,
+    /// A UI Automation focus whose tell broke the listener's caching rule:
+    /// logged as a defect, and no entry is made.
+    Uncached,
     /// Queued as an event.
     Event,
     /// Queued as a focus, which becomes the last queued focus as it joins.
@@ -243,7 +246,7 @@ pub(in crate::machinery) fn judge_arrival(
             | SetMismatch::Repeated(_)
             | SetMismatch::Unasked(_)
             | SetMismatch::WrongKind { .. },
-        ) => Arrival::Dropped(Refusal::Uncached),
+        ) => Arrival::Uncached,
     }
 }
 

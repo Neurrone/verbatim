@@ -1497,6 +1497,9 @@ As NVDA, the read that finds a ghost in front keeps no watch of the hung window 
 | An MSAA object of the pane role at a window's client place, in a window with a system menu, entered | nothing (a pane, layout) | its name, taken for the top-level client | pending; the role map merges client and pane |
 | A static text entered as an ancestor whose name is blank but whose text is not | the static text | nothing | pending; no capture shows a static text holding the focus |
 | An empty field's placeholder | the placeholder | nothing | pending (existing row) |
+| An MSAA list or tree item's place and level (`docs/parity/focus-announcement.md`, "The place and level of an MSAA item") | "Recycle Bin 1 of 5"; "level 2" first in a Win32 tree view whose level changed | "Recycle Bin"; no level | pending; ported in the next small build |
+| A keyboard shortcut (`docs/parity/focus-announcement.md`, "Keyboard shortcuts") | each key spelled, a single character as a character | the shortcut's text whole | pending |
+| A selected, selectable item whose container holds only it selected (`docs/parity/focus-announcement.md`, "A single selected item on a focus") | no "selected" | "selected", unless its role's rule leaves it out | pending |
 
 Matched by the drain, where a per-feature rule would differ: the busy MSAA-then-UI-Automation order; an MSAA focus, another event, then a focus; the 10 ms grouping after a foreground; two MSAA focuses during the narrow pump; a foreground not yet in front (#3831); the caret redirect's exclusions; the unit after a focus-ended caret wait.
 

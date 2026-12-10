@@ -52,3 +52,27 @@ Verbatim, in the rewrite's Core:
 - A static text entered as an ancestor whose name is blank says nothing; no capture shows a static text holding the focus.
 
 **Pending** (Claude, 2026-12-10).
+
+### The place and level of an MSAA item
+
+NVDA says an MSAA list or tree item's place in its set and its level: from IAccessible2's group position, from an encoded description, or from the item's child id and its parent's child count (`NVDAObjects/IAccessible/__init__.py` 1783 to 1809); a Win32 list view item by its child id and `LVM_GETITEMCOUNT` (`NVDAObjects/IAccessible/sysListView32.py` 463 to 466); a Win32 tree view item by its level and its siblings (`NVDAObjects/IAccessible/sysTreeView32.py` 189 onwards). So a desktop icon is "Recycle Bin 1 of 5", and the first item of a Win32 tree view says "level 2" first when its level changed.
+
+Verbatim, in the rewrite's Core, reads the place and level through UI Automation alone, so an MSAA list or tree item says neither: "Recycle Bin", and no level. The port is the next small build.
+
+**Pending** (Claude, 2026-12-10).
+
+### Keyboard shortcuts
+
+NVDA spells each key of a shortcut it says, a single character as a character, joining the keys and the shortcuts as it found them (`speech/shortcutKeys.py` 25 to 54).
+
+Verbatim, in the rewrite's Core, says the shortcut's text whole, so a single letter key is said as the synthesizer reads it.
+
+**Pending** (Claude, 2026-12-10).
+
+### A single selected item on a focus
+
+NVDA leaves out "selected" from a focused object that is selectable, focusable and selected when its selection container holds only that one selected item (`speech/speech.py` 797 to 816).
+
+Verbatim, in the rewrite's Core, leaves out "selected" only where the role's own rule does, as for a list item, so a selected, selectable cell or other item whose role has no such rule says "selected" on its focus.
+
+**Pending** (Claude, 2026-12-10).

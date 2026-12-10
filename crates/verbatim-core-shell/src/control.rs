@@ -251,9 +251,9 @@ fn entry_reply(entry: &ReportedEntry) -> FocusEntry {
         verbatim_model::peer::ServedBy::Process(ProcessKey::Unopenable(pid)) => {
             ServedBy::Unopenable(pid)
         }
-        // TODO(port): the control protocol has no plain window, a public
-        // contract that waits for Dickson; a plain window is reported as no
-        // reader's, which it is of every application's.
+        // The control protocol has no plain window, and it is a public
+        // contract, Dickson's to change: a plain window is reported as
+        // unreadable until it has one.
         verbatim_model::peer::ServedBy::Unreadable | verbatim_model::peer::ServedBy::Plain => {
             ServedBy::Unreadable
         }

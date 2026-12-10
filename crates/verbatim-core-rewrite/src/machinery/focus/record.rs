@@ -930,11 +930,19 @@ impl Focus {
             | WalkEnd::Msaa(_)
             | WalkEnd::Met(_) => false,
         };
-        let old_top = self.line().map(|line| line.focus().window.top_level);
-        if to_desktop || old_top != Some(focus.window.top_level) {
-            Level::One
-        } else {
-            Level::Deeper
+        let old = self.line().map(|line| {
+            let outermost = line.entries().last().unwrap_or(line.focus());
+            // An old line that ended below its top-level window, at a
+            // process boundary, holds no entry a walk to the desktop could
+            // meet; NVDA's chain went on, and met it at that window.
+            let cut = outermost.window.handle != outermost.window.top_level;
+            (line.focus().window.top_level, cut)
+        });
+        let same_top = |old_top: verbatim_model::WindowHandle| old_top == focus.window.top_level;
+        match old {
+            Some((old_top, true)) if same_top(old_top) => Level::Deeper,
+            Some((old_top, false)) if !to_desktop && same_top(old_top) => Level::Deeper,
+            Some(_) | None => Level::One,
         }
     }
 

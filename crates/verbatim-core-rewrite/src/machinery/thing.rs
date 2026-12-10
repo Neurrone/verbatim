@@ -151,18 +151,48 @@ impl Thing {
 /// window names thread 0 as it arrives (`Event::well_formed`), so the
 /// thread's parse here, of facts shared with the old crates as a bare
 /// number, always holds.
+/// The desktop window's class.
+pub(crate) const DESKTOP_CLASS: &str = "#32769";
+
 fn window_of(window: &TellWindow, program: ProcessKey) -> Option<NodeWindow> {
     match window {
         Ok(Some(facts)) => Some(NodeWindow {
             handle: facts.window.handle,
             top_level: facts.root.handle,
             root_owner: facts.root_owner.handle,
-            process: ServedBy::Process(program),
+            // The desktop window is always NVDA's plain `Window`
+            // (`NVDAObjects/window/__init__.py` 409 to 413), as a reader's
+            // place of it gives.
+            process: if facts.window.class.is(DESKTOP_CLASS) {
+                ServedBy::Plain
+            } else {
+                ServedBy::Process(program)
+            },
             // A tell's window facts name no program; this window only
             // routes a request, by its serving process.
             program: ProgramOf::NotRead,
             thread: ThreadId::new(facts.window.thread)?,
         }),
         Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::peer::{ProcessKey, ServedBy, fixtures};
+
+    use super::window_of;
+
+    /// A tell's window that is the desktop's is served by no program, as a
+    /// reader's place of it says; any other is the tell's program's.
+    #[test]
+    fn a_tells_desktop_window_is_plain() {
+        let program = ProcessKey::Run(fixtures::RUN);
+        let served = |class| {
+            let facts = Ok(Some(fixtures::window_of_class(9, class)));
+            window_of(&facts, program).map(|window| window.process)
+        };
+        assert_eq!(served("#32769"), Some(ServedBy::Plain));
+        assert_eq!(served("Notepad"), Some(ServedBy::Process(program)));
     }
 }

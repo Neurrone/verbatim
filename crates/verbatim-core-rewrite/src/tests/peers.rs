@@ -1226,12 +1226,12 @@ fn an_exit_with_no_pipes_end_before_it_ends_the_child() {
 }
 
 /// The listener takes no follow, which is the outposts' alone
-/// (`docs/design/protocol.md`, change 3): a watch of a node it keeps, a
-/// plain window's, registers nothing and is never sent, so nothing is
+/// (`docs/design/protocol.md`, change 3): a watch of a plain window's
+/// node, which no program serves, registers nothing and is never sent, so nothing is
 /// refused or logged, and its ticket's end cancels nothing
 /// (`docs/design/live-focus.md`, section 8.5).
 #[test]
-fn a_watch_of_a_node_the_listener_keeps_is_never_sent() {
+fn a_watch_of_a_plain_windows_node_is_never_sent() {
     let mut rig = Rig::listening_with(&[]);
     let asked = rig.probe(|mut cx| async move {
         let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
@@ -1244,7 +1244,15 @@ fn a_watch_of_a_node_the_listener_keeps_is_never_sent() {
         Ok(())
     });
     assert_eq!(asked, ["ask Listener Read"]);
-    rig.answer(Peer::Listener, super::node_found(9)).nothing();
+    let read = super::plain(fixtures::node_read(
+        9,
+        1,
+        verbatim_model::peer::PropertyReads::default(),
+    ));
+    let read = super::answered(vec![StepOutcome::Done(
+        verbatim_model::peer::batch::Done::Read(read),
+    )]);
+    rig.answer(Peer::Listener, read).nothing();
     assert_eq!(rig.decided(), [""; 0]);
     rig.change(|core| core.commit_focus_fixture(None, fixtures::window(9)))
         .nothing();

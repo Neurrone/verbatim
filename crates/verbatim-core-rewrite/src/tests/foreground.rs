@@ -179,3 +179,56 @@ fn a_plain_window_in_front_is_read_by_the_listener() {
         assert_eq!(did, ["stop all speech", "say c3"], "{front:?}");
     }
 }
+
+/// A line that ended below its top-level window, at a process boundary,
+/// holds nothing a later walk to the desktop meets; NVDA's chain went on to
+/// that window, so a focus whose walk reaches the desktop in the same
+/// top-level window is deeper than 1, and runs no foreground steps.
+#[test]
+fn a_walk_to_the_desktop_under_a_line_cut_at_a_process_boundary_is_deeper() {
+    let mut rig = Rig::listening_with(&[APP]);
+    // Control 1 in window 5, a child of the top-level window 1, its walk
+    // stopped at a process boundary.
+    let in_child = |mut read: verbatim_model::peer::batch::NodeRead| {
+        read.window.top_level = WindowHandle(1);
+        read.window.root_owner = WindowHandle(1);
+        let id = read.node.id();
+        read.node = verbatim_model::peer::IdRef::sent(id, Some(read.window.clone()));
+        read
+    };
+    let mut did = focuses(&mut rig, 1, 5);
+    let walk = super::walk(Vec::new(), WalkEnd::ProcessBoundary);
+    let steps = vec![
+        StepOutcome::Done(Done::Read(in_child(super::control(1, 5)))),
+        StepOutcome::Done(walk),
+    ];
+    did.push(rig.answer(crate::Peer::Listener, super::answered(steps)));
+    let mut found = in_child(identified(1, 5, PropertyReads::default()));
+    found.node = in_child_node(&found, 101);
+    did.push(rig.answer(
+        APP,
+        super::answered(vec![StepOutcome::Done(Done::Read(found))]),
+    ));
+    assert_eq!(did, super::FOUND);
+    // Control 4 in the top-level window 1, its walk at the desktop.
+    let mut did = focuses(&mut rig, 4, 1);
+    did.push(hears(&mut rig, 4, 1, &[], WalkEnd::Top));
+    did.push(finds(&mut rig, 4, 1));
+    let deeper = [
+        "ask Listener Read Ancestors",
+        "ask 40 Read",
+        "ask 40 Follow",
+        "say c4",
+        "cancel 40 Withdrawn",
+    ];
+    assert_eq!(did, deeper);
+}
+
+/// The node `number` of the outpost, in `read`'s window.
+fn in_child_node(
+    read: &verbatim_model::peer::batch::NodeRead,
+    number: u64,
+) -> verbatim_model::peer::IdRef<verbatim_model::peer::Node> {
+    let id = verbatim_model::peer::Id::mint(verbatim_model::peer::Keeper::Root, number);
+    verbatim_model::peer::IdRef::sent(id, Some(read.window.clone()))
+}

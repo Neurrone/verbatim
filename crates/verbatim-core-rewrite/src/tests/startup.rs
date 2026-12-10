@@ -6,9 +6,7 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Done, Results, StepOutcome, WalkEnd};
-use verbatim_model::peer::{
-    Outcome, Payload, ProcessKey, ProgramOf, PropertyRead, ServedBy, Tell, Told, fixtures,
-};
+use verbatim_model::peer::{Outcome, Payload, ProcessKey, PropertyRead, Tell, Told, fixtures};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
 
@@ -225,9 +223,7 @@ fn plain_read(handle: u64, class: &str, text: &str) -> Outcome<Results> {
         },
     ];
     let values = super::answers::<crate::features::ControlRead>(values);
-    let mut read = fixtures::node_read(1, handle, values);
-    read.window.process = ServedBy::Plain;
-    read.window.program = ProgramOf::Unreadable;
+    let read = super::plain(fixtures::node_read(1, handle, values));
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
         StepOutcome::Done(super::walk(Vec::new(), WalkEnd::Top)),

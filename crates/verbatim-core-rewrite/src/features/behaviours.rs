@@ -269,7 +269,7 @@ pub fn choose(read: &ClassRead) -> Behaviours {
     // through `IAccessible2` (`verbatim_model::property::Ia2Read`); until
     // then every MSAA object is a plain `IAccessible`.
     // 138 to 139: the desktop window, whatever reads it.
-    if window_class == Some("#32769") {
+    if window_class == Some(crate::machinery::thing::DESKTOP_CLASS) {
         chosen.add(Is::Desktop);
     }
     // TODO(port): `Scintilla`, `AkelEdit` and `EXCEL7`, the caret's `UnidentifiedEdit` and

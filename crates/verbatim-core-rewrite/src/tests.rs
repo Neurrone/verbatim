@@ -1735,6 +1735,16 @@ fn node_found(number: u64) -> Outcome<Results> {
     answered(vec![StepOutcome::Done(Done::Read(read))])
 }
 
+/// `read` as a plain window's, as the focus listener's plain worker
+/// reads it: served by no program, in its node's window too.
+fn plain(mut read: NodeRead) -> NodeRead {
+    read.window.process = verbatim_model::peer::ServedBy::Plain;
+    read.window.program = verbatim_model::peer::ProgramOf::Unreadable;
+    let id = read.node.id();
+    read.node = IdRef::sent(id, Some(read.window.clone()));
+    read
+}
+
 /// Its answer.
 fn activated() -> Outcome<Results> {
     answered(vec![StepOutcome::Done(Done::Activate(None))])

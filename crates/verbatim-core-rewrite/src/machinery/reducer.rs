@@ -21,7 +21,7 @@ use verbatim_model::peer::{
     Id, IdRef, ListenerAsk, NoPlace, Node, NonEmpty, Outcome, PeerGeneration, ProcessKey,
     ProcessRun, RequestNumber, Tell, Time, ToListener, Unanswered, WINDOW,
 };
-use verbatim_model::peer::{Backwards, NotRead, Payload, Spent};
+use verbatim_model::peer::{Backwards, NotRead, Object, Payload, ServedBy, Spent};
 use verbatim_model::property::PropertyId;
 use verbatim_model::request::{FollowGroup, Probe};
 use verbatim_model::stroke::{SentTransition, Stroke};
@@ -370,9 +370,6 @@ pub enum Refusal {
     Acceptance(WhyNot),
     /// A UI Automation focus whose element has no keyboard focus.
     NoKeyboardFocus,
-    /// A UI Automation focus whose tell lacks a value its kind caches,
-    /// which the listener's rule gives every one.
-    Uncached,
     /// A focus on a child window of an SDM window.
     Sdm,
     /// An MSAA event of a UI Automation window.
@@ -515,6 +512,10 @@ pub enum Defect {
     /// `GetForegroundWindow` never does; the deferral ends, so the drain
     /// takes its events.
     ForegroundFailed,
+    /// A UI Automation focus's tell lacked a value its kind caches, or held
+    /// one of the wrong kind, which the listener's rule gives every one:
+    /// the focus is dropped.
+    Uncached,
 }
 
 /// Core's reducer.
@@ -1483,6 +1484,7 @@ impl Shared {
         match arrival {
             Arrival::Dropped(why) => self.log_of(trace, Decision::Refused(why)),
             Arrival::Broken => self.log_of(trace, Decision::Dropped(Dropped::ReaderBroke)),
+            Arrival::Uncached => self.log_of(trace, Decision::Defect(Defect::Uncached)),
             Arrival::Focus(queued) => {
                 let Some(job) = focus::Job::parse(*tell) else {
                     self.log(Decision::Malformed(from, Some(Malformed::Kind)));
@@ -2675,16 +2677,20 @@ impl Shared {
     }
 
     /// Watches `node` for the events of `group`, each of which becomes the job
-    /// `each` gives. A node the listener keeps is a plain window's, of
-    /// which no reader tells events, so its follow registers nothing and is
+    /// `each` gives. A plain window's node, which no program serves, has no
+    /// reader that tells its events, so its follow registers nothing and is
     /// not sent; its ticket ends with its holder as any
     /// (`docs/design/live-focus.md`, section 8.5).
     pub(super) fn watch(&mut self, node: &IdRef<Node>, group: FollowGroup, each: Each) -> Ticket {
         let number = self.core.mint();
-        let kept_by = node
+        let plain = node
             .object()
-            .and_then(|object| self.core.links.child(object.of()));
-        if !matches!(kept_by, Some((Peer::Listener, _))) {
+            .and_then(Object::window)
+            .is_some_and(|window| match window.process {
+                ServedBy::Plain => true,
+                ServedBy::Process(_) | ServedBy::Unreadable => false,
+            });
+        if !plain {
             let about = Thing::from(node);
             let posed = Posed::watch(Follow::of(node, group), about.window, number, each);
             self.ask((about.reader, Traced::OutOfTurn), posed, None, Owner::Watch);

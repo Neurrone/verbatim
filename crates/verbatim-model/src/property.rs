@@ -716,6 +716,9 @@ const KEYBOARD_SHORTCUT: PropertyEntry = PropertyEntry {
     detail: Some(NodeDetail::KeyboardShortcut),
 };
 
+// TODO(port): the MSAA read of an item's place and level
+// (`docs/parity/focus-announcement.md`, "The place and level of an MSAA
+// item").
 const POSITION_IN_SET: PropertyEntry = PropertyEntry {
     id: PropertyId::PositionInSet,
     name: "position in set",
@@ -730,6 +733,9 @@ const POSITION_IN_SET: PropertyEntry = PropertyEntry {
     detail: Some(NodeDetail::Position),
 };
 
+// TODO(port): the MSAA read of an item's place and level
+// (`docs/parity/focus-announcement.md`, "The place and level of an MSAA
+// item").
 const SET_SIZE: PropertyEntry = PropertyEntry {
     id: PropertyId::SetSize,
     name: "set size",
@@ -744,6 +750,9 @@ const SET_SIZE: PropertyEntry = PropertyEntry {
     detail: Some(NodeDetail::Position),
 };
 
+// TODO(port): the MSAA read of an item's place and level
+// (`docs/parity/focus-announcement.md`, "The place and level of an MSAA
+// item").
 const LEVEL: PropertyEntry = PropertyEntry {
     id: PropertyId::Level,
     name: "level",
