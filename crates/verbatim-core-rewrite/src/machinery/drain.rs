@@ -21,7 +21,7 @@ use super::events as lists;
 use super::failure::{GaveUp, WorkFailed};
 use super::focus::{self, Candidate, Tests};
 use super::kinds::{Kind, Teller};
-use super::pump::{Deferral, Flushed, Heard, Unsorted, Urgency};
+use super::pump::{Deferral, Flushed, Heard, InFront, Unsorted, Urgency};
 use super::queue::last_focus::{Drops, QueuedFocus};
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, Defect, Dropped, Refusal, Shared};
@@ -177,12 +177,15 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
     if let Deferral::Read(_) = cx.with(false, |shared| shared.core.queue.deferral()) {
         let front = cx.blocking(Shell::foreground_window()).await;
         cx.chain_from(start);
-        let front = front.unwrap_or_else(|_| {
-            cx.with(false, |shared| {
-                shared.log(Decision::Defect(Defect::ForegroundFailed));
-            });
-            None
-        });
+        let front = front.map_or_else(
+            |_| {
+                cx.with(false, |shared| {
+                    shared.log(Decision::Defect(Defect::ForegroundFailed));
+                });
+                InFront::Failed
+            },
+            InFront::Read,
+        );
         let judged = cx.with(false, |shared| shared.core.queue.judge_defer(front));
         if let Deferral::Read(_) = judged {
             cx.with(false, |shared| shared.ask_pump(Urgency::Delayed));

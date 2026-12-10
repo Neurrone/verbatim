@@ -13,13 +13,15 @@ use std::task::{Context, Poll};
 use verbatim_model::cause::{Began, Cause, TraceNumber};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::{Backwards, PeerGeneration, RequestNumber, Spent, Time};
-use verbatim_model::{KeySeq, WindowHandle};
+use verbatim_model::KeySeq;
 
 use super::cx::{Cx, Worked};
 use super::failure::GaveUp;
 use super::keys::HeldKey;
 use super::kinds::Kind;
-use super::pump::{Added, By, Defer, Deferral, Heard, Limiter, Order, Pump, Unsorted, Urgency};
+use super::pump::{
+    Added, By, Defer, Deferral, Heard, InFront, Limiter, Order, Pump, Unsorted, Urgency,
+};
 use super::tickets::{Awaited, Due, TimerNumber};
 use crate::core::NotSend;
 use crate::features::Job;
@@ -989,7 +991,7 @@ impl Queue {
     }
 
     /// The deferral judged with `front` in front ([`Defer::judged`]).
-    pub(super) fn judge_defer(&mut self, front: Option<WindowHandle>) -> Deferral {
+    pub(super) fn judge_defer(&mut self, front: InFront) -> Deferral {
         match &mut self.pump {
             Pump::Asked {
                 unsorted: Unsorted::Heard { defer, .. },

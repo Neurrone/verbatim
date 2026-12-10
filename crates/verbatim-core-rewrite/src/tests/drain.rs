@@ -480,23 +480,17 @@ fn a_desktop_switch_between_two_focuses_leaves_all_three_handled() {
 }
 
 /// A failed read of the window in front, which `GetForegroundWindow`
-/// never gives, is a defect, judged as nothing in front: the deferral still
-/// ends within its two pumps.
+/// never gives, is a defect, and ends the deferral: the drain takes its
+/// events at once.
 #[test]
-fn a_failed_read_of_the_window_in_front_is_a_defect_judged_as_nothing_in_front() {
+fn a_failed_read_of_the_window_in_front_is_a_defect_and_ends_the_deferral() {
     let mut rig = Rig::listening_with(&[APP]);
-    let failed = |rig: &mut Rig| {
-        let work = rig.work.expect("a work was begun");
-        rig.defects.push(Defect::ForegroundFailed);
-        rig.step(Input::Worked(work, Some(crate::WorkDone::Failed)))
-    };
     told(&mut rig, EventKind::Foreground, FRONT).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
-    failed(&mut rig).nothing();
-    assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
-    failed(&mut rig).nothing();
-    assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
-    assert_eq!(failed(&mut rig), [reads(&[TOP])]);
+    let work = rig.work.expect("a work was begun");
+    rig.defects.push(Defect::ForegroundFailed);
+    let did = rig.step(Input::Worked(work, Some(crate::WorkDone::Failed)));
+    assert_eq!(did, [reads(&[TOP])]);
     assert_eq!(accepts(&mut rig, &[TOP]), [READ]);
     assert_eq!(reads_object(&mut rig, 30, FRONT), COMMITTED);
     assert_eq!(rig.decided(), ["skipped"]);

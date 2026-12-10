@@ -1137,7 +1137,18 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
                 let read = self.windows.focus_window();
                 inline.push(Input::Worked(number, Some(WorkDone::FocusWindow(read))));
             }
-            Effect::Work(number, work, _) => {
+            // Named each, so that a new kind of work fails to compile until
+            // the shell answers it.
+            Effect::Work(
+                number,
+                work @ (ShellWork::ReadClipboard
+                | ShellWork::WriteClipboard(_)
+                | ShellWork::Open(_)
+                | ShellWork::KeyState(_)
+                | ShellWork::Hung(_)
+                | ShellWork::MovePointer(_)),
+                _,
+            ) => {
                 tracing::error!(target: DEFECT_TARGET, ?number, ?work,
                     "Core's shell does no blocking work yet");
                 inline.push(Input::Worked(number, Some(WorkDone::Failed)));

@@ -126,6 +126,15 @@ impl DeferTries {
     }
 }
 
+/// What the shell's read of the window in front found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum InFront {
+    /// This window, or none.
+    Read(Option<WindowHandle>),
+    /// The read failed, which only a fault of the shell gives.
+    Failed,
+}
+
 /// What a drain does about the deferral.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Deferral {
@@ -144,13 +153,17 @@ impl Defer {
         }
     }
 
-    /// The deferral judged with `front` the window in front, `None` when
-    /// none or its read failed: counted once more while the window is not
-    /// yet in front and fewer than two were counted, so the drain takes
-    /// nothing; ended otherwise, so it takes the events
-    /// (`internalWinEventHandler.py` 233 to 263).
-    pub(crate) fn judged(&mut self, front: Option<WindowHandle>) -> Deferral {
+    /// The deferral judged by what the read of the window in front found:
+    /// counted once more while the window is not yet in front and fewer than
+    /// two were counted, so the drain takes nothing; ended otherwise, so it
+    /// takes the events (`internalWinEventHandler.py` 233 to 263). A read
+    /// that failed ends it: no window is known to wait for.
+    pub(crate) fn judged(&mut self, front: InFront) -> Deferral {
         let Self::Until { window, tries } = *self else {
+            return Deferral::Take;
+        };
+        let InFront::Read(front) = front else {
+            *self = Self::None;
             return Deferral::Take;
         };
         if front != Some(window)
