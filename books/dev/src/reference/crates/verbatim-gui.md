@@ -120,7 +120,8 @@ The private modules:
   window's native handle, and shut down. The menu is built from the item
   list Rust hands over in `ShellText`, with a separator before Exit when
   an item comes before it. C++ calls methods of the opaque `GuiCore` for
-  the frame and menu: `ready`, with whether the tray icon was added; a
+  the frame and menu: `ready`, with whether the tray icon was added and
+  the error a refusal left; a
   menu choice; a tray click, from either button, as NVDA binds both to
   `onActivate`; a dialog closing; and the settings and list dialogs, which
   only the old app opens, call methods of the opaque `Pages`, which C++
@@ -246,6 +247,29 @@ The private modules:
 - `foreground` — taking the foreground for the menu and dialogs, NVDA's
   `prePopup` and `postPopup`.
 - `hidden_frame` — the window property that marks the hidden frame.
+- `tray` — the tray icon: whether the shell took it, and the warning a
+  refusal is logged with.
+
+The tray icon: wxWidgets' `wxTaskBarIcon` adds it with
+`Shell_NotifyIconW`, and adds it again whenever the shell broadcasts
+`TaskbarCreated`, as Microsoft's taskbar guide asks. `Shell_NotifyIconW`
+returns only FALSE on a refusal and documents no cause, so the native
+layer reads the thread's last error straight after the call, with
+wxWidgets' logging off so that nothing changes it first, and `ready` logs
+`tray_icon` beside the readiness line and, on a refusal, a warning with
+that error, whether `Shell_TrayWnd` and the shell's window exist, the
+`TaskbarCreated` message, the session, the window station, the GUI
+thread's desktop and the desktop taking input. The menu still opens by
+its gesture without the icon. Limit: GitHub's `windows-11-arm` image
+refuses every tray icon. There `Shell_NotifyIconW` returns FALSE with
+0x80004005 (`E_FAIL`) with Explorer's taskbar up in the job's own session
+(2) and desktop (`WinSta0\Default`), and a probe that is not Verbatim's
+was refused the same way for the system's application icon, a fully
+transparent icon and no icon, before and after the tests (run
+48481872667, 2026-12-10), while the x64 image and the development machine
+take all three. So the `ci-arm64` job sets
+`VERBATIM_SHELL_REFUSES_TRAY_ICONS`, and the guardian's GUI-loss test
+expects that refusal there and the icon everywhere else.
 
 The build: `build/wx.rs` builds wxWidgets 3.3.3's base and core libraries
 statically, adapted from wxdragon-sys's recipe: the pinned archive is
