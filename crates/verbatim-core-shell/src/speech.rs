@@ -401,18 +401,25 @@ fn now_ms() -> u64 {
     clock::now_us() / 1_000
 }
 
-/// Now on the run's clock.
-fn now() -> Time {
-    Time(clock::now_us())
+/// When `at`, a callback's own time, was on the run's clock. One that
+/// cannot be placed is a defect, stamped as it is told.
+fn placed(at: Instant, what: &'static str) -> Time {
+    match clock::at_us(at) {
+        Ok(at) => Time(at),
+        Err(unplaced) => {
+            tracing::error!(target: DEFECT_TARGET, ?unplaced, what,
+                "a speech event's time could not be placed on the run's clock; it is stamped as told");
+            Time(clock::now_us())
+        }
+    }
 }
 
 impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
     /// The frame's event time is the cause's, for a key or a reader's
     /// event, as the ledger gives it.
-    /// The frame's and the ledger's time are one reading of the run's
-    /// clock.
-    fn utterance_queued(&self, utterance: UtteranceId, trace_id: TraceId, text: &str, _: Instant) {
-        let queued = now();
+    /// The frame's and the ledger's time are the callback's own.
+    fn utterance_queued(&self, utterance: UtteranceId, trace_id: TraceId, text: &str, at: Instant) {
+        let queued = placed(at, "queued");
         let observed = if utterance.caller().is_some() {
             self.ledger.queued(utterance, text, queued)
         } else {
@@ -423,8 +430,8 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
         self.report(frame);
     }
 
-    fn audio_started(&self, utterance: UtteranceId, _: TraceId, clocked: bool, _: Instant) {
-        let played = now();
+    fn audio_started(&self, utterance: UtteranceId, _: TraceId, clocked: bool, at: Instant) {
+        let played = placed(at, "audio started");
         self.ledger.audio_started(utterance, clocked, played);
         self.report(Broadcast::speech_started(utterance, played.0 / 1_000));
     }
@@ -434,20 +441,23 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
             .audio_heard(utterance, clock::at_us(at).map(Time));
     }
 
-    fn synthesis_started(&self, utterance: UtteranceId, _: TraceId, _: Instant) {
-        self.ledger.synthesis_started(utterance, now());
+    fn synthesis_started(&self, utterance: UtteranceId, _: TraceId, at: Instant) {
+        let at = placed(at, "synthesis started");
+        self.ledger.synthesis_started(utterance, at);
     }
 
-    fn synthesizer_audio(&self, utterance: UtteranceId, _: TraceId, _: Instant) {
-        self.ledger.synthesizer_audio(utterance, now());
+    fn synthesizer_audio(&self, utterance: UtteranceId, _: TraceId, at: Instant) {
+        let at = placed(at, "synthesizer audio");
+        self.ledger.synthesizer_audio(utterance, at);
     }
 
     fn synth_timing(&self, utterance: UtteranceId, _: TraceId, timing: SynthTiming) {
         self.ledger.synth_timing(utterance, timing);
     }
 
-    fn audio_to_mixer(&self, utterance: UtteranceId, _: TraceId, _: Instant) {
-        self.ledger.audio_to_mixer(utterance, now());
+    fn audio_to_mixer(&self, utterance: UtteranceId, _: TraceId, at: Instant) {
+        let at = placed(at, "audio to mixer");
+        self.ledger.audio_to_mixer(utterance, at);
     }
 
     /// Stamped with the time the mixer's delivery thread reached it, the
@@ -460,14 +470,7 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
                 "speech reached a mark Core never numbers");
             return;
         };
-        let reached = match clock::at_us(at) {
-            Ok(reached) => Time(reached),
-            Err(unplaced) => {
-                tracing::error!(target: DEFECT_TARGET, ?utterance, ?unplaced,
-                    "a mark's time could not be placed on the run's clock; it is stamped as told");
-                now()
-            }
-        };
+        let reached = placed(at, "mark reached");
         self.tell(
             utterance,
             SpeechProgress::Mark {
