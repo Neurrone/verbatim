@@ -909,7 +909,7 @@ pub(super) struct Unsent {
 
 /// One generation of a peer, with everything out to it.
 #[derive(Debug)]
-pub(crate) struct Generation {
+pub(crate) struct GenerationRecord {
     pub(super) out: BTreeMap<RequestNumber, Out>,
     pub(super) counted: Counted,
     /// The `handled` of the last message sent to it.
@@ -926,7 +926,7 @@ pub(crate) struct Generation {
     pub(super) crowded: bool,
 }
 
-impl Generation {
+impl GenerationRecord {
     /// The ids of its objects that Core holds a reference to. One that
     /// arrived twice is held while either of its records lives.
     pub(super) fn held(&self) -> BTreeSet<Id> {
@@ -989,7 +989,7 @@ pub(super) enum ChildState {
     },
     /// It takes requests.
     Up {
-        link: Generation,
+        link: GenerationRecord,
         /// Its own process.
         child: Pid,
         /// Its pipe.
@@ -1027,7 +1027,7 @@ pub(super) struct Launched {
     pub(super) open: Open,
     pub(super) facts: ChildFacts,
     /// Its messages, counted from its first.
-    pub(super) link: Generation,
+    pub(super) link: GenerationRecord,
 }
 
 /// An ending child.
@@ -1050,7 +1050,7 @@ pub(super) enum Bound {
 
 impl Child {
     /// Its link and its open pipe, from its launch until its pipe's end.
-    pub(super) fn sending(&mut self) -> Option<(&mut Generation, &Open)> {
+    pub(super) fn sending(&mut self) -> Option<(&mut GenerationRecord, &Open)> {
         match &mut self.state {
             ChildState::Up { link, open, .. } => Some((link, open)),
             ChildState::Starting {
@@ -1065,7 +1065,7 @@ impl Child {
     }
 
     /// Its link, from its launch until its pipe's end.
-    pub(super) fn linked(&mut self) -> Option<&mut Generation> {
+    pub(super) fn linked(&mut self) -> Option<&mut GenerationRecord> {
         self.sending().map(|(link, _)| link)
     }
 
@@ -1248,7 +1248,7 @@ impl Links {
     }
 
     /// The generation `generation`, once up.
-    pub(super) fn up(&mut self, generation: PeerGeneration) -> Option<&mut Generation> {
+    pub(super) fn up(&mut self, generation: PeerGeneration) -> Option<&mut GenerationRecord> {
         match &mut self.child(generation)?.1.state {
             ChildState::Up { link, .. } => Some(link),
             ChildState::Starting { .. } | ChildState::Ending(_) => None,
@@ -1256,7 +1256,7 @@ impl Links {
     }
 
     /// The link of `generation`, from its launch until its pipe's end.
-    pub(super) fn linked(&mut self, generation: PeerGeneration) -> Option<&mut Generation> {
+    pub(super) fn linked(&mut self, generation: PeerGeneration) -> Option<&mut GenerationRecord> {
         self.child(generation)?.1.linked()
     }
 
@@ -1266,14 +1266,16 @@ impl Links {
     pub(super) fn sending(
         &mut self,
         generation: PeerGeneration,
-    ) -> Option<(Pair, &mut Generation, &Open)> {
+    ) -> Option<(Pair, &mut GenerationRecord, &Open)> {
         let (peer, child) = self.child(generation)?;
         let (link, open) = child.sending()?;
         Some((Pair::of(peer), link, open))
     }
 
     /// Every generation that is up.
-    pub(super) fn all_up(&mut self) -> impl Iterator<Item = (PeerGeneration, &mut Generation)> {
+    pub(super) fn all_up(
+        &mut self,
+    ) -> impl Iterator<Item = (PeerGeneration, &mut GenerationRecord)> {
         self.all_mut().filter_map(|child| match &mut child.state {
             ChildState::Up { link, .. } => Some((child.generation, link)),
             ChildState::Starting { .. } | ChildState::Ending(_) => None,

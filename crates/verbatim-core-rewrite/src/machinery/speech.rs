@@ -8,6 +8,8 @@ use verbatim_model::{
     UtteranceSegment,
 };
 
+use super::as_of::AsOf;
+use super::focus::Focus;
 use crate::core::NotSend;
 use crate::features::Job;
 
@@ -219,9 +221,10 @@ impl Marked {
 }
 
 /// Which control a focus utterance announced, fixed at its `Say`, as NVDA's
-/// `FocusLossCancellableSpeechCommand` keeps its object.
+/// `FocusLossCancellableSpeechCommand` keeps its object; kept as an
+/// [`AsOf<Focus, Announced>`], which only the focus's record opens.
 #[derive(Clone, Debug)]
-pub(crate) enum Subject {
+pub(crate) enum Announced {
     /// The committed focus, by its identity.
     Control(Identity),
     /// A committed focus with no identity, which no later line can be shown
@@ -236,7 +239,7 @@ pub(crate) enum Subject {
 #[derive(Debug)]
 enum Sent {
     Plain(Marks),
-    Focus(Subject),
+    Focus(AsOf<Focus, Announced>),
 }
 
 /// The utterances sent that have marks or a subject, each until it ends or,
@@ -264,7 +267,7 @@ impl Utterances {
     }
 
     /// Keeps which control `utterance` announced, until it ends.
-    pub(super) fn about(&mut self, utterance: UtteranceId, subject: Subject) {
+    pub(super) fn about(&mut self, utterance: UtteranceId, subject: AsOf<Focus, Announced>) {
         self.sent.insert(utterance, Sent::Focus(subject));
     }
 
@@ -294,7 +297,10 @@ impl Utterances {
 
     /// The focus utterances not yet ended whose subject `current` does not
     /// hold, in the order they were said.
-    pub(crate) fn expired(&self, current: impl Fn(&Subject) -> bool) -> Vec<UtteranceId> {
+    pub(crate) fn expired(
+        &self,
+        current: impl Fn(&AsOf<Focus, Announced>) -> bool,
+    ) -> Vec<UtteranceId> {
         let focus = self.sent.iter().filter_map(|(id, sent)| match sent {
             Sent::Focus(subject) => Some((id, subject)),
             Sent::Plain(_) => None,

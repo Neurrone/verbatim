@@ -242,16 +242,20 @@ out ([parity](https://github.com/Neurrone/verbatim/blob/main/docs/parity/backend
 
 ## The focus
 
-`core.focus` is the one record of the committed focus (`machinery/focus.rs`),
-and only the machinery writes it. Its lifecycle is one value: `Starting`, with
-no focus yet; `Live`, with the commit's number, its line (the focus and its ancestors, nearest first, each with its
+`core.focus` is the one record of the committed focus, in its record module
+`machinery/focus/record.rs`, which holds no job; the focus job, the walk, the
+commit's other steps and the `Cx` methods are `machinery/focus.rs`'s. Only the
+machinery writes it. Its generation, `Generation<Focus>`, counts its writes:
+the first is the record's start, and each commit and each reattach bumps it,
+while a detach does not. Its lifecycle is one value: `Starting`, with
+no focus yet; `Live`, with its line (the focus and its ancestors, nearest first, each with its
 identity, nearest window, its program's name and `features::FocusRead`, and
 each ancestor with `Kept`: the outpost's node of it, or `Unkept` for one the
 listener read), whether the program's
 node of it was found, with that node, its watch and the review position in
 it, and the late results
 begun for it; and `Detached` once a reader whose node the line holds ended,
-keeping the number and a `Line<()>`, which can hold no reference. Beside it
+keeping a `Line<()>`, which can hold no reference. Beside it
 is the last focus accepted: the listener's token of a UI Automation focus, or
 the identity read of an MSAA one. `core.focus()` reads it: `node()` and
 `window()`. A walk is told where to stop by `held()`: each entry by its
@@ -282,7 +286,7 @@ finds it. When an outpost comes up, the reducer queues the reattach
 job, `focus::Job::reattach(run)`: if the focus is detached in a window `run`
 serves, it asks the new outpost for its focus (`plan::focus_of`), and if the
 focus is still detached under the same commit and the element read is the
-detached focus, the focus becomes `Live` again under a new commit's number,
+detached focus, the focus becomes `Live` again under a new generation,
 watched, its ancestors `Unkept`, its review position unset, with nothing
 spoken. Each line entry keeps `Reported`, what was last said of
 the control (`features/announcement.rs`); only the announcement's `speak` and
@@ -310,7 +314,34 @@ only it can make, so `?` ends every event that ran it and the replaced focus's
 remaining lists; it logs `Decision::Refocused`.
 
 A feature reaches the focus only through the `FocusNode` that `node()` and
-a `FocusHandle` lend, which names its commit's number. `FocusNode::plan` makes a
+a `FocusHandle` lend. Each, and an `AncestorNode`, is an `AsOf<Focus, T>`
+(`machinery/as_of.rs`), a value of the focus's, stamped with the generation it
+was handed out in, which only the record module can stamp, open or judge, since
+each of those takes the focus's `Seal`, made only there. An `AsOf` has no
+`PartialEq`, `Ord` or `Hash`, its `Clone` keeps the stamp, and its `Debug`
+names only its owner and kind. A job judges a kept value only with `Cx::is`,
+NVDA's `obj == api.getFocusObject()`, true while the value is of the commit
+held or the committed focus's identity is its own, or `Cx::still`, true while
+nothing was committed since; an `AncestorNode`, a place in one commit's line,
+has only `still`. Both pass a `Judging`, made only in `machinery/cx.rs`, and
+both are recorded reads keyed by their call ("Values carried across a wait").
+The record stamps seven kinds: `Handled` and `Located`, the focus's identity
+and node; `Place`; `Held`, the stopping points of the line a walk was given,
+which `Focus::next` refuses once another commit was made, logging
+`Decision::NotFocused(NotKept::Walk)`, so the job walks again; `WatchPump`, the walk's mark before the pump; `NodeWindow`, the
+detached focus the reattach job asks about; and `Announced`, a focus
+utterance's subject. `Focus::next` bumps the generation as it allows a
+commit, and `Focus::next_reattach` as it allows a reattach, taking the
+detached line into its token; each token, `Next` or `Reattach`, is spent by
+the write in the same step, which stamps the new focus's watch with it. The
+control report numbers the commits from 1, the generation less the record's
+start. `xtask`'s sealing check keeps the `Seal` in the record module and
+`as_of.rs`, `SEAL` in the record module and out of its visible items,
+`Judging` in `cx.rs`, the record and `as_of.rs`, and the control report's
+read in `reducer.rs`. Only the focus has a generation
+so far; another owner adds its own record module, `FactOwner` impl, with its
+`record` in Core, and `Generation` field, and its module to the sealing check's `RECORDS`.
+`FocusNode::plan` makes a
 `FocusPlan`, asked with `Cx::ask_focus` or `Cx::call_focus`;
 `FocusNode::after_key` makes a `FocusAfterKey`, asked with
 `Cx::send_key_then_ask`. Each step about the focus is added with `about`,
@@ -439,9 +470,11 @@ its walk meets nothing of the line held; every cut Core makes stops say-all in
 the same transition.
 
 `Cx::say_about` says the committed focus's announcement, given its
-`FocusHandle`. While the handle names the commit held, the utterance's record
-in `Utterances` keeps its subject, the focus's identity or `Unidentified`,
-until its `Ended`; otherwise the speech is plain. Each commit that does not cut
+`FocusHandle`. `Focus::mark` judges it at the `Say` as each commit judges a
+subject: while it is current the utterance's record in `Utterances` keeps its
+subject, an `AsOf<Focus, Announced>` of the focus's identity or
+`Unidentified`, until its `Ended`; otherwise nothing is said, and Core logs
+`Decision::NotFocused(NotKept::Speech)`. Each commit that does not cut
 judges every subject against the line it has just written, in
 `Core::commit`: a subject is current while it is the focus or one of its
 ancestors, or is an MSAA menu item, the focus just replaced, under the MSAA
@@ -904,6 +937,14 @@ can run twice for this reason.
 A read is made again by one with the same function and, for `Cx::read_for`, the
 same argument. Each closure is a function of its own, so a job that reads a fact
 in two places names the function in both, as in `cx.read(Core::now)`.
+
+`Cx::is` and `Cx::still` are such reads, keyed by their call and the kept
+value, so a job that acts on the answer after a wait without asking again is
+logged. A read whose answer is an `AsOf` finds the same text before and after
+a wait, since its `Debug` names no generation, so keeping one is never logged;
+the line entry's reads through an `AsOf<Focus, Place>` (`presented_at`, `behaviours_at` and
+`reported_at`, `machinery/what.rs`) answer `None` once another commit is made,
+so a job that acts on what they found before a commit is logged.
 
 `Cx::decide` reads as `Cx::read_for` does, for a decision a job makes at its
 first turn, such as the MSAA focus job's judgement of its window's API, which

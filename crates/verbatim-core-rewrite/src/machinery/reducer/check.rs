@@ -10,7 +10,7 @@ use verbatim_model::{HANDLING_DEADLINE, WindowHandle};
 
 use super::{CHECK, Decision, Effect, Shared};
 use crate::machinery::failure::WorkFailed;
-use crate::machinery::links::{About, Generation};
+use crate::machinery::links::{About, GenerationRecord};
 use crate::machinery::queue::Waits;
 use crate::machinery::tickets::{Due, Timed, after};
 
@@ -47,7 +47,7 @@ pub(super) enum Next {
     Asked,
 }
 
-impl Generation {
+impl GenerationRecord {
     /// Stops the withdrawn requests in the way of one that has waited long
     /// enough at `now`, and gives the awaited ones in its way. One is in the
     /// way of a newer one about another window of its program, when its own

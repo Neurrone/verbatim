@@ -745,7 +745,7 @@ enum Found {
 #[derive(Clone, Copy)]
 enum At<'a> {
     Focus(&'a FocusHandle, &'a Composed),
-    Ancestor(AncestorNode, &'a Composed),
+    Ancestor(&'a AncestorNode, &'a Composed),
     Profiles,
     Global,
 }
@@ -766,7 +766,7 @@ fn find(
     let line = core.focus().line_behaviours();
     let line = line.iter().map(|(node, composed)| match node {
         LineNode::Focus(focus) => At::Focus(focus, composed),
-        LineNode::Ancestor(ancestor) => At::Ancestor(*ancestor, composed),
+        LineNode::Ancestor(ancestor) => At::Ancestor(ancestor, composed),
     });
     let mut layers = line.chain([At::Profiles, At::Global]);
     layers.find_map(|at| layer(at, gesture, commands, map, say_all))
@@ -855,7 +855,7 @@ fn bind(at: At<'_>, command: &'static Command, say_all: SayAllAtPress) -> Option
         (Scope::FocusOrAncestor(is, make), At::Ancestor(ancestor, composed))
             if composed.has(*is) =>
         {
-            let at = LineNode::Ancestor(ancestor);
+            let at = LineNode::Ancestor(ancestor.clone());
             make(&OnLine { at, composed }, press)?
         }
         _ => return None,

@@ -441,7 +441,12 @@ fn a_wait_is_kept_by_the_window_of_a_focus_unfound_or_detached() {
         for (front, ends) in [(3, false), (4, true)] {
             let mut rig = in_window(1);
             commits(&mut rig);
-            let window = rig.read(|core| core.focus().window().map(|it| it.handle.0));
+            let window = match rig.reducer.focus_report().focus() {
+                crate::Committed::Live(_, line) | crate::Committed::Detached(_, line) => {
+                    Some(line.focus().window().handle.0)
+                }
+                crate::Committed::None => None,
+            };
             assert_eq!(window, Some(3), "{state}");
             assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
             rig.goes_to(&[front]);

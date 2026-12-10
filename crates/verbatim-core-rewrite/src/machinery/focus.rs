@@ -1,17 +1,18 @@
-//! The focus: Core's one record of the committed focus and the last focus
-//! accepted, and the job a UI Automation focus becomes, which judges, reads,
-//! commits and then runs the `FocusEntered` and `GainFocus` lists, as NVDA's
-//! `executeEvent` and `api.setFocusObject` do (`eventHandler.py` 312 to 429,
-//! `api.py` 80 to 194). Features never read, find, watch or keep a focus;
-//! their handlers are lent it as an [`On::Focus`], and they keep a late result
-//! about it only through [`UnkeptFocus::keep_for`]
+//! The focus: the job a UI Automation or MSAA focus becomes, which judges,
+//! reads, commits and then runs the `FocusEntered` and `GainFocus` lists, as
+//! NVDA's `executeEvent` and `api.setFocusObject` do (`eventHandler.py` 312
+//! to 429, `api.py` 80 to 194), the commit's steps, and the reattach job.
+//! The focus's record and its kept facts are its record module's, which
+//! holds no job. Features never read, find, watch or keep a focus; their
+//! handlers are lent it as an [`On::Focus`], judge a kept one only through
+//! `Cx::is` and `Cx::still`, and keep a late result about it only through
+//! `UnkeptFocus::keep_for`
 //! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "The focus").
 
-use std::collections::BTreeMap;
+mod record;
+
 use std::convert::Infallible;
-use std::iter;
 use std::marker::PhantomData;
-use std::num::NonZeroU64;
 
 use verbatim_model::class::by_class;
 use verbatim_model::event_kind::EventKind;
@@ -20,23 +21,30 @@ use verbatim_model::peer::NoAnswer;
 use verbatim_model::peer::PropertySet;
 use verbatim_model::peer::Tell;
 use verbatim_model::peer::batch::{CaretWait, Point, PointOf, StepPlace};
-use verbatim_model::peer::batch::{Known, MAX_DEPTH, Subject, WalkEnd, WindowOf};
+use verbatim_model::peer::batch::{MAX_DEPTH, Subject, WalkEnd, WindowOf};
 use verbatim_model::peer::plan::{Prepared, completion, focus_of, of_msaa_event};
 use verbatim_model::peer::step::CaretWatch;
 use verbatim_model::peer::step::{Ancestors, Found, Read as ReadStep, Step};
 use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
-    AfterKey, Answers, Asks, Handle, IdRef, Identity, NoPlace, Node, NotRead, Object,
-    PeerGeneration, Plan, Token, Unanswered,
+    AfterKey, Answers, Asks, Handle, IdRef, Identity, NoPlace, Node, NotRead, Plan, Unanswered,
 };
-use verbatim_model::peer::{NodeWindow, ProcessKey, ProcessRun, ProgramOf, Told};
+use verbatim_model::peer::{NodeWindow, ProcessRun, ProgramOf, Told};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_model::peer::{PropertyRead, PropertyReads};
 use verbatim_model::peer::{property_set, props};
 use verbatim_model::request::{FollowGroup, MsaaIds};
-use verbatim_model::{Backend, Role, State, UtteranceId, WindowHandle};
+use verbatim_model::{Backend, State, UtteranceId, WindowHandle};
 
-use super::commands::LineNode;
+#[cfg(test)]
+pub(crate) use record::EntryFields;
+
+pub(crate) use record::Place;
+use record::{Accept, Accepted, Held, Kept, LineEntry, Next, Reach};
+pub use record::{AncestorNode, Committed, Focus, FocusHandle, FocusNode, Review};
+pub use record::{ReportedEntry, ReportedLine};
+
+use super::as_of::AsOf;
 use super::commands::{self, SayAllAtPress};
 use super::cx::Cx;
 use super::event::{self, Event, EventElement};
@@ -46,141 +54,12 @@ use super::links::Each;
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, NotKept, Shared};
 use super::settings::AppName;
-use super::speech::Subject as Announced;
-use super::text::HeldRange;
 use super::thing::{KeptElement, Thing};
 use super::tickets::{Awaited, Ticket};
 use super::what::{Entered, Gained, On};
-use crate::core::{Core, NotSend};
-use crate::features::announcement::{Presented, Reported};
-use crate::features::behaviours::{self, Behaviours, Composed, Judged, Rules};
-use crate::features::{self, ControlRead, FocusRead, FocusSlot};
-
-/// The focus's record: the committed focus's lifecycle, and the last focus
-/// accepted.
-#[derive(Debug)]
-pub struct Focus {
-    now: Now,
-    accepted: LastAccepted,
-    _not_send: NotSend,
-}
-
-/// The committed focus's lifecycle.
-#[derive(Debug)]
-enum Now {
-    /// None is committed yet.
-    Starting,
-    /// One is committed.
-    Live(Box<Live>),
-    /// Its node's reader ended: what was known of it is kept, its references
-    /// dropped.
-    Detached(Box<Detached>),
-}
-
-/// The committed focus.
-#[derive(Debug)]
-struct Live {
-    /// This commit's number, minted by the commit, never sent.
-    generation: FocusGeneration,
-    /// The focus, then its ancestors, each with the node its program's
-    /// outpost keeps for it; the focus's node is its reach's alone.
-    line: Line<Kept>,
-    reach: Reach,
-    /// The late results begun for this focus, one place each.
-    late: BTreeMap<FocusSlot, Ticket>,
-}
-
-/// What was known of the committed focus after its node's reader ended: a
-/// line that holds no reader's reference.
-#[derive(Debug)]
-struct Detached {
-    generation: FocusGeneration,
-    line: Line<()>,
-}
-
-/// The focus and its ancestors, nearest first, each ancestor with `N`. A
-/// line cannot lack its focus.
-#[derive(Debug)]
-struct Line<N> {
-    focus: LineEntry,
-    ancestors: Vec<(LineEntry, N)>,
-}
-
-/// An ancestor's node, by which a later walk meets an MSAA ancestor, which
-/// has no runtime id, by NVDA's equality (`api.py` 98 to 147).
-#[derive(Debug)]
-enum Kept {
-    /// The program's outpost keeps it as this node.
-    Node(IdRef<Node>),
-    /// It was read by the listener, which keeps nothing for Core.
-    Unkept,
-}
-
-/// A line as held, live or detached.
-#[derive(Clone, Copy, Debug)]
-enum HeldLine<'a> {
-    Live(&'a Line<Kept>),
-    Detached(&'a Line<()>),
-}
-
-/// What was read of one control of the line, its behaviours, and what was
-/// said of it. It holds no reader's id, so it outlives the reader that read
-/// it.
-#[derive(Debug)]
-struct LineEntry {
-    identity: Option<Identity>,
-    window: NodeWindow,
-    /// The name of the program serving its window, as of the commit.
-    app: AppName,
-    read: FocusRead,
-    composed: Composed,
-    reported: Reported,
-}
-
-/// Whether the program's node of the focus was found.
-#[derive(Debug)]
-enum Reach {
-    /// It was, and is watched; the review position in it is `review`.
-    Watched {
-        node: IdRef<Node>,
-        watch: Ticket,
-        review: Review,
-    },
-    /// Its program reports another element focused.
-    Unfound,
-}
-
-/// What the program's focus read found of the focus a job commits.
-#[derive(Debug)]
-enum NodeFound {
-    /// Its node.
-    Node(IdRef<Node>),
-    /// No node: its program reports another element focused, or the read
-    /// failed.
-    Unfound,
-    /// No node, since the reader asked ended: the focus is committed
-    /// detached, so that the program's new outpost attaches it again.
-    ReaderEnded,
-}
-
-/// The review position in the committed focus, which is the navigator
-/// while the navigator follows the focus and no object navigation is built
-/// (`api.py` 189 to 190 and 235 to 291): it belongs to one commit, which
-/// starts it `Unset`, as NVDA's `setNavigatorObject(obj, isFocus=True)`
-/// drops the review position at every focus (332 to 334). The range's
-/// node is the reach's own.
-#[derive(Clone, Debug)]
-pub enum Review {
-    /// None is stored, NVDA's `reviewPosition` of `None`: a press makes one
-    /// from the caret, else the start (`review.py` 19 to 38).
-    Unset,
-    /// This range of the focus's text, boxed so that an unset position
-    /// costs the focus's record no room.
-    Text {
-        /// The range.
-        range: Box<HeldRange>,
-    },
-}
+use crate::core::Core;
+use crate::features::behaviours::{Behaviours, Judged};
+use crate::features::{self, ControlRead, FocusSlot};
 
 /// Say-all's node: the node of a committed focus without the number of its
 /// commit, so that no code judges the focus by it. Only
@@ -200,172 +79,6 @@ pub struct KeptPlan {
     plan: Plan,
 }
 
-/// The last focus accepted: the newest focus a reader read that Core executed
-/// (ADR 0003, "Terms").
-#[derive(Debug)]
-enum LastAccepted {
-    None,
-    /// A UI Automation element, by the listener's reference to it.
-    Element {
-        token: IdRef<Token>,
-    },
-    /// An MSAA object, by its identity as read, `None` when nothing tells
-    /// it from another, as nothing repeats it.
-    Object {
-        identity: Option<Identity>,
-    },
-}
-
-/// What a commit makes the last focus accepted.
-#[derive(Debug)]
-enum Accepted {
-    /// A UI Automation element.
-    Element(IdRef<Token>),
-    /// An MSAA object.
-    Object(Option<Identity>),
-}
-
-/// The committed focus, as the control plane's focus report shows it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Committed {
-    /// None is committed yet.
-    None,
-    /// One is committed, by this commit's number.
-    Live(u64, ReportedLine),
-    /// Its reader ended, after this commit.
-    Detached(u64, ReportedLine),
-}
-
-/// The focus and its ancestors, nearest first, as reported.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReportedLine {
-    /// The focus.
-    focus: ReportedEntry,
-    /// Its ancestors, nearest first.
-    ancestors: Vec<ReportedEntry>,
-}
-
-/// What was read of one control of the line, as reported.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReportedEntry {
-    /// Its role, if read.
-    role: Option<Role>,
-    /// Its name, if read.
-    name: Option<String>,
-    /// Its value, if read.
-    value: Option<String>,
-    /// Its states, if read.
-    states: Option<verbatim_model::StateSet>,
-    /// Its window.
-    window: NodeWindow,
-    /// Its program's name, as of the commit.
-    app: AppName,
-}
-
-impl ReportedLine {
-    /// The focus.
-    #[must_use]
-    pub const fn focus(&self) -> &ReportedEntry {
-        &self.focus
-    }
-
-    /// Its ancestors, nearest first.
-    #[must_use]
-    pub fn ancestors(&self) -> &[ReportedEntry] {
-        &self.ancestors
-    }
-}
-
-impl ReportedEntry {
-    /// Its role, if read.
-    #[must_use]
-    pub const fn role(&self) -> Option<Role> {
-        self.role
-    }
-
-    /// Its name, if read.
-    #[must_use]
-    pub fn name(&self) -> Option<&str> {
-        self.name.as_deref()
-    }
-
-    /// Its value, if read.
-    #[must_use]
-    pub fn value(&self) -> Option<&str> {
-        self.value.as_deref()
-    }
-
-    /// Its states, if read.
-    #[must_use]
-    pub const fn states(&self) -> Option<verbatim_model::StateSet> {
-        self.states
-    }
-
-    /// Its window.
-    #[must_use]
-    pub const fn window(&self) -> &NodeWindow {
-        &self.window
-    }
-
-    /// Its program's name, as of the commit.
-    #[must_use]
-    pub const fn app(&self) -> &AppName {
-        &self.app
-    }
-
-    fn of(entry: &LineEntry) -> Self {
-        Self {
-            role: entry.read.role().or_empty().copied(),
-            name: entry.read.name().or_empty().cloned(),
-            value: entry.read.value().or_empty().cloned(),
-            states: entry.read.states().or_empty().copied(),
-            window: entry.window.clone(),
-            app: entry.app.clone(),
-        }
-    }
-}
-
-/// The number of a commit of the focus.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct FocusGeneration(NonZeroU64);
-
-/// Core's reference to one committed focus's node, with the number of that
-/// commit. Only Core makes one, and no question names it but its own.
-#[derive(Clone, Debug)]
-pub struct FocusNode {
-    pub(super) node: IdRef<Node>,
-    of: FocusGeneration,
-}
-
-/// The committed focus as an event's control, with the number of its commit
-/// and its node when found. Only Core makes one.
-#[derive(Clone, Debug)]
-pub struct FocusHandle {
-    of: FocusGeneration,
-    node: Option<IdRef<Node>>,
-}
-
-/// An ancestor of the committed focus as an event's control: its place in
-/// the line of one commit. Only Core makes one.
-#[derive(Clone, Copy, Debug)]
-pub struct AncestorNode(LineAt);
-
-impl AncestorNode {
-    /// Its place in the line: 1 for the nearest ancestor.
-    #[cfg(test)]
-    pub(crate) const fn place(self) -> usize {
-        self.0.place
-    }
-}
-
-/// An entry of the focus line of one commit: 0 is the focus, then each
-/// ancestor, nearest first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct LineAt {
-    of: FocusGeneration,
-    place: usize,
-}
-
 /// A question about the focus: a plan whose steps name the focus's node
 /// through [`FocusPlan::about`]. Made only by [`FocusNode::plan`].
 #[derive(Debug)]
@@ -382,691 +95,17 @@ pub struct FocusAfterKey {
     question: AfterKey,
 }
 
-impl Default for Focus {
-    fn default() -> Self {
-        Self {
-            now: Now::Starting,
-            accepted: LastAccepted::None,
-            _not_send: NotSend::default(),
-        }
-    }
-}
-
-impl Focus {
-    /// The committed focus's node, while it is found and its reader runs.
-    #[must_use]
-    pub fn node(&self) -> Option<FocusNode> {
-        match &self.now {
-            Now::Live(live) => match &live.reach {
-                Reach::Watched { node, .. } => Some(FocusNode {
-                    node: node.clone(),
-                    of: live.generation,
-                }),
-                Reach::Unfound => None,
-            },
-            Now::Starting | Now::Detached(_) => None,
-        }
-    }
-
-    /// The committed focus's nearest window, also after its reader ended.
-    #[must_use]
-    pub fn window(&self) -> Option<&NodeWindow> {
-        self.line().map(|line| &line.focus().window)
-    }
-
-    /// The committed focus as an event's control.
-    pub(in crate::machinery) fn handle(&self) -> Option<FocusHandle> {
-        let (of, node) = match &self.now {
-            Now::Starting => return None,
-            Now::Live(live) => match &live.reach {
-                Reach::Watched { node, .. } => (live.generation, Some(node.clone())),
-                Reach::Unfound => (live.generation, None),
-            },
-            Now::Detached(detached) => (detached.generation, None),
-        };
-        Some(FocusHandle { of, node })
-    }
-
-    /// Which control an announcement of `focus` is about, while `focus`
-    /// names the commit held: NVDA marks only the focus object's speech as
-    /// had-focus (`eventHandler.py` 196 to 206).
-    pub(in crate::machinery) fn subject(&self, focus: &FocusHandle) -> Option<Announced> {
-        if self.held_generation() != Some(focus.of) {
-            return None;
-        }
-        let identity = self.line()?.focus().identity.clone();
-        Some(identity.map_or(Announced::Unidentified, Announced::Control))
-    }
-
-    /// The focus held, when the commit of `new` keeps its speech though it
-    /// leaves the line: an MSAA menu item, with `new` among its ancestors and
-    /// an MSAA popup menu, as NVDA's `isMenuItemOfCurrentFocus`
-    /// (`eventHandler.py` 244 to 293) keeps a submenu's item announced
-    /// before its menu's focus.
-    fn menu_item_under(&self, new: &LineEntry) -> Option<Identity> {
-        let line = self.line()?;
-        let focus = line.focus();
-        let item = focus.identity.as_ref()?;
-        let menu = new.identity.as_ref()?;
-        let is_item =
-            focus.read.role().or_empty() == Some(&Role::MenuItem) && item.msaa_ids().is_some();
-        let is_menu = new.read.role().or_empty() == Some(&Role::Menu) && menu.msaa_ids().is_some();
-        let mut ancestors = line.entries().skip(1);
-        let under = ancestors.any(|entry| entry.identity.as_ref().is_some_and(|it| it.is(menu)));
-        (is_item && is_menu && under).then(|| item.clone())
-    }
-
-    /// The commit held, live or detached.
-    pub(in crate::machinery) const fn held_generation(&self) -> Option<FocusGeneration> {
-        match &self.now {
-            Now::Starting => None,
-            Now::Live(live) => Some(live.generation),
-            Now::Detached(detached) => Some(detached.generation),
-        }
-    }
-
-    /// What the committed focus's watch's items wait in the queue as, while
-    /// it is watched.
-    pub(in crate::machinery) fn watch(&self) -> Option<Awaited> {
-        match &self.now {
-            Now::Live(live) => match &live.reach {
-                Reach::Watched { watch, .. } => Some(watch.of()),
-                Reach::Unfound => None,
-            },
-            Now::Starting | Now::Detached(_) => None,
-        }
-    }
-
-    /// The line entry `at` names, while its commit is held.
-    fn entry(&self, at: LineAt) -> Option<&LineEntry> {
-        let line = self.line()?;
-        if self.held_generation() != Some(at.of) {
-            return None;
-        }
-        line.entries().nth(at.place)
-    }
-
-    /// The same, to change.
-    fn entry_mut(&mut self, at: LineAt) -> Option<&mut LineEntry> {
-        if self.held_generation() != Some(at.of) {
-            return None;
-        }
-        match &mut self.now {
-            Now::Starting => None,
-            Now::Live(live) => live.line.entries_mut().nth(at.place),
-            Now::Detached(detached) => detached.line.entries_mut().nth(at.place),
-        }
-    }
-
-    /// What the line entry `at` names is presented as, from what was last
-    /// read of it.
-    pub(crate) fn presented_at(&self, at: LineAt) -> Option<Presented> {
-        self.entry(at).map(LineEntry::presented)
-    }
-
-    /// The behaviours of the line entry `at` names, kept since its commit.
-    pub(crate) fn behaviours_at(&self, at: LineAt) -> Option<Behaviours> {
-        self.entry(at).map(|entry| entry.composed.behaviours())
-    }
-
-    /// Each control of the line, the focus then its ancestors, nearest first,
-    /// with its behaviours and their facts, also after the focus's reader
-    /// ended: what commands are found among as a key is pressed.
-    pub(crate) fn line_behaviours(&self) -> Vec<(LineNode, &Composed)> {
-        let (Some(focus), Some(line)) = (self.handle(), self.line()) else {
-            return Vec::new();
-        };
-        let of = focus.of;
-        let ancestors = (1..).zip(line.entries().skip(1)).map(|(place, entry)| {
-            let at = LineAt { of, place };
-            (LineNode::Ancestor(AncestorNode(at)), &entry.composed)
-        });
-        let focus = (LineNode::Focus(focus), &line.focus().composed);
-        iter::once(focus).chain(ancestors).collect()
-    }
-
-    /// The committed focus's behaviours with their facts, also after its
-    /// reader ended.
-    #[must_use]
-    pub fn composed(&self) -> Option<&Composed> {
-        self.line().map(|line| &line.focus().composed)
-    }
-
-    /// What was last read of the line entry `at` names, for Core to write a
-    /// told change into as it makes the change's event, with its behaviours.
-    pub(in crate::machinery) fn read_at_mut(
-        &mut self,
-        at: LineAt,
-    ) -> Option<(&mut FocusRead, Behaviours)> {
-        let entry = self.entry_mut(at)?;
-        Some((&mut entry.read, entry.composed.behaviours()))
-    }
-
-    /// What was last said of the line entry `at` names.
-    pub(crate) fn reported(&self, at: LineAt) -> Option<&Reported> {
-        self.entry(at).map(|entry| &entry.reported)
-    }
-
-    /// The same, for the announcement to write as it speaks.
-    pub(crate) fn reported_mut(&mut self, at: LineAt) -> Option<&mut Reported> {
-        self.entry_mut(at).map(|entry| &mut entry.reported)
-    }
-
-    /// What was read of the committed focus, then of each ancestor, nearest
-    /// first, also after its reader ended.
-    #[cfg(any(test, feature = "sim"))]
-    #[must_use]
-    pub fn reads(&self) -> Vec<&FocusRead> {
-        let line = self.line().into_iter();
-        line.flat_map(HeldLine::entries)
-            .map(|entry| &entry.read)
-            .collect()
-    }
-
-    /// Each line entry's every field, focus first, as the tests compare the
-    /// record whole: its identity, window, program, read, behaviours and what
-    /// was said of it, the last three as their `Debug` text.
-    #[cfg(test)]
-    pub(crate) fn line_fields(&self) -> Vec<EntryFields> {
-        let line = self.line().into_iter();
-        let entries = line.flat_map(HeldLine::entries);
-        entries
-            .map(|entry| EntryFields {
-                identity: entry.identity.as_ref().map(|it| format!("{it:?}")),
-                window: entry.window.handle.0,
-                app: format!("{:?}", entry.app),
-                read: format!("{:?}", entry.read),
-                composed: format!("{:?}", entry.composed),
-                reported: format!("{:?}", entry.reported),
-            })
-            .collect()
-    }
-
-    /// The last focus accepted's element, by the listener's id for it.
-    #[cfg(test)]
-    pub(crate) fn accepted_id(&self) -> Option<verbatim_model::peer::Id> {
-        match &self.accepted {
-            LastAccepted::Element { token } => Some(token.id()),
-            LastAccepted::None | LastAccepted::Object { .. } => None,
-        }
-    }
-
-    /// The last focus accepted's MSAA object, by its identity's text.
-    #[cfg(test)]
-    pub(crate) fn accepted_object(&self) -> Option<String> {
-        match &self.accepted {
-            LastAccepted::Object { identity } => Some(format!("{identity:?}")),
-            LastAccepted::None | LastAccepted::Element { .. } => None,
-        }
-    }
-
-    /// The reference each ancestor of a live line holds, nearest first, by
-    /// its id: `None` for one the listener read.
-    #[cfg(test)]
-    pub(crate) fn kept_ids(&self) -> Vec<Option<verbatim_model::peer::Id>> {
-        let Now::Live(live) = &self.now else {
-            return Vec::new();
-        };
-        let kept = live.line.ancestors.iter().map(|(_, kept)| match kept {
-            Kept::Node(node) => Some(node.id()),
-            Kept::Unkept => None,
-        });
-        kept.collect()
-    }
-
-    /// Every id of a reader's object the focus record holds: the last
-    /// focus accepted's element, the committed focus's node and each node
-    /// kept for an ancestor. Once a replay is quiet these are all Core
-    /// needs, so its leak check judges Core's references by them.
-    #[cfg(feature = "sim")]
-    #[must_use]
-    pub fn held_ids(
-        &self,
-    ) -> std::collections::BTreeSet<(PeerGeneration, verbatim_model::peer::Id)> {
-        fn of<K>(held: &IdRef<K>) -> Option<(PeerGeneration, verbatim_model::peer::Id)> {
-            Some((held.object()?.of(), held.id()))
-        }
-        let mut ids = std::collections::BTreeSet::new();
-        if let LastAccepted::Element { token } = &self.accepted {
-            ids.extend(of(token));
-        }
-        if let Now::Live(live) = &self.now {
-            if let Reach::Watched { node, .. } = &live.reach {
-                ids.extend(of(node));
-            }
-            for (_, kept) in &live.line.ancestors {
-                if let Kept::Node(node) = kept {
-                    ids.extend(of(node));
-                }
-            }
-        }
-        ids
-    }
-
-    /// The number of the commit held, live or detached.
-    #[cfg(any(test, feature = "sim"))]
-    #[must_use]
-    pub const fn generation(&self) -> Option<FocusGeneration> {
-        self.held_generation()
-    }
-
-    /// The committed focus as an event's control, for a replay's test to
-    /// speak about it as its announcement does.
-    #[cfg(any(test, feature = "sim"))]
-    #[must_use]
-    pub fn focus_handle(&self) -> Option<FocusHandle> {
-        self.handle()
-    }
-
-    /// Whether a focus has been committed since Core started, a fact of
-    /// its readiness (`docs/design/protocol.md`, change 2).
-    #[must_use]
-    pub(in crate::machinery) const fn committed(&self) -> bool {
-        !matches!(self.now, Now::Starting)
-    }
-
-    /// Whether the committed focus's reader ended.
-    #[cfg(any(test, feature = "sim"))]
-    #[must_use]
-    pub const fn detached(&self) -> bool {
-        matches!(self.now, Now::Detached(_))
-    }
-
-    /// The late results kept for the committed focus, by slot.
-    #[cfg(any(test, feature = "sim"))]
-    #[must_use]
-    pub fn late(&self) -> Vec<FocusSlot> {
-        match &self.now {
-            Now::Live(live) => live.late.keys().copied().collect(),
-            Now::Starting | Now::Detached(_) => Vec::new(),
-        }
-    }
-
-    /// The reader of the committed focus's node.
-    pub(in crate::machinery) fn reader(&self) -> Option<PeerGeneration> {
-        let node = self.node()?;
-        Some(node.node.object()?.of())
-    }
-
-    /// Whether the live line holds a reference of the reader `run`: its
-    /// focus's node, or an ancestor's.
-    fn holds_of(&self, run: PeerGeneration) -> bool {
-        let Now::Live(live) = &self.now else {
-            return false;
-        };
-        let of = |node: &IdRef<Node>| node.object().map(Object::of) == Some(run);
-        let focus = match &live.reach {
-            Reach::Watched { node, .. } => of(node),
-            Reach::Unfound => false,
-        };
-        let mut ancestors = live.line.ancestors.iter();
-        focus
-            || ancestors.any(|(_, kept)| match kept {
-                Kept::Node(node) => of(node),
-                Kept::Unkept => false,
-            })
-    }
-
-    /// The committed focus's window, whether its reader lives or ended;
-    /// `None` before the first commit.
-    pub(in crate::machinery) fn committed_window(&self) -> Option<NodeWindow> {
-        let held = match &self.now {
-            Now::Starting => return None,
-            Now::Live(live) => HeldLine::Live(&live.line),
-            Now::Detached(detached) => HeldLine::Detached(&detached.line),
-        };
-        Some(held.focus().window.clone())
-    }
-
-    /// The committed focus, as the control plane's focus report shows it.
-    #[must_use]
-    pub fn report(&self) -> Committed {
-        let reported = |held: HeldLine<'_>| ReportedLine {
-            focus: ReportedEntry::of(held.focus()),
-            // The focus is the line's first entry.
-            ancestors: held.entries().skip(1).map(ReportedEntry::of).collect(),
-        };
-        match &self.now {
-            Now::Starting => Committed::None,
-            Now::Live(live) => Committed::Live(
-                live.generation.0.get(),
-                reported(HeldLine::Live(&live.line)),
-            ),
-            Now::Detached(detached) => Committed::Detached(
-                detached.generation.0.get(),
-                reported(HeldLine::Detached(&detached.line)),
-            ),
-        }
-    }
-
-    /// The program names of the line held, the focus's first, then each
-    /// ancestor's, nearest first: the stack's application layers.
-    pub(crate) fn app_names(&self) -> impl Iterator<Item = &AppName> {
-        self.line().into_iter().flat_map(HeldLine::names)
-    }
-
-    /// The line held, live or detached.
-    const fn line(&self) -> Option<HeldLine<'_>> {
-        match &self.now {
-            Now::Starting => None,
-            Now::Live(live) => Some(HeldLine::Live(&live.line)),
-            Now::Detached(detached) => Some(HeldLine::Detached(&detached.line)),
-        }
-    }
-
-    /// The next commit's number.
-    fn next(&self) -> FocusGeneration {
-        let held = match &self.now {
-            Now::Starting => return FocusGeneration(NonZeroU64::MIN),
-            Now::Live(live) => live.generation,
-            Now::Detached(detached) => detached.generation,
-        };
-        FocusGeneration(held.0.saturating_add(1))
-    }
-
-    /// What the focus job judges a new focus by: the last focus accepted, and
-    /// the stopping points of the line held, however it was committed, as
-    /// NVDA compares a new focus with whatever ancestors it holds (`api.py`
-    /// 98 to 147).
-    /// Each entry is given by its runtime id when its identity has one, and
-    /// otherwise by the node kept for it, which a walk meets by NVDA's
-    /// equality; an entry with neither stops no walk.
-    fn held(&self) -> Held {
-        let accepted = match &self.accepted {
-            LastAccepted::Element { token } => Accept::Element(token.clone()),
-            LastAccepted::Object { identity } => Accept::Object(identity.clone()),
-            LastAccepted::None => Accept::None,
-        };
-        let mut known = Vec::new();
-        let mut places = Vec::new();
-        let mut stop = |place: usize, entry: &LineEntry, node: Option<&IdRef<Node>>| {
-            let by_id = entry.identity.as_ref().and_then(Identity::known);
-            if let Some(stop) = by_id.or_else(|| node.cloned().map(Known::Node)) {
-                known.push(stop);
-                places.push(place);
-            }
-        };
-        match &self.now {
-            Now::Starting => {}
-            Now::Live(live) => {
-                let node = match &live.reach {
-                    Reach::Watched { node, .. } => Some(node),
-                    Reach::Unfound => None,
-                };
-                stop(0, &live.line.focus, node);
-                for (place, (entry, kept)) in (1..).zip(&live.line.ancestors) {
-                    let node = match kept {
-                        Kept::Node(node) => Some(node),
-                        Kept::Unkept => None,
-                    };
-                    stop(place, entry, node);
-                }
-            }
-            Now::Detached(detached) => {
-                stop(0, &detached.line.focus, None);
-                for (place, (entry, ())) in (1..).zip(&detached.line.ancestors) {
-                    stop(place, entry, None);
-                }
-            }
-        }
-        Held {
-            accepted,
-            known,
-            places,
-        }
-    }
-
-    /// The commit: `focus` replaces the committed focus, its line joined to
-    /// the held one at the entry the walk met, the held place `met`. A focus
-    /// that is the same object keeps the late results; any other drops them,
-    /// and every commit drops the old watch.
-    fn commit(&mut self, generation: FocusGeneration, commit: Commit, reach: Reach) -> Lent {
-        let Commit {
-            focus,
-            walked,
-            met,
-            accepted,
-        } = commit;
-        let held = std::mem::replace(&mut self.now, Now::Starting);
-        let (held, late) = match held {
-            Now::Starting => (None, BTreeMap::new()),
-            Now::Live(live) => {
-                let Live {
-                    line, late, reach, ..
-                } = *live;
-                let same = match (&line.focus.identity, &focus.identity) {
-                    (Some(held), Some(new)) => held.is(new),
-                    _ => false,
-                };
-                // The old focus's node, its watch dropped, stays its entry's
-                // if the new line keeps it.
-                let node = match reach {
-                    Reach::Watched { node, .. } => Kept::Node(node),
-                    Reach::Unfound => Kept::Unkept,
-                };
-                let entries = iter::once((line.focus, node)).chain(line.ancestors);
-                let late = if same { late } else { BTreeMap::new() };
-                (Some(entries.collect::<Vec<_>>()), late)
-            }
-            Now::Detached(detached) => {
-                let line = detached.line;
-                let ancestors = line.ancestors.into_iter();
-                let entries = iter::once(line.focus).chain(ancestors.map(|(entry, ())| entry));
-                let entries = entries.map(|entry| (entry, Kept::Unkept));
-                (Some(entries.collect()), BTreeMap::new())
-            }
-        };
-        let entered = walked
-            .iter()
-            .enumerate()
-            .rev()
-            .map(|(nearest, (entry, _))| {
-                let at = LineAt {
-                    of: generation,
-                    place: nearest.saturating_add(1),
-                };
-                let behaviours = entry.composed.behaviours();
-                (
-                    AncestorNode(at),
-                    Entered::new(entry.presented()),
-                    behaviours,
-                )
-            });
-        let entered = entered.collect();
-        let node = match &reach {
-            Reach::Watched { node, .. } => Some(node.clone()),
-            Reach::Unfound => None,
-        };
-        let handle = FocusHandle {
-            of: generation,
-            node,
-        };
-        let gained = (
-            handle,
-            Gained::new(focus.presented()),
-            focus.composed.behaviours(),
-        );
-        let mut ancestors = walked;
-        if let (Some(held), Some(met)) = (held, met) {
-            ancestors.extend(held.into_iter().skip(met));
-        }
-        self.now = Now::Live(Box::new(Live {
-            generation,
-            line: Line { focus, ancestors },
-            reach,
-            late,
-        }));
-        match accepted {
-            Some(Accepted::Element(token)) => self.accepted = LastAccepted::Element { token },
-            Some(Accepted::Object(identity)) => self.accepted = LastAccepted::Object { identity },
-            None => {}
-        }
-        Lent { gained, entered }
-    }
-
-    /// Keeps `ticket` in `slot` of the committed focus, if it is the commit
-    /// `of`; otherwise gives it back.
-    fn keep(&mut self, of: FocusGeneration, slot: FocusSlot, ticket: Ticket) -> Result<(), Ticket> {
-        match &mut self.now {
-            Now::Live(live) if live.generation == of => {
-                live.late.insert(slot, ticket);
-                Ok(())
-            }
-            Now::Live(_) | Now::Starting | Now::Detached(_) => Err(ticket),
-        }
-    }
-
-    /// The committed focus's node with its review position, read together
-    /// from one commit, while the node is found and its reader runs.
-    #[must_use]
-    pub fn review(&self) -> Option<(FocusNode, Review)> {
-        let Now::Live(live) = &self.now else {
-            return None;
-        };
-        match &live.reach {
-            Reach::Watched { node, review, .. } => {
-                let focus = FocusNode {
-                    node: node.clone(),
-                    of: live.generation,
-                };
-                Some((focus, review.clone()))
-            }
-            Reach::Unfound => None,
-        }
-    }
-
-    /// Writes `review` as the review position of the committed focus, if
-    /// it is the commit `of` and its node was found; otherwise gives it
-    /// back.
-    fn review_to(&mut self, of: FocusGeneration, review: Review) -> Result<(), Review> {
-        match &mut self.now {
-            Now::Live(live) if live.generation == of => match &mut live.reach {
-                Reach::Watched { review: held, .. } => {
-                    *held = review;
-                    Ok(())
-                }
-                Reach::Unfound => Err(review),
-            },
-            Now::Live(_) | Now::Starting | Now::Detached(_) => Err(review),
-        }
-    }
-
-    /// The commit held detached, with its focus's window, when that window is
-    /// served by `run`.
-    fn detached_on(&self, run: ProcessRun) -> Option<(FocusGeneration, NodeWindow)> {
-        let Now::Detached(detached) = &self.now else {
-            return None;
-        };
-        let window = &detached.line.focus.window;
-        (window.process.key() == Some(ProcessKey::Run(run)))
-            .then(|| (detached.generation, window.clone()))
-    }
-
-    /// Whether the commit `of` is held detached, and its focus is
-    /// `identity`.
-    fn detached_is(&self, of: FocusGeneration, identity: Option<&Identity>) -> bool {
-        let Now::Detached(detached) = &self.now else {
-            return false;
-        };
-        let held = detached.line.focus.identity.as_ref();
-        detached.generation == of
-            && matches!((held, identity), (Some(held), Some(read)) if held.is(read))
-    }
-
-    /// The detached focus becomes live as the commit `generation`, reached
-    /// by `reach`; its ancestors keep no node, its review position starts
-    /// unset and it has no late results, as after a detach.
-    fn reattach(&mut self, generation: FocusGeneration, reach: Reach) {
-        let Now::Detached(detached) = std::mem::replace(&mut self.now, Now::Starting) else {
-            return;
-        };
-        let line = detached.line;
-        let ancestors = line.ancestors.into_iter();
-        self.now = Now::Live(Box::new(Live {
-            generation,
-            line: Line {
-                focus: line.focus,
-                ancestors: ancestors.map(|(entry, ())| (entry, Kept::Unkept)).collect(),
-            },
-            reach,
-            late: BTreeMap::new(),
-        }));
-    }
-
-    /// The reader `ended` ended: a focus whose line holds a node it kept,
-    /// the focus's or an ancestor's, keeps its line, and drops every node,
-    /// its watch and its late results. Every reference a live line holds is
-    /// of one run of one outpost: a walk never crosses a process, and a
-    /// run's end runs in turn before any later run is served.
-    pub(in crate::machinery) fn ended(&mut self, ended: PeerGeneration) {
-        if self.holds_of(ended) {
-            self.detach();
-        }
-    }
-
-    /// The live focus keeps its line and drops every node, its watch and
-    /// its late results.
-    fn detach(&mut self) {
-        let Now::Live(live) = std::mem::replace(&mut self.now, Now::Starting) else {
-            return;
-        };
-        let Live {
-            generation, line, ..
-        } = *live;
-        let ancestors = line.ancestors.into_iter();
-        let unkept = Line {
-            focus: line.focus,
-            ancestors: ancestors.map(|(entry, _kept)| (entry, ())).collect(),
-        };
-        self.now = Now::Detached(Box::new(Detached {
-            generation,
-            line: unkept,
-        }));
-    }
-}
-
-impl<N> Line<N> {
-    /// Its entries, the focus first, to change.
-    fn entries_mut(&mut self) -> impl Iterator<Item = &mut LineEntry> {
-        let ancestors = self.ancestors.iter_mut().map(|(entry, _)| entry);
-        iter::once(&mut self.focus).chain(ancestors)
-    }
-}
-
-impl<'a> HeldLine<'a> {
-    /// Its focus.
-    const fn focus(self) -> &'a LineEntry {
-        match self {
-            Self::Live(line) => &line.focus,
-            Self::Detached(line) => &line.focus,
-        }
-    }
-
-    /// Its entries, the focus first, then each ancestor, nearest first.
-    fn entries(self) -> Box<dyn Iterator<Item = &'a LineEntry> + 'a> {
-        match self {
-            Self::Live(line) => {
-                let ancestors = line.ancestors.iter().map(|(entry, _)| entry);
-                Box::new(iter::once(&line.focus).chain(ancestors))
-            }
-            Self::Detached(line) => {
-                let ancestors = line.ancestors.iter().map(|(entry, ())| entry);
-                Box::new(iter::once(&line.focus).chain(ancestors))
-            }
-        }
-    }
-
-    /// Each entry's program's name, the focus's first, then each
-    /// ancestor's, nearest first.
-    fn names(self) -> impl Iterator<Item = &'a AppName> {
-        self.entries().map(|entry| &entry.app)
-    }
-
-    /// Whether `control` is its focus or one of its ancestors.
-    fn holds(self, control: &Identity) -> bool {
-        let mut entries = self.entries();
-        entries.any(|entry| entry.identity.as_ref().is_some_and(|it| it.is(control)))
-    }
+/// What the program's focus read found of the focus a job commits.
+#[derive(Debug)]
+enum NodeFound {
+    /// Its node.
+    Node(IdRef<Node>),
+    /// No node: its program reports another element focused, or the read
+    /// failed.
+    Unfound,
+    /// No node, since the reader asked ended: the focus is committed
+    /// detached, so that the program's new outpost attaches it again.
+    ReaderEnded,
 }
 
 impl Unnamed {
@@ -1077,65 +116,6 @@ impl Unnamed {
             read: found.read,
         }
     }
-}
-
-impl LineEntry {
-    /// A control read, of the program `app`, with its behaviours chosen, of
-    /// which nothing was said yet.
-    fn new(unnamed: Unnamed, app: AppName) -> Self {
-        let Unnamed {
-            identity,
-            window,
-            read,
-        } = unnamed;
-        let (read, class) = read.split(identity.as_ref());
-        let chosen = behaviours::of(&class, &Rules::loaded());
-        Self {
-            identity,
-            window,
-            app,
-            read,
-            composed: Composed::new(chosen),
-            reported: Reported::default(),
-        }
-    }
-
-    /// What it is presented as.
-    fn presented(&self) -> Presented {
-        let behaviours = self.composed.behaviours();
-        Presented::of(&self.read, Judged::chosen(behaviours), &Rules::loaded())
-    }
-}
-
-/// A line entry's fields, as [`Focus::line_fields`] gives them.
-#[cfg(test)]
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct EntryFields {
-    pub(crate) identity: Option<String>,
-    pub(crate) window: u64,
-    pub(crate) app: String,
-    pub(crate) read: String,
-    pub(crate) composed: String,
-    pub(crate) reported: String,
-}
-
-/// What the focus job judges a focus by, read once.
-#[derive(Debug)]
-struct Held {
-    /// The last focus accepted.
-    accepted: Accept,
-    /// The line's stopping points, for the walk.
-    known: Vec<Known>,
-    /// The place in the line of the entry each names.
-    places: Vec<usize>,
-}
-
-/// The last focus accepted, as the repeat tests judge it.
-#[derive(Debug)]
-enum Accept {
-    None,
-    Element(IdRef<Token>),
-    Object(Option<Identity>),
 }
 
 /// Whether a focus told as `tell` is dropped as it arrives, so that it never
@@ -1291,6 +271,9 @@ struct Commit<E = LineEntry> {
     /// The last focus accepted, which a fixture commit and `focus_now`
     /// leave.
     accepted: Option<Accepted>,
+    /// The places of the line the walk was given, which the commit refuses
+    /// once another commit replaced that line.
+    held: AsOf<Focus, Held>,
 }
 
 impl Commit<Unnamed> {
@@ -1302,6 +285,7 @@ impl Commit<Unnamed> {
             walked,
             met,
             accepted,
+            held,
         } = self;
         let entry = |unnamed: Unnamed| {
             // The window's program, a console window's client, as NVDA
@@ -1318,6 +302,7 @@ impl Commit<Unnamed> {
             walked: walked.map(|(each, kept)| (entry(each), kept)).collect(),
             met,
             accepted,
+            held,
         }
     }
 }
@@ -1333,31 +318,35 @@ impl Shared {
     /// Commits the focus, `found` as a node or not, with its watch and no
     /// review position, naming each entry's program as its answer read it;
     /// detached once committed when the reader asked for its node ended.
+    /// `None`, with nothing written, when the line its walk was given is no
+    /// longer the one held.
     fn commit_focus(
         &mut self,
         found: NodeFound,
         commit: Commit<Unnamed>,
-    ) -> (Lent, Vec<UtteranceId>) {
+    ) -> Option<(Lent, Vec<UtteranceId>)> {
         let commit = commit.named();
-        let generation = self.core.focus.next();
+        let Some(next) = self.core.focus.next(&commit) else {
+            self.log(Decision::NotFocused(NotKept::Walk));
+            return None;
+        };
         let ended = matches!(found, NodeFound::ReaderEnded);
         let reach = match found {
-            NodeFound::Node(node) => self.reach(generation, node),
+            NodeFound::Node(node) => {
+                self.reach(next.handle(commit.focus.identity(), node.clone()), node)
+            }
             NodeFound::Unfound | NodeFound::ReaderEnded => Reach::Unfound,
         };
-        let committed = self.core.commit(generation, commit, reach);
+        let committed = self.core.commit(next, commit, reach);
         if ended {
             self.core.focus.detach();
         }
-        committed
+        Some(committed)
     }
 
-    /// The focus of the commit `generation`, found as `node`, watched.
-    fn reach(&mut self, generation: FocusGeneration, node: IdRef<Node>) -> Reach {
-        let handle = FocusHandle {
-            of: generation,
-            node: Some(node.clone()),
-        };
+    /// The focus a write commits, as the event control `handle`, found as
+    /// `node`, watched.
+    fn reach(&mut self, handle: FocusHandle, node: IdRef<Node>) -> Reach {
         let each: Each = Box::new(move |tell| {
             let event = Event::about(tell, On::Focus(handle.clone()));
             Some(events::Job::new(event).into())
@@ -1370,22 +359,26 @@ impl Shared {
         }
     }
 
-    /// The focus of the commit `of`, held detached, is attached again at
-    /// `node` when its program reports it, `identity`, focused; otherwise
+    /// The focus of the commit `detached`, held detached, is attached again
+    /// at `node` when its program reports it, `identity`, focused; otherwise
     /// nothing changes.
-    fn reattach(&mut self, of: FocusGeneration, identity: Option<&Identity>, node: IdRef<Node>) {
-        if !self.core.focus.detached_is(of, identity) {
+    fn reattach(
+        &mut self,
+        detached: &AsOf<Focus, NodeWindow>,
+        identity: Option<Identity>,
+        node: IdRef<Node>,
+    ) {
+        let Some(next) = self.core.focus.next_reattach(detached, identity.as_ref()) else {
             return;
-        }
-        let generation = self.core.focus.next();
-        let reach = self.reach(generation, node);
-        self.core.focus.reattach(generation, reach);
+        };
+        let reach = self.reach(next.handle(identity, node.clone()), node);
+        self.core.focus.reattach(next, reach);
     }
 
-    /// Keeps a late result about the commit `of` in `slot`, or drops it.
+    /// Keeps a late result about the focus `of` in `slot`, or drops it.
     pub(in crate::machinery) fn keep_for(
         &mut self,
-        of: FocusGeneration,
+        of: &FocusNode,
         slot: FocusSlot,
         ticket: Ticket,
     ) {
@@ -1395,11 +388,11 @@ impl Shared {
         }
     }
 
-    /// Writes the review position of the commit `of`, or drops it: a range
+    /// Writes the review position of the focus `of`, or drops it: a range
     /// for an older commit is logged, and a follow's `Unset` is not, as
     /// NVDA's `handleCaretMove` returns for an object no longer the
     /// navigator (`review.py` 165 to 176).
-    fn review_to(&mut self, of: FocusGeneration, review: Review) {
+    fn review_to(&mut self, of: &FocusNode, review: Review) {
         match self.core.focus.review_to(of, review) {
             Ok(()) | Err(Review::Unset) => {}
             Err(Review::Text { .. }) => self.log(Decision::NotFocused(NotKept::Review)),
@@ -1408,43 +401,19 @@ impl Shared {
 }
 
 impl crate::Core {
-    /// The commit's transition: the focus's record, then the settings'
-    /// hold, which judges the line before and after, then the judge of the
-    /// focus speech not yet ended. The utterances it finds expired.
-    fn commit(
-        &mut self,
-        generation: FocusGeneration,
-        commit: Commit,
-        reach: Reach,
-    ) -> (Lent, Vec<UtteranceId>) {
-        let before = self
-            .focus
-            .line()
-            .map(|line| line.names().cloned().collect());
+    /// The commit's transition, the write `next` allowed: the focus's
+    /// record, then the settings' hold, which judges the line before and
+    /// after, then the judge of the focus speech not yet ended. The
+    /// utterances it finds expired.
+    fn commit(&mut self, next: Next, commit: Commit, reach: Reach) -> (Lent, Vec<UtteranceId>) {
+        let before = (self.focus.committed()).then(|| self.focus.app_names().cloned().collect());
         let kept = self.focus.menu_item_under(&commit.focus);
-        let lent = self.focus.commit(generation, commit, reach);
+        let lent = self.focus.commit(next, commit, reach);
         let say_all = matches!(commands::say_all_reads(self), SayAllAtPress::Running(_));
-        if let Some(line) = self.focus.line() {
-            self.settings.committed(before, &line.focus().app, say_all);
+        if let Some(focus) = self.focus.app_names().next() {
+            self.settings.committed(before, focus, say_all);
         }
-        (lent, self.expired(kept.as_ref()))
-    }
-
-    /// The focus utterances whose subject the line just committed no longer
-    /// holds, NVDA's `_checkIfValid` (`eventHandler.py` 208 to 218): one is
-    /// current while its control is the focus or one of its ancestors, or is
-    /// the menu item `kept`. A control with no identity never is.
-    // TODO(port): the foreground object's speech is kept too
-    // (`isForegroundObject`), once Core has a foreground record
-    // (`docs/roadmap/skeleton.md`, "The slice's foundation").
-    fn expired(&self, kept: Option<&Identity>) -> Vec<UtteranceId> {
-        let line = self.focus.line();
-        self.utterances.expired(|subject| match subject {
-            Announced::Control(id) => {
-                line.is_some_and(|line| line.holds(id)) || kept.is_some_and(|kept| kept.is(id))
-            }
-            Announced::Unidentified => false,
-        })
+        (lent, self.focus.expired(&self.utterances, kept.as_ref()))
     }
 
     /// The focus's record.
@@ -1468,26 +437,7 @@ impl crate::Core {
         reach: Option<(IdRef<Node>, Ticket)>,
         window: NodeWindow,
     ) {
-        let nothing = ControlRead::PROPERTIES.iter().map(|id| PropertyRead {
-            id: *id,
-            value: Ok(None),
-        });
-        let read = ControlRead::parse(PropertyReads(nothing.collect()));
-        let read = read.expect("every property answered");
-        // Core holds no program's name, and no listener told this
-        // window's: it names none.
-        let app = AppName::NotRead;
-        let unnamed = Unnamed {
-            identity: None,
-            window,
-            read,
-        };
-        let commit = Commit {
-            focus: LineEntry::new(unnamed, app),
-            walked: Vec::new(),
-            met: None,
-            accepted: None,
-        };
+        let commit = fixture_commit(&self.focus, window);
         let reach = match reach {
             Some((node, watch)) => Reach::Watched {
                 node,
@@ -1496,50 +446,38 @@ impl crate::Core {
             },
             None => Reach::Unfound,
         };
-        let generation = self.focus.next();
+        let next = self.focus.next(&commit);
+        let next = next.expect("the line it was given is the one held, in this step");
         // A fixture's commit drops no stale speech: no job's speech awaits it.
-        let _expired = self.commit(generation, commit, reach);
+        let _expired = self.commit(next, commit, reach);
     }
 }
 
-impl FocusNode {
-    /// A question about the focus.
-    #[must_use]
-    pub fn plan(&self) -> FocusPlan {
-        FocusPlan {
-            focus: self.clone(),
-            plan: Plan::new(),
-        }
-    }
-
-    /// A caret key's question about the focus, whose watch waits as `wait`
-    /// says. Core writes the watch's step, about the focus's node, at place 0.
-    #[must_use]
-    pub fn after_key(&self, wait: CaretWait) -> (FocusAfterKey, Handle<CaretWatch>) {
-        let (question, watch) = AfterKey::new(wait);
-        let question = FocusAfterKey {
-            focus: self.clone(),
-            question,
-        };
-        (question, watch)
-    }
-
-    /// Its node, for a test that watches it beside the focus's own watch.
-    #[cfg(test)]
-    pub(crate) const fn test_node(&self) -> &IdRef<Node> {
-        &self.node
-    }
-
-    /// Its node without the number of its commit, for say-all to read
-    /// whatever is focused since.
-    #[must_use]
-    pub fn keep(self) -> KeptNode {
-        KeptNode { node: self.node }
-    }
-
-    /// A subject naming the focus's node, new for each step.
-    fn subject(&self) -> Subject {
-        Subject::from(&self.node)
+/// A commit no reader read, of the line `focus` holds now: one entry in
+/// `window`, with no identity and nothing read.
+#[cfg(any(test, feature = "sim"))]
+#[expect(clippy::expect_used, reason = "every property is answered")]
+fn fixture_commit(focus: &Focus, window: NodeWindow) -> Commit {
+    let nothing = ControlRead::PROPERTIES.iter().map(|id| PropertyRead {
+        id: *id,
+        value: Ok(None),
+    });
+    let read = ControlRead::parse(PropertyReads(nothing.collect()));
+    let read = read.expect("every property answered");
+    // Core holds no program's name, and no listener told this window's: it
+    // names none.
+    let app = AppName::NotRead;
+    let unnamed = Unnamed {
+        identity: None,
+        window,
+        read,
+    };
+    Commit {
+        focus: LineEntry::new(unnamed, app),
+        walked: Vec::new(),
+        met: None,
+        accepted: None,
+        held: focus.held().held,
     }
 }
 
@@ -1603,11 +541,35 @@ macro_rules! about_focus {
 about_focus!(FocusPlan, plan);
 about_focus!(FocusAfterKey, question);
 
+impl FocusNode {
+    /// A question about the focus.
+    #[must_use]
+    pub fn plan(&self) -> FocusPlan {
+        FocusPlan {
+            focus: self.clone(),
+            plan: Plan::new(),
+        }
+    }
+
+    /// A caret key's question about the focus, whose watch waits as `wait`
+    /// says. Core writes the watch's step, about the focus's node, at place 0.
+    #[must_use]
+    pub fn after_key(&self, wait: CaretWait) -> (FocusAfterKey, Handle<CaretWatch>) {
+        let (question, watch) = AfterKey::new(wait);
+        let question = FocusAfterKey {
+            focus: self.clone(),
+            question,
+        };
+        (question, watch)
+    }
+}
+
 impl FocusPlan {
-    /// The request, and what it is about.
-    pub(in crate::machinery) fn prepare(self) -> (Thing, FocusGeneration, Prepared<Answers>) {
-        let about = Thing::from(&self.focus.node);
-        (about, self.focus.of, self.plan.prepare())
+    /// The request, the focus it is about, kept for its late result, and
+    /// what it is about.
+    pub(in crate::machinery) fn prepare(self) -> (Thing, FocusNode, Prepared<Answers>) {
+        let about = self.focus.thing();
+        (about, self.focus, self.plan.prepare())
     }
 }
 
@@ -1665,31 +627,9 @@ impl KeptPlan {
 impl FocusAfterKey {
     /// The request, its watch about the focus's node, and what it is about.
     pub(in crate::machinery) fn prepare(self) -> (Thing, Prepared<Answers>) {
-        let about = Thing::from(&self.focus.node);
+        let about = self.focus.thing();
         let subject = self.focus.subject();
         (about, self.question.prepare(subject))
-    }
-}
-
-impl FocusHandle {
-    /// Its node, when its program reports it focused and its reader runs.
-    #[must_use]
-    pub fn node(&self) -> Option<FocusNode> {
-        let node = self.node.clone()?;
-        Some(FocusNode { node, of: self.of })
-    }
-
-    pub(crate) const fn at(&self) -> LineAt {
-        LineAt {
-            of: self.of,
-            place: 0,
-        }
-    }
-}
-
-impl AncestorNode {
-    pub(crate) const fn at(&self) -> LineAt {
-        self.0
     }
 }
 
@@ -1776,17 +716,15 @@ impl Entry for Job {
 /// into it. Nothing is spoken, announced or told to the profiles.
 async fn reattach(mut cx: Cx, run: ProcessRun) -> Result<(), GaveUp> {
     let detached = cx.read_for(|core, run| core.focus.detached_on(*run), run);
-    let Some((of, window)) = detached else {
+    let Some(detached) = detached else {
         return Ok(());
     };
-    let found = cx
-        .ask_prepared(Thing::from(&window), focus_of::<()>())
-        .await;
+    let found = cx.ask_prepared(detached.asked(), focus_of::<()>()).await;
     let Ok(found) = found else {
         return Ok(());
     };
     cx.with(true, |shared| {
-        shared.reattach(of, found.identity.as_ref(), found.node);
+        shared.reattach(&detached, found.identity, found.node);
     });
     Ok(())
 }
@@ -1836,7 +774,7 @@ async fn gain_element(
             return Ok(());
         }
         // The read, its walk stopping at the line held or at an MSAA window.
-        let heard = cx.read_event::<ControlRead>(element, held.known.clone(), MAX_DEPTH);
+        let heard = cx.read_event::<ControlRead>(element, held.until.clone(), MAX_DEPTH);
         let heard = heard.await?;
         // TODO(port): a failed walk commits the focus without its UI Automation
         // ancestors (docs/parity/focus-events.md, "A focus whose element is gone
@@ -1856,7 +794,7 @@ async fn gain_element(
         if let WalkEnd::Msaa(window) = end {
             end = WalkEnd::Top;
             let left = MAX_DEPTH.saturating_sub(u32::try_from(walked.len()).unwrap_or(MAX_DEPTH));
-            let asked = completion::<ControlRead>(window, held.known.clone(), left);
+            let asked = completion::<ControlRead>(window, held.until.clone(), left);
             match cx.ask_prepared(Thing::from(event), asked).await {
                 Ok(completed) => {
                     if let Ok(line) = completed.line {
@@ -1877,19 +815,17 @@ async fn gain_element(
                 Err(Unanswered::NotThere | Unanswered::ReaderEnded | Unanswered::Malformed) => {}
             }
         }
-        let met = met(end, &held.places)?;
+        let met = held.held.met(end)?;
         // The narrow ordering rule (ADR 0003): a focus inside the committed
         // one comes after that focus's waiting changes, which another process
         // told.
         if !pumped
             && met == Some(0)
-            && let Some((watch, walked_at)) = cx.read(pumped_watch)
+            && let Some(mark) = cx.read(pumped_watch)
         {
             pumped = true;
-            cx.run_watch_pending(watch).await;
-            // Read again by the same function, so the world-change check
-            // takes it as read after the pump.
-            if cx.read(pumped_watch).map(|(_, now)| now) != Some(walked_at) {
+            cx.run_watch_pending(mark.pump()).await;
+            if !cx.still(&mark) {
                 continue;
             }
         }
@@ -1924,8 +860,13 @@ async fn gain_element(
             walked,
             met,
             accepted: Some(Accepted::Element(element.token().clone())),
+            held: held.held,
         };
-        commit_and_run(&mut cx, node, commit).await;
+        if commit_and_run(&mut cx, node, commit).await == Ran::Stale {
+            // Another focus was committed: its watch is not the one pumped.
+            pumped = false;
+            continue;
+        }
         return Ok(());
     }
 }
@@ -1974,7 +915,7 @@ async fn gain_object(mut cx: Cx, event: &Event<Focused>, ids: MsaaIds) -> Result
     let mut pumped = false;
     loop {
         let held = cx.read(|core| core.focus.held());
-        let asked = of_msaa_event::<ControlRead>(ids, held.known.clone(), MAX_DEPTH);
+        let asked = of_msaa_event::<ControlRead>(ids, held.until.clone(), MAX_DEPTH);
         let reached = cx.ask_prepared(Thing::from(event), asked).await?;
         // The repeat test, on the object read after the redirect.
         if repeats(&held.accepted, reached.object.identity.as_ref()) {
@@ -1999,14 +940,14 @@ async fn gain_object(mut cx: Cx, event: &Event<Focused>, ids: MsaaIds) -> Result
         if !allowed {
             return Ok(());
         }
-        let met = met(line.end, &held.places)?;
+        let met = held.held.met(line.end)?;
         if !pumped
             && met == Some(0)
-            && let Some((watch, walked_at)) = cx.read(pumped_watch)
+            && let Some(mark) = cx.read(pumped_watch)
         {
             pumped = true;
-            cx.run_watch_pending(watch).await;
-            if cx.read(pumped_watch).map(|(_, now)| now) != Some(walked_at) {
+            cx.run_watch_pending(mark.pump()).await;
+            if !cx.still(&mark) {
                 continue;
             }
         }
@@ -2021,8 +962,13 @@ async fn gain_object(mut cx: Cx, event: &Event<Focused>, ids: MsaaIds) -> Result
             walked: walked.collect(),
             met,
             accepted: Some(Accepted::Object(identity)),
+            held: held.held,
         };
-        commit_and_run(&mut cx, NodeFound::Node(node), commit).await;
+        if commit_and_run(&mut cx, NodeFound::Node(node), commit).await == Ran::Stale {
+            // Another focus was committed: its watch is not the one pumped.
+            pumped = false;
+            continue;
+        }
         return Ok(());
     }
 }
@@ -2049,11 +995,11 @@ async fn focused_above(cx: &mut Cx, node: &IdRef<Node>) -> Result<bool, GaveUp> 
     }))
 }
 
-/// The committed focus's watch, with the number of the commit it watches,
-/// which the focus job reads before its pump and again after it.
-fn pumped_watch(core: &Core) -> Option<(WatchPump, FocusGeneration)> {
-    let watch = WatchPump(core.focus.watch()?);
-    Some((watch, core.focus.held_generation()?))
+/// The committed focus's watch, kept by the focus job across its pump and
+/// judged after it by `still`, ADR 0003's narrow ordering rule, which has no
+/// NVDA counterpart.
+fn pumped_watch(core: &Core) -> Option<AsOf<Focus, WatchPump>> {
+    core.focus.watch_mark()
 }
 
 /// The committed focus's watch, as the focus job's pump runs its items: the
@@ -2069,24 +1015,12 @@ impl WatchPump {
     }
 }
 
-/// The place in the held line of the entry a walk that ended at `end` met,
-/// `None` when it met none.
-fn met(end: WalkEnd, places: &[usize]) -> Result<Option<usize>, Unanswered> {
-    match end {
-        WalkEnd::Met(place) => {
-            let place = usize::try_from(place).ok();
-            let met = place.and_then(|place| places.get(place).copied());
-            Ok(Some(met.ok_or(Unanswered::Malformed)?))
-        }
-        // A walk the listener ended at an MSAA window is completed before
-        // it is judged; one ending below the top otherwise enters only the
-        // ancestors read, and meets nothing.
-        WalkEnd::Top
-        | WalkEnd::ProcessBoundary
-        | WalkEnd::Msaa(_)
-        | WalkEnd::ParentFailed { .. }
-        | WalkEnd::PlainFrom(_) => Ok(None),
-    }
+/// Whether a commit ran, or was refused since the line its walk was given
+/// was replaced, so that its walk starts again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ran {
+    Ran,
+    Stale,
 }
 
 /// Commits the focus, stops all speech when the walk met nothing (NVDA's default
@@ -2095,10 +1029,12 @@ fn met(end: WalkEnd, places: &[usize]) -> Result<Option<usize>, Unanswered> {
 /// the `FocusEntered` list for each ancestor entered, outermost first, and
 /// the `GainFocus` list. A failure, logged by its entry, ends only its list; a
 /// focus executed inside them ends the rest.
-async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Unnamed>) {
+async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Unnamed>) -> Ran {
     let cuts = commit.met.is_none();
-    let (Lent { gained, entered }, expired) =
-        cx.with(true, |shared| shared.commit_focus(found, commit));
+    let committed = cx.with(true, |shared| shared.commit_focus(found, commit));
+    let Some((Lent { gained, entered }, expired)) = committed else {
+        return Ran::Stale;
+    };
     // Stopping all speech has already ended every utterance dropping
     // stale speech would name.
     if cuts {
@@ -2116,18 +1052,19 @@ async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Unnamed>) 
         let behaviours = Judged::chosen(behaviours);
         match events::run(cx, &on, what, behaviours, Start::Top, number).await {
             Ok(()) | Err(Ended::GaveUp(_)) => {}
-            Err(Ended::Refocused(_)) => return,
+            Err(Ended::Refocused(_)) => return Ran::Ran,
         }
     }
+    Ran::Ran
 }
 
 impl Cx {
     /// Writes `review` as the review position of the committed focus, if
-    /// `focus` names the commit held; otherwise drops it, logging a range
-    /// as written for a focus no longer committed.
+    /// `focus` is still its node; otherwise drops it, logging a range as
+    /// written for a focus no longer committed.
     pub fn review_to(&mut self, focus: &FocusNode, review: Review) {
-        let of = focus.of;
-        self.with(true, |shared| shared.review_to(of, review));
+        let of = focus.clone();
+        self.with(true, |shared| shared.review_to(&of, review));
     }
 
     /// Commits `node` as the focus now and runs its lists, nested in this
@@ -2151,37 +1088,42 @@ impl Cx {
     }
 }
 
-/// Reads `node` and its ancestors up to the line held, and commits it.
+/// Reads `node` and its ancestors up to the line held, and commits it; read
+/// again when another commit replaced that line during the read.
 async fn execute(cx: &mut Cx, node: IdRef<Node>) -> Result<(), GaveUp> {
-    let held = cx.read(|core| core.focus.held());
-    let mut plan = Plan::new();
-    let read = plan.add(ReadStep::<ControlRead>::of(Subject::from(&node)).with_node());
-    let line = plan.add(Ancestors::<ControlRead> {
-        subject: Subject::from(&node),
-        until: held.known,
-        depth: MAX_DEPTH,
-        include_subject: false,
-        set: PhantomData,
-    });
-    let mut got = cx.ask(&node, plan).await?;
-    let found = got.get(read)?;
-    // TODO(port): a failed walk commits the focus without its ancestors, as
-    // the focus job's should.
-    let line = got.get(line)?;
-    let met = met(line.end, &held.places)?;
-    let walked = line.ancestors.into_iter().map(|found| {
-        let node = Kept::Node(found.node.clone());
-        (Unnamed::of(found), node)
-    });
-    let walked = walked.collect();
-    let commit = Commit {
-        focus: Unnamed::of(found),
-        walked,
-        met,
-        accepted: None,
-    };
-    commit_and_run(cx, NodeFound::Node(node), commit).await;
-    Ok(())
+    loop {
+        let held = cx.read(|core| core.focus.held());
+        let mut plan = Plan::new();
+        let read = plan.add(ReadStep::<ControlRead>::of(Subject::from(&node)).with_node());
+        let line = plan.add(Ancestors::<ControlRead> {
+            subject: Subject::from(&node),
+            until: held.until,
+            depth: MAX_DEPTH,
+            include_subject: false,
+            set: PhantomData,
+        });
+        let mut got = cx.ask(&node, plan).await?;
+        let found = got.get(read)?;
+        // TODO(port): a failed walk commits the focus without its ancestors, as
+        // the focus job's should.
+        let line = got.get(line)?;
+        let met = held.held.met(line.end)?;
+        let walked = line.ancestors.into_iter().map(|found| {
+            let node = Kept::Node(found.node.clone());
+            (Unnamed::of(found), node)
+        });
+        let walked = walked.collect();
+        let commit = Commit {
+            focus: Unnamed::of(found),
+            walked,
+            met,
+            accepted: None,
+            held: held.held,
+        };
+        if commit_and_run(cx, NodeFound::Node(node.clone()), commit).await == Ran::Ran {
+            return Ok(());
+        }
+    }
 }
 
 // So a waiting focus job, and what a reaction is lent, hold no `Cx`.
@@ -2189,6 +1131,8 @@ const _: () = {
     const fn sent<T: Send>() {}
     sent::<Job>();
     sent::<FocusHandle>();
+    sent::<FocusNode>();
+    sent::<AncestorNode>();
     sent::<FocusPlan>();
     sent::<FocusAfterKey>();
     sent::<KeptNode>();

@@ -92,6 +92,55 @@
 //! }
 //! ```
 //!
+//! A fact a job keeps across a wait is kept as of its owner's generation
+//! (`docs/design/live-focus.md`, "Kept facts"), and judged after the wait
+//! only by its owner, as a read of the job's:
+//!
+//! ```
+//! use verbatim_core_rewrite::{Cx, FocusHandle, Pressed};
+//!
+//! async fn job(mut cx: Cx, press: Pressed, kept: FocusHandle) {
+//!     cx.run_pending(&press).await;
+//!     if cx.is(&kept) {
+//!         cx.say_about(&kept, "still focused");
+//!     }
+//! }
+//! ```
+//!
+//! So two kept focuses are never compared by the job:
+//!
+//! ```compile_fail,E0369
+//! use verbatim_core_rewrite::FocusHandle;
+//!
+//! fn same(kept: &FocusHandle, other: &FocusHandle) -> bool {
+//!     kept == other
+//! }
+//! ```
+//!
+//! Nor gathered as keys:
+//!
+//! ```compile_fail,E0277
+//! use std::collections::BTreeSet;
+//! use verbatim_core_rewrite::FocusHandle;
+//!
+//! fn gather(kept: FocusHandle) -> BTreeSet<FocusHandle> {
+//!     let mut set = BTreeSet::new();
+//!     set.insert(kept);
+//!     set
+//! }
+//! ```
+//!
+//! And an ancestor is asked only whether it is still the commit's, never
+//! whether it is the focus:
+//!
+//! ```compile_fail,E0277
+//! use verbatim_core_rewrite::{AncestorNode, Cx};
+//!
+//! fn judge(cx: &Cx, ancestor: &AncestorNode) -> bool {
+//!     cx.is(ancestor)
+//! }
+//! ```
+//!
 //! Only a command's job runs what is pending, as NVDA's scripts do, so a job
 //! that pumps shows the press it was bound to:
 //!
@@ -785,8 +834,8 @@ pub use machinery::events::{
 };
 pub use machinery::failure::{GaveUp, KeyEffect, NeverSent, OrEmpty, WorkFailed};
 pub use machinery::focus::{
-    AncestorNode, Focus, FocusAfterKey, FocusGeneration, FocusHandle, FocusNode, FocusPlan,
-    KeptNode, KeptPlan, Review,
+    AncestorNode, Focus, FocusAfterKey, FocusHandle, FocusNode, FocusPlan, KeptNode, KeptPlan,
+    Review,
 };
 pub use machinery::focus::{Committed, ReportedEntry, ReportedLine};
 pub use machinery::harness::{

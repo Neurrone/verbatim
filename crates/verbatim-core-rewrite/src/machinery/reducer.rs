@@ -38,9 +38,9 @@ use super::keys::{HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER};
 use super::kinds::{Kind, Teller};
 use super::links::{
     self, Asking, AssignedOutpost, Bound, Child, ChildFacts, ChildKind, ChildState, Closing,
-    Deadline, Delivered, Each, Ending, Generation, Halt, Integrity, Launch, LaunchTicket, Launched,
-    Life, ListenerTold, MOST_HELD, Names, Open, Out, Owner, Pair, Paired, Peer, Posed, Replied,
-    Sending, ToChild, UnassignedOutpost, Unsent,
+    Deadline, Delivered, Each, Ending, GenerationRecord, Halt, Integrity, Launch, LaunchTicket,
+    Launched, Life, ListenerTold, MOST_HELD, Names, Open, Out, Owner, Pair, Paired, Peer, Posed,
+    Replied, Sending, ToChild, UnassignedOutpost, Unsent,
 };
 use super::peers::{self, Became};
 use super::queue::{Front, Turn, Unsaid, WaitPoint, Waits};
@@ -317,6 +317,12 @@ pub enum NotKept {
     Late(FocusSlot),
     /// A review position.
     Review,
+    /// A focus announcement, about a control the focus left before it was
+    /// said.
+    Speech,
+    /// A focus's commit, whose walk was given a line another commit replaced
+    /// while it asked: its job walks again.
+    Walk,
 }
 
 /// How a watch ended.
@@ -848,7 +854,7 @@ impl Reducer {
             }
         });
         FocusReport {
-            focus: core.focus.report(),
+            focus: core.focus.control_report(),
             pending: core.queue.entries(),
             asked,
             held: core.links.held(),
@@ -1998,7 +2004,7 @@ impl Shared {
             }
         };
         let probe = self.core.mint();
-        let link = Generation {
+        let link = GenerationRecord {
             out: BTreeMap::new(),
             counted: Counted::default(),
             told: Handled::NoneYet,
@@ -2257,14 +2263,16 @@ impl Shared {
     }
 
     /// Speaks the announcement of the focus `focus`, keeping which control
-    /// it is about while `focus` names the commit held, so that a later
-    /// commit drops it as stale; otherwise it is plain speech, as NVDA never cancels
-    /// speech about an object that never had the focus.
+    /// it is about, so that a later commit drops it as stale; speech whose
+    /// control is already stale is dropped unsaid, and logged
+    /// (`Focus::mark`).
     pub(super) fn say_about(&mut self, turn: &Turn, focus: &FocusHandle, speech: Speech) {
+        let Some(subject) = self.core.focus.mark(focus) else {
+            self.log(Decision::NotFocused(NotKept::Speech));
+            return;
+        };
         let utterance = self.say(turn, speech);
-        if let Some(subject) = self.core.focus.subject(focus) {
-            self.core.utterances.about(utterance, subject);
-        }
+        self.core.utterances.about(utterance, subject);
     }
 
     /// Stops all speech, and stops say-all, as NVDA's `cancelSpeech` stops
@@ -2412,7 +2420,7 @@ impl Shared {
 /// is logged in `effects`.
 fn held(
     generation: PeerGeneration,
-    linked: &mut Generation,
+    linked: &mut GenerationRecord,
     effects: &mut Vec<Effect>,
 ) -> HeldView {
     linked.brought.retain(|object| object.strong_count() > 0);
@@ -2430,7 +2438,7 @@ fn held(
 /// what Core has stepped.
 fn tell_held(
     generation: PeerGeneration,
-    linked: &mut Generation,
+    linked: &mut GenerationRecord,
     effects: &mut Vec<Effect>,
 ) -> HeldView {
     let held = held(generation, linked, effects);

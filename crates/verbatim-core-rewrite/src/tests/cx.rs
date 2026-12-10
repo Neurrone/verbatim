@@ -109,10 +109,12 @@ mod sim {
     use std::time::Duration;
 
     use verbatim_model::event_kind::EventKind;
-    use verbatim_model::peer::fixtures;
+    use verbatim_model::peer::batch::{Done, StepOutcome, WalkEnd};
+    use verbatim_model::peer::{PropertyReads, fixtures};
 
     use super::*;
-    use crate::{Clipboard, Decision, Effect, Input, Speech, probe};
+    use crate::machinery::what;
+    use crate::{Clipboard, Decision, Effect, FocusHandle, Input, On, Speech, probe};
 
     fn told(core: &Core) -> usize {
         core.features.probe.told().len()
@@ -176,8 +178,12 @@ mod sim {
         }
         let answer = fixtures::outpost(fixtures::ended(rig.last(APP), activated()));
         let answer = Input::Outpost(rig.generation(APP), answer);
-        let effects = rig.reducer.step(answer, rig.now).into_iter();
-        let found = effects.filter_map(|effect| match effect {
+        logged(rig.reducer.step(answer, rig.now))
+    }
+
+    /// The defects `effects` log.
+    fn logged(effects: Vec<Effect>) -> Vec<Defect> {
+        let found = effects.into_iter().filter_map(|effect| match effect {
             Effect::Log(_, Decision::Defect(defect)) => Some(defect),
             Effect::Send(..)
             | Effect::ClosePipe(_)
@@ -219,6 +225,71 @@ mod sim {
             matches!(late.as_slice(), [Defect::DecidedLate(_, Some(_))]),
             "{late:?}"
         );
+    }
+
+    /// The defects found of a job that keeps the focus, reads with `judge`,
+    /// waits while another control is committed, and then acts
+    /// (`docs/design/live-focus.md`, "Kept facts").
+    fn across_a_commit(judge: fn(&Cx, &FocusHandle)) -> Vec<Defect> {
+        let mut rig = Rig::listening_with(&[APP]);
+        super::super::first(&mut rig);
+        let probed = rig.probe(move |mut cx| async move {
+            let kept = cx.read(|core| core.focus().focus_handle());
+            let kept = kept.expect("a focus is committed");
+            judge(&cx, &kept);
+            drop(cx.ask(&at(APP, 1), plan().0).await);
+            cx.run_pending(&Pressed::fixture()).await;
+            cx.say("after");
+            Ok(())
+        });
+        assert_eq!(probed, ["ask 40 Activate"]);
+        super::super::focuses(&mut rig, 4, 1).nothing();
+        assert_eq!(
+            rig.answer(APP, activated()),
+            ["ask Listener Read Ancestors"]
+        );
+        let walked = super::super::hears(&mut rig, 4, 1, &[], WalkEnd::Met(1));
+        assert_eq!(walked, ["ask 40 Read"]);
+        let mut read = super::super::identified(4, 1, PropertyReads::default());
+        read.node = fixtures::sent(104, 1);
+        let steps = vec![StepOutcome::Done(Done::Read(read))];
+        let answer = super::super::answered(steps);
+        let answer = fixtures::outpost(fixtures::ended(rig.last(APP), answer));
+        let answer = Input::Outpost(rig.generation(APP), answer);
+        logged(rig.reducer.step(answer, rig.now))
+    }
+
+    /// A kept focus's `Debug` names no commit, so keeping it across one is
+    /// no old value; what its owner answered of it before the commit is:
+    /// whether it is the focus, and what its line entry kept.
+    #[test]
+    fn a_kept_focus_is_carried_only_as_what_its_owner_judged() {
+        let keeps: fn(&Cx, &FocusHandle) = |_cx, _kept| ();
+        assert_eq!(across_a_commit(keeps), []);
+        let is: fn(&Cx, &FocusHandle) = |cx, kept| {
+            let _ = cx.is(kept);
+        };
+        let presented: fn(&Cx, &FocusHandle) = |cx, kept| {
+            let _ = cx.read_for(what::presented_at, kept.at());
+        };
+        let behaviours: fn(&Cx, &FocusHandle) = |cx, kept| {
+            let _ = what::kept_behaviours(cx, Some(kept.at()));
+        };
+        let reported: fn(&Cx, &FocusHandle) = |cx, kept| {
+            what::reported(cx, &On::Focus(kept.clone()), |_reported| ());
+        };
+        for (name, judge) in [
+            ("is", is),
+            ("presented", presented),
+            ("behaviours", behaviours),
+            ("reported", reported),
+        ] {
+            let judged = across_a_commit(judge);
+            assert!(
+                matches!(judged.as_slice(), [Defect::Carried(_, Some(_))]),
+                "{name}: {judged:?}"
+            );
+        }
     }
 
     #[test]

@@ -20,11 +20,12 @@ use verbatim_model::peer::{IdRef, Node, Tell};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_model::request::FollowGroup;
 
+use super::as_of::{AsOf, JudgesIs, JudgesStill};
 use super::commands::{Chord, Emulated, Pressed};
 use super::event::EventElement;
 use super::events::Nesting;
 use super::failure::{KeyEffect, NeverSent, WorkFailed};
-use super::focus::{FocusAfterKey, FocusGeneration, FocusHandle, FocusPlan};
+use super::focus::{FocusAfterKey, FocusHandle, FocusNode, FocusPlan};
 use super::kinds::Kind;
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
@@ -123,7 +124,7 @@ impl fmt::Debug for Unkept<'_> {
 pub struct UnkeptFocus<'a> {
     cx: Lent<'a>,
     ticket: Ticket,
-    of: FocusGeneration,
+    of: FocusNode,
 }
 
 impl UnkeptFocus<'_> {
@@ -134,9 +135,18 @@ impl UnkeptFocus<'_> {
     /// (`IAccessibleHandler/__init__.py` 988 to 994).
     pub fn keep_for(self, slot: FocusSlot) {
         let Self { cx, ticket, of } = self;
-        cx.0.with(true, |shared| shared.keep_for(of, slot, ticket));
+        cx.0.with(true, |shared| shared.keep_for(&of, slot, ticket));
     }
 }
+
+/// What lets a kept fact's owner judge it: made only here, so only
+/// [`Cx::is`] and [`Cx::still`] ask an owner, as reads the world-change
+/// check records.
+#[derive(Debug)]
+pub struct Judging(());
+
+/// A kept fact, and where it was judged, as a recorded read's key.
+type JudgedAt<K> = (&'static Location<'static>, K);
 
 impl fmt::Debug for UnkeptFocus<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -240,6 +250,44 @@ impl Cx {
         })
     }
 
+    /// Whether `kept` is its owner's current value, NVDA's `==` with the
+    /// object it names now, such as `obj == api.getFocusObject()`
+    /// (`NVDAObjects/__init__.py` 397 to 411): it holds again once the same
+    /// object is written again. Asked of the owner now, and recorded as a
+    /// read keyed by its call, so that a job that acts on the answer after
+    /// a wait without asking again is logged.
+    #[track_caller]
+    pub fn is<O, T>(&self, kept: &AsOf<O, T>) -> bool
+    where
+        O: JudgesIs<T> + 'static,
+        T: Clone + Send + 'static,
+    {
+        let at = Location::caller();
+        self.read_for(
+            |core, (_, kept): &JudgedAt<AsOf<O, T>>| O::record(core).is(kept, &Judging(())),
+            (at, kept.clone()),
+        )
+    }
+
+    /// Whether `kept`'s owner has written nothing since `kept` was handed
+    /// out: for a value that means something only in the version it came
+    /// from, such as a place in one commit's line. Asked and recorded as
+    /// [`Cx::is`] is. It says nothing of the value's own lifetime: a focus
+    /// detached since is still of its commit, though the reader of its node
+    /// has ended.
+    #[track_caller]
+    pub fn still<O, T>(&self, kept: &AsOf<O, T>) -> bool
+    where
+        O: JudgesStill<T> + 'static,
+        T: Clone + Send + 'static,
+    {
+        let at = Location::caller();
+        self.read_for(
+            |core, (_, kept): &JudgedAt<AsOf<O, T>>| O::record(core).still(kept, &Judging(())),
+            (at, kept.clone()),
+        )
+    }
+
     /// Decides from the fact of Core's records that `of` names, at the job's
     /// first turn, before any wait: what it gives is the job's own input from
     /// then on, as its entry's data is, so the world-change check
@@ -304,7 +352,9 @@ impl Cx {
     /// is nothing to say: speech the next commit drops as stale once `focus` is
     /// neither the focus nor one of its ancestors, as NVDA's
     /// `FocusLossCancellableSpeechCommand` (`eventHandler.py` 186 to 309).
-    /// Speech about a commit no longer held is plain.
+    /// Speech about a control already stale by that test is dropped here,
+    /// and logged, where NVDA's manager drops an utterance whose command is
+    /// cancelled as it reaches it (`speech/manager.py` 501).
     pub fn say_about(&mut self, focus: &FocusHandle, speech: impl Into<Speech>) {
         let speech = speech.into();
         self.with_turn(true, |shared, turn| {

@@ -172,10 +172,10 @@ impl ClassRead {
 /// An event's control's behaviours, as its list's behaviour entries judge
 /// them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Judged(Judging);
+pub struct Judged(Judgement);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Judging {
+enum Judgement {
     /// A focus-line entry's, kept since its commit, or another control's,
     /// chosen from what was read or cached of it.
     Chosen(Behaviours),
@@ -191,20 +191,20 @@ impl Judged {
     /// Nothing they are chosen from was read or cached, as for an MSAA
     /// event about a control outside the focus line, whose tell caches no
     /// value: no behaviour's entry runs.
-    pub const UNREAD: Self = Self(Judging::Unread);
+    pub const UNREAD: Self = Self(Judgement::Unread);
 
     /// `behaviours`, chosen or kept.
     #[must_use]
     pub const fn chosen(behaviours: Behaviours) -> Self {
-        Self(Judging::Chosen(behaviours))
+        Self(Judgement::Chosen(behaviours))
     }
 
     /// The behaviours, `None` when they are unread.
     #[must_use]
     pub const fn known(self) -> Option<Behaviours> {
         match self.0 {
-            Judging::Chosen(behaviours) => Some(behaviours),
-            Judging::Unread => None,
+            Judgement::Chosen(behaviours) => Some(behaviours),
+            Judgement::Unread => None,
         }
     }
 }

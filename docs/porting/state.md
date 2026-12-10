@@ -20,6 +20,7 @@ Every fact's one owner, its writers and readers, in every process, and the decis
 - No valid-looking value stands for "missing", "failed" or "not supported". A miss gets a named variant at the boundary where it is parsed.
 - A record keeps a reader's object as an `IdRef`, and the reader keeps the object while it does ([readers](readers.md#ids-in-answers)).
 - Records are sealed: private fields, data-carrying enums private to their module, named transitions, one `fixture` constructor per record module.
+- A fact a record owns and other code keeps, across a wait or in another record, leaves the record only as an `AsOf<Owner, T>` stamped by it, judged only by asking the owner when deciding, with `cx.is` or `cx.still` (Dickson, 2026-12-10); a value used within one step stays plain, read through `cx.read` so the world-change check judges it. An owner's fields, its `FactOwner` impl and its `Seal` live in one record module that holds no job, `machinery/focus/record.rs` for the focus, and `cargo xtask ci`'s sealing check keeps the `Seal` there and `Judging` in `machinery/cx.rs`.
 
 ## Shared shapes
 
@@ -32,6 +33,8 @@ enum Window<T> { Closed, Open { since: Instant, value: T } } // a time window
 enum Debounce<T> { Idle, Pending { latest: T, due: Ticket } }  // the newest value and when it fires
 enum LastReported<T> { Never, Was(T) }                      // "never reported" is a variant, not a default
 enum Tally { None, Last { command: CommandName, at: Time, repeats: u32 } } // repeated presses; built inside `core.presses`, a `Presses`
+struct Generation<O: FactOwner> { number: NonZeroU64, .. }  // the owner's count of its writes of a fact: one private field of the owner, bumped at each write
+struct AsOf<O: FactOwner, T> { value: T, at: Generation<O> } // a value of the fact O owns, as of one generation: no ==, no Ord, no Hash, and a Debug naming neither
 ```
 
 A node's states keep only independent facts: one optional check state and one optional expansion state (Dickson, 2026-10-28), the expansion `Expanded`, `Collapsed` or `ExpandedAndCollapsed`, the third written only by the MSAA reader and spoken "expanded collapsed" as NVDA does (Dickson, 2026-11-09).
@@ -40,18 +43,17 @@ The job of a record's answer moves the record on from the variant that holds the
 
 ## Core: the focus
 
-The committed focus and the last focus accepted, built as `core.focus` (`machinery/focus.rs`, the crate guide's ["The focus"](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#the-focus)):
+The committed focus and the last focus accepted, built as `core.focus` (`machinery/focus/record.rs`, the crate guide's ["The focus"](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#the-focus)):
 
 ```rust
-struct Focus { now: Now, accepted: LastAccepted }
+struct Focus { now: Now, generation: Generation<Focus>, accepted: LastAccepted }   // bumped by each commit and reattach, not by a detach
 enum Now {
     Starting,                    // no "no focus yet" value stands in
     Live(Box<Live>),
-    Detached(Box<Detached>),     // after a reader whose node the line holds ended: no references
+    Detached(Box<Line<()>>),     // after a reader whose node the line holds ended: no references
     // planned: Sleeping { restore }, on the secure desktop, taking Live or Detached only
 }
-struct Live { generation: FocusGeneration, line: Line<Kept>, reach: Reach, late: BTreeMap<FocusSlot, Ticket> }
-struct Detached { generation: FocusGeneration, line: Line<()> }
+struct Live { line: Line<Kept>, reach: Reach, late: BTreeMap<FocusSlot, Ticket> }
 struct Line<N> { focus: LineEntry, ancestors: Vec<(LineEntry, N)> }   // nearest first; the focus's node is Reach's alone
 enum Kept { Node(IdRef<Node>), Unkept }   // the outpost's node of an ancestor, by which a walk meets an MSAA one; Unkept: the listener read it
 struct LineEntry { identity: Option<Identity>, window: NodeWindow, app: AppName, read: FocusRead, composed: Composed, reported: Reported }
@@ -68,7 +70,7 @@ The last queued focus, planned, is the queue's arrival bookkeeping ("Core: the q
 
 The last focus accepted is a third fact, `LastAccepted` in Core's focus record, `core.focus`, beside the committed focus (Claude, 2026-12-05): both tests for a repeated focus judge it. [The focus idioms](idioms-focus.md#last-queued-focus-against-the-focus-executed) say what it holds and when it is written and emptied. Its token keeps a UI Automation focus's element at the listener until then, after the focus's job has ended.
 
-Focus speech: the subject of each focus utterance not yet ended, the control it announced, `Sent::Focus(Subject)`, the utterance's one record in `core.utterances` (`machinery/speech.rs`). `Cx::say_about` writes it at the `Say`, only for the commit held; the reducer removes it at the utterance's `Ended`; `Core::commit` alone judges it, against the line it has just written, and sends a `DropStaleSpeech` of the expired ones (Claude, 2026-12-06). It keeps no had-focus mark, since a subject exists only for the committed focus, and no ancestors, since the line judged is the committed one.
+Focus speech: the subject of each focus utterance not yet ended, the control it announced, `Sent::Focus(AsOf<Focus, Announced>)`, the utterance's one record in `core.utterances` (`machinery/speech.rs`). `Cx::say_about` marks it at the `Say` by `Focus::mark`, which drops and logs speech about a control that is no longer the focus or one of its ancestors, as NVDA's manager drops a command cancelled as it reaches it (Claude, 2026-12-10); the reducer removes it at the utterance's `Ended`; `Focus::expired` judges it at each commit, against the line just written, and the focus job sends a `DropStaleSpeech` of the expired ones (Claude, 2026-12-06). It keeps no had-focus mark, since a subject is marked only while its control is in the committed line, and no ancestors, since the line judged is the committed one.
 
 ## Core: feature records
 

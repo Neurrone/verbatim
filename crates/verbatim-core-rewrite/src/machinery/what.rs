@@ -13,13 +13,15 @@ use verbatim_model::peer::{AppFailure, Payload, PropertyRead, PropertyReads, Una
 use verbatim_model::property::{Property, PropertyId, props};
 use verbatim_model::{NotificationKind, NotificationProcessing, StateSet};
 
+use super::as_of::AsOf;
 use super::cx::Cx;
 use super::event::{Event, EventObject};
 use super::failure::{GaveUp, OrEmpty as _};
-use super::focus::{AncestorNode, FocusHandle, LineAt};
+use super::focus::{AncestorNode, Focus, FocusHandle, Place};
 use super::reducer::Decision;
+use crate::core::Core;
 use crate::features::announcement::{self, Heard, Presented, Reported};
-use crate::features::behaviours::{self, ClassRead, Judged, Rules};
+use crate::features::behaviours::{self, Behaviours, ClassRead, Judged, Rules};
 use crate::features::{ControlRead, FocusRead, FocusReadFields};
 
 /// The control an event is about. Only Core makes a [`FocusHandle`] or an
@@ -36,10 +38,10 @@ pub enum On {
 
 impl On {
     /// The focus line's entry it names, of the commit that made it.
-    pub(crate) const fn line_entry(&self) -> Option<LineAt> {
+    pub(crate) fn line_entry(&self) -> Option<AsOf<Focus, Place>> {
         match self {
             Self::Focus(focus) => Some(focus.at()),
-            Self::Ancestor(ancestor) => Some(ancestor.at()),
+            Self::Ancestor(ancestor) => Some(ancestor.clone()),
             Self::Element(_) => None,
         }
     }
@@ -560,19 +562,34 @@ impl From<WindowOpened> for What {
 // Making a run event's data.
 
 /// The behaviours the focus line keeps of the entry `at` names, while its
-/// commit is held.
-fn kept_behaviours(cx: &Cx, at: Option<LineAt>) -> Option<Judged> {
-    let at = at?;
-    let kept = cx.with(false, |shared| shared.core.focus.behaviours_at(at));
+/// commit is held, as a recorded read.
+#[track_caller]
+pub(crate) fn kept_behaviours(cx: &Cx, at: Option<AsOf<Focus, Place>>) -> Option<Judged> {
+    let kept = cx.read_for(behaviours_at, at?);
     kept.map(Judged::chosen)
 }
 
-/// What was said of `on`, as Core diffs a change against it.
-pub(super) fn reported<T>(cx: &Cx, on: &On, diff: impl FnOnce(Option<&Reported>) -> T) -> T {
-    cx.with(false, |shared| {
-        let at = on.line_entry();
-        diff(at.and_then(|at| shared.core.focus.reported(at)))
-    })
+/// The behaviours the focus line keeps of the entry `at` names.
+fn behaviours_at(core: &Core, at: &AsOf<Focus, Place>) -> Option<Behaviours> {
+    core.focus.behaviours_at(at)
+}
+
+/// What was said of `on`, as Core diffs a change against it, as a recorded
+/// read.
+#[track_caller]
+pub(crate) fn reported<T>(cx: &Cx, on: &On, diff: impl FnOnce(Option<&Reported>) -> T) -> T {
+    let reported = on.line_entry().and_then(|at| cx.read_for(reported_at, at));
+    diff(reported.as_ref())
+}
+
+/// What was said of the line entry `at` names.
+fn reported_at(core: &Core, at: &AsOf<Focus, Place>) -> Option<Reported> {
+    core.focus.reported(at)
+}
+
+/// What the line entry `at` names is presented as, from what the line kept.
+pub(crate) fn presented_at(core: &Core, at: &AsOf<Focus, Place>) -> Option<Presented> {
+    core.focus.presented_at(at)
 }
 
 /// What the control `on` names is presented as, with its behaviours: from
@@ -604,7 +621,7 @@ async fn presented(cx: &mut Cx, on: &On) -> Result<(Presented, Judged), GaveUp> 
     };
     let rules = Rules::loaded();
     let at = on.line_entry();
-    match (fresh, kept_behaviours(cx, at)) {
+    match (fresh, kept_behaviours(cx, at.clone())) {
         (Some((read, identity)), kept) => {
             let (read, class) = read.split(identity.as_ref());
             let chosen = || Judged::chosen(behaviours::of(&class, &rules));
@@ -612,8 +629,7 @@ async fn presented(cx: &mut Cx, on: &On) -> Result<(Presented, Judged), GaveUp> 
             Ok((Presented::of(&read, behaviours, &rules), behaviours))
         }
         (None, Some(behaviours)) => {
-            let kept =
-                at.and_then(|at| cx.with(false, |shared| shared.core.focus.presented_at(at)));
+            let kept = at.and_then(|at| cx.read_for(presented_at, at));
             let kept = kept.ok_or(Unanswered::NotThere)?;
             Ok((kept, behaviours))
         }
@@ -772,7 +788,7 @@ impl What {
         let at = on.line_entry();
         let rules = Rules::loaded();
         let kept = cx.with(true, |shared| {
-            let kept = at.and_then(|at| shared.core.focus.read_at_mut(at));
+            let kept = at.and_then(|at| shared.core.focus.read_at_mut(&at));
             kept.map(|(read, behaviours)| {
                 *read = carries.update(read);
                 let behaviours = Judged::chosen(behaviours);

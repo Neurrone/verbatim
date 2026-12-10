@@ -321,8 +321,9 @@ fn the_focus_report_reads_the_committed_focus() {
     };
     rig.change(commit).nothing();
     let report = rig.reducer.focus_report();
-    let Committed::Live(_, line) = report.focus() else {
-        panic!("a live focus");
+    // The first commit is numbered 1, as the control protocol counts.
+    let Committed::Live(1, line) = report.focus() else {
+        panic!("a live focus, the first commit: {:?}", report.focus());
     };
     assert_eq!(
         line.focus().window(),

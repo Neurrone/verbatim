@@ -91,9 +91,10 @@ pub(super) fn fixture_entry() -> EntryFields {
     }
 }
 
-/// The record after one commit numbered `generation`, of the line `names`,
-/// whose focus was announced and accepted as a UI Automation focus, found
-/// as control `found` or not.
+/// The record after a commit of the generation `generation`, the first's 2, since
+/// the starting state is the first: of the line `names`, whose focus was
+/// announced and accepted as a UI Automation focus, found as control `found`
+/// or not.
 pub(super) fn live(generation: u64, found: Option<u64>, names: &[u64]) -> Held {
     let focus = &names[..names.len().min(1)];
     live_said(generation, found, names, focus, focus.first().copied())
@@ -114,7 +115,7 @@ pub(super) fn live_said(
         .iter()
         .map(|number| entry(*number, said.contains(number)));
     Held {
-        generation: Some(format!("FocusGeneration({generation})")),
+        generation: Some(format!("Generation<Focus>({generation})")),
         detached: false,
         node: found,
         line: line.collect(),
@@ -156,7 +157,7 @@ fn a_first_focus_found_is_watched_cuts_and_enters_every_ancestor() {
     let did = gains(&mut rig, 1, (&[2, 3], WalkEnd::Top), 1);
     assert_eq!(did, FOUND);
     assert_eq!(rig.until, Some(stops_at(&[])));
-    assert_eq!(held(&mut rig), live(1, Some(1), &[1, 2, 3]));
+    assert_eq!(held(&mut rig), live(2, Some(1), &[1, 2, 3]));
     let outermost_first = [entered(3), entered(2), gained(1, true)];
     assert_eq!(reacted(&mut rig), outermost_first);
 }
@@ -169,7 +170,7 @@ fn a_focus_that_meets_the_line_joins_it_drops_the_old_watch_and_enters_only_what
     assert_eq!(did, JOINED);
     assert_eq!(rig.until, Some(stops_at(&[1, 2, 3])));
     // Met at place 1, control 2: the new line is 4, 5, then 2 and 3.
-    assert_eq!(held(&mut rig), live(2, Some(4), &[4, 5, 2, 3]));
+    assert_eq!(held(&mut rig), live(3, Some(4), &[4, 5, 2, 3]));
     assert_eq!(reacted(&mut rig), [entered(5), gained(4, true)]);
 }
 
@@ -180,7 +181,7 @@ fn a_focus_inside_the_committed_focus_enters_nothing() {
     let did = gains(&mut rig, 4, (&[], WalkEnd::Met(0)), 4);
     assert_eq!(did, JOINED);
     // The old focus, now an ancestor, keeps what was said of it.
-    let kept = live_said(2, Some(4), &[4, 1, 2, 3], &[4, 1], Some(4));
+    let kept = live_said(3, Some(4), &[4, 1, 2, 3], &[4, 1], Some(4));
     assert_eq!(held(&mut rig), kept);
     assert_eq!(reacted(&mut rig), [gained(4, true)]);
 }
@@ -201,7 +202,7 @@ fn a_focus_whose_node_is_not_found_is_committed_unfound() {
         "cancel 40 Withdrawn",
     ];
     assert_eq!(did, unfound);
-    assert_eq!(held(&mut rig), live(2, None, &[4]));
+    assert_eq!(held(&mut rig), live(3, None, &[4]));
     assert_eq!(reacted(&mut rig), [gained(4, false)]);
 }
 
@@ -215,7 +216,7 @@ fn a_first_focus_not_found_is_committed_unfound() {
         "stop all speech",
     ];
     assert_eq!(did, unfound);
-    assert_eq!(held(&mut rig), live(1, None, &[1, 2]));
+    assert_eq!(held(&mut rig), live(2, None, &[1, 2]));
     assert_eq!(reacted(&mut rig), [entered(2), gained(1, false)]);
 }
 
@@ -385,7 +386,7 @@ fn a_return_to_the_last_focus_accepted_behind_a_newer_focus_is_said() {
     assert_eq!(finds(&mut rig, 4, 1), next);
     assert_eq!(hears(&mut rig, 1, 1, &[], WalkEnd::Met(1)), ["ask 40 Read"]);
     assert_eq!(finds(&mut rig, 1, 1), JOINED[2..]);
-    assert_eq!(held(&mut rig), live(3, Some(1), &[1, 2, 3]));
+    assert_eq!(held(&mut rig), live(4, Some(1), &[1, 2, 3]));
     assert_eq!(reacted(&mut rig), [gained(4, true), gained(1, true)]);
 }
 
@@ -439,7 +440,7 @@ fn the_end_of_the_focuss_reader_detaches_it_and_keeps_its_line() {
     let detached = Held {
         detached: true,
         node: None,
-        ..live(1, None, &[1, 2, 3])
+        ..live(2, None, &[1, 2, 3])
     };
     assert_eq!(held(&mut rig), detached);
     // The focus's watch and the late call were the application's.
@@ -481,7 +482,7 @@ fn after_a_detach_a_focus_in_the_same_window_meets_the_kept_ancestors() {
             "ask 40 Follow"
         ]
     );
-    assert_eq!(held(&mut rig), live(2, Some(4), &[4, 2, 3]));
+    assert_eq!(held(&mut rig), live(3, Some(4), &[4, 2, 3]));
     assert_eq!(reacted(&mut rig), [gained(4, true)]);
     assert_eq!(
         rig.decided(),
@@ -517,7 +518,7 @@ fn a_detached_focus_is_attached_again_silently_at_its_programs_new_outpost() {
     rerun(&mut rig);
     assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
     assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow"]);
-    assert_eq!(held(&mut rig), live(2, Some(1), &[1, 2, 3]));
+    assert_eq!(held(&mut rig), live(3, Some(1), &[1, 2, 3]));
     assert_eq!(reacted(&mut rig), []);
     assert_eq!(rig.read(|core| core.focus().kept_ids()), [None, None]);
     assert_eq!(
@@ -552,7 +553,7 @@ fn a_focus_committed_as_its_outpost_ends_is_attached_at_the_new_outpost() {
     let detached = Held {
         detached: true,
         node: None,
-        ..live(1, None, &[1, 2, 3])
+        ..live(2, None, &[1, 2, 3])
     };
     assert_eq!(held(&mut rig), detached);
     // The commit is told as any is.
@@ -562,7 +563,7 @@ fn a_focus_committed_as_its_outpost_ends_is_attached_at_the_new_outpost() {
     );
     assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
     assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow"]);
-    assert_eq!(held(&mut rig), live(2, Some(1), &[1, 2, 3]));
+    assert_eq!(held(&mut rig), live(3, Some(1), &[1, 2, 3]));
     // Attached silently.
     assert_eq!(reacted(&mut rig), []);
     assert_eq!(
@@ -597,7 +598,7 @@ fn a_detached_focus_another_element_replaced_stays_detached() {
     let detached = Held {
         detached: true,
         node: None,
-        ..live(1, None, &[1, 2, 3])
+        ..live(2, None, &[1, 2, 3])
     };
     for answered in [Some(4), None] {
         let mut rig = Rig::listening_with(&[APP]);
@@ -804,7 +805,7 @@ fn a_late_result_for_the_focus_is_kept_until_another_object_is_committed() {
     keeps_a_call(&mut rig);
     let kept = Held {
         late: vec![FocusSlot::Probe],
-        ..live(1, Some(1), &[1, 2, 3])
+        ..live(2, Some(1), &[1, 2, 3])
     };
     assert_eq!(held(&mut rig), kept);
     // The same object again keeps it.
@@ -812,7 +813,7 @@ fn a_late_result_for_the_focus_is_kept_until_another_object_is_committed() {
     assert_eq!(did, JOINED);
     let again = Held {
         late: vec![FocusSlot::Probe],
-        ..live(2, Some(1), &[1, 2, 3])
+        ..live(3, Some(1), &[1, 2, 3])
     };
     assert_eq!(held(&mut rig), again);
     let did = gains(&mut rig, 4, (&[], WalkEnd::Met(1)), 4);
@@ -823,7 +824,7 @@ fn a_late_result_for_the_focus_is_kept_until_another_object_is_committed() {
         "cancel 40 Withdrawn Withdrawn",
     ];
     assert_eq!(did, dropped);
-    assert_eq!(held(&mut rig), live(3, Some(4), &[4, 2, 3]));
+    assert_eq!(held(&mut rig), live(4, Some(4), &[4, 2, 3]));
     assert_eq!(rig.woke(), []);
 }
 
@@ -852,7 +853,7 @@ fn a_late_result_for_an_older_commit_is_dropped_and_logged() {
         node: None,
         line: vec![fixture_entry()],
         accepted: ids(&[1]).first().copied(),
-        ..live(2, None, &[])
+        ..live(3, None, &[])
     };
     assert_eq!(held(&mut rig), fixture);
 }
@@ -875,7 +876,7 @@ fn a_late_result_for_a_detached_focus_is_dropped_and_logged() {
     let detached = Held {
         detached: true,
         node: None,
-        ..live(1, None, &[1, 2, 3])
+        ..live(2, None, &[1, 2, 3])
     };
     assert_eq!(held(&mut rig), detached);
     // The question waits for the reader.
@@ -929,13 +930,13 @@ fn after_a_fixture_commit_the_walk_is_given_no_stops() {
     let fixture = Held {
         node: None,
         line: vec![fixture_entry()],
-        ..live(1, None, &[])
+        ..live(2, None, &[])
     };
     assert_eq!(held(&mut rig), fixture);
     let did = gains(&mut rig, 1, (&[2], WalkEnd::Top), 1);
     assert_eq!(did, FOUND);
     assert_eq!(rig.until, Some(stops_at(&[])));
-    assert_eq!(held(&mut rig), live(2, Some(1), &[1, 2]));
+    assert_eq!(held(&mut rig), live(3, Some(1), &[1, 2]));
     assert_eq!(reacted(&mut rig), [entered(2), gained(1, true)]);
 }
 
@@ -946,7 +947,7 @@ fn each_commit_is_numbered_one_more_than_the_last() {
     rig.change(|core| core.commit_focus_fixture(None, fixtures::window(1)))
         .nothing();
     first(&mut rig);
-    assert_eq!(held(&mut rig), live(2, Some(1), &[1, 2, 3]));
+    assert_eq!(held(&mut rig), live(3, Some(1), &[1, 2, 3]));
     assert_eq!(
         rig.step(Input::PipeEnded(rig.generation(APP))),
         ["close gone"]
@@ -958,7 +959,7 @@ fn each_commit_is_numbered_one_more_than_the_last() {
     let detached = Held {
         detached: true,
         node: None,
-        ..live(2, None, &[1, 2, 3])
+        ..live(3, None, &[1, 2, 3])
     };
     assert_eq!(held(&mut rig), detached);
     rig.change(|core| core.commit_focus_fixture(None, fixtures::window(1)))
@@ -967,7 +968,7 @@ fn each_commit_is_numbered_one_more_than_the_last() {
         node: None,
         line: vec![fixture_entry()],
         accepted: ids(&[1]).first().copied(),
-        ..live(3, None, &[])
+        ..live(4, None, &[])
     };
     assert_eq!(held(&mut rig), fixture);
     assert_eq!(
@@ -1040,10 +1041,84 @@ fn a_focus_has_a_node_only_if_the_focused_element_is_its_own() {
         let found = rig.answer(APP, super::answered(steps));
         assert_eq!(found, did, "{label}");
         let found = has_node.then_some(1);
-        let mut expected = live(1, found, &[1]);
+        let mut expected = live(2, found, &[1]);
         if !identified_read {
             expected.line[0].identity = None;
         }
         assert_eq!(held(&mut rig), expected, "{label}");
     }
+}
+
+/// What a job judges of the focus it kept: whether it is the focus, and
+/// whether it is still of the commit it was kept from.
+fn judged(rig: &mut Rig, kept: &crate::FocusHandle) -> (bool, bool) {
+    let kept = kept.clone();
+    let judged = rig.doing(move |cx| (cx.is(&kept), cx.still(&kept)));
+    rig.done().nothing();
+    judged
+}
+
+/// The focus the record lends now.
+fn kept(rig: &mut Rig) -> crate::FocusHandle {
+    rig.read(|core| core.focus().focus_handle())
+        .expect("a focus is committed")
+}
+
+/// `is` is NVDA's `obj == api.getFocusObject()` (`eventHandler.py` 229 to
+/// 232): the same control committed again is the focus, though not still of
+/// its commit, and another control is neither.
+#[test]
+fn a_kept_focus_is_the_focus_while_its_control_is_and_still_only_in_its_commit() {
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    let one = kept(&mut rig);
+    assert_eq!(judged(&mut rig, &one), (true, true));
+    let did = gains(&mut rig, 1, (&[], WalkEnd::Met(1)), 1);
+    assert_eq!(did, JOINED);
+    assert_eq!(judged(&mut rig, &one), (true, false));
+    let again = kept(&mut rig);
+    assert_eq!(judged(&mut rig, &again), (true, true));
+    assert_eq!(gains(&mut rig, 4, (&[], WalkEnd::Met(1)), 4), JOINED);
+    assert_eq!(judged(&mut rig, &one), (false, false));
+    assert_eq!(judged(&mut rig, &again), (false, false));
+    // The focus comes back to control 1: NVDA's `==` holds again.
+    assert_eq!(gains(&mut rig, 1, (&[], WalkEnd::Met(1)), 1), JOINED);
+    assert_eq!(judged(&mut rig, &one), (true, false));
+}
+
+/// A kept focus with no identity is nothing another can be told from, so
+/// it is the focus only while still of its commit.
+#[test]
+fn a_kept_focus_with_no_identity_is_the_focus_only_while_still() {
+    let mut rig = Rig::listening_with(&[APP]);
+    rig.change(|core| core.commit_focus_fixture(None, fixtures::window(1)))
+        .nothing();
+    let unidentified = kept(&mut rig);
+    assert_eq!(judged(&mut rig, &unidentified), (true, true));
+    rig.change(|core| core.commit_focus_fixture(None, fixtures::window(1)))
+        .nothing();
+    assert_eq!(judged(&mut rig, &unidentified), (false, false));
+}
+
+/// A detach writes no new commit, so what was kept of it is still of it;
+/// attaching it again at the new outpost is a commit.
+#[test]
+fn a_detach_keeps_the_generation_and_a_reattach_bumps_it() {
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    let one = kept(&mut rig);
+    rerun(&mut rig);
+    assert!(rig.read(|core| core.focus().detached()));
+    assert_eq!(judged(&mut rig, &one), (true, true));
+    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
+    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow"]);
+    assert!(!rig.read(|core| core.focus().detached()));
+    assert_eq!(judged(&mut rig, &one), (true, false));
+    let ended = [
+        "ended 40 6",
+        "watch 10 ended Unanswered(ReaderEnded)",
+        "exited 6 Deliberate(PipeClosed)",
+    ];
+    assert_eq!(rig.decided(), ended);
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }

@@ -4,6 +4,7 @@
 #[cfg(test)]
 mod acts;
 pub(crate) mod applications;
+pub(crate) mod as_of;
 pub mod commands;
 pub(crate) mod cx;
 pub(crate) mod dump;

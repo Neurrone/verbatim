@@ -18,7 +18,10 @@ use super::Did;
 use super::{APP, Rig, control_of, has};
 use super::{JOINED, control, finds, focuses, gains, identified};
 use crate::probe::{self, EntryScript};
-use crate::{Cx, Ended, Entered, FocusHandle, Gained, Input, On, Peer, SpeechProgress, Verdict};
+use crate::{
+    Cx, Decision, Ended, Entered, FocusHandle, Gained, Input, NotKept, On, Peer, SpeechProgress,
+    Verdict,
+};
 
 /// What the probe's entry says of each focus and ancestor entered: the
 /// focus's name about the focus, an ancestor's plain.
@@ -178,11 +181,48 @@ fn an_utterance_dropped_as_stale_is_named_until_its_end_arrives() {
     assert_eq!(kept(&rig), (0, 0));
 }
 
-/// Empty speech is not sent and has no subject; speech about a commit no
-/// longer held is plain, as NVDA's object that never had the focus is
-/// never cancelled.
+/// Speech about a control kept from an older commit is marked about it, as
+/// NVDA's `wasGainFocusObj` is (`eventHandler.py` 204), while the control is
+/// the focus, committed again, or one of its ancestors (`_checkIfValid`,
+/// 208 to 218).
 #[test]
-fn empty_speech_and_speech_about_an_older_commit_have_no_subject() {
+fn speech_about_a_control_committed_again_or_now_an_ancestor_is_marked() {
+    let mut rig = rig();
+    first(&mut rig);
+    let one = HANDLE
+        .with_borrow(Clone::clone)
+        .expect("the focus was lent");
+    let did = gains(&mut rig, 1, (&[], WalkEnd::Met(1)), 1);
+    assert_eq!(did, joined(None, &["say c1"]));
+    assert_eq!(kept(&rig), (2, 2));
+    let again = one.clone();
+    assert_eq!(
+        rig.does(move |cx| cx.say_about(&again, "again")),
+        ["say again"]
+    );
+    assert_eq!(kept(&rig), (3, 3));
+    // Control 4 is inside control 1: the line is 4, 1, 2, 3.
+    let did = gains(&mut rig, 4, (&[], WalkEnd::Met(0)), 4);
+    assert_eq!(did, joined(None, &["say c4"]));
+    assert_eq!(kept(&rig), (4, 4));
+    assert_eq!(
+        rig.does(move |cx| cx.say_about(&one, "above")),
+        ["say above"]
+    );
+    assert_eq!(kept(&rig), (5, 5));
+    // Control 6 meets control 2: the line is 6, 2, 3, so every utterance
+    // about control 1 or control 4 is dropped, the two said since included.
+    let did = gains(&mut rig, 6, (&[], WalkEnd::Met(2)), 6);
+    assert_eq!(did, joined(Some("drop stale 3 4 5 6 7"), &["say c6"]));
+}
+
+/// Empty speech is not sent and has no subject; speech about a control the
+/// focus left before it was said is dropped at the Say, and logged, as
+/// NVDA's object announced while it was the focus keeps `wasGainFocusObj`
+/// (`eventHandler.py` 204, 234 to 235) and its manager drops the utterance
+/// whose command is cancelled as it reaches it (`speech/manager.py` 501).
+#[test]
+fn empty_speech_and_speech_about_a_control_the_focus_left_are_not_said() {
     let mut rig = rig();
     first(&mut rig);
     let older = HANDLE
@@ -215,10 +255,12 @@ fn empty_speech_and_speech_about_an_older_commit_have_no_subject() {
         ]
     );
     assert_eq!(kept(&rig), (3, 3));
-    // `older` names c4's commit, which is no longer held.
+    // `older` names c4, which the focus left: neither the focus nor an
+    // ancestor of the line 6, 2, 3.
+    rig.does(move |cx| cx.say_about(&older, "late")).nothing();
     assert_eq!(
-        rig.does(move |cx| cx.say_about(&older, "late")),
-        ["say late"]
+        rig.decided(),
+        super::lines(&[Decision::NotFocused(NotKept::Speech)])
     );
     assert_eq!(kept(&rig), (3, 3));
 }

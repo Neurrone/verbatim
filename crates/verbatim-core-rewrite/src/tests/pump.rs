@@ -199,7 +199,7 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
     let line = [4, 1, 2, 3];
     let detached = Held {
         detached: true,
-        ..live_said(2, None, &line, &[4, 1], Some(4))
+        ..live_said(3, None, &line, &[4, 1], Some(4))
     };
     assert_eq!(held(&mut rig), detached);
     assert_eq!(
@@ -261,7 +261,7 @@ fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
     let line = [4, 4, 1, 2, 3];
     assert_eq!(
         held(&mut rig),
-        live_said(3, Some(4), &line, &[4, 1], Some(4))
+        live_said(4, Some(4), &line, &[4, 1], Some(4))
     );
     // The executed focus's list, then the focus job's.
     assert_eq!(reacted(&mut rig), [gained(4, true), gained(4, true)]);
@@ -372,7 +372,7 @@ fn an_executed_focus_ends_every_event_that_ran_it_even_when_a_list_after_its_com
     assert_eq!(std::mem::take(&mut rig.ran), expected);
     // An executed focus leaves the last focus accepted as it was.
     let line = [4, 5, 2, 3];
-    assert_eq!(held(&mut rig), live_said(2, Some(4), &line, &[4], Some(1)));
+    assert_eq!(held(&mut rig), live_said(3, Some(4), &line, &[4], Some(1)));
     assert_eq!(reacted(&mut rig), [entered(5), gained(4, true)]);
 }
 
@@ -397,7 +397,7 @@ fn an_executed_focus_ends_the_replaced_focuss_remaining_lists() {
     );
     // Control 1's gain list never ran, so nothing was said of it.
     let line = [4, 1, 2, 3];
-    assert_eq!(held(&mut rig), live_said(2, Some(4), &line, &[4], Some(1)));
+    assert_eq!(held(&mut rig), live_said(3, Some(4), &line, &[4], Some(1)));
     // Neither ancestor 2's list nor control 1's ran.
     assert_eq!(reacted(&mut rig), [entered(3), gained(4, true)]);
 }
@@ -424,7 +424,7 @@ fn a_focus_after_an_executed_first_focus_stops_at_its_line() {
         executes(&mut rig, 4, &[5], WalkEnd::Top),
         ["ask 40 Follow", "stop all speech"]
     );
-    assert_eq!(held(&mut rig), live_said(1, Some(4), &[4, 5], &[4], None));
+    assert_eq!(held(&mut rig), live_said(2, Some(4), &[4, 5], &[4], None));
     reacted(&mut rig);
     assert_eq!(focuses(&mut rig, 6, 1), ["ask Listener Read Ancestors"]);
     assert_eq!(rig.until, Some(super::focus::stops_at(&[4, 5])));

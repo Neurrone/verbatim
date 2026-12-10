@@ -179,7 +179,7 @@ pub enum Heard {
 /// NVDA's `_speakObjectPropertiesCache` (`speech/speech.py` 770 to 786).
 /// Only this module's speaking functions write it, and only an event's diff
 /// shows it to other code.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Reported {
     name: LastReported<Option<String>>,
     value: LastReported<Option<String>>,
@@ -188,7 +188,7 @@ pub struct Reported {
 }
 
 /// One property's last said value.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 enum LastReported<T> {
     /// Nothing was said of it.
     #[default]
@@ -293,11 +293,11 @@ fn cache(cx: &mut Cx, on: &On, presented: &Presented, reason: Reason, said: Said
     };
     let presented = presented.clone();
     cx.change(move |core| {
-        let Some(behaviours) = core.focus.behaviours_at(entry) else {
+        let Some(behaviours) = core.focus.behaviours_at(&entry) else {
             return;
         };
         let text = TextContent::of(behaviours);
-        if let Some(reported) = core.focus.reported_mut(entry) {
+        if let Some(reported) = core.focus.reported_mut(&entry) {
             reported.remember(&presented, (reason, said), text);
         }
     });
