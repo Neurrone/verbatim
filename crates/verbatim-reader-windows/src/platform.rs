@@ -21,6 +21,7 @@ use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{AppFailure, ElementKey, Program, Time};
 use verbatim_model::peer::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
+use verbatim_reader_rules_rewrite::answers::{self, Api};
 use verbatim_reader_rules_rewrite::execute::Segment;
 use verbatim_reader_rules_rewrite::platform::{
     Abandoned, Access, Ancestor, Call, CallError, Condition, End, Field, Opens, PlainRead,
@@ -640,43 +641,23 @@ impl<M: Programs> Platform for WinPlatform<M> {
 
     fn elements(&mut self, element: &Element, property: i32) -> Call<Vec<Element>> {
         let read = record(
-            "uia current",
+            "uia current elements",
+            || vec![element.raw(), Raw::Int(i64::from(property))],
             || {
-                vec![
-                    element.raw(),
-                    Raw::Int(i64::from(property)),
-                    Raw::Bool(false),
-                ]
+                let read = self.open(element).element().current_value(property, false)?;
+                Ok(named_elements(&read))
             },
-            || self.open(element).element().current_value(property, false),
-            verbatim_uia::raw_variant,
+            |(raw, _)| raw.clone(),
         );
-        let named = match Variant::of(&read.map_err(|error| failure(UIA, &error))?) {
-            Variant::Empty | Variant::NotSupported => Vec::new(),
-            Variant::Unknown(unknown) => {
-                if let Ok(array) = unknown.cast::<IUIAutomationElementArray>() {
-                    verbatim_uia::elements_of(&array)
-                } else if let Ok(element) = unknown.cast::<IUIAutomationElement>() {
-                    vec![element]
-                } else {
-                    return Err(CallError::Failed(AppFailure::Unreadable));
-                }
-            }
-            // An application that answers another value where elements are
-            // named answers what no reader can use.
-            Variant::Mixed
-            | Variant::Bool(_)
-            | Variant::I4(_)
-            | Variant::R8(_)
-            | Variant::Text(_)
-            | Variant::I4s(_)
-            | Variant::R8s(_)
-            | Variant::Other(_) => return Err(CallError::Failed(AppFailure::Unreadable)),
+        let (raw, named) = read.map_err(|error| failure(UIA, &error))?;
+        let named = match answers::named_elements(&raw)? {
+            answers::Named::None => Vec::new(),
+            answers::Named::Elements(_) => named,
         };
         // Each is read as a world holds it, with its own window cached.
         let request = self.request(&[NATIVE_WINDOW])?;
         let mut built = Vec::with_capacity(named.len());
-        for (index, named) in (0u64..).zip(named) {
+        for (index, (named, _id)) in (0u64..).zip(named) {
             let filled = record(
                 "uia build updated cache of a named element",
                 || {
@@ -1407,6 +1388,39 @@ fn window_facts_raw(facts: &WindowFacts) -> Raw {
     ])
 }
 
+/// The elements a property's value names, raw: an element array's
+/// elements or one element, each with its recording id, as a list of
+/// those ids; any other value as its `VARIANT`, which the shared parse
+/// (`answers::named_elements`) decides on.
+fn named_elements(read: &VARIANT) -> (Raw, Vec<(IUIAutomationElement, Rid)>) {
+    let named = match Variant::of(read) {
+        Variant::Unknown(unknown) => {
+            if let Ok(array) = unknown.cast::<IUIAutomationElementArray>() {
+                Some(verbatim_uia::elements_of(&array))
+            } else {
+                unknown.cast::<IUIAutomationElement>().ok().map(|element| vec![element])
+            }
+        }
+        Variant::Empty
+        | Variant::NotSupported
+        | Variant::Mixed
+        | Variant::Bool(_)
+        | Variant::I4(_)
+        | Variant::R8(_)
+        | Variant::Text(_)
+        | Variant::I4s(_)
+        | Variant::R8s(_)
+        | Variant::Other(_) => None,
+    };
+    match named {
+        Some(named) => {
+            let named: Vec<_> = named.into_iter().map(|element| (element, Rid::mint())).collect();
+            (Raw::List(named.iter().map(|(_, id)| id.raw()).collect()), named)
+        }
+        None => (verbatim_uia::raw_variant(read), Vec::new()),
+    }
+}
+
 /// The ranges a pattern's call answered, each given its recording id.
 fn ranges_of(
     ranges: windows::core::Result<Vec<IUIAutomationTextRange>>,
@@ -1458,28 +1472,18 @@ impl Object {
     }
 }
 
-/// Whether a failed UI Automation call's element is gone.
-pub(crate) const UIA: fn(&windows::core::Error) -> bool = verbatim_uia::element_is_gone;
+/// A failed UI Automation call's API, whose codes say its element is gone.
+pub(crate) const UIA: Api = Api::Uia;
 
-/// Whether a failed MSAA call's object is gone.
-const MSAA: fn(&windows::core::Error) -> bool = verbatim_ia2::is_gone;
+/// A failed MSAA call's API.
+const MSAA: Api = Api::Msaa;
 
-/// What a failed call says, decoded once here for every call into an
-/// application (`books/dev/src/reference/crates/verbatim-reader-windows.md`, "The Windows `Platform`"): refused
-/// when the gate failed it and this thread's gate is dead, since an
-/// application may answer the gate's `E_ABORT` itself; gone when `gone`
-/// says its subject is; else the application's failure, by its code.
-pub(crate) fn failure(
-    gone: fn(&windows::core::Error) -> bool,
-    error: &windows::core::Error,
-) -> CallError {
-    if verbatim_win32::calls::is_abandoned(error) && gate() {
-        CallError::Refused
-    } else if gone(error) {
-        CallError::Gone
-    } else {
-        CallError::Failed(AppFailure::of_code(error.code().0))
-    }
+/// What a failed call says, decoded once for every call into an
+/// application by the shared rule (`answers::failure`), its code as the
+/// error holds it and the gate read only for `E_ABORT`
+/// (`books/dev/src/reference/crates/verbatim-reader-windows.md`, "The Windows `Platform`").
+pub(crate) fn failure(api: Api, error: &windows::core::Error) -> CallError {
+    answers::failure(api, error.code().0, gate)
 }
 
 /// The calling thread's gate, read for an `E_ABORT` as a call of its own,
@@ -1494,35 +1498,16 @@ fn gate() -> bool {
     )
 }
 
-/// The trait's value of what a call answered.
+/// The trait's value of what a call answered, parsed from its raw form by
+/// the shared parse (`answers::value`).
 pub(crate) fn value(read: &VARIANT) -> Call<Value> {
-    value_of(Variant::of(read)).map_err(CallError::Failed)
+    answers::value(&verbatim_uia::raw_variant(read))
 }
 
-/// A property's new value as a change event gives it: as [`value`], but
-/// for no call, so only a value of a type no reader reads fails.
+/// A property's new value as a change event gives it, parsed from its raw
+/// form by the shared parse (`answers::new_value`).
 pub(crate) fn new_value(read: &VARIANT) -> Result<Value, AppFailure> {
-    value_of(Variant::of(read))
-}
-
-/// The trait's value of a parsed `VARIANT`: an object or another type is
-/// none of the trait's values, so the read fails as one no reader can use.
-fn value_of(read: Variant) -> Result<Value, AppFailure> {
-    Ok(match read {
-        Variant::Empty | Variant::NotSupported => Value::Absent,
-        Variant::Mixed => Value::Mixed,
-        Variant::Bool(value) => Value::Bool(value),
-        Variant::I4(value) => Value::I4(value),
-        Variant::R8(value) => Value::R8(value),
-        Variant::Text(value) => Value::Text(value),
-        Variant::I4s(values) => Value::I4s(values),
-        Variant::R8s(values) => Value::R8s(values),
-        Variant::Unknown(_) => return Err(AppFailure::Unreadable),
-        Variant::Other(kind) => {
-            tracing::debug!(kind, "a value of a type the readers do not read");
-            return Err(AppFailure::Unreadable);
-        }
-    })
+    answers::new_value(&verbatim_uia::raw_variant(read))
 }
 
 /// A condition's value as UI Automation takes it.

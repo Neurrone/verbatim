@@ -1,4 +1,6 @@
-use windows::Win32::Foundation::E_FAIL;
+use windows::Win32::Foundation::{
+    CO_E_OBJNOTCONNECTED, E_FAIL, RPC_E_DISCONNECTED, RPC_E_SERVER_DIED, RPC_E_SERVER_DIED_DNE,
+};
 use windows::Win32::System::Variant::{
     InitVariantFromDoubleArray, InitVariantFromInt32Array, VARIANT,
 };
@@ -9,6 +11,16 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::{BSTR, HRESULT, IUnknown, Interface};
 
 use super::*;
+
+/// The RPC server is unavailable, as an `HRESULT`: what a call answers once
+/// the provider's process has exited.
+const RPC_S_SERVER_UNAVAILABLE: HRESULT = HRESULT(0x8007_06BA_u32.cast_signed());
+
+/// The remote procedure call failed, as an `HRESULT`.
+const RPC_S_CALL_FAILED: HRESULT = HRESULT(0x8007_06BE_u32.cast_signed());
+
+/// The remote procedure call failed and did not execute, as an `HRESULT`.
+const RPC_S_CALL_FAILED_DNE: HRESULT = HRESULT(0x8007_06BF_u32.cast_signed());
 
 fn not_supported() -> VARIANT {
     // SAFETY: a local call that returns UIA's process-wide sentinel.
@@ -176,4 +188,33 @@ fn an_array_of_the_wrong_shape_is_malformed_never_empty() {
     // SAFETY: a null array is allowed.
     let read = unsafe { read_safearray::<i32>(std::ptr::null_mut()) };
     assert_eq!(read, Ok(Vec::new()));
+}
+
+/// Each `VARIANT` is written raw with its type tag, the two sentinels and
+/// another object named apart, and the shared parse reads back what
+/// `Variant::of` reads (`docs/design/recording.md`, section 3.1).
+#[test]
+fn a_variant_is_written_raw_and_parsed_back_by_the_shared_parse() {
+    use verbatim_reader_rules_rewrite::answers;
+    use verbatim_reader_rules_rewrite::platform::Value;
+    use verbatim_recording::raw::RawAnswer;
+    let raw = |vt: u16, v: Raw| Raw::Variant(Box::new(RawAnswer { vt, v }));
+    assert_eq!(raw_variant(&not_supported()), raw(13, Raw::NotSupported));
+    assert_eq!(raw_variant(&mixed()), raw(13, Raw::Mixed));
+    let uia = crate::Uia::new().expect("a client");
+    let object: IUnknown = uia.client().cast().expect("an object");
+    assert_eq!(raw_variant(&VARIANT::from(object.clone())), raw(13, Raw::Unrecognized));
+    assert_eq!(raw_variant(&VARIANT::default()), raw(0, Raw::Null));
+    let cases = [
+        (not_supported(), Ok(Value::Absent)),
+        (mixed(), Ok(Value::Mixed)),
+        (text("Save"), Ok(Value::Text("Save".to_owned()))),
+        (integers(&[42, 7]), Ok(Value::I4s(vec![42, 7]))),
+        (doubles(&[1.5]), Ok(Value::R8s(vec![1.5]))),
+        (VARIANT::from(7u32), Err(verbatim_model::peer::AppFailure::Unreadable)),
+        (VARIANT::from(object), Err(verbatim_model::peer::AppFailure::Unreadable)),
+    ];
+    for (variant, expected) in cases {
+        assert_eq!(answers::new_value(&raw_variant(&variant)), expected, "{variant:?}");
+    }
 }

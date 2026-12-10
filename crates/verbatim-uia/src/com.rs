@@ -4,10 +4,7 @@
 
 use verbatim_recording::raw::Raw;
 use verbatim_recording::recorder::ObjectRef;
-use windows::Win32::Foundation::{
-    CO_E_OBJNOTCONNECTED, E_UNEXPECTED, RPC_E_DISCONNECTED, RPC_E_SERVER_DIED,
-    RPC_E_SERVER_DIED_DNE,
-};
+use windows::Win32::Foundation::E_UNEXPECTED;
 use windows::Win32::System::Com::{
     COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize, FADF_BSTR, FADF_DISPATCH,
     FADF_RECORD, FADF_UNKNOWN, FADF_VARIANT, SAFEARRAY,
@@ -21,20 +18,11 @@ use windows::Win32::System::Variant::{
     VariantToStringAlloc,
 };
 use windows::Win32::UI::Accessibility::{
-    IUIAutomationElement, IUIAutomationElementArray, UIA_E_ELEMENTNOTAVAILABLE, UIA_E_TIMEOUT,
+    IUIAutomationElement, IUIAutomationElementArray, UIA_E_TIMEOUT,
     UiaGetReservedMixedAttributeValue, UiaGetReservedNotSupportedValue,
 };
 use windows::core::{HRESULT, IUnknown, Interface};
 
-/// The RPC server is unavailable, as an `HRESULT`: what a call answers once
-/// the provider's process has exited.
-const RPC_S_SERVER_UNAVAILABLE: HRESULT = HRESULT(0x8007_06BA_u32.cast_signed());
-
-/// The remote procedure call failed, as an `HRESULT`.
-const RPC_S_CALL_FAILED: HRESULT = HRESULT(0x8007_06BE_u32.cast_signed());
-
-/// The remote procedure call failed and did not execute, as an `HRESULT`.
-const RPC_S_CALL_FAILED_DNE: HRESULT = HRESULT(0x8007_06BF_u32.cast_signed());
 
 /// Whether a failed call on an element says the element itself is gone: UIA
 /// reports it no longer available, or the provider's process or proxy has
@@ -42,17 +30,7 @@ const RPC_S_CALL_FAILED_DNE: HRESULT = HRESULT(0x8007_06BF_u32.cast_signed());
 /// all, says nothing about whether the element is still alive.
 #[must_use]
 pub fn element_is_gone(error: &windows::core::Error) -> bool {
-    [
-        HRESULT(UIA_E_ELEMENTNOTAVAILABLE.cast_signed()),
-        RPC_E_DISCONNECTED,
-        CO_E_OBJNOTCONNECTED,
-        RPC_E_SERVER_DIED,
-        RPC_E_SERVER_DIED_DNE,
-        RPC_S_SERVER_UNAVAILABLE,
-        RPC_S_CALL_FAILED,
-        RPC_S_CALL_FAILED_DNE,
-    ]
-    .contains(&error.code())
+    verbatim_reader_rules_rewrite::answers::uia_gone(error.code().0)
 }
 
 /// Whether a failed call ended because the provider did not answer within
@@ -370,11 +348,10 @@ pub fn raw_variant(value: &VARIANT) -> Raw {
             .map_or(Raw::Null, |text| Raw::Str(Utf16::new(text.to_vec())))
     } else {
         match Variant::of(value) {
-            Variant::Empty | Variant::Unknown(_) | Variant::Other(_) | Variant::Text(_) => {
-                Raw::Null
-            }
-            Variant::NotSupported => Raw::Str(Utf16::from("not supported")),
-            Variant::Mixed => Raw::Str(Utf16::from("mixed")),
+            Variant::Empty | Variant::Other(_) | Variant::Text(_) => Raw::Null,
+            Variant::Unknown(_) => Raw::Unrecognized,
+            Variant::NotSupported => Raw::NotSupported,
+            Variant::Mixed => Raw::Mixed,
             Variant::Bool(value) => Raw::Bool(value),
             Variant::I4(value) => Raw::Int(i64::from(value)),
             Variant::R8(value) => Raw::Float(F64Bits::of(value)),

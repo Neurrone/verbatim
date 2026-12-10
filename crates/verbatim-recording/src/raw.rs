@@ -45,6 +45,10 @@ pub enum Raw {
     /// holds where the element does not support the property: apart from
     /// `VT_EMPTY` and from any other object.
     NotSupported,
+    /// UI Automation's reserved mixed-attribute value, the object
+    /// `UiaGetReservedMixedAttributeValue` gives, which a text attribute's
+    /// answer holds where the attribute varies over the range.
+    Mixed,
     /// An object of an interface the writer reads none of: a returned
     /// object that is neither a value, a vector, an element nor a range.
     Unrecognized,

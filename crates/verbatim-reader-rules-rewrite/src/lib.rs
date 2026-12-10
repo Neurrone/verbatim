@@ -22,6 +22,7 @@
     )
 )]
 
+pub mod answers;
 pub mod arena;
 #[cfg(feature = "world")]
 pub mod bench;

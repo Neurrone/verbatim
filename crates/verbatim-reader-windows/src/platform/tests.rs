@@ -4,11 +4,10 @@ use verbatim_model::peer::MsaaIds;
 use verbatim_model::peer::{AppFailure, FailureCode, NAMED};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::platform::{Ancestor, CallError, Platform, Value, Windows};
-use verbatim_uia::Variant;
 use verbatim_win32::calls;
 use verbatim_win32::threads::Mta;
 
-use super::{CallsOnly, UIA, WinPlatform, failure, value_of, window_facts_raw};
+use super::{CallsOnly, UIA, WinPlatform, failure, value, window_facts_raw};
 use crate::events::Hearing;
 use crate::worker::Lease;
 
@@ -34,29 +33,24 @@ fn on_a_platform(test: impl FnOnce(&mut WinPlatform<CallsOnly>) + Send + 'static
     .expect("the platform's thread");
 }
 
-/// Each `VARIANT` the readers read is the trait's value; the "not
-/// supported" sentinel is no value, and an object or another type fails the
-/// read rather than standing for one.
+/// Each `VARIANT` the readers read is the trait's value, by its raw form
+/// and the shared parse, and another type fails the read rather than
+/// standing for one; the sentinels and arrays are `verbatim-uia`'s raw
+/// form's tests.
 #[test]
 fn a_variant_is_the_traits_value_or_a_failed_read() {
-    assert_eq!(value_of(Variant::Empty), Ok(Value::Absent));
-    assert_eq!(value_of(Variant::NotSupported), Ok(Value::Absent));
-    assert_eq!(value_of(Variant::Mixed), Ok(Value::Mixed));
-    assert_eq!(value_of(Variant::Bool(true)), Ok(Value::Bool(true)));
-    assert_eq!(value_of(Variant::I4(-4)), Ok(Value::I4(-4)));
-    assert_eq!(value_of(Variant::R8(0.5)), Ok(Value::R8(0.5)));
+    use windows::Win32::System::Variant::VARIANT;
+    let unreadable = Err(CallError::Failed(AppFailure::Unreadable));
+    assert_eq!(value(&VARIANT::default()), Ok(Value::Absent));
+    assert_eq!(value(&VARIANT::from(true)), Ok(Value::Bool(true)));
+    assert_eq!(value(&VARIANT::from(-4i32)), Ok(Value::I4(-4)));
+    assert_eq!(value(&VARIANT::from(0.5f64)), Ok(Value::R8(0.5)));
     assert_eq!(
-        value_of(Variant::Text(String::new())),
+        value(&VARIANT::from(windows::core::BSTR::new())),
         Ok(Value::Text(String::new()))
     );
-    assert_eq!(
-        value_of(Variant::I4s(vec![42, 7])),
-        Ok(Value::I4s(vec![42, 7]))
-    );
-    assert_eq!(value_of(Variant::R8s(vec![1.5])), Ok(Value::R8s(vec![1.5])));
-    // VT_DATE.
-    let unreadable = Err(AppFailure::Unreadable);
-    assert_eq!(value_of(Variant::Other(7)), unreadable);
+    // An unsigned integer, a type no reader reads.
+    assert_eq!(value(&VARIANT::from(7u32)), unreadable);
 }
 
 /// Windows' 0 for no window, and a process no one has, are the trait's
