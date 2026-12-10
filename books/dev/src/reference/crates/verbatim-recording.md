@@ -15,9 +15,10 @@ The format is short of the design's section 6.2 by the kinds those writers bring
 
 - `key`, for the keyboard hook's input;
 - `speech`, `synth`, `device` and `pass`, for speech and audio;
-- `guest`, `import`, `limit` and `guest_end`, for extensions.
+- the guardian's `generation` and `exit`;
+- `video_start`, `video_late` and `video_end`, in the video's own file.
 
-Sealing does not yet merge the runner's `markers.jsonl`; that comes with the runner's rewrite to the new format. The loader reads the folder's top only; an extension host's subfolder is added with the hosts' writer.
+The extension kinds, `guest`, `import`, `limit` and `guest_end`, come with the extensions phase's hosts, as does the loader's reading of a host's subfolder; the loader reads the folder's top only until then. Sealing does not yet merge the runner's `markers.jsonl`; that comes with the replay build, which rewrites the runner.
 
 ## The format
 
