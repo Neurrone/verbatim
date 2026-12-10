@@ -154,11 +154,18 @@ The harness launches the old `verbatim.exe` (`scenario.rs` 186, 655, 4367) until
 - It collects the guardian's `stderr.log` and every file of `logs\<guardian pid>\`, and checks each for defects and fallbacks.
 - An outpost's log is found by its assignment line, not its file name: the first info line naming the run's pid.
 - `DEFAULT_RUST_LOG`'s directives, for a scenario on the rewrite: the readers' debug directives, `verbatim_outpost`, `verbatim_listener` and `verbatim_ia2::hook`, are removed with no replacement, so the rewrite's readers log at the harness's `info` (the readers' debug line, 543); `verbatim_supervisor` and `request_hop` go with their crates; `verbatim_uia::subscribe` and `verbatim_uia::com` stay. A scenario still on the old app keeps today's filter ([live focus](live-focus.md), section 8.2, step 7).
-- A trace's lines across logs: Core's lines carry `trace=` (section 7), which `carries_trace` matches; a reader's and a shell's lines carry the id of the span they are logged in (section 3.7), and the recording joins them.
+- A trace's lines across logs: Core's lines carry `trace=` (section 7), which `carries_trace` matches; a reader's and a shell's lines carry the id of the span they are logged in, which once the trace id is one type is the same id Core's lines carry (section 3.7).
 
 ### 3.7 The trace in spans
 
-In the readers and the shells, the work for one event or request runs inside a `tracing` span that carries its trace id, so every line logged inside that work carries the id without the id being passed through signatures (Dickson, 2026-12-10). Core's reducer keeps logging through effects that name the trace (section 7), since its effects are its only output. A reader holds no `TraceNumber`, which crosses no pipe (section 4.1), so its span carries the id it has for the work: the request's number, or the tell's place on its pipe (Claude, 2026-12-10).
+In the readers and the shells, the work for one event or request runs inside a `tracing` span that carries its trace id, so every line logged inside that work carries the id without the id being passed through signatures (Dickson, 2026-12-10). Core's reducer keeps logging through effects that name the trace (section 7), since its effects are its only output.
+
+One trace id from the input's first process, the plan of a coming build (Dickson, 2026-12-10), which replaces section 4.1's two types:
+
+- One type, `TraceId { origin, number }`; `TraceNumber` and the old app's process-minted `TraceId` both go. The origin names the process and its generation: a reader and its generation, or Core's run.
+- Each origin has one minter: a reader's event intake for its events, Core's key line for keys, and Core's reducer for Core's own inputs and speech marks. Trace ids only label logs, so no check polices the minting.
+- `Tell` gains one field, `trace: TraceId`, minted by the listener or the outpost when Windows delivers the event; the event's span carries it, and every reader line about the event names it. No new kind of message is added.
+- Core adopts the event's trace for the job, its effects, the speech messages and the latency line, instead of numbering a new one. When the pump merges several MSAA events, the work runs under the first event's trace and the log lists the others as joined.
 
 ## 4. Latency
 
