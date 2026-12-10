@@ -251,7 +251,8 @@ machinery writes it. Its generation, `Generation<Focus>`, counts its writes:
 the first is the record's start, and each commit and each reattach bumps it,
 while a detach does not. Its lifecycle is one value: `Starting`, with
 no focus yet; `Live`, with its line (the focus and its ancestors, nearest first, each with its
-identity, nearest window, its program's name and `features::FocusRead`, and
+identity, nearest window, its program's name, `features::FocusRead` and
+`features::Placed`, what its place alone read, and
 each ancestor with `Kept`: the outpost's node of it, or `Unkept` for one the
 listener read), whether the program's
 node of it was found, with that node, its watch and the review position in
@@ -456,9 +457,13 @@ the only object NVDA gives its window's classes, so that an `Edit` or rich
 edit window's client object is an edit field and its scroll bars are not.
 `Rules::apply` then applies
 each layer's `behaviours` rule, lowest first, removing then adding; and `needs`
-brings back what each remaining behaviour needs. The commit reads each control
-as a `ControlRead`, keeps its `FocusRead` part, and chooses the entry's
-behaviours once from the rest, so they end when it leaves the line. An event's
+brings back what each remaining behaviour needs. The commit reads the focus
+as a `ControlRead` and each ancestor its walk reads as an `EnteredRead`, which
+reads a list's shortcut alone of the shortcuts and no level, since an entered
+ancestor's speech says no other (`docs/design/live-focus.md`, section 13.6).
+It keeps the `FocusRead` part of either, with a `Placed` that holds the
+focus's shortcut and level or the ancestor's list shortcut, and chooses the
+entry's behaviours once from the rest, so they end when it leaves the line. An event's
 behaviours are a value made as its data is, `Judged`: a line entry's kept ones;
 for another control, those chosen from the role and text pattern its tell
 caches, which every UI Automation kind outside the focus caches as NVDA's base

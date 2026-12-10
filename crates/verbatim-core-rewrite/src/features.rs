@@ -16,7 +16,7 @@ pub mod tree_view;
 
 use verbatim_model::FocusTextKind;
 use verbatim_model::peer::batch::Filters;
-use verbatim_model::peer::{Identity, property_set, props};
+use verbatim_model::peer::{AppFailure, Identity, property_set, props};
 
 use crate::core::Core;
 use crate::machinery::commands::{self, Command};
@@ -28,20 +28,99 @@ use crate::machinery::{applications, desktop, drain, events as handling, peers};
 
 property_set! {
     /// What Core keeps of the focus and of each ancestor it enters, in the
-    /// focus line. A feature that needs a property of the focus adds it
-    /// here and to [`ControlRead`].
+    /// focus line, whatever its place; [`Placed`] holds what one place
+    /// alone reads. A feature that needs a property of every entry adds it
+    /// here, to [`ControlRead`] and to [`EnteredRead`].
     pub struct FocusRead, FocusReadFields {
         name: props::Name,
         role: props::Role,
         value: props::Value,
         states: props::States,
         description: props::Description,
-        keyboard_shortcut: props::KeyboardShortcut,
         position_in_set: props::PositionInSet,
         set_size: props::SetSize,
-        level: props::Level,
         is_content: props::IsContent,
         system_menu: props::SystemMenu,
+    }
+}
+
+/// What the focus line keeps of a control beside its [`FocusRead`], by its
+/// place: what that place's speech alone says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Placed {
+    /// The focus, or a control read as one: its keyboard shortcut and its
+    /// level.
+    Focus {
+        /// Its keyboard shortcut.
+        keyboard_shortcut: Result<Option<String>, AppFailure>,
+        /// Its level.
+        level: Result<Option<u32>, AppFailure>,
+    },
+    /// An entered ancestor, whose speech says no level and no shortcut but a
+    /// list's (`speech/speech.py` 969 to 976): a list's shortcut, none for
+    /// another role's, and no level (`docs/design/live-focus.md`, section
+    /// 13.6).
+    Entered {
+        /// Its keyboard shortcut when it is a list, else none.
+        list_shortcut: Result<Option<String>, AppFailure>,
+    },
+    /// A control off the line that a tell is about: only what the tell
+    /// carries is known of it, neither a shortcut nor a level.
+    Told,
+}
+
+impl Placed {
+    /// The keyboard shortcut read, none for a place that reads none.
+    #[must_use]
+    pub fn shortcut(&self) -> Option<&String> {
+        match self {
+            Self::Focus {
+                keyboard_shortcut: read,
+                ..
+            }
+            | Self::Entered {
+                list_shortcut: read,
+            } => read.as_ref().ok().and_then(Option::as_ref),
+            Self::Told => None,
+        }
+    }
+
+    /// The level read, none for a place that reads none.
+    #[must_use]
+    pub fn level(&self) -> Option<u32> {
+        match self {
+            Self::Focus { level, .. } => level.as_ref().ok().copied().flatten(),
+            Self::Entered { .. } | Self::Told => None,
+        }
+    }
+}
+
+/// A read a control of the focus line is made from: [`ControlRead`] for the
+/// focus, [`EnteredRead`] for an ancestor.
+pub trait LineRead: verbatim_model::peer::PropertySet {
+    /// What is kept of it, by its place, and what its behaviours are chosen
+    /// from, with the `identity` it was read with.
+    fn split(&self, identity: Option<&Identity>) -> (FocusRead, Placed, behaviours::ClassRead);
+}
+
+property_set! {
+    /// What Core reads of each ancestor a focus's line walks: what an
+    /// entered ancestor's speech, its presentation, its behaviours and the
+    /// control report read, with a list's shortcut alone of the shortcuts
+    /// (`docs/design/live-focus.md`, section 13.6).
+    pub struct EnteredRead, EnteredReadFields {
+        name: props::Name,
+        role: props::Role,
+        value: props::Value,
+        states: props::States,
+        description: props::Description,
+        list_shortcut: props::ListShortcut,
+        position_in_set: props::PositionInSet,
+        set_size: props::SetSize,
+        is_content: props::IsContent,
+        system_menu: props::SystemMenu,
+        window_class: props::WindowClass,
+        text_pattern: props::HasTextPattern,
     }
 }
 
@@ -113,33 +192,51 @@ impl CandidateRead {
     }
 }
 
-impl ControlRead {
-    /// What is kept of it, and what its behaviours are chosen from, with
-    /// the `identity` it was read with.
-    #[must_use]
-    pub fn split(&self, identity: Option<&Identity>) -> (FocusRead, behaviours::ClassRead) {
-        // What is kept is kept as it was read, a failure with it, so that
-        // a later rule could tell it from none.
-        let kept = FocusRead::new(FocusReadFields {
-            name: self.name().map(<Option<&_>>::cloned),
-            role: self.role().map(<Option<&_>>::copied),
-            value: self.value().map(<Option<&_>>::cloned),
-            states: self.states().map(<Option<&_>>::copied),
-            description: self.description().map(<Option<&_>>::cloned),
+/// What is kept of a line read `$read`, as it was read, a failure with it,
+/// so that a later rule could tell it from none, then what its behaviours
+/// are chosen from, with the `identity` it was read with.
+macro_rules! kept {
+    ($read:expr, $identity:expr) => {
+        (
+            FocusRead::new(FocusReadFields {
+                name: $read.name().map(<Option<&_>>::cloned),
+                role: $read.role().map(<Option<&_>>::copied),
+                value: $read.value().map(<Option<&_>>::cloned),
+                states: $read.states().map(<Option<&_>>::copied),
+                description: $read.description().map(<Option<&_>>::cloned),
+                position_in_set: $read.position_in_set().map(<Option<&_>>::copied),
+                set_size: $read.set_size().map(<Option<&_>>::copied),
+                is_content: $read.is_content().map(<Option<&_>>::copied),
+                system_menu: $read.system_menu().map(<Option<&_>>::copied),
+            }),
+            behaviours::ClassRead::new(
+                $read.role().or_empty().copied(),
+                $read.window_class().or_empty().cloned(),
+                $read.text_pattern().or_empty().copied(),
+                $identity.and_then(Identity::msaa_ids),
+            ),
+        )
+    };
+}
+
+impl LineRead for ControlRead {
+    fn split(&self, identity: Option<&Identity>) -> (FocusRead, Placed, behaviours::ClassRead) {
+        let (kept, class) = kept!(self, identity);
+        let placed = Placed::Focus {
             keyboard_shortcut: self.keyboard_shortcut().map(<Option<&_>>::cloned),
-            position_in_set: self.position_in_set().map(<Option<&_>>::copied),
-            set_size: self.set_size().map(<Option<&_>>::copied),
             level: self.level().map(<Option<&_>>::copied),
-            is_content: self.is_content().map(<Option<&_>>::copied),
-            system_menu: self.system_menu().map(<Option<&_>>::copied),
-        });
-        let class = behaviours::ClassRead::new(
-            self.role().or_empty().copied(),
-            self.window_class().or_empty().cloned(),
-            self.text_pattern().or_empty().copied(),
-            identity.and_then(Identity::msaa_ids),
-        );
-        (kept, class)
+        };
+        (kept, placed, class)
+    }
+}
+
+impl LineRead for EnteredRead {
+    fn split(&self, identity: Option<&Identity>) -> (FocusRead, Placed, behaviours::ClassRead) {
+        let (kept, class) = kept!(self, identity);
+        let placed = Placed::Entered {
+            list_shortcut: self.list_shortcut().map(<Option<&_>>::cloned),
+        };
+        (kept, placed, class)
     }
 }
 

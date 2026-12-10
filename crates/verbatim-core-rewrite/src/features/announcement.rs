@@ -14,8 +14,8 @@ pub use speech::Position;
 use verbatim_model::{Message, Role, StateSet};
 
 use crate::core::NotSend;
-use crate::features::FocusRead;
 use crate::features::behaviours::{self, Behaviours, Is, Judged, PRESENT, Rules};
+use crate::features::{FocusRead, Placed};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::speech::{Span, Speech};
@@ -175,12 +175,13 @@ pub struct Presented {
 }
 
 impl Presented {
-    /// What `read` presents of a control with `behaviours`: what was read,
-    /// with each behaviour's overrides ([`PRESENT`]), then the node rules. A
-    /// control whose behaviours are unread is presented with no override.
+    /// What `read`, with what its place `placed` read, presents of a
+    /// control with `behaviours`: what was read, with each behaviour's
+    /// overrides ([`PRESENT`]), then the node rules. A control whose
+    /// behaviours are unread is presented with no override.
     #[must_use]
-    pub fn of(read: &FocusRead, behaviours: Judged, rules: &Rules<'_>) -> Self {
-        let mut presented = Self::read(read);
+    pub fn of(read: &FocusRead, placed: &Placed, behaviours: Judged, rules: &Rules<'_>) -> Self {
+        let mut presented = Self::read(read, placed);
         if let Some(behaviours) = behaviours.known() {
             behaviours::present_by(&mut presented, behaviours, PRESENT);
         }
@@ -188,20 +189,21 @@ impl Presented {
         presented
     }
 
-    /// What `read` says, with nothing overridden.
-    pub(crate) fn read(read: &FocusRead) -> Self {
+    /// What `read`, with what its place `placed` read, says, with nothing
+    /// overridden.
+    pub(crate) fn read(read: &FocusRead, placed: &Placed) -> Self {
         Self {
             name: read.name().or_empty().cloned().map(Name::read),
             role: read.role().or_empty().copied(),
             value: read.value().or_empty().cloned(),
             states: read.states().or_empty().copied().unwrap_or_default(),
             description: read.description().or_empty().cloned(),
-            shortcut: read.keyboard_shortcut().or_empty().cloned(),
+            shortcut: placed.shortcut().cloned(),
             position: Position::of(
                 read.position_in_set().or_empty().copied(),
                 read.set_size().or_empty().copied(),
             ),
-            level: read.level().or_empty().copied().and_then(NonZeroU32::new),
+            level: placed.level().and_then(NonZeroU32::new),
         }
     }
 

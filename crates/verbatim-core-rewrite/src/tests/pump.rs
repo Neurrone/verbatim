@@ -416,7 +416,10 @@ fn an_executed_focus_ends_the_replaced_focuss_remaining_lists() {
     );
     // Control 1's gain list never ran, so nothing was said of it.
     let line = [4, 1, 2, 3];
-    assert_eq!(held(&mut rig), live_said(3, Some(4), &line, &[4], Some(1)));
+    let mut expected = live_said(3, Some(4), &line, &[4], Some(1));
+    // Control 1 was read as the focus it was, then kept.
+    expected.line[1] = super::focus::entry(1, false, true);
+    assert_eq!(held(&mut rig), expected);
     // Neither ancestor 2's list nor control 1's ran.
     assert_eq!(reacted(&mut rig), [entered(3), gained(4, true)]);
 }

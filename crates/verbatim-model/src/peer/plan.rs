@@ -354,19 +354,20 @@ impl Asks for Plan {
     }
 }
 
-/// The read of an event's element, which the reader that told the event keeps
-/// as `token`, and of its ancestors up to one of `until`, at most `depth` of
-/// them. It fails as the element's read does: the walk's failure is its own.
+/// The read of an event's element, of set `S`, which the reader that told
+/// the event keeps as `token`, and of its ancestors, of set `A`, up to one of
+/// `until`, at most `depth` of them. It fails as the element's read does:
+/// the walk's failure is its own.
 #[must_use]
-pub fn of_event<S: PropertySet>(
+pub fn of_event<S: PropertySet, A: PropertySet>(
     token: &IdRef<Token>,
     until: Vec<Known>,
     depth: u32,
-) -> Prepared<Heard<S>, NotRead> {
+) -> Prepared<Heard<S, A>, NotRead> {
     let subject = || Subject::Token(token.clone(), Sealed::new());
     let mut plan = Plan::new();
     let element = plan.add(Read::<S>::of(subject()).with_node());
-    let line = plan.add(Ancestors::<S> {
+    let line = plan.add(Ancestors::<A> {
         subject: subject(),
         until,
         depth,
@@ -389,27 +390,27 @@ pub fn of_event<S: PropertySet>(
 /// MSAA window ([`completion`]): the program's focused object, and the chain
 /// on from that window's client object. Each has its own failure.
 #[derive(Debug)]
-pub struct Completed<S> {
+pub struct Completed<S, A> {
     /// The program's focused object, with its node.
     pub focus: Result<Found<S>, StepFailed>,
     /// The window's client object, then its ancestors, nearest first.
-    pub line: Result<Line<S>, StepFailed>,
+    pub line: Result<Line<A>, StepFailed>,
 }
 
 /// The completion of a UI Automation focus's walk that the listener ended at
 /// the MSAA window `window` (ADR 0003, "A UI Automation focus read"): the
-/// read of the program's focused object, with its node, then the walk from
-/// the window's client object, which may itself be met, up to one of
-/// `until`, at most `depth` of them.
+/// read of the program's focused object, of set `S`, with its node, then the
+/// walk from the window's client object, of set `A`, which may itself be
+/// met, up to one of `until`, at most `depth` of them.
 #[must_use]
-pub fn completion<S: PropertySet>(
+pub fn completion<S: PropertySet, A: PropertySet>(
     window: WindowHandle,
     until: Vec<Known>,
     depth: u32,
-) -> Prepared<Completed<S>> {
+) -> Prepared<Completed<S, A>> {
     let mut plan = Plan::new();
     let focus = plan.add(Read::<S>::of(Subject::Focus(Sealed::new())).with_node());
-    let line = plan.add(Ancestors::<S> {
+    let line = plan.add(Ancestors::<A> {
         subject: Subject::Window {
             which: WindowOf::Handle(window),
             backend: Backend::Msaa,

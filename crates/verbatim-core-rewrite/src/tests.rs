@@ -67,7 +67,7 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::stroke::SentTransition;
 use verbatim_model::{KeySeq, Pid, ReaderSettings, SegmentContent, UtteranceId, WindowHandle};
 
-use crate::features::ControlRead;
+use crate::features::{ControlRead, EnteredRead};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::reducer::SILENT_FOR;
 use crate::machinery::settings::{ProfileName, Stack};
@@ -1525,14 +1525,44 @@ fn answered(steps: impl IntoIterator<Item = StepOutcome>) -> Outcome<Results> {
 }
 
 /// A walk's answer: `ancestors`, nearest first, ending at `end`, with no
-/// window probed on the way.
+/// window probed on the way. A focus's line is walked with [`EnteredRead`],
+/// so an ancestor given as a reader answers [`ControlRead`] is answered with
+/// that set's values ([`entered`]).
 fn walk(ancestors: Vec<NodeRead>, end: WalkEnd) -> Done {
     let probes = Vec::new();
     Done::Ancestors(Ancestry {
-        ancestors,
+        ancestors: ancestors.into_iter().map(entered).collect(),
         end,
         probes,
     })
+}
+
+/// `read`, when it answers [`ControlRead`], as the reader answers
+/// [`EnteredRead`] of the same control: its values of that set, a list's
+/// shortcut none since no test's ancestor is a list with one. A value the
+/// smaller set does not read must be none, so that no test gives an
+/// ancestor a fact its read no longer reads.
+pub(super) fn entered(mut read: NodeRead) -> NodeRead {
+    let set = ControlRead::PROPERTIES.len();
+    let ids: Vec<_> = read.values.0.iter().map(|answer| answer.id).collect();
+    if ids.get(..set) != Some(ControlRead::PROPERTIES) {
+        return read;
+    }
+    let mut given = std::mem::take(&mut read.values.0);
+    let identity = given.split_off(set);
+    let dropped = given
+        .iter()
+        .filter(|answer| !EnteredRead::PROPERTIES.contains(&answer.id));
+    let valued: Vec<_> = dropped.filter(|answer| answer.value != Ok(None)).collect();
+    assert_eq!(
+        valued,
+        Vec::<&PropertyRead>::new(),
+        "a value the line's read does not read"
+    );
+    given.retain(|answer| EnteredRead::PROPERTIES.contains(&answer.id));
+    read.values = answers::<EnteredRead>(given);
+    read.values.0.extend(identity);
+    read
 }
 
 /// What a reader answers a read of the set `S` with: each of `given`, and

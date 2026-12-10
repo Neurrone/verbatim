@@ -593,11 +593,11 @@ fn a_provider_read_answered_without_its_probe_ends_the_job_and_writes_no_verdict
 }
 
 /// A walk's answer with a probe of [`WINDOW`] that found no provider, begun
-/// now.
+/// now, each ancestor answered as a focus's walk reads it.
 fn probed_walk(rig: &Rig, ancestors: Vec<NodeRead>, end: WalkEnd) -> Done {
     let probe = super::probe(WINDOW, ProviderAnswer::NoProvider, rig.now.0);
     Done::Ancestors(Ancestry {
-        ancestors,
+        ancestors: ancestors.into_iter().map(super::entered).collect(),
         end,
         probes: vec![probe],
     })

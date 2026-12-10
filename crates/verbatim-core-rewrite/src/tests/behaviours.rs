@@ -394,3 +394,52 @@ fn a_focused_edit_fields_value_change_skips_the_default() {
     let ran = ["rules", "hooks", "default::value_change", "probe::scripted"];
     assert_eq!(entries(&mut rig), ran);
 }
+
+/// A focus's line is read with a list's shortcut alone of an ancestor's
+/// shortcuts, and no level, as an entered ancestor's speech says no other
+/// (`docs/design/live-focus.md`, section 13.6): an entered list keeps its
+/// shortcut for its speech (which `speech_tests.rs` checks), and the focus
+/// says its own shortcut, read as the focus.
+#[test]
+fn an_entered_list_says_its_shortcut_and_the_focus_its_own() {
+    let text = |text: &str| PropertyValue::Text(text.to_owned());
+    let (mut rig, _) = commits(control(1, Role::Pane, "Pane", None), "c1");
+    let focus = control_of(
+        5,
+        [
+            has(PropertyId::Role, PropertyValue::Role(Role::Button)),
+            has(PropertyId::KeyboardShortcut, text("Alt+S")),
+        ],
+    );
+    let list = super::answers::<crate::features::EnteredRead>([
+        has(PropertyId::Name, text("c4")),
+        has(PropertyId::Role, PropertyValue::Role(Role::List)),
+        has(PropertyId::ListShortcut, text("Alt+L")),
+    ]);
+    let mut did = focuses(&mut rig, 5, 1);
+    let steps = vec![
+        StepOutcome::Done(Done::Read(identified(5, 1, focus))),
+        StepOutcome::Done(super::walk(vec![identified(4, 1, list)], WalkEnd::Met(0))),
+    ];
+    did.push(rig.answer(Peer::Listener, super::answered(steps)));
+    did.push(finds(&mut rig, 5, 1));
+    let said = "say c5 Button Alt+ S";
+    let joined = [
+        "ask Listener Read Ancestors",
+        "ask 40 Read",
+        "ask 40 Follow",
+        said,
+    ];
+    assert_eq!(did, [joined.as_slice(), &["cancel 40 Withdrawn"]].concat());
+    // The list keeps its shortcut, as the focus keeps its own and its level.
+    let line = super::focus::held(&mut rig).line;
+    let placed: Vec<_> = line.iter().map(|entry| entry.placed.as_str()).collect();
+    assert_eq!(
+        placed,
+        [
+            r#"Focus { keyboard_shortcut: Ok(Some("Alt+S")), level: Ok(None) }"#,
+            r#"Entered { list_shortcut: Ok(Some("Alt+L")) }"#,
+            "Focus { keyboard_shortcut: Ok(None), level: Ok(None) }",
+        ]
+    );
+}

@@ -680,15 +680,16 @@ impl Cx {
         })
     }
 
-    /// Reads an event's element, and its ancestors up to one of `until`, at
-    /// most `depth` of them. It is the one call that takes an element.
+    /// Reads an event's element, of set `S`, and its ancestors, of set `A`,
+    /// up to one of `until`, at most `depth` of them. It is the one call that
+    /// takes an element.
     #[track_caller]
-    pub fn read_event<S: PropertySet>(
+    pub fn read_event<S: PropertySet, A: PropertySet>(
         &mut self,
         element: &EventElement,
         until: Vec<Known>,
         depth: u32,
-    ) -> impl Future<Output = Result<Heard<S>, NotRead>> {
+    ) -> impl Future<Output = Result<Heard<S, A>, NotRead>> {
         let token = element.token();
         let asked = of_event(token, until, depth);
         self.pose(Location::caller(), Thing::element(token), asked)

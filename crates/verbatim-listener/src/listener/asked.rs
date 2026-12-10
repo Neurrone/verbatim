@@ -568,7 +568,8 @@ impl Read {
                         | PropertyId::MsaaAddress
                         | PropertyId::WindowShown
                         | PropertyId::SystemMenu
-                        | PropertyId::UiaProvider => None,
+                        | PropertyId::UiaProvider
+                        | PropertyId::ListShortcut => None,
                         PropertyId::IsContent => Some(PropertyValue::Flag(self.content)),
                     },
                 })

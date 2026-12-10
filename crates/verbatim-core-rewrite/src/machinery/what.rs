@@ -22,7 +22,7 @@ use super::reducer::Decision;
 use crate::core::Core;
 use crate::features::announcement::{self, Heard, Presented, Reported, Shape};
 use crate::features::behaviours::{self, Behaviours, ClassRead, Judged, Rules};
-use crate::features::{ControlRead, FocusRead, FocusReadFields};
+use crate::features::{ControlRead, FocusRead, FocusReadFields, LineRead as _, Placed};
 
 /// The control an event is about. Only Core makes a [`FocusHandle`] or an
 /// [`AncestorNode`].
@@ -616,7 +616,7 @@ async fn presented(cx: &mut Cx, on: &On) -> Result<(Presented, Judged), GaveUp> 
         },
         On::Ancestor(_) => None,
         On::Element(EventObject::Element(element)) => {
-            let heard = cx.read_event::<ControlRead>(element, Vec::new(), 0);
+            let heard = cx.read_event::<ControlRead, ()>(element, Vec::new(), 0);
             let heard = heard.await?;
             Some((heard.element.read, heard.element.identity))
         }
@@ -630,10 +630,13 @@ async fn presented(cx: &mut Cx, on: &On) -> Result<(Presented, Judged), GaveUp> 
     let at = on.line_entry();
     match (fresh, kept_behaviours(cx, at.clone())) {
         (Some((read, identity)), kept) => {
-            let (read, class) = read.split(identity.as_ref());
+            let (read, placed, class) = read.split(identity.as_ref());
             let chosen = || Judged::chosen(behaviours::of(&class, &rules));
             let behaviours = kept.unwrap_or_else(chosen);
-            Ok((Presented::of(&read, behaviours, &rules), behaviours))
+            Ok((
+                Presented::of(&read, &placed, behaviours, &rules),
+                behaviours,
+            ))
         }
         (None, Some(behaviours)) => {
             let kept = at.and_then(|at| cx.read_for(presented_at, at));
@@ -808,16 +811,19 @@ impl What {
         let rules = Rules::loaded();
         let kept = cx.with(true, |shared| {
             let kept = at.and_then(|at| shared.core.focus.read_at_mut(&at));
-            kept.map(|(read, behaviours)| {
+            kept.map(|(read, placed, behaviours)| {
                 *read = carries.update(read);
                 let behaviours = Judged::chosen(behaviours);
-                (Presented::of(read, behaviours, &rules), behaviours)
+                (Presented::of(read, placed, behaviours, &rules), behaviours)
             })
         });
         let (presented, behaviours) = kept.unwrap_or_else(|| {
             let read = carries.update(&nothing_read());
             let behaviours = chosen_told(event.window(), &told, &rules);
-            (Presented::of(&read, behaviours, &rules), behaviours)
+            (
+                Presented::of(&read, &Placed::Told, behaviours, &rules),
+                behaviours,
+            )
         });
         let what = reported(cx, on, |reported| change(presented, reported));
         Some((behaviours, what))
@@ -973,6 +979,7 @@ const fn changed(property: PropertyId) -> Becomes {
         | PropertyId::MsaaAddress
         | PropertyId::WindowShown
         | PropertyId::UiaProvider
+        | PropertyId::ListShortcut
         | PropertyId::IsContent
         | PropertyId::SystemMenu => Becomes::Nothing,
     }
@@ -1007,10 +1014,8 @@ const fn nothing_read() -> FocusRead {
         value: Ok(None),
         states: Ok(None),
         description: Ok(None),
-        keyboard_shortcut: Ok(None),
         position_in_set: Ok(None),
         set_size: Ok(None),
-        level: Ok(None),
         is_content: Ok(None),
         system_menu: Ok(None),
     })
@@ -1064,10 +1069,8 @@ impl Carries {
             value: carried(&self.value, read.value()),
             states: carried(&self.states, read.states()),
             description: carried(&self.description, read.description()),
-            keyboard_shortcut: read.keyboard_shortcut().map(<Option<&_>>::cloned),
             position_in_set: read.position_in_set().map(<Option<&_>>::copied),
             set_size: read.set_size().map(<Option<&_>>::copied),
-            level: read.level().map(<Option<&_>>::copied),
             is_content: read.is_content().map(<Option<&_>>::copied),
             system_menu: read.system_menu().map(<Option<&_>>::copied),
         })

@@ -224,7 +224,8 @@ pub(super) fn held(
         | PropertyId::FocusedWithin
         | PropertyId::IsContent
         | PropertyId::SystemMenu
-        | PropertyId::UiaProvider => None,
+        | PropertyId::UiaProvider
+        | PropertyId::ListShortcut => None,
     }
 }
 

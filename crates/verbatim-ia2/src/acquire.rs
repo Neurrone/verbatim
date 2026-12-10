@@ -399,7 +399,8 @@ impl EventObject {
             | PropertyId::WindowShown
             | PropertyId::IsContent
             | PropertyId::SystemMenu
-            | PropertyId::UiaProvider => None,
+            | PropertyId::UiaProvider
+            | PropertyId::ListShortcut => None,
         }
     }
 
@@ -735,7 +736,8 @@ impl FocusCandidate {
             | PropertyId::WindowShown
             | PropertyId::IsContent
             | PropertyId::SystemMenu
-            | PropertyId::UiaProvider => self.object().property(id, role, registry),
+            | PropertyId::UiaProvider
+            | PropertyId::ListShortcut => self.object().property(id, role, registry),
         }
     }
 

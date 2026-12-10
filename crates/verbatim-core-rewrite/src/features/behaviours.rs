@@ -435,7 +435,7 @@ mod tests {
         present_by,
     };
     use crate::features::announcement::{Change, Presented, Rewrite};
-    use crate::features::{FocusRead, FocusReadFields};
+    use crate::features::{FocusRead, FocusReadFields, Placed};
 
     fn set(behaviours: &[Is]) -> Behaviours {
         behaviours.iter().copied().collect()
@@ -468,10 +468,8 @@ mod tests {
             value: Ok(Some("2".to_owned())),
             states: Ok(None),
             description: Ok(None),
-            keyboard_shortcut: Ok(None),
             position_in_set: Ok(None),
             set_size: Ok(None),
-            level: Ok(None),
             is_content: Ok(None),
             system_menu: Ok(None),
         })
@@ -643,20 +641,20 @@ mod tests {
             }),
         ];
         let read = read(Role::MenuItem);
-        let mut presented = Presented::read(&read);
+        let mut presented = Presented::read(&read, &Placed::Told);
         present_by(
             &mut presented,
             set(&[Is::EditableText, Is::TreeViewItem]),
             list,
         );
         assert_eq!(presented.value(), Some("third"));
-        let mut presented = Presented::read(&read);
+        let mut presented = Presented::read(&read, &Placed::Told);
         present_by(&mut presented, set(&[Is::TreeViewItem]), list);
         assert_eq!(presented.value(), Some("second"));
         // The desktop's own override names it; a node rule, applied after
         // it, sets the value.
         let desktop = Judged::chosen(set(&[Is::Desktop]));
-        let presented = Presented::of(&read, desktop, &Rules::NONE);
+        let presented = Presented::of(&read, &Placed::Told, desktop, &Rules::NONE);
         let name = crate::features::announcement::Name::message(verbatim_model::Message::Desktop);
         assert_eq!(
             (presented.name(), presented.value()),
@@ -665,11 +663,11 @@ mod tests {
         let named = Change::To(Some("level 2".to_owned()));
         let rule = Rewrite::new(Change::Keep, named, Change::Keep, Change::Keep);
         let rules = [rule];
-        let presented = Presented::of(&read, desktop, &Rules::new(&[], &rules));
+        let presented = Presented::of(&read, &Placed::Told, desktop, &Rules::new(&[], &rules));
         assert_eq!(presented.name(), Some(&name));
         assert_eq!(presented.value(), Some("level 2"));
         // A control whose behaviours are unread is presented as read.
-        let presented = Presented::of(&read, Judged::UNREAD, &Rules::NONE);
+        let presented = Presented::of(&read, &Placed::Told, Judged::UNREAD, &Rules::NONE);
         assert_eq!(
             (presented.role(), presented.value()),
             (Some(Role::MenuItem), Some("2"))

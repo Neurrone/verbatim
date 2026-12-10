@@ -511,6 +511,15 @@ read UiaProvider
   live: UiaHasServerSideProvider says no for a new conhost window while another process has an event handler
   live: A new connection fails while another process's remote operation is queued
 
+read ListShortcut
+  uia: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: planned product
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: planned browse
+  java: planned java
+  office: not applicable, not an object model property
+
 event MsaaFocus
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
