@@ -322,3 +322,114 @@ pub fn write_account(token: Token, account: &Value, done: &Path) -> Result<(), S
 pub fn left(from: Instant, bound: Duration) -> Instant {
     from.checked_add(bound).unwrap_or(from)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::num::{NonZeroU32, NonZeroU64};
+
+    use verbatim_process::guardian::job::{Access, ProcessHandle};
+    use verbatim_process::recording::segments::{SegmentNames, Segments};
+    use verbatim_recording::ids::LogId;
+    use verbatim_recording::line::{
+        Apartment, Header, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION, VideoStart,
+        Windows,
+    };
+    use verbatim_recording::recorder::Recorder;
+    use verbatim_recording::utf16::Utf16;
+    use verbatim_test_temp::TempFolder;
+    use verbatim_win32::token::Token;
+
+    /// A Core log in `folder` whose `process` line names this test's own
+    /// process, with `created` as its creation time, written and left.
+    fn log_of_this_process(folder: &TempFolder, created: u64) {
+        let pid = NonZeroU32::new(std::process::id()).unwrap();
+        let names = SegmentNames {
+            folder: folder.path().to_owned(),
+            id: LogId::Core {
+                pid,
+                generation: NonZeroU32::MIN,
+            },
+        };
+        let first = verbatim_win32::segment::create_new(&names.path(NonZeroU32::MIN)).unwrap();
+        let sink = Segments::start(first, names.clone()).unwrap();
+        let header = Header {
+            version: VERSION,
+            commit: "x".to_owned(),
+            profile: Profile::Debug,
+            windows: Windows {
+                build: 1,
+                revision: 1,
+                display_version: Utf16::from("25H2"),
+                uia_core: Utf16::from("1"),
+            },
+            frequency: NonZeroU64::MIN,
+            offset: 0,
+            video: VideoStart::None,
+        };
+        let recorder = Recorder::start(
+            Box::new(sink),
+            names.id,
+            &header,
+            ProcessStart {
+                pid,
+                image: Utf16::from("core.exe"),
+                created,
+            },
+            ThreadStart {
+                name: Some("main".to_owned()),
+                role: ThreadRole::Named("main".to_owned()),
+                apartment: Apartment::None,
+            },
+            Box::new(|| 1),
+        )
+        .unwrap();
+        drop(recorder);
+    }
+
+    /// This process's creation time.
+    fn created() -> u64 {
+        ProcessHandle::open(std::process::id(), Access::Watch)
+            .unwrap()
+            .created()
+            .unwrap()
+    }
+
+    /// `--finalize` refuses a folder whose process still runs, leaving it
+    /// unfinished.
+    #[test]
+    fn the_finalize_command_refuses_a_live_folder() {
+        let folder = TempFolder::new("finalize-live");
+        log_of_this_process(&folder, created());
+        let refused = super::finalize_command(folder.path());
+        assert!(refused.is_err(), "{refused:?}");
+        assert!(!folder.path().join("recorder.jsonl").exists());
+    }
+
+    /// A log whose process id is now another process's, made later, is
+    /// taken as ended and finalized.
+    #[test]
+    fn a_reused_process_id_is_taken_as_ended() {
+        let folder = TempFolder::new("finalize-reused");
+        log_of_this_process(&folder, created().saturating_sub(1));
+        assert_eq!(super::finalize_command(folder.path()), Ok(()));
+        assert!(folder.path().join("recorder.jsonl").exists());
+    }
+
+    /// A second finalizer of a folder, as a second recording process or the
+    /// finalize command beside the first, is refused while the token is
+    /// held.
+    #[test]
+    fn a_second_finalizer_is_refused_while_the_first_holds_the_folder() {
+        let folder = TempFolder::new("finalize-twice");
+        let held = Token::take(&folder.path().join("recorder.jsonl.part"), true).unwrap();
+        assert!(Token::take(&folder.path().join("recorder.jsonl.part"), true).is_err());
+        let refused = super::finalize_command(folder.path());
+        assert!(
+            refused
+                .as_ref()
+                .is_err_and(|why| why.contains("another finalizer")),
+            "{refused:?}"
+        );
+        drop(held);
+    }
+}

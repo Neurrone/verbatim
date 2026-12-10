@@ -8,6 +8,7 @@
 
 #![deny(unsafe_code)]
 
+mod ffmpeg;
 mod finish;
 mod join;
 mod record;

@@ -5,20 +5,21 @@
 //! resets it first whenever the video stops. Its slots wait on an
 //! [`Alarm`], a high-resolution timer, which a stop wakes at once.
 
+use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::path::Path;
+use std::process::{ChildStdin, Stdio};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
 use std::time::{Duration, Instant};
 
-use verbatim_process::KillOnClose;
 use verbatim_process::alarm::Alarm;
-use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_process::guardian::page::Signal;
 use verbatim_recording::video::{VideoEnd, VideoLine, line_text};
 use verbatim_win32::duplication::Duplication;
+
+use crate::ffmpeg::{Ffmpeg, Waited};
 
 /// Frames a second.
 const RATE: u32 = 15;
@@ -164,9 +165,8 @@ impl Lines {
 
 /// The capture's ffmpeg, in its own job.
 struct Encoder {
-    child: Child,
+    ffmpeg: Ffmpeg,
     input: Option<ChildStdin>,
-    _job: KillOnClose,
 }
 
 /// The frame thread: its end, written as `video.jsonl`'s last line.
@@ -279,7 +279,7 @@ fn capture(
     let mut written: u64 = 1;
     let mut slot: u64 = 1;
     loop {
-        let due = at.saturating_add(slot.saturating_mul(1_000_000) / RATE_DIVISOR);
+        let due = slot_due(at, slot);
         let now = verbatim_process::clock::now_us();
         alarm.set(after(Duration::from_micros(due.saturating_sub(now))));
         alarm.wait();
@@ -315,36 +315,20 @@ fn close(
         tracing::warn!(%error, "video_running could not be reset");
     }
     drop(encoder.input.take());
-    let process = ProcessHandle::open(encoder.child.id(), Access::WatchAndEnd);
-    let exited = match &process {
-        Ok(process) => match process.wait_exit(FFMPEG_CLOSE) {
-            Ok(exited) => exited,
-            Err(error) => {
-                tracing::warn!(%error, "ffmpeg's exit could not be waited for; it is ended");
-                false
-            }
-        },
-        Err(error) => {
-            tracing::warn!(%error, "ffmpeg could not be opened to wait; it is ended");
+    let exited = match encoder.ffmpeg.wait(FFMPEG_CLOSE, FFMPEG_KILLED) {
+        Ok(Waited::Exited(_)) => true,
+        Ok(Waited::Ended) => false,
+        Err(why) => {
+            tracing::warn!(why, "ffmpeg was ended");
             false
         }
     };
-    let how = if exited {
-        match failed {
-            Some(why) => VideoEnd::Failed(why),
-            None => VideoEnd::Closed,
-        }
-    } else {
-        let _ = encoder.child.kill();
-        if let Ok(process) = &process {
-            let _ = process.wait_exit(FFMPEG_KILLED);
-        }
-        match failed {
-            Some(why) => VideoEnd::Failed(format!("{why}; ffmpeg was ended")),
-            None => VideoEnd::Killed,
-        }
+    let how = match (exited, failed) {
+        (true, Some(why)) => VideoEnd::Failed(why),
+        (true, None) => VideoEnd::Closed,
+        (false, Some(why)) => VideoEnd::Failed(format!("{why}; ffmpeg was ended")),
+        (false, None) => VideoEnd::Killed,
     };
-    let _ = encoder.child.try_wait();
     (how, frames)
 }
 
@@ -361,68 +345,76 @@ fn write_frame(encoder: &mut Encoder, frame: &[u8]) -> Result<(), String> {
 /// A present time on the performance counter, in microseconds on the
 /// shared clock; none for a negative reading, which no counter gives.
 fn shared_clock(present: i64) -> Option<u64> {
-    let count = u128::try_from(present).ok()?;
-    let frequency = std::num::NonZeroU128::from(verbatim_process::clock::frequency());
-    let us = u64::try_from(count.saturating_mul(1_000_000) / frequency).ok()?;
-    Some(verbatim_process::clock::offset().saturating_add(us))
+    use verbatim_process::clock;
+    clock::placed(present, clock::frequency(), clock::offset())
 }
 
 /// Starts ffmpeg encoding raw frames of `size` at 15 a second into
 /// `video-capture.mp4`, its log in `video-capture.log`, in its own job.
 fn encoder(folder: &Path, (width, height): (usize, usize)) -> Result<Encoder, String> {
-    let log = File::create(folder.join("video-capture.log"))
-        .map_err(|error| format!("video-capture.log could not be created: {error}"))?;
-    let output: PathBuf = folder.join("video-capture.mp4");
     let rate = RATE.to_string();
-    let job =
-        KillOnClose::new().map_err(|error| format!("ffmpeg's job could not be made: {error}"))?;
-    let mut child = Command::new("ffmpeg")
-        .args([
-            "-hide_banner",
-            "-nostats",
-            "-y",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "bgra",
-            "-video_size",
-        ])
-        .arg(format!("{width}x{height}"))
-        .args(["-framerate", &rate, "-i", "pipe:0"])
-        // libx264's 4:2:0 output needs even dimensions; a fragment at each
-        // keyframe, one a second, so a killed encoder loses at most its last.
-        .args([
-            "-vf",
-            "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "ultrafast",
-            "-tune",
-            "zerolatency",
-            "-crf",
-            "28",
-            "-pix_fmt",
-            "yuv420p",
-            "-g",
-            &rate,
-            "-movflags",
-            "+frag_keyframe+empty_moov+default_base_moof",
-        ])
-        .arg(&output)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(log)
-        .spawn()
-        .map_err(|error| format!("ffmpeg could not be started: {error}"))?;
-    if let Err(error) = job.assign(&child) {
-        let _ = child.kill();
-        return Err(format!("ffmpeg could not be put in its job: {error}"));
+    let mut args: Vec<OsString> = [
+        "-hide_banner",
+        "-nostats",
+        "-y",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "bgra",
+        "-video_size",
+    ]
+    .into_iter()
+    .map(OsString::from)
+    .collect();
+    args.push(format!("{width}x{height}").into());
+    // libx264's 4:2:0 output needs even dimensions; a fragment at each
+    // keyframe, one a second, so a killed encoder loses at most its last.
+    for arg in [
+        "-framerate",
+        &rate,
+        "-i",
+        "pipe:0",
+        "-vf",
+        "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-tune",
+        "zerolatency",
+        "-crf",
+        "28",
+        "-pix_fmt",
+        "yuv420p",
+        "-g",
+        &rate,
+        "-movflags",
+        "+frag_keyframe+empty_moov+default_base_moof",
+    ] {
+        args.push(arg.into());
     }
-    let input = child.stdin.take();
-    Ok(Encoder {
-        child,
-        input,
-        _job: job,
-    })
+    args.push(folder.join("video-capture.mp4").into());
+    let mut ffmpeg = Ffmpeg::start(args, &folder.join("video-capture.log"), Stdio::piped())?;
+    let input = ffmpeg.child.stdin.take();
+    Ok(Encoder { ffmpeg, input })
+}
+
+/// When frame slot `slot` of a video started at `at` is due on the shared
+/// clock: each slot's time from the start, never from the slot before, so
+/// a late frame delays no later one.
+fn slot_due(at: u64, slot: u64) -> u64 {
+    at.saturating_add(slot.saturating_mul(1_000_000) / RATE_DIVISOR)
+}
+
+#[cfg(test)]
+mod tests {
+    /// The slots are 15 a second from the start, the second's fifteenth
+    /// exactly a second on, with no drift across an hour.
+    #[test]
+    fn the_frame_slots_are_timed_from_the_start() {
+        assert_eq!(super::slot_due(1_000, 1), 67_666);
+        assert_eq!(super::slot_due(1_000, 2), 134_333);
+        assert_eq!(super::slot_due(1_000, 15), 1_001_000);
+        assert_eq!(super::slot_due(1_000, 15 * 3_600), 3_600_001_000);
+    }
 }

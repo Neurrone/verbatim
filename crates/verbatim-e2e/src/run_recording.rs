@@ -255,8 +255,9 @@ impl RunFolder {
             })
             .ok_or("video.jsonl has no end line")?;
         if let (Some((header, guardian_last)), Some(body_end)) = (header, body_end) {
-            let body_end = shared_clock(body_end, header.frequency, header.offset)
-                .ok_or_else(|| format!("the body's end, {body_end}, is no counter reading"))?;
+            let body_end =
+                verbatim_process::clock::placed(body_end, header.frequency, header.offset)
+                    .ok_or_else(|| format!("the body's end, {body_end}, is no counter reading"))?;
             // A body that ends with Verbatim's own exit ends after the
             // guardian's last line, and the video stops only after the
             // guardian's end, so it is held to that line instead.
@@ -288,14 +289,6 @@ fn guardian_last(logs: &[verbatim_recording::load::Log]) -> Option<u64> {
             Origin::Thread(_) => Some(numbered.line.t),
             Origin::Finalizer => None,
         })
-}
-
-/// A performance counter reading on the run's clock, in microseconds; none
-/// for a negative reading, which no counter gives.
-fn shared_clock(counter: i64, frequency: std::num::NonZeroU64, offset: u64) -> Option<u64> {
-    let count = u128::try_from(counter).ok()?;
-    let us = count.saturating_mul(1_000_000) / u128::from(frequency.get());
-    Some(offset.saturating_add(u64::try_from(us).ok()?))
 }
 
 /// What the recording process's account says went wrong: a log left
@@ -378,7 +371,10 @@ mod tests {
     #[test]
     fn a_counter_reading_is_placed_on_the_run_clock() {
         let ten = std::num::NonZeroU64::new(10).unwrap();
-        assert_eq!(shared_clock(30, ten, 1_000), Some(3_001_000));
-        assert_eq!(shared_clock(-1, ten, 1_000), None);
+        assert_eq!(
+            verbatim_process::clock::placed(30, ten, 1_000),
+            Some(3_001_000)
+        );
+        assert_eq!(verbatim_process::clock::placed(-1, ten, 1_000), None);
     }
 }

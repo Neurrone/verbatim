@@ -1396,3 +1396,34 @@ fn a_callback_is_written_with_its_raw_arguments() {
         )]
     );
 }
+
+/// Core's log may hold its readers' `exit` lines, since Core's shell reads
+/// their codes; a reader's log may not (`docs/design/recording.md`,
+/// section 7.3).
+#[test]
+fn an_exit_line_loads_in_cores_log_and_is_refused_in_a_readers() {
+    let one = NonZeroU32::MIN;
+    let exit = || {
+        crate::recorder::Observed::Exit(crate::line::ExitLine {
+            pid: one,
+            created: 1,
+            code: 0,
+        })
+    };
+    let core = crate::memory::Memory::start(LogId::Core {
+        pid: one,
+        generation: one,
+    })
+    .unwrap();
+    core.recorder.observe(exit);
+    assert!(core.log().is_ok());
+    let reader = crate::memory::Memory::start(LogId::Reader {
+        role: ReaderRole::Outpost,
+        pid: one,
+        generation: one,
+        peer: NonZeroU64::MIN,
+    })
+    .unwrap();
+    reader.recorder.observe(exit);
+    assert!(reader.log().is_err());
+}

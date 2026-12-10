@@ -180,9 +180,20 @@ fn read_frequency() -> NonZeroU64 {
 /// its `frequency`.
 fn counter_us(frequency: NonZeroU64) -> u64 {
     // The counter counts from the system's start, so it is never negative.
-    let count = u128::try_from(counter()).unwrap_or(0);
+    placed(counter(), frequency, 0).unwrap_or(0)
+}
+
+/// A performance counter reading, `count` at `frequency`, on a clock whose
+/// offset is `offset`: microseconds since the Unix epoch. The one rule by
+/// which the run's clock, a frame's present time and a recording's header
+/// place a counter reading; none for a negative reading, which no counter
+/// gives, or one past the clock's range.
+#[must_use]
+pub fn placed(count: i64, frequency: NonZeroU64, offset: u64) -> Option<u64> {
+    let count = u128::try_from(count).ok()?;
     let frequency = std::num::NonZeroU128::from(frequency);
-    u64::try_from(count.saturating_mul(1_000_000) / frequency).unwrap_or(u64::MAX)
+    let us = u64::try_from(count.saturating_mul(1_000_000) / frequency).ok()?;
+    Some(offset.saturating_add(us))
 }
 
 /// This run's offset: the one handed on by the process that launched this

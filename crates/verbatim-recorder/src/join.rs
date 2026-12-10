@@ -3,16 +3,16 @@
 //! start against the video start, mixed without scaling, and muxed with
 //! the capture, the video copied, into `video.mp4`.
 
+use std::ffi::OsString;
 use std::fmt::Write as _;
-use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use verbatim_process::KillOnClose;
-use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_recording::video::load_video;
+
+use crate::ffmpeg::{Ffmpeg, Waited};
 
 /// The join's own bound; the recording process gives it less when its
 /// bound has less left.
@@ -150,21 +150,45 @@ fn run_join(
     part: &Path,
     limit: Duration,
 ) -> Result<(), String> {
-    let log = File::create(folder.join("video-join.log"))
-        .map_err(|error| format!("video-join.log: {error}"))?;
-    let mut command = Command::new("ffmpeg");
-    command
-        .args([
-            "-hide_banner",
-            "-nostats",
-            "-loglevel",
-            "level+info",
-            "-y",
-            "-i",
-        ])
-        .arg(folder.join("video-capture.mp4"));
+    let args = join_arguments(&folder.join("video-capture.mp4"), video_start, sounds, part);
+    let limit = limit.min(JOIN_LIMIT);
+    let mut ffmpeg = Ffmpeg::start(args, &folder.join("video-join.log"), Stdio::null())?;
+    match ffmpeg.wait(limit, JOIN_KILLED)? {
+        Waited::Exited(status) if status.success() => Ok(()),
+        Waited::Exited(status) => Err(format!(
+            "ffmpeg's join exited with {status}; video-join.log holds why"
+        )),
+        Waited::Ended => Err(format!("the join passed its bound of {limit:?}")),
+    }
+}
+
+/// How long an ended join has to exit.
+const JOIN_KILLED: Duration = Duration::from_secs(5);
+
+/// ffmpeg's arguments for the join of the video `capture`, which started
+/// at `video_start`, with `sounds`, each delayed to its start, mixed when
+/// there are several, into `part`; the video alone when there are none.
+fn join_arguments(
+    capture: &Path,
+    video_start: u64,
+    sounds: &[Sound],
+    part: &Path,
+) -> Vec<OsString> {
+    let mut args: Vec<OsString> = [
+        "-hide_banner",
+        "-nostats",
+        "-loglevel",
+        "level+info",
+        "-y",
+        "-i",
+    ]
+    .into_iter()
+    .map(OsString::from)
+    .collect();
+    args.push(capture.into());
     for sound in sounds {
-        command.arg("-i").arg(&sound.path);
+        args.push("-i".into());
+        args.push(sound.path.clone().into());
     }
     let mut filters = Vec::new();
     for (index, sound) in sounds.iter().enumerate() {
@@ -176,12 +200,11 @@ fn run_join(
             "[{input}:a]adelay=delays={samples}S:all=1[a{index}]"
         ));
     }
-    command.args(["-map", "0:v"]);
+    let mut push = |items: &[&str]| args.extend(items.iter().map(OsString::from));
+    push(&["-map", "0:v"]);
     match sounds.len() {
         0 => {}
-        1 => {
-            command.args(["-filter_complex", &filters.join(";"), "-map", "[a0]"]);
-        }
+        1 => push(&["-filter_complex", &filters.join(";"), "-map", "[a0]"]),
         count => {
             let inputs: String = (0..count).fold(String::new(), |mut inputs, index| {
                 let _ = write!(inputs, "[a{index}]");
@@ -190,49 +213,58 @@ fn run_join(
             filters.push(format!(
                 "{inputs}amix=inputs={count}:normalize=0:duration=longest[mixed]"
             ));
-            command.args(["-filter_complex", &filters.join(";"), "-map", "[mixed]"]);
+            push(&["-filter_complex", &filters.join(";"), "-map", "[mixed]"]);
         }
     }
     if !sounds.is_empty() {
-        command.args(["-c:a", "aac", "-b:a", "128k"]);
+        push(&["-c:a", "aac", "-b:a", "128k"]);
     }
-    command
-        .args(["-c:v", "copy", "-movflags", "+faststart", "-f", "mp4"])
-        .arg(part)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(log);
-    let job = KillOnClose::new().map_err(|error| format!("the join's job: {error}"))?;
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("ffmpeg could not be started: {error}"))?;
-    if let Err(error) = job.assign(&child) {
-        let _ = child.kill();
-        return Err(format!("ffmpeg could not be put in its job: {error}"));
-    }
-    let process =
-        ProcessHandle::open(child.id(), Access::WatchAndEnd).map_err(|error| error.to_string())?;
-    if !process
-        .wait_exit(limit.min(JOIN_LIMIT))
-        .map_err(|error| error.to_string())?
-    {
-        let _ = child.kill();
-        return Err(format!(
-            "the join passed its bound of {:?}",
-            limit.min(JOIN_LIMIT)
-        ));
-    }
-    match child.wait() {
-        Ok(status) if status.success() => Ok(()),
-        Ok(status) => Err(format!(
-            "ffmpeg's join exited with {status}; video-join.log holds why"
-        )),
-        Err(error) => Err(error.to_string()),
-    }
+    push(&["-c:v", "copy", "-movflags", "+faststart", "-f", "mp4"]);
+    args.push(part.into());
+    args
 }
 
 #[cfg(test)]
 mod tests {
+    /// The join's arguments: the video alone with no sound, one sound
+    /// delayed to its start and mapped, and several mixed after their delays.
+    #[test]
+    fn the_joins_arguments_for_none_one_and_several_sounds() {
+        use std::path::PathBuf;
+        let sound = |name: &str, start: u64| super::Sound {
+            path: PathBuf::from(name),
+            start,
+            rate: 22_050,
+        };
+        let text = |sounds: &[super::Sound]| {
+            super::join_arguments(
+                std::path::Path::new("v.mp4"),
+                1_000_000,
+                sounds,
+                std::path::Path::new("out.part"),
+            )
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(" ")
+        };
+        let head = "-hide_banner -nostats -loglevel level+info -y -i v.mp4";
+        let tail = "-c:v copy -movflags +faststart -f mp4 out.part";
+        assert_eq!(text(&[]), format!("{head} -map 0:v {tail}"));
+        assert_eq!(
+            text(&[sound("a.wav", 1_500_000)]),
+            format!(
+                "{head} -i a.wav -map 0:v -filter_complex [1:a]adelay=delays=11025S:all=1[a0] -map [a0] -c:a aac -b:a 128k {tail}"
+            )
+        );
+        assert_eq!(
+            text(&[sound("a.wav", 1_000_000), sound("b.wav", 3_000_000)]),
+            format!(
+                "{head} -i a.wav -i b.wav -map 0:v -filter_complex [1:a]adelay=delays=0S:all=1[a0];[2:a]adelay=delays=44100S:all=1[a1];[a0][a1]amix=inputs=2:normalize=0:duration=longest[mixed] -map [mixed] -c:a aac -b:a 128k {tail}"
+            )
+        );
+    }
+
     use super::*;
 
     /// A header with a start reads; a short one, one with no start and one
