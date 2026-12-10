@@ -597,6 +597,7 @@ fn uia_change(property: PropertyId, value: Option<&PropertyValue>) -> Option<Pro
         | PropertyId::MsaaAddress
         | PropertyId::WindowShown
         | PropertyId::IsContent
+        | PropertyId::SystemMenu
         | PropertyId::UiaProvider => return None,
     };
     changed.change(value)
@@ -725,6 +726,7 @@ pub(crate) async fn uia_entry(mut cx: Cx<Entries>, change: UiaChange) {
         | PropertyId::MsaaAddress
         | PropertyId::WindowShown
         | PropertyId::IsContent
+        | PropertyId::SystemMenu
         | PropertyId::UiaProvider => return uia(&mut cx, &change),
     };
     if change.accepted.is_err() {

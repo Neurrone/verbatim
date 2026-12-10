@@ -38,14 +38,26 @@ pub enum ShellWork {
     /// Read the acceptance facts of these windows
     /// (`docs/design/live-focus.md`, section 6.1).
     Acceptance(Vec<WindowHandle>),
-    /// Find the window NVDA's `objectWithFocus` starts from.
-    FocusWindow,
+    /// Find the window NVDA's `objectWithFocus` starts from, or its
+    /// `objectInForeground`.
+    FocusWindow(Relation),
 }
 
-/// The window NVDA's `objectWithFocus` starts from, as Core's shell read
-/// it by calls to Windows alone (`NVDAObjects/window/__init__.py` 165 to
-/// 173): the foreground window, or the desktop window when there is none;
-/// then its thread's focus window when that names one. What it is decides
+/// Which window NVDA's `kwargsFromSuper` finds (`NVDAObjects/window/__init__.py`
+/// 165 to 181).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Relation {
+    /// The foreground thread's focus window, else the foreground window.
+    Focus,
+    /// The foreground window alone.
+    Foreground,
+}
+
+/// The window NVDA's `objectWithFocus` or `objectInForeground` starts
+/// from, as Core's shell read it by calls to Windows alone
+/// (`NVDAObjects/window/__init__.py` 165 to 181): the foreground window,
+/// or the desktop window when there is none; then, for the focus, its
+/// thread's focus window when that names one. What it is decides
 /// which API reads it (84 to 98): the desktop window, a ghost and a hung
 /// window are plain.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -296,8 +308,9 @@ works! {
     Shell move_pointer(PointerMove) => MovePointer, Pointer, PointerMoved;
     /// Reads the acceptance facts of these windows, each found or gone.
     Shell acceptance(Vec<WindowHandle>) => Acceptance, Acceptance, Vec<(WindowHandle, WindowRead)>;
-    /// Finds the window NVDA's `objectWithFocus` starts from.
-    Shell focus_window => FocusWindow, FocusWindow, FocusWindowRead;
+    /// Finds the window NVDA's `objectWithFocus` or `objectInForeground`
+    /// starts from.
+    Shell focus_window(Relation) => FocusWindow, FocusWindow, FocusWindowRead;
 }
 
 #[cfg(test)]

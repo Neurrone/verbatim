@@ -467,6 +467,18 @@ pub fn of_focus<S: PropertySet>(until: Vec<Known>, depth: u32) -> Prepared<Reach
     reached(Subject::Focus(Sealed::new()), until, depth)
 }
 
+/// The read of `window` as NVDA's plain `Window`, with its node, and of its
+/// ancestors up to one of `until`, at most `depth` of them, by the focus
+/// listener's plain slot (`docs/design/live-focus.md`, section 8.5).
+#[must_use]
+pub fn of_plain<S: PropertySet>(
+    window: WindowHandle,
+    until: Vec<Known>,
+    depth: u32,
+) -> Prepared<Reached<S>, NotRead> {
+    reached(Subject::Plain(window), until, depth)
+}
+
 /// The read of `subject`, with its node, and of its ancestors.
 fn reached<S: PropertySet>(
     subject: Subject,

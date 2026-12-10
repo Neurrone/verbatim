@@ -235,7 +235,7 @@ impl Shared {
             return;
         };
         let about = Thing::from(&window);
-        if matches!(about.reader, Reader::None) {
+        if matches!(about.reader, Reader::None | Reader::Plain) {
             self.answer_dump(reply, Err(DumpFailed::NoProgram));
             return;
         }

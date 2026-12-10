@@ -641,6 +641,19 @@ impl crate::platform::Windows for WorldPlatform {
         })
     }
 
+    fn plain(&mut self, window: WindowHandle) -> crate::platform::PlainRead {
+        const VISIBLE: u32 = 0x1000_0000;
+        const DISABLED: u32 = 0x0800_0000;
+        match self.read(|server, now| server.window(now, Hwnd(window.0))) {
+            Ok(facts) => crate::platform::PlainRead::Found(crate::platform::PlainFacts {
+                text: facts.text,
+                visible: facts.style & VISIBLE != 0,
+                disabled: facts.style & DISABLED != 0,
+            }),
+            Err(_) => crate::platform::PlainRead::Gone,
+        }
+    }
+
     fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
         let which = match which {
             Ancestor::Parent => Above::Parent,

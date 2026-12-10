@@ -69,7 +69,6 @@ fn a_window_names_the_process_serving_it_and_its_owner() {
         process,
         program,
         thread,
-        desktop: false,
     };
     let host = ProcessKey::Run(ProcessRun {
         pid: Pid(600),

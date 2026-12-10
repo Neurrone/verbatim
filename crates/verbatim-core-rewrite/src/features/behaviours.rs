@@ -24,17 +24,20 @@ pub enum Is {
     /// An item of a Win32 tree view (`NVDAObjects/IAccessible/sysTreeView32.py`
     /// 46 to 226).
     TreeViewItem,
+    /// The desktop window, NVDA's `Desktop` (`NVDAObjects/window/__init__.py`
+    /// 409 to 413).
+    Desktop,
 }
 
 impl Is {
     /// Every behaviour.
-    pub const ALL: [Self; 2] = [Self::EditableText, Self::TreeViewItem];
+    pub const ALL: [Self; 3] = [Self::EditableText, Self::TreeViewItem, Self::Desktop];
 
     /// The behaviours this one brings, as an NVDA class brings its bases.
     #[must_use]
     pub const fn needs(self) -> &'static [Self] {
         match self {
-            Self::EditableText | Self::TreeViewItem => &[],
+            Self::EditableText | Self::TreeViewItem | Self::Desktop => &[],
         }
     }
 
@@ -43,6 +46,7 @@ impl Is {
         match self {
             Self::EditableText => 1,
             Self::TreeViewItem => 1 << 1,
+            Self::Desktop => 1 << 2,
         }
     }
 }
@@ -119,7 +123,7 @@ impl Composed {
     pub const fn has(&self, is: Is) -> bool {
         match is {
             Is::EditableText => self.edit.is_some(),
-            Is::TreeViewItem => self.plain.has(is),
+            Is::TreeViewItem | Is::Desktop => self.plain.has(is),
         }
     }
 
@@ -264,8 +268,11 @@ pub fn choose(read: &ClassRead) -> Behaviours {
     // TODO(port): "not `IAccessible2`" (765), once Verbatim reads any object
     // through `IAccessible2` (`verbatim_model::property::Ia2Read`); until
     // then every MSAA object is a plain `IAccessible`.
-    // TODO(port): the desktop (`#32769`), `Scintilla`, `AkelEdit` and
-    // `EXCEL7`, the caret's `UnidentifiedEdit` and
+    // 138 to 139: the desktop window, whatever reads it.
+    if window_class == Some("#32769") {
+        chosen.add(Is::Desktop);
+    }
+    // TODO(port): `Scintilla`, `AkelEdit` and `EXCEL7`, the caret's `UnidentifiedEdit` and
     // `DisplayModelEditableText` (138 to 148), and a windowless rich edit's
     // `Edit` (`IAccessible/__init__.py` 736 to 750).
     if is_client(read.msaa)
@@ -395,7 +402,17 @@ pub type Override = fn(&mut Presented);
 /// that has the behaviour, so a later entry wins: the more specific class is
 /// written lower, as it shadows the general one in NVDA's order
 /// (`NVDAObjects/__init__.py` 180 to 185).
-pub const PRESENT: &[(Is, Override)] = &[(Is::TreeViewItem, super::tree_view::present)];
+pub const PRESENT: &[(Is, Override)] = &[
+    (Is::TreeViewItem, super::tree_view::present),
+    (Is::Desktop, desktop),
+];
+
+/// NVDA's `Desktop._get_name` (`NVDAObjects/window/__init__.py` 412 to
+/// 413).
+// TODO(port): said as `Message::Desktop` once a name can carry a message.
+fn desktop(presented: &mut Presented) {
+    presented.set_name(Some("Desktop".to_owned()));
+}
 
 /// `presented`, with the overrides of `list` that `behaviours` has, top to
 /// bottom.
@@ -494,6 +511,7 @@ mod tests {
             match is {
                 Is::EditableText => &[Is::TreeViewItem],
                 Is::TreeViewItem => &[Is::EditableText],
+                Is::Desktop => &[],
             }
         }
         let rule = [BehaviourRule::new(

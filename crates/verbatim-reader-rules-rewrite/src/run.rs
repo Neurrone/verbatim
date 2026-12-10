@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::peer::batch::{Batch, Op, PointOf, StepOutcome, StepPlace};
+use verbatim_model::peer::batch::{Batch, Op, PointOf, StepOutcome, StepPlace, Subject};
 use verbatim_model::peer::{Failure, Id, NamesIds, RequestNumber, Time};
 use verbatim_model::request::FollowGroup;
 
@@ -126,6 +126,16 @@ impl Run {
     #[must_use]
     pub fn ids(&self) -> &[Id] {
         &self.ids
+    }
+
+    /// Whether a step reads a window as NVDA's plain `Window`, which the
+    /// focus listener's plain worker runs.
+    #[must_use]
+    pub fn names_plain(&self) -> bool {
+        let steps = self.batch.steps().iter();
+        steps
+            .into_iter()
+            .any(|op| matches!(op.subject(), Some(Subject::Plain(_))))
     }
 
     /// Its next step, `None` once every one has an outcome.

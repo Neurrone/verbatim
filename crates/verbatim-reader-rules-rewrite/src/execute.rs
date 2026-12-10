@@ -15,6 +15,7 @@ pub use crate::text::{Unit, char_count, range_text, reads_ahead, text_range_unit
 use std::sync::Arc;
 
 use verbatim_model::DEFECT_TARGET;
+use verbatim_model::WindowHandle;
 use verbatim_model::matcher::Matcher;
 use verbatim_model::peer::AppFailure;
 use verbatim_model::peer::NodeWindow;
@@ -29,7 +30,9 @@ use verbatim_model::property::PropertyId;
 use crate::arena::{Arena, Held, Names, Node, WindowNode};
 use crate::event::named_programs;
 use crate::node::{AnswerPrograms, Crossing, Finder, Reached};
-use crate::platform::{self, Abandoned, CallError, Platform, UnopenedElement};
+use crate::platform::{
+    self, Abandoned, CallError, PlainFacts, PlainRead, Platform, UnopenedElement,
+};
 use crate::run::{FollowedElement, Found, Opened, Owners, Run};
 
 use crate::text::Miss;
@@ -104,7 +107,8 @@ fn reach<P: Platform>(finder: &mut Finder<'_, P>, held: Option<Held<P>>) -> Answ
                 .map_err(kept)?;
             Reached::Window(window)
         }
-        _ => return Err(GONE),
+        Some(Held::Plain(window)) => Reached::Plain(window),
+        Some(Held::Point { .. } | Held::Selection(_)) | None => return Err(GONE),
     })
 }
 
@@ -565,6 +569,12 @@ impl<P: Platform> Segment<'_, P> {
                 Done::Test(Tested { matched, node })
             }
             Op::Related(step) => {
+                // A plain window has none it reads, the approved difference of
+                // `docs/parity/focus-events.md`, "Reads of the focus NVDA
+                // makes itself".
+                if self.plain_subject(platform, &step.subject)?.is_some() {
+                    return Ok(Done::Related(Vec::new()));
+                }
                 let node = self.one(platform, &step.subject)?;
                 let cache = cache_for(&step.set);
                 // A parent it reads takes no verdict, and keeps no probe.
@@ -576,7 +586,17 @@ impl<P: Platform> Segment<'_, P> {
             }
             Op::Ancestors(step) => self.ancestors(platform, step, found)?,
             Op::Descendants(step) => {
-                let starts = self.subjects(platform, &step.subject)?;
+                let reached = self.reached(platform, &step.subject)?;
+                let objects = reached.into_iter().filter(|reached| match reached {
+                    // A plain window has none it reads, as for `Related`.
+                    Reached::Plain(_) => false,
+                    Reached::Node(_) | Reached::Window(_) => true,
+                });
+                let objects: Vec<_> = objects.collect();
+                let starts = objects
+                    .into_iter()
+                    .map(|reached| self.fetch(platform, reached))
+                    .collect::<Answered<Vec<_>>>()?;
                 let mut down = Down {
                     walk: &step.walk,
                     set: &step.set,
@@ -598,7 +618,11 @@ impl<P: Platform> Segment<'_, P> {
                 })
             }
             Op::IsOneOf(step) => {
-                let which = self.is_one_of(platform, step)?;
+                let which = if let Some(window) = self.plain_subject(platform, &step.subject)? {
+                    self.plain_one_of(window, step)
+                } else {
+                    self.is_one_of(platform, step)?
+                };
                 found.holds = which.is_some();
                 Done::IsOneOf(which)
             }
@@ -637,7 +661,7 @@ impl<P: Platform> Segment<'_, P> {
                     Err(CallError::Gone) => continue,
                     Err(error) => return Err(error.into()),
                 },
-                _ => continue,
+                Some(Held::Plain(_) | Held::Point { .. } | Held::Selection(_)) | None => continue,
             };
             let mut finder = self.finder(platform);
             let is = if at_address {
@@ -650,6 +674,35 @@ impl<P: Platform> Segment<'_, P> {
             }
         }
         Ok(None)
+    }
+
+    /// The window a subject names when it is a plain one, `None` when it
+    /// names an object.
+    fn plain_subject(
+        &mut self,
+        platform: &mut P,
+        subject: &Subject,
+    ) -> Answered<Option<WindowHandle>> {
+        Ok(match self.one_reached(platform, subject)? {
+            Reached::Plain(window) => Some(window.handle),
+            Reached::Node(_) | Reached::Window(_) => None,
+        })
+    }
+
+    /// A plain window's place among the nodes Core names: its own, none
+    /// otherwise, since nothing else is the same object.
+    fn plain_one_of(
+        &self,
+        window: WindowHandle,
+        step: &verbatim_model::peer::batch::IsOneOf,
+    ) -> Option<u32> {
+        let mut places = (0..).zip(step.candidates.iter());
+        let found = places.find(|(_, (name, _))| match self.held(name.id()) {
+            Some(Held::Plain(known)) => known.handle == window,
+            Some(Held::Node(_) | Held::Window(_) | Held::Point { .. } | Held::Selection(_))
+            | None => false,
+        });
+        found.map(|(place, _)| place)
     }
 
     fn held(&self, id: Id) -> Option<Held<P>> {
@@ -668,7 +721,10 @@ impl<P: Platform> Segment<'_, P> {
         match self.held(id) {
             Some(Held::Node(node)) => Ok(Reached::Node(node)),
             Some(Held::Window(window)) => Ok(Reached::Window(window)),
-            _ => Err(Unanswered::NotThere(Missing::Object)),
+            Some(Held::Plain(window)) => Ok(Reached::Plain(window)),
+            Some(Held::Point { .. } | Held::Selection(_)) | None => {
+                Err(Unanswered::NotThere(Missing::Object))
+            }
         }
     }
 
@@ -693,11 +749,14 @@ impl<P: Platform> Segment<'_, P> {
     }
 
     /// A node, a window's own object fetched: the one fetch of it, whose
-    /// failure is the call's.
+    /// failure is the call's. A plain window has no object, so a step that
+    /// needs one is refused, as NVDA's `doAction` raises on a plain window
+    /// (`NVDAObjects/__init__.py` 612 to 616).
     fn fetch(&mut self, platform: &mut P, reached: Reached<P>) -> Answered<Node<P>> {
         match reached {
             Reached::Node(node) => Ok(node),
             Reached::Window(window) => Ok(self.finder(platform).client(&window)?),
+            Reached::Plain(_) => Err(UNSUPPORTED),
         }
     }
 
@@ -728,6 +787,7 @@ impl<P: Platform> Segment<'_, P> {
                 visible,
             } => self.finder(platform).window(*which, *backend, *visible),
             Subject::Focus(_) => self.finder(platform).focus().map(Reached::Node),
+            Subject::Plain(window) => self.finder(platform).plain(*window).map(Reached::Plain),
         };
         Ok(vec![found?])
     }
@@ -764,6 +824,15 @@ impl<P: Platform> Segment<'_, P> {
         found: &mut Found,
     ) -> Answered<NodeRead> {
         let mut node = match reached {
+            Reached::Plain(window) => {
+                let facts = match platform.plain(window.handle) {
+                    PlainRead::Found(facts) => facts,
+                    // NVDA's answer for a dead handle.
+                    PlainRead::Gone => PlainFacts::GONE,
+                };
+                let values = values::read_plain(platform, window.handle, &facts, set)?;
+                return Ok(self.read_plain(window, values, found));
+            }
             Reached::Node(node) => node,
             Reached::Window(window) => {
                 if let Some(facts) = WindowSet::of(set) {
@@ -785,7 +854,17 @@ impl<P: Platform> Segment<'_, P> {
         step: &verbatim_model::peer::batch::Ancestors,
         found: &mut Found,
     ) -> Answered<Done> {
-        let node = self.one(platform, &step.subject)?;
+        let node = match self.one_reached(platform, &step.subject)? {
+            Reached::Plain(window) => {
+                let end = self.finder(platform).plain_end(window.handle);
+                return Ok(Done::Ancestors(Ancestry {
+                    ancestors: Vec::new(),
+                    end,
+                    probes: Vec::new(),
+                }));
+            }
+            reached @ (Reached::Node(_) | Reached::Window(_)) => self.fetch(platform, reached)?,
+        };
         let cache = cache_for(&step.set);
         let walk = (step.until.as_slice(), step.depth, step.include_subject);
         let mut crossing = self.crossing(&step.verdicts);
@@ -833,6 +912,23 @@ impl<P: Platform> Segment<'_, P> {
             window,
             values,
         })
+    }
+
+    /// Keeps a plain window read, for the answer.
+    fn read_plain(
+        &mut self,
+        window: NodeWindow,
+        values: PropertyReads,
+        found: &mut Found,
+    ) -> NodeRead {
+        let id = self.keep(Held::Plain(window.clone()));
+        found.nodes.push(id);
+        found.holds = true;
+        NodeRead {
+            node: IdRef::sent(id, Some(window.clone())),
+            window,
+            values,
+        }
     }
 
     /// Keeps a window's own object read with no fetch, for the answer.

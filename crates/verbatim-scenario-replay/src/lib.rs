@@ -636,7 +636,9 @@ impl Replay {
                         };
                         WorkDone::Acceptance(windows.into_iter().map(read).collect())
                     }
-                    ShellWork::FocusWindow => WorkDone::FocusWindow(self.focus_window()),
+                    ShellWork::FocusWindow(relation) => {
+                        WorkDone::FocusWindow(self.focus_window(relation))
+                    }
                     ShellWork::ReadClipboard
                     | ShellWork::WriteClipboard(_)
                     | ShellWork::Open(_)
@@ -796,14 +798,19 @@ impl Replay {
     /// The window NVDA's `objectWithFocus` starts from, as Core's shell
     /// reads it: the foreground, else the desktop window, then the
     /// foreground thread's focus window.
-    fn focus_window(&self) -> FocusWindowRead {
+    fn focus_window(&self, relation: verbatim_core_rewrite::Relation) -> FocusWindowRead {
         let mut platform = self.platform();
         let desktop = platform.desktop();
         let Some(front) = platform.foreground().or(desktop) else {
             return FocusWindowRead::Gone;
         };
-        let focus = platform.foreground_thread().and_then(|thread| thread.focus);
-        let window = focus.unwrap_or(front);
+        let window = match relation {
+            verbatim_core_rewrite::Relation::Focus => {
+                let focus = platform.foreground_thread().and_then(|thread| thread.focus);
+                focus.unwrap_or(front)
+            }
+            verbatim_core_rewrite::Relation::Foreground => front,
+        };
         if Some(window) == desktop {
             return FocusWindowRead::Desktop(window);
         }

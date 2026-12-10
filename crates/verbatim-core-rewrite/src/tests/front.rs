@@ -23,9 +23,7 @@ use super::{
 };
 use crate::machinery::reducer::CHECK;
 use crate::probe::{self, Job, Nothing, Woke};
-use crate::{
-    AppOutpost, Clipboard, Cx, Decision, Desktop, GaveUp, Input, Peer, WatchEnd, WorkDone,
-};
+use crate::{AppOutpost, Clipboard, Cx, Decision, GaveUp, Input, Peer, WatchEnd, WorkDone};
 
 /// How long the rules have to act after the user goes to another window.
 const SWITCHED: Duration = Duration::from_millis(1_500);
@@ -511,7 +509,7 @@ fn only_a_request_with_a_window_or_blocking_work_is_checked() {
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
-            let _ = cx.ask(Desktop, read).await;
+            let _ = cx.ask(crate::machinery::thing::Thing::plain(), read).await;
             Ok(())
         }),
         ["ask Listener Read"]

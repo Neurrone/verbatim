@@ -40,32 +40,22 @@ pub(super) enum Reader {
     /// The program's, by the key the job's input carried
     /// (`docs/design/protocol.md`, change 19).
     Program(ProcessKey),
-    /// The focus listener.
-    #[cfg(test)]
-    Listener,
+    /// The focus listener's plain worker, which reads a window as NVDA's
+    /// plain `Window` (`docs/design/live-focus.md`, section 8.5).
+    Plain,
     /// None reads it.
     None,
 }
 
-/// The whole desktop, of which the listener refuses every question.
-#[cfg(test)]
-#[derive(Clone, Copy, Debug)]
-pub struct Desktop;
-
-#[cfg(test)]
-impl From<Desktop> for Thing {
-    fn from(_desktop: Desktop) -> Self {
-        Self {
-            reader: Reader::Listener,
-            window: None,
-        }
-    }
-}
-
 impl From<&NodeWindow> for Thing {
     fn from(window: &NodeWindow) -> Self {
+        let reader = match window.process {
+            ServedBy::Process(key) => Reader::Program(key),
+            ServedBy::Plain => Reader::Plain,
+            ServedBy::Unreadable => Reader::None,
+        };
         Self {
-            reader: window.process.key().map_or(Reader::None, Reader::Program),
+            reader,
             window: Some(window.clone()),
         }
     }
@@ -87,6 +77,16 @@ impl From<&IdRef<Token>> for Thing {
 }
 
 impl Thing {
+    /// A window read as NVDA's plain `Window`, by the focus listener's plain
+    /// worker; no window judges the question, since a plain read calls into
+    /// no application.
+    pub(crate) const fn plain() -> Self {
+        Self {
+            reader: Reader::Plain,
+            window: None,
+        }
+    }
+
     /// An object that a reader keeps.
     fn kept(object: Option<&Object>) -> Self {
         Self {
@@ -162,7 +162,6 @@ fn window_of(window: &TellWindow, program: ProcessKey) -> Option<NodeWindow> {
             // routes a request, by its serving process.
             program: ProgramOf::NotRead,
             thread: ThreadId::new(facts.window.thread)?,
-            desktop: facts.desktop,
         }),
         Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => None,
     }

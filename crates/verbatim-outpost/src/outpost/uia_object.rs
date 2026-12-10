@@ -223,6 +223,7 @@ pub(super) fn held(
         | PropertyId::ParentAutomationId
         | PropertyId::FocusedWithin
         | PropertyId::IsContent
+        | PropertyId::SystemMenu
         | PropertyId::UiaProvider => None,
     }
 }

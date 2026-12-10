@@ -387,6 +387,7 @@ pub fn test_focus(
             | verbatim_model::property::PropertyId::MsaaAddress
             | verbatim_model::property::PropertyId::WindowShown
             | verbatim_model::property::PropertyId::IsContent
+            | verbatim_model::property::PropertyId::SystemMenu
             | verbatim_model::property::PropertyId::UiaProvider) => focus
                 .focus
                 .read

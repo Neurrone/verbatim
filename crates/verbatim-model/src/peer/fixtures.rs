@@ -59,7 +59,6 @@ pub fn window(handle: u64) -> NodeWindow {
         process: ServedBy::Process(ProcessKey::Run(RUN)),
         program: ProgramOf::Owner(program(RUN)),
         thread: thread(handle),
-        desktop: false,
     }
 }
 

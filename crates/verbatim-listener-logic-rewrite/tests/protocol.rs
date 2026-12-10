@@ -580,7 +580,6 @@ fn node_window(handle: WindowHandle) -> NodeWindow {
         process: ServedBy::Process(KEY),
         program: ProgramOf::Owner(running(1)),
         thread: fixtures::thread(8124),
-        desktop: false,
     }
 }
 

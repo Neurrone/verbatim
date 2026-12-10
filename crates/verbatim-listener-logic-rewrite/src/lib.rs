@@ -142,6 +142,10 @@ pub struct Listener<E: Debug> {
     apps: BTreeMap<Pid, ListenedApp>,
     /// The runs Core has it watch, each until it reports the run's exit.
     watched: BTreeSet<ProcessRun>,
+    /// The worker that reads windows as NVDA's plain `Window`, tied to no
+    /// application and never closed, so a hung application cannot hold it
+    /// (`docs/design/live-focus.md`, section 8.5).
+    plain: Slot,
 }
 
 /// Whether NVDA takes a `WinEvent`, by what came with it
@@ -254,6 +258,7 @@ impl<E: Clone + Debug> Listener<E> {
         let mut reader = Reader::default();
         reader.crew.most_abandoned = Some(MOST_ABANDONED_EACH);
         reader.effect(Effect::Own(ListenerAsks::RegisterDesktop));
+        let plain = reader.crew.open();
         let mut listener = Self {
             reader,
             ignored,
@@ -264,6 +269,7 @@ impl<E: Clone + Debug> Listener<E> {
             barriers: BTreeSet::new(),
             apps: BTreeMap::new(),
             watched: BTreeSet::new(),
+            plain,
         };
         let started = listener.reader.finish();
         (listener, started)
@@ -396,6 +402,8 @@ impl<E: Clone + Debug> Listener<E> {
     fn start(&mut self, run: Run) {
         match self.reader.ids.slot(run.ids()) {
             Some(slot) => self.reader.crew.give(slot, Job::Steps(run)),
+            // A plain read names no application's object.
+            None if run.names_plain() => self.reader.crew.give(self.plain, Job::Steps(run)),
             None => self
                 .reader
                 .end(run.number, unreachable(&run), Spent::NoWorker),

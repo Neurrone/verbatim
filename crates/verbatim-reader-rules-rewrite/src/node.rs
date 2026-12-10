@@ -13,7 +13,7 @@ use verbatim_model::{Backend, Pid, WindowHandle};
 
 use crate::arena::{Arena, Held, Names, Node, Still, WindowNode};
 use crate::platform::{
-    Ancestor, Call, CallError, Condition, Field, Platform, Value, Walk, Windows, or_none,
+    Ancestor, Call, CallError, Condition, Field, PlainRead, Platform, Value, Walk, Windows, or_none,
 };
 use crate::values::{Object, own_window, uia};
 
@@ -60,6 +60,9 @@ pub(crate) struct Crossing<'a> {
 pub(crate) enum Reached<P: Platform> {
     Node(Node<P>),
     Window(WindowNode),
+    /// A window as NVDA's plain `Window`, kept with no check that it still
+    /// stands, as NVDA reads a dead handle as a live one.
+    Plain(NodeWindow),
 }
 
 /// One of a walk's `until`, resolved for the walk.
@@ -224,12 +227,9 @@ pub(crate) fn redirected(ids: MsaaIds, focused: Option<Focused>) -> Option<i32> 
 /// [`walk_step`] decides by.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Above<N> {
-    /// A node, in a window served by `process`, the desktop's or not.
-    Node {
-        node: N,
-        process: ServedBy,
-        desktop: bool,
-    },
+    /// A node, in a window served by `process`, which is plain for the
+    /// desktop's.
+    Node { node: N, process: ServedBy },
     /// Nothing: the top.
     Top,
     /// A window read through MSAA, at which the listener's walk stops,
@@ -261,16 +261,17 @@ pub(crate) fn walk_step<N>(
     (window, top): (WindowHandle, WindowHandle),
     above: Above<N>,
 ) -> WalkStep<N> {
-    let (process, desktop) = match &above {
+    let process = match &above {
+        // The desktop's own node: no program serves its window.
         Above::Node {
-            process, desktop, ..
-        } => (*process, *desktop),
+            process: ServedBy::Plain,
+            ..
+        } => return WalkStep::End(WalkEnd::Top),
+        Above::Node { process, .. }
+        | Above::Msaa { process, .. }
+        | Above::Plain { process, .. } => *process,
         Above::Top => return WalkStep::End(WalkEnd::Top),
-        Above::Msaa { process, .. } | Above::Plain { process, .. } => (*process, false),
     };
-    if desktop {
-        return WalkStep::End(WalkEnd::Top);
-    }
     if process != from {
         let end = if window == top {
             WalkEnd::Top
@@ -373,12 +374,18 @@ pub fn place<P: Platform>(
     let top_level = above(Ancestor::Root)?;
     let root_owner = above(Ancestor::RootOwner)?;
     let program = facts.program.and_then(|pid| reads.program(platform, pid));
+    // The desktop window is always NVDA's plain `Window`
+    // (`NVDAObjects/window/__init__.py` 409 to 413).
     let process = served(platform, reads, facts.process);
+    let process = if platform.desktop() == Some(handle) {
+        ServedBy::Plain
+    } else {
+        process
+    };
     let window = NodeWindow {
         handle,
         top_level,
         root_owner,
-        desktop: platform.desktop() == Some(handle),
         process,
         program: program.map_or(ProgramOf::Unreadable, ProgramOf::Owner),
         thread: facts.thread,
@@ -634,6 +641,33 @@ impl<P: Platform> Finder<'_, P> {
                 }
             })
         })
+    }
+
+    /// `window` as NVDA's plain `Window`: its place, served by no program;
+    /// not there when no window has its handle.
+    pub(crate) fn plain(&mut self, window: WindowHandle) -> Call<NodeWindow> {
+        match self.platform.plain(window) {
+            PlainRead::Gone => Err(CallError::Gone),
+            PlainRead::Found(_) => {
+                let (window, _class) = place(self.platform, self.reads, window)?;
+                Ok(NodeWindow {
+                    process: ServedBy::Plain,
+                    ..window
+                })
+            }
+        }
+    }
+
+    /// A plain window's ancestors: by `GetAncestor(GA_PARENT)` alone, as
+    /// `Window._get_parent` (`NVDAObjects/window/__init__.py` 287 to 293),
+    /// with no probe. None or the desktop above ends the walk at the top;
+    /// any other window goes on from it by plain windows.
+    pub(crate) fn plain_end(&mut self, window: WindowHandle) -> WalkEnd {
+        match self.platform.ancestor(window, Ancestor::Parent) {
+            None => WalkEnd::Top,
+            Some(parent) if self.platform.desktop() == Some(parent) => WalkEnd::Top,
+            Some(parent) => WalkEnd::PlainFrom(parent),
+        }
     }
 
     /// An element's runtime id, `None` for one with none.
@@ -903,7 +937,6 @@ impl<P: Platform> Finder<'_, P> {
             let next = match next {
                 Parent::Node(node) => Above::Node {
                     process: node.window.process,
-                    desktop: node.window.desktop,
                     node,
                 },
                 Parent::Top => Above::Top,
@@ -946,7 +979,11 @@ impl<P: Platform> Finder<'_, P> {
                 Known::Node(known) => match self.arena.get(known.id(), self.names) {
                     Some(Held::Node(known)) => Until::Node(known),
                     Some(Held::Window(known)) => Until::Kept(known),
-                    _ => Until::Nothing,
+                    // A plain node is the end of a walk's chain by windows,
+                    // which no node of an application meets.
+                    Some(Held::Plain(_) | Held::Point { .. } | Held::Selection(_)) | None => {
+                        Until::Nothing
+                    }
                 },
             })
             .collect()
@@ -1272,11 +1309,10 @@ mod decision_tests {
     const TOP: WindowHandle = WindowHandle(30);
     const CHILD: WindowHandle = WindowHandle(31);
 
-    const fn node(process: ServedBy, desktop: bool) -> Above<&'static str> {
+    const fn node(process: ServedBy) -> Above<&'static str> {
         Above::Node {
             node: "above",
             process,
-            desktop,
         }
     }
 
@@ -1287,9 +1323,8 @@ mod decision_tests {
     #[test]
     fn a_walk_takes_its_processs_containers_to_the_top() {
         let step = |above| walk_step(NOTEPAD, (CHILD, TOP), above);
-        assert_eq!(step(node(NOTEPAD, false)), WalkStep::Take("above"));
-        assert_eq!(step(node(NOTEPAD, true)), WalkStep::End(WalkEnd::Top));
-        assert_eq!(step(node(HOST, true)), WalkStep::End(WalkEnd::Top));
+        assert_eq!(step(node(NOTEPAD)), WalkStep::Take("above"));
+        assert_eq!(step(node(ServedBy::Plain)), WalkStep::End(WalkEnd::Top));
         assert_eq!(step(Above::Top), WalkStep::End(WalkEnd::Top));
     }
 
@@ -1299,11 +1334,11 @@ mod decision_tests {
     /// another process is not taken.
     #[test]
     fn a_walk_ends_at_the_edge_of_its_process() {
-        let from_top = walk_step(NOTEPAD, (TOP, TOP), node(HOST, false));
+        let from_top = walk_step(NOTEPAD, (TOP, TOP), node(HOST));
         assert_eq!(from_top, WalkStep::End(WalkEnd::Top));
-        let from_child = walk_step(NOTEPAD, (CHILD, TOP), node(HOST, false));
+        let from_child = walk_step(NOTEPAD, (CHILD, TOP), node(HOST));
         assert_eq!(from_child, WalkStep::End(WalkEnd::ProcessBoundary));
-        let unread = walk_step(NOTEPAD, (CHILD, TOP), node(ServedBy::Unreadable, false));
+        let unread = walk_step(NOTEPAD, (CHILD, TOP), node(ServedBy::Unreadable));
         assert_eq!(unread, WalkStep::End(WalkEnd::ProcessBoundary));
         let plain = Above::Plain {
             at: OTHER,

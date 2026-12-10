@@ -23,8 +23,8 @@ use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::execute::Segment;
 use verbatim_reader_rules_rewrite::platform::{
-    Abandoned, Access, Ancestor, Call, CallError, Condition, End, Field, Opens, Platform,
-    RangeUnit, TextLength, ThreadWindows, Value, Walk, WindowFacts, Windows,
+    Abandoned, Access, Ancestor, Call, CallError, Condition, End, Field, Opens, PlainRead,
+    Platform, RangeUnit, TextLength, ThreadWindows, Value, Walk, WindowFacts, Windows,
 };
 use verbatim_uia::text::{Endpoint, TextPatternExt, TextRangeExt};
 use verbatim_uia::{ById, ByIdExt, CallFailure, IdRequest, InMta, Step, Uia, Variant};
@@ -769,6 +769,10 @@ impl<M: Programs> Windows for WinPlatform<M> {
 
     fn foreground_thread(&mut self) -> Option<ThreadWindows> {
         verbatim_win32::system_windows::SystemWindows.foreground_thread()
+    }
+
+    fn plain(&mut self, window: WindowHandle) -> PlainRead {
+        verbatim_win32::system_windows::SystemWindows.plain(window)
     }
 }
 

@@ -8,7 +8,9 @@
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::ThreadId;
 use verbatim_model::request::ProgramOf;
-use verbatim_reader_rules_rewrite::platform::{Ancestor, ThreadWindows, WindowFacts, Windows};
+use verbatim_reader_rules_rewrite::platform::{
+    Ancestor, PlainFacts, PlainRead, ThreadWindows, WindowFacts, Windows,
+};
 
 use crate::window_facts::{ReadOnce, SystemReads, WindowReads as _, node_window};
 
@@ -19,6 +21,10 @@ pub struct SystemWindows;
 
 /// `WS_SYSMENU`.
 const SYSTEM_MENU: isize = 0x0008_0000;
+/// `WS_VISIBLE`.
+const VISIBLE: isize = 0x1000_0000;
+/// `WS_DISABLED`.
+const DISABLED: isize = 0x0800_0000;
 
 impl Windows for SystemWindows {
     fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
@@ -46,6 +52,19 @@ impl Windows for SystemWindows {
             visible: crate::window::window_is_visible(handle),
             topmost: reads.topmost(handle),
             system_menu: crate::window::style(handle) & SYSTEM_MENU != 0,
+        })
+    }
+
+    fn plain(&mut self, window: WindowHandle) -> PlainRead {
+        let handle = isize::from(window);
+        if !crate::window::window_exists(handle) {
+            return PlainRead::Gone;
+        }
+        let style = crate::window::style(handle);
+        PlainRead::Found(PlainFacts {
+            text: crate::window::window_text(handle).unwrap_or_default(),
+            visible: style & VISIBLE != 0,
+            disabled: style & DISABLED != 0,
         })
     }
 

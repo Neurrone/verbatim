@@ -61,6 +61,10 @@ pub enum Subject {
         /// Whether a hidden one is not there.
         visible: bool,
     },
+    /// A window as NVDA's plain `Window`, read with calls to Windows alone,
+    /// by the focus listener's plain slot (`docs/design/live-focus.md`,
+    /// section 8.5).
+    Plain(WindowHandle),
     /// The program's focused object, which may not be the one an event names.
     /// Only the read of it writes one ([`focus_of`](super::plan::focus_of)).
     Focus(#[serde(skip, default = "Sealed::new")] Sealed),

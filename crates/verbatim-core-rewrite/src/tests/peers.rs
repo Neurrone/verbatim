@@ -26,7 +26,7 @@ use super::{
 use crate::machinery::reducer::{PROBED_FOR, SHUTDOWN_LIMIT, SILENT_FOR, TERMINATED_BOUND};
 use crate::machinery::tickets::{Wake, after};
 use crate::probe::{self, Nothing};
-use crate::{Decision, Defect, Desktop, Input, Peer, PlanFault, WatchEnd};
+use crate::{Decision, Defect, Input, Peer, PlanFault, WatchEnd};
 
 #[test]
 fn a_request_to_a_starting_peer_is_sent_at_its_ready() {
@@ -250,7 +250,9 @@ fn a_new_generation_starts_afresh() {
     );
     assert_eq!(
         rig.probe(|mut cx| async move {
-            let _ = cx.ask(Desktop, plan().0).await;
+            let _ = cx
+                .ask(crate::machinery::thing::Thing::plain(), plan().0)
+                .await;
             Ok(())
         }),
         ["ask Listener Activate"]
@@ -362,7 +364,9 @@ fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
                 let activate = verbatim_model::peer::step::Activate {
                     subject: Subject::Token(token, Sealed::fixture()),
                 };
-                let got = cx.ask(Desktop, activate).await;
+                let got = cx
+                    .ask(crate::machinery::thing::Thing::plain(), activate)
+                    .await;
                 cx.say(format!("{got:?}"));
                 Ok(())
             }),
@@ -1234,7 +1238,9 @@ fn a_follow_asked_of_the_listener_is_refused_unsent() {
     rig.defects = vec![Defect::Plan(PlanFault::unsent(follow))];
     let asked = rig.probe(|mut cx| async move {
         let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
-        let found = cx.ask(Desktop, read.with_node()).await?;
+        let found = cx
+            .ask(crate::machinery::thing::Thing::plain(), read.with_node())
+            .await?;
         let Found { node, window, .. } = found;
         cx.watch(&node, FollowGroup::Base, probe::watched)
             .keep(move |core, watch| core.commit_focus_fixture(Some((node, watch)), window));

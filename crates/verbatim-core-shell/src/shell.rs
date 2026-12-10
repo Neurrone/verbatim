@@ -1133,8 +1133,8 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
                 let read = self.windows.foreground_window();
                 inline.push(Input::Worked(number, Some(WorkDone::Foreground(read))));
             }
-            Effect::Work(number, ShellWork::FocusWindow, _) => {
-                let read = self.windows.focus_window();
+            Effect::Work(number, ShellWork::FocusWindow(relation), _) => {
+                let read = self.windows.focus_window(relation);
                 inline.push(Input::Worked(number, Some(WorkDone::FocusWindow(read))));
             }
             // Named each, so that a new kind of work fails to compile until
@@ -1415,7 +1415,10 @@ mod tests {
             verbatim_core_rewrite::WindowRead::Gone
         }
 
-        fn focus_window(&self) -> verbatim_core_rewrite::FocusWindowRead {
+        fn focus_window(
+            &self,
+            _: verbatim_core_rewrite::Relation,
+        ) -> verbatim_core_rewrite::FocusWindowRead {
             verbatim_core_rewrite::FocusWindowRead::Gone
         }
 

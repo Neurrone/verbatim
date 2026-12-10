@@ -258,6 +258,7 @@ pub(super) fn read(
                     | PropertyId::ParentAutomationId
                     | PropertyId::FocusedWithin
                     | PropertyId::IsContent
+                    | PropertyId::SystemMenu
                     | PropertyId::UiaProvider) => element
                         .as_ref()
                         .and_then(|element| resolver.value(element, id)),
@@ -393,6 +394,7 @@ pub(super) fn test(
                 | PropertyId::ChildCount
                 | PropertyId::FocusedWithin
                 | PropertyId::IsContent
+                | PropertyId::SystemMenu
                 | PropertyId::UiaProvider => None,
             }
         } else {

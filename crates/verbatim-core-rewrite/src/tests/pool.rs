@@ -97,7 +97,7 @@ fn the_pool_waits_for_verbatims_own_outpost() {
 fn core_says_it_is_ready_once_when_its_five_facts_hold() {
     let mut rig = Rig::pooled();
     rig.listening();
-    assert_eq!(rig.step(Input::Hooked), ["work FocusWindow"]);
+    assert_eq!(rig.step(Input::Hooked), ["work FocusWindow(Focus)"]);
     super::startup::finds_none(&mut rig);
     let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
     assert_eq!(rig.change(commit), ["ready"]);
@@ -121,7 +121,7 @@ fn core_is_not_ready_while_any_fact_is_missing() {
     let mut rig = Rig::pooled();
     rig.step(Input::Hooked).nothing();
     rig.change(commit).nothing();
-    let ready = [super::WATCHES_OWN, "work FocusWindow", "ready"];
+    let ready = [super::WATCHES_OWN, "work FocusWindow(Focus)", "ready"];
     assert_eq!(rig.ready(Peer::Listener), ready);
     // Its listener is up, but has yet to answer its filters.
     let mut rig = Rig::pooled();
@@ -131,7 +131,7 @@ fn core_is_not_ready_while_any_fact_is_missing() {
         super::peers::starts(&mut rig),
         super::peers::opening(super::peers::first(), &[])
     );
-    let ready = ["work FocusWindow", "ready"];
+    let ready = ["work FocusWindow(Focus)", "ready"];
     assert_eq!(rig.answer(Peer::Listener, super::changed()), ready);
 }
 
@@ -149,7 +149,7 @@ fn core_is_not_ready_while_the_pool_has_fewer_than_two_up() {
     rig.step(Input::Hooked).nothing();
     rig.change(commit).nothing();
     let exited = Input::Exited(ends, ChildEnd::Deliberate(ReaderEnd::PipeClosed));
-    let ready = ["launch Outpost", "work FocusWindow", "ready"];
+    let ready = ["launch Outpost", "work FocusWindow(Focus)", "ready"];
     assert_eq!(rig.step(exited), ready);
     assert_eq!(
         rig.decided(),

@@ -437,10 +437,7 @@ impl MsaaRead {
         !matches!(
             self,
             Self::OfWindow(
-                WindowRead::Handle
-                    | WindowRead::Class
-                    | WindowRead::Shown
-                    | WindowRead::SystemMenu
+                WindowRead::Handle | WindowRead::Class | WindowRead::Shown | WindowRead::SystemMenu
             ) | Self::Address
         )
     }

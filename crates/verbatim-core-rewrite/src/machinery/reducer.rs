@@ -337,8 +337,6 @@ pub enum Decision {
 /// (`docs/design/live-focus.md`, section 6.9).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NoObject {
-    /// A plain window, the desktop window or a ghost, which no reader reads.
-    Plain,
     /// A hung window, which is not asked (ADR 0003, "A frozen window").
     Hung,
     /// The window went before Core's shell read it.
@@ -1845,8 +1843,7 @@ impl Shared {
             Reader::Program(ProcessKey::Run(run)) => Peer::Outpost(run),
             // No outpost can be opened in a process no one can open.
             Reader::Program(ProcessKey::Unopenable(_)) => return Err(Unanswered::NotThere),
-            #[cfg(test)]
-            Reader::Listener => Peer::Listener,
+            Reader::Plain => Peer::Listener,
         };
         // Its ending child is no one's to wait for: the address's next run
         // starts at its exit, and serves the next request.
@@ -1888,7 +1885,12 @@ impl Shared {
             owner: owner(posed.deliver),
             _names: posed.names,
             program,
-            window: posed.window.or(window),
+            // A plain window is read with no call into its application, so
+            // no hang check judges it.
+            window: posed
+                .window
+                .or(window)
+                .filter(|window| window.process != verbatim_model::peer::ServedBy::Plain),
             sent: self.core.now,
             due: None,
         };

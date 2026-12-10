@@ -26,8 +26,8 @@ use super::{
 use crate::machinery::reducer::CHECK;
 use crate::probe::{self, Job, Nothing, Woke};
 use crate::{
-    AppOutpost, Clipboard, Cx, Decision, Defect, Desktop, Effect, GaveUp, Input, Peer, PlanFault,
-    Speech, SpeechProgress, ToChild, WatchEnd, WorkDone,
+    AppOutpost, Clipboard, Cx, Decision, Defect, Effect, GaveUp, Input, Peer, PlanFault, Speech,
+    SpeechProgress, ToChild, WatchEnd, WorkDone,
 };
 use verbatim_model::peer::fixtures::Of;
 
@@ -799,7 +799,7 @@ fn a_question_about_the_desktop_is_judged_by_what_its_own_reader_keeps() {
             plan.add(step::Activate {
                 subject: Subject::Token(elements[0].0.clone(), Sealed::fixture()),
             });
-            let _ = cx.ask(Desktop, plan).await;
+            let _ = cx.ask(crate::machinery::thing::Thing::plain(), plan).await;
             Ok(())
         }),
         ["ask 40 Read"]

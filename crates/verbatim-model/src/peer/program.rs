@@ -118,15 +118,21 @@ pub enum ServedBy {
     /// It cannot be read, as for a console whose client runs as another user,
     /// or one that has ended: no reader serves a request on the node.
     Unreadable,
+    /// No program serves it: a window read as NVDA's plain `Window`, from
+    /// Windows' facts alone, by the focus listener's plain slot
+    /// (`docs/design/live-focus.md`, section 8.5). Whether it is the
+    /// desktop's is its class's, `#32769`, which its read gives.
+    Plain,
 }
 
 impl ServedBy {
-    /// The serving process's key, `None` when it cannot be read.
+    /// The serving process's key, `None` when it cannot be read or no
+    /// program serves it.
     #[must_use]
     pub const fn key(self) -> Option<ProcessKey> {
         match self {
             Self::Process(key) => Some(key),
-            Self::Unreadable => None,
+            Self::Unreadable | Self::Plain => None,
         }
     }
 }
@@ -164,10 +170,6 @@ pub struct NodeWindow {
     /// The thread Windows names as its owner, which keys its backend
     /// verdict.
     pub thread: ThreadId,
-    /// Whether the window is the desktop window (`GetDesktopWindow`), so
-    /// the node is the desktop's own. Left out of the message when `false`.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub desktop: bool,
 }
 
 names_no_ids!(NodeWindow);

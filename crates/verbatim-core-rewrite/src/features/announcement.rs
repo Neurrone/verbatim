@@ -83,6 +83,11 @@ impl Presented {
         }
     }
 
+    /// Overrides its name.
+    pub(crate) fn set_name(&mut self, name: Option<String>) {
+        self.name = name;
+    }
+
     /// Overrides its role.
     pub(crate) fn set_role(&mut self, role: Option<Role>) {
         self.role = role;

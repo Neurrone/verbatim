@@ -10,7 +10,7 @@
 //! Tests replace the reads, as a reader's tests replace its judge of a hung
 //! window.
 
-use verbatim_core_rewrite::{FocusWindowRead, InUse, WindowRead};
+use verbatim_core_rewrite::{FocusWindowRead, InUse, Relation, WindowRead};
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::{ProcessKey, ProcessRun, ThreadId};
 use verbatim_win32::process::ProcessRead;
@@ -33,7 +33,7 @@ pub trait Windows {
     fn acceptance(&self, window: WindowHandle) -> WindowRead;
 
     /// The window NVDA's `objectWithFocus` starts from, and what it is.
-    fn focus_window(&self) -> FocusWindowRead;
+    fn focus_window(&self, relation: Relation) -> FocusWindowRead;
 
     /// The foreground window, `GetForegroundWindow`'s, or none when no
     /// window is in front.
@@ -87,12 +87,17 @@ impl Windows for System {
         }
     }
 
-    fn focus_window(&self) -> FocusWindowRead {
+    fn focus_window(&self, relation: Relation) -> FocusWindowRead {
         let front = match window::foreground_window_handle() {
             0 => window::desktop_window(),
             front => front,
         };
-        let focus = window::thread_focus_window(window::window_thread(front)).unwrap_or(front);
+        let focus = match relation {
+            Relation::Focus => {
+                window::thread_focus_window(window::window_thread(front)).unwrap_or(front)
+            }
+            Relation::Foreground => front,
+        };
         let of = |handle: isize| WindowHandle(u64::from_ne_bytes(handle.to_ne_bytes()));
         if focus == window::desktop_window() {
             return FocusWindowRead::Desktop(of(focus));

@@ -788,7 +788,6 @@ pub use machinery::speech::{Marked, Span, Speech};
 pub use machinery::status::{OutpostState, OutpostStatus, Status};
 pub use machinery::text::{HeldRange, TextPos};
 #[cfg(test)]
-pub use machinery::thing::Desktop;
 pub use machinery::thing::Thing;
 pub use machinery::tickets::{Ticket, Wake};
 pub use machinery::what::{
@@ -797,6 +796,6 @@ pub use machinery::what::{
     SelectionWithin, Show, StateChange, TextChange, ValueChange, What, WindowOpened,
 };
 pub use machinery::work::{
-    Blocking, Clipboard, FocusWindowRead, PointerMove, PointerMoved, ScreenPoint, ScreenRect,
-    Shell, ShellWork, WindowRead, WorkDone,
+    Blocking, Clipboard, FocusWindowRead, PointerMove, PointerMoved, Relation, ScreenPoint,
+    ScreenRect, Shell, ShellWork, WindowRead, WorkDone,
 };

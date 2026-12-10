@@ -54,8 +54,7 @@ fn notepad_window(window: u64) -> String {
         "NodeWindow {{ handle: WindowHandle({window}), top_level: WindowHandle(30), \
          root_owner: WindowHandle(30), process: Process(Run(ProcessRun {{ pid: Pid(8120), \
          created: 1 }})), program: Owner(Program {{ key: Run(ProcessRun {{ pid: Pid(8120), \
-         created: 1 }}), name: Read(Executable(\"notepad\")) }}), thread: ThreadId(8124), \
-         desktop: false }}"
+         created: 1 }}), name: Read(Executable(\"notepad\")) }}), thread: ThreadId(8124) }}"
     )
 }
 

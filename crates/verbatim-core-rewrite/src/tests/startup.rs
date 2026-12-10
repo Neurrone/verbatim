@@ -14,7 +14,7 @@ use crate::Input;
 use crate::machinery::work::{FocusWindowRead, WorkDone};
 
 /// The work that reads the window NVDA's `objectWithFocus` starts from.
-const READS: &str = "work FocusWindow";
+const READS: &str = "work FocusWindow(Focus)";
 
 /// The application's outpost taken from the pool, asked for the focus
 /// with its ancestors, and the pool filled again.

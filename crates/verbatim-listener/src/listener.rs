@@ -1806,6 +1806,7 @@ mod tests {
                             | PropertyId::MsaaAddress
                             | PropertyId::WindowShown
                             | PropertyId::IsContent
+                            | PropertyId::SystemMenu
                             | PropertyId::UiaProvider => None,
                         },
                     })

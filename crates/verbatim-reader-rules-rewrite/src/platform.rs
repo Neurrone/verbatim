@@ -240,6 +240,37 @@ pub struct WindowFacts {
     pub system_menu: bool,
 }
 
+/// A window as NVDA's plain `Window` reads it, with calls to Windows that
+/// send it no message: its text by `InternalGetWindowText` and its style
+/// (`winUser.py` 652 to 655; `NVDAObjects/window/__init__.py` 299 to 306).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlainFacts {
+    /// Its text, empty when it has none.
+    pub text: String,
+    /// Whether its style is visible (`WS_VISIBLE`).
+    pub visible: bool,
+    /// Whether its style is disabled (`WS_DISABLED`).
+    pub disabled: bool,
+}
+
+impl PlainFacts {
+    /// NVDA's read of a dead handle: no text, and a style of 0.
+    pub const GONE: Self = Self {
+        text: String::new(),
+        visible: false,
+        disabled: false,
+    };
+}
+
+/// A plain read of a window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PlainRead {
+    /// The window, so.
+    Found(PlainFacts),
+    /// No window has the handle (`IsWindow`).
+    Gone,
+}
+
 /// Which ancestor of a window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ancestor {
@@ -293,6 +324,8 @@ pub trait Windows {
     fn foreground(&mut self) -> Option<WindowHandle>;
     /// The windows of the foreground's thread.
     fn foreground_thread(&mut self) -> Option<ThreadWindows>;
+    /// A window's plain facts.
+    fn plain(&mut self, window: WindowHandle) -> PlainRead;
 }
 
 /// The calls a reader makes. A worker owns one; every answer is read when

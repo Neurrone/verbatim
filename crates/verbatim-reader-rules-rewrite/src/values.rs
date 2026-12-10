@@ -10,7 +10,7 @@ use verbatim_model::property::{
 use verbatim_model::request::HeldIds;
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
 
-use crate::platform::{Access, Call, CallError, Field, Platform, Value};
+use crate::platform::{Access, Call, CallError, Field, PlainFacts, Platform, Value};
 use crate::text;
 
 /// UI Automation's numbers for the properties the rules name.
@@ -172,6 +172,74 @@ pub fn read<P: Platform>(
             })
         }),
     };
+    read.map_err(CallError::from)
+}
+
+/// The properties `set` of a window as NVDA's plain `Window` reads them
+/// from `facts`, with calls to Windows alone (`NVDAObjects/window/__init__.py`
+/// 190 to 194, 299 to 306): its name its text, none when empty; the window
+/// role; invisible and unavailable from its style; its window's facts as a
+/// window's own object reads them, but no provider probe, so no
+/// `WM_GETOBJECT` is sent; and no other property.
+///
+/// # Errors
+///
+/// [`CallError`] when a read of its window's facts was refused.
+pub fn read_plain<P: Platform>(
+    platform: &mut P,
+    window: WindowHandle,
+    facts: &PlainFacts,
+    set: &[PropertyId],
+) -> Call<PropertyReads> {
+    let read = answers(set.iter().map(|&id| (id, id)), |id| {
+        Ok(match id {
+            PropertyId::Name => {
+                (!facts.text.is_empty()).then(|| PropertyValue::Text(facts.text.clone()))
+            }
+            PropertyId::Role => Some(PropertyValue::Role(Role::Window)),
+            PropertyId::States => {
+                let mut states = StateSet::new();
+                if !facts.visible {
+                    states.insert(State::Invisible);
+                }
+                if facts.disabled {
+                    states.insert(State::Disabled);
+                }
+                Some(PropertyValue::States(states))
+            }
+            PropertyId::NativeWindow => read_window(platform, window, WindowRead::Handle)?,
+            PropertyId::Process => read_window(platform, window, WindowRead::Process)?,
+            PropertyId::WindowClass => read_window(platform, window, WindowRead::Class)?,
+            PropertyId::WindowShown => read_window(platform, window, WindowRead::Shown)?,
+            PropertyId::SystemMenu => read_window(platform, window, WindowRead::SystemMenu)?,
+            PropertyId::Value
+            | PropertyId::Description
+            | PropertyId::KeyboardShortcut
+            | PropertyId::PositionInSet
+            | PropertyId::SetSize
+            | PropertyId::Level
+            | PropertyId::Rect
+            | PropertyId::ClassName
+            | PropertyId::AutomationId
+            | PropertyId::RuntimeId
+            | PropertyId::HasKeyboardFocus
+            | PropertyId::HasTextPattern
+            | PropertyId::RangeValue
+            | PropertyId::Cell
+            | PropertyId::TableCounts
+            | PropertyId::TextSummary
+            | PropertyId::ValueFromSelection
+            | PropertyId::Suggestions
+            | PropertyId::HasValuePattern
+            | PropertyId::ComboBoxList
+            | PropertyId::ParentAutomationId
+            | PropertyId::ChildCount
+            | PropertyId::FocusedWithin
+            | PropertyId::MsaaAddress
+            | PropertyId::IsContent
+            | PropertyId::UiaProvider => None,
+        })
+    });
     read.map_err(CallError::from)
 }
 

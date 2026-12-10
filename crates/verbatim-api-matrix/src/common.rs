@@ -755,6 +755,7 @@ pub fn again(subject: &Subject) -> Subject {
         },
         other @ (Subject::Token(..)
         | Subject::Window { .. }
+        | Subject::Plain(_)
         | Subject::Focus(_)
         | Subject::Result(_)
         | Subject::Item { .. }) => {

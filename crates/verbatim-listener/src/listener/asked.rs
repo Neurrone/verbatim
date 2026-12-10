@@ -567,6 +567,7 @@ impl Read {
                         | PropertyId::FocusedWithin
                         | PropertyId::MsaaAddress
                         | PropertyId::WindowShown
+                        | PropertyId::SystemMenu
                         | PropertyId::UiaProvider => None,
                         PropertyId::IsContent => Some(PropertyValue::Flag(self.content)),
                     },

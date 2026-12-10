@@ -275,6 +275,10 @@ impl crate::platform::Windows for Scripted {
     fn foreground_thread(&mut self) -> Option<ThreadWindows> {
         self.answer("foreground_thread()")
     }
+
+    fn plain(&mut self, window: WindowHandle) -> crate::platform::PlainRead {
+        self.answer(&format!("plain({})", window.0))
+    }
 }
 
 #[cfg(test)]

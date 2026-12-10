@@ -195,7 +195,8 @@ pub(super) fn values(
                     | PropertyId::MsaaAddress
                     | PropertyId::WindowShown
                     | PropertyId::UiaProvider
-                    | PropertyId::IsContent => None,
+                    | PropertyId::IsContent
+                    | PropertyId::SystemMenu => None,
                 },
             })
             .collect(),

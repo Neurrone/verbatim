@@ -161,6 +161,10 @@ pub(crate) enum Held<P: Platform> {
     Node(Node<P>),
     /// A window's own MSAA object, not fetched.
     Window(WindowNode),
+    /// A window as NVDA's plain `Window`, which holds no object, so no step
+    /// calls an application through it (`docs/design/live-focus.md`,
+    /// section 8.5).
+    Plain(NodeWindow),
     /// The start of a text that was read.
     Point {
         at: P::Range,
@@ -186,6 +190,7 @@ impl<P: Platform> Clone for Held<P> {
         match self {
             Self::Node(node) => Self::Node(node.clone()),
             Self::Window(window) => Self::Window(window.clone()),
+            Self::Plain(window) => Self::Plain(window.clone()),
             Self::Point { at, text } => Self::Point {
                 at: at.clone(),
                 text: text.clone(),

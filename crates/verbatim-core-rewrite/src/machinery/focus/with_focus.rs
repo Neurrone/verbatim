@@ -3,17 +3,17 @@
 //! by, and the startup focus job, NVDA's `_setInitialFocus` (`core.py` 422
 //! to 435; `docs/design/live-focus.md`, section 6.9).
 
-use verbatim_model::Backend;
 use verbatim_model::peer::batch::{MAX_DEPTH, Redirect};
-use verbatim_model::peer::plan::{of_focus, of_msaa_event};
+use verbatim_model::peer::plan::{of_focus, of_msaa_event, of_plain};
 use verbatim_model::request::MsaaIds;
+use verbatim_model::{Backend, WindowHandle};
 
 use super::{ControlRead, Drawn, Job, Thing, Unforced, unforced, window_api};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::queue::last_focus::{CaretTarget, QueuedFocus, RootWindow};
 use crate::machinery::reducer::{Decision, NoObject, Refusal};
-use crate::machinery::work::{FocusWindowRead, Shell};
+use crate::machinery::work::{FocusWindowRead, Relation, Shell};
 
 /// `OBJID_CLIENT`.
 const CLIENT: i32 = -4;
@@ -41,7 +41,11 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
             return Ok(());
         }
     };
-    if api == Backend::Msaa {
+    let msaa = match api {
+        Served::Api(Backend::Msaa) => true,
+        Served::Api(Backend::Uia) | Served::Plain => false,
+    };
+    if msaa {
         let why = match unforced(&mut cx, &drawn.object, &drawn.line).await {
             Ok(()) => None,
             Err(Unforced::Repeat) => Some(Decision::Repeat),
@@ -67,21 +71,31 @@ pub(in crate::machinery) async fn queue_object_with_focus(cx: &mut Cx) {
     }
 }
 
+/// How the object with the focus was read: through an API, or as NVDA's
+/// plain `Window`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Served {
+    Api(Backend),
+    Plain,
+}
+
 /// NVDA's `objectWithFocus`: the window from the foreground's thread, read
 /// in Core's shell; then, in a program's window, its focused object read by
 /// the program's outpost through the window's API, with its ancestors, and
-/// that API.
-// TODO(port): `PlainAnswerer`'s desktop and ghost arms, answered in Core
-// from the window's facts (`docs/design/rewrite/design.md`, "Peers"; ADR
-// 0003, "A frozen window"), in the focus speech build after a short design
-// of their own (`docs/design/live-focus.md`, section 6.9); and the object's
-// `focusRedirect`.
-async fn object_with_focus(cx: &mut Cx) -> Result<(Drawn, QueuedFocus, Backend), NoObject> {
-    let (facts, program) = match cx.blocking(Shell::focus_window()).await {
+/// that API; the desktop window or a ghost read as NVDA's plain `Window` by
+/// the focus listener's plain worker (`NVDAObjects/window/__init__.py` 84 to
+/// 98; `docs/design/live-focus.md`, section 8.5).
+// TODO(port): the object's `focusRedirect`.
+async fn object_with_focus(cx: &mut Cx) -> Result<(Drawn, QueuedFocus, Served), NoObject> {
+    let (facts, program) = match cx.blocking(Shell::focus_window(Relation::Focus)).await {
         Ok(FocusWindowRead::Program { facts, program }) => (facts, program),
-        Ok(FocusWindowRead::Desktop(_) | FocusWindowRead::Ghost { .. }) => {
-            return Err(NoObject::Plain);
-        }
+        Ok(
+            FocusWindowRead::Desktop(window)
+            | FocusWindowRead::Ghost {
+                window,
+                stands_for: _,
+            },
+        ) => return plain_with_focus(cx, window).await,
         // ADR 0003's ruling: a hung window is not asked.
         Ok(FocusWindowRead::Hung(_)) => return Err(NoObject::Hung),
         Ok(FocusWindowRead::Gone) => return Err(NoObject::Gone),
@@ -127,5 +141,32 @@ async fn object_with_focus(cx: &mut Cx) -> Result<(Drawn, QueuedFocus, Backend),
         line: reached.line,
         held: held.held,
     };
-    Ok((drawn, queued, api))
+    Ok((drawn, queued, Served::Api(api)))
+}
+
+/// The object with the focus in `window`, the desktop window or a ghost,
+/// read as NVDA's plain `Window`, which no repeat test compares, so it has
+/// no identity (`docs/design/live-focus.md`, section 8.5).
+async fn plain_with_focus(
+    cx: &mut Cx,
+    window: WindowHandle,
+) -> Result<(Drawn, QueuedFocus, Served), NoObject> {
+    let held = cx.with(false, |shared| shared.core.focus.held());
+    let asked = of_plain::<ControlRead>(window, held.until.clone(), MAX_DEPTH);
+    let reached = cx
+        .ask_prepared(Thing::plain(), asked)
+        .await
+        .map_err(NoObject::Unread)?;
+    let queued = QueuedFocus::Object {
+        identity: None,
+        root: RootWindow::Known(reached.object.window.top_level),
+        role: reached.object.read.role().or_empty().copied(),
+        caret: CaretTarget::Takes,
+    };
+    let drawn = Drawn {
+        object: reached.object,
+        line: reached.line,
+        held: held.held,
+    };
+    Ok((drawn, queued, Served::Plain))
 }

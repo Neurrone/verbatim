@@ -16,7 +16,7 @@ use super::{APP, OTHER, Rig, activated, ask, at, just_under, plan};
 use crate::machinery::event::Event;
 use crate::machinery::reducer::CHECK;
 use crate::probe::Nothing;
-use crate::{Cx, Decision, Desktop, Input, Peer, Thing};
+use crate::{Cx, Decision, Input, Peer, Thing};
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 
 const RUNS_APP: [&str; 2] = ["open 40", "launch Outpost"];
@@ -100,7 +100,7 @@ fn a_thing_says_which_reader_is_asked_and_in_which_window() {
         ),
         (Thing::from(&nowhere), OTHER.peer(), None),
         (Thing::from(&at(OTHER, 5)), OTHER.peer(), Some(5)),
-        (Desktop.into(), Peer::Listener, None),
+        (Thing::plain(), Peer::Listener, None),
     ] {
         let case = format!("{about:?}");
         let asked = [format!("ask {} Activate", rig.name(rig.generation(peer)))];
@@ -135,7 +135,6 @@ fn an_events_window_is_the_one_it_was_found_in() {
         // A tell's window facts name no program.
         program: ProgramOf::NotRead,
         thread: verbatim_model::peer::fixtures::thread(41),
-        desktop: false,
     };
     let about = format!("{:?}", Thing::from(&tell));
     let reader = "Program(Run(ProcessRun { pid: Pid(50), created: 1 }))";

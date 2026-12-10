@@ -64,7 +64,10 @@ impl Windows for Hung {
         verbatim_core_rewrite::WindowRead::Gone
     }
 
-    fn focus_window(&self) -> verbatim_core_rewrite::FocusWindowRead {
+    fn focus_window(
+        &self,
+        _: verbatim_core_rewrite::Relation,
+    ) -> verbatim_core_rewrite::FocusWindowRead {
         verbatim_core_rewrite::FocusWindowRead::Gone
     }
     fn foreground_window(&self) -> Option<WindowHandle> {
