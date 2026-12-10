@@ -27,3 +27,4 @@ query session 2>&1 | ForEach-Object { Write-Host "  $_" }
 Write-Host "probe: Winlogon Shell and AutoAdminLogon:"
 Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction SilentlyContinue | Select-Object Shell, AutoAdminLogon, DefaultUserName | Format-List | Out-String | Write-Host
 Write-Host "probe: OS $((Get-CimInstance Win32_OperatingSystem).Caption) $((Get-CimInstance Win32_OperatingSystem).Version)"
+exit 0
