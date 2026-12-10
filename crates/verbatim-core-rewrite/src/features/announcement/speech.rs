@@ -518,18 +518,14 @@ fn split_sequential(shortcut: &str) -> (Vec<String>, Vec<&'static str>) {
     loop {
         let end = tail.find([',', ' ']).unwrap_or(tail.len());
         let (key, rest) = tail.split_at(end);
-        let separator = if rest.starts_with(' ') {
-            Some(" ")
-        } else if rest.starts_with(", ") {
-            Some(", ")
-        } else {
-            None
-        };
-        match separator {
-            Some(separator) if !key.is_empty() && rest.len() > separator.len() => {
+        let split = [" ", ", "]
+            .into_iter()
+            .find_map(|separator| Some((separator, rest.strip_prefix(separator)?)));
+        match split {
+            Some((separator, after)) if !key.is_empty() && !after.is_empty() => {
                 keys.push(key.to_owned());
                 separators.push(separator);
-                tail = &rest[separator.len()..];
+                tail = after;
             }
             Some(_) | None => {
                 keys.push(tail.to_owned());
