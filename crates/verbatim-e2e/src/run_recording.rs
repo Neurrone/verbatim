@@ -295,8 +295,6 @@ fn guardian_last(logs: &[verbatim_recording::load::Log]) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     #[test]
