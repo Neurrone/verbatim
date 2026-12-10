@@ -238,29 +238,24 @@ impl AudioLoop {
     }
 
     /// Pushes the pass's record, while the run is recorded: `frames`
-    /// written of the mix, after reading `padding` queued.
+    /// written of the mix, which holds just what it wrote, after reading
+    /// `padding` queued.
     fn record_pass(&mut self, at: Instant, padding: u64, frames: u64, underrun: bool) {
         let Some(passes) = self.passes.as_mut() else {
             return;
         };
-        let written = usize::try_from(frames)
-            .unwrap_or(usize::MAX)
-            .saturating_mul(
-                self.format
-                    .map_or(1, |format| usize::from(format.channels.get())),
-            );
-        let mixed = self.mix.get(..written.min(self.mix.len())).unwrap_or(&[]);
+        let mut sources = super::passes::Sources::default();
+        for run in &self.sources {
+            sources.push((run.store.generation, run.store.paused));
+        }
+        let mixed: &[f32] = if frames == 0 { &[] } else { &self.mix };
         passes.pass(super::passes::PassRecord {
             at,
-            padding: u32::try_from(padding).unwrap_or(u32::MAX),
-            frames: u32::try_from(frames).unwrap_or(u32::MAX),
+            padding,
+            frames,
             hash: super::passes::hash(mixed),
             underrun,
-            sources: self
-                .sources
-                .iter()
-                .map(|run| (run.store.generation, run.store.paused))
-                .collect(),
+            sources,
             room: !self.out.is_full(),
         });
     }

@@ -131,6 +131,10 @@ crates/verbatim-reader-windows/src/events.rs 1
 # process's one installed recorder, set once at its start, which a
 # library's call site reads in place of a handle passed through every
 # caller (section 3.10). None copies a fact another record owns.
+# reason: a recorder over a log in memory for writers' unit tests; the
+# test reads back the bytes its recorder's sink wrote, so the sink and the
+# test share the buffer, and the leaked recorder is the 'static the writers take.
+crates/verbatim-recording/src/memory.rs 2
 crates/verbatim-recording/src/recorder.rs 4
 # reason: an Open dropped inside Core's step calls its drop hook, a plain
 # function with no reference to the replay, as the world's unopened

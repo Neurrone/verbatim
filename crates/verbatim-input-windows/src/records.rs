@@ -140,7 +140,7 @@ fn record(raw: Raw, decided: Decided, dropped: u64) -> Result<KeyRecord, serde_j
         scan: raw.scan,
         flags: raw.flags,
         time: raw.time,
-        extra: u64::try_from(raw.extra).unwrap_or(u64::MAX),
+        extra: raw.extra,
         decision: Json::of(&decision)?,
         read: Json::of(&json!({"facts": read, "dropped_before": dropped}))?,
     })

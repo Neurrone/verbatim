@@ -505,8 +505,8 @@ pub struct KeyRecord {
     pub flags: u32,
     /// Windows' time for it, in milliseconds.
     pub time: u32,
-    /// Its extra information.
-    pub extra: u64,
+    /// Its extra information, pointer-sized.
+    pub extra: usize,
     /// The hook's decision.
     pub decision: Json,
     /// The shared facts the decision read.
@@ -559,9 +559,9 @@ pub struct Pass {
     /// When it ran, on the run's clock.
     pub at: u64,
     /// The device's padding it read.
-    pub padding: u32,
+    pub padding: u64,
     /// The frames it wrote.
-    pub frames: u32,
+    pub frames: u64,
     /// A hash of the frames.
     pub hash: u64,
     /// Whether the padding read was 0 with sound waiting.

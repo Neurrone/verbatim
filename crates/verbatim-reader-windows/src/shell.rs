@@ -675,9 +675,12 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
             let recorder = verbatim_recording::recorder::get();
             match Json::parse(body) {
                 Ok(content) => drop(recorder.receive(at, content)),
-                Err(_) => drop(recorder.receive(
+                Err(error) => drop(recorder.receive(
                     at,
-                    serde_json::json!({"undecoded": String::from_utf8_lossy(body)}),
+                    serde_json::json!({
+                        "undecoded": String::from_utf8_lossy(body),
+                        "error": error.to_string(),
+                    }),
                 )),
             }
         }

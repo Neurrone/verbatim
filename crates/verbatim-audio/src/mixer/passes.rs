@@ -63,18 +63,50 @@ pub(crate) struct PassRecord {
     /// When the pass began.
     pub(crate) at: Instant,
     /// The frames the device had queued, as the pass read them.
-    pub(crate) padding: u32,
+    pub(crate) padding: u64,
     /// The frames it wrote.
-    pub(crate) frames: u32,
+    pub(crate) frames: u64,
     /// A hash of the frames, FNV-1a over each sample's bits.
     pub(crate) hash: u64,
     /// The device ran dry with an utterance under way.
     pub(crate) underrun: bool,
     /// Each source's cancel generation and pause, as the pass decided on
     /// them.
-    pub(crate) sources: Box<[(u64, bool)]>,
+    pub(crate) sources: Sources,
     /// Whether the outbound ring had room at the pass's end.
     pub(crate) room: bool,
+}
+
+/// How many sources a pass record holds, so that the audio thread makes
+/// one with no allocation; a pass over more counts the rest.
+const RECORDED_SOURCES: usize = 8;
+
+/// The sources of a pass record: the first [`RECORDED_SOURCES`], each its
+/// cancel generation and pause, and the count of the rest.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Sources {
+    first: [(u64, bool); RECORDED_SOURCES],
+    count: usize,
+}
+
+impl Sources {
+    /// Adds a source.
+    pub(crate) fn push(&mut self, source: (u64, bool)) {
+        if let Some(slot) = self.first.get_mut(self.count) {
+            *slot = source;
+        }
+        self.count = self.count.saturating_add(1);
+    }
+
+    /// The sources held.
+    fn recorded(&self) -> impl Iterator<Item = &(u64, bool)> {
+        self.first.iter().take(self.count)
+    }
+
+    /// How many sources were past the record's room.
+    fn unrecorded(&self) -> usize {
+        self.count.saturating_sub(RECORDED_SOURCES)
+    }
 }
 
 /// A record in the ring: the pass count when it was made, the records
@@ -132,13 +164,16 @@ impl PassWriter {
                 let at = (self.clock)(pass.at);
                 let sources: Vec<_> = pass
                     .sources
-                    .iter()
+                    .recorded()
                     .map(|&(cancel, paused)| json!({"cancel": cancel, "paused": paused}))
                     .collect();
                 self.recorder.observe_json(|| {
-                    let inputs = verbatim_recording::line::Json::of(
-                        &json!({"sources": sources, "room": pass.room, "dropped_before": dropped}),
-                    )?;
+                    let inputs = verbatim_recording::line::Json::of(&json!({
+                        "sources": sources,
+                        "sources_unrecorded": pass.sources.unrecorded(),
+                        "room": pass.room,
+                        "dropped_before": dropped,
+                    }))?;
                     Ok(Observed::Pass(Pass {
                         n,
                         at,
