@@ -629,13 +629,14 @@ pub fn find(name: &str) -> Option<ScenarioDef> {
 /// The speech every scenario starts with: Verbatim's start sound, heard in
 /// full, then, for a recorded run on the rewrite, the recording's
 /// announcement of its level (`docs/design/recording.md`, section 7.6),
-/// which NVDA has none of (NVDA's `core.py` 739). The announcement of the
+/// which NVDA has none of (NVDA's `core.py` 739), cut off by the focus's
+/// speech, which comes well within its two seconds. The announcement of the
 /// desktop, which has the focus once every window is minimized
 /// (`Scenario::launch`), follows, asserted after it.
 #[must_use]
 pub fn startup_speech(scenario: &Scenario) -> Vec<crate::speech::Expected> {
     let mut speech = vec![crate::speech::heard("sound: start")];
-    speech.extend(scenario.recording_announcement().map(crate::speech::heard));
+    speech.extend(scenario.recording_announcement().map(crate::speech::cut_off));
     speech
 }
 
