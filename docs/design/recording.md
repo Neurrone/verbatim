@@ -680,7 +680,7 @@ Writing into a file's mapping survives the process: pages written are in the sys
 
 ### 8.2 Segments
 
-A log is a sequence of 64 MiB segment files, each created at full size and mapped whole: `<role>-<pid>-<generation>-<segment>.jsonl`, and the guardian's `guardian-<segment>.jsonl` (section 6.1). Reason for segments made by another thread: creating and mapping a file is I/O, which no root may do (logging-latency.md 3.4). The Windows sink holds the current segment and the next one's state, inside the recorder's lock with the rest of the log's state (`Writing.sink`, `crates/verbatim-recording/src/recorder.rs` 207), and hands work to the log writer through logging's `ToWriter::Segment` (logging-latency.md 3.4):
+A log is a sequence of 64 MiB segment files, each created at full size and mapped whole: `<role>-<pid>-<generation>-<segment>.jsonl`, and the guardian's `guardian-<segment>.jsonl` (section 6.1). Reason for segments made by another thread: creating and mapping a file is I/O, which no root may do (logging-latency.md 3.4). The Windows sink holds the current segment and the next one's state, inside the recorder's lock with the rest of the log's state (`Writing.sink`, `crates/verbatim-recording/src/recorder.rs` 207), and hands work to the process's segment thread, its own thread started only in a recorded run, which makes, touches and unmaps segments ahead of need (Dickson, 2026-12-10; logging-latency.md 3.4):
 
 ```rust
 // verbatim-process, recording.rs: the Windows `Sink`, inside the recorder's `Mutex<State>`.
