@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::ElementKey;
 use verbatim_model::peer::NoAnswer;
 use verbatim_model::peer::batch::Filters;
 use verbatim_model::peer::window::{Class, ServingProcess, TellWindow};
@@ -34,7 +35,6 @@ use verbatim_model::peer::{
     Outcome as Ending, ProcessKey, ProcessRun, RequestNumber, Spent, Tell, Time, ToListener, Told,
     Worked,
 };
-use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{Probe, probe_stands};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
@@ -571,7 +571,7 @@ impl<E: Clone + Debug> Listener<E> {
     }
 
     /// Has the calls made that NVDA's handler for an event makes.
-    fn check(&mut self, about: About, element: UnopenedElement<E>, runtime_id: RuntimeId) {
+    fn check(&mut self, about: About, element: UnopenedElement<E>, runtime_id: ElementKey) {
         let crew = &mut self.reader.crew;
         let Some(app) = self.apps.get_mut(&about.process) else {
             let unkept = Effect::ReleaseOnRegistration(vec![element]);

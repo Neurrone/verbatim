@@ -354,7 +354,7 @@ impl TextRangeExt for IUIAutomationTextRange {
         let array = unsafe { self.GetBoundingRectangles() }?;
         // SAFETY: `array` is the caller-owned SAFEARRAY of doubles the call
         // returned.
-        Ok(unsafe { take_f64_safearray(array) })
+        Ok(unsafe { take_f64_safearray(array) }?)
     }
 
     fn attribute(&self, attribute: UIA_TEXTATTRIBUTE_ID) -> windows::core::Result<VARIANT> {

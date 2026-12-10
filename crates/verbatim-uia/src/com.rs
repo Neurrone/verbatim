@@ -3,7 +3,8 @@
 //! `SAFEARRAY`s that UIA returns.
 
 use windows::Win32::Foundation::{
-    CO_E_OBJNOTCONNECTED, RPC_E_DISCONNECTED, RPC_E_SERVER_DIED, RPC_E_SERVER_DIED_DNE,
+    CO_E_OBJNOTCONNECTED, E_UNEXPECTED, RPC_E_DISCONNECTED, RPC_E_SERVER_DIED,
+    RPC_E_SERVER_DIED_DNE,
 };
 use windows::Win32::System::Com::{
     COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize, FADF_BSTR, FADF_DISPATCH,
@@ -201,8 +202,8 @@ pub fn variant_f64(value: &VARIANT) -> Option<f64> {
 
 /// Reads a `VARIANT` holding 32-bit integers, an array of them (a text
 /// range's annotation types) or a single one, `None` when it holds anything
-/// else, as UIA's "not supported" and "mixed" sentinels do. The array stays
-/// the variant's.
+/// else, as UIA's "not supported" and "mixed" sentinels do, or a malformed
+/// array. The array stays the variant's.
 #[must_use]
 pub fn variant_i32_array(value: &VARIANT) -> Option<Vec<i32>> {
     if value.vt() == VT_I4 {
@@ -218,7 +219,7 @@ pub fn variant_i32_array(value: &VARIANT) -> Option<Vec<i32>> {
     // which the variant owns and keeps alive while it is borrowed.
     let array = unsafe { tagged.Anonymous.parray };
     // SAFETY: `array` is the variant's valid SAFEARRAY (or null), only read.
-    Some(unsafe { read_safearray::<i32>(array.cast()) })
+    unsafe { read_safearray::<i32>(array.cast()) }.ok()
 }
 
 /// Whether `value` is UIA's "not supported" sentinel, which a read that
@@ -333,7 +334,7 @@ impl Variant {
             let array = unsafe { tagged.Anonymous.parray };
             // SAFETY: `array` is the variant's valid SAFEARRAY (or null),
             // only read.
-            Self::R8s(unsafe { read_safearray::<f64>(array.cast()) })
+            unsafe { read_safearray::<f64>(array.cast()) }.map_or(Self::Other(vt.0), Self::R8s)
         } else if vt == VT_UNKNOWN {
             if is_not_supported(value) {
                 Self::NotSupported
@@ -419,13 +420,14 @@ fn name_callback_thread() {
     }
 }
 
-/// `element`'s runtime id, empty when the array is not one of `i32`. The
-/// array UIA returns is owned here and destroyed once, so no caller handles
-/// it. Local: UIA keeps the runtime id with the element.
+/// `element`'s runtime id. The array UIA returns is owned here and
+/// destroyed once, so no caller handles it. Local: UIA keeps the runtime id
+/// with the element.
 ///
 /// # Errors
 ///
-/// The COM error when the read fails, which is not an element without a
+/// The COM error when the read fails, and `E_UNEXPECTED` naming the miss
+/// when the array is not one of `i32`; neither is an element without a
 /// runtime id ([`runtime_id_or_none`] makes it one, saying so).
 pub fn runtime_id(element: &IUIAutomationElement) -> windows::core::Result<Vec<i32>> {
     // SAFETY: `element` is a live interface; the call returns a SAFEARRAY
@@ -433,7 +435,7 @@ pub fn runtime_id(element: &IUIAutomationElement) -> windows::core::Result<Vec<i
     unsafe { element.GetRuntimeId() }
         // SAFETY: the array was just returned to this caller, which hands
         // its ownership to the helper.
-        .map(|array| unsafe { take_safearray::<i32>(array) })
+        .and_then(|array| Ok(unsafe { take_safearray::<i32>(array) }?))
 }
 
 /// `element`'s runtime id ([`runtime_id`]), a failed read taken as no
@@ -448,15 +450,14 @@ pub(crate) fn runtime_id_or_none(element: &IUIAutomationElement) -> Vec<i32> {
 }
 
 /// Copies a `SAFEARRAY` of `f64` (a text range's bounding rectangles) into
-/// a `Vec`, destroying the array afterward. Returns an empty vector for a
-/// null array or one that is not one-dimensional with 8-byte plain
-/// elements.
+/// a `Vec`, destroying the array afterward, checked as [`take_safearray`]
+/// checks it.
 ///
 /// # Safety
 ///
 /// `array` must be null or a valid `SAFEARRAY` owned by the caller; this
 /// function takes ownership and destroys it.
-pub(crate) unsafe fn take_f64_safearray(array: *mut SAFEARRAY) -> Vec<f64> {
+pub(crate) unsafe fn take_f64_safearray(array: *mut SAFEARRAY) -> Result<Vec<f64>, Malformed> {
     // SAFETY: the caller's guarantee.
     unsafe { take_safearray(array) }
 }
@@ -469,7 +470,7 @@ pub(crate) unsafe fn take_f64_safearray(array: *mut SAFEARRAY) -> Vec<f64> {
 ///
 /// `array` must be null or a valid `SAFEARRAY` owned by the caller; this
 /// function takes ownership and destroys it.
-pub(crate) unsafe fn take_i32_safearray(array: *mut SAFEARRAY) -> Vec<i32> {
+pub(crate) unsafe fn take_i32_safearray(array: *mut SAFEARRAY) -> Result<Vec<i32>, Malformed> {
     // SAFETY: the caller's guarantee.
     unsafe { take_safearray(array) }
 }
@@ -534,16 +535,17 @@ const OWNING_ELEMENTS: u16 =
 /// array afterward. The array comes from another process through UIA, so
 /// its shape is checked rather than trusted: an array that is not
 /// one-dimensional, whose elements are not exactly the size of `T`, or
-/// whose elements own anything, reads as empty.
+/// whose elements own anything, is [`Malformed`], as is one with an element
+/// that could not be read; a null array is empty.
 ///
 /// # Safety
 ///
 /// `array` must be null or a valid `SAFEARRAY` owned by the caller; this
 /// function takes ownership and destroys it. `T` must be a plain value type
 /// for which every bit pattern is valid.
-unsafe fn take_safearray<T: Copy + Default>(array: *mut SAFEARRAY) -> Vec<T> {
+unsafe fn take_safearray<T: Copy + Default>(array: *mut SAFEARRAY) -> Result<Vec<T>, Malformed> {
     if array.is_null() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     // SAFETY: the caller's guarantee: `array` is valid.
     let out = unsafe { read_safearray(array) };
@@ -560,41 +562,58 @@ unsafe fn take_safearray<T: Copy + Default>(array: *mut SAFEARRAY) -> Vec<T> {
 ///
 /// `array` must be null or a valid `SAFEARRAY`, alive for the call. `T`
 /// must be a plain value type for which every bit pattern is valid.
-unsafe fn read_safearray<T: Copy + Default>(array: *mut SAFEARRAY) -> Vec<T> {
+unsafe fn read_safearray<T: Copy + Default>(array: *mut SAFEARRAY) -> Result<Vec<T>, Malformed> {
     if array.is_null() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    let mut out = Vec::new();
     // SAFETY: `array` is a valid SAFEARRAY (the caller's guarantee).
     let dimensions = unsafe { SafeArrayGetDim(array) };
     // SAFETY: as above.
     let element_size = unsafe { SafeArrayGetElemsize(array) };
     // SAFETY: as above; the descriptor's feature flags are a plain field.
     let features = unsafe { (*array).fFeatures.0 };
-    let plain = features & OWNING_ELEMENTS == 0;
-    if dimensions == 1 && plain && usize::try_from(element_size) == Ok(size_of::<T>()) {
-        // SAFETY: as above, and the array has one dimension.
-        let lower = unsafe { SafeArrayGetLBound(array, 1) };
-        // SAFETY: as above.
-        let upper = unsafe { SafeArrayGetUBound(array, 1) };
-        if let (Ok(lower), Ok(upper)) = (lower, upper) {
-            for index in lower..=upper {
-                let mut element = T::default();
-                // SAFETY: the index is within the bounds just read, and
-                // `element` is a `T`, exactly the element size checked
-                // above, so the copy fills it and nothing more; the
-                // elements own nothing, so the copy duplicates no
-                // resource.
-                let read = unsafe {
-                    SafeArrayGetElement(array, &raw const index, (&raw mut element).cast())
-                };
-                if read.is_ok() {
-                    out.push(element);
-                }
-            }
-        }
+    if dimensions != 1 {
+        return Err(Malformed("an array of more than one dimension"));
     }
-    out
+    if features & OWNING_ELEMENTS != 0 {
+        return Err(Malformed("an array whose elements own something"));
+    }
+    if usize::try_from(element_size) != Ok(size_of::<T>()) {
+        return Err(Malformed("an array of elements of another size"));
+    }
+    // SAFETY: as above, and the array has one dimension.
+    let lower = unsafe { SafeArrayGetLBound(array, 1) };
+    // SAFETY: as above.
+    let upper = unsafe { SafeArrayGetUBound(array, 1) };
+    let (Ok(lower), Ok(upper)) = (lower, upper) else {
+        return Err(Malformed("an array whose bounds could not be read"));
+    };
+    (lower..=upper)
+        .map(|index| {
+            let mut element = T::default();
+            // SAFETY: the index is within the bounds just read, and
+            // `element` is a `T`, exactly the element size checked above,
+            // so the copy fills it and nothing more; the elements own
+            // nothing, so the copy duplicates no resource.
+            unsafe { SafeArrayGetElement(array, &raw const index, (&raw mut element).cast()) }
+                .map(|()| element)
+                .map_err(|windows::core::Error { .. }| {
+                    Malformed("an element that could not be read")
+                })
+        })
+        .collect()
+}
+
+/// A `SAFEARRAY` another process answered whose shape is not the one asked
+/// for, or one of whose elements could not be read: never read as empty or
+/// as the elements that could be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Malformed(&'static str);
+
+impl From<Malformed> for windows::core::Error {
+    fn from(Malformed(what): Malformed) -> Self {
+        Self::new(E_UNEXPECTED, format!("a malformed array: {what}"))
+    }
 }
 
 #[cfg(test)]

@@ -51,7 +51,7 @@ fn mapped(
     // here and handed to `take_i32_safearray`, which destroys it.
     let array = unsafe { entry.GetWinEventsForAutomationEvent(event, property) }?;
     // SAFETY: as above.
-    Ok(unsafe { take_i32_safearray(array) })
+    Ok(unsafe { take_i32_safearray(array) }?)
 }
 
 /// Clears, in `client`'s proxy factory mapping, every `WinEvent` mapped to

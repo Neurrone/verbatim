@@ -1615,7 +1615,7 @@ fn runtime(number: u64) -> i32 {
 fn element(number: u64, window: u64) -> Told {
     Told::Element {
         token: fixtures::sent(number, window),
-        runtime_id: RuntimeId(vec![42, runtime(number)]),
+        runtime_id: fixtures::element_key(&[42, runtime(number)]),
     }
 }
 

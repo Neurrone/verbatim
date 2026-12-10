@@ -3,9 +3,9 @@
 
 use std::collections::BTreeMap;
 
+use verbatim_model::peer::ElementKey;
 use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::{HeldView, Id, IdRef, Keeper, Position, Token};
-use verbatim_model::property::RuntimeId;
 
 use crate::arena::{Lent, Names};
 use crate::crew::{Slot, WorkerId};
@@ -23,7 +23,7 @@ pub struct Kept<E> {
     id: Id,
     slot: Slot,
     lent: Lent<E>,
-    runtime_id: RuntimeId,
+    runtime_id: ElementKey,
 }
 
 /// A node its reader keeps, by the window it was read in, made only by
@@ -58,7 +58,7 @@ enum Backing<E> {
     Kept(Slot, Option<NodeWindow>),
     /// With the root, which lends it, and the slot releases it. The runtime
     /// id is its event's.
-    Lent(Slot, Lent<E>, RuntimeId),
+    Lent(Slot, Lent<E>, ElementKey),
     /// Gone, with its window or with the worker that had it.
     Lost(Option<NodeWindow>),
 }
@@ -161,7 +161,7 @@ impl<E: Clone> Ids<E> {
     /// it is known to be told: the message that tells it is sent in this
     /// step ([`crate::reader::Reader::send_kept`]), which records it, so
     /// that none is kept for a message not sent.
-    pub fn keep(&mut self, slot: Slot, lent: Lent<E>, runtime_id: RuntimeId) -> Kept<E> {
+    pub fn keep(&mut self, slot: Slot, lent: Lent<E>, runtime_id: ElementKey) -> Kept<E> {
         let id = Id::mint(Keeper::Root, self.kept);
         // Each id is unique: a u64 counted once per element kept never
         // wraps in practice.
@@ -190,7 +190,7 @@ impl<E: Clone> Ids<E> {
     }
 
     /// The elements kept for events that have this runtime id.
-    pub(crate) fn kept(&self, runtime_id: &RuntimeId) -> Names<E> {
+    pub(crate) fn kept(&self, runtime_id: &ElementKey) -> Names<E> {
         let objects = self.objects.iter();
         let kept = objects.filter_map(|(id, object)| match &object.backing {
             Backing::Lent(_, lent, of) if of == runtime_id => Some((*id, lent.clone())),

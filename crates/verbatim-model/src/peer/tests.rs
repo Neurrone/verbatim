@@ -832,17 +832,24 @@ fn an_msaa_focus_repeats_only_one_held_by_no_child() {
 
 #[test]
 fn an_element_with_no_runtime_id_has_no_identity() {
-    let runtime_id = || RuntimeId(Vec::new());
-    let followed = || Told::Followed {
-        runtime_id: runtime_id(),
-    };
-    let element = Told::Element {
-        token: sent(1, 1),
-        runtime_id: runtime_id(),
-    };
-    assert!(identity_of(followed()).is_none());
-    assert!(identity_of(element).is_none());
+    assert!(ElementKey::of(RuntimeId(Vec::new())).is_none());
     assert!(identity_read(&[], None).is_none());
+}
+
+#[test]
+fn a_tell_of_an_element_with_an_empty_runtime_id_is_malformed() {
+    let told = Told::Followed {
+        runtime_id: ElementKey::of(RuntimeId(vec![42, 1])).unwrap(),
+    };
+    let text = serde_json::to_string(&told).unwrap();
+    assert_eq!(text, r#"{"Followed":{"runtime_id":[42,1]}}"#);
+    let empty = text.replace("[42,1]", "[]");
+    let read = serde_json::from_str::<Told>(&empty).unwrap_err();
+    assert!(
+        read.to_string()
+            .starts_with("an empty runtime id is no element's key"),
+        "{read}"
+    );
 }
 
 #[test]
@@ -850,7 +857,7 @@ fn a_node_read_has_the_identity_of_its_objects_events() {
     let event = identity_of(Told::Msaa(msaa(3))).unwrap();
     assert!(last_focus(3, 3).is(&event));
     let element = identity_of(Told::Followed {
-        runtime_id: RuntimeId(vec![42, 1]),
+        runtime_id: ElementKey::of(RuntimeId(vec![42, 1])).unwrap(),
     });
     let read = identity_read(&[42, 1], None).unwrap();
     assert!(read.is(&element.unwrap()));

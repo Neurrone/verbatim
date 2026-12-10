@@ -578,7 +578,7 @@ fn a_call_made_on_what_is_gone_or_refused_fails_the_whole_read() {
 
 #[test]
 fn a_runtime_id_is_read_live_and_one_that_failed_is_no_identity() {
-    let runtime = |answer: Result<RuntimeId, CallError>| {
+    let runtime = |answer: Result<verbatim_model::peer::ElementKey, CallError>| {
         let mut script = element(&[]);
         script.then("runtime_id(e)", answer);
         read_element(
@@ -595,7 +595,7 @@ fn a_runtime_id_is_read_live_and_one_that_failed_is_no_identity() {
         }]))
     };
     assert_eq!(
-        runtime(Ok(RuntimeId(vec![42, 7]))),
+        runtime(Ok(verbatim_model::peer::fixtures::element_key(&[42, 7]))),
         value(Some(PropertyValue::RuntimeId(RuntimeId(vec![42, 7]))))
     );
     assert_eq!(runtime(Err(CallError::Gone)), value(None));

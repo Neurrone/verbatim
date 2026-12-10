@@ -9,8 +9,8 @@ use std::any::Any;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::{self, Debug};
 
+use verbatim_model::peer::ElementKey;
 use verbatim_model::peer::{Program, Time};
-use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
 
@@ -142,7 +142,7 @@ impl Platform for Scripted {
     fn elements(&mut self, element: &Named, property: i32) -> Call<Vec<Named>> {
         self.answer(&format!("elements({element:?}, {property})"))
     }
-    fn runtime_id(&mut self, element: &Named) -> Call<RuntimeId> {
+    fn runtime_id(&mut self, element: &Named) -> Call<ElementKey> {
         self.answer(&format!("runtime_id({element:?})"))
     }
     fn same(&mut self, one: &Named, other: &Named) -> Call<bool> {

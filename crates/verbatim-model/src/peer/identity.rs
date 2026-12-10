@@ -4,7 +4,7 @@ use super::batch::{Known, Malformed};
 use super::failure::AppFailure;
 use super::read::PropertyReads;
 use super::tell::ElementKey;
-use crate::property::{PropertyId, PropertyValue, RuntimeId};
+use crate::property::{PropertyId, PropertyValue};
 use crate::request::{HeldIds, MsaaIds};
 
 /// Which object an event or a read is about. An object that nothing tells
@@ -48,9 +48,9 @@ impl Identity {
     /// The properties a node's identity is read from.
     pub(super) const PROPERTIES: [PropertyId; 2] = [PropertyId::RuntimeId, PropertyId::MsaaAddress];
 
-    /// The element with this runtime id, `None` for an empty one.
-    pub(super) fn element(runtime_id: RuntimeId) -> Option<Self> {
-        ElementKey::of(runtime_id).map(|key| Self(Which::Element(key)))
+    /// The element with this runtime id.
+    pub(super) const fn element(runtime_id: ElementKey) -> Self {
+        Self(Which::Element(runtime_id))
     }
 
     /// The MSAA object an event names.
@@ -76,7 +76,7 @@ impl Identity {
         // runtime id could not be read is told from no other, as a value
         // read as empty is.
         let element = match runtime_id {
-            Some(Ok(Some(PropertyValue::RuntimeId(id)))) => Self::element(id),
+            Some(Ok(Some(PropertyValue::RuntimeId(id)))) => ElementKey::of(id).map(Self::element),
             Some(
                 Ok(None) | Err(AppFailure::TimedOut | AppFailure::Unreadable | AppFailure::Code(_)),
             ) => None,

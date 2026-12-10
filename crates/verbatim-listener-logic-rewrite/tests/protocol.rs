@@ -26,6 +26,7 @@ use std::num::NonZeroU64;
 
 use verbatim_listener_logic_rewrite::{Input, Listener, StartFailed};
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::ElementKey;
 use verbatim_model::peer::batch::{
     Batch, BatchStep, Done, Filters, ListenerBatch, Missing, NodeRead, Op, Read, Results, Sealed,
     StepOutcome, Subject, Vitals,
@@ -40,7 +41,6 @@ use verbatim_model::peer::{
     Outcome, Payload, Position, ProcessKey, ProcessRun, Program, ProgramOf, PropertyReads,
     ServedBy, Spent, Tell, Time, ToListener, Token, Told, Worked, WorkerId,
 };
-use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{MsaaIds, Probe, ProviderAnswer};
 use verbatim_model::tell::Relation;
 use verbatim_model::{Pid, WindowHandle};
@@ -86,8 +86,8 @@ const HOST: ProcessKey = ProcessKey::Run(ProcessRun {
 
 /// The runtime id of the elements the tests' events name, unless one says
 /// otherwise.
-fn runtime_id() -> RuntimeId {
-    RuntimeId(vec![42, 31])
+fn runtime_id() -> ElementKey {
+    verbatim_model::peer::fixtures::element_key(&[42, 31])
 }
 
 /// The kinds the tests send.
@@ -363,7 +363,7 @@ impl Listening {
 
     /// A UI Automation event that says `about`, on `element`, whose runtime
     /// id is `runtime_id`.
-    fn uia_with(&mut self, about: About, element: &'static str, runtime_id: RuntimeId) -> About {
+    fn uia_with(&mut self, about: About, element: &'static str, runtime_id: ElementKey) -> About {
         let heard = Heard {
             about: about.clone(),
             object: Object::Uia {
@@ -441,7 +441,7 @@ impl Listening {
     fn check_of(
         &mut self,
         worker: u64,
-        (about, element, runtime_id): (&About, &'static str, RuntimeId),
+        (about, element, runtime_id): (&About, &'static str, ElementKey),
         probes: &[Probe],
         lent: &[Id],
     ) {
@@ -1094,7 +1094,7 @@ fn a_focus_event_is_told_with_its_element_and_what_nvdas_handler_reads() {
 #[test]
 fn each_windows_probe_is_kept_for_the_next_checks_within_its_life() {
     const PANE: WindowHandle = WindowHandle(34);
-    let pane_id = RuntimeId(vec![42, 34]);
+    let pane_id = verbatim_model::peer::fixtures::element_key(&[42, 34]);
     let mut listening = Listening::started(&[]);
     let about = listening.about(EventKind::UiaFocus);
     listening.uia_with(about.clone(), "pane", pane_id.clone());
@@ -1242,7 +1242,7 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
     };
     assert_eq!(listening.did(), [event(told)]);
 
-    let other_id = RuntimeId(vec![42, 99]);
+    let other_id = verbatim_model::peer::fixtures::element_key(&[42, 99]);
     let about = listening.about(EventKind::UiaFocus);
     listening.uia_with(about.clone(), "other", other_id.clone());
     assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Check)]);

@@ -701,7 +701,7 @@ fn focuses_the_other(rig: &mut Rig) -> Did {
     let window = of_other(fixtures::window(5));
     tell.object = Told::Element {
         token: IdRef::sent(Id::mint(Keeper::Root, 7), Some(window)),
-        runtime_id: RuntimeId(vec![42, 1]),
+        runtime_id: fixtures::element_key(&[42, 1]),
     };
     tell.process = ProcessKey::Run(OTHER.run());
     tell.window = Ok(Some(fixtures::window_of_class(5, "RAIL_WINDOW")));

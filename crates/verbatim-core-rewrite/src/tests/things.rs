@@ -7,7 +7,6 @@ use verbatim_model::peer::{
     FromListener, Id, IdRef, Keeper, Node, NodeWindow, PeerGeneration, ProcessKey, ProcessRun,
     ProgramOf, ServedBy, Tell, Told, fixtures, step,
 };
-use verbatim_model::property::RuntimeId;
 use verbatim_model::request::MsaaIds;
 use verbatim_model::{HANDLING_DEADLINE, Pid, WindowHandle};
 
@@ -60,7 +59,7 @@ fn told(reader: PeerGeneration, object: Told) -> Tell {
 fn a_thing_says_which_reader_is_asked_and_in_which_window() {
     let mut rig = Rig::listening_with(&[APP, OTHER]);
     let (listener, app) = (rig.generation(Peer::Listener), rig.generation(APP));
-    let runtime_id = || RuntimeId(vec![42]);
+    let runtime_id = || fixtures::element_key(&[42]);
     let element = |window| {
         let token = match window {
             Some(window) => fixtures::sent(1, window),
@@ -83,7 +82,7 @@ fn a_thing_says_which_reader_is_asked_and_in_which_window() {
     let mut nowhere = told(
         listener,
         Told::Followed {
-            runtime_id: RuntimeId(Vec::new()),
+            runtime_id: fixtures::element_key(&[42]),
         },
     );
     nowhere.window = Ok(None);
@@ -119,7 +118,7 @@ fn a_thing_says_which_reader_is_asked_and_in_which_window() {
 #[test]
 fn an_events_window_is_the_one_it_was_found_in() {
     let msaa = Told::Followed {
-        runtime_id: RuntimeId(Vec::new()),
+        runtime_id: fixtures::element_key(&[42]),
     };
     let rig = Rig::new();
     let tell = event(rig.generation(Peer::Listener), msaa);

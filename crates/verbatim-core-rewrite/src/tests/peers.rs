@@ -998,7 +998,7 @@ fn a_focus_naming_an_object_of_another_api_is_refused() {
     };
     let element = verbatim_model::peer::Told::Element {
         token: fixtures::sent(7, 1),
-        runtime_id: verbatim_model::property::RuntimeId(vec![42, 7]),
+        runtime_id: fixtures::element_key(&[42, 7]),
     };
     let tells = [
         (

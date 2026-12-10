@@ -4,8 +4,8 @@ use crate::Drain;
 use crate::commands::Pressed;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::Payload;
-use verbatim_model::peer::{PeerGeneration, Tell, Told, fixtures, step};
-use verbatim_model::property::{PropertyId, RuntimeId};
+use verbatim_model::peer::{PeerGeneration, Tell, fixtures, step};
+use verbatim_model::property::PropertyId;
 
 use super::Did;
 use super::{
@@ -230,25 +230,4 @@ fn an_event_replaces_only_one_of_its_watch_and_key() {
     assert!(others.iter().all(|other| !name.replaces(other)));
     let foreground = told(watch, fixtures::foreground(1));
     assert!(!foreground.replaces(&foreground.clone()));
-}
-
-/// An element with an empty runtime id is told from no other
-/// (`Identity::element`), so two of its events never merge: NVDA's queue
-/// merges nothing (`docs/parity/alerts.md`).
-#[test]
-fn an_event_of_an_element_with_an_empty_runtime_id_replaces_none() {
-    let told = |tell: Tell| Kind::of_event(Teller::Follow(fixtures::request(1)), &tell);
-    let nameless = || {
-        let mut tell = fixtures::tell(EventKind::UiaPropertyChanged, 1);
-        tell.payload = Payload::PropertyChanged {
-            property: PropertyId::Name,
-            value: Ok(None),
-        };
-        tell.object = Told::Element {
-            token: fixtures::sent(1, 1),
-            runtime_id: RuntimeId(Vec::new()),
-        };
-        tell
-    };
-    assert!(!told(nameless()).replaces(&told(nameless())));
 }

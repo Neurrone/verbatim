@@ -46,12 +46,12 @@ pub enum Told {
         /// It.
         token: IdRef<Token>,
         /// Its runtime id.
-        runtime_id: RuntimeId,
+        runtime_id: ElementKey,
     },
     /// An element the reader keeps nothing for.
     Followed {
         /// Its runtime id.
-        runtime_id: RuntimeId,
+        runtime_id: ElementKey,
     },
     /// The node a follow follows.
     Node(IdRef<Node>),
@@ -83,7 +83,8 @@ pub enum Merged {
 
 /// An element's runtime id, never empty: an element with an empty one is
 /// told from no other, so it has no identity and its events are never
-/// merged. The one parse of the rule.
+/// merged. The one parse of the rule, made where the id is read, and again
+/// where a peer's message is read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RuntimeId", into = "RuntimeId")]
 pub struct ElementKey(RuntimeId);
@@ -117,11 +118,10 @@ impl ElementKey {
 }
 
 impl Merged {
-    /// The element with `runtime_id`, `None` for an empty one, which nothing
-    /// merges by.
+    /// The element with `runtime_id`.
     #[must_use]
-    pub fn element(runtime_id: RuntimeId) -> Option<Self> {
-        ElementKey::of(runtime_id).map(Self::Element)
+    pub const fn element(runtime_id: ElementKey) -> Self {
+        Self::Element(runtime_id)
     }
 }
 
@@ -156,26 +156,25 @@ impl Tell {
         self.process
     }
 
-    /// Which object it is about, `None` when nothing tells it from another,
-    /// and for a followed node, which its follow names.
+    /// Which object it is about, `None` for a followed node, which its
+    /// follow names.
     #[must_use]
     pub fn identity(&self) -> Option<Identity> {
         match &self.object {
             Told::Element { runtime_id, .. } | Told::Followed { runtime_id } => {
-                Identity::element(runtime_id.clone())
+                Some(Identity::element(runtime_id.clone()))
             }
             Told::Msaa(ids) => Some(Identity::object(*ids)),
             Told::Node(_) => None,
         }
     }
 
-    /// The event's key, `None` for one never merged, and for an element
-    /// with an empty runtime id.
+    /// The event's key, `None` for one never merged.
     #[must_use]
     pub fn merge_key(&self) -> Option<MergeKey> {
         let of = match &self.object {
             Told::Element { runtime_id, .. } | Told::Followed { runtime_id } => {
-                Merged::element(runtime_id.clone())?
+                Merged::element(runtime_id.clone())
             }
             Told::Msaa(ids) => Merged::Object(*ids),
             Told::Node(_) => Merged::Node,
@@ -264,4 +263,4 @@ pub enum Payload {
     },
 }
 
-names_no_ids!(Time, Payload, Worked);
+names_no_ids!(Time, Payload, Worked, ElementKey);

@@ -14,7 +14,6 @@ use verbatim_model::peer::{
     FromListener, NotRead, Outcome, Plan, ProcessKey, RequestNumber, Tell, Told, Unanswered,
     fixtures, step,
 };
-use verbatim_model::property::RuntimeId;
 use verbatim_model::request::FollowGroup;
 
 use super::Did;
@@ -778,7 +777,7 @@ fn hears(rig: &mut Rig, program: u32, window: u64) {
         process: ProcessKey::Run(super::run(program)),
         object: Told::Element {
             token: fixtures::sent(window, window),
-            runtime_id: RuntimeId(vec![42]),
+            runtime_id: fixtures::element_key(&[42]),
         },
         ..fixtures::tell(EventKind::Selection, window)
     };

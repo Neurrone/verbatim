@@ -7,7 +7,6 @@ use std::rc::Rc;
 use verbatim_model::peer::window::ServingProcess;
 
 use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program, ThreadId, Time};
-use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_world::format::Span;
@@ -54,7 +53,10 @@ fn find_client(platform: &mut WorldPlatform) -> Object {
 fn the_focus_is_held_with_the_cache_it_was_asked_with() {
     let (mut platform, server) = notepad();
     let document = document(&mut platform);
-    assert_eq!(platform.runtime_id(&document), Ok(RuntimeId(vec![42, 31])));
+    assert_eq!(
+        platform.runtime_id(&document),
+        Ok(verbatim_model::peer::fixtures::element_key(&[42, 31]))
+    );
     assert_eq!(
         platform.cached(&document, uia::NAME, Access::IgnoreDefault),
         Ok(Value::Text("Text editor".to_owned()))
@@ -78,7 +80,10 @@ fn a_windows_element_is_a_new_connection() {
         .window_element(WindowHandle(30), &[uia::NATIVE_WINDOW])
         .expect("the window's element");
     assert_eq!(platform.connections.get(), 1);
-    assert_eq!(platform.runtime_id(&notepad), Ok(RuntimeId(vec![42, 30])));
+    assert_eq!(
+        platform.runtime_id(&notepad),
+        Ok(verbatim_model::peer::fixtures::element_key(&[42, 30]))
+    );
     let document = document(&mut platform);
     assert_eq!(platform.same(&notepad, &document), Ok(false));
     assert_eq!(platform.same(&document, &document), Ok(true));
@@ -93,7 +98,10 @@ fn a_walk_follows_the_recorded_tree() {
         .walk(&document, Walk::Parent, &Condition::Raw, &cache)
         .expect("a walk")
         .expect("a parent");
-    assert_eq!(platform.runtime_id(&parent), Ok(RuntimeId(vec![42, 30])));
+    assert_eq!(
+        platform.runtime_id(&parent),
+        Ok(verbatim_model::peer::fixtures::element_key(&[42, 30]))
+    );
     let child = platform
         .walk(&parent, Walk::FirstChild, &Condition::Raw, &cache)
         .expect("a walk")
@@ -103,7 +111,10 @@ fn a_walk_follows_the_recorded_tree() {
         .walk(&document, Walk::LastChild, &Condition::Control, &cache)
         .expect("a walk")
         .expect("the link");
-    assert_eq!(platform.runtime_id(&link), Ok(RuntimeId(vec![42, 31, 1])));
+    assert_eq!(
+        platform.runtime_id(&link),
+        Ok(verbatim_model::peer::fixtures::element_key(&[42, 31, 1]))
+    );
     assert_eq!(
         platform.current(&link, uia::NATIVE_WINDOW, Access::Plain),
         Ok(Value::I4(0))

@@ -8,7 +8,9 @@ use verbatim_model::peer::batch::{Known, Redirect, Relation, Verdict, WalkEnd, W
 
 use verbatim_model::peer::window::Same;
 use verbatim_model::peer::window::ServingProcess;
-use verbatim_model::peer::{AppFailure, NoAnswer, NodeWindow, Program, ProgramOf, ServedBy};
+use verbatim_model::peer::{
+    AppFailure, ElementKey, NoAnswer, NodeWindow, Program, ProgramOf, ServedBy,
+};
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{HeldIds, MsaaIds, Probe};
 use verbatim_model::{Backend, Pid, WindowHandle};
@@ -696,12 +698,9 @@ impl<P: Platform> Finder<'_, P> {
     }
 
     /// An element's runtime id, `None` for one with none.
-    pub(crate) fn runtime_id(&mut self, object: &Object<P>) -> Option<RuntimeId> {
+    pub(crate) fn runtime_id(&mut self, object: &Object<P>) -> Option<ElementKey> {
         match object {
-            Object::Uia(element) => {
-                let id = or_none(self.platform.runtime_id(element), "a runtime id read")?;
-                (!id.0.is_empty()).then_some(id)
-            }
+            Object::Uia(element) => or_none(self.platform.runtime_id(element), "a runtime id read"),
             Object::Msaa(_) => None,
         }
     }
@@ -1038,7 +1037,7 @@ impl<P: Platform> Finder<'_, P> {
         };
         for (place, known) in (0..).zip(until.iter_mut()) {
             let met = match known {
-                Until::Runtime(id) => runtime_id.as_ref() == Some(*id),
+                Until::Runtime(id) => runtime_id.as_ref().map(ElementKey::runtime_id) == Some(*id),
                 Until::Window(window) => own == Some(*window),
                 Until::Node(known) => self.same(node, known)?,
                 Until::Kept(window) => match self.client(window) {

@@ -17,14 +17,13 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::Interface;
 
 use verbatim_ia2::{Accessible, IntegerMessage, Reached, TextField, Unanswered};
-use verbatim_model::peer::{AppFailure, Program, Time};
-use verbatim_model::property::RuntimeId;
+use verbatim_model::peer::{AppFailure, ElementKey, Program, Time};
 use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::execute::Segment;
 use verbatim_reader_rules_rewrite::platform::{
     Abandoned, Access, Ancestor, Call, CallError, Condition, End, Field, Opens, PlainRead,
-    Platform, RangeUnit, TextLength, ThreadWindows, Value, Walk, WindowFacts, Windows,
+    Platform, RangeUnit, TextLength, ThreadWindows, Value, Walk, WindowFacts, Windows, element_key,
 };
 use verbatim_uia::text::{Endpoint, TextPatternExt, TextRangeExt};
 use verbatim_uia::{ById, ByIdExt, CachedRead, CallFailure, IdRequest, InMta, Step, Uia, Variant};
@@ -420,9 +419,9 @@ impl<M: Programs> Platform for WinPlatform<M> {
             .collect()
     }
 
-    fn runtime_id(&mut self, element: &Element) -> Call<RuntimeId> {
+    fn runtime_id(&mut self, element: &Element) -> Call<ElementKey> {
         let read = verbatim_uia::runtime_id(self.open(element).element());
-        Ok(RuntimeId(read.map_err(|error| failure(UIA, &error))?))
+        element_key(read.map_err(|error| failure(UIA, &error))?)
     }
 
     fn same(&mut self, one: &Element, other: &Element) -> Call<bool> {

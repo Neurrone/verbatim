@@ -159,7 +159,7 @@ fn a_focus_is_read_with_its_ancestors() {
     script.then("window(30)", facts("Notepad", NOTEPAD));
     script.then("window(30)", facts("Notepad", NOTEPAD));
     place(script, (NOTEPAD_TOP, "Notepad", NOTEPAD), false);
-    let runtime_id = verbatim_model::property::RuntimeId(vec![42, 30]);
+    let runtime_id = verbatim_model::peer::fixtures::element_key(&[42, 30]);
     script.then("runtime_id(notepad)", Ok::<_, CallError>(runtime_id));
     let up = format!("walk(notepad, Parent, Raw, {cache})");
     script.then(up, Ok::<_, CallError>(Some(Named("desktop"))));

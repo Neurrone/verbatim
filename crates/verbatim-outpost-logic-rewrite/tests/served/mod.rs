@@ -13,6 +13,7 @@ use std::num::NonZeroU64;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::ElementKey;
 use verbatim_model::peer::batch::{
     Batch, BatchStep, Chunk, Chunks, Done, NodeRead, Op, Read, Results, Sealed, StepOutcome,
     Subject, Vitals,
@@ -24,7 +25,6 @@ use verbatim_model::peer::{
     IdRef, Keeper, Node, NonEmpty, Outcome as Ending, OutpostAsk, OutpostResult, Payload, Position,
     PropertyReads, Spent, Time, ToAssignedOutpost, ToUnassignedOutpost, Told, Worked, WorkerId,
 };
-use verbatim_model::property::RuntimeId;
 use verbatim_model::request::FollowGroup;
 
 use verbatim_model::{Pid, TextUnit};
@@ -49,8 +49,8 @@ pub const NEXT: u64 = 1;
 pub const NODE_WINDOW: u64 = 31;
 
 /// The runtime id of the element every event here names.
-pub fn runtime_id() -> RuntimeId {
-    RuntimeId(vec![42, 31])
+pub fn runtime_id() -> ElementKey {
+    verbatim_model::peer::fixtures::element_key(&[42, 31])
 }
 
 /// Object `number` that worker `worker` read.

@@ -143,3 +143,37 @@ fn a_gone_element_is_told_by_its_failure_and_a_timeout_is_not_gone() {
     assert!(!element_is_gone(&failure(E_FAIL)));
     assert!(!timed_out(&failure(E_FAIL)));
 }
+
+/// The array a variant holds, which stays the variant's.
+fn array_of(value: &VARIANT) -> *mut SAFEARRAY {
+    // SAFETY: every initialized variant holds its type tag and value in
+    // this member of the outer union.
+    let tagged = unsafe { &value.Anonymous.Anonymous };
+    // SAFETY: the variant was made from an array, so the union holds its
+    // SAFEARRAY pointer.
+    unsafe { tagged.Anonymous.parray }
+}
+
+#[test]
+fn an_array_of_the_wrong_shape_is_malformed_never_empty() {
+    let reals = doubles(&[3.0, 4.0]);
+    // SAFETY: the variant's live array, only read.
+    let read = unsafe { read_safearray::<f64>(array_of(&reals)) };
+    assert_eq!(read, Ok(vec![3.0, 4.0]));
+    // SAFETY: as above.
+    let read = unsafe { read_safearray::<i32>(array_of(&reals)) };
+    assert_eq!(read, Err(Malformed("an array of elements of another size")));
+    let bounds = [windows::Win32::System::Com::SAFEARRAYBOUND {
+        cElements: 1,
+        lLbound: 0,
+    }; 2];
+    // SAFETY: a local call that makes an array this test owns.
+    let square = unsafe { windows::Win32::System::Ole::SafeArrayCreate(VT_I4, 2, bounds.as_ptr()) };
+    assert!(!square.is_null());
+    // SAFETY: the array just made, owned here and destroyed by the call.
+    let read = unsafe { take_i32_safearray(square) };
+    assert_eq!(read, Err(Malformed("an array of more than one dimension")));
+    // SAFETY: a null array is allowed.
+    let read = unsafe { read_safearray::<i32>(std::ptr::null_mut()) };
+    assert_eq!(read, Ok(Vec::new()));
+}

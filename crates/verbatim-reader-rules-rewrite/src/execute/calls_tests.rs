@@ -14,7 +14,7 @@ use verbatim_model::peer::{
     AppFailure, AppName, FromOutpost, IdRef, Node as NodeKind, ProcessKey, ProcessRun, Program,
     ThreadId, Time,
 };
-use verbatim_model::property::{MsaaRead, PROPERTIES, PropertyId, RuntimeId};
+use verbatim_model::property::{MsaaRead, PROPERTIES, PropertyId};
 use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Backend, Pid, WindowHandle};
 
@@ -470,7 +470,10 @@ fn a_runtime_id_whose_call_failed_is_no_identity() {
         let script = reader.script();
         let refreshed = Ok::<_, CallError>(Named("document"));
         script.then(format!("refresh(document, {cache:?})"), refreshed);
-        script.then("runtime_id(document)", Err::<RuntimeId, _>(error));
+        script.then(
+            "runtime_id(document)",
+            Err::<verbatim_model::peer::ElementKey, _>(error),
+        );
         script.caches("document", 30005, Value::Text("fruit".to_owned()));
         let (outcomes, lines) = logged(|| reader.ask(vec![read(Subject::from(&document), set)]));
         let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
@@ -521,7 +524,7 @@ fn no_event_kind_reads_its_sender_by_a_call() {
         }
         script.caches("sender", 30002, Value::I4(8120));
         script.caches("sender", 30020, Value::I4(31));
-        let runtime_id = Ok::<_, CallError>(RuntimeId(vec![42, 1]));
+        let runtime_id = Ok::<_, CallError>(verbatim_model::peer::fixtures::element_key(&[42, 1]));
         script.then("runtime_id(sender)", runtime_id);
         script.then("program(8120)", notepad());
         script.then("hung(31)", false);

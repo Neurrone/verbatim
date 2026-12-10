@@ -69,6 +69,17 @@ pub fn thread(id: u64) -> ThreadId {
     ThreadId::from(id.unwrap_or(NonZeroU32::MAX))
 }
 
+/// The key of an element with runtime id `ids`, which is not empty.
+///
+/// # Panics
+///
+/// When `ids` is empty.
+#[must_use]
+#[expect(clippy::expect_used, reason = "a test names a non-empty runtime id")]
+pub fn element_key(ids: &[i32]) -> super::ElementKey {
+    super::ElementKey::of(crate::property::RuntimeId(ids.to_vec())).expect("a runtime id")
+}
+
 /// A reference a reader sends, to its object `number` in window `handle`.
 #[must_use]
 pub fn sent<K>(number: u64, handle: u64) -> IdRef<K> {
@@ -193,7 +204,7 @@ pub fn tell(kind: EventKind, token: u64) -> Tell {
         at: Time(0),
         object: Told::Element {
             token: sent(token, 1),
-            runtime_id: crate::property::RuntimeId(vec![42, 1]),
+            runtime_id: element_key(&[42, 1]),
         },
         // Every property its kind is cached with, each read as absent.
         cached: PropertyReads(

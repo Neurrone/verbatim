@@ -10,10 +10,10 @@ use verbatim_model::peer::window::{
     Active, Class, Facet, InFront, ServingProcess, TellWindow, Topmost, WindowFacts,
 };
 use verbatim_model::peer::{
-    AppFailure, Id, MergeKey, Merged, NoAnswer, NodeWindow, Payload, ProcessKey, Program,
-    ProgramOf, PropertyRead, PropertyReads, Reading, ServedBy, Tell, Time, Told,
+    AppFailure, ElementKey, Id, MergeKey, Merged, NoAnswer, NodeWindow, Payload, ProcessKey,
+    Program, ProgramOf, PropertyRead, PropertyReads, Reading, ServedBy, Tell, Time, Told,
 };
-use verbatim_model::property::{Number, PropertyId, PropertyValue, RuntimeId};
+use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::request::{MsaaIds, Probe, probe_stands};
 use verbatim_model::tell::Relation;
 use verbatim_model::{Pid, Role, WindowHandle};
@@ -119,7 +119,7 @@ pub enum Object<E> {
         /// It.
         element: UnopenedElement<E>,
         /// Its runtime id, from the event's cache.
-        runtime_id: RuntimeId,
+        runtime_id: ElementKey,
     },
     /// An MSAA object.
     Msaa(Box<Msaa>),
@@ -429,7 +429,7 @@ pub struct EventCheck<E> {
     /// The element it names.
     pub element: UnopenedElement<E>,
     /// Its runtime id.
-    pub runtime_id: RuntimeId,
+    pub runtime_id: ElementKey,
     /// The application's probes of the last half second, by window.
     pub probes: BTreeMap<WindowHandle, Probe>,
 }
@@ -440,7 +440,7 @@ pub struct CheckedEvent<E> {
     /// The event, with the properties found beside those that came with it.
     pub about: About,
     /// The runtime id of the element it names.
-    pub runtime_id: RuntimeId,
+    pub runtime_id: ElementKey,
     /// The element, in its nearest window when the check placed it there.
     pub element: CheckedElement<E>,
     /// That window's owner ([`Programs`]).
@@ -479,7 +479,7 @@ impl<E> CheckedElement<E> {
 impl<E> EventCheck<E> {
     /// What a newer event replaces it by.
     pub(crate) fn merge_key(&self) -> Option<MergeKey> {
-        let element = Merged::element(self.runtime_id.clone())?;
+        let element = Merged::element(self.runtime_id.clone());
         self.about.kind.merge_key(&self.about.payload, element)
     }
 }
@@ -719,7 +719,6 @@ mod tests {
     use verbatim_model::Pid;
     use verbatim_model::event_kind::EventKind;
     use verbatim_model::peer::{AppFailure, NoAnswer, Payload, PropertyReads, Time};
-    use verbatim_model::property::RuntimeId;
 
     use super::{About, CheckedEvent, EventCheck, has_focus};
     use crate::arena::Names;
@@ -757,7 +756,7 @@ mod tests {
                 payload,
             },
             element: UnopenedElement::of::<Scripted>(Named("sender")),
-            runtime_id: RuntimeId(vec![42, 1]),
+            runtime_id: verbatim_model::peer::fixtures::element_key(&[42, 1]),
             probes: BTreeMap::new(),
         };
         let found = check.run(&mut script, &Names::new(), &MayBlock);

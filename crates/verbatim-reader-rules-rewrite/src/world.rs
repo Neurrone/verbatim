@@ -8,8 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use verbatim_model::peer::{AppFailure, ThreadId, Time};
-use verbatim_model::property::RuntimeId;
+use verbatim_model::peer::{AppFailure, ElementKey, ThreadId, Time};
 use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_world::format::{
@@ -394,10 +393,9 @@ impl Platform for WorldPlatform {
             .collect()
     }
 
-    fn runtime_id(&mut self, element: &Element) -> Call<RuntimeId> {
+    fn runtime_id(&mut self, element: &Element) -> Call<ElementKey> {
         let id = element.id.clone();
-        self.read(|server, now| server.runtime_id(now, id))
-            .map(RuntimeId)
+        crate::platform::element_key(self.read(|server, now| server.runtime_id(now, id))?)
     }
 
     fn same(&mut self, one: &Element, other: &Element) -> Call<bool> {

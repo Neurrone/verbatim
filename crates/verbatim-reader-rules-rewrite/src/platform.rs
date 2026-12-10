@@ -5,9 +5,9 @@
 
 use std::fmt::Debug;
 
+use verbatim_model::peer::ElementKey;
 use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{AppFailure, NoAnswer, ThreadId, Time};
-use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 
@@ -85,6 +85,17 @@ pub type Call<T> = Result<T, CallError>;
 /// none, its failure logged once here as `taken` ([`CallError::log_taken`]).
 pub(crate) fn or_none<T>(call: Call<T>, taken: &'static str) -> Option<T> {
     call.map_err(|error| error.log_taken(taken)).ok()
+}
+
+/// The runtime id an application answered, parsed once where it is read:
+/// an empty one is an answer no element gives, so unreadable.
+///
+/// # Errors
+///
+/// [`AppFailure::Unreadable`] for an empty id.
+pub fn element_key(answered: Vec<i32>) -> Call<ElementKey> {
+    ElementKey::of(verbatim_model::property::RuntimeId(answered))
+        .ok_or(CallError::Failed(AppFailure::Unreadable))
 }
 
 /// How much of a range's text a read takes.
@@ -378,8 +389,9 @@ pub trait Platform: Windows + Sized {
     fn current(&mut self, element: &Self::Element, property: i32, access: Access) -> Call<Value>;
     /// The elements a property names.
     fn elements(&mut self, element: &Self::Element, property: i32) -> Call<Vec<Self::Element>>;
-    /// An element's runtime id.
-    fn runtime_id(&mut self, element: &Self::Element) -> Call<RuntimeId>;
+    /// An element's runtime id; an empty one is an unreadable answer, since
+    /// every element UI Automation serves has one.
+    fn runtime_id(&mut self, element: &Self::Element) -> Call<ElementKey>;
     /// Whether two elements are the same one.
     fn same(&mut self, one: &Self::Element, other: &Self::Element) -> Call<bool>;
     /// A tree walker's step, `None` at an edge.
@@ -595,5 +607,24 @@ mod unopened_tests {
         drop(UnopenedElement::straying("dropped".to_owned(), stray));
         let strayed = STRAYED.with_borrow_mut(std::mem::take);
         assert_eq!(strayed, ["copied", "dropped"]);
+    }
+}
+
+#[cfg(test)]
+mod element_key_tests {
+    use verbatim_model::peer::AppFailure;
+
+    use super::{CallError, element_key};
+
+    /// UI Automation gives every element it serves a runtime id, so an
+    /// empty one is an unreadable answer, never an element's identity.
+    #[test]
+    fn an_empty_runtime_id_is_an_unreadable_answer() {
+        assert_eq!(
+            element_key(Vec::new()),
+            Err(CallError::Failed(AppFailure::Unreadable))
+        );
+        let key = element_key(vec![42, 1]).unwrap();
+        assert_eq!(key.runtime_id().0, [42, 1]);
     }
 }

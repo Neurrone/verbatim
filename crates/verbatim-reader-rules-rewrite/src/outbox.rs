@@ -168,7 +168,6 @@ mod tests {
     use verbatim_model::peer::{
         FromOutpost, Handled, HeldView, IdRef, Outcome, Position, Spent, Token, Told, WINDOW,
     };
-    use verbatim_model::property::RuntimeId;
 
     use crate::arena::{Lent, Names};
     use crate::crew::{Posted, WorkerId};
@@ -195,7 +194,7 @@ mod tests {
         let mut told = tell(EventKind::NameChange, 1);
         told.object = Told::Element {
             token: token.clone(),
-            runtime_id: RuntimeId(vec![42, 1]),
+            runtime_id: verbatim_model::peer::fixtures::element_key(&[42, 1]),
         };
         FromOutpost::Event {
             follow: request(1),
@@ -263,9 +262,11 @@ mod tests {
         let element = UnopenedElement::straying("kept".to_owned(), |_| {
             STRAYED.with(|strayed| strayed.set(strayed.get() + 1));
         });
-        let kept = reader
-            .ids
-            .keep(slot, Lent::new(element, window(1)), RuntimeId(vec![42, 1]));
+        let kept = reader.ids.keep(
+            slot,
+            Lent::new(element, window(1)),
+            verbatim_model::peer::fixtures::element_key(&[42, 1]),
+        );
         drop(kept);
         assert_eq!(STRAYED.with(Cell::get), 1);
         assert_eq!(reader.ids.all().count(), 0, "its id is never held");
@@ -281,7 +282,11 @@ mod tests {
         let mut keep = |element: &str| {
             let lent = Lent::new(transit(element), window(1));
             {
-                let kept = reader.ids.keep(slot, lent, RuntimeId(vec![42, 1]));
+                let kept = reader.ids.keep(
+                    slot,
+                    lent,
+                    verbatim_model::peer::fixtures::element_key(&[42, 1]),
+                );
                 reader.ids.hold(kept)
             }
         };
@@ -308,17 +313,27 @@ mod tests {
         drop(reader.finish());
         let lent = |element: &str| Lent::new(transit(element), window(1));
         let first = {
-            let kept = reader.ids.keep(slot, lent("first"), RuntimeId(vec![42, 1]));
+            let kept = reader.ids.keep(
+                slot,
+                lent("first"),
+                verbatim_model::peer::fixtures::element_key(&[42, 1]),
+            );
             reader.ids.hold(kept)
         };
         let second = {
-            let kept = reader
-                .ids
-                .keep(slot, lent("second"), RuntimeId(vec![42, 1]));
+            let kept = reader.ids.keep(
+                slot,
+                lent("second"),
+                verbatim_model::peer::fixtures::element_key(&[42, 1]),
+            );
             reader.ids.hold(kept)
         };
         let third = {
-            let kept = reader.ids.keep(slot, lent("third"), RuntimeId(vec![42, 1]));
+            let kept = reader.ids.keep(
+                slot,
+                lent("third"),
+                verbatim_model::peer::fixtures::element_key(&[42, 1]),
+            );
             reader.ids.hold(kept)
         };
         reader.send(name_change(&first));
