@@ -148,18 +148,15 @@ fn recorded_program(memory: &Memory) {
             continue;
         }
         programs += 1;
-        let Some(answered) = lines[place..]
-            .iter()
-            .find_map(|line| {
-                if let Kind::Answer(answer) = &line.line.kind
-                    && answer.call == numbered.n
-                {
-                    Some((line.n, answer))
-                } else {
-                    None
-                }
-            })
-        else {
+        let Some(answered) = lines[place..].iter().find_map(|line| {
+            if let Kind::Answer(answer) = &line.line.kind
+                && answer.call == numbered.n
+            {
+                Some((line.n, answer))
+            } else {
+                None
+            }
+        }) else {
             panic!("the program at line {} has no answer", numbered.n);
         };
         let (answer_n, answer) = answered;
