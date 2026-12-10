@@ -713,11 +713,11 @@ fn an_msaa_role_and_states_are_read_by_nvdas_tables() {
             "field(o, State)",
             Ok::<_, CallError>(Value::I4(0x4 | 0x10 | 0x10_0000)),
         )
-        .then("field(o, Role)", Ok::<_, CallError>(Value::I4(44)))
         .then(
             "field(o, State)",
             Ok::<_, CallError>(Value::I4(0x4 | 0x10 | 0x10_0000)),
-        );
+        )
+        .then("field(o, Role)", Ok::<_, CallError>(Value::I4(44)));
     assert_eq!(
         msaa(&mut script, &[PropertyId::Role, PropertyId::States]),
         [
@@ -748,16 +748,59 @@ fn a_half_checked_msaa_progress_bar_is_a_busy_indicator() {
             "field(o, State)",
             Ok::<_, CallError>(Value::I4(0x20 | 0x800)),
         )
-        .then("field(o, Role)", Ok::<_, CallError>(Value::I4(48)))
         .then(
             "field(o, State)",
             Ok::<_, CallError>(Value::I4(0x20 | 0x800)),
-        );
+        )
+        .then("field(o, Role)", Ok::<_, CallError>(Value::I4(48)));
     assert_eq!(
         msaa(&mut script, &[PropertyId::Role, PropertyId::States]),
         [
             Ok(Some(PropertyValue::Role(Role::BusyIndicator))),
             Ok(Some(states(&[State::Busy])))
+        ]
+    );
+}
+
+/// NVDA reads a failed `accRole` or `accState` as 0 beside the other
+/// (`IAccessibleHandler.calculateNvdaRole`, `calculateNvdaStates`), so each
+/// property fails only by its own read.
+#[test]
+fn a_failed_msaa_state_read_fails_only_the_states() {
+    let mut script = Scripted::new();
+    script
+        .then("field(o, Role)", Ok::<_, CallError>(Value::I4(44)))
+        .then(
+            "field(o, State)",
+            Err::<Value, _>(CallError::Failed(AppFailure::TimedOut)),
+        )
+        .then(
+            "field(o, State)",
+            Err::<Value, _>(CallError::Failed(AppFailure::TimedOut)),
+        );
+    assert_eq!(
+        msaa(&mut script, &[PropertyId::Role, PropertyId::States]),
+        [
+            Ok(Some(PropertyValue::Role(Role::CheckBox))),
+            Err(AppFailure::TimedOut)
+        ]
+    );
+    let mut script = Scripted::new();
+    script
+        .then(
+            "field(o, Role)",
+            Err::<Value, _>(CallError::Failed(AppFailure::TimedOut)),
+        )
+        .then("field(o, State)", Ok::<_, CallError>(Value::I4(0x10)))
+        .then(
+            "field(o, Role)",
+            Err::<Value, _>(CallError::Failed(AppFailure::TimedOut)),
+        );
+    assert_eq!(
+        msaa(&mut script, &[PropertyId::Role, PropertyId::States]),
+        [
+            Err(AppFailure::TimedOut),
+            Ok(Some(states(&[State::Checked])))
         ]
     );
 }

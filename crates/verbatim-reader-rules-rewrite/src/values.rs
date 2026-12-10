@@ -844,19 +844,41 @@ impl<P: Platform> Msaa<'_, P> {
         })
     }
 
-    fn role_and_states(&mut self) -> Call<(Role, StateSet)> {
+    /// The field a role or a state set is judged beside: NVDA reads a
+    /// failed `accRole` or `accState` as 0 there
+    /// (`IAccessibleHandler.calculateNvdaRole`, `calculateNvdaStates`), so
+    /// only a refusal or a defect fails the property being read.
+    fn beside(&mut self, field: Field) -> Call<Option<i32>> {
+        match self.number(field) {
+            Ok(number) => Ok(number),
+            Err(error @ (CallError::Refused | CallError::Defect)) => Err(error),
+            Err(error @ (CallError::Gone | CallError::Failed(_))) => {
+                error.log_taken("read as 0 beside another MSAA field");
+                Ok(None)
+            }
+        }
+    }
+
+    /// The role, failed only by its own `accRole` read.
+    fn role(&mut self) -> Call<Role> {
         let role = self
             .number(Field::Role)?
             .map_or(Role::Unknown, role_of_msaa);
-        let mut states = self
+        let states = self
+            .beside(Field::State)?
+            .map_or(StateSet::new(), states_of_msaa);
+        Ok(transform_role_states(role, states).0)
+    }
+
+    /// The states, failed only by their own `accState` read.
+    fn states(&mut self) -> Call<StateSet> {
+        let states = self
             .number(Field::State)?
             .map_or(StateSet::new(), states_of_msaa);
-        // `transformRoleStates`: a half-checked progress bar shows activity.
-        if role == Role::ProgressBar && states.contains(State::Mixed) {
-            states.remove(State::Mixed);
-            return Ok((Role::BusyIndicator, states));
-        }
-        Ok((role, states))
+        let role = self
+            .beside(Field::Role)?
+            .map_or(Role::Unknown, role_of_msaa);
+        Ok(transform_role_states(role, states).1)
     }
 
     fn read(&mut self, id: PropertyId) -> Call<Option<PropertyValue>> {
@@ -869,8 +891,8 @@ impl<P: Platform> Msaa<'_, P> {
             MsaaRead::Value => self.text(Field::Value)?,
             MsaaRead::Description => self.text(Field::Description)?,
             MsaaRead::KeyboardShortcut => self.text(Field::Shortcut)?,
-            MsaaRead::Role => Some(PropertyValue::Role(self.role_and_states()?.0)),
-            MsaaRead::State => Some(PropertyValue::States(self.role_and_states()?.1)),
+            MsaaRead::Role => Some(PropertyValue::Role(self.role()?)),
+            MsaaRead::State => Some(PropertyValue::States(self.states()?)),
             MsaaRead::Location => match self.platform.field(self.object, Field::Location)? {
                 Value::I4s(sides) => {
                     let sides: Vec<f64> = sides.into_iter().map(f64::from).collect();
@@ -1018,6 +1040,15 @@ fn role_of_type(control_type: i32) -> Role {
 }
 
 /// NVDA's `IAccessibleRolesToNVDARoles`, from role 1 up.
+/// `transformRoleStates`: a half-checked progress bar shows activity.
+fn transform_role_states(role: Role, mut states: StateSet) -> (Role, StateSet) {
+    if role == Role::ProgressBar && states.contains(State::Mixed) {
+        states.remove(State::Mixed);
+        return (Role::BusyIndicator, states);
+    }
+    (role, states)
+}
+
 fn role_of_msaa(role: i32) -> Role {
     const ROLES: [Role; 64] = [
         Role::TitleBar,
