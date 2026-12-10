@@ -58,6 +58,16 @@ Verbatim commits the ghost as NVDA does ([ADR 0003](../../books/dev/src/referenc
 - A move to the plain window's parent or siblings meets the edge, "No containing object", "No next" or "No previous", where NVDA reaches the desktop and the neighbouring top-level windows, which Core does not read. **Approved** (Dickson, 2026-11-19).
 - The task switcher's end over a ghost plays the sound, where NVDA is silent, and the application's answering again then says its window, where NVDA says nothing (Capture 3, case 4). **Pending**: built with no recorded decision.
 
+### The fake focus and the caret redirect
+
+NVDA, 50 ms after a menu, popup or task switcher end that no valid focus followed, reads the object with the focus and says it when it has changed (`IAccessibleHandler/__init__.py` 976 to 1006). It sends an MSAA caret's location change or show to its last queued focus as a caret event, and drops it when that focus is a UI Automation Word document or an IAccessible2 object (634 to 667).
+
+Verbatim does the same, with these differences:
+
+- With no focus committed whose node is found, as before the first focus or after its program's reader ended, no fake focus is read: after a menu end, NVDA says the new focus and Verbatim says nothing. **Pending** (Claude, 2026-12-10).
+- An MSAA caret event with no last queued focus is refused. At start NVDA has none either. After D2 has emptied Verbatim's record at a foreground of an unrelated window, NVDA still sends the event to its last queued focus, and Verbatim refuses it, so what that caret event would update, such as the review cursor or a selection, is not updated. Nothing is spoken either way. **Pending** (Claude, 2026-12-10).
+- An IAccessible2 object, such as a browser's document, takes MSAA caret events until Verbatim reads IAccessible2, where NVDA drops them. NVDA's pending test then finds no caret event, and Verbatim's does, so the caret key's read after it starts at once. What the key says is the same. **Pending** (Claude, 2026-12-10).
+
 ### The secure desktop
 
 NVDA, at a switch away from the user's desktop, cancels speech and says "Secure Desktop" at priority `NOW` (`winAPI/secureDesktop.py` 35 to 70); at a switch back it reads the focus 200 ms later, once for each switch (`IAccessibleHandler/__init__.py` 796, 809 to 812).
