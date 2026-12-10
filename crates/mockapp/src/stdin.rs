@@ -434,6 +434,11 @@ pub(crate) enum Command {
     /// thread (`SetFocus`), so it is its thread's focus window, as a
     /// window whose application has activated it is.
     WindowFocus,
+    /// `minimize`: the host window minimizes itself without activating
+    /// another (`SW_SHOWMINNOACTIVE`), as an application behind the one in
+    /// front is minimized, so that bringing it forward again is its own
+    /// restore, which its thread handles before any client's read of it.
+    Minimize,
     /// `hold`: the next provider call, whichever client makes it, prints
     /// `held <method>` on stdout as it begins and then waits until
     /// `release`, so a test knows a call is in progress and decides when it
@@ -728,6 +733,7 @@ pub(crate) fn parse_command(line: &str) -> Option<Command> {
         "close-thread-window" => rest.trim().parse().ok().map(Command::CloseThreadWindow),
         "child-client-identity" => Some(Command::ChildClientIdentity),
         "window-focus" => Some(Command::WindowFocus),
+        "minimize" => Some(Command::Minimize),
         "fail-window-element" => Some(Command::FailWindowElement),
         "focus-child" => {
             let (container, child) = rest.split_once(' ')?;
@@ -1070,6 +1076,11 @@ mod tests {
         assert!(parse_command("flood 5 -1").is_none());
         assert!(parse_command("flood 5 10 focus").is_none());
         assert!(parse_command("flood 5 10 name extra").is_none());
+    }
+
+    #[test]
+    fn parses_minimize() {
+        assert!(matches!(parse_command("minimize"), Some(Command::Minimize)));
     }
 
     #[test]

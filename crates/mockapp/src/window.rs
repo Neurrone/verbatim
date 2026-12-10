@@ -27,10 +27,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA,
-    GetClassNameW, GetMessageW, GetWindowLongPtrW, HMENU, MSG, OBJID_CLIENT, PostMessageW,
-    PostQuitMessage, RegisterClassExW, SW_SHOW, SetWindowLongPtrW, SetWindowTextW, ShowWindow,
-    TranslateMessage, WINDOW_EX_STYLE, WM_ACTIVATE, WM_APP, WM_DESTROY, WM_GETOBJECT, WM_KEYDOWN,
-    WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_SYSMENU,
+    GetClassNameW, GetMessageW, GetWindowLongPtrW, HMENU, IsIconic, MSG, OBJID_CLIENT,
+    PostMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW, SW_SHOWMINNOACTIVE,
+    SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WM_ACTIVATE,
+    WM_APP, WM_DESTROY, WM_GETOBJECT, WM_KEYDOWN, WNDCLASSEXW, WS_CAPTION, WS_CHILD,
+    WS_OVERLAPPEDWINDOW, WS_POPUP, WS_SYSMENU,
 };
 use windows::core::{PCWSTR, w};
 use windows_core::Interface;
@@ -671,6 +672,10 @@ fn apply(hwnd: HWND, context: &'static WindowContext, command: Command) -> bool 
         }
         return true;
     }
+    if let Command::Minimize = command {
+        acknowledge(minimize(hwnd));
+        return true;
+    }
     if let Command::ThreadWindow = command {
         match thread_window() {
             Ok(window) => acknowledge(&format!("thread-window {window}")),
@@ -746,6 +751,7 @@ fn apply(hwnd: HWND, context: &'static WindowContext, command: Command) -> bool 
         | Command::CloseThreadWindow(_)
         | Command::ChildClientIdentity
         | Command::WindowFocus
+        | Command::Minimize
         | Command::Hold
         | Command::HoldMessage(_)
         | Command::Release
@@ -762,6 +768,20 @@ fn apply(hwnd: HWND, context: &'static WindowContext, command: Command) -> bool 
         Err(reason) => acknowledge(&format!("rejected: {reason}")),
     }
     true
+}
+
+/// Minimizes `hwnd`, this thread's own window, without activating another
+/// (`minimize`), and answers its acknowledgement.
+fn minimize(hwnd: HWND) -> &'static str {
+    // SAFETY: `hwnd` is this thread's own live window; the answer, the
+    // window's earlier visibility, is not needed.
+    let _ = unsafe { ShowWindow(hwnd, SW_SHOWMINNOACTIVE) };
+    // SAFETY: reads `hwnd`'s state; always sound.
+    if unsafe { IsIconic(hwnd) }.as_bool() {
+        "applied"
+    } else {
+        "rejected: the window was not minimized"
+    }
 }
 
 /// Applies `command`, one that acts on a scripted tree, to the window's
@@ -835,6 +855,7 @@ fn apply_to_tree(hwnd: HWND, context: &WindowContext, command: Command) -> Resul
         | Command::CloseThreadWindow(_)
         | Command::ChildClientIdentity
         | Command::WindowFocus
+        | Command::Minimize
         | Command::Hold
         | Command::HoldMessage(_)
         | Command::Release

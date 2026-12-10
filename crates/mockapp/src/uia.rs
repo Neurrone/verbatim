@@ -308,7 +308,8 @@ pub(crate) fn apply_command(tree: &SharedTree, hwnd: HWND, command: Command) -> 
         | Command::DestroyChildWindow
         | Command::ThreadWindow
         | Command::CloseThreadWindow(_)
-        | Command::WindowFocus => {
+        | Command::WindowFocus
+        | Command::Minimize => {
             return Err("applied by the window".into());
         }
         Command::TakeRuntimeId(id, from) => tree

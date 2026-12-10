@@ -8,10 +8,19 @@
 //! to the text box says what the same switch says without a stall.
 //!
 //! The mockapp window is read once first, so the outpost's verdict that
-//! it is a UIA window is kept and the entry into it makes no probe. The
-//! scenario waits on mockapp's own evidence: the
-//! named events mockapp sets as it prints `applied` for the `hold` and
-//! `held` as the outpost's call begins (`--line-events`).
+//! it is a UIA window is kept and the entry into it makes no probe. It is
+//! minimized before it is held, so the entry is its own restore, as its
+//! taskbar button brings a minimized window forward: the one message its
+//! thread handles before the outpost's call. A restored window behind
+//! another is brought forward by `SetForegroundWindow` only while the
+//! agent may set the foreground, which depends on whose input came last
+//! (`books/dev/src/how-to/troubleshooting.md`, "Windows' foreground lock
+//! keeps launched applications behind"); otherwise the refused call
+//! raises the window's foreground event, the outpost's read of it is
+//! held, and the window never handles the restore that would bring it
+//! forward. The scenario waits on mockapp's own evidence: the named
+//! events mockapp sets as it prints `applied` for the `minimize` and the
+//! `hold` and `held` as the outpost's call begins (`--line-events`).
 
 use std::io;
 
@@ -107,8 +116,20 @@ pub(crate) fn body(scenario: &mut Scenario, _state: &mut ScenarioState) {
         .expect("brings the text box forward");
     super::text_box::expect_announced(scenario, NAME, BOX_NAME, LINE);
 
-    // mockapp holds the next call into it, once it has taken the command.
+    // Minimized behind the text box, which stays in front, so nothing is
+    // said; its thread handles the minimize itself before it says so.
     let applied = format!("{events}applied");
+    scenario
+        .create_event(&applied)
+        .expect("creates the event for minimize's acknowledgement");
+    scenario
+        .write_stdin(held, "minimize")
+        .expect("writes minimize");
+    scenario
+        .wait_for_event(&applied, held, WINDOW_TIMEOUT)
+        .expect("mockapp minimizes its window");
+
+    // mockapp holds the next call into it, once it has taken the command.
     scenario
         .create_event(&applied)
         .expect("creates the event for hold's acknowledgement");
@@ -117,8 +138,8 @@ pub(crate) fn body(scenario: &mut Scenario, _state: &mut ScenarioState) {
         .wait_for_event(&applied, held, WINDOW_TIMEOUT)
         .expect("mockapp takes hold");
 
-    // Entered while held: nothing is said, so the next utterance is the
-    // return's.
+    // Entered while held, by its restore: nothing is said, so the next
+    // utterance is the return's.
     let held_call = format!("{events}held");
     scenario
         .create_event(&held_call)

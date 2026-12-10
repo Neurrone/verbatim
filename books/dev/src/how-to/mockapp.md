@@ -309,6 +309,10 @@ parses them.
 - `window-focus` gives the host window the keyboard focus within its
   thread (`SetFocus`), so it is its thread's focus window, and is
   rejected if the window did not take it.
+- `minimize` minimizes the host window without activating another
+  (`SW_SHOWMINNOACTIVE`), and is rejected if it is not minimized after,
+  so that bringing it forward again is its own restore, which its thread
+  handles before any client reads it.
 - `edit-focus` (MSAA only) gives the window's edit control the keyboard
   focus (`SetFocus`), whose focus event the system raises, as UI
   Automation's `SetFocus` focuses a field that is no tab stop.

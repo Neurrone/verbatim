@@ -89,6 +89,15 @@ on the development machine (`SPI_GETFOREGROUNDLOCKTIMEOUT` reads
   agent, because synchronous `ShowWindow` calls blocked on a hung terminal
   window and failed its scenario in four of six runs; `SetForeground` then
   waits for the window to be in front.
+- A window a scenario brings forward while it answers nothing, as
+  `return_from_a_held_application`'s held mockapp window, is minimized
+  before it stops answering, so it comes forward by its own restore.
+  Restored behind another window, it could come forward only by the
+  right: refused, `SetForegroundWindow` still raises the window's
+  foreground event, the reader's read of it is the call held, and the
+  window never handles the restore, which failed that scenario in four
+  runs of five once it ran after Verbatim's menu, whose injected Control
+  tap (`crates/verbatim-gui/src/foreground.rs`) takes the right.
 - Every `SetForeground` logs a "bring forward steps" line at info, with
   the window's title and when each step finished, so a slow switch can be
   explained. A switch takes about 150 to 300 ms and has taken 1.4 s, so a
