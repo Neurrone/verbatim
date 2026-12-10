@@ -175,7 +175,12 @@ Public API:
 - `WavRecorder` — an `AudioTap` that writes what played to a WAV file in
   step with real time. `create(path)` creates the file and, beside it,
   `<path>.start`, holding the recorder's creation time as Unix time in
-  milliseconds, and starts the recording's clock.
+  milliseconds, and starts the recording's clock: the old app's.
+  `stamped(path, clock)`, a run recording's at its `video` level, creates
+  the file as the device first opens, reading `clock` and starting its
+  own clock together then, and holds that reading, microseconds on the
+  run's clock, in a `vbst` chunk between `fmt ` and `data`, a 60-byte
+  header, with nothing beside the file.
 
 Implementation notes, sounds. A source mixes sounds over its own audio as
 voices. A voice waits until the source's audio has been mixed up to its
@@ -390,13 +395,16 @@ plays nothing, so the recorder fills the gaps with silence from the
 clock: a block that has just finished playing is placed so that it ends
 at the moment it was received, with 20 ms of slack so ordinary
 scheduling jitter does not insert clicks of silence. The file therefore
-runs in step with real time from the moment it was created, and the
-`.start` file lets another program's screen capture be lined up with it.
+runs in step with real time from the moment its clock started, and the
+`.start` file or the `vbst` start lets a screen capture be lined up with
+it.
 The header is rewritten after every write, so the file stays valid when
 Verbatim is ended without warning, as the end-to-end harness ends it. If
 the device reopens in a different format, or a write fails, the recorder
 logs a warning and stops recording; playback is unaffected. `verbatim-app`
-creates one when `VERBATIM_RECORD_AUDIO` names a file.
+creates one when `VERBATIM_RECORD_AUDIO` names a file, and the rewrite's
+Core a stamped one when its run records at `video`
+(`docs/design/recording.md`, section 7.5).
 
 The converter (`convert.rs`): each source has a converter from its
 `PcmFormat` to the device format, rebuilt when either changes. Samples

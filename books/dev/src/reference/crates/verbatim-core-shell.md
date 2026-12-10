@@ -43,8 +43,11 @@ executable's start, which changes the environment before any thread runs.
   are made in the user's language (`speech::SpeechStart`: the speech section, read only, and the
   configured theme, its sounds loaded, or the built-in one when it cannot
   load); parses what the end-to-end harness sets (`harness`: the ready
-  event, the test audio, which a value other than `null` refuses, ending
-  the start with `StartFailed`'s code, and the audio recording); makes both
+  event and the test audio, which a value other than `null` refuses, ending
+  the start with `StartFailed`'s code); parses its recording arguments and
+  starts its recorder (`docs/design/recording.md`, section 3.10), and at
+  the `video` level names its sound file, `speech-core-<pid>-<generation>.wav`,
+  which speech's tap writes with its start on the run's clock; makes both
   ends of the GUI's channel (`verbatim_gui::menu`), the handle going to
   Core's thread in its `Start`; spawns Core's thread; waits once for
   Core's inbox, which the shell publishes as it starts

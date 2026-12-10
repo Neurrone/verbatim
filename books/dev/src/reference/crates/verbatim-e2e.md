@@ -655,8 +655,8 @@ an outpost log named for one of them (`Scenario::collect_run_artifacts`).
 
 `registry::run_named` is what every scenario's test calls; its `run`
 does, in order: launch; assert the startup speech and the desktop; run
-setup and the body, which ends with `expect_nothing_more`; save Core's
-focus (`collect_focus`, `focus.txt`, from the control plane's `DumpFocus`)
+setup and the body, which ends with `expect_nothing_more`; save the old
+app's focus (`collect_focus`, `focus.txt`, from the control plane's `DumpFocus`)
 and the flight recorder (`collect_flight_recorder`) while Verbatim is up,
 unless the body made it exit (`send_keys_exiting`), when neither is left
 to dump;
@@ -704,9 +704,20 @@ the run.
 
 ## Recording
 
-`recording` records a video of each scenario with Verbatim's speech
-(decision D16), unless `RECORD_ENV` (`VERBATIM_E2E_RECORD`) is `0` or
-`false`; `FFMPEG_ENV` names ffmpeg and `QUALITY_ENV` selects the demo
+`run_recording` records a run on the rewrite through Verbatim's own
+recording (`docs/design/recording.md`, section 7.5): `level` reads
+`RECORD_ENV` (`VERBATIM_E2E_RECORD`: unset or `video`, `detailed`, `off`;
+any other value fails), and a `RunFolder` gives the launch's `--record`
+and `--record-folder`, empties the folder first, waits for its
+`recorder.jsonl` within `FINISH_TIMEOUT` (255 s), and at the end copies
+the folder into the artifacts and checks the account, the sealed
+recording and the joined video. `Scenario` waits for it before it judges
+the launch's job, ends a recorded guardian alone before its job, gives a
+second start its own folder, and expects the level's announcement after
+the start sound (`registry::startup_speech`).
+
+`recording` records a video of a run on the old app with its speech
+(decision D16), unless the level is `off`; `FFMPEG_ENV` names ffmpeg and `QUALITY_ENV` selects the demo
 quality. The tooling guide's "Hearing and recording a run" describes the
 capture, its stop, the mux and the check. In code: `start` launches the
 agent's desktop capture through the agent (the command
@@ -721,9 +732,9 @@ stopped the same way, by `Scenario`'s `Drop`. `finish` takes the
 wall-clock time the scenario's body ended, which `registry::run` records,
 stops the capture, muxes it with the audio, copies the result back with
 ffmpeg's logs, and checks it (`verify`). `audio_path` and `audio_env` name
-the WAV file Verbatim records its audio into (`VERBATIM_RECORD_AUDIO`) on
-every run, recording or not, so recording changes nothing about
-Verbatim's run.
+the WAV file the old app records its audio into (`VERBATIM_RECORD_AUDIO`)
+on every run on it, recording or not, so recording changes nothing about
+its run.
 
 ## Scenario files
 

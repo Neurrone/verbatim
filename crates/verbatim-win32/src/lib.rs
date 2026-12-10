@@ -18,7 +18,6 @@
 //! - [`duplication`]: Desktop Duplication of the screen, for a video.
 //! - [`machine`]: the Windows a recording is made on.
 //! - [`segment`]: a recording's memory-mapped segment files.
-//! - [`timer`]: a high-resolution waitable timer.
 //! - [`token`]: a recording's token of a finalizer.
 //! - [`threads`]: proofs of what a thread is: that work that may block is
 //!   allowed on it, or that it is in COM's multithreaded apartment.
@@ -56,7 +55,6 @@ pub mod provider;
 pub mod segment;
 pub mod system_windows;
 pub mod threads;
-pub mod timer;
 pub mod token;
 pub mod window;
 pub mod window_facts;

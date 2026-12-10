@@ -269,8 +269,11 @@ impl RunFolder {
             ));
         }
         if let (Some(header), Some(body_end)) = (header, body_end) {
-            let body_end = shared_clock(body_end, header.frequency.get(), header.offset);
-            let frame = 1_000_000 / u64::from(rate.max(1));
+            let body_end = shared_clock(body_end, header.frequency, header.offset)
+                .ok_or_else(|| format!("the body's end, {body_end}, is no counter reading"))?;
+            let frame = 1_000_000
+                / std::num::NonZeroU64::new(u64::from(rate))
+                    .ok_or("video.jsonl gives a rate of 0")?;
             #[expect(
                 clippy::cast_possible_truncation,
                 clippy::cast_sign_loss,
@@ -288,11 +291,12 @@ impl RunFolder {
     }
 }
 
-/// A performance counter reading on the run's clock, in microseconds.
-fn shared_clock(counter: i64, frequency: u64, offset: u64) -> u64 {
-    let count = u128::try_from(counter).unwrap_or(0);
-    let us = count.saturating_mul(1_000_000) / u128::from(frequency.max(1));
-    offset.saturating_add(u64::try_from(us).unwrap_or(u64::MAX))
+/// A performance counter reading on the run's clock, in microseconds; none
+/// for a negative reading, which no counter gives.
+fn shared_clock(counter: i64, frequency: std::num::NonZeroU64, offset: u64) -> Option<u64> {
+    let count = u128::try_from(counter).ok()?;
+    let us = count.saturating_mul(1_000_000) / u128::from(frequency.get());
+    Some(offset.saturating_add(u64::try_from(us).ok()?))
 }
 
 /// What the recording process's account says went wrong: a log left
@@ -371,6 +375,8 @@ mod tests {
 
     #[test]
     fn a_counter_reading_is_placed_on_the_run_clock() {
-        assert_eq!(shared_clock(30, 10, 1_000), 3_001_000);
+        let ten = std::num::NonZeroU64::new(10).unwrap();
+        assert_eq!(shared_clock(30, ten, 1_000), Some(3_001_000));
+        assert_eq!(shared_clock(-1, ten, 1_000), None);
     }
 }

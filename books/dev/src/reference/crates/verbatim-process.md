@@ -82,6 +82,24 @@ Public API:
   inheritable, so no process the child creates, or a library inside it
   creates, can hold Core's pipes open after the child exits. The outpost,
   the focus listener and the synthesizer host use it.
+- `recording` — a run recording's arguments and its writers' start
+  (`docs/design/recording.md`, sections 3.10 and 8.2). `args`: the
+  guardian's `--record <detailed|video>` and absolute `--record-folder`
+  (`Record`), the folder's check (`check_folder`, which refuses a folder
+  that is not empty), Core's `--recording`, `--recording-folder` and
+  `--recording-generation` (`CoreRecording`, with what was recorded,
+  `Recorded`: `detailed`, `video`, `video-failed` or `recorder-failed`)
+  and a reader's, with its peer generation (`ChildRecording`).
+  `segments`: `Segments`, the recorder's sink over a process's log
+  segments, with the segment thread `verbatim-segments` that makes the
+  next segment at half use and retires a full one. `start`: a process's
+  recorder made and installed, its first segment created new, its header
+  and `process` line written, or a warning and no recording. `link`: the
+  guardian's end of the recording process, its three inherited handles
+  (the guardian's process, `ready`, `video_running`) and that process's
+  command line, `RecorderCommand`.
+- `KillOnClose` — a job that ends every process in it once its handle
+  closes, for the recording process's ffmpeg.
 - `clock` — the clock every
   process of a run stamps the times it compares across processes with:
   `now_us()`, the performance counter in microseconds plus one offset to
@@ -395,7 +413,10 @@ Public API:
   when any process is ignored, and `OutpostLine`, the pipes and
   `--classic-uia` when remote operations are off; each executable has one
   role and an outpost starts with no program, so neither line names a
-  role, a program or a generation, and each refuses any other argument.
+  role, a program or a generation, and each refuses any other argument
+  but a run recording's (`recording::args::ChildRecording`). `quote`
+  quotes one argument by Windows' rules, a closing backslash doubled,
+  for every command line the rewrite writes.
 - `held_slot` — `HeldSlot`, the one rule for when a child's writer
   writes the latest list of what Core holds (an outpost's held nodes,
   the listener's held view): a list left replaces one not yet written and
@@ -427,10 +448,9 @@ Public API:
   writer, the one thread that writes standard error, so no thread blocks
   on a write. A line on the defect or remote-fallback target (`Judged`)
   is always kept; past `CAP` (64 MiB) written or `BOUND` (64 MiB) queued,
-  an ordinary line is dropped and counted. The writer serves a segment
-  request (`ToWriter::Segment`, the recording's, which has no value until
-  the recording's writers are built) first and between writes of at most
-  `BATCH` (64 KiB). `finish()`, called on a deliberate end alone, waits
+  an ordinary line is dropped and counted. The writer writes at most
+  `BATCH` (64 KiB) at a time. `finish(quit)`, called on a deliberate end
+  alone, with the recorder's `Quit` token, waits
   for what is queued to be written and for the end's line, `the log ends
   dropped=N`; a panic or crash ends with what was written. `on_error(hook)`
   runs `hook` for each error logged (Core plays its error sound from it).
@@ -486,9 +506,10 @@ holds unsafe code.
   its processes listed (`JobList`), whether a process is in it (`InJob`),
   its end, and Core started inside it, placed there at its creation,
   inheriting only its
-  link's handles; and `ProcessHandle`, opened with the rights an
-  `Access` names, its creation time, image, exit (`ExitRead`), end, wait
-  and whether a debugger is attached.
+  link's handles; `start_outside_jobs`, which starts the recording
+  process in no job of the guardian's; and `ProcessHandle`, opened with
+  the rights an `Access` names, its creation time, image, exit
+  (`ExitRead`), end, wait and whether a debugger is attached.
 - `pipe`: the instance pipe, `Verbatim-<session id>-<user SID>`, one per
   user and session (`instance_name`): the guardian's server end
   (`InstancePipe`, its overlapped listen, read and answer each a

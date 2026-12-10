@@ -2,21 +2,23 @@
 //! duplicates the screen, takes the first frame with a present time as
 //! the video start, feeds ffmpeg one frame a slot on the shared clock,
 //! writes `video.jsonl`, sets `video_running` while the video runs, and
-//! resets it first whenever the video stops.
+//! resets it first whenever the video stops. Its slots wait on an
+//! [`Alarm`], a high-resolution timer, which a stop wakes at once.
 
 use std::fs::{File, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
 use verbatim_process::KillOnClose;
+use verbatim_process::alarm::Alarm;
 use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_process::guardian::page::Signal;
 use verbatim_recording::video::{VideoEnd, VideoLine, line_text};
 use verbatim_win32::duplication::Duplication;
-use verbatim_win32::timer::HighResolution;
 
 /// Frames a second.
 const RATE: u32 = 15;
@@ -41,6 +43,8 @@ pub struct Capture {
     /// The start's one report.
     pub started: Receiver<Started>,
     stop: Sender<()>,
+    /// The frame thread's alarm, woken with the stop.
+    alarm: Option<Arc<Alarm>>,
     ended: Receiver<VideoEnd>,
 }
 
@@ -49,6 +53,9 @@ impl Capture {
     /// and a margin: how it ended, as `video.jsonl` holds it.
     pub fn stop(self) -> Result<VideoEnd, String> {
         let _ = self.stop.send(());
+        if let Some(alarm) = &self.alarm {
+            alarm.wake();
+        }
         match self
             .ended
             .recv_timeout(FFMPEG_CLOSE + FFMPEG_KILLED + Duration::from_secs(5))
@@ -70,10 +77,25 @@ pub fn start(folder: &Path, video_running: Signal) -> Capture {
     let (stop, stop_rx) = mpsc::channel();
     let (ended, ended_rx) = mpsc::channel();
     let folder = folder.to_owned();
+    let alarm = match Alarm::new() {
+        Ok(alarm) => Arc::new(alarm),
+        Err(error) => {
+            let why = format!("the slot timer could not be made: {error}");
+            let _ = started.send(Started::Failed(why.clone()));
+            let _ = ended.send(VideoEnd::NotStarted(why));
+            return Capture {
+                started: started_rx,
+                stop,
+                alarm: None,
+                ended: ended_rx,
+            };
+        }
+    };
+    let slots = Arc::clone(&alarm);
     let spawned = std::thread::Builder::new()
         .name("verbatim-frames".to_owned())
         .spawn(move || {
-            let end = frames(&folder, &video_running, &started, &stop_rx);
+            let end = frames(&folder, &video_running, &started, (&stop_rx, &slots));
             let _ = ended.send(end);
         });
     if let Err(error) = spawned {
@@ -82,6 +104,7 @@ pub fn start(folder: &Path, video_running: Signal) -> Capture {
     Capture {
         started: started_rx,
         stop,
+        alarm: Some(alarm),
         ended: ended_rx,
     }
 }
@@ -114,7 +137,7 @@ fn frames(
     folder: &Path,
     running: &Signal,
     started: &Sender<Started>,
-    stop: &Receiver<()>,
+    stop: (&Receiver<()>, &Alarm),
 ) -> VideoEnd {
     let lines = OpenOptions::new()
         .create_new(true)
@@ -152,15 +175,13 @@ fn capture(
     folder: &Path,
     running: &Signal,
     started: &Sender<Started>,
-    stop: &Receiver<()>,
+    (stop, alarm): (&Receiver<()>, &Alarm),
     lines: &mut Lines,
 ) -> Result<(VideoEnd, u64), (VideoEnd, u64)> {
     let not_started = |why: String| (VideoEnd::NotStarted(why), 0);
     let mut duplication = Duplication::new().map_err(|error| not_started(error.to_string()))?;
     let (width, height) = duplication.size;
     let mut frame = vec![0_u8; width.saturating_mul(height).saturating_mul(4)];
-    let timer =
-        HighResolution::new().map_err(|error| not_started(format!("the slot timer: {error}")))?;
     let interval = 1_000_000 / u64::from(RATE);
     // The first frame with a present time is the video start.
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -171,20 +192,22 @@ fn capture(
         match duplication.take_newest(&mut frame) {
             Ok(Some(present)) => break present,
             Ok(None) if Instant::now() < deadline => {
-                timer
-                    .wait(Duration::from_micros(interval))
-                    .map_err(|error| not_started(format!("the slot timer: {error}")))?;
+                alarm.set(Instant::now() + Duration::from_micros(interval));
+                alarm.wait();
             }
             Ok(None) => return Err(not_started("no frame was presented within 30 s".to_owned())),
             Err(error) => return Err(not_started(error.to_string())),
         }
     };
-    let at = shared_clock(present);
+    let at = shared_clock(present)
+        .ok_or_else(|| not_started(format!("a present time of {present} reads before the counter's start")))?;
+    let size = match (u32::try_from(width), u32::try_from(height)) {
+        (Ok(width), Ok(height)) => (width, height),
+        (Err(_), _) | (_, Err(_)) => {
+            return Err(not_started(format!("a screen of {width} by {height} is too large")));
+        }
+    };
     let mut encoder = encoder(folder, (width, height)).map_err(not_started)?;
-    let size = (
-        u32::try_from(width).unwrap_or(u32::MAX),
-        u32::try_from(height).unwrap_or(u32::MAX),
-    );
     if let Err(error) = write_frame(&mut encoder, &frame) {
         return Err(not_started(error));
     }
@@ -278,12 +301,12 @@ fn write_frame(encoder: &mut Encoder, frame: &[u8]) -> Result<(), String> {
 }
 
 /// A present time on the performance counter, in microseconds on the
-/// shared clock.
-fn shared_clock(present: i64) -> u64 {
-    let count = u128::try_from(present).unwrap_or(0);
+/// shared clock; none for a negative reading, which no counter gives.
+fn shared_clock(present: i64) -> Option<u64> {
+    let count = u128::try_from(present).ok()?;
     let frequency = u128::from(verbatim_process::clock::frequency().get());
-    let us = u64::try_from(count.saturating_mul(1_000_000) / frequency).unwrap_or(u64::MAX);
-    verbatim_process::clock::offset().saturating_add(us)
+    let us = u64::try_from(count.saturating_mul(1_000_000) / frequency).ok()?;
+    Some(verbatim_process::clock::offset().saturating_add(us))
 }
 
 /// Starts ffmpeg encoding raw frames of `size` at 15 a second into

@@ -42,6 +42,18 @@ It holds no unsafe code but for the clock's hand-on at the start of
   answer and that exit together; past it the holder is ended. A
   holder that cannot be ended gets the message box NVDA shows, in the
   built-in English.
+- `recording`: a recorded run's guardian side (`docs/design/recording.md`,
+  sections 3.10 and 7.3). `main` takes `--record` and `--record-folder`
+  before anything else and checks the folder before the launch; once the
+  launch holds the instance, `recording::start` takes the folder with the
+  guardian's own log, `guardian-1.jsonl`, created new, and starts
+  `verbatim-recorder.exe` with its handles. `run` waits for its `ready`
+  in `Phase::AwaitingRecorder` before the first Core, at most 35 s or 5 s
+  after the recording process's end; hands each Core generation its
+  `CoreRecording`, `video-failed` when `video_running` is not set and
+  `recorder-failed` when the recording process never got ready; and
+  writes a `generation` line at each Core's start and end and an `exit`
+  line for each process it sees end.
 - `logic`: the pure rules, tested with a scripted job. `judge_exit`
   turns an exit (`CoreExit`) and what was asked (`Asked`) into `Then`,
   restart or exit, counting abnormal exits in the `Breaker` (120-second

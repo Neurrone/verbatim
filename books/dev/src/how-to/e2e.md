@@ -35,13 +35,15 @@ Every run, silent or audible, selects eSpeak NG, so silent and audible
 runs differ only in the device: the same synthesizer produces the same
 speech, played into silence or through the real device.
 
-A second variable, `VERBATIM_RECORD_AUDIO=<path to a WAV file>`, has
-Verbatim record everything its mixer plays, as heard, into that file, with
-silence where nothing played so the file runs in step with the clock, and
-its start time (Unix milliseconds) in `<path>.start` beside it. It works
-with either device, so a silent run records its speech too. The end-to-end
-harness sets it for every recorded scenario; see "Hearing and recording a
-run" below, and `WavRecorder` in [the verbatim-audio guide](../reference/crates/verbatim-audio.md).
+A run on the old app also gets `VERBATIM_RECORD_AUDIO=<path to a WAV
+file>`, which has it record everything its mixer plays, as heard, into
+that file, with silence where nothing played so the file runs in step with
+the clock, and its start time (Unix milliseconds) in `<path>.start` beside
+it. A run on the rewrite records its speech through its own recording's
+`video` level instead, into a sound file in the recording's folder. Either
+works with either device, so a silent run records its speech too; see
+"Hearing and recording a run" below, and `WavRecorder` in [the
+verbatim-audio guide](../reference/crates/verbatim-audio.md).
 
 ## Running the suite on this machine
 
@@ -201,16 +203,18 @@ The harness reads these; set them in the terminal that runs `cargo test`.
   it changed for the next.
 - `VERBATIM_E2E_AUDIBLE=1`: an audible run, through the real audio
   device ("Hearing and recording a run" below).
-- `VERBATIM_E2E_RECORD=0` (or `false`): no video recording, which is
-  otherwise on.
-- `VERBATIM_E2E_RECORD_QUALITY=demo`: the smoother, sharper video
-  `cargo xtask demo` makes for the `videos` folder, and sets this for: 30
-  frames a second captured losslessly, then encoded with a slow preset
-  once the scenario is over, so the encoding never competes with Verbatim
-  for the processor. Any other value, or none, gives the ordinary
-  recording.
-- `VERBATIM_E2E_FFMPEG`: the ffmpeg executable on the agent's machine, by
-  default `ffmpeg` found on that machine's `PATH`.
+- `VERBATIM_E2E_RECORD`: the run's recording level. Unset or `video`
+  records the run with its screen and speech; `detailed` records a run on
+  the rewrite without the video, and is the same as `video` for a run on
+  the old app; `off` records nothing, which only the measure set uses. Any
+  other value fails the run.
+- `VERBATIM_E2E_RECORD_QUALITY=demo`: for a run on the old app, the
+  harness's capture at 30 frames a second, losslessly, encoded with a slow
+  preset once the scenario is over. A run on the rewrite has one encoding.
+- `VERBATIM_E2E_FFMPEG`: the ffmpeg executable on the agent's machine
+  that the harness runs, by default `ffmpeg` found on that machine's
+  `PATH`. Verbatim's recording process always runs the `ffmpeg` on its
+  own `PATH`.
 - `VERBATIM_E2E_RUST_LOG`: passed to the Verbatim a scenario launches as
   `RUST_LOG`, which its outposts and the focus listener inherit. Unset,
   Verbatim logs with
@@ -240,8 +244,8 @@ to:
 
 - `VERBATIM_TEST_AUDIO=null`: test-audio mode (above), unless the run is
   audible.
-- `VERBATIM_RECORD_AUDIO`: the WAV file Verbatim records everything it
-  plays into, set on every run.
+- `VERBATIM_RECORD_AUDIO`: for a run on the old app, the WAV file it
+  records everything it plays into, set on every run.
 - `VERBATIM_READY_EVENT`: the name of an event the agent created, which
   Verbatim sets once it is ready for input; the harness waits on it.
 - `VERBATIM_IGNORE_PIDS`: the Windows Terminal processes, and the console
@@ -482,8 +486,9 @@ harness's portable Windows Terminal.
 
 `cargo xtask demo <scenario> [--name <name>]` records one scenario on this
 machine: it builds and starts an agent of its own, from `CARGO_TARGET_DIR`
-when that is set, runs the scenario with `--include-ignored` and
-`VERBATIM_E2E_RECORD_QUALITY=demo`, and copies the video to `videos/demos`
+when that is set, runs the scenario with `--include-ignored` at the
+`video` level, and copies the video, a run on the rewrite's
+`recording/video.mp4` or a run on the old app's `<scenario>.mp4`, to `videos/demos`
 for a demonstration or `videos/tests` for a test scenario
 (`videos/readme.md` describes every video). Like any local run, it takes
 over the desktop.
@@ -622,10 +627,12 @@ losing any of them fails the run:
   no input ring until its trace is built, `flight-recorder.txt` holds its
   answer saying so in its place.
 - `focus.txt`: against the old app, its focus, the focus's ancestors and
-  the navigator; against the rewrite's Core, the committed focus and its
-  line, the pending focus entries front first, the focus question asked,
-  and the ids each reader holds.
-- `verbatim-audio.wav`: everything Verbatim played.
+  the navigator. A run on the rewrite writes none: its recording holds
+  what Core decided.
+- `verbatim-audio.wav`: against the old app, everything it played.
+- `recording/`: against the rewrite, its recording's folder as the
+  recording process left it ("Hearing and recording a run" below), and
+  `recording-2/` for a second start's.
 - Any crash dump written during the run ("Crash dumps" in
   [Troubleshooting](troubleshooting.md)).
 - When recorded, the video `<scenario name>.mp4` and ffmpeg's logs.
@@ -909,12 +916,12 @@ second terminal:
 
 ```
 $env:VERBATIM_E2E_ENDPOINT = '127.0.0.1:44001'
-$env:VERBATIM_E2E_RECORD = '0'
+$env:VERBATIM_E2E_RECORD = 'off'
 cargo test -p verbatim-e2e --test e2e -- --ignored --exact measure_focus_text_box --test-threads=1
 ```
 
-`VERBATIM_E2E_RECORD = '0'` leaves out the video, which a measurement does
-not need and whose encoding adds load. Run the whole set silently with
+`VERBATIM_E2E_RECORD = 'off'` leaves out the recording, which a
+measurement does not need and whose encoding adds load. Run the whole set silently with
 `cargo test -p verbatim-e2e --test e2e -- --ignored measure_ --skip measure_speech_real --test-threads=1`,
 and `measure_speech_real` on its own in an audible run.
 
@@ -953,9 +960,12 @@ How a run sounds, and whether it is recorded, are independent:
 - Every scenario is recorded, in every mode (a local run on a
   development machine, the CI `e2e` job, and a remote run),
   whenever ffmpeg can be started on the agent's machine. Set
-  `VERBATIM_E2E_RECORD=0` to turn recording off. The video, with
-  Verbatim's own audio, lands in
-  `target/e2e-artifacts/<scenario name>/<scenario name>.mp4` on the
+  `VERBATIM_E2E_RECORD=off` to turn recording off. A run on the rewrite is
+  recorded by Verbatim itself, its folder in
+  `target/e2e-artifacts/<scenario name>/recording/`, the video with its
+  speech as `video.mp4` there; a run on the old app is filmed by the
+  harness, its video in
+  `target/e2e-artifacts/<scenario name>/<scenario name>.mp4`; on the
   machine running the tests, pass or fail.
 
 Listening live and recording work together, over Remote Desktop or on a
@@ -979,7 +989,30 @@ fixed by eSpeak NG's data — see that test's own module doc. Only
 `switch_to_onecore` depends on the machine: it needs some Microsoft
 OneCore voice installed, whichever one is the default.
 
-**How a scenario is recorded** (`crates/verbatim-e2e/src/recording.rs`).
+**How a run on the rewrite is recorded**
+(`crates/verbatim-e2e/src/run_recording.rs`). The launch names the level
+and an empty folder, `--record <level> --record-folder <run
+directory>\recording`, which the harness empties first; the guardian
+starts its recording process, which at the `video` level copies the
+screen into ffmpeg, and starts Core only once it is ready, so the harness
+waits up to 65 seconds for Verbatim's start. Core says the level after
+its start sound ("Recording with screen and audio capture enabled"),
+which every scenario's start speech expects. After the guardian exits,
+the harness waits up to 255 seconds for the folder's `recorder.jsonl`,
+the recording process's account of its finishing, before it waits for the
+launch's job to empty, since the recording process is in that job. At
+cleanup a guardian still running is ended alone first, so the recording
+process finishes the folder, and its job after. `Scenario::finish_recording`
+copies the folder into the scenario's artifacts and checks it: the
+account names no log left unfinalized, no failed seal and, at `video`, a
+join of at least one sound file; `recording.jsonl` loads; and at `video`,
+`video.mp4` decodes with nothing logged, has every frame `video.jsonl`
+counts, and reaches the end of the scenario's body, read on the
+performance counter and placed on the run's clock by the recording's
+header. `docs/design/recording.md` (sections 7.3 and 7.5) gives the
+recording process's own rules.
+
+**How a run on the old app is recorded** (`crates/verbatim-e2e/src/recording.rs`).
 `Scenario::launch` starts the agent's desktop capture through the agent
 (`verbatim-agent capture-desktop`, launched with the command
 `AGENT_SELF`) before it launches Verbatim, and launches Verbatim only
@@ -1047,7 +1080,7 @@ so recording changes nothing about the run it records.
 
 A local run therefore needs ffmpeg on `PATH` to record
 (for example `winget install ffmpeg`, then a new terminal), or
-`VERBATIM_E2E_FFMPEG` naming it, or `VERBATIM_E2E_RECORD=0`, and so does
+`VERBATIM_E2E_FFMPEG` naming it, or `VERBATIM_E2E_RECORD=off`, and so does
 a remote run on the other machine. The CI `e2e` job installs ffmpeg and
 uploads every video in its scenario's artifact.
 

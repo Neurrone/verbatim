@@ -21,6 +21,25 @@ Windows-specific crate and depends on `verbatim-model`,
 
 Public API:
 
+- `segment` — a run recording's log segment (`docs/design/recording.md`,
+  section 8.2): `create_new(path)` makes a 64 MiB file, refusing one that
+  exists, and `NewSegment::map` maps it and touches every page before
+  handing it over, so no writer makes a page's first touch; `Mapped`
+  takes a line's bytes, says the room left, and unmaps at its drop.
+- `machine` — `windows_facts()`, the build, revision and display version
+  from the registry and the UI Automation core's file version, for a
+  recording's header.
+- `duplication` — `Duplication`, DXGI Desktop Duplication of the first
+  output on a plain Direct3D 11 device, its frames copied into a buffer
+  of raw BGRA pixels: `take_newest` copies the newest frame presented,
+  giving its present time on the performance counter, duplicates again
+  when access is lost, and refuses a frame of another size. The recording
+  process's video and the agent's `capture-desktop` use it.
+- `token` — `Token`, a recording folder's `recorder.jsonl.part`, opened
+  with no sharing so one finalizer holds the folder, written whole and
+  renamed through its own handle (`SetFileInformationByHandle` with
+  `FileRenameInfo`), so the token is never let go before the account is
+  in place.
 - `threads` — proofs of what a thread is, each not `Send` and made only by
   what makes the thread so. `MayBlock` says that work that may block is
   allowed on the thread: only `MayBlock::spawn(name, body)` makes one,

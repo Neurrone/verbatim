@@ -93,6 +93,9 @@ changed crate's own guide leaves those claims stale.
 - [verbatim-guardian](verbatim-guardian.md) — the guardian: the single
   instance, Core started, judged, dumped and restarted in a generation
   job, and the end of the session.
+- [verbatim-recorder](verbatim-recorder.md) — the recording process: a
+  run recording's folder held, its video, and its logs finalized, sealed
+  and joined once the guardian ends.
 - [verbatim-scenario-replay](verbatim-scenario-replay.md) — a recording
   replayed to the rewrite's Core, listener and outposts, with no desktop.
 - [verbatim-outpost-logic](verbatim-outpost-logic.md) — the outpost's

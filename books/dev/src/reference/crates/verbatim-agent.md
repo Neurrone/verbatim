@@ -306,8 +306,10 @@ Public API:
   `AGENT_SELF` launches the agent's own executable,
   wherever it was deployed: the recording launches it as
   `verbatim-agent capture-desktop --framerate <n> --ffmpeg <path> --
-  <ffmpeg output arguments>` (`capture`), which duplicates the first
-  output with DXGI Desktop Duplication on a plain Direct3D 11 device and
+  <ffmpeg output arguments>` (`capture`), a run on the old app's, which
+  duplicates the first output with DXGI Desktop Duplication on a plain
+  Direct3D 11 device (`verbatim_win32::duplication`, which the recording
+  process uses too) and
   writes a raw BGRA frame to an ffmpeg child every frame interval, the
   newest the compositor presented or the last again, ffmpeg stamping each
   with the wall-clock time it reads it; `q` or the end of its standard
@@ -397,7 +399,10 @@ ffmpeg's exit code after muxing, through `wait_for_exit`.
 Each launched child also runs in a job object of its own: it is created
 suspended, assigned to the job, and only then resumed, so everything it
 starts is in the job from the start. `KillProcess` on a launched child
-terminates its whole job, because killing a launcher such as the
+with `KillReach::Job` terminates its whole job, and with
+`KillReach::ProcessAlone` the child alone, which the harness uses to end a
+recorded run's guardian and let its recording process, in the same job,
+finish the folder. The whole job is the default because killing a launcher such as the
 Chocolatey shim for `ffmpeg` left the real program running. The job kills on close, and the agent holds it in
 the launch's entry, so the agent exiting, by any path, ends everything it
 launched, which no later agent could otherwise find to end; an entry is

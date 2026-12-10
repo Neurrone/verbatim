@@ -69,6 +69,7 @@
   - [verbatim-reader-windows](reference/crates/verbatim-reader-windows.md)
   - [verbatim-capture](reference/crates/verbatim-capture.md)
   - [verbatim-recording](reference/crates/verbatim-recording.md)
+  - [verbatim-recorder](reference/crates/verbatim-recorder.md)
   - [verbatim-scenario](reference/crates/verbatim-scenario.md)
   - [verbatim-scenario-replay](reference/crates/verbatim-scenario-replay.md)
   - [verbatim-reader-rules](reference/crates/verbatim-reader-rules.md)
