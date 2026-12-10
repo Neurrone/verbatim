@@ -6,6 +6,7 @@ use verbatim_model::request::ProviderAnswer;
 use std::collections::BTreeMap;
 use verbatim_model::peer::batch::{Known, Redirect, Relation, Verdict, WalkEnd, WindowOf};
 
+use verbatim_model::peer::window::Same;
 use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{AppFailure, NoAnswer, NodeWindow, Program, ProgramOf, ServedBy};
 use verbatim_model::property::RuntimeId;
@@ -235,7 +236,7 @@ pub(crate) fn redirected(ids: MsaaIds, focused: Option<Focused>) -> Option<i32> 
 
 /// What a walk up found one step above its last node, `N`: the facts
 /// [`walk_step`] decides by.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(crate) enum Above<N> {
     /// A node, in a window served by `process`, which is plain for the
     /// desktop's.
@@ -283,7 +284,12 @@ pub(crate) fn walk_step<N>(
         | Above::Msaa { process, .. }
         | Above::Plain { process, .. } => *process,
     };
-    if process != from {
+    // A process that cannot be read is no known edge's: the walk ends there.
+    let crossed = match from.same_process(process) {
+        Same::Yes => false,
+        Same::No | Same::Unknown => true,
+    };
+    if crossed {
         let end = if window == top {
             WalkEnd::Top
         } else {
@@ -519,7 +525,11 @@ impl<P: Platform> Finder<'_, P> {
     /// Checks that a window read through MSAA is the one at its handle now.
     pub(crate) fn still_at(&mut self, was: &NodeWindow, class: &str) -> Call<()> {
         let (window, now) = place(self.platform, self.reads, was.handle)?;
-        let same = window.process == was.process && window.thread == was.thread && now == class;
+        // A process that cannot be read now or then is not known the same.
+        let same = match window.process.same_process(was.process) {
+            Same::Yes => window.thread == was.thread && now == class,
+            Same::No | Same::Unknown => false,
+        };
         if same { Ok(()) } else { Err(CallError::Gone) }
     }
 
@@ -761,7 +771,7 @@ impl<P: Platform> Finder<'_, P> {
                 let all = self.platform.object_children(&parent)?;
                 let mut at = None;
                 for (place, child) in all.iter().enumerate() {
-                    if self.equal(object, child) {
+                    if self.equal(object, child)? {
                         at = Some(place);
                     }
                 }
@@ -1056,8 +1066,8 @@ impl<P: Platform> Finder<'_, P> {
     pub(crate) fn same(&mut self, one: &Node<P>, other: &Node<P>) -> Call<bool> {
         match (one.object(), other.object()) {
             (Object::Uia(one), Object::Uia(other)) => self.platform.same(one, other),
-            (Object::Msaa(one), Object::Msaa(other)) => Ok(self.equal(one, other)),
-            _ => Ok(false),
+            (Object::Msaa(one), Object::Msaa(other)) => self.equal(one, other),
+            (Object::Uia(_), Object::Msaa(_)) | (Object::Msaa(_), Object::Uia(_)) => Ok(false),
         }
     }
 
@@ -1075,19 +1085,27 @@ impl<P: Platform> Finder<'_, P> {
     /// NVDA's equality of two MSAA objects (`IAccessible._isEqual`).
     // TODO(port): `IAccessible2`'s unique id, its second step (the product
     // phase).
-    fn equal(&mut self, one: &P::Object, other: &P::Object) -> bool {
+    ///
+    /// # Errors
+    ///
+    /// A window read's: NVDA's window handle is fixed as its object is made
+    /// and never fails, so two failed reads are never one window.
+    fn equal(&mut self, one: &P::Object, other: &P::Object) -> Call<bool> {
         let (ids, others) = (
             self.platform.object_ids(one),
             self.platform.object_ids(other),
         );
         if ids.held_child != others.held_child {
-            return false;
+            return Ok(false);
         }
         if self.platform.same_object(one, other) {
-            return true;
+            return Ok(true);
         }
-        events_agree(ids, others)
-            && self.platform.object_window(one) == self.platform.object_window(other)
+        if !events_agree(ids, others) {
+            return Ok(false);
+        }
+        let window = self.platform.object_window(one)?;
+        Ok(window == self.platform.object_window(other)?
             && self.platform.object_identity(one) == self.platform.object_identity(other)
             // A field that cannot be read is one NVDA's object lacks.
             && [Field::Location, Field::Role, Field::Name]
@@ -1096,7 +1114,7 @@ impl<P: Platform> Finder<'_, P> {
                     let taken = "an MSAA field compared for sameness";
                     or_none(self.platform.field(one, field), taken)
                         == or_none(self.platform.field(other, field), taken)
-                })
+                }))
     }
 }
 
@@ -1356,7 +1374,7 @@ mod decision_tests {
     /// A walk ends at the edge of its subject's process: past a top-level
     /// window the top, and below one a boundary the chain goes on from by
     /// plain windows (ADR 0003, "A UI Automation focus read"); a node of
-    /// another process is not taken.
+    /// another process, or of one not known to be its own, is not taken.
     #[test]
     fn a_walk_ends_at_the_edge_of_its_process() {
         let from_top = walk_step(NOTEPAD, (TOP, TOP), node(HOST));
@@ -1365,6 +1383,10 @@ mod decision_tests {
         assert_eq!(from_child, WalkStep::End(WalkEnd::ProcessBoundary));
         let unread = walk_step(NOTEPAD, (CHILD, TOP), node(ServedBy::Unreadable));
         assert_eq!(unread, WalkStep::End(WalkEnd::ProcessBoundary));
+        // Two processes that cannot be read are not known to be one.
+        let unread = ServedBy::Unreadable;
+        let both_unread = walk_step(unread, (CHILD, TOP), node(unread));
+        assert_eq!(both_unread, WalkStep::End(WalkEnd::ProcessBoundary));
         let plain = Above::Plain {
             at: OTHER,
             process: HOST,

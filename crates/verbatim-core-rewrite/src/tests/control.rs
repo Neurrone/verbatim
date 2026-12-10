@@ -316,7 +316,7 @@ fn a_replacement_exits_with_no_sound() {
 fn the_focus_report_reads_the_committed_focus() {
     let mut rig = Rig::listening_with(&[APP]);
     let report = rig.reducer.focus_report();
-    assert_eq!(report.focus(), &Committed::None);
+    assert!(matches!(report.focus(), Committed::None));
     assert_eq!(report.pending(), []);
     assert_eq!(report.asked(), None);
     let commit = |core: &mut crate::Core| {
@@ -329,10 +329,10 @@ fn the_focus_report_reads_the_committed_focus() {
         panic!("a live focus, the first commit: {:?}", report.focus());
     };
     assert_eq!(
-        line.focus().window(),
-        &verbatim_model::peer::fixtures::window(1)
+        format!("{:?}", line.focus().window()),
+        format!("{:?}", verbatim_model::peer::fixtures::window(1))
     );
-    assert_eq!(line.ancestors(), []);
+    assert!(line.ancestors().is_empty());
 }
 
 /// At a quit, the keys the key line holds are released before the exit, in

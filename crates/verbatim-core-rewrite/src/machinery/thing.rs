@@ -192,7 +192,7 @@ mod tests {
             let facts = Ok(Some(fixtures::window_of_class(9, class)));
             window_of(&facts, program).map(|window| window.process)
         };
-        assert_eq!(served("#32769"), Some(ServedBy::Plain));
-        assert_eq!(served("Notepad"), Some(ServedBy::Process(program)));
+        assert!(matches!(served("#32769"), Some(ServedBy::Plain)));
+        assert!(served("Notepad").is_some_and(|served| served.is(program)));
     }
 }

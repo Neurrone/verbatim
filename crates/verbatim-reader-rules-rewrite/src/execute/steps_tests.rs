@@ -710,6 +710,47 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
     );
 }
 
+/// Two MSAA objects whose window reads both failed, as while their
+/// application hangs, are never judged one: the comparison fails, since
+/// NVDA's window handle is fixed as an object is made and never fails.
+#[test]
+fn two_msaa_objects_whose_windows_cannot_be_read_are_not_judged_one() {
+    let mut reader = Reader::new();
+    reader.fetches_fruit(true);
+    let outcomes = reader.ask(vec![read(fruit(), Vec::new())]);
+    let [StepOutcome::Done(kept)] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    let kept = node(kept);
+    let ids = MsaaIds {
+        window: WindowHandle(33),
+        object: -4,
+        child: 5,
+    };
+    let step = Op::IsOneOf(BatchStep::boxed(IsOneOf {
+        subject: Subject::Msaa {
+            ids,
+            redirect: Redirect::No,
+        },
+        candidates: Candidates::Equal(kept, Vec::new()),
+    }));
+    let at = HeldIds {
+        event: Some(ids),
+        held_child: 5,
+    };
+    let script = reader.script();
+    script.then("object(33, -4, 5)", Ok::<_, CallError>(Named("again")));
+    script.then("object_window(again)", Ok::<_, CallError>(WindowHandle(33)));
+    place(script, IN_TREE, true);
+    script.then("object_ids(again)", at);
+    script.then("object_ids(fruit)", at);
+    script.then("same_object(again, fruit)", false);
+    let hung = Err::<WindowHandle, _>(CallError::Failed(AppFailure::TimedOut));
+    script.then("object_window(again)", hung);
+    let judged = reader.ask(vec![step]);
+    assert_eq!(format!("{judged:?}"), "[Failed(Call(TimedOut))]");
+}
+
 /// A Windows Forms edit box, in its form.
 const BOX: (WindowHandle, &str, Pid) = (WindowHandle(51), "WindowsForms10.EDIT.app.0.1", NOTEPAD);
 /// The form, a top-level window.
@@ -2122,8 +2163,7 @@ fn a_plain_window_is_read_with_calls_to_windows_alone() {
         else {
             panic!("a read and a walk: {outcomes:?}");
         };
-        let process = verbatim_model::peer::ServedBy::Plain;
-        assert_eq!(read.window.process, process, "{class}");
+        assert!(read.window.process.is_plain(), "{class}");
         let name = if text.is_empty() {
             "Ok(None)".to_owned()
         } else {

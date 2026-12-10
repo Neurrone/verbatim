@@ -342,7 +342,10 @@ fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
     };
     let held = object.upgrade().unwrap();
     assert_eq!((held.id(), held.of()), (token.id(), reader));
-    assert_eq!(held.window(), Some(&window(1)));
+    assert_eq!(
+        format!("{:?}", held.window()),
+        format!("{:?}", Some(&window(1)))
+    );
     // Every copy shares the one record, which lives as long as any.
     drop(held);
     let copy = token.clone();
@@ -722,7 +725,10 @@ fn a_walks_ancestors_are_parsed_with_their_set() {
     let answer = result(number, StepOutcome::Done(done));
     let line = answer_to(ask, answer).unwrap().unwrap();
     assert_eq!(line.end, WalkEnd::Top);
-    assert_eq!(line.ancestors[0].window, window(1));
+    assert_eq!(
+        format!("{:?}", line.ancestors[0].window),
+        format!("{:?}", window(1))
+    );
     assert_eq!(
         line.ancestors[0]
             .read

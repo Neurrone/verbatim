@@ -700,7 +700,7 @@ impl Shared {
 }
 
 /// Core's focus and what it is doing, for the control plane's `DumpFocus`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct FocusReport {
     /// The committed focus.
     focus: Committed,
@@ -1936,7 +1936,7 @@ impl Shared {
             window: posed
                 .window
                 .or(window)
-                .filter(|window| window.process != verbatim_model::peer::ServedBy::Plain),
+                .filter(|window| !window.process.is_plain()),
             sent: self.core.now,
             due: None,
         };

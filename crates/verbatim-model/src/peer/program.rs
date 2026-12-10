@@ -6,6 +6,7 @@ use std::num::{NonZeroU32, NonZeroUsize};
 use serde::{Deserialize, Serialize};
 
 use super::ids::{NamesIds, SeenRef, names_no_ids};
+use super::window::Same;
 use crate::{Pid, WindowHandle};
 
 /// One run of a process: its id and its creation time, which tells it from a
@@ -111,7 +112,7 @@ pub struct Program {
 
 /// The process that serves a window, whose outpost a request on a node in it
 /// is asked of: its owner, or for a console window its console host.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum ServedBy {
     /// This one.
     Process(ProcessKey),
@@ -123,6 +124,46 @@ pub enum ServedBy {
     /// (`docs/design/live-focus.md`, section 8.5). Whether it is the
     /// desktop's is its class's, `#32769`, which its read gives.
     Plain,
+}
+
+impl ServedBy {
+    /// Whether two windows are served by one process: unknown when either
+    /// cannot be read, since two unread processes may be two. Two windows
+    /// no program serves are alike.
+    #[must_use]
+    pub fn same_process(self, other: Self) -> Same {
+        match (self, other) {
+            (Self::Process(one), Self::Process(other)) => {
+                if one == other {
+                    Same::Yes
+                } else {
+                    Same::No
+                }
+            }
+            (Self::Plain, Self::Plain) => Same::Yes,
+            (Self::Process(_), Self::Plain) | (Self::Plain, Self::Process(_)) => Same::No,
+            (Self::Unreadable, Self::Process(_) | Self::Plain | Self::Unreadable)
+            | (Self::Process(_) | Self::Plain, Self::Unreadable) => Same::Unknown,
+        }
+    }
+
+    /// Whether `key`'s process serves it.
+    #[must_use]
+    pub fn is(self, key: ProcessKey) -> bool {
+        match self {
+            Self::Process(process) => process == key,
+            Self::Unreadable | Self::Plain => false,
+        }
+    }
+
+    /// Whether no program serves it.
+    #[must_use]
+    pub const fn is_plain(self) -> bool {
+        match self {
+            Self::Plain => true,
+            Self::Process(_) | Self::Unreadable => false,
+        }
+    }
 }
 
 impl ServedBy {
@@ -155,7 +196,7 @@ pub enum ProgramOf {
 /// The nearest window of a node an answer read, with the facts a request on
 /// the node names it by: the reader reads them from Windows, with no call
 /// into the application.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct NodeWindow {
     /// The node's own window or its nearest ancestor's.
     pub handle: WindowHandle,

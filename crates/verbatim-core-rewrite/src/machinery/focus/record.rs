@@ -152,7 +152,7 @@ pub enum Review {
 }
 
 /// The committed focus, as the control plane's focus report shows it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum Committed {
     /// None is committed yet.
     None,
@@ -163,7 +163,7 @@ pub enum Committed {
 }
 
 /// The focus and its ancestors, nearest first, as reported.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct ReportedLine {
     /// The focus.
     focus: ReportedEntry,
@@ -172,7 +172,7 @@ pub struct ReportedLine {
 }
 
 /// What was read of one control of the line, as reported.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct ReportedEntry {
     /// Its role, if read.
     role: Option<Role>,

@@ -5,7 +5,7 @@
 // TODO(port): the extensions phase's program-rule layer (`Rules::loaded`)
 // takes this file as its first module.
 
-use verbatim_model::peer::{NodeWindow, ProcessKey, ProcessRun, ServedBy};
+use verbatim_model::peer::{NodeWindow, ProcessKey, ProcessRun};
 use verbatim_model::{Role, State};
 
 use super::ControlRead;
@@ -34,7 +34,7 @@ pub(crate) fn named(read: ControlRead, window: &NodeWindow, own: ProcessRun) -> 
 
 /// Whether `window` is served by Core's own process.
 fn is_own(window: &NodeWindow, own: ProcessRun) -> bool {
-    window.process == ServedBy::Process(ProcessKey::Run(own))
+    window.process.is(ProcessKey::Run(own))
 }
 
 /// `event_gainFocus` (204 to 207): a focus on an invisible object of
@@ -72,7 +72,9 @@ fn silenced(cx: &Cx, on: &On, role: Option<Role>, invisible: bool) -> Verdict {
     let own = on.line_entry().is_some_and(|at| {
         cx.read_for(
             |core, at| {
-                core.focus.served_at(at) == Some(ServedBy::Process(ProcessKey::Run(core.own)))
+                core.focus
+                    .served_at(at)
+                    .is_some_and(|served| served.is(ProcessKey::Run(core.own)))
             },
             at,
         )
