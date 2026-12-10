@@ -702,10 +702,9 @@ enum Runs {
     /// a drain that runs the queue, `Cx::drain(Drain::Flush)`.
     Round,
     /// Only the results of `of` in the round, in their order: the focus job's
-    /// pump of its watch. `before` is the last entry of the open round it
-    /// widened, set back as the job resumes; the focus job never pumps
-    /// under the pump job, so no other round is saved.
-    Of { of: Awaited, before: EntryId },
+    /// pump of its watch. `before` is the round it widened, set back as
+    /// the job resumes.
+    Of { of: Awaited, before: Round },
 }
 
 impl Runs {
@@ -1115,8 +1114,7 @@ impl Queue {
             Pause::Round => Runs::Round,
             Pause::Of(of) => Runs::Of {
                 of: of.of(),
-                // A job runs, so the round is open.
-                before: self.round.runs_to().unwrap_or(self.last),
+                before: self.round,
             },
         };
         self.round = Round::Open { last: self.last };
@@ -1145,7 +1143,7 @@ impl Queue {
             return (false, None);
         };
         if let Runs::Of { before, .. } = paused.runs {
-            self.round = Round::Open { last: before };
+            self.round = before;
         }
         let spoiled = {
             let mut turn = paused.front.turn.borrow_mut();
