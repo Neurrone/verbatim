@@ -698,7 +698,8 @@ impl Replay {
                 | Decision::Dropped(_)
                 | Decision::Capped
                 | Decision::Repeat
-                | Decision::Skipped => return,
+                | Decision::Skipped
+                | Decision::Faked => return,
             },
         };
         self.send(self.now, Coming::Core(answer));

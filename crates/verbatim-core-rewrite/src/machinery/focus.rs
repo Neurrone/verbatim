@@ -243,9 +243,10 @@ pub(in crate::machinery) fn judge_arrival(
 /// The caret target of a UI Automation focus, judged from what its tell
 /// cached and its window's facts.
 fn caret_target(tell: &Tell, facts: Option<&WindowFacts>) -> CaretTarget {
-    let value = |id| match tell.cached.answer(id).map(|read| &read.value) {
-        Some(Ok(Some(value))) => Some(value),
-        Some(Ok(None) | Err(_)) | None => None,
+    // A value the tell has not, or whose read failed, matches nothing.
+    let value = |id| {
+        let read = tell.cached.answer(id)?;
+        read.value.as_ref().ok()?.as_ref()
     };
     let text = |id| match value(id) {
         Some(PropertyValue::Text(text)) => Some(text.as_str()),
