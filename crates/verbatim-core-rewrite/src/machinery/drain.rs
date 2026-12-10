@@ -9,6 +9,7 @@ use std::rc::Rc;
 use verbatim_model::cause::Cause;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Redirect;
+use verbatim_model::peer::window::WindowFacts;
 use verbatim_model::peer::{NotRead, Payload, Time, Unanswered};
 use verbatim_model::request::MsaaIds;
 use verbatim_model::{Backend, HANDLING_DEADLINE, WindowHandle};
@@ -212,7 +213,7 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
         return;
     };
     let mut runs = Runs::default();
-    let mut fake: Option<Rc<Heard>> = None;
+    let mut fake: Option<Fake> = None;
     while let Some(heard) = events.pop_front() {
         if !accepted(cx, &heard, &reads) {
             continue;
@@ -231,14 +232,14 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
         }
         let tried = !runs.run.is_empty();
         try_run(cx, &mut runs, &reads, start).await;
-        other(cx, heard, teller, &mut fake);
+        other(cx, heard, teller, &reads, &mut fake);
         if tried {
             // The events after a run are judged by facts read after its calls.
             let Some(again) = read_windows(cx, &events, start).await else {
                 // The menu or switch event held for the end goes with them.
                 if let Some(fake) = fake {
                     cx.with(false, |shared| {
-                        shared.fate(fake.cause, Decision::Dropped(Dropped::Unread));
+                        shared.fate(fake.heard.cause, Decision::Dropped(Dropped::Unread));
                     });
                 }
                 return;
@@ -250,15 +251,27 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
     let Some(fake) = fake else {
         return;
     };
-    if matches!(fake.tell.kind, EventKind::MenuStart | EventKind::PopupStart) {
+    if matches!(
+        fake.heard.tell.kind,
+        EventKind::MenuStart | EventKind::PopupStart
+    ) {
         menu_start(cx, &fake, runs.valid).await;
     } else {
         // TODO(port): with no valid focus, the fake focus,
         // `callLater(50, _fakeFocus, ..)` (`IAccessibleHandler/__init__.py`
         // 976 to 1006), with the startup focus's `objectWithFocus` (live
         // focus, section 6.9).
-        cx.with(false, |shared| shared.fate(fake.cause, Decision::Skipped));
+        cx.with(false, |shared| {
+            shared.fate(fake.heard.cause, Decision::Skipped);
+        });
     }
+}
+
+/// A menu or switch event held for the drain's end, with its window's
+/// facts as the drain read them when it was taken.
+struct Fake {
+    heard: Rc<Heard>,
+    facts: Option<Box<WindowFacts>>,
 }
 
 /// Reads the acceptance facts of the windows of `events` by one shell
@@ -378,10 +391,7 @@ async fn try_run(
 }
 
 /// The window facts of `ids` as the drain read them.
-fn facts_of(
-    reads: &BTreeMap<WindowHandle, WindowRead>,
-    ids: MsaaIds,
-) -> Option<&verbatim_model::peer::window::WindowFacts> {
+fn facts_of(reads: &BTreeMap<WindowHandle, WindowRead>, ids: MsaaIds) -> Option<&WindowFacts> {
     match reads.get(&ids.window)? {
         WindowRead::Found(facts) => Some(facts),
         WindowRead::Gone => None,
@@ -408,7 +418,7 @@ async fn focus_event(
         }
     }
     let thing = Thing::told(&heard.tell);
-    let told = (ids, &heard.tell.window, thing);
+    let told = (ids, facts_of(reads, ids), thing);
     focus::candidate(cx, told, Tests::Focus, Redirect::ListChild).await
 }
 
@@ -439,14 +449,20 @@ async fn foreground(
         None => {}
     }
     let thing = Thing::told(&heard.tell);
-    let told = (ids, &heard.tell.window, thing);
+    let told = (ids, facts_of(reads, ids), thing);
     focus::candidate(cx, told, Tests::Forced, Redirect::No).await
 }
 
 /// NVDA's handling of an accepted event that closes a run
 /// (`IAccessibleHandler/__init__.py` 1077 to 1087): a desktop switch in
 /// its place, a show, a menu event kept for the end, or a generic event.
-fn other(cx: &mut Cx, heard: Rc<Heard>, teller: Teller, fake: &mut Option<Rc<Heard>>) {
+fn other(
+    cx: &mut Cx,
+    heard: Rc<Heard>,
+    teller: Teller,
+    reads: &BTreeMap<WindowHandle, WindowRead>,
+    fake: &mut Option<Fake>,
+) {
     // `processDesktopSwitchWinEvent` (786 to 806), with no read; the
     // arrival's check pairs the kind with its payload.
     if let Payload::DesktopSwitch { input_desktop_open } = heard.tell.payload {
@@ -467,8 +483,12 @@ fn other(cx: &mut Cx, heard: Rc<Heard>, teller: Teller, fake: &mut Option<Rc<Hea
             | EventKind::PopupEnd
             | EventKind::SwitchEnd
     ) {
-        if let Some(older) = fake.replace(heard) {
-            cx.with(false, |shared| shared.fate(older.cause, Decision::Skipped));
+        // Its window's facts as read now, since a later read may not name it.
+        let facts = facts_of(reads, heard.ids).cloned().map(Box::new);
+        if let Some(older) = fake.replace(Fake { heard, facts }) {
+            cx.with(false, |shared| {
+                shared.fate(older.heard.cause, Decision::Skipped);
+            });
         }
         return;
     }
@@ -487,7 +507,7 @@ fn other(cx: &mut Cx, heard: Rc<Heard>, teller: Teller, fake: &mut Option<Rc<Hea
     // TODO(port): the caret redirect to the last queued focus, with its
     // exclusions (`processGenericWinEvent`, 634 to 667;
     // `docs/design/jobs-and-pump.md`, "The caret redirect's exclusions").
-    let api = focus::class_backend(&heard.tell.window)
+    let api = focus::class_backend(facts_of(reads, ids))
         .or_else(|| cx.with(false, |shared| shared.core.verdict_on(ids.window)));
     if api == Some(Backend::Uia) {
         cx.with(false, |shared| {
@@ -518,14 +538,14 @@ fn other(cx: &mut Cx, heard: Rc<Heard>, teller: Teller, fake: &mut Option<Rc<Hea
 /// a focus on the menu that started, queued with no tests.
 // TODO(port): `shouldAllowIAccessibleMenuStartEvent`'s overrides, true by
 // default.
-async fn menu_start(cx: &mut Cx, fake: &Heard, valid: bool) {
+async fn menu_start(cx: &mut Cx, Fake { heard: fake, facts }: &Fake, valid: bool) {
     if valid && cx.with(false, |shared| shared.core.queue.last_focus.is_menu()) {
         cx.with(false, |shared| shared.fate(fake.cause, Decision::Skipped));
         return;
     }
     let ids = fake.ids;
     let thing = Thing::told(&fake.tell);
-    let told = (ids, &fake.tell.window, thing);
+    let told = (ids, facts.as_deref(), thing);
     match focus::candidate(cx, told, Tests::MenuStart, Redirect::No).await {
         Candidate::Valid(drawn, queued) => cx.queued_event(Drained::Focus {
             job: focus::Job::drawn(*drawn),

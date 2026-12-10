@@ -60,9 +60,10 @@ async fn object_with_focus(cx: &mut Cx) -> Result<(Drawn, QueuedFocus), NoObject
     };
     let handle = facts.window.handle;
     let root = RootWindow::Known(facts.root.handle);
-    let window = Ok(Some(facts));
+    let api_of = Some(facts.as_ref());
+    let window = Ok(Some(facts.clone()));
     let about = Thing::in_window(&window, program);
-    let api = window_api(cx, &about, (handle, &window)).await;
+    let api = window_api(cx, &about, (handle, api_of)).await;
     let held = cx.with(false, |shared| shared.core.focus.held());
     let asked = match api.map_err(NoObject::Unread)? {
         Backend::Uia => of_focus::<ControlRead>(held.until.clone(), MAX_DEPTH),

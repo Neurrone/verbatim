@@ -27,7 +27,7 @@ use verbatim_model::peer::batch::{MAX_DEPTH, Redirect, Subject, WalkEnd, WindowO
 use verbatim_model::peer::batch::{Point, PointOf, StepPlace};
 use verbatim_model::peer::plan::{Prepared, completion, focus_of, of_msaa_event};
 use verbatim_model::peer::step::{Ancestors, Found, Line, Read as ReadStep, Step};
-use verbatim_model::peer::window::TellWindow;
+use verbatim_model::peer::window::WindowFacts;
 use verbatim_model::peer::{
     Answers, Asks, Handle, IdRef, Identity, NoPlace, Node, NotRead, Plan, Unanswered,
 };
@@ -264,11 +264,8 @@ fn native(tell: &Tell) -> bool {
 
 /// The API a told window's class decides, `None` when it decides none or
 /// the tell has no window.
-pub(in crate::machinery) fn class_backend(window: &TellWindow) -> Option<Backend> {
-    match window {
-        Ok(Some(facts)) => by_classes(&facts.window.class, &facts.root.class),
-        Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => None,
-    }
+pub(in crate::machinery) fn class_backend(window: Option<&WindowFacts>) -> Option<Backend> {
+    window.and_then(|facts| by_classes(&facts.window.class, &facts.root.class))
 }
 
 /// A control of the line as read, before the commit names its program.
@@ -899,7 +896,7 @@ pub(super) enum Candidate {
 /// machinery read, kept out of the running job's reads.
 pub(in crate::machinery) async fn candidate(
     cx: &mut Cx,
-    (ids, window, about): (MsaaIds, &TellWindow, Thing),
+    (ids, window, about): (MsaaIds, Option<&WindowFacts>, Thing),
     tests: Tests,
     redirect: Redirect,
 ) -> Candidate {
@@ -946,12 +943,9 @@ pub(in crate::machinery) async fn candidate(
     if tests == Tests::MenuStart && role != Some(Role::Menu) {
         return Candidate::Refused(Refusal::NotMenu);
     }
-    let root = match window {
-        Ok(Some(facts)) => RootWindow::Known(facts.root.handle),
-        Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => {
-            RootWindow::Known(reached.object.window.top_level)
-        }
-    };
+    let root = RootWindow::Known(
+        window.map_or(reached.object.window.top_level, |facts| facts.root.handle),
+    );
     let queued = QueuedFocus::Object {
         identity: reached.object.identity.clone(),
         root,
@@ -972,7 +966,7 @@ pub(in crate::machinery) async fn candidate(
 async fn window_api(
     cx: &mut Cx,
     about: &Thing,
-    (handle, window): (verbatim_model::WindowHandle, &TellWindow),
+    (handle, window): (verbatim_model::WindowHandle, Option<&WindowFacts>),
 ) -> Result<Backend, NotRead> {
     let api =
         class_backend(window).or_else(|| cx.with(false, |shared| shared.core.verdict_on(handle)));

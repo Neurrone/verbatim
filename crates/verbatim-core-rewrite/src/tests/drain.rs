@@ -549,6 +549,25 @@ fn a_held_menu_end_is_logged_when_the_read_after_a_run_fails() {
     assert_eq!(rig.decided(), ["dropped Unread", "dropped Unread"]);
 }
 
+/// The drain judges a window's API by its own read of the window, not by
+/// the facts the listener delivered with the tell: a tell whose facts
+/// name a UI Automation class, in a window the drain reads as an edit, is
+/// read through MSAA.
+#[test]
+fn the_drain_judges_a_window_by_its_own_read_not_the_tells() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let mut facts = under_top(9);
+    facts.window.class = verbatim_model::peer::window::Class::of("RAIL_WINDOW");
+    let tell = Tell {
+        object: Told::Msaa(client(0)),
+        window: Ok(Some(facts)),
+        ..fixtures::tell(EventKind::MsaaFocus, 1)
+    };
+    assert_eq!(rig.heard(tell), [reads(&[9])]);
+    assert_eq!(accepts(&mut rig, &[9]), [READ]);
+    assert_eq!(reads_object(&mut rig, 20, client(0)), COMMITTED);
+}
+
 /// A candidate whose ask fails is that candidate's false, and the older is
 /// tried.
 #[test]
