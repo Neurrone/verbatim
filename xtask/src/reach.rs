@@ -1,25 +1,47 @@
 //! What a change reaches, for `cargo xtask check`: the workspace packages
-//! a branch's changed files belong to, and every workspace package that
-//! depends on those, by an edge cargo knows or by running their programs.
+//! a branch's changed files belong to or are read by, and every workspace
+//! package that depends on those, by an edge cargo knows or by running
+//! their programs.
 //!
-//! Only a change to a package's own Rust source is followed through the
-//! graph. A change to any manifest runs the whole of `ci`, because a
-//! member's features reach every package sharing the dependency they turn
-//! on, through cargo's feature unification, which no edge shows. Any other
-//! changed file (a document, a scenario, a
-//! recorded world, a fixture, a sound, anything outside every package's
-//! folder such as `build-support`) may be read by any package's tests at
-//! run time, through a path no tool can follow, so it runs the whole of
-//! `ci`, as a change to the workspace's build settings ([`WHOLE_RUN`])
-//! does. Rule (Claude, 2026-12-07): a run that cannot miss what `ci` checks
-//! is worth a whole run on such changes; a scan of the sources for the
-//! paths they read missed tests that build their paths from the workspace
-//! root.
+//! Each changed file is placed in one of four classes ([`plan`]):
 //!
-//! A changed Rust file also reaches each package that compiles it as a
-//! module of its own, by `#[path = "..."]` or `include!("...")`, which
-//! rustc requires to be written as a literal, so the scan of those cannot
-//! miss one.
+//! - A build setting ([`WHOLE_RUN`]) or any manifest runs the whole of
+//!   `ci`, because a member's features reach every package sharing the
+//!   dependency they turn on, through cargo's feature unification, which
+//!   no edge shows.
+//! - A file in a member's folder that is not a document (its Rust source,
+//!   build script, fixture, snapshot, recording, C++ source) reaches that
+//!   member. xtask is a member like any other: its change reaches xtask,
+//!   and the repository checks run as for every change.
+//! - A file a member reads, wherever it lies, reaches that member: see
+//!   [`reads`].
+//! - A document ([`is_document`]) no member reads reaches no package:
+//!   only the repository checks, the documents' among them, run. A
+//!   document is read only where a literal names the document itself; a
+//!   literal naming a folder of documents (xtask's `"books"`) starts a
+//!   check's walk, and the repository checks run on every change.
+//!
+//! A file in none of them (no member holds or reads it, and it is no
+//! document) runs the whole of `ci`, so no change goes unchecked
+//! ([`Whole::Unplaced`]).
+//!
+//! A member reads a file when its Rust code names it, or a folder holding
+//! it, in a string literal: a `#[path]`, `include!`, `include_str!` or
+//! `include_bytes!` literal resolved from the source file's folder, as
+//! rustc resolves it, and any other literal that resolves, from the
+//! member's folder (where its tests and build script run, and what
+//! `CARGO_MANIFEST_DIR` names) or from the workspace root, to a file or
+//! folder of the repository other than the member's own folder and the
+//! folders holding it, the root among them. A path built from the root
+//! names each step in a literal (`root.join("sounds")`, `"docs/parity/"`),
+//! so the scan sees it; a read of a folder holding the member
+//! (`join("../..")`, the scenario walk's start) is followed by the
+//! literals of what it reads below it. Limit: a path that no literal of
+//! the reading member names (one read from another file, or put together
+//! from parts none of which resolves) is not seen, and is left to `ci`.
+//! Rule (Claude, 2026-12-10), because a whole run for every file but a
+//! member's Rust source made every `check` of a change with a document
+//! run everything.
 //!
 //! A package whose code starts another package's program, which no cargo
 //! edge records, declares it in its manifest, `[package.metadata.verbatim]
@@ -42,9 +64,9 @@ use crate::tiers::Graph;
 
 /// The files and folders, from the workspace root, whose change reaches
 /// every package: the workspace's manifest, lock file, toolchain and lint
-/// and format settings, cargo's and nextest's settings, xtask, which runs
-/// the checks, and the workspace-hack crate, which every package depends
-/// on. A folder ends with `/`.
+/// and format settings, cargo's and nextest's settings, and the
+/// workspace-hack crate, which every package depends on. A folder ends
+/// with `/`.
 pub const WHOLE_RUN: &[&str] = &[
     "Cargo.toml",
     "Cargo.lock",
@@ -55,9 +77,24 @@ pub const WHOLE_RUN: &[&str] = &[
     ".rustfmt.toml",
     ".cargo/",
     ".config/",
-    "xtask/",
     "crates/workspace-hack/",
 ];
+
+/// The folders, from the workspace root, that hold documents and the
+/// evidence they cite, which no package builds: the books, the agents'
+/// documents and the experiments. A folder ends with `/`.
+pub const DOCUMENTS: &[&str] = &["books/", "docs/", "experiments/"];
+
+/// Whether `file`, from the workspace root, is a document: a Markdown file
+/// anywhere, or any file in one of [`DOCUMENTS`].
+pub fn is_document(file: &str) -> bool {
+    Path::new(file)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
+        || DOCUMENTS
+            .iter()
+            .any(|folder| is_at_or_under(file, folder.trim_end_matches('/')))
+}
 
 /// The workspace's packages as `check` needs them.
 #[derive(Debug, Default)]
@@ -72,6 +109,8 @@ pub struct Workspace {
     pub programs: BTreeMap<String, BTreeSet<String>>,
     /// The programs each member declares that its code runs, by member.
     pub runs: BTreeMap<String, BTreeSet<String>>,
+    /// The members with a library target, the only ones with doctests.
+    pub libraries: BTreeSet<String>,
 }
 
 impl Workspace {
@@ -119,6 +158,22 @@ impl Workspace {
                 .filter_map(|target| target["name"].as_str().map(str::to_owned))
                 .collect();
             workspace.programs.insert(name.to_owned(), programs);
+            let library = package["targets"]
+                .as_array()
+                .map_or(&[][..], Vec::as_slice)
+                .iter()
+                .any(|target| {
+                    target["kind"].as_array().is_some_and(|kinds| {
+                        kinds.iter().any(|kind| {
+                            ["lib", "rlib", "dylib", "proc-macro"]
+                                .iter()
+                                .any(|library| kind == library)
+                        })
+                    })
+                });
+            if library {
+                workspace.libraries.insert(name.to_owned());
+            }
             let runs = &package["metadata"]["verbatim"]["runs"];
             if !runs.is_null() {
                 let runs = runs
@@ -213,9 +268,8 @@ fn slashes(path: &str) -> String {
 pub enum Whole {
     /// A build setting, one of [`WHOLE_RUN`] or any manifest, changed.
     Setting(String),
-    /// A file that is not a package's own Rust source changed,
-    /// which any package's tests may read.
-    NotSource(String),
+    /// A file no member holds or reads, and that is no document, changed.
+    Unplaced(String),
 }
 
 /// What `check` runs for a set of changed files.
@@ -223,58 +277,53 @@ pub enum Whole {
 pub enum Plan {
     /// Everything, because of these changed files.
     Whole { because: Vec<Whole> },
-    /// The reached packages alone.
+    /// The repository checks, and `ci`'s cargo steps over the reached
+    /// packages alone, none when it reaches none.
     Reached(Reach),
 }
 
 /// The packages a change reaches, and why.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Reach {
-    /// Each package holding a changed file, with those files.
+    /// Each package holding a changed file that is not a document, with
+    /// those files.
     pub changed: BTreeMap<String, Vec<String>>,
-    /// Each package compiling a changed file of another package's folder
-    /// as a module of its own, with those files.
-    pub includers: BTreeMap<String, Vec<String>>,
-    /// The packages in `changed` and `includers`, and every member that
+    /// Each package reading a changed file it does not hold, with those
+    /// files.
+    pub readers: BTreeMap<String, Vec<String>>,
+    /// The changed documents, which reach a package only when one reads
+    /// them.
+    pub documents: Vec<String>,
+    /// The packages in `changed` and `readers`, and every member that
     /// depends on one of them or runs one of their programs.
     pub reached: BTreeSet<String>,
 }
 
-/// A package compiling a Rust file outside its own folder: the file from
-/// the workspace root, and the package.
-pub type Include = (String, String);
+/// A file or folder a package reads, from the workspace root, and the
+/// package.
+pub type Read = (String, String);
 
 /// The plan for `changed`, paths from the workspace root with `/` between
-/// their parts, given the packages' modules outside their own folders
-/// `includes`.
-pub fn plan(workspace: &Workspace, includes: &[Include], changed: &[String]) -> Plan {
-    let because: Vec<Whole> = changed
-        .iter()
-        .filter_map(|file| {
-            // Any manifest: a member's features reach every package that
-            // shares the dependency they turn on, through cargo's feature
-            // unification over the workspace, which no edge shows.
-            let manifest = file == "Cargo.toml" || file.ends_with("/Cargo.toml");
-            let setting = manifest
-                || WHOLE_RUN.iter().any(|entry| match entry.strip_suffix('/') {
-                    Some(dir) => is_at_or_under(file, dir),
-                    None => file.as_str() == *entry,
-                });
-            if setting {
-                Some(Whole::Setting(file.clone()))
-            } else if is_package_source(workspace, file) {
-                None
-            } else {
-                Some(Whole::NotSource(file.clone()))
-            }
-        })
-        .collect();
-    if !because.is_empty() {
-        return Plan::Whole { because };
-    }
+/// their parts, given the files and folders each package reads, `reads`.
+pub fn plan(workspace: &Workspace, reads: &[Read], changed: &[String]) -> Plan {
+    let mut because = Vec::new();
     let mut reach = Reach::default();
     for file in changed {
-        let holder = workspace.package_of(file);
+        // Any manifest: a member's features reach every package that
+        // shares the dependency they turn on, through cargo's feature
+        // unification over the workspace, which no edge shows.
+        let manifest = file == "Cargo.toml" || file.ends_with("/Cargo.toml");
+        let setting = manifest
+            || WHOLE_RUN.iter().any(|entry| match entry.strip_suffix('/') {
+                Some(dir) => is_at_or_under(file, dir),
+                None => file.as_str() == *entry,
+            });
+        if setting {
+            because.push(Whole::Setting(file.clone()));
+            continue;
+        }
+        let document = is_document(file);
+        let holder = workspace.package_of(file).filter(|_| !document);
         if let Some(package) = holder {
             reach
                 .changed
@@ -282,36 +331,49 @@ pub fn plan(workspace: &Workspace, includes: &[Include], changed: &[String]) -> 
                 .or_default()
                 .push(file.clone());
         }
-        for (path, includer) in includes {
-            if path == file && holder != Some(includer.as_str()) {
-                reach
-                    .includers
-                    .entry(includer.clone())
-                    .or_default()
-                    .push(file.clone());
+        let mut read = false;
+        for (path, reader) in reads {
+            // A document is read only where a literal names it: a folder
+            // of documents named is the start of a check's walk, and the
+            // repository checks run on every change.
+            let names = if document {
+                file == path
+            } else {
+                is_at_or_under(file, path)
+            };
+            if names {
+                read = true;
+                if holder != Some(reader.as_str()) {
+                    let files = reach.readers.entry(reader.clone()).or_default();
+                    if files.last() != Some(file) {
+                        files.push(file.clone());
+                    }
+                }
             }
         }
+        if document {
+            reach.documents.push(file.clone());
+        } else if holder.is_none() && !read {
+            because.push(Whole::Unplaced(file.clone()));
+        }
+    }
+    if !because.is_empty() {
+        return Plan::Whole { because };
     }
     let seeds: BTreeSet<String> = reach
         .changed
         .keys()
-        .chain(reach.includers.keys())
+        .chain(reach.readers.keys())
         .cloned()
         .collect();
     reach.reached = workspace.reached(&seeds);
     Plan::Reached(reach)
 }
 
-/// Whether `file` is a Rust file in a member's folder.
-fn is_package_source(workspace: &Workspace, file: &str) -> bool {
-    workspace.package_of(file).is_some()
-        && Path::new(file)
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("rs"))
-}
-
 /// Each string literal in `source`, between unescaped double quotes, with
-/// whether it is the path of a `#[path = ...]` attribute or an `include!`.
+/// whether it is the path of a `#[path = ...]` attribute or of an
+/// `include!`, `include_str!` or `include_bytes!`, which rustc resolves
+/// from the source file's folder.
 pub fn literals(source: &str) -> Vec<(&str, bool)> {
     let mut literals = Vec::new();
     let mut rest = source;
@@ -343,7 +405,9 @@ pub fn literals(source: &str) -> Vec<(&str, bool)> {
             .into_iter()
             .rev()
             .collect();
-        let module = before.ends_with("#[path=") || before.ends_with("include!(");
+        let module = ["#[path=", "include!(", "include_str!(", "include_bytes!("]
+            .iter()
+            .any(|opening| before.ends_with(opening));
         literals.push((&after[..end], module));
         rest = &after[end + 1..];
     }
@@ -366,24 +430,55 @@ pub fn resolve(base: &str, relative: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-/// The modules of `package`, in the folder `dir`, that lie outside `dir`:
-/// each `#[path]` or `include!` literal of its source files `sources`,
-/// each its path from the workspace root and its text, resolved from the
-/// file's folder.
-pub fn includes_of(package: &str, dir: &str, sources: &[(String, String)]) -> Vec<Include> {
-    let mut includes = BTreeSet::new();
+/// The files and folders `package`, in the folder `dir`, reads, from its
+/// source files `sources`, each its path from the workspace root and its
+/// text: each `#[path]`, `include!`, `include_str!` or `include_bytes!`
+/// literal resolved from the file's folder, and each other literal that
+/// resolves from `dir` or from the workspace root to one of `known`, the
+/// repository's files and folders, other than `dir` and the folders holding
+/// it, the root among them, which so common a literal as `"."` or `".."`
+/// names, and which only start a walk whose further steps are literals of
+/// their own.
+pub fn reads_of(
+    package: &str,
+    dir: &str,
+    sources: &[(String, String)],
+    known: &BTreeSet<String>,
+) -> Vec<Read> {
+    let mut reads = BTreeSet::new();
     for (path, text) in sources {
         let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
         for (literal, module) in literals(text) {
-            if module
-                && let Some(target) = resolve(folder, literal)
-                && !is_at_or_under(&target, dir)
-            {
-                includes.insert((target, package.to_owned()));
+            if module {
+                if let Some(target) = resolve(folder, literal) {
+                    reads.insert((target, package.to_owned()));
+                }
+                continue;
+            }
+            for base in [dir, ""] {
+                if let Some(target) = resolve(base, literal)
+                    && !is_at_or_under(dir, &target)
+                    && known.contains(&target)
+                {
+                    reads.insert((target, package.to_owned()));
+                }
             }
         }
     }
-    includes.into_iter().collect()
+    reads.into_iter().collect()
+}
+
+/// `files`, paths from the workspace root, and every folder holding one,
+/// the root's own empty name aside.
+pub fn with_folders<'a>(files: impl IntoIterator<Item = &'a str>) -> BTreeSet<String> {
+    let mut known = BTreeSet::new();
+    for file in files {
+        let mut path = file;
+        while !path.is_empty() && known.insert(path.to_owned()) {
+            path = path.rsplit_once('/').map_or("", |(folder, _)| folder);
+        }
+    }
+    known
 }
 
 /// The programs another member owns that `sources`, `package`'s files,
@@ -466,14 +561,16 @@ pub fn sources(
     Ok(all)
 }
 
-/// Every member's modules outside its own folder, from `sources`.
-pub fn includes(
+/// The files and folders every member reads, from `sources`, given the
+/// repository's files and folders `known` ([`reads_of`]).
+pub fn reads(
     workspace: &Workspace,
     sources: &BTreeMap<String, Vec<(String, String)>>,
-) -> Vec<Include> {
+    known: &BTreeSet<String>,
+) -> Vec<Read> {
     sources
         .iter()
-        .flat_map(|(package, files)| includes_of(package, &workspace.dirs[package], files))
+        .flat_map(|(package, files)| reads_of(package, &workspace.dirs[package], files, known))
         .collect()
 }
 
@@ -539,15 +636,20 @@ mod tests {
     /// A small workspace's metadata: `model`; `core` on it; `app` on
     /// `core`, with a program; `tool` with a development edge to `model`;
     /// `gen` with a build edge to `leaf`; `mock`, a program alone; `matrix`,
-    /// which runs `mock` and depends on nothing; and a third-party `serde`
-    /// that `model` uses.
+    /// which runs `mock` and depends on nothing; `xtask`, in the root's
+    /// `xtask` folder, a program on `model`; and a third-party `serde` that
+    /// `model` uses.
     fn fixture() -> Value {
         let id = |name: &str| format!("path+file:///w/crates/{name}#0.1.0");
         let member = |name: &str, targets: &[(&str, &str)], runs: Option<&[&str]>| {
             let mut package = serde_json::json!({
                 "id": id(name),
                 "name": name,
-                "manifest_path": format!("C:\\w\\crates\\{name}\\Cargo.toml"),
+                "manifest_path": if name == "xtask" {
+                    "C:\\w\\xtask\\Cargo.toml".to_owned()
+                } else {
+                    format!("C:\\w\\crates\\{name}\\Cargo.toml")
+                },
                 "targets": targets.iter().map(|(kind, target)| serde_json::json!({"kind": [kind], "name": target})).collect::<Vec<_>>(),
                 "metadata": null,
             });
@@ -558,7 +660,7 @@ mod tests {
         };
         let dep = |name: &str, kind: Option<&str>| serde_json::json!({"pkg": id(name), "dep_kinds": [{"kind": kind, "target": null}]});
         let members = [
-            "model", "core", "app", "tool", "leaf", "gen", "mock", "matrix",
+            "model", "core", "app", "tool", "leaf", "gen", "mock", "matrix", "xtask",
         ]
         .map(id);
         serde_json::json!({
@@ -573,6 +675,7 @@ mod tests {
                 member("gen", &[("lib", "gen")], None),
                 member("mock", &[("bin", "mockapp")], None),
                 member("matrix", &[("lib", "matrix")], Some(&["mockapp"])),
+                member("xtask", &[("bin", "xtask")], None),
                 {"id": "registry#serde@1", "name": "serde", "manifest_path": "C:\\cargo\\serde\\Cargo.toml", "targets": []},
             ],
             "resolve": {"nodes": [
@@ -584,6 +687,7 @@ mod tests {
                 {"id": id("gen"), "deps": [dep("leaf", Some("build"))]},
                 {"id": id("mock"), "deps": []},
                 {"id": id("matrix"), "deps": []},
+                {"id": id("xtask"), "deps": [dep("model", None)]},
                 {"id": "registry#serde@1", "deps": []},
             ]},
         })
@@ -601,8 +705,8 @@ mod tests {
         paths.iter().map(|path| (*path).to_owned()).collect()
     }
 
-    fn reach(workspace: &Workspace, includes: &[Include], changed: &[&str]) -> Reach {
-        match plan(workspace, includes, &files(changed)) {
+    fn reach(workspace: &Workspace, reads: &[Read], changed: &[&str]) -> Reach {
+        match plan(workspace, reads, &files(changed)) {
             Plan::Reached(reach) => reach,
             whole @ Plan::Whole { .. } => panic!("{changed:?} ran everything: {whole:?}"),
         }
@@ -643,7 +747,7 @@ mod tests {
         let workspace = workspace();
         assert_eq!(
             workspace.reached(&set(&["model"])),
-            set(&["model", "core", "app", "tool"])
+            set(&["model", "core", "app", "tool", "xtask"])
         );
         assert_eq!(workspace.reached(&set(&["core"])), set(&["core", "app"]));
         assert_eq!(workspace.reached(&set(&["leaf"])), set(&["leaf", "gen"]));
@@ -670,21 +774,19 @@ mod tests {
         assert_eq!(workspace.programs["mock"], set(&["mockapp"]));
     }
 
-    /// A change to a build setting, any manifest among them, or to any
-    /// file but a member's Rust source, runs everything: a member's
-    /// manifest whose features reach other packages, a document a test
-    /// reads, a scenario file, a world, a `build-support` module (the
-    /// reviewer's cases).
+    /// A change to a build setting, any manifest among them xtask's, or to
+    /// a file no member holds or reads that is no document, runs
+    /// everything, beside a change that alone would reach one package.
     #[test]
-    fn a_build_setting_or_a_file_no_graph_follows_runs_everything() {
+    fn a_build_setting_or_an_unplaced_file_runs_everything() {
         let workspace = workspace();
         for setting in [
             "Cargo.lock",
             "Cargo.toml",
             ".config/nextest.toml",
-            "xtask/src/main.rs",
             "crates/workspace-hack/Cargo.toml",
             "crates/leaf/Cargo.toml",
+            "xtask/Cargo.toml",
         ] {
             assert_eq!(
                 plan(
@@ -698,53 +800,145 @@ mod tests {
                 "{setting}"
             );
         }
-        for data in [
-            "docs/parity/focus.md",
-            "crates/core/src/features/focus/scenarios/a.scenario",
-            "crates/core/tests/worlds/a.jsonl",
+        for unplaced in [
+            "LICENSE",
+            ".github/workflows/ci.yml",
             "build-support/source_commit.rs",
-            "crates/core/README.md",
+            "sounds/a.wav",
         ] {
             assert_eq!(
-                plan(&workspace, &[], &files(&[data, "crates/leaf/src/lib.rs"])),
+                plan(
+                    &workspace,
+                    &[],
+                    &files(&[unplaced, "crates/leaf/src/lib.rs"])
+                ),
                 Plan::Whole {
-                    because: vec![Whole::NotSource(data.to_owned())]
+                    because: vec![Whole::Unplaced(unplaced.to_owned())]
                 },
-                "{data}"
+                "{unplaced}"
             );
         }
     }
 
-    /// A member's Rust file reaches it and its dependents, and a Rust file
-    /// another member compiles as a module reaches that member.
+    /// A document no member reads, Markdown anywhere or any file of the
+    /// books, the agents' documents or the experiments, reaches no package,
+    /// nor does one a member reads only through a folder holding it, the
+    /// start of a check's walk.
     #[test]
-    fn a_source_reaches_its_member_and_the_members_that_compile_it() {
+    fn a_document_no_member_reads_reaches_no_package() {
+        let walks: Vec<Read> = ["books", "docs", "experiments", "crates", "xtask"]
+            .map(|folder| (folder.to_owned(), "xtask".to_owned()))
+            .to_vec();
+        let documents = [
+            "CLAUDE.md",
+            "books/dev/src/reference/crates/xtask.md",
+            "books/dev/book.toml",
+            "crates/core/README.md",
+            "docs/parity/focus.md",
+            "experiments/a-study/main.rs",
+            "experiments/a-study/runs/log.txt",
+            "xtask/README.md",
+        ];
+        assert_eq!(
+            reach(&workspace(), &walks, &documents),
+            Reach {
+                documents: files(&documents),
+                ..Reach::default()
+            }
+        );
+    }
+
+    /// A change to xtask reaches xtask alone, which no member depends on,
+    /// while a change to a member xtask uses reaches xtask too.
+    #[test]
+    fn a_change_to_xtask_reaches_xtask_alone() {
         let workspace = workspace();
-        let includes = vec![("crates/core/tests/support.rs".to_owned(), "leaf".to_owned())];
-        let reach = reach(
+        let xtask = reach(
             &workspace,
-            &includes,
-            &["crates/core/src/lib.rs", "crates/core/tests/support.rs"],
+            &[],
+            &["xtask/src/reach.rs", "xtask/e2e-durations.txt"],
+        );
+        assert_eq!(
+            xtask.changed,
+            BTreeMap::from([(
+                "xtask".to_owned(),
+                files(&["xtask/src/reach.rs", "xtask/e2e-durations.txt"])
+            )])
+        );
+        assert_eq!(xtask.reached, set(&["xtask"]));
+        assert_eq!(
+            reach(&workspace, &[], &["crates/model/src/lib.rs"]).reached,
+            set(&["model", "core", "app", "tool", "xtask"])
+        );
+    }
+
+    /// Any file in a member's folder but a document, its fixtures, worlds,
+    /// scenarios, snapshots and C++ sources, reaches the member and its
+    /// dependents, as its Rust source does.
+    #[test]
+    fn a_members_file_that_is_no_document_reaches_it_and_its_dependents() {
+        let changed = [
+            "crates/core/build.rs",
+            "crates/core/src/features/focus/scenarios/a.scenario",
+            "crates/core/src/features/focus/scenarios/snapshot.txt",
+            "crates/core/src/native/window.cpp",
+            "crates/core/tests/worlds/a.jsonl",
+        ];
+        let reach = reach(&workspace(), &[], &changed);
+        assert_eq!(
+            reach.changed,
+            BTreeMap::from([("core".to_owned(), files(&changed))])
+        );
+        assert_eq!(reach.reached, set(&["core", "app"]));
+    }
+
+    /// A file a member reads, by itself or through a folder that holds it,
+    /// reaches that member: a document, a file outside every member, and a
+    /// Rust file another member compiles as a module.
+    #[test]
+    fn a_file_a_member_reads_reaches_it() {
+        let reads: Vec<Read> = [
+            ("sounds", "app"),
+            ("docs/roadmap.md", "leaf"),
+            ("crates/core/tests/support.rs", "leaf"),
+            ("crates/core/tests", "core"),
+        ]
+        .map(|(path, package)| (path.to_owned(), package.to_owned()))
+        .to_vec();
+        let reach = reach(
+            &workspace(),
+            &reads,
+            &[
+                "crates/core/tests/support.rs",
+                "docs/roadmap.md",
+                "sounds/a.wav",
+            ],
         );
         assert_eq!(
             reach.changed,
-            BTreeMap::from([(
-                "core".to_owned(),
-                files(&["crates/core/src/lib.rs", "crates/core/tests/support.rs"])
-            )])
+            BTreeMap::from([("core".to_owned(), files(&["crates/core/tests/support.rs"]))])
         );
         assert_eq!(
-            reach.includers,
-            BTreeMap::from([("leaf".to_owned(), files(&["crates/core/tests/support.rs"]))])
+            reach.readers,
+            BTreeMap::from([
+                ("app".to_owned(), files(&["sounds/a.wav"])),
+                (
+                    "leaf".to_owned(),
+                    files(&["crates/core/tests/support.rs", "docs/roadmap.md"])
+                ),
+            ])
         );
+        assert_eq!(reach.documents, files(&["docs/roadmap.md"]));
         assert_eq!(reach.reached, set(&["core", "app", "leaf", "gen"]));
     }
 
-    /// Only `#[path]` and `include!` literals are modules, resolved from the
-    /// file's folder and kept when outside the member's folder.
+    /// A member reads what its `#[path]` and `include` literals name from
+    /// the file's folder, and what its other literals name from its own
+    /// folder or the root when the repository holds it, but not its own
+    /// folder or one holding it.
     #[test]
-    fn a_members_modules_outside_its_folder_are_its_path_and_include_literals() {
-        let source = r#"#[path = "../../core/tests/support.rs"] mod s; include!( "../gen.rs" ); const S: &str = "../../sounds"; #[path = "inner.rs"] mod i; const E: &str = "say \"quoted\"";"#;
+    fn a_member_reads_what_its_literals_name() {
+        let source = r#"#[path = "../../core/tests/support.rs"] mod s; include!( "../gen.rs" ); const S: &str = "../../sounds"; #[path = "inner.rs"] mod i; const E: &str = "say \"quoted\""; const R: &str = include_str!("../../../docs/roadmap.md"); const B: &[u8] = include_bytes!("tone.wav");"#;
         assert_eq!(
             literals(source),
             [
@@ -753,14 +947,41 @@ mod tests {
                 ("../../sounds", false),
                 ("inner.rs", true),
                 (r#"say \"quoted\""#, false),
+                ("../../../docs/roadmap.md", true),
+                ("tone.wav", true),
             ]
         );
-        let sources = vec![("crates/app/src/main.rs".to_owned(), source.to_owned())];
+        let known = with_folders([
+            "sounds/a.wav",
+            "docs/parity/focus.md",
+            "crates/app/tests/fixtures/a.json",
+        ]);
+        let sources = vec![
+            ("crates/app/src/main.rs".to_owned(), source.to_owned()),
+            (
+                "crates/app/tests/t.rs".to_owned(),
+                r#"root.join("../.."); root.join("."); name != ".."; root.join("docs/parity/"); "tests/fixtures"; "nothing/here"; "a.json""#.to_owned(),
+            ),
+        ];
+        let read = |path: &str| (path.to_owned(), "app".to_owned());
         assert_eq!(
-            includes_of("app", "crates/app", &sources),
-            vec![("crates/core/tests/support.rs".to_owned(), "app".to_owned())]
+            reads_of("app", "crates/app", &sources, &known),
+            [
+                read("crates/app/gen.rs"),
+                read("crates/app/src/inner.rs"),
+                read("crates/app/src/tone.wav"),
+                read("crates/app/tests/fixtures"),
+                read("crates/core/tests/support.rs"),
+                read("docs/parity"),
+                read("docs/roadmap.md"),
+                read("sounds"),
+            ]
         );
         assert_eq!(resolve("crates/app", "../../.."), None);
+        assert_eq!(
+            with_folders(["a/b/c.txt", "a/d.txt"]),
+            set(&["a", "a/b", "a/b/c.txt", "a/d.txt"])
+        );
     }
 
     /// A program named as `<program>.exe`, alone or at the end of a path,

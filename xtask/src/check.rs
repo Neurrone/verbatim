@@ -5,16 +5,21 @@
 //! The change is every file that differs from the merge base with
 //! `origin/main` (or with the commit `--base` names), committed, staged or
 //! not, and every untracked file that git does not ignore. A change to one
-//! of the workspace's build settings, any manifest among them, or to any
-//! file that is not a package's own Rust source, runs the whole of `ci`
-//! ([`reach::plan`]). Otherwise it prints the reached packages, runs the
-//! repository checks as `ci` does, and then `ci`'s cargo steps with the
-//! tests narrowed to the reached packages: rustfmt and Clippy as `ci` runs
-//! them, the unit tests
-//! of the reached packages, the doctests as `ci` runs them, and the fault
-//! steps of the reached fault crates. Every cargo call keeps `ci`'s package
-//! selection, so no package's features change and nothing `ci` built is
-//! built again.
+//! of the workspace's build settings, any manifest among them, or to a
+//! file the plan cannot place, runs the whole of `ci` ([`reach::plan`]).
+//! Otherwise it prints the reached packages and runs the repository
+//! checks as `ci` does; then, when the change reaches a package, `ci`'s
+//! cargo steps with the tests narrowed to the reached packages: rustfmt
+//! and Clippy as `ci` runs them, the unit tests of the reached packages,
+//! the doctests as `ci` runs them when a reached package has a library,
+//! and the fault steps of the reached fault crates. Every cargo call keeps
+//! `ci`'s package selection, so no package's features change and nothing
+//! `ci` built is built again. A change of documents alone reaches no
+//! package, so only the repository checks run.
+//!
+//! `cargo xtask check --commit <commit>` prints the plan for the files
+//! that one commit changed, read against the working tree, and runs
+//! nothing.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -41,12 +46,29 @@ pub(crate) fn base_argument(rest: &[String]) -> Option<&str> {
     }
 }
 
-/// Runs the check: `cargo xtask check [--base <commit>]`.
+/// The change `check` plans for.
+enum Change<'a> {
+    /// The branch's since its merge base with this commit, which `check`
+    /// runs.
+    Branch(&'a str),
+    /// This one commit's, whose plan `check` only prints.
+    Commit(&'a str),
+}
+
+/// Runs the check: `cargo xtask check [--base <commit>]`, or prints the
+/// plan for one commit's files: `cargo xtask check --commit <commit>`.
 pub fn run(rest: &[String]) -> ExitCode {
-    let Some(base) = base_argument(rest) else {
-        eprintln!("usage: cargo xtask check [--base <commit>]");
+    let change = if let [flag, commit] = rest
+        && flag == "--commit"
+    {
+        Change::Commit(commit)
+    } else if let Some(base) = base_argument(rest) {
+        Change::Branch(base)
+    } else {
+        eprintln!("usage: cargo xtask check [--base <commit> | --commit <commit>]");
         return ExitCode::from(2);
     };
+    let only_plan = matches!(change, Change::Commit(_));
     let started = Instant::now();
     let root = crate::workspace_root();
     let metadata = match tiers::metadata(root) {
@@ -57,24 +79,40 @@ pub fn run(rest: &[String]) -> ExitCode {
         }
     };
     let planned = Workspace::from_metadata(&metadata).and_then(|workspace| {
-        let changed = changed_files(root, base)?;
-        let includes = reach::includes(&workspace, &reach::sources(root, &workspace)?);
-        Ok(reach::plan(&workspace, &includes, &changed))
+        let changed = match change {
+            Change::Commit(commit) => commit_files(root, commit)?,
+            Change::Branch(base) => changed_files(root, base)?,
+        };
+        let tracked = git(root, &["ls-files", "-z"])?;
+        let untracked = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+        let known = reach::with_folders(
+            tracked
+                .split('\0')
+                .chain(untracked.split('\0'))
+                .chain(changed.iter().map(String::as_str))
+                .filter(|file| !file.is_empty()),
+        );
+        let reads = reach::reads(&workspace, &reach::sources(root, &workspace)?, &known);
+        let plan = reach::plan(&workspace, &reads, &changed);
+        Ok((plan, workspace))
     });
-    let reach = match planned {
-        Ok(Plan::Reached(reach)) => reach,
-        Ok(Plan::Whole { because }) => {
+    let (reach, workspace) = match planned {
+        Ok((Plan::Reached(reach), workspace)) => (reach, workspace),
+        Ok((Plan::Whole { because }, _)) => {
             for why in because {
                 match why {
                     Whole::Setting(file) => {
                         println!("xtask check: a build setting changed: {file}");
                     }
-                    Whole::NotSource(file) => println!(
-                        "xtask check: not a package's Rust source, so any test may read it: {file}"
+                    Whole::Unplaced(file) => println!(
+                        "xtask check: no package holds or reads it, and it is no document: {file}"
                     ),
                 }
             }
             println!("xtask check: so the whole of ci runs");
+            if only_plan {
+                return ExitCode::SUCCESS;
+            }
             return ci_after_metadata(root, Ok(&metadata));
         }
         Err(error) => {
@@ -83,9 +121,17 @@ pub fn run(rest: &[String]) -> ExitCode {
         }
     };
     print_reach(&reach);
+    let steps = steps(&reach, &workspace.libraries);
+    if only_plan {
+        println!("xtask check: the repository checks, then:");
+        for (name, cargo_args) in &steps {
+            println!("xtask check: {name}: cargo {}", cargo_args.join(" "));
+        }
+        return ExitCode::SUCCESS;
+    }
 
     let mut failed = repository_checks("check", root, Ok(&metadata));
-    failed.extend(run_steps("check", &steps(&reach), cargo));
+    failed.extend(run_steps("check", &steps, cargo));
     println!("xtask check: took {:.1} s", started.elapsed().as_secs_f64());
     if failed.is_empty() {
         println!("xtask check: all steps passed");
@@ -96,16 +142,19 @@ pub fn run(rest: &[String]) -> ExitCode {
     }
 }
 
-/// Prints the packages holding a changed file, those compiling one as a
-/// module, and the reached packages.
+/// Prints the packages holding a changed file, those reading one, the
+/// changed documents, and the reached packages.
 fn print_reach(reach: &Reach) {
     for (package, files) in &reach.changed {
         println!("xtask check: changed in {package}: {}", files.join(", "));
     }
-    for (package, files) in &reach.includers {
+    for (package, files) in &reach.readers {
+        println!("xtask check: read by {package}: {}", files.join(", "));
+    }
+    if !reach.documents.is_empty() {
         println!(
-            "xtask check: compiled as a module by {package}: {}",
-            files.join(", ")
+            "xtask check: documents, checked by the repository checks: {}",
+            reach.documents.join(", ")
         );
     }
     println!(
@@ -126,6 +175,29 @@ fn print_reach(reach: &Reach) {
 /// names, and every untracked file git does not ignore.
 fn changed_files(root: &Path, base: &str) -> Result<Vec<String>, String> {
     changed_since(root, &merge_base(root, base)?)
+}
+
+/// The files `commit` changed from its first parent, under both names
+/// when renamed.
+fn commit_files(root: &Path, commit: &str) -> Result<Vec<String>, String> {
+    let listing = git(
+        root,
+        &[
+            "show",
+            "--name-only",
+            "--no-renames",
+            "--format=",
+            "-z",
+            commit,
+        ],
+    )?;
+    let files: BTreeSet<String> = listing
+        .split('\0')
+        .map(|file| file.trim_matches('\n'))
+        .filter(|file| !file.is_empty())
+        .map(str::to_owned)
+        .collect();
+    Ok(files.into_iter().collect())
 }
 
 /// HEAD's merge base with `base`, as the commit's full name.
@@ -185,8 +257,11 @@ pub(crate) fn git(root: &Path, git_args: &[&str]) -> Result<String, String> {
         .map_err(|error| format!("git {} printed no UTF-8: {error}", git_args.join(" ")))
 }
 
-/// The cargo steps for `reach`: none when it reaches no package.
-fn steps(reach: &Reach) -> Vec<Step> {
+/// The cargo steps for `reach`, given the workspace's members with a
+/// library, `libraries`: none when it reaches no package, and the
+/// doctests only when a reached package has a library, since only a
+/// library has doctests.
+fn steps(reach: &Reach, libraries: &BTreeSet<String>) -> Vec<Step> {
     let reached = &reach.reached;
     if reached.is_empty() {
         return Vec::new();
@@ -224,7 +299,9 @@ fn steps(reach: &Reach) -> Vec<Step> {
         &format!("({packages}) & ({SERIAL_TESTS})"),
         true,
     ));
-    steps.push(("doctests", args(&["test", "--workspace", "--doc"])));
+    if !reached.is_disjoint(libraries) {
+        steps.push(("doctests", args(&["test", "--workspace", "--doc"])));
+    }
     steps.extend(
         crate::fault_steps().into_iter().filter(|(_, cargo_args)| {
             fault_package(cargo_args).is_some_and(|p| reached.contains(p))
@@ -272,13 +349,17 @@ mod tests {
     #[test]
     fn the_steps_are_cis_with_the_tests_narrowed_to_the_reached_packages() {
         let ci = windows_steps();
-        let leaf = steps(&reach(
-            &[(
-                "verbatim-core-rewrite",
-                "crates/verbatim-core-rewrite/src/lib.rs",
-            )],
-            &["verbatim-core-rewrite", "verbatim-scenario-replay"],
-        ));
+        let libraries = BTreeSet::from(["verbatim-core-rewrite".to_owned()]);
+        let leaf = steps(
+            &reach(
+                &[(
+                    "verbatim-core-rewrite",
+                    "crates/verbatim-core-rewrite/src/lib.rs",
+                )],
+                &["verbatim-core-rewrite", "verbatim-scenario-replay"],
+            ),
+            &libraries,
+        );
         for same in ["rustfmt", "clippy", "doctests"] {
             assert_eq!(named(&leaf, same), named(&ci, same), "{same}");
         }
@@ -317,10 +398,13 @@ mod tests {
         assert_eq!(named(&leaf, "fault clippy").len(), 0);
         assert_eq!(named(&leaf, "fault tests").len(), 0);
 
-        let manifest = steps(&reach(
-            &[("verbatim-audio", "crates/verbatim-audio/src/lib.rs")],
-            &["verbatim-audio", "mockapp"],
-        ));
+        let manifest = steps(
+            &reach(
+                &[("verbatim-audio", "crates/verbatim-audio/src/lib.rs")],
+                &["verbatim-audio", "mockapp"],
+            ),
+            &libraries,
+        );
         assert_eq!(named(&manifest, "workspace-hack").len(), 0);
         assert_eq!(named(&manifest, "clippy without the sim feature").len(), 0);
         let fault_packages: BTreeSet<&str> = named(&manifest, "fault clippy")
@@ -334,7 +418,29 @@ mod tests {
         );
         assert_eq!(named(&manifest, "fault clippy").len(), 2);
 
-        assert_eq!(steps(&Reach::default()).len(), 0);
+        assert_eq!(steps(&Reach::default(), &libraries).len(), 0);
+    }
+
+    /// A change that reaches only programs, xtask's among them, runs no
+    /// doctests, which only a library has.
+    #[test]
+    fn the_doctests_run_only_when_a_reached_package_has_a_library() {
+        let libraries = BTreeSet::from(["verbatim-model".to_owned()]);
+        let xtask = steps(
+            &reach(&[("xtask", "xtask/src/reach.rs")], &["xtask"]),
+            &libraries,
+        );
+        assert_eq!(named(&xtask, "doctests").len(), 0);
+        assert_eq!(named(&xtask, "clippy").len(), 1);
+        assert_eq!(named(&xtask, "unit tests").len(), 1);
+        let model = steps(
+            &reach(
+                &[("verbatim-model", "crates/verbatim-model/src/lib.rs")],
+                &["verbatim-model", "xtask"],
+            ),
+            &libraries,
+        );
+        assert_eq!(named(&model, "doctests").len(), 1);
     }
 
     /// Runs git with `git_args` in `root`, failing the test if git fails.

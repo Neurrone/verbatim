@@ -92,21 +92,32 @@ every untracked file git does not ignore; `--base <commit>` measures it
 from another commit. A stale `origin/main` gives an older merge base, so
 `check` reaches more, never less; fetching narrows it.
 
-Only a change to a package's own Rust source is followed through the
-dependency graph. A change to any manifest runs the whole of `ci`, since a
-member's features reach every package sharing the dependency they turn on,
-through cargo's feature unification, which no edge shows. Any other
-changed file, such as a document,
-a scenario, a recorded world, a fixture or a `build-support` module, may
-be read by any package's tests through a path no tool can follow, so it
-runs the whole of `ci`, as a change to the root `Cargo.toml`,
-`Cargo.lock`, `rust-toolchain.toml`, the root `clippy.toml` or
-`rustfmt.toml`, `.cargo/`, `.config/`, `xtask/` or `crates/workspace-hack`
-does. A Rust source change reaches the package whose folder holds it,
-each package that compiles it as a module by `#[path]` or `include!`, and,
-closed over both, every package that depends on a reached one by any kind
-of edge and every package that runs a reached one's program. A package
-whose code starts another package's program declares it in its manifest,
+Each changed file is placed in one class. A change to any manifest runs
+the whole of `ci`, since a member's features reach every package sharing
+the dependency they turn on, through cargo's feature unification, which no
+edge shows; so does a change to the root `Cargo.lock`,
+`rust-toolchain.toml`, the root `clippy.toml` or `rustfmt.toml`,
+`.cargo/`, `.config/` or `crates/workspace-hack`. A file in a package's
+folder that is no document, its Rust source, build script, fixture,
+snapshot, recording or C++ source, reaches that package; `xtask/` is a
+package like any other, so its change runs xtask's own Clippy and tests
+beside the repository checks. A file a package reads reaches it wherever
+it lies: a package reads what its Rust code names in a string literal, a
+`#[path]`, `include!`, `include_str!` or `include_bytes!` from the source
+file's folder, any other literal from the package's folder or the
+workspace root when the repository holds the file or folder it names (the
+package's own folder and the folders holding it aside). A document,
+Markdown anywhere or any file of `books/`, `docs/` or `experiments/`,
+reaches a package only when a literal names that document itself, so a
+change of documents alone runs only the repository checks, the documents'
+links and paths among them. A file the plan cannot place, held and read by
+no package and no document, runs the whole of `ci`, and `check` names it.
+A read no literal names, such as a path read from another file, is not
+seen, and is left to `ci`. A reached package reaches every package that
+depends on it by any kind of edge and every package that runs its
+program, and theirs in turn; the doctests run only when a reached package
+has a library. `cargo xtask check --commit <commit>` prints the plan for
+one commit's files and runs nothing. A package whose code starts another package's program declares it in its manifest,
 for example `[package.metadata.verbatim] runs = ["mockapp"]`, since no
 cargo edge records it; the repository check "the programs each package
 runs" fails when a package names another's program as `<program>.exe`,
