@@ -211,11 +211,9 @@ pub(super) fn properties_speech(
     if let Some(description) = description.filter(|it| !it.is_empty()) {
         spans.push(Span::description(description));
     }
-    // TODO(port): `getKeyboardShortcutsSpeech`'s spelling of each shortcut
-    // (`speech/shortcutKeys.py` 25 to 54); the speech process says it whole.
     let shortcut = values.shortcut.got().cloned().flatten();
     if let Some(shortcut) = shortcut.filter(|it| !it.is_empty()) {
-        spans.push(Span::shortcut(shortcut));
+        spans.extend(shortcut_spans(&shortcut));
     }
     if let Some(Some(Position {
         index,
@@ -417,6 +415,127 @@ const fn nvda_order(state: State) -> u8 {
         State::Focusable => 24,
         State::Checkable => 27,
         State::HalfPressed => 45,
+    }
+}
+
+/// A piece of a shortcut's speech: text, or one key said as a character.
+#[derive(Debug, PartialEq, Eq)]
+enum Piece {
+    Text(String),
+    Key(String),
+}
+
+/// NVDA's `getKeyboardShortcutsSpeech` (`speech/shortcutKeys.py` 25 to
+/// 54): each of the shortcuts, separated by two spaces, split into its
+/// keys, a key of one character said as that character and a longer one
+/// as text, and the text pieces beside each other joined.
+fn shortcut_spans(shortcuts: &str) -> Vec<Span> {
+    const LIST_SEPARATOR: &str = "  ";
+    let mut pieces: Vec<Piece> = Vec::new();
+    let mut push = |piece: Piece| match (pieces.last_mut(), piece) {
+        (Some(Piece::Text(last)), Piece::Text(text)) => last.push_str(&text),
+        (_, piece) => pieces.push(piece),
+    };
+    for (at, shortcut) in shortcuts.split(LIST_SEPARATOR).enumerate() {
+        if at > 0 {
+            push(Piece::Text(LIST_SEPARATOR.to_owned()));
+        }
+        for piece in shortcut_pieces(shortcut) {
+            push(piece);
+        }
+    }
+    pieces
+        .into_iter()
+        .map(|piece| match piece {
+            Piece::Text(text) => Span::shortcut(text),
+            Piece::Key(key) => Span::character(key),
+        })
+        .collect()
+}
+
+/// `_getKeyboardShortcutSpeech` (`speech/shortcutKeys.py` 57 to 75): one
+/// shortcut's keys with their separators.
+fn shortcut_pieces(shortcut: &str) -> Vec<Piece> {
+    let (keys, separators) = if shortcut.contains(", ") {
+        split_sequential(shortcut)
+    } else if shortcut.contains('+') && shortcut.chars().count() > 1 {
+        let (keys, separator) = split_combination(shortcut);
+        let separators = vec![separator; keys.len().saturating_sub(1)];
+        (keys, separators)
+    } else {
+        return vec![key_piece(shortcut)];
+    };
+    let mut pieces = Vec::new();
+    let mut separators = separators.into_iter();
+    for (at, key) in keys.iter().enumerate() {
+        if at > 0
+            && let Some(separator) = separators.next()
+        {
+            pieces.push(Piece::Text(separator.to_owned()));
+        }
+        pieces.push(key_piece(key));
+    }
+    pieces
+}
+
+/// `_getKeySpeech` (`speech/shortcutKeys.py` 86 to 105): a key of one
+/// character is said as that character, by its symbol's name where it has
+/// one, and a longer key as text.
+fn key_piece(key: &str) -> Piece {
+    if key.chars().count() == 1 {
+        Piece::Key(key.to_owned())
+    } else {
+        Piece::Text(key.to_owned())
+    }
+}
+
+/// `_splitShortcut` (`speech/shortcutKeys.py` 108 to 128): the keys of a
+/// combination such as "Control+Shift+F1" or "NVDA + R", and the separator
+/// between them; a last key of "+" keeps its plus. Called only for a
+/// shortcut holding a plus.
+fn split_combination(shortcut: &str) -> (Vec<String>, &'static str) {
+    let separator = if shortcut.contains(" + ") { " + " } else { "+" };
+    let keys = match shortcut.strip_suffix('+') {
+        Some(head) => {
+            let mut keys: Vec<String> = head.split(separator).map(str::to_owned).collect();
+            if let Some(last) = keys.last_mut() {
+                last.push('+');
+            }
+            keys
+        }
+        None => shortcut.split(separator).map(str::to_owned).collect(),
+    };
+    (keys, separator)
+}
+
+/// `_splitSequentialShortcut` (`speech/shortcutKeys.py` 131 to 151): the
+/// keys of a ribbon's sequence such as "Alt, F, L, Y 1", each followed by
+/// ", " or a space, by its pattern `^(?P<key>[^, ]+)(?P<sep> |, )(?P<tail>.+)`.
+fn split_sequential(shortcut: &str) -> (Vec<String>, Vec<&'static str>) {
+    let mut keys = Vec::new();
+    let mut separators = Vec::new();
+    let mut tail = shortcut;
+    loop {
+        let end = tail.find([',', ' ']).unwrap_or(tail.len());
+        let (key, rest) = tail.split_at(end);
+        let separator = if rest.starts_with(' ') {
+            Some(" ")
+        } else if rest.starts_with(", ") {
+            Some(", ")
+        } else {
+            None
+        };
+        match separator {
+            Some(separator) if !key.is_empty() && rest.len() > separator.len() => {
+                keys.push(key.to_owned());
+                separators.push(separator);
+                tail = &rest[separator.len()..];
+            }
+            Some(_) | None => {
+                keys.push(tail.to_owned());
+                return (keys, separators);
+            }
+        }
     }
 }
 

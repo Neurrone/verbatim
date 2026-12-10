@@ -61,11 +61,7 @@ Not ported, each a `TODO(port)` in the reader: IAccessible2's group position, un
 
 ### Keyboard shortcuts
 
-NVDA spells each key of a shortcut it says, a single character as a character, joining the keys and the shortcuts as it found them (`speech/shortcutKeys.py` 25 to 54).
-
-Verbatim, in the rewrite's Core, says the shortcut's text whole, so a single letter key is said as the synthesizer reads it.
-
-**Pending** (Claude, 2026-12-10).
+NVDA spells each key of a shortcut it says, a single character as a character and a longer key as text, joining the keys and the shortcuts as it found them (`speech/shortcutKeys.py` 25 to 151): "Alt+n" is "Alt+" then the character "n". Verbatim splits it the same way, each one-character key a character segment, which the speech process says by its name in the character table and as itself otherwise.
 
 ### A single selected item on a focus
 

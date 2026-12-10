@@ -5,7 +5,7 @@ use std::num::NonZeroU32;
 
 use verbatim_model::{Role, State, StateSet};
 
-use super::{Allowed, Position, Values, allowed, label_states, properties_speech};
+use super::{Allowed, Position, Values, allowed, label_states, properties_speech, shortcut_spans};
 use crate::features::announcement::{Presented, Reason, Said, TextContent};
 use crate::machinery::speech::Span;
 
@@ -89,7 +89,8 @@ fn the_properties_are_said_in_nvdas_order() {
         Span::value("v"),
         Span::state(State::Disabled),
         Span::description("Opens it"),
-        Span::shortcut("Alt+O"),
+        Span::shortcut("Alt+"),
+        Span::character("O"),
         Span::position(2, Some(5)),
     ];
     assert_eq!(says(&item, Reason::Focus), said);
@@ -142,7 +143,8 @@ fn focus_entered_leaves_out_the_value_the_shortcut_and_the_level() {
     let said = [
         Span::label("Items"),
         Span::role(Role::List),
-        Span::shortcut("Alt+I"),
+        Span::shortcut("Alt+"),
+        Span::character("I"),
     ];
     assert_eq!(says(&list, Reason::FocusEntered), said);
 }
@@ -299,5 +301,41 @@ fn an_absent_shortcut_position_or_level_says_nothing() {
     assert_eq!(
         says(&item, Reason::Focus),
         [Span::label("a"), Span::role(Role::Button)]
+    );
+}
+
+/// NVDA's spelling of a shortcut (`speech/shortcutKeys.py` 25 to 151): a
+/// key of one character said as that character, a longer key as text, the
+/// separators kept as text beside their keys; a ribbon's sequence split by
+/// ", " and spaces; two shortcuts split by two spaces.
+#[test]
+fn a_shortcut_is_said_key_by_key_as_nvda_spells_it() {
+    let text = Span::shortcut;
+    let key = Span::character;
+    assert_eq!(shortcut_spans("Alt+n"), [text("Alt+"), key("n")]);
+    assert_eq!(
+        shortcut_spans("Control+Shift+F1"),
+        [text("Control+Shift+F1")]
+    );
+    assert_eq!(shortcut_spans("NVDA + R"), [text("NVDA + "), key("R")]);
+    assert_eq!(shortcut_spans("Ctrl++"), [text("Ctrl+"), key("+")]);
+    assert_eq!(shortcut_spans("F"), [key("F")]);
+    assert_eq!(shortcut_spans("Home"), [text("Home")]);
+    assert_eq!(
+        shortcut_spans("Alt, F, L, Y 1"),
+        [
+            text("Alt, "),
+            key("F"),
+            text(", "),
+            key("L"),
+            text(", "),
+            key("Y"),
+            text(" "),
+            key("1"),
+        ]
+    );
+    assert_eq!(
+        shortcut_spans("Alt+n  Control+O"),
+        [text("Alt+"), key("n"), text("  Control+"), key("O")]
     );
 }
