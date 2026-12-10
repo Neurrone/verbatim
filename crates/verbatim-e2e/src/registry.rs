@@ -800,7 +800,13 @@ fn run(def: &ScenarioDef, mode: Mode) {
             if mode == Mode::Verbatim {
                 scenario.speech().expect_sequence(&startup_speech());
             }
-            crate::scenarios::expect_desktop(&mut scenario);
+            match reader_of(def.reader) {
+                ReaderChoice::OldApp => crate::scenarios::expect_desktop(&mut scenario),
+                // The rewrite says no focus until live focus's third build,
+                // focus speech, so the desktop is only waited for in front
+                // (`docs/design/live-focus.md`, 8.3).
+                ReaderChoice::Rewrite => crate::scenarios::desktop_in_front(&mut scenario),
+            }
         }
         // The measure set asserts no speech after the desktop's.
         if def.group == Group::Measure {

@@ -94,17 +94,23 @@ pub(crate) mod verbatim_lifecycle;
 /// both occasions. When a dialog of Verbatim's closes, Verbatim's own
 /// window titled "Verbatim" can be in front for a moment first.
 pub(crate) fn expect_desktop(scenario: &mut Scenario) {
+    desktop_in_front(scenario);
+    let desktop = scenario
+        .desktop_speech()
+        .expect("reads the desktop's focus");
+    let desktop: Vec<&str> = desktop.iter().map(String::as_str).collect();
+    scenario.speech().expect(&desktop);
+}
+
+/// Waits for the desktop to take the foreground, as every scenario's start
+/// leaves it.
+pub(crate) fn desktop_in_front(scenario: &mut Scenario) {
     scenario
         .wait_for_window_in_front(
             crate::scenario::DESKTOP_TITLE,
             crate::scenario::WINDOW_TIMEOUT,
         )
         .expect("the desktop takes the foreground");
-    let desktop = scenario
-        .desktop_speech()
-        .expect("reads the desktop's focus");
-    let desktop: Vec<&str> = desktop.iter().map(String::as_str).collect();
-    scenario.speech().expect(&desktop);
 }
 
 /// No state: a setup for a scenario that needs nothing beyond Verbatim.
