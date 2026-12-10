@@ -269,6 +269,7 @@ pub(crate) enum Defer {
 }
 pub(super) enum Round {                          // replaces `Queue::round: EntryId`
     Open { last: EntryId },                      // the current round's last id
+    Claimed { last: EntryId },                   // entries joined while nothing ran, claimed for the round the coming pump begins: none is replaced meanwhile
     Pumping,                                     // the pump job is the front: the round closes at its end
 }
 pub(super) enum Placed { Back, Front }           // on each `Waiting`: where it joined
@@ -286,7 +287,7 @@ The sequence that shows the rule: Core busy with a job until 50 ms; an MSAA fore
 
 ### When a round starts
 
-Only at a pump: when nothing runs and nothing is paused, and the pump is `Asked` with `By::Now` or its `Due` fired. The pump sets `Pump::Idle`. If the unsorted events were `Heard`, the pump job becomes the front and the round becomes `Round::Pumping`, which is how the reducer knows the front is the pump job; when that front ends, the round becomes `Open` with the last id given then, so it holds what the pump queued and what joined while it ran, as `flushQueue` counts after the drain. Otherwise the round becomes `Open` at once, as `Queue::next` sets it today (`queue.rs` 374 to 384). A `Flush` begins a round as `run_pending` does today, after its drain. An immediate request made while a round runs makes the next pump run as soon as the round ends, as NVDA re-pumps (`core.py` 1042 to 1046).
+Only at a pump: when nothing runs and nothing is paused, and the pump is `Asked` with `By::Now` or its `Due` fired. The pump sets `Pump::Idle`. If the unsorted events were `Heard`, the pump job becomes the front and the round becomes `Round::Pumping`, which is how the reducer knows the front is the pump job; when that front ends, the round becomes `Open` with the last id given then, so it holds what the pump queued and what joined while it ran, as `flushQueue` counts after the drain. An entry that joins while nothing runs is claimed for the coming round at its join, `Round::Claimed { last }`, so nothing replaces it before the pump begins that round. Otherwise the round becomes `Open` at once, as `Queue::next` sets it today (`queue.rs` 374 to 384). A `Flush` begins a round as `run_pending` does today, after its drain. An immediate request made while a round runs makes the next pump run as soon as the round ends, as NVDA re-pumps (`core.py` 1042 to 1046).
 
 The whole pump is delayed, not only the drain. A drain-only delay gives a different order: with Core idle, a UI Automation name change at 0 ms, an MSAA show at 5 ms and a UI Automation focus at 12 ms. NVDA runs the name change and the show at its 10 ms pump and the focus at 12 ms. With only the drain delayed, the focus's immediate request at 12 ms drains the show behind the focus.
 
@@ -598,7 +599,7 @@ Added, all in Core:
 | `Unsorted` | `Empty`, `Heard { of, limiter, defer }` | The unsorted events, dropped with their listener generation | Inside `Asked` |
 | `Defer` | `None`, `Until { window, tries }`, `tries` 0, 1 or 2 | #3831's deferral | Inside `Heard` |
 | `Limiter` | Data: the focus cache, the generic cache, the menu slot, the counter | No lifecycle | Inside `Heard` |
-| `Round` | `Open { last }`, `Pumping` | Replaces `Queue::round: EntryId`; one variant more | `Queue` |
+| `Round` | `Open { last }`, `Claimed { last }`, `Pumping` | Replaces `Queue::round: EntryId`; two variants more | `Queue` |
 | `Placed` | `Back`, `Front` | Where an entry joined | Each `Waiting` |
 | `CaretTarget` | `Takes`, `IgnoresWordDocument` | A fact of the last queued focus, no lifecycle | The planned `QueuedFocus` |
 | `FocusSlot::FakeFocus` | One variant | A record-owned due's slot, dropped by the commit of another control | `features.rs` 84, the committed focus |

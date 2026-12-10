@@ -194,6 +194,16 @@ Public API:
   `ReadControl::Close` cancels the read in flight (`PortReader::cancel`,
   the one operation ever cancelled), keeps the reader until its
   completion (`PortReader::settle`) and hands on nothing more.
+  `RootPort::sleep_timer()` gives a `SleepTimer`, the high-resolution
+  timer behind Core's `cx.sleep`, and `wait_for_sleep` waits for it:
+  Windows gives such a timer no completion routine, so a thread-pool wait
+  on the timer posts the port's wake under the timer's key. The wait's
+  callback is handed a raw pointer to the timer's boxed `SleepWakes` (the
+  port and the key) as its context, the one pointer the crate hands
+  Windows for a callback: the box never moves while the wait is open, and
+  the timer's drop disarms the wait, waits out any running callback
+  (`WaitForThreadpoolWaitCallbacks`) and closes it before the box is
+  freed, so no callback reads a freed context.
 - `port_queue` —
   how verbatim.exe's reducer takes its inputs: `port_queue()` gives a
   `Poster<T>`, cloned for every thread that posts, and a `PortQueue<T>`,
