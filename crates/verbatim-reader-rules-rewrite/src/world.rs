@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use verbatim_model::peer::{AppFailure, ElementKey, ThreadId, Time};
 use verbatim_model::peer::{HeldIds, MsaaIds};
-use verbatim_model::{Pid, WindowHandle};
+use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_world::format::{
     Action, ElementId, Hwnd, ObjectId, ProcessEvent, Subject, Unit, Value as Recorded,
 };
@@ -610,6 +610,18 @@ impl Platform for WorldPlatform {
         let id = object.id;
         let focus = self.read(|server, now| server.object_focus(now, id))?;
         Ok(focus.map(reached))
+    }
+
+    /// A world records no step between objects, so a replay that makes one
+    /// lacks a read: a defect of the replay, as every miss is.
+    fn object_step(
+        &mut self,
+        object: &Object,
+        step: crate::platform::Step,
+    ) -> Call<crate::platform::Stepped<Object>> {
+        tracing::error!(target: DEFECT_TARGET, ?object, ?step,
+            "a recorded world holds no step between MSAA objects");
+        Err(CallError::Defect)
     }
 
     /// A world records a child by its parent's ids with its child id.

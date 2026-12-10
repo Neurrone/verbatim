@@ -174,14 +174,15 @@ pub fn read<P: Platform>(
 ) -> Call<PropertyReads> {
     let read = match source {
         Source::Object(Object::Uia(element), set) => {
-            answers(set.iter().map(|&id| (id, id)), |id| {
-                Uia {
-                    platform: &mut *platform,
-                    element,
-                    nearest: Nearest::Known(window),
-                }
-                .read(id)
-            })
+            // One reader for the whole set, so that its role is judged once.
+            let mut uia = Uia {
+                platform,
+                element,
+                nearest: Nearest::Known(window),
+                calls: Calls::Made,
+                role: None,
+            };
+            answers(set.iter().map(|&id| (id, id)), |id| uia.read(id))
         }
         // One reader for the whole set, so that a field two of its
         // properties judge is read once.
@@ -289,14 +290,14 @@ pub fn read_element<P: Platform>(
     nearest: Nearest,
     set: &[PropertyId],
 ) -> Result<PropertyReads, Unread> {
-    answers(set.iter().map(|&id| (id, id)), |id| {
-        Uia {
-            platform: &mut *platform,
-            element,
-            nearest,
-        }
-        .read(id)
-    })
+    let mut uia = Uia {
+        platform,
+        element,
+        nearest,
+        calls: Calls::CacheOnly,
+        role: None,
+    };
+    answers(set.iter().map(|&id| (id, id)), |id| uia.read(id))
 }
 
 /// An element's nearest window, as the reader that reads it knows it.
@@ -417,6 +418,25 @@ struct Uia<'a, P: Platform> {
     element: &'a P::Element,
     /// Its nearest window, as the reader knows it.
     nearest: Nearest,
+    /// Whether its role may be judged by a call beyond the element's
+    /// cache.
+    calls: Calls,
+    /// Its role, once judged in this read.
+    role: Option<Role>,
+}
+
+/// Whether a UI Automation read's role may be judged by a call beyond the
+/// element's cache.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Calls {
+    /// It may: a reader's read of an object.
+    Made,
+    /// Its role is judged from the cache alone: an event's callback
+    /// reading its sender, whose role comes with the event's cache, so a
+    /// role rule that needs another element is judged at the object's next
+    /// read, which every focus and its line make at their job's turn
+    /// (Claude, 2026-12-11).
+    CacheOnly,
 }
 
 impl<P: Platform> Uia<'_, P> {
@@ -655,8 +675,18 @@ impl<P: Platform> Uia<'_, P> {
         own_window_read(self.platform, self.element)
     }
 
-    /// `NVDAObjects/UIA/__init__.py` `_get_role` and `_get_isDialog`.
+    /// The role, judged once per read.
     fn role(&mut self) -> Call<Role> {
+        if let Some(role) = self.role {
+            return Ok(role);
+        }
+        let role = self.judge_role()?;
+        self.role = Some(role);
+        Ok(role)
+    }
+
+    /// `NVDAObjects/UIA/__init__.py` `_get_role` and `_get_isDialog`.
+    fn judge_role(&mut self) -> Call<Role> {
         const DIALOGS: [&str; 6] = [
             "#32770",
             "NUIDialog",
@@ -665,6 +695,20 @@ impl<P: Platform> Uia<'_, P> {
             "Shell_Flyout",
             "Shell_SystemDialog",
         ];
+        // NVDA's `SuggestionListItem`, chosen for an element whose raw-view
+        // parent's automation id, lowercased, names a suggestions list or a
+        // context menu (`NVDAObjects/UIA/__init__.py` 1425 to 1442), sets the
+        // list item role over every other (2885 to 2891).
+        let parent = match self.calls {
+            Calls::Made => parent_automation_id(self.platform, self.element)?,
+            Calls::CacheOnly => None,
+        };
+        if parent.is_some_and(|id| {
+            let id = id.to_lowercase();
+            id == "suggestionslist" || id == "contextmenu"
+        }) {
+            return Ok(Role::ListItem);
+        }
         let class = self.text(uia::CLASS_NAME)?;
         let class = class.as_deref();
         let named = class.is_some_and(|class| DIALOGS.contains(&class));

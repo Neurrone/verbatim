@@ -695,6 +695,40 @@ fn a_parent_automation_id_is_read_from_the_raw_parent() {
     );
 }
 
+/// An element read by a reader, its raw parent caching `parent` as its
+/// automation id, read for its role and states: its role judged once.
+fn suggestion(parent: &str, control: i32) -> Vec<Result<Option<PropertyValue>, AppFailure>> {
+    let mut script = element(&[(uia::CONTROL_TYPE, Value::I4(control))]);
+    script.then(
+        format!("walk(e, Parent, Raw, [{}])", uia::AUTOMATION_ID),
+        Ok::<_, CallError>(Some(Named("p"))),
+    );
+    script.caches("p", uia::AUTOMATION_ID, text(parent));
+    let object = Object::Uia(Named("e"));
+    let set = [PropertyId::Role, PropertyId::States];
+    let reads = read(&mut script, WINDOW, Source::Object(&object, &set)).expect("a read");
+    reads.0.into_iter().map(|read| read.value).collect()
+}
+
+/// NVDA's `SuggestionListItem`: an element under a suggestions list or a
+/// context menu by its raw parent's automation id, in any case, is a list
+/// item, whatever its control type; under any other parent it keeps its
+/// own role. The event's cache read judges no such rule.
+#[test]
+fn an_element_in_a_suggestions_list_or_context_menu_is_a_list_item() {
+    let item = Ok(Some(PropertyValue::Role(Role::ListItem)));
+    assert_eq!(suggestion("SuggestionsList", BUTTON)[0], item);
+    assert_eq!(suggestion("contextMenu", BUTTON)[0], item);
+    assert_eq!(
+        suggestion("ResultsList", BUTTON)[0],
+        Ok(Some(PropertyValue::Role(Role::Button)))
+    );
+    assert_eq!(
+        one(&[(uia::CONTROL_TYPE, Value::I4(BUTTON))], PropertyId::Role),
+        Some(PropertyValue::Role(Role::Button))
+    );
+}
+
 #[test]
 fn content_is_a_control_element_that_is_a_content_element() {
     let content = |control, content| {
