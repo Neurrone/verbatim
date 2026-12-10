@@ -1728,6 +1728,79 @@ The walk is NVDA's descent by role: each child's role, states and name; descent 
 
 It is read when an entered dialog is spoken, as NVDA reads `description` when speech asks for it (`behaviors.py` 186 to 191), and at no other time: the ancestors' walk, which reads descriptions at every commit, never runs it. A line entry keeps an identity and no node (`machinery/focus/record.rs`, `LineEntry`), so the dialog is read while the job that reads the line still holds the line's nodes, with no node kept past the job (Claude, 2026-12-11): once the drawn focus's line has answered at its job's turn (section 13.2), the job compares it with the committed line, as the commit does, and for each ancestor it will enter that has `Is::Dialog` and a blank description asks the dialog's outpost for the walk, one `Op::Descendants` per dialog in one ask, before it commits; the commit speaks the dialog with the text the walk answered. The walk adds one round trip to a commit that enters a dialog, and none to any other; a job ended while it waits ends as any job ended during an ask does, and a reader ended before the answer leaves the dialog said without its text, logged. The focused dialog itself, a focus whose role is dialog, is read the same way in the same ask. NVDA caches `isPresentableFocusAncestor` because the walk is slow (`behaviors.py` 198 to 202); Verbatim's presentable judgement reads no dialog text, so nothing is cached. The walk's nodes, calls and time to answer on the Open dialog and on a message box are measured in section 13.10 and reported. Speech: "Open dialog File name:" where today "Open dialog". The roadmap's two `Dialog` items (`docs/roadmap/product.md` 109 and 210) are ticked, and the parity entries "A dialog's text" (`docs/parity/focus-context.md`) and "Dialog text, which NVDA reads on entering a dialog" (`docs/parity/focus-announcement.md`) are rewritten as NVDA's behaviour.
 
+#### The walk down crosses into a child window by its API
+
+The first live run of the dialog's walk, on the branch `focus-dialog-text`, said "Open dialog File name: Encoding:" where NVDA says "Open dialog File name:", and the walk took 848 ms and 3612 calls in Notepad's outpost (`dialog_in_notepad`, ask 58 of the run's recording). The fault is a rule of NVDA's children that the walk down does not have. NVDA's `IAccessible._get_children` (`NVDAObjects/IAccessible/__init__.py` 1372 to 1417) takes each object `AccessibleChildren` gives. When an object's identity is a window's own object (object id 0 and child 0), NVDA does not keep that object. It takes the window instead, through `Window.findBestAPIClass(relation="parent")` (1403 to 1414): the window's client object when MSAA reads it, or its element when UI Automation does. So NVDA never walks a child window's title bar, system menu and scroll bars, and a UI Automation child window is read through UI Automation. The walk down reads every object `AccessibleChildren` gives (`execute.rs`, `children`, 1031), so it walks into each child window's own object and everything under it.
+
+The design: the walk down crosses into a child window as the walk up already does. In `children`, an MSAA child that is a window's own object of another window (`Finder::is_window_object`, `node.rs` 949, with its window read by `object_window`) is replaced by what `Finder::in_window` (965) reaches in that window with no object reached first. That is the window's element for a UI Automation window, or its client object for an MSAA window. The window's API is chosen by `Finder::api` (999): by its class, else Core's standing verdict, else a probe. A plain window, which is hung, gives no child, as a hung window gives no read: it is logged, and the walk goes on with the next child. A child in the subject's own window, or one that is not a window's own object, is kept as it is, as NVDA keeps it. The walk up's rule that the desktop ends a walk does not apply going down, since no child is the desktop.
+
+The protocol gains two fields of existing messages, no new kind (ADR 0003, "A new command adds no kind of request"), so they are Claude's (Claude, 2026-12-11):
+- `Descendants` gains `verdicts: Vec<Verdict>`, as `Ancestors` carries them (`crates/verbatim-model/src/peer/batch.rs` 434). `Prepared::with_verdicts` (`crates/verbatim-model/src/peer/plan.rs` 229 to 260) fills them for every walk, up or down.
+- `Descended` gains `probes: Vec<Probe>`, as `Ancestry` carries them (686). `Results::probes` (1427) hands them to Core, which writes them as the answer arrives (`machinery/reducer.rs` 2940), as it writes an ancestors walk's.
+
+The tree dump reads its walk raw, as a tree. It sends no verdicts and asks no crossing, so the crossing is a walk's choice: a `cross_windows: bool` beside `descend` in `Walk`, set by the dialog's walk and clear in the dump's.
+
+##### Facts
+
+| Fact | Owner | Writers | Readers |
+|---|---|---|---|
+| A window's UI Automation verdict, standing half a second | Core (`Verdicts`) | Core, from a probe an answer carries | Core, which sends the standing ones with the ask; the outpost, which judges by the copy sent until its walk ends |
+| A probe made during the walk | the outpost, until it is sent | the outpost's walk | Core, as the answer arrives |
+| Which object stands for a child window in the dialog's tree | the outpost's walk, for that ask only | `in_window` | the walk, then Core's `getDialogText` port |
+
+##### Decisions made outside Core's running job
+
+| Decision | Facts it depends on | Does the deciding process see them, in order? |
+|---|---|---|
+| A child window's API, in the outpost | the window's hung state and class, read live; Core's verdicts, as sent with the ask | Yes. The class and hung state are live. The verdicts are the ones Core sent when the ask went out, as for the walk up. A verdict that lapses while the ask waits is still judged as sent, the same rule as the walk up's (`Prepared::with_verdicts`), and it can only cost a probe. |
+| Whether a child is a window's own object | the child's address and role, read live | Yes |
+
+The walk's answer reaches Core before the commit, which speaks the dialog's text; the probe is written on arrival. So the commit judges no verdict this walk wrote.
+
+##### States
+
+| New value | Invalid values it can hold | Why the type cannot remove them |
+|---|---|---|
+| `Walk.cross_windows` | `true` with no verdicts sent | `with_verdicts` fills every walk's verdicts as the ask goes out. An empty list is a valid one: no verdict stands. |
+| `Descended.probes` | probes in an answer whose walk did not cross | None: the walk pushes a probe only when it crosses. A test of the dump's walk asserts that its answer has none. |
+
+##### Order
+
+| Rule | What keeps it |
+|---|---|
+| A walk's probes are written before any later job judges a verdict on their windows | Core writes them as the answer arrives, before it runs the job's continuation (`reducer.rs` 2940), as it does for an ancestors walk |
+| Verdicts are filled once, as the ask goes out | `with_verdicts`, called from `call` (`reducer.rs` 2766) |
+
+##### Threads and lifetimes
+
+Nothing new. The probe is made, and the window's element or client is fetched, on the worker that runs the walk, as for the walk up. Each node the walk reads is kept in the worker's arena for the ask, as today, and released with the answer.
+
+##### Failures
+
+| Failure | What it becomes |
+|---|---|
+| A probe refused or timed out | as in the walk up (`Finder::api`): the walk's step fails, and the dialog is said without its text, logged as `NoDialogText` |
+| A child window gone as it is crossed | the walk's step fails, as a node gone during the walk down fails it today (`execute.rs`, `children`), and the dialog is said without its text, logged |
+| A hung child window | no child, logged; the walk goes on |
+
+##### Test tools
+
+The scripted platform can answer a window's own object as a child of any object, including one that no real window gives. The tests script only the shape the Open dialog's recording shows: a dialog client whose children are child windows' own objects. The world platform has no relations recorded and answers `object_children` only from a recording, so it cannot produce a crossing that did not happen.
+
+Tests:
+- a reader test: a dialog client with three children: a child window's own object of an MSAA window, which becomes its client; one of a UI Automation window, which becomes its element; and a simple child, kept. The test asserts no read of the title bar or the system menu, and a probe in the answer for a window with no class rule or verdict;
+- the dump's walk unchanged: it reads window objects raw and its answer carries no probe;
+- a Core rig test that a walk's probe is written as a verdict before the commit;
+- live: `dialog_in_notepad` says "Open dialog File name:", and the walk's nodes, calls and time on the Open dialog and on a message box are reported (section 13.10).
+
+##### Lifecycle states added and removed, and size
+
+None added: the probe and the verdicts are the walk up's, reused. The change is about 60 lines in the reader (the crossing in `children`, and the two fields), and none in Core beyond `with_verdicts` matching one more step. NVDA's rule is the 15 lines cited above.
+
+##### Speech
+
+On Notepad's Open dialog: "Open dialog File name:", NVDA's, where the branch said "Open dialog File name: Encoding:". The walk's cost is expected to fall, since no child window's title bar, menus and scroll bars are walked. The figure is measured, not assumed.
+
 The shortcut's spelling replaces the `TODO(port)` in `features/announcement/speech.rs` (214): `getKeyboardShortcutsSpeech`, `_getKeyboardShortcutSpeech`, `_splitShortcut` and `_splitSequentialShortcut` ported as written, each key of one character said as the existing `SegmentContent::Character` (`crates/verbatim-model/src/speech.rs` 168 to 173), which the speech process says by the character table and as itself otherwise, NVDA's `processSpeechSymbol` and character mode together; a longer key is text. No call into the application, and no change to the speech messages. "Alt+n" becomes "Alt+" then the character "n", as NVDA's "Alt+ n". The pending entry "Keyboard shortcuts" closes as NVDA's.
 
 ### 13.6 The narrower ancestor read
@@ -1794,6 +1867,7 @@ Each Claude's (2026-12-10), for Dickson to reverse:
 - Every object NVDA queues as `gainFocus` after building it, not only a foreground, reads its line at its job's turn, so one function reads and commits a node (section 13.2).
 - A reader ended between a drawn focus's drain and its turn says nothing, logged, and nothing restores the focus until a focus that is not a repeat: a difference from NVDA, recorded as pending in the parity ledger with both speeches (section 13.2, "A reader that ends before the job's turn").
 - `Walk` gains `descend`, a field of an existing request (section 13.5).
+- `Walk` gains `cross_windows`, `Descendants` gains `verdicts`, and `Descended` gains `probes`, fields of existing messages, so that the walk down crosses into a child window by its API, as NVDA's children do (section 13.5) (Claude, 2026-12-11).
 - The window's style word replaces `system_menu` in the reader's `WindowFacts` (section 13.3).
 - An entered list's shortcut is read in the walk's own ask by a role-dependent property, `ListShortcut` (section 13.6).
 - The hidden-frame marker goes with the old app, not in this build (section 13.7).
