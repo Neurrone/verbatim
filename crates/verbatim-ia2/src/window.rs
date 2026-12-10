@@ -171,6 +171,8 @@ pub enum IntegerMessage {
     TreeViewItemOfChild,
     /// `TVM_GETNEXTITEM`: a tree view item related to another.
     TreeViewNextItem,
+    /// `LVM_GETITEMCOUNT`: how many items a list view holds.
+    ListViewItemCount,
 }
 
 impl IntegerMessage {
@@ -180,6 +182,7 @@ impl IntegerMessage {
         match message {
             TVM_MAPACCIDTOHTREEITEM => Some(Self::TreeViewItemOfChild),
             TVM_GETNEXTITEM => Some(Self::TreeViewNextItem),
+            LVM_GETITEMCOUNT => Some(Self::ListViewItemCount),
             _ => None,
         }
     }
@@ -188,6 +191,7 @@ impl IntegerMessage {
         match self {
             Self::TreeViewItemOfChild => TVM_MAPACCIDTOHTREEITEM,
             Self::TreeViewNextItem => TVM_GETNEXTITEM,
+            Self::ListViewItemCount => LVM_GETITEMCOUNT,
         }
     }
 }
