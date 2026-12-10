@@ -75,6 +75,9 @@
 
 mod hook;
 mod ports;
+mod records;
+
+pub use records::KeyRecords;
 mod typed;
 
 pub use ports::{KeyCommand, KeyPorts, LastKey, SeenKey};
@@ -318,6 +321,33 @@ impl InputHook {
         ports: KeyPorts,
         foreground: Arc<ForegroundView>,
     ) -> io::Result<Self> {
+        Self::start_with(config, map, (ports, foreground), None)
+    }
+
+    /// [`InputHook::start`], recording each key the hook receives through
+    /// `recorder` while it records: the hook pushes each key's record into
+    /// a ring of its own, whose other end, given back, writes them
+    /// (`docs/design/recording.md`, section 3.4).
+    ///
+    /// # Errors
+    ///
+    /// As [`InputHook::start`].
+    pub fn start_recorded(
+        config: DecisionConfig,
+        map: GestureMap,
+        (ports, foreground): (KeyPorts, Arc<ForegroundView>),
+        recorder: &'static verbatim_recording::recorder::Recorder,
+    ) -> io::Result<(Self, Option<KeyRecords>)> {
+        let (ring, records) = records::ends(recorder).unzip();
+        Self::start_with(config, map, (ports, foreground), ring).map(|hook| (hook, records))
+    }
+
+    fn start_with(
+        config: DecisionConfig,
+        map: GestureMap,
+        (ports, foreground): Effects,
+        records: Option<records::KeyRing>,
+    ) -> io::Result<Self> {
         // The thread reports back either its id (hook installed) or the error
         // that stopped it, so `start` can surface installation failure.
         let (ready_tx, ready_rx) = mpsc::channel::<io::Result<u32>>();
@@ -325,7 +355,7 @@ impl InputHook {
         let join = thread::Builder::new()
             .name("verbatim-input-hook".to_owned())
             .spawn(move || {
-                hook_thread(config, map, (ports, foreground), &ready_tx);
+                hook_thread(config, map, (ports, foreground), records, &ready_tx);
             })?;
 
         match ready_rx.recv() {
@@ -372,6 +402,7 @@ fn hook_thread(
     config: DecisionConfig,
     map: GestureMap,
     effects: Effects,
+    records: Option<records::KeyRing>,
     ready_tx: &mpsc::Sender<io::Result<u32>>,
 ) {
     prioritize_role("keyboard hook", HOOK_PRIORITY);
@@ -415,11 +446,10 @@ fn hook_thread(
     // Install this thread's decision state before announcing readiness, so the
     // procedure never runs against an empty thread-local.
     hook::HOOK_STATE.with(|state| {
-        *state.borrow_mut() = Some(hook::HookState::new(
-            DecisionMachine::new(config, map),
-            effects,
-            typing,
-        ));
+        let mut hook_state =
+            hook::HookState::new(DecisionMachine::new(config, map), effects, typing);
+        hook_state.records = records;
+        *state.borrow_mut() = Some(hook_state);
     });
 
     // SAFETY: reads a thread-owned integer.

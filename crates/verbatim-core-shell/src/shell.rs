@@ -40,7 +40,7 @@ use verbatim_core_rewrite::{
 };
 use verbatim_gui::{Ended as GuiEnded, Ending, MenuHandle, Placement, Posted};
 use verbatim_input::FromHook;
-use verbatim_input_windows::{InputHook, LastKey};
+use verbatim_input_windows::{InputHook, KeyRecords, LastKey};
 use verbatim_model::peer::end::{ChildEnd, ENDED_BY_CORE};
 use verbatim_model::peer::{FromListener, FromOutpost, PeerGeneration, ProcessRun, Time};
 use verbatim_model::{DEFECT_TARGET, Earcon, Pid, ReaderSettings};
@@ -443,11 +443,43 @@ pub struct Attached {
 
 /// The keyboard hook, installed until a quit stops it.
 enum Hook {
-    /// Held for its drop, which unhooks it and joins its thread.
+    /// Held for its drop, which unhooks it and joins its thread, with the
+    /// ring of its key records while the run is recorded.
     Installed {
-        _held: InputHook,
+        held: InputHook,
+        records: Option<KeyRecords>,
     },
     Stopped,
+}
+
+impl Hook {
+    /// Writes the key records the hook has pushed.
+    fn drain(&mut self) {
+        if let Self::Installed {
+            records: Some(records),
+            ..
+        } = self
+        {
+            records.drain();
+        }
+    }
+
+    /// Unhooks, joining the hook's thread, then writes the key records it
+    /// pushed before it ended.
+    fn stop(&mut self) {
+        if let Self::Installed { held, records } = std::mem::replace(self, Self::Stopped) {
+            drop(held);
+            if let Some(mut records) = records {
+                records.drain();
+            }
+        }
+    }
+}
+
+impl Drop for Attached {
+    fn drop(&mut self) {
+        self.hook.stop();
+    }
 }
 
 impl std::fmt::Debug for Attached {
@@ -481,7 +513,7 @@ impl Attached {
             ledger,
         )?;
         let (ring, taker) = port.ring(RING_KEYS)?;
-        let hook = crate::keys::start(keys, ring, cuts, last_key)?;
+        let (hook, records) = crate::keys::start(keys, ring, cuts, last_key)?;
         // Taken at Core's first wait, after its first `Time`.
         core.send(ToCore::Item(Item::Hooked)).map_err(|unposted| {
             std::io::Error::other(format!(
@@ -490,7 +522,10 @@ impl Attached {
         })?;
         Ok(Self {
             keys: taker,
-            hook: Hook::Installed { _held: hook },
+            hook: Hook::Installed {
+                held: hook,
+                records,
+            },
             speech,
             menu,
         })
@@ -503,7 +538,11 @@ impl Devices for Attached {
     }
 
     fn keys(&mut self, completion: &Completion) -> Option<Vec<FromHook>> {
-        self.keys.woke(completion).then(|| self.keys.take())
+        let woke = self.keys.woke(completion);
+        if woke {
+            self.hook.drain();
+        }
+        woke.then(|| self.keys.take())
     }
 
     fn after_speech(&self, answer: IdleAnswer) {
@@ -511,8 +550,7 @@ impl Devices for Attached {
     }
 
     fn stop_keys(&mut self) {
-        // Dropping the hook unhooks it and joins its thread.
-        self.hook = Hook::Stopped;
+        self.hook.stop();
     }
 
     fn play(&mut self, earcon: Earcon) {

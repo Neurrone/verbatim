@@ -11,7 +11,7 @@ use std::sync::Arc;
 use verbatim_config::Settings;
 use verbatim_core_rewrite::features::gui::SHOW_GUI;
 use verbatim_input::{DecisionConfig, FromHook, Tables};
-use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts, LastKey};
+use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts, KeyRecords, LastKey};
 use verbatim_model::GestureId;
 use verbatim_process::link::RingPoster;
 use verbatim_process::port_queue::Poster;
@@ -66,12 +66,15 @@ pub fn start(
     core: RingPoster<FromHook>,
     speech: Poster<QueueItem>,
     last_key: Arc<LastKey>,
-) -> std::io::Result<InputHook> {
+) -> std::io::Result<(InputHook, Option<KeyRecords>)> {
     let KeysStart { config, tables } = start;
-    InputHook::start(
+    InputHook::start_recorded(
         config,
         tables.gesture_map(),
-        KeyPorts::to_core(core, speech, last_key),
-        Arc::new(ForegroundView::new()),
+        (
+            KeyPorts::to_core(core, speech, last_key),
+            Arc::new(ForegroundView::new()),
+        ),
+        verbatim_recording::recorder::get(),
     )
 }

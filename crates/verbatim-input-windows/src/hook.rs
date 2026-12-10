@@ -52,6 +52,8 @@ pub(crate) struct HookState {
     /// Reads the window in front: `GetForegroundWindow`, a local read, or
     /// a fixed window in tests.
     front: fn() -> HWND,
+    /// The ring of key records, while the run is recorded.
+    pub(crate) records: Option<crate::records::KeyRing>,
 }
 
 impl HookState {
@@ -71,6 +73,7 @@ impl HookState {
                 // SAFETY: a local read with no preconditions.
                 unsafe { GetForegroundWindow() }
             },
+            records: None,
         }
     }
 
@@ -156,19 +159,32 @@ pub(crate) unsafe extern "system" fn keyboard_hook(
                 pressed,
             });
 
-        let decision = event.map_or(KeyDecision::Pass, |event| {
-            HOOK_STATE.with(|state| {
-                // A key delivered while another is still being handled, should a
-                // post ever dispatch sent messages, passes through untouched
-                // rather than panicking on the borrow, which would abort.
-                let Ok(mut state) = state.try_borrow_mut() else {
-                    return KeyDecision::Pass;
-                };
-                let Some(state) = state.as_mut() else {
-                    return KeyDecision::Pass;
-                };
-                decide(state, event, kbd.scanCode, kbd.dwExtraInfo)
-            })
+        let raw = crate::records::Raw {
+            vk: kbd.vkCode,
+            scan: kbd.scanCode,
+            flags: kbd.flags.0,
+            time: kbd.time,
+            extra: kbd.dwExtraInfo,
+            arrived: verbatim_process::clock::now_us(),
+        };
+        let decision = HOOK_STATE.with(|state| {
+            // A key delivered while another is still being handled, should a
+            // post ever dispatch sent messages, passes through untouched
+            // rather than panicking on the borrow, which would abort.
+            let Ok(mut state) = state.try_borrow_mut() else {
+                return KeyDecision::Pass;
+            };
+            let Some(state) = state.as_mut() else {
+                return KeyDecision::Pass;
+            };
+            let (decision, decided) = match event {
+                Some(event) => decide_reading(state, event, kbd.scanCode, kbd.dwExtraInfo),
+                None => (KeyDecision::Pass, crate::records::Decided::Undecided),
+            };
+            if let Some(records) = state.records.as_mut() {
+                records.push(raw, decided);
+            }
+            decision
         });
 
         if decision == KeyDecision::Swallow {
@@ -375,18 +391,29 @@ fn report_toggle(state: &mut HookState, toggle: verbatim_input::ToggleKey, key_s
 /// out its effect on speech, and reports what it caused, each report
 /// carrying the key's number; `scan_code` and `extra_info` are the key
 /// event's own.
+#[cfg(test)]
 pub(crate) fn decide(
     state: &mut HookState,
     event: KeyEvent,
     scan_code: u32,
     extra_info: usize,
 ) -> KeyDecision {
+    decide_reading(state, event, scan_code, extra_info).0
+}
+
+/// [`decide`], with what the decision read, for the key's record.
+fn decide_reading(
+    state: &mut HookState,
+    event: KeyEvent,
+    scan_code: u32,
+    extra_info: usize,
+) -> (KeyDecision, crate::records::Decided) {
     // A key Verbatim passes on, with the modifiers sent around it, goes
     // straight to the application, reading nothing: it was decided and
     // reported when it was pressed. Its place takes the line up to it.
     if let Some(place) = passed_on_sequence(extra_info) {
         state.machine.passed_on(place);
-        return KeyDecision::Pass;
+        return (KeyDecision::Pass, crate::records::Decided::PassedOn);
     }
     // Whether either Alt key is down is the machine's to keep; its
     // change is reported ahead of what the key did.
@@ -397,10 +424,11 @@ pub(crate) fn decide(
     let now_us = unix_us();
     let view = read_view(state);
     let (permit, window) = key_permit(state, view, event.vk);
+    let num_lock = num_lock_on();
     let decision = state.machine.on_key(KeyInput {
         event,
         now: now_us,
-        num_lock: num_lock_on(),
+        num_lock,
         source,
         permit,
         // From the view alone, reading no window: a mask decided for a
@@ -431,6 +459,21 @@ pub(crate) fn decide(
         .ports
         .decided(key_seq, now_us, (event, source), &decision);
     let verdict = decision.verdict();
+    let act = match &decision.act {
+        Act::Swallowed => "swallowed",
+        Act::Gesture { .. } => "gesture",
+        Act::Held { .. } => "held",
+        Act::Reaches { .. } => "reaches",
+        Act::Shared { .. } => "shared",
+    };
+    let decided = crate::records::Decided::Machine {
+        seq: key_seq,
+        passed: verdict == Verdict::Pass,
+        act,
+        view,
+        window: window.map(|window| window.0.addr().cast_signed()),
+        num_lock,
+    };
     match decision.act {
         Act::Swallowed => {}
         Act::Gesture { gesture, mask } => {
@@ -491,11 +534,12 @@ pub(crate) fn decide(
     {
         state.ports.report(KeyReport::Handled(numbered.number));
     }
-    if verdict == Verdict::Pass {
+    let verdict = if verdict == Verdict::Pass {
         KeyDecision::Pass
     } else {
         KeyDecision::Swallow
-    }
+    };
+    (verdict, decided)
 }
 
 #[cfg(test)]
