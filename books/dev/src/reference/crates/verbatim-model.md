@@ -270,8 +270,13 @@ tell, Core asks", which the protocol below carries.
   `RangeText`, `SelectionCompared`, `Selected`, `Located`, `Waited`).
   An `Ancestors` walk may include its subject first, and carries Core's
   standing `Verdict`s, each a window's API, which a typed walk does not
-  hold: `Prepared::with_verdicts` gives them to every walk of a request
-  as Core sends it (and `Prepared::parsed` turns a request's answer
+  hold; a `Descendants` walk's `Walk.windows` is `Windows::Raw`, reading
+  child windows as the tree gives them (the tree dump), or
+  `Windows::Cross` with the verdicts, reading each in its own API as
+  NVDA's children are (the dialog's text), and its `Descended` answer
+  carries the probes it made crossing: `Prepared::with_verdicts` gives
+  them to every walk of a request that may cross a window as Core sends
+  it (and `Prepared::parsed` turns a request's answer
   further, finding a rule of its own broken as `Malformed`, as the tree
   dump's one root is); its `Ancestry` ends at a
   `WalkEnd`, `Msaa(window)` among them where the listener stops for the

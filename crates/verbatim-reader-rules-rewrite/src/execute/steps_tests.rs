@@ -5,10 +5,10 @@
 
 use verbatim_model::peer::Follow;
 use verbatim_model::peer::batch::{
-    Ancestors, Ancestry, BatchStep, Candidates, Caret, Check, Chunks, Condition as When, Done,
-    Holds, IsOneOf, Missing, Move, NodeRead, Op, Point, PointOf, Read, Redirect, Related, Relation,
-    Sealed, Select, StepHolds, StepOutcome, StepPlace, Subject, TextCondition, Verdict, Visible,
-    WalkEnd, WindowOf,
+    Ancestors, Ancestry, BatchStep, Candidates, Caret, Check, Chunks, Condition as When, Descended,
+    Done, Holds, IsOneOf, Missing, Move, NodeRead, Op, Point, PointOf, Read, Redirect, Related,
+    Relation, Sealed, Select, StepHolds, StepOutcome, StepPlace, Subject, TextCondition, Verdict,
+    Visible, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program, ThreadId};
@@ -27,7 +27,7 @@ use crate::platform::{CallError, Stepped, Value, WindowFacts};
 use crate::scripted::{Named, Scripted, logged};
 use crate::worker::{Job, Opening, Outcome};
 use verbatim_model::peer::batch::{
-    ComparePoints, Descendants, SelectionEdge, View, Walk as DescendantWalk,
+    ComparePoints, Descendants, SelectionEdge, View, Walk as DescendantWalk, Windows,
 };
 
 use verbatim_model::peer::{AppFailure, FailureCode, FromOutpost};
@@ -2023,6 +2023,7 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
                 include_subject: true,
                 limit: 8,
                 nodes: 8,
+                windows: Windows::Raw,
             },
         }))
     };
@@ -2088,7 +2089,7 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
         )
     };
     let descended = format!(
-        "[Done(Descendants(Descended {{ nodes: [{}, {}, {}], complete: true }}))]",
+        "[Done(Descendants(Descended {{ nodes: [{}, {}, {}], complete: true, probes: [] }}))]",
         descendant(0, "None"),
         descendant(1, "Some(0)"),
         descendant(2, "Some(0)")
@@ -2197,6 +2198,7 @@ fn a_walk_descends_only_below_the_nodes_its_matcher_holds_of() {
             include_subject: true,
             limit: 8,
             nodes: 8,
+            windows: Windows::Raw,
         },
     }));
     let outcomes = reader.ask(vec![walk]);
@@ -2207,7 +2209,7 @@ fn a_walk_descends_only_below_the_nodes_its_matcher_holds_of() {
         )
     };
     let descended = format!(
-        "[Done(Descendants(Descended {{ nodes: [{}, {}], complete: true }}))]",
+        "[Done(Descendants(Descended {{ nodes: [{}, {}], complete: true, probes: [] }}))]",
         descendant(0, "None"),
         descendant(1, "Some(0)"),
     );
@@ -2418,6 +2420,7 @@ fn a_plain_windows_steps_end_as_nvdas_plain_window() {
                 include_subject: true,
                 limit: 8,
                 nodes: 8,
+                windows: Windows::Raw,
             },
         })),
         Op::IsOneOf(BatchStep::boxed(IsOneOf {
@@ -2463,7 +2466,7 @@ fn a_plain_windows_steps_end_as_nvdas_plain_window() {
         [
             read("Some(Text(\"Ghost\"))", 0).as_str(),
             "Done(Related([]))",
-            "Done(Descendants(Descended { nodes: [], complete: true }))",
+            "Done(Descendants(Descended { nodes: [], complete: true, probes: [] }))",
             "Done(IsOneOf(None))",
             "walk 0 PlainFrom(WindowHandle(60))",
             gone.as_str(),
@@ -2600,4 +2603,267 @@ fn an_msaa_relation_is_one_navigation_from_the_objects_child_id() {
         );
     });
     assert_eq!(by_children, [1]);
+}
+
+/// A walk down the form's client object's children, one deep, its child
+/// windows read as `windows` says, with Core's verdict that every window
+/// it may cross is read through MSAA.
+fn walk_down_form(windows: Windows) -> Op {
+    Op::Descendants(BatchStep::boxed(Descendants {
+        subject: Subject::Msaa {
+            ids: MsaaIds {
+                window: FORM.0,
+                object: -4,
+                child: 0,
+            },
+            redirect: Redirect::No,
+        },
+        set: Vec::new(),
+        walk: DescendantWalk {
+            depth: 1,
+            view: View::Control,
+            matcher: None,
+            prune: None,
+            descend: None,
+            include_subject: false,
+            limit: 8,
+            nodes: 8,
+            windows,
+        },
+    }))
+}
+
+/// The one walk down a batch answered.
+fn descended(outcomes: &[StepOutcome]) -> &Descended {
+    let [StepOutcome::Done(Done::Descendants(walked))] = outcomes else {
+        panic!("{outcomes:?}");
+    };
+    walked
+}
+
+/// The windows of the nodes a walk down answered, in order.
+fn windows_of(walked: &Descended) -> Vec<WindowHandle> {
+    let windows = walked.nodes.iter().map(|each| each.node.window.handle);
+    windows.collect()
+}
+
+/// Scripts the start of a walk down the form's client object, up to its
+/// children, `children`.
+fn starts_at_form(script: &mut Scripted, children: &[&'static str]) {
+    script.then("object(50, -4, 0)", Ok::<_, CallError>(Named("form")));
+    script.then("object_window(form)", Ok::<_, CallError>(FORM.0));
+    script.then("window(50)", facts(FORM.1, NOTEPAD));
+    script.then("ancestor(50, Root)", Some(FORM.0));
+    script.then("ancestor(50, RootOwner)", Some(FORM.0));
+    script.then("program(8120)", notepad());
+    script.then("desktop()", Some(DESKTOP));
+    let children: Vec<Named> = children.iter().map(|&child| Named(child)).collect();
+    script.then("object_children(form)", Ok::<_, CallError>(children));
+}
+
+/// A walk down across windows takes a child window's own object as NVDA's
+/// children take it, by its address alone: as what a step into that window
+/// reaches, its client object; it keeps a child of the subject's own
+/// window as it is; and it leaves out a child window gone as it is
+/// crossed and one that does not descend from the subject's window
+/// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1398 to 1417).
+#[test]
+fn a_walk_down_crosses_into_a_child_window_by_its_address() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    starts_at_form(
+        script,
+        &["box_window", "label", "gone_window", "stray_window"],
+    );
+    // The edit box's window object: its client object instead.
+    script.then("object_address(box_window)", msaa_ids(51, 0, 0));
+    script.then("desktop()", Some(DESKTOP));
+    script.then("hung(51)", false);
+    script.then("window(51)", facts(BOX.1, NOTEPAD));
+    script.then("ancestor(51, Root)", Some(FORM.0));
+    script.then("window(50)", facts(FORM.1, NOTEPAD));
+    script.then("object(51, -4, 0)", Ok::<_, CallError>(Named("box")));
+    place_in(script, BOX, 50);
+    script.then("ancestor(51, Parent)", Some(FORM.0));
+    // A child of the form's own window, kept as it is.
+    script.then("object_address(label)", msaa_ids(50, -4, 1));
+    script.then("object_window(label)", Ok::<_, CallError>(FORM.0));
+    place_in(script, FORM, 50);
+    // A child window gone as its client object is fetched.
+    script.then("object_address(gone_window)", msaa_ids(52, 0, 0));
+    script.then("desktop()", Some(DESKTOP));
+    script.then("hung(52)", false);
+    script.then("window(52)", facts("Button", NOTEPAD));
+    script.then("ancestor(52, Root)", Some(FORM.0));
+    script.then("window(50)", facts(FORM.1, NOTEPAD));
+    script.then("object(52, -4, 0)", Err::<Named, _>(CallError::Gone));
+    // A window object whose window is not below the form's.
+    script.then("object_address(stray_window)", msaa_ids(60, 0, 0));
+    script.then("desktop()", Some(DESKTOP));
+    script.then("hung(60)", false);
+    script.then("window(60)", facts("Button", NOTEPAD));
+    script.then("ancestor(60, Root)", Some(WindowHandle(60)));
+    script.then("window(60)", facts("Button", NOTEPAD));
+    script.then("object(60, -4, 0)", Ok::<_, CallError>(Named("stray")));
+    place_in(script, (WindowHandle(60), "Button", NOTEPAD), 60);
+    script.then("ancestor(60, Parent)", Some(DESKTOP));
+    script.then(
+        format!("ancestor({}, Parent)", DESKTOP.0),
+        None::<WindowHandle>,
+    );
+    let outcomes = reader.ask(vec![walk_down_form(Windows::Cross {
+        verdicts: [51, 52, 60].map(msaa_verdict).to_vec(),
+    })]);
+    let walked = descended(&outcomes);
+    // The box's client object, fetched in its window, then the label.
+    assert_eq!(windows_of(walked), [BOX.0, FORM.0]);
+    assert_eq!(walked.probes, []);
+    assert!(reader.worker.platform.done());
+}
+
+/// Core's verdict that `window` is read through MSAA.
+const fn msaa_verdict(window: u64) -> Verdict {
+    Verdict {
+        window: WindowHandle(window),
+        backend: Backend::Msaa,
+    }
+}
+
+/// A raw walk down, the tree dump's, keeps a child window's own object as
+/// the tree gives it, reads no child's address, and makes no probe.
+#[test]
+fn a_raw_walk_down_keeps_a_child_windows_own_object() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    starts_at_form(script, &["box_window"]);
+    script.then("object_window(box_window)", Ok::<_, CallError>(BOX.0));
+    place_in(script, BOX, 50);
+    let outcomes = reader.ask(vec![walk_down_form(Windows::Raw)]);
+    let walked = descended(&outcomes);
+    assert_eq!(windows_of(walked), [BOX.0]);
+    assert_eq!(walked.probes, []);
+    assert!(reader.worker.platform.done());
+}
+
+/// A walk down across windows probes a child window no class or verdict
+/// decides, and answers the probe for Core to write, as a walk up does.
+#[test]
+fn a_walk_down_answers_the_probe_it_made_crossing() {
+    // A Windows Forms panel, whose class decides no API.
+    const PANEL: (WindowHandle, &str, Pid) = (BOX.0, FORM.1, NOTEPAD);
+    let mut reader = Reader::new();
+    let script = reader.script();
+    starts_at_form(script, &["box_window"]);
+    script.then("object_address(box_window)", msaa_ids(51, 0, 0));
+    script.then("desktop()", Some(DESKTOP));
+    script.then("hung(51)", false);
+    script.then("window(51)", facts(PANEL.1, NOTEPAD));
+    script.then("ancestor(51, Root)", Some(FORM.0));
+    script.then("window(50)", facts(FORM.1, NOTEPAD));
+    script.then("now()", Time(0));
+    let none = verbatim_model::peer::ProviderAnswer::NoProvider;
+    script.then("provider(51)", Ok::<_, CallError>(none));
+    script.then("window(51)", facts(PANEL.1, NOTEPAD));
+    script.then("object(51, -4, 0)", Ok::<_, CallError>(Named("box")));
+    place_in(script, PANEL, 50);
+    script.then("ancestor(51, Parent)", Some(FORM.0));
+    let outcomes = reader.ask(vec![walk_down_form(Windows::Cross {
+        verdicts: Vec::new(),
+    })]);
+    let walked = descended(&outcomes);
+    assert_eq!(windows_of(walked), [PANEL.0]);
+    let probe = "[Probe { window: WindowHandle(51), thread: ThreadId(8124), answer: NoProvider, began_us: 0 }]";
+    assert_eq!(format!("{:?}", walked.probes), probe);
+    assert!(reader.worker.platform.done());
+}
+
+/// A walk down across windows reads a child element that is another
+/// window's root in that window's API, here UI Automation's, as NVDA's
+/// `correctAPIForRelation` does
+/// (`nvda/source/NVDAObjects/UIA/__init__.py` 2130 to 2134), and leaves out
+/// one whose window does not descend from its parent's; its own window is
+/// read from the walk's cache, with no call.
+#[test]
+fn a_walk_down_reads_a_child_element_in_its_own_windows_api() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    script.then("window(34)", facts("Fruit", Pid(8120)));
+    script.then(
+        "window_element(34, [30020])",
+        Ok::<_, CallError>(Named("pane")),
+    );
+    script.then("window(34)", facts("Fruit", Pid(8120)));
+    script.then("ancestor(34, Root)", Some(WindowHandle(30)));
+    script.then("ancestor(34, RootOwner)", Some(WindowHandle(30)));
+    script.then("program(8120)", notepad());
+    script.then("desktop()", Some(DESKTOP));
+    script.then("refresh(pane, [30020])", Ok::<_, CallError>(Named("pane")));
+    script.then(
+        "walk(pane, FirstChild, Control, [30020])",
+        Ok::<_, CallError>(Some(Named("inner"))),
+    );
+    script.then(
+        "walk(inner, Next, Control, [30020])",
+        Ok::<_, CallError>(Some(Named("popup"))),
+    );
+    script.then(
+        "walk(popup, Next, Control, [30020])",
+        Ok::<Option<Named>, CallError>(None),
+    );
+    // Each child is read in its own window's API, as the verdicts say.
+    let crosses = |script: &mut Scripted, element: &'static str, window: u64| {
+        script.caches(element, 30020, Value::I4(i32::try_from(window).unwrap()));
+        script.then("desktop()", Some(DESKTOP));
+        script.then(format!("hung({window})"), false);
+        script.then(format!("window({window})"), facts("Fruit", Pid(8120)));
+        script.then(format!("ancestor({window}, Root)"), Some(WindowHandle(30)));
+        script.then("window(30)", facts("Fruit", Pid(8120)));
+        script.then(format!("window({window})"), facts("Fruit", Pid(8120)));
+        script.then(format!("ancestor({window}, Root)"), Some(WindowHandle(30)));
+        script.then(
+            format!("ancestor({window}, RootOwner)"),
+            Some(WindowHandle(30)),
+        );
+        script.then("desktop()", Some(DESKTOP));
+    };
+    // A pane in a child window of the subject's.
+    crosses(script, "inner", 40);
+    script.then("ancestor(40, Parent)", Some(WindowHandle(34)));
+    // A popup in a window of its own, outside the subject's.
+    crosses(script, "popup", 41);
+    script.then("ancestor(41, Parent)", Some(DESKTOP));
+    script.then(
+        format!("ancestor({}, Parent)", DESKTOP.0),
+        None::<WindowHandle>,
+    );
+    let uia = |window| Verdict {
+        window: WindowHandle(window),
+        backend: Backend::Uia,
+    };
+    let walk = Op::Descendants(BatchStep::boxed(Descendants {
+        subject: Subject::Window {
+            which: WindowOf::Handle(WindowHandle(34)),
+            backend: Backend::Uia,
+            visible: false,
+        },
+        set: Vec::new(),
+        walk: DescendantWalk {
+            depth: 1,
+            view: View::Control,
+            matcher: None,
+            prune: None,
+            descend: None,
+            include_subject: false,
+            limit: 8,
+            nodes: 8,
+            windows: Windows::Cross {
+                verdicts: vec![uia(40), uia(41)],
+            },
+        },
+    }));
+    let outcomes = reader.ask(vec![walk]);
+    let walked = descended(&outcomes);
+    assert_eq!(windows_of(walked), [WindowHandle(40)]);
+    assert_eq!(walked.probes, []);
+    assert!(reader.worker.platform.done());
 }

@@ -1026,6 +1026,7 @@ fn a_walk_down_parses_only_with_each_parent_earlier_under_its_start() {
             include_subject: false,
             limit: 10,
             nodes: 10,
+            windows: batch::Windows::Raw,
         },
         set: std::marker::PhantomData,
     };
@@ -1041,6 +1042,7 @@ fn a_walk_down_parses_only_with_each_parent_earlier_under_its_start() {
         let walked = batch::Descended {
             nodes,
             complete: true,
+            probes: Vec::new(),
         };
         result(request(3), StepOutcome::Done(Done::Descendants(walked)))
     };
@@ -1085,4 +1087,47 @@ fn an_unread_console_host_is_no_process_the_same_as_another() {
     ] {
         assert_eq!(one.same_process(other), Same::Unknown);
     }
+}
+
+/// A walk down that crosses into other windows is sent Core's standing
+/// verdicts, as a walk up is, and one read raw is sent none
+/// (`docs/design/live-focus.md`, section 13.5).
+#[test]
+fn a_walk_down_across_windows_is_sent_the_standing_verdicts() {
+    let verdicts = || {
+        vec![batch::Verdict {
+            window: WindowHandle(9),
+            backend: crate::Backend::Msaa,
+        }]
+    };
+    let walk = |windows: batch::Windows| {
+        let step = step::Descendants::<Named> {
+            subject: Subject::Focus(Sealed::fixture()),
+            walk: batch::Walk {
+                depth: 2,
+                view: batch::View::Control,
+                matcher: None,
+                prune: None,
+                descend: None,
+                include_subject: false,
+                limit: 10,
+                nodes: 10,
+                windows,
+            },
+            set: std::marker::PhantomData,
+        };
+        let sent = step.prepare().with_verdicts(verdicts);
+        let [batch::Op::Descendants(sent)] = sent.steps.as_slice() else {
+            panic!("{:?}", sent.steps);
+        };
+        format!("{:?}", sent.walk.windows)
+    };
+    let crossing = batch::Windows::Cross {
+        verdicts: Vec::new(),
+    };
+    assert_eq!(
+        walk(crossing),
+        "Cross { verdicts: [Verdict { window: WindowHandle(9), backend: Msaa }] }"
+    );
+    assert_eq!(walk(batch::Windows::Raw), "Raw");
 }

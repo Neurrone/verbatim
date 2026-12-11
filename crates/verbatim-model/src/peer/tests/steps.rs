@@ -7,7 +7,7 @@ use super::super::batch::{
     MAX_DEPTH, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_NODES, MAX_UNITS, MAX_WHOLE_UNITS, Malformed,
     Move, MoveBySentence, Op, Point, PointOf, Read, ReadColours, ReadRange, ReadText, Related,
     Sealed, Select, StepHolds, StepPlace, Subject, TakeFocus, Test, TextCondition, Through, View,
-    Visible, Walk,
+    Visible, Walk, Windows,
 };
 use super::super::fixtures::sent;
 use super::super::{Anchor, Baseline, IdRef};
@@ -77,6 +77,7 @@ const fn walk(depth: u32, limit: u32, nodes: u32) -> Walk {
         include_subject: false,
         limit,
         nodes,
+        windows: Windows::Raw,
     }
 }
 

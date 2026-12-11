@@ -5,6 +5,7 @@
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::MsaaIds;
+use verbatim_model::peer::Probe;
 use verbatim_model::peer::RequestNumber;
 use verbatim_model::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
 use verbatim_model::peer::fixtures;
@@ -454,7 +455,7 @@ fn an_entered_list_says_its_shortcut_and_the_focus_its_own() {
 /// element that is not the dialog gives it no text.
 #[test]
 fn an_entered_dialogs_text_is_read_in_the_focus_job_as_its_description() {
-    let (did, read, decisions) = dialog_walked(4);
+    let (_, did, read, decisions) = dialog_walked(4, Vec::new());
     let asked = [
         "ask Listener Read Ancestors",
         "ask 40 Read",
@@ -469,16 +470,16 @@ fn an_entered_dialogs_text_is_read_in_the_focus_job_as_its_description() {
         "{read}"
     );
     assert_eq!(decisions, Vec::<String>::new());
-    let (did, read, decisions) = dialog_walked(8);
+    let (_, did, read, decisions) = dialog_walked(8, Vec::new());
     assert_eq!(did, asked);
     assert!(read.contains("description: Ok(None)"), "{read}");
     assert_eq!(decisions, ["no dialog text NotTheWindows"]);
 }
 
 /// A focus on button 5 entering dialog 4, whose window's walk is answered
-/// from element `root`: what Core did, the dialog's read in the line, and
-/// the decisions logged.
-fn dialog_walked(root: u64) -> (Did, String, Vec<String>) {
+/// from element `root` with `probes`: the rig, what Core did, the dialog's
+/// read in the line, and the decisions logged.
+fn dialog_walked(root: u64, probes: Vec<Probe>) -> (Rig, Did, String, Vec<String>) {
     use verbatim_model::peer::batch::{Descendant, Descended};
     let text = |text: &str| PropertyValue::Text(text.to_owned());
     let (mut rig, _) = commits(control(1, Role::Pane, "Pane", None), "c1");
@@ -516,8 +517,42 @@ fn dialog_walked(root: u64) -> (Did, String, Vec<String>) {
     let walked = StepOutcome::Done(Done::Descendants(Descended {
         nodes,
         complete: true,
+        probes,
     }));
     did.push(rig.answer(APP, super::answered([walked])));
     let read = super::focus::held(&mut rig).line[1].read.clone();
-    (did, read, rig.decided())
+    let decided = rig.decided();
+    (rig, did, read, decided)
+}
+
+/// The dialog's walk is sent across windows, and a probe it made as it
+/// crossed into a child window is written as its answer arrives, so the
+/// next walk is sent its verdict and that window is not probed again
+/// (`docs/design/live-focus.md`, section 13.5).
+#[test]
+fn a_dialog_walks_probe_is_written_as_its_answer_arrives() {
+    let probe = super::probe(9, verbatim_model::peer::ProviderAnswer::NoProvider, 0);
+    let (mut rig, did, _, _) = dialog_walked(4, vec![probe]);
+    let asked = [
+        "ask Listener Read Ancestors",
+        "ask 40 Read",
+        "ask 40 Descendants",
+        "ask 40 Follow",
+        "say c5 Button",
+        "cancel 40 Withdrawn",
+    ];
+    assert_eq!(did, asked);
+    let sent = rig.descended.as_deref().unwrap_or_default();
+    assert!(
+        sent.ends_with("windows: Cross { verdicts: [] } }"),
+        "{sent}"
+    );
+    assert_eq!(
+        super::focuses(&mut rig, 6, 1),
+        ["ask Listener Read Ancestors"]
+    );
+    assert_eq!(
+        rig.verdicts.as_deref(),
+        Some("[Verdict { window: WindowHandle(9), backend: Msaa }]")
+    );
 }

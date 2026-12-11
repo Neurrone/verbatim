@@ -8,7 +8,7 @@
 use std::marker::PhantomData;
 
 use verbatim_model::matcher::Matcher;
-use verbatim_model::peer::batch::{MAX_DEPTH, MAX_NODES, Subject, View, Walk};
+use verbatim_model::peer::batch::{MAX_DEPTH, MAX_NODES, Subject, View, Walk, Windows};
 use verbatim_model::peer::step::{Branch, Descendants, NodePlace, Tree};
 use verbatim_model::peer::{property_set, props};
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -67,6 +67,11 @@ pub fn walk(subject: Subject, include_subject: bool) -> Descendants<ChildRead> {
             include_subject,
             limit: MAX_NODES,
             nodes: MAX_NODES,
+            // A child window is read in its own API, as NVDA's children are;
+            // Core fills the verdicts as it sends the walk.
+            windows: Windows::Cross {
+                verdicts: Vec::new(),
+            },
         },
         set: PhantomData,
     }

@@ -659,6 +659,26 @@ pub struct Walk {
     pub limit: u32,
     /// The most nodes visited, at most [`MAX_NODES`].
     pub nodes: u32,
+    /// How it reads a child that is another window's.
+    pub windows: Windows,
+}
+
+/// How a walk down reads a child that is another window's
+/// (`docs/design/live-focus.md`, section 13.5).
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+pub enum Windows {
+    /// As the tree gives it: a window's own object is walked with its title
+    /// bar, menus and scroll bars, as the tree dump shows them.
+    Raw,
+    /// In that window's API, as NVDA's children are
+    /// (`NVDAObjects/IAccessible/__init__.py` 1372 to 1417,
+    /// `NVDAObjects/UIA/__init__.py` 2130 to 2134): a window's own object
+    /// becomes its client object or its element, and an MSAA child whose
+    /// window does not descend from the subject's is left out.
+    Cross {
+        /// Core's standing verdicts on the windows the walk may cross.
+        verdicts: Vec<Verdict>,
+    },
 }
 
 /// An object's properties as a reader read them.
@@ -711,6 +731,9 @@ pub struct Descended {
     pub nodes: Vec<Descendant>,
     /// Whether the walk visited every node it was asked to.
     pub complete: bool,
+    /// The probes it made of windows it crossed into that neither class
+    /// nor verdict decided, none for a [`Windows::Raw`] walk.
+    pub probes: Vec<Probe>,
 }
 
 /// A selection's ends, held.
@@ -1449,7 +1472,8 @@ impl Done {
             }
             Self::Descendants(descended) => {
                 let nodes = descended.nodes.iter();
-                nodes.filter_map(|each| each.node.probe()).collect()
+                let read = nodes.filter_map(|each| each.node.probe());
+                descended.probes.iter().copied().chain(read).collect()
             }
             Self::IsOneOf(_)
             | Self::Activate(_)
@@ -1506,5 +1530,6 @@ names_no_ids!(
     Walk,
     WalkEnd,
     WindowOf,
+    Windows,
     EffectTest,
 );

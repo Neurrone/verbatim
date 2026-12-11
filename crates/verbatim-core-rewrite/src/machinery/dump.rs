@@ -7,7 +7,9 @@
 
 use std::marker::PhantomData;
 
-use verbatim_model::peer::batch::{MAX_DEPTH, MAX_NODES, Malformed, Subject, View, Walk, WindowOf};
+use verbatim_model::peer::batch::{
+    MAX_DEPTH, MAX_NODES, Malformed, Subject, View, Walk, WindowOf, Windows,
+};
 use verbatim_model::peer::props::Cell as TableCell;
 use verbatim_model::peer::step::{Descendants, NodePlace, Tree};
 use verbatim_model::peer::{AppFailure, Asks, NodeWindow, NotRead, property_set, props};
@@ -277,6 +279,7 @@ impl Shared {
                 include_subject: true,
                 limit: MAX_NODES,
                 nodes: MAX_NODES,
+                windows: Windows::Raw,
             },
             set: PhantomData,
         }

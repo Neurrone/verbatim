@@ -22,7 +22,7 @@ use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::batch::Point;
 use verbatim_model::peer::batch::{
     Ancestry, Batch, Descendant, Descended, Done, Holds, Missing, NodeRead, Op, Order, StepOutcome,
-    StepPlace, StepRefusal, Subject, Tested, Verdict, View, Walk, WalkEnd, When,
+    StepPlace, StepRefusal, Subject, Tested, Verdict, View, Walk, WalkEnd, When, Windows,
 };
 use verbatim_model::peer::{Failure, Follow, Id, IdRef, NamesIds, PropertyReads};
 use verbatim_model::property::PropertyId;
@@ -617,12 +617,17 @@ impl<P: Platform> Segment<'_, P> {
                     .into_iter()
                     .map(|reached| self.fetch(platform, reached))
                     .collect::<Answered<Vec<_>>>()?;
+                let crossing = match &step.walk.windows {
+                    Windows::Cross { verdicts } => Some(self.crossing(verdicts)),
+                    Windows::Raw => None,
+                };
                 let mut down = Down {
                     walk: &step.walk,
                     set: &step.set,
                     visited: 0,
                     complete: true,
                     nodes: Vec::new(),
+                    crossing,
                 };
                 for (root, start) in (0..).zip(starts) {
                     let at = At {
@@ -632,9 +637,15 @@ impl<P: Platform> Segment<'_, P> {
                     };
                     self.descend(platform, &mut down, start, at, found)?;
                 }
+                // A raw walk crosses into no window, so makes no probe.
+                let probes = match down.crossing {
+                    Some(crossing) => crossing.probes,
+                    None => Vec::new(),
+                };
                 Done::Descendants(Descended {
                     nodes: down.nodes,
                     complete: down.complete,
+                    probes,
                 })
             }
             Op::IsOneOf(step) => {
@@ -1021,19 +1032,27 @@ impl<P: Platform> Segment<'_, P> {
             (Some(descend), _) => matches(descend, &values)?,
         };
         if at.depth < walk.depth && descends {
-            for child in self.children(platform, &node, walk.view, &cache)? {
+            let crossing = down.crossing.as_mut();
+            for child in self.children(platform, &node, walk.view, &cache, crossing)? {
                 self.descend(platform, down, child, under, found)?;
             }
         }
         Ok(())
     }
 
+    /// A node's children for a walk down: as the tree gives them, or with
+    /// `crossing`, each in its own window's API, a child whose window does
+    /// not descend from the node's left out, as NVDA's
+    /// `IAccessible._get_children` leaves it out
+    /// (`NVDAObjects/IAccessible/__init__.py` 1415 to 1417), and a child
+    /// window gone as it is crossed left out with it.
     fn children(
         &mut self,
         platform: &mut P,
         node: &Node<P>,
         view: View,
         cache: &[i32],
+        crossing: Option<&mut Crossing<'_>>,
     ) -> Answered<Vec<Node<P>>> {
         let mut objects = Vec::new();
         match node.object() {
@@ -1055,8 +1074,35 @@ impl<P: Platform> Segment<'_, P> {
             }
         }
         let mut finder = self.finder(platform);
-        let nodes = objects.into_iter().map(|object| finder.node(object));
-        Ok(nodes.collect::<Result<_, _>>()?)
+        let Some(crossing) = crossing else {
+            let nodes = objects.into_iter().map(|object| finder.node(object));
+            return Ok(nodes.collect::<Result<_, _>>()?);
+        };
+        let subject = node.window.handle;
+        let mut nodes = Vec::new();
+        for object in objects {
+            let child = match finder.in_its_window(object, subject, crossing, cache) {
+                Ok(Some(child)) => child,
+                Ok(None) => continue,
+                Err(CallError::Gone) => {
+                    tracing::debug!(
+                        ?subject,
+                        "a walk down's child gone as it was read: left out"
+                    );
+                    continue;
+                }
+                Err(error @ (CallError::Failed(_) | CallError::Refused | CallError::Defect)) => {
+                    return Err(error.into());
+                }
+            };
+            if !finder.descends(child.window.handle, subject) {
+                tracing::debug!(window = ?child.window.handle, ?subject,
+                    "a walk down's child outside its parent's window: left out");
+                continue;
+            }
+            nodes.push(child);
+        }
+        Ok(nodes)
     }
 }
 
@@ -1084,6 +1130,8 @@ struct Down<'a> {
     visited: u32,
     complete: bool,
     nodes: Vec<Descendant>,
+    /// What it is lent to cross into other windows, none for a raw walk.
+    crossing: Option<Crossing<'a>>,
 }
 
 /// Where a walk down the tree is.

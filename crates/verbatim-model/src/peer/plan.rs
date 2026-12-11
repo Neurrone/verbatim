@@ -10,7 +10,7 @@ use std::sync::Arc;
 use super::MsaaIds;
 use super::batch::{
     Batch, Guard, Known, Malformed, Op, Point, PointOf, Redirect, Results, Sealed, StepOutcome,
-    StepPlace, Subject, Verdict, WindowOf,
+    StepPlace, Subject, Verdict, WindowOf, Windows,
 };
 use super::failure::{Failure, NotRead, StepFailed, Unanswered};
 use super::ids::{IdRef, Token};
@@ -221,18 +221,23 @@ impl<A: 'static, F: 'static> Prepared<A, F> {
         }
     }
 
-    /// The same request, each of its walks up the ancestors sent the
-    /// verdicts `standing` gives, which is asked only if it has one. Core
+    /// The same request, each of its walks that may cross into another
+    /// window, up the ancestors or down across windows
+    /// ([`Windows::Cross`]), sent the verdicts `standing` gives, which is
+    /// asked only if it has one. Core
     /// gives them as it sends the request, so that a verdict whose half
     /// second ends while the request waits is held by no job.
     #[must_use]
     pub fn with_verdicts(mut self, standing: impl FnOnce() -> Vec<Verdict>) -> Self {
         let mut walks = self.steps.iter_mut().filter_map(|step| match step {
-            Op::Ancestors(walk) => Some(walk),
+            Op::Ancestors(walk) => Some(&mut walk.verdicts),
+            Op::Descendants(walk) => match &mut walk.walk.windows {
+                Windows::Cross { verdicts } => Some(verdicts),
+                Windows::Raw => None,
+            },
             Op::Read(_)
             | Op::Test(_)
             | Op::Related(_)
-            | Op::Descendants(_)
             | Op::IsOneOf(_)
             | Op::Activate(_)
             | Op::TakeFocus(_)
@@ -252,9 +257,9 @@ impl<A: 'static, F: 'static> Prepared<A, F> {
         if let Some(first) = walks.next() {
             let verdicts = standing();
             for walk in walks {
-                walk.verdicts.clone_from(&verdicts);
+                walk.clone_from(&verdicts);
             }
-            first.verdicts = verdicts;
+            *first = verdicts;
         }
         self
     }

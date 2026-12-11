@@ -865,7 +865,7 @@ impl<P: Platform> Finder<'_, P> {
 
     /// Whether `window` is `above` or a window below it: NVDA's
     /// `isDescendantWindow`, by `GA_PARENT` up from `window`.
-    fn descends(&mut self, window: WindowHandle, above: WindowHandle) -> bool {
+    pub(crate) fn descends(&mut self, window: WindowHandle, above: WindowHandle) -> bool {
         let mut at = Some(window);
         while let Some(current) = at {
             if current == above {
@@ -941,6 +941,60 @@ impl<P: Platform> Finder<'_, P> {
                 self.in_window(window, Some(Object::Msaa(above)), crossing, cache)
             }
         }
+    }
+
+    /// A walk down's child `object` of a node in window `subject`, read in
+    /// its own window's API as NVDA's children are: an MSAA child that is
+    /// another window's own object, by its address alone
+    /// (`NVDAObjects/IAccessible/__init__.py` 1398 to 1414), becomes what a
+    /// step into that window reaches, its client object or its element; and
+    /// an element that is another window's root is read in that window's API
+    /// (`NVDAObjects/UIA/__init__.py` 2130 to 2134, on 2222 to 2231). `None`
+    /// for a window the step reaches no object of, a hung or plain one, as
+    /// NVDA's `Window` of it has no children and gives no text; logged.
+    ///
+    /// # Errors
+    ///
+    /// The step's, [`CallError::Gone`] among them for a window gone as it
+    /// is crossed, which the walk leaves out as NVDA's descendant filter
+    /// leaves out its `Window` (1415 to 1417).
+    pub(crate) fn in_its_window(
+        &mut self,
+        object: Object<P>,
+        subject: WindowHandle,
+        crossing: &mut Crossing<'_>,
+        cache: &[i32],
+    ) -> Call<Option<Node<P>>> {
+        let into = match &object {
+            Object::Msaa(child) => match self.platform.object_address(child) {
+                Some(ids) if ids.object == WINDOW && ids.child == 0 && ids.window != subject => {
+                    Some((ids.window, None))
+                }
+                Some(_) | None => None,
+            },
+            Object::Uia(element) => match own_window(self.platform, element) {
+                Some(window) if window != subject => Some((window, Some(object.clone()))),
+                Some(_) | None => None,
+            },
+        };
+        let Some((window, reached)) = into else {
+            return self.node(object).map(Some);
+        };
+        Ok(match self.in_window(window, reached, crossing, cache)? {
+            Parent::Node(node) => Some(node),
+            Parent::Plain(window) | Parent::Msaa(window) => {
+                tracing::debug!(
+                    ?window,
+                    "a walk down's child window reads no object: left out"
+                );
+                None
+            }
+            // No child is the desktop; were one, it would end the walk there.
+            Parent::Top => {
+                tracing::debug!(?window, "a walk down's child is the desktop: left out");
+                None
+            }
+        })
     }
 
     /// Whether an MSAA object is a window's own object, NVDA's `WindowRoot`:
