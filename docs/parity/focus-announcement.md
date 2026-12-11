@@ -42,8 +42,9 @@ Verbatim, in the rewrite's Core, does as NVDA, reading the text in the focus's j
 
 - The children are those of the dialog's own API, so a child window NVDA reads through the other API can give other text.
 - The text of an edit field is its value, not its window's text through NVDA's text info, until the text build reads one there (a `TODO(port)`).
+- The walk reads at most 4,096 nodes and stops at an element it has already visited, so a dialog larger than that gives the text read up to the cap, where NVDA reads every child however many (`NVDAObjects/behaviors.py` 100 to 104) and has no such stop. The walk kinds' build resumes a paused walk for the whole text (`docs/design/typed-protocol.md`, section 10); the stop at a repeated element is a guard against a provider whose tree loops (`docs/design/security-model.md`, U2), which NVDA would walk until its recursion fails.
 
-**Pending** (Claude, 2026-12-11).
+**Pending** (Claude, 2026-12-11; the cap and the repeat stop, Claude, 2026-12-12).
 
 ### Entered containers
 

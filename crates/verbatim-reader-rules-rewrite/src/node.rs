@@ -4,7 +4,8 @@
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_windows_calls::api::msaa::NavDir;
 use verbatim_windows_calls::api::uia::TreeStep;
-use verbatim_windows_calls::api::uia::{ConditionValue, UiaPropertyId};
+use verbatim_windows_calls::api::uia::{ConditionValue, UiaAttributeId, UiaPropertyId};
+use verbatim_windows_calls::utf16::Utf16;
 
 use std::collections::BTreeMap;
 use verbatim_protocol::peer::batch::{Known, Redirect, Relation, Verdict, WalkEnd};
@@ -19,7 +20,7 @@ use verbatim_protocol::peer::{AppFailure, NoAnswer, NodeWindow, Program, Program
 
 use crate::arena::{Arena, HeldObject, Names, Node, NotHeld, Still, WindowNode};
 use crate::platform::{
-    Ancestor, Call, CallError, Condition, Field, PlainRead, Platform, Step, Stepped, Value,
+    Ancestor, Call, CallError, Condition, Field, PlainRead, Platform, Runs, Step, Stepped, Value,
     Windows, or_none,
 };
 use crate::platform::{Apis, MsaaObject};
@@ -456,12 +457,73 @@ pub fn backend_by_class<P: Apis>(
     verbatim_model::class::by_class(&class, &root)
 }
 
-/// Whether a window's provider is one NVDA uses ([`provider_used`]), by
-/// the window's class.
+/// Whether a window's provider is one NVDA uses: by the window's class
+/// ([`provider_used`]), and for a console by its provider's text
+/// ([`console_formatted`]).
 fn usable<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> bool {
-    platform
-        .window(window)
-        .is_some_and(|facts| provider_used(&facts.class))
+    let Some(facts) = platform.window(window) else {
+        return false;
+    };
+    if verbatim_model::class::normalize(&facts.class) != CONSOLE_CLASS {
+        return provider_used(&facts.class);
+    }
+    match platform.runs() {
+        Runs::Outpost(_) => console_formatted(platform, window),
+        // The listener makes no connection to an application
+        // (`books/dev/src/explanation/design/focus.md`), which the check
+        // needs, so it counts a console's provider unchecked: every console
+        // of Windows 11 reports its formatting, so the two agree there.
+        Runs::Listener => true,
+    }
+}
+
+/// A console window's class.
+const CONSOLE_CLASS: &str = "ConsoleWindowClass";
+
+/// The automation id of a console's text area.
+const AUTOMATION_ID_TEXT_AREA: &str = "Text Area";
+
+/// `UIA_FontNameAttributeId`.
+const FONT_NAME: UiaAttributeId = UiaAttributeId(40005);
+
+/// Whether a console's UI Automation provider is complete enough to read it
+/// by, NVDA's default `winConsoleImplementation` (`UIAHandler/utils.py`
+/// 337 to 396): its text area shows one visible range, whose font name is a
+/// string, a console that reports its formatting. Any miss is an older
+/// console, read through MSAA, as NVDA's exception handler answers.
+fn console_formatted<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> bool {
+    let formatted = |platform: &mut Platform<P>| -> Call<bool> {
+        let console = platform.window_element(window, &[])?;
+        let text_area = Condition::Property(
+            uia::AUTOMATION_ID,
+            ConditionValue::Text(Utf16::from(AUTOMATION_ID_TEXT_AREA)),
+        );
+        let Some(area) = platform.walk(&console, TreeStep::FirstChild, &text_area, &[])? else {
+            return Ok(false);
+        };
+        // A text area with no text pattern is no formatted console.
+        let Some(ranges) = platform.visible(&area)? else {
+            return Ok(false);
+        };
+        let [range] = ranges.as_slice() else {
+            return Ok(false);
+        };
+        Ok(matches!(
+            platform.attribute(range, FONT_NAME)?,
+            Value::Text(_)
+        ))
+    };
+    match formatted(platform) {
+        Ok(formatted) => formatted,
+        Err(error) => {
+            tracing::debug!(
+                window = window.0,
+                ?error,
+                "a console's text could not be read, so it is read through MSAA, as NVDA does"
+            );
+            false
+        }
+    }
 }
 
 /// A provider probe of `window`, timed from its start: one call into its
@@ -1312,6 +1374,89 @@ mod decision_tests {
         into_window, names_a_list, probed, provider_used, redirected, walk_step,
     };
     use crate::platform::Value;
+
+    /// A console's provider is used only when its text area shows one
+    /// visible range whose font name is a string, NVDA's formatted console
+    /// (`UIAHandler/utils.py` 337 to 396); any other answer, a miss
+    /// included, reads it through MSAA. The listener, which makes no
+    /// connection, counts it unchecked.
+    #[test]
+    fn a_consoles_provider_is_used_only_when_it_reports_formatting() {
+        use verbatim_model::ThreadId;
+        use verbatim_model::window::ServingProcess;
+        use verbatim_protocol::peer::Time;
+        use verbatim_windows_calls::api::uia::{ConditionValue, TreeStep};
+        use verbatim_windows_calls::utf16::Utf16;
+
+        use super::{AUTOMATION_ID_TEXT_AREA, FONT_NAME, probe};
+        use crate::platform::{CallError, Condition, Style, WindowFacts};
+        use crate::scripted::{Scripted, el, scripted, scripted_listener};
+
+        let console = WindowHandle(40);
+        let facts = Some(WindowFacts {
+            class: "ConsoleWindowClass".to_owned(),
+            process: ServingProcess::Process(Pid(70)),
+            program: Pid(71),
+            thread: ThreadId::new(72).expect("a thread"),
+            visible: true,
+            topmost: false,
+            style: Style(0),
+        });
+        let world = |platform: &mut Scripted| {
+            let script = platform.world();
+            script.now(Time(0));
+            script.provider(console, Ok::<_, CallError>(ProviderAnswer::Provider));
+            script.window(console, facts.clone());
+        };
+        let text_area = Condition::Property(
+            crate::values::uia::AUTOMATION_ID,
+            ConditionValue::Text(Utf16::from(AUTOMATION_ID_TEXT_AREA)),
+        );
+        let reads_text = |platform: &mut Scripted, ranges: Vec<&'static str>, font: Value| {
+            let script = platform.world();
+            script.window_element(console, &[], Ok::<_, CallError>(el("console")));
+            let area = Ok::<_, CallError>(Some(el("text area")));
+            script.walk(el("console"), TreeStep::FirstChild, &text_area, &[], area);
+            let ranges = ranges.into_iter().map(el).collect::<Vec<_>>();
+            script.visible(el("text area"), Ok::<_, CallError>(Some(ranges)));
+            script.attribute(el("range"), FONT_NAME, Ok::<_, CallError>(font));
+        };
+        let answer = |platform: &mut Scripted| probe(platform, console).expect("a probe").answer;
+
+        let mut formatted = scripted();
+        world(&mut formatted);
+        reads_text(
+            &mut formatted,
+            vec!["range"],
+            Value::Text("Consolas".to_owned()),
+        );
+        assert_eq!(answer(&mut formatted), ProviderAnswer::Provider);
+
+        let mut unformatted = scripted();
+        world(&mut unformatted);
+        reads_text(&mut unformatted, vec!["range"], Value::Absent);
+        assert_eq!(answer(&mut unformatted), ProviderAnswer::NoProvider);
+
+        let mut two_ranges = scripted();
+        world(&mut two_ranges);
+        let script = two_ranges.world();
+        script.window_element(console, &[], Ok::<_, CallError>(el("console")));
+        let area = Ok::<_, CallError>(Some(el("text area")));
+        script.walk(el("console"), TreeStep::FirstChild, &text_area, &[], area);
+        let ranges = Some(vec![el("range"), el("other range")]);
+        script.visible(el("text area"), Ok::<_, CallError>(ranges));
+        assert_eq!(answer(&mut two_ranges), ProviderAnswer::NoProvider);
+
+        let mut unreadable = scripted();
+        world(&mut unreadable);
+        let gone = Err::<verbatim_windows_calls::object::ObjectId, _>(CallError::Gone);
+        unreadable.world().window_element(console, &[], gone);
+        assert_eq!(answer(&mut unreadable), ProviderAnswer::NoProvider);
+
+        let mut listener = scripted_listener();
+        world(&mut listener);
+        assert_eq!(answer(&mut listener), ProviderAnswer::Provider);
+    }
 
     const WINDOW: WindowHandle = WindowHandle(22);
     const OTHER: WindowHandle = WindowHandle(23);

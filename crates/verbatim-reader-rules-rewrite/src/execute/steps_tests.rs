@@ -2508,6 +2508,7 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     };
     let mut reader = Reader::new();
     let script = reader.script();
+    identified(script, &["pane", "save", "wrap"]);
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
     script.window_element(
         WindowHandle(34),
@@ -2617,6 +2618,7 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     assert_eq!(reader.worker.kept(), 3);
     let mut reader = Reader::new();
     let script = reader.script();
+    identified(script, &["pane"]);
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
     script.window_element(
         WindowHandle(34),
@@ -2652,6 +2654,7 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     assert_eq!(reader.worker.kept(), 0);
     let mut reader = Reader::new();
     let script = reader.script();
+    identified(script, &["pane"]);
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
     script.window_element(
         WindowHandle(34),
@@ -2690,6 +2693,7 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
 fn a_walk_descends_only_below_the_nodes_its_matcher_holds_of() {
     let mut reader = Reader::new();
     let script = reader.script();
+    identified(script, &["pane", "save"]);
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
     script.window_element(
         WindowHandle(34),
@@ -2773,6 +2777,212 @@ fn a_walk_descends_only_below_the_nodes_its_matcher_holds_of() {
     );
     assert_eq!(format!("{outcomes:?}"), descended);
     assert!(reader.worker.platform.world().done());
+}
+
+/// A walk down reads at most its cap of nodes, and says it was cut, the
+/// text read up to the cap kept: the dialog text's bound, where NVDA reads
+/// every child (`docs/parity/focus-announcement.md`, "Dialog text, which
+/// NVDA reads on entering a dialog").
+#[test]
+fn a_walk_down_ends_at_its_node_cap_keeping_what_it_read() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    identified(script, &["pane"]);
+    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.window_element(
+        WindowHandle(34),
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(el("pane")),
+    );
+    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.ancestor(
+        WindowHandle(34),
+        Ancestor::RootOwner,
+        Some(WindowHandle(30)),
+    );
+    script.program(Pid(8120), notepad());
+    script.desktop(Some(WindowHandle(10)));
+    script.refresh(el("pane"), &[NATIVE_WINDOW], Ok::<_, CallError>(el("pane")));
+    script.walk(
+        el("pane"),
+        TreeStep::FirstChild,
+        &Condition::Control,
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(Some(el("save"))),
+    );
+    script.walk(
+        el("save"),
+        TreeStep::Next,
+        &Condition::Control,
+        &[NATIVE_WINDOW],
+        Ok::<Option<ObjectId>, CallError>(None),
+    );
+    script.caches("save", NATIVE_WINDOW, &Value::I4(0));
+    script.walk(
+        el("save"),
+        TreeStep::Normalize,
+        &Condition::Not(Box::new(Condition::Property(
+            NATIVE_WINDOW,
+            ConditionValue::I4(0),
+        ))),
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(Some(el("pane"))),
+    );
+    script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
+    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.ancestor(
+        WindowHandle(34),
+        Ancestor::RootOwner,
+        Some(WindowHandle(30)),
+    );
+    script.desktop(Some(WindowHandle(10)));
+    let walk = Op::Descendants(BatchStep::boxed(Descendants {
+        subject: Subject::Window {
+            window: WindowHandle(34),
+            backend: Backend::Uia,
+            visible: false,
+        },
+        set: Vec::new(),
+        walk: DescendantWalk {
+            depth: 2,
+            view: View::Control,
+            matcher: None,
+            prune: None,
+            descend: Some(verbatim_model::matcher::Matcher::Any(Vec::new())),
+            include_subject: true,
+            limit: 1,
+            nodes: 1,
+            windows: Windows::Raw,
+        },
+    }));
+    let outcomes = reader.ask(vec![walk]);
+    let descendant = |number, parent: &str| {
+        format!(
+            "Descendant {{ node: {}, parent: {parent}, root: 0 }}",
+            read_of(number, 34)
+        )
+    };
+    let descended = format!(
+        "[Done(Descendants(Descended {{ nodes: [{}], complete: false, probes: [] }}))]",
+        descendant(0, "None"),
+    );
+    assert_eq!(format!("{outcomes:?}"), descended);
+    assert!(reader.worker.platform.world().done());
+}
+
+/// A walk down that meets a node it has visited ends there, keeping what it
+/// read: a provider whose tree loops, here a pane that is its own child, is
+/// read no further (`docs/design/security-model.md`, U2).
+#[test]
+fn a_walk_down_ends_at_a_node_it_has_visited() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.window_element(
+        WindowHandle(34),
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(el("pane")),
+    );
+    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.ancestor(
+        WindowHandle(34),
+        Ancestor::RootOwner,
+        Some(WindowHandle(30)),
+    );
+    script.program(Pid(8120), notepad());
+    script.desktop(Some(WindowHandle(10)));
+    script.refresh(el("pane"), &[NATIVE_WINDOW], Ok::<_, CallError>(el("pane")));
+    script.walk(
+        el("pane"),
+        TreeStep::FirstChild,
+        &Condition::Control,
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(Some(el("save"))),
+    );
+    script.walk(
+        el("save"),
+        TreeStep::Next,
+        &Condition::Control,
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(Some(el("pane again"))),
+    );
+    script.walk(
+        el("pane again"),
+        TreeStep::Next,
+        &Condition::Control,
+        &[NATIVE_WINDOW],
+        Ok::<Option<ObjectId>, CallError>(None),
+    );
+    script.caches("pane again", NATIVE_WINDOW, &Value::I4(34));
+    let key = |id: &[i32]| Ok::<_, CallError>(verbatim_protocol::peer::fixtures::element_key(id));
+    script.runtime_id(el("pane"), key(&[42, 34]));
+    script.runtime_id(el("save"), key(&[42, 35]));
+    script.runtime_id(el("pane again"), key(&[42, 34]));
+    script.caches("save", NATIVE_WINDOW, &Value::I4(0));
+    script.walk(
+        el("save"),
+        TreeStep::Normalize,
+        &Condition::Not(Box::new(Condition::Property(
+            NATIVE_WINDOW,
+            ConditionValue::I4(0),
+        ))),
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(Some(el("pane"))),
+    );
+    script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
+    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.ancestor(
+        WindowHandle(34),
+        Ancestor::RootOwner,
+        Some(WindowHandle(30)),
+    );
+    script.desktop(Some(WindowHandle(10)));
+    let walk = Op::Descendants(BatchStep::boxed(Descendants {
+        subject: Subject::Window {
+            window: WindowHandle(34),
+            backend: Backend::Uia,
+            visible: false,
+        },
+        set: Vec::new(),
+        walk: DescendantWalk {
+            depth: 2,
+            view: View::Control,
+            matcher: None,
+            prune: None,
+            descend: Some(verbatim_model::matcher::Matcher::Any(Vec::new())),
+            include_subject: true,
+            limit: 8,
+            nodes: 8,
+            windows: Windows::Raw,
+        },
+    }));
+    let outcomes = reader.ask(vec![walk]);
+    let descendant = |number, parent: &str| {
+        format!(
+            "Descendant {{ node: {}, parent: {parent}, root: 0 }}",
+            read_of(number, 34)
+        )
+    };
+    let descended = format!(
+        "[Done(Descendants(Descended {{ nodes: [{}, {}], complete: false, probes: [] }}))]",
+        descendant(0, "None"),
+        descendant(1, "Some(0)"),
+    );
+    assert_eq!(format!("{outcomes:?}"), descended);
+    assert!(reader.worker.platform.world().done());
+}
+
+/// Each of `names` has its own runtime id, which a walk down reads to stop
+/// at a node it has visited.
+fn identified(script: &mut Script, names: &[&'static str]) {
+    for (n, name) in (1..).zip(names) {
+        let key = verbatim_protocol::peer::fixtures::element_key(&[42, n]);
+        script.runtime_id(el(name), Ok::<_, CallError>(key));
+    }
 }
 
 fn read_text(subject: Subject, at: Point) -> Op {
@@ -3397,6 +3607,7 @@ fn a_walk_down_answers_the_probe_it_made_crossing() {
 fn a_walk_down_reads_a_child_element_in_its_own_windows_api() {
     let mut reader = Reader::new();
     let script = reader.script();
+    identified(script, &["pane", "inner"]);
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
     script.window_element(
         WindowHandle(34),

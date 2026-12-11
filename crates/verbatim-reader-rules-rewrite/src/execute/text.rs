@@ -240,6 +240,9 @@ impl<P: Apis> Segment<'_, P> {
                 let ends = (&step.start, &step.end, step.through.as_ref());
                 let range = self.range(platform, &node, ends)?;
                 let began = platform.now();
+                // A refused select is the call's failure, as NVDA's
+                // `updateSelection` lets UI Automation's error rise
+                // (`NVDAObjects/UIA/__init__.py` 1133 to 1134).
                 platform.select(&range)?;
                 (node, Raw::Select(began))
             }
@@ -529,6 +532,10 @@ impl<P: Apis> Segment<'_, P> {
         };
         let (at, following) = self.arena.point(id).map_err(missed)?;
         let mut text = text_of(platform, node)?;
+        // An offset past the held text, or inside a character, is refused,
+        // never rounded: Core takes its offsets from the chunks it was
+        // answered, on their character boundaries, as NVDA's offsets are
+        // whole characters of a Python string.
         let outside = Unanswered::Refused(StepRefusal::OutsideText);
         let passed = following.get(..offset).ok_or(outside)?;
         Ok(text.past(&at, passed)?)

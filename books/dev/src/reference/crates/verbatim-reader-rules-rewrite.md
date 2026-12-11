@@ -181,7 +181,18 @@ local calls, so the executor stays a loop of calls and decisions:
   with neither, a probe, which the finder makes and the walk returns in its
   `Ancestry` for Core to write; a probe refused or of a window gone fails
   the step. `probed` reads the probe's answer, and
-  `provider_used` says which classes' providers NVDA uses.
+  `provider_used` says which classes' providers NVDA uses. A console's
+  provider is used only when its text area shows one visible range whose
+  font name is a string, NVDA's formatted console (`console_formatted`);
+  the listener, which makes no connection to an application, counts a
+  console's provider unchecked.
+- A walk down (`Descendants`) ends at a node it has visited, by a UI
+  Automation element's runtime id or an MSAA object's own event ids, and at
+  its cap of nodes, keeping what it read and answering itself incomplete
+  (`docs/design/security-model.md`, U2).
+- A text read is cut at its limit at the start of the grapheme cluster the
+  limit falls in, so a cut never ends inside what a user hears as one
+  character.
 - `into_window` says what a step into a window reaches: the object it reached
   when that is in the window's API, else the window's own element or its
   client at `(window, OBJID_CLIENT, 0)`, a hung window read plain, and the

@@ -252,6 +252,17 @@ where
     }
 }
 
+impl<A: Apis> MsaaObject<A> {
+    /// The event ids it was acquired by, its own address with no call;
+    /// `None` for one reached from another object.
+    pub(crate) const fn event_ids(&self) -> Option<MsaaIds> {
+        match &self.acquired {
+            Acquired::ByEvent(ids) => Some(*ids),
+            Acquired::Reached(_) => None,
+        }
+    }
+}
+
 /// How an MSAA object was acquired, which gives its event ids.
 #[derive(Clone, Debug)]
 enum Acquired {

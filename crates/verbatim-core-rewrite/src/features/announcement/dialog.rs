@@ -187,6 +187,8 @@ fn gathered(nodes: &[Node], children: &[(usize, &Child)], allow_focused: bool) -
             texts.push(text);
         }
     }
+    // No piece joins to an empty text, as NVDA's `"\n".join(textList)`
+    // does (`NVDAObjects/behaviors.py` 187), which says nothing.
     Some(texts.join("\n"))
 }
 

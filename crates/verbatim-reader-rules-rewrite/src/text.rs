@@ -101,13 +101,19 @@ pub(crate) fn small(number: usize) -> u32 {
     u32::try_from(number).unwrap_or(u32::MAX)
 }
 
-/// UTF-16 text as UTF-8, cut at a character's boundary within `most` bytes,
-/// and whether it was cut.
+/// UTF-16 text as UTF-8, cut within `most` bytes at the start of the
+/// grapheme cluster the limit falls in, and whether it was cut. NVDA reads a
+/// text whole (`UIATextInfo.text`), so the cut is Verbatim's own bound, and
+/// the cluster it falls in is dropped whole so that no cut leaves what a
+/// user would hear as half a character: a base without its marks, or part
+/// of an emoji sequence (the old reader's `keep_whole_characters`).
 fn utf8(units: &[u16], most: usize) -> (String, bool) {
     let mut text = String::from_utf16_lossy(units);
     let cut = text.len() > most;
     if cut {
-        text.truncate(verbatim_text::floor_boundary(&text, most));
+        let end = verbatim_text::floor_boundary(&text, most);
+        let cluster = verbatim_text::grapheme_at(&text, end);
+        text.truncate(cluster.map_or(end, |cluster| cluster.start));
     }
     (text, cut)
 }
@@ -413,4 +419,69 @@ fn read_summary<P: Apis>(text: &mut Text<'_, P>) -> Result<TextSummary, Miss> {
         None => text.edge(Endpoint::Start)?,
     };
     Ok(TextSummary::Line(text.unit_at(&at, TextUnit::Line)?.text))
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::TextUnit;
+    use verbatim_model::{MAX_CHUNK_BYTES, MAX_RANGE_BYTES};
+
+    use super::{Miss, Unit, range_text, range_unit, utf8};
+
+    /// A lone surrogate, which UTF-16 text can hold and UTF-8 cannot, reads
+    /// as the replacement character, as Python's decoding in NVDA's
+    /// `comtypes` strings never fails.
+    #[test]
+    fn a_lone_surrogate_reads_as_the_replacement_character() {
+        assert_eq!(
+            utf8(&[0x41, 0xDC00, 0x42], 99),
+            ("A\u{FFFD}B".to_owned(), false)
+        );
+    }
+
+    /// A range's text is cut past `MAX_RANGE_BYTES`, and a unit's past
+    /// `MAX_CHUNK_BYTES`, each saying so.
+    #[test]
+    fn a_range_and_a_unit_are_cut_at_their_limits() {
+        let units = vec![u16::from(b'a'); MAX_RANGE_BYTES + 1];
+        let (text, cut) = range_text(&units);
+        assert_eq!((text.len(), cut), (MAX_RANGE_BYTES, true));
+        let (text, cut) = range_text(&units[..MAX_RANGE_BYTES]);
+        assert_eq!((text.len(), cut), (MAX_RANGE_BYTES, false));
+        let units = vec![u16::from(b'a'); MAX_CHUNK_BYTES + 1];
+        let unit = Unit::read((), (), &units, None);
+        assert_eq!((unit.text.len(), unit.truncated), (MAX_CHUNK_BYTES, true));
+    }
+
+    /// UI Automation has no sentence or document unit, so a read by either
+    /// is refused as no such unit; the others map to its own.
+    #[test]
+    fn a_unit_ui_automation_lacks_is_refused() {
+        for unit in [TextUnit::Sentence, TextUnit::Document] {
+            assert!(
+                matches!(range_unit(unit), Err(Miss::NoSuchUnit)),
+                "{unit:?}"
+            );
+        }
+        for unit in [
+            TextUnit::Character,
+            TextUnit::Word,
+            TextUnit::Line,
+            TextUnit::Paragraph,
+            TextUnit::Page,
+        ] {
+            assert!(range_unit(unit).is_ok(), "{unit:?}");
+        }
+    }
+
+    /// A cut inside a cluster drops the cluster whole: "e" with a combining
+    /// acute accent is cut before the "e", not between the two.
+    #[test]
+    fn a_cut_drops_the_grapheme_cluster_it_falls_in() {
+        let units: Vec<u16> = "abe\u{301}cd".encode_utf16().collect();
+        // "a", "b" and "e" take 3 bytes; the accent ends at 5.
+        assert_eq!(utf8(&units, 4), ("ab".to_owned(), true));
+        assert_eq!(utf8(&units, 5), ("abe\u{301}".to_owned(), true));
+        assert_eq!(utf8(&units, 99), ("abe\u{301}cd".to_owned(), false));
+    }
 }

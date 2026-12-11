@@ -14,7 +14,9 @@ mod text;
 pub use self::text::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
 pub use crate::text::{Unit, char_count, range_text, reads_ahead, text_range_unit};
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
+use verbatim_model::objects::{MsaaIds, RuntimeId};
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
@@ -638,6 +640,8 @@ impl<P: Apis> Segment<'_, P> {
                     walk: &step.walk,
                     set: &step.set,
                     visited: 0,
+                    seen: BTreeSet::new(),
+                    repeated: false,
                     complete: true,
                     nodes: Vec::new(),
                     crossing,
@@ -1018,6 +1022,20 @@ impl<P: Apis> Segment<'_, P> {
             down.complete = false;
             return Ok(());
         }
+        if down.repeated {
+            return Ok(());
+        }
+        // A node already visited ends the walk, the text read so far kept:
+        // a guard against a tree that loops (`docs/design/security-model.md`,
+        // U2), where NVDA's recursion has none.
+        if let Some(visited) = visited(platform, &node)?
+            && !down.seen.insert(visited)
+        {
+            tracing::debug!("a walk down met a node it had visited, and ends there");
+            down.repeated = true;
+            down.complete = false;
+            return Ok(());
+        }
         down.visited = down.visited.saturating_add(1);
         let mut wanted = down.set.to_vec();
         for matcher in walk.matcher.iter().chain(&walk.prune).chain(&walk.descend) {
@@ -1157,10 +1175,36 @@ struct Down<'a> {
     walk: &'a Walk,
     set: &'a [PropertyId],
     visited: u32,
+    /// The nodes visited that have an identity, by it.
+    seen: BTreeSet<Visited>,
+    /// Whether it met a node it had visited, which ends it.
+    repeated: bool,
     complete: bool,
     nodes: Vec<Descendant>,
     /// What it is lent to cross into other windows, none for a raw walk.
     crossing: Option<Crossing<'a>>,
+}
+
+/// What identifies a node a walk down has visited, where it has an
+/// identity with no call into its application: a UI Automation element's
+/// runtime id, or an MSAA object's own event ids. An MSAA object reached
+/// from another has none, and only the walk's cap bounds a walk through
+/// such objects (`docs/design/security-model.md`, U2).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Visited {
+    Uia(Vec<i32>),
+    Msaa(MsaaIds),
+}
+
+/// The identity of `node`, `None` for one with none.
+fn visited<P: Apis>(platform: &mut Platform<P>, node: &Node<P>) -> Answered<Option<Visited>> {
+    Ok(match node.object() {
+        Object::Uia(element) => {
+            let key = platform.runtime_id(element)?;
+            Some(Visited::Uia(RuntimeId::from(key).0))
+        }
+        Object::Msaa(object) => object.event_ids().map(Visited::Msaa),
+    })
 }
 
 /// Where a walk down the tree is.

@@ -114,6 +114,11 @@ pub(crate) fn scripted_reading(reads: ReadsBy) -> Scripted {
     Platform::new(Replayed::new(Script::new()), Runs::Outpost(reads))
 }
 
+/// The listener's platform over a world with nothing in it.
+pub(crate) fn scripted_listener() -> Scripted {
+    Platform::new(Replayed::new(Script::new()), Runs::Listener)
+}
+
 impl Scripted {
     /// Its world, to script.
     pub(crate) fn world(&mut self) -> &mut Script {
