@@ -1,12 +1,12 @@
 //! What a callback stamps on an event: a changed property's value, the
 //! programs a window names and a desktop switch's input desktop.
 
+use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{
     AppFailure, AppName, NodeWindow, Payload, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy,
     ThreadId,
 };
-use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{MsaaIds, Time};
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{Pid, WindowHandle};
@@ -141,14 +141,20 @@ fn a_desktop_switch_carries_whether_the_input_desktop_opens() {
             .then("desktop()", Some(DESKTOP))
             .then("ancestor(65552, Parent)", None::<WindowHandle>)
             .then("foreground()", None::<WindowHandle>)
-            .then("foreground_thread()", None::<crate::platform::ThreadWindows>)
+            .then(
+                "foreground_thread()",
+                None::<crate::platform::ThreadWindows>,
+            )
             .then("window(65552)", Some(desktop()))
             .then("desktop()", Some(DESKTOP))
             .then("window(65552)", Some(desktop()))
             .then("window(65552)", Some(desktop()))
             .then("window(65552)", Some(desktop()))
             .then("foreground()", None::<WindowHandle>)
-            .then("foreground_thread()", None::<crate::platform::ThreadWindows>)
+            .then(
+                "foreground_thread()",
+                None::<crate::platform::ThreadWindows>,
+            )
             .then("input_desktop_opens()", opens)
             .then("window(65552)", Some(desktop()))
             .then("program(640)", Some(csrss.clone()))

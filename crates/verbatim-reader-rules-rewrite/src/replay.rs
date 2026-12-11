@@ -751,7 +751,9 @@ impl Platform for ReplayPlatform {
         match self.ask("open input desktop", Vec::new()) {
             Answered::Value(Raw::Bool(opens)) => opens,
             Answered::Value(raw) => {
-                self.answers.borrow_mut().unparsed("open input desktop", &raw);
+                self.answers
+                    .borrow_mut()
+                    .unparsed("open input desktop", &raw);
                 false
             }
             Answered::Failed(_) | Answered::Missed => false,
