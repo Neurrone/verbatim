@@ -10,24 +10,16 @@
 //! their own order, so the sealed file numbers each process's lines as
 //! its log did.
 //!
-//! [`seal_folder`] is the finalizing's last step: once every log of a
-//! folder is finalized, it writes the folder's `recording.jsonl` and
-//! deletes the logs' segments; a folder it cannot seal keeps them. The
-//! folder's blob store stays beside `recording.jsonl`, which names its
-//! files by hash (section 6.6), less the files no line names, which a
-//! process that died between its store and its line leaves.
+//! `verbatim-recording-db`'s `seal_folder` writes a folder's database in
+//! this order, as each line's merged place (section 6.5).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::fs;
 use std::num::NonZeroU64;
-use std::path::{Path, PathBuf};
 
-use crate::blob::Hash;
 use crate::ids::{Dir, LogId, PipePlace};
-use crate::line::{Header, Kind, Sent, StopWhy, VideoStart, header_text};
-use crate::load::{BLOBS, Ending, Folder, LoadError, Log, load_folder, segment_files};
-use crate::video::{VideoError, load_video};
+use crate::line::{Header, Kind, Sent, StopWhy, VideoStart};
+use crate::load::{Ending, Folder, Log};
 
 /// Why a recording could not be sealed.
 #[derive(Debug)]
@@ -60,8 +52,6 @@ pub enum SealError {
     },
     /// The edges and the logs' own orders contradict each other.
     Cycle,
-    /// A line could not be written as JSON.
-    Encode(serde_json::Error),
 }
 
 impl fmt::Display for SealError {
@@ -82,18 +72,21 @@ impl fmt::Display for SealError {
                 )
             }
             Self::Cycle => f.write_str("the pipes' edges contradict the logs' own orders"),
-            Self::Encode(error) => write!(f, "a line cannot be written as JSON: {error}"),
         }
     }
 }
 
 impl std::error::Error for SealError {}
 
-/// A sealed recording: its text, and the logs that were not finalized.
+/// A recording's merged order: its header, every line's place, and the
+/// logs that were not finalized.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sealed {
-    /// The file's text: the header, then every line in the sealed order.
-    pub text: String,
+    /// The recording's header: the logs' one header, with the video start.
+    pub header: Header,
+    /// Every line in the merged order, as its log's index in the folder and
+    /// its own index in its log.
+    pub order: Vec<(usize, usize)>,
     /// The logs whose process's end was not finalized.
     pub unfinalized: Vec<LogId>,
 }
@@ -131,8 +124,8 @@ fn may_have_lost_sends(log: &Log) -> bool {
     })
 }
 
-/// Seals `folder`'s logs into one file, whose header holds `video`, the
-/// video's start where the recording has one.
+/// Merges `folder`'s logs into one order under one header, which holds
+/// `video`, the video's start where the recording has one.
 ///
 /// # Errors
 ///
@@ -143,7 +136,7 @@ pub fn seal(folder: &Folder, video: VideoStart) -> Result<Sealed, SealError> {
     if let Some(other) = folder.logs.iter().find(|log| log.header != first.header) {
         return Err(SealError::Headers(other.id));
     }
-    let header = &Header {
+    let header = Header {
         video,
         ..first.header.clone()
     };
@@ -198,7 +191,7 @@ pub fn seal(folder: &Folder, video: VideoStart) -> Result<Sealed, SealError> {
             }
         }
     }
-    let mut text = header_text(header).map_err(SealError::Encode)?;
+    let mut order = Vec::new();
     let mut heads = vec![0_usize; folder.logs.len()];
     loop {
         let ready = folder
@@ -217,12 +210,11 @@ pub fn seal(folder: &Folder, video: VideoStart) -> Result<Sealed, SealError> {
         let Some((_, _, index)) = ready else {
             break;
         };
-        let (Some(log), Some(head)) = (folder.logs.get(index), heads.get_mut(index)) else {
+        // `ready` chose a log with a line at its head.
+        let Some(head) = heads.get_mut(index) else {
             break;
         };
-        if let Some(numbered) = log.lines.get(*head) {
-            text.push_str(&numbered.line.text().map_err(SealError::Encode)?);
-        }
+        order.push((index, *head));
         *head = head.saturating_add(1);
     }
     let unread = folder
@@ -244,122 +236,9 @@ pub fn seal(folder: &Folder, video: VideoStart) -> Result<Sealed, SealError> {
         })
         .map(|log| log.id)
         .collect();
-    Ok(Sealed { text, unfinalized })
-}
-
-/// Why a folder was not sealed; its logs are kept as they were.
-#[derive(Debug)]
-pub enum SealFolderError {
-    /// The folder could not be loaded.
-    Load(LoadError),
-    /// These logs are not finalized, so their processes may still write.
-    Unfinalized(Vec<LogId>),
-    /// The logs could not be sealed.
-    Seal(SealError),
-    /// The folder's `video.jsonl` could not be read for the video start.
-    Video(VideoError),
-    /// A file could not be written, renamed or deleted.
-    Io {
-        /// The file.
-        path: PathBuf,
-        /// Why.
-        error: std::io::Error,
-    },
-}
-
-impl fmt::Display for SealFolderError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Load(error) => error.fmt(f),
-            Self::Unfinalized(logs) => {
-                f.write_str("not finalized, so not sealed:")?;
-                for log in logs {
-                    write!(f, " {log}")?;
-                }
-                Ok(())
-            }
-            Self::Seal(error) => error.fmt(f),
-            Self::Video(error) => error.fmt(f),
-            Self::Io { path, error } => write!(f, "{}: {error}", path.display()),
-        }
-    }
-}
-
-impl std::error::Error for SealFolderError {}
-
-/// Seals `folder`, whose logs are all finalized, into its
-/// `recording.jsonl`, written whole under a `.part` name and renamed, then
-/// deletes the blobs no line names and every log's segments; the path of
-/// the file written. A folder
-/// whose `recording.jsonl` was written before, by a run that ended before
-/// it deleted every segment, has the segments left deleted, since the file
-/// holds them.
-///
-/// # Errors
-///
-/// The folder cannot be loaded, a log is not finalized, the logs cannot be
-/// sealed, or a file cannot be written, renamed or deleted. Until the
-/// rename, every log is kept as it was.
-pub fn seal_folder(folder: &Path) -> Result<PathBuf, SealFolderError> {
-    let io = |path: &Path, error| SealFolderError::Io {
-        path: path.to_owned(),
-        error,
-    };
-    let path = folder.join("recording.jsonl");
-    let sealed_before = fs::exists(&path).map_err(|error| io(&path, error))?;
-    if !sealed_before {
-        let loaded = load_folder(folder).map_err(SealFolderError::Load)?;
-        let video_path = folder.join("video.jsonl");
-        let video = match fs::read(&video_path) {
-            Ok(bytes) => match load_video(&bytes).map_err(SealFolderError::Video)?.start() {
-                Some(at) => VideoStart::At(at),
-                None => VideoStart::None,
-            },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => VideoStart::None,
-            Err(error) => return Err(io(&video_path, error)),
-        };
-        let sealed = seal(&loaded, video).map_err(SealFolderError::Seal)?;
-        if !sealed.unfinalized.is_empty() {
-            return Err(SealFolderError::Unfinalized(sealed.unfinalized));
-        }
-        let part = folder.join("recording.jsonl.part");
-        fs::write(&part, &sealed.text).map_err(|error| io(&part, error))?;
-        fs::rename(&part, &path).map_err(|error| io(&path, error))?;
-        let named: BTreeSet<Hash> = loaded
-            .logs
-            .iter()
-            .flat_map(|log| log.blobs.keys().copied())
-            .collect();
-        delete_unnamed(&folder.join(BLOBS), &named)?;
-    }
-    let logs = segment_files(folder).map_err(SealFolderError::Load)?;
-    for segments in logs.into_values() {
-        for (_, segment) in segments {
-            fs::remove_file(&segment).map_err(|error| io(&segment, error))?;
-        }
-    }
-    Ok(path)
-}
-
-/// Deletes each file of the blob store `store` that `named` does not hold:
-/// one no line names. A folder with no store stored nothing.
-fn delete_unnamed(store: &Path, named: &BTreeSet<Hash>) -> Result<(), SealFolderError> {
-    let io = |path: &Path, error| SealFolderError::Io {
-        path: path.to_owned(),
-        error,
-    };
-    let entries = match fs::read_dir(store) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(io(store, error)),
-    };
-    for entry in entries {
-        let entry = entry.map_err(|error| io(store, error))?;
-        let hash = entry.file_name().to_str().and_then(Hash::parse);
-        if !hash.is_some_and(|hash| named.contains(&hash)) {
-            let path = entry.path();
-            fs::remove_file(&path).map_err(|error| io(&path, error))?;
-        }
-    }
-    Ok(())
+    Ok(Sealed {
+        header,
+        order,
+        unfinalized,
+    })
 }

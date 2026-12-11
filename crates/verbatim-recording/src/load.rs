@@ -188,8 +188,8 @@ const NAMED_ENTRIES: [&str; 11] = [
     "markers.jsonl",
     "recorder.jsonl",
     "recorder.jsonl.part",
-    "recording.jsonl",
-    "recording.jsonl.part",
+    "recording.sqlite",
+    "recording.sqlite.part",
     "video.jsonl",
     "video-capture.mp4",
     "video.mp4",
@@ -590,36 +590,32 @@ pub fn load_files(
     load_log(id, &segments, store)
 }
 
-/// Loads a sealed recording: its header, then every process's lines in
-/// the sealed order, which keeps each process's own order, their blobs
-/// read from `store`, the `blobs` folder beside it.
+/// Loads `id`'s log from a sealed recording: its `lines` in order, each
+/// numbered by the loader as a log's are, under the recording's `header`,
+/// their blobs read from `store`, which must hold every blob a line names
+/// whole, since a sealed log is finalized.
 ///
 /// # Errors
 ///
-/// It does not begin with a header, a line is not a recording's line or
-/// breaks one of the format's rules, a line names a blob the store does
-/// not hold whole, or a blob cannot be read.
-pub fn load_sealed(bytes: &[u8], store: &dyn BlobSource) -> Result<Folder, LoadError> {
-    let mut texts = bytes
-        .split(|&byte| byte == b'\n')
-        .filter(|line| !line.is_empty());
-    let header = header_of(texts.next().ok_or_else(|| LoadError::Header {
-        why: "the recording is empty".to_owned(),
-    })?)?;
-    let mut by_log: BTreeMap<LogId, Vec<Line>> = BTreeMap::new();
-    for (place, text) in texts.enumerate() {
-        let line = serde_json::from_slice::<Line>(text).map_err(|error| LoadError::Line {
-            source: "sealed".to_owned(),
-            place: place.saturating_add(2),
-            why: error.to_string(),
-        })?;
-        by_log.entry(line.p).or_default().push(line);
-    }
-    let logs = by_log
-        .into_iter()
-        .map(|(id, lines)| check(id, header.clone(), lines, None, store, Cuts::Refused))
-        .collect::<Result<_, _>>()?;
-    Ok(Folder { logs })
+/// A line is not a recording's line or breaks one of the format's rules,
+/// or a line names a blob the store does not hold whole.
+pub fn load_sealed_log(
+    id: LogId,
+    header: Header,
+    lines: Vec<Line>,
+    store: &dyn BlobSource,
+) -> Result<Log, LoadError> {
+    check(id, header, lines, None, store, Cuts::Refused)
+}
+
+/// Reads a sealed recording's header line, refusing one of another
+/// format's version.
+///
+/// # Errors
+///
+/// It is no header, or its version is not this format's.
+pub fn sealed_header(text: &[u8]) -> Result<Header, LoadError> {
+    header_of(text)
 }
 
 /// What one thread has said so far, for the checks.

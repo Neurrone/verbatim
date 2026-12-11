@@ -33,6 +33,7 @@ verbatim-model.workspace = true
 # that every outpost shut down cleanly names.
 verbatim-process.workspace = true
 verbatim-recording.workspace = true
+verbatim-recording-db.workspace = true
 # The recorder's clock, which its ready line gives (recorder.rs), and its
 # own parser, which a recording run's lines are held to (nvda_run.rs).
 # Scenario files (scenario_file.rs) and the recorder's lines (recorder.rs).

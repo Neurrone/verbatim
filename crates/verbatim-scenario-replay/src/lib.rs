@@ -42,7 +42,7 @@ use verbatim_core_rewrite::{Input, ToChild};
 use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ThreadNo};
 use verbatim_recording::line::{Kind, StopWhy};
-use verbatim_recording::load::BlobSource;
+use verbatim_recording::load::Folder;
 
 use crate::core::{Core, Spoken, without_trace_ids};
 use crate::judge::Judge;
@@ -76,18 +76,18 @@ pub struct Replayed {
     pub answered: Vec<String>,
 }
 
-/// Replays the sealed recording `bytes`, its blobs read from `store`, the
-/// `blobs` folder beside it.
+/// Replays the sealed recording's logs, `folder`, as
+/// `verbatim_recording_db::load` reads them.
 ///
 /// # Errors
 ///
-/// When it does not load, or holds no Core.
+/// When it holds no Core.
 ///
 /// # Panics
 ///
 /// When the code under test panics, which stops the replay there.
-pub fn replay(bytes: &[u8], store: &dyn BlobSource) -> Result<Replayed, Unloaded> {
-    Ok(Replay::new(bytes, store)?.run())
+pub fn replay(folder: Folder) -> Result<Replayed, Unloaded> {
+    Ok(Replay::new(folder)?.run())
 }
 
 /// A replay under way.
@@ -105,8 +105,8 @@ struct Replay {
 }
 
 impl Replay {
-    fn new(bytes: &[u8], store: &dyn BlobSource) -> Result<Self, Unloaded> {
-        let recording = Recording::load(bytes, store)?;
+    fn new(folder: Folder) -> Result<Self, Unloaded> {
+        let recording = Recording::of(folder)?;
         let judge = Rc::new(RefCell::new(Judge::default()));
         let processes: Vec<Rc<Process>> = recording.processes.into_iter().map(Rc::new).collect();
         let worlds: Vec<Rc<RefCell<World>>> = processes

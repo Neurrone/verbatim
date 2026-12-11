@@ -16,7 +16,7 @@ use verbatim_recording::finalize::{exit_codes, finalize};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Exit, Kind};
 use verbatim_recording::load::{BLOBS, Log, holds_nothing, load_files, segment_files};
-use verbatim_recording::seal::seal_folder;
+use verbatim_recording_db::seal_folder;
 use verbatim_win32::token::Token;
 
 /// `ERROR_INVALID_PARAMETER`, which `OpenProcess` gives for an id no

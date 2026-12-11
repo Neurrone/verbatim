@@ -1,0 +1,23 @@
+[package]
+name = "verbatim-recording-db"
+description = "A sealed run recording: the SQLite database sealing writes from a folder's finalized logs, and its reader"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+# The sealed recording's database, with SQLite compiled in (Dickson,
+# 2026-12-11; `docs/design/recording.md`, section 6.5).
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+verbatim-recording.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[dev-dependencies]
+verbatim-protocol.workspace = true
+verbatim-test-temp.workspace = true
+
+[lints]
+workspace = true

@@ -10,7 +10,6 @@ use std::process::Stdio;
 
 use verbatim_recording::account::{Join, Skipped};
 use verbatim_recording::load::Entry;
-use verbatim_recording::video::load_video;
 
 use crate::ffmpeg::Ffmpeg;
 
@@ -68,22 +67,22 @@ pub fn join(folder: &Path) -> Join {
     if done.exists() {
         return Join::JoinedBefore;
     }
-    let start = match std::fs::read(folder.join("video.jsonl")) {
-        Ok(bytes) => match load_video(&bytes) {
-            Ok(video) => match video.start() {
-                Some(at) => at,
-                None => {
-                    return Join::NoVideo(format!("the video never started: {:?}", video.end()));
-                }
-            },
-            Err(error) => {
-                return Join::Failed {
-                    why: format!("video.jsonl: {} at line {}", error.why, error.place),
-                    skipped: Vec::new(),
-                };
+    // The video's lines, from the database once the folder is sealed, or
+    // from `video.jsonl` when the seal failed.
+    let start = match verbatim_recording_db::video_of(folder) {
+        Ok(Some(video)) => match video.start() {
+            Some(at) => at,
+            None => {
+                return Join::NoVideo(format!("the video never started: {:?}", video.end()));
             }
         },
-        Err(error) => return Join::NoVideo(format!("no video.jsonl: {error}")),
+        Ok(None) => return Join::NoVideo("the folder holds no video's lines".to_owned()),
+        Err(error) => {
+            return Join::Failed {
+                why: error.to_string(),
+                skipped: Vec::new(),
+            };
+        }
     };
     let mut sounds = Vec::new();
     let mut skipped = Vec::new();

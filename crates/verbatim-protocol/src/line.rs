@@ -846,6 +846,42 @@ impl Line {
     }
 }
 
+/// The key a line writes for the kind whose full name is `name`
+/// ([`Kind::name`], [`Kind::key`]); none for a name no kind has.
+#[must_use]
+pub fn key_of(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "process" => "pr",
+        "thread" => "th",
+        "call" => "call",
+        "answer" => "answer",
+        "release" => "rl",
+        "send" => "sd",
+        "take" => "tk",
+        "receive" => "rc",
+        "clock" => "ck",
+        "due" => "du",
+        "panic" => "pn",
+        "gap" => "gp",
+        "stopped" => "st",
+        "cut" => "ct",
+        "end" => "en",
+        "key" => "ky",
+        "speech" => "sp",
+        "synth" => "sy",
+        "device" => "dv",
+        "pass" => "ps",
+        "generation" => "gn",
+        "exit" => "ex",
+        "typed" => "c",
+        "returned" => "a",
+        "copy" => "cp",
+        "delivered" => "cb",
+        "refused" => "rf",
+        _ => return None,
+    })
+}
+
 /// The header's text, newline included.
 ///
 /// # Errors
@@ -1147,6 +1183,7 @@ mod tests {
             }),
         ];
         for kind in kinds {
+            assert_eq!(key_of(kind.name()), Some(kind.key()), "{kind:?}");
             let line = Line {
                 p: core(),
                 th: thread(2),

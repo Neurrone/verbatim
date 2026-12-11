@@ -15,11 +15,11 @@ use crate::line::{
     Origin, ProcessStart, Profile, Receive, Release, Sent, StopWhy, Stopped, Take, ThreadRole,
     ThreadStart, VERSION, VideoStart, Windows, header_text,
 };
-use crate::load::{Ending, Folder, LoadError, Log, load_folder, load_log, load_sealed};
+use crate::load::{Ending, Folder, LoadError, Log, load_folder, load_log};
 use crate::memory::MemoryStore;
 use crate::raw::Raw;
 use crate::recorder::{Appended, ObjectRef, Recorder, Registered, Sink, Stamp};
-use crate::seal::{SealError, SealFolderError, seal, seal_folder};
+use crate::seal::{SealError, seal};
 use crate::utf16::Utf16;
 
 /// What a [`Buffer`] does with the line it is offered: written, lost or
@@ -1106,13 +1106,13 @@ fn exchange(core_send_t: u64, outpost_receive_t: u64) -> Folder {
 
 #[test]
 fn sealing_orders_by_the_pipes_before_the_clock() {
-    let sealed = seal(&exchange(100, 90), VideoStart::None).unwrap();
+    let folder = exchange(100, 90);
+    let sealed = seal(&folder, VideoStart::None).unwrap();
     let order: Vec<(String, &str)> = sealed
-        .text
-        .lines()
-        .skip(1)
-        .map(|text| {
-            let line: Line = serde_json::from_str(text).unwrap();
+        .order
+        .iter()
+        .map(|&(log, at)| {
+            let line = &folder.logs[log].lines[at].line;
             (line.p.to_string(), line.kind.name())
         })
         .collect();
@@ -1131,12 +1131,6 @@ fn sealing_orders_by_the_pipes_before_the_clock() {
         ]
     );
     assert_eq!(sealed.unfinalized.len(), 2);
-    // The sealed file loads back to the same logs.
-    let loaded = load_sealed(sealed.text.as_bytes(), &empty()).unwrap();
-    let original = exchange(100, 90);
-    for (back, log) in loaded.logs.iter().zip(&original.logs) {
-        assert_eq!(back.lines, log.lines);
-    }
 }
 
 #[test]
@@ -1270,49 +1264,6 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
         seal(&Folder { logs: Vec::new() }, VideoStart::None),
         Err(SealError::Empty)
     ));
-}
-
-#[test]
-fn a_finalized_folder_is_sealed_and_its_segments_deleted() {
-    let folder = verbatim_test_temp::TempFolder::new("recording-seal-folder");
-    let (core_lines, outpost_lines) = exchange_lines(100, 90);
-    let core = core_id(30);
-    let outpost = outpost_id(31);
-    std::fs::write(
-        folder.path().join("core-30-1-1.jsonl"),
-        log_text(&core_lines),
-    )
-    .unwrap();
-    std::fs::write(
-        folder.path().join("outpost-31-1-1-1.jsonl"),
-        log_text(&outpost_lines),
-    )
-    .unwrap();
-    finalize(folder.path(), core, Exit::Code(0), 300).unwrap();
-
-    // One log is not finalized: nothing is sealed or deleted.
-    assert!(matches!(
-        seal_folder(folder.path()),
-        Err(SealFolderError::Unfinalized(logs)) if logs == [outpost]
-    ));
-    assert!(folder.path().join("core-30-1-1.jsonl").exists());
-    assert!(!folder.path().join("recording.jsonl").exists());
-
-    finalize(folder.path(), outpost, Exit::Code(0), 300).unwrap();
-    let expected = seal(&load_folder(folder.path()).unwrap(), VideoStart::None)
-        .unwrap()
-        .text;
-    let sealed = seal_folder(folder.path()).unwrap();
-    assert_eq!(std::fs::read_to_string(&sealed).unwrap(), expected);
-    assert!(!folder.path().join("core-30-1-1.jsonl").exists());
-    assert!(!folder.path().join("outpost-31-1-1-1.jsonl").exists());
-
-    // A segment a run that ended mid-way left behind is deleted, and the
-    // sealed file kept.
-    std::fs::write(folder.path().join("core-30-1-1.jsonl"), b"left").unwrap();
-    assert_eq!(seal_folder(folder.path()).unwrap(), sealed);
-    assert!(!folder.path().join("core-30-1-1.jsonl").exists());
-    assert_eq!(std::fs::read_to_string(&sealed).unwrap(), expected);
 }
 
 /// A start whose first lines cannot be written abandons its sink, whose

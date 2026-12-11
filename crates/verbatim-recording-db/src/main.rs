@@ -1,0 +1,35 @@
+//! `cargo xtask recording print <path>`: writes a sealed recording's view
+//! `lines` as JSON Lines, for jq (`docs/design/recording.md`, section 6.5).
+//! The path is the database, or the folder that holds it.
+
+use std::io::Write;
+use std::path::Path;
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let [verb, path] = args.as_slice() else {
+        eprintln!("usage: verbatim-recording-db print <recording.sqlite or its folder>");
+        return ExitCode::FAILURE;
+    };
+    if verb != "print" {
+        eprintln!("{verb:?} is no command: the one command is print");
+        return ExitCode::FAILURE;
+    }
+    let path = Path::new(path);
+    let database = if path.is_dir() {
+        path.join(verbatim_recording_db::DATABASE)
+    } else {
+        path.to_path_buf()
+    };
+    let stdout = std::io::stdout();
+    let mut out = std::io::BufWriter::new(stdout.lock());
+    let printed = verbatim_recording_db::print_lines(&database, &mut out);
+    match printed.and_then(|()| out.flush().map_err(verbatim_recording_db::LoadDbError::Out)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{}: {error}", database.display());
+            ExitCode::FAILURE
+        }
+    }
+}

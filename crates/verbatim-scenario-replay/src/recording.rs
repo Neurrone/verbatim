@@ -8,7 +8,7 @@ use std::sync::Arc;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{Dir, LogId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Kind, Line, Origin, Sent, Take};
-use verbatim_recording::load::{BlobSource, Folder, LoadError, load_sealed};
+use verbatim_recording::load::Folder;
 
 /// What one thread of a process is to the replay: one of the threads it
 /// runs again, or one whose hand-offs it takes from the recording.
@@ -136,8 +136,6 @@ pub struct Recording {
 /// Why a recording cannot be replayed.
 #[derive(Debug)]
 pub enum Unloaded {
-    /// The loader refused it.
-    Load(LoadError),
     /// It holds no Core.
     NoCore,
     /// The keyboard's tables do not parse.
@@ -149,7 +147,6 @@ pub enum Unloaded {
 impl std::fmt::Display for Unloaded {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Load(error) => write!(f, "{error}"),
             Self::NoCore => f.write_str("the recording holds no Core"),
             Self::Gestures(error) => write!(f, "the keyboard's tables: {error}"),
             Self::Settings(why) => write!(f, "Core's settings: {why}"),
@@ -158,13 +155,13 @@ impl std::fmt::Display for Unloaded {
 }
 
 impl Recording {
-    /// The sealed recording `bytes`, indexed, its blobs read from `store`.
+    /// The sealed recording's logs, `folder`, indexed.
     ///
     /// # Errors
     ///
-    /// When it does not load, or holds no Core.
-    pub fn load(bytes: &[u8], store: &dyn BlobSource) -> Result<Self, Unloaded> {
-        let Folder { logs } = load_sealed(bytes, store).map_err(Unloaded::Load)?;
+    /// When it holds no Core.
+    pub fn of(folder: Folder) -> Result<Self, Unloaded> {
+        let Folder { logs } = folder;
         let processes: Vec<Process> = logs.into_iter().map(Process::of).collect();
         if !processes
             .iter()

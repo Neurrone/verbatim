@@ -102,12 +102,18 @@ fn main() -> ExitCode {
 /// Replays the recording at `path` twice: each must say what the recording
 /// said with no miss, and the two must do the same (the run-twice check).
 fn replay_twice(path: &Path) -> Result<Vec<String>, String> {
-    let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    // The blob store beside the sealed recording (`docs/design/recording.md`,
-    // section 6.6).
-    let store = path.with_file_name(verbatim_recording::load::BLOBS);
-    let first = replay(&bytes, &store).map_err(|error| error.to_string())?;
-    let second = replay(&bytes, &store).map_err(|error| error.to_string())?;
+    // A folder is replayed by its sealed database.
+    let database = if path.is_dir() {
+        path.join(verbatim_recording_db::DATABASE)
+    } else {
+        path.to_path_buf()
+    };
+    let load = || {
+        verbatim_recording_db::load(&database)
+            .map_err(|error| format!("{}: {error}", database.display()))
+    };
+    let first = replay(load()?).map_err(|error| error.to_string())?;
+    let second = replay(load()?).map_err(|error| error.to_string())?;
     if let Verdict::Differs(text) = verdict(&first) {
         return Err(text);
     }
@@ -128,9 +134,10 @@ fn twice(first: &Replayed, second: &Replayed) -> Result<(), String> {
 }
 
 /// The scenarios named, or every one with a recording, each with its
-/// recording's path; a name that is a file's path is replayed as itself.
+/// recording's path; a name that is a database's or a folder's path is
+/// replayed as itself.
 fn chosen(found: &[Found], names: &[String]) -> Result<Vec<(String, PathBuf)>, String> {
-    let recording = |found: &Found| found.folder().join("recording.jsonl");
+    let recording = |found: &Found| found.folder().join(verbatim_recording_db::DATABASE);
     if names.is_empty() {
         return Ok(found
             .iter()
@@ -142,7 +149,7 @@ fn chosen(found: &[Found], names: &[String]) -> Result<Vec<(String, PathBuf)>, S
         .iter()
         .map(|name| {
             let path = Path::new(name);
-            if path.is_file() {
+            if path.is_file() || path.is_dir() {
                 return Ok((name.clone(), path.to_path_buf()));
             }
             found

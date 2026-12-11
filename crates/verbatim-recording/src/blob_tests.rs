@@ -13,10 +13,9 @@ use crate::files::Disk;
 use crate::finalize::{Finalized, finalize};
 use crate::ids::LogId;
 use crate::line::{Exit, Kind};
-use crate::load::{BLOBS, Ending, LoadError, SegmentName, load_folder, load_log, load_sealed};
+use crate::load::{BLOBS, Ending, LoadError, SegmentName, load_folder, load_log, load_sealed_log};
 use crate::memory::{Memory, MemoryStore};
 use crate::recorder::hash_of;
-use crate::seal::seal_folder;
 use crate::start::FileRead;
 use crate::utf16::Utf16;
 use verbatim_protocol::api::{FilesApi, Recorded};
@@ -142,7 +141,13 @@ fn a_line_naming_a_blob_not_held_whole_ends_the_log_or_is_refused() {
         };
         assert_eq!((n.get(), place, named), (4, 5, hash));
         assert!(log.blobs.is_empty());
-        let sealed = load_sealed(&bytes, store).unwrap_err();
+        let lines = bytes
+            .split(|&byte| byte == b'\n')
+            .skip(1)
+            .filter(|text| !text.is_empty())
+            .map(|text| serde_json::from_slice(text).unwrap())
+            .collect();
+        let sealed = load_sealed_log(id, log.header.clone(), lines, store).unwrap_err();
         assert!(
             matches!(&sealed, LoadError::Rule { why, .. } if why.contains("does not hold whole")),
             "{sealed}"
@@ -228,34 +233,4 @@ fn finalizing_cuts_before_a_blob_not_held_and_deletes_its_part_files() {
         finalize(folder.path(), id, Exit::Unknown, 10).unwrap(),
         Finalized::Before
     );
-}
-
-/// Sealing keeps the blobs the logs name beside `recording.jsonl`, which
-/// loads with them, and deletes a store file no line names.
-#[test]
-fn sealing_keeps_the_named_blobs_and_deletes_the_rest() {
-    let folder = TempFolder::new("blob-seal");
-    let files = TempFolder::new("blob-seal-files");
-    let id = core(6);
-    let memory = Memory::start(id).unwrap();
-    let _read = read(&memory, files.path(), "a.wav", b"abc");
-    let hash = hash_of(b"abc");
-    let unnamed = hash_of(b"left by a process that died before its line");
-    let mut store = memory.store().blobs();
-    store.insert(
-        unnamed,
-        b"left by a process that died before its line".to_vec(),
-    );
-    write_folder(folder.path(), &memory, id, &store);
-    assert_eq!(
-        finalize(folder.path(), id, Exit::Code(0), 9).unwrap(),
-        Finalized::Whole
-    );
-    let sealed = seal_folder(folder.path()).unwrap();
-    let blobs = folder.path().join(BLOBS);
-    assert!(blobs.join(hash.to_string()).exists());
-    assert!(!blobs.join(unnamed.to_string()).exists());
-    let loaded = load_sealed(&std::fs::read(sealed).unwrap(), &blobs).unwrap();
-    let bytes = loaded.logs[0].blobs.get(&hash).unwrap();
-    assert_eq!(&bytes[..], b"abc");
 }

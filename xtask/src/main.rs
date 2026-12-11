@@ -229,6 +229,7 @@ const LINUX_CRATES: &[&str] = &[
     "verbatim-audio",
     "verbatim-text",
     "verbatim-recording",
+    "verbatim-recording-db",
     "verbatim-core-shell-logic",
     "verbatim-ext-api",
     "verbatim-reader-rules",
@@ -264,6 +265,12 @@ fn main() -> ExitCode {
         Some("parity") => parity::run(&args[1..]),
         Some("replay") => replay::run("verbatim-replay", &args[1..]),
         Some("scenario") if args.get(1).is_some_and(|verb| verb == "replay") => {
+            replay::run("verbatim-scenario-replay", &args[2..])
+        }
+        Some("recording") if args.get(1).is_some_and(|verb| verb == "print") => {
+            replay::run("verbatim-recording-db", &args[1..])
+        }
+        Some("recording") if args.get(1).is_some_and(|verb| verb == "open") => {
             replay::run("verbatim-scenario-replay", &args[2..])
         }
         Some("e2e-plan") => plan::run(&args[1..]),
@@ -339,6 +346,12 @@ fn usage() {
     );
     eprintln!(
         "  replay  replay a flight-recorder dump through Core's reducer and print each input with its effects (cargo xtask replay <flight-recorder.jsonl> [--from <line>] [--to <line>])"
+    );
+    eprintln!(
+        "  recording print  write a sealed recording's lines as JSON Lines, for jq (cargo xtask recording print <recording.sqlite or its folder>)"
+    );
+    eprintln!(
+        "  recording open  replay a sealed recording with the scenario replay's checks (cargo xtask recording open <recording.sqlite or its folder>)"
     );
     eprintln!(
         "  scenario replay  replay scenarios' recordings of Verbatim's own runs, twice each, and fail on a miss or where the two replays differ (cargo xtask scenario replay [<name>...] [--exact])"

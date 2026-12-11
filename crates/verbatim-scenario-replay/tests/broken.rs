@@ -10,18 +10,62 @@
     clippy::unwrap_used
 )]
 
-use verbatim_scenario_replay::replay;
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::LazyLock;
+
+use verbatim_recording::blob::Hash;
+use verbatim_recording::ids::LogId;
+use verbatim_recording::line::{Line, header_text};
+use verbatim_recording::load::{Folder, load_sealed_log, sealed_header};
 use verbatim_scenario_replay::report::{Verdict, verdict};
+use verbatim_scenario_replay::{Replayed, replay};
 
-/// mockapp's UI Automation dialog, recorded on the rewrite.
-/// A blob store that holds nothing: these recordings name no blob.
-fn no_blobs() -> std::collections::BTreeMap<verbatim_recording::blob::Hash, Vec<u8>> {
-    std::collections::BTreeMap::new()
+/// mockapp's UI Automation dialog, recorded on the rewrite: its sealed
+/// database, loaded once.
+static SEALED: LazyLock<Folder> = LazyLock::new(|| {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(
+        "../verbatim-core-rewrite/src/features/focus/scenarios/mockapp_dialog/recording.sqlite",
+    );
+    verbatim_recording_db::load(&path).expect("the committed recording loads")
+});
+
+/// The recording as lines of text, its header first, so that a test breaks
+/// a line as it would read it.
+static RECORDING: LazyLock<String> = LazyLock::new(|| {
+    let mut text = header_text(&SEALED.logs[0].header).expect("the header");
+    for log in &SEALED.logs {
+        for numbered in &log.lines {
+            text.push_str(&numbered.line.text().expect("a line"));
+        }
+    }
+    text
+});
+
+/// Replays `text`, the recording's lines as [`RECORDING`] gives them, each
+/// log loaded by the loader's rules, its blobs the database's.
+fn replay_text(text: &str) -> Result<Replayed, String> {
+    let blobs: BTreeMap<Hash, Vec<u8>> = SEALED
+        .logs
+        .iter()
+        .flat_map(|log| log.blobs.iter())
+        .map(|(hash, bytes)| (*hash, bytes.to_vec()))
+        .collect();
+    let mut lines = text.split('\n').filter(|line| !line.is_empty());
+    let header = sealed_header(lines.next().ok_or("no header")?.as_bytes())
+        .map_err(|error| error.to_string())?;
+    let mut by_log: BTreeMap<LogId, Vec<Line>> = BTreeMap::new();
+    for text in lines {
+        let line: Line = serde_json::from_str(text).map_err(|error| error.to_string())?;
+        by_log.entry(line.p).or_default().push(line);
+    }
+    let logs = by_log
+        .into_iter()
+        .map(|(id, lines)| load_sealed_log(id, header.clone(), lines, &blobs))
+        .collect::<Result<_, _>>()
+        .map_err(|error| error.to_string())?;
+    replay(Folder { logs }).map_err(|error| error.to_string())
 }
-
-const RECORDING: &str = include_str!(
-    "../../verbatim-core-rewrite/src/features/focus/scenarios/mockapp_dialog/recording.jsonl"
-);
 
 /// The recording's lines, each changed by `change`, which says whether it
 /// changed any; at least one must change.
@@ -46,7 +90,7 @@ fn broken(change: impl Fn(usize, &str) -> Option<String>) -> String {
 /// departure.
 #[test]
 fn the_recording_as_made_replays_exactly() {
-    let replayed = replay(RECORDING.as_bytes(), &no_blobs()).expect("it loads");
+    let replayed = replay_text(&RECORDING).expect("it loads");
     assert_eq!(verdict(&replayed), Verdict::Same);
     assert_eq!(replayed.judge.departures, Vec::<String>::new());
 }
@@ -59,7 +103,7 @@ fn a_changed_answer_fails_on_speech() {
         line.contains(r#""str":"Cancel""#)
             .then(|| line.replace(r#""str":"Cancel""#, r#""str":"Abort""#))
     });
-    let replayed = replay(text.as_bytes(), &no_blobs()).expect("it loads");
+    let replayed = replay_text(&text).expect("it loads");
     let Verdict::Differs(differs) = verdict(&replayed) else {
         panic!("a changed answer replays the same");
     };
@@ -73,7 +117,7 @@ fn a_call_the_recording_lacks_is_a_miss() {
         (line.contains(r#""call":{"kind":"window class""#) && line.contains(r#""p":"core"#))
             .then(|| line.replace(r#""kind":"window class""#, r#""kind":"window klass""#))
     });
-    let replayed = replay(text.as_bytes(), &no_blobs()).expect("it loads");
+    let replayed = replay_text(&text).expect("it loads");
     assert!(
         replayed
             .judge
@@ -92,7 +136,7 @@ fn a_call_the_recording_lacks_is_a_miss() {
 fn a_dropped_line_fails_to_load() {
     let dropped = RECORDING
         .split('\n')
-        .position(|line| line.contains(r#""p":"outpost"#) && line.contains(r#""answer":"#))
+        .position(|line| line.contains(r#""p":"outpost"#) && line.contains(r#""a":"#))
         .expect("an outpost's answer");
     let text: Vec<&str> = RECORDING
         .split('\n')
@@ -100,7 +144,7 @@ fn a_dropped_line_fails_to_load() {
         .filter(|(at, _)| *at != dropped)
         .map(|(_, line)| line)
         .collect();
-    assert!(replay(text.join("\n").as_bytes(), &no_blobs()).is_err());
+    assert!(replay_text(&text.join("\n")).is_err());
 }
 
 /// Two items Core took swapped, out of the order it took them, depart from
@@ -124,7 +168,7 @@ fn items_out_of_order_depart() {
             None
         }
     });
-    let replayed = replay(text.as_bytes(), &no_blobs()).expect("it loads");
+    let replayed = replay_text(&text).expect("it loads");
     assert_ne!(replayed.judge.departures, Vec::<String>::new());
 }
 
@@ -153,7 +197,7 @@ fn the_hook_decides_by_the_recorded_settings() {
         "the recording's settings set the Verbatim keys"
     );
     let text = MENU.replacen(&on, &off, 1);
-    let replayed = replay(text.as_bytes(), &no_blobs()).expect("it loads");
+    let replayed = replay_text(&text).expect("it loads");
     assert!(
         replayed
             .judge
@@ -178,7 +222,7 @@ fn a_window_read_the_gate_does_not_make_is_a_miss() {
             )
         })
     });
-    let replayed = replay(text.as_bytes(), &no_blobs()).expect("it loads");
+    let replayed = replay_text(&text).expect("it loads");
     assert!(
         replayed
             .judge

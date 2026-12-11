@@ -3,8 +3,8 @@
 //! asks for a level and a folder on the launch's command line, waits for
 //! the recording process's `recorder.jsonl` before it judges the launch's
 //! job, copies the folder into the scenario's artifacts, and checks it: the
-//! recording process's account, the sealed `recording.jsonl` loaded, and at
-//! the `video` level `video.jsonl` started and closed, its frames reaching
+//! recording process's account, the sealed `recording.sqlite` loaded, and
+//! at the `video` level the video's lines started and closed, its frames reaching
 //! the end of the scenario's body on the run's clock.
 
 use std::fs;
@@ -13,8 +13,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use verbatim_recording::account::Account;
-use verbatim_recording::load::{BLOBS, load_sealed};
-use verbatim_recording::video::{VideoEnd, load_video};
+use verbatim_recording::video::VideoEnd;
+use verbatim_recording_db::{DATABASE, load, video_of};
 
 use crate::agent_client::AgentClient;
 use crate::recording::RECORD_ENV;
@@ -199,26 +199,6 @@ impl RunFolder {
             }
             Err(error) => problems.push(format!("could not list {}: {error}", self.path)),
         }
-        // The blob store beside `recording.jsonl`, which names its files
-        // (`docs/design/recording.md`, section 6.6).
-        let store = format!(r"{}\{BLOBS}", self.path);
-        if let Err(error) = fs::create_dir_all(to.join(BLOBS)) {
-            problems.push(format!(
-                "could not create {}: {error}",
-                to.join(BLOBS).display()
-            ));
-        }
-        match agent.list_files(&store) {
-            Ok(names) => {
-                for name in names {
-                    let from = format!(r"{store}\{name}");
-                    if let Err(error) = agent.copy_file(&from, &to.join(BLOBS).join(&name)) {
-                        problems.push(format!("could not copy {from}: {error}"));
-                    }
-                }
-            }
-            Err(error) => problems.push(format!("could not list {store}: {error}")),
-        }
         problems.extend(self.check(to, body_end));
         problems
     }
@@ -235,19 +215,13 @@ impl RunFolder {
             },
             Err(error) => problems.push(format!("recorder.jsonl could not be read: {error}")),
         }
-        let header = match fs::read(to.join("recording.jsonl")) {
-            Ok(bytes) => match load_sealed(&bytes, &to.join(BLOBS)) {
-                Ok(folder) => folder
-                    .logs
-                    .first()
-                    .map(|log| (log.header.clone(), guardian_last(&folder.logs))),
-                Err(error) => {
-                    problems.push(format!("recording.jsonl does not load: {error}"));
-                    None
-                }
-            },
+        let header = match load(&to.join(DATABASE)) {
+            Ok(folder) => folder
+                .logs
+                .first()
+                .map(|log| (log.header.clone(), guardian_last(&folder.logs))),
             Err(error) => {
-                problems.push(format!("recording.jsonl could not be read: {error}"));
+                problems.push(format!("{DATABASE} does not load: {error}"));
                 None
             }
         };
@@ -262,7 +236,7 @@ impl RunFolder {
         problems
     }
 
-    /// Checks `video.jsonl`: the video started, closed, and covered the
+    /// Checks the video's lines: the video started, closed, and covered the
     /// scenario's body by its frame count. Its frames are counted by the
     /// recording process as it writes them, so the video is not decoded
     /// here.
@@ -272,10 +246,9 @@ impl RunFolder {
         body_end: Option<i64>,
     ) -> Result<(), String> {
         use verbatim_recording::video::VideoLine;
-        let video = fs::read(to.join("video.jsonl"))
-            .map_err(|error| format!("has no video.jsonl: {error}"))?;
-        let video = load_video(&video)
-            .map_err(|error| format!("video.jsonl: {} at {}", error.why, error.place))?;
+        let video = video_of(to)
+            .map_err(|error| format!("cannot be read: {error}"))?
+            .ok_or("has no lines")?;
         let start = video
             .start()
             .ok_or_else(|| format!("never started: {:?}", video.end()))?;
@@ -291,7 +264,7 @@ impl RunFolder {
                 VideoLine::VideoEnd { frames, .. } => Some(*frames),
                 VideoLine::VideoStart { .. } | VideoLine::VideoLate { .. } => None,
             })
-            .ok_or("video.jsonl has no end line")?;
+            .ok_or("has no end line")?;
         if let (Some((header, guardian_last)), Some(body_end)) = (header, body_end) {
             let body_end =
                 verbatim_process::clock::placed(body_end, header.frequency, header.offset)
@@ -300,8 +273,8 @@ impl RunFolder {
             // guardian's last line, and the video stops only after the
             // guardian's end, so it is held to that line instead.
             let body_end = guardian_last.map_or(body_end, |last| body_end.min(last));
-            let rate = std::num::NonZeroU64::new(u64::from(*rate))
-                .ok_or("video.jsonl gives a rate of 0")?;
+            let rate =
+                std::num::NonZeroU64::new(u64::from(*rate)).ok_or("the video gives a rate of 0")?;
             let end = start.saturating_add(frames.saturating_mul(1_000_000) / rate);
             if end < body_end {
                 return Err(format!(

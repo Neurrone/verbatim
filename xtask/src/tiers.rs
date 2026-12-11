@@ -72,6 +72,10 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-audio",
             "verbatim-text",
             "verbatim-recording",
+            // The sealed recording's database, which only the recording
+            // process and the tools link (`docs/design/recording.md`,
+            // section 6.5).
+            "verbatim-recording-db",
             // Original code, so an extension need not be GPL.
             "verbatim-ext-api",
             // The protocol's derive.
