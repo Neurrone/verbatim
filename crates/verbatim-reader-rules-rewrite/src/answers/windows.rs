@@ -23,7 +23,7 @@ const DISABLED: isize = 0x0800_0000;
 const TOPMOST: u32 = 0x0000_0008;
 
 /// `E_ACCESSDENIED`: Windows will not let this process open another.
-const E_ACCESSDENIED: i32 = 0x8007_0005_u32.cast_signed();
+pub const E_ACCESSDENIED: i32 = 0x8007_0005_u32.cast_signed();
 /// `ERROR_INVALID_PARAMETER` as an `HRESULT`: `OpenProcess`'s answer for
 /// an id no process holds.
 const INVALID_PARAMETER: i32 = 0x8007_0057_u32.cast_signed();

@@ -9,11 +9,14 @@ license.workspace = true
 [features]
 # The platform over the world server, for the simulator and tests.
 world = ["rig", "dep:verbatim-world"]
+# The platform over a recording of Verbatim's own run, for the replay.
+replay = ["rig", "dep:serde_json"]
 # A test's side of a reader's root with no world, for reducer tests.
 rig = ["verbatim-model/fixtures"]
 
 [dependencies]
 serde.workspace = true
+serde_json = { workspace = true, optional = true }
 tracing.workspace = true
 verbatim-model.workspace = true
 verbatim-raw.workspace = true

@@ -149,4 +149,3 @@ impl<R: RawWindows + Clone> Windows for Composing<R> {
         }
     }
 }
-

@@ -574,12 +574,20 @@ unsafe extern "system" fn win_event_proc(
             id_object,
             id_child,
         };
-        let kept = filter(
-            raw,
-            &set.kinds,
-            set.desktop_name == Some(hook),
-            &mut Recorded,
+        // Which hook heard it is the hook set's state, read as a call so
+        // that the replay's filter takes it (`docs/design/recording.md`,
+        // section 3.2).
+        let desktop_name = verbatim_recording::recorder::get().call(
+            "is desktop name hook",
+            || {
+                vec![verbatim_recording::raw::Raw::handle(
+                    hook.0.addr().cast_signed(),
+                )]
+            },
+            || set.desktop_name == Some(hook),
+            |name| verbatim_recording::raw::Raw::Bool(*name),
         );
+        let kept = filter(raw, &set.kinds, desktop_name, &mut Recorded);
         Some((kept, Rc::clone(&set.callback)))
     }) else {
         return;

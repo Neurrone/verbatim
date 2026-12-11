@@ -24,7 +24,7 @@
 
 pub mod answers;
 pub mod arena;
-#[cfg(feature = "world")]
+#[cfg(feature = "replay")]
 pub mod bench;
 pub mod crew;
 pub mod event;
@@ -35,6 +35,8 @@ pub mod outbox;
 pub mod platform;
 pub mod reader;
 pub mod registration;
+#[cfg(feature = "replay")]
+pub mod replay;
 #[cfg(feature = "rig")]
 pub mod rig;
 pub mod role;

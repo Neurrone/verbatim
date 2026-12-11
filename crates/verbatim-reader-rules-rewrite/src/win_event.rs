@@ -644,3 +644,32 @@ pub fn is_wanted(
         | WinEventKind::OtherShow => true,
     }
 }
+
+/// The `WinEvent` kinds the listener hooks: every kind it tells Core of
+/// ([`tell_kind`]). The console host's events, which the
+/// consoles' thread watch hooks, are later work with the terminal phase.
+pub const LISTENER_KINDS: &[WinEventKind] = &[
+    WinEventKind::Focus,
+    WinEventKind::Foreground,
+    WinEventKind::ValueChange,
+    WinEventKind::StateChange,
+    WinEventKind::NameChange,
+    WinEventKind::DescriptionChange,
+    WinEventKind::Selection,
+    WinEventKind::SelectionAdd,
+    WinEventKind::SelectionRemove,
+    WinEventKind::SelectionWithin,
+    WinEventKind::MenuStart,
+    WinEventKind::MenuPopupStart,
+    WinEventKind::MenuPopupEnd,
+    WinEventKind::MenuEnd,
+    WinEventKind::SwitchEnd,
+    WinEventKind::Destroy,
+    WinEventKind::Alert,
+    WinEventKind::Show,
+    WinEventKind::OtherShow,
+    WinEventKind::Hide,
+    WinEventKind::Caret,
+    WinEventKind::ShellForeground,
+    WinEventKind::DesktopSwitch,
+];

@@ -1,15 +1,16 @@
-//! A test's side of a reader over the world server: its workers, run one
-//! job at a time when the test says, and the messages of its Core.
+//! The replay's side of a reader over a recording: its workers, run one
+//! job at a time when the replay says, its registration thread's stand-in,
+//! and the messages of its Core (`docs/design/recording.md`, section 4).
 
-// The one module-level exemption: this module is a test's side of a reader,
-// and a failed expectation fails the test by panicking.
+// The one module-level exemption: this module is the replay's side of a
+// reader, and a failed expectation fails the replay by panicking.
 #![expect(
     clippy::expect_used,
     clippy::panic,
-    reason = "a test's side of a reader: a failed expectation fails its test by panicking"
+    reason = "the replay's side of a reader: a failed expectation fails its replay by panicking"
 )]
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::num::NonZeroU64;
 use std::rc::Rc;
@@ -24,8 +25,6 @@ use verbatim_model::peer::{
     ListenerAsk, ListenerResult, Outcome as Ending, OutpostAsk, OutpostResult, Position,
     RequestNumber, Spent, ToAssignedOutpost, ToListener,
 };
-use verbatim_world::format::ElementId;
-use verbatim_world::{LoadError, Server, SimTime, World};
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
@@ -33,11 +32,12 @@ use crate::outbox::Outgoing;
 use crate::platform::UnopenedElement;
 use crate::reader::Effect;
 use crate::registration::Following;
+use crate::replay::{Element, ReplayMayBlock, ReplayPlatform, Shared};
 use crate::rig::Shown;
+use crate::rig::unstrayed;
 pub use crate::rig::{Did, Given};
 use crate::role::{FollowRegistered, ListenerAnswer, ListenerAsks, OutpostAsks};
 use crate::worker::{Job, Outcome, Worker};
-use crate::world::{Element, WorldMayBlock, WorldPlatform, unstrayed};
 
 /// A reader's side of its pair, as a test writes Core's messages to it
 /// and reads its answers, with what its process does for its role alone.
@@ -92,10 +92,10 @@ impl Pair for FromOutpost {
         }
     }
 
-    /// Registers on each element, as the registration thread does: a
-    /// registration on an element is a call to it, and one that fails stops
-    /// the registration there.
-    fn make(bench: &mut Bench<Self>, following: Following<Element>, now: u64) -> FollowRegistered {
+    /// Registers on each element, as the registration thread does, by the
+    /// registration stand-in: a registration on an element is a call to
+    /// it, and one that fails stops the registration there.
+    fn make(bench: &mut Bench<Self>, following: Following<Element>, _: u64) -> FollowRegistered {
         let Following {
             number,
             elements,
@@ -104,16 +104,20 @@ impl Pair for FromOutpost {
         // Each is opened here, the registration thread, before any call.
         let elements: Vec<_> = elements
             .into_iter()
-            .map(|followed| (followed.element.open(&WorldMayBlock), followed.window))
+            .map(|followed| (followed.element.open(&ReplayMayBlock), followed.window))
             .collect();
-        let platform = bench.platform(now);
         let mut made = Ok(());
         for (element, window) in elements {
-            match platform.registers_on(&element) {
-                Ok(on) => {
-                    let on = (on, window, group);
-                    bench.registered.entry(number).or_default().push(on);
-                }
+            let registered = bench
+                .registrar
+                .borrow_mut()
+                .follow(number, &element, window, group);
+            match registered {
+                Ok(()) => bench
+                    .registered
+                    .entry(number)
+                    .or_default()
+                    .push((window, group)),
                 Err(error) => {
                     made = Err(error);
                     break;
@@ -186,8 +190,9 @@ impl Pair for FromListener {
     }
 
     fn make(bench: &mut Bench<Self>, (): (), _: u64) -> ListenerAnswer {
-        bench.desktop = true;
-        ListenerAnswer::Registered(Ok(()))
+        let made = bench.registrar.borrow_mut().desktop();
+        bench.desktop = made.is_ok();
+        ListenerAnswer::Registered(made)
     }
 
     fn ask_steps(ask: Ask<Batch>) -> Self::To {
@@ -247,25 +252,49 @@ enum Registry<R> {
     Release(Vec<UnopenedElement<Element>>),
 }
 
-/// An element's registration: the element, its nearest window and its
-/// group.
-pub type RegisteredOn = (ElementId, WindowHandle, FollowGroup);
+/// An element's registration: its nearest window and its group.
+pub type RegisteredOn = (WindowHandle, FollowGroup);
+
+/// The registration thread's stand-in: what a registration takes from the
+/// recording (`docs/design/recording.md`, section 4).
+pub trait Registrar: std::fmt::Debug {
+    /// The desktop's registration, the listener's.
+    ///
+    /// # Errors
+    ///
+    /// The recorded registration failed, or the recording has none: a
+    /// miss, which it lists.
+    fn desktop(&mut self) -> crate::platform::Call<()>;
+
+    /// A follow's registration on `element`, for request `number`, with
+    /// the element's nearest window and its group.
+    ///
+    /// # Errors
+    ///
+    /// As [`Registrar::desktop`].
+    fn follow(
+        &mut self,
+        number: RequestNumber,
+        element: &Element,
+        window: WindowHandle,
+        group: FollowGroup,
+    ) -> crate::platform::Call<()>;
+
+    /// A follow's registrations removed.
+    fn unfollow(&mut self, number: RequestNumber);
+}
 
 /// A reader's workers and its registration thread, and what its root asked
 /// for, which writes Core messages `M`.
 #[derive(Debug)]
 pub struct Bench<M: Pair> {
-    /// The world.
-    pub server: Rc<RefCell<Server>>,
-    /// What the test's next message says Core holds.
+    /// The recording's answers, which every platform it makes shares.
+    answers: Shared,
+    /// The registration thread's stand-in.
+    registrar: Rc<RefCell<dyn Registrar>>,
+    /// What the next message says Core holds.
     pub held: HeldView,
-    /// The windows whose provider probe times out in each platform made
-    /// after it is set ([`WorldPlatform::busy`]).
-    pub busy: BTreeSet<WindowHandle>,
-    /// The new connections every platform it made has made
-    /// ([`WorldPlatform::connections`]).
-    connections: Rc<Cell<u32>>,
-    workers: BTreeMap<WorkerId, Worker<WorldPlatform>>,
+    workers: BTreeMap<WorkerId, Worker<ReplayPlatform>>,
     jobs: VecDeque<(WorkerId, Job<Element, M>, Names<Element>)>,
     /// What the registration thread is asked and has not made.
     registry: VecDeque<Registry<M::Registration>>,
@@ -278,27 +307,17 @@ pub struct Bench<M: Pair> {
 }
 
 impl<M: Pair> Bench<M> {
-    /// A bench over a recorded world.
-    ///
-    /// # Errors
-    ///
-    /// When the world does not load.
-    pub fn new(world: &str) -> Result<Self, LoadError> {
-        let server = Server::new(World::load(world)?);
-        Ok(Self::over(Rc::new(RefCell::new(server))))
-    }
-
-    /// A bench over a world that others are over too.
+    /// A bench over a process's recorded answers and its registration
+    /// stand-in.
     #[must_use]
-    pub fn over(server: Rc<RefCell<Server>>) -> Self {
+    pub fn over(answers: Shared, registrar: Rc<RefCell<dyn Registrar>>) -> Self {
         Self {
-            server,
+            answers,
+            registrar,
             held: HeldView {
                 handled: Handled::NoneYet,
                 ids: BTreeSet::new(),
             },
-            busy: BTreeSet::new(),
-            connections: Rc::new(Cell::new(0)),
             workers: BTreeMap::new(),
             jobs: VecDeque::new(),
             registry: VecDeque::new(),
@@ -308,21 +327,10 @@ impl<M: Pair> Bench<M> {
         }
     }
 
-    /// A platform over the world, making its calls at `now`.
+    /// A platform over the recording's answers.
     #[must_use]
-    pub fn platform(&self, now: u64) -> WorldPlatform {
-        let mut platform = WorldPlatform::new(Rc::clone(&self.server));
-        platform.now = SimTime(now);
-        platform.busy.clone_from(&self.busy);
-        platform.connections = Rc::clone(&self.connections);
-        platform
-    }
-
-    /// How many new connections to an application the platforms it made
-    /// have made: calls of `window_element`.
-    #[must_use]
-    pub fn connections(&self) -> u32 {
-        self.connections.get()
+    pub fn platform(&self) -> ReplayPlatform {
+        ReplayPlatform::new(Rc::clone(&self.answers))
     }
 
     /// Does what a root asked, dropping no element on its way.
@@ -336,7 +344,7 @@ impl<M: Pair> Bench<M> {
             let did = match effect {
                 Effect::Send(answer) => Did::Sent(answer),
                 Effect::Start(id) => {
-                    let worker = Worker::new(id, self.platform(0), WorldMayBlock);
+                    let worker = Worker::new(id, self.platform(), ReplayMayBlock);
                     self.workers.insert(id, worker);
                     Did::Started(id.get())
                 }
@@ -348,7 +356,7 @@ impl<M: Pair> Bench<M> {
                 }
                 Effect::End(id, outcome) => {
                     // The worker lets go of it, then of all it keeps.
-                    outcome.let_go(&WorldMayBlock);
+                    outcome.let_go(&ReplayMayBlock);
                     self.workers.remove(&id);
                     Did::Ended(id.get())
                 }
@@ -380,54 +388,56 @@ impl<M: Pair> Bench<M> {
         &self.did
     }
 
-    /// Runs the job given first, at `now`, and says what its worker posts,
-    /// dropping no element on its way.
+    /// The job given first, not yet run: its worker and its content as
+    /// the live root's `send` writes it, for the replay to match.
+    ///
+    /// # Panics
+    ///
+    /// When the job does not serialize, which every job does.
+    #[must_use]
+    pub fn next_job(&self) -> Option<(WorkerId, String)> {
+        let (id, job, names) = self.jobs.front()?;
+        let content = serde_json::to_string(&(job, names)).expect("a job serializes");
+        Some((*id, content))
+    }
+
+    /// Runs the job given first, and says what its worker posts, dropping
+    /// no element on its way.
     #[track_caller]
-    pub fn run(&mut self, now: u64) -> Option<(WorkerId, Outcome<Element, M>)> {
+    pub fn run(&mut self) -> Option<(WorkerId, Outcome<Element, M>)> {
         unstrayed(|| {
             let (id, job, names) = self.jobs.pop_front()?;
             let worker = self.workers.get_mut(&id)?;
-            worker.platform.now = SimTime(now);
             Some((id, worker.run(job, names)))
         })
     }
 
-    /// Has the registration thread make what it was asked, in order, at
-    /// `now`, until it makes a registration, whose answer it says; `None`
-    /// once it was asked nothing more. A registration on an element is a
-    /// call to it, and one that fails stops the registration there, as the
+    /// Has the registration thread make what it was asked, in order,
+    /// until it makes a registration, whose answer it says; `None` once it
+    /// was asked nothing more. A registration on an element is a call to
+    /// it, and one that fails stops the registration there, as the
     /// registration thread stops at an element's failure. Every element it
     /// takes is opened on it.
     #[track_caller]
-    pub fn register(&mut self, now: u64) -> Option<M::Answer> {
+    pub fn register(&mut self) -> Option<M::Answer> {
         unstrayed(|| {
             while let Some(asked) = self.registry.pop_front() {
                 match asked {
                     Registry::Register(registration) => {
-                        return Some(M::make(self, registration, now));
+                        return Some(M::make(self, registration, 0));
                     }
                     Registry::Unregister(number) => {
                         self.registered.remove(&number);
+                        self.registrar.borrow_mut().unfollow(number);
                     }
                     Registry::Release(elements) => {
                         for element in elements {
-                            drop(element.open(&WorldMayBlock));
+                            drop(element.open(&ReplayMayBlock));
                         }
                     }
                 }
             }
             None
-        })
-    }
-
-    /// Each element the registration thread is registered on, with its
-    /// watch, its nearest window and its group.
-    pub fn registered(
-        &self,
-    ) -> impl Iterator<Item = (&ElementId, RequestNumber, WindowHandle, FollowGroup)> {
-        self.registered.iter().flat_map(|(watch, on)| {
-            let elements = on.iter();
-            elements.map(|(element, window, group)| (element, *watch, *window, *group))
         })
     }
 
@@ -587,15 +597,5 @@ impl<M: Pair> Bench<M> {
             | StepOutcome::Skipped) => panic!("{missed:?}"),
         });
         (done.collect(), rest)
-    }
-
-    /// Checks that the world answered every read.
-    ///
-    /// # Panics
-    ///
-    /// When it did not.
-    #[track_caller]
-    pub fn no_misses(&self) {
-        assert_eq!(self.server.borrow().misses(), []);
     }
 }
