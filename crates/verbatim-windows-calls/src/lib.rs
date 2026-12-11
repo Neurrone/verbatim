@@ -31,6 +31,7 @@
 
 pub mod api;
 pub mod blob;
+pub mod gone;
 pub mod json;
 pub mod object;
 pub mod raw;

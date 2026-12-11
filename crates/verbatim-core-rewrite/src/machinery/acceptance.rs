@@ -9,8 +9,9 @@ use verbatim_model::class::Class;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::WindowRelation;
 use verbatim_model::property::PropertyId;
+use verbatim_model::window::ServingProcess;
 use verbatim_protocol::peer::Payload;
-use verbatim_protocol::peer::window::{ServingProcess, Topmost, WindowFacts};
+use verbatim_protocol::peer::window::{Topmost, WindowFacts};
 
 use super::work::WindowRead;
 
@@ -351,11 +352,10 @@ mod tests {
     use verbatim_model::event_kind::EventKind;
     use verbatim_model::objects::WindowRelation;
     use verbatim_model::property::PropertyId;
+    use verbatim_model::window::ServingProcess;
     use verbatim_model::{Pid, WindowHandle};
     use verbatim_protocol::peer::Payload;
-    use verbatim_protocol::peer::window::{
-        Active, Facet, InFront, ServingProcess, Topmost, WindowFacts,
-    };
+    use verbatim_protocol::peer::window::{Active, Facet, InFront, Topmost, WindowFacts};
 
     use super::super::work::WindowRead;
     use super::{

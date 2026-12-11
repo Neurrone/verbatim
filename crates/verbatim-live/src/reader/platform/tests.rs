@@ -254,8 +254,7 @@ fn measure_a_followed_events_local_calls() {
             .expect("a window in front");
         let window = WindowHandle::from(front);
         let facts = platform.window(window).expect("a window in front");
-        let verbatim_protocol::peer::window::ServingProcess::Process(process) = facts.process
-        else {
+        let verbatim_model::window::ServingProcess::Process(process) = facts.process else {
             panic!("its process is read: {:?}", facts.process);
         };
         assert_ne!(

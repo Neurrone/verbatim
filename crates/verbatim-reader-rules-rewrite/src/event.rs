@@ -13,10 +13,9 @@ use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::WindowRelation;
 use verbatim_model::objects::{MsaaIds, Probe, probe_stands};
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
+use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, Role, WindowHandle};
-use verbatim_protocol::peer::window::{
-    Active, Facet, InFront, ServingProcess, TellWindow, Topmost, WindowFacts,
-};
+use verbatim_protocol::peer::window::{Active, Facet, InFront, TellWindow, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
     AppFailure, Id, MergeKey, Merged, NoAnswer, NodeWindow, Payload, ProcessKey, Program,
     ProgramOf, PropertyRead, PropertyReads, Reading, ServedBy, Tell, Time, Told,
@@ -900,8 +899,8 @@ mod tests {
         reads_focus: bool,
     ) -> CheckedEvent<ObjectId> {
         use crate::platform::{Ancestor, Style, WindowFacts};
+        use verbatim_model::window::ServingProcess;
         use verbatim_model::{ThreadId, WindowHandle};
-        use verbatim_protocol::peer::window::ServingProcess;
         let facts = |class: &str| WindowFacts {
             class: class.to_owned(),
             process: ServingProcess::Process(Pid(8120)),

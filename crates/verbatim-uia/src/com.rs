@@ -28,7 +28,7 @@ use windows::core::{HRESULT, IUnknown, Interface};
 /// all, says nothing about whether the element is still alive.
 #[must_use]
 pub fn element_is_gone(error: &windows::core::Error) -> bool {
-    verbatim_reader_rules_rewrite::answers::uia_gone(error.code().0)
+    verbatim_windows_calls::gone::uia_gone(error.code().0)
 }
 
 /// Whether a failed call ended because the provider did not answer within

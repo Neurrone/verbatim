@@ -60,7 +60,7 @@ mod tests {
         assert_eq!(facts.window.handle, window);
         assert_eq!(facts.window.class, Class::of("ConsoleWindowClass"));
         assert!(
-            matches!(facts.window.process, verbatim_protocol::peer::window::ServingProcess::Process(pid) if pid == Pid(host))
+            matches!(facts.window.process, verbatim_model::window::ServingProcess::Process(pid) if pid == Pid(host))
         );
         // A top-level window's parent, as `GA_PARENT` gives it, is the desktop.
         assert_eq!(facts.parent_class, Some(Class::of("#32769")));

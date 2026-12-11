@@ -6,7 +6,7 @@ use std::num::NonZeroUsize;
 use serde::{Deserialize, Serialize};
 
 use super::ids::{NamesIds, SeenRef, names_no_ids};
-use super::window::Same;
+use verbatim_model::window::Same;
 use verbatim_model::{Pid, ThreadId, WindowHandle};
 
 /// One run of a process: its id and its creation time, which tells it from a

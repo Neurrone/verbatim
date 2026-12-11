@@ -60,7 +60,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use verbatim_model::CallKind;
 use verbatim_model::request::ProviderAnswer;
-use verbatim_reader_rules_rewrite::answers::windows::ProbeRaw;
+use verbatim_windows_calls::api::uia::Probe as ProbeRaw;
 
 /// How long the raw probe waits for the window to answer: the "no" UIA's
 /// own probe gives a busy window comes after about as long, and a longer
@@ -124,7 +124,7 @@ impl RawProbe {
 /// Reads the raw probe's outcome from what `SendMessageTimeoutW` gave.
 #[must_use]
 pub fn raw_probe_verdict(sent: ProbeRaw) -> RawProbe {
-    use verbatim_reader_rules_rewrite::answers::windows::{Probed, probed};
+    use verbatim_windows_calls::api::uia::{Probed, probed};
     match probed(sent) {
         Probed::Provider => RawProbe::Provider,
         Probed::Answered(answer) => {

@@ -35,7 +35,7 @@ use verbatim_reader_rules::class::WindowClasses;
 use crate::provider::{served_by, serving};
 use crate::window_facts::{Owner, SystemReads};
 use verbatim_model::ThreadId;
-use verbatim_protocol::peer::window::Same;
+use verbatim_model::window::Same;
 
 /// The `HWND` for a handle value, the form this crate's callers pass
 /// windows in.
@@ -230,11 +230,8 @@ fn ancestor(handle: isize, flags: GET_ANCESTOR_FLAGS) -> Option<isize> {
 
 /// `GetAncestor` of `handle` by `which`, raw: 0 for none.
 #[must_use]
-pub fn ancestor_raw(
-    handle: isize,
-    which: verbatim_reader_rules_rewrite::platform::Ancestor,
-) -> isize {
-    use verbatim_reader_rules_rewrite::platform::Ancestor;
+pub fn ancestor_raw(handle: isize, which: verbatim_windows_calls::api::Ancestor) -> isize {
+    use verbatim_windows_calls::api::Ancestor;
     let flags = match which {
         Ancestor::Parent => GA_PARENT,
         Ancestor::Root => GA_ROOT,

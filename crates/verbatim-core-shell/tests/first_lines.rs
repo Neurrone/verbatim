@@ -19,6 +19,7 @@ use std::num::NonZeroU32;
 use verbatim_core_shell::first;
 use verbatim_core_shell::shell::Reducing;
 use verbatim_model::Pid;
+use verbatim_process::run::{ProcessRead, read_process};
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Origin};
@@ -26,7 +27,6 @@ use verbatim_recording::memory::Memory;
 use verbatim_recording::start::FileRead;
 use verbatim_recording::utf16::Utf16;
 use verbatim_test_temp::TempFolder;
-use verbatim_win32::process::{ProcessRead, read_process};
 
 #[test]
 fn cores_first_lines_are_its_reads_then_the_reducers_start() {

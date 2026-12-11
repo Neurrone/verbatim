@@ -9,10 +9,10 @@ use std::convert::Infallible;
 use verbatim_core_rewrite::{
     FocusWindowRead, InUse, Input, Integrity, StartWindow, Unopened, WindowRead,
 };
+use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, ThreadId, WindowHandle};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::fixtures::request;
-use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{PeerGeneration, ProcessKey, ProcessRun};
 use verbatim_windows_calls::api::{
     Ancestor, GuiThreadOf, Objects, ProcessApi, ThreadWindows, WindowOwner, WindowsApi,

@@ -6,7 +6,7 @@
 
 use verbatim_model::ThreadId;
 use verbatim_model::objects::ProviderAnswer;
-use verbatim_protocol::peer::window::ServingProcess;
+use verbatim_model::window::ServingProcess;
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
 use verbatim_windows_calls::api::{GuiThreadOf, ProcessApi, WindowOwner, WindowsApi};
 use verbatim_windows_calls::utf16::Utf16;
@@ -32,14 +32,6 @@ pub const E_ACCESSDENIED: i32 = 0x8007_0005_u32.cast_signed();
 /// `ERROR_INVALID_PARAMETER` as an `HRESULT`: `OpenProcess`'s answer for
 /// an id no process holds.
 const INVALID_PARAMETER: i32 = 0x8007_0057_u32.cast_signed();
-
-/// `ERROR_TIMEOUT`.
-const ERROR_TIMEOUT: u32 = 1460;
-/// `ERROR_INVALID_WINDOW_HANDLE`.
-const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400;
-/// What a window with a native UI Automation provider answers the raw
-/// probe's `WM_GETOBJECT`.
-const PROVIDER_ANSWER: i64 = 0x1_0000;
 
 /// A process as read: the one rule of what its reads say.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -256,33 +248,7 @@ pub fn program<A: ProcessApi>(api: &mut A, pid: Pid) -> Result<Option<Program>, 
 }
 
 pub use verbatim_windows_calls::api::uia::Probe as ProbeRaw;
-
-/// What a raw probe found, the one rule over its raw answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Probed {
-    /// The window answered exactly the provider's answer.
-    Provider,
-    /// The window answered something else.
-    Answered(i64),
-    /// The window did not answer in time, or Windows judged it hung.
-    TimedOut,
-    /// The window, or its thread, is gone.
-    Gone,
-    /// The message failed with this Win32 error, or with none set (0).
-    Failed(u32),
-}
-
-/// What a sent probe found.
-#[must_use]
-pub const fn probed(probe: ProbeRaw) -> Probed {
-    match probe {
-        ProbeRaw::Answered(PROVIDER_ANSWER) => Probed::Provider,
-        ProbeRaw::Answered(answer) => Probed::Answered(answer),
-        ProbeRaw::Failed(ERROR_TIMEOUT) => Probed::TimedOut,
-        ProbeRaw::Failed(ERROR_INVALID_WINDOW_HANDLE) => Probed::Gone,
-        ProbeRaw::Failed(other) => Probed::Failed(other),
-    }
-}
+use verbatim_windows_calls::api::uia::{Probed, probed};
 
 /// What a probe of a window says of its provider.
 ///
@@ -535,6 +501,10 @@ pub fn foreground_thread<A: WindowsApi>(api: &mut A) -> Result<Option<ThreadWind
 mod tests {
     use std::convert::Infallible;
 
+    use verbatim_windows_calls::api::uia::{
+        ERROR_INVALID_WINDOW_HANDLE, ERROR_TIMEOUT, PROVIDER_ANSWER,
+    };
+
     use std::sync::Arc;
 
     use verbatim_protocol::ids::ObjectId;
@@ -687,6 +657,9 @@ mod tests {
             ProcessState::Failed(-6)
         );
         assert_eq!(identity("C:\\Windows\\Notepad.EXE"), "notepad");
+        assert_eq!(identity(r"C:\Office\WINWORD.EXE"), "winword");
+        assert_eq!(identity(r"C:\Tools\Run.Exe"), "run");
+        assert_eq!(identity(r"C:\Tools\script.cmd"), "script.cmd");
     }
 
     /// The one rule for "ended": no process, another run, or a signalled

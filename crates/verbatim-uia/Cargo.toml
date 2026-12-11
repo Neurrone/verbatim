@@ -10,8 +10,6 @@ license.workspace = true
 tracing.workspace = true
 verbatim-faults = { workspace = true, optional = true }
 verbatim-model.workspace = true
-verbatim-protocol.workspace = true
-verbatim-reader-rules-rewrite.workspace = true
 verbatim-recording.workspace = true
 verbatim-text.workspace = true
 verbatim-win32.workspace = true
@@ -22,6 +20,8 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 verbatim-faults.workspace = true
+verbatim-protocol.workspace = true
+verbatim-reader-rules-rewrite.workspace = true
 
 [features]
 # The subscription's fault points, its observation point for a call ended

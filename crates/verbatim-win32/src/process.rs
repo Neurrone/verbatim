@@ -1,16 +1,14 @@
-//! What Windows says of a process by its id, read with local calls: whether
-//! it runs, when it was created and its executable, as the readers tell
-//! Core of a process they meet (`verbatim_protocol::peer::Running`); and a
-//! wait for a process's exit on Windows' thread pool ([`run_state`],
-//! [`ExitWait`]; `docs/design/protocol.md`, change 17). Whether a run has
-//! ended is the one neutral rule, `run_state`, over [`Live`]'s calls.
+//! What Windows says of a process by its id, read with local calls, deciding
+//! nothing: the process opened for limited query ([`QueryHandle`]), its
+//! calls as the recorded API names them ([`Live`]), and a wait for its exit
+//! on Windows' thread pool ([`ExitWait`]; `docs/design/protocol.md`, change
+//! 17). Whether a run has ended is the readers' one rule over these calls
+//! (`verbatim_process::run`).
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
 use std::convert::Infallible;
 
-use verbatim_protocol::peer::ProcessRun;
-pub use verbatim_reader_rules_rewrite::answers::windows::{Exit, Opening, RunState};
 use verbatim_recording::utf16::Utf16;
 use verbatim_windows_calls::api::{Objects, ProcessApi};
 use windows::Win32::Foundation::{
@@ -23,39 +21,6 @@ use windows::Win32::System::Threading::{
     WaitForSingleObject, WaitForThreadpoolWaitCallbacks,
 };
 use windows::core::PWSTR;
-
-/// What Windows says of a process.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ProcessRead {
-    /// It runs.
-    Running {
-        /// When Windows says it was created, in its own count of 100
-        /// nanoseconds.
-        created: u64,
-        /// Its executable's full path.
-        image: String,
-    },
-    /// Windows lets this process not open it.
-    Refused,
-    /// No process has the id, or it has exited.
-    Ended,
-    /// A call failed that says nothing of whether it runs: the process may
-    /// still run, so this is no end.
-    Failed(windows::core::Error),
-}
-
-/// The program process `pid` runs, as Core and the readers name it: its
-/// run and name; one Windows will not let this process open, or whose read
-/// failed, is told as one whose facts are not read, never as ended
-/// (Claude, 2026-12-07). `None` for a process that has ended.
-#[must_use]
-pub fn program(pid: verbatim_model::Pid) -> Option<verbatim_protocol::peer::Program> {
-    let read = verbatim_reader_rules_rewrite::answers::windows::program(&mut Live, pid);
-    match read {
-        Ok(program) => program,
-        Err(never) => match never {},
-    }
-}
 
 /// A process opened for limited query and to be waited on, closed when
 /// dropped: the object of the process calls
@@ -174,54 +139,6 @@ impl From<QueryHandle> for OwnedHandle {
 impl AsRawHandle for QueryHandle {
     fn as_raw_handle(&self) -> std::os::windows::io::RawHandle {
         self.0.as_raw_handle()
-    }
-}
-
-/// What the run `run` is, by the one rule for "ended" over [`Live`]'s
-/// calls, unrecorded: the process, opened, while it runs.
-#[must_use]
-pub fn run_state(run: ProcessRun) -> RunState<QueryHandle> {
-    match verbatim_reader_rules_rewrite::answers::windows::run_state(&mut Live, run) {
-        Ok(state) => state,
-        Err(never) => match never {},
-    }
-}
-
-/// Opens process `pid` for limited query and to be waited on, its failure
-/// read by its code, unrecorded. Local.
-#[must_use]
-pub fn open(pid: verbatim_model::Pid) -> Opening<QueryHandle> {
-    match verbatim_reader_rules_rewrite::answers::windows::opening(&mut Live, pid) {
-        Ok(opening) => opening,
-        Err(never) => match never {},
-    }
-}
-
-/// What `process`, held open, says of its exit, by the one rule for
-/// "ended" over [`Live`]'s calls, unrecorded. Local.
-#[must_use]
-pub fn exit(process: &QueryHandle) -> Exit {
-    match verbatim_reader_rules_rewrite::answers::windows::exit(&mut Live, process) {
-        Ok(exit) => exit,
-        Err(never) => match never {},
-    }
-}
-
-/// What Windows says of process `pid`. Local calls.
-#[must_use]
-pub fn read_process(pid: u32) -> ProcessRead {
-    use verbatim_reader_rules_rewrite::answers::windows::{ProcessState, process_state};
-    let state = match process_state(&mut Live, verbatim_model::Pid(pid)) {
-        Ok(state) => state,
-        Err(never) => match never {},
-    };
-    match state {
-        ProcessState::Running { created, image } => ProcessRead::Running { created, image },
-        ProcessState::Refused => ProcessRead::Refused,
-        ProcessState::Ended => ProcessRead::Ended,
-        ProcessState::Failed(code) => {
-            ProcessRead::Failed(windows::core::Error::from(windows::core::HRESULT(code)))
-        }
     }
 }
 
@@ -440,45 +357,11 @@ impl Drop for ExitWait {
     }
 }
 
-/// What an application is called, by its executable's path: the file's
-/// name in lower case, without `.exe` in any case, such as `explorer` for
-/// `Explorer.EXE`, as NVDA names an application's module.
-#[must_use]
-pub fn identity(image: &str) -> String {
-    verbatim_reader_rules_rewrite::answers::windows::identity(image)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        ExitWait, ProcessRead, QueryHandle, RunState, identity, image, read_process, run_state,
-    };
+    use super::{ExitWait, QueryHandle, image};
     use std::sync::mpsc::{self, TryRecvError};
     use std::time::Duration;
-
-    /// The run of process `pid` created at `created`.
-    fn run(pid: u32, created: u64) -> verbatim_protocol::peer::ProcessRun {
-        verbatim_protocol::peer::ProcessRun {
-            pid: verbatim_model::Pid(pid),
-            created,
-        }
-    }
-
-    /// This process runs, and its executable is the test binary's.
-    #[test]
-    fn this_process_runs() {
-        let ProcessRead::Running { image, .. } = read_process(std::process::id()) else {
-            panic!("this process does not run");
-        };
-        let path = std::env::current_exe().expect("this executable");
-        assert_eq!(image, path.to_string_lossy());
-    }
-
-    /// An id no process has is ended: process ids are multiples of four.
-    #[test]
-    fn an_unused_id_is_ended() {
-        assert_eq!(read_process(3), ProcessRead::Ended);
-    }
 
     /// An image path longer than the buffer first tried is read whole,
     /// not taken for the process's end.
@@ -489,51 +372,30 @@ mod tests {
             path.as_os_str().len() > 4,
             "the path is longer than the buffer tried"
         );
-        let ProcessRead::Running { image: read, .. } = read_process(std::process::id()) else {
-            panic!("this process does not run");
-        };
         let handle = QueryHandle::open(std::process::id()).expect("this process opens");
         let short = image(handle.handle(), 4);
-        assert_eq!(short.expect("the image"), read);
+        assert_eq!(short.expect("the image"), path.to_string_lossy());
     }
 
-    /// Windows' `sort`, which runs until its input is closed, and its
-    /// creation time.
-    fn sort() -> (std::process::Child, u64) {
+    /// Windows' `sort`, which runs until its input is closed, opened.
+    fn sort() -> (std::process::Child, QueryHandle) {
         let child = std::process::Command::new("sort.exe")
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::null())
             .spawn()
             .expect("a child");
-        let ProcessRead::Running { created, .. } = read_process(child.id()) else {
-            panic!("the child does not run");
-        };
-        (child, created)
-    }
-
-    /// A process opened with another creation time than its own has exited.
-    #[test]
-    fn a_process_of_another_creation_time_has_exited() {
-        let (mut child, created) = sort();
-        assert!(matches!(
-            run_state(run(child.id(), created + 1)),
-            RunState::Ended
-        ));
-        drop(child.stdin.take());
-        child.wait().expect("the child ends");
+        let process = QueryHandle::open(child.id()).expect("the child opens");
+        (child, process)
     }
 
     /// A wait calls its `told` at its process's exit, and its drop then
     /// frees what `told` holds.
     #[test]
     fn a_wait_tells_its_process_exit() {
-        let (mut child, created) = sort();
-        let RunState::Runs(process) = run_state(run(child.id(), created)) else {
-            panic!("the child cannot be waited on");
-        };
-        let exiting = process.into();
+        let (mut child, process) = sort();
         let (told, exits) = mpsc::channel();
-        let wait = ExitWait::start(exiting, move || told.send(()).expect("sent")).expect("a wait");
+        let wait =
+            ExitWait::start(process.into(), move || told.send(()).expect("sent")).expect("a wait");
         drop(child.stdin.take());
         assert_eq!(exits.recv_timeout(Duration::from_secs(30)), Ok(()));
         drop(wait);
@@ -545,59 +407,13 @@ mod tests {
     /// by the time its drop returns.
     #[test]
     fn a_dropped_wait_frees_what_it_tells() {
-        let (mut child, created) = sort();
-        let RunState::Runs(process) = run_state(run(child.id(), created)) else {
-            panic!("the child cannot be waited on");
-        };
-        let exiting = process.into();
+        let (mut child, process) = sort();
         let (told, exits) = mpsc::channel();
-        let wait = ExitWait::start(exiting, move || told.send(()).expect("sent")).expect("a wait");
+        let wait =
+            ExitWait::start(process.into(), move || told.send(()).expect("sent")).expect("a wait");
         drop(wait);
         assert_eq!(exits.try_recv(), Err(TryRecvError::Disconnected));
         drop(child.stdin.take());
         child.wait().expect("the child ends");
-    }
-
-    /// This process's own run reads as running, with the level its token
-    /// gives; an id no process has, and a creation time not its own, read as
-    /// ended.
-    #[test]
-    fn a_run_is_read_on_its_own_handle() {
-        let ProcessRead::Running { created, .. } = read_process(std::process::id()) else {
-            panic!("this process does not run");
-        };
-        let RunState::Runs(process) = run_state(run(std::process::id(), created)) else {
-            panic!("this process's run does not read as running");
-        };
-        assert_eq!(process.integrity(), crate::integrity::own_integrity());
-        assert!(matches!(run_state(run(3, created)), RunState::Ended));
-        assert!(matches!(
-            run_state(run(std::process::id(), created + 1)),
-            RunState::Ended
-        ));
-    }
-
-    /// A run that has exited reads as ended while a handle to it is still
-    /// open, as the test's `Child` holds one until it is dropped, though its
-    /// creation time still reads.
-    #[test]
-    fn an_exited_run_whose_handle_is_held_is_gone() {
-        let (mut child, created) = sort();
-        drop(child.stdin.take());
-        child.wait().expect("the child ends");
-        assert!(matches!(
-            run_state(run(child.id(), created)),
-            RunState::Ended
-        ));
-        drop(child);
-    }
-
-    #[test]
-    fn an_identity_is_the_executables_name() {
-        assert_eq!(identity(r"C:\Windows\Explorer.EXE"), "explorer");
-        assert_eq!(identity(r"C:\Office\WINWORD.EXE"), "winword");
-        assert_eq!(identity(r"C:\Tools\Run.Exe"), "run");
-        assert_eq!(identity(r"C:\Tools\script.cmd"), "script.cmd");
-        assert_eq!(identity(r"C:\Windows\notepad.exe"), "notepad");
     }
 }

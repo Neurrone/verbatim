@@ -12,6 +12,7 @@ use verbatim_windows_calls::api::uia::{ConditionValue, UiaPropertyId};
 use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as UiaTextUnit, TreeStep};
 
 use crate::values::uia::{CULTURE, NATIVE_WINDOW};
+use verbatim_model::window::ServingProcess;
 use verbatim_protocol::peer::Follow;
 use verbatim_protocol::peer::batch::{
     Ancestors, Ancestry, BatchStep, Candidates, Caret, Check, Chunks, Condition as When, Descended,
@@ -19,7 +20,6 @@ use verbatim_protocol::peer::batch::{
     Relation, Sealed, Select, StepHolds, StepOutcome, StepPlace, Subject, TextCondition, Verdict,
     Visible, WalkEnd,
 };
-use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
 use verbatim_protocol::peer::{Id, IdRef, Keeper, NonEmpty, Time};
 

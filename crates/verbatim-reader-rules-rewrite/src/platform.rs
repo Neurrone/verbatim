@@ -7,8 +7,8 @@ use std::fmt::Debug;
 
 use verbatim_model::ThreadId;
 use verbatim_model::objects::ElementKey;
+use verbatim_model::window::ServingProcess;
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
-use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{AppFailure, NoAnswer};
 
 /// Why a call has no answer, inside a reader: never sent as it is

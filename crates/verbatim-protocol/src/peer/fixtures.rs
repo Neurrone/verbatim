@@ -14,12 +14,13 @@ use super::message::{
 use super::position::{Counted, Position, WINDOW};
 use super::program::{AppName, NodeWindow, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy};
 use super::read::{PropertyRead, PropertyReads};
-use super::window::{Active, Facet, InFront, ServingProcess, Topmost, WindowFacts};
+use super::window::{Active, Facet, InFront, Topmost, WindowFacts};
 use super::{Payload, Tell, Told};
 use verbatim_model::ThreadId;
 use verbatim_model::class::Class;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::{ElementKey, WindowRelation};
+use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 
 /// A message as text, which tests compare: references cannot be compared.

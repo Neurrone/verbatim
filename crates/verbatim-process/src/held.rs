@@ -19,7 +19,8 @@ use std::path::Path;
 
 use crate::ExitRead;
 
-use verbatim_win32::process::{self, Exit, Opening, QueryHandle};
+use crate::run::{self, Exit, Opening};
+use verbatim_win32::process::QueryHandle;
 use windows::Win32::Foundation::{E_ACCESSDENIED, HANDLE};
 use windows::Win32::System::Threading::{PROCESS_NAME_WIN32, QueryFullProcessImageNameW};
 use windows::core::PWSTR;
@@ -60,20 +61,20 @@ impl std::fmt::Display for NotHeld {
 impl Target {
     /// Opens the process `pid` names now, if it is running, to be waited
     /// on, which the one rule for "ended" needs
-    /// (`verbatim_win32::process::Exit`).
+    /// (`crate::run::Exit`).
     ///
     /// # Errors
     ///
     /// [`NotHeld`] when the process has exited or cannot be opened.
     pub fn open(pid: Pid) -> Result<Self, NotHeld> {
-        let process = match process::open(pid) {
+        let process = match run::open(pid) {
             Opening::Opened(process) => process,
             Opening::NoProcess => return Err(NotHeld::Exited),
             Opening::Refused => return Err(NotHeld::Denied(E_ACCESSDENIED.into())),
             Opening::Failed(code) => return Err(NotHeld::Denied(code_error(code))),
         };
         let target = Self { process };
-        match process::exit(&target.process) {
+        match run::exit(&target.process) {
             Exit::Exited(_) | Exit::CodeUnread(_) => Err(NotHeld::Exited),
             Exit::Runs => Ok(target),
             // Not known to have exited: held, and judged at each read.
@@ -95,7 +96,7 @@ impl Target {
     /// is not, so what serves it is kept until a later read shows it ended.
     #[must_use]
     pub fn known_exited(&self) -> bool {
-        let exit = process::exit(&self.process);
+        let exit = run::exit(&self.process);
         if let Exit::WaitFailed(code) = exit {
             tracing::debug!(error = %code_error(code), "a held process's exit could not be read");
         }

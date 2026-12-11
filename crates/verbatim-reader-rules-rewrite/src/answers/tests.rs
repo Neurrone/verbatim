@@ -1,4 +1,8 @@
 use verbatim_protocol::peer::AppFailure;
+use verbatim_windows_calls::gone::{
+    CO_E_OBJNOTCONNECTED, RPC_E_DISCONNECTED, RPC_E_SERVER_DIED, RPC_E_SERVER_DIED_DNE,
+    RPC_S_CALL_FAILED, RPC_S_CALL_FAILED_DNE, RPC_S_SERVER_UNAVAILABLE, UIA_E_ELEMENTNOTAVAILABLE,
+};
 use verbatim_windows_calls::raw::{F64Bits, Raw, RawAnswer};
 use verbatim_windows_calls::utf16::Utf16;
 

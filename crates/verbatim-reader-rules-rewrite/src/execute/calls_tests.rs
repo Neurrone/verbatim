@@ -7,13 +7,13 @@ use verbatim_model::ThreadId;
 use verbatim_model::event_kind::{EVENT_KINDS, Source as KindSource};
 use verbatim_model::objects::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::property::{MsaaRead, PROPERTIES, PropertyId};
+use verbatim_model::window::ServingProcess;
 use verbatim_model::{Backend, Pid, WindowHandle};
 use verbatim_protocol::peer::batch::{
     Ancestors, Batch, BatchStep, Candidates, Done, IsOneOf, Known, Op, Read, Redirect, Related,
     Relation, Sealed, StepOutcome, StepPlace, Subject,
 };
 use verbatim_protocol::peer::fixtures::request;
-use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{
     AppFailure, AppName, FromOutpost, IdRef, Node as NodeKind, ProcessKey, ProcessRun, Program,
     Time,

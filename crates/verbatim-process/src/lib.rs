@@ -70,6 +70,7 @@ pub mod message;
 pub mod overlapped;
 pub mod port_queue;
 pub mod recording;
+pub mod run;
 pub mod scheduling;
 pub mod session;
 pub mod transport;
@@ -103,7 +104,8 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{PCWSTR, PWSTR};
 
-use verbatim_win32::process::{Exit, QueryHandle};
+use run::Exit;
+use verbatim_win32::process::QueryHandle;
 use verbatim_win32::threads::MayBlock;
 
 // Every target Verbatim builds for has a `usize` at least as wide as a
@@ -164,7 +166,7 @@ pub struct Contained {
 }
 
 /// What reading a process's exit gave, by the one rule for "ended"
-/// (`verbatim_win32::process::Exit`): a wait of zero on its handle, and its
+/// (`run::Exit`): a wait of zero on its handle, and its
 /// exit code only once that is signalled.
 #[derive(Debug)]
 pub enum ExitRead {
@@ -183,7 +185,7 @@ impl ExitRead {
     /// What `process`, held open, says of its exit.
     #[must_use]
     pub fn of(process: &QueryHandle) -> Self {
-        match verbatim_win32::process::exit(process) {
+        match run::exit(process) {
             Exit::Runs => Self::Running,
             Exit::Exited(code) => Self::Exited(code),
             Exit::CodeUnread(code) => Self::Unread(hresult_error(code)),
@@ -204,7 +206,7 @@ impl Contained {
     /// exited, and its wait for its exit says so.
     #[must_use]
     pub fn has_exited(&self) -> bool {
-        verbatim_win32::process::exit(&self.process).ended()
+        run::exit(&self.process).ended()
     }
 
     /// Waits up to `timeout` for the process to exit, and says whether it

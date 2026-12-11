@@ -122,6 +122,41 @@ pub enum Probe {
     Failed(u32),
 }
 
+/// `ERROR_TIMEOUT`.
+pub const ERROR_TIMEOUT: u32 = 1460;
+/// `ERROR_INVALID_WINDOW_HANDLE`.
+pub const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400;
+/// What a window with a native UI Automation provider answers the raw
+/// probe's `WM_GETOBJECT`.
+pub const PROVIDER_ANSWER: i64 = 0x1_0000;
+
+/// What a raw probe found, the one rule over its raw answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Probed {
+    /// The window answered exactly the provider's answer.
+    Provider,
+    /// The window answered something else.
+    Answered(i64),
+    /// The window did not answer in time, or Windows judged it hung.
+    TimedOut,
+    /// The window, or its thread, is gone.
+    Gone,
+    /// The message failed with this Win32 error, or with none set (0).
+    Failed(u32),
+}
+
+/// What a sent probe found.
+#[must_use]
+pub const fn probed(probe: Probe) -> Probed {
+    match probe {
+        Probe::Answered(PROVIDER_ANSWER) => Probed::Provider,
+        Probe::Answered(answer) => Probed::Answered(answer),
+        Probe::Failed(ERROR_TIMEOUT) => Probed::TimedOut,
+        Probe::Failed(ERROR_INVALID_WINDOW_HANDLE) => Probed::Gone,
+        Probe::Failed(other) => Probed::Failed(other),
+    }
+}
+
 /// What a property's value names: the elements of an element array, or one
 /// element, or any other value raw.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

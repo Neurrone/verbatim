@@ -54,6 +54,7 @@ mod terminal;
 mod text;
 mod theme;
 mod tree;
+pub mod window;
 
 pub use calls::{CallCounts, CallKind};
 pub use event::{

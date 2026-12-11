@@ -12,9 +12,9 @@ use verbatim_protocol::peer::batch::{Known, Redirect, Relation, Verdict, WalkEnd
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::RuntimeId;
 use verbatim_model::objects::{HeldIds, MsaaIds, Probe, objid};
+use verbatim_model::window::Same;
+use verbatim_model::window::ServingProcess;
 use verbatim_model::{Backend, Pid, WindowHandle};
-use verbatim_protocol::peer::window::Same;
-use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{AppFailure, NoAnswer, NodeWindow, Program, ProgramOf, ServedBy};
 
 use crate::arena::{Arena, HeldObject, Names, Node, NotHeld, Still, WindowNode};

@@ -31,10 +31,11 @@ use verbatim_model::class::Class;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::{Probe, probe_stands};
+use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::NoAnswer;
 use verbatim_protocol::peer::batch::Filters;
-use verbatim_protocol::peer::window::{ServingProcess, TellWindow};
+use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{
     Answer, Ask, CancelReason, Checked, FromListener, ListenerAsk, ListenerResult,
     Outcome as Ending, ProcessKey, ProcessRun, RequestNumber, Spent, Tell, Time, ToListener, Told,

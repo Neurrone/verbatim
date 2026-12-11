@@ -28,6 +28,7 @@ use verbatim_model::DEFECT_TARGET;
 use verbatim_process::child::end_without_detach;
 use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unposted, Woke as PortWoke, encode};
 use verbatim_process::log;
+use verbatim_process::run::run_state;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::transport::{PortReader, Reading as PortReading};
 use verbatim_protocol::peer::end::ReaderEnd;
@@ -42,7 +43,7 @@ use verbatim_reader_rules_rewrite::shell::{
     self as neutral, Defect, Ending, Io, Item, Link, Reading, Root, Unsent, Waits, Woke,
 };
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
-use verbatim_win32::process::{ExitWait, Exiting, run_state};
+use verbatim_win32::process::{ExitWait, Exiting};
 use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::api::{ClockApi, Recorded};
 

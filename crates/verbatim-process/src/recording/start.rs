@@ -7,6 +7,7 @@
 use std::os::windows::ffi::OsStrExt as _;
 use std::path::Path;
 
+use crate::run::{ProcessRead, read_process};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{
     Apartment, Header, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION, VideoStart, Windows,
@@ -15,7 +16,6 @@ use verbatim_recording::recorder::{self, Recorder};
 use verbatim_recording::start::Start;
 use verbatim_recording::utf16::Utf16;
 use verbatim_win32::machine::windows_facts;
-use verbatim_win32::process::{ProcessRead, read_process};
 use verbatim_win32::segment::{self, NewSegment};
 
 use super::segments::{SegmentNames, Segments};

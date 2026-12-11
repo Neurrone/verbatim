@@ -32,9 +32,9 @@ use verbatim_core_rewrite::{
     Asked, Blocking, FocusWindowRead, InUse, Input, Integrity, StartWindow, Unopened, WindowRead,
     Work, WorkAnswer, WorkAnswered,
 };
+use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::end::ChildEnd;
-use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
 use verbatim_reader_rules_rewrite::answers::windows::{self as compose, Readability, RunState};
 use verbatim_reader_rules_rewrite::platform::{Ancestor, PlainRead, ThreadWindows, WindowFacts};

@@ -7,9 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use super::failure::NoAnswer;
 use verbatim_model::ThreadId;
+use verbatim_model::WindowHandle;
 use verbatim_model::class::Class;
 use verbatim_model::objects::WindowRelation;
-use verbatim_model::{Pid, WindowHandle};
+use verbatim_model::window::ServingProcess;
 
 /// The facts about the window a tell is judged by, gathered by the reader
 /// with calls that cannot hang as it places the tell. No relation is held
@@ -49,48 +50,6 @@ pub struct Facet {
     pub process: ServingProcess,
     /// The thread that owns it.
     pub thread: ThreadId,
-}
-
-/// The process that serves a window that is there, as Windows' reads
-/// name it. It cannot be compared, since an unread console host is no
-/// process the same as another: [`Self::same_process`] is the one rule.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub enum ServingProcess {
-    /// This process serves it.
-    Process(Pid),
-    /// A console window whose console host could not be read from its
-    /// client: never the client, which would then connect into the host.
-    UnreadConsole,
-}
-
-impl ServingProcess {
-    /// Whether `self` and `other` name the same process: unknown when
-    /// either is an unread console host.
-    #[must_use]
-    pub const fn same_process(self, other: Self) -> Same {
-        match (self, other) {
-            (Self::Process(one), Self::Process(another)) => {
-                if one.0 == another.0 {
-                    Same::Yes
-                } else {
-                    Same::No
-                }
-            }
-            (Self::UnreadConsole, Self::Process(_) | Self::UnreadConsole)
-            | (Self::Process(_), Self::UnreadConsole) => Same::Unknown,
-        }
-    }
-}
-
-/// Whether two reads name the same thing, when either may be a miss.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Same {
-    /// Both were read, and they name the same.
-    Yes,
-    /// Both were read, and they differ.
-    No,
-    /// One or both could not be read, so it is not known.
-    Unknown,
 }
 
 /// Which of a window and its top-level window are topmost.

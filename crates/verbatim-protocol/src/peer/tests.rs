@@ -1076,7 +1076,7 @@ fn a_walk_down_parses_only_with_each_parent_earlier_under_its_start() {
 /// as another unread one: the one rule both the model and win32 use.
 #[test]
 fn an_unread_console_host_is_no_process_the_same_as_another() {
-    use window::{Same, ServingProcess};
+    use verbatim_model::window::{Same, ServingProcess};
     let process = |pid| ServingProcess::Process(verbatim_model::Pid(pid));
     assert_eq!(process(4).same_process(process(4)), Same::Yes);
     assert_eq!(process(4).same_process(process(8)), Same::No);

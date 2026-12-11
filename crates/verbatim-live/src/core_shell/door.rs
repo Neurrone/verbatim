@@ -47,7 +47,8 @@ pub mod launch {
 /// A process's end and the waits on it.
 pub mod process {
     pub use verbatim_process::child::end_without_detach;
-    pub use verbatim_win32::process::{ExitWait, Exiting, ProcessRead, read_process};
+    pub use verbatim_process::run::{ProcessRead, read_process};
+    pub use verbatim_win32::process::{ExitWait, Exiting};
 }
 
 /// Core's side of its guardian's page, and its crash handshake.

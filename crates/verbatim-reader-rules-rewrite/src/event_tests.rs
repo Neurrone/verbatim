@@ -5,9 +5,9 @@ use verbatim_model::ThreadId;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
+use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::Time;
-use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{
     AppFailure, AppName, NodeWindow, Payload, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy,
 };

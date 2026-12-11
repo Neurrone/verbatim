@@ -9,8 +9,8 @@ use verbatim_model::objects::objid;
 use verbatim_model::property::{
     MsaaRead, Number, PlacePart, PropertyId, PropertyValue, UiaConversion, WindowRead,
 };
+use verbatim_model::window::ServingProcess;
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
-use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{AppFailure, PropertyRead, PropertyReads};
 use verbatim_windows_calls::api::msaa::IntegerMessage;
 use verbatim_windows_calls::api::uia::UiaPropertyId;

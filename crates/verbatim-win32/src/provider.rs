@@ -19,7 +19,7 @@ use windows::core::BOOL;
 
 use crate::window::handle_value;
 use crate::window_facts::{Raised, Serving, SystemReads, WindowReads};
-use verbatim_protocol::peer::window::Same;
+use verbatim_model::window::Same;
 
 /// The process that serves UIA for the window `hwnd`, read through `reads`
 /// (`SystemReads` for the running system): the one rule every reader, the

@@ -39,13 +39,13 @@ use verbatim_core_shell::windows::{IgnoredProcesses, hold_ignored};
 use verbatim_core_shell::{Shell, Taken, Waits};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_process::arguments::OutpostOptions;
+use verbatim_process::run::{ProcessRead, read_process};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::message::{
     Ask, FromListener, FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult, OutpostResult,
     ToListener, ToUnassignedOutpost,
 };
 use verbatim_protocol::peer::{Answer, Outcome, PeerGeneration, ProcessRun, RequestNumber, Time};
-use verbatim_win32::process::{ProcessRead, read_process};
 
 /// How long a test waits for what it is owed before it fails.
 const BOUND_US: u64 = 20_000_000;

@@ -63,7 +63,7 @@ pub enum AcquireError {
 
 /// Whether `error` says the object's process or the object itself has gone.
 pub(crate) fn disconnected(error: &windows::core::Error) -> bool {
-    verbatim_reader_rules_rewrite::answers::msaa_gone(error.code().0)
+    verbatim_windows_calls::gone::msaa_gone(error.code().0)
 }
 
 /// The kept object behind `node`, with its child variant and address (outpost

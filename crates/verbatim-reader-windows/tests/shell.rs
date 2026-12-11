@@ -41,12 +41,12 @@ use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
 use verbatim_process::link::{decode, encode};
 use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::recording::args::ChildRecording;
+use verbatim_process::run::{ProcessRead, read_process};
 use verbatim_process::transport::{BlockingReader, BlockingWriter, put_frame, read_frame};
 use verbatim_process::{ChildEnds, ChildSpec, Contained, launch_with_ends};
 use verbatim_recording::line::Kind;
 use verbatim_recording::load::load_folder;
 use verbatim_test_temp::TempFolder;
-use verbatim_win32::process::{ProcessRead, read_process};
 
 /// How long the test waits for what it is owed before it fails.
 const BOUND: Duration = Duration::from_secs(20);

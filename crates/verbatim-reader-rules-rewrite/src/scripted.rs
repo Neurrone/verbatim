@@ -25,15 +25,16 @@ use verbatim_windows_calls::api::{GuiThreadOf, WindowOwner};
 use serde::Serialize;
 
 use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds, ProviderAnswer};
+use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::ids::{ObjectId, ThreadNo};
 use verbatim_protocol::line::Json;
-use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{AppFailure, AppName, ProcessKey, Program, Time};
 use verbatim_windows_calls::api::msaa::{IntegerMessage, MsaaCall, Reached, TextField};
 use verbatim_windows_calls::api::program::{ProgramAnswer, ProgramFailure, Shapes};
 use verbatim_windows_calls::api::uia::{
-    CachedFailure, ElementsOr, Endpoint, Probe, TextUnit, TreeStep, UiaCall,
+    CachedFailure, ERROR_INVALID_WINDOW_HANDLE, ERROR_TIMEOUT, ElementsOr, Endpoint,
+    PROVIDER_ANSWER, Probe, TextUnit, TreeStep, UiaCall,
 };
 use verbatim_windows_calls::api::{Call, ProcessCall, Replayed, Source, WindowsCall};
 use verbatim_windows_calls::raw::{F64Bits, Raw, RawAnswer};
@@ -224,12 +225,6 @@ const VISIBLE: isize = 0x1000_0000;
 const DISABLED: isize = 0x0800_0000;
 /// `WS_EX_TOPMOST`.
 const TOPMOST: u32 = 0x8;
-/// What a window with a native provider answers the probe.
-const PROVIDER: i64 = 0x1_0000;
-/// `ERROR_TIMEOUT`.
-const ERROR_TIMEOUT: u32 = 1460;
-/// `ERROR_INVALID_WINDOW_HANDLE`.
-const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400;
 /// `ERROR_INVALID_WINDOW_HANDLE` as an `HRESULT`.
 const ERROR_INVALID_WINDOW_HANDLE_CODE: i32 = 0x8007_0578_u32.cast_signed();
 /// `ERROR_ACCESS_DENIED`: a probe that failed.
@@ -1165,7 +1160,7 @@ impl Script {
     ) -> &mut Self {
         let fact = self.fact(format!("provider({}): {answer:?}", window.0));
         let probe = match answer {
-            Ok(ProviderAnswer::Provider) => Probe::Answered(PROVIDER),
+            Ok(ProviderAnswer::Provider) => Probe::Answered(PROVIDER_ANSWER),
             Ok(ProviderAnswer::NoProvider) => Probe::Answered(0),
             Ok(ProviderAnswer::TimedOut) => Probe::Failed(ERROR_TIMEOUT),
             Ok(ProviderAnswer::Failed) => Probe::Failed(ERROR_ACCESS_DENIED),

@@ -81,6 +81,7 @@ use verbatim_model::{
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::clock::now_us;
 use verbatim_process::port_queue::{PortQueue, Poster, Received, port_queue};
+use verbatim_process::run::{ProcessRead, read_process};
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_speech::hosting::synth_ids;
@@ -91,7 +92,6 @@ use verbatim_speech::{
 use verbatim_supervisor::{EndReason, Frames};
 use verbatim_supervisor::{OutpostMessage, Supervisor};
 use verbatim_synth_capture::CaptureSynth;
-use verbatim_win32::process::{ProcessRead, read_process};
 
 use latency::LatencyLedger;
 use live::LiveOutposts;
