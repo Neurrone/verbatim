@@ -20,7 +20,7 @@
 //! process, so only item handles the control itself produced are sent
 //! back to it.
 
-use windows::Win32::Foundation::{GetLastError, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{GetLastError, HWND, LPARAM, SetLastError, WIN32_ERROR, WPARAM};
 use windows::Win32::UI::Controls::{
     CCM_GETVERSION, LVM_GETITEMCOUNT, TVIS_STATEIMAGEMASK, TVM_GETITEMSTATE, TVM_GETNEXTITEM,
     TVM_MAPACCIDTOHTREEITEM, TVM_MAPHTREEITEMTOACCID,
@@ -56,7 +56,16 @@ pub(crate) fn widen(value: u32) -> usize {
     usize::from_ne_bytes(u64::from(value).to_ne_bytes())
 }
 
-use verbatim_protocol::api::msaa::SentMiss;
+/// Why a message the old crates send got no answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SentMiss {
+    /// It failed with this `HRESULT`.
+    Failed(i32),
+    /// The window is gone.
+    Gone,
+    /// The worker making it was abandoned, so it was not sent.
+    Abandoned,
+}
 
 /// The time limit a message is sent with: the largest that waits, about 24.8
 /// days, so the send returns only once the window procedure has answered
@@ -185,23 +194,47 @@ impl IntegerMessage {
     }
 }
 
-/// Sends `message` with integer parameters, as [`send_message`] does, and
-/// answers its result. A tree view item handle is sent back only to the
-/// control that produced it, as the callers' steps take it from that
-/// control's own answer.
+/// Sends `message` with integer parameters by `SendMessageTimeoutW`, with
+/// [`send_message`]'s flags and time limit, and answers its result: one
+/// call, deciding nothing, for the rewrite's `Platform`, which tells a gone
+/// window from a failure (`docs/design/recording.md`, "The replay build's
+/// amendment"). A tree view item handle is sent back only to the control
+/// that produced it, as the callers' steps take it from that control's own
+/// answer.
 ///
 /// # Errors
 ///
-/// Why it was not answered.
+/// The thread's last error after the send failed, as an `HRESULT`, 0 when
+/// it set none.
 pub fn send_integers(
     hwnd: isize,
     message: IntegerMessage,
     wparam: usize,
     lparam: isize,
-) -> Result<isize, SentMiss> {
+) -> Result<isize, i32> {
+    let mut result = 0usize;
+    // SAFETY: clears this thread's last error, so that one read after a
+    // failure is the send's.
+    unsafe { SetLastError(WIN32_ERROR(0)) };
     // SAFETY: every `IntegerMessage` takes plain integers in both
-    // parameters, never a pointer into this process.
-    unsafe { send_message(hwnd, message.number(), (wparam, lparam), None) }
+    // parameters, never a pointer into this process; any handle is
+    // tolerated, failing for an invalid one; the result is a local.
+    let sent = unsafe {
+        SendMessageTimeoutW(
+            handle(hwnd),
+            message.number(),
+            WPARAM(wparam),
+            LPARAM(lparam),
+            SMTO_BLOCK | SMTO_ERRORONEXIT,
+            NO_TIME_LIMIT,
+            Some(&raw mut result),
+        )
+    };
+    if sent.0 == 0 {
+        // SAFETY: GetLastError reads this thread's last error.
+        return Err(unsafe { GetLastError() }.to_hresult().0);
+    }
+    Ok(result.cast_signed())
 }
 
 /// A tree view item's `HTREEITEM` for an MSAA child id

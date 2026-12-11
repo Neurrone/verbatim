@@ -60,6 +60,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use verbatim_model::CallKind;
 use verbatim_model::request::ProviderAnswer;
+use verbatim_reader_rules_rewrite::answers::windows::ProbeRaw;
 
 /// How long the raw probe waits for the window to answer: the "no" UIA's
 /// own probe gives a busy window comes after about as long, and a longer
@@ -120,13 +121,11 @@ impl RawProbe {
     }
 }
 
-/// Reads the raw probe's outcome from what `SendMessageTimeoutW` gave:
-/// `sent`, whether it returned nonzero; `answer`, the window's result; and
-/// `last_error`, the thread's last error after a failure.
+/// Reads the raw probe's outcome from what `SendMessageTimeoutW` gave.
 #[must_use]
-pub fn raw_probe_verdict(sent: bool, answer: isize, last_error: u32) -> RawProbe {
+pub fn raw_probe_verdict(sent: ProbeRaw) -> RawProbe {
     use verbatim_reader_rules_rewrite::answers::windows::{Probed, probed};
-    match probed(sent, i64::try_from(answer).unwrap_or(i64::MAX), last_error) {
+    match probed(sent) {
         Probed::Provider => RawProbe::Provider,
         Probed::Answered(answer) => {
             RawProbe::Answered(isize::try_from(answer).unwrap_or(isize::MAX))
@@ -164,41 +163,25 @@ pub fn raw_probe_verdict(sent: bool, answer: isize, last_error: u32) -> RawProbe
 /// (the module's "The LRESULT").
 #[must_use]
 pub fn raw_probe(hwnd: isize) -> RawProbe {
-    use verbatim_reader_rules_rewrite::answers::windows::ProbeRaw;
-    let verdict = match raw_probe_parts(hwnd) {
-        ProbeRaw::Refused => RawProbe::Abandoned,
-        ProbeRaw::Sent {
-            sent,
-            answer,
-            last_error,
-        } => raw_probe_verdict(
-            sent,
-            isize::try_from(answer).unwrap_or(isize::MAX),
-            last_error,
-        ),
+    let verdict = if verbatim_win32::calls::count(CallKind::WindowMessage).is_err() {
+        RawProbe::Abandoned
+    } else {
+        raw_probe_verdict(raw_probe_parts(hwnd))
     };
     tracing::debug!(hwnd, ?verdict, "raw probe");
     verdict
 }
 
 /// [`raw_probe`]'s message, raw, deciding nothing
-/// (`docs/design/recording.md`, section 3.1): refused by the worker's
-/// gate, or what `SendMessageTimeoutW` gave.
+/// (`docs/design/recording.md`, "The replay build's amendment"): one call,
+/// what `SendMessageTimeoutW` gave. Its caller counts it.
 #[must_use]
-pub fn raw_probe_parts(hwnd: isize) -> verbatim_reader_rules_rewrite::answers::windows::ProbeRaw {
-    use verbatim_reader_rules_rewrite::answers::windows::ProbeRaw;
+pub fn raw_probe_parts(hwnd: isize) -> ProbeRaw {
     // UIA's first-time setup happens where it always has, though this
     // probe does not use UIA.
     let _ = crate::client::ensure_ready();
-    if verbatim_win32::calls::count(CallKind::WindowMessage).is_err() {
-        return ProbeRaw::Refused;
-    }
     if times_out(hwnd) {
-        return ProbeRaw::Sent {
-            sent: false,
-            answer: 0,
-            last_error: ERROR_TIMEOUT.0,
-        };
+        return ProbeRaw::Failed(ERROR_TIMEOUT.0);
     }
     let mut answer = 0usize;
     // SAFETY: sets this thread's last error, so an error read after a
@@ -218,16 +201,14 @@ pub fn raw_probe_parts(hwnd: isize) -> verbatim_reader_rules_rewrite::answers::w
             Some(&raw mut answer),
         )
     };
-    let sent = sent.0 != 0;
-    // SAFETY: reads this thread's last error; no arguments.
-    let last_error = if sent { 0 } else { unsafe { GetLastError() }.0 };
-    // The answer is an LRESULT, which SendMessageTimeoutW hands back as
-    // unsigned: its bits, read as signed.
-    ProbeRaw::Sent {
-        sent,
-        answer: i64::try_from(answer.cast_signed()).unwrap_or(i64::MAX),
-        last_error,
+    if sent.0 == 0 {
+        // SAFETY: reads this thread's last error; no arguments.
+        return ProbeRaw::Failed(unsafe { GetLastError() }.0);
     }
+    // The answer is an LRESULT, which SendMessageTimeoutW hands back as
+    // unsigned: its bits, read as signed, every bit kept in the 64 an
+    // `isize` has on each target Verbatim builds for.
+    ProbeRaw::Answered(i64::from_ne_bytes(answer.to_ne_bytes()))
 }
 
 /// Whether a test made the probe of `hwnd` get no answer in time
@@ -258,35 +239,35 @@ mod tests {
 
     #[test]
     fn a_timeout_is_its_own_answer() {
-        let verdict = raw_probe_verdict(false, 0, ERROR_TIMEOUT.0);
+        let verdict = raw_probe_verdict(ProbeRaw::Failed(ERROR_TIMEOUT.0));
         assert_eq!(verdict, RawProbe::TimedOut);
         assert_eq!(verdict.answer(), Ok(ProviderAnswer::TimedOut));
     }
 
     #[test]
     fn a_refused_message_is_a_failed_probe() {
-        let verdict = raw_probe_verdict(false, 0, ERROR_ACCESS_DENIED.0);
+        let verdict = raw_probe_verdict(ProbeRaw::Failed(ERROR_ACCESS_DENIED.0));
         assert_eq!(verdict, RawProbe::Failed(ERROR_ACCESS_DENIED.0));
         assert_eq!(verdict.answer(), Ok(ProviderAnswer::Failed));
     }
 
     #[test]
     fn a_dead_window_tells_nothing() {
-        let verdict = raw_probe_verdict(false, 0, ERROR_INVALID_WINDOW_HANDLE.0);
+        let verdict = raw_probe_verdict(ProbeRaw::Failed(ERROR_INVALID_WINDOW_HANDLE.0));
         assert_eq!(verdict, RawProbe::Gone);
         assert_eq!(verdict.answer(), Err(Unprobed::Gone));
     }
 
     #[test]
     fn an_answer_of_zero_is_no_provider() {
-        let verdict = raw_probe_verdict(true, 0, 0);
+        let verdict = raw_probe_verdict(ProbeRaw::Answered(0));
         assert_eq!(verdict, RawProbe::Answered(0));
         assert_eq!(verdict.answer(), Ok(ProviderAnswer::NoProvider));
     }
 
     #[test]
     fn an_answer_of_0x10000_is_a_provider() {
-        let verdict = raw_probe_verdict(true, 0x1_0000, 0);
+        let verdict = raw_probe_verdict(ProbeRaw::Answered(0x1_0000));
         assert_eq!(verdict, RawProbe::Provider);
         assert_eq!(verdict.answer(), Ok(ProviderAnswer::Provider));
     }
@@ -297,7 +278,8 @@ mod tests {
         // also takes as no provider (the module doc).
         // 0xffffffff80040201 as a signed LRESULT.
         let answer: isize = -0x7ffb_fdff;
-        let verdict = raw_probe_verdict(true, answer, 0);
+        let verdict =
+            raw_probe_verdict(ProbeRaw::Answered(i64::from_ne_bytes(answer.to_ne_bytes())));
         assert_eq!(verdict, RawProbe::Answered(answer));
         assert_eq!(verdict.answer(), Ok(ProviderAnswer::NoProvider));
     }

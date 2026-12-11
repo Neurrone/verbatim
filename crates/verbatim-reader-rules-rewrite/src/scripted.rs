@@ -26,7 +26,7 @@ use serde::Serialize;
 
 use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_protocol::api::msaa::{IntegerMessage, MsaaCall, Reached, SentMiss, TextField};
+use verbatim_protocol::api::msaa::{IntegerMessage, MsaaCall, Reached, TextField};
 use verbatim_protocol::api::program::{ProgramAnswer, ProgramFailure, Shapes};
 use verbatim_protocol::api::uia::{
     CachedFailure, ElementsOr, Endpoint, Probe, TextUnit, TreeStep, UiaCall,
@@ -230,6 +230,8 @@ const PROVIDER: i64 = 0x1_0000;
 const ERROR_TIMEOUT: u32 = 1460;
 /// `ERROR_INVALID_WINDOW_HANDLE`.
 const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400;
+/// `ERROR_INVALID_WINDOW_HANDLE` as an `HRESULT`.
+const ERROR_INVALID_WINDOW_HANDLE_CODE: i32 = 0x8007_0578_u32.cast_signed();
 /// `ERROR_ACCESS_DENIED`: a probe that failed.
 const ERROR_ACCESS_DENIED: u32 = 5;
 
@@ -398,13 +400,14 @@ impl Script {
         if let Some(entry) = found
             && !entry.read
         {
-            let known: isize = serde_json::from_str(&entry.answer)
+            let known: Result<isize, i32> = serde_json::from_str(&entry.answer)
                 .unwrap_or_else(|error| panic!("a style word: {error}"));
-            entry.answer = json(&(known | bits));
+            let known = known.unwrap_or_else(|code| panic!("a failed style read: {code}"));
+            entry.answer = json(&Ok::<_, i32>(known | bits));
             entry.facts.push(fact);
             return;
         }
-        self.put(fact, &call, &bits);
+        self.put(fact, &call, &Ok::<_, i32>(bits));
     }
 
     /// The local object `call` makes, the same for the same call.
@@ -1161,20 +1164,16 @@ impl Script {
         answer: Answer<ProviderAnswer>,
     ) -> &mut Self {
         let fact = self.fact(format!("provider({}): {answer:?}", window.0));
-        let sent = |sent, answer, last_error| Probe::Sent {
-            sent,
-            answer,
-            last_error,
-        };
         let probe = match answer {
-            Ok(ProviderAnswer::Provider) => sent(true, PROVIDER, 0),
-            Ok(ProviderAnswer::NoProvider) => sent(true, 0, 0),
-            Ok(ProviderAnswer::TimedOut) => sent(false, 0, ERROR_TIMEOUT),
-            Ok(ProviderAnswer::Failed) => sent(false, 0, ERROR_ACCESS_DENIED),
-            Err(CallError::Gone) => sent(false, 0, ERROR_INVALID_WINDOW_HANDLE),
-            Err(CallError::Refused) => Probe::Refused,
-            Err(error @ (CallError::Failed(_) | CallError::Defect)) => {
-                panic!("no probe answers {error:?}")
+            Ok(ProviderAnswer::Provider) => Probe::Answered(PROVIDER),
+            Ok(ProviderAnswer::NoProvider) => Probe::Answered(0),
+            Ok(ProviderAnswer::TimedOut) => Probe::Failed(ERROR_TIMEOUT),
+            Ok(ProviderAnswer::Failed) => Probe::Failed(ERROR_ACCESS_DENIED),
+            Err(CallError::Gone) => Probe::Failed(ERROR_INVALID_WINDOW_HANDLE),
+            Err(error @ (CallError::Refused | CallError::Failed(_) | CallError::Defect)) => {
+                panic!(
+                    "no probe answers {error:?}: a refused call is never made, so script the gate with refuse_from"
+                )
             }
         };
         let call = Call::Uia(UiaCall::ProviderProbe { window });
@@ -1200,34 +1199,41 @@ impl Script {
     pub(crate) fn message(
         &mut self,
         window: WindowHandle,
-        message: u32,
+        message: IntegerMessage,
         w: u64,
         l: i64,
         answer: Answer<i64>,
     ) -> &mut Self {
         let fact = self.fact(format!(
-            "message({}, {message}, {w}, {l}): {answer:?}",
+            "message({}, {message:?}, {w}, {l}): {answer:?}",
             window.0
         ));
-        let sent = match answer {
+        // A failed send is followed by `IsWindow`, which tells a gone
+        // window from a failure.
+        let (sent, exists) = match answer {
             Ok(answer) => {
-                Ok(isize::try_from(answer).unwrap_or_else(|_| panic!("an answer of {answer}")))
+                let answer =
+                    isize::try_from(answer).unwrap_or_else(|_| panic!("an answer of {answer}"));
+                (Ok(answer), None)
             }
-            Err(CallError::Gone) => Err(SentMiss::Gone),
-            Err(CallError::Refused) => Err(SentMiss::Abandoned),
-            Err(CallError::Failed(AppFailure::Code(code))) => Err(SentMiss::Failed(code.get())),
-            Err(error @ (CallError::Failed(_) | CallError::Defect)) => {
+            Err(CallError::Gone) => (Err(ERROR_INVALID_WINDOW_HANDLE_CODE), Some(false)),
+            Err(CallError::Failed(AppFailure::Code(code))) => (Err(code.get()), Some(true)),
+            Err(error @ (CallError::Refused | CallError::Failed(_) | CallError::Defect)) => {
                 panic!("no message answers {error:?}")
             }
         };
         let call = Call::Msaa(MsaaCall::SendMessage {
             window,
-            message: IntegerMessage::of(message)
-                .unwrap_or_else(|| panic!("message {message} is not one of integers")),
+            message,
             w: usize::try_from(w).unwrap_or_else(|_| panic!("a parameter of {w}")),
             l: isize::try_from(l).unwrap_or_else(|_| panic!("a parameter of {l}")),
         });
+        let sent: Result<isize, i32> = sent;
         self.put(fact, &call, &sent);
+        if let Some(exists) = exists {
+            let call = Call::Windows(WindowsCall::IsWindow { window });
+            self.put(fact, &call, &exists);
+        }
         self
     }
 
@@ -1455,15 +1461,27 @@ impl Script {
         answer: Answer<Vec<ObjectId>>,
     ) -> &mut Self {
         let fact = self.fact(format!("object_children({object:?}): {answer:?}"));
-        let answer = answer.map(|children| {
-            children
+        // The count, then the children of a count above zero: a failure is
+        // the count's.
+        let count = answer.as_ref().map(Vec::len).map_err(|error| *error);
+        let count_answer =
+            count.map(|count| i32::try_from(count).unwrap_or_else(|_| panic!("{count} children")));
+        let count_call = Call::Msaa(MsaaCall::ChildCount { object });
+        self.put(fact, &count_call, &Self::result(By::Msaa, count_answer));
+        if let Ok(children) = answer
+            && !children.is_empty()
+        {
+            let reached: Vec<_> = children
                 .iter()
                 .map(|child| self.reach(object, *child))
-                .collect::<Vec<_>>()
-        });
-        let answer = Self::result(By::Msaa, answer);
-        let call = Call::Msaa(MsaaCall::Children { object });
-        self.put(fact, &call, &answer);
+                .collect();
+            let call = Call::Msaa(MsaaCall::Children {
+                object,
+                start: 0,
+                count: children.len(),
+            });
+            self.put(fact, &call, &Ok::<_, i32>(reached));
+        }
         self
     }
 
@@ -1530,15 +1548,36 @@ impl Script {
             Stepped::Object(reached) => Reached::Object(reached),
         });
         let answer = Self::result(By::Msaa, answer);
-        let call = match step {
-            Step::Navigate(direction) => MsaaCall::Navigate {
-                object,
-                navdir: direction,
-            },
-            Step::FirstOfChildren => MsaaCall::FirstChild { object },
-            Step::LastOfChildren => MsaaCall::LastChild { object },
+        // A first or last child is read as one child of `AccessibleChildren`;
+        // the last child's place is after a count, of one child when one
+        // is reached and of none when none is.
+        let start = match step {
+            Step::Navigate(navdir) => {
+                let call = Call::Msaa(MsaaCall::Navigate { object, navdir });
+                self.put(fact, &call, &answer);
+                return self;
+            }
+            Step::FirstOfChildren => 0,
+            Step::LastOfChildren => {
+                let count = i32::from(!matches!(answer, Ok(Reached::Nothing)));
+                let call = Call::Msaa(MsaaCall::ChildCount { object });
+                self.put(fact, &call, &Ok::<_, i32>(count));
+                if count == 0 {
+                    return self;
+                }
+                0
+            }
         };
-        self.put(fact, &Call::Msaa(call), &answer);
+        let children = answer.map(|reached| match reached {
+            Reached::Nothing => Vec::new(),
+            reached @ (Reached::Child(_) | Reached::Object(_) | Reached::Other) => vec![reached],
+        });
+        let call = Call::Msaa(MsaaCall::Children {
+            object,
+            start,
+            count: 1,
+        });
+        self.put(fact, &call, &children);
         self
     }
 
@@ -1564,7 +1603,7 @@ impl Script {
         self.put(
             fact,
             &Call::Windows(WindowsCall::ClassName { window: w }),
-            &class,
+            &Ok::<_, i32>(class),
         );
         let owner = Some(WindowOwner {
             thread: facts.thread,
@@ -1597,7 +1636,7 @@ impl Script {
         self.put(
             fact,
             &Call::Windows(WindowsCall::ExStyle { window: w }),
-            &ex_style,
+            &Ok::<_, i32>(ex_style),
         );
         let style = isize::try_from(facts.style.0).unwrap_or_else(|_| panic!("a style word"));
         self.put_style(fact, w, style);
@@ -1626,7 +1665,11 @@ impl Script {
         let disabled = if facts.disabled { DISABLED } else { 0 };
         self.put_style(fact, w, visible | disabled);
         let text = Utf16::from(facts.text.as_str());
-        self.put(fact, &Call::Windows(WindowsCall::Text { window: w }), &text);
+        self.put(
+            fact,
+            &Call::Windows(WindowsCall::Text { window: w }),
+            &Ok::<_, i32>(text),
+        );
         self
     }
 

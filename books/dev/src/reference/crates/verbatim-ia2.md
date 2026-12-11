@@ -149,7 +149,7 @@ Public API:
   `is_password`, each an `EditResult` whose `EditError` is `Gone` when the
   window no longer exists, `Abandoned` when the thread's call gate refused the message
   (`verbatim_win32::calls`), never a fact about the control, and `Failed`
-  otherwise, with the thread's last error (the protocol's `SentMiss::Failed` with its `HRESULT`,
+  otherwise, with the thread's last error (the crate's `SentMiss::Failed` with its `HRESULT`,
   read before `IsWindow`, which may change it). Offsets are the
   control's UTF-16 code units. The line messages' answers are read as
   the 32-bit `int` they are, the low half of the message's result: the
@@ -554,15 +554,20 @@ by Core on entering the window: one acquisition) (per-hop `accParent` walks, out
   ([verbatim-live](verbatim-live.md)), each answering
   its call's error so that a gone object is told from a failed read
   (`is_gone`): `Accessible::of_event`, `text_field`, `role_value`,
-  `state_value`, `location_read`, `parent`, `children_reached` and
-  `focus_reached` (each answering a `Reached`, a query for `IAccessible`
-  that failed for another reason than the object's being none failing the
-  read), `window_read`,
+  `state_value`, `location_read`, `parent`, `child_count`,
+  `children_reached` (`AccessibleChildren` from a place, for a count),
+  `focus_reached` and `navigate_reached` (each answering a `Reached`, a
+  query for `IAccessible` that failed for another reason than the object's
+  being none failing the read), `window_read`,
   `identity_string`, `canonical`, `with_child` and `take_focus`;
   `address_of`, an identity string's window, object and child ids, failing
   only when oleacc's services cannot be made; and
   `send_integers`, which sends only an `IntegerMessage`, a message whose
-  parameters are integers.
+  parameters are integers, and answers a failure as the thread's last
+  error, leaving the `Platform` to tell a gone window by `IsWindow`. Each
+  is one call into the application, the query for `IAccessible` on an
+  object the call answered being in this process
+  (`books/dev/src/reference/performance.md`, "What counts as a call").
 - `accessible` and `window` (private) — the safe wrappers `acquire` is
   written against, so that `acquire` holds no `unsafe` code. `unsafe`
   lives only in these two modules, in `hook`, the WinEvent hook's install,

@@ -51,7 +51,7 @@ use windows::core::Interface;
 
 use verbatim_ia2::Accessible;
 use verbatim_model::{Pid, ThreadId, WindowHandle};
-use verbatim_protocol::api::msaa::{IntegerMessage, NavDir, Reached, SentMiss, TextField};
+use verbatim_protocol::api::msaa::{IntegerMessage, NavDir, Reached, TextField};
 use verbatim_protocol::api::program::{ProgramAnswer, ProgramFailure, Shapes};
 use verbatim_protocol::api::uia::{
     CachedFailure, ElementsOr, Endpoint, Probe, TextUnit, TreeStep, UiaAttributeId, UiaPropertyId,
@@ -659,8 +659,10 @@ impl MsaaApi for Live {
     fn children(
         &mut self,
         object: &Object,
+        start: &i32,
+        count: &usize,
     ) -> Result<Result<Vec<Reached<Object>>, i32>, Infallible> {
-        let children = object.0.children_reached();
+        let children = object.0.children_reached(*start, *count);
         code(children.map(|children| {
             children
                 .into_iter()
@@ -696,24 +698,6 @@ impl MsaaApi for Live {
         )
     }
 
-    fn first_child(&mut self, object: &Object) -> Result<Result<Reached<Object>, i32>, Infallible> {
-        code(
-            object
-                .0
-                .first_child_reached()
-                .map(|reached| reached.map(Object)),
-        )
-    }
-
-    fn last_child(&mut self, object: &Object) -> Result<Result<Reached<Object>, i32>, Infallible> {
-        code(
-            object
-                .0
-                .last_child_reached()
-                .map(|reached| reached.map(Object)),
-        )
-    }
-
     fn take_focus(&mut self, object: &Object) -> Result<Result<(), i32>, Infallible> {
         code(object.0.take_focus())
     }
@@ -724,7 +708,7 @@ impl MsaaApi for Live {
         sent: &IntegerMessage,
         w: &usize,
         l: &isize,
-    ) -> Result<Result<isize, SentMiss>, Infallible> {
+    ) -> Result<Result<isize, i32>, Infallible> {
         Ok(verbatim_ia2::send_integers(
             isize::from(*window),
             message(*sent),
@@ -758,9 +742,9 @@ impl WindowsApi for System {
         Ok(verbatim_win32::window::window_exists(isize::from(*window)))
     }
 
-    fn class_name(&mut self, window: &WindowHandle) -> Result<Utf16, Infallible> {
-        let class = verbatim_win32::window::class_name(isize::from(*window));
-        Ok(Utf16::from(class.as_deref().unwrap_or_default()))
+    fn class_name(&mut self, window: &WindowHandle) -> Result<Result<Utf16, i32>, Infallible> {
+        let class = verbatim_win32::window::class_name_read(isize::from(*window));
+        Ok(class.map(|class| Utf16::from(class.as_str())))
     }
 
     fn owner(&mut self, window: &WindowHandle) -> Result<Option<WindowOwner>, Infallible> {
@@ -780,18 +764,17 @@ impl WindowsApi for System {
         )))
     }
 
-    fn ex_style(&mut self, window: &WindowHandle) -> Result<u32, Infallible> {
-        Ok(verbatim_win32::window::ex_style(isize::from(*window)))
+    fn ex_style(&mut self, window: &WindowHandle) -> Result<Result<u32, i32>, Infallible> {
+        Ok(verbatim_win32::window::ex_style_read(isize::from(*window)))
     }
 
-    fn style(&mut self, window: &WindowHandle) -> Result<isize, Infallible> {
-        Ok(verbatim_win32::window::style(isize::from(*window)))
+    fn style(&mut self, window: &WindowHandle) -> Result<Result<isize, i32>, Infallible> {
+        Ok(verbatim_win32::window::style_read(isize::from(*window)))
     }
 
-    fn text(&mut self, window: &WindowHandle) -> Result<Utf16, Infallible> {
-        Ok(Utf16::from(
-            verbatim_win32::window::text_raw(isize::from(*window)).as_str(),
-        ))
+    fn text(&mut self, window: &WindowHandle) -> Result<Result<Utf16, i32>, Infallible> {
+        let text = verbatim_win32::window::text_read(isize::from(*window));
+        Ok(text.map(|text| Utf16::from(text.as_str())))
     }
 
     fn ancestor(
@@ -883,13 +866,13 @@ macro_rules! forward {
 
 forward!(WindowsApi {
     fn is_window(&mut self, window: &WindowHandle) -> Result<bool, Infallible>;
-    fn class_name(&mut self, window: &WindowHandle) -> Result<Utf16, Infallible>;
+    fn class_name(&mut self, window: &WindowHandle) -> Result<Result<Utf16, i32>, Infallible>;
     fn owner(&mut self, window: &WindowHandle) -> Result<Option<WindowOwner>, Infallible>;
     fn console_host(&mut self, client: &Pid) -> Result<Option<Pid>, Infallible>;
     fn visible(&mut self, window: &WindowHandle) -> Result<bool, Infallible>;
-    fn ex_style(&mut self, window: &WindowHandle) -> Result<u32, Infallible>;
-    fn style(&mut self, window: &WindowHandle) -> Result<isize, Infallible>;
-    fn text(&mut self, window: &WindowHandle) -> Result<Utf16, Infallible>;
+    fn ex_style(&mut self, window: &WindowHandle) -> Result<Result<u32, i32>, Infallible>;
+    fn style(&mut self, window: &WindowHandle) -> Result<Result<isize, i32>, Infallible>;
+    fn text(&mut self, window: &WindowHandle) -> Result<Result<Utf16, i32>, Infallible>;
     fn ancestor(&mut self, window: &WindowHandle, which: &Ancestor) -> Result<Option<WindowHandle>, Infallible>;
     fn desktop(&mut self) -> Result<Option<WindowHandle>, Infallible>;
     fn foreground(&mut self) -> Result<Option<WindowHandle>, Infallible>;

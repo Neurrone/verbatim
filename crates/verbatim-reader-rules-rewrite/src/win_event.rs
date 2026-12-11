@@ -808,7 +808,12 @@ impl<A: WindowsApi> FilterReads for ApiReads<'_, A> {
     }
 
     fn class(&mut self, window: WindowHandle) -> String {
-        let read = self.api.class_name(&window).map(|class| class.lossy());
+        let read = self.api.class_name(&window).map(|class| match class {
+            Ok(class) => class.lossy(),
+            // A window whose class Windows does not give, one gone, has
+            // none, as NVDA's `getClassName` gives an empty name.
+            Err(_) => String::new(),
+        });
         self.or_nothing(read, String::new())
     }
 }

@@ -84,16 +84,26 @@ nothing.
   becomes `TimedOut`. A missing text pattern is no failure but `None`. A `VARIANT`
   is parsed into the trait's `Value`; an object or another type is no
   value, and fails the read as `Unreadable`. A window message's failure is
-  `Gone` when the window is gone, and otherwise the thread's last error.
+  the thread's last error, which the `Platform` reads as `Gone` when
+  `IsWindow`, a call of its own, then says the window is gone.
 - Windows' 0 for no window and a process that has ended are the trait's
-  `None`, read with `verbatim-win32`'s functions at this boundary.
+  `None`, read with `verbatim-win32`'s functions at this boundary. A
+  window's class, styles and text answer their failure as the thread's
+  last error, never an empty or zero value; the `Platform` reads a failure
+  after `IsWindow` as the window's end.
+- Each MSAA method is one call into the application: an object's children
+  are `accChildCount` and then `AccessibleChildren` for that count, each
+  its own method, and the first and last child are one child of
+  `AccessibleChildren` at a place the `Platform` chooses, as NVDA reads
+  them.
 - A text range is changed on a copy, since the trait's range is one that no
   call changes.
-- `message` sends only an `IntegerMessage`, a message whose parameters are
-  integers; another is a defect, and is not sent.
-- `provider` is the raw probe, parsed by `RawProbe::answer`: a provider,
-  none, a timeout or a failed message, each its own `ProviderAnswer`; a
-  window gone fails the call, and a probe the gate refused is refused.
+- `message` takes only an `IntegerMessage`, a message whose parameters are
+  integers, so no other can be asked for.
+- `provider` is the raw probe, parsed by `answers::windows::provider`: a
+  provider, none, a timeout or a failed message, each its own
+  `ProviderAnswer`; a window gone fails the call, and a probe the gate
+  refused is refused by the gate, never sent.
 
 The listener's platform, and every callback's and reducer's, runs each step
 by calls (`Runs::Listener`), so the listener cannot build a program. It logs

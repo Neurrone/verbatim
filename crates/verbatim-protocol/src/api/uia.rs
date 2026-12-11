@@ -99,17 +99,11 @@ pub enum CachedFailure {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Probe {
-    /// Not sent: the calling thread's worker was abandoned.
-    Refused,
-    /// `SendMessageTimeoutW` returned.
-    Sent {
-        /// Whether it reported success.
-        sent: bool,
-        /// The window's answer.
-        answer: i64,
-        /// `GetLastError` after a failure, 0 after a success.
-        last_error: u32,
-    },
+    /// `SendMessageTimeoutW` reported success: the window's answer.
+    Answered(i64),
+    /// It reported failure: `GetLastError`'s code after it, 0 when it set
+    /// none.
+    Failed(u32),
 }
 
 /// What a property's value names: the elements of an element array, or one

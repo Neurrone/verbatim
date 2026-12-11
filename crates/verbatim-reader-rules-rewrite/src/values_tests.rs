@@ -8,6 +8,7 @@ use verbatim_model::objects::RuntimeId;
 use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
+use verbatim_protocol::api::msaa::IntegerMessage;
 use verbatim_protocol::api::uia::TreeStep;
 use verbatim_protocol::api::uia::UiaPropertyId;
 use verbatim_protocol::peer::window::ServingProcess;
@@ -967,10 +968,34 @@ fn a_tree_view_items_child_count_walks_its_children_by_message() {
         .world()
         .window(WindowHandle(256), Some(facts("SysTreeView32", true)))
         .object_ids(el("o"), ids)
-        .message(WindowHandle(256), 4394, 7, 0, Ok::<_, CallError>(100_i64))
-        .message(WindowHandle(256), 4362, 4, 100, Ok::<_, CallError>(101_i64))
-        .message(WindowHandle(256), 4362, 1, 101, Ok::<_, CallError>(102_i64))
-        .message(WindowHandle(256), 4362, 1, 102, Ok::<_, CallError>(0_i64));
+        .message(
+            WindowHandle(256),
+            IntegerMessage::TreeViewItemOfChild,
+            7,
+            0,
+            Ok::<_, CallError>(100_i64),
+        )
+        .message(
+            WindowHandle(256),
+            IntegerMessage::TreeViewNextItem,
+            4,
+            100,
+            Ok::<_, CallError>(101_i64),
+        )
+        .message(
+            WindowHandle(256),
+            IntegerMessage::TreeViewNextItem,
+            1,
+            101,
+            Ok::<_, CallError>(102_i64),
+        )
+        .message(
+            WindowHandle(256),
+            IntegerMessage::TreeViewNextItem,
+            1,
+            102,
+            Ok::<_, CallError>(0_i64),
+        );
     assert_eq!(
         msaa(&mut script, &[PropertyId::ChildCount]),
         [Ok(Some(PropertyValue::Count(2)))]
@@ -1432,7 +1457,13 @@ fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
         .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(34)))
         .window(WindowHandle(256), Some(facts("SysListView32", true)))
         .object_ids(el("o"), at(3))
-        .message(WindowHandle(256), 4100, 0, 0, Ok::<_, CallError>(5_i64));
+        .message(
+            WindowHandle(256),
+            IntegerMessage::ListViewItemCount,
+            0,
+            0,
+            Ok::<_, CallError>(5_i64),
+        );
     assert_eq!(msaa(&mut script, &PLACE), [count(3), count(5), Ok(None)]);
     assert!(script.world().done(), "{script:?}");
     // The second of three items at level 2, its item mapped.
@@ -1447,17 +1478,41 @@ fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
             .object_ids(el("o"), at(7))
             .field(el("o"), Field::Value, Ok::<_, CallError>(text("2")))
             .object_ids(el("o"), at(7))
-            .message(WindowHandle(256), 4394, 7, 0, Ok::<_, CallError>(mapped))
-            .message(WindowHandle(256), 4362, 2, item, Ok::<_, CallError>(90_i64))
-            .message(WindowHandle(256), 4362, 2, 90, Ok::<_, CallError>(0_i64))
             .message(
                 WindowHandle(256),
-                4362,
+                IntegerMessage::TreeViewItemOfChild,
+                7,
+                0,
+                Ok::<_, CallError>(mapped),
+            )
+            .message(
+                WindowHandle(256),
+                IntegerMessage::TreeViewNextItem,
+                2,
+                item,
+                Ok::<_, CallError>(90_i64),
+            )
+            .message(
+                WindowHandle(256),
+                IntegerMessage::TreeViewNextItem,
+                2,
+                90,
+                Ok::<_, CallError>(0_i64),
+            )
+            .message(
+                WindowHandle(256),
+                IntegerMessage::TreeViewNextItem,
                 1,
                 item,
                 Ok::<_, CallError>(110_i64),
             )
-            .message(WindowHandle(256), 4362, 1, 110, Ok::<_, CallError>(0_i64));
+            .message(
+                WindowHandle(256),
+                IntegerMessage::TreeViewNextItem,
+                1,
+                110,
+                Ok::<_, CallError>(0_i64),
+            );
         let place = msaa(&mut script, &PLACE);
         assert!(script.world().done(), "{script:?}");
         place

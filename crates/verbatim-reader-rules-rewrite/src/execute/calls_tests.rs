@@ -791,3 +791,77 @@ fn an_identity_read_counts_its_query_and_its_string() {
     assert_eq!(platform.object_identity(&none), None);
     assert_eq!(platform.take_counts().msaa, 1);
 }
+
+/// Each of an MSAA object's reads of its children counts every call into
+/// the application it makes, as NVDA's reads make them
+/// (`nvda/source/IAccessibleHandler/__init__.py`, `accessibleChildren`;
+/// `nvda/source/NVDAObjects/IAccessible/__init__.py`, `_get_lastChild`):
+/// the first child is one `AccessibleChildren`; the last child and the
+/// children are `accChildCount` and then `AccessibleChildren`; a count of
+/// none asks for no child, and a last child's failed count is none.
+#[test]
+fn each_read_of_an_objects_children_counts_every_call_it_makes() {
+    use crate::platform::{MsaaObject, Step, Stepped};
+    let held = HeldIds {
+        event: Some(MsaaIds {
+            window: WindowHandle(1),
+            object: -4,
+            child: 0,
+        }),
+        held_child: 0,
+    };
+    let list = MsaaObject::held(el("list"), held);
+    let mut platform = scripted();
+    platform
+        .world()
+        .object_step(el("list"), Step::FirstOfChildren, Ok(Stepped::Child(1)))
+        .object_step(el("list"), Step::LastOfChildren, Ok(Stepped::Child(3)))
+        .object_children(el("list"), Ok(Vec::new()));
+    let first = platform.object_step(&list, Step::FirstOfChildren);
+    assert!(matches!(first, Ok(Stepped::Child(1))), "{first:?}");
+    assert_eq!(platform.take_counts().msaa, 1);
+    let last = platform.object_step(&list, Step::LastOfChildren);
+    assert!(matches!(last, Ok(Stepped::Child(3))), "{last:?}");
+    assert_eq!(platform.take_counts().msaa, 2);
+    let children = platform.object_children(&list);
+    assert!(
+        matches!(&children, Ok(children) if children.is_empty()),
+        "{children:?}"
+    );
+    assert_eq!(platform.take_counts().msaa, 1);
+    platform
+        .world()
+        .object_child_count(el("list"), Err(CallError::Failed(AppFailure::TimedOut)));
+    let failed = platform.object_step(&list, Step::LastOfChildren);
+    assert!(matches!(failed, Ok(Stepped::Nothing)), "{failed:?}");
+    assert_eq!(platform.take_counts().msaa, 1);
+}
+
+/// A window message is one call into the application; a send that failed
+/// is the window's end only when `IsWindow`, a call to Windows alone, then
+/// says the window is gone, and the application's failure otherwise.
+#[test]
+fn a_failed_message_is_gone_only_when_its_window_is() {
+    use verbatim_protocol::api::msaa::IntegerMessage::ListViewItemCount;
+    let window = WindowHandle(256);
+    let failure = AppFailure::of_code(0x8000_4005_u32.cast_signed());
+    let mut platform = scripted();
+    platform
+        .world()
+        .message(window, ListViewItemCount, 0, 0, Err(CallError::Gone))
+        .message(
+            window,
+            ListViewItemCount,
+            0,
+            0,
+            Err(CallError::Failed(failure)),
+        )
+        .message(window, ListViewItemCount, 0, 0, Ok(3));
+    let sent = |platform: &mut crate::scripted::Scripted| {
+        platform.message(window, ListViewItemCount, 0, 0)
+    };
+    assert_eq!(sent(&mut platform), Err(CallError::Gone));
+    assert_eq!(sent(&mut platform), Err(CallError::Failed(failure)));
+    assert_eq!(sent(&mut platform), Ok(3));
+    assert_eq!(platform.take_counts().window_messages, 3);
+}

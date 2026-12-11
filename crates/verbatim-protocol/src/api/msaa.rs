@@ -38,8 +38,8 @@ pub enum NavDir {
     LastChild,
 }
 
-/// What an object reached from another is (`accNavigate`, `accFocus`,
-/// `AccessibleChildren` and the first and last child's reads).
+/// What an object reached from another is (`accNavigate`, `accFocus` and
+/// each entry of `AccessibleChildren`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reached<O> {
@@ -66,18 +66,6 @@ impl<O> Reached<O> {
     }
 }
 
-/// Why `SendMessageTimeoutW` gave no answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SentMiss {
-    /// It failed with this `HRESULT`.
-    Failed(i32),
-    /// The window is gone.
-    Gone,
-    /// It timed out, or its worker was abandoned.
-    Abandoned,
-}
-
 /// A window message whose parameters and answer are integers, the only
 /// messages the readers send.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,19 +77,6 @@ pub enum IntegerMessage {
     TreeViewNextItem,
     /// `LVM_GETITEMCOUNT`: how many items a list view holds.
     ListViewItemCount,
-}
-
-impl IntegerMessage {
-    /// The message of number `message`, none for one not offered.
-    #[must_use]
-    pub const fn of(message: u32) -> Option<Self> {
-        match message {
-            0x112a => Some(Self::TreeViewItemOfChild),
-            0x110a => Some(Self::TreeViewNextItem),
-            0x1004 => Some(Self::ListViewItemCount),
-            _ => None,
-        }
-    }
 }
 
 api! {
@@ -141,22 +116,23 @@ api! {
         Location => fn location(object: Ob) -> Result<P<(i32, i32, i32, i32)>, P<i32>>, counts Msaa;
         /// `get_accParent`, none for none.
         Parent => fn parent(object: Ob) -> Result<Option<Ob>, P<i32>>, counts Msaa;
-        /// `AccessibleChildren` of every child.
-        Children => fn children(object: Ob) -> Result<Vec<Reach>, P<i32>>, counts Msaa;
+        /// `AccessibleChildren` of up to `count` children from place
+        /// `start`, each object of its own asked for `IAccessible`, a query
+        /// the call's answer brings with it, in this process
+        /// (`books/dev/src/reference/performance.md`, "What counts as a
+        /// call").
+        Children => fn children(object: Ob, start: P<i32>, count: P<usize>) -> Result<Vec<Reach>, P<i32>>, counts Msaa;
         /// `get_accChildCount`.
         ChildCount => fn child_count(object: Ob) -> Result<P<i32>, P<i32>>, counts Msaa;
         /// `get_accFocus`.
         Focus => fn focus(object: Ob) -> Result<Reach, P<i32>>, counts Msaa;
         /// `accNavigate` in direction `navdir`.
         Navigate => fn navigate(object: Ob, navdir: P<NavDir>) -> Result<Reach, P<i32>>, counts Msaa;
-        /// The first child, as NVDA reads it.
-        FirstChild => fn first_child(object: Ob) -> Result<Reach, P<i32>>, counts Msaa;
-        /// The last child, as NVDA reads it.
-        LastChild => fn last_child(object: Ob) -> Result<Reach, P<i32>>, counts Msaa;
         /// `accSelect` with `SELFLAG_TAKEFOCUS`.
         TakeFocus => fn take_focus(object: Ob) -> Result<P<()>, P<i32>>, counts Msaa;
         /// `SendMessageTimeoutW` of a message whose parameters and answer
-        /// are integers.
-        SendMessage => fn send_message(window: P<WindowHandle>, message: P<IntegerMessage>, w: P<usize>, l: P<isize>) -> P<Result<isize, SentMiss>>, counts WindowMessage;
+        /// are integers, its failure the thread's last error as an
+        /// `HRESULT`, 0 when it set none.
+        SendMessage => fn send_message(window: P<WindowHandle>, message: P<IntegerMessage>, w: P<usize>, l: P<isize>) -> Result<P<isize>, P<i32>>, counts WindowMessage;
     }
 }

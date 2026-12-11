@@ -101,20 +101,6 @@ fn a_running_process_is_told_by_its_executable() {
     });
 }
 
-/// A message that is not one of integers is never sent: asking for one is
-/// the reader's defect.
-#[test]
-fn a_message_that_is_not_of_integers_is_not_sent() {
-    const WM_GETTEXT: u32 = 0x000d;
-    on_a_platform(|platform| {
-        let desktop = WindowHandle::from(verbatim_win32::window::desktop_window());
-        assert_eq!(
-            platform.message(desktop, WM_GETTEXT, 0, 0),
-            Err(CallError::Defect)
-        );
-    });
-}
-
 /// Once the root lets go of a worker's lease, each counted call the worker
 /// would make is refused, not made, and the platform says so, never that
 /// the object is gone or failed.

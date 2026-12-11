@@ -20,7 +20,7 @@ use verbatim_model::ThreadId;
 use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{CallCounts, CallKind};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
-use verbatim_protocol::api::msaa::{IntegerMessage, Reached, SentMiss, TextField};
+use verbatim_protocol::api::msaa::{IntegerMessage, Reached, TextField};
 use verbatim_protocol::api::uia::{
     CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep, UiaAttributeId, UiaPropertyId,
 };
@@ -778,13 +778,17 @@ impl<A: Apis> Platform<A> {
         })
     }
 
-    /// Sends a window a message whose parameters and answer are integers.
-    pub fn message(&mut self, window: WindowHandle, message: u32, w: u64, l: i64) -> Call<i64> {
-        let Some(sent) = IntegerMessage::of(message) else {
-            tracing::error!(target: DEFECT_TARGET, message,
-                "a window message that is not one of integers was asked for");
-            return Err(CallError::Defect);
-        };
+    /// Sends a window a message whose parameters and answer are integers. A
+    /// send that failed is the window's end when `IsWindow` says the window
+    /// is gone, since `SMTO_ERRORONEXIT` fails a send whose window's thread
+    /// ended, and the application's failure otherwise.
+    pub fn message(
+        &mut self,
+        window: WindowHandle,
+        sent: IntegerMessage,
+        w: u64,
+        l: i64,
+    ) -> Call<i64> {
         // Conversions a 64-bit target never fails: a failure is a defect.
         let (Ok(w), Ok(l)) = (usize::try_from(w), isize::try_from(l)) else {
             tracing::error!(target: DEFECT_TARGET, w, l,
@@ -797,9 +801,11 @@ impl<A: Apis> Platform<A> {
                     "a window message's answer does not fit an i64");
                 CallError::Defect
             }),
-            Ok(Err(SentMiss::Gone)) => Err(CallError::Gone),
-            Ok(Err(SentMiss::Failed(code))) => Err(CallError::Failed(AppFailure::of_code(code))),
-            Ok(Err(SentMiss::Abandoned)) => Err(CallError::Refused),
+            Ok(Err(code)) => match self.api.is_window(&window) {
+                Ok(true) => Err(CallError::Failed(AppFailure::of_code(code))),
+                Ok(false) => Err(CallError::Gone),
+                Err(miss) => Err(missed(miss)),
+            },
             Err(unmade) => Err(unmade_error(unmade)),
         }
     }
@@ -995,9 +1001,20 @@ impl<A: Apis> Platform<A> {
         Ok(Self::msaa(read)?.map(|parent| self.reached(parent)))
     }
 
-    /// An MSAA object's children.
+    /// An MSAA object's children: `accChildCount`, then, for a count above
+    /// zero, `AccessibleChildren` of that many from the first, as NVDA's
+    /// `accessibleChildren(ia, 0, ia.accChildCount)`. A failed count fails
+    /// the read.
     pub fn object_children(&mut self, object: &MsaaObject<A>) -> Call<Vec<MsaaObject<A>>> {
-        let read = self.api.children(&object.object);
+        let count = self.api.child_count(&object.object);
+        // A count of zero or below names no child, so nothing is asked.
+        let Some(count) = usize::try_from(Self::msaa(count)?)
+            .ok()
+            .filter(|count| *count > 0)
+        else {
+            return Ok(Vec::new());
+        };
+        let read = self.api.children(&object.object, &0, &count);
         let children = Self::msaa(read)?;
         Ok(children
             .into_iter()
@@ -1030,15 +1047,44 @@ impl<A: Apis> Platform<A> {
         object: &MsaaObject<A>,
         step: Step,
     ) -> Call<Stepped<MsaaObject<A>>> {
-        let read = match step {
-            Step::Navigate(direction) => self.api.navigate(&object.object, &direction),
-            Step::FirstOfChildren => self.api.first_child(&object.object),
-            Step::LastOfChildren => self.api.last_child(&object.object),
+        let reached = match step {
+            Step::Navigate(direction) => {
+                let read = self.api.navigate(&object.object, &direction);
+                Self::msaa(read)?
+            }
+            // NVDA's `accessibleChildren(obj, 0, 1)`.
+            Step::FirstOfChildren => self.only_child(object, 0)?,
+            Step::LastOfChildren => {
+                // NVDA's `accChildCount`, then `accessibleChildren` from
+                // the last place for one; a count that failed in the
+                // application is none, as NVDA's `COMError` gives 0, but one
+                // refused or missed is no fact about it.
+                let count = match self.api.child_count(&object.object) {
+                    Ok(Ok(count)) => count,
+                    Ok(Err(_)) => 0,
+                    Err(unmade) => return Err(unmade_error(unmade)),
+                };
+                match count.checked_sub(1).filter(|last| *last >= 0) {
+                    Some(last) => self.only_child(object, last)?,
+                    None => Reached::Nothing,
+                }
+            }
         };
-        Ok(match Self::msaa(read)? {
+        Ok(match reached {
             Reached::Nothing | Reached::Other => Stepped::Nothing,
             Reached::Child(child) => Stepped::Child(child),
             Reached::Object(reached) => Stepped::Object(self.reached(reached)),
+        })
+    }
+
+    /// The one child `AccessibleChildren` gives from place `start`, nothing
+    /// for none.
+    fn only_child(&mut self, object: &MsaaObject<A>, start: i32) -> Call<Reached<A::Object>> {
+        let read = self.api.children(&object.object, &start, &1);
+        Ok(match Self::msaa(read)?.into_iter().next() {
+            Some(child) => child,
+            // No child at that place, as NVDA's empty list.
+            None => Reached::Nothing,
         })
     }
 

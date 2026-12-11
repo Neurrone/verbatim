@@ -85,12 +85,12 @@ impl WindowsApi for Fake {
         Ok(*window == DESKTOP || *window == FRONT)
     }
 
-    fn class_name(&mut self, window: &WindowHandle) -> Result<Utf16, Infallible> {
-        Ok(Utf16::from(if *window == DESKTOP {
+    fn class_name(&mut self, window: &WindowHandle) -> Result<Result<Utf16, i32>, Infallible> {
+        Ok(Ok(Utf16::from(if *window == DESKTOP {
             "#32769"
         } else {
             "Notepad"
-        }))
+        })))
     }
 
     fn owner(&mut self, _: &WindowHandle) -> Result<Option<WindowOwner>, Infallible> {
@@ -108,16 +108,16 @@ impl WindowsApi for Fake {
         Ok(true)
     }
 
-    fn ex_style(&mut self, _: &WindowHandle) -> Result<u32, Infallible> {
-        Ok(0)
+    fn ex_style(&mut self, _: &WindowHandle) -> Result<Result<u32, i32>, Infallible> {
+        Ok(Ok(0))
     }
 
-    fn style(&mut self, _: &WindowHandle) -> Result<isize, Infallible> {
-        Ok(0x1000_0000)
+    fn style(&mut self, _: &WindowHandle) -> Result<Result<isize, i32>, Infallible> {
+        Ok(Ok(0x1000_0000))
     }
 
-    fn text(&mut self, _: &WindowHandle) -> Result<Utf16, Infallible> {
-        Ok(Utf16::from("Untitled"))
+    fn text(&mut self, _: &WindowHandle) -> Result<Result<Utf16, i32>, Infallible> {
+        Ok(Ok(Utf16::from("Untitled")))
     }
 
     fn ancestor(

@@ -1261,12 +1261,15 @@ pub struct WindowOwner {
 api! {
     /// Windows' reads of windows, each one call that sends no application
     /// a message: a window taken as its handle, and answered as none where
-    /// Windows answers 0.
+    /// Windows answers 0 for none. A read that can fail answers its
+    /// failure as `GetLastError`'s code as an `HRESULT`, 0 when the call
+    /// failed and set none.
     pub trait WindowsApi, calls WindowsCall, kinds WindowsKind, in Windows, open {
         /// `IsWindow`.
         IsWindow => fn is_window(window: P<WindowHandle>) -> P<bool>;
-        /// `GetClassNameW`'s text, empty when it gives none.
-        ClassName => fn class_name(window: P<WindowHandle>) -> P<Utf16>;
+        /// `GetClassNameW`'s text; every class has a name, so an empty
+        /// answer is its failure.
+        ClassName => fn class_name(window: P<WindowHandle>) -> P<Result<Utf16, i32>>;
         /// `GetWindowThreadProcessId`: the owning thread and process, none
         /// for no window (Windows' zeros).
         Owner => fn owner(window: P<WindowHandle>) -> P<Option<WindowOwner>>;
@@ -1275,12 +1278,15 @@ api! {
         ConsoleHost => fn console_host(client: P<Pid>) -> P<Option<Pid>>;
         /// `IsWindowVisible`.
         Visible => fn visible(window: P<WindowHandle>) -> P<bool>;
-        /// `GetWindowLongW(GWL_EXSTYLE)`.
-        ExStyle => fn ex_style(window: P<WindowHandle>) -> P<u32>;
-        /// `GetWindowLongPtrW(GWL_STYLE)`.
-        Style => fn style(window: P<WindowHandle>) -> P<isize>;
-        /// `InternalGetWindowText`'s text.
-        Text => fn text(window: P<WindowHandle>) -> P<Utf16>;
+        /// `GetWindowLongW(GWL_EXSTYLE)`; a 0 is its failure only when the
+        /// last error it leaves is set.
+        ExStyle => fn ex_style(window: P<WindowHandle>) -> P<Result<u32, i32>>;
+        /// `GetWindowLongPtrW(GWL_STYLE)`; a 0 is its failure only when the
+        /// last error it leaves is set.
+        Style => fn style(window: P<WindowHandle>) -> P<Result<isize, i32>>;
+        /// `InternalGetWindowText`'s text; an empty text is its failure
+        /// only when the last error it leaves is set.
+        Text => fn text(window: P<WindowHandle>) -> P<Result<Utf16, i32>>;
         /// `GetAncestor`, none for none.
         Ancestor => fn ancestor(window: P<WindowHandle>, which: P<Ancestor>) -> P<Option<WindowHandle>>;
         /// `GetDesktopWindow`, none for none.

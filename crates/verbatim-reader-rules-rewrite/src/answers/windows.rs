@@ -273,18 +273,13 @@ pub enum Probed {
 
 /// What a sent probe found.
 #[must_use]
-pub fn probed(sent: bool, answer: i64, last_error: u32) -> Probed {
-    if sent {
-        return if answer == PROVIDER_ANSWER {
-            Probed::Provider
-        } else {
-            Probed::Answered(answer)
-        };
-    }
-    match last_error {
-        ERROR_TIMEOUT => Probed::TimedOut,
-        ERROR_INVALID_WINDOW_HANDLE => Probed::Gone,
-        other => Probed::Failed(other),
+pub const fn probed(probe: ProbeRaw) -> Probed {
+    match probe {
+        ProbeRaw::Answered(PROVIDER_ANSWER) => Probed::Provider,
+        ProbeRaw::Answered(answer) => Probed::Answered(answer),
+        ProbeRaw::Failed(ERROR_TIMEOUT) => Probed::TimedOut,
+        ProbeRaw::Failed(ERROR_INVALID_WINDOW_HANDLE) => Probed::Gone,
+        ProbeRaw::Failed(other) => Probed::Failed(other),
     }
 }
 
@@ -292,18 +287,9 @@ pub fn probed(sent: bool, answer: i64, last_error: u32) -> Probed {
 ///
 /// # Errors
 ///
-/// [`CallError::Gone`] for a window gone, [`CallError::Refused`] for a
-/// probe the gate refused.
+/// [`CallError::Gone`] for a window gone.
 pub fn provider(raw: ProbeRaw) -> Result<ProviderAnswer, CallError> {
-    let (sent, answer, last_error) = match raw {
-        ProbeRaw::Sent {
-            sent,
-            answer,
-            last_error,
-        } => (sent, answer, last_error),
-        ProbeRaw::Refused => return Err(CallError::Refused),
-    };
-    Ok(match probed(sent, answer, last_error) {
+    Ok(match probed(raw) {
         Probed::Provider => ProviderAnswer::Provider,
         Probed::Answered(_) => ProviderAnswer::NoProvider,
         Probed::TimedOut => ProviderAnswer::TimedOut,
@@ -444,23 +430,28 @@ pub fn window_facts<A: WindowsApi>(
     if !api.is_window(&window)? {
         return Ok(None);
     }
-    // A window whose class Windows does not give has an unnamed class,
-    // the empty name `Class::of` reads as `Class::Unnamed`, as NVDA's
-    // `getClassName` gives an empty name; one with no owner thread is
-    // none.
-    let class = api.class_name(&window)?.lossy();
+    // A window that exists answers each of these reads, so a failed one,
+    // like no owner thread, is the window's end between the reads.
+    let Ok(class) = api.class_name(&window)? else {
+        return Ok(None);
+    };
+    let class = class.lossy();
     let Some(WindowOwner { thread, process }) = api.owner(&window)? else {
         return Ok(None);
     };
     let serving = serving(api, &class, process)?;
+    let visible = api.visible(&window)?;
+    let (Ok(ex_style), Ok(style)) = (api.ex_style(&window)?, api.style(&window)?) else {
+        return Ok(None);
+    };
     Ok(Some(WindowFacts {
         class,
         process: serving,
         program: process,
         thread,
-        visible: api.visible(&window)?,
-        topmost: api.ex_style(&window)? & TOPMOST != 0,
-        style: Style::of(api.style(&window)?),
+        visible,
+        topmost: ex_style & TOPMOST != 0,
+        style: Style::of(style),
     }))
 }
 
@@ -473,8 +464,12 @@ pub fn plain<A: WindowsApi>(api: &mut A, window: WindowHandle) -> Result<PlainRe
     if !api.is_window(&window)? {
         return Ok(PlainRead::Gone);
     }
-    let style = api.style(&window)?;
-    let text = api.text(&window)?.lossy();
+    // A window that exists answers both reads, so a failed one is the
+    // window's end between the reads.
+    let (Ok(style), Ok(text)) = (api.style(&window)?, api.text(&window)?) else {
+        return Ok(PlainRead::Gone);
+    };
+    let text = text.lossy();
     Ok(PlainRead::Found(PlainFacts {
         text: if text.trim().is_empty() {
             String::new()
@@ -513,7 +508,13 @@ pub fn foreground_thread<A: WindowsApi>(api: &mut A) -> Result<Option<ThreadWind
 mod tests {
     use std::convert::Infallible;
 
-    use verbatim_protocol::api::Objects;
+    use std::sync::Arc;
+
+    use verbatim_protocol::api::{
+        Call, Objects, Replayed, ReplayedSink, Source, WinEventSink, WindowsCall,
+    };
+    use verbatim_protocol::ids::ObjectId;
+    use verbatim_protocol::line::Json;
     use verbatim_protocol::utf16::Utf16;
 
     use super::*;
@@ -681,26 +682,109 @@ mod tests {
     }
 
     #[test]
-    fn a_probe_is_a_provider_only_by_its_answer_and_gone_or_refused_tells_nothing() {
-        let sent = |sent, answer, last_error| ProbeRaw::Sent {
-            sent,
-            answer,
-            last_error,
-        };
+    fn a_probe_is_a_provider_only_by_its_answer_and_gone_tells_nothing() {
         assert_eq!(
-            provider(sent(true, PROVIDER_ANSWER, 0)),
+            provider(ProbeRaw::Answered(PROVIDER_ANSWER)),
             Ok(ProviderAnswer::Provider)
         );
-        assert_eq!(provider(sent(true, 0, 0)), Ok(ProviderAnswer::NoProvider));
         assert_eq!(
-            provider(sent(false, 0, ERROR_TIMEOUT)),
+            provider(ProbeRaw::Answered(0)),
+            Ok(ProviderAnswer::NoProvider)
+        );
+        assert_eq!(
+            provider(ProbeRaw::Failed(ERROR_TIMEOUT)),
             Ok(ProviderAnswer::TimedOut)
         );
-        assert_eq!(provider(sent(false, 0, 5)), Ok(ProviderAnswer::Failed));
+        assert_eq!(provider(ProbeRaw::Failed(5)), Ok(ProviderAnswer::Failed));
+        assert_eq!(provider(ProbeRaw::Failed(0)), Ok(ProviderAnswer::Failed));
         assert_eq!(
-            provider(sent(false, 0, ERROR_INVALID_WINDOW_HANDLE)),
+            provider(ProbeRaw::Failed(ERROR_INVALID_WINDOW_HANDLE)),
             Err(CallError::Gone)
         );
-        assert_eq!(provider(ProbeRaw::Refused), Err(CallError::Refused));
+    }
+
+    /// Answers scripted by call, each once; a call with none is a miss.
+    #[derive(Debug, Default)]
+    struct Script(Vec<(Call, Json)>);
+
+    impl Script {
+        fn answers(mut self, call: WindowsCall, answer: &impl serde::Serialize) -> Self {
+            self.0
+                .push((Call::Windows(call), Json::of(answer).unwrap()));
+            self
+        }
+    }
+
+    impl Source for Script {
+        fn answer(&mut self, call: &Call) -> Option<Json> {
+            let at = self.0.iter().position(|(each, _)| each == call)?;
+            Some(self.0.remove(at).1)
+        }
+
+        fn unparsed(&mut self, call: &Call, error: &serde_json::Error) {
+            panic!("{call:?}: {error}");
+        }
+
+        fn now(&mut self) -> u64 {
+            panic!("no clock read");
+        }
+
+        fn hooked(&mut self, _: ObjectId, _: WinEventSink) {
+            panic!("no hook");
+        }
+
+        fn handled(&mut self, _: ObjectId, _: ReplayedSink) {
+            panic!("no handler");
+        }
+
+        fn refused(&mut self) -> bool {
+            panic!("no counted call");
+        }
+
+        fn blob(&mut self, call: &Call, _: verbatim_protocol::blob::Hash) -> Option<Arc<[u8]>> {
+            panic!("{call:?}: no blob");
+        }
+    }
+
+    /// `ERROR_INVALID_WINDOW_HANDLE` as an `HRESULT`.
+    const INVALID_WINDOW: i32 = 0x8007_0578_u32.cast_signed();
+
+    /// A window that exists answers each of its reads, so one whose class,
+    /// style or text read fails after `IsWindow` ended between the reads:
+    /// it is none, or gone, and never a window of an empty class, a style
+    /// of 0 or an empty text.
+    #[test]
+    fn a_window_whose_read_fails_after_it_exists_is_gone() {
+        let window = WindowHandle(0x20);
+        let exists = || Script::default().answers(WindowsCall::IsWindow { window }, &true);
+        let failed = Err::<(), i32>(INVALID_WINDOW);
+        let mut api = Replayed::new(exists().answers(WindowsCall::ClassName { window }, &failed));
+        let facts = window_facts(&mut api, window).unwrap();
+        assert!(facts.is_none(), "{facts:?}");
+        let owner = WindowOwner {
+            thread: ThreadId::new(5).unwrap(),
+            process: Pid(7),
+        };
+        let script = exists()
+            .answers(
+                WindowsCall::ClassName { window },
+                &Ok::<_, i32>(Utf16::from("Edit")),
+            )
+            .answers(WindowsCall::Owner { window }, &Some(owner))
+            .answers(WindowsCall::Visible { window }, &true)
+            .answers(WindowsCall::ExStyle { window }, &Ok::<u32, i32>(0))
+            .answers(WindowsCall::Style { window }, &failed);
+        let facts = window_facts(&mut Replayed::new(script), window).unwrap();
+        assert!(facts.is_none(), "{facts:?}");
+        let script = exists()
+            .answers(
+                WindowsCall::Style { window },
+                &Ok::<isize, i32>(0x1000_0000),
+            )
+            .answers(WindowsCall::Text { window }, &failed);
+        assert!(matches!(
+            plain(&mut Replayed::new(script), window).unwrap(),
+            PlainRead::Gone
+        ));
     }
 }

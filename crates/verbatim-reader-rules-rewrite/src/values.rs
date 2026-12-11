@@ -9,6 +9,7 @@ use verbatim_model::property::{
     MsaaRead, Number, PlacePart, PropertyId, PropertyValue, UiaConversion, WindowRead,
 };
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
+use verbatim_protocol::api::msaa::IntegerMessage;
 use verbatim_protocol::api::uia::UiaPropertyId;
 use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{AppFailure, PropertyRead, PropertyReads};
@@ -1388,9 +1389,10 @@ impl<P: Apis> Msaa<'_, P> {
     /// (`NVDAObjects/IAccessible/sysListView32.py` 463 to 466): the child id
     /// and the list's `LVM_GETITEMCOUNT`.
     fn list_view_place(&mut self) -> Call<Place> {
-        const GET_ITEM_COUNT: u32 = 0x1004;
         let index = u32::try_from(self.child_id()).ok();
-        let total = self.platform.message(self.window, GET_ITEM_COUNT, 0, 0)?;
+        let total = self
+            .platform
+            .message(self.window, IntegerMessage::ListViewItemCount, 0, 0)?;
         Ok(Place {
             index,
             total: u32::try_from(total).ok(),
@@ -1403,8 +1405,6 @@ impl<P: Apis> Msaa<'_, P> {
     /// and 64): the level is `accValue` as a whole number, and the index
     /// and total are counted by `TVM_GETNEXTITEM`, one message per sibling.
     fn tree_view_place(&mut self) -> Call<Place> {
-        const MAP_CHILD_ID: u32 = 0x112a;
-        const GET_NEXT_ITEM: u32 = 0x110a;
         const NEXT: u64 = 1;
         const PREVIOUS: u64 = 2;
         let level = match self.platform.field(self.object, Field::Value)? {
@@ -1420,7 +1420,7 @@ impl<P: Apis> Msaa<'_, P> {
         let child = self.child_id();
         let mapped = self.platform.message(
             self.window,
-            MAP_CHILD_ID,
+            IntegerMessage::TreeViewItemOfChild,
             u64::from(child.cast_unsigned()),
             0,
         )?;
@@ -1434,9 +1434,12 @@ impl<P: Apis> Msaa<'_, P> {
         let mut at = item;
         while at > 0 {
             index = index.saturating_add(1);
-            at = self
-                .platform
-                .message(self.window, GET_NEXT_ITEM, PREVIOUS, at)?;
+            at = self.platform.message(
+                self.window,
+                IntegerMessage::TreeViewNextItem,
+                PREVIOUS,
+                at,
+            )?;
         }
         let mut total = index.saturating_sub(1);
         let mut at = item;
@@ -1444,7 +1447,7 @@ impl<P: Apis> Msaa<'_, P> {
             total = total.saturating_add(1);
             at = self
                 .platform
-                .message(self.window, GET_NEXT_ITEM, NEXT, at)?;
+                .message(self.window, IntegerMessage::TreeViewNextItem, NEXT, at)?;
         }
         Ok(Place {
             index: Some(index),
@@ -1455,8 +1458,6 @@ impl<P: Apis> Msaa<'_, P> {
 
     /// `NVDAObjects/IAccessible/sysTreeView32.py` `_get_childCount`.
     fn tree_children(&mut self) -> Call<Option<u32>> {
-        const GET_NEXT_ITEM: u32 = 0x110a;
-        const FROM_CHILD_ID: u32 = 0x112a;
         const NEXT: u64 = 1;
         const CHILD: u64 = 4;
         let Some(facts) = self.platform.window(self.window) else {
@@ -1469,18 +1470,18 @@ impl<P: Apis> Msaa<'_, P> {
             return Ok(None);
         }
         let child = u64::from(child.cast_unsigned());
-        let item = self
-            .platform
-            .message(self.window, FROM_CHILD_ID, child, 0)?;
-        let mut next = self
-            .platform
-            .message(self.window, GET_NEXT_ITEM, CHILD, item)?;
+        let item =
+            self.platform
+                .message(self.window, IntegerMessage::TreeViewItemOfChild, child, 0)?;
+        let mut next =
+            self.platform
+                .message(self.window, IntegerMessage::TreeViewNextItem, CHILD, item)?;
         let mut count: u32 = 0;
         while next != 0 {
             count = count.saturating_add(1);
-            next = self
-                .platform
-                .message(self.window, GET_NEXT_ITEM, NEXT, next)?;
+            next =
+                self.platform
+                    .message(self.window, IntegerMessage::TreeViewNextItem, NEXT, next)?;
         }
         Ok(Some(count))
     }

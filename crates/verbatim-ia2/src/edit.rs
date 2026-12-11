@@ -63,8 +63,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_GETTEXT, WM_GETTEXTLENGTH,
 };
 
+use crate::window::SentMiss;
 use crate::window::{send_message, widen};
-use verbatim_protocol::api::msaa::SentMiss;
 
 /// The most UTF-16 code units `EM_GETLINE` can return: its buffer's size
 /// travels in the buffer's first word.

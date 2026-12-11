@@ -11,7 +11,9 @@
 use std::ffi::c_void;
 use std::sync::{Arc, OnceLock};
 
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{
+    CloseHandle, GetLastError, HWND, LPARAM, RECT, SetLastError, WIN32_ERROR,
+};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -256,25 +258,93 @@ pub fn owner_raw(handle: isize) -> (u32, u32) {
     (owner.thread(), owner.process())
 }
 
-/// `InternalGetWindowText` of `handle`, raw: what it wrote, empty for
-/// none.
-#[must_use]
-pub fn text_raw(handle: isize) -> String {
-    let mut buffer = [0u16; 512];
-    // SAFETY: the buffer outlives the call, which writes at most its length.
-    let length = unsafe { InternalGetWindowText(hwnd(handle), &mut buffer) };
-    let length = usize::try_from(length).unwrap_or(0).min(buffer.len());
-    buffer
-        .get(..length)
-        .map_or_else(String::new, String::from_utf16_lossy)
+/// The `HRESULT` of this thread's last error.
+fn last_error() -> i32 {
+    // SAFETY: reads this thread's last error; no arguments.
+    unsafe { GetLastError() }.to_hresult().0
 }
 
-/// `GetWindowLongW(GWL_EXSTYLE)` of `handle`, raw.
-#[must_use]
-pub fn ex_style(handle: isize) -> u32 {
+/// Clears this thread's last error, so that one read after a call is the
+/// call's own.
+fn clear_last_error() {
+    // SAFETY: sets this thread's last error; no other effect.
+    unsafe { SetLastError(WIN32_ERROR(0)) };
+}
+
+/// `GetClassNameW` of `handle`, or its failure: the last error's
+/// `HRESULT`, 0 when it set none. Every class has a name, so an empty
+/// answer is the failure.
+///
+/// # Errors
+///
+/// The failure, as said.
+pub fn class_name_read(handle: isize) -> Result<String, i32> {
+    let mut buffer = [0u16; 256];
+    clear_last_error();
+    // SAFETY: GetClassNameW writes at most the local buffer's length and
+    // returns the count written, zero on failure.
+    let len = unsafe { GetClassNameW(hwnd(handle), &mut buffer) };
+    match usize::try_from(len).ok().and_then(|len| buffer.get(..len)) {
+        Some(class) if !class.is_empty() => Ok(String::from_utf16_lossy(class)),
+        Some(_) | None => Err(last_error()),
+    }
+}
+
+/// `GetWindowLongW(GWL_EXSTYLE)` of `handle`, or its failure: a 0 with
+/// the last error set, as its `HRESULT`.
+///
+/// # Errors
+///
+/// The failure, as said.
+pub fn ex_style_read(handle: isize) -> Result<u32, i32> {
+    clear_last_error();
     // SAFETY: GetWindowLongW reads a window's style word; an invalid
-    // handle yields 0.
-    unsafe { GetWindowLongW(hwnd(handle), GWL_EXSTYLE) }.cast_unsigned()
+    // handle fails it, setting the last error.
+    let style = unsafe { GetWindowLongW(hwnd(handle), GWL_EXSTYLE) }.cast_unsigned();
+    match (style, last_error()) {
+        (0, error) if error != 0 => Err(error),
+        _ => Ok(style),
+    }
+}
+
+/// `GetWindowLongPtrW(GWL_STYLE)` of `handle`, or its failure: a 0 with
+/// the last error set, as its `HRESULT`.
+///
+/// # Errors
+///
+/// The failure, as said.
+pub fn style_read(handle: isize) -> Result<isize, i32> {
+    clear_last_error();
+    // SAFETY: a local read of the window's style; an invalid handle fails
+    // it, setting the last error.
+    let style = unsafe { GetWindowLongPtrW(hwnd(handle), GWL_STYLE) };
+    match (style, last_error()) {
+        (0, error) if error != 0 => Err(error),
+        _ => Ok(style),
+    }
+}
+
+/// `InternalGetWindowText` of `handle`, or its failure: no text with the
+/// last error set, as its `HRESULT`.
+///
+/// # Errors
+///
+/// The failure, as said.
+pub fn text_read(handle: isize) -> Result<String, i32> {
+    let mut buffer = [0u16; 512];
+    clear_last_error();
+    // SAFETY: the buffer outlives the call, which writes at most its length.
+    let length = unsafe { InternalGetWindowText(hwnd(handle), &mut buffer) };
+    // A length the buffer cannot hold is an answer the call never gives,
+    // a failure with whatever error it left.
+    let written = usize::try_from(length)
+        .ok()
+        .and_then(|length| buffer.get(..length));
+    match (written, last_error()) {
+        (Some([]), error) if error != 0 => Err(error),
+        (Some(text), _) => Ok(String::from_utf16_lossy(text)),
+        (None, error) => Err(error),
+    }
 }
 
 /// `IsHungAppWindow` of `handle`.
@@ -828,6 +898,28 @@ mod tests {
         destroy_window(window);
         assert_eq!(class_name(window), None);
         assert_eq!(class_name(0), None);
+    }
+
+    /// A live window's class, styles and text are read; a destroyed one's
+    /// each fail with `ERROR_INVALID_WINDOW_HANDLE`, never a value.
+    #[test]
+    fn a_destroyed_windows_reads_fail_and_a_live_ones_answer() {
+        let window = create_window();
+        assert_eq!(class_name_read(window).as_deref(), Ok("Static"));
+        assert!(ex_style_read(window).is_ok());
+        assert!(style_read(window).is_ok_and(|style| style != 0));
+        assert_eq!(
+            text_read(window).as_deref(),
+            Ok("verbatim-win32 test window")
+        );
+        destroy_window(window);
+        let invalid = windows::Win32::Foundation::ERROR_INVALID_WINDOW_HANDLE
+            .to_hresult()
+            .0;
+        assert_eq!(class_name_read(window), Err(invalid));
+        assert_eq!(ex_style_read(window), Err(invalid));
+        assert_eq!(style_read(window), Err(invalid));
+        assert_eq!(text_read(window), Err(invalid));
     }
 
     #[test]
