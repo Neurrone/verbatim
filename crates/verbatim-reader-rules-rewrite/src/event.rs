@@ -890,6 +890,81 @@ mod tests {
         assert_eq!(lines, []);
     }
 
+    /// The check of a focus on Notepad's document, "sender", in its own
+    /// window: the window's facts are read, the element is placed in it,
+    /// and its own keyboard focus is read, as NVDA's focus handler does.
+    #[test]
+    fn a_focus_in_its_window_is_placed_with_its_keyboard_focus() {
+        use crate::platform::{Ancestor, Style, WindowFacts};
+        use verbatim_model::{ThreadId, WindowHandle};
+        use verbatim_protocol::peer::window::ServingProcess;
+        let facts = |class: &str| WindowFacts {
+            class: class.to_owned(),
+            process: ServingProcess::Process(Pid(8120)),
+            program: Pid(8120),
+            thread: ThreadId::new(8124).expect("a thread"),
+            visible: true,
+            topmost: false,
+            style: Style(0),
+        };
+        let mut script = scripted();
+        let world = script.world();
+        world.caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
+        world.window(WindowHandle(31), Some(facts("RichEditD2DPT")));
+        world.window(WindowHandle(30), Some(facts("Notepad")));
+        world.ancestor(WindowHandle(31), Ancestor::Root, Some(WindowHandle(30)));
+        world.ancestor(
+            WindowHandle(31),
+            Ancestor::RootOwner,
+            Some(WindowHandle(30)),
+        );
+        world.ancestor(WindowHandle(31), Ancestor::Parent, Some(WindowHandle(30)));
+        world.desktop(Some(WindowHandle(10)));
+        world.foreground(Some(WindowHandle(30)));
+        world.foreground_thread(None);
+        world.ancestor(
+            WindowHandle(30),
+            Ancestor::RootOwner,
+            Some(WindowHandle(30)),
+        );
+        world.now(Time(0));
+        // Its class does not decide its interface: its provider is asked.
+        world.provider(
+            WindowHandle(31),
+            Ok::<_, CallError>(verbatim_model::objects::ProviderAnswer::Provider),
+        );
+        world.current(
+            el("sender"),
+            uia::HAS_KEYBOARD_FOCUS,
+            Access::Plain,
+            Ok(Value::Bool(true)),
+        );
+        let check = EventCheck {
+            about: About {
+                kind: EventKind::UiaFocus,
+                process: Pid(8120),
+                program: None,
+                at: Time(0),
+                hung: None,
+                cached: PropertyReads::default(),
+                payload: Payload::None,
+            },
+            element: UnopenedElement::of::<Apis>(el("sender")),
+            runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
+            probes: BTreeMap::new(),
+        };
+        let found = check.run(&mut script, &Names::new(), &MayBlock);
+        assert!(script.world().done(), "{script:?}");
+        assert!(
+            matches!(found.element, super::CheckedElement::Placed(_)),
+            "{:?}",
+            found.element
+        );
+        assert_eq!(found.keyboard_focus, Some(Ok(true)));
+        assert!(matches!(found.window, Ok(Some(_))), "{:?}", found.window);
+        assert!(found.probe.is_some(), "{:?}", found.probe);
+    }
+
     /// A keyboard focus read that answers no Boolean is unreadable; one that
     /// failed keeps its kind; a refusal is a defect. Each is logged once.
     #[test]
