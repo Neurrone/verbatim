@@ -11,9 +11,8 @@ threads that make them. It is in the Windows tier and in no role, so the
 readers' binaries in [verbatim-reader-windows](verbatim-reader-windows.md)
 reach both roles' logic crates while neither reaches it. The tier check
 lets only those binaries, Core's shell and the API matrix depend on it.
-It forbids unsafe code: a reader's take of the pipes it inherited is
-`verbatim_process::take_launch_pipes`, which takes them once per process,
-and every unsafe call is in the wrapper crates, [verbatim-process](verbatim-process.md), [verbatim-uia](verbatim-uia.md),
+Its one `unsafe` block is a reader's take of the pipes it inherited; every
+other unsafe call is in the wrapper crates, [verbatim-uia](verbatim-uia.md),
 [verbatim-ia2](verbatim-ia2.md) and [verbatim-win32](verbatim-win32.md).
 
 ## Core's shell's door

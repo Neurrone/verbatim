@@ -27,7 +27,9 @@
         clippy::unwrap_used
     )
 )]
-#![forbid(unsafe_code)]
+// One `unsafe` block, each a reader's take of the pipes it inherited
+// (`reader::begin`), carries its own `expect`.
+#![deny(unsafe_code)]
 
 pub mod core_shell;
 mod program;
