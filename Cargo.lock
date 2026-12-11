@@ -2356,6 +2356,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "verbatim-raw"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "workspace-hack",
+]
+
+[[package]]
 name = "verbatim-reader-rules"
 version = "0.1.0"
 dependencies = [
@@ -2372,7 +2381,7 @@ dependencies = [
  "serde",
  "tracing",
  "verbatim-model",
- "verbatim-recording",
+ "verbatim-raw",
  "verbatim-text",
  "verbatim-world",
  "workspace-hack",
@@ -2417,9 +2426,9 @@ dependencies = [
 name = "verbatim-recording"
 version = "0.1.0"
 dependencies = [
- "base64",
  "serde",
  "serde_json",
+ "verbatim-raw",
  "verbatim-test-temp",
  "workspace-hack",
 ]

@@ -4,12 +4,10 @@
 //! it came as, so the parse a replay runs sees what the live run's parse
 //! saw.
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize, Serializer};
 
-use crate::ids::ObjectId;
+use crate::ObjectId;
 use crate::utf16::Utf16;
 
 /// One raw value. A call's arguments and its answer are made of these.
@@ -28,7 +26,7 @@ pub enum Raw {
     Bool(bool),
     /// A string from outside, as its UTF-16 code units.
     Str(Utf16),
-    /// Bytes, written as base64.
+    /// Bytes, written as lowercase hexadecimal.
     Bytes(Bytes),
     /// An object, by its recording id.
     Object(ObjectId),
@@ -120,20 +118,41 @@ impl F64Bits {
     }
 }
 
-/// Bytes, written as standard base64.
+/// Bytes, written as lowercase hexadecimal, two digits a byte.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bytes(pub Vec<u8>);
 
 impl Serialize for Bytes {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&STANDARD.encode(&self.0))
+        let mut text = String::with_capacity(self.0.len().saturating_mul(2));
+        for byte in &self.0 {
+            text.push_str(&format!("{byte:02x}"));
+        }
+        serializer.serialize_str(&text)
     }
 }
 
 impl<'de> Deserialize<'de> for Bytes {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
-        STANDARD.decode(text).map(Self).map_err(de::Error::custom)
+        let bad = || de::Error::custom(format!("{text:?} is not bytes in lowercase hexadecimal"));
+        if text.len() % 2 != 0
+            || !text
+                .bytes()
+                .all(|digit| digit.is_ascii_digit() || (b'a'..=b'f').contains(&digit))
+        {
+            return Err(bad());
+        }
+        text.as_bytes()
+            .chunks(2)
+            .map(|pair| {
+                std::str::from_utf8(pair)
+                    .ok()
+                    .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+                    .ok_or_else(bad)
+            })
+            .collect::<Result<Vec<u8>, D::Error>>()
+            .map(Self)
     }
 }
 
@@ -187,11 +206,14 @@ mod tests {
     }
 
     #[test]
-    fn bytes_are_base64() {
+    fn bytes_are_hexadecimal() {
         let value = Raw::Bytes(Bytes(vec![0, 1, 2, 255]));
         let text = serde_json::to_string(&value).unwrap();
-        assert_eq!(text, r#"{"bytes":"AAEC/w=="}"#);
+        assert_eq!(text, r#"{"bytes":"000102ff"}"#);
         assert_eq!(serde_json::from_str::<Raw>(&text).unwrap(), value);
-        assert!(serde_json::from_str::<Raw>(r#"{"bytes":"!"}"#).is_err());
+        for bad in ["!", "0", "0G", "FF", "+1"] {
+            let text = format!(r#"{{"bytes":"{bad}"}}"#);
+            assert!(serde_json::from_str::<Raw>(&text).is_err(), "{bad}");
+        }
     }
 }

@@ -114,6 +114,7 @@ fn objects(raw: &Recorded, named: &mut Vec<ObjectId>) {
         | Recorded::Variant(_)
         | Recorded::Operand(_)
         | Recorded::Null
+        | Recorded::Mixed
         | Recorded::NotSupported
         | Recorded::Unrecognized => {}
     }

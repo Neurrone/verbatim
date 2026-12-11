@@ -1,0 +1,18 @@
+[package]
+name = "verbatim-raw"
+description = "The raw values a recording of Verbatim's own runs holds: a raw value, a string from outside, an object's recording id"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+# `raw_value`, so that a string from outside is written as the UTF-16 code
+# units it is, an unpaired surrogate as its own escape, which a Rust string
+# cannot hold.
+serde_json = { workspace = true, features = ["raw_value"] }
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[lints]
+workspace = true

@@ -47,7 +47,7 @@ pub trait Windows {
 /// own, recorded, live, and a recording's in the replay
 /// (`docs/design/recording.md`, section 3.1).
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Composing<R>(pub R);
+pub struct Composing<R>(R);
 
 /// Windows' own answers.
 pub type System = Composing<SystemRaw>;

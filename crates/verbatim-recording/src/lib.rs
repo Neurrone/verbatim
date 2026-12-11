@@ -38,10 +38,10 @@ pub mod ids;
 pub mod line;
 pub mod load;
 pub mod memory;
-pub mod raw;
+pub use verbatim_raw::raw;
 pub mod recorder;
 pub mod seal;
-pub mod utf16;
+pub use verbatim_raw::utf16;
 pub mod video;
 
 #[cfg(test)]

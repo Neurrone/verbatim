@@ -1,8 +1,8 @@
 use std::cell::Cell;
 
 use verbatim_model::peer::AppFailure;
-use verbatim_recording::raw::{F64Bits, Raw, RawAnswer};
-use verbatim_recording::utf16::Utf16;
+use verbatim_raw::raw::{F64Bits, Raw, RawAnswer};
+use verbatim_raw::utf16::Utf16;
 
 use super::*;
 
