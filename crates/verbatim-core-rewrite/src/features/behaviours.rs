@@ -175,11 +175,11 @@ impl Composed {
 /// tell, and never kept. Each field is `None` when the control has none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClassRead {
-    pub(super) role: Option<Role>,
-    pub(super) window_class: Option<String>,
-    pub(super) text_pattern: Option<bool>,
-    pub(super) msaa: Option<MsaaIds>,
-    pub(super) client_children: Option<u32>,
+    role: Option<Role>,
+    window_class: Option<String>,
+    text_pattern: Option<bool>,
+    msaa: Option<MsaaIds>,
+    client_children: Option<u32>,
 }
 
 impl ClassRead {
@@ -211,6 +211,31 @@ impl ClassRead {
     pub const fn with_client_children(mut self, count: Option<u32>) -> Self {
         self.client_children = count;
         self
+    }
+
+    /// Its role.
+    pub(super) const fn role(&self) -> Option<Role> {
+        self.role
+    }
+
+    /// Its nearest window's class, as read.
+    pub(super) fn window_class(&self) -> Option<&str> {
+        self.window_class.as_deref()
+    }
+
+    /// Whether it has a UI Automation text pattern, when UI Automation said.
+    pub(super) const fn text_pattern(&self) -> Option<bool> {
+        self.text_pattern
+    }
+
+    /// Its MSAA ids, for an MSAA object with an address.
+    pub(super) const fn msaa(&self) -> Option<MsaaIds> {
+        self.msaa
+    }
+
+    /// Its children's count, for a generic client whose count was read.
+    pub(super) const fn client_children(&self) -> Option<u32> {
+        self.client_children
     }
 }
 

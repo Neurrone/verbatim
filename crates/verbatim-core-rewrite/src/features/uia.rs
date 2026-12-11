@@ -20,7 +20,7 @@ pub(super) fn choose(read: &ClassRead, chosen: &mut Behaviours) {
     // pattern.
     // TODO(port): `XamlEditableText` and `WpfTextView` (1486 to 1490), and a
     // pattern whose `SupportedTextSelection` is not none (1484).
-    if read.text_pattern == Some(true) && navigable(read.role) {
+    if read.text_pattern() == Some(true) && navigable(read.role()) {
         chosen.add(Is::EditableText);
     }
     // The dialog role is chosen with MSAA's, by role (1407 to 1417,

@@ -32,21 +32,21 @@ pub(super) fn choose(read: &ClassRead, window_class: Option<&str>, chosen: &mut 
         .window_class
         .as_deref()
         .is_some_and(class::is_tree_view)
-        && matches!(read.role, Some(Role::TreeItem | Role::MenuItem))
+        && matches!(read.role(), Some(Role::TreeItem | Role::MenuItem))
     {
         chosen.add(Is::TreeViewItem);
     }
     // An `MsiDialogCloseClass` window's client object, a dialog (2884).
     // TODO(port): `NUIDialog`'s client (2914), Office's, which is a dialog
     // with the dialog role.
-    if is_client(read.msaa) && window_class == Some("MsiDialogCloseClass") {
+    if is_client(read.msaa()) && window_class == Some("MsiDialogCloseClass") {
         chosen.add(Is::Dialog);
     }
     // 761 to 771: the window's classes, for the window's client object.
     // TODO(port): "not `IAccessible2`" (765), once Verbatim reads any object
     // through `IAccessible2` (`verbatim_model::property::Ia2Read`); until
     // then every MSAA object is a plain `IAccessible`.
-    if is_client(read.msaa) {
+    if is_client(read.msaa()) {
         window::choose_client(window_class, chosen);
     }
     if *chosen == Behaviours::NONE && is_generic_client(read, window_class) {
@@ -123,7 +123,7 @@ fn is_generic_client(read: &ClassRead, window_class: Option<&str>) -> bool {
         || SPECIAL.contains(&class)
         || PREFIXES.iter().any(|prefix| class.starts_with(prefix))
         || class.to_ascii_lowercase().starts_with("mscandui");
-    is_client(read.msaa) && read.client_children == Some(0) && !claimed
+    is_client(read.msaa()) && read.client_children() == Some(0) && !claimed
 }
 
 /// Whether the MSAA object at `msaa` is its window's client object, as
