@@ -1062,7 +1062,7 @@ mod tests {
                         TreeStep::Previous,
                         &Condition::Raw,
                         &[],
-                        Ok::<_, CallError>(before.clone()),
+                        Ok::<_, CallError>(before),
                     );
                 },
                 before.is_some(),

@@ -162,7 +162,7 @@ fn a_desktop_switch_carries_whether_the_input_desktop_opens() {
     }
 }
 
-/// A hook's WinEvent heard by the listener: the filter keeps a foreground
+/// A hook's `WinEvent` heard by the listener: the filter keeps a foreground
 /// change of Notepad's window, heard as its kind at its window's ids; an
 /// event of a kind the listener hooks nothing for is dropped unread.
 #[test]
