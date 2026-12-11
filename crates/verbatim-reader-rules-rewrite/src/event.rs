@@ -368,18 +368,52 @@ fn property_changed<P: Apis>(
     Ok(Payload::PropertyChanged { property, value })
 }
 
-/// What the listener's `WinEvent` callback hands the root of `event`, the
-/// filter's kept event, if anything: nothing for a kind it tells nothing of
-/// ([`crate::win_event::tell_kind`]).
-pub fn heard_win<P: Apis>(
+/// What a sink of the listener's hooks hands the root of `callback`, heard
+/// by a hook set for `hooked` among `kinds`: the filter's kept event, if
+/// anything, built by [`win_heard`]; nothing for an event the filter drops,
+/// one filtered over a replayed read the recording lacks, which the replay
+/// listed, or a kind told nothing of ([`crate::win_event::told`]).
+pub fn hooked_heard<P: Apis>(
     platform: &mut Platform<P>,
-    event: &crate::win_event::WinEvent,
+    hooked: crate::win_event::Hooked,
+    kinds: &[crate::win_event::WinEventKind],
+    callback: verbatim_raw::api::MsaaCallback,
 ) -> Option<Heard<P::Element>> {
-    let kind = crate::win_event::tell_kind(event)?;
+    use crate::win_event::{ApiReads, Hooked, RawWinEvent, filter, told};
+    let verbatim_raw::api::MsaaCallback::WinEvent {
+        event,
+        window,
+        object,
+        child,
+        ..
+    } = callback;
+    let raw = RawWinEvent {
+        event,
+        hwnd: window,
+        id_object: object,
+        id_child: child,
+    };
+    let mut reads = ApiReads::new(platform.api());
+    let kept = filter(raw, kinds, hooked == Hooked::DesktopName, &mut reads);
+    if reads.missed() {
+        return None;
+    }
+    let kept = kept?;
+    // Every wanted event, with its raw id, which tells apart the events
+    // one kind stands for, such as the four console updates.
+    tracing::debug!(
+        kind = ?kept.kind,
+        event = format_args!("{event:#06x}"),
+        hwnd = window,
+        id_object = kept.id_object,
+        id_child = child,
+        "WinEvent received"
+    );
+    let kind = told(kept.kind)?;
     let ids = MsaaIds {
-        window: WindowHandle::from(event.hwnd),
-        object: event.id_object,
-        child: event.id_child,
+        window: WindowHandle::from(window),
+        object: kept.id_object,
+        child,
     };
     win_heard(platform, kind, ids)
 }

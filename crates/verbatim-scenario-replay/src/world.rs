@@ -17,7 +17,7 @@ use verbatim_reader_rules_rewrite::bench::Element;
 use verbatim_reader_rules_rewrite::bench::Registrar;
 use verbatim_reader_rules_rewrite::platform::{Call, CallError};
 use verbatim_recording::api::uia::UiaCall;
-use verbatim_recording::api::{Call as Typed, Copies, Source};
+use verbatim_recording::api::{Call as Typed, Copies, Source, WinEventSink};
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::{Json, Kind};
 
@@ -74,6 +74,8 @@ pub struct World {
     runtime_ids: HashMap<ObjectId, Raw>,
     /// The registrations made, by recorded id.
     routes: BTreeMap<u64, Route>,
+    /// The sinks of the hooks the replay set, by each hook's recorded id.
+    hooks: BTreeMap<ObjectId, Rc<WinEventSink>>,
     judge: Rc<RefCell<Judge>>,
     /// The thread whose turns run on from where its last one stopped: Core's,
     /// which reads its clock for its timer's check before the `take` of a
@@ -137,6 +139,7 @@ impl World {
             typed,
             runtime_ids,
             routes: BTreeMap::new(),
+            hooks: BTreeMap::new(),
             judge,
             on_from_last: None,
         }
@@ -226,6 +229,34 @@ impl World {
             && self
                 .line(lines, before)
                 .is_some_and(|line| matches!(line.kind, Kind::Clock(_)))
+    }
+
+    /// Begins a turn of `thread` at its first line, for the calls it made
+    /// as it started, before any input.
+    pub fn from_start(&mut self, thread: ThreadNo) {
+        let Some(lines) = self
+            .process
+            .threads
+            .get(&thread)
+            .map(|thread| &thread.lines)
+        else {
+            return;
+        };
+        let limit = self.limit(lines, 0);
+        let time = self.line(lines, 0).map_or(0, |line| line.t);
+        self.turn = Some(Turn {
+            thread,
+            at: 0,
+            limit,
+            time,
+        });
+    }
+
+    /// The sink of the hook the recording names `hook`, as the replay set
+    /// it.
+    #[must_use]
+    pub fn hook_sink(&self, hook: ObjectId) -> Option<Rc<WinEventSink>> {
+        self.hooks.get(&hook).cloned()
     }
 
     /// Makes `thread`'s turns run on from where its last one stopped.
@@ -567,6 +598,10 @@ impl Source for Turns {
 
     fn now(&mut self) -> u64 {
         self.0.borrow_mut().now()
+    }
+
+    fn hooked(&mut self, hook: ObjectId, sink: WinEventSink) {
+        self.0.borrow_mut().hooks.insert(hook, Rc::new(sink));
     }
 }
 

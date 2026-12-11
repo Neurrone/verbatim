@@ -93,7 +93,13 @@ Core follows it again, where NVDA reads the nearest window of each
 event's sender that is not its focus object
 (`docs/parity/backends.md`, "The window a followed element's events are
 judged by"). `Hooks`
-starts the hook thread, `verbatim-ia2`'s event thread at its high priority,
+starts the hook thread, a message loop at the event thread's high
+priority (`verbatim_ia2::sink_hook::HookThread`), which sets the
+listener's hooks through the recorded API (`set_hooks` in
+`verbatim-reader-rules-rewrite`'s `win_event`, one `WinEventApi`
+registration per raw event, each with its own sink, so that which hook
+heard an event is the sink's own); each sink runs the filter over
+`WindowsApi` and builds what it heard (`hooked_heard`), all
 under the refusing gate (`Refusing`, a call gate whose charge is always
 dead, installed by `refuse_calls`, which also marks the thread as one
 that releases no element, so that a release there ends a debug build), with the listener's `WinEvent` kinds over the desktop. An outpost

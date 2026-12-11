@@ -180,6 +180,8 @@ pub enum Kind {
     Returned(Returned),
     /// A new reference to an object, cloned from another reference.
     Copy(Copied),
+    /// A typed callback, as its registration's sink received it.
+    Delivered(Delivered),
 }
 
 /// A typed API's call, before it is made.
@@ -195,6 +197,16 @@ pub struct Returned {
     pub call: NonZeroU64,
     /// What came back, as the call's answer type wrote it.
     pub answer: Json,
+}
+
+/// A typed callback, delivered to its registration's sink.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Delivered {
+    /// The registration's recording id.
+    pub to: ObjectId,
+    /// The callback.
+    pub callback: crate::api::Callback,
 }
 
 /// A new reference to an object, with its own id.
@@ -708,6 +720,7 @@ impl Kind {
             Self::Typed(_) => "typed",
             Self::Returned(_) => "returned",
             Self::Copy(_) => "copy",
+            Self::Delivered(_) => "delivered",
         }
     }
 
@@ -746,6 +759,7 @@ impl Kind {
             Self::Typed(content) => serde_json::to_string(content),
             Self::Returned(content) => serde_json::to_string(content),
             Self::Copy(content) => serde_json::to_string(content),
+            Self::Delivered(content) => serde_json::to_string(content),
         }
     }
 }
@@ -891,6 +905,7 @@ fn read_kind<'de, A: MapAccess<'de>>(name: &str, map: &mut A) -> Result<Kind, A:
         "typed" => Kind::Typed(map.next_value()?),
         "returned" => Kind::Returned(map.next_value()?),
         "copy" => Kind::Copy(map.next_value()?),
+        "delivered" => Kind::Delivered(map.next_value()?),
         unknown => {
             return Err(de::Error::custom(format!(
                 "{unknown:?} is no line kind of format version {VERSION}"

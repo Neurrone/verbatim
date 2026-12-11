@@ -4,7 +4,7 @@
 
 use std::num::NonZeroU32;
 
-use crate::api::{Objects, ProcessApi, Recorded};
+use crate::api::{MsaaCallback, Objects, ProcessApi, Recorded, WinEventApi, WinEventSink};
 use crate::ids::LogId;
 use crate::memory::Memory;
 use crate::utf16::Utf16;
@@ -98,6 +98,62 @@ fn the_loader_reads_each_answer_as_its_calls_type() {
     let error = format!("{:?}", memory.load_text(&wrong).unwrap_err());
     assert!(error.contains("answer type does not read"), "{error}");
     let unknown = good.replace(r#"{"open":{"pid":1}}"#, r#"{"image":{"process":"o1.9"}}"#);
+    assert_ne!(unknown, good);
+    let error = format!("{:?}", memory.load_text(&unknown).unwrap_err());
+    assert!(error.contains("no answer or callback gave"), "{error}");
+}
+
+thread_local! {
+    /// The sink [`Fake`]'s last hook was given.
+    static SINK: std::cell::RefCell<Option<WinEventSink>> = const { std::cell::RefCell::new(None) };
+}
+
+impl WinEventApi for Fake {
+    type Hook = u32;
+
+    fn set_win_event_hook(
+        &mut self,
+        event: u32,
+        _: u32,
+        sink: WinEventSink,
+    ) -> Result<Option<u32>, Self::Miss> {
+        SINK.with(|slot| *slot.borrow_mut() = Some(sink));
+        Ok(Some(event))
+    }
+}
+
+/// A hook's delivery is a `delivered` line naming the hook's id, which the
+/// loader takes after the registration's answer gave it, and refuses
+/// naming an id no line gave.
+#[test]
+fn the_loader_takes_a_delivery_only_to_a_registration_made() {
+    let memory = memory();
+    let mut recorded = Recorded::new(Fake, memory.recorder);
+    let hook = recorded
+        .set_win_event_hook(0x8005, 0, WinEventSink::new(|_| {}))
+        .unwrap()
+        .unwrap();
+    let event = MsaaCallback::WinEvent {
+        event: 0x8005,
+        window: 1,
+        object: -4,
+        child: 0,
+        thread: 2,
+        time: 3,
+    };
+    SINK.with(|slot| slot.borrow().as_ref().unwrap().deliver(event));
+    drop(hook);
+    let written = memory.written().unwrap();
+    let kinds: Vec<&str> = written.iter().map(|(kind, _)| *kind).collect();
+    assert_eq!(kinds, ["typed", "returned", "delivered", "release"]);
+    assert_eq!(
+        written[2].1,
+        r#"{"to":"o1.1","callback":{"msaa":{"win_event":{"event":32773,"window":1,"object":-4,"child":0,"thread":2,"time":3}}}}"#
+    );
+    let text = |memory: &Memory| String::from_utf8(memory.bytes()).unwrap();
+    let good = text(&memory);
+    assert!(memory.log().is_ok());
+    let unknown = good.replace(r#"{"to":"o1.1""#, r#"{"to":"o1.9""#);
     assert_ne!(unknown, good);
     let error = format!("{:?}", memory.load_text(&unknown).unwrap_err());
     assert!(error.contains("no answer or callback gave"), "{error}");

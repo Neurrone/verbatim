@@ -21,19 +21,18 @@ use verbatim_raw::raw::Raw;
 use verbatim_reader_rules_rewrite::answers::{self, RunHold};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair, Registrar};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::event::{FOLLOWED, Heard, acceptance, heard_win, uia_heard};
+use verbatim_reader_rules_rewrite::event::{FOLLOWED, Heard, acceptance, hooked_heard, uia_heard};
 use verbatim_reader_rules_rewrite::platform::{Platform, Runs, Value};
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::rig::stepping;
 use verbatim_reader_rules_rewrite::role::{ListenerAnswer, Role};
-use verbatim_reader_rules_rewrite::win_event::{LISTENER_KINDS, RawWinEvent, WinEvent, filter};
+use verbatim_reader_rules_rewrite::win_event::{Hooked, LISTENER_KINDS, set_hooks};
 use verbatim_reader_rules_rewrite::worker::Outcome;
-use verbatim_recording::api::Replayed;
+use verbatim_recording::api::{Callback, Replayed, WinEventSink};
 use verbatim_recording::ids::ThreadNo;
-use verbatim_recording::line::Kind;
+use verbatim_recording::line::{Delivered, Kind};
 
 use crate::core::without_trace_ids;
-use crate::untyped::{FilterLines, ReplayRaw};
 use crate::world::{Route, Turns, World};
 
 /// What a reader's own threads hand its root, made by the replay.
@@ -244,6 +243,23 @@ where
 pub struct Listening {
     root: Listener<Element>,
     parts: Parts<FromListener, Heard<Element>>,
+    /// The hooks the replay set over the recording, as the hook thread
+    /// sets them at its start, once its first delivery comes.
+    hooks: Hooks,
+}
+
+/// The listener's hooks in the replay.
+#[derive(Debug)]
+enum Hooks {
+    /// Not yet set.
+    Unset,
+    /// Set, their sinks kept by the world under each hook's id, each
+    /// putting what it heard in `heard` for the root.
+    Set {
+        heard: Rc<RefCell<Vec<Heard<Element>>>>,
+    },
+    /// Their setting failed, which was listed.
+    Failed,
 }
 
 /// An outpost.
@@ -281,6 +297,7 @@ impl Reader {
             let mut reader = Listening {
                 root,
                 parts: Parts::new(generation, world),
+                hooks: Hooks::Unset,
             };
             let written = reader.took(effects);
             (Self::Listener(Box::new(reader)), written)
@@ -363,24 +380,97 @@ impl Reader {
             Self::Listener(reader) => Rc::clone(&reader.parts.world),
             Self::Outpost(reader) => Rc::clone(&reader.parts.world),
         };
-        world.borrow_mut().enter(thread, place);
         let line = world
             .borrow()
             .process()
             .lines
             .get(place)
             .map(|line| line.kind.clone());
-        let Some(Kind::Callback(callback)) = line else {
-            return;
-        };
-        match self {
-            Self::Listener(reader) => reader.callback(thread, &callback.kind, &callback.args),
-            Self::Outpost(reader) => reader.callback(thread, &callback.kind, &callback.args),
+        match (self, line) {
+            (Self::Listener(reader), Some(Kind::Delivered(delivered))) => {
+                reader.delivered((thread, place), &delivered);
+            }
+            (Self::Outpost(_), Some(Kind::Delivered(_))) => {
+                world
+                    .borrow()
+                    .miss("a WinEvent delivered to an outpost, which sets no hook");
+            }
+            (Self::Listener(reader), Some(Kind::Callback(callback))) => {
+                world.borrow_mut().enter(thread, place);
+                reader.callback(thread, &callback.kind, &callback.args);
+            }
+            (Self::Outpost(reader), Some(Kind::Callback(callback))) => {
+                world.borrow_mut().enter(thread, place);
+                reader.callback(thread, &callback.kind, &callback.args);
+            }
+            (Self::Listener(_) | Self::Outpost(_), _) => {}
         }
     }
 }
 
 impl Listening {
+    /// Delivers the recorded callback `delivered`, the hook thread's line at
+    /// `place`, into the sink of the hook it names, setting the hooks over
+    /// the recording first, as the hook thread did at its start, and hands
+    /// the root what the sink heard.
+    fn delivered(&mut self, (thread, place): (ThreadNo, usize), delivered: &Delivered) {
+        if matches!(self.hooks, Hooks::Unset) {
+            self.hooks = self.set_hooks(thread);
+        }
+        let Hooks::Set { heard } = &self.hooks else {
+            return;
+        };
+        let heard = Rc::clone(heard);
+        self.parts.world.borrow_mut().enter(thread, place);
+        let sink = self.parts.world.borrow().hook_sink(delivered.to);
+        let Some(sink) = sink else {
+            self.parts.world.borrow().miss(format_args!(
+                "a callback of hook {}, which the listener never set",
+                delivered.to
+            ));
+            return;
+        };
+        let Callback::Msaa(callback) = delivered.callback;
+        sink.deliver(callback);
+        let made: Vec<_> = heard.borrow_mut().drain(..).collect();
+        for heard in made {
+            let content = serde_json::json!({ "Delivered": &heard });
+            self.parts.hand(thread, &content, Given::Heard(heard));
+        }
+    }
+
+    /// Sets the listener's hooks over the recording, from the start of the
+    /// hook thread `thread`, with the live hooks' sinks.
+    fn set_hooks(&self, thread: ThreadNo) -> Hooks {
+        let world = &self.parts.world;
+        world.borrow_mut().from_start(thread);
+        let heard = Rc::new(RefCell::new(Vec::new()));
+        let sink = |hooked: Hooked| {
+            let world = Rc::downgrade(world);
+            let heard = Rc::clone(&heard);
+            WinEventSink::new(move |callback| {
+                let Some(world) = world.upgrade() else {
+                    return;
+                };
+                let mut platform = Platform::new(Replayed::new(Turns(world)), Runs::Listener);
+                if let Some(made) = hooked_heard(&mut platform, hooked, LISTENER_KINDS, callback) {
+                    heard.borrow_mut().push(made);
+                }
+            })
+        };
+        let mut api = Replayed::new(Turns(Rc::clone(world)));
+        match set_hooks(&mut api, LISTENER_KINDS, sink) {
+            // The replay's hooks are their ids, which hold nothing.
+            Ok(_) => Hooks::Set { heard },
+            Err(failed) => {
+                world.borrow().miss(format_args!(
+                    "the listener's hooks were not set: {failed:?}"
+                ));
+                Hooks::Failed
+            }
+        }
+    }
+
     fn took(&mut self, effects: Vec<Effect<Element, FromListener>>) -> Written {
         let generation = self.parts.generation;
         self.parts.took(
@@ -455,24 +545,21 @@ impl Listening {
     }
 
     fn callback(&mut self, thread: ThreadNo, kind: &str, args: &[Raw]) {
-        let heard = match kind {
-            "win_event" => win_event(&self.parts.world, args),
-            uia => match uia_of(uia, args) {
-                Some((registration, kind, sender, change)) => {
-                    match self.parts.world.borrow().route(registration) {
-                        Some(Route::Desktop) => {}
-                        Some(Route::Follow { .. }) | None => {
-                            self.parts.world.borrow().miss(format_args!(
-                                "a callback of registration {registration}, which the listener never made"
-                            ));
-                            return;
-                        }
+        let heard = match uia_of(kind, args) {
+            Some((registration, kind, sender, change)) => {
+                match self.parts.world.borrow().route(registration) {
+                    Some(Route::Desktop) => {}
+                    Some(Route::Follow { .. }) | None => {
+                        self.parts.world.borrow().miss(format_args!(
+                            "a callback of registration {registration}, which the listener never made"
+                        ));
+                        return;
                     }
-                    let mut platform = self.parts.bench.platform();
-                    uia_heard(&mut platform, kind, (sender, None), change).ok()
                 }
-                None => None,
-            },
+                let mut platform = self.parts.bench.platform();
+                uia_heard(&mut platform, kind, (sender, None), change).ok()
+            }
+            None => None,
         };
         if let Some(heard) = heard {
             let content = serde_json::json!({ "Delivered": &heard });
@@ -493,58 +580,6 @@ fn world_answer(content: &serde_json::Value) -> Option<listener::Input<Element>>
     serde_json::from_value::<ProcessRun>(run.clone())
         .ok()
         .map(listener::Input::Unopenable)
-}
-
-/// What the listener's hook thread hears of a recorded `WinEvent`: its
-/// filter, then the shared builder.
-fn win_event(world: &Rc<RefCell<World>>, args: &[Raw]) -> Option<Heard<Element>> {
-    let [
-        Raw::Int(hook),
-        Raw::Uint(event),
-        Raw::Int(hwnd),
-        Raw::Int(id_object),
-        Raw::Int(id_child),
-        Raw::Uint(thread),
-        Raw::Uint(time),
-    ] = args
-    else {
-        world
-            .borrow_mut()
-            .unparsed("win_event", &Raw::List(args.to_vec()));
-        return None;
-    };
-    let event = u32::try_from(*event).ok()?;
-    let hwnd = isize::try_from(*hwnd).ok()?;
-    let id_object = i32::try_from(*id_object).ok()?;
-    let id_child = i32::try_from(*id_child).ok()?;
-    let raw_reads = ReplayRaw::new(Rc::clone(world));
-    // A miss, or an answer of another shape, is listed and the event not
-    // delivered.
-    let desktop_name = raw_reads.desktop_name_hook(*hook).ok()?;
-    let raw = RawWinEvent {
-        event,
-        hwnd,
-        id_object,
-        id_child,
-    };
-    let mut reads = FilterLines::new(raw_reads);
-    let kept = filter(raw, LISTENER_KINDS, desktop_name, &mut reads);
-    // An event filtered over a miss, which the world listed, is not
-    // delivered.
-    let kept = reads.kept(kept).ok()??;
-    let delivered = WinEvent {
-        kind: kept.kind,
-        event,
-        hwnd,
-        id_object: kept.id_object,
-        id_child,
-        thread: u32::try_from(*thread).ok()?,
-        time: u32::try_from(*time).ok()?,
-        // Not an input of any reducer: the time it was raised is logged.
-        raised_ms_ago: 0,
-    };
-    let mut platform = Platform::new(Replayed::new(Turns(Rc::clone(world))), Runs::Listener);
-    heard_win(&mut platform, &delivered)
 }
 
 /// A property's change as a callback gives it: the property and its new

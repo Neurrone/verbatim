@@ -12,6 +12,8 @@
 //! by the registration's handler (`verbatim_uia`'s `com::guarded`), which
 //! logs it and drops the event.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use windows::Win32::System::Variant::VARIANT;
@@ -25,11 +27,13 @@ use verbatim_model::peer::{AppFailure, FollowGroup};
 use verbatim_model::property::PropertyId;
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_reader_rules_rewrite::event::{
-    FOLLOWED, Heard, NotHeard, acceptance, uia_cache, uia_heard,
+    FOLLOWED, Heard, NotHeard, acceptance, hooked_heard, uia_cache, uia_heard,
 };
 use verbatim_reader_rules_rewrite::platform::{Call, CallError, UnopenedElement, Value};
 use verbatim_reader_rules_rewrite::registration::Following;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
+use verbatim_reader_rules_rewrite::win_event::{Hooked, set_hooks};
+use verbatim_recording::api::WinEventSink;
 use verbatim_uia::{Group, InMta, Keyed, Part, Registration, Reply, Scope, Subscription, Uia};
 use verbatim_win32::calls::{self, Charge};
 use verbatim_win32::held_locks::CheckedLock;
@@ -478,13 +482,14 @@ pub fn release(elements: Vec<UnopenedElement<Element>>) {
 
 pub use verbatim_reader_rules_rewrite::win_event::LISTENER_KINDS;
 
-/// The hook thread: `verbatim_ia2`'s event thread, at its high priority,
-/// with the listener's kinds over the desktop, its callbacks building what
-/// they heard with window functions alone, under the refusing gate.
-/// Dropping it ends the thread. An outpost has none: the listener alone
+/// The hook thread: a message loop at the event thread's high priority,
+/// whose hooks are the listener's kinds over the desktop, each set through
+/// the recorded API with a sink that filters and builds what it heard with
+/// window functions alone, under the refusing gate. Dropping it ends the
+/// thread, which removes the hooks. An outpost has none: the listener alone
 /// watches a window's destruction (`docs/design/protocol.md`, change 8).
 pub struct Hooks {
-    _thread: verbatim_ia2::event_thread::EventThread,
+    _thread: verbatim_ia2::sink_hook::HookThread,
 }
 
 impl std::fmt::Debug for Hooks {
@@ -494,50 +499,44 @@ impl std::fmt::Debug for Hooks {
 }
 
 impl Hooks {
-    /// Starts the hook thread and installs the listener's hooks, over the
+    /// Starts the hook thread and sets the listener's hooks, over the
     /// desktop.
     ///
     /// # Errors
     ///
-    /// The hooks' error when they cannot be installed.
+    /// Why the thread could not start or the hooks could not be set.
     pub fn start(hearing: &Hearing<Heard<Element>>) -> Result<Self, String> {
         let hearing = hearing.clone();
-        let make = Arc::new(move || {
-            let hearing = hearing.clone();
-            let platform = Mta::join().map(|mta| {
-                let uia = hearing.client(&mta);
-                crate::platform::shared(mta, uia)
-            });
-            let platform = match platform {
-                Ok(platform) => Some(std::cell::RefCell::new(platform)),
-                Err(error) => {
-                    tracing::error!(target: DEFECT_TARGET, %error,
-                        "the hook thread could not join the apartment; it hears nothing");
-                    None
-                }
-            };
+        let thread = verbatim_ia2::sink_hook::HookThread::spawn("verbatim-event", move || {
+            let mta = Mta::join().map_err(|error| {
+                format!("the hook thread could not join the apartment: {error}")
+            })?;
+            let uia = hearing.client(&mta);
+            let platform = Rc::new(RefCell::new(crate::platform::shared(mta, uia)));
             refuse_calls();
-            let win_event: verbatim_ia2::WinEventCallback = Box::new(move |event, _| {
-                let Some(platform) = &platform else {
-                    return;
-                };
-                if let Some(heard) = verbatim_reader_rules_rewrite::event::heard_win(
-                    &mut *platform.borrow_mut(),
-                    &event,
-                ) {
-                    hearing.deliver(heard);
-                }
-            });
-            verbatim_ia2::event_thread::EventHandlers {
-                win_event,
-                nudge: None,
-                timer: None,
-            }
-        });
-        let thread = verbatim_ia2::event_thread::EventThread::spawn(LISTENER_KINDS, make)
-            .map_err(|error| format!("the hook thread could not start: {error}"))?;
-        // Process 0: every process's events.
-        thread.hook(0)?;
+            let sink = |hooked: Hooked| {
+                let platform = Rc::clone(&platform);
+                let hearing = hearing.clone();
+                WinEventSink::new(move |callback| {
+                    // Each event arrives from the loop, never inside
+                    // another's handling or a hook's setting.
+                    let Ok(mut platform) = platform.try_borrow_mut() else {
+                        tracing::error!(target: DEFECT_TARGET,
+                            "a WinEvent arrived while the hook thread's platform was in use; it is dropped");
+                        return;
+                    };
+                    if let Some(heard) =
+                        hooked_heard(&mut platform, hooked, LISTENER_KINDS, callback)
+                    {
+                        hearing.deliver(heard);
+                    }
+                })
+            };
+            let hooks = set_hooks(platform.borrow_mut().api(), LISTENER_KINDS, sink)
+                .map_err(|failed| format!("the listener's hooks could not be set: {failed:?}"))?;
+            // The hooks first, then the platform their sinks share.
+            Ok((hooks, platform))
+        })?;
         Ok(Self { _thread: thread })
     }
 }

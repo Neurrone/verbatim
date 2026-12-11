@@ -651,10 +651,9 @@ fn check(
                 let answered = typed_answer(returned, &mut typed, open, lost_there(returned.call));
                 given.extend(answered.map_err(rule)?);
             }
-            Kind::Copy(copied) => {
+            Kind::Copy(_) | Kind::Delivered(_) => {
                 threads.writer(thread, gapped).map_err(rule)?;
-                let copy = refuse_unknown_ids(&[copied.of], &given, gapped).map(|()| copied.object);
-                given.insert(copy.map_err(rule)?);
+                object_line(&line.kind, &mut given, gapped).map_err(rule)?;
             }
             Kind::Release(release) => {
                 threads.writer(thread, gapped).map_err(rule)?;
@@ -766,7 +765,8 @@ fn finalizer_line(kind: &Kind) -> Result<Option<Exit>, String> {
         | Kind::Exit(_)
         | Kind::Typed(_)
         | Kind::Returned(_)
-        | Kind::Copy(_) => Err(format!(
+        | Kind::Copy(_)
+        | Kind::Delivered(_) => Err(format!(
             "the finalizing wrote a {} line, which only a process writes",
             kind.name()
         )),
@@ -831,6 +831,24 @@ fn refuse_unknown(args: &[Raw], given: &BTreeSet<ObjectId>, gapped: bool) -> Res
 
 /// Refuses an object of `used` that no earlier answer, callback or copy
 /// gave, unless lines were lost before.
+/// A `copy` line, refused when it copies an id no line gave, and giving
+/// its own; or a `delivered` line, refused when it names a registration or
+/// an object no line gave.
+fn object_line(kind: &Kind, given: &mut BTreeSet<ObjectId>, gapped: bool) -> Result<(), String> {
+    if let Kind::Copy(copied) = kind {
+        refuse_unknown_ids(&[copied.of], given, gapped)?;
+        given.insert(copied.object);
+        Ok(())
+    } else if let Kind::Delivered(delivered) = kind {
+        let mut named = delivered.callback.objects();
+        named.push(delivered.to);
+        refuse_unknown_ids(&named, given, gapped)
+    } else {
+        // The loader passes only those two kinds.
+        Err(format!("a {} line is no object's line", kind.name()))
+    }
+}
+
 fn refuse_unknown_ids(
     used: &[ObjectId],
     given: &BTreeSet<ObjectId>,

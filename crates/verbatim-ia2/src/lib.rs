@@ -88,6 +88,7 @@ mod hook;
 pub mod list_view;
 pub mod map;
 mod registry;
+pub mod sink_hook;
 pub mod text;
 pub mod uniscribe;
 mod window;

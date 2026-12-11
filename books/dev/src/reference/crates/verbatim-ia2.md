@@ -12,9 +12,15 @@ Public API:
   the outpost holds or an object acquired at its event's ids, and
   `descend` walks down the tree from one start; `step` is its one
   navigation step. What the outpost holds it reaches through `Resolve`.
+- `sink_hook::set(event, process, sink)` — one out-of-context WinEvent
+  hook of one event, delivering each to its own sink on the setting
+  thread, which `verbatim-live` answers `WinEventApi`'s registration with;
+  `sink_hook::HookThread` runs the message loop such hooks arrive on.
+  The rewrite's listener sets its hooks this way, recorded and replayed.
 - `WinEventHook::install(target_pid, kinds, callback)` — out-of-context
   WinEvent hooks for a caller-chosen set of event kinds, scoped to one
-  process id (or global for pid zero). A thread holds one set at a time,
+  process id (or global for pid zero), for the old listener and outposts
+  and the tests' hooks, none of which is recorded. A thread holds one set at a time,
   since its hooks share one callback; a second install on the same thread
   fails. Two constant sets name the two
   callers: `CONSOLE_SUBSCRIPTIONS`, what the console host's outpost

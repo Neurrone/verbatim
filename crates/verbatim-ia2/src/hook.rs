@@ -58,42 +58,25 @@ use verbatim_reader_rules_rewrite::win_event::{
     FilterReads, Kept, RawWinEvent, SUBSCRIPTIONS, filter, kind_among,
 };
 
-/// The filter's reads of Windows, each made raw and recorded as a `call`
-/// line on the hook's thread (`docs/design/recording.md`, section 3.2).
-struct Recorded;
+/// The filter's reads of Windows, each one local call. The readers' hook
+/// is `sink_hook`'s, whose filter reads through the recorded API; this one
+/// serves the old listener and outposts and the tests' hooks, which are not
+/// recorded.
+struct Reads;
 
-impl FilterReads for Recorded {
+impl FilterReads for Reads {
     fn desktop(&mut self) -> isize {
-        verbatim_recording::recorder::get().call(
-            "desktop window",
-            Vec::new,
-            // SAFETY: `GetDesktopWindow` has no preconditions.
-            || handle_value(unsafe { GetDesktopWindow() }),
-            |desktop| verbatim_recording::raw::Raw::handle(*desktop),
-        )
+        // SAFETY: `GetDesktopWindow` has no preconditions.
+        handle_value(unsafe { GetDesktopWindow() })
     }
 
     fn foreground(&mut self) -> isize {
-        verbatim_recording::recorder::get().call(
-            "foreground window",
-            Vec::new,
-            // SAFETY: `GetForegroundWindow` has no preconditions.
-            || handle_value(unsafe { GetForegroundWindow() }),
-            |window| verbatim_recording::raw::Raw::handle(*window),
-        )
+        // SAFETY: `GetForegroundWindow` has no preconditions.
+        handle_value(unsafe { GetForegroundWindow() })
     }
 
     fn class(&mut self, window: isize) -> String {
-        verbatim_recording::recorder::get().call(
-            "window class",
-            || vec![verbatim_recording::raw::Raw::handle(window)],
-            || crate::window::window_class_name(window),
-            |name| {
-                verbatim_recording::raw::Raw::Str(verbatim_recording::utf16::Utf16::from(
-                    name.as_str(),
-                ))
-            },
-        )
+        crate::window::window_class_name(window)
     }
 }
 
@@ -545,22 +528,6 @@ unsafe extern "system" fn win_event_proc(
         }
         return;
     }
-    // The WinEvent as it arrived, raw, with the hook that heard it
-    // (`docs/design/recording.md`, section 3.2); its line's time is its
-    // arrival. The filter's reads of Windows below are `call` lines.
-    let recorder = verbatim_recording::recorder::get();
-    recorder.callback("win_event", || {
-        use verbatim_recording::raw::Raw;
-        vec![
-            Raw::handle(hook.0.addr().cast_signed()),
-            Raw::Uint(u64::from(event)),
-            Raw::handle(handle_value(hwnd)),
-            Raw::Int(i64::from(id_object)),
-            Raw::Int(i64::from(id_child)),
-            Raw::Uint(u64::from(thread)),
-            Raw::Uint(u64::from(time)),
-        ]
-    });
     // `time` is on the event clock.
     let raised_ms_ago = event_clock().wrapping_sub(time);
     // What the event is, and what it goes to, read from the set and taken
@@ -574,20 +541,9 @@ unsafe extern "system" fn win_event_proc(
             id_object,
             id_child,
         };
-        // Which hook heard it is the hook set's state, read as a call so
-        // that the replay's filter takes it (`docs/design/recording.md`,
-        // section 3.2).
-        let desktop_name = verbatim_recording::recorder::get().call(
-            "is desktop name hook",
-            || {
-                vec![verbatim_recording::raw::Raw::handle(
-                    hook.0.addr().cast_signed(),
-                )]
-            },
-            || set.desktop_name == Some(hook),
-            |name| verbatim_recording::raw::Raw::Bool(*name),
-        );
-        let kept = filter(raw, &set.kinds, desktop_name, &mut Recorded);
+        // Which hook heard it is the hook set's state.
+        let desktop_name = set.desktop_name == Some(hook);
+        let kept = filter(raw, &set.kinds, desktop_name, &mut Reads);
         Some((kept, Rc::clone(&set.callback)))
     }) else {
         return;

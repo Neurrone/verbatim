@@ -8,10 +8,11 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::{Mutex, PoisonError};
 
 use super::{
-    Call, Copies, El, Missed, ObjectRef, Objects, Only, P, Recorded, Replayed, Source, Writes,
+    Call, Callback, Copies, El, Missed, MsaaCallback, ObjectRef, Objects, Only, P, Recorded,
+    Replayed, Source, WinEventApi, WinEventSink, Writes,
 };
 use crate::ids::{ObjectId, ThreadNo};
-use crate::line::{Clock, Copied, Json, Kind, Release, Returned, Typed};
+use crate::line::{Clock, Copied, Delivered, Json, Kind, Release, Returned, Typed};
 
 api! {
     /// An API of windows that each hold one element, for these tests.
@@ -93,6 +94,15 @@ impl Writes for Written {
     fn clock(&self, us: u64, _: Only) {
         self.push(Kind::Clock(Clock { us }));
     }
+
+    fn delivered(&self, to: ObjectRef, callback: &mut dyn FnMut() -> Callback, _: Only) {
+        if let ObjectRef::Id(to) = to {
+            self.push(Kind::Delivered(Delivered {
+                to,
+                callback: callback(),
+            }));
+        }
+    }
 }
 
 /// A live API whose elements are their names.
@@ -149,6 +159,8 @@ struct Lines {
     answers: Vec<(NonZeroU64, Json)>,
     used: BTreeSet<NonZeroU64>,
     misses: Vec<String>,
+    /// The sinks of the hooks replayed, by the hook's id.
+    hooks: Vec<(ObjectId, WinEventSink)>,
 }
 
 impl Lines {
@@ -171,6 +183,7 @@ impl Lines {
             answers,
             used: BTreeSet::new(),
             misses: Vec::new(),
+            hooks: Vec::new(),
         }
     }
 }
@@ -199,6 +212,10 @@ impl Source for Lines {
 
     fn now(&mut self) -> u64 {
         0
+    }
+
+    fn hooked(&mut self, hook: ObjectId, sink: WinEventSink) {
+        self.hooks.push((hook, sink));
     }
 }
 
@@ -250,4 +267,99 @@ fn a_call_the_recording_lacks_is_a_miss() {
     let mut replayed = Replayed::new(Lines::of(written));
     assert_eq!(replayed.element_of(&7), Err(Missed));
     assert_eq!(replayed.source().misses.len(), 1);
+}
+
+thread_local! {
+    /// The sinks [`Fake`]'s hooks were given, in order.
+    static SINKS: std::cell::RefCell<Vec<WinEventSink>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+impl WinEventApi for Fake {
+    type Hook = u32;
+
+    fn set_win_event_hook(
+        &mut self,
+        event: u32,
+        process: u32,
+        sink: WinEventSink,
+    ) -> Result<Option<u32>, Self::Miss> {
+        if process == 7 {
+            return Ok(None);
+        }
+        SINKS.with(|sinks| sinks.borrow_mut().push(sink));
+        Ok(Some(event))
+    }
+}
+
+/// A `WinEvent` for the hook tests.
+const EVENT: MsaaCallback = MsaaCallback::WinEvent {
+    event: 0x8005,
+    window: 12,
+    object: -4,
+    child: 0,
+    thread: 3,
+    time: 99,
+};
+
+/// A hook's registration writes its call and its answer, the hook's id,
+/// and each callback its sink receives a `delivered` line naming that id
+/// before the callback is handed on; a refused one answers none; the
+/// hook's drop writes its release.
+#[test]
+fn a_recorded_hook_writes_its_registration_and_each_delivery() {
+    SINKS.with(|sinks| sinks.borrow_mut().clear());
+    let written = Written::new();
+    let mut recorded = Recorded::new(Fake, written);
+    let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let into = std::rc::Rc::clone(&heard);
+    let sink = WinEventSink::new(move |callback| into.borrow_mut().push(callback));
+    let hook = recorded
+        .set_win_event_hook(0x8005, 0, sink)
+        .unwrap()
+        .unwrap();
+    let failed = recorded.set_win_event_hook(0x8005, 7, WinEventSink::new(|_| {}));
+    assert!(failed.unwrap().is_none());
+    SINKS.with(|sinks| sinks.borrow()[0].deliver(EVENT));
+    assert_eq!(*heard.borrow(), [EVENT]);
+    drop(hook);
+    let lines = written.lines();
+    let content: Vec<String> = lines.iter().map(|line| line.content().unwrap()).collect();
+    assert_eq!(
+        content,
+        [
+            r#"{"registration":{"win_event":{"event":32773,"process":0}}}"#,
+            r#"{"call":1,"answer":"o1.1"}"#,
+            r#"{"registration":{"win_event":{"event":32773,"process":7}}}"#,
+            r#"{"call":3,"answer":null}"#,
+            r#"{"to":"o1.1","callback":{"msaa":{"win_event":{"event":32773,"window":12,"object":-4,"child":0,"thread":3,"time":99}}}}"#,
+            r#"{"object":"o1.1"}"#,
+        ]
+    );
+}
+
+/// The replay answers a hook's registration as recorded and keeps its sink
+/// under the recorded hook's id; one the recording lacks is a miss.
+#[test]
+fn a_replayed_hook_keeps_its_sink_by_the_recorded_id() {
+    SINKS.with(|sinks| sinks.borrow_mut().clear());
+    let written = Written::new();
+    let mut recorded = Recorded::new(Fake, written);
+    let hook = recorded
+        .set_win_event_hook(0x8005, 0, WinEventSink::new(|_| {}))
+        .unwrap()
+        .unwrap();
+    let id = hook.id().unwrap();
+    let mut replayed = Replayed::new(Lines::of(written));
+    let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let into = std::rc::Rc::clone(&heard);
+    let sink = WinEventSink::new(move |callback| into.borrow_mut().push(callback));
+    assert_eq!(replayed.set_win_event_hook(0x8005, 0, sink), Ok(Some(id)));
+    let hooks = &replayed.source().hooks;
+    assert_eq!(hooks.len(), 1);
+    assert_eq!(hooks[0].0, id);
+    hooks[0].1.deliver(EVENT);
+    assert_eq!(*heard.borrow(), [EVENT]);
+    let missed = replayed.set_win_event_hook(0x8006, 0, WinEventSink::new(|_| {}));
+    assert_eq!(missed, Err(Missed));
+    assert_eq!(replayed.source().hooks.len(), 1);
 }

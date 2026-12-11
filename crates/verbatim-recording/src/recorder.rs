@@ -40,14 +40,14 @@ use serde::Serialize;
 
 use crate::ids::{LogId, ObjectId, PipePlace, ThreadNo};
 use crate::line::{
-    Answer, Apartment, Backtrace, Call, Callback, Clock, Copied, ExitLine, Gap, GenerationLine,
-    Header, Json, KeyRecord, Kind, Origin, Panic, Pass, ProcessStart, Receive, Recorded, Release,
-    Returned, Sent, StopWhy, Stopped, Synth, Take, ThreadRole, ThreadStart, Typed, assemble,
-    header_text,
+    Answer, Apartment, Backtrace, Call, Callback, Clock, Copied, Delivered, ExitLine, Gap,
+    GenerationLine, Header, Json, KeyRecord, Kind, Origin, Panic, Pass, ProcessStart, Receive,
+    Recorded, Release, Returned, Sent, StopWhy, Stopped, Synth, Take, ThreadRole, ThreadStart,
+    Typed, assemble, header_text,
 };
 use crate::raw::Raw;
 pub use verbatim_raw::api::ObjectRef;
-use verbatim_raw::api::{Call as ApiCall, Only, Writes};
+use verbatim_raw::api::{Call as ApiCall, Callback as ApiCallback, Only, Writes};
 
 /// The bytes a [`Sink`] keeps free, after any failure, for the log's last
 /// lines: a `gap` line and the `stopped` line, whose failure text is cut
@@ -233,6 +233,16 @@ impl Writes for Recorder {
 
     fn clock(&self, us: u64, _: Only) {
         Self::clock(self, us);
+    }
+
+    fn delivered(&self, to: ObjectRef, callback: &mut dyn FnMut() -> ApiCallback, _: Only) {
+        let (Self::On(log), ObjectRef::Id(to)) = (self, to) else {
+            return;
+        };
+        log.write(&Kind::Delivered(Delivered {
+            to,
+            callback: callback(),
+        }));
     }
 }
 

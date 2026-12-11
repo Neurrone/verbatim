@@ -611,6 +611,7 @@ impl Source for Script {
                 return made(clone);
             }
             Call::Windows(_) | Call::Uia(_) | Call::Msaa(_) | Call::Process(_) => {}
+            Call::Registration(_) => panic!("the test scripted no hook"),
         }
         let found = key(&self.canonical(call));
         let Some(queue) = self
@@ -656,6 +657,12 @@ impl Source for Script {
         };
         self.facts[fact].read = true;
         now
+    }
+
+    /// A script sets no hook: its facts are a reader's calls, and the
+    /// hook's registration answers none of them.
+    fn hooked(&mut self, _: ObjectId, _: verbatim_raw::api::WinEventSink) {
+        panic!("the test scripted no hook");
     }
 }
 

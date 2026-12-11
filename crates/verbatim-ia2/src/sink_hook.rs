@@ -1,0 +1,302 @@
+//! `WinEvent` hooks one per call, each delivering to its own sink
+//! (`docs/design/recording.md`, "The replay build's amendment",
+//! "Callbacks"), and the thread whose message loop they arrive on.
+//!
+//! Each hook is set out of context on the calling thread, so its events
+//! arrive through that thread's message loop, never during another call.
+//! The hook procedure has no context of its own, so the calling thread
+//! keeps each hook's sink by the hook's handle ([`SINKS`]). A hook decides
+//! nothing: what it was set for is its sink's, and the filter runs there.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use std::sync::mpsc;
+use std::thread::JoinHandle;
+
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::WindowsAndMessaging::{
+    DispatchMessageW, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
+    TranslateMessage, WINEVENT_OUTOFCONTEXT, WM_QUIT,
+};
+
+use verbatim_process::scheduling::prioritize_role;
+use verbatim_recording::api::{MsaaCallback, WinEventSink};
+use verbatim_win32::window::handle_value;
+
+use crate::event_clock;
+use crate::event_thread::EVENT_THREAD_PRIORITY;
+
+thread_local! {
+    /// This thread's hooks' sinks, by each hook's handle: the one record
+    /// the hook procedure reads, as Windows gives it no context of its own.
+    static SINKS: RefCell<BTreeMap<usize, Rc<WinEventSink>>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// A hook set on this thread; dropping it removes the hook and its sink.
+#[derive(Debug)]
+pub struct Hook {
+    hook: HWINEVENTHOOK,
+    /// The hook and its sink are the setting thread's ([`SINKS`]).
+    _thread_bound: std::marker::PhantomData<*const ()>,
+}
+
+/// Hooks `event` alone out of context, scoped to `process`, 0 for every
+/// process, on the calling thread, delivering each to `sink`: none when
+/// Windows refused it, which says no more.
+#[must_use]
+pub fn set(event: u32, process: u32, sink: WinEventSink) -> Option<Hook> {
+    // SAFETY: a null module and the out-of-context flag are the documented
+    // combination for a hook whose procedure is in this process;
+    // `sink_proc` has the required signature.
+    let hook = unsafe {
+        SetWinEventHook(
+            event,
+            event,
+            None,
+            Some(sink_proc),
+            process,
+            0,
+            WINEVENT_OUTOFCONTEXT,
+        )
+    };
+    if hook.0.is_null() {
+        return None;
+    }
+    // No event arrives before this: an out-of-context hook's events wait
+    // for this thread's message loop.
+    SINKS.with(|sinks| sinks.borrow_mut().insert(hook.0.addr(), Rc::new(sink)));
+    Some(Hook {
+        hook,
+        _thread_bound: std::marker::PhantomData,
+    })
+}
+
+impl Drop for Hook {
+    fn drop(&mut self) {
+        // Taken out first, so the sink is dropped with no borrow held.
+        let sink = SINKS.with(|sinks| sinks.borrow_mut().remove(&self.hook.0.addr()));
+        // SAFETY: the handle came from a successful `SetWinEventHook` on
+        // this thread and is removed once.
+        unsafe {
+            let _ = UnhookWinEvent(self.hook);
+        }
+        drop(sink);
+    }
+}
+
+unsafe extern "system" fn sink_proc(
+    hook: HWINEVENTHOOK,
+    event: u32,
+    hwnd: HWND,
+    id_object: i32,
+    id_child: i32,
+    thread: u32,
+    time: u32,
+) {
+    // Cloned out, so the sink may set or remove hooks.
+    let Some(sink) = SINKS.with(|sinks| sinks.borrow().get(&hook.0.addr()).cloned()) else {
+        return;
+    };
+    // How long ago Windows raised it, which only the log shows: delivery
+    // to an out-of-context hook waits for this thread's message loop.
+    tracing::trace!(
+        event = format_args!("{event:#06x}"),
+        raised_ms_ago = event_clock().wrapping_sub(time),
+        "WinEvent arrived"
+    );
+    sink.deliver(MsaaCallback::WinEvent {
+        event,
+        window: handle_value(hwnd),
+        object: id_object,
+        child: id_child,
+        thread,
+        time,
+    });
+}
+
+/// A thread that runs a message loop for the hooks its start sets, at the
+/// event thread's priority; dropping it ends the loop, and the thread drops
+/// what its start made, removing its hooks there.
+#[derive(Debug)]
+pub struct HookThread {
+    thread_id: u32,
+    join: Option<JoinHandle<()>>,
+}
+
+impl HookThread {
+    /// Starts the thread, named `name`, which runs `start` and keeps what it
+    /// made while its loop runs.
+    ///
+    /// # Errors
+    ///
+    /// `start`'s error, or why the thread could not start.
+    pub fn spawn<S: 'static>(
+        name: &str,
+        start: impl FnOnce() -> Result<S, String> + Send + 'static,
+    ) -> Result<Self, String> {
+        let (started_tx, started) = mpsc::channel();
+        let join = std::thread::Builder::new()
+            .name(name.to_owned())
+            .spawn(move || {
+                prioritize_role("WinEvent", EVENT_THREAD_PRIORITY);
+                // Makes this thread's message queue before its id is
+                // reported, so the `WM_QUIT` that `Drop` posts always has a
+                // queue to land in.
+                let mut message = MSG::default();
+                // SAFETY: `message` is owned here; the call only peeks.
+                let _ = unsafe { PeekMessageW(&raw mut message, None, 0, 0, PM_NOREMOVE) };
+                // SAFETY: always sound.
+                let thread_id = unsafe { GetCurrentThreadId() };
+                let made = match start() {
+                    Ok(made) => made,
+                    Err(error) => {
+                        let _ = started_tx.send(Err(error));
+                        return;
+                    }
+                };
+                let _ = started_tx.send(Ok(thread_id));
+                loop {
+                    // SAFETY: a standard message loop over an owned message.
+                    let result = unsafe { GetMessageW(&raw mut message, None, 0, 0) };
+                    if result.0 <= 0 {
+                        break; // WM_QUIT (0) or an error (-1).
+                    }
+                    // SAFETY: translating an owned message.
+                    let _ = unsafe { TranslateMessage(&raw const message) };
+                    // SAFETY: dispatching an owned message.
+                    unsafe { DispatchMessageW(&raw const message) };
+                }
+                drop(made);
+            })
+            .map_err(|error| format!("the hook thread could not start: {error}"))?;
+        match started.recv() {
+            Ok(Ok(thread_id)) => Ok(Self {
+                thread_id,
+                join: Some(join),
+            }),
+            Ok(Err(error)) => {
+                let _ = join.join();
+                Err(error)
+            }
+            Err(mpsc::RecvError) => {
+                let ended = join.join();
+                Err(format!("the hook thread ended as it started: {ended:?}"))
+            }
+        }
+    }
+}
+
+impl Drop for HookThread {
+    fn drop(&mut self) {
+        // SAFETY: posting to a thread whose queue exists until it ends; a
+        // failure means it has ended already.
+        let _ = unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) };
+        if let Some(join) = self.join.take() {
+            let _ = join.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use windows::Win32::System::Threading::GetCurrentProcessId;
+    use windows::Win32::UI::Accessibility::NotifyWinEvent;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, EVENT_AIA_START, HWND_MESSAGE, WINDOW_EX_STYLE,
+        WINDOW_STYLE,
+    };
+    use windows::core::w;
+
+    use super::*;
+
+    /// An event id no other test raises, in the range set aside for events
+    /// defined outside Windows.
+    const EVENT: u32 = EVENT_AIA_START + 0x05B2;
+
+    /// A message-only window the hook thread raises its events on, which a
+    /// `WinEvent` needs to be delivered; destroyed with the hook.
+    struct Window(HWND);
+
+    impl Drop for Window {
+        fn drop(&mut self) {
+            // SAFETY: made on this thread, destroyed once.
+            unsafe {
+                let _ = DestroyWindow(self.0);
+            }
+        }
+    }
+
+    /// A hook set on the hook thread delivers each event raised to it to
+    /// its sink on that thread, with the event's own arguments; one scoped
+    /// to another process hears nothing.
+    #[test]
+    fn a_hook_delivers_each_event_to_its_own_sink() {
+        let (heard_tx, heard) = mpsc::channel();
+        let (window_tx, window) = mpsc::channel();
+        let thread = HookThread::spawn("sink-hook-test", move || {
+            // SAFETY: a message-only window of a system class, with no
+            // parameter that points anywhere, on this thread.
+            let made = unsafe {
+                CreateWindowExW(
+                    WINDOW_EX_STYLE::default(),
+                    w!("STATIC"),
+                    w!(""),
+                    WINDOW_STYLE::default(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    Some(HWND_MESSAGE),
+                    None,
+                    None,
+                    None,
+                )
+            }
+            .map_err(|error| error.to_string())?;
+            let made = Window(made);
+            // SAFETY: always sound.
+            let process = unsafe { GetCurrentProcessId() };
+            let ours = set(
+                EVENT,
+                process,
+                WinEventSink::new(move |callback| {
+                    let _ = heard_tx.send(callback);
+                }),
+            )
+            .ok_or("the hook was refused")?;
+            // Another process's events only: never this test's.
+            let theirs = set(
+                EVENT,
+                process.wrapping_add(4),
+                WinEventSink::new(|callback| {
+                    panic!("a hook scoped to another process heard {callback:?}");
+                }),
+            )
+            .ok_or("the second hook was refused")?;
+            let _ = window_tx.send(handle_value(made.0));
+            Ok((ours, theirs, made))
+        })
+        .unwrap();
+        let hwnd = window.recv().unwrap();
+        // SAFETY: raising an event only names the window.
+        unsafe { NotifyWinEvent(EVENT, verbatim_win32::window::hwnd(hwnd), -4, 7) };
+        let callback = heard.recv_timeout(Duration::from_secs(10)).unwrap();
+        let MsaaCallback::WinEvent {
+            event,
+            window,
+            object,
+            child,
+            ..
+        } = callback;
+        assert_eq!((event, window, object, child), (EVENT, hwnd, -4, 7));
+        drop(thread);
+        // The thread ended, removing its hooks: its sink is gone.
+        assert!(heard.recv().is_err());
+    }
+}

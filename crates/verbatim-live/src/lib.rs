@@ -45,7 +45,7 @@ use verbatim_recording::api::uia::{
     CachedFailure, ElementsOr, Endpoint, Probe, TextUnit, TreeStep,
 };
 use verbatim_recording::api::{
-    ClockApi, LinkApi, MsaaApi, Objects, ProcessApi, UiaApi, WindowsApi,
+    ClockApi, LinkApi, MsaaApi, Objects, ProcessApi, UiaApi, WinEventApi, WinEventSink, WindowsApi,
 };
 use verbatim_recording::raw::{Raw, RawAnswer};
 use verbatim_recording::utf16::Utf16;
@@ -152,6 +152,14 @@ pub struct Process(QueryHandle);
 /// A UI Automation cache request.
 #[derive(Clone, Debug)]
 pub struct Request(IdRequest);
+
+/// A `WinEvent` hook, removed when it is dropped, on the thread that set
+/// it.
+#[derive(Debug)]
+pub struct Hook {
+    /// Held for its drop, which removes the hook.
+    _hook: verbatim_ia2::sink_hook::Hook,
+}
 
 /// A UI Automation tree walker.
 #[derive(Clone, Debug)]
@@ -863,5 +871,18 @@ impl ClockApi for Live {
 impl LinkApi for Live {
     fn abandoned(&mut self) -> Result<bool, Infallible> {
         Ok(verbatim_win32::calls::abandoned())
+    }
+}
+
+impl WinEventApi for Live {
+    type Hook = Hook;
+
+    fn set_win_event_hook(
+        &mut self,
+        event: u32,
+        process: u32,
+        sink: WinEventSink,
+    ) -> Result<Option<Hook>, Infallible> {
+        Ok(verbatim_ia2::sink_hook::set(event, process, sink).map(|hook| Hook { _hook: hook }))
     }
 }

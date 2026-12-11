@@ -61,6 +61,10 @@ crates/verbatim-ia2/src/equality.rs 1
 crates/verbatim-ia2/src/event_thread.rs 3
 crates/verbatim-ia2/src/hook.rs 1
 crates/verbatim-ia2/src/registry.rs 2
+# reason: each hook's sink by its handle, on the thread that set it, the
+# one record the hook procedure reads, as Windows gives it no context of
+# its own; it copies no fact.
+crates/verbatim-ia2/src/sink_hook.rs 1
 crates/verbatim-input-windows/src/hook.rs 1
 # reason: the last key moved here from the latency ledger, which reads it as
 # speech is queued; the hook thread cannot wait on the ledger, and its one
@@ -145,13 +149,10 @@ crates/verbatim-scenario-replay/src/lib.rs 2
 # reason: a reader's process's recorded answers, which its replayed
 # Windows reads inside the product's composition while the scheduler
 # places its turns: the one process's answers, held once, reached from both.
-crates/verbatim-scenario-replay/src/reader.rs 1
-# reason: the untyped raw reads' handle on their process's recorded
-# answers, which Core's and a reader's composition read while the scheduler
-# places their turns: the one process's answers, held once, reached from
-# both. It was the deleted reader replay's `Shared`, an alias the count did
-# not see, and goes with the untyped lines.
-crates/verbatim-scenario-replay/src/untyped.rs 1
+# And what a replayed hook's sink heard, handed from the sink, which the
+# world keeps and the delivery calls, to the root that the delivery then
+# steps: the hand-off itself, emptied at each delivery.
+crates/verbatim-scenario-replay/src/reader.rs 2
 # reason: the one list of misses and departures, which every process's
 # answers add to as the replay runs; it is read once, at the end. And
 # `Turns`, the replayed APIs' source, the handle on a process's recorded

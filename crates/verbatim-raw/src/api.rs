@@ -63,6 +63,11 @@ pub trait Writes: Debug + Sync {
 
     /// Writes a read of the clock, `us`, as a `clock` line.
     fn clock(&self, us: u64, only: Only);
+
+    /// Writes a `delivered` line: the callback `callback` gives, delivered
+    /// to the registration `to`. Writes nothing, with `callback` not asked,
+    /// when nothing is recorded or the registration has no id.
+    fn delivered(&self, to: ObjectRef, callback: &mut dyn FnMut() -> Callback, only: Only);
 }
 
 /// The proof that a [`Writes`] method is called from this module: its field
@@ -571,6 +576,10 @@ pub trait Source {
     /// The time a read of the clock now answers: the recording's `clock`
     /// line at this place, or the turn's own time.
     fn now(&mut self) -> u64;
+
+    /// Keeps `sink`, the sink of the hook the recording names `hook`, so
+    /// that the replay delivers the hook's recorded callbacks into it.
+    fn hooked(&mut self, hook: ObjectId, sink: callback::WinEventSink);
 }
 
 /// An API answered from a recording.
@@ -820,9 +829,9 @@ impl<A> Recorded<A> {
 
     /// `inner`, an object a callback delivered, under `id`, the id its
     /// `callback` line gave it.
-    // TODO(replay): callbacks through typed sinks (the amendment's
-    // "Callbacks") write their own lines and give their objects their ids;
-    // this goes with the hand-written `callback` lines.
+    // TODO(replay): UI Automation's callbacks through typed sinks, with its
+    // registrations behind `UiaApi` (the amendment's "Callbacks" and "The
+    // registration plan and its routing"); this goes with them.
     pub const fn delivered<T>(&self, inner: T, id: ObjectRef) -> Held<T> {
         Held {
             inner,
@@ -831,22 +840,18 @@ impl<A> Recorded<A> {
         }
     }
 
-    /// The API it wraps, for a call no API declares yet: a callback's
-    /// sender made the API's element.
-    // TODO(replay): callbacks through typed sinks (the amendment's
-    // "Callbacks") deliver their objects through the API; this door goes
-    // with the hand-written `callback` lines.
+    /// The API it wraps, for a callback's sender made the API's element.
+    // TODO(replay): goes with `delivered`.
     pub const fn live(&mut self) -> &mut A {
         &mut self.api
     }
 }
 
 impl<T> Held<T> {
-    /// The live object inside it, for a call no API declares yet: a
-    /// follow's registration on an element.
-    // TODO(replay): the registration calls through `UiaApi` (the
-    // amendment's "The registration plan and its routing") take the element
-    // as the API's object; this door goes with them.
+    /// The live object inside it, for a follow's registration on an
+    /// element.
+    // TODO(replay): the registration calls through `UiaApi` take the
+    // element as the API's object; this door goes with them.
     pub const fn inner(&self) -> &T {
         &self.inner
     }
@@ -896,11 +901,13 @@ api! {
     }
 }
 
+pub mod callback;
 pub mod msaa;
 pub mod others;
 pub mod program;
 pub mod uia;
 
+pub use callback::{Callback, MsaaCallback, Registration, WinEventApi, WinEventSink};
 pub use msaa::{MsaaApi, MsaaCall};
 pub use others::{ClockApi, LinkApi, LinkCall, ProcessApi, ProcessCall};
 pub use uia::{UiaApi, UiaCall};
@@ -919,6 +926,8 @@ pub enum Call {
     Process(ProcessCall),
     /// A call of [`LinkApi`].
     Link(LinkCall),
+    /// A registration, which takes a sink for its callbacks.
+    Registration(Registration),
     /// A call of the test API.
     #[cfg(test)]
     Test(tests::TestCall),
@@ -934,6 +943,7 @@ impl Call {
             Self::Msaa(call) => call.objects(),
             Self::Process(call) => call.objects(),
             Self::Link(call) => call.objects(),
+            Self::Registration(_) => Vec::new(),
             #[cfg(test)]
             Self::Test(call) => call.objects(),
         }
@@ -957,6 +967,7 @@ impl Call {
             Self::Msaa(call) => call.objects_mut(change),
             Self::Process(call) => call.objects_mut(change),
             Self::Link(call) => call.objects_mut(change),
+            Self::Registration(_) => {}
             #[cfg(test)]
             Self::Test(call) => call.objects_mut(change),
         }
@@ -974,6 +985,7 @@ impl Call {
             Self::Msaa(call) => call.answered(answer),
             Self::Process(call) => call.answered(answer),
             Self::Link(call) => call.answered(answer),
+            Self::Registration(registration) => registration.answered(answer),
             #[cfg(test)]
             Self::Test(call) => call.answered(answer),
         }
