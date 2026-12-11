@@ -18,7 +18,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Duration;
 
 use verbatim_model::{
-    CaretKey, FocusTextKind, GestureId, HookForeground, KeyPart, TraceId, VerbatimKeys, WindowHandle,
+    CaretKey, FocusTextKind, GestureId, HookForeground, KeyPart, TraceId, VerbatimKeys,
+    WindowHandle,
 };
 
 use crate::keys;

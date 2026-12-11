@@ -2,8 +2,8 @@
 //! programs a window names.
 
 use verbatim_model::peer::{
-    AppFailure, AppName, NodeWindow, Payload, ProcessKey, ProcessRun, Program, ProgramOf,
-    ServedBy, ThreadId,
+    AppFailure, AppName, NodeWindow, Payload, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy,
+    ThreadId,
 };
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{Pid, WindowHandle};

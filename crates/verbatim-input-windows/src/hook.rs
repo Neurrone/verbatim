@@ -219,9 +219,8 @@ fn permit(
         return (HoldPermit::None, None);
     };
     let window = front();
-    let permit = HoldPermit::for_window(view, typed::window_handle(window), vk, || {
-        composes(window)
-    });
+    let permit =
+        HoldPermit::for_window(view, typed::window_handle(window), vk, || composes(window));
     (permit, Some(window))
 }
 

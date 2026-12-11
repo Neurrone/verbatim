@@ -10,11 +10,13 @@ use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
+use verbatim_config::Settings;
 use verbatim_core_rewrite::commands;
 use verbatim_core_rewrite::{
     ChildKind, ControlInput, Decision, Effect, HarnessNumber, Input, LaunchTicket, Leaving,
     Reducer, Reply, SpeechProgress, ToChild,
 };
+use verbatim_core_shell_logic::start;
 use verbatim_core_shell_logic::{Composing, RunOpened, Windows as _};
 use verbatim_model::peer::end::ChildEnd;
 use verbatim_model::peer::{PeerGeneration, ProcessRun, Time};
@@ -22,8 +24,6 @@ use verbatim_model::{Message, Pid, ReaderSettings};
 use verbatim_raw::raw::Raw;
 use verbatim_reader_rules_rewrite::replay::{Answers as _, ReplayRaw};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_config::Settings;
-use verbatim_core_shell_logic::start;
 use verbatim_recording::line::{Got, Kind, Take};
 
 use crate::keys::Keys;
@@ -696,12 +696,19 @@ pub fn settings(process: &Process) -> Result<Settings, String> {
         .lines
         .iter()
         .enumerate()
-        .find_map(|(place, line)| match &line.kind {
-            Kind::Call(call) if call.kind == "settings file" => Some((place, &call.args)),
-            _ => None,
+        .find_map(|(place, line)| {
+            if let Kind::Call(call) = &line.kind
+                && call.kind == "settings file"
+            {
+                Some((place, &call.args))
+            } else {
+                None
+            }
         })
         .ok_or("Core's log holds no settings file read")?;
-    let answer = process.answer_of(place).and_then(|at| process.lines.get(at));
+    let answer = process
+        .answer_of(place)
+        .and_then(|at| process.lines.get(at));
     let Some(Kind::Answer(answer)) = answer.map(|line| &line.kind) else {
         return Err("Core's settings file read has no answer".to_owned());
     };

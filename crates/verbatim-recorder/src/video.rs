@@ -76,7 +76,7 @@ impl Capture {
         }
         self.ended
             .recv()
-            .map_err(|_| "the frame thread ended with no end".to_owned())
+            .map_err(|error| format!("the frame thread ended with no end: {error}"))
     }
 }
 

@@ -130,7 +130,11 @@ const MENU: &str = include_str!(
 
 /// `text` as its bytes are written in a raw answer.
 fn hex(text: &str) -> String {
-    text.bytes().map(|byte| format!("{byte:02x}")).collect()
+    use std::fmt::Write as _;
+    text.bytes().fold(String::new(), |mut hex, byte| {
+        let _ = write!(hex, "{byte:02x}");
+        hex
+    })
 }
 
 /// The replayed hook starts from the settings Core read, as Core's own
@@ -139,7 +143,10 @@ fn hex(text: &str) -> String {
 fn the_hook_decides_by_the_recorded_settings() {
     let on = hex("caps_lock = true\ninsert = true\nnumpad_insert = true\n");
     let off = hex("caps_lock = false\ninsert = false\nnumpad_insert = false\n");
-    assert!(MENU.contains(&on), "the recording's settings set the Verbatim keys");
+    assert!(
+        MENU.contains(&on),
+        "the recording's settings set the Verbatim keys"
+    );
     let text = MENU.replacen(&on, &off, 1);
     let replayed = replay(text.as_bytes()).expect("it loads");
     assert!(

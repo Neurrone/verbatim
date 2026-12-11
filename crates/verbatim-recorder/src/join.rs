@@ -162,12 +162,7 @@ pub fn join(folder: &Path) -> Join {
 }
 
 /// Runs ffmpeg's join into `part`, however long it takes.
-fn run_join(
-    folder: &Path,
-    video_start: u64,
-    sounds: &[Sound],
-    part: &Path,
-) -> Result<(), String> {
+fn run_join(folder: &Path, video_start: u64, sounds: &[Sound], part: &Path) -> Result<(), String> {
     let args = join_arguments(&folder.join("video-capture.mp4"), video_start, sounds, part);
     let mut ffmpeg = Ffmpeg::start(args, &folder.join("video-join.log"), Stdio::null())?;
     let status = ffmpeg.wait()?;

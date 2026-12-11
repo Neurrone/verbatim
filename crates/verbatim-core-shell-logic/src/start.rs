@@ -38,7 +38,18 @@ pub fn read_of(raw: &Raw) -> Result<io::Result<Vec<u8>>, String> {
             .map(|code| Err(io::Error::from_raw_os_error(code)))
             .map_err(|error| format!("error code {code}: {error}")),
         Raw::Str(text) => Ok(Err(io::Error::other(text.lossy()))),
-        other => Err(format!("not a settings read: {other:?}")),
+        Raw::Uint(_)
+        | Raw::Float(_)
+        | Raw::Bool(_)
+        | Raw::Object(_)
+        | Raw::Hresult(_)
+        | Raw::Variant(_)
+        | Raw::Operand(_)
+        | Raw::Null
+        | Raw::NotSupported
+        | Raw::Mixed
+        | Raw::Unrecognized
+        | Raw::List(_) => Err(format!("not a settings read: {raw:?}")),
     }
 }
 

@@ -11,8 +11,8 @@ use std::os::windows::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 
 use verbatim_config::{ConfigError, ConfigStore, Settings};
-use verbatim_process::held::{BadPids, IGNORE_PIDS_ENV, IgnoredProcesses};
 use verbatim_core_shell_logic::start;
+use verbatim_process::held::{BadPids, IGNORE_PIDS_ENV, IgnoredProcesses};
 use verbatim_recording::raw::Raw;
 use verbatim_recording::recorder;
 use verbatim_recording::utf16::Utf16;

@@ -14,11 +14,11 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::scenario_file::{says, spoken};
+use crate::timeline::Timeline;
 use serde::Deserialize;
 use verbatim_scenario::scenario::{Action, Evidence, Keys, Step};
 use verbatim_scenario::speech::Line;
-use crate::scenario_file::{says, spoken};
-use crate::timeline::Timeline;
 
 const PLUGIN: &str = include_str!("../nvda/verbatimCapture.py");
 const SETTINGS: &str = include_str!("../nvda/nvda.ini");
@@ -226,11 +226,10 @@ impl Log {
         for entry in &self.0[range] {
             match &entry.did {
                 Did::Key(vk, _, flags, _, _, None) => kept.push((*vk, *flags)),
-                Did::Key(_, _, _, _, _, Some(_)) => {}
                 Did::Resent(vk, flags) => {
-                    let same = kept
-                        .iter()
-                        .position(|(key, key_flags)| key == vk && (key_flags ^ flags) & RELEASED == 0);
+                    let same = kept.iter().position(|(key, key_flags)| {
+                        key == vk && (key_flags ^ flags) & RELEASED == 0
+                    });
                     let was_kept = same.map(|at| kept.remove(at)).is_some();
                     // NVDA releases each key it presses, and a held key was
                     // kept many times but released once.
@@ -247,7 +246,8 @@ impl Log {
                         )));
                     }
                 }
-                Did::Ready(_)
+                Did::Key(_, _, _, _, _, Some(_))
+                | Did::Ready(_)
                 | Did::Say(..)
                 | Did::Said(_)
                 | Did::Cancel

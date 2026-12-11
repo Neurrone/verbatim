@@ -172,7 +172,7 @@ impl Run {
 /// when `to` came first.
 fn millis(from: i64, to: i64) -> u64 {
     let ticks = to.saturating_sub(from).max(0).unsigned_abs();
-    ticks.saturating_mul(1_000) / verbatim_process::clock::frequency().get()
+    ticks.saturating_mul(1_000) / verbatim_process::clock::frequency()
 }
 
 /// Runs `found`'s scenario with NVDA, as `run` of [`RUNS`].
@@ -518,9 +518,8 @@ mod tests {
         let folder = TempFolder::new("e2e-nvda-run-dropped");
         let scenario = File::parse("x", ONE_STEP).expect("parses");
         // The step's first answer has its speech pending, its second not.
-        let (run, mut plugin) = run(|_, number| {
-            format!(r#"[4,"answer",[{number},{}]]"#, number == 4)
-        });
+        let (run, mut plugin) =
+            run(|_, number| format!(r#"[4,"answer",[{number},{}]]"#, number == 4));
         let recorded = run.record(&scenario, &folder, |_| {
             Ok(move |_: &Step, _: &mut Nvda| {
                 plugin.send(KEY);

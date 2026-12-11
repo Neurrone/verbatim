@@ -5,10 +5,10 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_input::extra::{passed_on_sequence, source_of};
-use verbatim_input::state::Act;
 use verbatim_config::Settings;
 use verbatim_core_shell_logic::start::KeysStart;
+use verbatim_input::extra::{passed_on_sequence, source_of};
+use verbatim_input::state::Act;
 use verbatim_input::{DecisionMachine, HoldPermit, HookedKey, KeyEvent, KeyInput, Verdict};
 use verbatim_model::{GestureParseError, HookForeground, KeySeq, WindowHandle};
 use verbatim_recording::line::KeyRecord;

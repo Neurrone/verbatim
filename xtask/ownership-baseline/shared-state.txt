@@ -46,9 +46,6 @@ crates/verbatim-core-shell/src/core_exit.rs 1
 crates/verbatim-core-shell/src/latency.rs 1
 crates/verbatim-core/src/batch.rs 2
 crates/verbatim-core/src/event_queue/driver.rs 3
-# reason: Windows calls a WinEvent callback with nothing of its caller's, so
-# the thread's own sink is the only hand-off.
-crates/verbatim-event-record/src/hooks.rs 1
 # reason: the console-close handler runs on a thread Windows starts, with
 # nothing of the guardian's, and must clear the screen reader flag only if
 # the guardian raised it.
@@ -133,6 +130,11 @@ crates/verbatim-reader-windows/src/events.rs 1
 # test share the buffer, and the leaked recorder is the 'static the writers take.
 crates/verbatim-recording/src/memory.rs 2
 crates/verbatim-recording/src/recorder.rs 4
+# reason: the replay's one list of misses and departures, which every
+# process's answers add to, and each process's recorded answers, which its
+# replayed platform reads inside the product's composition while the
+# scheduler places its turns: each held once, reached from both.
+crates/verbatim-scenario-replay/src/lib.rs 2
 # reason: an Open dropped inside Core's step calls its drop hook, a plain
 # function with no reference to the replay; the thread's count is the
 # hand-off the step reads. And Core's process's recorded answers, which
@@ -180,6 +182,3 @@ crates/verbatim-win32/src/held_locks.rs 2
 crates/verbatim-win32/src/integrity.rs 1
 crates/verbatim-win32/src/window.rs 3
 crates/verbatim-win32/src/window_facts.rs 2
-# reason: the threads of the one NVDA process a replay runs call the server
-# through the C interface, so the lock is the hand-off between them.
-crates/verbatim-world/src/c.rs 1
