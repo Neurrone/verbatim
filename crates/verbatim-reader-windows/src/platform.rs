@@ -1023,7 +1023,7 @@ impl<M: Programs> Platform for WinPlatform<M> {
                     },
                 )
             },
-            |object| object.id.raw(),
+            Object::made,
         );
         made.map_err(|error| failure(MSAA, &error))
     }
@@ -1167,7 +1167,7 @@ impl<M: Programs> Platform for WinPlatform<M> {
                     .parent()
                     .map(|parent| parent.map(Object::reached))
             },
-            |parent| parent.as_ref().map_or(Raw::Null, |parent| parent.id.raw()),
+            |parent| parent.as_ref().map_or(Raw::Null, Object::made),
         );
         parent.map_err(|error| failure(MSAA, &error))
     }
@@ -1188,7 +1188,7 @@ impl<M: Programs> Platform for WinPlatform<M> {
                 Raw::List(
                     children
                         .iter()
-                        .map(|child| child.as_ref().map_or(Raw::Null, |child| child.id.raw()))
+                        .map(|child| child.as_ref().map_or(Raw::Null, Object::made))
                         .collect(),
                 )
             },
@@ -1224,7 +1224,7 @@ impl<M: Programs> Platform for WinPlatform<M> {
                         | Reached::Other) => Self::reached(object, reached),
                     })
             },
-            |focus| focus.as_ref().map_or(Raw::Null, |focus| focus.id.raw()),
+            |focus| focus.as_ref().map_or(Raw::Null, Object::made),
         );
         focus.map_err(|error| failure(MSAA, &error))
     }
@@ -1260,7 +1260,7 @@ impl<M: Programs> Platform for WinPlatform<M> {
             |stepped| match stepped {
                 Stepped::Nothing => Raw::Null,
                 Stepped::Child(child) => Raw::Int(i64::from(*child)),
-                Stepped::Object(reached) => reached.id.raw(),
+                Stepped::Object(reached) => reached.made(),
             },
         );
         stepped.map_err(|error| failure(MSAA, &error))
@@ -1285,7 +1285,7 @@ impl<M: Programs> Platform for WinPlatform<M> {
                     Acquired::Reached(_) => Object::reached(accessible),
                 }
             },
-            |made| made.id.raw(),
+            Object::made,
         )
     }
 }
@@ -1371,16 +1371,16 @@ fn ranges_of(
 /// 798 to 801).
 fn identity(object: &Object) -> Option<Vec<u8>> {
     match &object.acquired {
-        Acquired::ByEvent(_) => read_identity(&object.accessible),
+        Acquired::ByEvent(_) => read_identity(&object.accessible, &object.id),
         Acquired::Reached(identity) => identity.clone(),
     }
 }
 
 /// The identity string `accessible` gives, read now.
-fn read_identity(accessible: &Accessible) -> Option<Vec<u8>> {
+fn read_identity(accessible: &Accessible, id: &Rid) -> Option<Vec<u8>> {
     let read = verbatim_recording::recorder::get().call(
         "msaa identity string",
-        Vec::new,
+        || vec![id.raw()],
         || accessible.identity_string(),
         |read| match read {
             Ok(Some(identity)) => Raw::Bytes(verbatim_recording::raw::Bytes(identity.clone())),
@@ -1400,12 +1400,23 @@ fn read_identity(accessible: &Accessible) -> Option<Vec<u8>> {
 impl Object {
     /// `accessible`, reached from another object, its identity read once.
     fn reached(accessible: Accessible) -> Self {
-        let identity = read_identity(&accessible);
+        let id = Rid::mint();
+        let identity = read_identity(&accessible, &id);
         Self {
             accessible,
             acquired: Acquired::Reached(identity),
-            id: Rid::mint(),
+            id,
         }
+    }
+
+    /// The object as an answer that gave it writes it: its recording id and
+    /// the child id it holds, which the replay's object holds too
+    /// (`docs/design/recording.md`, section 3.1).
+    fn made(&self) -> Raw {
+        Raw::List(vec![
+            self.id.raw(),
+            Raw::Int(i64::from(self.accessible.child())),
+        ])
     }
 }
 
