@@ -541,6 +541,11 @@ pub trait Platform: Windows + Sized {
     /// Whether Windows calls a window's application hung (`IsHungAppWindow`),
     /// so that only plain calls may read it.
     fn hung(&mut self, window: WindowHandle) -> bool;
+    /// Whether this process can open the input desktop now
+    /// (`OpenInputDesktop`), NVDA's test after a desktop switch
+    /// (`processDesktopSwitchWinEvent`): it can on the user's desktop and
+    /// cannot on the secure desktop.
+    fn input_desktop_opens(&mut self) -> bool;
     /// A message's answer, for one that names no memory.
     fn message(&mut self, window: WindowHandle, message: u32, w: u64, l: i64) -> Call<i64>;
 

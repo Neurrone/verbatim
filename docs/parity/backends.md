@@ -72,18 +72,17 @@ Verbatim matches NVDA: the focus's events are judged by the window stored when i
 
 ### What ends an MSAA event run
 
-NVDA's pump ends a run of focus and foreground events at any other event it receives, including a menu end and a switch end, and drops MSAA change events from a window read through UIA only after its acceptance test (`IAccessibleHandler/__init__.py` 577, after 1056). It hooks events the outposts never subscribe to (`internalWinEventHandler.py` 34 to 63).
+NVDA's pump ends a run of focus and foreground events at any other event it accepts, including a menu end, a switch end and the generic changes (state, name, description, value, the selection events, alert, show, hide and the caret's), and drops MSAA change events from a window read through UIA only after its acceptance test (`IAccessibleHandler/__init__.py` 577, 1061 to 1092). It hooks events the listener never hooks (`internalWinEventHandler.py` 34 to 63).
 
-Verbatim: entries NVDA's pump never receives neither join a run nor end it (UIA events and focus reads, Core's queries, the outpost's settle request, an object destroyed, the console host's events, a text control's selection change). Further:
+Verbatim: Core's drain ports the run, and any accepted event that is neither an MSAA focus nor a foreground ends it (`crates/verbatim-core-rewrite/src/machinery/drain.rs`). Entries NVDA's pump never receives, such as UIA events, focus reads and Core's queries, neither join a run nor end it. Further:
 
-- Events from a window the system reports hung are dropped before any read.
-- An MSAA event the outpost's acceptance test will drop ends a run, where NVDA's pump filters it out before its run.
-- A menu end and a switch end do not end a run in an outpost, since the focus listener takes them.
-- MSAA change events from a window known to be read through UIA, and the events the outpost never subscribes to (the IA2 caret, document-load, attribute and page events, live region changes, scrolling start, desktop switch, caret show and hide, and the shows NVDA accepts besides tooltips), end no run.
+- The listener tells Core only of the kinds Core's filters name: the MSAA focus, the foreground, menu start and end, popup start and end, switch end, desktop switch and the UIA focus (`tell_filters`, `crates/verbatim-core-rewrite/src/machinery/reducer.rs`). It drops the generic changes and an object's destroy after their reads, so none of them ends a run.
+- The listener drops an event from a window Windows calls hung, but for a destroy, an end of a menu, a popup or the task switcher, a system caret and a desktop switch (`hang_tested`, `crates/verbatim-listener-logic-rewrite/src/lib.rs`).
+- The listener does not hook the IA2 caret, document-load, attribute and page events, live region changes or scrolling start (`LISTENER_KINDS`, `crates/verbatim-reader-rules-rewrite/src/win_event.rs`).
 
-What users hear: for an application with an MSAA tree beside a UIA item view, focus A in the tree, a name change in the item view, then focus B in the tree, NVDA says "A, B", the name change ending its run, and Verbatim says "B". None of these sequences is captured from NVDA.
+What users hear: focus A, then a state change in the same foreground application, then focus B, within one pump. NVDA says "A, B", because the state change ends its run. Verbatim says "B", and A is skipped. No such sequence is captured from NVDA.
 
-**Approved** (Dickson, 2026-10-20).
+**Pending** (Claude, 2026-12-11): the generic changes are left out of Core's filters until the features that handle them are ported; until then they end no run.
 
 ### MSAA menu events in one flush
 

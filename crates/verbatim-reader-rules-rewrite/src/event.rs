@@ -402,7 +402,12 @@ pub fn win_heard<P: Platform>(
     let front = Front::read(platform);
     let object = Object::Msaa(Box::new(Msaa { ids, window, front }));
     let cached = PropertyReads::default();
-    let about = stamped(platform, kind, (None, Some(handle)), cached, None)?;
+    // The old listener's read and NVDA's (`processDesktopSwitchWinEvent`),
+    // made as the event arrives.
+    let payload = (kind == EventKind::DesktopSwitch).then(|| Payload::DesktopSwitch {
+        input_desktop_open: platform.input_desktop_opens(),
+    });
+    let about = stamped(platform, kind, (None, Some(handle)), cached, payload)?;
     Some(Heard { about, object })
 }
 

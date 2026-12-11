@@ -961,6 +961,15 @@ impl<M: Programs> Platform for WinPlatform<M> {
         answers::windows::hang_state(&mut SystemRaw, window).is_hung()
     }
 
+    fn input_desktop_opens(&mut self) -> bool {
+        verbatim_recording::recorder::get().call(
+            "open input desktop",
+            Vec::new,
+            verbatim_win32::window::input_desktop_opens,
+            |opens| Raw::Bool(*opens),
+        )
+    }
+
     fn message(&mut self, window: WindowHandle, message: u32, w: u64, l: i64) -> Call<i64> {
         let Some(sent) = IntegerMessage::of(message) else {
             tracing::error!(target: DEFECT_TARGET, message,

@@ -745,6 +745,19 @@ impl Platform for ReplayPlatform {
         compose::hang_state(&mut self.raw_windows(), window).is_hung()
     }
 
+    /// A miss is the failed open a missing answer stands for elsewhere in
+    /// the replay (`docs/design/recording.md`, section 4.2), listed as one.
+    fn input_desktop_opens(&mut self) -> bool {
+        match self.ask("open input desktop", Vec::new()) {
+            Answered::Value(Raw::Bool(opens)) => opens,
+            Answered::Value(raw) => {
+                self.answers.borrow_mut().unparsed("open input desktop", &raw);
+                false
+            }
+            Answered::Failed(_) | Answered::Missed => false,
+        }
+    }
+
     fn message(&mut self, window: WindowHandle, message: u32, w: u64, l: i64) -> Call<i64> {
         let (Ok(w), Ok(l)) = (usize::try_from(w), isize::try_from(l)) else {
             return Err(CallError::Defect);

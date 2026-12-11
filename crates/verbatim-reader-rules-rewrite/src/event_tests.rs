@@ -1,15 +1,18 @@
-//! What a callback stamps on an event: a changed property's value and the
-//! programs a window names.
+//! What a callback stamps on an event: a changed property's value, the
+//! programs a window names and a desktop switch's input desktop.
 
 use verbatim_model::peer::{
     AppFailure, AppName, NodeWindow, Payload, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy,
     ThreadId,
 };
+use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::window::ServingProcess;
+use verbatim_model::peer::{MsaaIds, Time};
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{Pid, WindowHandle};
 
-use super::{Programs, named_programs, property_changed};
-use crate::platform::Value;
+use super::{Programs, named_programs, property_changed, win_heard};
+use crate::platform::{Style, Value, WindowFacts};
 use crate::scripted::{Named, Scripted};
 
 fn notepad_program() -> Program {
@@ -101,4 +104,67 @@ fn a_window_names_the_process_serving_it_and_its_owner() {
         &window(ServedBy::Unreadable, ProgramOf::Unreadable),
     );
     assert!(programs.is_empty());
+}
+
+/// A desktop switch carries whether the input desktop opens, read as it
+/// arrives, as NVDA's `processDesktopSwitchWinEvent` reads it: Core drops
+/// one without it as malformed. It names no window, so it names the
+/// desktop's (`IAccessibleHandler/internalWinEventHandler.py` 113 to 129).
+#[test]
+fn a_desktop_switch_carries_whether_the_input_desktop_opens() {
+    const DESKTOP: WindowHandle = WindowHandle(65552);
+    let thread = ThreadId::new(700).expect("a thread");
+    let desktop = || WindowFacts {
+        class: "#32769".to_owned(),
+        process: ServingProcess::Process(Pid(640)),
+        program: Pid(640),
+        thread,
+        visible: true,
+        topmost: false,
+        style: Style(0),
+    };
+    let csrss = Program {
+        key: ProcessKey::Run(ProcessRun {
+            pid: Pid(640),
+            created: 1,
+        }),
+        name: AppName::of("csrss"),
+    };
+    for opens in [true, false] {
+        let mut script = Scripted::new();
+        script
+            .then("desktop()", Some(DESKTOP))
+            .then("window(65552)", Some(desktop()))
+            .then("ancestor(65552, Root)", None::<WindowHandle>)
+            .then("desktop()", Some(DESKTOP))
+            .then("ancestor(65552, RootOwner)", None::<WindowHandle>)
+            .then("desktop()", Some(DESKTOP))
+            .then("ancestor(65552, Parent)", None::<WindowHandle>)
+            .then("foreground()", None::<WindowHandle>)
+            .then("foreground_thread()", None::<crate::platform::ThreadWindows>)
+            .then("window(65552)", Some(desktop()))
+            .then("desktop()", Some(DESKTOP))
+            .then("window(65552)", Some(desktop()))
+            .then("window(65552)", Some(desktop()))
+            .then("window(65552)", Some(desktop()))
+            .then("foreground()", None::<WindowHandle>)
+            .then("foreground_thread()", None::<crate::platform::ThreadWindows>)
+            .then("input_desktop_opens()", opens)
+            .then("window(65552)", Some(desktop()))
+            .then("program(640)", Some(csrss.clone()))
+            .then("hung(65552)", false)
+            .then("now()", Time(5));
+        let ids = MsaaIds {
+            window: WindowHandle(0),
+            object: 0,
+            child: 0,
+        };
+        let heard = win_heard(&mut script, EventKind::DesktopSwitch, ids).expect("heard");
+        assert_eq!(
+            heard.about.payload,
+            Payload::DesktopSwitch {
+                input_desktop_open: opens
+            }
+        );
+    }
 }

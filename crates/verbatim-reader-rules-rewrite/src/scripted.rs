@@ -212,6 +212,9 @@ impl Platform for Scripted {
     fn hung(&mut self, window: WindowHandle) -> bool {
         self.answer(&format!("hung({})", window.0))
     }
+    fn input_desktop_opens(&mut self) -> bool {
+        self.answer("input_desktop_opens()")
+    }
     fn message(&mut self, window: WindowHandle, message: u32, w: u64, l: i64) -> Call<i64> {
         self.answer(&format!("message({}, {message}, {w}, {l})", window.0))
     }
