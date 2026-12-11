@@ -224,3 +224,38 @@ fn a_hooks_win_event_is_heard_when_the_filter_keeps_it() {
     );
     assert!(dropped.is_none());
 }
+
+/// A change of a property among the states is told with the states read
+/// from the sender's cache, as Core's states are made of several
+/// properties: a disabled element's are told disabled, whatever value the
+/// change itself carried.
+#[test]
+fn a_states_change_is_told_with_the_states_read_from_the_cache() {
+    let mut script = scripted();
+    for id in crate::values::cache_for(&[PropertyId::States]) {
+        // `UIA_IsEnabledPropertyId`.
+        let value = if id.0 == 30010 {
+            Value::Bool(false)
+        } else {
+            Value::Absent
+        };
+        script.world().caches("e", id, &value);
+    }
+    let changed = property_changed(
+        &mut script,
+        (&el("e"), crate::values::Nearest::Unread),
+        (PropertyId::States, Ok(Value::Bool(true))),
+    );
+    let Ok(Payload::PropertyChanged {
+        property: PropertyId::States,
+        value: Ok(Some(PropertyValue::States(states))),
+    }) = changed
+    else {
+        panic!("{changed:?}");
+    };
+    assert!(
+        states.contains(verbatim_model::State::Disabled),
+        "{states:?}"
+    );
+    assert!(script.world().done(), "{script:?}");
+}
