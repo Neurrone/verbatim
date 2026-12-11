@@ -541,3 +541,7 @@ impl<A: Apis + UiaEventApi> Registrar<A> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "registration/routing_tests.rs"]
+mod routing_tests;
