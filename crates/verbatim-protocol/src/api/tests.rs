@@ -961,3 +961,69 @@ fn a_focus_handler_is_recorded_and_replayed_by_its_id() {
         [focus_id]
     );
 }
+
+/// The object `n` of the first thread.
+fn object(n: u32) -> ObjectId {
+    ObjectId {
+        thread: ThreadNo(NonZeroU32::MIN),
+        n: NonZeroU32::new(n).unwrap(),
+    }
+}
+
+/// The ids an answer of `S` names, in order, then renumbered by ten.
+fn ids_of<S: super::Shape>(at: &mut S::At<super::Ids>) -> Vec<ObjectId> {
+    let mut named = Vec::new();
+    S::ids(at, &mut named);
+    S::ids_mut(at, &mut |id| *id = object(id.n.get() + 10));
+    let mut blobs = Vec::new();
+    S::blobs(at, &mut blobs);
+    assert_eq!(blobs, [], "an answer of objects names no blob");
+    named
+}
+
+/// An answer names the objects it holds, in order, and renumbers each of
+/// them, whatever its shape: an optional element, a pair, the elements a
+/// property names (a value names none), and the object an MSAA move
+/// reached (a child or nothing names none). Each is replayed as it is.
+#[test]
+fn an_answer_names_and_renumbers_its_objects_by_its_shape() {
+    use super::msaa::Reached;
+    use super::uia::ElementsOr;
+    use super::{El, Named, Ob, Reach, Shape};
+    let mut some = Some(object(1));
+    assert_eq!(ids_of::<Option<El>>(&mut some), [object(1)]);
+    assert_eq!(some, Some(object(11)));
+    assert_eq!(ids_of::<Option<El>>(&mut None), []);
+    let mut pair = (object(2), Some(object(3)));
+    assert_eq!(
+        ids_of::<(El, Option<Ob>)>(&mut pair),
+        [object(2), object(3)]
+    );
+    assert_eq!(pair, (object(12), Some(object(13))));
+    let mut named = ElementsOr::Elements(vec![object(4), object(5)]);
+    assert_eq!(ids_of::<Named>(&mut named), [object(4), object(5)]);
+    assert_eq!(named, ElementsOr::Elements(vec![object(14), object(15)]));
+    let mut value = ElementsOr::Value(crate::raw::Raw::Bool(true));
+    assert_eq!(ids_of::<Named>(&mut value), []);
+    let mut reached = Reached::Object(object(6));
+    assert_eq!(ids_of::<Reach>(&mut reached), [object(6)]);
+    assert_eq!(reached, Reached::Object(object(16)));
+    for mut none in [Reached::Child(3), Reached::Nothing, Reached::Other] {
+        let before = none.clone();
+        assert_eq!(ids_of::<Reach>(&mut none), []);
+        assert_eq!(none, before);
+    }
+    let mut no_blob = |_| None;
+    assert_eq!(
+        <(El, Option<Ob>)>::resolved::<()>(pair, &mut no_blob),
+        Some((object(12), Some(object(13))))
+    );
+    assert_eq!(
+        <Reach>::resolved::<()>(reached, &mut no_blob),
+        Some(Reached::Object(object(16)))
+    );
+    assert_eq!(
+        <Named>::resolved::<()>(named.clone(), &mut no_blob),
+        Some(named)
+    );
+}
