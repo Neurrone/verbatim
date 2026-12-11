@@ -80,49 +80,49 @@ impl IntegerMessage {
 
 api! {
     /// MSAA's calls.
-    pub trait MsaaApi, calls MsaaCall, in Msaa {
+    pub trait MsaaApi, calls MsaaCall, kinds MsaaKind, in Msaa, gated {
         /// `AccessibleObjectFromEvent`: the object and the child id it
         /// gives.
-        ObjectFromEvent => fn object_from_event(window: P<isize>, object: P<i32>, child: P<i32>) -> Result<(Ob, P<i32>), P<i32>>;
+        ObjectFromEvent => fn object_from_event(window: P<isize>, object: P<i32>, child: P<i32>) -> Result<(Ob, P<i32>), P<i32>>, counts Msaa;
         /// The same `IAccessible` at another child id: no call into the
         /// application, but a new object.
-        WithChild => fn with_child(object: Ob, child: P<i32>) -> Ob;
+        WithChild => fn with_child(object: Ob, child: P<i32>) -> Ob, counts nothing;
         /// `WindowFromAccessibleObject`, 0 for none.
-        WindowOf => fn window_of(object: Ob) -> Result<P<isize>, P<i32>>;
+        WindowOf => fn window_of(object: Ob) -> Result<P<isize>, P<i32>>, counts Msaa;
         /// `IAccIdentity::GetIdentityString`, none for an object with none.
-        IdentityString => fn identity_string(object: Ob) -> Result<P<Option<Vec<u8>>>, P<i32>>;
+        IdentityString => fn identity_string(object: Ob) -> Result<P<Option<Vec<u8>>>, P<i32>>, counts Msaa;
         /// `IAccPropServices::DecomposeHwndIdentityString`: the window,
         /// object and child ids, none for an identity that names none.
-        AddressOf => fn address_of(identity: P<Vec<u8>>) -> Result<P<Option<(isize, i32, i32)>>, P<i32>>;
+        AddressOf => fn address_of(identity: P<Vec<u8>>) -> Result<P<Option<(isize, i32, i32)>>, P<i32>>, counts nothing;
         /// The address of the object's canonical `IUnknown`, none when the
         /// query fails.
-        Canonical => fn canonical(object: Ob) -> P<Option<usize>>;
+        Canonical => fn canonical(object: Ob) -> P<Option<usize>>, counts nothing;
         /// A text field's `get_acc` read.
-        TextField => fn text_field(object: Ob, field: P<TextField>) -> Result<P<Utf16>, P<i32>>;
+        TextField => fn text_field(object: Ob, field: P<TextField>) -> Result<P<Utf16>, P<i32>>, counts Msaa;
         /// `get_accRole`.
-        Role => fn role(object: Ob) -> Result<P<Raw>, P<i32>>;
+        Role => fn role(object: Ob) -> Result<P<Raw>, P<i32>>, counts Msaa;
         /// `get_accState`.
-        State => fn state(object: Ob) -> Result<P<Raw>, P<i32>>;
+        State => fn state(object: Ob) -> Result<P<Raw>, P<i32>>, counts Msaa;
         /// `accLocation`: left, top, width and height.
-        Location => fn location(object: Ob) -> Result<P<(i32, i32, i32, i32)>, P<i32>>;
+        Location => fn location(object: Ob) -> Result<P<(i32, i32, i32, i32)>, P<i32>>, counts Msaa;
         /// `get_accParent`, none for none.
-        Parent => fn parent(object: Ob) -> Result<Option<Ob>, P<i32>>;
+        Parent => fn parent(object: Ob) -> Result<Option<Ob>, P<i32>>, counts Msaa;
         /// `AccessibleChildren` of every child.
-        Children => fn children(object: Ob) -> Result<Vec<Reach>, P<i32>>;
+        Children => fn children(object: Ob) -> Result<Vec<Reach>, P<i32>>, counts Msaa;
         /// `get_accChildCount`.
-        ChildCount => fn child_count(object: Ob) -> Result<P<i32>, P<i32>>;
+        ChildCount => fn child_count(object: Ob) -> Result<P<i32>, P<i32>>, counts Msaa;
         /// `get_accFocus`.
-        Focus => fn focus(object: Ob) -> Result<Reach, P<i32>>;
+        Focus => fn focus(object: Ob) -> Result<Reach, P<i32>>, counts Msaa;
         /// `accNavigate` in direction `navdir`.
-        Navigate => fn navigate(object: Ob, navdir: P<i32>) -> Result<Reach, P<i32>>;
+        Navigate => fn navigate(object: Ob, navdir: P<i32>) -> Result<Reach, P<i32>>, counts Msaa;
         /// The first child, as NVDA reads it.
-        FirstChild => fn first_child(object: Ob) -> Result<Reach, P<i32>>;
+        FirstChild => fn first_child(object: Ob) -> Result<Reach, P<i32>>, counts Msaa;
         /// The last child, as NVDA reads it.
-        LastChild => fn last_child(object: Ob) -> Result<Reach, P<i32>>;
+        LastChild => fn last_child(object: Ob) -> Result<Reach, P<i32>>, counts Msaa;
         /// `accSelect` with `SELFLAG_TAKEFOCUS`.
-        TakeFocus => fn take_focus(object: Ob) -> Result<P<()>, P<i32>>;
+        TakeFocus => fn take_focus(object: Ob) -> Result<P<()>, P<i32>>, counts Msaa;
         /// `SendMessageTimeoutW` of a message whose parameters and answer
         /// are integers.
-        SendMessage => fn send_message(window: P<isize>, message: P<IntegerMessage>, w: P<usize>, l: P<isize>) -> P<Sent>;
+        SendMessage => fn send_message(window: P<isize>, message: P<IntegerMessage>, w: P<usize>, l: P<isize>) -> P<Sent>, counts WindowMessage;
     }
 }

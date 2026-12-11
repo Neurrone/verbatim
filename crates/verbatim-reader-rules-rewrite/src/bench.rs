@@ -359,13 +359,17 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
     /// Runs the first job given to worker `id` and not yet run, as the
     /// worker's thread takes its jobs in the order given, and says what it
     /// posts with the job's content as the live root's `send` writes it,
-    /// dropping no element on its way; `None` when it was given none.
+    /// dropping no element on its way, and the calls its gate let through;
+    /// `None` when it was given none.
     ///
     /// # Panics
     ///
     /// When the job does not serialize, which every job does.
     #[track_caller]
-    pub fn run_on(&mut self, id: WorkerId) -> Option<(String, Outcome<Element, M>)>
+    pub fn run_on(
+        &mut self,
+        id: WorkerId,
+    ) -> Option<(String, Outcome<Element, M>, verbatim_model::CallCounts)>
     where
         <M as Role<Element>>::Job: serde::Serialize,
     {
@@ -376,7 +380,8 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
             let content = serde_json::to_string(&serde_json::json!({ "Job": [&job, lent] }))
                 .expect("a job serializes");
             let worker = self.workers.get_mut(&id)?;
-            Some((content, worker.run(job, names)))
+            let outcome = worker.run(job, names);
+            Some((content, outcome, worker.platform.take_counts()))
         })
     }
 

@@ -291,14 +291,19 @@ fn a_kept_windows_fetch_error_is_its_steps() {
         let tree = reader.keep_tree();
         reader.fetches_fruit(true);
         replaces_tree(reader.script(), NOTEPAD);
-        reader.script().object(
-            MsaaIds {
-                window: WindowHandle(33),
-                object: -4,
-                child: 0,
-            },
-            Err::<ObjectId, _>(error),
-        );
+        if error == CallError::Refused {
+            // The kept window's fetch follows the fruit's and its window's.
+            reader.script().refuse_from(2);
+        } else {
+            reader.script().object(
+                MsaaIds {
+                    window: WindowHandle(33),
+                    object: -4,
+                    child: 0,
+                },
+                Err::<ObjectId, _>(error),
+            );
+        }
         match (reader.outcome(vec![is_one_of(fruit(), tree)], None), answer) {
             (Outcome::Ran(run), Some(answer)) => {
                 assert_eq!(format!("{:?}", run.finish()), answer, "{error:?}");
@@ -698,7 +703,12 @@ fn reads_fruit(reader: &mut Reader, name: Result<Value, CallError>) -> Vec<Op> {
     reader.fetches_fruit(true);
     let script = reader.script();
     script.field(el("fruit"), Field::Role, Ok::<_, CallError>(Value::I4(36)));
-    script.field(el("fruit"), Field::Name, name);
+    if name == Err(CallError::Refused) {
+        // The name's read follows the object's, its window's and its role's.
+        script.refuse_from(3);
+    } else {
+        script.field(el("fruit"), Field::Name, name);
+    }
     vec![read(
         fruit(),
         vec![PropertyId::Name, PropertyId::Description],

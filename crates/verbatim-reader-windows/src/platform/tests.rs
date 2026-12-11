@@ -1,16 +1,15 @@
 use std::sync::Arc;
 
+use verbatim_live::{Charge, Lease};
 use verbatim_model::peer::MsaaIds;
 use verbatim_model::peer::{AppFailure, FailureCode, NAMED};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::answers::{Api, failure, new_value};
 use verbatim_reader_rules_rewrite::platform::{Ancestor, CallError, ReadsBy, Runs, Value, Windows};
-use verbatim_win32::calls;
 use verbatim_win32::threads::Mta;
 
 use super::{WinPlatform, end, shared, worker};
 use crate::events::Hearing;
-use crate::worker::Lease;
 
 /// The client object of the desktop's window, which every session has.
 fn desktop_client() -> MsaaIds {
@@ -26,9 +25,11 @@ fn desktop_client() -> MsaaIds {
 fn on_a_platform(test: impl FnOnce(&mut WinPlatform) + Send + 'static) {
     std::thread::spawn(move || {
         let mta = Mta::join().expect("the apartment");
-        let mut platform = worker(mta, Runs::Outpost(ReadsBy::Programs)).expect("a client");
+        let (lease, leased) = Lease::new();
+        let mut platform = worker(mta, Runs::Outpost(ReadsBy::Programs), leased).expect("a client");
         test(&mut platform);
         end(platform).leave();
+        drop(lease);
     })
     .join()
     .expect("the platform's thread");
@@ -108,16 +109,17 @@ fn a_message_that_is_not_of_integers_is_not_sent() {
     });
 }
 
-/// Once the root lets go of a worker's lease, each call the worker would
-/// make is refused, not made, and the trait says so, never that the object
-/// is gone or failed.
+/// Once the root lets go of a worker's lease, each counted call the worker
+/// would make is refused, not made, and the platform says so, never that
+/// the object is gone or failed.
 #[test]
 fn a_call_of_an_abandoned_worker_is_refused() {
-    on_a_platform(|platform| {
+    std::thread::spawn(|| {
+        let mta = Mta::join().expect("the apartment");
         let (lease, leased) = Lease::new();
-        calls::install(Arc::new(leased));
+        let mut platform = worker(mta, Runs::Outpost(ReadsBy::Calls), leased).expect("a client");
         drop(lease);
-        let _ = calls::take();
+        let platform = &mut platform;
         assert_eq!(
             platform.object(desktop_client()).map(drop),
             Err(CallError::Refused)
@@ -129,9 +131,10 @@ fn a_call_of_an_abandoned_worker_is_refused() {
             Err(CallError::Refused)
         );
         // None was counted: none was made.
-        assert!(calls::take().is_empty());
-        calls::uninstall();
-    });
+        assert!(platform.take_counts().is_empty());
+    })
+    .join()
+    .expect("the platform's thread");
 }
 
 /// Each code the logs name is the number of Windows' own constant of that
@@ -180,44 +183,28 @@ fn each_named_code_is_windows_own() {
     assert_eq!(NAMED.len(), windows.len(), "a constant is not in the list");
 }
 
-/// The gate's `E_ABORT` is a refusal only once this thread's gate is dead,
-/// since an application may answer `E_ABORT` itself; an element gone is
-/// gone; any other failure is the application's, by its code.
+/// A failed call's code decodes by Windows' own constants: an element
+/// gone is gone, and any other failure is the application's, by its code,
+/// an `E_ABORT` included, since the gate refuses before a call and never by
+/// its answer.
 #[test]
-fn an_abort_is_a_refusal_only_from_a_dead_gate() {
+fn a_failure_decodes_by_windows_own_codes() {
     use windows::Win32::Foundation::{E_ABORT, E_ACCESSDENIED};
     use windows::Win32::UI::Accessibility::{UIA_E_ELEMENTNOTAVAILABLE, UIA_E_TIMEOUT};
-    // As `Platform` decodes a failed call's code, reading this thread's
-    // gate as `Live` answers it.
     const UIA: Api = Api::Uia;
-    let failure = |api: Api, code: i32| failure(api, code, calls::abandoned);
     let code = |code: windows::core::HRESULT| {
         let code = FailureCode::try_from(code.0).expect("a failure");
         CallError::Failed(AppFailure::Code(code))
     };
-    std::thread::spawn(move || {
-        let abort = E_ABORT.0;
-        // No gate, as a callback thread has none.
-        assert_eq!(failure(UIA, abort), code(E_ABORT));
-        let (lease, leased) = Lease::new();
-        calls::install(Arc::new(leased));
-        assert_eq!(failure(UIA, abort), code(E_ABORT), "a live gate");
-        drop(lease);
-        assert_eq!(failure(UIA, abort), CallError::Refused);
-        // A dead gate's thread may still meet another failure.
-        let gone = UIA_E_ELEMENTNOTAVAILABLE.cast_signed();
-        assert_eq!(failure(UIA, gone), CallError::Gone);
-        let denied = E_ACCESSDENIED.0;
-        assert_eq!(failure(UIA, denied), code(E_ACCESSDENIED));
-        let timeout = UIA_E_TIMEOUT.cast_signed();
-        assert_eq!(
-            failure(UIA, timeout),
-            CallError::Failed(AppFailure::TimedOut)
-        );
-        calls::uninstall();
-    })
-    .join()
-    .expect("the gated thread");
+    assert_eq!(failure(UIA, E_ABORT.0), code(E_ABORT));
+    let gone = UIA_E_ELEMENTNOTAVAILABLE.cast_signed();
+    assert_eq!(failure(UIA, gone), CallError::Gone);
+    assert_eq!(failure(UIA, E_ACCESSDENIED.0), code(E_ACCESSDENIED));
+    let timeout = UIA_E_TIMEOUT.cast_signed();
+    assert_eq!(
+        failure(UIA, timeout),
+        CallError::Failed(AppFailure::TimedOut)
+    );
 }
 
 /// Counts the lines logged on the defect target and elsewhere.
@@ -256,21 +243,30 @@ impl tracing::Subscriber for Counted {
     fn exit(&self, _: &tracing::span::Id) {}
 }
 
-/// Asking the refusing gate of a thread that must stay responsive whether
-/// it is dead, as the decode does, writes no line; a call it refuses
-/// writes one defect line.
+/// The hook thread's gate refuses its first counted call, writing one
+/// defect line, and every later one without asking again; a call made in
+/// this process passes, uncounted, and writes nothing.
 #[test]
 fn the_refusing_gate_logs_a_refusal_once() {
     std::thread::spawn(|| {
-        calls::install(Arc::new(crate::events::Refusing));
+        let mta = Mta::join().expect("the apartment");
+        let uia = verbatim_uia::Uia::new().expect("a client");
+        let mut platform = shared(mta, uia, Charge::Refusing);
         let lines = Arc::new(Counted::default());
         tracing::subscriber::with_default(Arc::clone(&lines), || {
-            assert!(calls::abandoned());
-            assert_eq!(lines.counts(), (0, 0), "asking logs nothing");
-            assert!(calls::check().is_err());
+            let desktop = WindowHandle::from(verbatim_win32::window::desktop_window());
+            assert_eq!(platform.window(desktop).map(|_| ()), Some(()));
+            assert_eq!(lines.counts(), (0, 0), "a window's read asks no gate");
+            assert_eq!(
+                platform.object(desktop_client()).map(drop),
+                Err(CallError::Refused)
+            );
             assert_eq!(lines.counts(), (1, 0), "a refusal logs one defect");
+            assert_eq!(platform.focused(&[]).map(drop), Err(CallError::Refused));
+            assert_eq!(lines.counts(), (1, 0), "the gate is asked once");
         });
-        calls::uninstall();
+        assert!(platform.take_counts().is_empty());
+        end(platform).leave();
     })
     .join()
     .expect("the gated thread");
@@ -308,7 +304,7 @@ fn measure_a_followed_events_local_calls() {
         let mta = Mta::join().expect("the apartment");
         let hearing = Hearing::<()>::new(&mta, Arc::new(|()| {})).expect("a shared client");
         let uia = hearing.client(&mta);
-        let mut platform = shared(mta, uia);
+        let mut platform = shared(mta, uia, Charge::Unleased);
         let front = verbatim_win32::window::gui_thread(verbatim_win32::window::GuiOf::Foreground)
             .and_then(|thread| thread.focus)
             .or_else(verbatim_win32::window::foreground_window_handle)
@@ -326,7 +322,7 @@ fn measure_a_followed_events_local_calls() {
         let made = mean(|| {
             let mta = Mta::join().expect("the apartment");
             let uia = hearing.client(&mta);
-            let made = shared(mta, uia);
+            let made = shared(mta, uia, Charge::Unleased);
             black_box(&made);
             end(made).leave();
         });
@@ -375,14 +371,21 @@ fn a_reached_objects_identity_is_read_once_for_its_key_and_its_ids() {
         let desktop = platform.object(desktop_client()).expect("the desktop");
         let children = platform.object_children(&desktop).expect("its children");
         let child = children.first().expect("a top-level window");
-        let _ = calls::take();
+        let _ = platform.take_counts();
         let parent = platform.object_parent(child).expect("its parent");
         let parent = parent.expect("a top-level window has a parent");
-        // `accParent` and its `QueryInterface`, then `QueryInterface` for
-        // `IAccIdentity` and `GetIdentityString`.
-        assert_eq!(calls::take().msaa, 4, "the parent read with its identity");
+        // `accParent`, then `IAccIdentity`'s string: one call each.
+        assert_eq!(
+            platform.take_counts().msaa,
+            2,
+            "the parent read with its identity"
+        );
         assert!(platform.object_identity(&parent).is_some(), "an identity");
         assert!(platform.object_ids(&parent).event.is_some());
-        assert_eq!(calls::take().msaa, 0, "its key and its ids, from that read");
+        assert_eq!(
+            platform.take_counts().msaa,
+            0,
+            "its key and its ids, from that read"
+        );
     });
 }

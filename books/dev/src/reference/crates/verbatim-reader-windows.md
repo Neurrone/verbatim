@@ -105,10 +105,10 @@ listener's hooks through the recorded API (`set_hooks` in
 `verbatim-reader-rules-rewrite`'s `win_event`, one `WinEventApi`
 registration per raw event, each with its own sink, so that which hook
 heard an event is the sink's own); each sink runs the filter over
-`WindowsApi` and builds what it heard (`hooked_heard`), all
-under the refusing gate (`Refusing`, a call gate whose charge is always
-dead, installed by `refuse_calls`, which also marks the thread as one
-that releases no element, so that a release there ends a debug build), with the listener's `WinEvent` kinds over the desktop. An outpost
+`WindowsApi` and builds what it heard (`hooked_heard`), its platform's
+gate refusing every counted call (`verbatim_live::Charge::Refusing`, each
+refusal logged as a defect), and the thread marked by `forbid_com` as one
+that releases no element, so that a release there ends a debug build, with the listener's `WinEvent` kinds over the desktop. An outpost
 has no hook and no hook thread: the listener alone watches a window's
 destruction (`docs/design/protocol.md`, change 8).
 
@@ -142,8 +142,8 @@ each exit is told once, and a second wait on one run is logged as a defect.
 `shell::run` serves a root, its role's `Root` from the reader rules'
 `shell` (the listener's `ListenerRoot`, an outpost's `OutpostRoot`, from
 their logic crates), and `shell::run_listener` serves one with the
-listener's hooks installed first, on the main thread at high priority under
-the refusing gate; each makes its root once the reader records. The turn
+listener's hooks installed first, on the main thread at high priority,
+which holds no API that makes a counted call and is marked by `forbid_com`; each makes its root once the reader records. The turn
 that steps the root is the reader rules' `shell`, the neutral half the
 replay runs too: it makes the root's `start` effects, then for each wake
 steps the root once per input in order, decoding each of Core's frames by
@@ -198,20 +198,22 @@ off); the listener's, the reducers and the callbacks run `CallsOnly`.
 `worker::spawn` starts a worker's thread through
 `verbatim_win32::threads::MayBlock::spawn`, whose token its `Worker` keeps
 to open the elements it is lent and let go: it joins the apartment, makes its
-platform, installs its call gate, and runs each `ToWorker::Job` it is sent,
+platform, charged to its lease, and runs each `ToWorker::Job` it is sent,
 giving the outcome to its caller (`Done::Ran`) with the job's `Worked`,
-when it began on the run's clock, how long it ran and the calls it made,
+when it began on the run's clock, how long it ran and the calls its
+platform's gate let through (`Platform::take_counts`),
 which the reader's answer carries as its `Spent`, until `ToWorker::End`.
 Each reader's executable starts its log with
 `verbatim_process::log::start`; the shell's panic hook writes the
 runtime's panic line straight to standard error, and its deliberate ends
 write what the log has queued (`log::finish`). One that cannot join UI Automation gives
 `Done::Unstarted` alone and ends, and the shell ends the reader cleanly as
-`StartFailed`. It then lets go of its objects, removes its gate, releases
+`StartFailed`. It then lets go of its objects, releases
 UI Automation's objects of the thread and leaves the apartment.
 
-`Lease` is the root's hold on a worker; the worker's gate holds a `Leased`,
-which says the worker is abandoned once the reducer drops its lease. From then
+`Lease` (`verbatim-live`'s) is the root's hold on a worker; the worker's
+`Live` holds a `Leased` as its charge, which says the worker is abandoned
+once the reducer drops its lease. From then
 on, each call the worker would make into an application fails with
 `Refused` and is not made, so an abandoned job makes no further call once its
 stuck call returns.

@@ -403,6 +403,32 @@ impl World {
         None
     }
 
+    /// Whether the gate refuses now: true exactly where the turn holds a
+    /// `refused` line before its next typed call, which it then uses
+    /// (`docs/design/recording.md`, "The call gate and the call counts").
+    pub fn refused(&mut self) -> bool {
+        let next = self.ahead().into_iter().find(|(_, place)| {
+            !self.used.contains(place)
+                && self
+                    .process
+                    .lines
+                    .get(*place)
+                    .is_some_and(|line| matches!(line.kind, Kind::Refused(_) | Kind::Typed(_)))
+        });
+        let Some((at, place)) = next else {
+            return false;
+        };
+        if !matches!(
+            self.process.lines.get(place).map(|line| &line.kind),
+            Some(Kind::Refused(_))
+        ) {
+            return false;
+        }
+        self.used.insert(place);
+        self.reach(at);
+        true
+    }
+
     /// A clock read made now: the turn's next `clock` line.
     pub fn now(&mut self) -> u64 {
         let ahead = self.ahead();
@@ -514,6 +540,9 @@ impl Source for Turns {
 
     fn handled(&mut self, handler: ObjectId, sink: ReplayedSink) {
         self.0.borrow_mut().handlers.insert(handler, Rc::new(sink));
+    }
+    fn refused(&mut self) -> bool {
+        self.0.borrow_mut().refused()
     }
 }
 

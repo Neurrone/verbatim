@@ -856,6 +856,10 @@ mod hooks_tests {
         fn handled(&mut self, _: ObjectId, _: verbatim_raw::api::ReplayedSink) {
             panic!("the hooks add no UI Automation handler");
         }
+
+        fn refused(&mut self) -> bool {
+            panic!("a hook's filter makes no counted call; the gate is never asked");
+        }
     }
 
     fn id(n: u32) -> ObjectId {

@@ -11,7 +11,6 @@ use verbatim_model::WindowHandle;
 use verbatim_model::peer::MsaaIds;
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs, Windows as _};
 use verbatim_reader_windows::platform::{end, worker};
-use verbatim_recording::api::UiaApi as _;
 use verbatim_recording::api::program::{Shape, Shapes};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::memory::Memory;
@@ -31,7 +30,8 @@ fn a_call_writes_its_raw_answer_and_an_object_its_release() {
     .expect("the test's recorder");
     std::thread::spawn(|| {
         let mta = Mta::join().expect("the apartment");
-        let mut platform = worker(mta, Runs::Outpost(ReadsBy::Programs)).expect("a client");
+        let (lease, leased) = verbatim_live::Lease::new();
+        let mut platform = worker(mta, Runs::Outpost(ReadsBy::Programs), leased).expect("a client");
         let desktop = platform.desktop().expect("the desktop's window");
         let element = platform
             .window_element(desktop, &[])
@@ -48,6 +48,7 @@ fn a_call_writes_its_raw_answer_and_an_object_its_release() {
         });
         assert!(failed.is_err());
         end(platform).leave();
+        drop(lease);
     })
     .join()
     .expect("the platform's thread");

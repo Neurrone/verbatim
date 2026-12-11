@@ -12,8 +12,7 @@ use verbatim_raw::raw::{Raw, RawAnswer};
 
 use crate::platform::{CallError, Value};
 
-/// `E_ABORT`, the code the call gate fails a refused call with, which an
-/// application may also answer of its own accord.
+/// `E_ABORT`, which an application may answer of its own accord.
 pub const E_ABORT: i32 = 0x8000_4004_u32.cast_signed();
 
 /// `UIA_E_ELEMENTNOTAVAILABLE`.
@@ -105,15 +104,12 @@ impl Api {
 }
 
 /// What a failed call of `api` says, decoded once for every call into an
-/// application: refused when the code is the gate's `E_ABORT` and `gate`,
-/// the calling thread's one reading of its gate, says the gate is dead,
-/// since an application may answer `E_ABORT` itself; gone when the API's
-/// codes say its subject is; else the application's failure, by its code.
-/// `gate` is read only for `E_ABORT`.
-pub fn failure(api: Api, code: i32, gate: impl FnOnce() -> bool) -> CallError {
-    if code == E_ABORT && gate() {
-        CallError::Refused
-    } else if api.gone(code) {
+/// application: gone when the API's codes say its subject is; else the
+/// application's failure, by its code, an `E_ABORT` included, since the
+/// gate refuses before a call and never by its answer.
+#[must_use]
+pub fn failure(api: Api, code: i32) -> CallError {
+    if api.gone(code) {
         CallError::Gone
     } else {
         CallError::Failed(AppFailure::of_code(code))

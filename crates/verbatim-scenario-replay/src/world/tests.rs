@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use verbatim_core_rewrite::{FocusWindowRead, Relation};
 use verbatim_core_shell_logic::{Composing, Windows as _};
-use verbatim_recording::api::{Objects, ProcessApi, Recorded, Replayed, WindowsApi};
+use verbatim_recording::api::{LinkApi, Objects, ProcessApi, Recorded, Replayed, WindowsApi};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::utf16::Utf16;
@@ -130,6 +130,33 @@ impl WindowsApi for Fake {
     fn input_desktop_opens(&mut self) -> Result<bool, Infallible> {
         Ok(true)
     }
+}
+
+/// A worker abandoned once it has opened a process.
+impl LinkApi for Fake {
+    fn abandoned(&mut self) -> Result<bool, Infallible> {
+        Ok(self.opened > 0)
+    }
+}
+
+/// The gate's reads replay where they were made: a read let through wrote
+/// nothing and replays open, and a refusal wrote its `refused` line, which
+/// the replay's gate answers at that place and once.
+#[test]
+fn a_refusal_replays_where_it_was_recorded() {
+    let (turns, judge) = replaying(|mut api| {
+        assert!(!api.abandoned().unwrap());
+        api.open(&7).unwrap().unwrap();
+        assert!(api.abandoned().unwrap());
+    });
+    let mut replayed = Replayed::new(turns);
+    assert!(!replayed.abandoned().unwrap(), "no refusal before the open");
+    assert!(replayed.open(&7).unwrap().is_ok());
+    assert!(replayed.abandoned().unwrap(), "the refusal after it");
+    assert!(!replayed.abandoned().unwrap(), "used once");
+    let judge = judge.borrow();
+    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
+    assert!(judge.departures.is_empty(), "{:?}", judge.departures);
 }
 
 /// What a session reads: process 7 opened twice, each with its creation

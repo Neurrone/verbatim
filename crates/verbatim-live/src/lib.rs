@@ -64,6 +64,8 @@ use verbatim_win32::threads::{MayBlock, Mta};
 pub struct Live {
     mta: Mta,
     uia: Uia,
+    /// What the thread's calls are charged to, which its gate reads.
+    charge: Charge,
     /// The remote programs this thread built.
     programs: program::Programs,
 }
@@ -81,18 +83,19 @@ impl Live {
     /// # Errors
     ///
     /// The COM error when the client cannot be made.
-    pub fn new(mta: Mta) -> windows::core::Result<Self> {
-        Ok(Self::with_client(mta, Uia::new()?))
+    pub fn new(mta: Mta, charge: Charge) -> windows::core::Result<Self> {
+        Ok(Self::with_client(mta, Uia::new()?, charge))
     }
 
     /// Windows on this thread, which `mta` says is in the apartment, on the
     /// client `uia`, the process's shared one, so that no client is made
     /// per callback.
     #[must_use]
-    pub fn with_client(mta: Mta, uia: Uia) -> Self {
+    pub fn with_client(mta: Mta, uia: Uia, charge: Charge) -> Self {
         Self {
             mta,
             uia,
+            charge,
             programs: program::Programs::default(),
         }
     }
@@ -892,9 +895,55 @@ impl ClockApi for System {
     }
 }
 
+/// What a thread's counted calls are charged to, which its gate asks
+/// before each (`docs/design/recording.md`, "The call gate and the call
+/// counts").
+#[derive(Debug)]
+pub enum Charge {
+    /// A worker's lease: its calls are made while the root holds it.
+    Worker(Leased),
+    /// A thread whose calls are always made: the registration thread's and
+    /// a UI Automation callback's.
+    Unleased,
+    /// A thread that must stay responsive, the hook thread, which makes no
+    /// counted call: one asked is refused, and each refusal is a defect.
+    Refusing,
+}
+
+/// The root's hold on a worker: while the root keeps it, the worker's calls
+/// are made; once the root drops it, at the worker's abandonment or end,
+/// every counted call the worker would make is refused, and not made.
+#[derive(Debug)]
+pub struct Lease {
+    _held: std::sync::Arc<()>,
+}
+
+impl Lease {
+    /// A new lease, and the worker's view of it.
+    #[must_use]
+    pub fn new() -> (Self, Leased) {
+        let lease = std::sync::Arc::new(());
+        let leased = Leased(std::sync::Arc::downgrade(&lease));
+        (Self { _held: lease }, leased)
+    }
+}
+
+/// A worker's view of its lease, which its gate reads.
+#[derive(Debug)]
+pub struct Leased(std::sync::Weak<()>);
+
 impl LinkApi for Live {
     fn abandoned(&mut self) -> Result<bool, Infallible> {
-        Ok(verbatim_win32::calls::abandoned())
+        Ok(match &self.charge {
+            Charge::Worker(Leased(lease)) => lease.strong_count() == 0,
+            Charge::Unleased => false,
+            Charge::Refusing => {
+                tracing::error!(target: verbatim_model::DEFECT_TARGET,
+                    thread = std::thread::current().name().unwrap_or(""),
+                    "a counted call on a thread that must stay responsive was refused");
+                true
+            }
+        })
     }
 }
 

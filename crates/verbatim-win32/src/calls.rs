@@ -26,6 +26,17 @@
 //! all of its calls: the worker takes it around each entry it handles
 //! ([`take`]) and sends it with the entry's event or reply. Other threads
 //! count too and never take, which costs nothing.
+//!
+//! The rewrite's readers neither install this gate nor take this count:
+//! their `Platform` holds its own gate, which asks the worker's charge
+//! before each counted call, and counts each call it lets through by its
+//! kind (`docs/design/recording.md`, "The call gate and the call counts").
+//! The gate here, its `install`, `uninstall`, `check`, `abandoned` and
+//! `take`, serves the old outpost and listener and the `mockapp` tests over
+//! them, and goes with the old crates (`docs/roadmap/skeleton.md`,
+//! "Replaced and removed"); [`count`]'s counting inside the backend crates
+//! goes with it. [`forbid_com`] stays: the rewrite's readers mark their
+//! main and hook threads with it.
 
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;

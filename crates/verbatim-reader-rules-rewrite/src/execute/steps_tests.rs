@@ -2577,13 +2577,9 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
         &[30020],
         Ok::<_, CallError>(Some(el("save"))),
     );
-    script.walk(
-        el("save"),
-        Walk::Next,
-        &Condition::Control,
-        &[30020],
-        Err::<Option<ObjectId>, _>(CallError::Refused),
-    );
+    // The walk on from "save" follows the window's element, its refresh
+    // and the walk to its first child.
+    script.refuse_from(3);
     let outcome = reader.outcome(vec![options()], None);
     assert!(matches!(outcome, Outcome::Abandoned(_)), "{outcome:?}");
     assert_eq!(reader.worker.kept(), 0);

@@ -46,7 +46,7 @@ use verbatim_recording::api::{ClockApi, Recorded};
 use verbatim_win32::process::{ExitWait, Exiting, run_state};
 use verbatim_win32::threads::Mta;
 
-use crate::events::{Hearing, Hooks, Registering, Registers, refuse_calls};
+use crate::events::{Hearing, Hooks, Registering, Registers, forbid_com};
 use crate::platform::Element;
 use crate::worker::{self, Done, Lease, ToWorker};
 use verbatim_process::recording::args::ChildRecording;
@@ -427,7 +427,7 @@ impl<S: Served> Shell<S> {
         runs: Runs,
     ) -> std::io::Result<Self> {
         let mta = Mta::join().map_err(std::io::Error::other)?;
-        refuse_calls();
+        forbid_com();
         start_recorder(log);
         let mut port = RootPort::new()?;
         let inbox = Posts(port.inbox());

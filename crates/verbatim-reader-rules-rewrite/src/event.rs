@@ -817,9 +817,14 @@ mod tests {
             .caches("sender", uia::NATIVE_WINDOW, &Value::Absent);
         let windowed = Condition::Not(Box::new(Condition::Property(30020, Value::I4(0))));
         let walk_to = (Walk::Normalize, &windowed, &[30020]);
-        script
-            .world()
-            .walk(el("sender"), walk_to.0, walk_to.1, walk_to.2, walk);
+        if walk == Err(CallError::Refused) {
+            // The walk is the check's first counted call.
+            script.world().refuse_from(0);
+        } else {
+            script
+                .world()
+                .walk(el("sender"), walk_to.0, walk_to.1, walk_to.2, walk);
+        }
         let (kind, payload) = if notification {
             let payload = Payload::Notification {
                 kind: verbatim_model::NotificationKind::Other,
@@ -898,9 +903,14 @@ mod tests {
         for (answer, expected, expected_lines) in cases {
             let mut script = scripted();
             let focus = uia::HAS_KEYBOARD_FOCUS;
-            script
-                .world()
-                .current(el("sender"), focus, Access::Plain, answer);
+            if answer == Err(CallError::Refused) {
+                // The read is the only counted call.
+                script.world().refuse_from(0);
+            } else {
+                script
+                    .world()
+                    .current(el("sender"), focus, Access::Plain, answer);
+            }
             let (focused, lines) = logged(|| has_focus(&mut script, &el("sender")));
             assert_eq!(focused, expected);
             assert_eq!(lines, expected_lines, "{expected:?}");

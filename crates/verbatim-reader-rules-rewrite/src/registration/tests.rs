@@ -120,6 +120,10 @@ impl Source for Plan {
     fn handled(&mut self, handler: ObjectId, _: ReplayedSink) {
         self.handlers.push(handler);
     }
+
+    fn refused(&mut self) -> bool {
+        panic!("a registration is no counted call; the gate is never asked");
+    }
 }
 
 /// A sink for the tests, which no invocation reaches.

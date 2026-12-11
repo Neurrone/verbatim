@@ -68,6 +68,10 @@ pub trait Writes: Debug + Sync {
     /// to the registration `to`. Writes nothing, with `callback` not asked,
     /// when nothing is recorded or the registration has no id.
     fn delivered(&self, to: ObjectRef, callback: &mut dyn FnMut() -> Callback, only: Only);
+
+    /// Writes a `refused` line: the gate refused a counted call, since its
+    /// worker was abandoned.
+    fn refused(&self, only: Only);
 }
 
 /// The proof that a [`Writes`] method is called from this module: its field
@@ -585,6 +589,10 @@ pub trait Source {
     /// names `handler`, so that the replay delivers the handler's recorded
     /// invocations into it.
     fn handled(&mut self, handler: ObjectId, sink: callback::ReplayedSink);
+
+    /// Whether the gate refuses now: true exactly where the turn holds a
+    /// `refused` line before its next call, which it then uses.
+    fn refused(&mut self) -> bool;
 }
 
 /// An API answered from a recording.
@@ -674,6 +682,91 @@ impl<S: Source> Replayed<S> {
     }
 }
 
+/// Gives [`Gated`] an API's methods. A `gated` API's are inherent methods,
+/// so that none of its calls is made around the gate: one counted as a
+/// kind of [`Counted`] asks the gate first and answers [`Unmade`]; one
+/// declared `counts nothing`, made in this process, is made straight
+/// through. Its kinds' `counted` is the one exhaustive match of what each
+/// call counts as, written from the same declarations. An `open` API's
+/// calls are never counted: [`Gated`] implements the API itself, straight
+/// through.
+macro_rules! gate {
+    (
+        gated, $api:ident, $kinds:ident,
+        $( $variant:ident => fn $method:ident($($arg:ident: $arg_shape:ty),*) -> $answer:ty, counts $counted:ident; )*
+    ) => {
+        impl $kinds {
+            /// What a call of this kind counts as, none for one made in
+            /// this process (`books/dev/src/reference/performance.md`,
+            /// "What counts as a call"). One call counts once, however
+            /// many round trips it makes inside it.
+            #[must_use]
+            pub const fn counted(self) -> Option<$crate::api::Counted> {
+                match self {
+                    $( Self::$variant => gate!(@counted $counted), )*
+                }
+            }
+        }
+
+        impl<A: $api + $crate::api::LinkApi, C: $crate::api::Count> $crate::api::Gated<A, C> {
+            $( gate!(@method $api, $kinds, $variant, $method, ($($arg: $arg_shape),*), $answer, $counted); )*
+        }
+    };
+    (@counted nothing) => { None };
+    (@counted $counted:ident) => { Some($crate::api::Counted::$counted) };
+    (@method $api:ident, $kinds:ident, $variant:ident, $method:ident, ($($arg:ident: $arg_shape:ty),*), $answer:ty, nothing) => {
+        #[doc = concat!(
+            "[`", stringify!($api), "::", stringify!($method),
+            "`], made in this process, so straight through the gate."
+        )]
+        ///
+        /// # Errors
+        ///
+        /// Only a replayed call, when the recording does not answer it.
+        pub fn $method(
+            &mut self,
+            $($arg: &<$arg_shape as $crate::api::Shape>::At<A>),*
+        ) -> Result<<$answer as $crate::api::Shape>::At<A>, A::Miss> {
+            self.api.$method($($arg),*)
+        }
+    };
+    (@method $api:ident, $kinds:ident, $variant:ident, $method:ident, ($($arg:ident: $arg_shape:ty),*), $answer:ty, $counted:ident) => {
+        #[doc = concat!(
+            "[`", stringify!($api), "::", stringify!($method),
+            "`], made only if the gate lets it through, and counted as `",
+            stringify!($counted), "`."
+        )]
+        ///
+        /// # Errors
+        ///
+        /// [`Unmade::Refused`] when the gate refused it, and
+        /// [`Unmade::Missed`] for a replayed call the recording does not
+        /// answer.
+        pub fn $method(
+            &mut self,
+            $($arg: &<$arg_shape as $crate::api::Shape>::At<A>),*
+        ) -> Result<<$answer as $crate::api::Shape>::At<A>, $crate::api::Unmade<A::Miss>> {
+            self.admit($crate::api::Counted::$counted)?;
+            self.api.$method($($arg),*).map_err($crate::api::Unmade::Missed)
+        }
+    };
+    (
+        open, $api:ident, $kinds:ident,
+        $( $variant:ident => fn $method:ident($($arg:ident: $arg_shape:ty),*) -> $answer:ty; )*
+    ) => {
+        impl<A: $api, C> $api for $crate::api::Gated<A, C> {
+            $(
+                fn $method(
+                    &mut self,
+                    $($arg: &<$arg_shape as $crate::api::Shape>::At<Self>),*
+                ) -> Result<<$answer as $crate::api::Shape>::At<Self>, Self::Miss> {
+                    self.api.$method($($arg),*)
+                }
+            )*
+        }
+    };
+}
+
 /// Declares an API: its trait, its call enum, and the [`Recorded`] and
 /// [`Replayed`] implementations, from one list of its methods. It is this
 /// module's own, since [`Recorded`]'s implementation makes an [`Only`].
@@ -685,10 +778,10 @@ impl<S: Source> Replayed<S> {
 macro_rules! api {
     (
         $(#[$meta:meta])*
-        pub trait $api:ident, calls $calls:ident, in $wrap:ident {
+        pub trait $api:ident, calls $calls:ident, kinds $kinds:ident, in $wrap:ident, $gate:tt {
             $(
                 $(#[$method_meta:meta])*
-                $variant:ident => fn $method:ident($($arg:ident: $arg_shape:ty),* $(,)?) -> $answer:ty;
+                $variant:ident => fn $method:ident($($arg:ident: $arg_shape:ty),* $(,)?) -> $answer:ty $(, counts $counted:ident)?;
             )*
         }
     ) => {
@@ -705,6 +798,20 @@ macro_rules! api {
                     $($arg: &<$arg_shape as $crate::api::Shape>::At<Self>),*
                 ) -> Result<<$answer as $crate::api::Shape>::At<Self>, Self::Miss>;
             )*
+        }
+
+        #[doc = concat!("Which method of [`", stringify!($api), "`] a call is, with no arguments.")]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum $kinds {
+            $(
+                #[doc = concat!("[`", stringify!($api), "::", stringify!($method), "`].")]
+                $variant
+            ),*
+        }
+
+        gate! {
+            $gate, $api, $kinds,
+            $( $variant => fn $method($($arg: $arg_shape),*) -> $answer $(, counts $counted)?; )*
         }
 
         #[doc = concat!("A call of [`", stringify!($api), "`], with its arguments.")]
@@ -836,7 +943,7 @@ impl<A> Recorded<A> {
 api! {
     /// Windows' reads of windows, each one call that sends no application
     /// a message, answered raw: a window as its handle's value, 0 for none.
-    pub trait WindowsApi, calls WindowsCall, in Windows {
+    pub trait WindowsApi, calls WindowsCall, kinds WindowsKind, in Windows, open {
         /// `IsWindow`.
         IsWindow => fn is_window(window: P<isize>) -> P<bool>;
         /// `GetClassNameW`'s text, empty when it gives none.
@@ -877,6 +984,123 @@ api! {
     }
 }
 
+/// What a counted call counts as (`books/dev/src/reference/performance.md`,
+/// "What counts as a call"): each gated API's kinds say it, by one
+/// exhaustive match.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Counted {
+    /// A UI Automation call the application's provider answers.
+    Uia,
+    /// A UI Automation call that also connects to a window by its handle.
+    UiaConnecting,
+    /// An MSAA call.
+    Msaa,
+    /// A window message the application's window procedure answers.
+    WindowMessage,
+}
+
+/// What counts the calls a [`Gated`] lets through.
+pub trait Count {
+    /// Counts one call let through.
+    fn count(&mut self, counted: Counted);
+}
+
+/// The gate's state: open until its worker is abandoned, and never open
+/// again after (`docs/design/recording.md`, "The call gate and the call
+/// counts").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gate {
+    /// Calls are made.
+    Open,
+    /// The worker was abandoned: no counted call is made.
+    Abandoned,
+}
+
+/// Why a gated call was not answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unmade<M> {
+    /// The gate refused it: its worker was abandoned, and it was not made.
+    Refused,
+    /// A replayed call the recording does not answer.
+    Missed(M),
+}
+
+/// The APIs a deciding layer calls, behind its gate: every counted call is
+/// asked of the gate first, through [`LinkApi::abandoned`], and counted
+/// once let through. The gated APIs' calls are its inherent methods, so
+/// that none is made around the gate; the others are made straight through.
+#[derive(Debug)]
+pub struct Gated<A, C> {
+    api: A,
+    gate: Gate,
+    count: C,
+}
+
+impl<A, C> Gated<A, C> {
+    /// `api` behind an open gate, counting into `count`.
+    pub const fn new(api: A, count: C) -> Self {
+        Self {
+            api,
+            gate: Gate::Open,
+            count,
+        }
+    }
+
+    /// The gate's state.
+    #[must_use]
+    pub const fn gate(&self) -> Gate {
+        self.gate
+    }
+
+    /// The count of the calls let through.
+    pub const fn count_mut(&mut self) -> &mut C {
+        &mut self.count
+    }
+
+    /// Ends it, giving back the APIs it gated.
+    pub fn into_api(self) -> A {
+        self.api
+    }
+}
+
+impl<S, C> Gated<Replayed<S>, C> {
+    /// The replay's source, to change.
+    pub const fn source_mut(&mut self) -> &mut S {
+        self.api.source_mut()
+    }
+}
+
+impl<A: LinkApi, C: Count> Gated<A, C> {
+    /// Lets a call counted as `counted` through, or refuses it. Once
+    /// refused, every later
+    /// counted call is refused without asking again, since a worker
+    /// abandoned is never charged again.
+    fn admit(&mut self, counted: Counted) -> Result<(), Unmade<A::Miss>> {
+        match self.gate {
+            Gate::Abandoned => return Err(Unmade::Refused),
+            Gate::Open => {}
+        }
+        if self.api.abandoned().map_err(Unmade::Missed)? {
+            self.gate = Gate::Abandoned;
+            return Err(Unmade::Refused);
+        }
+        self.count.count(counted);
+        Ok(())
+    }
+}
+
+impl<A: Objects, C> Objects for Gated<A, C> {
+    type Element = A::Element;
+    type Range = A::Range;
+    type Object = A::Object;
+    type Process = A::Process;
+    type Request = A::Request;
+    type Walker = A::Walker;
+    type Condition = A::Condition;
+    type Pattern = A::Pattern;
+    type Miss = A::Miss;
+}
+
 pub mod callback;
 pub mod msaa;
 pub mod others;
@@ -887,12 +1111,12 @@ pub use callback::{
     Callback, Handled, MsaaCallback, Registration, ReplayedSink, Route, TreeScope, UiaCallback,
     UiaEventApi, UiaSink, WinEventApi, WinEventSink,
 };
-pub use msaa::{MsaaApi, MsaaCall};
+pub use msaa::{MsaaApi, MsaaCall, MsaaKind};
 pub use others::{
-    ClockApi, EntryKind, FilesApi, FilesCall, FolderEntry, FolderRead, LinkApi, LinkCall,
-    ProcessApi, ProcessCall,
+    ClockApi, EntryKind, FilesApi, FilesCall, FolderEntry, FolderRead, LinkApi, ProcessApi,
+    ProcessCall,
 };
-pub use uia::{UiaApi, UiaCall};
+pub use uia::{UiaApi, UiaCall, UiaKind};
 
 /// A call of any API, as its `call` line holds it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -906,8 +1130,6 @@ pub enum Call {
     Msaa(MsaaCall),
     /// A call of [`ProcessApi`].
     Process(ProcessCall),
-    /// A call of [`LinkApi`].
-    Link(LinkCall),
     /// A call of [`FilesApi`].
     Files(FilesCall),
     /// A registration, which takes a sink for its callbacks.
@@ -926,7 +1148,6 @@ impl Call {
             Self::Uia(call) => call.objects(),
             Self::Msaa(call) => call.objects(),
             Self::Process(call) => call.objects(),
-            Self::Link(call) => call.objects(),
             Self::Files(call) => call.objects(),
             Self::Registration(registration) => registration.objects(),
             #[cfg(test)]
@@ -951,7 +1172,6 @@ impl Call {
             Self::Uia(call) => call.objects_mut(change),
             Self::Msaa(call) => call.objects_mut(change),
             Self::Process(call) => call.objects_mut(change),
-            Self::Link(call) => call.objects_mut(change),
             Self::Files(call) => call.objects_mut(change),
             Self::Registration(registration) => registration.objects_mut(change),
             #[cfg(test)]
@@ -970,7 +1190,6 @@ impl Call {
             Self::Uia(call) => call.answered(answer),
             Self::Msaa(call) => call.answered(answer),
             Self::Process(call) => call.answered(answer),
-            Self::Link(call) => call.answered(answer),
             Self::Files(call) => call.answered(answer),
             Self::Registration(registration) => registration.answered(answer),
             #[cfg(test)]

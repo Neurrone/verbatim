@@ -134,6 +134,7 @@ fn exits<'a>(logs: impl Iterator<Item = &'a Log>) -> BTreeMap<(NonZeroU32, u64),
             | Kind::Receive(_)
             | Kind::Clock(_)
             | Kind::Due(_)
+            | Kind::Refused(_)
             | Kind::Panic(_)
             | Kind::Gap(_)
             | Kind::Stopped(_)

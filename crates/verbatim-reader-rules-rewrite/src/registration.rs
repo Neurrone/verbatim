@@ -345,10 +345,9 @@ impl<A: UiaEventApi> Default for Registrar<A> {
     }
 }
 
-/// A registration's failure as its answer says it: the registration thread
-/// runs under no call gate, so an `E_ABORT` is the application's own.
+/// A registration's failure as its answer says it.
 fn failed(code: i32) -> CallError {
-    let error = answers::failure(Api::Uia, code, || false);
+    let error = answers::failure(Api::Uia, code);
     error.log_taken("a registration failed; its maker is answered");
     error
 }

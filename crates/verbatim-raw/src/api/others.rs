@@ -4,14 +4,14 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Only, P, Pr, Recorded, Replayed, Source};
+use super::{Missed, Objects, Only, P, Pr, Recorded, Replayed, Source};
 use crate::start::FileRead;
 use crate::utf16::Utf16;
 
 api! {
     /// kernel32's process calls. A process opened is closed when its
     /// object is dropped.
-    pub trait ProcessApi, calls ProcessCall, in Process {
+    pub trait ProcessApi, calls ProcessCall, kinds ProcessKind, in Process, open {
         /// `OpenProcess` for limited query and to be waited on, since every
         /// rule of whether a run has ended waits on it (`run_state`).
         Open => fn open(pid: P<u32>) -> Result<Pr, P<i32>>;
@@ -53,19 +53,48 @@ impl<S: Source> ClockApi for Replayed<S> {
     }
 }
 
-api! {
-    /// The calling thread's link to its shell.
-    pub trait LinkApi, calls LinkCall, in Link {
-        /// Whether the calling worker was abandoned, so that it makes no
-        /// further call into an application.
-        Abandoned => fn abandoned() -> P<bool>;
+/// The calling thread's link to its shell. Its one read, whether the
+/// worker was abandoned, is asked by the gate before each counted call
+/// ([`super::Gated`]), and is written only when it refuses, as a `refused`
+/// line, so that a call let through writes nothing more
+/// (`docs/design/recording.md`, "The call gate and the call counts").
+pub trait LinkApi: Objects {
+    /// Whether the calling worker was abandoned, so that it makes no
+    /// further call into an application.
+    ///
+    /// # Errors
+    ///
+    /// Only a replayed read, when the recording does not answer it.
+    fn abandoned(&mut self) -> Result<bool, Self::Miss>;
+}
+
+impl<A: LinkApi> LinkApi for Recorded<A> {
+    fn abandoned(&mut self) -> Result<bool, Self::Miss> {
+        let (api, recorder) = self.parts();
+        let abandoned = api.abandoned()?;
+        if abandoned {
+            recorder.refused(Only(()));
+        }
+        Ok(abandoned)
+    }
+}
+
+impl<S: Source> LinkApi for Replayed<S> {
+    fn abandoned(&mut self) -> Result<bool, Missed> {
+        Ok(self.source_mut().refused())
+    }
+}
+
+impl<A: ClockApi, C> ClockApi for super::Gated<A, C> {
+    fn now(&mut self) -> u64 {
+        self.api.now()
     }
 }
 
 api! {
     /// The files a process reads while it runs, beside those its start
     /// reads (`Start`): a file's bytes and a folder's list.
-    pub trait FilesApi, calls FilesCall, in Files {
+    pub trait FilesApi, calls FilesCall, kinds FilesKind, in Files, open {
         /// Reads the file at `path`, whole.
         Read => fn read(path: P<Utf16>) -> P<FileRead>;
         /// Lists the folder at `folder`.

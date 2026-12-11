@@ -8,22 +8,37 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::{Mutex, PoisonError};
 
 use super::{
-    Call, Callback, Copies, El, Handled, Missed, MsaaCallback, ObjectRef, Objects, Only, P,
-    Recorded, Replayed, ReplayedSink, Route, Source, TreeScope, UiaCallback, UiaEventApi, UiaSink,
-    WinEventApi, WinEventSink, Writes,
+    Call, Callback, Copies, Count, Counted, El, Gate, Gated, Handled, LinkApi, Missed,
+    MsaaCallback, ObjectRef, Objects, Only, P, Recorded, Replayed, ReplayedSink, Route, Source,
+    TreeScope, UiaCallback, UiaEventApi, UiaSink, Unmade, WinEventApi, WinEventSink, Writes,
 };
 use crate::ids::{ObjectId, ThreadNo};
-use crate::line::{Clock, Copied, Delivered, Json, Kind, Release, Returned, Typed};
+use crate::line::{Clock, Copied, Delivered, Json, Kind, Refused, Release, Returned, Typed};
 
 api! {
     /// An API of windows that each hold one element, for these tests.
-    pub trait TestApi, calls TestCall, in Test {
+    pub trait TestApi, calls TestCall, kinds TestKind, in Test, gated {
         /// The element of a window.
-        ElementOf => fn element_of(window: P<isize>) -> Result<El, P<i32>>;
+        ElementOf => fn element_of(window: P<isize>) -> Result<El, P<i32>>, counts UiaConnecting;
         /// An element's name.
-        NameOf => fn name_of(element: El) -> Result<P<String>, P<i32>>;
+        NameOf => fn name_of(element: El) -> Result<P<String>, P<i32>>, counts Uia;
         /// An element's children.
-        Children => fn children(element: El) -> Vec<El>;
+        Kids => fn kids(element: El) -> Vec<El>, counts nothing;
+    }
+}
+
+thread_local! {
+    /// Whether this thread's fake worker was abandoned.
+    static ABANDONED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The calls a gate let through, in order.
+#[derive(Debug, Default)]
+struct Tally(Vec<Counted>);
+
+impl Count for Tally {
+    fn count(&mut self, counted: Counted) {
+        self.0.push(counted);
     }
 }
 
@@ -104,6 +119,10 @@ impl Writes for Written {
             }));
         }
     }
+
+    fn refused(&self, _: Only) {
+        self.push(Kind::Refused(Refused {}));
+    }
 }
 
 /// A live API whose elements are their names.
@@ -134,8 +153,14 @@ impl TestApi for Fake {
         Ok(Ok(element.to_uppercase()))
     }
 
-    fn children(&mut self, element: &String) -> Result<Vec<String>, Self::Miss> {
+    fn kids(&mut self, element: &String) -> Result<Vec<String>, Self::Miss> {
         Ok(vec![format!("{element}.0"), format!("{element}.1")])
+    }
+}
+
+impl LinkApi for Fake {
+    fn abandoned(&mut self) -> Result<bool, Self::Miss> {
+        Ok(ABANDONED.get())
     }
 }
 
@@ -144,7 +169,7 @@ impl TestApi for Fake {
 fn session<A: TestApi>(api: &mut A) -> Result<(String, String, i32), A::Miss> {
     let element = api.element_of(&1)?.unwrap();
     let name = api.name_of(&element)?.unwrap();
-    let children = api.children(&element)?;
+    let children = api.kids(&element)?;
     let first = children[0].clone();
     drop(children);
     let child = api.name_of(&first)?.unwrap();
@@ -157,6 +182,10 @@ fn session<A: TestApi>(api: &mut A) -> Result<(String, String, i32), A::Miss> {
 #[derive(Debug)]
 struct Lines {
     calls: Vec<(NonZeroU64, Call)>,
+    /// The `refused` lines, by number.
+    refusals: Vec<NonZeroU64>,
+    /// The line last used.
+    at: u64,
     answers: Vec<(NonZeroU64, Json)>,
     used: BTreeSet<NonZeroU64>,
     misses: Vec<String>,
@@ -172,9 +201,12 @@ impl Lines {
         let mut calls = Vec::new();
         let mut answers = Vec::new();
         let mut copies = Copies::default();
+        let mut refusals = Vec::new();
         for (n, kind) in (1..).zip(written.lines()) {
             let n = NonZeroU64::new(n).unwrap();
-            if let Kind::Typed(Typed(call)) = &kind {
+            if let Kind::Refused(Refused {}) = &kind {
+                refusals.push(n);
+            } else if let Kind::Typed(Typed(call)) = &kind {
                 calls.push((n, call.by_origin(&copies)));
             } else if let Kind::Copy(copied) = &kind {
                 copies.add(copied.object, copied.of);
@@ -184,6 +216,8 @@ impl Lines {
         }
         Self {
             calls,
+            refusals,
+            at: 0,
             answers,
             used: BTreeSet::new(),
             misses: Vec::new(),
@@ -205,6 +239,7 @@ impl Source for Lines {
             return None;
         };
         self.used.insert(n);
+        self.at = n.get();
         self.answers
             .iter()
             .find(|(of, _)| *of == n)
@@ -226,6 +261,86 @@ impl Source for Lines {
     fn handled(&mut self, handler: ObjectId, sink: ReplayedSink) {
         self.handlers.push((handler, sink));
     }
+
+    fn refused(&mut self) -> bool {
+        let next_call = self
+            .calls
+            .iter()
+            .map(|(n, _)| n.get())
+            .find(|n| *n > self.at)
+            .unwrap_or(u64::MAX);
+        let refusal = self
+            .refusals
+            .iter()
+            .map(|n| n.get())
+            .find(|n| *n > self.at && *n < next_call);
+        if let Some(n) = refusal {
+            self.at = n;
+        }
+        refusal.is_some()
+    }
+}
+
+/// The gate asks before each counted call and counts it as its kind says;
+/// once the worker is abandoned it refuses, writing one `refused` line in
+/// place of the call and asking no more, while a call counted as nothing is
+/// still made. The replay's gate, over those lines, refuses at the same
+/// call and counts the same.
+#[test]
+fn the_gate_refuses_once_abandoned_and_the_replay_refuses_there() {
+    assert_eq!(TestKind::ElementOf.counted(), Some(Counted::UiaConnecting));
+    assert_eq!(TestKind::NameOf.counted(), Some(Counted::Uia));
+    assert_eq!(TestKind::Kids.counted(), None);
+    ABANDONED.set(false);
+    let written = Written::new();
+    let mut gated = Gated::new(Recorded::new(Fake, written), Tally::default());
+    let element = gated.element_of(&1).unwrap().unwrap();
+    assert_eq!(gated.name_of(&element).unwrap(), Ok("LIST".to_owned()));
+    ABANDONED.set(true);
+    assert_eq!(gated.name_of(&element).unwrap_err(), Unmade::Refused);
+    assert_eq!(gated.element_of(&1).unwrap_err(), Unmade::Refused);
+    assert_eq!(gated.kids(&element).unwrap().len(), 2);
+    assert_eq!(gated.gate(), Gate::Abandoned);
+    assert_eq!(gated.count_mut().0, [Counted::UiaConnecting, Counted::Uia]);
+    ABANDONED.set(false);
+    drop(element);
+    let kinds: Vec<&str> = written.lines().iter().map(Kind::name).collect();
+    assert_eq!(
+        kinds,
+        [
+            "typed", "returned", // element_of(1)
+            "typed", "returned", // name_of
+            "refused",  // name_of, refused; element_of, refused unasked
+            "typed", "returned", // kids, made
+            "release", "release", "release",
+        ]
+    );
+
+    let mut replayed = Gated::new(Replayed::new(Lines::of(written)), Tally::default());
+    let element = replayed.element_of(&1).unwrap().unwrap();
+    assert_eq!(replayed.name_of(&element).unwrap(), Ok("LIST".to_owned()));
+    assert_eq!(replayed.name_of(&element).unwrap_err(), Unmade::Refused);
+    assert_eq!(replayed.element_of(&1).unwrap_err(), Unmade::Refused);
+    assert_eq!(replayed.kids(&element).unwrap().len(), 2);
+    assert_eq!(
+        replayed.count_mut().0,
+        [Counted::UiaConnecting, Counted::Uia]
+    );
+    assert_eq!(replayed.source_mut().misses, Vec::<String>::new());
+}
+
+/// The replay's gate lets a call through where the recording holds no
+/// `refused` line, so a recording made with the worker live replays live.
+#[test]
+fn the_replay_gate_is_open_where_no_refusal_was_recorded() {
+    ABANDONED.set(false);
+    let written = Written::new();
+    let mut gated = Gated::new(Recorded::new(Fake, written), Tally::default());
+    let element = gated.element_of(&1).unwrap().unwrap();
+    drop(element);
+    let mut replayed = Gated::new(Replayed::new(Lines::of(written)), Tally::default());
+    assert!(replayed.element_of(&1).unwrap().is_ok());
+    assert_eq!(replayed.gate(), Gate::Open);
 }
 
 /// Every call writes a `typed` line before it and a `returned` line after,

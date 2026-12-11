@@ -16,12 +16,13 @@ use std::fmt::{self, Debug};
 
 use verbatim_model::peer::{AppFailure, ElementKey, HeldIds, MsaaIds, Program, ProviderAnswer};
 use verbatim_model::peer::{AppName, ProcessKey, ThreadId, Time};
+use verbatim_model::{CallCounts, CallKind};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_raw::api::msaa::{IntegerMessage, Reached, Sent, TextField};
 use verbatim_raw::api::uia::{CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep};
 use verbatim_raw::api::{
-    ClockApi, Held, LinkApi, Missed, MsaaApi, Objects, ProcessApi, Recorded, Replayed, Source,
-    UiaApi, WindowsApi,
+    ClockApi, Count, Counted, Gated, Held, LinkApi, Missed, MsaaApi, Objects, ProcessApi, Recorded,
+    Replayed, Source, UiaApi, Unmade, WindowsApi,
 };
 use verbatim_raw::ids::ObjectId;
 use verbatim_raw::raw::{F64Bits, Raw, RawAnswer};
@@ -152,7 +153,10 @@ impl ReadsBy {
 // that an edit control's text needs, and the default action (the editable
 // text and commands phases).
 pub struct Platform<A: Apis> {
-    api: A,
+    /// Its APIs behind its gate, which asks the worker's charge before each
+    /// counted call and counts each it lets through
+    /// (`docs/design/recording.md`, "The call gate and the call counts").
+    api: Gated<A, Tally>,
     runs: Runs,
     /// The cache requests made, by the property ids they ask, so that a
     /// request is made once.
@@ -174,6 +178,24 @@ impl<A: Apis + Debug> Debug for Platform<A> {
             .field("runs", &self.runs)
             .field("requests", &self.requests.len())
             .finish_non_exhaustive()
+    }
+}
+
+/// The calls a platform's gate let through since they were last taken.
+#[derive(Debug, Default)]
+pub struct Tally(CallCounts);
+
+impl Count for Tally {
+    fn count(&mut self, counted: Counted) {
+        match counted {
+            Counted::Uia => self.0.record(CallKind::Uia),
+            Counted::UiaConnecting => {
+                self.0.record(CallKind::Uia);
+                self.0.record_connection();
+            }
+            Counted::Msaa => self.0.record(CallKind::Msaa),
+            Counted::WindowMessage => self.0.record(CallKind::WindowMessage),
+        }
     }
 }
 
@@ -252,6 +274,15 @@ fn missed(miss: impl Into<Missed>) -> CallError {
     CallError::Failed(AppFailure::Unreadable)
 }
 
+/// A gated call not made: the gate's refusal, or a miss answered as a
+/// failed call.
+fn unmade_error<M: Into<Missed>>(unmade: Unmade<M>) -> CallError {
+    match unmade {
+        Unmade::Refused => CallError::Refused,
+        Unmade::Missed(miss) => missed(miss),
+    }
+}
+
 #[expect(
     clippy::missing_errors_doc,
     reason = "every call fails alike, as `CallError` says"
@@ -260,7 +291,15 @@ impl<A: Apis> Platform<A> {
     /// A platform over `api` that runs its steps as `runs` says.
     pub const fn new(api: A, runs: Runs) -> Self {
         Self {
-            api,
+            api: Gated::new(
+                api,
+                Tally(CallCounts {
+                    uia: 0,
+                    msaa: 0,
+                    window_messages: 0,
+                    connections: 0,
+                }),
+            ),
             runs,
             requests: BTreeMap::new(),
             raw: None,
@@ -269,9 +308,15 @@ impl<A: Apis> Platform<A> {
         }
     }
 
-    /// Its APIs.
-    pub const fn api(&mut self) -> &mut A {
+    /// Its APIs, behind its gate.
+    pub const fn api(&mut self) -> &mut Gated<A, Tally> {
         &mut self.api
+    }
+
+    /// The calls its gate let through since they were last taken, taken
+    /// around each entry a worker handles.
+    pub fn take_counts(&mut self) -> CallCounts {
+        std::mem::take(&mut self.api.count_mut().0)
     }
 
     /// How it runs its steps.
@@ -281,36 +326,30 @@ impl<A: Apis> Platform<A> {
 
     /// Ends the platform, giving back its APIs.
     pub fn end(self) -> A {
-        self.api
+        self.api.into_api()
     }
 
-    /// What a failed call's `HRESULT` says, by the shared rule, the gate
-    /// read only for `E_ABORT`. A missed read of the gate answers the call
-    /// as failed, as every miss does.
-    fn failure(&mut self, api: Api, code: i32) -> CallError {
-        answers::failure(api, code, || {
-            self.api.abandoned().unwrap_or_else(|miss| {
-                let Missed = miss.into();
-                false
-            })
-        })
-    }
-
-    /// A call's answer, its failure decoded once.
-    fn answer<T>(&mut self, api: Api, read: Result<Result<T, i32>, A::Miss>) -> Call<T> {
+    /// A gated call's answer, its failure decoded once by the shared rule.
+    fn answer<T>(api: Api, read: Result<Result<T, i32>, Unmade<A::Miss>>) -> Call<T> {
         match read {
             Ok(Ok(answer)) => Ok(answer),
-            Ok(Err(code)) => Err(self.failure(api, code)),
-            Err(miss) => Err(missed(miss)),
+            Ok(Err(code)) => Err(answers::failure(api, code)),
+            Err(unmade) => Err(unmade_error(unmade)),
         }
     }
 
-    fn uia<T>(&mut self, read: Result<Result<T, i32>, A::Miss>) -> Call<T> {
-        self.answer(Api::Uia, read)
+    fn uia<T>(read: Result<Result<T, i32>, Unmade<A::Miss>>) -> Call<T> {
+        Self::answer(Api::Uia, read)
     }
 
-    fn msaa<T>(&mut self, read: Result<Result<T, i32>, A::Miss>) -> Call<T> {
-        self.answer(Api::Msaa, read)
+    fn msaa<T>(read: Result<Result<T, i32>, Unmade<A::Miss>>) -> Call<T> {
+        Self::answer(Api::Msaa, read)
+    }
+
+    /// A UI Automation call made in this process, which the gate lets
+    /// through uncounted: its answer, its failure decoded once.
+    fn local<T>(read: Result<Result<T, i32>, A::Miss>) -> Call<T> {
+        Self::answer(Api::Uia, read.map_err(Unmade::Missed))
     }
 
     /// Takes an element dropped unopened ([`Apis::stray`]).
@@ -359,19 +398,13 @@ impl<A: Apis> Platform<A> {
         facts::window_thread(&mut self.api, window).unwrap_or_else(none)
     }
 
-    /// Whether a failed UI Automation call's `code` is the gate's refusal,
-    /// by the shared rule.
-    pub(crate) fn refused(&mut self, code: i32) -> bool {
-        matches!(self.failure(Api::Uia, code), CallError::Refused)
-    }
-
     /// The cache request of `ids`, made once.
     fn request(&mut self, ids: &[i32]) -> Call<A::Request> {
         if let Some(request) = self.requests.get(ids) {
             return Ok(request.clone());
         }
         let made = self.api.cache_request(&ids.to_vec());
-        let request = self.uia(made)?;
+        let request = Self::local(made)?;
         self.requests.insert(ids.to_vec(), request.clone());
         Ok(request)
     }
@@ -380,7 +413,7 @@ impl<A: Apis> Platform<A> {
     pub fn focused(&mut self, cache: &[i32]) -> Call<A::Element> {
         let request = self.request(cache)?;
         let read = self.api.focused(&request);
-        self.uia(read)
+        Self::uia(read)
     }
 
     /// A window's element, with `cache` cached: a new connection to its
@@ -394,14 +427,14 @@ impl<A: Apis> Platform<A> {
         }
         let request = self.request(cache)?;
         let read = self.api.element_from_handle(&isize::from(window), &request);
-        self.uia(read)
+        Self::uia(read)
     }
 
     /// The element again, with `cache` cached anew.
     pub fn refresh(&mut self, element: &A::Element, cache: &[i32]) -> Call<A::Element> {
         let request = self.request(cache)?;
         let read = self.api.refill(element, &request);
-        self.uia(read)
+        Self::uia(read)
     }
 
     /// A property's cached value.
@@ -409,7 +442,7 @@ impl<A: Apis> Platform<A> {
         let ignore = access == Access::IgnoreDefault;
         match self.api.cached(element, &property, &ignore) {
             Ok(Ok(read)) => answers::value(&read),
-            Ok(Err(CachedFailure::Failed(code))) => Err(self.failure(Api::Uia, code)),
+            Ok(Err(CachedFailure::Failed(code))) => Err(answers::failure(Api::Uia, code)),
             Ok(Err(CachedFailure::NotRequested)) => {
                 tracing::error!(target: DEFECT_TARGET, property,
                     "a cached read of a property its request did not hold");
@@ -423,14 +456,14 @@ impl<A: Apis> Platform<A> {
     pub fn current(&mut self, element: &A::Element, property: i32, access: Access) -> Call<Value> {
         let ignore = access == Access::IgnoreDefault;
         let read = self.api.current(element, &property, &ignore);
-        answers::value(&self.uia(read)?)
+        answers::value(&Self::uia(read)?)
     }
 
     /// The elements a property's current value names, each read with its
     /// own window cached.
     pub fn elements(&mut self, element: &A::Element, property: i32) -> Call<Vec<A::Element>> {
         let read = self.api.current_elements(element, &property);
-        let named = match self.uia(read)? {
+        let named = match Self::uia(read)? {
             ElementsOr::Elements(named) => named,
             ElementsOr::Value(value) => {
                 return match answers::value(&value)? {
@@ -449,7 +482,7 @@ impl<A: Apis> Platform<A> {
         let mut built = Vec::with_capacity(named.len());
         for named in &named {
             let read = self.api.refill(named, &request);
-            built.push(self.uia(read)?);
+            built.push(Self::uia(read)?);
         }
         Ok(built)
     }
@@ -457,13 +490,13 @@ impl<A: Apis> Platform<A> {
     /// An element's runtime id, as its key.
     pub fn runtime_id(&mut self, element: &A::Element) -> Call<ElementKey> {
         let read = self.api.runtime_id(element);
-        element_key(self.uia(read)?)
+        element_key(Self::local(read)?)
     }
 
     /// Whether two elements are the same.
     pub fn same(&mut self, one: &A::Element, other: &A::Element) -> Call<bool> {
         let read = self.api.compare_elements(one, other);
-        self.uia(read)
+        Self::uia(read)
     }
 
     /// A step through `view`'s tree, with `cache` cached.
@@ -485,7 +518,7 @@ impl<A: Apis> Platform<A> {
             Walk::Normalize => TreeStep::Normalize,
         };
         let read = self.api.walk(&walker, from, &step, &request);
-        self.uia(read)
+        Self::uia(read)
     }
 
     /// The walker of `view`, the raw and control views' made once.
@@ -496,7 +529,7 @@ impl<A: Apis> Platform<A> {
                     return Ok(walker.clone());
                 }
                 let made = self.api.raw_view_walker();
-                let walker = self.uia(made)?;
+                let walker = Self::local(made)?;
                 Ok(self.raw.insert(walker).clone())
             }
             Condition::Control => {
@@ -504,13 +537,13 @@ impl<A: Apis> Platform<A> {
                     return Ok(walker.clone());
                 }
                 let made = self.api.control_view_walker();
-                let walker = self.uia(made)?;
+                let walker = Self::local(made)?;
                 Ok(self.control.insert(walker).clone())
             }
             condition @ (Condition::Property(..) | Condition::Not(_)) => {
                 let condition = self.condition(condition)?;
                 let made = self.api.tree_walker(&condition);
-                self.uia(made)
+                Self::local(made)
             }
         }
     }
@@ -528,14 +561,14 @@ impl<A: Apis> Platform<A> {
                 self.api.not_condition(&inner)
             }
         };
-        self.uia(made)
+        Self::local(made)
     }
 
     /// The element's text pattern, `None` for an element with no text: a
     /// miss, which the text step's taker answers, not a failure.
     fn text_pattern(&mut self, element: &A::Element) -> Call<Option<A::Pattern>> {
         let read = self.api.text_pattern(element);
-        self.uia(read)
+        Self::uia(read)
     }
 
     /// The element's document range, `None` for an element with no text.
@@ -544,7 +577,7 @@ impl<A: Apis> Platform<A> {
             return Ok(None);
         };
         let read = self.api.document_range(&pattern);
-        self.uia(read).map(Some)
+        Self::uia(read).map(Some)
     }
 
     /// The element's selection, `None` for an element with no text.
@@ -553,7 +586,7 @@ impl<A: Apis> Platform<A> {
             return Ok(None);
         };
         let read = self.api.selection(&pattern);
-        self.uia(read).map(Some)
+        Self::uia(read).map(Some)
     }
 
     /// The element's visible ranges, `None` for an element with no text.
@@ -562,7 +595,7 @@ impl<A: Apis> Platform<A> {
             return Ok(None);
         };
         let read = self.api.visible_ranges(&pattern);
-        self.uia(read).map(Some)
+        Self::uia(read).map(Some)
     }
 
     /// A range's text.
@@ -572,8 +605,8 @@ impl<A: Apis> Platform<A> {
             TextLength::Most(most) => most.signed(),
             TextLength::Whole => -1,
         };
-        let read = UiaApi::text(&mut self.api, range, &most);
-        Ok(self.uia(read)?.units().to_vec())
+        let read = self.api.text(range, &most);
+        Ok(Self::uia(read)?.units().to_vec())
     }
 
     /// Where an endpoint of `range` lies against one of `other`.
@@ -587,7 +620,7 @@ impl<A: Apis> Platform<A> {
         let read = self
             .api
             .compare_endpoints(range, &endpoint(end), other, &endpoint(other_end));
-        self.uia(read).map(i64::from)
+        Self::uia(read).map(i64::from)
     }
 
     /// `range` changed by `change` on a copy, since no call changes a
@@ -598,7 +631,7 @@ impl<A: Apis> Platform<A> {
         change: impl FnOnce(&mut Self, &A::Range) -> Call<()>,
     ) -> Call<A::Range> {
         let read = self.api.clone_range(range);
-        let copy = self.uia(read)?;
+        let copy = Self::uia(read)?;
         change(self, &copy)?;
         Ok(copy)
     }
@@ -607,7 +640,7 @@ impl<A: Apis> Platform<A> {
     pub fn expand(&mut self, range: &A::Range, to: RangeUnit) -> Call<A::Range> {
         self.changed(range, |platform, copy| {
             let read = platform.api.expand_to_enclosing_unit(copy, &unit(to));
-            platform.uia(read)
+            Self::uia(read)
         })
     }
 
@@ -621,7 +654,7 @@ impl<A: Apis> Platform<A> {
         let mut moved = 0;
         let copy = self.changed(range, |platform, copy| {
             let read = platform.api.move_by(copy, &unit(by), &count);
-            moved = platform.uia(read)?;
+            moved = Self::uia(read)?;
             Ok(())
         })?;
         Ok((copy, moved))
@@ -636,7 +669,7 @@ impl<A: Apis> Platform<A> {
                 &TextUnit::Character,
                 &characters,
             );
-            platform.uia(read).map(drop)
+            Self::uia(read).map(drop)
         })
     }
 
@@ -655,14 +688,14 @@ impl<A: Apis> Platform<A> {
                 other,
                 &endpoint(other_end),
             );
-            platform.uia(read)
+            Self::uia(read)
         })
     }
 
     /// A text attribute's value over `range`.
     pub fn attribute(&mut self, range: &A::Range, attribute: i32) -> Call<Value> {
         let read = self.api.attribute_value(range, &attribute);
-        answers::value(&self.uia(read)?)
+        answers::value(&Self::uia(read)?)
     }
 
     /// The name of locale `id`, `None` for one with none. A miss answers
@@ -681,19 +714,19 @@ impl<A: Apis> Platform<A> {
     /// Selects `range`.
     pub fn select(&mut self, range: &A::Range) -> Call<()> {
         let read = self.api.select(range);
-        self.uia(read)
+        Self::uia(read)
     }
 
     /// Moves the focus to `element`.
     pub fn set_focus(&mut self, element: &A::Element) -> Call<()> {
         let read = self.api.set_focus(element);
-        self.uia(read)
+        Self::uia(read)
     }
 
     /// Moves the focus to `object`, by `accSelect`.
     pub fn take_focus(&mut self, object: &MsaaObject<A>) -> Call<()> {
         let read = self.api.take_focus(&object.object);
-        self.msaa(read)
+        Self::msaa(read)
     }
 
     /// The program process `process` runs, `None` for one that has ended.
@@ -713,7 +746,7 @@ impl<A: Apis> Platform<A> {
     pub fn provider(&mut self, window: WindowHandle) -> Call<ProviderAnswer> {
         match self.api.provider_probe(&isize::from(window)) {
             Ok(probe) => facts::provider(probe),
-            Err(miss) => Err(missed(miss)),
+            Err(unmade) => Err(unmade_error(unmade)),
         }
     }
 
@@ -762,7 +795,7 @@ impl<A: Apis> Platform<A> {
             Ok(Sent::Gone) => Err(CallError::Gone),
             Ok(Sent::Failed(code)) => Err(CallError::Failed(AppFailure::of_code(code))),
             Ok(Sent::Abandoned) => Err(CallError::Refused),
-            Err(miss) => Err(missed(miss)),
+            Err(unmade) => Err(unmade_error(unmade)),
         }
     }
 
@@ -771,7 +804,7 @@ impl<A: Apis> Platform<A> {
         let read = self
             .api
             .object_from_event(&isize::from(ids.window), &ids.object, &ids.child);
-        let (object, child) = self.msaa(read)?;
+        let (object, child) = Self::msaa(read)?;
         Ok(MsaaObject {
             object,
             child,
@@ -783,7 +816,7 @@ impl<A: Apis> Platform<A> {
     pub fn object_window(&mut self, object: &MsaaObject<A>) -> Call<WindowHandle> {
         let read = self.api.window_of(&object.object);
         // An object that names no window is one no reader can place.
-        facts::handle(self.msaa(read)?).ok_or(CallError::Failed(AppFailure::Unreadable))
+        facts::handle(Self::msaa(read)?).ok_or(CallError::Failed(AppFailure::Unreadable))
     }
 
     /// An MSAA object's event ids and the child id it holds.
@@ -815,11 +848,14 @@ impl<A: Apis> Platform<A> {
         match self.api.identity_string(object) {
             Ok(Ok(identity)) => identity,
             Ok(Err(code)) => {
-                self.failure(Api::Msaa, code)
-                    .log_taken("an MSAA identity read is no identity");
+                answers::failure(Api::Msaa, code).log_taken("an MSAA identity read is no identity");
                 None
             }
-            Err(miss) => {
+            Err(Unmade::Refused) => {
+                CallError::Refused.log_taken("an MSAA identity read is no identity");
+                None
+            }
+            Err(Unmade::Missed(miss)) => {
                 let Missed = miss.into();
                 None
             }
@@ -870,7 +906,7 @@ impl<A: Apis> Platform<A> {
     pub fn field(&mut self, object: &MsaaObject<A>, field: Field) -> Call<Value> {
         let text = |platform: &mut Self, field| {
             let read = platform.api.text_field(&object.object, &field);
-            Ok(Value::Text(platform.msaa(read)?.lossy()))
+            Ok(Value::Text(Self::msaa(read)?.lossy()))
         };
         match field {
             Field::Name => text(self, TextField::Name),
@@ -879,15 +915,15 @@ impl<A: Apis> Platform<A> {
             Field::Shortcut => text(self, TextField::Shortcut),
             Field::Role => {
                 let read = self.api.role(&object.object);
-                answers::value(&self.msaa(read)?)
+                answers::value(&Self::msaa(read)?)
             }
             Field::State => {
                 let read = self.api.state(&object.object);
-                answers::value(&self.msaa(read)?)
+                answers::value(&Self::msaa(read)?)
             }
             Field::Location => {
                 let read = self.api.location(&object.object);
-                let (left, top, width, height) = self.msaa(read)?;
+                let (left, top, width, height) = Self::msaa(read)?;
                 Ok(Value::I4s(vec![left, top, width, height]))
             }
         }
@@ -931,13 +967,13 @@ impl<A: Apis> Platform<A> {
     /// An MSAA object's parent.
     pub fn object_parent(&mut self, object: &MsaaObject<A>) -> Call<Option<MsaaObject<A>>> {
         let read = self.api.parent(&object.object);
-        Ok(self.msaa(read)?.map(|parent| self.reached(parent)))
+        Ok(Self::msaa(read)?.map(|parent| self.reached(parent)))
     }
 
     /// An MSAA object's children.
     pub fn object_children(&mut self, object: &MsaaObject<A>) -> Call<Vec<MsaaObject<A>>> {
         let read = self.api.children(&object.object);
-        let children = self.msaa(read)?;
+        let children = Self::msaa(read)?;
         Ok(children
             .into_iter()
             .filter_map(|child| self.reach(object, child))
@@ -947,13 +983,13 @@ impl<A: Apis> Platform<A> {
     /// How many children an MSAA object has.
     pub fn object_child_count(&mut self, object: &MsaaObject<A>) -> Call<i32> {
         let read = self.api.child_count(&object.object);
-        self.msaa(read)
+        Self::msaa(read)
     }
 
     /// The object with the focus inside an MSAA object.
     pub fn object_focus(&mut self, object: &MsaaObject<A>) -> Call<Option<MsaaObject<A>>> {
         let read = self.api.focus(&object.object);
-        Ok(match self.msaa(read)? {
+        Ok(match Self::msaa(read)? {
             // The object itself has the focus.
             Reached::Child(CHILDID_SELF) => Some(object.clone()),
             reached @ (Reached::Nothing
@@ -974,7 +1010,7 @@ impl<A: Apis> Platform<A> {
             Step::FirstOfChildren => self.api.first_child(&object.object),
             Step::LastOfChildren => self.api.last_child(&object.object),
         };
-        Ok(match self.msaa(read)? {
+        Ok(match Self::msaa(read)? {
             Reached::Nothing | Reached::Other => Stepped::Nothing,
             Reached::Child(child) => Stepped::Child(child),
             Reached::Object(reached) => Stepped::Object(self.reached(reached)),

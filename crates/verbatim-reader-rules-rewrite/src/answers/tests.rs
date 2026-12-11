@@ -1,5 +1,3 @@
-use std::cell::Cell;
-
 use verbatim_model::peer::AppFailure;
 use verbatim_raw::raw::{F64Bits, Raw, RawAnswer};
 use verbatim_raw::utf16::Utf16;
@@ -60,38 +58,22 @@ fn an_object_another_type_or_a_payload_its_type_does_not_hold_is_unreadable() {
     }
 }
 
+/// An `E_ABORT` a call answers is the application's own: the gate refuses
+/// before a call, never by its answer.
 #[test]
-fn the_gates_e_abort_is_refused_only_when_its_one_reading_says_dead() {
-    let reads = &Cell::new(0);
-    let gate = |dead| {
-        move || {
-            reads.set(reads.get() + 1);
-            dead
-        }
-    };
-    assert_eq!(failure(Api::Uia, E_ABORT, gate(true)), CallError::Refused);
+fn an_answered_e_abort_is_the_applications_failure() {
     assert_eq!(
-        failure(Api::Uia, E_ABORT, gate(false)),
+        failure(Api::Uia, E_ABORT),
         CallError::Failed(AppFailure::of_code(E_ABORT))
     );
-    assert_eq!(reads.get(), 2);
-    // Any other code is decided without reading the gate.
-    assert_eq!(
-        failure(Api::Msaa, RPC_E_DISCONNECTED, gate(true)),
-        CallError::Gone
-    );
-    assert_eq!(reads.get(), 2);
+    assert_eq!(failure(Api::Msaa, RPC_E_DISCONNECTED), CallError::Gone);
 }
 
 #[test]
 fn the_server_being_unavailable_is_gone_for_ui_automation_and_a_failure_for_msaa() {
-    let never = || panic!("the gate is read only for E_ABORT");
+    assert_eq!(failure(Api::Uia, RPC_S_SERVER_UNAVAILABLE), CallError::Gone);
     assert_eq!(
-        failure(Api::Uia, RPC_S_SERVER_UNAVAILABLE, never),
-        CallError::Gone
-    );
-    assert_eq!(
-        failure(Api::Msaa, RPC_S_SERVER_UNAVAILABLE, never),
+        failure(Api::Msaa, RPC_S_SERVER_UNAVAILABLE),
         CallError::Failed(AppFailure::of_code(RPC_S_SERVER_UNAVAILABLE))
     );
     for code in [

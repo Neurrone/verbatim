@@ -4,53 +4,22 @@
 //! "Workers").
 
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Weak};
 use std::thread::JoinHandle;
 
 use verbatim_model::peer::{Time, Worked};
-use verbatim_process::clock;
 
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 
+pub use verbatim_live::{Lease, Leased};
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
 use verbatim_recording::recorder::Stamped;
-use verbatim_win32::calls::{self, Charge};
 use verbatim_win32::threads::{MayBlock, Mta};
 
 use verbatim_reader_rules_rewrite::platform::Runs;
 
 use crate::platform::Element;
 use crate::shell::Served;
-
-/// The root's hold on a worker: while the root keeps it, the worker's calls
-/// are made; once the root drops it, at the worker's abandonment or end,
-/// every call the worker would make is refused, and not made.
-#[derive(Debug)]
-pub struct Lease {
-    _held: Arc<()>,
-}
-
-impl Lease {
-    /// A new lease, and the worker's view of it.
-    #[must_use]
-    pub fn new() -> (Self, Leased) {
-        let lease = Arc::new(());
-        let leased = Leased(Arc::downgrade(&lease));
-        (Self { _held: lease }, leased)
-    }
-}
-
-/// A worker's view of its lease, which its thread's call gate consults
-/// before each call (`verbatim_win32::calls`).
-#[derive(Debug)]
-pub struct Leased(Weak<()>);
-
-impl Charge for Leased {
-    fn is_dead(&self) -> bool {
-        self.0.strong_count() == 0
-    }
-}
 
 /// What a worker tells the root.
 #[derive(Debug)]
@@ -110,7 +79,7 @@ fn run<R: Served>(
     done: &impl Fn(WorkerId, Done<R>),
     may_block: &MayBlock,
 ) {
-    let platform = Mta::join().and_then(|mta| crate::platform::worker(mta, runs));
+    let platform = Mta::join().and_then(|mta| crate::platform::worker(mta, runs, leased));
     let platform = match platform {
         Ok(platform) => platform,
         Err(error) => {
@@ -118,26 +87,21 @@ fn run<R: Served>(
             return;
         }
     };
-    calls::install(Arc::new(leased));
     let mut worker = Worker::new(id, platform, may_block.clone());
     while let Ok(message) = jobs.recv() {
         match verbatim_recording::recorder::get().take(message) {
             ToWorker::Job(job, names) => {
-                // The job's figures are the root's input, so each reading
-                // is recorded (`docs/design/recording.md`, section 3.1).
-                let recorder = verbatim_recording::recorder::get();
-                let began = Time(recorder.now(clock::now_us));
+                // The job's figures are the root's input: each clock
+                // reading is recorded, and its calls are those its
+                // platform's gate let through, which the replay counts
+                // alike (`docs/design/recording.md`, "The call gate and
+                // the call counts").
+                let began = worker.platform.now();
                 let outcome = worker.run(job, names);
-                let ended = Time(recorder.now(clock::now_us));
-                let counts = calls::take();
+                let ended = worker.platform.now();
+                let counts = worker.platform.take_counts();
                 tracing::trace!(worker = id.get(), ?counts, "a job ran");
-                let total = recorder.call(
-                    "counted calls",
-                    Vec::new,
-                    || counts.total(),
-                    |total| verbatim_recording::raw::Raw::Uint(u64::from(*total)),
-                );
-                let figures = timed(began, ended, total);
+                let figures = timed(began, ended, counts.total());
                 done(id, Done::Ran(outcome, figures));
             }
             // What the root lets go of is released here, off its thread.
@@ -147,11 +111,9 @@ fn run<R: Served>(
             }
         }
     }
-    // Its objects are let go here, as the gate lets a release through, then
-    // the thread's own UI Automation objects, before it leaves the
+    // Its objects are let go here, then the thread's own UI Automation objects, before it leaves the
     // apartment.
     let mta = crate::platform::end(worker.end());
-    calls::uninstall();
     verbatim_uia::release_thread_state();
     mta.leave();
 }

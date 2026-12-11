@@ -55,7 +55,11 @@ Public API:
   apartment and gives the thread a token, which `Mta::leave` takes back.
   It does not hold the apartment for the process; UI Automation's setup
   does, before any client is made (`verbatim-uia`'s `InMta`).
-- `calls` — the call gate an outpost's worker installs on its thread,
+- `calls` — the old outpost's and listener's call gate and count, which
+  go with them: the rewrite's readers gate and count in their `Platform`
+  (`verbatim-reader-rules-rewrite`'s crate guide, "The platform"), and
+  keep only `forbid_com` from here. The call gate an old outpost's worker
+  installs on its thread,
   bound to its charge (`calls::install`, the `calls::Charge` trait), and
   uninstalls as its thread ends (`calls::uninstall`), so the charge is
   dropped then and not by the thread-local destructors:
@@ -64,7 +68,7 @@ Public API:
   the call is not made, its error `E_ABORT` (`ABANDONED`, `is_abandoned`)
   never read as a fact about the application. Each refusal is told to the
   charge (`Charge::refused`), which logs it where every refusal is a
-  defect, as the refusing gate of a thread that must stay responsive does;
+  defect;
   `abandoned()` says, with
   no line, whether this thread's gate is dead, so that a decode tells an
   abort the gate made from one an application gave. A thread with no gate makes

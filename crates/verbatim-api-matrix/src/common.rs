@@ -307,7 +307,9 @@ impl OnWorker {
         let (jobs, received) = mpsc::channel::<Given>();
         let thread = MayBlock::spawn("verbatim-matrix-worker", move |may_block| {
             let mta = Mta::join().expect("the thread joins the apartment");
-            let platform = worker(mta, Runs::Outpost(ReadsBy::Calls)).expect("a platform");
+            // Held for the thread's life, so its calls are always made.
+            let (_lease, leased) = Lease::new();
+            let platform = worker(mta, Runs::Outpost(ReadsBy::Calls), leased).expect("a platform");
             let mut worker = Worker::new(WorkerId::mint(1), platform, may_block.clone());
             while let Ok(given) = received.recv() {
                 match given {
@@ -680,9 +682,11 @@ pub fn on_platform<T: Send + 'static>(
 ) -> T {
     let thread = MayBlock::spawn("verbatim-matrix-platform", move |_| {
         let mta = Mta::join().expect("the thread joins the apartment");
-        let mut platform = worker(mta, Runs::Outpost(ReadsBy::Calls)).expect("a platform");
+        let (lease, leased) = Lease::new();
+        let mut platform = worker(mta, Runs::Outpost(ReadsBy::Calls), leased).expect("a platform");
         let answer = calls(&mut platform);
         end(platform).leave();
+        drop(lease);
         answer
     })
     .expect("the platform's thread");

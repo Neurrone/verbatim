@@ -425,6 +425,21 @@ pub trait WinEventApi: Objects {
     ) -> Result<Option<Self::Hook>, Self::Miss>;
 }
 
+/// A hook is set straight through the gate: a registration is no counted
+/// call.
+impl<A: WinEventApi, C> WinEventApi for super::Gated<A, C> {
+    type Hook = A::Hook;
+
+    fn set_win_event_hook(
+        &mut self,
+        event: u32,
+        process: u32,
+        sink: WinEventSink,
+    ) -> Result<Option<Self::Hook>, Self::Miss> {
+        self.api.set_win_event_hook(event, process, sink)
+    }
+}
+
 impl<A: WinEventApi> WinEventApi for Recorded<A> {
     type Hook = Held<A::Hook>;
 

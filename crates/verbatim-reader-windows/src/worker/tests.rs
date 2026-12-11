@@ -12,7 +12,8 @@ use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
 
-use super::{Done, Lease, ToWorker, spawn};
+use super::{Done, ToWorker, spawn};
+use verbatim_live::Lease;
 use verbatim_reader_rules_rewrite::platform::Runs;
 
 /// Two reads of the desktop window's client object's name.

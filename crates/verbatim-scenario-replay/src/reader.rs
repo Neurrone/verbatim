@@ -14,7 +14,6 @@ use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_model::Pid;
 use verbatim_model::peer::{FromListener, FromOutpost, Id, PeerGeneration, ProcessRun, Worked};
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
-use verbatim_raw::raw::Raw;
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::{Heard, hooked_heard};
@@ -282,7 +281,7 @@ where
         let id = WorkerId::mint(number);
         self.world.borrow_mut().enter(thread, place);
         let began = self.world.borrow_mut().now();
-        let Some((content, outcome)) = self.bench.run_on(id) else {
+        let Some((content, outcome, counts)) = self.bench.run_on(id) else {
             self.world.borrow().miss(format_args!(
                 "worker {number} took a job its root never gave"
             ));
@@ -295,19 +294,12 @@ where
                 "worker {number}'s job differs: replayed {replayed}, recorded {recorded}"
             ));
         }
-        let calls = self.world.borrow_mut().answer("counted calls", &[]);
-        let calls = match calls {
-            Some(Raw::Uint(calls)) => u32::try_from(calls).ok(),
-            Some(_) | None => None,
-        };
-        let Some(calls) = calls else {
-            self.world.borrow().miss("a job's count of calls");
-            return;
-        };
+        // Its calls are those its platform's gate let through, counted as
+        // the live worker counts them.
         let Ok(worked) = Worked::between(
             verbatim_model::peer::Time(began),
             verbatim_model::peer::Time(ended),
-            calls,
+            counts.total(),
         ) else {
             self.world.borrow().miss("a job that ended before it began");
             return;

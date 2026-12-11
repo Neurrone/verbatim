@@ -234,10 +234,26 @@ reducer's step and a test's workers and registration thread fail a test that
 dropped one (`rig::unstrayed`). An element released while a reducer steps
 (`rig::stepping`) fails it too.
 
+The platform holds its APIs behind its gate (`verbatim_raw::api::Gated`).
+UI Automation's and MSAA's calls are the gate's own methods, so none is made
+around it. Each call's declaration says what it counts as (a UI Automation
+call, one that also connects to a window, an MSAA call or a window
+message), or that it is made in this process and counts as nothing. Before
+each counted call the gate asks the thread's charge (`LinkApi::abandoned`):
+a worker's lease, which the root drops at its abandonment; nothing, for a
+callback's thread; or a refusal of every call, for the hook thread. A
+refused call is not made, and the gate refuses every later one without
+asking again. Recording writes a `refused` line only where the gate
+refuses, and the replay's gate answers "abandoned" exactly where its turn
+holds one before its next call. The gate counts each call it lets through,
+and the worker takes the count around each job (`Platform::take_counts`),
+so a replayed worker counts as the live one did.
+
 A call answers `Call<T>`, whose error, `CallError`, is decoded once by the
 platform that made the call:
-`Gone`, `Failed(AppFailure)`, `Refused` (the thread's gate refused it) or
-`Defect`. No code here reads an `HRESULT`. The maker logs nothing but a
+`Gone`, `Failed(AppFailure)`, `Refused` (its gate refused it) or
+`Defect`. An `E_ABORT` a call answers is the application's own failure,
+since the gate refuses before a call. No code here reads an `HRESULT`. The maker logs nothing but a
 defect; the code that takes the failure logs it once: `CallError::log_taken`
 where a step or a read takes it, and `CallError::into_message` where a
 callback or an event's check sends it as a `NoAnswer`, which logs a refusal
@@ -373,7 +389,7 @@ live run did.
 - A program that fails, or whose registers are no read of a step, has its
   unanswered steps run by calls, each such rerun logged to
   `verbatim_model::REMOTE_FALLBACK_TARGET` so that a scenario meeting one
-  fails, except a run the call gate refused, whose calls are refused too. An
+  fails, except a program the gate refused, which stops the run. An
   import refused, an instruction unsupported or remote operations missing
   marks the subject's window, by handle with its owning thread, to be read by
   calls until the worker ends (the platform's own record): a guess that costs

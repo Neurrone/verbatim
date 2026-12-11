@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
 
+use verbatim_live::Charge;
 use verbatim_live::Live;
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::event_kind::EventKind;
@@ -33,7 +34,7 @@ use verbatim_reader_rules_rewrite::win_event::{Hooked, set_hooks};
 use verbatim_recording::api::{Recorded, UiaSink, WinEventSink};
 use verbatim_recording::recorder::Stamped;
 use verbatim_uia::{InMta, Uia};
-use verbatim_win32::calls::{self, Charge};
+use verbatim_win32::calls;
 use verbatim_win32::held_locks::CheckedLock;
 use verbatim_win32::threads::{MayBlock, Mta};
 
@@ -93,32 +94,11 @@ impl<D> Hearing<D> {
     }
 }
 
-/// A call gate whose charge is always dead: installed on a thread that must
-/// stay responsive, such as the root's and the hook thread's, so that a
-/// call into an application from one fails with the gate's error rather
-/// than blocking it. Window functions are not counted calls, and pass. The
-/// gate is asked only before a counted call, so each refusal is a defect
-/// and is logged as one: no path of these threads makes such a call.
-#[derive(Debug)]
-pub struct Refusing;
-
-impl Charge for Refusing {
-    fn is_dead(&self) -> bool {
-        true
-    }
-
-    fn refused(&self) {
-        tracing::error!(target: DEFECT_TARGET,
-            thread = std::thread::current().name().unwrap_or(""),
-            "a counted call on a thread that must stay responsive was refused");
-    }
-}
-
-/// Installs the refusing gate ([`Refusing`]) on this thread, and marks it
-/// as one that releases no COM object of an application's
-/// (`calls::forbid_com`).
-pub fn refuse_calls() {
-    calls::install(Arc::new(Refusing));
+/// Marks this thread as one that releases no COM object of an
+/// application's (`verbatim_win32::calls::forbid_com`): a reader's main
+/// thread, which holds no API that makes a counted call, and its hook
+/// thread, whose gate refuses every counted call (`verbatim_live::Charge`).
+pub fn forbid_com() {
     calls::forbid_com();
 }
 
@@ -197,7 +177,7 @@ where
             }
         };
         let uia = hearing.client(&mta);
-        let mut platform = crate::platform::shared(mta, uia);
+        let mut platform = crate::platform::shared(mta, uia, Charge::Unleased);
         let delivered = registration::heard(&mut platform, of, kind, callback);
         crate::platform::end(platform).leave();
         if let Some(delivered) = delivered {
@@ -254,7 +234,7 @@ impl<S: Registers> Registering<S> {
         let (ready, started) = mpsc::channel();
         let hearing = hearing.clone();
         let join = MayBlock::spawn("verbatim-registrations", move |may_block| {
-            let api = Mta::join().and_then(Live::new);
+            let api = Mta::join().and_then(|mta| Live::new(mta, Charge::Unleased));
             let mut api = match api {
                 Ok(live) => {
                     let _ = ready.send(Ok(()));
@@ -348,7 +328,8 @@ pub use verbatim_reader_rules_rewrite::win_event::LISTENER_KINDS;
 /// The hook thread: a message loop at the event thread's high priority,
 /// whose hooks are the listener's kinds over the desktop, each set through
 /// the recorded API with a sink that filters and builds what it heard with
-/// window functions alone, under the refusing gate. Dropping it ends the
+/// window functions alone, its gate refusing every counted call
+/// ([`Charge::Refusing`]). Dropping it ends the
 /// thread, which removes the hooks. An outpost has none: the listener alone
 /// watches a window's destruction (`docs/design/protocol.md`, change 8).
 pub struct Hooks {
@@ -375,8 +356,12 @@ impl Hooks {
                 format!("the hook thread could not join the apartment: {error}")
             })?;
             let uia = hearing.client(&mta);
-            let platform = Rc::new(RefCell::new(crate::platform::shared(mta, uia)));
-            refuse_calls();
+            let platform = Rc::new(RefCell::new(crate::platform::shared(
+                mta,
+                uia,
+                Charge::Refusing,
+            )));
+            forbid_com();
             let sink = |hooked: Hooked| {
                 let platform = Rc::clone(&platform);
                 let hearing = hearing.clone();
@@ -410,23 +395,22 @@ mod tests {
 
     use verbatim_reader_rules_rewrite::event::FOLLOWED;
 
-    use super::{LISTENER_KINDS, refuse_calls};
+    use super::{LISTENER_KINDS, forbid_com};
 
     /// The environment variable that makes the test below its own child.
     const RELEASING: &str = "VERBATIM_TEST_RELEASE_ON_A_REFUSING_THREAD";
 
-    /// An element released on a thread under the refusing gate, as a
-    /// reader's main thread is, ends the process in a debug build, with
-    /// why on standard error; the same release on a thread without the
-    /// gate, before it is installed, does not. The test runs itself as its
+    /// An element released on a thread marked to release no COM object, as
+    /// a reader's main thread is, ends the process in a debug build, with
+    /// why on standard error; the same release on the thread before it is
+    /// marked does not. The test runs itself as its
     /// child, which makes the release.
     #[test]
     fn an_element_released_on_a_refusing_thread_ends_the_process() {
         if std::env::var_os(RELEASING).is_some() {
-            use verbatim_recording::api::UiaApi;
             let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
             let uia = verbatim_uia::Uia::new().expect("a client");
-            let mut platform = crate::platform::shared(mta, uia);
+            let mut platform = crate::platform::shared(mta, uia, verbatim_live::Charge::Unleased);
             let api = platform.api();
             let request = api.cache_request(&Vec::new()).unwrap().unwrap();
             let first = api
@@ -436,7 +420,7 @@ mod tests {
             drop(request);
             let second = first.clone();
             drop(first);
-            refuse_calls();
+            forbid_com();
             drop(second);
             println!("the release was let through");
             return;

@@ -180,6 +180,10 @@ pub enum Kind {
     Copy(Copied),
     /// A typed callback, as its registration's sink received it.
     Delivered(Delivered),
+    /// A counted call the worker's gate refused, since its worker was
+    /// abandoned, written in place of the call (`docs/design/recording.md`,
+    /// "The call gate and the call counts").
+    Refused(Refused),
 }
 
 /// A typed API's call, before it is made.
@@ -411,6 +415,13 @@ pub struct Clock {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Due {}
+
+/// A counted call the gate refused: its worker was abandoned, so the call
+/// was not made. The replay's gate answers "abandoned" exactly where its
+/// turn holds one next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Refused {}
 
 /// A panic, written in the panic hook on the panicking thread.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -710,6 +721,7 @@ impl Kind {
             Self::Returned(_) => "returned",
             Self::Copy(_) => "copy",
             Self::Delivered(_) => "delivered",
+            Self::Refused(_) => "refused",
         }
     }
 
@@ -748,6 +760,7 @@ impl Kind {
             Self::Returned(content) => serde_json::to_string(content),
             Self::Copy(content) => serde_json::to_string(content),
             Self::Delivered(content) => serde_json::to_string(content),
+            Self::Refused(content) => serde_json::to_string(content),
         }
     }
 }
@@ -893,6 +906,7 @@ fn read_kind<'de, A: MapAccess<'de>>(name: &str, map: &mut A) -> Result<Kind, A:
         "returned" => Kind::Returned(map.next_value()?),
         "copy" => Kind::Copy(map.next_value()?),
         "delivered" => Kind::Delivered(map.next_value()?),
+        "refused" => Kind::Refused(map.next_value()?),
         unknown => {
             return Err(de::Error::custom(format!(
                 "{unknown:?} is no line kind of format version {VERSION}"
@@ -1012,6 +1026,7 @@ mod tests {
             }),
             Kind::Clock(Clock { us: 99 }),
             Kind::Due(Due {}),
+            Kind::Refused(Refused {}),
             Kind::Panic(Panic {
                 message: "boom".to_owned(),
                 location: "a.rs:1:1".to_owned(),

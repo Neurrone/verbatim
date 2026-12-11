@@ -32,7 +32,7 @@ use verbatim_raw::api::program::{
     Ends, Movement, Of, ProgramAnswer, ProgramFailure, Reading, Shape, Shapes, Spot,
 };
 use verbatim_raw::api::uia::TextUnit;
-use verbatim_raw::api::{Missed, UiaApi};
+use verbatim_raw::api::{Missed, Unmade};
 
 use crate::execute::{Imported, Raw, Segment, text_range_unit};
 use crate::platform::{Abandoned, Apis, Platform, RangeUnit};
@@ -98,6 +98,9 @@ pub enum Stopped {
     /// The replay's recording does not answer the program, a miss its
     /// source listed: the steps run by calls.
     Missed,
+    /// The gate refused the program, since its worker was abandoned: the
+    /// steps' calls are refused too, and the run stops.
+    Refused,
 }
 
 impl fmt::Display for Stopped {
@@ -106,6 +109,7 @@ impl fmt::Display for Stopped {
             Self::NotFound => f.write_str("a text or a point was not found"),
             Self::Failed(unread) => unread.fmt(f),
             Self::Missed => f.write_str("the recording does not answer the program"),
+            Self::Refused => f.write_str("the gate refused the program"),
         }
     }
 }
@@ -189,25 +193,19 @@ pub fn answer<A: Apis>(
         tracing::error!(target: DEFECT_TARGET, ?misread,
             "a program's reads are not of its steps; its steps run by calls");
     }
-    if let Some(Stopped::Failed(unread)) = stopped {
-        fell_back(platform, of.window().handle, unread);
+    match stopped {
+        Some(Stopped::Failed(unread)) => fell_back(of.window().handle, unread),
+        // No step runs after a refusal.
+        Some(Stopped::Refused) => return Err(Abandoned),
+        Some(Stopped::NotFound | Stopped::Missed) | None => {}
     }
     // A `Select` the failed program ran is made again, accepted as rare
     // (the crate guide's "Remote programs") (Claude, 2026-12-07).
     segment.run_calls(platform, last)
 }
 
-/// Logs that a program failed and its steps run by calls, unless the call
-/// gate stopped it, which stops the calls as well: the gate's `E_ABORT`
-/// on a thread whose gate is dead, since an application may answer one
-/// itself (`books/dev/src/reference/crates/verbatim-reader-windows.md`,
-/// "The Windows `Platform`").
-fn fell_back<A: Apis>(platform: &mut Platform<A>, window: WindowHandle, unread: Unread) {
-    if let Unread::Failed(ProgramFailure::Execute(code)) = unread
-        && platform.refused(code)
-    {
-        return;
-    }
+/// Logs that a program failed and its steps run by calls.
+fn fell_back(window: WindowHandle, unread: Unread) {
     tracing::warn!(
         target: verbatim_model::REMOTE_FALLBACK_TARGET,
         window = window.0,
@@ -526,7 +524,7 @@ impl<A: Apis> Plan<A> {
             reads: Vec::new(),
             stopped: None,
         };
-        let answer = match UiaApi::run(platform.api(), element, &ranges, &shapes) {
+        let answer = match platform.api().run(element, &ranges, &shapes) {
             Ok(Ok(answer)) => answer,
             Ok(Err(failure)) => {
                 if matches!(
@@ -540,7 +538,11 @@ impl<A: Apis> Plan<A> {
                 ran.stopped = Some(Stopped::Failed(Unread::Failed(failure)));
                 return ran;
             }
-            Err(miss) => {
+            Err(Unmade::Refused) => {
+                ran.stopped = Some(Stopped::Refused);
+                return ran;
+            }
+            Err(Unmade::Missed(miss)) => {
                 let Missed = miss.into();
                 ran.stopped = Some(Stopped::Missed);
                 return ran;
