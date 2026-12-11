@@ -890,11 +890,15 @@ mod tests {
         assert_eq!(lines, []);
     }
 
-    /// The check of a focus on Notepad's document, "sender", in its own
-    /// window: the window's facts are read, the element is placed in it,
-    /// and its own keyboard focus is read, as NVDA's focus handler does.
-    #[test]
-    fn a_focus_in_its_window_is_placed_with_its_keyboard_focus() {
+    /// The check of a focus on "sender", cached with `cached`, in Notepad's
+    /// document window, every call it makes scripted, the further reads
+    /// its cached values ask scripted by `more`, its own keyboard focus
+    /// read when `reads_focus`.
+    fn focus_checked(
+        cached: PropertyReads,
+        more: impl FnOnce(&mut crate::scripted::Script),
+        reads_focus: bool,
+    ) -> CheckedEvent<ObjectId> {
         use crate::platform::{Ancestor, Style, WindowFacts};
         use verbatim_model::{ThreadId, WindowHandle};
         use verbatim_protocol::peer::window::ServingProcess;
@@ -933,12 +937,15 @@ mod tests {
             WindowHandle(31),
             Ok::<_, CallError>(verbatim_model::objects::ProviderAnswer::Provider),
         );
-        world.current(
-            el("sender"),
-            uia::HAS_KEYBOARD_FOCUS,
-            Access::Plain,
-            Ok(Value::Bool(true)),
-        );
+        if reads_focus {
+            world.current(
+                el("sender"),
+                uia::HAS_KEYBOARD_FOCUS,
+                Access::Plain,
+                Ok(Value::Bool(true)),
+            );
+        }
+        more(world);
         let check = EventCheck {
             about: About {
                 kind: EventKind::UiaFocus,
@@ -946,7 +953,7 @@ mod tests {
                 program: None,
                 at: Time(0),
                 hung: None,
-                cached: PropertyReads::default(),
+                cached,
                 payload: Payload::None,
             },
             element: UnopenedElement::of::<Apis>(el("sender")),
@@ -955,6 +962,15 @@ mod tests {
         };
         let found = check.run(&mut script, &Names::new(), &MayBlock);
         assert!(script.world().done(), "{script:?}");
+        found
+    }
+
+    /// The check of a focus on Notepad's document in its own window: the
+    /// window's facts are read, the element is placed in it, and its own
+    /// keyboard focus is read, as NVDA's focus handler does.
+    #[test]
+    fn a_focus_in_its_window_is_placed_with_its_keyboard_focus() {
+        let found = focus_checked(PropertyReads::default(), |_| {}, true);
         assert!(
             matches!(found.element, super::CheckedElement::Placed(_)),
             "{:?}",
@@ -963,6 +979,96 @@ mod tests {
         assert_eq!(found.keyboard_focus, Some(Ok(true)));
         assert!(matches!(found.window, Ok(Some(_))), "{:?}", found.window);
         assert!(found.probe.is_some(), "{:?}", found.probe);
+    }
+
+    /// A focused item of a list view, as the task switcher's are, is told
+    /// with its parent's automation id, which tells the switcher's apart
+    /// (NVDA's `UIAHandler` chooses the switcher's class by it).
+    #[test]
+    fn a_list_view_items_focus_is_told_with_its_parents_automation_id() {
+        use verbatim_model::Role;
+        use verbatim_model::property::{PropertyId, PropertyValue};
+        use verbatim_protocol::peer::PropertyRead;
+        let cached = PropertyReads(vec![
+            PropertyRead {
+                id: PropertyId::Role,
+                value: Ok(Some(PropertyValue::Role(Role::ListItem))),
+            },
+            PropertyRead {
+                id: PropertyId::ClassName,
+                value: Ok(Some(PropertyValue::Text("ListViewItem".to_owned()))),
+            },
+        ]);
+        let found = focus_checked(
+            cached,
+            |world| {
+                let cache = [uia::AUTOMATION_ID];
+                world.walk(
+                    el("sender"),
+                    TreeStep::Parent,
+                    &Condition::Raw,
+                    &cache,
+                    Ok::<_, CallError>(Some(el("switcher"))),
+                );
+                world.caches(
+                    "switcher",
+                    uia::AUTOMATION_ID,
+                    &Value::Text("SwitchItemListControl".to_owned()),
+                );
+            },
+            true,
+        );
+        let parent = found
+            .about
+            .cached
+            .0
+            .iter()
+            .find(|read| read.id == PropertyId::ParentAutomationId);
+        assert_eq!(
+            parent.map(|read| &read.value),
+            Some(&Ok(Some(PropertyValue::Text(
+                "SwitchItemListControl".to_owned()
+            ))))
+        );
+        assert_eq!(found.keyboard_focus, Some(Ok(true)));
+    }
+
+    /// An unnamed Office menu item with no item before it is NVDA's
+    /// placeholder, whose focus is allowed with no read of its own keyboard
+    /// focus; with an item before it, its keyboard focus is read.
+    #[test]
+    fn an_office_menu_placeholders_focus_reads_no_keyboard_focus() {
+        use verbatim_model::Role;
+        use verbatim_model::property::{PropertyId, PropertyValue};
+        use verbatim_protocol::peer::PropertyRead;
+        let cached = || {
+            PropertyReads(vec![
+                PropertyRead {
+                    id: PropertyId::Role,
+                    value: Ok(Some(PropertyValue::Role(Role::MenuItem))),
+                },
+                PropertyRead {
+                    id: PropertyId::ClassName,
+                    value: Ok(Some(PropertyValue::Text("NetUITWMenuItem".to_owned()))),
+                },
+            ])
+        };
+        for (before, focus) in [(None, None), (Some(el("before")), Some(Ok(true)))] {
+            let found = focus_checked(
+                cached(),
+                |world| {
+                    world.walk(
+                        el("sender"),
+                        TreeStep::Previous,
+                        &Condition::Raw,
+                        &[],
+                        Ok::<_, CallError>(before.clone()),
+                    );
+                },
+                before.is_some(),
+            );
+            assert_eq!(found.keyboard_focus, focus, "{before:?}");
+        }
     }
 
     /// A keyboard focus read that answers no Boolean is unreadable; one that
