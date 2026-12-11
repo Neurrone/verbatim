@@ -34,7 +34,10 @@ of Core's `due` lines. Each runs where it was recorded:
   messages are put on their pipes at their places.
 - A reader's root (`src/reader.rs`) takes Core's message at its place, or
   what a worker, the registration thread or a callback handed it, matched to
-  the recorded `send` the `take` names.
+  the recorded `send` the `take` names, each through the shell's neutral
+  half (`verbatim-reader-rules-rewrite`'s `shell`) over the bench, its
+  link, so the replay steps the root, its due and its effects as the live
+  shell does.
 - A worker runs the job its root gave it, through the bench
   (`verbatim-reader-rules-rewrite`'s `Bench::run_on`), and hands its outcome
   with the job's figures to its root.

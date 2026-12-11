@@ -8,7 +8,9 @@ that one is deleted. Its parts are
 
 `Listener::step` takes one `Input` and returns `Effect`s; `next_due` says when
 it is next to be stepped with no input, and `dump` gives what a simulation
-checks.
+checks. `root::ListenerRoot` is the listener as the shell's neutral half
+steps it (the reader rules' `shell::Root`), live and in the replay alike: it
+decodes Core's frames and turns the shell's inputs into the listener's.
 
 - The desktop's follow is one value, `Desktop`. A second one is refused.
   A `Follow` of `Filters` changes its filters in place, and waits for the

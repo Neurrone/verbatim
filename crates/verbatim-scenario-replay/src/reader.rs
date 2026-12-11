@@ -1,30 +1,27 @@
-//! A reader in the replay: its real root, its workers run by the bench
+//! A reader in the replay: its real root, stepped by the shell's neutral
+//! half (`verbatim_reader_rules_rewrite::shell`) as its main thread's lines
+//! say, over the bench, which is its link; its workers run by the bench
 //! over the recording's answers, its registration thread's stand-in, and
 //! its callbacks given to the shared builders as its shell's threads give
 //! them (`docs/design/recording.md`, section 4).
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Debug;
 use std::rc::Rc;
 
 use verbatim_core_rewrite::{Input as CoreInput, ToChild};
-use verbatim_listener_logic_rewrite::{self as listener, Listener};
+use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_model::Pid;
-use verbatim_model::peer::{
-    FromListener, FromOutpost, Id, PeerGeneration, ProcessRun, Time, Worked,
-};
-use verbatim_outpost_logic_rewrite::{self as outpost, Outpost};
+use verbatim_model::peer::{FromListener, FromOutpost, Id, PeerGeneration, ProcessRun, Worked};
+use verbatim_outpost_logic_rewrite::root::OutpostRoot;
 use verbatim_raw::raw::Raw;
-use verbatim_reader_rules_rewrite::answers::hold_run;
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::{Heard, hooked_heard};
 use verbatim_reader_rules_rewrite::platform::{Platform, ReadsBy, Runs};
-use verbatim_reader_rules_rewrite::reader::Effect;
-use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_rules_rewrite::rig::stepping;
-use verbatim_reader_rules_rewrite::role::{ListenerAnswer, Role};
+use verbatim_reader_rules_rewrite::role::{Hears, ListenerAnswer, Role};
+use verbatim_reader_rules_rewrite::shell::{self, Ending, Item, Left, Root, Woke};
 use verbatim_reader_rules_rewrite::win_event::{Hooked, LISTENER_KINDS, set_hooks};
 use verbatim_reader_rules_rewrite::worker::Outcome;
 use verbatim_recording::api::{Callback, Replayed, WinEventSink};
@@ -35,97 +32,198 @@ use verbatim_recording::start::Start;
 use crate::core::without_trace_ids;
 use crate::world::{Turns, World};
 
-/// What a reader's own threads hand its root, made by the replay.
-#[derive(Debug)]
-pub enum Back<H: Role<Element>> {
-    /// A worker's job ran.
-    Completed(WorkerId, Outcome<Element, H>, Worked),
-    /// The registration thread's answer.
-    Answered(<H as Role<Element>>::Answer),
-}
-
 /// A reader of either kind.
 #[derive(Debug)]
 pub enum Reader {
-    /// The focus listener.
-    Listener(Box<Listening>),
+    /// The focus listener, with its hooks.
+    Listener(Box<Reading<ListenerRoot<Element>>>, Hooks),
     /// An outpost.
-    Outpost(Box<Outposting>),
-}
-
-/// What a reader's root was given by its own threads, by the place of the
-/// recorded `send` it was matched to.
-#[derive(Debug)]
-enum Given<M: Pair> {
-    Back(Back<M>),
-    Heard(M::Delivered),
-}
-
-/// The parts every reader has.
-#[derive(Debug)]
-struct Parts<M: Pair> {
-    generation: PeerGeneration,
-    world: Rc<RefCell<World>>,
-    bench: Bench<M, Turns>,
-    /// The next place on the pipe to Core.
-    sent: u32,
-    /// What its threads handed its root, until the root takes it.
-    given: BTreeMap<usize, Given<M>>,
-    /// Whether its root ended it.
-    ended: bool,
+    Outpost(Box<Reading<OutpostRoot<Element, Replayed<Turns>>>>),
 }
 
 /// What a reader wrote to Core: a message at its place on the pipe, with
 /// Core's input of it.
 pub type Written = Vec<(u32, serde_json::Value, CoreInput)>;
 
-impl<M: Pair + serde::Serialize> Parts<M>
+/// What a reader writes Core, as Core's input.
+pub trait ToCore: Pair + serde::Serialize {
+    /// The reader's name, as a departure gives it.
+    const NAME: &'static str;
+
+    /// Core's input of `message`, from the reader of `generation`.
+    fn input(generation: PeerGeneration, message: Self) -> CoreInput;
+
+    /// The body of Core's message to this reader, as its pipe carries it;
+    /// none for a message to another kind of reader.
+    fn body(message: &ToChild) -> Option<Result<Vec<u8>, serde_json::Error>>;
+}
+
+impl ToCore for FromListener {
+    const NAME: &'static str = "the listener";
+
+    fn input(generation: PeerGeneration, message: Self) -> CoreInput {
+        CoreInput::Listener(generation, message)
+    }
+
+    fn body(message: &ToChild) -> Option<Result<Vec<u8>, serde_json::Error>> {
+        match message {
+            ToChild::Listener(message) => Some(serde_json::to_vec(message)),
+            ToChild::Unassigned(_) | ToChild::Assigned(_) => None,
+        }
+    }
+}
+
+impl ToCore for FromOutpost {
+    const NAME: &'static str = "an outpost";
+
+    fn input(generation: PeerGeneration, message: Self) -> CoreInput {
+        CoreInput::Outpost(generation, message)
+    }
+
+    fn body(message: &ToChild) -> Option<Result<Vec<u8>, serde_json::Error>> {
+        match message {
+            ToChild::Unassigned(message) => Some(serde_json::to_vec(message)),
+            ToChild::Assigned(message) => Some(serde_json::to_vec(message)),
+            ToChild::Listener(_) => None,
+        }
+    }
+}
+
+/// A reader's root and the parts of its process the replay runs.
+#[derive(Debug)]
+pub struct Reading<R: Root<Element, Sent: Pair>> {
+    root: R,
+    generation: PeerGeneration,
+    world: Rc<RefCell<World>>,
+    /// Its workers and registration thread, and its main thread's link.
+    bench: Bench<R::Sent, Turns>,
+    /// The next place on the pipe to Core.
+    sent: u32,
+    /// What its threads handed its root, by the place of the recorded
+    /// `send` it was matched to, until the root takes it.
+    given: BTreeMap<usize, Item<Element, R::Sent>>,
+    /// Whether it ended.
+    ended: bool,
+}
+
+/// The listener's hooks in the replay.
+#[derive(Debug)]
+pub enum Hooks {
+    /// Not yet set.
+    Unset,
+    /// Set, their sinks kept by the world under each hook's id, each
+    /// putting what it heard in `heard` for the root.
+    Set {
+        /// What the hooks heard, until it is handed to the root.
+        heard: Rc<RefCell<Vec<Heard<Element>>>>,
+    },
+    /// Their setting failed, which was listed.
+    Failed,
+}
+
+impl<R> Reading<R>
 where
-    <M as Role<Element>>::Job: serde::Serialize,
+    R: Root<Element, Sent: ToCore>,
+    <R::Sent as Role<Element>>::Job: serde::Serialize,
+    <R::Sent as Role<Element>>::Answer: serde::Serialize,
+    <R::Sent as Hears<Element>>::Delivered: serde::Serialize,
+    Outcome<Element, R::Sent>: serde::Serialize,
 {
-    fn new(generation: PeerGeneration, world: &Rc<RefCell<World>>, runs: Runs) -> Self {
-        Self {
+    /// The reader of `generation` whose root is `root`, over `world`,
+    /// started: its start's effects made.
+    fn start(
+        root: R,
+        generation: PeerGeneration,
+        world: &Rc<RefCell<World>>,
+        runs: Runs,
+    ) -> (Self, Written) {
+        let mut reading = Self {
+            root,
             generation,
             world: Rc::clone(world),
             bench: Bench::over(Turns(Rc::clone(world)), runs),
             sent: 0,
             given: BTreeMap::new(),
             ended: false,
+        };
+        let started = stepping(|| reading.root.start());
+        let mut left = Left::default();
+        let made = stepping(|| shell::make(&mut reading.bench, started, &mut left));
+        reading.ran(made);
+        let written = reading.written();
+        (reading, written)
+    }
+
+    /// Lists the reader's end, when it ended.
+    fn ran(&mut self, ran: Result<(), Ending>) {
+        if let Err(ending) = ran {
+            self.ended = true;
+            self.world
+                .borrow()
+                .departure(format_args!("{} ended: {ending:?}", R::Sent::NAME));
         }
     }
 
-    /// The clock read a root's step makes.
-    fn now(&self) -> Time {
-        Time(self.world.borrow_mut().now())
-    }
-
-    /// Takes the effects of a root's step: its messages to Core, each at
-    /// its place.
-    fn took(
-        &mut self,
-        effects: Vec<Effect<Element, M>>,
-        input: impl Fn(M) -> CoreInput,
-    ) -> Written {
-        self.bench.take(effects);
+    /// Its messages to Core since this was last asked, each at its place.
+    fn written(&mut self) -> Written {
         let mut written = Vec::new();
         for did in self.bench.did() {
             if let Did::Sent(message) = did {
                 self.sent = self.sent.saturating_add(1);
                 let content = serde_json::to_value(&message).unwrap_or(serde_json::Value::Null);
-                written.push((self.sent, content, input(message)));
+                written.push((self.sent, content, R::Sent::input(self.generation, message)));
             }
         }
         written
+    }
+
+    /// Its root takes Core's message, read at its line at `place` on
+    /// `thread`, by the shell's neutral half.
+    fn message(&mut self, thread: ThreadNo, place: usize, message: &ToChild) -> Written {
+        let body = match R::Sent::body(message) {
+            Some(Ok(body)) => body,
+            Some(Err(error)) => {
+                self.world
+                    .borrow()
+                    .miss(format_args!("Core's message does not write: {error}"));
+                return Vec::new();
+            }
+            None => {
+                self.world.borrow().miss(format_args!(
+                    "another reader's message on {}'s pipe",
+                    R::Sent::NAME
+                ));
+                return Vec::new();
+            }
+        };
+        self.world.borrow_mut().enter(thread, place);
+        let mut left = Left::default();
+        let ran = stepping(|| shell::message(&mut self.root, &mut self.bench, &body, &mut left));
+        self.ran(ran);
+        self.written()
+    }
+
+    /// Its root takes `item`, by the shell's neutral half, as its main
+    /// thread's wake brought it.
+    fn take(&mut self, item: Item<Element, R::Sent>) -> Written {
+        let mut left = Left::default();
+        let ran = stepping(|| {
+            shell::woken(
+                &mut self.root,
+                &mut self.bench,
+                Woke::Items(vec![item]),
+                &mut left,
+            )
+        });
+        self.ran(ran);
+        self.written()
     }
 
     /// The registration thread takes what the `take` at `place` on
     /// `thread` names: the first thing its root asked and it has not taken,
     /// which it makes through its API, handing a registration's answer to
     /// the root, matched to its recorded `send`.
-    fn register(&mut self, thread: ThreadNo, place: usize)
-    where
-        <M as Role<Element>>::Answer: serde::Serialize,
-    {
+    fn register(&mut self, thread: ThreadNo, place: usize) {
         let Some(recorded) = self.recorded_send(place) else {
             return;
         };
@@ -142,8 +240,7 @@ where
             ));
         }
         if let Some(answer) = answer {
-            let content = serde_json::json!({ "Answered": &answer });
-            self.hand(thread, &content, Given::Back(Back::Answered(answer)));
+            self.hand(thread, Item::Answered(answer));
         }
     }
 
@@ -151,10 +248,7 @@ where
     /// delivered into the sink the registration thread added it with,
     /// whose platform answers from the line's turn; what it heard is handed
     /// to the root, each matched to the thread's recorded `send`.
-    fn handled(&mut self, (thread, place): (ThreadNo, usize), delivered: &Delivered)
-    where
-        M::Delivered: serde::Serialize,
-    {
+    fn handled(&mut self, (thread, place): (ThreadNo, usize), delivered: &Delivered) {
         let Callback::Uia(callback) = delivered.callback.clone() else {
             self.world
                 .borrow()
@@ -172,32 +266,29 @@ where
         };
         sink.deliver(callback);
         for heard in self.bench.heard() {
-            let content = serde_json::json!({ "Delivered": &heard });
-            self.hand(thread, &content, Given::Heard(heard));
+            self.hand(thread, Item::Delivered(heard));
         }
     }
+
     /// Runs the job a worker took at its line at `place`, the take of its
-    /// root's `send` of it.
-    fn work(
-        &mut self,
-        thread: ThreadNo,
-        place: usize,
-        number: u64,
-    ) -> Option<(WorkerId, Outcome<Element, M>, Worked)> {
-        let recorded = self.recorded_send(place)?;
+    /// root's `send` of it, and hands its root what it gave.
+    fn work(&mut self, thread: ThreadNo, place: usize, number: u64) {
+        let Some(recorded) = self.recorded_send(place) else {
+            return;
+        };
         if recorded.get("End").is_some() {
-            return None;
+            return;
         }
         let id = WorkerId::mint(number);
         self.world.borrow_mut().enter(thread, place);
-        let began = self.now();
+        let began = self.world.borrow_mut().now();
         let Some((content, outcome)) = self.bench.run_on(id) else {
             self.world.borrow().miss(format_args!(
                 "worker {number} took a job its root never gave"
             ));
-            return None;
+            return;
         };
-        let ended = self.now();
+        let ended = self.world.borrow_mut().now();
         let replayed: serde_json::Value = serde_json::from_str(&content).unwrap_or_default();
         if without_trace_ids(replayed.clone()) != without_trace_ids(recorded.clone()) {
             self.world.borrow().departure(format_args!(
@@ -211,25 +302,24 @@ where
         };
         let Some(calls) = calls else {
             self.world.borrow().miss("a job's count of calls");
-            return None;
+            return;
         };
-        let Ok(worked) = Worked::between(began, ended, calls) else {
+        let Ok(worked) = Worked::between(
+            verbatim_model::peer::Time(began),
+            verbatim_model::peer::Time(ended),
+            calls,
+        ) else {
             self.world.borrow().miss("a job that ended before it began");
-            return None;
+            return;
         };
-        Some((id, outcome, worked))
+        self.hand(thread, Item::Completed(id, outcome, worked));
     }
 
     /// The content of the `send` the take at `place` names.
     fn recorded_send(&self, place: usize) -> Option<serde_json::Value> {
         let world = self.world.borrow();
         let process = world.process();
-        let Some(Kind::Take(verbatim_recording::line::Take::Line(number))) =
-            process.lines.get(place).map(|line| &line.kind)
-        else {
-            return None;
-        };
-        let sent = process.place(number.get())?;
+        let sent = self.sent_by(place)?;
         let text = crate::recording::hand_of(&process.lines.get(sent)?.kind)?;
         serde_json::from_str(text).ok()
     }
@@ -246,16 +336,25 @@ where
         process.place(number.get())
     }
 
-    /// Hands what a thread made to the root, matched to `thread`'s
-    /// recorded `send` of the same content.
-    fn hand(&mut self, thread: ThreadNo, content: &serde_json::Value, given: Given<M>) {
+    /// Hands what a thread made to the root, matched to `thread`'s recorded
+    /// `send` of the same content.
+    fn hand(&mut self, thread: ThreadNo, item: Item<Element, R::Sent>) {
+        let content = match serde_json::to_value(&item) {
+            Ok(content) => content,
+            Err(error) => {
+                self.world
+                    .borrow()
+                    .miss(format_args!("an item that does not write: {error}"));
+                return;
+            }
+        };
         let matched = self
             .world
             .borrow_mut()
             .match_send(thread, &without_trace_ids(content.clone()));
         match matched {
             Some(place) => {
-                self.given.insert(place, given);
+                self.given.insert(place, item);
             }
             None => self
                 .world
@@ -263,37 +362,28 @@ where
                 .departure(format_args!("{content} has no recorded send")),
         }
     }
-}
 
-/// The focus listener.
-#[derive(Debug)]
-pub struct Listening {
-    root: Listener<Element>,
-    parts: Parts<FromListener>,
-    /// The hooks the replay set over the recording, as the hook thread
-    /// sets them at its start, once its first delivery comes.
-    hooks: Hooks,
-}
-
-/// The listener's hooks in the replay.
-#[derive(Debug)]
-enum Hooks {
-    /// Not yet set.
-    Unset,
-    /// Set, their sinks kept by the world under each hook's id, each
-    /// putting what it heard in `heard` for the root.
-    Set {
-        heard: Rc<RefCell<Vec<Heard<Element>>>>,
-    },
-    /// Their setting failed, which was listed.
-    Failed,
-}
-
-/// An outpost.
-#[derive(Debug)]
-pub struct Outposting {
-    root: Outpost<Element>,
-    parts: Parts<FromOutpost>,
+    /// What its root takes at the `take` at `place`: what a replayed
+    /// thread handed it, or, for what no thread the replay runs makes,
+    /// `unrun`'s reading of the recorded `send`.
+    fn given_at(
+        &mut self,
+        place: usize,
+        unrun: impl FnOnce(&serde_json::Value) -> Option<Item<Element, R::Sent>>,
+    ) -> Option<Item<Element, R::Sent>> {
+        let sent = self.sent_by(place);
+        if let Some(item) = sent.and_then(|sent| self.given.remove(&sent)) {
+            return Some(item);
+        }
+        let item = self.recorded_send(place).as_ref().and_then(unrun);
+        if item.is_none() {
+            self.world.borrow().departure(format_args!(
+                "{} took line {sent:?}, which no replayed thread made",
+                R::Sent::NAME
+            ));
+        }
+        item
+    }
 }
 
 impl Reader {
@@ -310,35 +400,27 @@ impl Reader {
         match start {
             Start::Listener { ignored } => {
                 let ignored = ignored.iter().copied().map(Pid).collect();
-                let (root, effects) = stepping(|| Listener::new(ignored));
-                let mut reader = Listening {
-                    root,
-                    parts: Parts::new(generation, world, Runs::Listener),
-                    hooks: Hooks::Unset,
-                };
-                let written = reader.took(effects);
-                Some((Self::Listener(Box::new(reader)), written))
+                let root = stepping(|| ListenerRoot::new(ignored));
+                let (reading, written) = Reading::start(root, generation, world, Runs::Listener);
+                Some((Self::Listener(Box::new(reading), Hooks::Unset), written))
             }
             Start::Outpost { remote_operations } => {
                 let runs = Runs::Outpost(ReadsBy::chosen(*remote_operations));
-                let mut reader = Outposting {
-                    root: Outpost::default(),
-                    parts: Parts::new(generation, world, runs),
-                };
-                let effects = stepping(|| reader.root.start());
-                let written = reader.took(effects);
-                Some((Self::Outpost(Box::new(reader)), written))
+                let api = Replayed::new(Turns(Rc::clone(world)));
+                let root = OutpostRoot::new(api);
+                let (reading, written) = Reading::start(root, generation, world, runs);
+                Some((Self::Outpost(Box::new(reading)), written))
             }
             Start::Core(_) | Start::Unreplayed => None,
         }
     }
 
-    /// Whether its root ended it.
+    /// Whether it ended.
     #[must_use]
     pub fn ended(&self) -> bool {
         match self {
-            Self::Listener(reader) => reader.parts.ended,
-            Self::Outpost(reader) => reader.parts.ended,
+            Self::Listener(reading, _) => reading.ended,
+            Self::Outpost(reading) => reading.ended,
         }
     }
 
@@ -346,52 +428,46 @@ impl Reader {
     #[must_use]
     pub fn kept(&self) -> BTreeSet<Id> {
         let dump = match self {
-            Self::Listener(reader) => reader.root.dump(),
-            Self::Outpost(reader) => reader.root.dump(),
+            Self::Listener(reading, _) => reading.root.listener().dump(),
+            Self::Outpost(reading) => reading.root.outpost().dump(),
         };
         dump.ids.into_iter().map(|(id, _)| id).collect()
     }
 
     /// Its root takes Core's message, read at its line at `place` on
     /// `thread`.
-    pub fn message(&mut self, (thread, place): (ThreadNo, usize), message: ToChild) -> Written {
+    pub fn message(&mut self, (thread, place): (ThreadNo, usize), message: &ToChild) -> Written {
         match self {
-            Self::Listener(reader) => reader.message(thread, place, message),
-            Self::Outpost(reader) => reader.message(thread, place, message),
+            Self::Listener(reading, _) => reading.message(thread, place, message),
+            Self::Outpost(reading) => reading.message(thread, place, message),
         }
     }
 
     /// Its root takes what the `take` at `place` on `thread` names.
     pub fn take(&mut self, (thread, place): (ThreadNo, usize)) -> Written {
         match self {
-            Self::Listener(reader) => reader.take(thread, place),
-            Self::Outpost(reader) => reader.take(thread, place),
+            Self::Listener(reading, _) => {
+                reading.world.borrow_mut().enter(thread, place);
+                match reading.given_at(place, exit_of) {
+                    Some(item) => reading.take(item),
+                    None => Vec::new(),
+                }
+            }
+            Self::Outpost(reading) => {
+                reading.world.borrow_mut().enter(thread, place);
+                match reading.given_at(place, |_| None) {
+                    Some(item) => reading.take(item),
+                    None => Vec::new(),
+                }
+            }
         }
     }
 
     /// A worker takes what the `take` at `place` on `thread` names.
     pub fn work(&mut self, (thread, place): (ThreadNo, usize), worker: u64) {
         match self {
-            Self::Listener(reader) => {
-                if let Some((id, outcome, worked)) = reader.parts.work(thread, place, worker) {
-                    let content = serde_json::json!({ "Completed": [id, &outcome, worked] });
-                    reader.parts.hand(
-                        thread,
-                        &content,
-                        Given::Back(Back::Completed(id, outcome, worked)),
-                    );
-                }
-            }
-            Self::Outpost(reader) => {
-                if let Some((id, outcome, worked)) = reader.parts.work(thread, place, worker) {
-                    let content = serde_json::json!({ "Completed": [id, &outcome, worked] });
-                    reader.parts.hand(
-                        thread,
-                        &content,
-                        Given::Back(Back::Completed(id, outcome, worked)),
-                    );
-                }
-            }
+            Self::Listener(reading, _) => reading.work(thread, place, worker),
+            Self::Outpost(reading) => reading.work(thread, place, worker),
         }
     }
 
@@ -399,16 +475,16 @@ impl Reader {
     /// names.
     pub fn register(&mut self, (thread, place): (ThreadNo, usize)) {
         match self {
-            Self::Listener(reader) => reader.parts.register(thread, place),
-            Self::Outpost(reader) => reader.parts.register(thread, place),
+            Self::Listener(reading, _) => reading.register(thread, place),
+            Self::Outpost(reading) => reading.register(thread, place),
         }
     }
 
     /// A callback runs: its line at `place` on `thread`.
     pub fn callback(&mut self, (thread, place): (ThreadNo, usize)) {
         let world = match self {
-            Self::Listener(reader) => Rc::clone(&reader.parts.world),
-            Self::Outpost(reader) => Rc::clone(&reader.parts.world),
+            Self::Listener(reading, _) => Rc::clone(&reading.world),
+            Self::Outpost(reading) => Rc::clone(&reading.world),
         };
         let line = world
             .borrow()
@@ -420,249 +496,102 @@ impl Reader {
             return;
         };
         match (self, &delivered.callback) {
-            (Self::Listener(reader), Callback::Msaa(_)) => {
-                reader.delivered((thread, place), &delivered);
+            (Self::Listener(reading, hooks), Callback::Msaa(_)) => {
+                delivered_to_hooks(reading, hooks, (thread, place), &delivered);
             }
             (Self::Outpost(_), Callback::Msaa(_)) => {
                 world
                     .borrow()
                     .miss("a WinEvent delivered to an outpost, which sets no hook");
             }
-            (Self::Listener(reader), Callback::Uia(_)) => {
-                reader.parts.handled((thread, place), &delivered);
+            (Self::Listener(reading, _), Callback::Uia(_)) => {
+                reading.handled((thread, place), &delivered);
             }
-            (Self::Outpost(reader), Callback::Uia(_)) => {
-                reader.parts.handled((thread, place), &delivered);
+            (Self::Outpost(reading), Callback::Uia(_)) => {
+                reading.handled((thread, place), &delivered);
             }
         }
     }
 }
-impl Listening {
-    /// Delivers the recorded callback `delivered`, the hook thread's line at
-    /// `place`, into the sink of the hook it names, setting the hooks over
-    /// the recording first, as the hook thread did at its start, and hands
-    /// the root what the sink heard.
-    fn delivered(&mut self, (thread, place): (ThreadNo, usize), delivered: &Delivered) {
-        if matches!(self.hooks, Hooks::Unset) {
-            self.hooks = self.set_hooks(thread);
-        }
-        let Hooks::Set { heard } = &self.hooks else {
-            return;
-        };
-        let heard = Rc::clone(heard);
-        self.parts.world.borrow_mut().enter(thread, place);
-        let sink = self.parts.world.borrow().hook_sink(delivered.to);
-        let Some(sink) = sink else {
-            self.parts.world.borrow().miss(format_args!(
-                "a callback of hook {}, which the listener never set",
-                delivered.to
+
+/// Delivers the recorded callback `delivered`, the hook thread's line at
+/// `place`, into the sink of the hook it names, setting the listener's
+/// hooks over the recording first, as the hook thread did at its start,
+/// and hands the root what the sink heard.
+fn delivered_to_hooks(
+    reading: &mut Reading<ListenerRoot<Element>>,
+    hooks: &mut Hooks,
+    (thread, place): (ThreadNo, usize),
+    delivered: &Delivered,
+) {
+    if matches!(hooks, Hooks::Unset) {
+        *hooks = set_listener_hooks(&reading.world, thread);
+    }
+    let Hooks::Set { heard } = hooks else {
+        return;
+    };
+    let heard = Rc::clone(heard);
+    reading.world.borrow_mut().enter(thread, place);
+    let sink = reading.world.borrow().hook_sink(delivered.to);
+    let Some(sink) = sink else {
+        reading.world.borrow().miss(format_args!(
+            "a callback of hook {}, which the listener never set",
+            delivered.to
+        ));
+        return;
+    };
+    let Callback::Msaa(callback) = delivered.callback else {
+        return;
+    };
+    sink.deliver(callback);
+    let made: Vec<_> = heard.borrow_mut().drain(..).collect();
+    for heard in made {
+        reading.hand(thread, Item::Delivered(heard));
+    }
+}
+
+/// Sets the listener's hooks over the recording, from the start of the
+/// hook thread `thread`, with the live hooks' sinks.
+fn set_listener_hooks(world: &Rc<RefCell<World>>, thread: ThreadNo) -> Hooks {
+    world.borrow_mut().from_start(thread);
+    let heard = Rc::new(RefCell::new(Vec::new()));
+    let sink = |hooked: Hooked| {
+        let world = Rc::downgrade(world);
+        let heard = Rc::clone(&heard);
+        WinEventSink::new(move |callback| {
+            let Some(world) = world.upgrade() else {
+                return;
+            };
+            let mut platform = Platform::new(Replayed::new(Turns(world)), Runs::Listener);
+            if let Some(made) = hooked_heard(&mut platform, hooked, LISTENER_KINDS, callback) {
+                heard.borrow_mut().push(made);
+            }
+        })
+    };
+    let mut api = Replayed::new(Turns(Rc::clone(world)));
+    match set_hooks(&mut api, LISTENER_KINDS, sink) {
+        // The replay's hooks are their ids, which hold nothing.
+        Ok(_) => Hooks::Set { heard },
+        Err(failed) => {
+            world.borrow().miss(format_args!(
+                "the listener's hooks were not set: {failed:?}"
             ));
-            return;
-        };
-        let Callback::Msaa(callback) = delivered.callback else {
-            return;
-        };
-        sink.deliver(callback);
-        let made: Vec<_> = heard.borrow_mut().drain(..).collect();
-        for heard in made {
-            let content = serde_json::json!({ "Delivered": &heard });
-            self.parts.hand(thread, &content, Given::Heard(heard));
+            Hooks::Failed
         }
-    }
-
-    /// Sets the listener's hooks over the recording, from the start of the
-    /// hook thread `thread`, with the live hooks' sinks.
-    fn set_hooks(&self, thread: ThreadNo) -> Hooks {
-        let world = &self.parts.world;
-        world.borrow_mut().from_start(thread);
-        let heard = Rc::new(RefCell::new(Vec::new()));
-        let sink = |hooked: Hooked| {
-            let world = Rc::downgrade(world);
-            let heard = Rc::clone(&heard);
-            WinEventSink::new(move |callback| {
-                let Some(world) = world.upgrade() else {
-                    return;
-                };
-                let mut platform = Platform::new(Replayed::new(Turns(world)), Runs::Listener);
-                if let Some(made) = hooked_heard(&mut platform, hooked, LISTENER_KINDS, callback) {
-                    heard.borrow_mut().push(made);
-                }
-            })
-        };
-        let mut api = Replayed::new(Turns(Rc::clone(world)));
-        match set_hooks(&mut api, LISTENER_KINDS, sink) {
-            // The replay's hooks are their ids, which hold nothing.
-            Ok(_) => Hooks::Set { heard },
-            Err(failed) => {
-                world.borrow().miss(format_args!(
-                    "the listener's hooks were not set: {failed:?}"
-                ));
-                Hooks::Failed
-            }
-        }
-    }
-
-    fn took(&mut self, effects: Vec<Effect<Element, FromListener>>) -> Written {
-        let generation = self.parts.generation;
-        self.parts
-            .took(effects, |message| CoreInput::Listener(generation, message))
-    }
-
-    fn message(&mut self, thread: ThreadNo, place: usize, message: ToChild) -> Written {
-        let ToChild::Listener(message) = message else {
-            self.parts
-                .world
-                .borrow()
-                .miss("an outpost's message on the listener's pipe");
-            return Vec::new();
-        };
-        self.parts.world.borrow_mut().enter(thread, place);
-        let now = self.parts.now();
-        self.step(listener::Input::Core(message), now)
-    }
-
-    fn step(&mut self, input: listener::Input<Element>, now: Time) -> Written {
-        match stepping(|| self.root.step(input, now)) {
-            Ok(effects) => self.took(effects),
-            Err(failed) => {
-                self.parts.ended = true;
-                self.parts
-                    .world
-                    .borrow()
-                    .departure(format_args!("the listener ended: {failed:?}"));
-                Vec::new()
-            }
-        }
-    }
-
-    fn take(&mut self, thread: ThreadNo, place: usize) -> Written {
-        self.parts.world.borrow_mut().enter(thread, place);
-        let sent = self.parts.sent_by(place);
-        let given = sent.and_then(|sent| self.parts.given.remove(&sent));
-        let input = match given {
-            Some(Given::Back(Back::Completed(id, outcome, worked))) => {
-                listener::Input::Completed(id, outcome, worked)
-            }
-            Some(Given::Back(Back::Answered(ListenerAnswer::Registered(made)))) => {
-                listener::Input::Registered(made)
-            }
-            Some(Given::Back(Back::Answered(ListenerAnswer::Exited(run)))) => {
-                listener::Input::Exited(run)
-            }
-            Some(Given::Back(Back::Answered(ListenerAnswer::Unopenable(run)))) => {
-                listener::Input::Unopenable(run)
-            }
-            Some(Given::Heard(heard)) => listener::Input::Heard(heard),
-            None => {
-                let Some(input) = self
-                    .parts
-                    .recorded_send(place)
-                    .as_ref()
-                    .and_then(world_answer)
-                else {
-                    self.parts.world.borrow().departure(format_args!(
-                        "the listener took line {sent:?}, which no replayed thread made"
-                    ));
-                    return Vec::new();
-                };
-                input
-            }
-        };
-        let now = self.parts.now();
-        self.step(input, now)
     }
 }
 
-/// A listener's input from a thread the replay does not run: an exit wait.
-fn world_answer(content: &serde_json::Value) -> Option<listener::Input<Element>> {
+/// A listener's item from a thread the replay does not run, its recorded
+/// `send`'s content: an exit wait's.
+fn exit_of(content: &serde_json::Value) -> Option<Item<Element, FromListener>> {
     let answered = content.get("Answered")?;
     if let Some(run) = answered.get("Exited") {
         return serde_json::from_value::<ProcessRun>(run.clone())
             .ok()
-            .map(listener::Input::Exited);
+            .map(|run| Item::Answered(ListenerAnswer::Exited(run)));
     }
     let run = answered.get("Unopenable")?;
     serde_json::from_value::<ProcessRun>(run.clone())
         .ok()
-        .map(listener::Input::Unopenable)
-}
-
-impl Outposting {
-    fn took(&mut self, effects: Vec<Effect<Element, FromOutpost>>) -> Written {
-        let generation = self.parts.generation;
-        self.parts
-            .took(effects, |message| CoreInput::Outpost(generation, message))
-    }
-
-    fn message(&mut self, thread: ThreadNo, place: usize, message: ToChild) -> Written {
-        self.parts.world.borrow_mut().enter(thread, place);
-        // The root reads no clock of its own; the shell's read is answered.
-        let _ = self.parts.now();
-        let effects = match message {
-            ToChild::Unassigned(message) => {
-                let world = Rc::clone(&self.parts.world);
-                let taken = stepping(|| {
-                    self.root.unassigned(&message, |assignment| {
-                        let mut api = Replayed::new(Turns(Rc::clone(&world)));
-                        hold_run(&mut api, assignment.program).map(drop)
-                    })
-                });
-                match taken {
-                    Ok(effects) => effects,
-                    Err(refused) => {
-                        self.parts.ended = true;
-                        self.parts.world.borrow().departure(format_args!(
-                            "the outpost ended at its assignment: {refused:?}"
-                        ));
-                        return Vec::new();
-                    }
-                }
-            }
-            ToChild::Assigned(message) => match stepping(|| self.root.assigned(message)) {
-                Ok(effects) => effects,
-                Err(untaken) => {
-                    self.parts.ended = true;
-                    self.parts
-                        .world
-                        .borrow()
-                        .departure(format_args!("the outpost ended: {untaken:?}"));
-                    return Vec::new();
-                }
-            },
-            ToChild::Listener(_) => {
-                self.parts
-                    .world
-                    .borrow()
-                    .miss("the listener's message on an outpost's pipe");
-                return Vec::new();
-            }
-        };
-        self.took(effects)
-    }
-
-    fn take(&mut self, thread: ThreadNo, place: usize) -> Written {
-        self.parts.world.borrow_mut().enter(thread, place);
-        let sent = self.parts.sent_by(place);
-        let given = sent.and_then(|sent| self.parts.given.remove(&sent));
-        let input = match given {
-            Some(Given::Back(Back::Completed(id, outcome, worked))) => {
-                outpost::Input::Completed(id, outcome, worked)
-            }
-            Some(Given::Back(Back::Answered(registered))) => outpost::Input::Registered(registered),
-            Some(Given::Heard(FollowHeard {
-                number,
-                window,
-                heard,
-            })) => outpost::Input::Heard(number, window, heard),
-            None => {
-                self.parts.world.borrow().departure(format_args!(
-                    "an outpost took line {sent:?}, which no replayed thread made"
-                ));
-                return Vec::new();
-            }
-        };
-        let _ = self.parts.now();
-        let effects = stepping(|| self.root.step(input));
-        self.took(effects)
-    }
+        .map(|run| Item::Answered(ListenerAnswer::Unopenable(run)))
 }

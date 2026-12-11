@@ -10,12 +10,12 @@ use std::fmt::Debug;
 use verbatim_model::peer::{FromListener, FromOutpost, ProcessRun, RequestNumber};
 
 use crate::arena::Names;
-use crate::event::{CheckedEvent, EventCheck};
+use crate::event::{CheckedEvent, EventCheck, Heard};
 use crate::ids::Ids;
 use crate::outbox::Outgoing;
 use crate::platform::Apis;
 use crate::platform::{Call, Opens};
-use crate::registration::Following;
+use crate::registration::{FollowHeard, Following};
 use crate::run::Run;
 use crate::worker::{OpenedFollow, Outcome, OutpostJob, Worker};
 
@@ -54,6 +54,21 @@ pub trait Role<E: Debug>: Outgoing + Sized {
 
     /// Lets go of what a job of its own gave, on its worker's thread.
     fn let_go(done: Self::Done, may_block: &impl Opens<E>);
+}
+
+/// What a reader's callbacks hand its root, the handlers of its
+/// registrations building it from what they heard.
+pub trait Hears<E: Debug>: Role<E> {
+    /// What a callback hands the root.
+    type Delivered: Debug;
+}
+
+impl<E: Debug> Hears<E> for FromListener {
+    type Delivered = Heard<E>;
+}
+
+impl<E: Debug> Hears<E> for FromOutpost {
+    type Delivered = FollowHeard<E>;
 }
 
 /// What only the listener asks of its process.

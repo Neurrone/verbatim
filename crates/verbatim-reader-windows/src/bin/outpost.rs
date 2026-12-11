@@ -27,114 +27,16 @@
     )
 )]
 
-use verbatim_model::peer::end::ReaderEnd;
-use verbatim_model::peer::{Assignment, FromOutpost, Time, ToAssignedOutpost, ToUnassignedOutpost};
-use verbatim_outpost_logic_rewrite::{Input, Outpost, Refused, Stage, Untaken};
+use verbatim_outpost_logic_rewrite::root::OutpostRoot;
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::arguments::rewrite::OutpostLine;
-use verbatim_process::link::{Undecoded, decode};
 use verbatim_process::report_error;
-use verbatim_process::transport::Parts;
-use verbatim_reader_rules_rewrite::answers::{Unheld, hold_run};
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
-use verbatim_reader_rules_rewrite::reader::Effect;
-use verbatim_reader_rules_rewrite::registration::FollowHeard;
-use verbatim_reader_windows::platform::{Element, WinPlatform};
-use verbatim_reader_windows::shell::{self, Root, ShellInput, Stop};
-use verbatim_recording::api::{Held, Recorded};
+use verbatim_reader_windows::platform::Element;
+use verbatim_reader_windows::shell;
+use verbatim_recording::api::Recorded;
 use verbatim_recording::ids::ReaderRole;
 use verbatim_recording::start::Start;
-
-/// The program's run, held open.
-type RunHeld = Held<verbatim_live::Process>;
-
-/// The outpost's root, as the shell steps it, which holds its program's
-/// run from its `Assign` for its life, so that the run's id names no other
-/// process.
-struct OutpostRoot {
-    outpost: Outpost<Element, RunHeld>,
-}
-
-impl OutpostRoot {
-    /// Holds the run `assignment` names, through the outpost's recorded
-    /// process calls, or ends the outpost before it answers anything, as
-    /// [`Unheld::end`] says.
-    fn hold(assignment: &Assignment) -> Result<RunHeld, Stop> {
-        let mut api = Recorded::new(verbatim_live::System, verbatim_recording::recorder::get());
-        hold_run(&mut api, assignment.program).map_err(|unheld| {
-            if unheld != Unheld::Gone {
-                tracing::warn!(?assignment, ?unheld, "the program could not be held");
-            }
-            Stop::Ends(unheld.end())
-        })
-    }
-}
-
-impl Root for OutpostRoot {
-    type Sent = FromOutpost;
-
-    fn start(&mut self) -> Vec<Effect<Element, FromOutpost>> {
-        self.outpost.start()
-    }
-
-    /// Decodes a frame by whether the outpost has its program: before it
-    /// only `Ping`, `Handled` and `Assign` decode, after it only requests,
-    /// cancels and held views.
-    fn message(
-        &mut self,
-        parts: Parts<'_>,
-        _: Time,
-        _: &mut WinPlatform,
-    ) -> Result<Vec<Effect<Element, FromOutpost>>, Stop> {
-        let untaken = |Untaken(stage)| {
-            Stop::Undecoded(Undecoded(format!(
-                "a message its {stage:?} state cannot take"
-            )))
-        };
-        match self.outpost.stage() {
-            Stage::Unassigned => {
-                let message = decode::<ToUnassignedOutpost>(parts)?;
-                let taken = self.outpost.unassigned(&message, Self::hold);
-                taken.map_err(|refused| match refused {
-                    Refused::Untaken(refused) => untaken(refused),
-                    Refused::Unheld(stop) => stop,
-                })
-            }
-            Stage::Assigned => {
-                let message = decode::<ToAssignedOutpost>(parts)?;
-                self.outpost.assigned(message).map_err(untaken)
-            }
-        }
-    }
-
-    fn step(
-        &mut self,
-        input: ShellInput<FromOutpost>,
-        _: Time,
-        _: &mut WinPlatform,
-    ) -> Result<Vec<Effect<Element, FromOutpost>>, ReaderEnd> {
-        let input = match input {
-            // It asks for no due (`next_due`), as no caret watch waits in an
-            // outpost (`docs/design/live-focus.md`, step 6), so a due is the
-            // shell's defect.
-            ShellInput::Due => return Err(ReaderEnd::Defect),
-            ShellInput::Completed(worker, outcome, figures) => {
-                Input::Completed(worker, outcome, figures)
-            }
-            ShellInput::Answered(registered) => Input::Registered(registered),
-            ShellInput::Delivered(FollowHeard {
-                number,
-                window,
-                heard,
-            }) => Input::Heard(number, window, heard),
-        };
-        Ok(self.outpost.step(input))
-    }
-
-    fn next_due(&self) -> Option<Time> {
-        None
-    }
-}
 
 fn main() {
     shell::install_panic_hook();
@@ -169,9 +71,11 @@ fn main() {
             shell::start_failed();
         }
     };
-    // The root and the callbacks make plain calls whatever the mode.
-    let root = OutpostRoot {
-        outpost: Outpost::default(),
+    // The root and the callbacks make plain calls whatever the mode. The
+    // root holds its program's run through the recorded process calls.
+    let make = || {
+        let api = Recorded::new(verbatim_live::System, verbatim_recording::recorder::get());
+        OutpostRoot::<Element, _>::new(api)
     };
     let log = shell::ReaderLog {
         role: ReaderRole::Outpost,
@@ -180,7 +84,7 @@ fn main() {
             remote_operations: line.options.remote_operations,
         },
     };
-    shell::run(root, pipes, &log, Runs::Outpost(reads_by(line.options)))
+    shell::run(make, pipes, &log, Runs::Outpost(reads_by(line.options)))
 }
 
 /// How the outpost's workers read ([`ReadsBy::chosen`]).

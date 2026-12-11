@@ -42,6 +42,7 @@ pub mod role;
 pub mod run;
 #[cfg(test)]
 mod scripted;
+pub mod shell;
 mod text;
 pub mod values;
 pub mod win_event;

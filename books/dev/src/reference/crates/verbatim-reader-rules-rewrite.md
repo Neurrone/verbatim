@@ -292,11 +292,26 @@ send, and fails the test at its end on an effect never taken.
 none, and
 `Lent::placed` makes a check's placed element.
 
+`shell` is a reader's shell's neutral half, which the live shell and the
+replay both run: a `Root` (what a reader's root takes: Core's frames, by
+`decode`, and `ShellInput`s), and the main thread's turn over a `Link`,
+the shell's pipes, workers, own threads and clock, each method making one
+thing and deciding nothing. `serve` makes the root's start effects, then
+for each wait (`Waits::wait`) runs `woken`: a due, the items other threads
+posted, each taken just before it is stepped (`Link::take`, live the
+`take` line), or a pipe's completion. `step` and `message` step `Due`
+first once the root's due has passed by the link's clock, and `make`
+makes each effect in order through the link, an effect that ends the
+reader keeping the rest unmade in `Left`. Why the reader ends is an
+`Ending`, whose exit code `exit_code` gives. `Hears` names what a reader's
+callbacks hand its root. Its tests run the turn over a scripted link.
+
 With the feature `replay`, `Bench` runs a reader's workers over a
 recording's answers for scenario replay (`Bench::over`, `Bench::run_on`),
 lists every effect, and makes its registrations in order with the shell's
 `Registrar` over the recording, whose handlers' sinks keep what they heard
-for the root (`Bench::heard`). Every way it
+for the root (`Bench::heard`). It is the replay's `Link`: what the shell's
+neutral half makes through it, it writes down. Every way it
 takes effects must be used and drops none: `Bench::did` hands all of them;
 `Bench::sent` the messages, failing on any other effect; `Bench::result` a
 batch's answer, failing on any other effect or a second answer; and

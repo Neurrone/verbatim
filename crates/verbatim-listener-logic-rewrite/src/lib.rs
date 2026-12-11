@@ -22,6 +22,8 @@
     )
 )]
 
+pub mod root;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 

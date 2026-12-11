@@ -28,7 +28,7 @@ use verbatim_reader_rules_rewrite::platform::UnopenedElement;
 use verbatim_reader_rules_rewrite::registration::{
     self, Desktop, FollowHeard, Following, Of, Registrar,
 };
-use verbatim_reader_rules_rewrite::role::{FollowRegistered, ListenerAnswer, Role};
+use verbatim_reader_rules_rewrite::role::{FollowRegistered, Hears, ListenerAnswer};
 use verbatim_reader_rules_rewrite::win_event::{Hooked, set_hooks};
 use verbatim_recording::api::{Recorded, UiaSink, WinEventSink};
 use verbatim_recording::recorder::Stamped;
@@ -125,10 +125,9 @@ pub fn refuse_calls() {
 /// What a reader registers for events, by what its root writes Core: the
 /// plan's registration it makes on the registration thread, and what its
 /// callbacks hand the root.
-pub trait Registers: Role<Element> + Sized + 'static {
-    /// What a callback hands the root.
-    type Delivered: std::fmt::Debug + Send + serde::Serialize + 'static;
-
+pub trait Registers:
+    Hears<Element, Delivered: Send + serde::Serialize + 'static> + Sized + 'static
+{
     /// A registration its root asks for.
     type Registration: serde::Serialize + Send + 'static;
 
@@ -145,7 +144,6 @@ pub trait Registers: Role<Element> + Sized + 'static {
 }
 
 impl Registers for FromListener {
-    type Delivered = Heard<Element>;
     /// The desktop's.
     type Registration = ();
 
@@ -161,7 +159,6 @@ impl Registers for FromListener {
 }
 
 impl Registers for FromOutpost {
-    type Delivered = FollowHeard<Element>;
     type Registration = Following<Element>;
 
     fn register(

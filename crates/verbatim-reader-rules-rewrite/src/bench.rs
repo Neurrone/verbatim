@@ -26,37 +26,34 @@ use verbatim_model::peer::{
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
-use crate::event::Heard;
 use crate::outbox::Outgoing;
 use crate::platform::UnopenedElement;
 use crate::platform::{Platform, ReplayMayBlock, Runs};
 use crate::reader::Effect;
-use crate::registration::{self, Desktop, FollowHeard, Following, Of, Registrar};
+use crate::registration::{self, Desktop, Following, Of, Registrar};
 use crate::rig::Shown;
 use verbatim_model::event_kind::EventKind;
 use verbatim_raw::api::ReplayedSink;
-use verbatim_raw::api::{Replayed, Source};
+use verbatim_raw::api::{ClockApi, Replayed, Source};
 use verbatim_raw::ids::ObjectId;
 
 /// An element as the replay holds it: its recording id.
 pub type Element = ObjectId;
 use crate::rig::unstrayed;
 pub use crate::rig::{Did, Given};
-use crate::role::{FollowRegistered, ListenerAnswer, ListenerAsks, OutpostAsks, Role};
+use crate::role::{FollowRegistered, Hears, ListenerAnswer, ListenerAsks, OutpostAsks, Role};
+use crate::shell::{self, Defect, Item, Left, Link, Unsent};
 use crate::worker::{Job, Outcome, Worker};
 
 /// A reader's side of its pair, as a test writes Core's messages to it
 /// and reads its answers, with what its process does for its role alone.
-pub trait Pair: Shown<Element> {
+pub trait Pair: Shown<Element> + Hears<Element, Delivered: 'static> {
     /// What Core writes the reader.
     type To: std::fmt::Debug;
 
     /// A registration its root asks for, which the registration thread
     /// makes.
     type Registration: std::fmt::Debug + serde::Serialize;
-
-    /// What its handlers hand the root.
-    type Delivered: std::fmt::Debug + 'static;
 
     /// Does what its root asks of its process alone, and says what it did.
     fn ask<S: Source + Clone + 'static>(bench: &mut Bench<Self, S>, asks: Self::Asks) -> Did<Self>;
@@ -90,7 +87,6 @@ pub trait Pair: Shown<Element> {
 impl Pair for FromOutpost {
     type To = ToAssignedOutpost;
     type Registration = Following<Element>;
-    type Delivered = FollowHeard<Element>;
 
     fn ask<S: Source + Clone + 'static>(
         bench: &mut Bench<Self, S>,
@@ -172,7 +168,6 @@ impl Pair for FromListener {
     type To = ToListener;
     /// The desktop's.
     type Registration = ();
-    type Delivered = Heard<Element>;
 
     fn ask<S: Source + Clone + 'static>(
         bench: &mut Bench<Self, S>,
@@ -320,45 +315,20 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
         Platform::new(Replayed::new(self.answers.clone()), self.runs)
     }
 
-    /// Does what a root asked, dropping no element on its way.
+    /// Does what a root asked, through the shell's neutral half, dropping
+    /// no element on its way.
+    ///
+    /// # Panics
+    ///
+    /// When an effect ends the reader, which none does on the bench.
     #[track_caller]
     pub fn take(&mut self, effects: Vec<Effect<Element, M>>) {
-        unstrayed(|| self.take_each(effects));
-    }
-
-    fn take_each(&mut self, effects: Vec<Effect<Element, M>>) {
-        for effect in effects {
-            let did = match effect {
-                Effect::Send(answer) => Did::Sent(answer),
-                Effect::Start(id) => {
-                    let worker = Worker::new(id, self.platform(), ReplayMayBlock);
-                    self.workers.insert(id, worker);
-                    Did::Started(id.get())
-                }
-                Effect::Job(posted, job, names) => {
-                    let id = posted.worker();
-                    let given = Given::of(&job);
-                    self.jobs.push_back((id, job, names));
-                    Did::Gave(id.get(), given)
-                }
-                Effect::End(id, outcome) => {
-                    // The worker lets go of it, then of all it keeps.
-                    outcome.let_go(&ReplayMayBlock);
-                    self.workers.remove(&id);
-                    Did::Ended(id.get())
-                }
-                Effect::Abandon(id) => Did::Abandoned(id.get()),
-                Effect::Own(asks) => M::ask(self, asks),
-                Effect::ReleaseOnRegistration(elements) => {
-                    let count = elements.len();
-                    self.registry.push_back(Asked::Release(elements));
-                    Did::ReleasesOnRegistration(count)
-                }
-                Effect::Log(what) => Did::Logged(what),
-                Effect::Defect(what) => Did::Defect(what),
-            };
-            self.did.push(did);
-        }
+        unstrayed(|| {
+            let mut left = Left::default();
+            if let Err(ending) = shell::make(self, effects, &mut left) {
+                panic!("an effect ended the bench's reader: {ending:?}");
+            }
+        });
     }
 
     /// Every effect since this was last asked, for a test to assert.
@@ -603,5 +573,83 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
             | StepOutcome::Skipped) => panic!("{missed:?}"),
         });
         (done.collect(), rest)
+    }
+}
+
+impl<M: Pair, S: Source + Clone + 'static> ClockApi for Bench<M, S> {
+    fn now(&mut self) -> u64 {
+        self.answers.now()
+    }
+}
+
+/// The bench's link: what the shell's neutral half makes, written down
+/// for a test, or the replay, to take ([`Bench::did`]), the workers and
+/// registration thread run when the replay says.
+impl<M: Pair, S: Source + Clone + 'static> Link<Element, M> for Bench<M, S> {
+    type Posted = Item<Element, M>;
+
+    fn take(&mut self, posted: Item<Element, M>) -> Item<Element, M> {
+        posted
+    }
+
+    /// The replay entered the frame's `receive` line.
+    fn received(&mut self, _: &[u8]) {}
+
+    /// The replay entered the `due` line.
+    fn due(&mut self) {}
+
+    fn send(&mut self, message: M) -> Result<(), Unsent> {
+        self.did.push(Did::Sent(message));
+        Ok(())
+    }
+
+    fn start(&mut self, worker: WorkerId) {
+        let made = Worker::new(worker, self.platform(), ReplayMayBlock);
+        self.workers.insert(worker, made);
+        self.did.push(Did::Started(worker.get()));
+    }
+
+    fn job(
+        &mut self,
+        worker: WorkerId,
+        job: Job<Element, M>,
+        names: Names<Element>,
+    ) -> Result<(), Defect> {
+        let given = Given::of(&job);
+        self.jobs.push_back((worker, job, names));
+        self.did.push(Did::Gave(worker.get(), given));
+        Ok(())
+    }
+
+    fn end(&mut self, worker: WorkerId, outcome: Outcome<Element, M>) -> Result<(), Defect> {
+        // The worker lets go of it, then of all it keeps.
+        outcome.let_go(&ReplayMayBlock);
+        self.workers.remove(&worker);
+        self.did.push(Did::Ended(worker.get()));
+        Ok(())
+    }
+
+    fn abandon(&mut self, worker: WorkerId) -> Result<(), Defect> {
+        self.did.push(Did::Abandoned(worker.get()));
+        Ok(())
+    }
+
+    fn ask(&mut self, asks: M::Asks) {
+        let did = M::ask(self, asks);
+        self.did.push(did);
+    }
+
+    fn release(&mut self, elements: Vec<UnopenedElement<Element>>) {
+        let count = elements.len();
+        self.registry.push_back(Asked::Release(elements));
+        self.did.push(Did::ReleasesOnRegistration(count));
+    }
+
+    fn logged(&mut self, what: &'static str) {
+        self.did.push(Did::Logged(what));
+    }
+
+    fn defect(&mut self, what: &'static str) {
+        self.did.push(Did::Defect(what));
     }
 }

@@ -139,19 +139,25 @@ each exit is told once, and a second wait on one run is logged as a defect.
 
 ## The shell and the executables
 
-`shell::run` serves a `Root`, the executable's adapter of its role's
-reducer, and `shell::run_listener` serves one with the listener's hooks
-installed first, on the main thread at high priority under the refusing gate. It
-makes the reducer's `start` effects, then
-waits on one completion port for Core's frames, its writes' completions,
-the inbox's items (workers' outcomes, callbacks' events, exits), each
-written in a `send` line by its sender and taken by the main thread's
-`take` (`Posts`), and the reducer's due time; steps the reducer once per input in order, decoding each of
-Core's frames by the reducer's state as its turn comes (`Root::message`), with `Due` first
-whenever the reducer's due has passed, so that no stream of other input holds
-it back; and makes its effects in order, each job and end it sends a
-worker stamped the same way (`Jobs`). A job, end or abandonment of a
-worker it has no channel for is a defect that ends the process; whether a
+`shell::run` serves a root, its role's `Root` from the reader rules'
+`shell` (the listener's `ListenerRoot`, an outpost's `OutpostRoot`, from
+their logic crates), and `shell::run_listener` serves one with the
+listener's hooks installed first, on the main thread at high priority under
+the refusing gate; each makes its root once the reader records. The turn
+that steps the root is the reader rules' `shell`, the neutral half the
+replay runs too: it makes the root's `start` effects, then for each wake
+steps the root once per input in order, decoding each of Core's frames by
+the root's state as its turn comes (`Root::message`), with `Due` first
+whenever the root's due has passed, so that no stream of other input holds
+it back, and makes its effects in order through the shell's `Link`. This
+crate's shell is that link over Windows: it waits on one completion port
+for Core's frames, its writes' completions, the inbox's items (workers'
+outcomes, callbacks' events, exits), each written in a `send` line by its
+sender and taken by the main thread's `take` (`Posts`), and the root's due
+time; reads the clock through `Recorded<verbatim_live::System>`; and sends
+each job and end a worker stamped the same way (`Jobs`). A job, end or
+abandonment of a worker it has no channel for is a defect that ends the
+process at once, holding what it could not send; whether a
 worker is abandoned is the crew's alone, and a job names only a worker the
 crew posts (reader-rules' `Posted`). At
 the end of Core's pipe, an undecodable frame or a failed write it ends
@@ -170,13 +176,14 @@ Core's pipe between frames; `PipeBroke` at a failed read or write;
 take; `StartFailed` when the shell, its hooks or a worker cannot start, the
 listener's desktop registration fails (the reducer's own end, `Stop::Ends`), or
 the command line or pipes cannot be read (`shell::start_failed`); `Panicked` at a panic; and `Defect` at a
-defect, a failed wait on the main thread's port among them.
+defect, a failed wait on the main thread's port among them. The reader
+rules' `shell::exit_code` gives each `Ending`'s.
 
 The crate's two executables, `verbatim-listener-rewrite` and
 `verbatim-outpost-rewrite`, parse the launch lines Core's shell writes
 (`verbatim_process::arguments::rewrite`), take their inherited pipes and run
 the shell with their role's reducer. An outpost starts with no program and
-hooks nothing. At its `Assign` its executable holds its program's run with
+hooks nothing. At its `Assign` its root (`OutpostRoot`) holds its program's run with
 `verbatim_reader_rules_rewrite::answers::hold_run`, over its recorded
 process calls, for the outpost's life, so that the id names no other
 process, before the reducer takes the message: a run that is another or has

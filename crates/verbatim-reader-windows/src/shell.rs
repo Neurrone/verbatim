@@ -1,10 +1,11 @@
-//! A reader's shell: the main thread that reads Core's command pipe, steps
-//! the root once per input in the order the inputs came, and makes its
-//! effects, in order: writing to Core, starting, feeding, abandoning and
-//! ending workers, asking the registration thread for registrations, their
-//! ends and releases, without waiting, and waiting for processes
+//! A reader's shell's live half: the main thread's [`Link`] over Windows,
+//! which reads Core's command pipe, writes to Core, starts, feeds, abandons
+//! and ends workers, asks the registration thread for registrations, their
+//! ends and releases, without waiting, and waits for processes
 //! (`books/dev/src/reference/crates/verbatim-reader-windows.md`,
-//! "The shell and the executables"). At the end of Core's pipe, an
+//! "The shell and the executables"). The turn that steps the root and
+//! makes its effects is the neutral half's
+//! (`verbatim_reader_rules_rewrite::shell`), which the replay runs too. At the end of Core's pipe, an
 //! undecodable frame or a failed write it stops stepping and ends cleanly:
 //! every registration closed, every
 //! worker ended and waited for, abandoned ones included, and the process
@@ -26,27 +27,27 @@ use std::time::Duration;
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::end::ReaderEnd;
 use verbatim_model::peer::{FromListener, FromOutpost};
-use verbatim_model::peer::{ProcessRun, Time, Worked};
+use verbatim_model::peer::{ProcessRun, Time};
 use verbatim_process::child::end_without_detach;
-use verbatim_process::link::{
-    Inbox, PipeWriter, RootPort, Undecoded, Unposted, Unsent, Woke, encode,
-};
+use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unposted, Woke as PortWoke, encode};
 use verbatim_process::log;
-use verbatim_process::overlapped::Completion;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
-use verbatim_process::transport::{Parts, PortReader, Reading};
+use verbatim_process::transport::{PortReader, Reading as PortReading};
 use verbatim_reader_rules_rewrite::answers::windows::RunState;
+use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::reader::Effect;
-use verbatim_reader_rules_rewrite::role::{ListenerAnswer, ListenerAsks, OutpostAsks, Role};
-use verbatim_reader_rules_rewrite::worker::Outcome;
+use verbatim_reader_rules_rewrite::platform::{Runs, UnopenedElement};
+use verbatim_reader_rules_rewrite::role::{ListenerAnswer, ListenerAsks, OutpostAsks};
+use verbatim_reader_rules_rewrite::shell::{
+    self as neutral, Defect, Ending, Io, Item, Link, Reading, Root, Unsent, Waits, Woke,
+};
+use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
+use verbatim_recording::api::{ClockApi, Recorded};
 use verbatim_win32::process::{ExitWait, Exiting, run_state};
 use verbatim_win32::threads::Mta;
 
 use crate::events::{Hearing, Hooks, Registering, Registers, refuse_calls};
-use verbatim_reader_rules_rewrite::platform::Runs;
-
-use crate::platform::{Element, WinPlatform};
+use crate::platform::Element;
 use crate::worker::{self, Done, Lease, ToWorker};
 use verbatim_process::recording::args::ChildRecording;
 use verbatim_process::recording::start::{Build, Starting};
@@ -55,32 +56,16 @@ use verbatim_recording::line::{Apartment, Json};
 use verbatim_recording::recorder::Stamped;
 use verbatim_recording::start::Start;
 
-/// What a root takes besides Core's messages ([`Root::message`]).
-#[derive(Debug)]
-pub enum ShellInput<S: Served> {
-    /// What a worker's job gave, with the job's figures.
-    Completed(WorkerId, Outcome<Element, S>, Worked),
-    /// The process's answer to what the root asked of it beyond the
-    /// shared effects: a registration made, or a process's exit.
-    Answered(S::Answer),
-    /// What a callback heard.
-    Delivered(S::Delivered),
-    /// What the root said is due is.
-    Due,
-}
-
 /// A reader's own part of the shell, named by what it writes Core: what
 /// its callbacks hand the root, and how the process makes what only that
 /// reader asks ([`Role::Asks`]).
 pub trait Served:
-    Role<
-        Element,
+    Registers<
         Job: Send + serde::Serialize,
         Done: Send + serde::Serialize,
         Asks: Send,
         Answer: Send + serde::Serialize,
     > + serde::Serialize
-    + Registers
     + Sized
     + 'static
 {
@@ -199,82 +184,10 @@ impl Served for FromOutpost {
     }
 }
 
-/// A reader's root, as its executable adapts it.
-pub trait Root {
-    /// What it writes Core, which names its part of the shell.
-    type Sent: Served;
-
-    /// What it does at its start, before any input: none by default.
-    fn start(&mut self) -> Vec<Effect<Element, Self::Sent>> {
-        Vec::new()
-    }
-
-    /// Takes a frame of Core's at `now`, decoded by the root's own state
-    /// (`docs/design/protocol.md`, change 3), and says what to do.
-    ///
-    /// # Errors
-    ///
-    /// The frame is no message the root's state takes, which ends the
-    /// reader `Malformed`, or the root ends the reader.
-    fn message(
-        &mut self,
-        parts: Parts<'_>,
-        now: Time,
-        platform: &mut WinPlatform,
-    ) -> Result<Vec<Effect<Element, Self::Sent>>, Stop>;
-
-    /// Takes an input at `now`, and says what to do; `platform` is the
-    /// main thread's, which makes window functions only, such as what is
-    /// in front for the listener's due.
-    ///
-    /// # Errors
-    ///
-    /// The root ends the reader, with this end.
-    fn step(
-        &mut self,
-        input: ShellInput<Self::Sent>,
-        now: Time,
-        platform: &mut WinPlatform,
-    ) -> Result<Vec<Effect<Element, Self::Sent>>, ReaderEnd>;
-
-    /// When it is next to be stepped with no other input.
-    fn next_due(&self) -> Option<Time>;
-}
-
-/// Why a root stops at a frame of Core's.
-#[derive(Debug)]
-pub enum Stop {
-    /// The frame is no message its state takes.
-    Undecoded(Undecoded),
-    /// The root ends the reader, with this end.
-    Ends(ReaderEnd),
-}
-
-impl From<Undecoded> for Stop {
-    fn from(undecoded: Undecoded) -> Self {
-        Self::Undecoded(undecoded)
-    }
-}
-
-/// What other threads send the main thread, each stamped by the `send`
-/// line its sender writes ([`Posts`]).
-#[derive(Debug, serde::Serialize)]
-#[serde(bound = "")]
-enum Item<S: Served> {
-    Completed(WorkerId, Outcome<Element, S>, Worked),
-    /// A worker that could not start, with why.
-    Unstarted(WorkerId, String),
-    /// The process's answer to what the root asked: the registration
-    /// thread's to a registration, or a process's exit, told by its wait,
-    /// or by the main thread itself for one that had exited.
-    Answered(S::Answer),
-    Delivered(S::Delivered),
-}
-
 /// The main thread's inbox: each item is written in a `send` line by the
 /// thread that sends it, and stamped by that line, which the main thread's
 /// `take` names (`docs/design/recording.md`, section 3.3).
-struct Posts<S: Served>(Inbox<Stamped<Item<S>>>);
+struct Posts<S: Served>(Inbox<Posting<S>>);
 
 impl<S: Served> Clone for Posts<S> {
     fn clone(&self) -> Self {
@@ -288,9 +201,12 @@ impl<S: Served> std::fmt::Debug for Posts<S> {
     }
 }
 
+/// An item of the main thread's inbox, stamped by its `send` line.
+type Posting<S> = Stamped<Item<Element, S>>;
+
 impl<S: Served> Posts<S> {
     /// Sends `item`, stamped.
-    fn send(&self, item: Item<S>) -> Result<(), Box<Unposted<Stamped<Item<S>>>>> {
+    fn send(&self, item: Item<Element, S>) -> Result<(), Box<Unposted<Posting<S>>>> {
         self.0
             .send(verbatim_recording::recorder::get().send(item))
             .map_err(Box::new)
@@ -314,25 +230,6 @@ impl<S: Served> Jobs<S> {
             .send(verbatim_recording::recorder::get().send(message))
             .map_err(Box::new)
     }
-}
-
-/// Why the reader ends.
-#[derive(Debug)]
-enum Ending {
-    /// Core's pipe ended between frames.
-    PipeEnded,
-    /// Core's pipe failed, or ended inside a frame.
-    PipeFailed(std::io::Error),
-    /// A frame of Core's did not decode.
-    Undecoded(String),
-    /// A write to Core failed.
-    WriteFailed(std::io::Error),
-    /// The port's wait failed.
-    Port(std::io::Error),
-    /// A worker could not start.
-    WorkerUnstarted(WorkerId, String),
-    /// The root ended the reader.
-    Root(ReaderEnd),
 }
 
 /// A live worker, as the main thread reaches it.
@@ -391,13 +288,6 @@ pub fn start_failed() -> ! {
     end_without_detach(ReaderEnd::StartFailed.code())
 }
 
-/// Ends the process for a defect as [`defect`] does, with `held`, which
-/// holds elements, kept unreleased: the process ends without dropping it.
-fn defect_holding<T>(held: T, what: &str) -> ! {
-    let _held = held;
-    defect(what)
-}
-
 /// Ends the process for a defect, logged first, rather than release what
 /// the root holds on the main thread.
 fn defect(what: &str) -> ! {
@@ -406,19 +296,27 @@ fn defect(what: &str) -> ! {
     end_without_detach(ReaderEnd::Defect.code())
 }
 
-/// Runs `root` on this thread over Core's pipes, `commands` read and
-/// `messages` written, both opened for overlapped I/O, until its clean
-/// end, which ends the process. Its workers run their steps as `runs`
-/// says. It installs no hooks: the outpost's.
-pub fn run<R: Root>(root: R, pipes: (OwnedHandle, OwnedHandle), log: &ReaderLog, runs: Runs) -> ! {
-    start(pipes, log, runs).serve(root, |_| Ok(None))
+/// Runs the root `make` makes on this thread over Core's pipes, `commands`
+/// read and `messages` written, both opened for overlapped I/O, until its
+/// clean end, which ends the process. Its workers run their steps as `runs`
+/// says. It installs no hooks: the outpost's. The root is made once the
+/// reader records, so that the calls it makes are recorded
+/// (`docs/design/recording.md`, section 3.1).
+pub fn run<R: Root<Element, Sent: Served>>(
+    make: impl FnOnce() -> R,
+    pipes: (OwnedHandle, OwnedHandle),
+    log: &ReaderLog,
+    runs: Runs,
+) -> ! {
+    let shell = start(pipes, log, runs);
+    shell.serve(make(), |_| Ok(None))
 }
 
 /// Runs the root `make` makes as [`run`] does, with the listener's hooks
 /// over the desktop installed on a hook thread before its start. The root
 /// is made once the reader records, so that what it reads of its command
 /// line is a recorded input (`docs/design/recording.md`, section 3.1).
-pub fn run_listener<R: Root<Sent = FromListener>>(
+pub fn run_listener<R: Root<Element, Sent = FromListener>>(
     make: impl FnOnce() -> R,
     pipes: (OwnedHandle, OwnedHandle),
     log: &ReaderLog,
@@ -492,9 +390,9 @@ fn start<S: Served>(
     }
 }
 
-/// The main thread's resources.
+/// The main thread's resources: its [`Link`].
 struct Shell<S: Served> {
-    port: RootPort<Stamped<Item<S>>>,
+    port: RootPort<Posting<S>>,
     process: Process<S>,
     reader: PortReader,
     writer: PipeWriter,
@@ -504,8 +402,13 @@ struct Shell<S: Served> {
     workers: BTreeMap<WorkerId, Live<S>>,
     /// The threads of workers sent their end and not yet joined.
     ended: Vec<JoinHandle<()>>,
-    left: Left<S>,
-    platform: WinPlatform,
+    /// What a worker's channel refused, which only a defect does, kept
+    /// unreleased until the process ends.
+    unsent: Vec<Stamped<ToWorker<S>>>,
+    /// The run's clock, each read recorded.
+    clock: Recorded<verbatim_live::System>,
+    /// The main thread's membership of the apartment, held for its life.
+    _mta: Mta,
     runs: Runs,
 }
 
@@ -515,14 +418,6 @@ struct PipePlaces {
     received: Places,
     /// Of the reader's own, as each is written.
     sent: Places,
-}
-
-/// The inbox's items not stepped, and the root's effects not made, when
-/// the reader came to its end, kept unreleased until the process ends:
-/// they hold elements, which the main thread does not release.
-struct Left<S: Served> {
-    items: Vec<Stamped<Item<S>>>,
-    effects: Vec<Effect<Element, S>>,
 }
 
 impl<S: Served> Shell<S> {
@@ -554,8 +449,6 @@ impl<S: Served> Shell<S> {
         // The first read starts as a posted wake of the reader's key.
         port.port().post(reader.key())?;
         let writer = PipeWriter::new(port.associate(messages)?);
-        let uia = hearing.client(&mta);
-        let platform = crate::platform::shared(mta, uia);
         let places = verbatim_recording::recorder::get()
             .id()
             .map(|child| PipePlaces {
@@ -575,23 +468,21 @@ impl<S: Served> Shell<S> {
             places,
             workers: BTreeMap::new(),
             ended: Vec::new(),
-            left: Left {
-                items: Vec::new(),
-                effects: Vec::new(),
-            },
+            unsent: Vec::new(),
+            clock: Recorded::new(verbatim_live::System, verbatim_recording::recorder::get()),
             process: Process {
                 hearing,
                 registering,
                 inbox,
                 waits: S::Waits::default(),
             },
-            platform,
+            _mta: mta,
             runs,
         })
     }
 
     /// Serves until the clean end.
-    fn serve<R: Root<Sent = S>>(
+    fn serve<R: Root<Element, Sent = S>>(
         mut self,
         mut root: R,
         install: impl FnOnce(&Hearing<S::Delivered>) -> Result<Option<Hooks>, String>,
@@ -603,97 +494,19 @@ impl<S: Served> Shell<S> {
                 end_without_detach(ReaderEnd::StartFailed.code());
             }
         };
-        let started = root.start();
-        let ending = match self.make(started) {
-            Err(ending) => ending,
-            Ok(()) => loop {
-                if let Err(ending) = self.turn(&mut root) {
-                    break ending;
-                }
-            },
-        };
-        self.end(&ending, hooks)
+        let (ending, left) = neutral::serve(&mut root, &mut self);
+        self.end(&ending, hooks, (root, left))
     }
 
-    /// Waits for one wake, and steps the root with what it brought.
-    fn turn<R: Root<Sent = S>>(&mut self, root: &mut R) -> Result<(), Ending> {
-        let now = verbatim_process::clock::now_us();
-        let timeout = root
-            .next_due()
-            .map(|due| Duration::from_micros(due.0.saturating_sub(now)));
-        match self.port.wait(timeout).map_err(Ending::Port)? {
-            Woke::Due => self.step(root, ShellInput::Due),
-            Woke::Inbox(items) => {
-                let mut items = items.into_iter();
-                while let Some(item) = items.next() {
-                    let input = match verbatim_recording::recorder::get().take(item) {
-                        Item::Completed(worker, outcome, figures) => {
-                            ShellInput::Completed(worker, outcome, figures)
-                        }
-                        Item::Unstarted(worker, error) => {
-                            self.left.items.extend(items);
-                            return Err(Ending::WorkerUnstarted(worker, error));
-                        }
-                        Item::Answered(answer) => {
-                            S::arrived(&mut self.process, &answer);
-                            ShellInput::Answered(answer)
-                        }
-                        Item::Delivered(delivered) => ShellInput::Delivered(delivered),
-                    };
-                    if let Err(ending) = self.step(root, input) {
-                        // What is left holds elements, which the root
-                        // thread does not release: they are kept, unstepped,
-                        // until the process ends, as the root's own are.
-                        self.left.items.extend(items);
-                        return Err(ending);
-                    }
-                }
-                Ok(())
-            }
-            Woke::Io(completion) => {
-                self.due_if_passed(root)?;
-                self.io(root, &completion)
-            }
-        }
-    }
-
-    /// Steps `Due` when the root's due has passed, so that no stream of
-    /// other input holds it back: the replay steps a reader at its due in
-    /// time order. The time it decides by is written as a `clock` line, so
-    /// the replay decides by the same.
-    fn due_if_passed<R: Root<Sent = S>>(&mut self, root: &mut R) -> Result<(), Ending> {
-        let Some(due) = root.next_due() else {
-            return Ok(());
-        };
-        if passed(
-            due,
-            verbatim_recording::recorder::get(),
-            verbatim_process::clock::now_us,
-        ) {
-            self.step(root, ShellInput::Due)?;
-        }
-        Ok(())
-    }
-
-    /// Takes a completion of the writer's or the reader's.
-    fn io<R: Root<Sent = S>>(
-        &mut self,
-        root: &mut R,
-        completion: &Completion,
-    ) -> Result<(), Ending> {
+    /// Takes a completion of the port's: the writer's, the reader's, or
+    /// another's, which is a defect.
+    fn completed(&mut self, completion: &verbatim_process::overlapped::Completion) -> Io {
         if self.writer.owns(completion) {
-            return self
-                .writer
-                .complete(completion)
-                .map_err(Ending::WriteFailed);
+            return Io::Written(self.writer.complete(completion));
         }
         if completion.key != self.reader.key() {
-            tracing::error!(target: DEFECT_TARGET, key = completion.key,
-                "a completion for no pipe of the reader's");
-            return Ok(());
+            return Io::Stray(completion.key);
         }
-        // Each frame is decoded as its turn comes, by the root's state
-        // then: a message can change what the next may be.
         let mut frames = Vec::new();
         let mut undecoded = None;
         let reading = self.reader.take(completion, self.port.port(), |parts| {
@@ -708,130 +521,12 @@ impl<S: Served> Shell<S> {
                 }
             }
         });
-        // The frames before an undecodable one are Core's, in order.
-        for body in frames {
-            self.message(root, &body)?;
-        }
-        if let Some(error) = undecoded {
-            return Err(Ending::Undecoded(error));
-        }
-        match reading {
-            Reading::Waiting | Reading::Yielded => Ok(()),
-            Reading::Ended(Ok(())) => Err(Ending::PipeEnded),
-            Reading::Ended(Err(error)) => Err(Ending::PipeFailed(error)),
-        }
-    }
-
-    /// Steps the root with a frame of Core's, after its due if that has
-    /// passed, and makes its effects in order.
-    fn message<R: Root<Sent = S>>(&mut self, root: &mut R, body: &[u8]) -> Result<(), Ending> {
-        if let Some(places) = &mut self.places {
-            // The `receive` line is the root's input, taken on this thread
-            // with no hand-off, so its stamp names nothing more. A body
-            // that is not JSON, which ends the reader, is kept as text.
-            let at = places.received.next_place();
-            let recorder = verbatim_recording::recorder::get();
-            match Json::parse(body) {
-                Ok(content) => drop(recorder.receive(at, content)),
-                Err(error) => drop(recorder.receive(
-                    at,
-                    serde_json::json!({
-                        "undecoded": String::from_utf8_lossy(body),
-                        "error": error.to_string(),
-                    }),
-                )),
-            }
-        }
-        self.due_if_passed(root)?;
-        let now = Time(verbatim_recording::recorder::get().now(verbatim_process::clock::now_us));
-        let parts = Parts { body, raw: None };
-        let effects = root
-            .message(parts, now, &mut self.platform)
-            .map_err(|stop| match stop {
-                Stop::Undecoded(Undecoded(error)) => Ending::Undecoded(error),
-                Stop::Ends(end) => Ending::Root(end),
-            })?;
-        self.make(effects)
-    }
-
-    /// Steps the root with `input`, after its due if that has passed, and
-    /// makes its effects in order.
-    fn step<R: Root<Sent = S>>(
-        &mut self,
-        root: &mut R,
-        input: ShellInput<S>,
-    ) -> Result<(), Ending> {
-        if matches!(input, ShellInput::Due) {
-            verbatim_recording::recorder::get().due();
-        } else {
-            self.due_if_passed(root)?;
-        }
-        let now = Time(verbatim_recording::recorder::get().now(verbatim_process::clock::now_us));
-        let effects = root
-            .step(input, now, &mut self.platform)
-            .map_err(Ending::Root)?;
-        self.make(effects)
-    }
-
-    /// Makes `effects` in order; at one that ends the reader, the rest are
-    /// kept unmade, never dropped on this thread.
-    fn make(&mut self, effects: Vec<Effect<Element, S>>) -> Result<(), Ending> {
-        let mut effects = effects.into_iter();
-        while let Some(effect) = effects.next() {
-            if let Err(ending) = self.effect(effect) {
-                self.left.effects.extend(effects);
-                return Err(ending);
-            }
-        }
-        Ok(())
-    }
-
-    fn effect(&mut self, effect: Effect<Element, S>) -> Result<(), Ending> {
-        match effect {
-            Effect::Send(answer) => {
-                let frame = encode(&answer).map_err(Ending::WriteFailed)?;
-                if let Some(places) = &mut self.places {
-                    verbatim_recording::recorder::get().pipe_send(places.sent.next_place());
-                }
-                match self.writer.send(frame) {
-                    Ok(()) => {}
-                    Err(Unsent::Failed(error)) => return Err(Ending::WriteFailed(error)),
-                    Err(Unsent::Ended) => defect("a message sent after the writer's end"),
-                }
-            }
-            Effect::Start(id) => self.start(id),
-            Effect::Job(posted, job, names) => {
-                let Some(live) = self.workers.get(&posted.worker()) else {
-                    defect("a job for a worker the shell has no channel for");
-                };
-                if let Err(unsent) = live.jobs.send(ToWorker::Job(job, names)) {
-                    defect_holding(unsent, "a job for a worker whose thread has ended");
-                }
-            }
-            Effect::End(id, outcome) => {
-                let Some(live) = self.workers.remove(&id) else {
-                    defect("the end of a worker the shell has no channel for");
-                };
-                // A worker's thread ends only at its end, or at a panic,
-                // which ends the process.
-                if let Err(unsent) = live.jobs.send(ToWorker::End(outcome)) {
-                    defect_holding(unsent, "the end of a worker whose thread has ended");
-                }
-                self.ended.push(live.join);
-                self.join_finished();
-            }
-            Effect::Abandon(id) => match self.workers.get_mut(&id) {
-                Some(live) => live.lease = Leased::Dropped,
-                None => defect("the abandonment of a worker the shell has no channel for"),
-            },
-            Effect::Own(asks) => S::ask(&mut self.process, asks),
-            Effect::ReleaseOnRegistration(elements) => self.process.registering.release(elements),
-            Effect::Log(what) => tracing::debug!(what, "the root dropped something"),
-            Effect::Defect(what) => {
-                tracing::error!(target: DEFECT_TARGET, what, "the root dropped a defect");
-            }
-        }
-        Ok(())
+        let then = match (undecoded, reading) {
+            (Some(error), _) => Reading::Undecoded(error),
+            (None, PortReading::Waiting | PortReading::Yielded) => Reading::Going,
+            (None, PortReading::Ended(ended)) => Reading::Ended(ended),
+        };
+        Io::Read { frames, then }
     }
 
     /// Joins each ended worker's thread that has finished, which does not
@@ -846,7 +541,90 @@ impl<S: Served> Shell<S> {
         }
     }
 
-    /// Starts worker `id`, with its lease held.
+    /// The clean end: every worker sent its end and waited for,
+    /// abandoned ones included, so that no call is cut off; then every
+    /// registration closed, which waits for running callbacks, after every
+    /// registration asked before, which the registration thread makes in
+    /// order; the hooks removed; the exit waits cancelled; and the process
+    /// ended without detach code, which releases nothing the root holds, nor
+    /// what was left unstepped and unmade, `held`. At a defect the process
+    /// ends at once, holding everything.
+    fn end<H>(mut self, ending: &Ending, hooks: Option<Hooks>, held: H) -> ! {
+        let code = neutral::exit_code(ending).code();
+        if let Ending::Defect(_) = ending {
+            let _held = (held, self);
+            log::finish(verbatim_recording::recorder::quit());
+            end_without_detach(code);
+        }
+        for live in std::mem::take(&mut self.workers).into_values() {
+            let _ = live.jobs.send(ToWorker::End(Outcome::Done));
+            self.ended.push(live.join);
+        }
+        for join in std::mem::take(&mut self.ended) {
+            let _ = join.join();
+        }
+        self.process.registering.end();
+        drop(hooks);
+        drop(std::mem::take(&mut self.process.waits));
+        log::finish(verbatim_recording::recorder::quit());
+        let _held = held;
+        end_without_detach(code)
+    }
+}
+
+impl<S: Served> ClockApi for Shell<S> {
+    fn now(&mut self) -> u64 {
+        self.clock.now()
+    }
+}
+
+impl<S: Served> Link<Element, S> for Shell<S> {
+    type Posted = Posting<S>;
+
+    fn take(&mut self, posted: Self::Posted) -> Item<Element, S> {
+        let item = verbatim_recording::recorder::get().take(posted);
+        if let Item::Answered(answer) = &item {
+            S::arrived(&mut self.process, answer);
+        }
+        item
+    }
+
+    fn received(&mut self, body: &[u8]) {
+        let Some(places) = &mut self.places else {
+            return;
+        };
+        // The `receive` line is the root's input, taken on this thread with
+        // no hand-off, so its stamp names nothing more. A body that is not
+        // JSON, which ends the reader, is kept as text.
+        let at = places.received.next_place();
+        let recorder = verbatim_recording::recorder::get();
+        match Json::parse(body) {
+            Ok(content) => drop(recorder.receive(at, content)),
+            Err(error) => drop(recorder.receive(
+                at,
+                serde_json::json!({
+                    "undecoded": String::from_utf8_lossy(body),
+                    "error": error.to_string(),
+                }),
+            )),
+        }
+    }
+
+    fn due(&mut self) {
+        verbatim_recording::recorder::get().due();
+    }
+
+    fn send(&mut self, message: S) -> Result<(), Unsent> {
+        let frame = encode(&message).map_err(Unsent::Failed)?;
+        if let Some(places) = &mut self.places {
+            verbatim_recording::recorder::get().pipe_send(places.sent.next_place());
+        }
+        self.writer.send(frame).map_err(|unsent| match unsent {
+            verbatim_process::link::Unsent::Failed(error) => Unsent::Failed(error),
+            verbatim_process::link::Unsent::Ended => Unsent::AfterEnd,
+        })
+    }
+
     fn start(&mut self, id: WorkerId) {
         let (lease, leased) = Lease::new();
         let (jobs, taken) = mpsc::channel();
@@ -870,343 +648,80 @@ impl<S: Served> Shell<S> {
         }
     }
 
-    /// The clean end: every worker sent its end and waited for,
-    /// abandoned ones included, so that no call is cut off; then every
-    /// registration closed, which waits for running callbacks, after every
-    /// registration asked before, which the registration thread makes in
-    /// order; the hooks removed; the exit waits cancelled; and the process
-    /// ended without detach code, which releases nothing the root holds, nor
-    /// the inbox's items left.
-    fn end(mut self, ending: &Ending, hooks: Option<Hooks>) -> ! {
-        let code = exit_code(ending).code();
-        for live in std::mem::take(&mut self.workers).into_values() {
-            let _ = live.jobs.send(ToWorker::End(Outcome::Done));
-            self.ended.push(live.join);
+    fn job(
+        &mut self,
+        worker: WorkerId,
+        job: Job<Element, S>,
+        names: Names<Element>,
+    ) -> Result<(), Defect> {
+        let Some(live) = self.workers.get(&worker) else {
+            return Err(Defect("a job for a worker the shell has no channel for"));
+        };
+        live.jobs.send(ToWorker::Job(job, names)).map_err(|unsent| {
+            self.unsent.push(unsent.0);
+            Defect("a job for a worker whose thread has ended")
+        })
+    }
+
+    fn end(&mut self, worker: WorkerId, outcome: Outcome<Element, S>) -> Result<(), Defect> {
+        let Some(live) = self.workers.remove(&worker) else {
+            return Err(Defect("the end of a worker the shell has no channel for"));
+        };
+        // A worker's thread ends only at its end, or at a panic, which ends
+        // the process.
+        if let Err(unsent) = live.jobs.send(ToWorker::End(outcome)) {
+            self.unsent.push(unsent.0);
+            return Err(Defect("the end of a worker whose thread has ended"));
         }
-        for join in std::mem::take(&mut self.ended) {
-            let _ = join.join();
+        self.ended.push(live.join);
+        self.join_finished();
+        Ok(())
+    }
+
+    fn abandon(&mut self, worker: WorkerId) -> Result<(), Defect> {
+        match self.workers.get_mut(&worker) {
+            Some(live) => {
+                live.lease = Leased::Dropped;
+                Ok(())
+            }
+            None => Err(Defect(
+                "the abandonment of a worker the shell has no channel for",
+            )),
         }
-        self.process.registering.end();
-        drop(hooks);
-        drop(std::mem::take(&mut self.process.waits));
-        log::finish(verbatim_recording::recorder::quit());
-        end_without_detach(code)
+    }
+
+    fn ask(&mut self, asks: S::Asks) {
+        S::ask(&mut self.process, asks);
+    }
+
+    fn release(&mut self, elements: Vec<UnopenedElement<Element>>) {
+        self.process.registering.release(elements);
+    }
+
+    fn logged(&mut self, what: &'static str) {
+        tracing::debug!(what, "the root dropped something");
+    }
+
+    fn defect(&mut self, what: &'static str) {
+        tracing::error!(target: DEFECT_TARGET, what, "the root dropped a defect");
     }
 }
 
-/// The end of a reader that ends for `ending`, logged with why, whose code
-/// is its exit code: `PipeClosed`, 0, only at the end of Core's pipe between
-/// frames.
-fn exit_code(ending: &Ending) -> ReaderEnd {
-    match ending {
-        Ending::Root(end) => {
-            tracing::warn!(?end, "the root ended the reader");
-            *end
-        }
-        Ending::PipeEnded => {
-            tracing::info!("Core's pipe ended; the reader ends");
-            ReaderEnd::PipeClosed
-        }
-        Ending::PipeFailed(error) => {
-            tracing::warn!(%error, "Core's pipe failed; the reader ends");
-            ReaderEnd::PipeBroke
-        }
-        Ending::Undecoded(error) => {
-            tracing::error!(target: DEFECT_TARGET, error,
-                "a frame of Core's did not decode; the reader ends");
-            ReaderEnd::Malformed
-        }
-        Ending::WriteFailed(error) => {
-            tracing::warn!(%error, "a write to Core failed; the reader ends");
-            ReaderEnd::PipeBroke
-        }
-        // A wait on the port the main thread made and holds fails only for a
-        // defect of the shell's.
-        Ending::Port(error) => {
-            tracing::error!(target: DEFECT_TARGET, %error,
-                "the main thread's wait failed; the reader ends");
-            ReaderEnd::Defect
-        }
-        Ending::WorkerUnstarted(worker, error) => {
-            tracing::error!(
-                worker = worker.get(),
-                error,
-                "a worker could not start; the reader ends"
-            );
-            ReaderEnd::StartFailed
-        }
+impl<S: Served> Waits<Element, S> for Shell<S> {
+    fn wait(&mut self, until: Option<Time>) -> std::io::Result<Woke<Self::Posted>> {
+        // The timeout is the wait's own: the due is judged by a recorded
+        // read after the wake.
+        let timeout = until.map(|due| {
+            let now = verbatim_process::clock::now_us();
+            Duration::from_micros(due.0.saturating_sub(now))
+        });
+        Ok(match self.port.wait(timeout)? {
+            PortWoke::Due => Woke::Due,
+            PortWoke::Inbox(items) => Woke::Items(items),
+            PortWoke::Io(completion) => Woke::Io(self.completed(&completion)),
+        })
     }
-}
-
-/// Whether `due` has passed by the clock `read` gives, the reading
-/// written through `recorder` as a `clock` line, so that the replay
-/// decides by the same time.
-fn passed(
-    due: verbatim_model::peer::Time,
-    recorder: &verbatim_recording::recorder::Recorder,
-    read: impl FnOnce() -> u64,
-) -> bool {
-    due.0 <= recorder.now(read)
 }
 
 #[cfg(test)]
-mod tests {
-    /// A root's due is judged by a clock reading the log holds.
-    #[test]
-    fn a_due_is_judged_by_a_recorded_clock_read() {
-        let memory =
-            verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
-                pid: std::num::NonZeroU32::MIN,
-                generation: std::num::NonZeroU32::MIN,
-            })
-            .expect("a memory recorder");
-        let due = verbatim_model::peer::Time(100);
-        assert!(!super::passed(due, memory.recorder, || 99));
-        assert!(super::passed(due, memory.recorder, || 100));
-        assert_eq!(
-            memory.written().expect("the log"),
-            [
-                ("clock", r#"{"us":99}"#.to_owned()),
-                ("clock", r#"{"us":100}"#.to_owned()),
-            ]
-        );
-    }
-
-    use std::io::Write as _;
-    use verbatim_model::Pid;
-    use verbatim_model::peer::{ProcessRun, Time};
-
-    /// A reader that does not record.
-    fn unrecorded() -> super::ReaderLog {
-        super::ReaderLog {
-            role: verbatim_recording::ids::ReaderRole::Outpost,
-            recording: verbatim_process::recording::args::ChildRecording::Off,
-            start: super::Start::Outpost {
-                remote_operations: true,
-            },
-        }
-    }
-
-    use verbatim_process::overlapped::{End, Flow, pipe};
-    use verbatim_process::transport::{BlockingWriter, put_frame};
-    use verbatim_reader_rules_rewrite::reader::Effect;
-
-    use verbatim_model::peer::end::ReaderEnd;
-
-    use super::{Ending, Item, Parts, Root, Shell, ShellInput, Stop, Undecoded, exit_code};
-    use verbatim_reader_rules_rewrite::platform::Runs;
-
-    use crate::platform::{Element, WinPlatform};
-    use verbatim_model::peer::FromListener;
-    use verbatim_reader_rules_rewrite::crew::WorkerId;
-    use verbatim_reader_rules_rewrite::role::ListenerAnswer;
-
-    /// A root whose due has passed until it is stepped with `Due`, which
-    /// writes down each input's kind.
-    #[derive(Default)]
-    struct Overdue {
-        stepped: Vec<&'static str>,
-    }
-
-    impl Root for Overdue {
-        type Sent = FromListener;
-
-        fn message(
-            &mut self,
-            _: Parts<'_>,
-            _: Time,
-            _: &mut WinPlatform,
-        ) -> Result<Vec<Effect<Element, FromListener>>, Stop> {
-            self.stepped.push("other");
-            Ok(Vec::new())
-        }
-
-        fn step(
-            &mut self,
-            input: ShellInput<FromListener>,
-            _: Time,
-            _: &mut WinPlatform,
-        ) -> Result<Vec<Effect<Element, FromListener>>, ReaderEnd> {
-            self.stepped.push(match input {
-                ShellInput::Due => "due",
-                ShellInput::Answered(ListenerAnswer::Exited(_)) => "exited",
-                ShellInput::Completed(..)
-                | ShellInput::Answered(
-                    ListenerAnswer::Registered(_) | ListenerAnswer::Unopenable(_),
-                )
-                | ShellInput::Delivered(_) => "other",
-            });
-            Ok(Vec::new())
-        }
-
-        fn next_due(&self) -> Option<Time> {
-            (!self.stepped.contains(&"due")).then_some(Time(0))
-        }
-    }
-
-    /// A due that has passed is stepped before input queued behind it,
-    /// though the port's wait returns that input first.
-    #[test]
-    fn a_passed_due_is_stepped_before_queued_input() {
-        let stepped = std::thread::spawn(|| {
-            let (_core_writes, commands) =
-                pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-            let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-            let mut shell =
-                Shell::new((commands, messages), &unrecorded(), Runs::Listener).expect("a shell");
-            let run = ProcessRun {
-                pid: Pid(4),
-                created: 1,
-            };
-            shell
-                .process
-                .inbox
-                .send(Item::Answered(ListenerAnswer::Exited(run)))
-                .expect("queued");
-            let mut root = Overdue::default();
-            while !root.stepped.contains(&"exited") {
-                shell.turn(&mut root).expect("a turn");
-            }
-            root.stepped
-        })
-        .join()
-        .expect("the shell's thread");
-        assert_eq!(stepped, ["due", "exited"]);
-    }
-
-    /// A root that is never due, which writes down how many inputs it took.
-    #[derive(Default)]
-    struct Counting {
-        stepped: usize,
-    }
-
-    impl Root for Counting {
-        type Sent = FromListener;
-
-        /// Takes only the frame `ok`.
-        fn message(
-            &mut self,
-            parts: Parts<'_>,
-            _: Time,
-            _: &mut WinPlatform,
-        ) -> Result<Vec<Effect<Element, FromListener>>, Stop> {
-            if parts.body != b"ok" {
-                return Err(Stop::Undecoded(Undecoded("not ok".to_owned())));
-            }
-            self.stepped += 1;
-            Ok(Vec::new())
-        }
-
-        fn step(
-            &mut self,
-            _: ShellInput<FromListener>,
-            _: Time,
-            _: &mut WinPlatform,
-        ) -> Result<Vec<Effect<Element, FromListener>>, ReaderEnd> {
-            self.stepped += 1;
-            Ok(Vec::new())
-        }
-
-        fn next_due(&self) -> Option<Time> {
-            None
-        }
-    }
-
-    /// A frame of Core's that does not decode ends the reader as `Malformed`,
-    /// its root never stepped with it: the reader cannot tell which request
-    /// it was. The frame before it, read with it, is stepped.
-    #[test]
-    fn an_undecodable_frame_ends_the_reader() {
-        let (ending, stepped) = std::thread::spawn(|| {
-            let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-            let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-            let mut shell =
-                Shell::new((commands, messages), &unrecorded(), Runs::Listener).expect("a shell");
-            let mut frame = Vec::new();
-            for message in [&b"ok"[..], b"not a message"] {
-                put_frame(&mut frame, |body| {
-                    body.extend_from_slice(message);
-                    Ok(())
-                })
-                .expect("framed");
-            }
-            let mut core = BlockingWriter::new(core_writes).expect("a writer");
-            core.write_all(&frame).expect("written");
-            // Core's end closes, so a shell that read past the frame would
-            // end at the pipe's end, with another ending, rather than wait.
-            drop(core);
-            let mut root = Counting::default();
-            let ending = loop {
-                if let Err(ending) = shell.turn(&mut root) {
-                    break ending;
-                }
-            };
-            (ending, root.stepped)
-        })
-        .join()
-        .expect("the shell's thread");
-        assert!(matches!(ending, Ending::Undecoded(_)), "{ending:?}");
-        assert_eq!(stepped, 1);
-        assert_eq!(exit_code(&ending), ReaderEnd::Malformed);
-    }
-
-    /// A worker that could not start ends the reader as `StartFailed`
-    /// before its root is stepped with what is queued behind it, which is
-    /// kept for the shutdown to release.
-    #[test]
-    fn a_worker_that_could_not_start_ends_the_reader_as_start_failed() {
-        let (ending, stepped, left) = std::thread::spawn(|| {
-            let (_core_writes, commands) =
-                pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-            let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-            let mut shell =
-                Shell::new((commands, messages), &unrecorded(), Runs::Listener).expect("a shell");
-            let unstarted = Item::Unstarted(WorkerId::mint(3), "no apartment".to_owned());
-            shell.process.inbox.send(unstarted).expect("queued");
-            let run = ProcessRun {
-                pid: Pid(4),
-                created: 1,
-            };
-            shell
-                .process
-                .inbox
-                .send(Item::Answered(ListenerAnswer::Exited(run)))
-                .expect("queued");
-            let mut root = Counting::default();
-            let ending = loop {
-                if let Err(ending) = shell.turn(&mut root) {
-                    break ending;
-                }
-            };
-            (ending, root.stepped, shell.left.items.len())
-        })
-        .join()
-        .expect("the shell's thread");
-        assert!(
-            matches!(&ending, Ending::WorkerUnstarted(worker, error) if *worker == WorkerId::mint(3) && error == "no apartment"),
-            "{ending:?}"
-        );
-        assert_eq!((stepped, left), (0, 1));
-        assert_eq!(exit_code(&ending), ReaderEnd::StartFailed);
-    }
-
-    /// Each ending exits with its deliberate end's code.
-    #[test]
-    fn each_ending_exits_with_its_code() {
-        let error = || std::io::Error::other("failed");
-        let cases = [
-            (Ending::PipeEnded, ReaderEnd::PipeClosed),
-            (Ending::PipeFailed(error()), ReaderEnd::PipeBroke),
-            (Ending::Undecoded("bad".to_owned()), ReaderEnd::Malformed),
-            (Ending::WriteFailed(error()), ReaderEnd::PipeBroke),
-            (Ending::Port(error()), ReaderEnd::Defect),
-            (
-                Ending::WorkerUnstarted(WorkerId::mint(1), "no apartment".to_owned()),
-                ReaderEnd::StartFailed,
-            ),
-        ];
-        for (ending, end) in cases {
-            assert_eq!(exit_code(&ending), end, "{ending:?}");
-        }
-    }
-}
+mod tests;

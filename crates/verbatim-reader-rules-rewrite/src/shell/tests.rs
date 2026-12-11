@@ -1,0 +1,272 @@
+//! A reader's main thread over a scripted link: its due stepped before
+//! queued input, an undecodable frame's end, a worker that could not start,
+//! and each ending's code.
+
+use verbatim_model::Pid;
+use verbatim_model::peer::end::ReaderEnd;
+use verbatim_model::peer::{FromListener, ProcessRun, Time};
+use verbatim_raw::api::ClockApi;
+
+use super::{
+    Defect, Ending, Io, Item, Left, Link, Reading, Root, ShellInput, Stop, Undecoded, Unsent, Woke,
+    exit_code, woken,
+};
+use crate::arena::Names;
+use crate::crew::WorkerId;
+use crate::platform::UnopenedElement;
+use crate::reader::Effect;
+use crate::role::{ListenerAnswer, ListenerAsks};
+use crate::worker::{Job, Outcome};
+
+/// The elements of these tests, which hold nothing.
+type E = ();
+
+/// A link whose clock reads `now`, which writes down what the shell made
+/// through it.
+#[derive(Default)]
+struct Scripted {
+    now: u64,
+    made: Vec<&'static str>,
+}
+
+impl ClockApi for Scripted {
+    fn now(&mut self) -> u64 {
+        self.now
+    }
+}
+
+impl Link<E, FromListener> for Scripted {
+    type Posted = Item<E, FromListener>;
+
+    fn take(&mut self, posted: Self::Posted) -> Item<E, FromListener> {
+        self.made.push("take");
+        posted
+    }
+
+    fn received(&mut self, _: &[u8]) {
+        self.made.push("received");
+    }
+
+    fn due(&mut self) {
+        self.made.push("due");
+    }
+
+    fn send(&mut self, _: FromListener) -> Result<(), Unsent> {
+        self.made.push("send");
+        Ok(())
+    }
+
+    fn start(&mut self, _: WorkerId) {
+        self.made.push("start");
+    }
+
+    fn job(&mut self, _: WorkerId, _: Job<E, FromListener>, _: Names<E>) -> Result<(), Defect> {
+        self.made.push("job");
+        Ok(())
+    }
+
+    fn end(&mut self, _: WorkerId, _: Outcome<E, FromListener>) -> Result<(), Defect> {
+        self.made.push("end");
+        Ok(())
+    }
+
+    fn abandon(&mut self, _: WorkerId) -> Result<(), Defect> {
+        Err(Defect("no such worker"))
+    }
+
+    fn ask(&mut self, _: ListenerAsks) {
+        self.made.push("ask");
+    }
+
+    fn release(&mut self, _: Vec<UnopenedElement<E>>) {
+        self.made.push("release");
+    }
+
+    fn logged(&mut self, _: &'static str) {
+        self.made.push("logged");
+    }
+
+    fn defect(&mut self, _: &'static str) {
+        self.made.push("defect");
+    }
+}
+
+/// A root due at `due` until it is stepped with `Due`, which takes only the
+/// frame `ok`, writes down each input's kind and answers each with
+/// `effects`'s next.
+#[derive(Default)]
+struct Writing {
+    due: Option<Time>,
+    stepped: Vec<&'static str>,
+    effects: Vec<Vec<Effect<E, FromListener>>>,
+}
+
+impl Writing {
+    fn effects(&mut self) -> Vec<Effect<E, FromListener>> {
+        self.effects.pop().unwrap_or_default()
+    }
+}
+
+impl Root<E> for Writing {
+    type Sent = FromListener;
+
+    fn start(&mut self) -> Vec<Effect<E, FromListener>> {
+        Vec::new()
+    }
+
+    fn message(&mut self, body: &[u8], _: Time) -> Result<Vec<Effect<E, FromListener>>, Stop> {
+        if body != b"ok" {
+            return Err(Stop::Undecoded(Undecoded("not ok".to_owned())));
+        }
+        self.stepped.push("message");
+        Ok(self.effects())
+    }
+
+    fn step(
+        &mut self,
+        input: ShellInput<E, FromListener>,
+        _: Time,
+    ) -> Result<Vec<Effect<E, FromListener>>, ReaderEnd> {
+        self.stepped.push(match input {
+            ShellInput::Due => {
+                self.due = None;
+                "due"
+            }
+            ShellInput::Answered(ListenerAnswer::Exited(_)) => "exited",
+            ShellInput::Completed(..)
+            | ShellInput::Answered(ListenerAnswer::Registered(_) | ListenerAnswer::Unopenable(_))
+            | ShellInput::Delivered(_) => "other",
+        });
+        Ok(self.effects())
+    }
+
+    fn next_due(&self) -> Option<Time> {
+        self.due
+    }
+}
+
+fn exited() -> Item<E, FromListener> {
+    Item::Answered(ListenerAnswer::Exited(ProcessRun {
+        pid: Pid(4),
+        created: 1,
+    }))
+}
+
+/// A due that has passed is stepped before input queued behind it, though
+/// the wait brought that input first; one not yet passed is not.
+#[test]
+fn a_passed_due_is_stepped_before_queued_input() {
+    let mut root = Writing {
+        due: Some(Time(100)),
+        ..Writing::default()
+    };
+    let mut link = Scripted {
+        now: 99,
+        ..Scripted::default()
+    };
+    let mut left = Left::default();
+    woken(&mut root, &mut link, Woke::Items(vec![exited()]), &mut left).expect("a turn");
+    assert_eq!(root.stepped, ["exited"]);
+    link.now = 100;
+    woken(&mut root, &mut link, Woke::Items(vec![exited()]), &mut left).expect("a turn");
+    assert_eq!(root.stepped, ["exited", "due", "exited"]);
+    assert_eq!(link.made, ["take", "take", "due"]);
+}
+
+/// A frame of Core's that does not decode ends the reader as `Malformed`,
+/// its root never stepped with it: the reader cannot tell which request it
+/// was. The frame before it, read with it, is stepped.
+#[test]
+fn an_undecodable_frame_ends_the_reader() {
+    let mut root = Writing::default();
+    let mut link = Scripted::default();
+    let mut left = Left::default();
+    let read = Io::Read {
+        frames: vec![b"ok".to_vec()],
+        then: Reading::Undecoded("not a frame".to_owned()),
+    };
+    let ending = woken(&mut root, &mut link, Woke::Io(read), &mut left).expect_err("its end");
+    assert!(matches!(ending, Ending::Undecoded(_)), "{ending:?}");
+    assert_eq!(root.stepped, ["message"]);
+    assert_eq!(exit_code(&ending), ReaderEnd::Malformed);
+
+    let read = Io::Read {
+        frames: vec![b"not ok".to_vec()],
+        then: Reading::Going,
+    };
+    let ending = woken(&mut root, &mut link, Woke::Io(read), &mut left).expect_err("its end");
+    assert!(matches!(ending, Ending::Undecoded(_)), "{ending:?}");
+    assert_eq!(root.stepped, ["message"]);
+}
+
+/// A worker that could not start ends the reader as `StartFailed` before
+/// its root is stepped with what is queued behind it, which is kept for the
+/// process's end.
+#[test]
+fn a_worker_that_could_not_start_ends_the_reader_as_start_failed() {
+    let mut root = Writing::default();
+    let mut link = Scripted::default();
+    let mut left = Left::default();
+    let unstarted = Item::Unstarted(WorkerId::mint(3), "no apartment".to_owned());
+    let ending = woken(
+        &mut root,
+        &mut link,
+        Woke::Items(vec![unstarted, exited()]),
+        &mut left,
+    )
+    .expect_err("its end");
+    assert!(
+        matches!(&ending, Ending::WorkerUnstarted(worker, error) if *worker == WorkerId::mint(3) && error == "no apartment"),
+        "{ending:?}"
+    );
+    assert_eq!(root.stepped, Vec::<&str>::new());
+    assert_eq!(left.items.len(), 1);
+    assert_eq!(exit_code(&ending), ReaderEnd::StartFailed);
+}
+
+/// The effects of a step are made in order through the link; at a defect
+/// the reader ends, the effects after it kept unmade.
+#[test]
+fn effects_are_made_in_order_until_a_defect() {
+    let mut root = Writing {
+        effects: vec![vec![
+            Effect::Log("first"),
+            Effect::Abandon(WorkerId::mint(1)),
+            Effect::Defect("after"),
+        ]],
+        ..Writing::default()
+    };
+    let mut link = Scripted::default();
+    let mut left = Left::default();
+    let ending =
+        woken(&mut root, &mut link, Woke::Items(vec![exited()]), &mut left).expect_err("its end");
+    assert!(
+        matches!(ending, Ending::Defect("no such worker")),
+        "{ending:?}"
+    );
+    assert_eq!(link.made, ["take", "logged"]);
+    assert_eq!(left.effects.len(), 1);
+    assert_eq!(exit_code(&ending), ReaderEnd::Defect);
+}
+
+/// Each ending exits with its deliberate end's code.
+#[test]
+fn each_ending_exits_with_its_code() {
+    let error = || std::io::Error::other("failed");
+    let cases = [
+        (Ending::PipeEnded, ReaderEnd::PipeClosed),
+        (Ending::PipeFailed(error()), ReaderEnd::PipeBroke),
+        (Ending::Undecoded("bad".to_owned()), ReaderEnd::Malformed),
+        (Ending::WriteFailed(error()), ReaderEnd::PipeBroke),
+        (Ending::Port(error()), ReaderEnd::Defect),
+        (
+            Ending::WorkerUnstarted(WorkerId::mint(1), "no apartment".to_owned()),
+            ReaderEnd::StartFailed,
+        ),
+        (Ending::Root(ReaderEnd::StartFailed), ReaderEnd::StartFailed),
+        (Ending::Defect("a defect"), ReaderEnd::Defect),
+    ];
+    for (ending, end) in cases {
+        assert_eq!(exit_code(&ending), end, "{ending:?}");
+    }
+}

@@ -26,75 +26,14 @@
     )
 )]
 
-use verbatim_listener_logic_rewrite::{Input, Listener, StartFailed};
-use verbatim_model::peer::end::ReaderEnd;
-use verbatim_model::peer::{FromListener, Time, ToListener};
+use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_process::arguments::rewrite::ListenerLine;
-use verbatim_process::link::decode;
 use verbatim_process::report_error;
-use verbatim_process::transport::Parts;
 use verbatim_reader_rules_rewrite::platform::Runs;
-use verbatim_reader_rules_rewrite::reader::Effect;
-use verbatim_reader_rules_rewrite::role::ListenerAnswer;
-use verbatim_reader_windows::platform::{Element, WinPlatform};
-use verbatim_reader_windows::shell::{self, Root, ShellInput, Stop};
+use verbatim_reader_windows::platform::Element;
+use verbatim_reader_windows::shell;
 use verbatim_recording::ids::ReaderRole;
 use verbatim_recording::start::Start;
-
-/// The listener's root, as the shell steps it.
-struct ListenerRoot {
-    listener: Listener<Element>,
-    /// What the listener does at its start, until the shell takes it.
-    start: Vec<Effect<Element, FromListener>>,
-}
-
-impl Root for ListenerRoot {
-    type Sent = FromListener;
-
-    fn start(&mut self) -> Vec<Effect<Element, FromListener>> {
-        std::mem::take(&mut self.start)
-    }
-
-    fn message(
-        &mut self,
-        parts: Parts<'_>,
-        now: Time,
-        _: &mut WinPlatform,
-    ) -> Result<Vec<Effect<Element, FromListener>>, Stop> {
-        let message = decode::<ToListener>(parts)?;
-        let stepped = self.listener.step(Input::Core(message), now);
-        stepped.map_err(|StartFailed| Stop::Ends(ReaderEnd::StartFailed))
-    }
-
-    fn step(
-        &mut self,
-        input: ShellInput<FromListener>,
-        now: Time,
-        _: &mut WinPlatform,
-    ) -> Result<Vec<Effect<Element, FromListener>>, ReaderEnd> {
-        let input = match input {
-            // It asks for no due (`next_due`), as a foreground's events pass
-            // at once (`docs/design/live-focus.md`, step 4), so a due is the
-            // shell's defect.
-            ShellInput::Due => return Err(ReaderEnd::Defect),
-            ShellInput::Completed(worker, outcome, figures) => {
-                Input::Completed(worker, outcome, figures)
-            }
-            ShellInput::Answered(ListenerAnswer::Registered(made)) => Input::Registered(made),
-            ShellInput::Answered(ListenerAnswer::Exited(process)) => Input::Exited(process),
-            ShellInput::Answered(ListenerAnswer::Unopenable(run)) => Input::Unopenable(run),
-            ShellInput::Delivered(heard) => Input::Heard(heard),
-        };
-        // Only the desktop's registration, made at its start, fails it.
-        self.listener
-            .step(input, now)
-            .map_err(|StartFailed| ReaderEnd::StartFailed)
-    }
-
-    fn next_due(&self) -> Option<Time> {
-        None
-    }
-}
 
 fn main() {
     shell::install_panic_hook();
@@ -137,8 +76,7 @@ fn main() {
         // The processes Core ignores, from the command line, which the
         // listener's `Start` holds (`docs/design/recording.md`, "Inputs that
         // do not come through an API today").
-        let (listener, start) = Listener::new(ignored.into_iter().collect());
-        ListenerRoot { listener, start }
+        ListenerRoot::<Element>::new(ignored.into_iter().collect())
     };
     let log = shell::ReaderLog {
         role: ReaderRole::Listener,

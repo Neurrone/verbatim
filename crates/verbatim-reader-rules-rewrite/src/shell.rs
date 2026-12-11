@@ -1,0 +1,557 @@
+//! A reader's shell's neutral half, which the live shell and the replay
+//! both run (`docs/design/recording.md`, "The replay build's amendment",
+//! "The shells' neutral halves"): its main thread's turn, which steps the
+//! root once per input in the order the inputs came, its due stepped first
+//! once it has passed, and the effects of each step made in order through
+//! the shell's [`Link`]. At the end of Core's pipe, an undecodable frame, a
+//! failed write or the root's own end, it stops stepping and says why
+//! ([`Ending`]), with what it had not stepped or made ([`Left`]), which the
+//! main thread never releases.
+//!
+//! Each input is written in the recording by the link where it is taken: a
+//! frame of Core's as its `receive` line, a thread's item as its `take`
+//! line, a due as its `due` line, and each read of the clock as its `clock`
+//! line, so the replay, which takes them from those lines, runs this same
+//! half.
+
+use std::fmt::Debug;
+use std::io;
+
+use serde::de::DeserializeOwned;
+use verbatim_model::DEFECT_TARGET;
+use verbatim_model::peer::end::ReaderEnd;
+use verbatim_model::peer::{Time, Worked};
+use verbatim_raw::api::ClockApi;
+
+use crate::arena::Names;
+use crate::crew::WorkerId;
+use crate::platform::UnopenedElement;
+use crate::reader::Effect;
+use crate::role::Hears;
+use crate::worker::{Job, Outcome};
+
+/// What a root takes besides Core's messages ([`Root::message`]).
+#[derive(Debug)]
+pub enum ShellInput<E: Debug, S: Hears<E>> {
+    /// What a worker's job gave, with the job's figures.
+    Completed(WorkerId, Outcome<E, S>, Worked),
+    /// The process's answer to what the root asked of it beyond the
+    /// shared effects: a registration made, or a process's exit.
+    Answered(S::Answer),
+    /// What a callback heard.
+    Delivered(S::Delivered),
+    /// What the root said is due is.
+    Due,
+}
+
+/// A reader's root, as its shell steps it.
+pub trait Root<E: Debug> {
+    /// What it writes Core, which names its part of the shell.
+    type Sent: Hears<E>;
+
+    /// What it does at its start, before any input.
+    fn start(&mut self) -> Vec<Effect<E, Self::Sent>>;
+
+    /// Takes a frame of Core's, its body `body`, at `now`, decoded by the
+    /// root's own state (`docs/design/protocol.md`, change 3), and says what
+    /// to do.
+    ///
+    /// # Errors
+    ///
+    /// The frame is no message the root's state takes, which ends the
+    /// reader `Malformed`, or the root ends the reader.
+    fn message(&mut self, body: &[u8], now: Time) -> Result<Vec<Effect<E, Self::Sent>>, Stop>;
+
+    /// Takes an input at `now`, and says what to do.
+    ///
+    /// # Errors
+    ///
+    /// The root ends the reader, with this end.
+    fn step(
+        &mut self,
+        input: ShellInput<E, Self::Sent>,
+        now: Time,
+    ) -> Result<Vec<Effect<E, Self::Sent>>, ReaderEnd>;
+
+    /// When it is next to be stepped with no other input.
+    fn next_due(&self) -> Option<Time>;
+}
+
+/// Why a root stops at a frame of Core's.
+#[derive(Debug)]
+pub enum Stop {
+    /// The frame is no message its state takes.
+    Undecoded(Undecoded),
+    /// The root ends the reader, with this end.
+    Ends(ReaderEnd),
+}
+
+/// A frame whose body did not decode as the message expected.
+#[derive(Debug)]
+pub struct Undecoded(pub String);
+
+impl From<Undecoded> for Stop {
+    fn from(undecoded: Undecoded) -> Self {
+        Self::Undecoded(undecoded)
+    }
+}
+
+/// The message a frame's body holds, JSON: a frame's decode decides
+/// nothing about Windows.
+///
+/// # Errors
+///
+/// The body is not the message.
+pub fn decode<M: DeserializeOwned>(body: &[u8]) -> Result<M, Undecoded> {
+    serde_json::from_slice(body).map_err(|error| Undecoded(error.to_string()))
+}
+
+/// What a reader's other threads hand its main thread, in its inbox.
+#[derive(Debug, serde::Serialize)]
+#[serde(bound(
+    serialize = "Outcome<E, S>: serde::Serialize, S::Answer: serde::Serialize, \
+                           S::Delivered: serde::Serialize"
+))]
+pub enum Item<E: Debug, S: Hears<E>> {
+    /// A worker's job ran.
+    Completed(WorkerId, Outcome<E, S>, Worked),
+    /// A worker that could not start, with why.
+    Unstarted(WorkerId, String),
+    /// The process's answer to what the root asked: the registration
+    /// thread's to a registration, or a process's exit, told by its wait,
+    /// or by the main thread itself for one that had exited.
+    Answered(S::Answer),
+    /// What a callback heard.
+    Delivered(S::Delivered),
+}
+
+/// What one wait of the main thread brought.
+#[derive(Debug)]
+pub enum Woke<P> {
+    /// The root's due came.
+    Due,
+    /// Items other threads posted, in order, not yet taken.
+    Items(Vec<P>),
+    /// A completion of the pipes'.
+    Io(Io),
+}
+
+/// A completion of the pipes' (`Woke::Io`).
+#[derive(Debug)]
+pub enum Io {
+    /// A write to Core completed, or failed.
+    Written(io::Result<()>),
+    /// A read of Core's pipe completed: the frames it gave, in order, then
+    /// how the read stands.
+    Read {
+        /// The frames' bodies.
+        frames: Vec<Vec<u8>>,
+        /// How the read stands after them.
+        then: Reading,
+    },
+    /// A completion of no pipe of the reader's, with its key: a defect of
+    /// the shell's, logged.
+    Stray(usize),
+}
+
+/// How Core's pipe's read stands after its frames.
+#[derive(Debug)]
+pub enum Reading {
+    /// Another read is under way.
+    Going,
+    /// The pipe ended: between frames, or with this error.
+    Ended(io::Result<()>),
+    /// The frame after those given did not decode as a frame.
+    Undecoded(String),
+}
+
+/// A write to Core that was not made.
+#[derive(Debug)]
+pub enum Unsent {
+    /// It failed.
+    Failed(io::Error),
+    /// The writer had ended, which only a defect does.
+    AfterEnd,
+}
+
+/// Something only a defect of the shell's does.
+#[derive(Debug)]
+pub struct Defect(pub &'static str);
+
+/// What a reader's main thread reaches beside its root: its pipes, its
+/// workers, its own threads and its clock. Each method makes one thing and
+/// decides nothing.
+pub trait Link<E: Debug, S: Hears<E>>: ClockApi {
+    /// An item another thread posted, until it is taken.
+    type Posted;
+
+    /// Takes `posted` as it is about to be stepped: live, its `take` line
+    /// is written, and a process's exit is struck from its waits.
+    fn take(&mut self, posted: Self::Posted) -> Item<E, S>;
+
+    /// Takes a frame of Core's, `body`, as it is about to be stepped: live,
+    /// its `receive` line is written.
+    fn received(&mut self, body: &[u8]);
+
+    /// Tells that the root's due is stepped: live, its `due` line.
+    fn due(&mut self);
+
+    /// Writes `message` to Core.
+    ///
+    /// # Errors
+    ///
+    /// It was not written.
+    fn send(&mut self, message: S) -> Result<(), Unsent>;
+
+    /// Starts worker `worker`.
+    fn start(&mut self, worker: WorkerId);
+
+    /// Gives worker `worker` `job`, lent `names`.
+    ///
+    /// # Errors
+    ///
+    /// The worker has no channel or has ended, which only a defect does.
+    fn job(&mut self, worker: WorkerId, job: Job<E, S>, names: Names<E>) -> Result<(), Defect>;
+
+    /// Ends worker `worker`, which lets go of `outcome` and then of all it
+    /// keeps.
+    ///
+    /// # Errors
+    ///
+    /// As [`Link::job`].
+    fn end(&mut self, worker: WorkerId, outcome: Outcome<E, S>) -> Result<(), Defect>;
+
+    /// Abandons worker `worker` to the call it is in.
+    ///
+    /// # Errors
+    ///
+    /// The worker has no channel, which only a defect does.
+    fn abandon(&mut self, worker: WorkerId) -> Result<(), Defect>;
+
+    /// Makes what the root asked of the reader's own process, without
+    /// waiting: its answer comes as an item.
+    fn ask(&mut self, asks: S::Asks);
+
+    /// Has the registration thread release `elements`.
+    fn release(&mut self, elements: Vec<UnopenedElement<E>>);
+
+    /// Logs something the root dropped.
+    fn logged(&mut self, what: &'static str);
+
+    /// Logs a defect the root dropped.
+    fn defect(&mut self, what: &'static str);
+}
+
+/// A link that waits for its wakes itself: the live shell's. The replay is
+/// woken by its recording, a [`woken`] at a time, and has no wait.
+pub trait Waits<E: Debug, S: Hears<E>>: Link<E, S> {
+    /// Waits for one wake, or for `until`, the root's due.
+    ///
+    /// # Errors
+    ///
+    /// The wait failed, which only a defect of the shell's does.
+    fn wait(&mut self, until: Option<Time>) -> io::Result<Woke<Self::Posted>>;
+}
+
+/// Why the reader ends.
+#[derive(Debug)]
+pub enum Ending {
+    /// Core's pipe ended between frames.
+    PipeEnded,
+    /// Core's pipe failed, or ended inside a frame.
+    PipeFailed(io::Error),
+    /// A frame of Core's did not decode.
+    Undecoded(String),
+    /// A write to Core failed.
+    WriteFailed(io::Error),
+    /// The main thread's wait failed.
+    Port(io::Error),
+    /// A worker could not start.
+    WorkerUnstarted(WorkerId, String),
+    /// The root ended the reader.
+    Root(ReaderEnd),
+    /// A defect of the shell's: the reader ends at once, with no clean end.
+    Defect(&'static str),
+}
+
+/// The inbox's items not stepped, and the root's effects not made, when
+/// the reader came to its end, kept unreleased until the process ends:
+/// they hold elements, which the main thread does not release.
+#[derive(Debug)]
+pub struct Left<E: Debug, S: Hears<E>, P> {
+    /// The items.
+    pub items: Vec<P>,
+    /// The effects.
+    pub effects: Vec<Effect<E, S>>,
+}
+
+impl<E: Debug, S: Hears<E>, P> Default for Left<E, S, P> {
+    fn default() -> Self {
+        Self {
+            items: Vec::new(),
+            effects: Vec::new(),
+        }
+    }
+}
+
+/// Serves `root` until its end: its start's effects, then a [`woken`] for
+/// each wait.
+pub fn serve<E: Debug, R: Root<E>, L: Waits<E, R::Sent>>(
+    root: &mut R,
+    link: &mut L,
+) -> (Ending, Left<E, R::Sent, L::Posted>) {
+    let mut left = Left::default();
+    let started = root.start();
+    let ending = match make(link, started, &mut left) {
+        Err(ending) => ending,
+        Ok(()) => loop {
+            let woke = match link.wait(root.next_due()) {
+                Ok(woke) => woke,
+                Err(error) => break Ending::Port(error),
+            };
+            if let Err(ending) = woken(root, link, woke, &mut left) {
+                break ending;
+            }
+        },
+    };
+    (ending, left)
+}
+
+/// Steps the root with what one wait brought.
+///
+/// # Errors
+///
+/// The reader ends.
+pub fn woken<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
+    root: &mut R,
+    link: &mut L,
+    woke: Woke<L::Posted>,
+    left: &mut Left<E, R::Sent, L::Posted>,
+) -> Result<(), Ending> {
+    match woke {
+        Woke::Due => step(root, link, ShellInput::Due, left),
+        Woke::Items(items) => {
+            let mut items = items.into_iter();
+            while let Some(posted) = items.next() {
+                let input = match link.take(posted) {
+                    Item::Completed(worker, outcome, figures) => {
+                        ShellInput::Completed(worker, outcome, figures)
+                    }
+                    Item::Unstarted(worker, error) => {
+                        left.items.extend(items);
+                        return Err(Ending::WorkerUnstarted(worker, error));
+                    }
+                    Item::Answered(answer) => ShellInput::Answered(answer),
+                    Item::Delivered(delivered) => ShellInput::Delivered(delivered),
+                };
+                if let Err(ending) = step(root, link, input, left) {
+                    // What is left holds elements, which the main thread
+                    // does not release: they are kept, unstepped, until the
+                    // process ends, as the root's own are.
+                    left.items.extend(items);
+                    return Err(ending);
+                }
+            }
+            Ok(())
+        }
+        Woke::Io(io) => {
+            due_if_passed(root, link, left)?;
+            completed(root, link, io, left)
+        }
+    }
+}
+
+/// Takes a completion of the pipes'.
+fn completed<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
+    root: &mut R,
+    link: &mut L,
+    io: Io,
+    left: &mut Left<E, R::Sent, L::Posted>,
+) -> Result<(), Ending> {
+    match io {
+        Io::Written(written) => written.map_err(Ending::WriteFailed),
+        Io::Stray(key) => {
+            tracing::error!(target: DEFECT_TARGET, key, "a completion for no pipe of the reader's");
+            Ok(())
+        }
+        Io::Read { frames, then } => {
+            // Each frame is decoded as its turn comes, by the root's state
+            // then: a message can change what the next may be. The frames
+            // before an undecodable one are Core's, in order.
+            for body in frames {
+                message(root, link, &body, left)?;
+            }
+            match then {
+                Reading::Going => Ok(()),
+                Reading::Ended(Ok(())) => Err(Ending::PipeEnded),
+                Reading::Ended(Err(error)) => Err(Ending::PipeFailed(error)),
+                Reading::Undecoded(error) => Err(Ending::Undecoded(error)),
+            }
+        }
+    }
+}
+
+/// Steps `Due` when the root's due has passed, so that no stream of other
+/// input holds it back: the replay steps a reader at its due in time order.
+/// The time it decides by is read through the link's clock, so the replay
+/// decides by the same.
+///
+/// # Errors
+///
+/// The reader ends.
+pub fn due_if_passed<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
+    root: &mut R,
+    link: &mut L,
+    left: &mut Left<E, R::Sent, L::Posted>,
+) -> Result<(), Ending> {
+    let Some(due) = root.next_due() else {
+        return Ok(());
+    };
+    if due.0 <= link.now() {
+        step(root, link, ShellInput::Due, left)?;
+    }
+    Ok(())
+}
+
+/// Steps the root with a frame of Core's, its body `body`, after its due if
+/// that has passed, and makes its effects in order.
+///
+/// # Errors
+///
+/// The reader ends.
+pub fn message<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
+    root: &mut R,
+    link: &mut L,
+    body: &[u8],
+    left: &mut Left<E, R::Sent, L::Posted>,
+) -> Result<(), Ending> {
+    link.received(body);
+    due_if_passed(root, link, left)?;
+    let now = Time(link.now());
+    let effects = root.message(body, now).map_err(|stop| match stop {
+        Stop::Undecoded(Undecoded(error)) => Ending::Undecoded(error),
+        Stop::Ends(end) => Ending::Root(end),
+    })?;
+    make(link, effects, left)
+}
+
+/// Steps the root with `input`, after its due if that has passed, and makes
+/// its effects in order.
+///
+/// # Errors
+///
+/// The reader ends.
+pub fn step<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
+    root: &mut R,
+    link: &mut L,
+    input: ShellInput<E, R::Sent>,
+    left: &mut Left<E, R::Sent, L::Posted>,
+) -> Result<(), Ending> {
+    if matches!(input, ShellInput::Due) {
+        link.due();
+    } else {
+        due_if_passed(root, link, left)?;
+    }
+    let now = Time(link.now());
+    let effects = root.step(input, now).map_err(Ending::Root)?;
+    make(link, effects, left)
+}
+
+/// Makes `effects` in order; at one that ends the reader, the rest are kept
+/// unmade in `left`, never dropped on this thread.
+///
+/// # Errors
+///
+/// The reader ends.
+pub fn make<E: Debug, S: Hears<E>, L: Link<E, S>>(
+    link: &mut L,
+    effects: Vec<Effect<E, S>>,
+    left: &mut Left<E, S, L::Posted>,
+) -> Result<(), Ending> {
+    let mut effects = effects.into_iter();
+    while let Some(made) = effects.next() {
+        if let Err(ending) = effect(link, made) {
+            left.effects.extend(effects);
+            return Err(ending);
+        }
+    }
+    Ok(())
+}
+
+/// Makes one effect through the link.
+fn effect<E: Debug, S: Hears<E>, L: Link<E, S>>(
+    link: &mut L,
+    effect: Effect<E, S>,
+) -> Result<(), Ending> {
+    let defect = |Defect(what)| Ending::Defect(what);
+    match effect {
+        Effect::Send(message) => match link.send(message) {
+            Ok(()) => {}
+            Err(Unsent::Failed(error)) => return Err(Ending::WriteFailed(error)),
+            Err(Unsent::AfterEnd) => {
+                return Err(Ending::Defect("a message sent after the writer's end"));
+            }
+        },
+        Effect::Start(worker) => link.start(worker),
+        Effect::Job(posted, job, names) => link.job(posted.worker(), job, names).map_err(defect)?,
+        Effect::End(worker, outcome) => link.end(worker, outcome).map_err(defect)?,
+        Effect::Abandon(worker) => link.abandon(worker).map_err(defect)?,
+        Effect::Own(asks) => link.ask(asks),
+        Effect::ReleaseOnRegistration(elements) => link.release(elements),
+        Effect::Log(what) => link.logged(what),
+        Effect::Defect(what) => link.defect(what),
+    }
+    Ok(())
+}
+
+/// The end of a reader that ends for `ending`, logged with why, whose code
+/// is its exit code: `PipeClosed`, 0, only at the end of Core's pipe between
+/// frames.
+#[must_use]
+pub fn exit_code(ending: &Ending) -> ReaderEnd {
+    match ending {
+        Ending::Root(end) => {
+            tracing::warn!(?end, "the root ended the reader");
+            *end
+        }
+        Ending::PipeEnded => {
+            tracing::info!("Core's pipe ended; the reader ends");
+            ReaderEnd::PipeClosed
+        }
+        Ending::PipeFailed(error) => {
+            tracing::warn!(%error, "Core's pipe failed; the reader ends");
+            ReaderEnd::PipeBroke
+        }
+        Ending::Undecoded(error) => {
+            tracing::error!(target: DEFECT_TARGET, error,
+                "a frame of Core's did not decode; the reader ends");
+            ReaderEnd::Malformed
+        }
+        Ending::WriteFailed(error) => {
+            tracing::warn!(%error, "a write to Core failed; the reader ends");
+            ReaderEnd::PipeBroke
+        }
+        // A wait on the port the main thread made and holds fails only for a
+        // defect of the shell's.
+        Ending::Port(error) => {
+            tracing::error!(target: DEFECT_TARGET, %error,
+                "the main thread's wait failed; the reader ends");
+            ReaderEnd::Defect
+        }
+        Ending::WorkerUnstarted(worker, error) => {
+            tracing::error!(
+                worker = worker.get(),
+                error,
+                "a worker could not start; the reader ends"
+            );
+            ReaderEnd::StartFailed
+        }
+        Ending::Defect(what) => {
+            tracing::error!(target: DEFECT_TARGET, what, "the reader ends at a defect");
+            ReaderEnd::Defect
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

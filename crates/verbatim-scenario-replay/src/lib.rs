@@ -254,7 +254,7 @@ impl Replay {
                 .miss("a message to a reader the replay never started");
             return;
         };
-        let written = reader.message((turn.thread, turn.place), message);
+        let written = reader.message((turn.thread, turn.place), &message);
         self.written(turn.process, written);
     }
 
