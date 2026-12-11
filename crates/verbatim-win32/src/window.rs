@@ -241,6 +241,13 @@ pub fn ancestor_raw(
     ancestor(handle, flags).unwrap_or(0)
 }
 
+/// `GetAncestor` of `handle` with the raw `GA_` flag `flags`: 0 for none,
+/// as Windows answers an unknown flag too.
+#[must_use]
+pub fn ancestor_by_flag(handle: isize, flags: u32) -> isize {
+    ancestor(handle, GET_ANCESTOR_FLAGS(flags)).unwrap_or(0)
+}
+
 /// `GetWindowThreadProcessId` of `handle`, raw: its thread and process,
 /// zeros for no window.
 #[must_use]

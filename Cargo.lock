@@ -2269,6 +2269,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "verbatim-live"
+version = "0.1.0"
+dependencies = [
+ "tracing",
+ "verbatim-ia2",
+ "verbatim-model",
+ "verbatim-process",
+ "verbatim-reader-rules-rewrite",
+ "verbatim-recording",
+ "verbatim-uia",
+ "verbatim-win32",
+ "windows",
+ "workspace-hack",
+]
+
+[[package]]
 name = "verbatim-model"
 version = "0.1.0"
 dependencies = [

@@ -45,10 +45,12 @@ pub enum ProcessRead {
 /// (Claude, 2026-12-07). `None` for a process that has ended.
 #[must_use]
 pub fn program(pid: verbatim_model::Pid) -> Option<verbatim_model::peer::Program> {
-    verbatim_reader_rules_rewrite::answers::windows::program(
-        &mut crate::system_windows::SystemRaw,
-        pid,
-    )
+    let read =
+        verbatim_reader_rules_rewrite::answers::windows::program(&mut crate::system_windows::SystemRaw, pid);
+    match read {
+        Ok(program) => program,
+        Err(never) => match never {},
+    }
 }
 
 /// What opening a process came to.
@@ -79,6 +81,62 @@ fn open_failed(error: windows::core::Error) -> Open {
         Open::NoProcess
     } else {
         Open::Failed(error)
+    }
+}
+
+/// A process opened for limited query, closed when dropped: the object of
+/// the readers' process calls (`verbatim_recording::api::ProcessApi`).
+#[derive(Debug)]
+pub struct QueryHandle(OwnedHandle);
+
+impl QueryHandle {
+    /// Opens process `pid` for limited query. Local.
+    ///
+    /// # Errors
+    ///
+    /// `OpenProcess`'s failure, as its `HRESULT`.
+    pub fn open(pid: u32) -> Result<Self, i32> {
+        // SAFETY: OpenProcess fails safely; the handle is owned here.
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
+            .map_err(|error| error.code().0)?;
+        // SAFETY: a handle just opened, owned by nothing else.
+        Ok(Self(unsafe { OwnedHandle::from_raw_handle(handle.0) }))
+    }
+
+    fn handle(&self) -> HANDLE {
+        HANDLE(self.0.as_raw_handle())
+    }
+
+    /// `GetExitCodeProcess`. Local.
+    ///
+    /// # Errors
+    ///
+    /// The call's failure, as its `HRESULT`.
+    pub fn exit_code(&self) -> Result<u32, i32> {
+        let mut code = 0u32;
+        // SAFETY: an open handle with query access and a local out-parameter.
+        unsafe { GetExitCodeProcess(self.handle(), &raw mut code) }
+            .map(|()| code)
+            .map_err(|error| error.code().0)
+    }
+
+    /// When the process was created, in Windows' count of 100 nanoseconds.
+    /// Local.
+    ///
+    /// # Errors
+    ///
+    /// The call's failure, as its `HRESULT`.
+    pub fn created(&self) -> Result<u64, i32> {
+        created(self.handle()).map_err(|error| error.code().0)
+    }
+
+    /// The executable's full path. Local.
+    ///
+    /// # Errors
+    ///
+    /// The call's failure, as its `HRESULT`.
+    pub fn image(&self) -> Result<String, i32> {
+        image(self.handle(), MAX_PATH).map_err(|error| error.code().0)
     }
 }
 

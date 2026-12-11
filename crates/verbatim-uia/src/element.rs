@@ -323,6 +323,25 @@ pub fn elements_of(array: &IUIAutomationElementArray) -> Vec<IUIAutomationElemen
         .collect()
 }
 
+/// The elements of a UIA element array, in order, each read with its
+/// failure kept: the array's length, then each element
+/// (`docs/design/recording.md`, "The replay build's amendment", the
+/// decoders' inputs). Local.
+///
+/// # Errors
+///
+/// The first read that failed.
+pub fn elements_read(
+    array: &IUIAutomationElementArray,
+) -> windows::core::Result<Vec<IUIAutomationElement>> {
+    // SAFETY: `array` is a live element array (see the module comment).
+    let length = unsafe { array.Length() }?;
+    (0..length)
+        // SAFETY: `array` is live, and every index is within its length.
+        .map(|index| unsafe { array.GetElement(index) })
+        .collect()
+}
+
 /// Safe steps of a UIA tree walker ([`IUIAutomationTreeWalker`]), each one
 /// cross-process call that returns the element reached, built with the
 /// given cache. A step that reaches nothing (a root's parent, a last

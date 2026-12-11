@@ -923,9 +923,13 @@ fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
 
 /// A window object's parent is its parent window's client object, at that
 /// window's event ids, as `WindowRoot`'s parent is
-/// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 2325 to 2328); a
-/// window object reached from another is at the address its identity
-/// names, its window's `OBJID_WINDOW`.
+/// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 2325 to 2328, through
+/// `NVDAObjects/window/__init__.py` 287 to 292, whose `relation="parent"`
+/// gives `OBJID_CLIENT` at child 0 in `IAccessible.kwargsFromSuper`, 564 to
+/// 578). A window object reached by `accParent` takes its event ids from its
+/// identity, as NVDA's object built with no event ids does (`__init__.py`
+/// 803 to 808): its window's `OBJID_WINDOW` at child 0, so the box's and the
+/// form's window objects are at (51, 0, 0) and (50, 0, 0), not unaddressed.
 #[test]
 fn a_window_objects_parent_is_its_parent_windows_client_by_event_ids() {
     let mut reader = Reader::new();

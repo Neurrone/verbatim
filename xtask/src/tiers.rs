@@ -111,6 +111,9 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-ia2",
             "verbatim-input-windows",
             "verbatim-listener",
+            // The readers' API traits over Windows, the readers' only door to
+            // it (`docs/design/recording.md`, "The replay build's amendment").
+            "verbatim-live",
             "verbatim-outpost",
             "verbatim-process",
             // The rewrite's readers on Windows, in no role, so that it may

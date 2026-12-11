@@ -104,7 +104,9 @@ pub use com::{
     leave_mta, raw_variant, runtime_id, timed_out, variant_element, variant_f64, variant_i32,
     variant_i32_array, variant_optional_bool, variant_string,
 };
-pub use element::{ElementExt, WalkerExt, containing_grid, elements_of, runtime_id_key, table_id};
+pub use element::{
+    ElementExt, WalkerExt, containing_grid, elements_of, elements_read, runtime_id_key, table_id,
+};
 pub use focus::FocusCallback;
 pub use mta::{Apartment, InMta};
 pub use nearest::{nearest_window_handle, nearest_window_lookup};

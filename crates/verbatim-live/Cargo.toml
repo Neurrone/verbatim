@@ -1,0 +1,22 @@
+[package]
+name = "verbatim-live"
+description = "The readers' API traits over Windows: each method one call, deciding nothing"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+tracing.workspace = true
+verbatim-ia2.workspace = true
+verbatim-model.workspace = true
+verbatim-process.workspace = true
+verbatim-reader-rules-rewrite.workspace = true
+verbatim-recording.workspace = true
+verbatim-uia.workspace = true
+verbatim-win32.workspace = true
+windows.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[lints]
+workspace = true

@@ -20,7 +20,8 @@ use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_recording::api::msaa::{IntegerMessage, Reached, Sent, TextField};
 use verbatim_recording::api::uia::{CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep};
 use verbatim_recording::api::{
-    ClockApi, LinkApi, Missed, MsaaApi, Objects, ProcessApi, Replayed, Source, UiaApi, WindowsApi,
+    ClockApi, Held, LinkApi, Missed, MsaaApi, Objects, ProcessApi, Recorded, Replayed, Source,
+    UiaApi, WindowsApi,
 };
 use verbatim_recording::ids::ObjectId;
 use verbatim_recording::raw::{F64Bits, Raw, RawAnswer};
@@ -48,17 +49,27 @@ const VT_BOOL: u16 = 11;
 
 /// Every API a reader calls, with what a reader's threads need of its
 /// objects.
-pub trait Apis: UiaApi + MsaaApi + WindowsApi + ProcessApi + ClockApi + LinkApi {
+pub trait Apis:
+    UiaApi + MsaaApi + WindowsApi + ProcessApi + ClockApi + LinkApi + Objects<Element: Send + 'static>
+{
     /// Proof that the thread may block, which opening an element takes
     /// ([`super::UnopenedElement::open`]): only a thread whose work may wait
     /// on an application has one, a worker's or the registration thread's.
     type MayBlock: Opens<Self::Element> + Clone + Debug;
 
+    /// Runs `release` on a thread that may block, after everything asked of
+    /// that thread before.
+    fn blocking(release: Box<dyn FnOnce() + Send>);
+
     /// Takes an element dropped unopened rather than opened
     /// ([`super::UnopenedElement`]): a defect, which it reports, and it
     /// releases the element on a thread that may block, never the dropping
     /// one.
-    fn stray(element: Self::Element);
+    fn stray(element: Self::Element) {
+        tracing::error!(target: DEFECT_TARGET,
+            "an unopened element was dropped on its way; a thread that may block releases it");
+        Self::blocking(Box::new(move || drop(element)));
+    }
 }
 
 /// A replay's or a logic test's thread's proof that it may block: its
@@ -68,13 +79,29 @@ pub struct ReplayMayBlock;
 
 impl Opens<ObjectId> for ReplayMayBlock {}
 
+/// A proof that opens an element opens it with its recording id.
+impl<E, M: Opens<E>> Opens<Held<E>> for M {}
+
 impl<S: Source> Apis for Replayed<S> {
     type MayBlock = ReplayMayBlock;
+
+    /// Runs it now: the replay's one thread may block.
+    fn blocking(release: Box<dyn FnOnce() + Send>) {
+        release();
+    }
 
     /// Counts the stray, for `rig::unstrayed`: a replayed element holds no
     /// reference to release.
     fn stray(_: ObjectId) {
         super::count_stray();
+    }
+}
+
+impl<A: Apis> Apis for Recorded<A> {
+    type MayBlock = A::MayBlock;
+
+    fn blocking(release: Box<dyn FnOnce() + Send>) {
+        A::blocking(release);
     }
 }
 

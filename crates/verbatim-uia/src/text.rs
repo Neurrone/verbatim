@@ -75,13 +75,13 @@ pub fn text_pattern(
 }
 
 /// The ranges of a range array, in order. Local.
-fn ranges_of(array: &IUIAutomationTextRangeArray) -> Vec<IUIAutomationTextRange> {
+fn ranges_of(array: &IUIAutomationTextRangeArray) -> windows::core::Result<Vec<IUIAutomationTextRange>> {
     // SAFETY: `array` is a live range array; reading it stays in this
     // process.
-    let length = unsafe { array.Length() }.unwrap_or(0);
+    let length = unsafe { array.Length() }?;
     (0..length)
         // SAFETY: `index` is within the array's length.
-        .filter_map(|index| unsafe { array.GetElement(index) }.ok())
+        .map(|index| unsafe { array.GetElement(index) })
         .collect()
 }
 
@@ -116,7 +116,7 @@ impl TextPatternExt for IUIAutomationTextPattern {
         // SAFETY: `self` is a live pattern object; a gone provider fails the
         // call.
         let array = unsafe { self.GetSelection() }?;
-        Ok(ranges_of(&array))
+        ranges_of(&array)
     }
 
     fn document_range(&self) -> windows::core::Result<IUIAutomationTextRange> {
@@ -129,7 +129,7 @@ impl TextPatternExt for IUIAutomationTextPattern {
         count(CallKind::Uia)?;
         // SAFETY: as in `selection`.
         let array = unsafe { self.GetVisibleRanges() }?;
-        Ok(ranges_of(&array))
+        ranges_of(&array)
     }
 }
 

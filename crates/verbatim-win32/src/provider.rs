@@ -268,7 +268,8 @@ pub(crate) fn process_of_thread(thread: u32) -> Option<u32> {
 /// has no console: `NtQueryInformationProcess`'s `ProcessConsoleHostProcess`,
 /// whose answer carries flags in its two low bits. A local call: it sends
 /// the console nothing. Read only by [`serving`]'s rule.
-pub(crate) fn console_host_of(client: u32) -> Option<u32> {
+#[must_use]
+pub fn console_host_of(client: u32) -> Option<u32> {
     // SAFETY: OpenProcess with a query-only right fails safely; the handle
     // is closed below.
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, client) }.ok()?;

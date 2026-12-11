@@ -728,6 +728,34 @@ impl<A> Recorded<A> {
     pub fn parts(&mut self) -> (&mut A, &'static Recorder) {
         (&mut self.api, self.recorder)
     }
+
+    /// `inner`, an object a callback delivered, under `id`, the id its
+    /// `callback` line gave it.
+    // TODO(replay): callbacks through typed sinks (the amendment's
+    // "Callbacks") write their own lines and give their objects their ids;
+    // this goes with the hand-written `callback` lines.
+    pub const fn delivered<T>(&self, inner: T, id: ObjectRef) -> Held<T> {
+        Held {
+            inner,
+            id,
+            recorder: self.recorder,
+        }
+    }
+
+    /// The API it wraps, for a call no API declares yet.
+    // TODO(replay): the remote programs' `UiaCall::Run` (the amendment's
+    // "A remote program's call is typed") replaces this door.
+    pub const fn live(&mut self) -> &mut A {
+        &mut self.api
+    }
+}
+
+impl<T> Held<T> {
+    /// The live object inside it, for a call no API declares yet.
+    // TODO(replay): goes with [`Recorded::live`].
+    pub const fn inner(&self) -> &T {
+        &self.inner
+    }
 }
 
 crate::api! {
