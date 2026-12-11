@@ -367,6 +367,22 @@ fn property_changed<P: Platform>(
     Ok(Payload::PropertyChanged { property, value })
 }
 
+/// What the listener's `WinEvent` callback hands the root of `event`, the
+/// filter's kept event, if anything: nothing for a kind it tells nothing of
+/// ([`crate::win_event::tell_kind`]).
+pub fn heard_win<P: Platform>(
+    platform: &mut P,
+    event: &crate::win_event::WinEvent,
+) -> Option<Heard<P::Element>> {
+    let kind = crate::win_event::tell_kind(event)?;
+    let ids = MsaaIds {
+        window: WindowHandle::from(event.hwnd),
+        object: event.id_object,
+        child: event.id_child,
+    };
+    win_heard(platform, kind, ids)
+}
+
 /// What a `WinEvent` callback posts for an event of `kind` naming `ids`, its
 /// window Windows' null handle for none: the window it
 /// is taken to name ([`named_window`]), with its facts, what is in front,

@@ -23,16 +23,14 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::AgileReference;
 
-use verbatim_ia2::{WinEvent, WinEventKind};
+use verbatim_ia2::WinEventKind;
 use verbatim_model::event_kind::{EventKind, Source as KindSource, Teller};
 use verbatim_model::peer::RequestNumber;
 use verbatim_model::peer::window::TellWindow;
-use verbatim_model::peer::{AppFailure, FollowGroup, MsaaIds};
+use verbatim_model::peer::{AppFailure, FollowGroup};
 use verbatim_model::property::PropertyId;
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
-use verbatim_reader_rules_rewrite::event::{
-    Heard, NotHeard, acceptance, uia_cache, uia_heard, win_heard,
-};
+use verbatim_reader_rules_rewrite::event::{Heard, NotHeard, acceptance, uia_cache, uia_heard};
 use verbatim_reader_rules_rewrite::platform::{Call, CallError, UnopenedElement, Value};
 use verbatim_reader_rules_rewrite::registration::Following;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
@@ -565,7 +563,10 @@ impl Hooks {
                 let Some(platform) = &platform else {
                     return;
                 };
-                if let Some(heard) = heard_win(&mut platform.borrow_mut(), &event) {
+                if let Some(heard) = verbatim_reader_rules_rewrite::event::heard_win(
+                    &mut *platform.borrow_mut(),
+                    &event,
+                ) {
                     hearing.deliver(heard);
                 }
             });
@@ -581,17 +582,6 @@ impl Hooks {
         thread.hook(0)?;
         Ok(Self { _thread: thread })
     }
-}
-
-/// What the listener's `WinEvent` callback hands the root, if anything.
-fn heard_win(platform: &mut WinPlatform<CallsOnly>, event: &WinEvent) -> Option<Heard<Element>> {
-    let kind = verbatim_ia2::tell_kind(event)?;
-    let ids = MsaaIds {
-        window: WindowHandle::from(event.hwnd),
-        object: event.id_object,
-        child: event.id_child,
-    };
-    win_heard(platform, kind, ids)
 }
 
 #[cfg(test)]
