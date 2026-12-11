@@ -1,0 +1,140 @@
+//! Core's inbox items as the hand-off lines write them: one type, which
+//! Core's shell fills with its live parts and the replay with what a line
+//! holds of them, so that the form Core writes and the form the replay
+//! reads cannot differ (`docs/design/recording.md`, section 3.3).
+
+use std::fmt::Debug;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use verbatim_core_rewrite::{ChildKind, HarnessNumber, SpeechProgress};
+use verbatim_protocol::peer::PeerGeneration;
+
+/// The parts of an item that differ between Core's shell, which holds
+/// them live, and the replay, which reads what a line holds of them.
+pub trait Parts {
+    /// What the I/O thread read from a child: never written as an item,
+    /// since its `receive` line stamps it.
+    type Arrived: Debug;
+    /// A launch's ticket, written as its generation.
+    type Ticket: Debug;
+    /// A launched child's resources, written as a [`LaunchedChild`].
+    type Launched: Debug;
+    /// A closing child's exit, written as its generation.
+    type Exit: Debug;
+    /// The thread Core lost.
+    type Lost: Debug;
+    /// A control request's reply token, never written.
+    type Reply: Debug;
+}
+
+/// An item of Core's inbox.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(bound(
+    serialize = "P::Ticket: Serialize, P::Launched: Serialize, P::Exit: Serialize, \
+                 P::Lost: Serialize",
+    deserialize = "P::Ticket: Deserialize<'de>, P::Launched: Deserialize<'de>, \
+                   P::Exit: Deserialize<'de>, P::Lost: Deserialize<'de>, P::Reply: Default"
+))]
+pub enum Item<P: Parts> {
+    /// What the I/O thread read from a child, decoded as its pair's.
+    #[serde(skip)]
+    Arrived(P::Arrived),
+    /// A launch's child started, with its resources.
+    Launched(P::Ticket, P::Launched),
+    /// A launch's child could not be started.
+    LaunchFailed(P::Ticket),
+    /// A closing child's process exited, told by its wait.
+    Exited(P::Exit),
+    /// A closing child whose exit could not be waited for, so Core's
+    /// thread ended it: posted by Core's thread to itself, so that the
+    /// failed start of the wait reaches the reducer as a stamped hand-off,
+    /// which the replay takes as recorded.
+    Unwaited(PeerGeneration),
+    /// A launched child whose pipe could not join Core's port: its pipe's
+    /// end, posted by Core's thread to itself, as at [`Item::Unwaited`].
+    Unjoined(PeerGeneration),
+    /// A launched child's open pipe was dropped undischarged, a defect: the
+    /// child is ended.
+    Strayed(PeerGeneration),
+    /// What speech reached of an utterance Core said.
+    Spoke(SpeechProgress),
+    /// The keyboard hook is installed, a fact of Core's readiness, posted
+    /// once as it starts.
+    Hooked,
+    /// A request the control plane forwarded.
+    Control(Control<P::Reply>),
+    /// A stop event of the guardian's was set, told by its pool wait.
+    Stop(Stop),
+    /// Another thread of Core's is lost: Core releases its held keys and
+    /// ends (`docs/design/guardian.md`, section 2.2). Taken between turns,
+    /// never stepped.
+    ReleaseHeldKeys(P::Lost),
+    /// The menu's Exit was chosen, posted from the GUI's thread: Verbatim
+    /// quits.
+    Quit,
+    /// An error was logged on some thread of Core's process: the shell
+    /// plays the error sound, as NVDA plays it for a logged error, with no
+    /// input to the reducer.
+    ErrorLogged,
+}
+
+/// A launched child as its item's line holds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchedChild {
+    /// The child's process id.
+    pub pid: u32,
+    /// What kind of child it is.
+    pub kind: ChildKind,
+}
+
+/// Which of the guardian's stop events was set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Stop {
+    /// `stop_quit`: Verbatim quits.
+    Quit,
+    /// `stop_replaced`: a new Verbatim replaces this one.
+    Replaced,
+}
+
+/// A request the control plane forwarded, as Core's thread takes it; its
+/// reply token, `R`, is no content of its hand-off.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(bound(serialize = "", deserialize = "R: Default"))]
+pub enum Control<R> {
+    /// A read of Core's records between two steps.
+    Read(Read<R>),
+    /// `AwaitIdle`, stepped.
+    AwaitIdle {
+        /// The harness's numbered key to wait for, if any.
+        after: Option<HarnessNumber>,
+        /// How long Core waits, on its own clock.
+        within: Duration,
+        /// Its answer.
+        #[serde(skip)]
+        reply: R,
+    },
+    /// `DumpTree`, stepped.
+    DumpTree {
+        /// Whether each node's location is read.
+        locations: bool,
+        /// Its answer.
+        #[serde(skip)]
+        reply: R,
+    },
+    /// `Quit`, stepped once the keyboard hook is stopped.
+    Quit,
+    /// `OpenMenu`, taken between turns without stepping, as a click on the
+    /// tray icon: the menu is asked to open at the pointer.
+    OpenMenu(#[serde(skip)] R),
+}
+
+/// A read of Core's records, answered between two steps.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(bound(serialize = "", deserialize = "R: Default"))]
+pub enum Read<R> {
+    /// `Status`.
+    Status(#[serde(skip)] R),
+    /// `DumpFocus`.
+    Focus(#[serde(skip)] R),
+}

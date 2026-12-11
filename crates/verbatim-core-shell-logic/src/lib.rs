@@ -24,6 +24,7 @@
     )
 )]
 
+pub mod inbox;
 pub mod serve;
 pub mod start;
 

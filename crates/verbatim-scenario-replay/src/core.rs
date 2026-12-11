@@ -8,13 +8,13 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
 
 use verbatim_config::Settings;
 use verbatim_core_rewrite::{
     ChildKind, ControlInput, Decision, Effect, HarnessNumber, Input, LaunchTicket, Leaving,
-    Reducer, Reply, SpeechProgress, ToChild,
+    Reducer, Reply, ToChild,
 };
+use verbatim_core_shell_logic::inbox::{self, LaunchedChild, Parts, Stop};
 use verbatim_core_shell_logic::serve::{self, Shell, Steps, Taken};
 use verbatim_core_shell_logic::start::{self, Ignored};
 use verbatim_core_shell_logic::{Composing, Windows as _};
@@ -40,44 +40,29 @@ struct Reducing {
     announcement: Option<Message>,
 }
 
-/// A control request as its hand-off writes it, without its reply.
-#[derive(Debug, serde::Deserialize)]
-enum Control {
-    Read(serde::de::IgnoredAny),
-    AwaitIdle {
-        after: Option<u64>,
-        within: Duration,
-    },
-    DumpTree {
-        locations: bool,
-    },
-    Quit,
-    OpenMenu,
+/// What a line holds of an inbox item's live parts: the form Core's shell
+/// writes them in ([`inbox::Item`]).
+#[derive(Debug)]
+enum Line {}
+
+impl Parts for Line {
+    type Arrived = std::convert::Infallible;
+    type Ticket = PeerGeneration;
+    type Launched = LaunchedChild;
+    type Exit = PeerGeneration;
+    type Lost = serde::de::IgnoredAny;
+    type Reply = ();
 }
 
 /// An item of Core's inbox as its hand-off writes it.
-#[derive(Debug, serde::Deserialize)]
-enum Item {
-    Launched(u64, (u32, ChildKind)),
-    LaunchFailed(u64),
-    Exited(u64),
-    Unwaited(u64),
-    Unjoined(u64),
-    Strayed(serde::de::IgnoredAny),
-    Spoke(SpeechProgress),
-    Hooked,
-    Control(Control),
-    Stop(Stop),
-    ReleaseHeldKeys(serde::de::IgnoredAny),
-    Quit,
-    ErrorLogged,
-}
+type Item = inbox::Item<Line>;
 
-/// A stop the guardian set.
-#[derive(Debug, serde::Deserialize)]
-enum Stop {
-    Quit,
-    Replaced,
+/// A control request as its hand-off writes it, without its reply.
+type Control = inbox::Control<()>;
+
+/// A generation's number, as Core's launches are kept by.
+const fn number(generation: PeerGeneration) -> u64 {
+    generation.0.0.get()
 }
 
 /// What the keyboard hook posted, as Core's `take` writes it.
@@ -497,19 +482,22 @@ impl Replaying {
             }
         };
         match item {
-            Item::Launched(ticket, (pid, kind)) => self.launched(ticket, pid, kind),
-            Item::LaunchFailed(ticket) => match self.ticket(ticket) {
+            Item::Arrived(never) => match never {},
+            Item::Launched(ticket, LaunchedChild { pid, kind }) => {
+                self.launched(number(ticket), pid, kind)
+            }
+            Item::LaunchFailed(ticket) => match self.ticket(number(ticket)) {
                 Some(ticket) => vec![Input::LaunchFailed(ticket)],
                 None => Vec::new(),
             },
-            Item::Exited(generation) => self.exited(generation),
-            Item::Unwaited(number) => self
-                .launched_generation(number)
+            Item::Exited(generation) => self.exited(number(generation)),
+            Item::Unwaited(generation) => self
+                .launched_generation(number(generation))
                 .map(|generation| Input::Exited(generation, ChildEnd::EndedByCore))
                 .into_iter()
                 .collect(),
-            Item::Unjoined(number) => self
-                .launched_generation(number)
+            Item::Unjoined(generation) => self
+                .launched_generation(number(generation))
                 .map(Input::PipeEnded)
                 .into_iter()
                 .collect(),
@@ -606,14 +594,14 @@ impl Replaying {
             // As the shell pops it, at the pointer, without Core's queue; a
             // miss is the world's to list, and the answer only the control
             // plane's reply.
-            Control::OpenMenu => {
+            Control::OpenMenu(()) => {
                 let _ = self.menu.show(&MenuAt::Pointer);
                 Vec::new()
             }
-            Control::AwaitIdle { after, within } => {
+            Control::AwaitIdle { after, within, .. } => {
                 let replies = self.replies.clone();
                 vec![Input::Control(ControlInput::AwaitIdle {
-                    after: after.map(HarnessNumber::new),
+                    after,
                     within,
                     reply: Reply::new(move |answered| {
                         // The receiver lives as long as the replay.
@@ -621,7 +609,7 @@ impl Replaying {
                     }),
                 })]
             }
-            Control::DumpTree { locations } => {
+            Control::DumpTree { locations, .. } => {
                 let replies = self.replies.clone();
                 vec![Input::Control(ControlInput::DumpTree {
                     locations,

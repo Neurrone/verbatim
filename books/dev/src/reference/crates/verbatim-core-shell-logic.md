@@ -7,6 +7,12 @@ that Core's shell runs over Windows' (`docs/design/recording.md`, section
 
 ## What it holds
 
+- `inbox`, Core's inbox items as their hand-off lines write them: one
+  `Item`, `Control` and `Read`, generic over `Parts`, the parts a line does
+  not hold whole. Core's shell fills them with its live parts (a launch's
+  ticket and resources, a reply token) and the replay with what a line
+  holds of them (a generation, a `LaunchedChild`, no reply), so the form
+  Core writes and the form the replay reads are one type.
 - `serve`, Core's loop: `begin`, which steps `Input::Time` at the start,
   then for each wait (`Waits::wait`) a `turn`, which steps `Input::Time`
   when the reducer's due has passed, telling the shell (`Shell::due`, the

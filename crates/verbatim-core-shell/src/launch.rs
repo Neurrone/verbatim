@@ -20,6 +20,7 @@ use verbatim_live::core_shell::door::launch::{OutpostOptions, Pipes};
 use verbatim_model::Pid;
 
 use crate::shell::{CoreInbox, Item};
+use verbatim_core_shell_logic::inbox::LaunchedChild;
 
 /// Each child's memory cap: past it a leaking reader's allocations fail and
 /// it ends.
@@ -38,11 +39,15 @@ pub struct Resources {
     kind: ChildKind,
 }
 
-/// A launch's resources in its hand-off: the child's process id and its
-/// kind; the handles are no content.
+/// A launch's resources in its hand-off, as the replay reads them: the
+/// child's process id and its kind; the handles are no content.
 impl serde::Serialize for Resources {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        (self.child.pid, self.kind).serialize(serializer)
+        LaunchedChild {
+            pid: self.child.pid,
+            kind: self.kind,
+        }
+        .serialize(serializer)
     }
 }
 

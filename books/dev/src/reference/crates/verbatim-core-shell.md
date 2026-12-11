@@ -324,7 +324,8 @@ startup history, and is held by the shell, so that dropping the shell
 ends its thread and releases its pipe; it has a sink that posts each
 request it forwards to
 Core's inbox as `Item::Control`, turned once into the shell's `Control`
-(`control::Control::of`); its failure is posted as `ToCore::PlaneFailed`,
+(`control::control_of`; `Item` and `Control` are `verbatim-core-shell-logic`'s
+`inbox` types over the shell's live parts); its failure is posted as `ToCore::PlaneFailed`,
 which fails Core's wait as the I/O thread's does. Core's thread takes
 each in turn: `Status` and `DumpFocus` are read between two steps from
 the reducer's records (`Steps::status` and `Steps::focus_report`, turned into the protocol's shapes by

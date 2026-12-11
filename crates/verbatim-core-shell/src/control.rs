@@ -3,8 +3,6 @@
 //! plane"): each forwarded request turned once into what Core's thread
 //! does with it, and each of Core's answers into the protocol's reply.
 
-use std::time::Duration;
-
 use verbatim_control::plane::{Answer, CoreStatus, Forwarded, Responder};
 use verbatim_control::protocol::{
     self, App, AskedRequest, CommittedFocus, FocusEntry, FocusLine, HeldIds, OutpostState,
@@ -14,86 +12,54 @@ use verbatim_core_rewrite::{
     Answered, Committed, DumpAnswer, DumpFailed, DumpedNode, FocusReport, HarnessNumber, Idleness,
     Outstanding, Reply, ReportedEntry, ReportedLine, Status,
 };
+use verbatim_core_shell_logic::inbox;
 use verbatim_model::Pid;
 use verbatim_protocol::api::MenuPosted;
 use verbatim_protocol::peer::{AppName, ProcessKey};
 
 /// A request the plane forwarded, as Core's thread takes it; its reply
-/// token is no content of its hand-off.
-#[derive(Debug, serde::Serialize)]
-pub enum Control {
-    /// A read of Core's records between two steps.
-    Read(Read),
-    /// `AwaitIdle`, stepped.
-    AwaitIdle {
-        /// The harness's numbered key to wait for, if any.
-        after: Option<HarnessNumber>,
-        /// How long Core waits, on its own clock.
-        within: Duration,
-        /// Its answer.
-        #[serde(skip)]
-        reply: Responder,
-    },
-    /// `DumpTree`, stepped.
-    DumpTree {
-        /// Whether each node's location is read.
-        locations: bool,
-        /// Its answer.
-        #[serde(skip)]
-        reply: Responder,
-    },
-    /// `Quit`, stepped once the keyboard hook is stopped.
-    Quit,
-    /// `OpenMenu`, taken between turns without stepping, as a click on
-    /// the tray icon: the menu is asked to open at the pointer.
-    OpenMenu(#[serde(skip)] Responder),
-}
+/// token is no content of its hand-off ([`inbox::Control`]).
+pub type Control = inbox::Control<Responder>;
 
 /// A read of Core's records, answered between two steps.
-#[derive(Debug, serde::Serialize)]
-pub enum Read {
-    /// `Status`.
-    Status(#[serde(skip)] Responder),
-    /// `DumpFocus`.
-    Focus(#[serde(skip)] Responder),
+pub type Read = inbox::Read<Responder>;
+
+/// What the plane forwarded, or its failure, which ends Core.
+///
+/// # Errors
+///
+/// The plane's failed wait.
+pub fn control_of(forwarded: Forwarded) -> std::io::Result<Control> {
+    Ok(match forwarded {
+        Forwarded::Status(reply) => Control::Read(Read::Status(reply)),
+        Forwarded::DumpFocus(reply) => Control::Read(Read::Focus(reply)),
+        Forwarded::AwaitIdle {
+            after,
+            within,
+            reply,
+        } => Control::AwaitIdle {
+            after: after.map(HarnessNumber::new),
+            within,
+            reply,
+        },
+        Forwarded::DumpTree { locations, reply } => Control::DumpTree { locations, reply },
+        Forwarded::Quit => Control::Quit,
+        Forwarded::OpenMenu(reply) => Control::OpenMenu(reply),
+        Forwarded::PlaneFailed(error) => return Err(error),
+    })
 }
 
-impl Control {
-    /// What the plane forwarded, or its failure, which ends Core.
-    ///
-    /// # Errors
-    ///
-    /// The plane's failed wait.
-    pub fn of(forwarded: Forwarded) -> std::io::Result<Self> {
-        Ok(match forwarded {
-            Forwarded::Status(reply) => Self::Read(Read::Status(reply)),
-            Forwarded::DumpFocus(reply) => Self::Read(Read::Focus(reply)),
-            Forwarded::AwaitIdle {
-                after,
-                within,
-                reply,
-            } => Self::AwaitIdle {
-                after: after.map(HarnessNumber::new),
-                within,
-                reply,
-            },
-            Forwarded::DumpTree { locations, reply } => Self::DumpTree { locations, reply },
-            Forwarded::Quit => Self::Quit,
-            Forwarded::OpenMenu(reply) => Self::OpenMenu(reply),
-            Forwarded::PlaneFailed(error) => return Err(error),
-        })
-    }
-}
-
-impl Read {
-    /// Answers it from `status` and `focus`, which are read only for the
-    /// request that names them.
-    pub fn answer(self, status: impl FnOnce() -> Status, focus: impl FnOnce() -> FocusReport) {
-        match self {
-            Self::Status(reply) => reply.answer(Answer::Status(status_reply(&status()))),
-            Self::Focus(reply) => {
-                reply.answer(Answer::Reply(ReplyPayload::Focus(focus_reply(&focus()))));
-            }
+/// Answers `read` from `status` and `focus`, which are read only for the
+/// request that names them.
+pub fn answer_read(
+    read: Read,
+    status: impl FnOnce() -> Status,
+    focus: impl FnOnce() -> FocusReport,
+) {
+    match read {
+        Read::Status(reply) => reply.answer(Answer::Status(status_reply(&status()))),
+        Read::Focus(reply) => {
+            reply.answer(Answer::Reply(ReplyPayload::Focus(focus_reply(&focus()))));
         }
     }
 }
@@ -289,9 +255,9 @@ mod tests {
     /// request keeps what it carries.
     #[test]
     fn a_forwarded_request_is_turned_once_into_cores() {
-        let failed = Control::of(Forwarded::PlaneFailed(std::io::Error::other("gone")));
+        let failed = super::control_of(Forwarded::PlaneFailed(std::io::Error::other("gone")));
         assert_eq!(failed.expect_err("it ends Core").to_string(), "gone");
-        let quit = Control::of(Forwarded::Quit).expect("a request");
+        let quit = super::control_of(Forwarded::Quit).expect("a request");
         assert!(matches!(quit, Control::Quit), "{quit:?}");
     }
 

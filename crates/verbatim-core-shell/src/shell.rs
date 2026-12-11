@@ -25,7 +25,7 @@ use std::num::NonZeroU32;
 use std::os::windows::io::OwnedHandle;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use verbatim_core_shell_logic::{ExitRead, RunOpened};
+use verbatim_core_shell_logic::{ExitRead, RunOpened, inbox};
 use verbatim_protocol::api::{ClockApi, Recorded};
 use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
 use verbatim_recording::recorder::{Recorder, Stamped};
@@ -35,11 +35,11 @@ use verbatim_live::core_shell::door::guardian::{
 };
 use verbatim_protocol::peer::end::CoreEnd;
 
-use verbatim_control::plane::{Broadcast, ControlPlane, CoreSink, Finished, PlaneInbox};
+use verbatim_control::plane::{Broadcast, ControlPlane, CoreSink, Finished, PlaneInbox, Responder};
 use verbatim_control::protocol::Program;
 use verbatim_core_rewrite::{
     ChildKind, ControlInput, Effect, HarnessNumber, IdleAnswer, Input, LaunchTicket, Leaving,
-    Reducer, SpeechProgress, ToChild, Wake, Work, WorkAnswered,
+    Reducer, ToChild, Wake, Work, WorkAnswered,
 };
 use verbatim_gui::MenuHandle;
 use verbatim_protocol::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted};
@@ -109,62 +109,27 @@ impl FromChild {
     }
 }
 
-/// What other threads send Core's thread. Each but `Arrived` crosses
-/// stamped by the `send` line its sender writes, which Core's `take` names
-/// (`docs/design/recording.md`, section 3.3); a message the I/O thread read
-/// is stamped by its `receive` line instead.
-#[derive(Debug, serde::Serialize)]
-pub enum Item {
-    /// What the I/O thread read from a child, decoded as its pair's.
-    #[serde(skip)]
-    Arrived(Arrived<FromChild>),
-    /// A launch's child started, with its resources.
-    Launched(LaunchTicket, Resources),
-    /// A launch's child could not be started.
-    LaunchFailed(LaunchTicket),
-    /// A closing child's process exited, told by its wait.
-    Exited(Exit),
-    /// A closing child whose exit could not be waited for, so Core's
-    /// thread ended it: posted by Core's thread to itself, so that the
-    /// failed start of the wait reaches the reducer as a stamped hand-off,
-    /// which the replay takes as recorded.
-    Unwaited(PeerGeneration),
-    /// A launched child whose pipe could not join Core's port: its pipe's
-    /// end, posted by Core's thread to itself, as at [`Item::Unwaited`].
-    Unjoined(PeerGeneration),
-    /// A launched child's open pipe was dropped undischarged, a defect: the
-    /// child is ended ([`verbatim_core_rewrite::Open`]).
-    Strayed(PeerGeneration),
-    /// What speech reached of an utterance Core said.
-    Spoke(SpeechProgress),
-    /// The keyboard hook is installed, a fact of Core's readiness, posted
-    /// once as it starts.
-    Hooked,
-    /// A request the control plane forwarded.
-    Control(Control),
-    /// A stop event of the guardian's was set, told by its pool wait.
-    Stop(Stop),
-    /// Another thread of Core's is lost: Core releases its held keys and
-    /// ends (`docs/design/guardian.md`, section 2.2). Taken between turns,
-    /// never stepped.
-    ReleaseHeldKeys(Lost),
-    /// The menu's Exit was chosen, posted from the GUI's thread: Verbatim
-    /// quits.
-    Quit,
-    /// An error was logged on some thread of Core's process: the shell
-    /// plays the error sound, as NVDA plays it for a logged error, with no
-    /// input to the reducer.
-    ErrorLogged,
+/// What other threads send Core's thread, with its live parts. Each but
+/// `Arrived` crosses stamped by the `send` line its sender writes, which
+/// Core's `take` names (`docs/design/recording.md`, section 3.3); a
+/// message the I/O thread read is stamped by its `receive` line instead.
+/// Its form is the one the replay reads ([`inbox::Item`]).
+pub type Item = inbox::Item<Live>;
+
+/// The live parts of Core's inbox items.
+#[derive(Debug)]
+pub enum Live {}
+
+impl inbox::Parts for Live {
+    type Arrived = Arrived<FromChild>;
+    type Ticket = LaunchTicket;
+    type Launched = Resources;
+    type Exit = Exit;
+    type Lost = Lost;
+    type Reply = Responder;
 }
 
-/// Which of the guardian's stop events was set.
-#[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stop {
-    /// `stop_quit`: Verbatim quits.
-    Quit,
-    /// `stop_replaced`: a new Verbatim replaces this one.
-    Replaced,
-}
+pub use inbox::Stop;
 
 /// A closing child's exit, as its exit wait posts it: only the close that
 /// starts the wait makes one, so no other path tells an exit.
@@ -1592,7 +1557,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     fn control<S: crate::Steps>(&mut self, control: Control, reducer: &S) -> Vec<Input> {
         match control {
             Control::Read(read) => {
-                read.answer(|| reducer.status(), || reducer.focus_report());
+                crate::control::answer_read(read, || reducer.status(), || reducer.focus_report());
                 Vec::new()
             }
             Control::AwaitIdle {
@@ -1631,7 +1596,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
 /// as the process ends, is dropped, and its token's drop answers it.
 fn forward_to(core: CoreInbox) -> CoreSink {
     Box::new(move |forwarded| {
-        let _ = match Control::of(forwarded) {
+        let _ = match crate::control::control_of(forwarded) {
             Ok(control) => core.send(Item::Control(control)),
             Err(error) => core.inbox().send(ToCore::PlaneFailed(error)),
         };

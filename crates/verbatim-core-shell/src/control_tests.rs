@@ -502,3 +502,42 @@ fn a_self_posted_failure_is_stepped_as_it_is_taken() {
         ]
     );
 }
+
+/// What the replay reads of an item's live parts, as its own `Parts` says
+/// (`verbatim-scenario-replay`'s `core.rs`).
+#[derive(Debug)]
+enum Line {}
+
+impl verbatim_core_shell_logic::inbox::Parts for Line {
+    type Arrived = std::convert::Infallible;
+    type Ticket = verbatim_protocol::peer::PeerGeneration;
+    type Launched = verbatim_core_shell_logic::inbox::LaunchedChild;
+    type Exit = verbatim_protocol::peer::PeerGeneration;
+    type Lost = serde::de::IgnoredAny;
+    type Reply = ();
+}
+
+/// Each item Core writes reads back as the replay's item of the same form:
+/// Core's and the replay's are one type, differing only in the parts a
+/// line does not hold.
+#[test]
+fn an_item_core_writes_is_read_back_in_the_same_form() {
+    let generation = verbatim_protocol::peer::PeerGeneration(
+        verbatim_protocol::peer::RequestNumber(std::num::NonZeroU64::new(5).unwrap()),
+    );
+    let items = [
+        Item::Unwaited(generation),
+        Item::Unjoined(generation),
+        Item::Hooked,
+        Item::Stop(Stop::Replaced),
+        Item::Control(crate::control::Control::Quit),
+        Item::Quit,
+        Item::ErrorLogged,
+    ];
+    for item in items {
+        let written = serde_json::to_string(&item).unwrap();
+        let read: verbatim_core_shell_logic::inbox::Item<Line> =
+            serde_json::from_str(&written).unwrap();
+        assert_eq!(format!("{read:?}"), format!("{item:?}"), "{written}");
+    }
+}
