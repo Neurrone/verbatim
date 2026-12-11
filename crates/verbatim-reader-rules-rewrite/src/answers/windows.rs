@@ -129,9 +129,12 @@ pub fn process_state(raw: ProcessRaw) -> ProcessState {
         } => match exit {
             Err(code) => ProcessState::Failed(code),
             Ok(exit) if exit != STILL_ACTIVE => ProcessState::Ended,
-            Ok(_) => match (created, image) {
-                (Ok(created), Ok(image)) => ProcessState::Running { created, image },
-                (Err(code), Ok(_) | Err(_)) | (Ok(_), Err(code)) => ProcessState::Failed(code),
+            Ok(_) => match created {
+                Err(code) => ProcessState::Failed(code),
+                Ok(created) => match image {
+                    Ok(image) => ProcessState::Running { created, image },
+                    Err(code) => ProcessState::Failed(code),
+                },
             },
         },
     }
