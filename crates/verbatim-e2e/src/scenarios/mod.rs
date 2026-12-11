@@ -168,13 +168,14 @@ pub(crate) fn paste_in_notepad(scenario: &mut Scenario, name: &str) {
 }
 
 /// Opens the Verbatim menu with Verbatim+V and asserts its announcement:
-/// the menu's owner window, Verbatim's frame, named "Verbatim", then the
-/// popup, which the platform names "Context", with the menu role.
+/// the popup, which the platform names "Context", with the menu role. The
+/// frame that owns it takes the foreground unshown, as NVDA's does, and the
+/// old app says nothing of it.
 pub(crate) fn open_verbatim_menu(scenario: &mut Scenario) {
     scenario
         .send_gesture("kb:verbatim+v")
         .expect("sends the Verbatim+V gesture");
-    scenario.speech().expect(&["Verbatim", "Context menu"]);
+    scenario.speech().expect(&["Context menu"]);
 }
 
 /// Presses `keys` and asserts exactly `heard`.
