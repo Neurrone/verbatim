@@ -1,0 +1,33 @@
+# verbatim-core-shell-logic
+
+Core's shell's platform-neutral half, so that the replay
+(`verbatim-scenario-replay`) runs the same rules over a recording's answers
+that Core's shell runs over Windows' (`docs/design/recording.md`, section
+3.1). It is in the logic tier: it depends on no Windows crate.
+
+## What it holds
+
+- `Windows`, the reads Core's thread makes of windows inline, at the moment
+  the reducer asks: whether a request's window is hung, what is in use, the
+  facts acceptance judges a window by, the window NVDA's `objectWithFocus`
+  starts from, and the foreground window. Every read is a local call that
+  sends no application a message.
+- `Composing<R>`, those reads composed over raw ones (`RawWindows`, from
+  `verbatim-reader-rules-rewrite`'s `answers::windows`): Core's shell gives
+  it `verbatim-win32`'s `SystemRaw`, which makes and records each call; the
+  replay gives it `ReplayRaw`, which answers each from the recording. A
+  ghost window is judged as the hung window it stands for.
+- `work`, which does a `Work` inline as a check's reads are, each kind named
+  so that a new kind fails to compile until the shell answers it; a kind not
+  built yet is answered so, after its `unbuilt` callback is told.
+- `check`, the answer to `Effect::Check`: which asked windows are hung, and
+  what is in use.
+- `RunOpened`, what opening a run to watch it came to, as the `open run`
+  call records it (`raw`) and the replay reads it back (`parse`), and the
+  input it gives the reducer (`input`).
+
+## Tests
+
+It has no tests of its own: the composition's rules are tested in
+`verbatim-reader-rules-rewrite`'s `answers::windows`, and the whole of it by
+the replay over the committed recordings.

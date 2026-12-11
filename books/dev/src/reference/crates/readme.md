@@ -90,6 +90,9 @@ changed crate's own guide leaves those claims stale.
 - [verbatim-core-shell](verbatim-core-shell.md) — the rewrite's Core
   process: Core's reducer stepped on Core's thread, and its children
   launched, held, read, written and ended.
+- [verbatim-core-shell-logic](verbatim-core-shell-logic.md) — Core's
+  shell's platform-neutral half: its window reads composed over raw ones,
+  its inline work and checks, shared with the replay.
 - [verbatim-guardian](verbatim-guardian.md) — the guardian: the single
   instance, Core started, judged, dumped and restarted in a generation
   job, and the end of the session.

@@ -150,3 +150,42 @@ fn chosen(found: &[Found], names: &[String]) -> Result<Vec<(String, PathBuf)>, S
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use verbatim_scenario_replay::Replayed;
+    use verbatim_scenario_replay::core::Spoken;
+    use verbatim_scenario_replay::judge::Judge;
+
+    fn replayed(spoken: Vec<Spoken>, departures: Vec<String>) -> Replayed {
+        Replayed {
+            spoken,
+            recorded: Vec::new(),
+            words: BTreeMap::new(),
+            judge: Judge {
+                misses: Vec::new(),
+                departures,
+            },
+            answered: Vec::new(),
+        }
+    }
+
+    /// Two replays that said or departed otherwise fail the run-twice
+    /// check; two alike pass it.
+    #[test]
+    fn two_replays_that_differ_fail_the_run_twice_check() {
+        let said = || vec![Spoken::StopAll];
+        assert!(super::twice(&replayed(said(), Vec::new()), &replayed(said(), Vec::new())).is_ok());
+        assert!(
+            super::twice(
+                &replayed(said(), Vec::new()),
+                &replayed(Vec::new(), Vec::new())
+            )
+            .is_err()
+        );
+        let departed = vec!["departure".to_owned()];
+        assert!(super::twice(&replayed(said(), Vec::new()), &replayed(said(), departed)).is_err());
+    }
+}
