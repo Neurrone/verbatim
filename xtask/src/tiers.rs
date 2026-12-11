@@ -85,6 +85,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             // (Dickson, 2026-11-28).
             "verbatim-core",
             "verbatim-core-rewrite",
+            "verbatim-core-shell-logic",
             "verbatim-reader-rules",
             "verbatim-reader-rules-rewrite",
             "verbatim-outpost-logic",

@@ -117,12 +117,21 @@ fn run<R: Served, M: Programs>(
     while let Ok(message) = jobs.recv() {
         match verbatim_recording::recorder::get().take(message) {
             ToWorker::Job(job, names) => {
-                let began = Time(clock::now_us());
+                // The job's figures are the root's input, so each reading
+                // is recorded (`docs/design/recording.md`, section 3.1).
+                let recorder = verbatim_recording::recorder::get();
+                let began = Time(recorder.now(clock::now_us));
                 let outcome = worker.run(job, names);
-                let ended = Time(clock::now_us());
+                let ended = Time(recorder.now(clock::now_us));
                 let counts = calls::take();
                 tracing::trace!(worker = id.get(), ?counts, "a job ran");
-                let figures = timed(began, ended, counts.total());
+                let total = recorder.call(
+                    "counted calls",
+                    Vec::new,
+                    || counts.total(),
+                    |total| verbatim_recording::raw::Raw::Uint(u64::from(*total)),
+                );
+                let figures = timed(began, ended, total);
                 done(id, Done::Ran(outcome, figures));
             }
             // What the root lets go of is released here, off its thread.
