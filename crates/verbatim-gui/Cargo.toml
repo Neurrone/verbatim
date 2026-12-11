@@ -16,7 +16,6 @@ verbatim-config.workspace = true
 verbatim-i18n.workspace = true
 verbatim-input-windows.workspace = true
 verbatim-model.workspace = true
-verbatim-protocol.workspace = true
 verbatim-speech.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 

@@ -10,7 +10,6 @@ license.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 verbatim-model.workspace = true
-verbatim-protocol.workspace = true
 verbatim-text = { workspace = true, features = ["serde"] }
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
