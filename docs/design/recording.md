@@ -302,7 +302,7 @@ Pure Wasm, in an extension host's lanes:
 - Each host import the guest calls, with its arguments, and its answer: a read's answer (itself the answer Core sent, a pipe message), `speak` and the other effects, the clock, random bytes, environment, files in the data folder, an HTTP response with its body, standard output and error, and `cancelled` when the import returned it.
 - Each decision of the store's memory limiter (a growth allowed or refused).
 - The call's end: its result, a trap with its message, or the end for compute (`OverCompute`) with the epoch count reached.
-Extension modules are not recorded yet (Dickson, 2026-12-09): no module's bytes are copied into the folder, and no line names a module by its hash; what extensions' recording needs is decided with the extensions design (limit 19).
+- Each module the host loads, its bytes a blob in the host's store (section 6.6), so a replay runs the module the run loaded (Dickson, 2026-12-11).
 
 With the imports answered from the recording, and the module the run loaded, the guest is deterministic (NaN canonicalisation is on, design.md "Whole-run checks"), so its replay is exact: it is run again in Wasmtime with each import answered in order. The one point not reproduced is where an epoch interruption stopped a guest: the recording holds the call and the instance's end, and the replay ends the instance at the same import boundary (section 9).
 
@@ -385,7 +385,7 @@ pub enum Recorded {
   - The guardian: the recorder over its own log, once it has taken the folder (section 7.3), before it starts the recording process.
   - A process whose recorder cannot start, because its first segment cannot be made, logs why at warn and runs with `Recorder::off()`; Verbatim runs, and the other processes' logs record (limit 21). A first segment whose name exists already is a defect of the naming (section 6.1): the process writes a defect line and runs unrecorded the same way, and the file is never overwritten.
 - Each pipe's places are counted by the thread that writes it, as it writes, and by the thread that reads it, as it reads: Core's shell I/O thread for Core's ends, each reader's main thread for its own. They are counted from the pipe's first message, so a place means the same message on both sides.
-- An extension host runs in an AppContainer (extensions-design.md 126), which cannot write the recording's folder. Core's shell grants the host's AppContainer the right to create files in that host's own subfolder of the recording's folder, and nowhere else, only in a generation that records. This widens what a sandboxed host may do, so it is decision 7; it is built with the extensions phase's host (Dickson, 2026-12-10).
+- An extension host runs in an AppContainer (extensions-design.md 126), which cannot write the recording's folder. Core's shell creates that host's own subfolder of the recording's folder, with its `blobs` folder (section 6.6), and grants the host's AppContainer the right to create, rename and delete files inside that subfolder, and nowhere else (Dickson, 2026-12-11), only in a generation that records. This widens what a sandboxed host may do, so it is decision 7; it is built with the extensions phase's host (Dickson, 2026-12-10).
 
 ### 3.11 When recording begins
 
@@ -756,7 +756,7 @@ These are estimates, without tests:
 - the tools' `print` and `open` over it: about 100;
 - the segment sizes and the long line's rule: about 80.
 
-### 6.6 The content store
+### 6.6 The blob store
 
 This amendment is for review before it is built (Claude, 2026-12-11). It is built in the replay build with section 6.5's format change, as the same version step. Dickson's ruling (2026-12-11): each distinct content is stored once, by one mechanism for files, extensions and any other large or repeated value.
 
@@ -764,44 +764,44 @@ This amendment is for review before it is built (Claude, 2026-12-11). It is buil
 
 **The mechanism.**
 
-- **A shape for content.** `Objects` gains an associated type, `Content`, and the shapes gain `Ct`, whose `At<O>` is `O::Content`, beside the object shapes. Each form of `Ct`:
+- **A shape for blobs.** `Objects` gains an associated type, `Blob`, and the shapes gain `Bl`, whose `At<O>` is `O::Blob`, beside the object shapes. Each form of `Bl`:
 
-| Objects | `Content` | Made by |
+| Objects | `Blob` | Made by |
 | --- | --- | --- |
 | A live API, and every test fake | the bytes, `Vec<u8>` | the raw half's read |
-| `Recorded<A>` | `Kept`: the bytes, and a `ContentRef` that is `Off` or `Stored(hash)` | `Shape::held`, through a `Writes` method gated by `Only`, `Writes::store`, as `Held::minted` mints an object's id |
+| `Recorded<A>` | `Kept`: the bytes, and a `BlobRef` that is `Off` or `Stored(hash)` | `Shape::held`, through a `Writes` method gated by `Only`, `Writes::store`, as `Held::minted` mints an object's id |
 | `Ids`, the line's form | the hash | `Shape::wire`, which gives none for `Off`, as for an object with no id (`crates/verbatim-raw/src/api.rs`, `Shape::wire`), so no line can hold content that is not stored |
 | `Replayed<S>` | the bytes, `Arc<[u8]>` | the replay, from the folder's contents (below) |
 
-- **The types that carry it.** `FileRead` becomes generic over its content: `Content(C)`, `Code` and `Text`. `FilesApi::read` declares its answer as the shape `Rd`, whose `At<O>` is `FileRead<O::Content>`. `CoreStart`'s `settings` becomes `FileRead<C>` the same way. Once the extensions phase records them, a guest's data-folder files and an HTTP response's body are `Ct`. A module's bytes would be too, if limit 19 is lifted. A value goes to the store because of its type, never by its writer's choice or its size.
-- **The enumerator.** `Shape` gains `contents(at: &At<Ids>, out: &mut Vec<Hash>)`, beside `ids`. The loader runs it over every typed line to find each hash the line names. It reads each named file once, checks it by the rule below, and keeps the bytes in the loaded folder's `Contents`, a map from hash to bytes. The replay's answer takes each `Content` from that map. So the replay's reads, such as `start.settings.read()` (`crates/verbatim-scenario-replay/src/core.rs` 770), see the bytes as the live run did.
-- **The store.** It is a folder, `content`, beside the log that names it. For Verbatim's processes that is the recording's folder. Each distinct content is one file, `content/<hash>`, holding the raw bytes. The name is `content`, not `files`, because a body or a module is not a file. The guardian creates the folder when it takes the recording's folder, after `guardian-1.jsonl` and before it starts the recording process or Core (section 3.10). So it exists before any process stores, and has one creator.
+- **The types that carry it.** `FileRead` becomes generic over its content: `Blob(C)`, `Code` and `Text`. `FilesApi::read` declares its answer as the shape `Rd`, whose `At<O>` is `FileRead<O::Blob>`. `CoreStart`'s `settings` becomes `FileRead<C>` the same way. Once the extensions phase records them, a guest's data-folder files and an HTTP response's body are `Bl`. So is a module's bytes (Dickson, 2026-12-11; limit 19). A value goes to the store because of its type, never by its writer's choice or its size.
+- **The enumerator.** `Shape` gains `blobs(at: &At<Ids>, out: &mut Vec<Hash>)`, beside `ids`. The loader runs it over every typed line to find each hash the line names. It reads each named file once, checks it by the rule below, and keeps the bytes in the loaded folder's `Blobs`, a map from hash to bytes. The replay's answer takes each `Blob` from that map. So the replay's reads, such as `start.settings.read()` (`crates/verbatim-scenario-replay/src/core.rs` 770), see the bytes as the live run did.
+- **The store.** It is a folder, `blobs`, beside the log that names it. For Verbatim's processes that is the recording's folder. Each distinct content is one file, `blobs/<hash>`, holding the raw bytes. The name is `blobs`, not `files`, because a body or a module is not a file. The guardian creates the folder when it takes the recording's folder, after `guardian-1.jsonl` and before it starts the recording process or Core (section 3.10). So it exists before any process stores, and has one creator.
 - **`Writes::store`.** It runs on the calling thread, with no lock held:
   1. It hashes the bytes.
-  2. If `content/<hash>` exists, the bytes are already stored, by this process or another.
-  3. If not, it writes `content/<hash>.<log>.<thread>.part`. The name holds the log's name and the recorder's number for the calling thread, so no two writers anywhere share one. It then renames that file to `content/<hash>` with `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING`. If the rename fails with `ERROR_ALREADY_EXISTS`, another writer stored the same bytes first, and it deletes its own part file.
+  2. If `blobs/<hash>` exists, the bytes are already stored, by this process or another.
+  3. If not, it writes `blobs/<hash>.<log>.<thread>.part`. The name holds the log's name and the recorder's number for the calling thread, so no two writers anywhere share one. It then renames that file to `blobs/<hash>` with `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING`. If the rename fails with `ERROR_ALREADY_EXISTS`, another writer stored the same bytes first, and it deletes its own part file.
   4. It answers `Stored(hash)`. If any step fails, it stops recording with `stopped` naming the error, as a failed segment does (section 8.2), and answers `Off`.
 - **Core's settings** are read before Core's recorder starts (section 3.10). They travel in the `process` line, which `Recorder::start` writes as `Live::start` makes the recorder (`crates/verbatim-core-shell/src/main.rs` 409 to 440). So `Recorder::start` stores the settings' bytes through its sink's store before it encodes that line. A store that fails there fails the start, and the process runs unrecorded, as for a first segment that cannot be made (section 3.10).
-- **A content argument** is a value that Verbatim sends out: none today, and a guest's write later. Its recorded form is stored like an answer. The replay hashes the replayed argument to match it with the recorded hash. So the bytes are hashed while recording, and in the replay for an argument.
+- **A blob argument** is a value that Verbatim sends out: none today, and a guest's write later. Its recorded form is stored like an answer. The replay hashes the replayed argument to match it with the recorded hash. So the bytes are hashed while recording, and in the replay for an argument.
 - **No hexadecimal.** `Raw::Bytes` and the hexadecimal `Bytes` type are deleted. No live code makes a `Raw::Bytes`: a grep finds it only in a test (`raw.rs`) and in the match arms that refuse it (`crates/verbatim-reader-rules-rewrite/src/answers.rs`, `crates/verbatim-recording/src/load.rs`). Section 6.2's "binary as base64" goes with it. One small binary form stays: MSAA's `IdentityString` answer and `AddressOf` argument (`crates/verbatim-raw/src/api/msaa.rs` 93 and 96) keep `P<Vec<u8>>`, written as an array of numbers. An identity string is a few bytes, made at each MSAA read on the event path. There a store file per value would cost a file's create for less than its own name's length, and the replay matches `AddressOf`'s argument by its value.
 
 **One rule for a store file.** A store file is good when it exists and its bytes hash to its name. The loader owns this rule, as it owns the torn-line rule (section 6.1), and finalizing calls it. A log is read up to, not including, the first line that names a hash whose file is not good. Finalizing cuts the log there and writes `cut`, and the account names it. The loader reading an unfinalized log reports it as ending there, as at a torn line. The rename makes a final name appear only over whole bytes, so a file that is not good can only come from a machine crash or a disk fault. Finalizing also deletes part files, which a writer that died mid-write leaves. A file that no line names, which a process that died between its store and its line leaves, is never read. Sealing leaves it out, and it is deleted with the folder.
 
 **Decisions and reasons** (Claude, 2026-12-11):
 
-- **No size threshold: every `Ct` value is stored.** A threshold would give one type two forms in the format, and its writers two paths. File reads are few, all at Core's start, and none is on the event or speech path. So a small file costs one store file. Text answers, such as a terminal's or a document's text, stay `Utf16` and inline, deduplicated when sealed. They would join the store only if a measurement of the live segments showed them to be a large share. Since most text answers are short, they would then need a threshold. That is not built before the measurement.
+- **No size threshold: every `Bl` value is stored.** A threshold would give one type two forms in the format, and its writers two paths. File reads are few, all at Core's start, and none is on the event or speech path. So a small file costs one store file. Text answers, such as a terminal's or a document's text, stay `Utf16` and inline, deduplicated when sealed. They would join the store only if a measurement of the live segments showed them to be a large share. Since most text answers are short, they would then need a threshold. That is not built before the measurement.
 - **The hash is SHA-256,** as lowercase hexadecimal. The `sha2` crate is already in the workspace (`crates/verbatim-gui/Cargo.toml`, `crates/verbatim-e2e/Cargo.toml`), so no dependency is adopted. Because the hash is cryptographic, a collision is not considered, by accident or by a hostile extension's design, and the store compares no bytes.
 - **Write, then rename without replace,** not create-new on the final name. A process that crashed while writing would leave a torn file under the final name, and every later writer would take it as stored. `std::fs::rename` replaces an existing file on Windows, and a hard link fails on FAT volumes, so the Windows sink in `verbatim-process`'s `recording` module makes the rename with `MoveFileExW`, beside `Segments`. The in-memory sink of the recording's tests keeps a map.
 - **On the calling thread, with no lock:** the part file's name keeps writers apart, so a store write blocks no other thread. A hand-off to the segment thread would add a waiting state for no measured need.
 - **No line of its own.** The value's hash names the file, and the file holds the length. The enumerator finds every hash, and sealing parses the typed values anyway.
-- **Sealing.** Section 6.5's database gains a table `content`, one row per distinct content, with its id, its hash and its bytes as a `BLOB`. Answers and bodies keep the hash. Sealing adds each distinct hash the enumerator finds once, across every log folder, read through the loader's rule. Once `recording.sqlite` is renamed into place, it deletes each `content` folder with the logs. The finalized folder keeps its three files.
+- **Sealing.** Section 6.5's database gains a table `blob`, one row per distinct blob, with its id, its hash and its bytes as a `BLOB`. Answers and bodies keep the hash. Sealing adds each distinct hash the enumerator finds once, across every log folder, read through the loader's rule. Once `recording.sqlite` is renamed into place, it deletes each `blobs` folder with the logs. The finalized folder keeps its three files.
 
 **The cost at a Core generation's start,** with the shipped sounds:
 
 | | Bytes written | Calls before Core's speech is ready |
 | --- | --- | --- |
 | Before | up to 292,584 in the answer lines, at every generation | none beyond the lines' appends |
-| After, the run's first generation | up to 146,292 once, into `content`, and 64 for each file's hash in its line | for each file read, the eight sounds and the locale's files: a hash, an existence check, and a create, write, close and rename |
+| After, the run's first generation | up to 146,292 once, into `blobs`, and 64 for each file's hash in its line | for each file read, the eight sounds and the locale's files: a hash, an existence check, and a create, write, close and rename |
 | After, a later generation | 64 for each file's hash | for each file: a hash and an existence check |
 
 The build measures what the first generation's stores add to the time until Core's speech is ready, and writes it here.
@@ -813,15 +813,15 @@ The build measures what the first generation's stores add to the time until Core
 | `FileRead::Bytes(Bytes)`, one form | `FileRead::of` and `read`; `Disk::read`; Core's `read_start` (`crates/verbatim-core-shell/src/first.rs`); the replay's `started` (`crates/verbatim-scenario-replay/src/core.rs` 770); the test fakes of `crates/verbatim-audio/src/sound.rs`, of `verbatim-i18n`'s locales and `crates/verbatim-core-shell/tests/first_lines.rs` | `FileRead<C>` through the `Rd` shape; the live form holds the bytes, so the fakes return plain bytes; the replay reads its resolved bytes |
 | `CoreStart` in the `process` line, with its bytes inline | `Recorder::start`; the replay's reading of Core's start | `CoreStart<C>`, its settings stored by `Recorder::start` before the line is encoded |
 | `Raw::Bytes` and the hexadecimal `Bytes` | the refusing arms of `answers.rs` and `load.rs`; `raw.rs`'s round-trip test | deleted with their arms and test |
-| The folder's entries: `NAMED_ENTRIES`, `Entry::parse` and `LoadError::Stray` (`crates/verbatim-recording/src/load.rs` 119 to 163 and 385), which refuse a `content` folder | the loader; finalizing; `seal_folder`'s deletion of what it sealed | `Entry` gains `Store`, the `content` folder, whose files the loader reads by the rule above and whose other names (a part file, or a name that is no hash) it refuses as stray unless finalizing deletes them first; sealing deletes the folder with the logs |
-| A file's bytes inline in a line | grep over one line | grep finds the hash, then `content/<hash>` |
+| The folder's entries: `NAMED_ENTRIES`, `Entry::parse` and `LoadError::Stray` (`crates/verbatim-recording/src/load.rs` 119 to 163 and 385), which refuse a `blobs` folder | the loader; finalizing; `seal_folder`'s deletion of what it sealed | `Entry` gains `Store`, the `blobs` folder, whose files the loader reads by the rule above and whose other names (a part file, or a name that is no hash) it refuses as stray unless finalizing deletes them first; sealing deletes the folder with the logs |
+| A file's bytes inline in a line | grep over one line | grep finds the hash, then `blobs/<hash>` |
 
 **States**
 
 | Type | Invalid value | Why the type cannot remove it |
 | --- | --- | --- |
-| `ContentRef::Off` in a line | none: `wire` gives no line form for it | nothing to remove |
-| `content/<hash>` whose bytes do not hash to its name | only a machine crash or a disk fault can leave one | the file system's; the loader's rule finds it |
+| `BlobRef::Off` in a line | none: `wire` gives no line form for it | nothing to remove |
+| `blobs/<hash>` whose bytes do not hash to its name | only a machine crash or a disk fault can leave one | the file system's; the loader's rule finds it |
 
 **Order**
 
@@ -830,7 +830,7 @@ The build measures what the first generation's stores add to the time until Core
 | A store file is whole before its name exists | the write under the part file's name, then the rename |
 | The name exists before any line names the hash | `Writes::store` answers `Stored` only after the rename or the existence check; `wire` gives no form for `Off` |
 | Core's settings are stored before the `process` line | `Recorder::start` stores them before it encodes the line |
-| The `content` folder exists before any store | the guardian creates it before it starts the recording process or Core |
+| The `blobs` folder exists before any store | the guardian creates it before it starts the recording process or Core |
 | The database holds every named content before the store is deleted | the store is deleted after the rename of `recording.sqlite.part`, with the logs |
 
 **Threads**
@@ -843,8 +843,8 @@ The build measures what the first generation's stores add to the time until Core
 
 | Resource | Owner | Until |
 | --- | --- | --- |
-| `content/<hash>` | its log folder | its folder's seal, or kept with the logs when the seal fails |
-| `content/<hash>.<log>.<thread>.part` | its writer | its rename or deletion; a dead writer's part file is deleted by finalizing |
+| `blobs/<hash>` | its log folder | its folder's seal, or kept with the logs when the seal fails |
+| `blobs/<hash>.<log>.<thread>.part` | its writer | its rename or deletion; a dead writer's part file is deleted by finalizing |
 
 **Failures**
 
@@ -862,9 +862,9 @@ The build measures what the first generation's stores add to the time until Core
 | --- | --- | --- |
 | The in-memory sink's store | nothing: it is written only through `Writes::store` | a rename race between processes, or a torn file. A test of the Windows sink covers both, with two writers of one hash and a file whose bytes do not match its name; each check is first run once against a file broken on purpose |
 
-**Size,** estimated, with no tests: the `Ct` and `Rd` shapes, `Writes::store` and the sink's store, about 180 lines; the enumerator, the loader's rule and sealing's table, about 100; the hexadecimal `Bytes` removed, about 50.
+**Size,** estimated, with no tests: the `Bl` and `Rd` shapes, `Writes::store` and the sink's store, about 180 lines; the enumerator, the loader's rule and sealing's table, about 100; the hexadecimal `Bytes` removed, about 50.
 
-**For Dickson: the extension host's grant.** Decision 7's grant (section 3.10; section 13, decision 7) lets a host create files in its own subfolder. The store also needs a `content` folder there, and the right to rename and delete its own part files. Recommended: Core's shell creates the host's subfolder, with its `content` folder, before it starts the host, and the grant covers creating, renaming and deleting only inside that subfolder. Until this is ruled, the host's store is not built. It comes with the extensions phase's host in any case.
+**The extension host's store.** Core's shell creates the host's subfolder, with its `blobs` folder, before it starts the host, and the host may create, rename and delete files only inside that subfolder (Dickson, 2026-12-11), which widens decision 7's grant. It is built with the extensions phase's host.
 
 ## 7. The workflows
 
@@ -1188,7 +1188,7 @@ Each with its reason, and what a developer can still learn.
 16. **A write to a page of the log that Windows trimmed under memory pressure** can wait for memory, and the threads waiting on the recorder's lock, roots among them, wait with it (section 8.1). What remains: the measurement says how often; the recording is whole.
 17. **A read moved past one more arrival** by a changed build is a miss, and the scenario is recorded again (section 5.4).
 18. **The video's pictures and sound.** A frame presented at time P is in the video from the first slot due at or after P, up to one interval late (67 ms), never early; a slot written late shows the screen up to its `video_late` lateness after; the pointer is not drawn; the sound file has silence where its writer had no room, and only Verbatim's sound, never another program's; a recording process that crashes ends the video there, unjoined until the finalize command runs (section 7.5); a video that fails just after a generation's start was read is announced as video for that generation, whose later part has no video (section 7.3). What remains: every line's place in the video, and each late slot named.
-19. **Extension modules** are not recorded (Dickson, 2026-12-09): what extensions' recording needs is decided with the extensions design. No extension line is written before the extensions phase's host (Dickson, 2026-12-10).
+19. **Extension modules** are recorded only once extensions are implemented (Dickson, 2026-12-11), each module's bytes a blob in its host's store (section 6.6). No extension line is written before the extensions phase's host (Dickson, 2026-12-10).
 20. **A recording process that ended while Verbatim runs** makes every later generation say "Recording failed to start" (`Recorded::RecorderFailed`), though each process still records: the words say the recording will not be finalized by itself. What remains: every log, finalized afterwards by `--finalize`.
 21. **A process whose recorder cannot start**, because its first segment cannot be made or its name exists already (a naming defect, with its defect line), runs unrecorded, and says nothing of it; its log's absence and its warning line show it (section 3.10). The other processes record on.
 
@@ -1896,7 +1896,7 @@ Points where the design departs from a ruling of his, each for him to confirm or
 
 10. **Which process records.** Ruled (Dickson, 2026-12-09): one recording process, `verbatim-recorder.exe`, of the crate `verbatim-recorder`, started by the guardian only when recording is on, owns the whole recording at both levels and outlives the guardian until it is done; there is no separate screen-copying helper, and the guardian exits and releases the instance pipe as guardian.md 3 says, unchanged (section 7.3).
 
-11. **No recording of extension modules yet.** Ruled (Dickson, 2026-12-09): no `modules/` folder and no line that names a module by its hash; what extensions' recording needs is decided with the extensions design (section 3.7, limit 19).
+11. **Extension modules are recorded.** Ruled (Dickson, 2026-12-11): once extensions are implemented, each module the host loads is recorded, its bytes a blob in the host's store (sections 3.7 and 6.6, limit 19).
 
 12. **Finalizing seals.** Ruled (Dickson, 2026-12-09): after finalizing the logs, the recording process merges them into the one `recording.jsonl` and deletes them, keeping them and saying so in `recorder.jsonl` if sealing fails; sound files are deleted once the join succeeds and kept only if it fails (section 7.3).
 
