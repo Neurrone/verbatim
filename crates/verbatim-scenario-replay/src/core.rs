@@ -558,7 +558,7 @@ impl Core {
                 inline.push(opened.input(generation, run));
             }
             Effect::Check(windows) => {
-                inline.push(verbatim_core_shell_logic::check(&self.windows, windows))
+                inline.push(verbatim_core_shell_logic::check(&self.windows, windows));
             }
             Effect::Work(work) => inline.push(Input::Worked(verbatim_core_shell_logic::work(
                 &self.windows,
