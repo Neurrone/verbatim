@@ -2359,6 +2359,8 @@ dependencies = [
 name = "verbatim-listener-logic-rewrite"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "verbatim-model",
  "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
