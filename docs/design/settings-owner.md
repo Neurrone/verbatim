@@ -1,6 +1,8 @@
 # Who owns and writes `settings.toml` in the rewrite: design
 
-Status: revised to Dickson's ruling of 2026-12-12 that Core owns every setting; the revision is not yet reviewed. The saver thread was approved (Dickson, 2026-12-10). Item: `docs/roadmap/skeleton.md`, "Who owns the settings and writes `settings.toml` in the rewrite".
+Status: revised to Dickson's ruling of 2026-12-12 that Core owns every setting, reviewed once; the saver thread approved (Dickson, 2026-12-10); the speech messages approved (Dickson, 2026-12-12).
+
+Split by phase (Dickson, 2026-12-12): the skeleton builds the saver and Core as the one owner saving the whole file, the speech section passed through unchanged (`docs/roadmap/skeleton.md`, "Who owns the settings and writes `settings.toml` in the rewrite"); the apply step with the speech side, the ring's and dialog's answers and the theme's apply are built with the speech reducer in the product phase (`docs/roadmap/product.md`, "The speech reducer"). Each section below says which half it belongs to.
 
 Terms used here:
 
@@ -23,15 +25,15 @@ Rules applied:
 - **The start's file work** (the bad file's backup, the defaults written for a missing file, the `themes` folder) is the saver's first act, so it is the file's one writer from Core's start and the work stays off Core's way to `started`.
 - **Apply, then take and save.** A change to a setting an applier uses is sent to it as a request; the applier's answer, naming what it applied, is the input that makes those values in effect and saved. Core holds no waiting state: the answer carries everything Core needs, and a later answer supersedes an earlier one. A setting no applier refuses (the reader settings, which Core applies itself) is in effect and saved in the step that changes it.
 
-`Effect::Save` is an effect of Core's driver to its own shell, not a message of Core's protocol with its children (Claude, 2026-12-07). The speech messages below are a question for Dickson ("Who decides", 4): `ApplySpeech` replaces `Profiles(Stack)`, which was walked through with him, and `SpeechApplied` is a new reply to Core's reducer.
+`Effect::Save` is an effect of Core's driver to its own shell, not a message of Core's protocol with its children (Claude, 2026-12-07). `ApplySpeech` replacing `Profiles(Stack)`, and the reply `SpeechApplied` to Core's reducer, are approved ("Who decides", 4; Dickson, 2026-12-12); they are built in the product phase.
 
 ## Scope
 
-The skeleton build delivers the saver with `Finish` at a clean exit; the start's file work on it; `Loaded`; Core holding the whole file and emitting `Effect::Save` from `Cx::set_setting`; and the step's exit as a typestate (sequence 7). Nothing changes a speech, theme or keyboard setting at run time in the skeleton: today's speech pipeline keeps `ReadOnly`, started from Core's loaded file.
+The skeleton half delivers the saver with `Finish` at a clean exit; the start's file work on it; `Loaded`; Core holding the whole file and emitting `Effect::Save` from `Cx::set_setting`; and the step's exit as a typestate (sequence 7). The speech section is passed through unchanged: Core holds it in the base and writes it back as loaded, nothing changes a speech, theme or keyboard setting at run time, `Effect::Profiles` stays as built, and today's speech pipeline keeps `ReadOnly`, started from Core's loaded file.
 
-The apply step is built with its appliers: the speech side's with the speech reducer, the theme's with the theme's `Work(LoadTheme)`, the keyboard's when a command or dialog first changes a keyboard setting, all in the product phase; profiles in the file are the configurability phase's.
+The product half is the apply step, built with its appliers: the speech side's and the theme's with the speech reducer, the keyboard's when a command or dialog first changes a keyboard setting; profiles in the file are the configurability phase's.
 
-## The apply step
+## The apply step (product phase)
 
 ### Speech
 
@@ -71,6 +73,8 @@ Verbatim matches this with no new state: the stack stays switched, a fallback wr
 
 ## The code replaced, mapped
 
+The rows naming `Effect::Profiles`, `ReadOnly` and the old app's speech `Commit` change in the product phase; the rest in the skeleton.
+
 Listed by grep of `ConfigStore`, `settings_of`, `read_settings`, `SpeechStart`, `ReadOnly`, `SpeechSettingsStore`, `KeysStart`, `Effect::Profiles`, `tell_stack`, `told_stack`, `set_setting`, `Profile::base`, `Effect::Exit`, `saver` and `settings.toml` over `crates/` and `xtask/`.
 
 | Item | Where | Becomes |
@@ -94,7 +98,7 @@ Listed by grep of `ConfigStore`, `settings_of`, `read_settings`, `SpeechStart`, 
 
 - `verbatim-config`: `enum Loaded { File(Settings), Missing, Unreadable(LoadError) }`, `enum LoadError { Io(PathBuf, io::Error), Parse(PathBuf, toml::de::Error) }`, a not-found read giving `Missing` in one function; `ensure_files_exist` goes. The file seam `trait Disk` (create, write, flush, rename, remove, create_dir_all), `RealDisk`, and the two functions written over it: `write_atomic` (create, write, flush, drop, rename) and `first_act(disk, root, Loaded) -> Settings`. The test tool `ScriptedDisk`, behind a `fixtures` feature.
 - `verbatim-core-rewrite` depends on `verbatim-config` (platform-neutral, so the tier rule holds) for `Settings` (Claude, 2026-12-12). `Core::new` takes the whole `Settings`; `Settings::file()` returns the base's.
-- `Effect::Save(Settings)`, `Effect::ApplySpeech(SpeechValues, Asked)`, `Input::SpeechApplied { layer, kind, asked, answer: Option<Applied> }`, `SpeechLayer` in each layer; `Effect::Profiles` and `Effect::Exit` go; `Stepped` and `Shell::exit(Exit) -> !`.
+- `Effect::Save(Settings)` (skeleton); `Effect::ApplySpeech(SpeechValues, Asked)` (product), `Input::SpeechApplied { layer, kind, asked, answer: Option<Applied> }`, `SpeechLayer` in each layer and `Effect::Profiles` going (product); `Effect::Exit` going, `Stepped` and `Shell::exit(Exit) -> !`.
 - The state plan's `Unreadable(ParseError)` widens to `Unreadable(LoadError)`, `File(Config)` is `File(Settings)`, and the speech reducer's `wanted` goes (`docs/porting/state.md` 103, 274).
 
 ## What users hear
@@ -102,6 +106,8 @@ Listed by grep of `ConfigStore`, `settings_of`, `read_settings`, `SpeechStart`, 
 Nothing changes in the skeleton, and nothing differs from NVDA within a session. A save is silent. Verbatim saves every change, as the old app does and the guardian relies on (Dickson, 2026-12-07); NVDA saves at exit when `general.saveConfigurationOnExit` is on and at NVDA+Control+C (`nvda/source/config/__init__.py` 717 to 737), so the two differ only after a crash or with that setting off. A ring step speaks the value it computed, as NVDA's does.
 
 ## The tables
+
+Rows naming the speech reducer, the hook, the theme, `ApplySpeech`, `SpeechApplied` or a responder are the product phase's; the rest the skeleton's.
 
 ### Facts and owners
 
@@ -204,6 +210,8 @@ No saved value is held outside Core: checked by grep, the copies today are `Spee
 
 ## Sequences
 
+Sequences 2 to 5 are the product phase's; the rest the skeleton's.
+
 1. **A reader setting** (a product port): Verbatim+5's job writes "report new output" off in the base, says "report new output off", and `Effect::Save(file)` goes with the step's effects; the saver writes, flushes, renames.
 2. **A ring step.** NVDA+Control+Up Arrow at rate 50 in Notepad, whose profile P is on top: Core's shell sends `ChangeSpeechSetting { Selected, Step, Key }` with a responder for layer P. The speech reducer sets 55, the host accepts, "rate 55" is spoken, and `Applied` names 55; Core writes 55 into P and saves. Two fast steps give 55 then 60, answered and saved in order.
 3. **A refused value at a switch.** Focus moves to Word, whose profile asks a voice the host no longer has: Core's stack changes; `ApplySpeech { Stack }` goes before the next `Say`; the host keeps its voice; `Applied` names the kept voice, which differs from the one asked, so Core writes it into Word's profile and saves, as NVDA corrects its configuration's voice.
@@ -233,15 +241,15 @@ Limits:
 
 No recording is involved for the skeleton: unit tests and the harness's existing use of the file.
 
-- `verbatim-core-rewrite`, through the test `Cx`: a base write emits `Effect::Save` with the new file; one the stack gives emits none; one into a profile emits none; a stack change emits `Effect::ApplySpeech` once; a `Change` answer writes every value it names into its layer, an `Apply` answer only those differing from `asked`, the synthesizer only for `AsAsked` after `Choice`, and `None` changes nothing; two step answers in a row emit no `Effect::ApplySpeech`; a quitting step returns `end: Some(Exit)` after its effects. Each run first against today's code where it can fail.
+- `verbatim-core-rewrite`, through the test `Cx`: a base write emits `Effect::Save` with the new file; one the stack gives emits none; one into a profile emits none; and, in the product phase, a stack change emits `Effect::ApplySpeech` once; a `Change` answer writes every value it names into its layer, an `Apply` answer only those differing from `asked`, the synthesizer only for `AsAsked` after `Choice`, and `None` changes nothing; two step answers in a row emit no `Effect::ApplySpeech`; a quitting step returns `end: Some(Exit)` after its effects. Each run first against today's code where it can fail.
 - `verbatim-config`: `Missing`, `Unreadable(Parse)`, `Unreadable(Io)` from a file opened with no sharing; `write_atomic`'s and `first_act`'s call orders and failures over `ScriptedDisk`.
 - The saver (moved): its two tests, the bad file's backup (`crates/verbatim-app/src/main.rs`, run first on the old code), a post before the defaults' write landing after it, a refused rename then a whole write, `Finish` after a post.
 - `verbatim-core-shell`: a real `Reducer` stepped through `ControlInput::Quit` applies every effect and returns `Some(Exit)`.
-- With the speech reducer: its unit tests answer each request once, including a host ended with a request owed and an `ApplySpeech` replaced before `Ready` and a `ChangeSpeechSetting` never replaced; a voice change naming every setting the host runs; an end-to-end step changes the rate by the ring, panics Core and checks the new Core speaks at it.
+- Product phase, with the speech reducer: its unit tests answer each request once, including a host ended with a request owed and an `ApplySpeech` replaced before `Ready` and a `ChangeSpeechSetting` never replaced; a voice change naming every setting the host runs; an end-to-end step changes the rate by the ring, panics Core and checks the new Core speaks at it.
 
 ## Documents the build changes
 
 - `docs/design/guardian.md` 42 (the loss of sequence 6) and 174 (Core reads one file, starts tracing, then the saver's port and thread).
-- `docs/design/speech-reducer.md` section 7 and its message tables, and `docs/design/protocol.md` change 11: `Profiles` becomes `ApplySpeech`, `SpeechApplied` added, `wanted`, `Commit`, `Revert` and the section writer removed, once Dickson rules on the messages.
+- `docs/design/speech-reducer.md` section 7 and its message tables, : `Profiles` becomes `ApplySpeech`, `SpeechApplied` added, `wanted`, `Commit`, `Revert` and the section writer removed (protocol change 11 already names the two messages).
 - `docs/porting/state.md` 103 and 274.
 - `books/dev/src/reference/crates/verbatim-core-shell.md`, `verbatim-config.md` and `verbatim-core-rewrite.md` ("Settings"); `books/dev/src/reference/test-coverage.md` rows "Settings persistence" and "A settings file that fails to load".
