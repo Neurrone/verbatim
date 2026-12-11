@@ -36,15 +36,13 @@ use verbatim_process::overlapped::Completion;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::transport::{Parts, PortReader, Reading};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::event::Heard;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::role::{ListenerAnswer, ListenerAsks, OutpostAsks, Role};
 use verbatim_reader_rules_rewrite::worker::Outcome;
-use verbatim_uia::Registration;
 use verbatim_win32::process::{ExitWait, Opened, open_to_wait};
 use verbatim_win32::threads::Mta;
 
-use crate::events::{self, FollowHeard, Hearing, Hooks, refuse_calls};
+use crate::events::{Hearing, Hooks, Registering, Registers, refuse_calls};
 use verbatim_reader_rules_rewrite::platform::Runs;
 
 use crate::platform::{Element, WinPlatform};
@@ -64,7 +62,7 @@ pub enum ShellInput<S: Served> {
     /// shared effects: a registration made, or a process's exit.
     Answered(S::Answer),
     /// What a callback heard.
-    Delivered(S::Heard),
+    Delivered(S::Delivered),
     /// What the root said is due is.
     Due,
 }
@@ -80,12 +78,10 @@ pub trait Served:
         Asks: Send,
         Answer: Send + serde::Serialize,
     > + serde::Serialize
+    + Registers
     + Sized
     + 'static
 {
-    /// What a callback hands the root.
-    type Heard: std::fmt::Debug + Send + serde::Serialize + 'static;
-
     /// What the process waits on for it, dropped at the reader's end.
     type Waits: Default;
 
@@ -101,20 +97,10 @@ pub trait Served:
 /// What the shell's own part of a reader reaches: the process's hearing,
 /// the main thread's inbox, and the reader's own waits.
 pub struct Process<S: Served> {
-    hearing: Hearing<S::Heard>,
+    hearing: Hearing<S::Delivered>,
+    registering: Registering<S>,
     inbox: Posts<S>,
     waits: S::Waits,
-}
-
-impl<S: Served> Process<S> {
-    /// Hands an answer to the root by the inbox, from whichever thread
-    /// makes it; the main thread may have ended, which steps nothing more.
-    fn answering(&self) -> impl Fn(S::Answer) + Send + 'static {
-        let inbox = self.inbox.clone();
-        move |answer| {
-            let _ = inbox.send(Item::Answered(answer));
-        }
-    }
 }
 
 impl Process<FromListener> {
@@ -176,19 +162,13 @@ impl Process<FromListener> {
 }
 
 impl Served for FromListener {
-    type Heard = Heard<Element>;
     /// The wait on each process whose exit the root awaits, until it is
     /// told; its drop cancels it.
     type Waits = BTreeMap<ProcessRun, ExitWait>;
 
     fn ask(process: &mut Process<Self>, asks: ListenerAsks) {
         match asks {
-            ListenerAsks::RegisterDesktop => {
-                let answer = process.answering();
-                events::register_desktop(&process.hearing, move |made| {
-                    answer(ListenerAnswer::Registered(made));
-                });
-            }
+            ListenerAsks::RegisterDesktop => process.registering.register(()),
             ListenerAsks::Await(run) => process.await_exit(run),
         }
     }
@@ -203,15 +183,12 @@ impl Served for FromListener {
 }
 
 impl Served for FromOutpost {
-    type Heard = FollowHeard;
     type Waits = ();
 
     fn ask(process: &mut Process<Self>, asks: OutpostAsks<Element>) {
         match asks {
-            OutpostAsks::Register(following) => {
-                events::register_follow(&process.hearing, following, process.answering());
-            }
-            OutpostAsks::Unregister(number) => events::unregister(number),
+            OutpostAsks::Register(following) => process.registering.register(following),
+            OutpostAsks::Unregister(number) => process.registering.unregister(number),
         }
     }
 }
@@ -285,7 +262,7 @@ enum Item<S: Served> {
     /// thread's to a registration, or a process's exit, told by its wait,
     /// or by the main thread itself for one that had exited.
     Answered(S::Answer),
-    Delivered(S::Heard),
+    Delivered(S::Delivered),
 }
 
 /// The main thread's inbox: each item is written in a `send` line by the
@@ -372,7 +349,7 @@ enum Leased {
 
 /// Ends the process at a panic on one of the reader's own threads (its main
 /// thread, which runs the root, and its workers, hook thread and log
-/// writer, each named `verbatim-…`), writing the panic line straight to
+/// writer, each named `verbatim-â€¦`), writing the panic line straight to
 /// standard error first, never waiting for the writer, which may be the
 /// thread that panicked, and before any unwinding, so
 /// that no object the root holds is released on the main thread. A panic on one of
@@ -556,6 +533,12 @@ impl<S: Served> Shell<S> {
         let hearing = Hearing::new(&mta, deliver).map_err(std::io::Error::other)?;
         // Running before the root, so that its first registration waits
         // for no start (`docs/design/protocol.md`, change 10).
+        let answering = inbox.clone();
+        let registering = Registering::start(&hearing, move |answer| {
+            let _ = answering.send(Item::Answered(answer));
+        })?;
+        // The thread that releases what a thread that must stay responsive
+        // dropped (`Apis::blocking`).
         verbatim_uia::start_registering_thread().map_err(std::io::Error::other)?;
         let reader = PortReader::new(port.associate(commands)?);
         // The first read starts as a posted wake of the reader's key.
@@ -588,6 +571,7 @@ impl<S: Served> Shell<S> {
             },
             process: Process {
                 hearing,
+                registering,
                 inbox,
                 waits: S::Waits::default(),
             },
@@ -600,7 +584,7 @@ impl<S: Served> Shell<S> {
     fn serve<R: Root<Sent = S>>(
         mut self,
         mut root: R,
-        install: impl FnOnce(&Hearing<S::Heard>) -> Result<Option<Hooks>, String>,
+        install: impl FnOnce(&Hearing<S::Delivered>) -> Result<Option<Hooks>, String>,
     ) -> ! {
         let hooks = match install(&self.process.hearing) {
             Ok(hooks) => hooks,
@@ -831,7 +815,7 @@ impl<S: Served> Shell<S> {
                 None => defect("the abandonment of a worker the shell has no channel for"),
             },
             Effect::Own(asks) => S::ask(&mut self.process, asks),
-            Effect::ReleaseOnRegistration(elements) => events::release(elements),
+            Effect::ReleaseOnRegistration(elements) => self.process.registering.release(elements),
             Effect::Log(what) => tracing::debug!(what, "the root dropped something"),
             Effect::Defect(what) => {
                 tracing::error!(target: DEFECT_TARGET, what, "the root dropped a defect");
@@ -892,7 +876,7 @@ impl<S: Served> Shell<S> {
         for join in std::mem::take(&mut self.ended) {
             let _ = join.join();
         }
-        Registration::close_every_key();
+        self.process.registering.end();
         drop(hooks);
         drop(std::mem::take(&mut self.process.waits));
         log::finish(verbatim_recording::recorder::quit());

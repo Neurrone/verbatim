@@ -564,6 +564,7 @@ fn check(
     let mut handed: BTreeSet<NonZeroU64> = BTreeSet::new();
     let mut lost: Vec<(NonZeroU64, NonZeroU64)> = Vec::new();
     let mut given: BTreeSet<ObjectId> = BTreeSet::new();
+    let mut early = BTreeMap::new();
     let mut typed: BTreeMap<NonZeroU64, Call> = BTreeMap::new();
     let mut ended: Option<Exit> = None;
     let mut stopped = false;
@@ -651,19 +652,11 @@ fn check(
                 let answered = typed_answer(returned, &mut typed, open, lost_there(returned.call));
                 given.extend(answered.map_err(rule)?);
             }
-            Kind::Copy(_) | Kind::Delivered(_) => {
+            Kind::Copy(_) | Kind::Delivered(_) | Kind::Release(_) => {
                 threads.writer(thread, gapped).map_err(rule)?;
-                object_line(&line.kind, &mut given, gapped).map_err(rule)?;
+                object_line(&line.kind, n, &mut given, &mut early, gapped).map_err(rule)?;
             }
-            Kind::Release(release) => {
-                threads.writer(thread, gapped).map_err(rule)?;
-                if !gapped && !given.contains(&release.object) {
-                    return Err(rule(format!(
-                        "a release of {}, which no answer or callback gave",
-                        release.object
-                    )));
-                }
-            }
+
             Kind::Callback(callback) => {
                 threads.writer(thread, gapped).map_err(rule)?;
                 for arg in &callback.args {
@@ -724,6 +717,7 @@ fn check(
         }
         numbered.push(Numbered { n, line });
     }
+    refuse_early(id, early, &given)?;
     let ending = match ended {
         Some(exit) => Ending::Finalized { exit },
         None => Ending::Unfinalized { torn },
@@ -829,26 +823,64 @@ fn refuse_unknown(args: &[Raw], given: &BTreeSet<ObjectId>, gapped: bool) -> Res
     refuse_unknown_ids(&used, given, gapped)
 }
 
-/// Refuses an object of `used` that no earlier answer, callback or copy
-/// gave, unless lines were lost before.
-/// A `copy` line, refused when it copies an id no line gave, and giving
-/// its own; or a `delivered` line, refused when it names a registration or
-/// an object no line gave.
-fn object_line(kind: &Kind, given: &mut BTreeSet<ObjectId>, gapped: bool) -> Result<(), String> {
+/// A `release` line, refused when it releases an id no line gave; a `copy`
+/// line, refused when it copies an id no line gave, and giving its own; or
+/// a `delivered` line at `n`, giving the objects its callback
+/// mints, such as a UI Automation sender, whose registration's id, when no
+/// line gave it yet, is kept in `early` for the log's end to check.
+fn object_line(
+    kind: &Kind,
+    n: NonZeroU64,
+    given: &mut BTreeSet<ObjectId>,
+    early: &mut BTreeMap<ObjectId, NonZeroU64>,
+    gapped: bool,
+) -> Result<(), String> {
     if let Kind::Copy(copied) = kind {
         refuse_unknown_ids(&[copied.of], given, gapped)?;
         given.insert(copied.object);
         Ok(())
     } else if let Kind::Delivered(delivered) = kind {
-        let mut named = delivered.callback.objects();
-        named.push(delivered.to);
-        refuse_unknown_ids(&named, given, gapped)
+        if !gapped && !given.contains(&delivered.to) {
+            early.entry(delivered.to).or_insert(n);
+        }
+        given.extend(delivered.callback.objects());
+        Ok(())
+    } else if let Kind::Release(release) = kind {
+        if gapped || given.contains(&release.object) {
+            Ok(())
+        } else {
+            let object = release.object;
+            Err(format!(
+                "a release of {object}, which no answer or callback gave"
+            ))
+        }
     } else {
-        // The loader passes only those two kinds.
+        // The loader passes only those three kinds.
         Err(format!("a {} line is no object's line", kind.name()))
     }
 }
 
+/// Refuses a delivery of `early`, each written before an answer gave its
+/// registration's id, whose id no line of the log gave: a handler's id is
+/// minted before its call, so Windows may invoke it before the call
+/// returns.
+fn refuse_early(
+    log: LogId,
+    early: BTreeMap<ObjectId, NonZeroU64>,
+    given: &BTreeSet<ObjectId>,
+) -> Result<(), LoadError> {
+    match early.into_iter().find(|(to, _)| !given.contains(to)) {
+        Some((to, n)) => Err(LoadError::Rule {
+            log,
+            n,
+            why: format!("a delivery to {to}, which no answer or callback gave"),
+        }),
+        None => Ok(()),
+    }
+}
+
+/// Refuses an object of `used` that no earlier answer, callback or copy
+/// gave, unless lines were lost before.
 fn refuse_unknown_ids(
     used: &[ObjectId],
     given: &BTreeSet<ObjectId>,

@@ -17,7 +17,7 @@ use verbatim_model::peer::batch::{
 };
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::ids::{Baseline, IdRef, NamesIds, Node};
-use verbatim_model::peer::{FromOutpost, PropertyRead};
+use verbatim_model::peer::{FromOutpost, PropertyRead, RequestNumber};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::{Backend, Role, State, StateSet, TextDetails, TextUnit};
@@ -25,11 +25,12 @@ use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::execute::Segment;
 use verbatim_reader_rules_rewrite::platform::{Abandoned, ReadsBy, Runs};
+use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_rules_rewrite::registration::Following;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
 use verbatim_reader_rules_rewrite::run::{Opened, Run};
 use verbatim_reader_rules_rewrite::worker::{OpenedFollow, Opening, OutpostJob, Worker};
-use verbatim_reader_windows::events::{self, FollowHeard, Hearing};
+use verbatim_reader_windows::events::{self, Hearing, Registering};
 use verbatim_reader_windows::platform::{Element, WinApis, WinPlatform, end, worker};
 use verbatim_reader_windows::worker::{Done, Lease, ToWorker, spawn};
 use verbatim_uia_rops::counting;
@@ -42,7 +43,7 @@ pub type Job = verbatim_reader_rules_rewrite::worker::Job<Element, FromOutpost>;
 pub type Outcome = verbatim_reader_rules_rewrite::worker::Outcome<Element, FromOutpost>;
 
 /// Where an outpost's callbacks hand what they heard.
-pub type Deliver = events::Deliver<FollowHeard>;
+pub type Deliver = events::Deliver<FollowHeard<Element>>;
 
 /// The longest a test waits for mockapp to answer.
 pub const WAIT: Duration = Duration::from_secs(10);
@@ -381,7 +382,9 @@ impl Drop for OnWorker {
 /// test's thread, in the apartment.
 pub struct Reader {
     worker: OnWorker,
-    hearing: Option<Hearing<FollowHeard>>,
+    hearing: Option<Hearing<FollowHeard<Element>>>,
+    registering: Option<Registering<FromOutpost>>,
+    answers: mpsc::Receiver<FollowRegistered>,
     mta: Option<Mta>,
 }
 
@@ -397,33 +400,51 @@ impl Reader {
         Self::hearing(|mta| Hearing::new(mta, deliver).expect("a shared client"))
     }
 
-    fn hearing(hearing: impl FnOnce(&Mta) -> Hearing<FollowHeard>) -> Self {
+    fn hearing(hearing: impl FnOnce(&Mta) -> Hearing<FollowHeard<Element>>) -> Self {
         let mta = Mta::join().expect("the thread joins the apartment");
         let hearing = hearing(&mta);
+        let (answered, answers) = mpsc::channel();
+        let registering = Registering::start(&hearing, move |registered| {
+            // The test may have stopped waiting.
+            let _ = answered.send(registered);
+        })
+        .expect("the registration thread starts");
         Self {
             worker: OnWorker::start(),
             hearing: Some(hearing),
+            registering: Some(registering),
+            answers,
             mta: Some(mta),
         }
     }
 
     /// Has the registration thread register what a follow's job found, as
-    /// the shell does, and gives the way its one answer comes.
-    pub fn registers(&self, opened: Outcome) -> mpsc::Receiver<FollowRegistered> {
-        let (answered, answer) = mpsc::channel();
-        let hearing = self.hearing.as_ref().expect("held until dropped");
-        events::register_follow(hearing, registering(opened), move |registered| {
-            let _ = answered.send(registered);
-        });
-        answer
+    /// the shell does; its one answer comes to [`Self::answers`].
+    pub fn registers(&self, opened: Outcome) {
+        self.registering().register(registering(opened));
+    }
+
+    /// The registration thread's answers, in the order asked.
+    pub const fn answers(&self) -> &mpsc::Receiver<FollowRegistered> {
+        &self.answers
     }
 
     /// The same, waiting for its answer.
     pub fn register(&self, opened: Outcome) -> FollowRegistered {
-        let answer = self.registers(opened);
-        answer
+        self.registers(opened);
+        self.answers
             .recv_timeout(WAIT)
             .expect("the registration thread answers")
+    }
+
+    /// Has the registration thread remove the follow `number`'s
+    /// registrations.
+    pub fn unregister(&self, number: RequestNumber) {
+        self.registering().unregister(number);
+    }
+
+    fn registering(&self) -> &Registering<FromOutpost> {
+        self.registering.as_ref().expect("held until dropped")
     }
 
     /// Runs `job` on the worker.
@@ -463,6 +484,9 @@ impl Reader {
 
 impl Drop for Reader {
     fn drop(&mut self) {
+        if let Some(registering) = self.registering.take() {
+            registering.end();
+        }
         drop(self.hearing.take());
         if let Some(mta) = self.mta.take() {
             mta.leave();
@@ -522,7 +546,7 @@ impl Child {
 
 /// A shared client whose callbacks hand their events to no one, for a
 /// worker that registers nothing.
-fn quiet(mta: &Mta) -> Hearing<FollowHeard> {
+fn quiet(mta: &Mta) -> Hearing<FollowHeard<Element>> {
     Hearing::new(mta, std::sync::Arc::new(|_| {})).expect("a shared client")
 }
 

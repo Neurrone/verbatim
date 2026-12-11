@@ -8,8 +8,9 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::{Mutex, PoisonError};
 
 use super::{
-    Call, Callback, Copies, El, Missed, MsaaCallback, ObjectRef, Objects, Only, P, Recorded,
-    Replayed, Source, WinEventApi, WinEventSink, Writes,
+    Call, Callback, Copies, El, Handled, Missed, MsaaCallback, ObjectRef, Objects, Only, P,
+    Recorded, Replayed, ReplayedSink, Route, Source, TreeScope, UiaCallback, UiaEventApi, UiaSink,
+    WinEventApi, WinEventSink, Writes,
 };
 use crate::ids::{ObjectId, ThreadNo};
 use crate::line::{Clock, Copied, Delivered, Json, Kind, Release, Returned, Typed};
@@ -161,6 +162,9 @@ struct Lines {
     misses: Vec<String>,
     /// The sinks of the hooks replayed, by the hook's id.
     hooks: Vec<(ObjectId, WinEventSink)>,
+    /// The sinks of the UI Automation handlers replayed, by the handler's
+    /// id.
+    handlers: Vec<(ObjectId, ReplayedSink)>,
 }
 
 impl Lines {
@@ -184,6 +188,7 @@ impl Lines {
             used: BTreeSet::new(),
             misses: Vec::new(),
             hooks: Vec::new(),
+            handlers: Vec::new(),
         }
     }
 }
@@ -216,6 +221,10 @@ impl Source for Lines {
 
     fn hooked(&mut self, hook: ObjectId, sink: WinEventSink) {
         self.hooks.push((hook, sink));
+    }
+
+    fn handled(&mut self, handler: ObjectId, sink: ReplayedSink) {
+        self.handlers.push((handler, sink));
     }
 }
 
@@ -362,4 +371,215 @@ fn a_replayed_hook_keeps_its_sink_by_the_recorded_id() {
     let missed = replayed.set_win_event_hook(0x8006, 0, WinEventSink::new(|_| {}));
     assert_eq!(missed, Err(Missed));
     assert_eq!(replayed.source().hooks.len(), 1);
+}
+
+thread_local! {
+    /// The UI Automation handlers [`Fake`] was given, in order.
+    static UIA_SINKS: std::cell::RefCell<Vec<UiaSink<String>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+impl UiaEventApi for Fake {
+    type Group = String;
+    type Handler = ();
+    type Focus = String;
+    type Sink = UiaSink<String>;
+
+    fn create_event_handler_group(&mut self) -> Result<Result<String, i32>, Self::Miss> {
+        Ok(Ok("group".to_owned()))
+    }
+
+    fn add_handler(
+        &mut self,
+        _: &String,
+        handled: &Handled,
+        _: &String,
+        _: Route,
+        sink: UiaSink<String>,
+    ) -> Result<Result<(), i32>, Self::Miss> {
+        if matches!(handled, Handled::Structure { .. }) {
+            return Ok(Err(-5));
+        }
+        UIA_SINKS.with(|sinks| sinks.borrow_mut().push(sink));
+        Ok(Ok(()))
+    }
+
+    fn add_event_handler_group(
+        &mut self,
+        _: &String,
+        _: &String,
+    ) -> Result<Result<(), i32>, Self::Miss> {
+        Ok(Ok(()))
+    }
+
+    fn remove_event_handler_group(
+        &mut self,
+        _: &String,
+        _: &String,
+    ) -> Result<Result<(), i32>, Self::Miss> {
+        Ok(Err(-2))
+    }
+
+    fn add_focus_handler(
+        &mut self,
+        _: &String,
+        sink: UiaSink<String>,
+    ) -> Result<Result<String, i32>, Self::Miss> {
+        UIA_SINKS.with(|sinks| sinks.borrow_mut().push(sink));
+        Ok(Ok("focus".to_owned()))
+    }
+
+    fn remove_focus_handler(&mut self, _: &String) -> Result<Result<(), i32>, Self::Miss> {
+        Ok(Ok(()))
+    }
+}
+
+/// The handler of a follow's name changes, for the handler tests.
+fn names() -> Handled {
+    Handled::Properties {
+        properties: vec![30005],
+        scope: TreeScope::Element,
+    }
+}
+
+/// The follow the handler tests register for.
+const FOLLOW: Route = Route::Follow {
+    number: 4,
+    window: 12,
+};
+
+/// A handler's call names its group, its cache request and its plan's
+/// route, and answers its id; each invocation its sink receives writes a
+/// `delivered` line naming that id and its sender by a new id before it is
+/// handed on, the sender held under that id; a refused handler answers its
+/// code; a group's removal answers its code.
+#[test]
+fn a_recorded_handler_writes_its_registration_and_each_invocation() {
+    UIA_SINKS.with(|sinks| sinks.borrow_mut().clear());
+    let written = Written::new();
+    let mut recorded = Recorded::new(Fake, written);
+    let element = recorded.element_of(&1).unwrap().unwrap();
+    let request = recorded.element_of(&1).unwrap().unwrap();
+    let group = recorded.create_event_handler_group().unwrap().unwrap();
+    let heard = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let into = std::sync::Arc::clone(&heard);
+    let sink = UiaSink::new(move |callback: UiaCallback<super::Held<String>>| {
+        let (callback, sender) = callback.with_sender(());
+        into.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((callback, sender.id().unwrap()));
+    });
+    let handler = recorded
+        .add_handler(&group, &names(), &request, FOLLOW, sink)
+        .unwrap()
+        .unwrap();
+    let structure = Handled::Structure {
+        scope: TreeScope::Element,
+    };
+    let refused = recorded.add_handler(&group, &structure, &request, FOLLOW, UiaSink::new(|_| {}));
+    assert!(refused.unwrap().is_err());
+    assert_eq!(
+        recorded.add_event_handler_group(&element, &group),
+        Ok(Ok(()))
+    );
+    let property = UiaCallback::Property {
+        sender: "button".to_owned(),
+        property: 30005,
+        value: crate::raw::Raw::Bool(true),
+    };
+    UIA_SINKS.with(|sinks| sinks.borrow()[0].deliver(property));
+    assert_eq!(
+        recorded.remove_event_handler_group(&element, &group),
+        Ok(Err(-2))
+    );
+    drop((handler, group, request, element));
+    let heard = heard.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let sender = heard[0].1;
+    assert_eq!(
+        heard,
+        [(
+            UiaCallback::Property {
+                sender: (),
+                property: 30005,
+                value: crate::raw::Raw::Bool(true),
+            },
+            sender,
+        )]
+    );
+    let content: Vec<String> = written
+        .lines()
+        .iter()
+        .map(|line| line.content().unwrap())
+        .collect();
+    assert_eq!(
+        content,
+        [
+            r#"{"test":{"element_of":{"window":1}}}"#,
+            r#"{"call":1,"answer":{"Ok":"o1.1"}}"#,
+            r#"{"test":{"element_of":{"window":1}}}"#,
+            r#"{"call":3,"answer":{"Ok":"o1.2"}}"#,
+            r#"{"registration":{"uia_group":{}}}"#,
+            r#"{"call":5,"answer":{"Ok":"o1.3"}}"#,
+            r#"{"registration":{"uia_handler":{"group":"o1.3","handled":{"properties":{"properties":[30005],"scope":"element"}},"request":"o1.2","route":{"follow":{"number":4,"window":12}}}}}"#,
+            r#"{"call":7,"answer":{"Ok":"o1.4"}}"#,
+            r#"{"registration":{"uia_handler":{"group":"o1.3","handled":{"structure":{"scope":"element"}},"request":"o1.2","route":{"follow":{"number":4,"window":12}}}}}"#,
+            r#"{"call":9,"answer":{"Err":-5}}"#,
+            r#"{"registration":{"uia_add_group":{"element":"o1.1","group":"o1.3"}}}"#,
+            r#"{"call":11,"answer":{"Ok":null}}"#,
+            r#"{"to":"o1.4","callback":{"uia":{"property":{"sender":"o1.6","property":30005,"value":{"bool":true}}}}}"#,
+            r#"{"object":"o1.6"}"#,
+            r#"{"registration":{"uia_remove_group":{"element":"o1.1","group":"o1.3"}}}"#,
+            r#"{"call":15,"answer":{"Err":-2}}"#,
+            r#"{"object":"o1.4"}"#,
+            r#"{"object":"o1.3"}"#,
+            r#"{"object":"o1.2"}"#,
+            r#"{"object":"o1.1"}"#,
+        ]
+    );
+}
+
+/// The replay answers a handler's registration as recorded and keeps its
+/// sink under the recorded handler's id, into which it delivers a recorded
+/// invocation; a handler the recording lacks is a miss, and keeps no sink.
+#[test]
+fn a_replayed_handler_keeps_its_sink_by_the_recorded_id() {
+    UIA_SINKS.with(|sinks| sinks.borrow_mut().clear());
+    let written = Written::new();
+    let mut recorded = Recorded::new(Fake, written);
+    let request = recorded.element_of(&1).unwrap().unwrap();
+    let group = recorded.create_event_handler_group().unwrap().unwrap();
+    let handler = recorded
+        .add_handler(&group, &names(), &request, FOLLOW, UiaSink::new(|_| {}))
+        .unwrap()
+        .unwrap();
+    let (request_id, group_id, handler_id) = (
+        request.id().unwrap(),
+        group.id().unwrap(),
+        handler.id().unwrap(),
+    );
+    let mut replayed = Replayed::new(Lines::of(written));
+    assert_eq!(replayed.element_of(&1), Ok(Ok(request_id)));
+    assert_eq!(replayed.create_event_handler_group(), Ok(Ok(group_id)));
+    let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let into = std::rc::Rc::clone(&heard);
+    let sink = ReplayedSink::new(move |callback| into.borrow_mut().push(callback));
+    let added = replayed.add_handler(&group_id, &names(), &request_id, FOLLOW, sink);
+    assert_eq!(added, Ok(Ok(handler_id)));
+    let other = Route::Follow {
+        number: 5,
+        window: 12,
+    };
+    let missed = replayed.add_handler(
+        &group_id,
+        &names(),
+        &request_id,
+        other,
+        ReplayedSink::new(|_| {}),
+    );
+    assert_eq!(missed, Err(Missed));
+    let handlers = &replayed.source().handlers;
+    assert_eq!(handlers.len(), 1);
+    assert_eq!(handlers[0].0, handler_id);
+    let focus = UiaCallback::Focus { sender: request_id };
+    handlers[0].1.deliver(focus.clone());
+    assert_eq!(*heard.borrow(), [focus]);
 }

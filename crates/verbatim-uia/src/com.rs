@@ -3,7 +3,6 @@
 //! `SAFEARRAY`s that UIA returns.
 
 use verbatim_recording::raw::Raw;
-use verbatim_recording::recorder::ObjectRef;
 use windows::Win32::Foundation::E_UNEXPECTED;
 use windows::Win32::System::Com::{
     COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize, FADF_BSTR, FADF_DISPATCH,
@@ -91,10 +90,7 @@ impl std::fmt::Display for CallFailure {
 /// Runs the body of the UIA event handler `handler`, catching a panic, which
 /// would otherwise abort the whole process at the COM boundary: a panic is
 /// logged and the event dropped, as the outpost's worker drops an entry
-/// whose handling panicked. A sender the `callback` line named that the
-/// body did not take ([`delivered_sender`]), as for an event the callback
-/// drops before it wraps its sender, is released here, so that every
-/// object a callback names has its release.
+/// whose handling panicked.
 pub(crate) fn guarded(handler: &str, body: impl FnOnce()) {
     if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)) {
         // A failed lock check is never hidden by the catch.
@@ -104,7 +100,6 @@ pub(crate) fn guarded(handler: &str, body: impl FnOnce()) {
             "a UIA event callback panicked; the event is dropped"
         );
     }
-    verbatim_recording::recorder::get().release(delivered_sender());
 }
 
 /// Joins this thread to the process multithreaded apartment (architecture
@@ -371,87 +366,49 @@ pub fn raw_variant(value: &VARIANT) -> Raw {
     Raw::Variant(Box::new(RawAnswer { vt: vt.0, v }))
 }
 
-/// What a UI Automation handler was invoked with, for its `callback` line:
-/// the kind of event, the handler's registration, the event's or the
-/// property's id (0 for a focus) and a changed property's new value.
-pub(crate) struct Arrival<'a> {
+/// What a UI Automation handler was invoked with, for its log line: the
+/// kind of event, the handler's registration, and the event's or the
+/// property's id (0 for a focus).
+pub(crate) struct Arrival {
     /// The kind of event, such as `focus` or `property`.
     pub(crate) event: &'static str,
     /// The registration the handler was made for.
     pub(crate) registration: u64,
     /// The event's id, the property's, or the change's type; 0 for a focus.
     pub(crate) id: i32,
-    /// A changed property's new value, as UI Automation gave it.
-    pub(crate) value: Option<&'a VARIANT>,
 }
 
 /// Logs, at debug, that a UIA event `arrival` from `element` was received,
 /// the first thing each handler does, so its arrival time shows whatever
 /// becomes of it. The runtime id is a local read. Also names the thread the
 /// callback runs on, once (`name_callback_thread`).
-pub(crate) fn log_arrival(arrival: &Arrival<'_>, element: &IUIAutomationElement) {
+pub(crate) fn log_arrival(arrival: &Arrival, element: &IUIAutomationElement) {
     name_callback_thread();
-    let sender = verbatim_recording::recorder::get().mint();
-    SENDER.set(sender);
-    record_arrival(arrival, Some(sender));
-    let Arrival { event, id, .. } = *arrival;
+    let Arrival {
+        event,
+        registration,
+        id,
+    } = *arrival;
     if tracing::enabled!(tracing::Level::DEBUG) {
-        tracing::debug!(event, id, runtime_id = ?runtime_id(element), "UIA event received");
+        tracing::debug!(event, registration, id, runtime_id = ?runtime_id(element), "UIA event received");
     }
 }
 
 /// Logs, at debug, that a UIA event `arrival` arrived with no sender and is
 /// dropped, the handler's one other path.
-pub(crate) fn log_no_sender(arrival: &Arrival<'_>) {
+pub(crate) fn log_no_sender(arrival: &Arrival) {
     name_callback_thread();
-    SENDER.set(ObjectRef::Off);
-    record_arrival(arrival, None);
-    let Arrival { event, id, .. } = *arrival;
+    let Arrival {
+        event,
+        registration,
+        id,
+    } = *arrival;
     tracing::debug!(
         event,
+        registration,
         id,
         "UIA event dropped as it arrived: UIA passed no sender"
     );
-}
-
-/// Writes a handler's invocation as a `callback` line, `uia <event>` with
-/// its registration, its id, its sender's recording id, null for none, and
-/// a changed property's new value raw (`docs/design/recording.md`, section
-/// 3.2).
-fn record_arrival(arrival: &Arrival<'_>, sender: Option<ObjectRef>) {
-    let recorder = verbatim_recording::recorder::get();
-    if matches!(recorder, verbatim_recording::recorder::Recorder::Off) {
-        return;
-    }
-    recorder.callback(&format!("uia {}", arrival.event), || {
-        let sender = match sender {
-            Some(ObjectRef::Id(object)) => Raw::Object(object),
-            Some(ObjectRef::Off) | None => Raw::Null,
-        };
-        let mut args = vec![
-            Raw::Uint(arrival.registration),
-            Raw::Int(i64::from(arrival.id)),
-            sender,
-        ];
-        args.extend(arrival.value.map(raw_variant));
-        args
-    });
-}
-
-thread_local! {
-    /// The recording id of the sender of the event this thread's handler
-    /// is delivering, from its `callback` line to the callback's take of
-    /// it ([`delivered_sender`]).
-    static SENDER: std::cell::Cell<ObjectRef> = const { std::cell::Cell::new(ObjectRef::Off) };
-}
-
-/// The recording id the `callback` line gave the sender of the event this
-/// thread is delivering, taken once by the callback that wraps the sender,
-/// so that the calls on it name the object the line gave; `Off` when the
-/// process does not record, or once taken.
-#[must_use]
-pub fn delivered_sender() -> ObjectRef {
-    SENDER.replace(ObjectRef::Off)
 }
 
 /// The name the threads UI Automation runs Verbatim's event handlers on

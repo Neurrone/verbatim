@@ -1255,6 +1255,22 @@ impl Handler {
     }
 }
 
+/// Adds to `group` a handler of `subscription` for `registration`, over
+/// `tree_scope` with `cache`, for a caller that keeps its groups itself
+/// ([`crate::HandlerGroup`]). Local. The failed cached reads its callbacks
+/// make are counted for no registration of this thread's, so they are
+/// counted nowhere.
+pub(crate) fn add_to_group(
+    group: &IUIAutomationEventHandlerGroup,
+    subscription: Subscription,
+    tree_scope: TreeScope,
+    cache: &IUIAutomationCacheRequest,
+    registration: u64,
+) -> windows::core::Result<()> {
+    let uncounted = Arc::new(AtomicU32::new(0));
+    Handler::of(subscription, registration, &uncounted).add_to(group, tree_scope, cache)
+}
+
 /// A part's handler as the registering thread holds it: with its cache
 /// request, and which groups hold it. Each group is
 /// given handlers of its own, made from `subscription`, never this one:
@@ -1427,9 +1443,7 @@ fn serve(
     }
     // SAFETY: removing the registering client's own registrations, before
     // teardown.
-    let removed = record_registration("uia remove all event handlers", None, None, || unsafe {
-        client.uia.client().RemoveAllEventHandlers()
-    });
+    let removed = unsafe { client.uia.client().RemoveAllEventHandlers() };
     tracing::debug!(
         result = ?removed,
         open = followers.len(),
@@ -1736,12 +1750,7 @@ impl Follower {
             } else {
                 // SAFETY: the cache and handler are live and owned by this
                 // thread's client, which keeps its own references to both.
-                record_registration(
-                    "uia add focus changed event handler",
-                    Some(id),
-                    None,
-                    || unsafe { uia.client().AddFocusChangedEventHandler(&cache, &handler) },
-                )
+                unsafe { uia.client().AddFocusChangedEventHandler(&cache, &handler) }
             };
             let elapsed_ms = started.elapsed().as_millis();
             if timed_out(id, started.elapsed()) {
@@ -1845,12 +1854,7 @@ impl Follower {
             let started = Instant::now();
             // SAFETY: the element and group are live and owned by this
             // thread's client.
-            let added = record_registration(
-                "uia add event handler group",
-                Some(self.id),
-                Some(&element),
-                || unsafe { client.client.AddEventHandlerGroup(&element, &handlers) },
-            );
+            let added = unsafe { client.client.AddEventHandlerGroup(&element, &handlers) };
             log_call(
                 ("AddEventHandlerGroup", false),
                 self.id,
@@ -1901,16 +1905,11 @@ impl Follower {
             } else {
                 // SAFETY: the element and the group added there are live
                 // and owned by this thread's client.
-                record_registration(
-                    "uia remove event handler group",
-                    Some(self.id),
-                    Some(&registered.element),
-                    || unsafe {
-                        client
-                            .client
-                            .RemoveEventHandlerGroup(&registered.element, &registered.handlers)
-                    },
-                )
+                unsafe {
+                    client
+                        .client
+                        .RemoveEventHandlerGroup(&registered.element, &registered.handlers)
+                }
             };
             log_call(
                 ("RemoveEventHandlerGroup", true),
@@ -1956,12 +1955,7 @@ impl Follower {
             } else {
                 // SAFETY: the handler is live and was registered on this
                 // client.
-                record_registration(
-                    "uia remove focus changed event handler",
-                    Some(self.id),
-                    None,
-                    || unsafe { client.uia.client().RemoveFocusChangedEventHandler(&handler) },
-                )
+                unsafe { client.uia.client().RemoveFocusChangedEventHandler(&handler) }
             };
             let elapsed = started.elapsed();
             let elapsed_ms = elapsed.as_millis();
@@ -2177,7 +2171,6 @@ mod handlers {
                         event: "active text position",
                         registration: self.registration,
                         id: 0,
-                        value: None,
                     },
                     element,
                 );
@@ -2189,7 +2182,6 @@ mod handlers {
                     event: "active text position",
                     registration: self.registration,
                     id: 0,
-                    value: None,
                 });
             }
             Ok(())
@@ -2209,7 +2201,7 @@ mod handlers {
             &self,
             sender: windows_core::Ref<IUIAutomationElement>,
             propertyid: UIA_PROPERTY_ID,
-            newvalue: &VARIANT,
+            _newvalue: &VARIANT,
         ) -> windows_core::Result<()> {
             if let Some(element) = sender.as_ref() {
                 crate::com::log_arrival(
@@ -2217,7 +2209,6 @@ mod handlers {
                         event: "property",
                         registration: self.registration,
                         id: propertyid.0,
-                        value: Some(newvalue),
                     },
                     element,
                 );
@@ -2227,7 +2218,6 @@ mod handlers {
                     event: "property",
                     registration: self.registration,
                     id: propertyid.0,
-                    value: Some(newvalue),
                 });
             }
             Ok(())
@@ -2255,7 +2245,6 @@ mod handlers {
                         event: "property",
                         registration: self.registration,
                         id: propertyid.0,
-                        value: Some(newvalue),
                     },
                     element,
                 );
@@ -2267,7 +2256,6 @@ mod handlers {
                     event: "property",
                     registration: self.registration,
                     id: propertyid.0,
-                    value: Some(newvalue),
                 });
             }
             Ok(())
@@ -2295,7 +2283,6 @@ mod handlers {
                         event: "structure",
                         registration: self.registration,
                         id: changetype.0,
-                        value: None,
                     },
                     element,
                 );
@@ -2305,7 +2292,6 @@ mod handlers {
                     event: "structure",
                     registration: self.registration,
                     id: changetype.0,
-                    value: None,
                 });
             }
             Ok(())
@@ -2332,7 +2318,6 @@ mod handlers {
                         event: "event",
                         registration: self.registration,
                         id: eventid.0,
-                        value: None,
                     },
                     element,
                 );
@@ -2342,7 +2327,6 @@ mod handlers {
                     event: "event",
                     registration: self.registration,
                     id: eventid.0,
-                    value: None,
                 });
             }
             Ok(())
@@ -2372,7 +2356,6 @@ mod handlers {
                         event: "notification",
                         registration: self.registration,
                         id: notificationkind.0,
-                        value: None,
                     },
                     element,
                 );
@@ -2392,51 +2375,11 @@ mod handlers {
                     event: "notification",
                     registration: self.registration,
                     id: notificationkind.0,
-                    value: None,
                 });
             }
             Ok(())
         }
     }
-}
-
-/// Makes a registration's call `make` on the registration thread, written
-/// as a `call` line of `kind` with the registration's id and the element's
-/// runtime id, a local read, and an `answer` line with its raw outcome
-/// (`docs/design/recording.md`, section 3.2): the replay delivers a
-/// recorded event only where the code registered for it.
-fn record_registration(
-    kind: &str,
-    registration: Option<u64>,
-    element: Option<&IUIAutomationElement>,
-    make: impl FnOnce() -> windows::core::Result<()>,
-) -> windows::core::Result<()> {
-    use verbatim_recording::raw::Raw;
-    verbatim_recording::recorder::get().call(
-        kind,
-        || {
-            let mut args = Vec::new();
-            if let Some(registration) = registration {
-                args.push(Raw::Uint(registration));
-            }
-            if let Some(element) = element {
-                args.push(match crate::com::runtime_id(element) {
-                    Ok(id) => Raw::List(
-                        id.into_iter()
-                            .map(|part| Raw::Int(i64::from(part)))
-                            .collect(),
-                    ),
-                    Err(error) => Raw::Hresult(error.code().0),
-                });
-            }
-            args
-        },
-        make,
-        |made| match made {
-            Ok(()) => Raw::Null,
-            Err(error) => Raw::Hresult(error.code().0),
-        },
-    )
 }
 
 #[cfg(test)]

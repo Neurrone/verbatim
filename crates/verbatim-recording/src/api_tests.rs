@@ -158,3 +158,83 @@ fn the_loader_takes_a_delivery_only_to_a_registration_made() {
     let error = format!("{:?}", memory.load_text(&unknown).unwrap_err());
     assert!(error.contains("no answer or callback gave"), "{error}");
 }
+
+/// A UI Automation handler's `delivered` line gives its sender, minted for
+/// the invocation, so that a later line on it, such as its release, loads;
+/// one on an object no line gave is refused still.
+#[test]
+fn a_delivered_line_gives_its_callbacks_sender() {
+    let memory = memory();
+    let mut recorded = Recorded::new(Fake, memory.recorder);
+    let hook = recorded
+        .set_win_event_hook(0x8005, 0, WinEventSink::new(|_| {}))
+        .unwrap()
+        .unwrap();
+    let event = MsaaCallback::WinEvent {
+        event: 0x8005,
+        window: 1,
+        object: -4,
+        child: 0,
+        thread: 2,
+        time: 3,
+    };
+    SINK.with(|slot| slot.borrow().as_ref().unwrap().deliver(event));
+    drop(hook);
+    let good = String::from_utf8(memory.bytes()).unwrap();
+    // The delivery made a UI Automation focus with sender `o1.5`, and the
+    // release the sender's.
+    let delivered = good
+        .replace(
+            r#"{"msaa":{"win_event":{"event":32773,"window":1,"object":-4,"child":0,"thread":2,"time":3}}}"#,
+            r#"{"uia":{"focus":{"sender":"o1.5"}}}"#,
+        )
+        .replace(r#""object":"o1.1""#, r#""object":"o1.5""#);
+    assert_eq!(delivered.matches("o1.5").count(), 2, "{delivered}");
+    let loaded = memory.load_text(&delivered);
+    assert!(loaded.is_ok(), "{loaded:?}");
+    let unknown = delivered.replace(r#""object":"o1.5""#, r#""object":"o1.6""#);
+    let error = format!("{:?}", memory.load_text(&unknown).unwrap_err());
+    assert!(error.contains("no answer or callback gave"), "{error}");
+}
+
+/// A handler's id is minted before its call, so Windows may invoke it
+/// before the call returns: the loader takes a delivery written before the
+/// registration's answer, and refuses one whose id no line ever gave.
+#[test]
+fn the_loader_takes_a_delivery_before_its_registrations_answer() {
+    let memory = memory();
+    let mut recorded = Recorded::new(Fake, memory.recorder);
+    let hook = recorded
+        .set_win_event_hook(0x8005, 0, WinEventSink::new(|_| {}))
+        .unwrap()
+        .unwrap();
+    let event = MsaaCallback::WinEvent {
+        event: 0x8005,
+        window: 1,
+        object: -4,
+        child: 0,
+        thread: 2,
+        time: 3,
+    };
+    SINK.with(|slot| slot.borrow().as_ref().unwrap().deliver(event));
+    drop(hook);
+    let good = String::from_utf8(memory.bytes()).unwrap();
+    let mut lines: Vec<&str> = good.lines().collect();
+    let returned = lines
+        .iter()
+        .position(|line| line.contains(r#""returned""#))
+        .unwrap();
+    let delivered = lines
+        .iter()
+        .position(|line| line.contains(r#""delivered""#))
+        .unwrap();
+    assert_eq!(delivered, returned + 1);
+    lines.swap(returned, delivered);
+    let early = lines.join("\n") + "\n";
+    let loaded = memory.load_text(&early);
+    assert!(loaded.is_ok(), "{loaded:?}");
+    let unknown = early.replace(r#"{"to":"o1.1""#, r#"{"to":"o1.9""#);
+    assert_ne!(unknown, early);
+    let error = format!("{:?}", memory.load_text(&unknown).unwrap_err());
+    assert!(error.contains("a delivery to o1.9"), "{error}");
+}

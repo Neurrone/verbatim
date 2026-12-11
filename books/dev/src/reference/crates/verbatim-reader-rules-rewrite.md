@@ -66,9 +66,20 @@ desktop registration, once at its start, or an outpost's follow and its
 elements (`registration::Following`) and, by a follow's number, its end.
 `ReleaseOnRegistration`, shared by both, releases elements no worker keeps.
 Each registration is answered once, with the reader's own kind of answer
-(`Role::Answer`) (`docs/design/protocol.md`, change 10). The bench makes them
-in order, on its own queue beside the jobs (`Bench::register`), and a
-reducer test answers each from the rig's desk (`rig::Desk::asked`).
+(`Role::Answer`) (`docs/design/protocol.md`, change 10). What a registration
+calls, and where each handler's events go, are shared by the shell and the
+replay (`registration`): `Registrar` makes the listener's desktop
+registration (the focus handler on the root, then one group of the global
+events over the desktop's subtree) and each followed element's group
+(`follow_parts`, by `FollowGroup`), each handler with a cache request shared
+by the parts asking the same ids, through `UiaEventApi`; a follow stops at
+its first element that fails, keeping those before until its end, and a
+failed desktop group removes its focus handler. Each handler carries its
+`Route`, the desktop's or a follow's number and window, and
+`registration::heard` routes each invocation to what the root takes
+(`Heard`, or a follow's `FollowHeard`). The bench makes them in order, one
+per turn of the registration thread (`Bench::register`), and a reducer test
+answers each from the rig's desk (`rig::Desk::asked`).
 
 What only one reader does is typed by its role, the message type it writes
 Core (`role::Role`, for `FromListener` and `FromOutpost`): a worker's job of
@@ -283,7 +294,9 @@ none, and
 
 With the feature `replay`, `Bench` runs a reader's workers over a
 recording's answers for scenario replay (`Bench::over`, `Bench::run_on`),
-lists every effect, and takes its registrations in order. Every way it
+lists every effect, and makes its registrations in order with the shell's
+`Registrar` over the recording, whose handlers' sinks keep what they heard
+for the root (`Bench::heard`). Every way it
 takes effects must be used and drops none: `Bench::did` hands all of them;
 `Bench::sent` the messages, failing on any other effect; `Bench::result` a
 batch's answer, failing on any other effect or a second answer; and

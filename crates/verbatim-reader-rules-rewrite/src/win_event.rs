@@ -852,6 +852,10 @@ mod hooks_tests {
         fn hooked(&mut self, hook: ObjectId, _: WinEventSink) {
             self.hooked.push(hook);
         }
+
+        fn handled(&mut self, _: ObjectId, _: verbatim_raw::api::ReplayedSink) {
+            panic!("the hooks add no UI Automation handler");
+        }
     }
 
     fn id(n: u32) -> ObjectId {

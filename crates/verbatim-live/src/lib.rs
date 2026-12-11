@@ -31,9 +31,11 @@ use std::convert::Infallible;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomationCondition, IUIAutomationElement, IUIAutomationElementArray,
-    IUIAutomationTextPattern, IUIAutomationTextRange, IUIAutomationTreeWalker, TextUnit as UiaUnit,
-    TextUnit_Character, TextUnit_Document, TextUnit_Line, TextUnit_Page, TextUnit_Paragraph,
-    TextUnit_Word, UIA_PROPERTY_ID, UIA_TEXTATTRIBUTE_ID,
+    IUIAutomationTextPattern, IUIAutomationTextRange, IUIAutomationTreeWalker, NotificationKind,
+    NotificationProcessing, StructureChangeType, TextUnit as UiaUnit, TextUnit_Character,
+    TextUnit_Document, TextUnit_Line, TextUnit_Page, TextUnit_Paragraph, TextUnit_Word,
+    TreeScope as UiaTreeScope, TreeScope_Element, TreeScope_Subtree, UIA_EVENT_ID, UIA_PROPERTY_ID,
+    UIA_TEXTATTRIBUTE_ID,
 };
 use windows::core::Interface;
 
@@ -45,12 +47,15 @@ use verbatim_recording::api::uia::{
     CachedFailure, ElementsOr, Endpoint, Probe, TextUnit, TreeStep,
 };
 use verbatim_recording::api::{
-    ClockApi, LinkApi, MsaaApi, Objects, ProcessApi, UiaApi, WinEventApi, WinEventSink, WindowsApi,
+    ClockApi, Handled, LinkApi, MsaaApi, Objects, ProcessApi, Route, TreeScope, UiaApi,
+    UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink, WindowsApi,
 };
 use verbatim_recording::raw::{Raw, RawAnswer};
 use verbatim_recording::utf16::Utf16;
 use verbatim_uia::text::{Endpoint as UiaEnd, TextPatternExt, TextRangeExt};
-use verbatim_uia::{ById, ByIdExt, CachedRead, CallFailure, IdRequest, InMta, Step, Uia};
+use verbatim_uia::{
+    ById, ByIdExt, CachedRead, CallFailure, IdRequest, InMta, Step, Subscription, Uia,
+};
 use verbatim_win32::process::QueryHandle;
 use verbatim_win32::threads::{MayBlock, Mta};
 
@@ -100,18 +105,8 @@ impl Live {
 
     /// An element this thread received outside a call, in the apartment: an
     /// event's sender.
-    #[must_use]
-    pub fn element(&self, element: ById) -> Element {
+    fn element(&self, element: ById) -> Element {
         Element(InMta::new(&self.mta, element))
-    }
-
-    /// An element's UI Automation object on the registration thread, which
-    /// `mta` says is in the apartment, for a follow's registration.
-    // Until the registration calls go through `UiaApi` (the amendment's
-    // "The registration plan and its routing").
-    #[must_use]
-    pub fn registered<'a>(mta: &'a Mta, element: &'a Element) -> &'a IUIAutomationElement {
-        element.0.get(mta).element()
     }
 
     fn opened<'a>(&'a self, element: &'a Element) -> &'a ById {
@@ -292,6 +287,18 @@ impl UiaApi for Live {
                 .focused_by(&request.0)
                 .map(|found| self.element(found)),
         )
+    }
+
+    fn root_element(&mut self, request: &Request) -> Result<Result<Element, i32>, Infallible> {
+        code(
+            self.uia
+                .root_element_by(&request.0)
+                .map(|root| self.element(root)),
+        )
+    }
+
+    fn remove_all_event_handlers(&mut self) -> Result<Result<(), i32>, Infallible> {
+        code(self.uia.remove_all_event_handlers())
     }
 
     fn element_from_handle(
@@ -871,6 +878,197 @@ impl ClockApi for Live {
 impl LinkApi for Live {
     fn abandoned(&mut self) -> Result<bool, Infallible> {
         Ok(verbatim_win32::calls::abandoned())
+    }
+}
+
+/// An event handler group.
+#[derive(Debug)]
+pub struct Group(verbatim_uia::HandlerGroup);
+
+/// A focus handler registered on the client.
+#[derive(Debug)]
+pub struct Focus(verbatim_uia::FocusHandle);
+
+/// A handler's invocation made a callback of the API's: its sender, which UI
+/// Automation filled by `ids`, made an element of this callback thread, in
+/// the apartment; none when the thread cannot join it, which is logged.
+fn arrived(
+    raw: &IUIAutomationElement,
+    ids: &[i32],
+    callback: impl FnOnce(Element) -> UiaCallback<Element>,
+) -> Option<UiaCallback<Element>> {
+    match Mta::join() {
+        Ok(mta) => Some(callback(Element(InMta::new(
+            &mta,
+            ById::delivered(raw.clone(), ids),
+        )))),
+        Err(error) => {
+            tracing::error!(target: verbatim_model::DEFECT_TARGET, %error,
+                "a UI Automation callback's thread could not join the apartment; its event is dropped");
+            None
+        }
+    }
+}
+
+/// The library's subscription for what `handled` names, each invocation
+/// made a callback and handed to `sink`.
+fn subscription(handled: &Handled, ids: &[i32], sink: UiaSink<Element>) -> Subscription {
+    let ids: std::sync::Arc<[i32]> = ids.into();
+    match handled {
+        Handled::Event { event, .. } => {
+            let event = *event;
+            Subscription::Event {
+                event: UIA_EVENT_ID(event),
+                callback: std::sync::Arc::new(move |raw: &IUIAutomationElement| {
+                    let made = arrived(raw, &ids, |sender| UiaCallback::Event { sender, event });
+                    if let Some(made) = made {
+                        sink.deliver(made);
+                    }
+                }),
+            }
+        }
+        Handled::Properties { properties, .. } => Subscription::PropertyValues {
+            properties: properties.iter().copied().map(UIA_PROPERTY_ID).collect(),
+            callback: std::sync::Arc::new(
+                move |raw: &IUIAutomationElement, property: i32, value: &VARIANT| {
+                    let value = verbatim_uia::raw_variant(value);
+                    let made = arrived(raw, &ids, |sender| UiaCallback::Property {
+                        sender,
+                        property,
+                        value,
+                    });
+                    if let Some(made) = made {
+                        sink.deliver(made);
+                    }
+                },
+            ),
+        },
+        Handled::Structure { .. } => Subscription::Structure {
+            callback: std::sync::Arc::new(
+                move |raw: &IUIAutomationElement, change: StructureChangeType| {
+                    let made = arrived(raw, &ids, |sender| UiaCallback::Structure {
+                        sender,
+                        change: change.0,
+                    });
+                    if let Some(made) = made {
+                        sink.deliver(made);
+                    }
+                },
+            ),
+        },
+        Handled::Notification { .. } => Subscription::Notifications {
+            callback: std::sync::Arc::new(
+                move |raw: &IUIAutomationElement,
+                      kind: NotificationKind,
+                      processing: NotificationProcessing,
+                      display: Option<String>,
+                      activity: Option<String>| {
+                    let text = |text: Option<String>| {
+                        // The library reads an empty string as none.
+                        Utf16::new(text.map_or_else(Vec::new, |text| text.encode_utf16().collect()))
+                    };
+                    let made = arrived(raw, &ids, |sender| UiaCallback::Notification {
+                        sender,
+                        kind: kind.0,
+                        processing: processing.0,
+                        display: text(display),
+                        activity: text(activity),
+                    });
+                    if let Some(made) = made {
+                        sink.deliver(made);
+                    }
+                },
+            ),
+        },
+    }
+}
+
+/// The library's tree scope of `handled`.
+const fn tree_scope(handled: &Handled) -> UiaTreeScope {
+    let (Handled::Event { scope, .. }
+    | Handled::Properties { scope, .. }
+    | Handled::Structure { scope }
+    | Handled::Notification { scope }) = handled;
+    match scope {
+        TreeScope::Element => TreeScope_Element,
+        TreeScope::Subtree => TreeScope_Subtree,
+    }
+}
+
+/// The registration a route names in the library's log: the follow's
+/// request number, or 0 for the desktop's, which no follow's number is.
+const fn logged(route: Route) -> u64 {
+    match route {
+        Route::Desktop => 0,
+        Route::Follow { number, .. } => number,
+    }
+}
+
+impl UiaEventApi for Live {
+    type Group = Group;
+    type Handler = ();
+    type Focus = Focus;
+    type Sink = UiaSink<Element>;
+
+    fn create_event_handler_group(&mut self) -> Result<Result<Group, i32>, Infallible> {
+        code(self.uia.create_event_handler_group().map(Group))
+    }
+
+    fn add_handler(
+        &mut self,
+        group: &Group,
+        handled: &Handled,
+        request: &Request,
+        route: Route,
+        sink: UiaSink<Element>,
+    ) -> Result<Result<(), i32>, Infallible> {
+        let subscription = subscription(handled, request.0.ids(), sink);
+        code(
+            group
+                .0
+                .add(subscription, tree_scope(handled), &request.0, logged(route)),
+        )
+    }
+
+    fn add_event_handler_group(
+        &mut self,
+        element: &Element,
+        group: &Group,
+    ) -> Result<Result<(), i32>, Infallible> {
+        let element = self.opened(element).element();
+        code(self.uia.add_event_handler_group(element, &group.0))
+    }
+
+    fn remove_event_handler_group(
+        &mut self,
+        element: &Element,
+        group: &Group,
+    ) -> Result<Result<(), i32>, Infallible> {
+        let element = self.opened(element).element();
+        code(self.uia.remove_event_handler_group(element, &group.0))
+    }
+
+    fn add_focus_handler(
+        &mut self,
+        request: &Request,
+        sink: UiaSink<Element>,
+    ) -> Result<Result<Focus, i32>, Infallible> {
+        let ids: std::sync::Arc<[i32]> = request.0.ids().into();
+        let callback = std::sync::Arc::new(move |raw: &IUIAutomationElement| {
+            let made = arrived(raw, &ids, |sender| UiaCallback::Focus { sender });
+            if let Some(made) = made {
+                sink.deliver(made);
+            }
+        });
+        code(
+            self.uia
+                .add_focus_handler(&request.0, callback, logged(Route::Desktop))
+                .map(Focus),
+        )
+    }
+
+    fn remove_focus_handler(&mut self, focus: &Focus) -> Result<Result<(), i32>, Infallible> {
+        code(self.uia.remove_focus_handler(&focus.0))
     }
 }
 

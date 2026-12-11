@@ -388,16 +388,15 @@ round trip.
 The design is [ADR 0001: Focus](../adr/0001-focus.md), "Focus-following
 subscriptions".
 
-Each registration the registering thread makes or removes, and its last
-`RemoveAllEventHandlers`, is written, while the process records, as a
-`call` line with the registration's id and the element's runtime id and an
-`answer` line with its raw outcome (`record_registration`). Each handler
-call writes a `callback` line, `uia <event>` with its registration's id,
-its event or property id, its sender's recording id and, for a property
-change, the new value raw (`Arrival`); the callback that wraps the sender
-takes that id with `delivered_sender`, so the calls on it name the object
-the line gave, and a sender the callback did not take is released as the
-handler ends (`guarded`).
+The registering thread's registrations are not recorded: the rewrite's
+readers register through the recorded `UiaEventApi` of `crates/verbatim-live` instead, whose calls this crate's
+`HandlerGroup` and `FocusHandle` make (`Uia::create_event_handler_group`,
+`HandlerGroup::add`, `Uia::add_event_handler_group`,
+`Uia::remove_event_handler_group`, `Uia::add_focus_handler`,
+`Uia::remove_focus_handler`, `Uia::root_element_by` and
+`Uia::remove_all_event_handlers`), and its wrapped sinks write each
+invocation. A handler logs each call at trace level with its registration's
+id (`Arrival`), and a panic in it is caught and logged (`guarded`).
 
 - `Registration::with_parts(parts, scope)`, `retarget(scope)`,
   `retarget_to(scope, group)`, and `retarget_with(scope, group, also)`:

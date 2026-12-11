@@ -1,45 +1,20 @@
 //! One process's recorded world, as the replay answers its calls from it
 //! (`docs/design/recording.md`, section 5.1): the turn each of its threads
-//! is in, which call and clock lines each turn has used, the runtime ids
-//! its elements were read to have, and the registrations the replay made
-//! with their recorded ids.
+//! is in, which call and clock lines each turn has used, and the sinks of
+//! the hooks and handlers the replay set, by their recorded ids.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
-use verbatim_model::WindowHandle;
-use verbatim_model::peer::{FollowGroup, RequestNumber};
 use verbatim_raw::ObjectId;
 use verbatim_raw::raw::Raw;
-use verbatim_reader_rules_rewrite::answers::{self, Api};
-use verbatim_reader_rules_rewrite::bench::Element;
-use verbatim_reader_rules_rewrite::bench::Registrar;
-use verbatim_reader_rules_rewrite::platform::{Call, CallError};
-use verbatim_recording::api::uia::UiaCall;
-use verbatim_recording::api::{Call as Typed, Copies, Source, WinEventSink};
+use verbatim_recording::api::{Call as Typed, Copies, ReplayedSink, Source, WinEventSink};
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::{Json, Kind};
 
 use crate::judge::Judge;
-use crate::recording::{Process, Role, begins_turn};
-
-/// What a recorded registration was made for, by its recorded id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Route {
-    /// The listener's registration over the desktop.
-    Desktop,
-    /// An outpost's follow under request `number`, of an element whose
-    /// nearest window is `window`, in `group`.
-    Follow {
-        /// The follow's request.
-        number: RequestNumber,
-        /// The element's nearest window.
-        window: WindowHandle,
-        /// Its group.
-        group: FollowGroup,
-    },
-}
+use crate::recording::{Process, begins_turn};
 
 /// Where a thread is in its recorded lines: the turn it is replaying.
 #[derive(Clone, Copy, Debug)]
@@ -70,12 +45,11 @@ pub struct World {
     /// Each typed call, with its objects named by the reference each was
     /// first received as, by place in log order.
     typed: Vec<(usize, Typed)>,
-    /// Each element's runtime id, as a recorded read gave it.
-    runtime_ids: HashMap<ObjectId, Raw>,
-    /// The registrations made, by recorded id.
-    routes: BTreeMap<u64, Route>,
     /// The sinks of the hooks the replay set, by each hook's recorded id.
     hooks: BTreeMap<ObjectId, Rc<WinEventSink>>,
+    /// The sinks of the UI Automation handlers the replay added, by each
+    /// handler's recorded id.
+    handlers: BTreeMap<ObjectId, Rc<ReplayedSink>>,
     judge: Rc<RefCell<Judge>>,
     /// The thread whose turns run on from where its last one stopped: Core's,
     /// which reads its clock for its timer's check before the `take` of a
@@ -89,7 +63,6 @@ impl World {
     #[must_use]
     pub fn new(process: Rc<Process>, judge: Rc<RefCell<Judge>>) -> Self {
         let mut calls: HashMap<(String, String), Vec<usize>> = HashMap::new();
-        let mut runtime_ids = HashMap::new();
         let mut typed = Vec::new();
         let mut copies = Copies::default();
         for (place, line) in process.lines.iter().enumerate() {
@@ -97,22 +70,7 @@ impl World {
                 copies.add(copied.object, copied.of);
             }
             if let Kind::Typed(verbatim_recording::line::Typed(call)) = &line.kind {
-                let call = call.by_origin(&copies);
-                if let Typed::Uia(UiaCall::RuntimeId { element }) = &call
-                    && let Some(answer) = process.answer_of(place)
-                    && let Some(Kind::Returned(returned)) =
-                        process.lines.get(answer).map(|line| &line.kind)
-                    && let Ok(Ok(id)) =
-                        serde_json::from_str::<Result<Vec<i32>, i32>>(returned.answer.text())
-                {
-                    // As the registration's line writes the element's
-                    // runtime id.
-                    let id = id.into_iter().map(|part| Raw::Int(i64::from(part)));
-                    runtime_ids
-                        .entry(*element)
-                        .or_insert_with(|| Raw::List(id.collect()));
-                }
-                typed.push((place, call));
+                typed.push((place, call.by_origin(&copies)));
             }
             let Kind::Call(call) = &line.kind else {
                 continue;
@@ -121,15 +79,6 @@ impl World {
                 .entry((call.kind.clone(), key(&call.args)))
                 .or_default()
                 .push(place);
-            if call.kind == "uia runtime id"
-                && let [Raw::Object(object)] = call.args.as_slice()
-                && let Some(answer) = process.answer_of(place)
-                && let Some(Kind::Answer(answer)) = process.lines.get(answer).map(|line| &line.kind)
-            {
-                runtime_ids
-                    .entry(*object)
-                    .or_insert_with(|| answer.result.clone());
-            }
         }
         Self {
             process,
@@ -137,9 +86,8 @@ impl World {
             used: BTreeSet::new(),
             calls,
             typed,
-            runtime_ids,
-            routes: BTreeMap::new(),
             hooks: BTreeMap::new(),
+            handlers: BTreeMap::new(),
             judge,
             on_from_last: None,
         }
@@ -398,52 +346,12 @@ impl World {
         Some(place)
     }
 
-    /// The recorded id of the first registration call of `kind` on the
-    /// registration thread, not yet used, whose arguments `matches`, with
-    /// its answer: success, a failure, or a miss.
-    fn registration(
-        &mut self,
-        kind: &str,
-        matches: impl Fn(&[Raw]) -> bool,
-    ) -> Option<(u64, Call<()>)> {
-        let thread = self
-            .process
-            .threads
-            .values()
-            .find(|thread| thread.role == Role::Registration)?;
-        let found = thread.lines.iter().copied().find(|place| {
-            !self.used.contains(place)
-                && self.process.lines.get(*place).is_some_and(|line| {
-                    matches!(&line.kind, Kind::Call(call) if call.kind == kind && matches(&call.args))
-                })
-        })?;
-        let Some(Kind::Call(call)) = self.process.lines.get(found).map(|line| &line.kind) else {
-            return None;
-        };
-        let Some(Raw::Uint(id)) = call.args.first().cloned() else {
-            return None;
-        };
-        let answer = self.answered(found, kind)?;
-        let made = if let Raw::Hresult(code) = answer {
-            Err(answers::failure(Api::Uia, code, || false))
-        } else if answer == Raw::Null {
-            Ok(())
-        } else {
-            self.judge.borrow_mut().miss(
-                &self.process.id,
-                format_args!("{kind}: answered {answer:?}"),
-            );
-            Err(CallError::Gone)
-        };
-        Some((id, made))
-    }
-
-    /// Where a callback of registration `id` goes.
+    /// The sink of the handler the replay added under recorded id
+    /// `handler`.
     #[must_use]
-    pub fn route(&self, id: u64) -> Option<Route> {
-        self.routes.get(&id).copied()
+    pub fn handler_sink(&self, handler: ObjectId) -> Option<Rc<ReplayedSink>> {
+        self.handlers.get(&handler).cloned()
     }
-
     /// Lists a miss of this process.
     pub fn miss(&self, what: impl std::fmt::Display) {
         self.judge.borrow_mut().miss(&self.process.id, what);
@@ -603,74 +511,9 @@ impl Source for Turns {
     fn hooked(&mut self, hook: ObjectId, sink: WinEventSink) {
         self.0.borrow_mut().hooks.insert(hook, Rc::new(sink));
     }
-}
 
-impl Registrar for World {
-    fn desktop(&mut self) -> Call<()> {
-        let Some((id, focus)) = self.registration("uia add focus changed event handler", |_| true)
-        else {
-            self.judge.borrow_mut().miss(
-                &self.process.id,
-                "the desktop's registration, which the recording lacks",
-            );
-            return Err(CallError::Gone);
-        };
-        self.routes.insert(id, Route::Desktop);
-        focus?;
-        // The desktop's global events are its one group, under the same id.
-        let group = self.registration("uia add event handler group", |args| {
-            args.first() == Some(&Raw::Uint(id))
-        });
-        if let Some((_, made)) = group {
-            made
-        } else {
-            self.judge.borrow_mut().miss(
-                &self.process.id,
-                "the desktop's event group, which the recording lacks",
-            );
-            Err(CallError::Gone)
-        }
-    }
-
-    fn follow(
-        &mut self,
-        number: RequestNumber,
-        element: &Element,
-        window: WindowHandle,
-        group: FollowGroup,
-    ) -> Call<()> {
-        let Some(runtime_id) = self.runtime_ids.get(element).cloned() else {
-            self.judge.borrow_mut().miss(
-                &self.process.id,
-                format_args!("a follow of {element}, whose runtime id the recording never read"),
-            );
-            return Err(CallError::Gone);
-        };
-        let made = self.registration("uia add event handler group", |args| {
-            args.get(1) == Some(&runtime_id)
-        });
-        let Some((id, made)) = made else {
-            self.judge.borrow_mut().miss(
-                &self.process.id,
-                format_args!("a follow of {element}, which the recording never registered"),
-            );
-            return Err(CallError::Gone);
-        };
-        self.routes.insert(
-            id,
-            Route::Follow {
-                number,
-                window,
-                group,
-            },
-        );
-        made
-    }
-
-    fn unfollow(&mut self, number: RequestNumber) {
-        self.routes.retain(
-            |_, route| !matches!(route, Route::Follow { number: each, .. } if *each == number),
-        );
+    fn handled(&mut self, handler: ObjectId, sink: ReplayedSink) {
+        self.0.borrow_mut().handlers.insert(handler, Rc::new(sink));
     }
 }
 

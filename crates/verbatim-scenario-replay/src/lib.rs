@@ -213,9 +213,8 @@ impl Replay {
                         self.written(turn.process, written);
                     }
                     Role::Worker(worker) => reader.work((turn.thread, turn.place), worker),
-                    Role::Registration | Role::Callbacks => {
-                        reader.callback((turn.thread, turn.place));
-                    }
+                    Role::Registration => reader.register((turn.thread, turn.place)),
+                    Role::Callbacks => reader.callback((turn.thread, turn.place)),
                     Role::Core | Role::World => {}
                 }
             }

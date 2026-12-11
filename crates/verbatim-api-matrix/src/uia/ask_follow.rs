@@ -9,8 +9,8 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::Payload;
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::property::PropertyId;
+use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
-use verbatim_reader_windows::events::{self, FollowHeard};
 
 use crate::common::{Api, Child, FOLLOW, MockApp, Reader, WAIT, follow, node_of, reached};
 
@@ -61,7 +61,7 @@ fn value() {
             value: Ok(None),
         }
     );
-    verbatim_uia::Registration::close_key(request(FOLLOW).0.get());
+    reader.unregister(request(FOLLOW));
     reader.release_all(&mut [&mut kept]);
 }
 
@@ -77,7 +77,7 @@ fn gone() {
     app.apply("disconnect notes");
     let opened = reader.run(follow(&node));
     let registered = reader.register(opened);
-    events::unregister(request(FOLLOW));
+    reader.unregister(request(FOLLOW));
     reader.release_all(&mut [&mut kept]);
     assert_eq!(
         registered,
@@ -101,12 +101,15 @@ fn hang() {
     let (node, _) = node_of(&mut |steps| reader.keep(steps), &subject);
     let opened = reader.run(follow(&node));
     app.hold();
-    let answer = reader.registers(opened);
+    reader.registers(opened);
     let held = app.held();
-    let unanswered = answer.try_recv();
+    let unanswered = reader.answers().try_recv();
     app.release();
-    let registered = answer.recv_timeout(WAIT).expect("the registration answers");
-    verbatim_uia::Registration::close_key(request(FOLLOW).0.get());
+    let registered = reader
+        .answers()
+        .recv_timeout(WAIT)
+        .expect("the registration answers");
+    reader.unregister(request(FOLLOW));
     reader.release_all(&mut [&mut kept]);
     assert_eq!(held, "FragmentRoot");
     assert_eq!(unanswered, Err(mpsc::TryRecvError::Empty));

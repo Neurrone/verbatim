@@ -580,6 +580,11 @@ pub trait Source {
     /// Keeps `sink`, the sink of the hook the recording names `hook`, so
     /// that the replay delivers the hook's recorded callbacks into it.
     fn hooked(&mut self, hook: ObjectId, sink: callback::WinEventSink);
+
+    /// Keeps `sink`, the sink of the UI Automation handler the recording
+    /// names `handler`, so that the replay delivers the handler's recorded
+    /// invocations into it.
+    fn handled(&mut self, handler: ObjectId, sink: callback::ReplayedSink);
 }
 
 /// An API answered from a recording.
@@ -826,35 +831,6 @@ impl<A> Recorded<A> {
     fn parts(&mut self) -> (&mut A, &'static dyn Writes) {
         (&mut self.api, self.recorder)
     }
-
-    /// `inner`, an object a callback delivered, under `id`, the id its
-    /// `callback` line gave it.
-    // TODO(replay): UI Automation's callbacks through typed sinks, with its
-    // registrations behind `UiaApi` (the amendment's "Callbacks" and "The
-    // registration plan and its routing"); this goes with them.
-    pub const fn delivered<T>(&self, inner: T, id: ObjectRef) -> Held<T> {
-        Held {
-            inner,
-            id,
-            recorder: self.recorder,
-        }
-    }
-
-    /// The API it wraps, for a callback's sender made the API's element.
-    // TODO(replay): goes with `delivered`.
-    pub const fn live(&mut self) -> &mut A {
-        &mut self.api
-    }
-}
-
-impl<T> Held<T> {
-    /// The live object inside it, for a follow's registration on an
-    /// element.
-    // TODO(replay): the registration calls through `UiaApi` take the
-    // element as the API's object; this door goes with them.
-    pub const fn inner(&self) -> &T {
-        &self.inner
-    }
 }
 
 api! {
@@ -907,7 +883,10 @@ pub mod others;
 pub mod program;
 pub mod uia;
 
-pub use callback::{Callback, MsaaCallback, Registration, WinEventApi, WinEventSink};
+pub use callback::{
+    Callback, Handled, MsaaCallback, Registration, ReplayedSink, Route, TreeScope, UiaCallback,
+    UiaEventApi, UiaSink, WinEventApi, WinEventSink,
+};
 pub use msaa::{MsaaApi, MsaaCall};
 pub use others::{ClockApi, LinkApi, LinkCall, ProcessApi, ProcessCall};
 pub use uia::{UiaApi, UiaCall};
@@ -943,7 +922,7 @@ impl Call {
             Self::Msaa(call) => call.objects(),
             Self::Process(call) => call.objects(),
             Self::Link(call) => call.objects(),
-            Self::Registration(_) => Vec::new(),
+            Self::Registration(registration) => registration.objects(),
             #[cfg(test)]
             Self::Test(call) => call.objects(),
         }
@@ -967,7 +946,7 @@ impl Call {
             Self::Msaa(call) => call.objects_mut(change),
             Self::Process(call) => call.objects_mut(change),
             Self::Link(call) => call.objects_mut(change),
-            Self::Registration(_) => {}
+            Self::Registration(registration) => registration.objects_mut(change),
             #[cfg(test)]
             Self::Test(call) => call.objects_mut(change),
         }

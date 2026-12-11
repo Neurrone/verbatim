@@ -664,6 +664,11 @@ impl Source for Script {
     fn hooked(&mut self, _: ObjectId, _: verbatim_raw::api::WinEventSink) {
         panic!("the test scripted no hook");
     }
+
+    /// A script registers no UI Automation handler, as it sets no hook.
+    fn handled(&mut self, _: ObjectId, _: verbatim_raw::api::ReplayedSink) {
+        panic!("the test scripted no handler");
+    }
 }
 
 /// The facts a test scripts, each at the level of a reader's call, and

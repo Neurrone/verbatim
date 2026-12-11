@@ -11,19 +11,18 @@ use std::rc::Rc;
 use verbatim_core_rewrite::{Input as CoreInput, ToChild};
 use verbatim_listener_logic_rewrite::{self as listener, Listener};
 use verbatim_model::Pid;
-use verbatim_model::event_kind::{EVENT_KINDS, EventKind, Source};
-use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
-    FromListener, FromOutpost, Id, PeerGeneration, ProcessRun, RequestNumber, Time, Worked,
+    FromListener, FromOutpost, Id, PeerGeneration, ProcessRun, Time, Worked,
 };
 use verbatim_outpost_logic_rewrite::{self as outpost, Outpost};
 use verbatim_raw::raw::Raw;
-use verbatim_reader_rules_rewrite::answers::{self, RunHold};
-use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair, Registrar};
+use verbatim_reader_rules_rewrite::answers::RunHold;
+use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::event::{FOLLOWED, Heard, acceptance, hooked_heard, uia_heard};
-use verbatim_reader_rules_rewrite::platform::{Platform, Runs, Value};
+use verbatim_reader_rules_rewrite::event::{Heard, hooked_heard};
+use verbatim_reader_rules_rewrite::platform::{Platform, Runs};
 use verbatim_reader_rules_rewrite::reader::Effect;
+use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_rules_rewrite::rig::stepping;
 use verbatim_reader_rules_rewrite::role::{ListenerAnswer, Role};
 use verbatim_reader_rules_rewrite::win_event::{Hooked, LISTENER_KINDS, set_hooks};
@@ -33,7 +32,7 @@ use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::{Delivered, Kind};
 
 use crate::core::without_trace_ids;
-use crate::world::{Route, Turns, World};
+use crate::world::{Turns, World};
 
 /// What a reader's own threads hand its root, made by the replay.
 #[derive(Debug)]
@@ -56,21 +55,21 @@ pub enum Reader {
 /// What a reader's root was given by its own threads, by the place of the
 /// recorded `send` it was matched to.
 #[derive(Debug)]
-enum Given<M: Pair, H> {
+enum Given<M: Pair> {
     Back(Back<M>),
-    Heard(H),
+    Heard(M::Delivered),
 }
 
 /// The parts every reader has.
 #[derive(Debug)]
-struct Parts<M: Pair, H> {
+struct Parts<M: Pair> {
     generation: PeerGeneration,
     world: Rc<RefCell<World>>,
     bench: Bench<M, Turns>,
     /// The next place on the pipe to Core.
     sent: u32,
     /// What its threads handed its root, until the root takes it.
-    given: BTreeMap<usize, Given<M, H>>,
+    given: BTreeMap<usize, Given<M>>,
     /// Whether its root ended it.
     ended: bool,
 }
@@ -79,16 +78,15 @@ struct Parts<M: Pair, H> {
 /// Core's input of it.
 pub type Written = Vec<(u32, serde_json::Value, CoreInput)>;
 
-impl<M: Pair + serde::Serialize, H> Parts<M, H>
+impl<M: Pair + serde::Serialize> Parts<M>
 where
     <M as Role<Element>>::Job: serde::Serialize,
 {
     fn new(generation: PeerGeneration, world: &Rc<RefCell<World>>) -> Self {
-        let registrar: Rc<RefCell<dyn Registrar>> = world.clone();
         Self {
             generation,
             world: Rc::clone(world),
-            bench: Bench::over(Turns(Rc::clone(world)), registrar),
+            bench: Bench::over(Turns(Rc::clone(world))),
             sent: 0,
             given: BTreeMap::new(),
             ended: false,
@@ -101,17 +99,12 @@ where
     }
 
     /// Takes the effects of a root's step: its messages to Core, each at
-    /// its place, and what its registration thread then makes, each
-    /// matched to the registration thread's recorded `send`.
+    /// its place.
     fn took(
         &mut self,
         effects: Vec<Effect<Element, M>>,
         input: impl Fn(M) -> CoreInput,
-        answered: impl Fn(<M as Role<Element>>::Answer) -> Given<M, H>,
-    ) -> Written
-    where
-        <M as Role<Element>>::Answer: serde::Serialize,
-    {
+    ) -> Written {
         self.bench.take(effects);
         let mut written = Vec::new();
         for did in self.bench.did() {
@@ -121,34 +114,67 @@ where
                 written.push((self.sent, content, input(message)));
             }
         }
-        let registration = {
-            let world = self.world.borrow();
-            let threads = &world.process().threads;
-            threads
-                .iter()
-                .find(|(_, thread)| thread.role == crate::recording::Role::Registration)
-                .map(|(number, _)| *number)
-        };
-        while let Some(answer) = self.bench.register() {
-            let content = serde_json::json!({ "Answered": &answer });
-            let matched = registration.and_then(|thread| {
-                self.world
-                    .borrow_mut()
-                    .match_send(thread, &without_trace_ids(content))
-            });
-            match matched {
-                Some(place) => {
-                    self.given.insert(place, answered(answer));
-                }
-                None => self
-                    .world
-                    .borrow()
-                    .departure("a registration's answer with no recorded send"),
-            }
-        }
         written
     }
 
+    /// The registration thread takes what the `take` at `place` on
+    /// `thread` names: the first thing its root asked and it has not taken,
+    /// which it makes through its API, handing a registration's answer to
+    /// the root, matched to its recorded `send`.
+    fn register(&mut self, thread: ThreadNo, place: usize)
+    where
+        <M as Role<Element>>::Answer: serde::Serialize,
+    {
+        let Some(recorded) = self.recorded_send(place) else {
+            return;
+        };
+        self.world.borrow_mut().enter(thread, place);
+        let Some((asked, answer)) = self.bench.register() else {
+            self.world.borrow().miss(format_args!(
+                "the registration thread took {recorded}, which its root never asked"
+            ));
+            return;
+        };
+        if without_trace_ids(asked.clone()) != without_trace_ids(recorded.clone()) {
+            self.world.borrow().departure(format_args!(
+                "the registration thread was asked otherwise: replayed {asked}, recorded {recorded}"
+            ));
+        }
+        if let Some(answer) = answer {
+            let content = serde_json::json!({ "Answered": &answer });
+            self.hand(thread, &content, Given::Back(Back::Answered(answer)));
+        }
+    }
+
+    /// A handler's invocation, its thread's line `delivered` at `place`,
+    /// delivered into the sink the registration thread added it with,
+    /// whose platform answers from the line's turn; what it heard is handed
+    /// to the root, each matched to the thread's recorded `send`.
+    fn handled(&mut self, (thread, place): (ThreadNo, usize), delivered: &Delivered)
+    where
+        M::Delivered: serde::Serialize,
+    {
+        let Callback::Uia(callback) = delivered.callback.clone() else {
+            self.world
+                .borrow()
+                .miss("a WinEvent delivered to a UI Automation handler");
+            return;
+        };
+        self.world.borrow_mut().enter(thread, place);
+        let sink = self.world.borrow().handler_sink(delivered.to);
+        let Some(sink) = sink else {
+            self.world.borrow().miss(format_args!(
+                "a callback of handler {}, which the reader never added",
+                delivered.to
+            ));
+            return;
+        };
+        sink.deliver(callback);
+        for heard in self.bench.heard() {
+            let content = serde_json::json!({ "Delivered": &heard });
+            self.hand(thread, &content, Given::Heard(heard));
+        }
+    }
     /// Runs the job a worker took at its line at `place`, the take of its
     /// root's `send` of it.
     fn work(
@@ -221,7 +247,7 @@ where
 
     /// Hands what a thread made to the root, matched to `thread`'s
     /// recorded `send` of the same content.
-    fn hand(&mut self, thread: ThreadNo, content: &serde_json::Value, given: Given<M, H>) {
+    fn hand(&mut self, thread: ThreadNo, content: &serde_json::Value, given: Given<M>) {
         let matched = self
             .world
             .borrow_mut()
@@ -242,7 +268,7 @@ where
 #[derive(Debug)]
 pub struct Listening {
     root: Listener<Element>,
-    parts: Parts<FromListener, Heard<Element>>,
+    parts: Parts<FromListener>,
     /// The hooks the replay set over the recording, as the hook thread
     /// sets them at its start, once its first delivery comes.
     hooks: Hooks,
@@ -266,7 +292,7 @@ enum Hooks {
 #[derive(Debug)]
 pub struct Outposting {
     root: Outpost<Element>,
-    parts: Parts<FromOutpost, (RequestNumber, TellWindow, Heard<Element>)>,
+    parts: Parts<FromOutpost>,
 }
 
 impl Reader {
@@ -374,6 +400,15 @@ impl Reader {
         }
     }
 
+    /// The registration thread takes what its line at `place` on `thread`
+    /// names.
+    pub fn register(&mut self, (thread, place): (ThreadNo, usize)) {
+        match self {
+            Self::Listener(reader) => reader.parts.register(thread, place),
+            Self::Outpost(reader) => reader.parts.register(thread, place),
+        }
+    }
+
     /// A callback runs: its line at `place` on `thread`.
     pub fn callback(&mut self, (thread, place): (ThreadNo, usize)) {
         let world = match self {
@@ -386,28 +421,27 @@ impl Reader {
             .lines
             .get(place)
             .map(|line| line.kind.clone());
-        match (self, line) {
-            (Self::Listener(reader), Some(Kind::Delivered(delivered))) => {
+        let Some(Kind::Delivered(delivered)) = line else {
+            return;
+        };
+        match (self, &delivered.callback) {
+            (Self::Listener(reader), Callback::Msaa(_)) => {
                 reader.delivered((thread, place), &delivered);
             }
-            (Self::Outpost(_), Some(Kind::Delivered(_))) => {
+            (Self::Outpost(_), Callback::Msaa(_)) => {
                 world
                     .borrow()
                     .miss("a WinEvent delivered to an outpost, which sets no hook");
             }
-            (Self::Listener(reader), Some(Kind::Callback(callback))) => {
-                world.borrow_mut().enter(thread, place);
-                reader.callback(thread, &callback.kind, &callback.args);
+            (Self::Listener(reader), Callback::Uia(_)) => {
+                reader.parts.handled((thread, place), &delivered);
             }
-            (Self::Outpost(reader), Some(Kind::Callback(callback))) => {
-                world.borrow_mut().enter(thread, place);
-                reader.callback(thread, &callback.kind, &callback.args);
+            (Self::Outpost(reader), Callback::Uia(_)) => {
+                reader.parts.handled((thread, place), &delivered);
             }
-            (Self::Listener(_) | Self::Outpost(_), _) => {}
         }
     }
 }
-
 impl Listening {
     /// Delivers the recorded callback `delivered`, the hook thread's line at
     /// `place`, into the sink of the hook it names, setting the hooks over
@@ -430,7 +464,9 @@ impl Listening {
             ));
             return;
         };
-        let Callback::Msaa(callback) = delivered.callback;
+        let Callback::Msaa(callback) = delivered.callback else {
+            return;
+        };
         sink.deliver(callback);
         let made: Vec<_> = heard.borrow_mut().drain(..).collect();
         for heard in made {
@@ -473,11 +509,8 @@ impl Listening {
 
     fn took(&mut self, effects: Vec<Effect<Element, FromListener>>) -> Written {
         let generation = self.parts.generation;
-        self.parts.took(
-            effects,
-            |message| CoreInput::Listener(generation, message),
-            |answer| Given::Back(Back::Answered(answer)),
-        )
+        self.parts
+            .took(effects, |message| CoreInput::Listener(generation, message))
     }
 
     fn message(&mut self, thread: ThreadNo, place: usize, message: ToChild) -> Written {
@@ -543,29 +576,6 @@ impl Listening {
         let now = self.parts.now();
         self.step(input, now)
     }
-
-    fn callback(&mut self, thread: ThreadNo, kind: &str, args: &[Raw]) {
-        let heard = match uia_of(kind, args) {
-            Some((registration, kind, sender, change)) => {
-                match self.parts.world.borrow().route(registration) {
-                    Some(Route::Desktop) => {}
-                    Some(Route::Follow { .. }) | None => {
-                        self.parts.world.borrow().miss(format_args!(
-                            "a callback of registration {registration}, which the listener never made"
-                        ));
-                        return;
-                    }
-                }
-                let mut platform = self.parts.bench.platform();
-                uia_heard(&mut platform, kind, (sender, None), change).ok()
-            }
-            None => None,
-        };
-        if let Some(heard) = heard {
-            let content = serde_json::json!({ "Delivered": &heard });
-            self.parts.hand(thread, &content, Given::Heard(heard));
-        }
-    }
 }
 
 /// A listener's input from a thread the replay does not run: an exit wait.
@@ -582,54 +592,11 @@ fn world_answer(content: &serde_json::Value) -> Option<listener::Input<Element>>
         .map(listener::Input::Unopenable)
 }
 
-/// A property's change as a callback gives it: the property and its new
-/// value.
-type Change = (
-    verbatim_model::property::PropertyId,
-    Result<Value, verbatim_model::peer::AppFailure>,
-);
-
-/// A recorded UI Automation callback: its registration, what it is, its
-/// sender, and a changed property's new value; `None` for one with no
-/// sender, which the handler drops, or of an event no kind stands for.
-fn uia_of(kind: &str, args: &[Raw]) -> Option<(u64, EventKind, Element, Option<Change>)> {
-    let (Some(Raw::Uint(registration)), Some(Raw::Int(id))) = (args.first(), args.get(1)) else {
-        return None;
-    };
-    let Some(Raw::Object(sender)) = args.get(2) else {
-        return None;
-    };
-    let id = i32::try_from(*id).ok()?;
-    let sender = *sender;
-    match kind {
-        "uia focus" => Some((*registration, EventKind::UiaFocus, sender, None)),
-        "uia property" => {
-            let (_, property) = FOLLOWED.iter().find(|(each, _)| *each == id)?;
-            let value = answers::new_value(args.get(3)?);
-            Some((
-                *registration,
-                EventKind::UiaPropertyChanged,
-                sender,
-                Some((*property, value)),
-            ))
-        }
-        _ => {
-            let entry = EVENT_KINDS
-                .iter()
-                .find(|entry| matches!(entry.source, Source::Uia(event) if event == id))?;
-            Some((*registration, entry.kind, sender, None))
-        }
-    }
-}
-
 impl Outposting {
     fn took(&mut self, effects: Vec<Effect<Element, FromOutpost>>) -> Written {
         let generation = self.parts.generation;
-        self.parts.took(
-            effects,
-            |message| CoreInput::Outpost(generation, message),
-            |answer| Given::Back(Back::Answered(answer)),
-        )
+        self.parts
+            .took(effects, |message| CoreInput::Outpost(generation, message))
     }
 
     fn message(&mut self, thread: ThreadNo, place: usize, message: ToChild) -> Written {
@@ -697,9 +664,11 @@ impl Outposting {
                 outpost::Input::Completed(id, outcome, worked)
             }
             Some(Given::Back(Back::Answered(registered))) => outpost::Input::Registered(registered),
-            Some(Given::Heard((number, window, heard))) => {
-                outpost::Input::Heard(number, window, heard)
-            }
+            Some(Given::Heard(FollowHeard {
+                number,
+                window,
+                heard,
+            })) => outpost::Input::Heard(number, window, heard),
             None => {
                 self.parts.world.borrow().departure(format_args!(
                     "an outpost took line {sent:?}, which no replayed thread made"
@@ -710,28 +679,5 @@ impl Outposting {
         let _ = self.parts.now();
         let effects = stepping(|| self.root.step(input));
         self.took(effects)
-    }
-
-    fn callback(&mut self, thread: ThreadNo, kind: &str, args: &[Raw]) {
-        let Some((registration, kind, sender, change)) = uia_of(kind, args) else {
-            return;
-        };
-        let route = self.parts.world.borrow().route(registration);
-        let Some(Route::Follow { number, window, .. }) = route else {
-            self.parts.world.borrow().miss(format_args!(
-                "a callback of registration {registration}, which the outpost never made"
-            ));
-            return;
-        };
-        let mut platform = self.parts.bench.platform();
-        let facts = Ok(acceptance(&mut platform, window));
-        let Ok(heard) = uia_heard(&mut platform, kind, (sender, Some(window)), change) else {
-            return;
-        };
-        let content = serde_json::json!({
-            "Delivered": { "number": number, "window": &facts, "heard": &heard }
-        });
-        self.parts
-            .hand(thread, &content, Given::Heard((number, facts, heard)));
     }
 }

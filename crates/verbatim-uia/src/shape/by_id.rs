@@ -111,6 +111,17 @@ impl Uia {
 }
 
 impl IdRequest {
+    /// The ids it asks.
+    #[must_use]
+    pub fn ids(&self) -> &[i32] {
+        &self.ids
+    }
+
+    /// The cache request, for a registration's call.
+    pub(crate) const fn cache_request(&self) -> &IUIAutomationCacheRequest {
+        &self.request
+    }
+
     fn filled(&self, element: IUIAutomationElement) -> ById {
         ById {
             element,

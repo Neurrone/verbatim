@@ -15,8 +15,6 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
-use verbatim_model::WindowHandle;
-use verbatim_model::peer::FollowGroup;
 use verbatim_model::peer::batch::Results;
 use verbatim_model::peer::batch::{Batch, Done, ListenerBatch, Op, StepOutcome};
 use verbatim_model::peer::fixtures::request;
@@ -28,12 +26,15 @@ use verbatim_model::peer::{
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
+use crate::event::Heard;
 use crate::outbox::Outgoing;
 use crate::platform::UnopenedElement;
 use crate::platform::{Platform, ReadsBy, ReplayMayBlock, Runs};
 use crate::reader::Effect;
-use crate::registration::Following;
+use crate::registration::{self, Desktop, FollowHeard, Following, Of, Registrar};
 use crate::rig::Shown;
+use verbatim_model::event_kind::EventKind;
+use verbatim_raw::api::ReplayedSink;
 use verbatim_raw::api::{Replayed, Source};
 use verbatim_raw::ids::ObjectId;
 
@@ -52,16 +53,19 @@ pub trait Pair: Shown<Element> {
 
     /// A registration its root asks for, which the registration thread
     /// makes.
-    type Registration: std::fmt::Debug;
+    type Registration: std::fmt::Debug + serde::Serialize;
+
+    /// What its handlers hand the root.
+    type Delivered: std::fmt::Debug + 'static;
 
     /// Does what its root asks of its process alone, and says what it did.
-    fn ask(bench: &mut Bench<Self, impl Source + Clone>, asks: Self::Asks) -> Did<Self>;
+    fn ask<S: Source + Clone + 'static>(bench: &mut Bench<Self, S>, asks: Self::Asks) -> Did<Self>;
 
-    /// Makes a registration at `now`, and gives its answer.
-    fn make(
-        bench: &mut Bench<Self, impl Source + Clone>,
+    /// Makes a registration through the registration thread's API, as the
+    /// shell's registration thread does, and gives its answer.
+    fn make<S: Source + Clone + 'static>(
+        bench: &mut Bench<Self, S>,
         registration: Self::Registration,
-        now: u64,
     ) -> Self::Answer;
 
     /// How its workers' platforms run their steps.
@@ -89,64 +93,41 @@ pub trait Pair: Shown<Element> {
 impl Pair for FromOutpost {
     type To = ToAssignedOutpost;
     type Registration = Following<Element>;
+    type Delivered = FollowHeard<Element>;
     // TODO(replay): the outpost's typed `Start` (the amendment's "The shells'
     // neutral halves") gives how it read; the recordings are made with the
     // settings' default, remote programs.
     const RUNS: Runs = Runs::Outpost(ReadsBy::Programs);
 
-    fn ask(bench: &mut Bench<Self, impl Source + Clone>, asks: OutpostAsks<Element>) -> Did<Self> {
+    fn ask<S: Source + Clone + 'static>(
+        bench: &mut Bench<Self, S>,
+        asks: OutpostAsks<Element>,
+    ) -> Did<Self> {
         match asks {
             OutpostAsks::Register(following) => {
                 let did = Did::Registers(following.number.0.get());
-                bench.registry.push_back(Registry::Register(following));
+                bench.registry.push_back(Asked::Register(following));
                 did
             }
             OutpostAsks::Unregister(number) => {
-                bench.registry.push_back(Registry::Unregister(number));
+                bench.registry.push_back(Asked::Unregister(number));
                 Did::Unregisters(number.0.get())
             }
         }
     }
 
-    /// Registers on each element, as the registration thread does, by the
-    /// registration stand-in: a registration on an element is a call to
-    /// it, and one that fails stops the registration there.
-    fn make(
-        bench: &mut Bench<Self, impl Source + Clone>,
+    fn make<S: Source + Clone + 'static>(
+        bench: &mut Bench<Self, S>,
         following: Following<Element>,
-        _: u64,
     ) -> FollowRegistered {
-        let Following {
-            number,
-            elements,
-            group,
-        } = following;
-        // Each is opened here, the registration thread, before any call.
-        let elements: Vec<_> = elements
-            .into_iter()
-            .map(|followed| (followed.element.open(&ReplayMayBlock), followed.window))
-            .collect();
-        let mut made = Ok(());
-        for (element, window) in elements {
-            let registered = bench
-                .registrar
-                .borrow_mut()
-                .follow(number, &element, window, group);
-            match registered {
-                Ok(()) => bench
-                    .registered
-                    .entry(number)
-                    .or_default()
-                    .push((window, group)),
-                Err(error) => {
-                    made = Err(error);
-                    break;
-                }
-            }
-        }
-        FollowRegistered { number, made }
+        let (answers, heard) = (bench.answers.clone(), Rc::clone(&bench.heard));
+        bench.registrar.follow(
+            &mut bench.registering,
+            &ReplayMayBlock,
+            following,
+            |of, kind| sink(answers.clone(), of, kind, Rc::clone(&heard)),
+        )
     }
-
     fn ask_steps(ask: Ask<Batch>) -> Self::To {
         ToAssignedOutpost::Ask(Ask {
             number: ask.number,
@@ -198,22 +179,27 @@ impl Pair for FromListener {
     type To = ToListener;
     /// The desktop's.
     type Registration = ();
+    type Delivered = Heard<Element>;
     const RUNS: Runs = Runs::Listener;
 
-    fn ask(bench: &mut Bench<Self, impl Source + Clone>, asks: ListenerAsks) -> Did<Self> {
+    fn ask<S: Source + Clone + 'static>(
+        bench: &mut Bench<Self, S>,
+        asks: ListenerAsks,
+    ) -> Did<Self> {
         match asks {
             ListenerAsks::RegisterDesktop => {
-                bench.registry.push_back(Registry::Register(()));
+                bench.registry.push_back(Asked::Register(()));
                 Did::RegistersDesktop
             }
             ListenerAsks::Await(process) => Did::Awaits(process),
         }
     }
 
-    fn make(bench: &mut Bench<Self, impl Source + Clone>, (): (), _: u64) -> ListenerAnswer {
-        let made = bench.registrar.borrow_mut().desktop();
-        bench.desktop = made.is_ok();
-        ListenerAnswer::Registered(made)
+    fn make<S: Source + Clone + 'static>(bench: &mut Bench<Self, S>, (): ()) -> ListenerAnswer {
+        let (answers, heard) = (bench.answers.clone(), Rc::clone(&bench.heard));
+        ListenerAnswer::Registered(bench.registrar.desktop(&mut bench.registering, |kind| {
+            sink(answers.clone(), Desktop, kind, Rc::clone(&heard))
+        }))
     }
 
     fn ask_steps(ask: Ask<Batch>) -> Self::To {
@@ -265,76 +251,62 @@ impl Pair for FromListener {
 }
 
 /// What the registration thread is asked, in order, of a reader whose
-/// registrations are `R`.
-#[derive(Debug)]
-enum Registry<R> {
+/// registrations are `R`, written as the shell's root sends it.
+#[derive(Debug, serde::Serialize)]
+pub enum Asked<R> {
+    /// A registration.
     Register(R),
+    /// The removal of a follow's registrations.
     Unregister(RequestNumber),
+    /// Elements no worker keeps, released there.
     Release(Vec<UnopenedElement<Element>>),
 }
 
-/// An element's registration: its nearest window and its group.
-pub type RegisteredOn = (WindowHandle, FollowGroup);
-
-/// The registration thread's stand-in: what a registration takes from the
-/// recording (`docs/design/recording.md`, section 4).
-pub trait Registrar: std::fmt::Debug {
-    /// The desktop's registration, the listener's.
-    ///
-    /// # Errors
-    ///
-    /// The recorded registration failed, or the recording has none: a
-    /// miss, which it lists.
-    fn desktop(&mut self) -> crate::platform::Call<()>;
-
-    /// A follow's registration on `element`, for request `number`, with
-    /// the element's nearest window and its group.
-    ///
-    /// # Errors
-    ///
-    /// As [`Registrar::desktop`].
-    fn follow(
-        &mut self,
-        number: RequestNumber,
-        element: &Element,
-        window: WindowHandle,
-        group: FollowGroup,
-    ) -> crate::platform::Call<()>;
-
-    /// A follow's registrations removed.
-    fn unfollow(&mut self, number: RequestNumber);
+/// The sink of a handler of `of`'s that hears events of `kind`, as the
+/// shell's: with a platform over the recording's answers, it builds what
+/// was heard by the shared routing and keeps it in `heard` for the root.
+fn sink<S: Source + Clone + 'static, O: Of + 'static>(
+    answers: S,
+    of: O,
+    kind: EventKind,
+    heard: Rc<RefCell<Vec<O::Delivered<Element>>>>,
+) -> ReplayedSink {
+    ReplayedSink::new(move |callback| {
+        let mut platform = Platform::new(Replayed::new(answers.clone()), Runs::Listener);
+        if let Some(delivered) = registration::heard(&mut platform, of, kind, callback) {
+            heard.borrow_mut().push(delivered);
+        }
+    })
 }
-
 /// A reader's workers and its registration thread, and what its root asked
 /// for, which writes Core messages `M`.
 #[derive(Debug)]
 pub struct Bench<M: Pair, S: Source + Clone> {
     /// The recording's answers, which every platform it makes shares.
     answers: S,
-    /// The registration thread's stand-in.
-    registrar: Rc<RefCell<dyn Registrar>>,
+    /// The registration thread's API and its registrations.
+    registering: Replayed<S>,
+    registrar: Registrar<Replayed<S>>,
+    /// What its handlers heard, until the root is handed it.
+    heard: Rc<RefCell<Vec<M::Delivered>>>,
     /// What the next message says Core holds.
     pub held: HeldView,
     workers: BTreeMap<WorkerId, Worker<Replayed<S>>>,
     jobs: VecDeque<(WorkerId, Job<Element, M>, Names<Element>)>,
     /// What the registration thread is asked and has not made.
-    registry: VecDeque<Registry<M::Registration>>,
-    /// The follows' registrations made: each element's, with its nearest
-    /// window and group.
-    registered: BTreeMap<RequestNumber, Vec<RegisteredOn>>,
-    /// Whether the desktop's registration is made, the listener's.
-    pub desktop: bool,
+    registry: VecDeque<Asked<M::Registration>>,
     did: Vec<Did<M>>,
 }
 
-impl<M: Pair, S: Source + Clone> Bench<M, S> {
-    /// A bench over a process's recorded answers and its registration
-    /// stand-in.
+impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
+    /// A bench over a process's recorded answers.
     #[must_use]
-    pub fn over(answers: S, registrar: Rc<RefCell<dyn Registrar>>) -> Self {
+    pub fn over(answers: S) -> Self {
         Self {
+            registering: Replayed::new(answers.clone()),
             answers,
-            registrar,
+            registrar: Registrar::default(),
+            heard: Rc::new(RefCell::new(Vec::new())),
             held: HeldView {
                 handled: Handled::NoneYet,
                 ids: BTreeSet::new(),
@@ -342,8 +314,6 @@ impl<M: Pair, S: Source + Clone> Bench<M, S> {
             workers: BTreeMap::new(),
             jobs: VecDeque::new(),
             registry: VecDeque::new(),
-            registered: BTreeMap::new(),
-            desktop: false,
             did: Vec::new(),
         }
     }
@@ -385,7 +355,7 @@ impl<M: Pair, S: Source + Clone> Bench<M, S> {
                 Effect::Own(asks) => M::ask(self, asks),
                 Effect::ReleaseOnRegistration(elements) => {
                     let count = elements.len();
-                    self.registry.push_back(Registry::Release(elements));
+                    self.registry.push_back(Asked::Release(elements));
                     Did::ReleasesOnRegistration(count)
                 }
                 Effect::Log(what) => Did::Logged(what),
@@ -444,37 +414,43 @@ impl<M: Pair, S: Source + Clone> Bench<M, S> {
         })
     }
 
-    /// Has the registration thread make what it was asked, in order,
-    /// until it makes a registration, whose answer it says; `None` once it
-    /// was asked nothing more. A registration on an element is a call to
-    /// it, and one that fails stops the registration there, as the
-    /// registration thread stops at an element's failure. Every element it
-    /// takes is opened on it.
+    /// Has the registration thread take the first thing it was asked and
+    /// not yet taken, as the shell's registration thread takes them in
+    /// order, and make it through its API: what it was asked, as the root's
+    /// `send` wrote it, with a registration's answer; `None` when it was
+    /// asked nothing more. Every element it takes is opened on it.
+    ///
+    /// # Panics
+    ///
+    /// When what it was asked does not serialize, which all does.
     #[track_caller]
-    pub fn register(&mut self) -> Option<M::Answer> {
+    pub fn register(&mut self) -> Option<(serde_json::Value, Option<M::Answer>)> {
         unstrayed(|| {
-            while let Some(asked) = self.registry.pop_front() {
-                match asked {
-                    Registry::Register(registration) => {
-                        return Some(M::make(self, registration, 0));
-                    }
-                    Registry::Unregister(number) => {
-                        self.registered.remove(&number);
-                        self.registrar.borrow_mut().unfollow(number);
-                    }
-                    Registry::Release(elements) => {
-                        // Opened here, the registration thread; a recording
-                        // id holds nothing to release.
-                        for element in elements {
-                            let _: Element = element.open(&ReplayMayBlock);
-                        }
-                    }
+            let asked = self.registry.pop_front()?;
+            let content = serde_json::to_value(&asked).expect("what is asked serializes");
+            let answer = match asked {
+                Asked::Register(registration) => Some(M::make(self, registration)),
+                Asked::Unregister(number) => {
+                    self.registrar.unfollow(&mut self.registering, number);
+                    None
                 }
-            }
-            None
+                Asked::Release(elements) => {
+                    // A recording id holds nothing to release.
+                    for element in elements {
+                        let _: Element = element.open(&ReplayMayBlock);
+                    }
+                    None
+                }
+            };
+            Some((content, answer))
         })
     }
 
+    /// What its handlers heard since this was last asked, in order.
+    #[must_use]
+    pub fn heard(&self) -> Vec<M::Delivered> {
+        self.heard.borrow_mut().drain(..).collect()
+    }
     /// How many objects a worker keeps.
     #[must_use]
     pub fn kept(&self, worker: u64) -> usize {

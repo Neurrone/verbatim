@@ -107,6 +107,12 @@ api! {
         CacheRequest => fn cache_request(properties: P<Vec<i32>>) -> Result<Rq, P<i32>>;
         /// `GetFocusedElementBuildCache`.
         Focused => fn focused(request: Rq) -> Result<El, P<i32>>;
+        /// `GetRootElementBuildCache`, the desktop's root, which UI
+        /// Automation serves in this process.
+        RootElement => fn root_element(request: Rq) -> Result<El, P<i32>>;
+        /// `RemoveAllEventHandlers`, once the registration thread has
+        /// finished: what a failed removal left live goes with it.
+        RemoveAllEventHandlers => fn remove_all_event_handlers() -> Result<P<()>, P<i32>>;
         /// `ElementFromHandleBuildCache`.
         ElementFromHandle => fn element_from_handle(window: P<isize>, request: Rq) -> Result<El, P<i32>>;
         /// `BuildUpdatedCache` through the request's shape, the one refill

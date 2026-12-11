@@ -1,7 +1,8 @@
 //! What Windows' callbacks give a reader's root: the UI Automation handlers
-//! of its registrations and the `WinEvent` hooks of its hook thread, each
-//! building what it heard with the shared builder
-//! (`verbatim_reader_rules_rewrite::event`) and handing it to the root's
+//! its registration thread registers ([`Registering`]) and the `WinEvent`
+//! hooks of its hook thread, each building what it heard with the shared
+//! builder and routing (`verbatim_reader_rules_rewrite::registration`,
+//! `verbatim_reader_rules_rewrite::event`) and handing it to the root's
 //! inbox (`books/dev/src/reference/crates/verbatim-reader-windows.md`,
 //! "Callbacks and hooks").
 //!
@@ -9,50 +10,34 @@
 //! it. Each runs on a thread of the apartment with a platform made for it
 //! from the process's shared client ([`Hearing`]), an `AddRef`, so no
 //! client is made per event. A panic in a UI Automation handler is caught
-//! by the registration's handler (`verbatim_uia`'s `com::guarded`), which
-//! logs it and drops the event.
+//! by the handler (`verbatim_uia`'s `com::guarded`), which logs it and
+//! drops the event.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread::JoinHandle;
 
-use windows::Win32::System::Variant::VARIANT;
-use windows::Win32::UI::Accessibility::IUIAutomationElement;
-use windows::core::AgileReference;
-
-use verbatim_model::event_kind::{EventKind, Source as KindSource, Teller};
-use verbatim_model::peer::RequestNumber;
-use verbatim_model::peer::window::TellWindow;
-use verbatim_model::peer::{AppFailure, FollowGroup};
-use verbatim_model::property::PropertyId;
-use verbatim_model::{DEFECT_TARGET, WindowHandle};
-use verbatim_reader_rules_rewrite::event::{
-    FOLLOWED, Heard, NotHeard, acceptance, hooked_heard, uia_cache, uia_heard,
+use verbatim_live::Live;
+use verbatim_model::DEFECT_TARGET;
+use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::{FromListener, FromOutpost, RequestNumber};
+use verbatim_reader_rules_rewrite::event::{Heard, hooked_heard};
+use verbatim_reader_rules_rewrite::platform::UnopenedElement;
+use verbatim_reader_rules_rewrite::registration::{
+    self, Desktop, FollowHeard, Following, Of, Registrar,
 };
-use verbatim_reader_rules_rewrite::platform::{Call, CallError, UnopenedElement, Value};
-use verbatim_reader_rules_rewrite::registration::Following;
-use verbatim_reader_rules_rewrite::role::FollowRegistered;
+use verbatim_reader_rules_rewrite::role::{FollowRegistered, ListenerAnswer, Role};
 use verbatim_reader_rules_rewrite::win_event::{Hooked, set_hooks};
-use verbatim_recording::api::WinEventSink;
-use verbatim_uia::{Group, InMta, Keyed, Part, Registration, Reply, Scope, Subscription, Uia};
+use verbatim_recording::api::{Recorded, UiaSink, WinEventSink};
+use verbatim_recording::recorder::Stamped;
+use verbatim_uia::{InMta, Uia};
 use verbatim_win32::calls::{self, Charge};
 use verbatim_win32::held_locks::CheckedLock;
 use verbatim_win32::threads::{MayBlock, Mta};
 
-use crate::platform::{Element, WinPlatform};
-
-/// What an outpost's callback hands its root: an event of an element it
-/// follows under request `number`, with the facts of its nearest window.
-/// The listener's callbacks hand the event alone.
-#[derive(serde::Serialize, Debug)]
-pub struct FollowHeard {
-    /// The follow's request.
-    pub number: RequestNumber,
-    /// The facts of the followed element's nearest window.
-    pub window: TellWindow,
-    /// The event.
-    pub heard: Heard<Element>,
-}
+use crate::platform::{Element, WinApis};
 
 /// Where callbacks hand what they heard, `D`: the root's inbox.
 pub type Deliver<D> = Arc<dyn Fn(D) + Send + Sync>;
@@ -137,347 +122,228 @@ pub fn refuse_calls() {
     calls::forbid_com();
 }
 
-/// Whom a UI Automation handler's events are about, which names what its
-/// callback hands the root.
-trait Of: Copy + Send + Sync + 'static {
-    /// What the callback hands the root.
-    type Delivered;
+/// What a reader registers for events, by what its root writes Core: the
+/// plan's registration it makes on the registration thread, and what its
+/// callbacks hand the root.
+pub trait Registers: Role<Element> + Sized + 'static {
+    /// What a callback hands the root.
+    type Delivered: std::fmt::Debug + Send + serde::Serialize + 'static;
 
-    /// Builds what was heard of `sender`, on the callback's thread.
-    fn heard(
-        self,
-        platform: &mut WinPlatform,
-        kind: EventKind,
-        sender: Element,
-        change: Option<(PropertyId, Result<Value, AppFailure>)>,
-    ) -> Result<Self::Delivered, NotHeard>;
+    /// A registration its root asks for.
+    type Registration: serde::Serialize + Send + 'static;
+
+    /// Makes `registration` through `api`, on the registration thread, each
+    /// handler's invocations handed to the root through `hearing`, and
+    /// gives its answer.
+    fn register(
+        registrar: &mut Registrar<WinApis>,
+        api: &mut WinApis,
+        may_block: &MayBlock,
+        hearing: &Hearing<Self::Delivered>,
+        registration: Self::Registration,
+    ) -> Self::Answer;
 }
 
-/// The desktop's registration, the listener's.
-#[derive(Clone, Copy, Debug)]
-struct Desktop;
-
-impl Of for Desktop {
+impl Registers for FromListener {
     type Delivered = Heard<Element>;
+    /// The desktop's.
+    type Registration = ();
 
-    fn heard(
-        self,
-        platform: &mut WinPlatform,
-        kind: EventKind,
-        sender: Element,
-        change: Option<(PropertyId, Result<Value, AppFailure>)>,
-    ) -> Result<Heard<Element>, NotHeard> {
-        uia_heard(platform, kind, (sender, None), change)
+    fn register(
+        registrar: &mut Registrar<WinApis>,
+        api: &mut WinApis,
+        _: &MayBlock,
+        hearing: &Hearing<Heard<Element>>,
+        (): (),
+    ) -> ListenerAnswer {
+        ListenerAnswer::Registered(registrar.desktop(api, |kind| sink(hearing, Desktop, kind)))
     }
 }
 
-/// An outpost's follow, by its request, of an element in this nearest
-/// window.
-#[derive(Clone, Copy, Debug)]
-struct Follow(RequestNumber, WindowHandle);
+impl Registers for FromOutpost {
+    type Delivered = FollowHeard<Element>;
+    type Registration = Following<Element>;
 
-impl Of for Follow {
-    type Delivered = FollowHeard;
-
-    fn heard(
-        self,
-        platform: &mut WinPlatform,
-        kind: EventKind,
-        sender: Element,
-        change: Option<(PropertyId, Result<Value, AppFailure>)>,
-    ) -> Result<FollowHeard, NotHeard> {
-        let Self(number, window) = self;
-        let facts = Ok(acceptance(platform, window));
-        let heard = uia_heard(platform, kind, (sender, Some(window)), change)?;
-        Ok(FollowHeard {
-            number,
-            window: facts,
-            heard,
+    fn register(
+        registrar: &mut Registrar<WinApis>,
+        api: &mut WinApis,
+        may_block: &MayBlock,
+        hearing: &Hearing<FollowHeard<Element>>,
+        following: Following<Element>,
+    ) -> FollowRegistered {
+        registrar.follow(api, may_block, following, |of, kind| {
+            sink(hearing, of, kind)
         })
     }
 }
 
-/// UI Automation's event id of a kind that comes from one.
-fn uia_event(kind: EventKind) -> Option<i32> {
-    match kind.entry().source {
-        KindSource::Uia(event) => Some(event),
-        KindSource::WinEvent(_)
-        | KindSource::WinEventOfObject { .. }
-        | KindSource::UiaPropertyOf(_)
-        | KindSource::TerminalSignals
-        | KindSource::HungWindow => None,
-    }
-}
-
-/// The ids an event of `kind` telling a change of each of `changed` is
-/// cached with: what [`uia_heard`] reads.
-fn cache(kind: EventKind, changed: &[PropertyId]) -> Arc<[i32]> {
-    let mut ids = uia_cache(kind, None);
-    for property in changed {
-        ids.extend(uia_cache(kind, Some(*property)));
-    }
-    ids.sort_unstable();
-    ids.dedup();
-    ids.into()
-}
-
-/// What a UI Automation handler does with an event of `kind` whose sender
-/// is `raw`, filled by a cache request of `ids`: builds what was heard on
-/// this callback thread, with a platform made for the call, and hands it
-/// to the root. It makes no call into the application: the sender's
-/// properties come from the event's cache, and a follow's window is the
-/// one its registration was given, whose facts are window functions'.
-fn heard_uia<O: Of>(
-    hearing: &Hearing<O::Delivered>,
+/// The sink of a handler of `of`'s that hears events of `kind`: on UI
+/// Automation's thread, with a platform made for the call from the
+/// process's shared client, it builds what was heard by the shared routing
+/// (`registration::heard`) and hands it to the root.
+fn sink<O: Of + Send + Sync + 'static>(
+    hearing: &Hearing<O::Delivered<Element>>,
     of: O,
-    (kind, ids): (EventKind, &[i32]),
-    raw: &IUIAutomationElement,
-    change: Option<(PropertyId, Result<Value, AppFailure>)>,
-) {
-    let mta = match Mta::join() {
-        Ok(mta) => mta,
-        Err(error) => {
-            tracing::error!(target: DEFECT_TARGET, %error,
-                "a UI Automation callback's thread could not join the apartment");
-            return;
-        }
-    };
-    let uia = hearing.client(&mta);
-    let mut platform = crate::platform::shared(mta, uia);
-    let sender = crate::platform::delivered(&mut platform, raw, ids);
-    let delivered = of.heard(&mut platform, kind, sender, change);
-    crate::platform::end(platform).leave();
-    match delivered {
-        Ok(delivered) => hearing.deliver(delivered),
-        // A refusal on a callback thread, which has no gate, is a defect.
-        Err(NotHeard::NoRuntimeId(CallError::Refused)) => {
-            tracing::error!(target: DEFECT_TARGET, ?kind,
-                "a read of an event's sender's runtime id was refused; the event is dropped");
-        }
-        Err(NotHeard::NoRuntimeId(
-            error @ (CallError::Gone | CallError::Failed(_) | CallError::Defect),
-        )) => {
-            tracing::debug!(?kind, ?error, "an event's sender's runtime id was not read");
-        }
-        Err(NotHeard::NoProcess) => {
-            tracing::debug!(?kind, "Windows names no process for an event's sender");
-        }
-        Err(NotHeard::Gone) => {
-            tracing::debug!(?kind, "an event's sender was gone as its cache was read");
-        }
-        Err(NotHeard::Refused) => {
-            tracing::error!(target: DEFECT_TARGET, ?kind,
-                "a read of an event's cache was refused; the event is dropped");
-        }
-        // Logged on the defect target where it was found.
-        Err(NotHeard::Defect) => {
-            tracing::debug!(?kind, "an event whose cache read was a defect is dropped");
-        }
-    }
-}
-
-/// What a failed registration says, logged here, where the registration
-/// thread answers it (`books/dev/src/reference/crates/verbatim-reader-windows.md`, "The Windows `Platform`").
-fn registration_failed(error: &windows::core::Error) -> CallError {
-    let error = verbatim_reader_rules_rewrite::answers::failure(
-        verbatim_reader_rules_rewrite::answers::Api::Uia,
-        error.code().0,
-        verbatim_win32::calls::abandoned,
-    );
-    error.log_taken("a registration failed; its maker is answered");
-    error
-}
-
-/// A part that hears automation event `kind`.
-fn event_part<O: Of>(hearing: &Hearing<O::Delivered>, of: O, kind: EventKind) -> Option<Part> {
-    let event = uia_event(kind)?;
-    let ids = cache(kind, &[]);
+    kind: EventKind,
+) -> UiaSink<Element>
+where
+    O::Delivered<Element>: 'static,
+{
     let hearing = hearing.clone();
-    let cached = Arc::clone(&ids);
-    let callback = Arc::new(move |element: &IUIAutomationElement| {
-        heard_uia(&hearing, of, (kind, &cached), element, None);
-    });
-    let subscription = Subscription::Event {
-        event: windows::Win32::UI::Accessibility::UIA_EVENT_ID(event),
-        callback,
-    };
-    Some(Part::by_ids(subscription, &ids))
-}
-
-/// The parts of the desktop's registration, the listener's: the focus
-/// handler and the global group's automation events.
-// TODO(port): the global group's notifications and progress bars' range
-// values, whose payloads the shared builder makes none of yet, as the
-// replay tells none of them (the slices after the focus slice).
-fn desktop_parts(hearing: &Hearing<Heard<Element>>) -> Vec<Part> {
-    let mut parts = Vec::new();
-    let focus_ids = cache(EventKind::UiaFocus, &[]);
-    let focused = hearing.clone();
-    let cached = Arc::clone(&focus_ids);
-    let focus = Subscription::Focus {
-        callback: Arc::new(move |element: &IUIAutomationElement| {
-            heard_uia(
-                &focused,
-                Desktop,
-                (EventKind::UiaFocus, &cached),
-                element,
-                None,
-            );
-        }),
-    };
-    parts.push(Part::by_ids(focus, &focus_ids));
-    let global = verbatim_model::event_kind::EVENT_KINDS
-        .iter()
-        .filter(|entry| entry.teller == Teller::ListenerGlobalGroup)
-        .filter(|entry| matches!(entry.source, KindSource::Uia(_)))
-        .filter(|entry| entry.kind != EventKind::UiaNotification);
-    parts.extend(global.filter_map(|entry| event_part(hearing, Desktop, entry.kind)));
-    parts
-}
-
-/// The parts of an outpost's follow under request `number` of an element
-/// whose nearest window is `window`: the followed properties' changes, the
-/// caret's, and the text's, which only the extended groups hold.
-// TODO(port): a terminal's signals (`Source::TerminalSignals`), with the
-// terminal phase.
-fn follow_parts(
-    hearing: &Hearing<FollowHeard>,
-    number: RequestNumber,
-    window: WindowHandle,
-) -> Vec<Part> {
-    let of = Follow(number, window);
-    let changed: Vec<PropertyId> = FOLLOWED.iter().map(|(_, property)| *property).collect();
-    let ids = cache(EventKind::UiaPropertyChanged, &changed);
-    let heard = hearing.clone();
-    let cached = Arc::clone(&ids);
-    let callback = Arc::new(
-        move |element: &IUIAutomationElement, id: i32, value: &VARIANT| {
-            let Some((_, property)) = FOLLOWED.iter().find(|(each, _)| *each == id) else {
+    UiaSink::new(move |callback| {
+        let mta = match Mta::join() {
+            Ok(mta) => mta,
+            Err(error) => {
+                tracing::error!(target: DEFECT_TARGET, %error,
+                    "a UI Automation callback's thread could not join the apartment");
                 return;
-            };
-            // A value of a type the readers do not read tells the change
-            // with its value unread.
-            let value = crate::platform::new_value(value);
-            let kind = EventKind::UiaPropertyChanged;
-            heard_uia(
-                &heard,
-                of,
-                (kind, &cached),
-                element,
-                Some((*property, value)),
-            );
-        },
-    );
-    let properties = FOLLOWED
-        .iter()
-        .map(|(id, _)| windows::Win32::UI::Accessibility::UIA_PROPERTY_ID(*id));
-    let watched = Subscription::PropertyValues {
-        properties: properties.collect(),
-        callback,
-    };
-    let mut parts = vec![Part::by_ids(watched, &ids)];
-    if let Some(caret) = event_part(hearing, of, EventKind::UiaTextSelectionChanged) {
-        parts.push(caret.text_events());
-    }
-    if let Some(text) = event_part(hearing, of, EventKind::UiaTextChanged) {
-        parts.push(text.extended().text_events());
-    }
-    parts
-}
-
-/// The group a follow's element is given.
-const fn group(group: FollowGroup) -> Group {
-    match group {
-        FollowGroup::Base => Group::Base,
-        FollowGroup::Extended | FollowGroup::Terminal { console: false } => Group::Extended,
-        FollowGroup::Terminal { console: true } => Group::ExtendedWithoutTextEvents,
-    }
-}
-
-/// The key of the listener's one desktop registration, made at its start:
-/// no follow's, whose request numbers are never 0.
-const DESKTOP_KEY: u64 = 0;
-
-/// Has the process's registration thread make the desktop's registration,
-/// the listener's, by its key, after everything asked of it before,
-/// without waiting, and gives its one answer to `answer`
-/// (`docs/design/protocol.md`, change 10).
-pub fn register_desktop(
-    hearing: &Hearing<Heard<Element>>,
-    answer: impl FnOnce(Call<()>) + Send + 'static,
-) {
-    let hearing = hearing.clone();
-    let reply = Reply::new(move |made: windows::core::Result<()>| {
-        answer(made.map_err(|error| registration_failed(&error)));
-    });
-    let prepare = move |_: &Mta, _: &MayBlock| {
-        let parts = desktop_parts(&hearing);
-        let (scope, group) = (Scope::Desktop, Group::Base);
-        Ok(vec![Keyed {
-            parts,
-            scope,
-            group,
-        }])
-    };
-    Registration::open_answering(DESKTOP_KEY, prepare, reply);
-}
-
-/// Has the process's registration thread make an outpost's follow by its
-/// number, each element with its nearest window, after everything asked
-/// of it before, without waiting, and gives its one answer to `answer`
-/// (`docs/design/protocol.md`, change 10). The registration thread takes
-/// every followed element before it makes any agile reference, so that
-/// one that fails leaves none unopened, and releases them, so the
-/// calling thread makes no UI Automation call and releases no object.
-pub fn register_follow(
-    hearing: &Hearing<FollowHeard>,
-    following: Following<Element>,
-    answer: impl FnOnce(FollowRegistered) + Send + 'static,
-) {
-    let hearing = hearing.clone();
-    let Following {
-        number,
-        elements,
-        group: followed,
-    } = following;
-    let reply = Reply::new(move |made: windows::core::Result<()>| {
-        answer(FollowRegistered {
-            number,
-            made: made.map_err(|error| registration_failed(&error)),
-        });
-    });
-    let prepare = move |mta: &Mta, may_block: &MayBlock| {
-        let arrived: Vec<_> = elements
-            .into_iter()
-            .map(|followed| (followed.window, followed.element.open(may_block)))
-            .collect();
-        let each = arrived.into_iter().map(|(window, element)| {
-            let agile = AgileReference::new(verbatim_live::Live::registered(mta, element.inner()))?;
-            Ok(Keyed {
-                parts: follow_parts(&hearing, number, window),
-                scope: Scope::Elements(vec![agile]),
-                group: group(followed),
-            })
-        });
-        each.collect()
-    };
-    Registration::open_answering(number.0.get(), prepare, reply);
-}
-
-/// Has the registration thread remove the follow `number`'s registration,
-/// after everything asked of it before, without waiting.
-pub fn unregister(number: RequestNumber) {
-    Registration::close_key_queued(number.0.get());
-}
-
-/// Has the registration thread release `elements`, which no worker keeps,
-/// after everything asked of it before, without waiting.
-pub fn release(elements: Vec<UnopenedElement<Element>>) {
-    Registration::release_queued(Box::new(move |may_block: &MayBlock| {
-        for element in elements {
-            drop(element.open(may_block));
+            }
+        };
+        let uia = hearing.client(&mta);
+        let mut platform = crate::platform::shared(mta, uia);
+        let delivered = registration::heard(&mut platform, of, kind, callback);
+        crate::platform::end(platform).leave();
+        if let Some(delivered) = delivered {
+            hearing.deliver(delivered);
         }
-    }));
+    })
+}
+
+/// What the registration thread is asked, in order, stamped by the root's
+/// `send` line, which its `take` names.
+#[derive(serde::Serialize)]
+#[serde(bound = "")]
+enum Asked<S: Registers> {
+    /// A registration the root asked for.
+    Register(S::Registration),
+    /// The removal of a follow's registrations.
+    Unregister(RequestNumber),
+    /// Elements no worker keeps, released here.
+    Release(Vec<UnopenedElement<Element>>),
+}
+
+/// The process's registration thread: it makes each registration the root
+/// asks for through the recorded API, in the order asked, with the plan
+/// (`registration::Registrar`), and removes them at its end. It waits on
+/// each call, so that no worker waits for a registration
+/// (`docs/design/protocol.md`, change 10).
+pub struct Registering<S: Registers> {
+    asks: Sender<Stamped<Asked<S>>>,
+    join: JoinHandle<()>,
+}
+
+impl<S: Registers> std::fmt::Debug for Registering<S> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Registering")
+            .finish_non_exhaustive()
+    }
+}
+
+impl<S: Registers> Registering<S> {
+    /// Starts the thread, and waits until its client is made, so that the
+    /// root's first registration waits for no start
+    /// (`docs/design/protocol.md`, change 10); each answer goes to
+    /// `answer`, from the thread.
+    ///
+    /// # Errors
+    ///
+    /// The thread could not start, or could not make its client.
+    pub fn start(
+        hearing: &Hearing<S::Delivered>,
+        answer: impl Fn(S::Answer) + Send + 'static,
+    ) -> std::io::Result<Self> {
+        let (asks, taken) = mpsc::channel();
+        let (ready, started) = mpsc::channel();
+        let hearing = hearing.clone();
+        let join = MayBlock::spawn("verbatim-registrations", move |may_block| {
+            let api = Mta::join().and_then(Live::new);
+            let mut api = match api {
+                Ok(live) => {
+                    let _ = ready.send(Ok(()));
+                    Recorded::new(live, verbatim_recording::recorder::get())
+                }
+                Err(error) => {
+                    let _ = ready.send(Err(error));
+                    return;
+                }
+            };
+            serve::<S>(&mut api, may_block, &hearing, &taken, &answer);
+            crate::platform::end_api(api).leave();
+        })?;
+        match started.recv() {
+            Ok(Ok(())) => Ok(Self { asks, join }),
+            Ok(Err(error)) => Err(std::io::Error::other(error)),
+            Err(mpsc::RecvError) => Err(std::io::Error::other(
+                "the registration thread ended before its client was made",
+            )),
+        }
+    }
+
+    /// Has the thread make `registration`, after everything asked before.
+    pub fn register(&self, registration: S::Registration) {
+        self.ask(Asked::Register(registration));
+    }
+
+    /// Has the thread remove the follow `number`'s registrations, after
+    /// everything asked before.
+    pub fn unregister(&self, number: RequestNumber) {
+        self.ask(Asked::Unregister(number));
+    }
+
+    /// Has the thread release `elements`, which no worker keeps, after
+    /// everything asked before.
+    pub fn release(&self, elements: Vec<UnopenedElement<Element>>) {
+        self.ask(Asked::Release(elements));
+    }
+
+    fn ask(&self, asked: Asked<S>) {
+        let stamped = verbatim_recording::recorder::get().send(asked);
+        if self.asks.send(stamped).is_err() {
+            // The thread ends only at the end, which takes this value.
+            tracing::error!(target: DEFECT_TARGET,
+                "the registration thread ended before the reader's end");
+        }
+    }
+
+    /// Ends the thread after everything asked before: every registration
+    /// removed, which waits for running callbacks, and waits for it.
+    pub fn end(self) {
+        let Self { asks, join } = self;
+        drop(asks);
+        let _ = join.join();
+    }
+}
+
+/// The registration thread's loop, until the root's end drops its sender.
+fn serve<S: Registers>(
+    api: &mut WinApis,
+    may_block: &MayBlock,
+    hearing: &Hearing<S::Delivered>,
+    taken: &Receiver<Stamped<Asked<S>>>,
+    answer: &impl Fn(S::Answer),
+) {
+    let mut registrar = Registrar::default();
+    while let Ok(stamped) = taken.recv() {
+        match verbatim_recording::recorder::get().take(stamped) {
+            Asked::Register(registration) => {
+                answer(S::register(
+                    &mut registrar,
+                    api,
+                    may_block,
+                    hearing,
+                    registration,
+                ));
+            }
+            Asked::Unregister(number) => registrar.unfollow(api, number),
+            Asked::Release(elements) => {
+                for element in elements {
+                    drop(element.open(may_block));
+                }
+            }
+        }
+    }
+    registrar.end(api);
 }
 
 pub use verbatim_reader_rules_rewrite::win_event::LISTENER_KINDS;
@@ -545,7 +411,9 @@ impl Hooks {
 mod tests {
     use verbatim_ia2::{LISTENER_SUBSCRIPTIONS, WinEvent, tell_kind};
 
-    use super::{FOLLOWED, LISTENER_KINDS, refuse_calls};
+    use verbatim_reader_rules_rewrite::event::FOLLOWED;
+
+    use super::{LISTENER_KINDS, refuse_calls};
 
     /// The environment variable that makes the test below its own child.
     const RELEASING: &str = "VERBATIM_TEST_RELEASE_ON_A_REFUSING_THREAD";
@@ -558,11 +426,17 @@ mod tests {
     #[test]
     fn an_element_released_on_a_refusing_thread_ends_the_process() {
         if std::env::var_os(RELEASING).is_some() {
+            use verbatim_recording::api::UiaApi;
             let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
             let uia = verbatim_uia::Uia::new().expect("a client");
-            let root = uia.root_element().expect("the desktop's root");
             let mut platform = crate::platform::shared(mta, uia);
-            let first = crate::platform::delivered(&mut platform, &root, &[]);
+            let api = platform.api();
+            let request = api.cache_request(&Vec::new()).unwrap().unwrap();
+            let first = api
+                .root_element(&request)
+                .unwrap()
+                .expect("the desktop's root");
+            drop(request);
             let second = first.clone();
             drop(first);
             refuse_calls();

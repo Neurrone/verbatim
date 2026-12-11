@@ -21,7 +21,7 @@ plane, the pipes' reading thread).
 
 `turns` (`src/lib.rs`) lists every turn of every thread the replay runs, in
 recorded time order: a reader's start at its main thread's `thread` line,
-each line that begins a turn (`take`, `receive`, `callback`, `key`) and each
+each line that begins a turn (`take`, `receive`, `delivered`, `key`) and each
 of Core's `due` lines. Each runs where it was recorded:
 
 - Core's turn (`src/core.rs`) takes the run of `take` and `key` lines one
@@ -38,9 +38,14 @@ of Core's `due` lines. Each runs where it was recorded:
 - A worker runs the job its root gave it, through the bench
   (`verbatim-reader-rules-rewrite`'s `Bench::run_on`), and hands its outcome
   with the job's figures to its root.
-- A callback runs the shared builders: a `WinEvent` through the neutral
-  filter and `heard_win`, a UI Automation event through `uia_heard`, routed
-  by the registration it came on.
+- The registration thread takes what its root asked, in order, and makes
+  it through the bench with the shell's `Registrar`, checked against the
+  recorded `send` its `take` names; a registration's answer goes to its
+  root.
+- A callback is delivered into the sink the replay set: a `WinEvent` into
+  its hook's, which runs the neutral filter and `heard_win`, and a UI
+  Automation handler's invocation into the handler's, which routes it as
+  the shell's does (`registration::heard`).
 
 `World` (`src/world.rs`) answers each process's calls: within the thread's
 turn, the first unused call of the same kind and arguments; failing that,
@@ -54,7 +59,7 @@ before writing a message's `take`.
 - Speech: what Core said, by utterance id, segments and key, against the
   recording's `Speak` hand-offs (`src/report.rs`).
 - A miss fails the replay: a call the recording does not answer, a key the
-  hook decides otherwise, a callback of a registration never made, a turn of
+  hook decides otherwise, a callback of a hook or handler never set, a turn of
   a reader never started, or a log that stopped short.
 - A departure is listed and fails nothing, since a changed build may order
   its hand-offs otherwise; `--exact`, the completeness check's mode, fails on

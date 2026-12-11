@@ -8,46 +8,46 @@
 //!
 //! The pieces:
 //!
-//! - [`Uia`] — a per-thread client wrapper; each outpost thread that talks to
+//! - [`Uia`] â€” a per-thread client wrapper; each outpost thread that talks to
 //!   UIA owns one. Beyond focus/query lookups, it walks a node's ancestor
 //!   chain via the raw-view tree walker's per-hop `*BuildCache` methods
 //!   (one cross-process round trip per hop, where `verbatim-uia-rops`
 //!   reads the same in one remote operation), and activates a node through the
 //!   `Invoke`/`Toggle`/legacy-`DoDefaultAction` pattern ladder.
-//! - [`Registration`] — a property-change, automation-event, or notification
+//! - [`Registration`] â€” a property-change, automation-event, or notification
 //!   subscription over a [`Scope`] (given windows, the whole desktop, or
 //!   given elements) that can be moved without waiting, as two event
 //!   handler groups built once ([`Group`], [`Part`]): the listener's
 //!   desktop-wide subscriptions, with the global focus handler on the same
 //!   client ([`Subscription::Focus`]), and an outpost's focus-following
 //!   subscription.
-//! - [`NodeIdRegistry`] — stable [`NodeId`](verbatim_model::NodeId)s from UIA
+//! - [`NodeIdRegistry`] â€” stable [`NodeId`](verbatim_model::NodeId)s from UIA
 //!   runtime IDs, sharing a mint counter with the MSAA backend.
-//! - [`raw_probe`] — the arbitration probe the outposts and the focus
+//! - [`raw_probe`] â€” the arbitration probe the outposts and the focus
 //!   listener make, one window message rather than a UIA connection, its
 //!   outcome read by [`raw_probe_verdict`] (blocking; see its docs and run
 //!   it only on a deadline-guarded worker).
-//! - [`nearest_window_handle`] — NVDA's `getNearestWindowHandle`: resolves the
+//! - [`nearest_window_handle`] â€” NVDA's `getNearestWindowHandle`: resolves the
 //!   window an arbitrary element belongs to, for elements (menu items, list
 //!   items) that are not windows themselves, and [`nearest_window_lookup`],
 //!   the same lookup with a timeout told from no window. Also blocking; see
 //!   their docs.
-//! - [`map`] — control-type, role, and state mapping into the model.
-//! - The shape module ([`Shape`], [`Cached`], [`Request`], [`Live`]) — every
+//! - [`map`] â€” control-type, role, and state mapping into the model.
+//! - The shape module ([`Shape`], [`Cached`], [`Request`], [`Live`]) â€” every
 //!   cached read of an element, declared together with the cache request
 //!   that fills it (`books/dev/src/explanation/design/uia-shapes.md`): the only cached reads in
 //!   the workspace.
-//! - [`calls`] — what this crate counts as a cross-process call, in the
+//! - [`calls`] â€” what this crate counts as a cross-process call, in the
 //!   per-thread count `verbatim_win32::calls` keeps, and its count of
 //!   failed cached reads.
-//! - [`ElementExt`] and [`WalkerExt`] — safe wrappers over an element's
+//! - [`ElementExt`] and [`WalkerExt`] â€” safe wrappers over an element's
 //!   live reads and the tree walker's steps, each holding one documented
 //!   `unsafe` call and counting its cross-process call, so the code that
 //!   reads UIA, here and in the outpost, is safe Rust.
-//! - [`InMta`] — a COM object carried between the threads of the
+//! - [`InMta`] â€” a COM object carried between the threads of the
 //!   multithreaded apartment, which only a thread in it opens, with its
 //!   proof `verbatim_win32::threads::Mta`.
-//! - [`text`] — the same kind of wrappers over the text pattern and its
+//! - [`text`] â€” the same kind of wrappers over the text pattern and its
 //!   ranges (milestone M4), which the outpost's text protocol reads with.
 
 // Unit tests may panic, index, cast and compute freely
@@ -84,6 +84,7 @@ mod client;
 mod com;
 mod element;
 mod focus;
+mod group;
 pub mod map;
 mod mta;
 mod nearest;
@@ -100,14 +101,15 @@ pub use client::{
     Visited, release_mta_usage,
 };
 pub use com::{
-    CallFailure, Variant, delivered_sender, element_is_gone, init_mta, is_mixed, is_not_supported,
-    leave_mta, raw_variant, runtime_id, timed_out, variant_element, variant_f64, variant_i32,
+    CallFailure, Variant, element_is_gone, init_mta, is_mixed, is_not_supported, leave_mta,
+    raw_variant, runtime_id, timed_out, variant_element, variant_f64, variant_i32,
     variant_i32_array, variant_optional_bool, variant_string,
 };
 pub use element::{
     ElementExt, WalkerExt, containing_grid, elements_of, elements_read, runtime_id_key, table_id,
 };
 pub use focus::FocusCallback;
+pub use group::{FocusHandle, HandlerGroup};
 pub use mta::{Apartment, InMta};
 pub use nearest::{nearest_window_handle, nearest_window_lookup};
 pub use probe::{

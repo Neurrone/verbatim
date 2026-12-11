@@ -38,7 +38,7 @@ use verbatim_process::transport::Parts;
 use verbatim_reader_rules_rewrite::answers::RunHold;
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::reader::Effect;
-use verbatim_reader_windows::events::FollowHeard;
+use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_windows::platform::{Element, WinPlatform};
 use verbatim_reader_windows::shell::{self, Root, ShellInput, Stop};
 use verbatim_recording::ids::ReaderRole;

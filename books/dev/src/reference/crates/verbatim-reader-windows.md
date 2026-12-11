@@ -69,19 +69,25 @@ means, are the logic tier's, [verbatim-reader-rules-rewrite](verbatim-reader-rul
 ## Callbacks and hooks
 
 The `events` module holds what Windows' callbacks give a reducer, each
-reader's own kind (`shell::Served::Heard`): the listener's an event of the
-desktop, and an outpost's an event of a followed element with its nearest
-window's facts (`FollowHeard`). The shell is typed by the reducer's role
-(`Served`), which makes what only that reader asks the process: the
+reader's own kind (`events::Registers::Delivered`): the listener's an event
+of the desktop, and an outpost's an event of a followed element with its
+nearest window's facts (`FollowHeard`). The shell is typed by the reducer's
+role (`Served`), which makes what only that reader asks the process: the
 listener's desktop registration and exit waits, and an outpost's follow
-registrations. The main thread drops no element: at an effect that ends the
+registrations. The registration thread (`events::Registering`, thread
+`verbatim-registrations`) takes what the root asks by a stamped channel, in
+order, and makes each registration through the recorded API with the
+shared plan (`verbatim_reader_rules_rewrite::registration::Registrar`), its
+answer going to the inbox; at the end it removes every registration and
+calls `RemoveAllEventHandlers`, which waits for running callbacks. The main thread drops no element: at an effect that ends the
 reader, the effects after it, and the inbox's items, are kept unreleased
 until the process ends; a job or an end that cannot reach its worker ends
 the process at a defect with it held. Each UI Automation
 handler builds what it heard with the shared builder
 (`verbatim_reader_rules_rewrite::event`) on its callback thread, with a
 platform made for the call from the shared client, and hands it to the reducer;
-the registration's handler catches a panic and drops the event. A callback
+the handler catches a panic and drops the event. Each handler's sink routes
+its invocation with the shared routing (`registration::heard`). A callback
 makes no call into an application: the sender's properties come from the
 event's cache, and a follow's window is the one its registration was given,
 the followed element's nearest window as the worker read it, whose facts

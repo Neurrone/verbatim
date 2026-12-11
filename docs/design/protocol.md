@@ -12,7 +12,7 @@ Terms used below:
 - Typestate: a value whose type is its state, so that only the messages valid in that state can be written through it, and a change of state consumes the old value.
 - Launcher: the code in Core's process that creates a child's pipes and job and starts it.
 - Inline check: a local Windows call the shell makes while applying an effect, whose result is stepped as the next input, as the hang refusal is (design.md, "Core's queue and its async rules", rule 5).
-- Registration thread: `verbatim-uia`'s one thread per process that adds and removes every UI Automation event handler (`crates/verbatim-uia/src/subscribe.rs`, thread `verbatim-uia-registrations`).
+- Registration thread: a reader's one thread that adds and removes every UI Automation event handler (`crates/verbatim-reader-windows/src/events.rs`, thread `verbatim-registrations`).
 
 Rulings applied:
 

@@ -53,7 +53,6 @@ mod handler {
                         event: "focus",
                         registration: self.registration,
                         id: 0,
-                        value: None,
                     },
                     element,
                 );
@@ -63,7 +62,6 @@ mod handler {
                     event: "focus",
                     registration: self.registration,
                     id: 0,
-                    value: None,
                 });
             }
             Ok(())
