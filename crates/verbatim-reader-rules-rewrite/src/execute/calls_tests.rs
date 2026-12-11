@@ -838,6 +838,16 @@ fn each_read_of_an_objects_children_counts_every_call_it_makes() {
     let failed = platform.object_step(&list, Step::LastOfChildren);
     assert!(matches!(failed, Ok(Stepped::Nothing)), "{failed:?}");
     assert_eq!(platform.take_counts().msaa, 1);
+    // NVDA's `_get_children` takes a failed count as no children too.
+    platform
+        .world()
+        .object_child_count(el("list"), Err(CallError::Failed(AppFailure::TimedOut)));
+    let none = platform.object_children(&list);
+    assert!(
+        matches!(&none, Ok(children) if children.is_empty()),
+        "{none:?}"
+    );
+    assert_eq!(platform.take_counts().msaa, 1);
 }
 
 /// A window message is one call into the application; a send that failed

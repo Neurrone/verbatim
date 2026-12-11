@@ -983,12 +983,12 @@ impl<A: Apis> Platform<A> {
 
     /// An MSAA object's children: `accChildCount`, then, for a count above
     /// zero, `AccessibleChildren` of that many from the first, as NVDA's
-    /// `accessibleChildren(ia, 0, ia.accChildCount)`. A failed count fails
-    /// the read.
+    /// `accessibleChildren(ia, 0, ia.accChildCount)`. A count that failed
+    /// in the application is none, as in NVDA's `_get_children`
+    /// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1375 to 1380).
     pub fn object_children(&mut self, object: &MsaaObject<A>) -> Call<Vec<MsaaObject<A>>> {
-        let count = self.api.child_count(&object.object);
         // A count of zero or below names no child, so nothing is asked.
-        let Some(count) = usize::try_from(Self::msaa(count)?)
+        let Some(count) = usize::try_from(self.child_count_or_none(object)?)
             .ok()
             .filter(|count| *count > 0)
         else {
@@ -1000,6 +1000,21 @@ impl<A: Apis> Platform<A> {
             .into_iter()
             .filter_map(|child| self.reach(object, child))
             .collect())
+    }
+
+    /// An MSAA object's `accChildCount` as NVDA's child reads take it: one
+    /// that failed in the application is none, as NVDA's `COMError` gives
+    /// 0, but one refused or missed is no fact about it.
+    fn child_count_or_none(&mut self, object: &MsaaObject<A>) -> Call<i32> {
+        match self.api.child_count(&object.object) {
+            Ok(Ok(count)) => Ok(count),
+            Ok(Err(code)) => {
+                answers::failure(Api::Msaa, code)
+                    .log_taken("a failed MSAA child count is no children");
+                Ok(0)
+            }
+            Err(unmade) => Err(unmade_error(unmade)),
+        }
     }
 
     /// How many children an MSAA object has.
@@ -1036,18 +1051,8 @@ impl<A: Apis> Platform<A> {
             Step::FirstOfChildren => self.only_child(object, 0)?,
             Step::LastOfChildren => {
                 // NVDA's `accChildCount`, then `accessibleChildren` from
-                // the last place for one; a count that failed in the
-                // application is none, as NVDA's `COMError` gives 0, but one
-                // refused or missed is no fact about it.
-                let count = match self.api.child_count(&object.object) {
-                    Ok(Ok(count)) => count,
-                    Ok(Err(code)) => {
-                        answers::failure(Api::Msaa, code)
-                            .log_taken("a failed MSAA child count is no children");
-                        0
-                    }
-                    Err(unmade) => return Err(unmade_error(unmade)),
-                };
+                // the last place for one.
+                let count = self.child_count_or_none(object)?;
                 match count.checked_sub(1).filter(|last| *last >= 0) {
                     Some(last) => self.only_child(object, last)?,
                     None => Reached::Nothing,

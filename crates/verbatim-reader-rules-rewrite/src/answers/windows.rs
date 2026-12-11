@@ -9,6 +9,7 @@ use verbatim_model::objects::ProviderAnswer;
 use verbatim_protocol::api::{GuiThreadOf, ProcessApi, WindowOwner, WindowsApi};
 use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
+use verbatim_protocol::utf16::Utf16;
 
 use verbatim_model::{Pid, WindowHandle};
 
@@ -430,9 +431,9 @@ pub fn window_facts<A: WindowsApi>(
     if !api.is_window(&window)? {
         return Ok(None);
     }
-    // A window that exists answers each of these reads, so a failed one,
-    // like no owner thread, is the window's end between the reads.
-    let Ok(class) = api.class_name(&window)? else {
+    // A read that failed as gone, like no owner thread, is the window's
+    // end between the reads.
+    let Some(class) = after_found(api.class_name(&window)?, Utf16::default, "class") else {
         return Ok(None);
     };
     let class = class.lossy();
@@ -441,7 +442,9 @@ pub fn window_facts<A: WindowsApi>(
     };
     let serving = serving(api, &class, process)?;
     let visible = api.visible(&window)?;
-    let (Ok(ex_style), Ok(style)) = (api.ex_style(&window)?, api.style(&window)?) else {
+    let ex_style = after_found(api.ex_style(&window)?, || 0, "extended style");
+    let style = after_found(api.style(&window)?, || 0, "style");
+    let (Some(ex_style), Some(style)) = (ex_style, style) else {
         return Ok(None);
     };
     Ok(Some(WindowFacts {
@@ -455,6 +458,30 @@ pub fn window_facts<A: WindowsApi>(
     }))
 }
 
+/// A window read's answer once `IsWindow` found the window: `None` when it
+/// failed as gone, the window having ended between the reads, and NVDA's
+/// answer, `failed`, when it failed otherwise, as NVDA's class, style and
+/// text reads ignore the error and keep the empty buffer or zero they got
+/// (`nvda/source/winUser.py`, `getClassName`, `getWindowStyle`,
+/// `getExtendedWindowStyle` and `getWindowText`).
+fn after_found<T>(
+    read: Result<T, i32>,
+    failed: impl FnOnce() -> T,
+    what: &'static str,
+) -> Option<T> {
+    match read {
+        Ok(value) => Some(value),
+        Err(INVALID_WINDOW_HANDLE) => None,
+        Err(code) => {
+            tracing::debug!(code, what, "a window read failed, taken as NVDA takes it");
+            Some(failed())
+        }
+    }
+}
+
+/// `ERROR_INVALID_WINDOW_HANDLE` as the HRESULT a failed window read gives.
+const INVALID_WINDOW_HANDLE: i32 = 0x8007_0578_u32.cast_signed();
+
 /// A window's plain facts.
 ///
 /// # Errors
@@ -464,9 +491,9 @@ pub fn plain<A: WindowsApi>(api: &mut A, window: WindowHandle) -> Result<PlainRe
     if !api.is_window(&window)? {
         return Ok(PlainRead::Gone);
     }
-    // A window that exists answers both reads, so a failed one is the
-    // window's end between the reads.
-    let (Ok(style), Ok(text)) = (api.style(&window)?, api.text(&window)?) else {
+    let style = after_found(api.style(&window)?, || 0, "style");
+    let text = after_found(api.text(&window)?, Utf16::default, "text");
+    let (Some(style), Some(text)) = (style, text) else {
         return Ok(PlainRead::Gone);
     };
     let text = text.lossy();
@@ -515,7 +542,6 @@ mod tests {
     };
     use verbatim_protocol::ids::ObjectId;
     use verbatim_protocol::line::Json;
-    use verbatim_protocol::utf16::Utf16;
 
     use super::*;
 
@@ -747,7 +773,6 @@ mod tests {
     }
 
     /// `ERROR_INVALID_WINDOW_HANDLE` as an `HRESULT`.
-    const INVALID_WINDOW: i32 = 0x8007_0578_u32.cast_signed();
 
     /// A window that exists answers each of its reads, so one whose class,
     /// style or text read fails after `IsWindow` ended between the reads:
@@ -757,7 +782,7 @@ mod tests {
     fn a_window_whose_read_fails_after_it_exists_is_gone() {
         let window = WindowHandle(0x20);
         let exists = || Script::default().answers(WindowsCall::IsWindow { window }, &true);
-        let failed = Err::<(), i32>(INVALID_WINDOW);
+        let failed = Err::<(), i32>(INVALID_WINDOW_HANDLE);
         let mut api = Replayed::new(exists().answers(WindowsCall::ClassName { window }, &failed));
         let facts = window_facts(&mut api, window).unwrap();
         assert!(facts.is_none(), "{facts:?}");
@@ -786,5 +811,40 @@ mod tests {
             plain(&mut Replayed::new(script), window).unwrap(),
             PlainRead::Gone
         ));
+    }
+
+    #[test]
+    fn a_window_read_that_fails_otherwise_answers_as_nvdas() {
+        let window = WindowHandle(0x20);
+        let denied = Err::<(), i32>(0x8007_0005_u32.cast_signed());
+        let owner = WindowOwner {
+            thread: ThreadId::new(5).unwrap(),
+            process: Pid(7),
+        };
+        let script = Script::default()
+            .answers(WindowsCall::IsWindow { window }, &true)
+            .answers(WindowsCall::ClassName { window }, &denied)
+            .answers(WindowsCall::Owner { window }, &Some(owner))
+            .answers(WindowsCall::Visible { window }, &true)
+            .answers(WindowsCall::ExStyle { window }, &denied)
+            .answers(WindowsCall::Style { window }, &denied);
+        let facts = window_facts(&mut Replayed::new(script), window)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (facts.class.as_str(), facts.topmost, facts.style),
+            ("", false, Style::of(0))
+        );
+        let script = Script::default()
+            .answers(WindowsCall::IsWindow { window }, &true)
+            .answers(WindowsCall::Style { window }, &denied)
+            .answers(WindowsCall::Text { window }, &denied);
+        let PlainRead::Found(plain) = plain(&mut Replayed::new(script), window).unwrap() else {
+            panic!("a window whose reads were refused is not gone");
+        };
+        assert_eq!(
+            (plain.text.as_str(), plain.visible, plain.disabled),
+            ("", false, false)
+        );
     }
 }
