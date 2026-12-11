@@ -541,6 +541,171 @@ The runner writes its markers to its own file, `markers.jsonl`, each with the ra
 
 The header's version is the format's. A change to any line kind ships a one-way converter, run once over the committed corpus with `cargo xtask recordings --convert`, and the converted files are committed; `cargo xtask ci` loads every committed recording in the current format (Dickson, 2026-11-28). The code reads only the current format. A user's recording is opened with the tools of the commit its header names; it is never converted (no compatibility for ad-hoc dumps, the same ruling; memory, "No old-dump compatibility").
 
+### 6.5 The format's amendment: compact lines, a sealed database and smaller first segments
+
+This amendment is for review before it is built (Claude, 2026-12-11). It carries Dickson's ruling on the format (Dickson, 2026-12-11), from the study of the recording's bytes, `dialog_in_notepad`: 8,345,602 bytes, 64,529 lines over 19.5 s. It replaces the parts of sections 6.1, 6.2 and 8.2 named below. The finalized folder's contents and a zip are not in it; they wait for Dickson's word.
+
+#### The ruling
+
+- **Live logs stay JSON Lines in the mapped segments, and every line stays self-contained.** Each line carries its process `p`, its thread `h` and its absolute time `t`. An answer keeps its call's line number. A `pass` line carries its `inputs` every time. Reason: one line read alone, by grep or after a crash, says everything about itself, and no reader needs any line before it.
+- **The compact changes that keep that:**
+  - shorter field names;
+  - a call written as `[kind, args...]`;
+  - values without type tags, since the typed calls carry the types;
+  - a `clock` line's read written as its offset from the line's own `t`.
+- **Not taken:** dropping `p`, time deltas, the thread written only where it changes, answers paired with their calls by position, and interning kinds as numbers.
+- **The sealed recording is a SQLite database.** Bundled SQLite is approved. The database is normalized. A view returns each line whole: its process, thread, absolute time, kind, arguments, and for a call the answer joined to it. Sealing builds the database from the finalized logs, with the runner's markers, `video.jsonl` and the account as tables of their own.
+- **A log's first segment no longer starts at its full 64 MiB.**
+
+The study's figures for the compact lines, from the same 8.35 MB: short keys and the call as an array take away 14.2%, untagged values 8.3%, and the clock's offset 0.5%. With `p`, `h`, `t` and the answer's number kept, the live logs come to about three quarters of today's size. The measured figure is taken at the build and written here.
+
+#### The lines, as they change
+
+Every live line is one JSON object with `p`, `h` and `t` first, then exactly one key naming its kind. The kind's key is short. The kind keeps its full name in the code and in the database.
+
+| Kind | Key | Content |
+| --- | --- | --- |
+| `header` | `hd` | unchanged |
+| `process` | `pr` | unchanged |
+| `thread` | `th` | unchanged |
+| a typed call | `c` | `[kind, args...]`: the kind is the API and method, such as `"uia focused"`, and the arguments follow in the method's order, untagged |
+| its answer | `a` | `[n, answer]`: the call's line number and the answer, untagged, an `HRESULT` failure as `{"err":code}` |
+| `copy` | `cp` | the new reference's id and the id it copies |
+| `release` | `rl` | unchanged |
+| `callback` | `cb` | `[kind, args...]`, as a call's |
+| `send`, `take`, `receive` | `sd`, `tk`, `rc` | unchanged: the item's own serde JSON |
+| `clock` | `ck` | the read's offset from the line's `t`, in microseconds |
+| `due` | `du` | unchanged |
+| `key`, `speech`, `synth`, `device`, `pass` | `ky`, `sp`, `sy`, `dv`, `ps` | unchanged; `pass` carries `inputs` on every line |
+| `panic`, `gap`, `stopped`, `cut`, `end`, `exit`, `generation` | `pn`, `gp`, `st`, `ct`, `en`, `ex`, `gn` | unchanged |
+
+- **Untagged values.** A typed call's and answer's types come from their API's declaration. So a value needs no tag: an integer is a JSON number, a string is its UTF-16 string, and an object is its recording id. The tag stays only where the type is not fixed by the declaration:
+  - a `VARIANT` keeps `{"vt":n,"v":...}`;
+  - a remote program's operand keeps its type.
+- **The old `call` and `answer` kinds go**, and so does `Raw`'s tagged form in them. Every call is typed once the amendment of section 12 is built. The format change lands after that amendment, as one version step.
+- **Where the change sits.** The key names and the array form live in `verbatim-recording`'s line types alone: `line.rs`'s serde and the macro's call enums. No writer or reader outside the crate sees them.
+
+#### The sealed database
+
+Sealing writes `recording.sqlite` under `recording.sqlite.part`, in one transaction, and renames it into place. Then it deletes the logs. It is the one sealed form; `recording.jsonl` goes.
+
+The tables:
+
+| Table | One row per | Columns |
+| --- | --- | --- |
+| `log` | log | its id, its name (`LogId`), its `process` line's facts, its `end` |
+| `thread` | thread | its log, its number, its name, role and apartment |
+| `line` | line of every log | its log, its number `n` in the log as the loader counts it (a `gap` adding its lost count), its thread, its absolute `t`, its kind, its content as JSON, and its place in the merged order of section 3.12 |
+| `call` | typed call | its log and `n`, its API and method, its arguments as JSON, and its answer's `n`, `t` and answer as JSON, null for a call never answered |
+| `object` | object reference | its id, the call or callback that gave it, the id it copies, and its release's line |
+| `marker` | runner marker | its kind, its time on Verbatim's clock, its content |
+| `video` | line of `video.jsonl` | its kind, its time, its content |
+| `account` | the recording | the `Account`, as JSON |
+
+- **The view `lines`.** It returns every line whole, in the merged order: process name, thread, absolute time, kind, arguments, and for a call the answer joined. Reason: one query gives what a whole live line gave, so grep's place is taken by a query.
+- **Indexes.** Only those the replay's and the tools' queries need: `line(log, n)`, `call(log, n)` and `line(place)`. Others are added when a query needs one.
+- **Its writer.** Only `seal`, in the recording process's finalizing, or the finalize command. Nothing writes a database while Verbatim runs.
+
+#### What reads it
+
+- **The loader** (`verbatim_recording::load`) reads a live folder's logs, as it does now. A new crate, `verbatim-recording-db`, reads a sealed database into the same `Folder` the loader gives. It is platform-neutral and depends on `rusqlite` with `bundled`. Reason for a crate of its own: Core, the readers and the guardian link `verbatim-recording` and never open a database, so they do not carry SQLite.
+- **The replay** loads a sealed recording through `verbatim-recording-db`, in place of `load_sealed`. It replays from the same `Folder`, so its rules do not change.
+- **The tools.**
+  - `cargo xtask recording open` runs the replay's checks over a database.
+  - `cargo xtask recording print` writes the `lines` view as JSON Lines, for jq.
+  - `cargo xtask recordings` loads every committed recording.
+
+#### The first segment
+
+A log's segments grow from 4 MiB, each twice the one before it, up to 64 MiB.
+
+- The segment thread's `Make` carries the size, which the sink computes from the segment's number. Nothing else changes in the thread or its channel.
+- A short recording of eight logs then holds 32 MiB, not 512 MiB, until finalizing cuts it.
+- **The longest line.** It becomes the first segment's room, 4 MiB less the room kept for `stopped`, in place of 64 MiB's. A longer line is lost as a `gap` of one line, and logged as a defect. The committed corpus's longest line is measured before the build, and the size is raised if any line comes near it.
+- **The risk of a late segment.** The next segment is asked when the current one is half used. At the listener's measured peak of 1,751 lines in 10 ms, a half of 4 MiB lasts about 90 ms at today's mean line of 129 bytes, longer at the compact length. Making, mapping and touching an 8 MiB segment takes a few milliseconds. The build measures it at the peak, and a late segment is a `gap`, as now.
+
+#### What it replaces, and what relied on it
+
+| Replaced | Relied on by | Maps to |
+| --- | --- | --- |
+| The long keys and tagged values of section 6.2 | the loader; every committed recording | the short keys and untagged typed values; the corpus is recorded again with the typed calls (section 12's amendment), so no converter is written |
+| `recording.jsonl`, the sealed file (section 6.1) | the replay, `verbatim-e2e`'s run recording, the recorder's finish and join, the reader shell's test | `recording.sqlite`, read through `verbatim-recording-db` |
+| `load_sealed` | the replay and the tests above | `verbatim-recording-db`'s reader |
+| `seal`'s merge into one file | the replay's merged order | the `place` column, by the same rule of section 3.12 |
+| The 64 MiB first segment (section 8.2) | the longest line's bound (`LONGEST_LINE`) | segments growing from 4 MiB, and a bound of 4 MiB less the room |
+
+#### Facts added or changed
+
+| Fact | Owner | Writers | Readers |
+| --- | --- | --- | --- |
+| A sealed recording | its folder | `seal`, once | `verbatim-recording-db`'s reader, the tools |
+| A line's merged place | the sealed database | `seal`, once | the view, the replay |
+| A segment's size | the sink, from the segment's number | the sink, when it asks `Make` | the segment thread |
+
+#### Decisions made outside Core's running job
+
+| Decision | Facts | Sees them, in order? |
+| --- | --- | --- |
+| A line's merged place | every finalized log's lines and stamps | yes: sealing reads every log once, after every process ended |
+| A segment's size | its number | yes: the sink holds it |
+
+#### Mechanisms added for speed
+
+None. The smaller first segment saves disk, not time. Its cost, a `Make` every time a segment fills, is measured at the listener's peak.
+
+#### States: invalid values each new type can hold
+
+| Type | Invalid value | Why the type cannot remove it |
+| --- | --- | --- |
+| A `call` row with no answer | none: a call never answered is a hang, which the row holds as null answers | nothing to remove |
+| A database read back | a row a foreign key or the schema refuses | SQLite checks the schema at its write; the reader parses each row into the line types, and a row that does not parse fails the load |
+
+#### Order
+
+| Rule | What keeps it |
+| --- | --- |
+| The logs are finalized before the database is built | `seal` takes only a finalized `Folder` |
+| The database is whole before the logs are deleted | the rename of `recording.sqlite.part` comes first, as `recording.jsonl.part`'s does now |
+| An answer's call row exists before the answer is joined | the loader pairs them by the call's number, as now, before `seal` writes |
+
+#### Threads
+
+| Resource | Used by | Blocks on it | Dropped by |
+| --- | --- | --- | --- |
+| The database's connection | the thread that seals, in the recording process or the finalize command | its own writes, on a process that runs no root | that thread |
+
+No thread is added or moved.
+
+#### Lifetimes
+
+| Resource | Owner | Until |
+| --- | --- | --- |
+| `recording.sqlite.part` | `seal` | its rename, or its deletion at a failure |
+| A segment of a given size | as in section 8.2 | as in section 8.2 |
+
+#### Failures
+
+| Failure | Becomes |
+| --- | --- |
+| A write to the database fails | `seal`'s error, as a failed write of `recording.jsonl` is now: the logs are kept and the account says so (section 7.3) |
+| A database row does not parse | the load fails, naming the table and row |
+| A line longer than its segment's room | a `gap` of one line, and a defect logged |
+
+#### Test tools
+
+| Tool | Can produce what reality cannot | Cannot produce |
+| --- | --- | --- |
+| `seal` over a test folder made by the recorder's own writer | nothing: it writes only what the loader read | a database written by anything else |
+
+#### Size
+
+These are estimates, without tests:
+
+- short keys and the array form, in `line.rs` and the macro: about 150 lines changed;
+- `verbatim-recording-db`, the schema, its writer in `seal` and its reader: about 500 added;
+- the tools' `print` and `open` over it: about 100;
+- the first segment's size: about 30.
+
 ## 7. The workflows
 
 ### 7.1 Per scenario
