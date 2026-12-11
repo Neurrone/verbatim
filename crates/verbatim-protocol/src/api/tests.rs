@@ -909,3 +909,55 @@ fn a_call_is_its_kind_then_its_arguments() {
         assert!(serde_json::from_str::<super::Call>(bad).is_err(), "{bad}");
     }
 }
+
+/// The focus handler's call names its cache request and answers its id;
+/// a focus its sink receives is written naming that id and its sender by
+/// a new id; its removal names the handler. The replay answers both as
+/// recorded and keeps the sink under the recorded id.
+#[test]
+fn a_focus_handler_is_recorded_and_replayed_by_its_id() {
+    UIA_SINKS.with(|sinks| sinks.borrow_mut().clear());
+    let written = Written::new();
+    let mut recorded = Recorded::new(Fake, written);
+    let request = recorded.element_of(&1).unwrap().unwrap();
+    let focus = recorded
+        .add_focus_handler(&request, UiaSink::new(|_| {}))
+        .unwrap()
+        .unwrap();
+    let sender = UiaCallback::Focus {
+        sender: "edit".to_owned(),
+    };
+    UIA_SINKS.with(|sinks| sinks.borrow()[0].deliver(sender));
+    assert_eq!(recorded.remove_focus_handler(&focus), Ok(Ok(())));
+    let (request_id, focus_id) = (request.id().unwrap(), focus.id().unwrap());
+    drop((focus, request));
+    let content: Vec<String> = written
+        .lines()
+        .iter()
+        .map(|line| line.content().unwrap())
+        .collect();
+    assert_eq!(
+        content,
+        [
+            r#"["test element_of",1]"#,
+            r#"[1,{"Ok":"o1.1"}]"#,
+            r#"["registration uia_focus","o1.1"]"#,
+            r#"[3,{"Ok":"o1.2"}]"#,
+            r#"{"to":"o1.2","callback":{"uia":{"focus":{"sender":"o1.3"}}}}"#,
+            r#"{"object":"o1.3"}"#,
+            r#"["registration uia_remove_focus","o1.2"]"#,
+            r#"[7,{"Ok":null}]"#,
+            r#"{"object":"o1.2"}"#,
+            r#"{"object":"o1.1"}"#,
+        ]
+    );
+    let mut replayed = Replayed::new(Lines::of(written));
+    assert_eq!(replayed.element_of(&1), Ok(Ok(request_id)));
+    let added = replayed.add_focus_handler(&request_id, ReplayedSink::new(|_| {}));
+    assert_eq!(added, Ok(Ok(focus_id)));
+    let handlers = &replayed.source().handlers;
+    assert_eq!(
+        handlers.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+        [focus_id]
+    );
+}
