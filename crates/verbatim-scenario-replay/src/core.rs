@@ -540,6 +540,10 @@ impl Core {
     fn steps(&mut self, inputs: Vec<Input>) {
         let mut queue = VecDeque::from(inputs);
         while let Some(input) = queue.pop_front() {
+            // Core reads its clock only for a step: none after its exit.
+            if !matches!(self.state, State::Running(_)) {
+                return;
+            }
             let now = Time(self.world.borrow_mut().now());
             let strayed = STRAYED.get();
             let State::Running(reducer) = &mut self.state else {

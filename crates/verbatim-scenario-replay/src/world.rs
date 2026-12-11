@@ -234,18 +234,24 @@ impl World {
         self.process.lines.get(*lines.get(at)?)
     }
 
-    /// The place of the first line after `at` that begins a turn.
+    /// The place of the first line after `at` that begins a turn. On
+    /// Core's thread only a `take` does: the hook's `key` records are
+    /// written as Core takes them, and at its exit after its last step.
     fn limit(&self, lines: &[usize], at: usize) -> usize {
         let after = at.saturating_add(1);
+        let core = self.on_from_last.is_some();
         lines
             .iter()
             .enumerate()
             .skip(after)
             .find(|(_, place)| {
-                self.process
-                    .lines
-                    .get(**place)
-                    .is_some_and(|line| begins_turn(&line.kind))
+                self.process.lines.get(**place).is_some_and(|line| {
+                    if core {
+                        matches!(line.kind, Kind::Take(_))
+                    } else {
+                        begins_turn(&line.kind)
+                    }
+                })
             })
             .map_or(lines.len(), |(at, _)| at)
     }
