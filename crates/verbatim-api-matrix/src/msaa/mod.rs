@@ -1,5 +1,6 @@
 //! The cells of the `msaa` column.
 
+mod read_client_child_count;
 mod read_description;
 mod read_level;
 mod read_name;

@@ -523,7 +523,7 @@ read ListShortcut
 read ClientChildCount
   uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  msaa: planned product
+  msaa: supported msaa::read_client_child_count
   messages: not applicable, read by MSAA, never by a window message
   ia2: planned browse
   java: planned java
