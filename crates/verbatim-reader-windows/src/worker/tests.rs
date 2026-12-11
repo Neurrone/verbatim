@@ -13,7 +13,7 @@ use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
 
 use super::{Done, Lease, ToWorker, spawn};
-use crate::platform::CallsOnly;
+use verbatim_reader_rules_rewrite::platform::Runs;
 
 /// Two reads of the desktop window's client object's name.
 fn reads() -> Job<crate::platform::Element, FromListener> {
@@ -43,7 +43,7 @@ fn ran(held: bool) -> (Outcome<crate::platform::Element, FromListener>, Worked) 
     let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();
     let send = move |id: WorkerId, outcome| answers.send((id, outcome)).expect("the test waits");
-    let thread = spawn(WorkerId::mint(7), CallsOnly, leased, jobs, send).expect("a thread");
+    let thread = spawn(WorkerId::mint(7), Runs::Listener, leased, jobs, send).expect("a thread");
     let lease = held.then_some(lease);
     let before = clock::now_us();
     to.send(verbatim_recording::recorder::get().send(ToWorker::Job(reads(), Names::new())))
