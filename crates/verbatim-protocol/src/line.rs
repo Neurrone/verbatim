@@ -1,13 +1,13 @@
 //! The lines of a recording (`docs/design/recording.md`, section 6.2): one
-//! JSON object a line, each carrying `p` (its process's log), `th` (its
+//! JSON object a line, each carrying `p` (its process's log), `h` (its
 //! thread, or the finalizing that wrote it), `t` (its time on the run's
 //! shared clock, in microseconds) and one key naming its kind, whose value
 //! is the kind's content:
 //!
-//! `{"p":"outpost-812-1","th":2,"t":1765300000123456,"call":{...}}`
+//! `{"p":"outpost-812-1","h":2,"t":1765300000123456,"c":["uia focused"]}`
 //!
 //! A log, and a sealed recording, begins with one header line,
-//! `{"header":{...}}`, which carries no envelope. Lines are numbered in
+//! `{"hd":{...}}`, which carries no envelope. Lines are numbered in
 //! their process's log from 1, the header unnumbered; every line, written
 //! or lost, takes the next number, and a `gap` line's lost lines took the
 //! numbers before its own (section 8.2).
@@ -96,6 +96,7 @@ pub struct Windows {
 #[serde(deny_unknown_fields)]
 pub struct HeaderLine {
     /// The header.
+    #[serde(rename = "hd")]
     pub header: Header,
 }
 
@@ -191,14 +192,26 @@ pub enum Kind {
 #[serde(transparent)]
 pub struct Typed(pub crate::api::Call);
 
-/// A typed call's answer.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// A typed call's answer, written `[call, answer]`.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Returned {
     /// The line number of its call.
     pub call: NonZeroU64,
     /// What came back, as the call's answer type wrote it.
     pub answer: Json,
+}
+
+impl Serialize for Returned {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        (self.call, &self.answer).serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Returned {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let (call, answer) = <(NonZeroU64, Json)>::deserialize(deserializer)?;
+        Ok(Self { call, answer })
+    }
 }
 
 /// A typed callback, delivered to its registration's sink.
@@ -694,7 +707,7 @@ impl<T> Got<T> {
 }
 
 impl Kind {
-    /// The kind's key in its line.
+    /// The kind's full name.
     #[must_use]
     pub fn name(&self) -> &'static str {
         match self {
@@ -725,6 +738,42 @@ impl Kind {
             Self::Copy(_) => "copy",
             Self::Delivered(_) => "delivered",
             Self::Refused(_) => "refused",
+        }
+    }
+
+    /// The kind's key in its line: short, since every line names one
+    /// (`docs/design/recording.md`, section 6.5); the kind keeps its full
+    /// name, [`Kind::name`], in the code and in a sealed recording.
+    #[must_use]
+    pub fn key(&self) -> &'static str {
+        match self {
+            Self::Process(_) => "pr",
+            Self::Thread(_) => "th",
+            Self::Call(_) => "call",
+            Self::Answer(_) => "answer",
+            Self::Release(_) => "rl",
+            Self::Send(_) => "sd",
+            Self::Take(_) => "tk",
+            Self::Receive(_) => "rc",
+            Self::Clock(_) => "ck",
+            Self::Due(_) => "du",
+            Self::Panic(_) => "pn",
+            Self::Gap(_) => "gp",
+            Self::Stopped(_) => "st",
+            Self::Cut(_) => "ct",
+            Self::End(_) => "en",
+            Self::Key(_) => "ky",
+            Self::Speech(_) => "sp",
+            Self::Synth(_) => "sy",
+            Self::Device(_) => "dv",
+            Self::Pass(_) => "ps",
+            Self::Generation(_) => "gn",
+            Self::Exit(_) => "ex",
+            Self::Typed(_) => "c",
+            Self::Returned(_) => "a",
+            Self::Copy(_) => "cp",
+            Self::Delivered(_) => "cb",
+            Self::Refused(_) => "rf",
         }
     }
 
@@ -772,12 +821,12 @@ impl Kind {
 /// `name` and `content`: the one function every writer uses, so a log and
 /// a sealed recording write lines alike.
 #[must_use]
-pub fn assemble(p: LogId, th: Origin, t: u64, name: &str, content: &str) -> String {
+pub fn assemble(p: LogId, th: Origin, t: u64, key: &str, content: &str) -> String {
     let th = match th {
         Origin::Thread(number) => number.0.to_string(),
         Origin::Finalizer => "\"finalizer\"".to_owned(),
     };
-    format!("{{\"p\":\"{p}\",\"th\":{th},\"t\":{t},\"{name}\":{content}}}\n")
+    format!("{{\"p\":\"{p}\",\"h\":{th},\"t\":{t},\"{key}\":{content}}}\n")
 }
 
 impl Line {
@@ -791,7 +840,7 @@ impl Line {
             self.p,
             self.th,
             self.t,
-            self.kind.name(),
+            self.kind.key(),
             &self.kind.content()?,
         ))
     }
@@ -844,17 +893,17 @@ impl<'de> Visitor<'de> for LineVisitor {
         while let Some(key) = map.next_key::<String>()? {
             match key.as_str() {
                 "p" => set(&mut p, map.next_value()?, "p")?,
-                "th" => {
+                "h" => {
                     let origin = match map.next_value::<OriginText>()? {
                         OriginText::Thread(number) => Origin::Thread(ThreadNo(number)),
                         OriginText::Name(name) if name == "finalizer" => Origin::Finalizer,
                         OriginText::Name(name) => {
                             return Err(de::Error::custom(format!(
-                                "`th` is {name:?}, neither a thread's number nor \"finalizer\""
+                                "`h` is {name:?}, neither a thread's number nor \"finalizer\""
                             )));
                         }
                     };
-                    set(&mut th, origin, "th")?;
+                    set(&mut th, origin, "h")?;
                 }
                 "t" => set(&mut t, map.next_value()?, "t")?,
                 name => {
@@ -865,7 +914,7 @@ impl<'de> Visitor<'de> for LineVisitor {
         }
         Ok(Line {
             p: p.ok_or_else(|| de::Error::missing_field("p"))?,
-            th: th.ok_or_else(|| de::Error::missing_field("th"))?,
+            th: th.ok_or_else(|| de::Error::missing_field("h"))?,
             t: t.ok_or_else(|| de::Error::missing_field("t"))?,
             kind: kind.ok_or_else(|| de::Error::custom("a line names no kind"))?,
         })
@@ -883,33 +932,33 @@ fn set<T, E: de::Error>(slot: &mut Option<T>, value: T, what: &str) -> Result<()
 /// The kind `name` names, read from the map's next value.
 fn read_kind<'de, A: MapAccess<'de>>(name: &str, map: &mut A) -> Result<Kind, A::Error> {
     Ok(match name {
-        "process" => Kind::Process(map.next_value()?),
-        "thread" => Kind::Thread(map.next_value()?),
+        "pr" => Kind::Process(map.next_value()?),
+        "th" => Kind::Thread(map.next_value()?),
         "call" => Kind::Call(map.next_value()?),
         "answer" => Kind::Answer(map.next_value()?),
-        "release" => Kind::Release(map.next_value()?),
-        "send" => Kind::Send(map.next_value()?),
-        "take" => Kind::Take(map.next_value()?),
-        "receive" => Kind::Receive(map.next_value()?),
-        "clock" => Kind::Clock(map.next_value()?),
-        "due" => Kind::Due(map.next_value()?),
-        "panic" => Kind::Panic(map.next_value()?),
-        "gap" => Kind::Gap(map.next_value()?),
-        "stopped" => Kind::Stopped(map.next_value()?),
-        "cut" => Kind::Cut(map.next_value()?),
-        "end" => Kind::End(map.next_value()?),
-        "key" => Kind::Key(map.next_value()?),
-        "speech" => Kind::Speech(map.next_value()?),
-        "synth" => Kind::Synth(map.next_value()?),
-        "device" => Kind::Device(map.next_value()?),
-        "pass" => Kind::Pass(map.next_value()?),
-        "generation" => Kind::Generation(map.next_value()?),
-        "exit" => Kind::Exit(map.next_value()?),
-        "typed" => Kind::Typed(map.next_value()?),
-        "returned" => Kind::Returned(map.next_value()?),
-        "copy" => Kind::Copy(map.next_value()?),
-        "delivered" => Kind::Delivered(map.next_value()?),
-        "refused" => Kind::Refused(map.next_value()?),
+        "rl" => Kind::Release(map.next_value()?),
+        "sd" => Kind::Send(map.next_value()?),
+        "tk" => Kind::Take(map.next_value()?),
+        "rc" => Kind::Receive(map.next_value()?),
+        "ck" => Kind::Clock(map.next_value()?),
+        "du" => Kind::Due(map.next_value()?),
+        "pn" => Kind::Panic(map.next_value()?),
+        "gp" => Kind::Gap(map.next_value()?),
+        "st" => Kind::Stopped(map.next_value()?),
+        "ct" => Kind::Cut(map.next_value()?),
+        "en" => Kind::End(map.next_value()?),
+        "ky" => Kind::Key(map.next_value()?),
+        "sp" => Kind::Speech(map.next_value()?),
+        "sy" => Kind::Synth(map.next_value()?),
+        "dv" => Kind::Device(map.next_value()?),
+        "ps" => Kind::Pass(map.next_value()?),
+        "gn" => Kind::Generation(map.next_value()?),
+        "ex" => Kind::Exit(map.next_value()?),
+        "c" => Kind::Typed(map.next_value()?),
+        "a" => Kind::Returned(map.next_value()?),
+        "cp" => Kind::Copy(map.next_value()?),
+        "cb" => Kind::Delivered(map.next_value()?),
+        "rf" => Kind::Refused(map.next_value()?),
         unknown => {
             return Err(de::Error::custom(format!(
                 "{unknown:?} is no line kind of format version {VERSION}"
@@ -960,9 +1009,9 @@ mod tests {
     #[test]
     fn an_exit_is_a_code_or_unknown_and_nothing_else() {
         for text in [
-            r#"{"p":"core-100-1","th":"finalizer","t":5,"end":{"exit":"none"}}"#,
-            r#"{"p":"core-100-1","th":"finalizer","t":5,"end":{"exit":4294967296}}"#,
-            r#"{"p":"core-100-1","th":"finalizer","t":5,"end":{"exit":-1}}"#,
+            r#"{"p":"core-100-1","h":"finalizer","t":5,"en":{"exit":"none"}}"#,
+            r#"{"p":"core-100-1","h":"finalizer","t":5,"en":{"exit":4294967296}}"#,
+            r#"{"p":"core-100-1","h":"finalizer","t":5,"en":{"exit":-1}}"#,
         ] {
             assert!(serde_json::from_str::<Line>(text).is_err(), "{text}");
         }
@@ -1123,18 +1172,18 @@ mod tests {
         };
         assert_eq!(
             line.text().unwrap(),
-            "{\"p\":\"core-100-1\",\"th\":\"finalizer\",\"t\":5,\"end\":{\"exit\":1}}\n"
+            "{\"p\":\"core-100-1\",\"h\":\"finalizer\",\"t\":5,\"en\":{\"exit\":1}}\n"
         );
     }
 
     #[test]
     fn a_line_with_two_kinds_or_none_is_refused() {
         for text in [
-            r#"{"p":"core-100-1","th":1,"t":5,"end":{"exit":1},"clock":{"us":1}}"#,
-            r#"{"p":"core-100-1","th":1,"t":5}"#,
-            r#"{"p":"core-100-1","th":"main","t":5,"end":{"exit":1}}"#,
-            r#"{"p":"core-100-1","th":1,"t":5,"wave":{}}"#,
-            r#"{"p":"core-100-1","th":1,"t":5,"end":{"exit":1,"extra":2}}"#,
+            r#"{"p":"core-100-1","h":1,"t":5,"en":{"exit":1},"ck":{"us":1}}"#,
+            r#"{"p":"core-100-1","h":1,"t":5}"#,
+            r#"{"p":"core-100-1","h":"main","t":5,"en":{"exit":1}}"#,
+            r#"{"p":"core-100-1","h":1,"t":5,"wave":{}}"#,
+            r#"{"p":"core-100-1","h":1,"t":5,"en":{"exit":1,"extra":2}}"#,
         ] {
             assert!(serde_json::from_str::<Line>(text).is_err(), "{text}");
         }

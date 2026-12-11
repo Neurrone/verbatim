@@ -13,6 +13,8 @@
 //! is for ([`Route`]), so the replay matches it to the recorded one.
 
 use super::uia::UiaPropertyId;
+use serde::de::SeqAccess;
+use serde::ser::SerializeSeq;
 use serde::{Deserialize, Serialize};
 
 use super::{Call, Held, Missed, ObjectRef, Objects, Only, Recorded, Replayed, Source, Writes};
@@ -74,6 +76,102 @@ pub enum Registration {
 }
 
 impl Registration {
+    /// The method's name, which a line's call writes after `registration`.
+    #[must_use]
+    pub const fn method(&self) -> &'static str {
+        match self {
+            Self::WinEvent { .. } => "win_event",
+            Self::UiaGroup {} => "uia_group",
+            Self::UiaHandler { .. } => "uia_handler",
+            Self::UiaAddGroup { .. } => "uia_add_group",
+            Self::UiaRemoveGroup { .. } => "uia_remove_group",
+            Self::UiaFocus { .. } => "uia_focus",
+            Self::UiaRemoveFocus { .. } => "uia_remove_focus",
+        }
+    }
+
+    /// Writes its arguments into `seq`, in their declared order.
+    ///
+    /// # Errors
+    ///
+    /// An argument cannot be written.
+    pub(crate) fn write_args<Q: SerializeSeq>(&self, seq: &mut Q) -> Result<(), Q::Error> {
+        match self {
+            Self::WinEvent { event, process } => {
+                seq.serialize_element(event)?;
+                seq.serialize_element(process)
+            }
+            Self::UiaGroup {} => Ok(()),
+            Self::UiaHandler {
+                group,
+                handled,
+                request,
+                route,
+            } => {
+                seq.serialize_element(group)?;
+                seq.serialize_element(handled)?;
+                seq.serialize_element(request)?;
+                seq.serialize_element(route)
+            }
+            Self::UiaAddGroup { element, group } | Self::UiaRemoveGroup { element, group } => {
+                seq.serialize_element(element)?;
+                seq.serialize_element(group)
+            }
+            Self::UiaFocus { request } => seq.serialize_element(request),
+            Self::UiaRemoveFocus { handler } => seq.serialize_element(handler),
+        }
+    }
+
+    /// The registration `method` names, its arguments `seq`'s next
+    /// elements; none when no registration has that name.
+    ///
+    /// # Errors
+    ///
+    /// An argument is missing or not of its type.
+    pub(crate) fn read_args<'de, Q: SeqAccess<'de>>(
+        method: &str,
+        seq: &mut Q,
+    ) -> Result<Option<Self>, Q::Error> {
+        fn next<'de, T: Deserialize<'de>, Q: SeqAccess<'de>>(
+            seq: &mut Q,
+            what: &str,
+        ) -> Result<T, Q::Error> {
+            seq.next_element()?.ok_or_else(|| {
+                <Q::Error as serde::de::Error>::custom(format!(
+                    "a registration lacks its argument {what}"
+                ))
+            })
+        }
+        Ok(Some(match method {
+            "win_event" => Self::WinEvent {
+                event: next(seq, "event")?,
+                process: next(seq, "process")?,
+            },
+            "uia_group" => Self::UiaGroup {},
+            "uia_handler" => Self::UiaHandler {
+                group: next(seq, "group")?,
+                handled: next(seq, "handled")?,
+                request: next(seq, "request")?,
+                route: next(seq, "route")?,
+            },
+            "uia_add_group" => Self::UiaAddGroup {
+                element: next(seq, "element")?,
+                group: next(seq, "group")?,
+            },
+            "uia_remove_group" => Self::UiaRemoveGroup {
+                element: next(seq, "element")?,
+                group: next(seq, "group")?,
+            },
+            "uia_focus" => Self::UiaFocus {
+                request: next(seq, "request")?,
+            },
+            "uia_remove_focus" => Self::UiaRemoveFocus {
+                handler: next(seq, "handler")?,
+            },
+            _ => return Ok(None),
+        }))
+    }
+
     /// The objects its arguments name.
     #[must_use]
     pub fn objects(&self) -> Vec<ObjectId> {

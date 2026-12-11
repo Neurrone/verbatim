@@ -120,12 +120,12 @@ mod tests {
         assert_eq!(
             written,
             [
-                r#"typed {"menu":{"show":{"at":"pointer"}}}"#,
-                r#"returned {"call":3,"answer":"ended"}"#,
-                r#"typed {"menu":{"end":{"within":{"secs":2,"nanos":0}}}}"#,
-                r#"returned {"call":5,"answer":"o1.1"}"#,
-                r#"typed {"menu":{"ended":{"ending":"o1.1"}}}"#,
-                r#"returned {"call":7,"answer":"gone"}"#,
+                r#"typed ["menu show","pointer"]"#,
+                r#"returned [3,"ended"]"#,
+                r#"typed ["menu end",{"secs":2,"nanos":0}]"#,
+                r#"returned [5,"o1.1"]"#,
+                r#"typed ["menu ended","o1.1"]"#,
+                r#"returned [7,"gone"]"#,
                 r#"release {"object":"o1.1"}"#,
             ]
         );

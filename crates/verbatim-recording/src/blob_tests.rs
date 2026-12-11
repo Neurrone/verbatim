@@ -76,8 +76,8 @@ fn a_files_bytes_are_stored_once_and_loaded_back() {
     assert_eq!(
         answers,
         [
-            format!(r#"{{"call":3,"answer":{{"blob":"{hash}"}}}}"#),
-            format!(r#"{{"call":5,"answer":{{"blob":"{hash}"}}}}"#)
+            format!(r#"[3,{{"blob":"{hash}"}}]"#),
+            format!(r#"[5,{{"blob":"{hash}"}}]"#)
         ]
     );
     let log = memory.log().unwrap();
@@ -150,7 +150,7 @@ fn a_line_naming_a_blob_not_held_whole_ends_the_log_or_is_refused() {
     }
     let mut ended = bytes.clone();
     ended.extend_from_slice(
-        format!(r#"{{"p":"{id}","th":"finalizer","t":99,"end":{{"exit":"unknown"}}}}"#).as_bytes(),
+        format!(r#"{{"p":"{id}","h":"finalizer","t":99,"en":{{"exit":"unknown"}}}}"#).as_bytes(),
     );
     ended.push(b'\n');
     load_log(id, &[(NonZeroU32::MIN, &ended)], &whole).unwrap();

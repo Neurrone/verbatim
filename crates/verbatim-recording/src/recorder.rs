@@ -781,7 +781,7 @@ impl Recorder {
         };
         let outcome = content
             .map_err(unwritable)
-            .and_then(|content| log.append(writing, &Naming::Unnamed, kind.name(), &content));
+            .and_then(|content| log.append(writing, &Naming::Unnamed, kind.key(), &content));
         if let Err(why) = outcome {
             log.halt(&mut state, why);
         }
@@ -916,7 +916,7 @@ impl Log {
             Ok(None) => return Err("the starting thread is ending".to_owned()),
             Err(why) => return Err(format!("{why:?}")),
         };
-        for (name, content) in [("process", process), ("thread", thread)] {
+        for (name, content) in [("pr", process), ("th", thread)] {
             match self.put(writing, number, name, content) {
                 Ok(Given::Written(_)) => {}
                 Ok(Given::Lost(_)) => return Err(format!("the {name} line was lost")),
@@ -1012,7 +1012,7 @@ impl Log {
             },
         };
         let content = Kind::Thread(start).content().map_err(unwritable)?;
-        self.put(writing, number, "thread", &content)?;
+        self.put(writing, number, "th", &content)?;
         Ok(Some(number))
     }
 
@@ -1036,7 +1036,7 @@ impl Log {
         };
         let outcome = content
             .map_err(unwritable)
-            .and_then(|content| self.append(writing, &Naming::Unnamed, kind.name(), &content));
+            .and_then(|content| self.append(writing, &Naming::Unnamed, kind.key(), &content));
         match outcome {
             Ok(number) => Some(number),
             Err(why) => {
@@ -1081,7 +1081,7 @@ impl Log {
         if let Some(lost) = NonZeroU64::new(writing.lost) {
             let gap = Kind::Gap(Gap { lost });
             let gap_content = gap.content().map_err(unwritable)?;
-            let text = assemble(self.id, Origin::Thread(thread), t, gap.name(), &gap_content);
+            let text = assemble(self.id, Origin::Thread(thread), t, gap.key(), &gap_content);
             match give(writing, &text)? {
                 Given::Written(_) => writing.lost = 0,
                 Given::Lost(_) => return lose(writing).map(Given::Lost),
@@ -1143,11 +1143,11 @@ impl Log {
             if let Some(lost) = NonZeroU64::new(writing.lost)
                 && let Ok(content) = Kind::Gap(Gap { lost }).content()
             {
-                text.push_str(&assemble(self.id, origin, t, "gap", &content));
+                text.push_str(&assemble(self.id, origin, t, "gp", &content));
             }
             let stopped = Kind::Stopped(Stopped { why: cut_why(&why) });
             if let Ok(content) = stopped.content() {
-                text.push_str(&assemble(self.id, origin, t, "stopped", &content));
+                text.push_str(&assemble(self.id, origin, t, "st", &content));
             }
             // The log ends here whatever the sink does with its last
             // lines; a sink that kept no room loses them, and the loader

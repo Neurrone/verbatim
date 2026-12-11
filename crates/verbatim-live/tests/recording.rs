@@ -63,10 +63,10 @@ fn a_call_writes_its_raw_answer_and_an_object_its_release() {
     };
     // The element's answer names it by its id, and its release names it
     // again, after it.
-    let asked = line("typed", "{\"uia\":{\"element_from_handle\":");
+    let asked = line("typed", "[\"uia element_from_handle\",");
     let (_, answered) = &written[asked + 1];
     let id = answered
-        .split("\"answer\":{\"Ok\":")
+        .split("{\"Ok\":")
         .nth(1)
         .and_then(|rest| rest.split('}').next())
         .unwrap_or_else(|| panic!("an object's id: {answered}"));
@@ -75,26 +75,21 @@ fn a_call_writes_its_raw_answer_and_an_object_its_release() {
     // the element by its id; its answer is written after it, here the
     // failure's kind with its code: the desktop's element is a client-side
     // proxy, which no program imports (`E_UNEXPECTED`).
-    let ran = line(
-        "typed",
-        &format!(
-            "{{\"uia\":{{\"run\":{{\"element\":{id},\"ranges\":[],\"shapes\":[\"visible\"]}}}}"
-        ),
-    );
+    let ran = line("typed", &format!("[\"uia run\",{id},[],[\"visible\"]]"));
     let (kind, answered) = &written[ran + 1];
     assert_eq!(*kind, "returned", "{written:#?}");
     assert!(
-        answered.ends_with("\"answer\":{\"Err\":{\"import\":-2147418113}}}"),
+        answered.ends_with("{\"Err\":{\"import\":-2147418113}}]"),
         "an import's failure: {answered}"
     );
     // The failed call's answer is the code Windows gave, a number, where
     // the platform decodes it into a failure.
-    let asked = line("typed", "{\"msaa\":{\"object_from_event\":");
+    let asked = line("typed", "[\"msaa object_from_event\",");
     let (kind, answered) = &written[asked + 1];
     assert_eq!(*kind, "returned");
     // `E_INVALIDARG`, for a window that is none.
     assert!(
-        answered.ends_with("\"answer\":{\"Err\":-2147024809}}"),
+        answered.ends_with("{\"Err\":-2147024809}]"),
         "a code: {answered}"
     );
 }

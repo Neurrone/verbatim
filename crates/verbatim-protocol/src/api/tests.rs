@@ -521,9 +521,9 @@ fn a_recorded_api_writes_each_call_and_answer() {
         ]
     );
     let content = |at: usize| lines[at].content().unwrap();
-    assert_eq!(content(0), r#"{"test":{"element_of":{"window":1}}}"#);
-    assert_eq!(content(1), r#"{"call":1,"answer":{"Ok":"o1.1"}}"#);
-    assert_eq!(content(12), r#"{"call":12,"answer":{"Err":-1}}"#);
+    assert_eq!(content(0), r#"["test element_of",1]"#);
+    assert_eq!(content(1), r#"[1,{"Ok":"o1.1"}]"#);
+    assert_eq!(content(12), r#"[12,{"Err":-1}]"#);
 }
 
 /// The replay answers every call of the same session as it was recorded,
@@ -606,10 +606,10 @@ fn a_recorded_hook_writes_its_registration_and_each_delivery() {
     assert_eq!(
         content,
         [
-            r#"{"registration":{"win_event":{"event":32773,"process":0}}}"#,
-            r#"{"call":1,"answer":"o1.1"}"#,
-            r#"{"registration":{"win_event":{"event":32773,"process":7}}}"#,
-            r#"{"call":3,"answer":null}"#,
+            r#"["registration win_event",32773,0]"#,
+            r#"[1,"o1.1"]"#,
+            r#"["registration win_event",32773,7]"#,
+            r"[3,null]",
             r#"{"to":"o1.1","callback":{"msaa":{"win_event":{"event":32773,"window":12,"object":-4,"child":0,"thread":3,"time":99}}}}"#,
             r#"{"object":"o1.1"}"#,
         ]
@@ -783,22 +783,22 @@ fn a_recorded_handler_writes_its_registration_and_each_invocation() {
     assert_eq!(
         content,
         [
-            r#"{"test":{"element_of":{"window":1}}}"#,
-            r#"{"call":1,"answer":{"Ok":"o1.1"}}"#,
-            r#"{"test":{"element_of":{"window":1}}}"#,
-            r#"{"call":3,"answer":{"Ok":"o1.2"}}"#,
-            r#"{"registration":{"uia_group":{}}}"#,
-            r#"{"call":5,"answer":{"Ok":"o1.3"}}"#,
-            r#"{"registration":{"uia_handler":{"group":"o1.3","handled":{"properties":{"properties":[30005],"scope":"element"}},"request":"o1.2","route":{"follow":{"number":4,"window":12}}}}}"#,
-            r#"{"call":7,"answer":{"Ok":"o1.4"}}"#,
-            r#"{"registration":{"uia_handler":{"group":"o1.3","handled":{"structure":{"scope":"element"}},"request":"o1.2","route":{"follow":{"number":4,"window":12}}}}}"#,
-            r#"{"call":9,"answer":{"Err":-5}}"#,
-            r#"{"registration":{"uia_add_group":{"element":"o1.1","group":"o1.3"}}}"#,
-            r#"{"call":11,"answer":{"Ok":null}}"#,
+            r#"["test element_of",1]"#,
+            r#"[1,{"Ok":"o1.1"}]"#,
+            r#"["test element_of",1]"#,
+            r#"[3,{"Ok":"o1.2"}]"#,
+            r#"["registration uia_group"]"#,
+            r#"[5,{"Ok":"o1.3"}]"#,
+            r#"["registration uia_handler","o1.3",{"properties":{"properties":[30005],"scope":"element"}},"o1.2",{"follow":{"number":4,"window":12}}]"#,
+            r#"[7,{"Ok":"o1.4"}]"#,
+            r#"["registration uia_handler","o1.3",{"structure":{"scope":"element"}},"o1.2",{"follow":{"number":4,"window":12}}]"#,
+            r#"[9,{"Err":-5}]"#,
+            r#"["registration uia_add_group","o1.1","o1.3"]"#,
+            r#"[11,{"Ok":null}]"#,
             r#"{"to":"o1.4","callback":{"uia":{"property":{"sender":"o1.6","property":30005,"value":{"bool":true}}}}}"#,
             r#"{"object":"o1.6"}"#,
-            r#"{"registration":{"uia_remove_group":{"element":"o1.1","group":"o1.3"}}}"#,
-            r#"{"call":15,"answer":{"Err":-2}}"#,
+            r#"["registration uia_remove_group","o1.1","o1.3"]"#,
+            r#"[15,{"Err":-2}]"#,
             r#"{"object":"o1.4"}"#,
             r#"{"object":"o1.3"}"#,
             r#"{"object":"o1.2"}"#,
@@ -852,4 +852,45 @@ fn a_replayed_handler_keeps_its_sink_by_the_recorded_id() {
     let focus = UiaCallback::Focus { sender: request_id };
     handlers[0].1.deliver(focus.clone());
     assert_eq!(*heard.borrow(), [focus]);
+}
+
+/// A call is written `[kind, args...]` and read back as it was; a call
+/// whose kind names no method, or whose arguments are one too few or too
+/// many, is refused.
+#[test]
+fn a_call_is_its_kind_then_its_arguments() {
+    let calls = [
+        super::Call::Test(TestCall::ElementOf { window: 1 }),
+        super::Call::Registration(super::Registration::WinEvent {
+            event: 0x8005,
+            process: 7,
+        }),
+        super::Call::Registration(super::Registration::UiaGroup {}),
+    ];
+    let texts: Vec<String> = calls
+        .iter()
+        .map(|call| serde_json::to_string(call).unwrap())
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            r#"["test element_of",1]"#,
+            r#"["registration win_event",32773,7]"#,
+            r#"["registration uia_group"]"#,
+        ]
+    );
+    for (call, text) in calls.iter().zip(&texts) {
+        assert_eq!(&serde_json::from_str::<super::Call>(text).unwrap(), call);
+    }
+    for bad in [
+        r#"["test element_of"]"#,
+        r#"["test element_of",1,2]"#,
+        r#"["test elements",1]"#,
+        r#"["testelement_of",1]"#,
+        r#"["registration win_event",32773]"#,
+        r#"["registration uia_group",1]"#,
+        r"[]",
+    ] {
+        assert!(serde_json::from_str::<super::Call>(bad).is_err(), "{bad}");
+    }
 }

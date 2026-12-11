@@ -695,7 +695,7 @@ fn a_take_of_a_stamp_no_line_holds_is_refused() {
     let text = String::from_utf8(bytes.lock().unwrap().clone()).unwrap();
     let broken: String = text
         .lines()
-        .filter(|line| !line.contains("\"send\""))
+        .filter(|line| !line.contains("\"sd\":"))
         .flat_map(|line| [line, "\n"])
         .collect();
     let error = load_log(core, &[(NonZeroU32::MIN, broken.as_bytes())], &empty()).unwrap_err();
@@ -871,13 +871,13 @@ fn a_torn_last_line_is_the_cut_and_a_torn_line_elsewhere_is_refused() {
     let core = core_id(16);
     let whole = log_text(&opening(core));
     let mut last = whole.clone().into_bytes();
-    last.extend_from_slice(b"{\"p\":\"core-16-1\",\"th\":1");
+    last.extend_from_slice(b"{\"p\":\"core-16-1\",\"h\":1");
     last.extend_from_slice(&[0; 64]);
     let log = load_log(core, &[(NonZeroU32::MIN, &last)], &empty()).unwrap();
     assert_eq!(
         log.ending,
         Ending::Unfinalized {
-            torn: NonZeroU64::new(23)
+            torn: NonZeroU64::new(22)
         }
     );
     assert_eq!(log.lines.len(), 2);
@@ -895,7 +895,7 @@ fn a_torn_last_line_is_the_cut_and_a_torn_line_elsewhere_is_refused() {
     assert_eq!(
         log.ending,
         Ending::Unfinalized {
-            torn: NonZeroU64::new(23)
+            torn: NonZeroU64::new(22)
         }
     );
 
@@ -1014,7 +1014,7 @@ fn finalizing_writes_an_unknown_exit() {
     assert!(
         std::fs::read_to_string(folder.path().join("core-18-1-1.jsonl"))
             .unwrap()
-            .ends_with("\"end\":{\"exit\":\"unknown\"}}\n")
+            .ends_with("\"en\":{\"exit\":\"unknown\"}}\n")
     );
 }
 

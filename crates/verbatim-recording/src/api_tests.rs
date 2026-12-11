@@ -91,9 +91,9 @@ fn the_recorder_writes_a_recorded_apis_lines() {
             "typed", "returned", // open(2)
         ]
     );
-    assert_eq!(written[0].1, r#"{"process":{"open":{"pid":1}}}"#);
-    assert_eq!(written[1].1, r#"{"call":3,"answer":{"Ok":"o1.1"}}"#);
-    assert_eq!(written[8].1, r#"{"call":10,"answer":{"Err":-1}}"#);
+    assert_eq!(written[0].1, r#"["process open",1]"#);
+    assert_eq!(written[1].1, r#"[3,{"Ok":"o1.1"}]"#);
+    assert_eq!(written[8].1, r#"[10,{"Err":-1}]"#);
 }
 
 /// A recorded answer its call's type does not read is refused by the
@@ -106,11 +106,11 @@ fn the_loader_reads_each_answer_as_its_calls_type() {
     let text = |memory: &Memory| String::from_utf8(memory.bytes()).unwrap();
     let good = text(&memory);
     assert!(memory.log().is_ok());
-    let wrong = good.replace(r#""answer":{"Ok":"o1.1"}"#, r#""answer":{"Ok":5}"#);
+    let wrong = good.replace(r#"[3,{"Ok":"o1.1"}]"#, r#"[3,{"Ok":5}]"#);
     assert_ne!(wrong, good);
     let error = format!("{:?}", memory.load_text(&wrong).unwrap_err());
     assert!(error.contains("answer type does not read"), "{error}");
-    let unknown = good.replace(r#"{"open":{"pid":1}}"#, r#"{"image":{"process":"o1.9"}}"#);
+    let unknown = good.replace(r#"["process open",1]"#, r#"["process image","o1.9"]"#);
     assert_ne!(unknown, good);
     let error = format!("{:?}", memory.load_text(&unknown).unwrap_err());
     assert!(error.contains("no answer or callback gave"), "{error}");
@@ -272,11 +272,11 @@ fn the_loader_takes_a_delivery_before_its_registrations_answer() {
     let mut lines: Vec<&str> = good.lines().collect();
     let returned = lines
         .iter()
-        .position(|line| line.contains(r#""returned""#))
+        .position(|line| line.contains(r#""a":"#))
         .unwrap();
     let delivered = lines
         .iter()
-        .position(|line| line.contains(r#""delivered""#))
+        .position(|line| line.contains(r#""cb":"#))
         .unwrap();
     assert_eq!(delivered, returned + 1);
     lines.swap(returned, delivered);

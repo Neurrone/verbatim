@@ -33,7 +33,9 @@ use std::marker::PhantomData;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
+use serde::de::{self, SeqAccess, Visitor};
+use serde::ser::SerializeSeq;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use verbatim_model::{Pid, ThreadId, WindowHandle};
 
 use crate::blob::{BlobRef, Hash, Kept};
@@ -1024,6 +1026,64 @@ macro_rules! api {
         }
 
         impl $calls {
+            /// The method's name, which a line's call writes after its
+            /// API's (`docs/design/recording.md`, section 6.5).
+            #[must_use]
+            pub fn method(&self) -> &'static str {
+                match self {
+                    $( Self::$variant { .. } => stringify!($method), )*
+                }
+            }
+
+            /// Writes its arguments into `seq`, in the method's order.
+            ///
+            /// # Errors
+            ///
+            /// An argument cannot be written.
+            pub(crate) fn write_args<Q: serde::ser::SerializeSeq>(
+                &self,
+                seq: &mut Q,
+            ) -> Result<(), Q::Error> {
+                // An API whose calls take no argument leaves `seq` unwritten.
+                let _ = &seq;
+                match self {
+                    $(
+                        Self::$variant { $($arg),* } => {
+                            $( seq.serialize_element($arg)?; )*
+                        }
+                    )*
+                }
+                Ok(())
+            }
+
+            /// The call of `method` whose arguments are `seq`'s next
+            /// elements; none when the API has no such method.
+            ///
+            /// # Errors
+            ///
+            /// An argument is missing or not of its type.
+            pub(crate) fn read_args<'de, Q: serde::de::SeqAccess<'de>>(
+                method: &str,
+                seq: &mut Q,
+            ) -> Result<Option<Self>, Q::Error> {
+                let _ = &seq;
+                $(
+                    if method == stringify!($method) {
+                        return Ok(Some(Self::$variant {
+                            $(
+                                $arg: seq.next_element()?.ok_or_else(|| {
+                                    <Q::Error as serde::de::Error>::custom(concat!(
+                                        "a call of ", stringify!($method), " lacks its argument ",
+                                        stringify!($arg)
+                                    ))
+                                })?,
+                            )*
+                        }));
+                    }
+                )*
+                Ok(None)
+            }
+
             /// The objects its arguments name.
             #[must_use]
             pub fn objects(&self) -> Vec<$crate::ids::ObjectId> {
@@ -1379,9 +1439,11 @@ pub use others::{
 };
 pub use uia::{UiaApi, UiaCall, UiaKind};
 
-/// A call of any API, as its `call` line holds it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
+/// A call of any API, as its `call` line holds it: `[kind, args...]`,
+/// the kind its API's name and its method's, such as `"uia focused"`, and
+/// the arguments in the method's order (`docs/design/recording.md`,
+/// section 6.5).
+#[derive(Clone, Debug, PartialEq)]
 pub enum Call {
     /// A call of [`WindowsApi`].
     Windows(WindowsCall),
@@ -1405,6 +1467,24 @@ pub enum Call {
 }
 
 impl Call {
+    /// Its kind: its API's name and its method's, as its line writes it.
+    #[must_use]
+    pub fn kind(&self) -> String {
+        let (api, method) = match self {
+            Self::Windows(call) => ("windows", call.method()),
+            Self::Uia(call) => ("uia", call.method()),
+            Self::Msaa(call) => ("msaa", call.method()),
+            Self::Process(call) => ("process", call.method()),
+            Self::Files(call) => ("files", call.method()),
+            Self::Menu(call) => ("menu", call.method()),
+            Self::Shell(call) => ("shell", call.method()),
+            Self::Registration(call) => ("registration", call.method()),
+            #[cfg(test)]
+            Self::Test(call) => ("test", call.method()),
+        };
+        format!("{api} {method}")
+    }
+
     /// The objects its arguments name.
     #[must_use]
     pub fn objects(&self) -> Vec<ObjectId> {
@@ -1487,6 +1567,70 @@ impl Call {
             #[cfg(test)]
             Self::Test(call) => call.answered_blobs(answer),
         }
+    }
+}
+
+impl Serialize for Call {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut seq = serializer.serialize_seq(None)?;
+        seq.serialize_element(&self.kind())?;
+        match self {
+            Self::Windows(call) => call.write_args(&mut seq)?,
+            Self::Uia(call) => call.write_args(&mut seq)?,
+            Self::Msaa(call) => call.write_args(&mut seq)?,
+            Self::Process(call) => call.write_args(&mut seq)?,
+            Self::Files(call) => call.write_args(&mut seq)?,
+            Self::Menu(call) => call.write_args(&mut seq)?,
+            Self::Shell(call) => call.write_args(&mut seq)?,
+            Self::Registration(call) => call.write_args(&mut seq)?,
+            #[cfg(test)]
+            Self::Test(call) => call.write_args(&mut seq)?,
+        }
+        seq.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for Call {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_seq(CallVisitor)
+    }
+}
+
+/// Reads a call's kind, then its arguments by the method the kind names.
+struct CallVisitor;
+
+impl<'de> Visitor<'de> for CallVisitor {
+    type Value = Call;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a call: its kind, then its arguments")
+    }
+
+    fn visit_seq<Q: SeqAccess<'de>>(self, mut seq: Q) -> Result<Call, Q::Error> {
+        let kind: String = seq
+            .next_element()?
+            .ok_or_else(|| de::Error::custom("a call names no kind"))?;
+        let Some((api, method)) = kind.split_once(' ') else {
+            return Err(de::Error::custom(format!(
+                "{kind:?} names no API and method"
+            )));
+        };
+        let call = match api {
+            "windows" => WindowsCall::read_args(method, &mut seq)?.map(Call::Windows),
+            "uia" => UiaCall::read_args(method, &mut seq)?.map(Call::Uia),
+            "msaa" => MsaaCall::read_args(method, &mut seq)?.map(Call::Msaa),
+            "process" => ProcessCall::read_args(method, &mut seq)?.map(Call::Process),
+            "files" => FilesCall::read_args(method, &mut seq)?.map(Call::Files),
+            "menu" => MenuCall::read_args(method, &mut seq)?.map(Call::Menu),
+            "shell" => ShellCall::read_args(method, &mut seq)?.map(Call::Shell),
+            "registration" => Registration::read_args(method, &mut seq)?.map(Call::Registration),
+            #[cfg(test)]
+            "test" => tests::TestCall::read_args(method, &mut seq)?.map(Call::Test),
+            _ => None,
+        };
+        // `serde_json` refuses an element left unread, so a call with more
+        // arguments than its method takes.
+        call.ok_or_else(|| de::Error::custom(format!("{kind:?} is no call's kind")))
     }
 }
 
