@@ -161,3 +161,66 @@ fn a_desktop_switch_carries_whether_the_input_desktop_opens() {
         );
     }
 }
+
+/// A hook's WinEvent heard by the listener: the filter keeps a foreground
+/// change of Notepad's window, heard as its kind at its window's ids; an
+/// event of a kind the listener hooks nothing for is dropped unread.
+#[test]
+fn a_hooks_win_event_is_heard_when_the_filter_keeps_it() {
+    use crate::win_event::{Hooked, LISTENER_KINDS};
+    use verbatim_protocol::api::MsaaCallback;
+    let callback = |event: u32| MsaaCallback::WinEvent {
+        event,
+        window: 30,
+        object: 0,
+        child: 0,
+        thread: 8124,
+        time: 0,
+    };
+    let mut script = scripted();
+    script
+        .world()
+        .window(
+            WindowHandle(30),
+            Some(WindowFacts {
+                class: "Notepad".to_owned(),
+                process: ServingProcess::Process(Pid(8120)),
+                program: Pid(8120),
+                thread: ThreadId::new(8124).expect("a thread"),
+                visible: true,
+                topmost: false,
+                style: Style(0),
+            }),
+        )
+        .ancestor(WindowHandle(30), Ancestor::Root, Some(WindowHandle(30)))
+        .ancestor(
+            WindowHandle(30),
+            Ancestor::RootOwner,
+            Some(WindowHandle(30)),
+        )
+        .ancestor(WindowHandle(30), Ancestor::Parent, None)
+        .desktop(Some(WindowHandle(10)))
+        .foreground(Some(WindowHandle(30)))
+        .foreground_thread(None)
+        .program(Pid(8120), Some(notepad_program()))
+        .hung(WindowHandle(30), false)
+        .now(Time(5));
+    // `EVENT_SYSTEM_FOREGROUND`.
+    let heard: Option<crate::event::Heard<()>> = super::hooked_heard(
+        script.api(),
+        Hooked::Event,
+        LISTENER_KINDS,
+        callback(0x0003),
+    );
+    let heard = heard.expect("heard");
+    assert_eq!(heard.about.kind, EventKind::Foreground);
+    assert!(script.world().done(), "{script:?}");
+    // `EVENT_OBJECT_CREATE`, which the listener does not hook.
+    let dropped: Option<crate::event::Heard<()>> = super::hooked_heard(
+        script.api(),
+        Hooked::Event,
+        LISTENER_KINDS,
+        callback(0x8000),
+    );
+    assert!(dropped.is_none());
+}

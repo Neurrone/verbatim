@@ -1429,7 +1429,9 @@ fn a_due_a_counted_loss_and_an_unwritable_observation_are_written() {
     assert_eq!(kinds, ["due", "gap", "clock", "stopped"], "{written:?}");
     assert_eq!(written[1].1, r#"{"lost":3}"#);
     assert!(
-        written[3].1.contains("an observation cannot be written as JSON"),
+        written[3]
+            .1
+            .contains("an observation cannot be written as JSON"),
         "{written:?}"
     );
     assert!(matches!(
