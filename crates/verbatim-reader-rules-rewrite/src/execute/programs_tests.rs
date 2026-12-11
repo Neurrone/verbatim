@@ -135,14 +135,15 @@ fn a_window_whose_provider_runs_no_program_is_read_by_calls_from_then_on() {
     );
 }
 
-/// The focus's text from its start to its end, read as one program.
-fn whole_text() -> Op {
+/// The focus's text from its start to its end, read as one program, each
+/// line without its end's spaces when `trim`.
+fn whole_text(trim: bool) -> Op {
     Op::ReadRange(BatchStep::boxed(ReadRange {
         subject: Subject::Focus(Sealed::fixture()),
         start: Point::Start,
         end: Point::End,
         through: None,
-        trim: false,
+        trim,
     }))
 }
 
@@ -188,11 +189,29 @@ fn a_range_and_a_comparison_of_the_texts_ends_run_as_programs() {
             "Hello",
         )))))),
     );
-    let outcomes = reader.ask(vec![whole_text()]);
+    let outcomes = reader.ask(vec![whole_text(false)]);
     let [StepOutcome::Done(Done::ReadRange(read))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
     };
     assert_eq!((read.text.as_str(), read.truncated), ("Hello", false));
+    assert_eq!(read.padded, None);
+
+    // A terminal's rows, trimmed, with each row's padded length.
+    let script = reader.script();
+    focuses_document(script, false);
+    script.ran(
+        (el("document"), Vec::new()),
+        &one_step(Shape::ReadRange(ends)),
+        &Ok(answered(StepRead::ReadRange(Ok(Some(Utf16::from(
+            "ab  \r\ncd  ",
+        )))))),
+    );
+    let outcomes = reader.ask(vec![whole_text(true)]);
+    let [StepOutcome::Done(Done::ReadRange(read))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!(read.text, "ab\r\ncd");
+    assert_eq!(read.padded, Some(vec![(2, 4)]));
 
     let script = reader.script();
     focuses_document(script, false);
