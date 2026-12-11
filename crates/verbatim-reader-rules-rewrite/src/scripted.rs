@@ -211,8 +211,6 @@ const ABORT: i32 = 0x8000_4004_u32.cast_signed();
 const ACCESS_DENIED: i32 = 0x8007_0005_u32.cast_signed();
 /// `ERROR_INVALID_PARAMETER` as an `HRESULT`.
 const INVALID_PARAMETER: i32 = 0x8007_0057_u32.cast_signed();
-/// `STILL_ACTIVE`.
-const STILL_ACTIVE: u32 = 259;
 /// The console window's class.
 const CONSOLE: &str = "ConsoleWindowClass";
 /// `WS_VISIBLE`.
@@ -1150,8 +1148,12 @@ impl Script {
             AppName::Read(name) => format!("C:\\{}.exe", name.as_str()),
             AppName::NotRead => String::new(),
         };
-        let exit = Call::Process(ProcessCall::ExitCode { process });
-        self.put(fact, &exit, &Ok::<u32, i32>(STILL_ACTIVE));
+        // A wait of zero on a process that runs times out.
+        let wait = Call::Process(ProcessCall::Wait {
+            process,
+            timeout: 0,
+        });
+        self.put(fact, &wait, &Ok::<bool, i32>(false));
         let created = Call::Process(ProcessCall::Created { process });
         self.put(fact, &created, &Ok::<_, i32>(run.created));
         let read = Call::Process(ProcessCall::Image { process });

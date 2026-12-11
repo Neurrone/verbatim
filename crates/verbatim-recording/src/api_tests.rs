@@ -44,6 +44,14 @@ impl ProcessApi for Fake {
     fn image(&mut self, process: &String) -> Result<Result<Utf16, i32>, Self::Miss> {
         Ok(Ok(Utf16::from(process.as_str())))
     }
+
+    fn wait(&mut self, _: &String, _: &u32) -> Result<Result<bool, i32>, Self::Miss> {
+        Ok(Ok(false))
+    }
+
+    fn integrity(&mut self, _: &String) -> Result<Option<u32>, Self::Miss> {
+        Ok(Some(0x2000))
+    }
 }
 
 fn memory() -> Memory {

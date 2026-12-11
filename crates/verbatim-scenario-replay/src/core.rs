@@ -17,7 +17,7 @@ use verbatim_core_rewrite::{
     Reducer, Reply, SpeechProgress, ToChild,
 };
 use verbatim_core_shell_logic::start;
-use verbatim_core_shell_logic::{Composing, RunOpened, Windows as _};
+use verbatim_core_shell_logic::{Composing, Windows as _};
 use verbatim_model::peer::end::ChildEnd;
 use verbatim_model::peer::{PeerGeneration, ProcessRun, Time};
 use verbatim_model::{Message, Pid, ReaderSettings};
@@ -584,15 +584,7 @@ impl Core {
                 self.tickets.insert(ticket.generation(), ticket);
             }
             Effect::Open(generation, run) => {
-                let answer = self.world.borrow_mut().answer(
-                    "open run",
-                    &[Raw::Uint(u64::from(run.pid.0)), Raw::Uint(run.created)],
-                );
-                // A miss is answered as a run that has gone, and listed.
-                let opened = answer
-                    .as_ref()
-                    .and_then(RunOpened::parse)
-                    .unwrap_or(RunOpened::Gone);
+                let opened = self.windows.open_run(run);
                 inline.push(opened.input(generation, run));
             }
             Effect::Check(windows) => {

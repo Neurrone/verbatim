@@ -54,6 +54,14 @@ impl ProcessApi for Fake {
     fn image(&mut self, pid: &u32) -> Result<Result<Utf16, i32>, Infallible> {
         Ok(Ok(Utf16::from(format!("{pid}.exe").as_str())))
     }
+
+    fn wait(&mut self, _: &u32, _: &u32) -> Result<Result<bool, i32>, Infallible> {
+        Ok(Ok(false))
+    }
+
+    fn integrity(&mut self, _: &u32) -> Result<Option<u32>, Infallible> {
+        Ok(Some(0x2000))
+    }
 }
 
 /// The desktop, 1, and one window in front, 10, of thread 5 in process 7,

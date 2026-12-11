@@ -35,11 +35,12 @@ use verbatim_process::log;
 use verbatim_process::overlapped::Completion;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::transport::{Parts, PortReader, Reading};
+use verbatim_reader_rules_rewrite::answers::windows::RunState;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::role::{ListenerAnswer, ListenerAsks, OutpostAsks, Role};
 use verbatim_reader_rules_rewrite::worker::Outcome;
-use verbatim_win32::process::{ExitWait, Opened, open_to_wait};
+use verbatim_win32::process::{ExitWait, Exiting, run_state};
 use verbatim_win32::threads::Mta;
 
 use crate::events::{Hearing, Hooks, Registering, Registers, refuse_calls};
@@ -104,20 +105,21 @@ pub struct Process<S: Served> {
 }
 
 impl Process<FromListener> {
-    /// Tells the root when `run`'s process exits: at once for one that has,
-    /// or whose id names a later process now; otherwise by a wait on
-    /// Windows' thread pool, which posts the exit to the inbox.
+    /// Tells the root when `run`'s process exits: at once for one that has
+    /// ended by the one rule for "ended"; otherwise by a wait on Windows'
+    /// thread pool on the same process, which posts the exit to the inbox.
+    /// What it tells reaches the root through the inbox's recorded hand-off.
     fn await_exit(&mut self, run: ProcessRun) {
-        let exiting = match open_to_wait(run) {
-            Opened::Running(exiting) => exiting,
-            Opened::Exited => {
+        let exiting = match run_state(run) {
+            RunState::Runs(process) => Exiting::from(process),
+            RunState::Ended => {
                 let _ = self.inbox.send(Item::Answered(ListenerAnswer::Exited(run)));
                 return;
             }
             // It may run, so its exit is not told: the root watches it no
             // more, as an `Unopenable` program is never watched
             // (`docs/design/protocol.md`, change 4).
-            Opened::Refused => {
+            RunState::Refused => {
                 tracing::debug!(
                     pid = run.pid.0,
                     "a process to wait for cannot be opened now"
@@ -127,9 +129,12 @@ impl Process<FromListener> {
                     .send(Item::Answered(ListenerAnswer::Unopenable(run)));
                 return;
             }
-            Opened::Failed(error) => {
-                tracing::warn!(pid = run.pid.0, %error,
-                    "a process to wait for could not be opened");
+            RunState::Failed(code) => {
+                tracing::warn!(
+                    pid = run.pid.0,
+                    code,
+                    "a process to wait for could not be opened"
+                );
                 let _ = self
                     .inbox
                     .send(Item::Answered(ListenerAnswer::Unopenable(run)));

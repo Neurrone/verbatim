@@ -29,8 +29,6 @@ pub const E_ACCESSDENIED: i32 = 0x8007_0005_u32.cast_signed();
 /// `ERROR_INVALID_PARAMETER` as an `HRESULT`: `OpenProcess`'s answer for
 /// an id no process holds.
 const INVALID_PARAMETER: i32 = 0x8007_0057_u32.cast_signed();
-/// `STILL_ACTIVE`, the exit code of a process that runs.
-const STILL_ACTIVE: u32 = 259;
 
 /// `ERROR_TIMEOUT`.
 const ERROR_TIMEOUT: u32 = 1460;
@@ -58,35 +56,111 @@ pub enum ProcessState {
     Failed(i32),
 }
 
-/// What process `pid` is, read through `api`: opened, its exit code,
-/// creation time and image read, and closed as its object drops.
+/// What a run of a program is, by the one rule for "ended"
+/// (`docs/design/recording.md`, "The items"): it has ended when its id opens
+/// no process, or opens one created at another time, or a wait of zero on
+/// it is signalled; otherwise it runs. A wait, not the exit code, since a
+/// process may exit with `STILL_ACTIVE`'s code, 259.
+#[derive(Debug)]
+pub enum RunState<P> {
+    /// It runs: the process, opened, which the caller holds, reads or drops.
+    Runs(P),
+    /// It has ended, or its id names another run.
+    Ended,
+    /// Windows lets this process not open it.
+    Refused,
+    /// A call failed with this code, which says nothing of whether it runs.
+    Failed(i32),
+}
+
+/// An opening of a process: the process, or what its failure says.
+enum Opening<P> {
+    Opened(P),
+    Refused,
+    NoProcess,
+    Failed(i32),
+}
+
+/// Opens process `pid`, its failure read by its code.
+fn opening<A: ProcessApi>(api: &mut A, pid: Pid) -> Result<Opening<A::Process>, A::Miss> {
+    Ok(match api.open(&pid.0)? {
+        Ok(process) => Opening::Opened(process),
+        Err(E_ACCESSDENIED) => Opening::Refused,
+        Err(INVALID_PARAMETER) => Opening::NoProcess,
+        Err(code) => Opening::Failed(code),
+    })
+}
+
+/// Whether `process` has exited: a wait of zero on it, `Err` with the
+/// wait's code when it failed.
+///
+/// # Errors
+///
+/// A read's miss.
+pub fn exited<A: ProcessApi>(
+    api: &mut A,
+    process: &A::Process,
+) -> Result<Result<bool, i32>, A::Miss> {
+    api.wait(process, &0)
+}
+
+/// What the run `run` is, read through `api` by the one rule for "ended"
+/// ([`RunState`]).
+///
+/// # Errors
+///
+/// A read's miss.
+pub fn run_state<A: ProcessApi>(
+    api: &mut A,
+    run: ProcessRun,
+) -> Result<RunState<A::Process>, A::Miss> {
+    let process = match opening(api, run.pid)? {
+        Opening::Opened(process) => process,
+        Opening::Refused => return Ok(RunState::Refused),
+        Opening::NoProcess => return Ok(RunState::Ended),
+        Opening::Failed(code) => return Ok(RunState::Failed(code)),
+    };
+    match api.created(&process)? {
+        Ok(created) if created == run.created => {}
+        Ok(_) => return Ok(RunState::Ended),
+        Err(code) => return Ok(RunState::Failed(code)),
+    }
+    Ok(match exited(api, &process)? {
+        Ok(true) => RunState::Ended,
+        Ok(false) => RunState::Runs(process),
+        Err(code) => RunState::Failed(code),
+    })
+}
+
+/// What process `pid` is, read through `api` by the same rule as
+/// [`run_state`], its run not yet known: opened, waited on with a wait of
+/// zero, its creation time and image read, and closed as its object drops.
 ///
 /// # Errors
 ///
 /// A read's miss.
 pub fn process_state<A: ProcessApi>(api: &mut A, pid: Pid) -> Result<ProcessState, A::Miss> {
-    let process = match api.open(&pid.0)? {
-        Ok(process) => process,
-        Err(E_ACCESSDENIED) => return Ok(ProcessState::Refused),
-        Err(INVALID_PARAMETER) => return Ok(ProcessState::Ended),
+    let process = match opening(api, pid)? {
+        Opening::Opened(process) => process,
+        Opening::Refused => return Ok(ProcessState::Refused),
+        Opening::NoProcess => return Ok(ProcessState::Ended),
+        Opening::Failed(code) => return Ok(ProcessState::Failed(code)),
+    };
+    match exited(api, &process)? {
+        Ok(true) => return Ok(ProcessState::Ended),
+        Ok(false) => {}
+        Err(code) => return Ok(ProcessState::Failed(code)),
+    }
+    let created = match api.created(&process)? {
+        Ok(created) => created,
         Err(code) => return Ok(ProcessState::Failed(code)),
     };
-    let exit = api.exit_code(&process)?;
-    let created = api.created(&process)?;
-    let image = api.image(&process)?;
-    Ok(match exit {
-        Err(code) => ProcessState::Failed(code),
-        Ok(exit) if exit != STILL_ACTIVE => ProcessState::Ended,
-        Ok(_) => match created {
-            Err(code) => ProcessState::Failed(code),
-            Ok(created) => match image {
-                Ok(image) => ProcessState::Running {
-                    created,
-                    image: image.lossy(),
-                },
-                Err(code) => ProcessState::Failed(code),
-            },
+    Ok(match api.image(&process)? {
+        Ok(image) => ProcessState::Running {
+            created,
+            image: image.lossy(),
         },
+        Err(code) => ProcessState::Failed(code),
     })
 }
 
@@ -421,7 +495,8 @@ mod tests {
     #[derive(Debug)]
     struct OneProcess {
         open: Result<(), i32>,
-        exit: Result<u32, i32>,
+        /// A wait of zero's answer: whether it is signalled.
+        exited: Result<bool, i32>,
         created: Result<u64, i32>,
         image: Result<&'static str, i32>,
     }
@@ -444,7 +519,7 @@ mod tests {
         }
 
         fn exit_code(&mut self, (): &()) -> Result<Result<u32, i32>, Infallible> {
-            Ok(self.exit)
+            unreachable!("no rule reads an exit code")
         }
 
         fn created(&mut self, (): &()) -> Result<Result<u64, i32>, Infallible> {
@@ -453,6 +528,15 @@ mod tests {
 
         fn image(&mut self, (): &()) -> Result<Result<Utf16, i32>, Infallible> {
             Ok(self.image.map(Utf16::from))
+        }
+
+        fn wait(&mut self, (): &(), timeout: &u32) -> Result<Result<bool, i32>, Infallible> {
+            assert_eq!(*timeout, 0, "every rule waits for no time");
+            Ok(self.exited)
+        }
+
+        fn integrity(&mut self, (): &()) -> Result<Option<u32>, Infallible> {
+            unreachable!("no rule here reads a level")
         }
     }
 
@@ -463,20 +547,39 @@ mod tests {
         }
     }
 
+    /// What `run_state` says of the run created at 7, with its process
+    /// dropped.
+    fn run(api: OneProcess) -> RunState<()> {
+        let run = ProcessRun {
+            pid: Pid(4),
+            created: 7,
+        };
+        match run_state(&mut { api }, run) {
+            Ok(state) => state,
+            Err(never) => match never {},
+        }
+    }
+
+    fn opened(exited: Result<bool, i32>, created: Result<u64, i32>) -> OneProcess {
+        OneProcess {
+            open: Ok(()),
+            exited,
+            created,
+            image: Ok("C:\\x.exe"),
+        }
+    }
+
+    fn unopened(code: i32) -> OneProcess {
+        OneProcess {
+            open: Err(code),
+            ..opened(Ok(false), Ok(7))
+        }
+    }
+
     #[test]
     fn a_process_read_says_what_its_calls_answered() {
-        let opened = |exit, created, image| OneProcess {
-            open: Ok(()),
-            exit,
-            created,
-            image,
-        };
-        let unopened = |code| OneProcess {
-            open: Err(code),
-            ..opened(Ok(STILL_ACTIVE), Ok(7), Ok(""))
-        };
         assert_eq!(
-            state(opened(Ok(STILL_ACTIVE), Ok(7), Ok("C:\\x.exe"))),
+            state(opened(Ok(false), Ok(7))),
             ProcessState::Running {
                 created: 7,
                 image: "C:\\x.exe".to_owned()
@@ -485,16 +588,35 @@ mod tests {
         assert_eq!(state(unopened(E_ACCESSDENIED)), ProcessState::Refused);
         assert_eq!(state(unopened(INVALID_PARAMETER)), ProcessState::Ended);
         assert_eq!(state(unopened(-9)), ProcessState::Failed(-9));
-        assert_eq!(state(opened(Ok(0), Ok(7), Ok(""))), ProcessState::Ended);
+        assert_eq!(state(opened(Ok(true), Ok(7))), ProcessState::Ended);
+        assert_eq!(state(opened(Err(-4), Ok(7))), ProcessState::Failed(-4));
+        assert_eq!(state(opened(Ok(false), Err(-5))), ProcessState::Failed(-5));
         assert_eq!(
-            state(opened(Ok(STILL_ACTIVE), Err(-5), Ok(""))),
-            ProcessState::Failed(-5)
-        );
-        assert_eq!(
-            state(opened(Ok(STILL_ACTIVE), Ok(7), Err(-6))),
+            state(OneProcess {
+                image: Err(-6),
+                ..opened(Ok(false), Ok(7))
+            }),
             ProcessState::Failed(-6)
         );
         assert_eq!(identity("C:\\Windows\\Notepad.EXE"), "notepad");
+    }
+
+    /// The one rule for "ended": no process, another run, or a signalled
+    /// wait; a process still running whose exit code would be 259 is told
+    /// by its wait alone.
+    #[test]
+    fn a_run_has_ended_when_it_opens_no_process_another_run_or_a_signalled_one() {
+        assert!(matches!(run(opened(Ok(false), Ok(7))), RunState::Runs(())));
+        assert!(matches!(run(opened(Ok(true), Ok(7))), RunState::Ended));
+        assert!(matches!(run(opened(Ok(false), Ok(8))), RunState::Ended));
+        assert!(matches!(run(unopened(INVALID_PARAMETER)), RunState::Ended));
+        assert!(matches!(run(unopened(E_ACCESSDENIED)), RunState::Refused));
+        assert!(matches!(run(unopened(-9)), RunState::Failed(-9)));
+        assert!(matches!(
+            run(opened(Ok(false), Err(-5))),
+            RunState::Failed(-5)
+        ));
+        assert!(matches!(run(opened(Err(-4), Ok(7))), RunState::Failed(-4)));
     }
 
     #[test]

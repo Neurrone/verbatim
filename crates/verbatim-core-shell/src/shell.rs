@@ -27,7 +27,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use verbatim_core_shell_logic::RunOpened;
 use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
-use verbatim_recording::raw::Raw;
 use verbatim_recording::recorder::Stamped;
 
 use verbatim_model::peer::end::CoreEnd;
@@ -58,7 +57,7 @@ use verbatim_process::port_queue::port_queue;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::{Kept, report_error};
 
-use verbatim_win32::process::{ExitWait, Exiting, RunRead, open_run};
+use verbatim_win32::process::{ExitWait, Exiting};
 
 use crate::control::{Control, answer_open_menu, dump_reply, idle_reply};
 use crate::harness::{Fault, ReadyEvent};
@@ -1124,30 +1123,15 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         inline
     }
 
-    /// Opens a program for its outpost, inline: one open by id, on which its
-    /// creation time, a wait of zero and its integrity level are read,
-    /// recorded as the `open run` call, whose answer the replay reads back
-    /// into the same input (`docs/design/recording.md`, section 4).
-    fn open(&self, generation: PeerGeneration, run: ProcessRun) -> Input {
-        let opened = verbatim_recording::recorder::get().call(
-            "open run",
-            || vec![Raw::Uint(u64::from(run.pid.0)), Raw::Uint(run.created)],
-            || {
-                if self.ignored.contains(run.pid) {
-                    return RunOpened::Ignored;
-                }
-                match open_run(run) {
-                    RunRead::Running { integrity } => RunOpened::Running(integrity),
-                    RunRead::Gone => RunOpened::Gone,
-                    RunRead::Refused => RunOpened::Refused,
-                    RunRead::Failed(error) => {
-                        tracing::warn!(?generation, ?run, %error, "a program could not be opened");
-                        RunOpened::Failed(error.code().0)
-                    }
-                }
-            },
-            |opened| opened.raw(),
-        );
+    /// Opens a program for its outpost, inline, unless the harness names it
+    /// to be ignored: by the one rule for "ended" over Core's recorded
+    /// process calls, then its integrity level read on the same process.
+    fn open(&mut self, generation: PeerGeneration, run: ProcessRun) -> Input {
+        let opened = if self.ignored.contains(run.pid) {
+            RunOpened::Ignored
+        } else {
+            self.windows.open_run(run)
+        };
         match opened {
             RunOpened::Ignored => {
                 tracing::debug!(?generation, ?run, "an ignored program is not opened");
@@ -1155,7 +1139,10 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             RunOpened::Refused => {
                 tracing::debug!(?generation, ?run, "a program refused its opening");
             }
-            RunOpened::Running(_) | RunOpened::Gone | RunOpened::Failed(_) => {}
+            RunOpened::Failed(code) => {
+                tracing::warn!(?generation, ?run, code, "a program could not be opened");
+            }
+            RunOpened::Running(_) | RunOpened::Gone | RunOpened::Missed => {}
         }
         opened.input(generation, run)
     }
@@ -1687,6 +1674,14 @@ mod tests {
         fn foreground_window(&mut self) -> Option<WindowHandle> {
             None
         }
+
+        /// The test's opening is Windows' own, unrecorded.
+        fn open_run(
+            &mut self,
+            run: verbatim_model::peer::ProcessRun,
+        ) -> verbatim_core_shell_logic::RunOpened {
+            crate::windows::system().open_run(run)
+        }
     }
 
     /// A detached shell on a pipe of the test's own, which sets `ready` at
@@ -1768,7 +1763,7 @@ mod tests {
         let pipe = super::test_pipe();
         let control = (pipe.as_str(), crate::harness::ReadyEvent::Unnamed);
         let watched = (super::Watched::unwatched().0, crate::harness::Fault::None);
-        let shell = CoreShell::start(
+        let mut shell = CoreShell::start(
             launcher,
             ignored,
             NoWindows,

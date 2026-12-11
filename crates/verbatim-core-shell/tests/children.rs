@@ -75,6 +75,14 @@ impl Windows for Hung {
     fn foreground_window(&mut self) -> Option<WindowHandle> {
         None
     }
+
+    /// The test's opening is Windows' own, unrecorded.
+    fn open_run(
+        &mut self,
+        run: verbatim_model::peer::ProcessRun,
+    ) -> verbatim_core_shell_logic::RunOpened {
+        verbatim_core_shell::windows::system().open_run(run)
+    }
 }
 
 /// The folder above this test that holds the readers' executables.

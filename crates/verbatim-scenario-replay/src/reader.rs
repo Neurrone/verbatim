@@ -16,7 +16,7 @@ use verbatim_model::peer::{
 };
 use verbatim_outpost_logic_rewrite::{self as outpost, Outpost};
 use verbatim_raw::raw::Raw;
-use verbatim_reader_rules_rewrite::answers::RunHold;
+use verbatim_reader_rules_rewrite::answers::hold_run;
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::{Heard, hooked_heard};
@@ -608,18 +608,8 @@ impl Outposting {
                 let world = Rc::clone(&self.parts.world);
                 let taken = stepping(|| {
                     self.root.unassigned(&message, |assignment| {
-                        let run = assignment.program;
-                        let answer = world.borrow_mut().answer(
-                            "hold run",
-                            &[Raw::Uint(u64::from(run.pid.0)), Raw::Uint(run.created)],
-                        );
-                        match answer.as_ref().and_then(RunHold::parse) {
-                            Some(RunHold::Held) => Ok(()),
-                            Some(
-                                hold @ (RunHold::Gone | RunHold::Refused | RunHold::Failed(_)),
-                            ) => Err(hold),
-                            None => Err(RunHold::Gone),
-                        }
+                        let mut api = Replayed::new(Turns(Rc::clone(&world)));
+                        hold_run(&mut api, assignment.program).map(drop)
                     })
                 });
                 match taken {

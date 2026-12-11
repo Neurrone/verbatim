@@ -1,25 +1,26 @@
 //! What Windows says of a process by its id, read with local calls: whether
 //! it runs, when it was created and its executable, as the readers tell
 //! Core of a process they meet (`verbatim_model::peer::Running`); and a
-//! wait for a process's exit on Windows' thread pool ([`open_to_wait`],
-//! [`ExitWait`]; `docs/design/protocol.md`, change 17).
+//! wait for a process's exit on Windows' thread pool ([`run_state`],
+//! [`ExitWait`]; `docs/design/protocol.md`, change 17). Whether a run has
+//! ended is the one neutral rule, `run_state`, over [`Live`]'s calls.
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
 use std::convert::Infallible;
 
 use verbatim_model::peer::ProcessRun;
+use verbatim_reader_rules_rewrite::answers::windows::RunState;
 use verbatim_recording::api::{Objects, ProcessApi};
 use verbatim_recording::utf16::Utf16;
 use windows::Win32::Foundation::{
-    CloseHandle, E_ACCESSDENIED, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, FILETIME,
-    HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    ERROR_INSUFFICIENT_BUFFER, FILETIME, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::System::Threading::{
     CloseThreadpoolWait, CreateThreadpoolWait, GetExitCodeProcess, GetProcessTimes, OpenProcess,
-    PROCESS_ACCESS_RIGHTS, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SYNCHRONIZE, PTP_CALLBACK_INSTANCE, PTP_WAIT, QueryFullProcessImageNameW,
-    SetThreadpoolWait, WaitForSingleObject, WaitForThreadpoolWaitCallbacks,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    PTP_CALLBACK_INSTANCE, PTP_WAIT, QueryFullProcessImageNameW, SetThreadpoolWait,
+    WaitForSingleObject, WaitForThreadpoolWaitCallbacks,
 };
 use windows::core::PWSTR;
 
@@ -56,52 +57,22 @@ pub fn program(pid: verbatim_model::Pid) -> Option<verbatim_model::peer::Program
     }
 }
 
-/// What opening a process came to.
-#[derive(Debug)]
-enum Open {
-    Opened(HANDLE),
-    Refused,
-    /// No process has the id: `OpenProcess`'s answer for an id no process
-    /// holds, as for one whose process has gone.
-    NoProcess,
-    Failed(windows::core::Error),
-}
-
-/// Opens process `pid` with `rights`; the caller closes the handle.
-fn open(pid: u32, rights: PROCESS_ACCESS_RIGHTS) -> Open {
-    // SAFETY: OpenProcess fails safely; the caller closes the handle.
-    match unsafe { OpenProcess(rights, false, pid) } {
-        Ok(handle) => Open::Opened(handle),
-        Err(error) => open_failed(error),
-    }
-}
-
-/// An `OpenProcess` failure, parsed by its code.
-fn open_failed(error: windows::core::Error) -> Open {
-    if error.code() == E_ACCESSDENIED {
-        Open::Refused
-    } else if error.code() == ERROR_INVALID_PARAMETER.to_hresult() {
-        Open::NoProcess
-    } else {
-        Open::Failed(error)
-    }
-}
-
-/// A process opened for limited query, closed when dropped: the object of
-/// the readers' process calls (`verbatim_recording::api::ProcessApi`).
+/// A process opened for limited query and to be waited on, closed when
+/// dropped: the object of the process calls
+/// (`verbatim_recording::api::ProcessApi`).
 #[derive(Debug)]
 pub struct QueryHandle(OwnedHandle);
 
 impl QueryHandle {
-    /// Opens process `pid` for limited query. Local.
+    /// Opens process `pid` for limited query and to be waited on. Local.
     ///
     /// # Errors
     ///
     /// `OpenProcess`'s failure, as its `HRESULT`.
     pub fn open(pid: u32) -> Result<Self, i32> {
+        let rights = PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION;
         // SAFETY: OpenProcess fails safely; the handle is owned here.
-        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
-            .map_err(|error| error.code().0)?;
+        let handle = unsafe { OpenProcess(rights, false, pid) }.map_err(|error| error.code().0)?;
         // SAFETY: a handle just opened, owned by nothing else.
         Ok(Self(unsafe { OwnedHandle::from_raw_handle(handle.0) }))
     }
@@ -140,6 +111,42 @@ impl QueryHandle {
     /// The call's failure, as its `HRESULT`.
     pub fn image(&self) -> Result<String, i32> {
         image(self.handle(), MAX_PATH).map_err(|error| error.code().0)
+    }
+
+    /// `WaitForSingleObject` for `timeout` milliseconds: whether the
+    /// process is signalled, which is whether it has exited. Local for a
+    /// wait of zero.
+    ///
+    /// # Errors
+    ///
+    /// The wait's failure, as its `HRESULT`.
+    pub fn wait(&self, timeout: u32) -> Result<bool, i32> {
+        // SAFETY: an open handle with `SYNCHRONIZE` access.
+        let waited = unsafe { WaitForSingleObject(self.handle(), timeout) };
+        if waited == WAIT_OBJECT_0 {
+            Ok(true)
+        } else if waited == WAIT_TIMEOUT {
+            Ok(false)
+        } else {
+            Err(windows::core::Error::from_thread().code().0)
+        }
+    }
+
+    /// The integrity level of the process's token, its mandatory label's
+    /// relative identifier; none when the token cannot be read. Local.
+    #[must_use]
+    pub fn integrity(&self) -> Option<u32> {
+        crate::integrity::process_level(self.handle())
+    }
+}
+
+/// What the run `run` is, by the one rule for "ended" over [`Live`]'s
+/// calls, unrecorded: the process, opened, while it runs.
+#[must_use]
+pub fn run_state(run: ProcessRun) -> RunState<QueryHandle> {
+    match verbatim_reader_rules_rewrite::answers::windows::run_state(&mut Live, run) {
+        Ok(state) => state,
+        Err(never) => match never {},
     }
 }
 
@@ -194,6 +201,18 @@ impl ProcessApi for Live {
 
     fn image(&mut self, process: &QueryHandle) -> Result<Result<Utf16, i32>, Infallible> {
         Ok(process.image().map(|image| Utf16::from(image.as_str())))
+    }
+
+    fn wait(
+        &mut self,
+        process: &QueryHandle,
+        timeout: &u32,
+    ) -> Result<Result<bool, i32>, Infallible> {
+        Ok(process.wait(*timeout))
+    }
+
+    fn integrity(&mut self, process: &QueryHandle) -> Result<Option<u32>, Infallible> {
+        Ok(process.integrity())
     }
 }
 
@@ -263,173 +282,11 @@ impl Exiting {
     }
 }
 
-/// What a run of a program was found to be, read on one handle
-/// ([`open_run`]).
-#[derive(Debug)]
-pub enum RunRead {
-    /// It is the run asked for and has not exited: its integrity level,
-    /// `None` when its token cannot be read.
-    Running {
-        /// Its mandatory label's relative identifier.
-        integrity: Option<u32>,
-    },
-    /// No process has the id, the id names a process created since, or the
-    /// run has exited, though a handle to it may still be open.
-    Gone,
-    /// Windows lets this process not open it.
-    Refused,
-    /// A call failed that says nothing of whether it runs.
-    Failed(windows::core::Error),
-}
-
-/// Reads the run of process `pid` created at `created`, in Windows' count of
-/// 100 nanoseconds, on one handle opened for it: its creation time, then a
-/// wait of zero, since a process that has exited opens and keeps its
-/// creation time while any handle to it is open, then its token's integrity
-/// level, so that every fact is the one process's
-/// (`docs/design/protocol.md`, change 1, `Open`). Local calls.
-#[must_use]
-pub fn open_run(run: ProcessRun) -> RunRead {
-    let ProcessRun { pid, created } = run;
-    let handle = match open(
-        pid.0,
-        PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
-    ) {
-        Open::Opened(handle) => handle,
-        Open::Refused => return RunRead::Refused,
-        Open::NoProcess => return RunRead::Gone,
-        Open::Failed(error) => return RunRead::Failed(error),
-    };
-    let read = read_run(handle, created);
-    // SAFETY: the handle opened above, closed once.
-    let _ = unsafe { CloseHandle(handle) };
-    read
-}
-
-/// [`open_run`] of a process just opened.
-fn read_run(handle: HANDLE, created: u64) -> RunRead {
-    match check_run(handle, created) {
-        Checked::Runs => RunRead::Running {
-            integrity: crate::integrity::process_level(handle),
-        },
-        Checked::Gone => RunRead::Gone,
-        Checked::Failed(error) => RunRead::Failed(error),
-    }
-}
-
-/// Whether the process of `handle` is the run created at `created`.
-enum Checked {
-    /// It is, and has not exited.
-    Runs,
-    /// It is another run, or it has exited.
-    Gone,
-    /// A call failed that says nothing of whether it runs.
-    Failed(windows::core::Error),
-}
-
-/// Checks the process of `handle`, opened with `SYNCHRONIZE` and
-/// `PROCESS_QUERY_LIMITED_INFORMATION`: its creation time, then a wait of
-/// zero, since a process that has exited keeps its creation time while any
-/// handle to it is open.
-fn check_run(handle: HANDLE, created: u64) -> Checked {
-    match self::created(handle) {
-        Ok(now) if now == created => {}
-        Ok(_) => return Checked::Gone,
-        Err(error) => return Checked::Failed(error),
-    }
-    // SAFETY: an open handle with `SYNCHRONIZE` access; a wait of zero only
-    // reads whether it is signalled.
-    let waited = unsafe { WaitForSingleObject(handle, 0) };
-    if waited == WAIT_OBJECT_0 {
-        return Checked::Gone;
-    }
-    if waited != WAIT_TIMEOUT {
-        return Checked::Failed(windows::core::Error::from_thread());
-    }
-    Checked::Runs
-}
-
-/// A run of a program held open: while its handle is open, Windows gives
-/// its id to no other process, so every window whose owner is that id is
-/// the run's ([`hold_run`]).
-#[derive(Debug)]
-pub struct RunHeld(#[expect(dead_code, reason = "held for its drop, which closes it")] OwnedHandle);
-
-/// What became of holding a run of a program open.
-#[derive(Debug)]
-pub enum Hold {
-    /// It is the run asked for and has not exited, and is held.
-    Held(RunHeld),
-    /// No process has the id, the id names a process created since, or the
-    /// run has exited.
-    Gone,
-    /// Windows lets this process not open it.
-    Refused,
-    /// A call failed that says nothing of whether it runs.
-    Failed(windows::core::Error),
-}
-
-/// Opens the run of process `pid` created at `created`, in Windows' count
-/// of 100 nanoseconds, checks it is that run and has not exited, and holds
-/// it, as an outpost does at its program's assignment
-/// (`docs/design/protocol.md`, change 6, `ProgramGone`). Local calls.
-#[must_use]
-pub fn hold_run(run: ProcessRun) -> Hold {
-    let ProcessRun { pid, created } = run;
-    let handle = match open(
-        pid.0,
-        PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
-    ) {
-        Open::Opened(handle) => handle,
-        Open::Refused => return Hold::Refused,
-        Open::NoProcess => return Hold::Gone,
-        Open::Failed(error) => return Hold::Failed(error),
-    };
-    // SAFETY: a handle just opened, owned by nothing else; its drop closes
-    // it.
-    let owned = unsafe { OwnedHandle::from_raw_handle(handle.0) };
-    match check_run(handle, created) {
-        Checked::Runs => Hold::Held(RunHeld(owned)),
-        Checked::Gone => Hold::Gone,
-        Checked::Failed(error) => Hold::Failed(error),
-    }
-}
-
-/// What became of opening a process to wait for its exit.
-#[derive(Debug)]
-pub enum Opened {
-    /// It is the process created at the time asked, and is waited on: a
-    /// wait on one that has exited since ends at once.
-    Running(Exiting),
-    /// No process has the id, or it names a process created since.
-    Exited,
-    /// Windows lets this process not open it.
-    Refused,
-    /// A call failed that says nothing of whether it runs.
-    Failed(windows::core::Error),
-}
-
-/// Opens process `pid`, created at `created` in Windows' count of 100
-/// nanoseconds, to wait for its exit. Of the process it opens, only the
-/// wait tells the exit. Local calls.
-#[must_use]
-pub fn open_to_wait(run: ProcessRun) -> Opened {
-    let ProcessRun { pid, created } = run;
-    let handle = match open(
-        pid.0,
-        PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
-    ) {
-        Open::Opened(handle) => handle,
-        Open::Refused => return Opened::Refused,
-        Open::NoProcess => return Opened::Exited,
-        Open::Failed(error) => return Opened::Failed(error),
-    };
-    // SAFETY: a handle just opened, owned by nothing else.
-    let owned = unsafe { OwnedHandle::from_raw_handle(handle.0) };
-    match self::created(handle) {
-        Ok(now) if now == created => Opened::Running(Exiting(owned)),
-        Ok(_) => Opened::Exited,
-        Err(error) => Opened::Failed(error),
+/// A process found running by [`run_state`] is waited on through the same
+/// handle, opened with `SYNCHRONIZE`.
+impl From<QueryHandle> for Exiting {
+    fn from(process: QueryHandle) -> Self {
+        Self(process.0)
     }
 }
 
@@ -535,8 +392,7 @@ pub fn identity(image: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        ExitWait, Open, Opened, PROCESS_QUERY_LIMITED_INFORMATION, ProcessRead, RunRead, identity,
-        image, open, open_failed, open_run, open_to_wait, read_process,
+        ExitWait, ProcessRead, QueryHandle, RunState, identity, image, read_process, run_state,
     };
     use std::sync::mpsc::{self, TryRecvError};
     use std::time::Duration;
@@ -577,34 +433,9 @@ mod tests {
         let ProcessRead::Running { image: read, .. } = read_process(std::process::id()) else {
             panic!("this process does not run");
         };
-        let Open::Opened(handle) = open(std::process::id(), PROCESS_QUERY_LIMITED_INFORMATION)
-        else {
-            panic!("this process does not open");
-        };
-        let short = image(handle, 4);
-        // SAFETY: the handle opened above, closed once.
-        let _ = unsafe { windows::Win32::Foundation::CloseHandle(handle) };
+        let handle = QueryHandle::open(std::process::id()).expect("this process opens");
+        let short = image(handle.handle(), 4);
         assert_eq!(short.expect("the image"), read);
-    }
-
-    /// Only access denied is a refusal and only an id no process holds an
-    /// end; any other failure to open says nothing of whether the process
-    /// runs.
-    #[test]
-    fn an_open_failure_is_parsed_by_its_code() {
-        use windows::Win32::Foundation::{
-            E_ACCESSDENIED, ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY,
-        };
-        let failed = |code| open_failed(windows::core::Error::from_hresult(code));
-        assert!(matches!(failed(E_ACCESSDENIED), Open::Refused));
-        assert!(matches!(
-            failed(ERROR_INVALID_PARAMETER.to_hresult()),
-            Open::NoProcess
-        ));
-        let Open::Failed(error) = failed(ERROR_NOT_ENOUGH_MEMORY.to_hresult()) else {
-            panic!("any other failure is a failure");
-        };
-        assert_eq!(error.code(), ERROR_NOT_ENOUGH_MEMORY.to_hresult());
     }
 
     /// Windows' `sort`, which runs until its input is closed, and its
@@ -626,8 +457,8 @@ mod tests {
     fn a_process_of_another_creation_time_has_exited() {
         let (mut child, created) = sort();
         assert!(matches!(
-            open_to_wait(run(child.id(), created + 1)),
-            Opened::Exited
+            run_state(run(child.id(), created + 1)),
+            RunState::Ended
         ));
         drop(child.stdin.take());
         child.wait().expect("the child ends");
@@ -638,9 +469,10 @@ mod tests {
     #[test]
     fn a_wait_tells_its_process_exit() {
         let (mut child, created) = sort();
-        let Opened::Running(exiting) = open_to_wait(run(child.id(), created)) else {
+        let RunState::Runs(process) = run_state(run(child.id(), created)) else {
             panic!("the child cannot be waited on");
         };
+        let exiting = process.into();
         let (told, exits) = mpsc::channel();
         let wait = ExitWait::start(exiting, move || told.send(()).expect("sent")).expect("a wait");
         drop(child.stdin.take());
@@ -655,9 +487,10 @@ mod tests {
     #[test]
     fn a_dropped_wait_frees_what_it_tells() {
         let (mut child, created) = sort();
-        let Opened::Running(exiting) = open_to_wait(run(child.id(), created)) else {
+        let RunState::Runs(process) = run_state(run(child.id(), created)) else {
             panic!("the child cannot be waited on");
         };
+        let exiting = process.into();
         let (told, exits) = mpsc::channel();
         let wait = ExitWait::start(exiting, move || told.send(()).expect("sent")).expect("a wait");
         drop(wait);
@@ -668,24 +501,24 @@ mod tests {
 
     /// This process's own run reads as running, with the level its token
     /// gives; an id no process has, and a creation time not its own, read as
-    /// gone.
+    /// ended.
     #[test]
     fn a_run_is_read_on_its_own_handle() {
         let ProcessRead::Running { created, .. } = read_process(std::process::id()) else {
             panic!("this process does not run");
         };
-        let RunRead::Running { integrity } = open_run(run(std::process::id(), created)) else {
+        let RunState::Runs(process) = run_state(run(std::process::id(), created)) else {
             panic!("this process's run does not read as running");
         };
-        assert_eq!(integrity, crate::integrity::own_integrity());
-        assert!(matches!(open_run(run(3, created)), RunRead::Gone));
+        assert_eq!(process.integrity(), crate::integrity::own_integrity());
+        assert!(matches!(run_state(run(3, created)), RunState::Ended));
         assert!(matches!(
-            open_run(run(std::process::id(), created + 1)),
-            RunRead::Gone
+            run_state(run(std::process::id(), created + 1)),
+            RunState::Ended
         ));
     }
 
-    /// A run that has exited reads as gone while a handle to it is still
+    /// A run that has exited reads as ended while a handle to it is still
     /// open, as the test's `Child` holds one until it is dropped, though its
     /// creation time still reads.
     #[test]
@@ -693,7 +526,10 @@ mod tests {
         let (mut child, created) = sort();
         drop(child.stdin.take());
         child.wait().expect("the child ends");
-        assert!(matches!(open_run(run(child.id(), created)), RunRead::Gone));
+        assert!(matches!(
+            run_state(run(child.id(), created)),
+            RunState::Ended
+        ));
         drop(child);
     }
 

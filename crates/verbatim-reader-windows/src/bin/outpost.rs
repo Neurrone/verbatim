@@ -35,15 +35,17 @@ use verbatim_process::arguments::rewrite::OutpostLine;
 use verbatim_process::link::{Undecoded, decode};
 use verbatim_process::report_error;
 use verbatim_process::transport::Parts;
-use verbatim_reader_rules_rewrite::answers::RunHold;
+use verbatim_reader_rules_rewrite::answers::{Unheld, hold_run};
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_windows::platform::{Element, WinPlatform};
 use verbatim_reader_windows::shell::{self, Root, ShellInput, Stop};
+use verbatim_recording::api::{Held, Recorded};
 use verbatim_recording::ids::ReaderRole;
-use verbatim_recording::raw::Raw;
-use verbatim_win32::process::{Hold, RunHeld, hold_run};
+
+/// The program's run, held open.
+type RunHeld = Held<verbatim_live::Process>;
 
 /// The outpost's root, as the shell steps it, which holds its program's
 /// run from its `Assign` for its life, so that the run's id names no other
@@ -53,43 +55,17 @@ struct OutpostRoot {
 }
 
 impl OutpostRoot {
-    /// Holds the run `assignment` names, or ends the outpost before it
-    /// answers anything: `ProgramGone` when the id names another run or the
-    /// run has exited, as when the program exits and its id is given to
-    /// another process while the outpost starts; `StartFailed` when it
-    /// cannot be opened, since Core opened the same run just before and it
-    /// may still run (`docs/design/protocol.md`, change 6).
-    /// Holds the assigned program's run, recorded as the `hold run` call,
-    /// whose answer the replay reads back (`docs/design/recording.md`,
-    /// section 4).
+    /// Holds the run `assignment` names, through the outpost's recorded
+    /// process calls, or ends the outpost before it answers anything, as
+    /// [`Unheld::end`] says.
     fn hold(assignment: &Assignment) -> Result<RunHeld, Stop> {
-        let run = assignment.program;
-        let found = verbatim_recording::recorder::get().call(
-            "hold run",
-            || vec![Raw::Uint(u64::from(run.pid.0)), Raw::Uint(run.created)],
-            || hold_run(run),
-            |hold| {
-                match hold {
-                    Hold::Held(_) => RunHold::Held,
-                    Hold::Gone => RunHold::Gone,
-                    Hold::Refused => RunHold::Refused,
-                    Hold::Failed(error) => RunHold::Failed(error.code().0),
-                }
-                .raw()
-            },
-        );
-        match found {
-            Hold::Held(held) => Ok(held),
-            Hold::Gone => Err(Stop::Ends(ReaderEnd::ProgramGone)),
-            Hold::Refused => {
-                tracing::warn!(?assignment, "the program refused its opening");
-                Err(Stop::Ends(ReaderEnd::StartFailed))
+        let mut api = Recorded::new(verbatim_live::System, verbatim_recording::recorder::get());
+        hold_run(&mut api, assignment.program).map_err(|unheld| {
+            if unheld != Unheld::Gone {
+                tracing::warn!(?assignment, ?unheld, "the program could not be held");
             }
-            Hold::Failed(error) => {
-                tracing::warn!(?assignment, %error, "the program could not be opened");
-                Err(Stop::Ends(ReaderEnd::StartFailed))
-            }
-        }
+            Stop::Ends(unheld.end())
+        })
     }
 }
 

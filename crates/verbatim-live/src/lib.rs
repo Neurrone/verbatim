@@ -828,6 +828,14 @@ impl ProcessApi for System {
     fn image(&mut self, process: &Process) -> Result<Result<Utf16, i32>, Infallible> {
         verbatim_win32::process::Live.image(&process.0)
     }
+
+    fn wait(&mut self, process: &Process, timeout: &u32) -> Result<Result<bool, i32>, Infallible> {
+        verbatim_win32::process::Live.wait(&process.0, timeout)
+    }
+
+    fn integrity(&mut self, process: &Process) -> Result<Option<u32>, Infallible> {
+        verbatim_win32::process::Live.integrity(&process.0)
+    }
 }
 
 /// Live's reads of windows and processes are [`System`]'s.
@@ -867,6 +875,8 @@ forward!(ProcessApi {
     fn exit_code(&mut self, process: &Process) -> Result<Result<u32, i32>, Infallible>;
     fn created(&mut self, process: &Process) -> Result<Result<u64, i32>, Infallible>;
     fn image(&mut self, process: &Process) -> Result<Result<Utf16, i32>, Infallible>;
+    fn wait(&mut self, process: &Process, timeout: &u32) -> Result<Result<bool, i32>, Infallible>;
+    fn integrity(&mut self, process: &Process) -> Result<Option<u32>, Infallible>;
 });
 
 impl ClockApi for Live {

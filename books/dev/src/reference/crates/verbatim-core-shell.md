@@ -179,10 +179,11 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
   back once, so no generation is launched twice and the table's insert
   has no duplicate to refuse.
 - `Open(generation, run)`: inline. An ignored process is `Unopened`;
-  otherwise `verbatim_win32::process::open_run` opens the process once by
-  id and reads, on that one handle, its creation time, a wait of zero,
-  since an exited process whose handles are held still opens with its
-  creation time, and its token's integrity level, which is
+  otherwise `Windows::open_run` opens the process once by id through
+  Core's recorded process calls and judges it by the one rule for "ended",
+  `run_state`: its creation time, then a wait of zero, since an exited
+  process whose handles are held still opens with its creation time; then
+  reads its token's integrity level on the same handle, which is
   `Integrity::Unreadable` when the token cannot be read. A run gone,
   refused, of another creation time or exited is `Unopened`.
 - `ClosePipe(open)`: takes the `Open` that the launch's ticket became

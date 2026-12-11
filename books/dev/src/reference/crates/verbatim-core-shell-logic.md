@@ -27,9 +27,11 @@ that Core's shell runs over Windows' (`docs/design/recording.md`, section
   settings file's read as it is recorded (`read_raw`) and read back
   (`read_of`), the settings parsed from it (`settings_of`), and the
   keyboard hook's start from the settings (`KeysStart`).
-- `RunOpened`, what opening a run to watch it came to, as the `open run`
-  call records it (`raw`) and the replay reads it back (`parse`), and the
-  input it gives the reducer (`input`).
+- `RunOpened`, what opening a run for its outpost came to, which
+  `Windows::open_run` gives over the recorded process calls by the one rule
+  for "ended" (`run_state`, in `verbatim-reader-rules-rewrite`'s
+  `answers::windows`), live and in the replay alike, and the input it gives
+  the reducer (`input`).
 
 ## Tests
 

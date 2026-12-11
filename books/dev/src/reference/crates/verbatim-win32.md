@@ -221,18 +221,13 @@ Public API:
   the readers name it, one refused or failed told as unopenable and an
   ended one as none; `identity(image)`, an application's name by its
   executable; and the
-  wait for exits: `open_to_wait(run)`, the process opened to wait
-  on if it is the one created then, or `Exited`, `Refused`, or `Failed`
-  with a call's error; `open_run(run)`, which opens the process
-  once and reads, on that one handle, its creation time, a wait of zero
-  (an exited process opens with its creation time while any handle to it
-  is held) and its token's integrity level, as a `RunRead`: `Running`
-  with the level, `None` when the token cannot be read, `Gone`, `Refused`
-  or `Failed`, by which Core's shell opens a program for its outpost;
-  `hold_run(run)`, the same check without the level, which keeps
-  the handle open as a `RunHeld` when the run runs, or says `Gone`,
-  `Refused` or `Failed`, by which an outpost holds its program from its
-  `Assign`;
+  wait for exits: `run_state(run)`, the one rule for "ended" over `Live`'s
+  process calls, unrecorded, which opens the process once and reads, on
+  that one handle, its creation time and a wait of zero (an exited process
+  opens with its creation time while any handle to it is held), giving the
+  opened `QueryHandle` while it runs, which the listener waits on through
+  `Exiting::from`; `QueryHandle`'s `wait` and `integrity`, `Live`'s
+  `ProcessApi` calls;
   `Exiting::new(process)`, a handle the caller holds already, such as a
   child's from its launch, to wait on; and
   `ExitWait::start(process, told)`, a wait on

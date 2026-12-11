@@ -258,49 +258,56 @@ pub mod windows;
 #[cfg(test)]
 mod tests;
 
-/// What an outpost found of the program's run it was assigned, as it holds
-/// it for its life: written raw as the answer of its `hold run` call, so
-/// that the replay reads the same answer back (`docs/design/recording.md`,
-/// section 4).
+/// Why an outpost could not hold the program's run it was assigned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RunHold {
-    /// It is the run asked for, and is held.
-    Held,
+pub enum Unheld {
     /// Its run has ended, or its process is another run.
     Gone,
     /// Windows refused the opening.
     Refused,
     /// A call failed, with its `HRESULT`.
     Failed(i32),
+    /// A read the recording does not answer, which only the replay gives
+    /// and it lists.
+    Missed,
 }
 
-impl RunHold {
-    /// Its raw form, the answer of the `hold run` call.
+impl Unheld {
+    /// How the outpost ends: `ProgramGone` for a run that has ended, as when
+    /// the program exits and its id is given to another process while the
+    /// outpost starts; `StartFailed` otherwise, since Core opened the same
+    /// run just before and it may still run (`docs/design/protocol.md`,
+    /// change 6).
     #[must_use]
-    pub fn raw(self) -> Raw {
-        let word = |word: &str| Raw::Str(verbatim_raw::utf16::Utf16::from(word));
+    pub const fn end(self) -> verbatim_model::peer::end::ReaderEnd {
         match self {
-            Self::Held => word("held"),
-            Self::Gone => word("gone"),
-            Self::Refused => word("refused"),
-            Self::Failed(code) => Raw::Hresult(code),
+            Self::Gone => verbatim_model::peer::end::ReaderEnd::ProgramGone,
+            Self::Refused | Self::Failed(_) | Self::Missed => {
+                verbatim_model::peer::end::ReaderEnd::StartFailed
+            }
         }
     }
+}
 
-    /// The answer `raw` writes, `None` for a shape no answer has.
-    #[must_use]
-    pub fn parse(raw: &Raw) -> Option<Self> {
-        if let Raw::Hresult(code) = raw {
-            return Some(Self::Failed(*code));
-        }
-        let Raw::Str(text) = raw else {
-            return None;
-        };
-        match text.lossy().as_str() {
-            "held" => Some(Self::Held),
-            "gone" => Some(Self::Gone),
-            "refused" => Some(Self::Refused),
-            _ => None,
+/// Holds the program's run an outpost was assigned, `run`, by the one rule
+/// for "ended": the process, opened, which the outpost holds for its life,
+/// so that the run's id names no other process.
+///
+/// # Errors
+///
+/// Why it is not held.
+pub fn hold_run<A: verbatim_raw::api::ProcessApi>(
+    api: &mut A,
+    run: verbatim_model::peer::ProcessRun,
+) -> Result<A::Process, Unheld> {
+    match windows::run_state(api, run) {
+        Ok(windows::RunState::Runs(process)) => Ok(process),
+        Ok(windows::RunState::Ended) => Err(Unheld::Gone),
+        Ok(windows::RunState::Refused) => Err(Unheld::Refused),
+        Ok(windows::RunState::Failed(code)) => Err(Unheld::Failed(code)),
+        Err(miss) => {
+            let verbatim_raw::api::Missed = miss.into();
+            Err(Unheld::Missed)
         }
     }
 }

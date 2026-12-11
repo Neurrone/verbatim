@@ -20,9 +20,7 @@ use verbatim_model::WindowHandle;
 use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{PeerGeneration, ProcessRun, RequestNumber};
 use verbatim_raw::api::{Missed, ProcessApi, WindowsApi};
-use verbatim_raw::raw::Raw;
-use verbatim_raw::utf16::Utf16;
-use verbatim_reader_rules_rewrite::answers::windows::{self as compose, Readability};
+use verbatim_reader_rules_rewrite::answers::windows::{self as compose, Readability, RunState};
 use verbatim_reader_rules_rewrite::platform::{Ancestor, PlainRead, ThreadWindows, WindowFacts};
 
 /// The reads.
@@ -47,6 +45,11 @@ pub trait Windows {
     /// The foreground window, `GetForegroundWindow`'s, or none when no
     /// window is in front.
     fn foreground_window(&mut self) -> Option<WindowHandle>;
+
+    /// Opens a program's run for its outpost (`docs/design/protocol.md`,
+    /// change 1, `Open`): by the one rule for "ended", then its integrity
+    /// level read on the same process.
+    fn open_run(&mut self, run: ProcessRun) -> RunOpened;
 }
 
 /// The reads composed over Windows' raw answers, each made by `A`:
@@ -101,6 +104,28 @@ impl<A: WindowsApi + ProcessApi> Windows for Composing<A> {
 
     fn foreground_window(&mut self) -> Option<WindowHandle> {
         self.0.foreground().map_or_else(none, compose::handle)
+    }
+
+    fn open_run(&mut self, run: ProcessRun) -> RunOpened {
+        let state = match compose::run_state(&mut self.0, run) {
+            Ok(state) => state,
+            Err(miss) => {
+                let Missed = miss.into();
+                return RunOpened::Missed;
+            }
+        };
+        match state {
+            RunState::Runs(process) => match self.0.integrity(&process) {
+                Ok(level) => RunOpened::Running(level),
+                Err(miss) => {
+                    let Missed = miss.into();
+                    RunOpened::Missed
+                }
+            },
+            RunState::Ended => RunOpened::Gone,
+            RunState::Refused => RunOpened::Refused,
+            RunState::Failed(code) => RunOpened::Failed(code),
+        }
     }
 
     /// NVDA's `kwargsFromSuper` for the focus (`NVDAObjects/window/__init__.py`
@@ -220,9 +245,7 @@ fn found<T>(read: Result<Option<T>, impl Into<Missed>>) -> Option<T> {
 }
 
 /// What Core's shell found of a program's run it was asked to open for an
-/// outpost (`docs/design/protocol.md`, change 1, `Open`): written raw as the
-/// answer of the shell's `open run` call, so that the replay reads the same
-/// answer back into the same input (`docs/design/recording.md`, section 4).
+/// outpost (`docs/design/protocol.md`, change 1, `Open`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunOpened {
     /// The harness names its process to be ignored, and it was not opened.
@@ -236,60 +259,12 @@ pub enum RunOpened {
     Refused,
     /// A call failed, with its `HRESULT`.
     Failed(i32),
+    /// A read the recording does not answer, which only the replay gives
+    /// and it lists: a failed opening.
+    Missed,
 }
 
 impl RunOpened {
-    /// Its raw form, the answer of the `open run` call.
-    #[must_use]
-    pub fn raw(self) -> Raw {
-        let word = |word: &str| Raw::Str(Utf16::from(word));
-        match self {
-            Self::Ignored => word("ignored"),
-            Self::Running(integrity) => Raw::List(vec![
-                word("running"),
-                integrity.map_or(Raw::Null, |level| Raw::Uint(u64::from(level))),
-            ]),
-            Self::Gone => word("gone"),
-            Self::Refused => word("refused"),
-            Self::Failed(code) => Raw::Hresult(code),
-        }
-    }
-
-    /// The answer `raw` writes, `None` for a shape no answer has.
-    #[must_use]
-    pub fn parse(raw: &Raw) -> Option<Self> {
-        let word = |raw: &Raw| {
-            if let Raw::Str(text) = raw {
-                Some(text.lossy())
-            } else {
-                None
-            }
-        };
-        if let Raw::Hresult(code) = raw {
-            return Some(Self::Failed(*code));
-        }
-        if let Raw::List(parts) = raw
-            && let [running, integrity] = parts.as_slice()
-            && word(running).as_deref() == Some("running")
-        {
-            if matches!(integrity, Raw::Null) {
-                return Some(Self::Running(None));
-            }
-            if let Raw::Uint(level) = integrity {
-                return u32::try_from(*level)
-                    .ok()
-                    .map(|level| Self::Running(Some(level)));
-            }
-            return None;
-        }
-        match word(raw)?.as_str() {
-            "ignored" => Some(Self::Ignored),
-            "gone" => Some(Self::Gone),
-            "refused" => Some(Self::Refused),
-            _ => None,
-        }
-    }
-
     /// The reducer's input for an opening of `run`, of the outpost of
     /// `generation`.
     #[must_use]
@@ -306,7 +281,7 @@ impl RunOpened {
             ),
             Self::Gone => Input::Unopened(generation, Unopened::Gone),
             Self::Refused => Input::Unopened(generation, Unopened::Refused),
-            Self::Failed(_) => Input::Unopened(generation, Unopened::Failed),
+            Self::Failed(_) | Self::Missed => Input::Unopened(generation, Unopened::Failed),
         }
     }
 }

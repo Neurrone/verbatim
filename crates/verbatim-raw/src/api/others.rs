@@ -9,7 +9,8 @@ api! {
     /// kernel32's process calls. A process opened is closed when its
     /// object is dropped.
     pub trait ProcessApi, calls ProcessCall, in Process {
-        /// `OpenProcess` for limited query.
+        /// `OpenProcess` for limited query and to be waited on, since every
+        /// rule of whether a run has ended waits on it (`run_state`).
         Open => fn open(pid: P<u32>) -> Result<Pr, P<i32>>;
         /// `GetExitCodeProcess`.
         ExitCode => fn exit_code(process: Pr) -> Result<P<u32>, P<i32>>;
@@ -17,6 +18,12 @@ api! {
         Created => fn created(process: Pr) -> Result<P<u64>, P<i32>>;
         /// `QueryFullProcessImageNameW`.
         Image => fn image(process: Pr) -> Result<P<Utf16>, P<i32>>;
+        /// `WaitForSingleObject` for `timeout` milliseconds: whether the
+        /// process is signalled, which is whether it has exited.
+        Wait => fn wait(process: Pr, timeout: P<u32>) -> Result<P<bool>, P<i32>>;
+        /// The integrity level of the process's token, its mandatory
+        /// label's relative identifier; none when the token cannot be read.
+        Integrity => fn integrity(process: Pr) -> P<Option<u32>>;
     }
 }
 

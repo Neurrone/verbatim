@@ -177,10 +177,10 @@ The crate's two executables, `verbatim-listener-rewrite` and
 (`verbatim_process::arguments::rewrite`), take their inherited pipes and run
 the shell with their role's reducer. An outpost starts with no program and
 hooks nothing. At its `Assign` its executable holds its program's run with
-`verbatim_win32::process::hold_run` for the outpost's life, so that the id
-names no other process, before the reducer takes the message: a run that is
-another or has exited ends it `ProgramGone`, and one it cannot open ends it
-`StartFailed` (`docs/design/protocol.md`, change 6). A reducer's
+`verbatim_reader_rules_rewrite::answers::hold_run`, over its recorded
+process calls, for the outpost's life, so that the id names no other
+process, before the reducer takes the message: a run that is another or has
+exited ends it `ProgramGone`, and one it cannot open ends it `StartFailed` (`docs/design/protocol.md`, change 6). A reducer's
 `Effect::Defect`, something only a bug in the reader brings about, is
 logged to the defect target. The outposts' workers run `Remote`, or `CallsOnly`
 when the outpost is started with `--classic-uia` (`uia.remote_operations`
