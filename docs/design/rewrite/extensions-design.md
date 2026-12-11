@@ -155,6 +155,7 @@ Limits: Verbatim does not keep content from an extension the user installed, and
 - The built-in host is started with Verbatim and always runs, since global modules and the first focus need it (Dickson, 2026-11-09). An installed extension's host is started when the extension is first needed: an instance due, or a compile at load. It is ended when no instance remains open and no compile is running (Claude, 2026-11-28, from security model X4).
 - Host and lane are the reader shape (`design.md`, "Reader reducers and workers"): the host's reducer holds a `Lane` per open instance. Each lane is a worker whose arena holds the Wasm store, so no store crosses threads.
 - Core runs no module code and links no Wasm runtime; neither do the listener and the outposts. Only the host program and scenario replay link Wasmtime.
+- A host records its inputs and calls by the same scheme as Core and the readers: its imports' calls through the recording's API traits, recorded by `Recorded` and answered in replay by `Replayed`, and its start as one `Start` line, so a user's recording replays with the same extensions loaded (Dickson, 2026-12-11; [recording](../recording.md), the replay build's amendment).
 
 ### The messages
 

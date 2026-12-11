@@ -1388,6 +1388,8 @@ Outside this amendment, and covered by the tier check's named list:
 - the GUI;
 - the guardian's state machine. It runs in its own process, which records only observation lines, and no scenario replays the guardian, so it has nothing to replay yet. It is staged after the readers and Core's shell, and its process reads already use `run_state` above.
 
+The extension host is a future process role over the same API traits: its imports' calls and its start are recorded and replayed as Core's and the readers' are, so a user's recording replays with the same extensions loaded (Dickson, 2026-12-11). It is built with the extensions phase's host.
+
 The remote walk of descendants is not in this amendment. It is a mechanism for speed, to be measured first and put to Dickson as its own item.
 
 #### Speech
