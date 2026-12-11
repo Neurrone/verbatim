@@ -1180,6 +1180,321 @@ Lifecycle states added: the run's `Running` and `Ended`, or `Panicked` at a step
 | The broken-on-purpose cases, each a copy of a committed recording changed in the test before it is replayed: one `answer` removed must miss; one `take` moved must depart in the exact replay; one hand-off's `send` removed must fail to load; one utterance's words changed must fail on speech; a probe job (`probe`, the replay's stand-in for a feature) that reads a property the run never read must miss; a reader that answers a request twice, or never, must fail `Bench::result`; an id held past the end must fail the leak check; a `speaker.rs` whose lengths differ between two runs must fail the run-twice check | by intent, one sequence no run makes per check, which exists only to show the check fails | none: each check's real cases are the corpus's |
 | The replay runner's unit tests (the skeleton's item: no typed world builder, Dickson, 2026-12-09): the report's verdicts, the matching's k-th rule and epochs, the speaker's lengths and marks, and, with no scenario named, every scenario with a recording replayed, each over lines of a committed recording | none: the lines are recorded | anything the corpus lacks |
 
+### The replay build's amendment: an API trait at every boundary
+
+This amendment is for review before it is built (Claude, 2026-12-11). Dickson ruled that every input and every outgoing call be recordable and replayable by construction, not site by site, and that the compiler enforce it (Dickson, 2026-12-11).
+
+The replay built so far answers the readers' cooked `Platform` (`crates/verbatim-reader-rules-rewrite/src/replay.rs`, 1,155 lines). That makes it a third copy of the 54 methods' compositions, beside the live `WinPlatform` and `Scripted`. It also leaves recording bolted onto each call site, with a string kind.
+
+This amendment replaces two parts of the design:
+
+- section 3.1's "The `Platform` trait does not change";
+- section 5's `ReplayPlatform`.
+
+In their place it puts one pattern at every boundary.
+
+#### The pattern
+
+- **An API trait for each API Windows gives the readers:**
+  - `UiaApi` for UI Automation;
+  - `MsaaApi` for MSAA and IAccessible2;
+  - `WindowsApi` for the window and message calls of user32;
+  - `ProcessApi` for kernel32's process calls;
+  - `LinkApi` for the shells' ports and pipes.
+
+  Each method is exactly one call into Windows or an application, and it decides nothing: no failure is classified, no miss becomes a value, and no two calls are joined. Its arguments and its answer are plain serde types: handles, ids, integers, UTF-16, an `HRESULT` and a raw `VARIANT`. An object the API hands out (an element, an accessible, a range, a process handle) is an associated type. Live, that type is the COM pointer or the owned handle. In replay, it is the object's recording id (section 3.2's `mint` and `release`, unchanged).
+- **A typed call enum for each API, never a string.** `UiaCall`, `MsaaCall`, `WindowsCall`, `ProcessCall` and `LinkCall` have one variant per method, each carrying that method's arguments, with objects given as their recording ids. One serde `Call` enum holds the five, and it is what a `call` line holds in place of `kind: String` and `args: Vec<Raw>`. Each method's answer has its own serde type. The replay matches a call by the enum's equality, and section 5.1's rule is otherwise unchanged. The loader parses every line into these types once, and a line that does not parse fails the load.
+- **One declaration per API.** A declarative macro in the neutral crate takes each API's list of methods, written once as `fn element_from_handle(window: WindowHandle) -> Result<Element, Hresult>`. From that list it writes:
+  - the trait;
+  - the call enum's variants;
+  - `Recorded<A>`'s implementation;
+  - `Replayed`'s implementation.
+
+  A method therefore cannot exist without being recorded and replayed.
+- **`Recorded<A>` records for every API `A` implements.** It calls `A` and writes the `call` and `answer` lines through `Recorder::call`. Its objects are `A`'s, each paired with its recording id. No call site records by hand.
+- **`Replayed` implements every API.** For each call it takes the turn's next unused `call` line equal to the call being made, and deserialises that line's `answer` as the method's answer type. A call the log lacks is a miss, never a default.
+- **`Live` implements every API over Windows.**
+- **`Platform<A>` is the deciding layer.** It keeps its name and becomes a struct generic over `A: UiaApi + MsaaApi + WindowsApi`, in the logic-tier crate `verbatim-reader-rules-rewrite`. It holds every composition and parse.
+  - Live, the readers run `Platform<Recorded<Live>>`, or `Platform<Live>` with recording off.
+  - The replay runs `Platform<Replayed>`.
+
+  Both run the same `Platform`, so they cannot differ. The steps that today take a `P: Platform` take a `Platform<A>`.
+- **Core's windows follow the same pattern.** `RawWindows`, `Composed<R>`, `SystemRaw` and `ReplayRaw` become `WindowsApi` and `ProcessApi`, `Composed<A>`, `Live` and `Replayed`.
+
+I keep the proposed names. Two more traits are added to them:
+
+- `ProcessApi`, because the guardian and `verbatim-process` use the process calls without the rest of `WindowsApi`;
+- `LinkApi`, because the shells' halves need their ports and pipes recorded.
+
+`Platform` keeps its name since every step already names it. The old cooked trait's name goes with the trait.
+
+#### How the compiler enforces it
+
+- **The traits are platform-neutral.** The five traits, their call and answer types, the macro and `Recorded<A>` sit in a new platform-neutral crate, `verbatim-api`. It depends on `verbatim-model`, `verbatim-raw` and `verbatim-recording`, and on no Windows crate. They describe Microsoft's APIs and no NVDA behaviour, so this tier holds them.
+- **`Live` is the only door to Windows.** `Live` sits in a new Windows-tier crate, `verbatim-live`, the only crate on the readers' side that depends on the following crates and bindings:
+  - `verbatim-uia`, `verbatim-uia-rops`, `verbatim-ia2`, `verbatim-win32` and `verbatim-process`;
+  - `windows`.
+
+  `verbatim-live`'s modules are all private. Its `lib.rs` re-exports exactly these items:
+  - `Live` and its one constructor, `Live::start`, which enters the apartment;
+  - the object types `Live`'s associated types name. Each is a newtype with a private field and no inherent method, so another crate can hold, clone and drop one but never reach the COM pointer inside it.
+
+  Rust's privacy makes every other item unnameable from outside the crate. Through `verbatim-live`, a reader can reach Windows only by an API trait's method.
+- **Why not narrow each Windows crate itself.** The Windows crates (`verbatim-uia`, `verbatim-ia2`, `verbatim-win32`, `verbatim-process`) keep their present `pub` surfaces, because mockapp, `verbatim-api-matrix`, `verbatim-inspect`, `verbatim-guardian` and the recorder use them as providers and tools, not as readers.
+- **`verbatim-reader-windows` keeps only its two binaries.** Its library goes:
+  - `platform.rs`'s compositions, `events.rs`'s plan and routing, `programs/`'s choice of steps, `worker.rs` and `shell.rs` move to the logic tier, in `verbatim-reader-rules-rewrite` and its shell half;
+  - its calls into Windows move into `Live`.
+
+  Each binary is a `main` that calls `Live::start`, wraps it in `Recorded`, builds a `Platform` and runs the neutral shell. Its dependencies are `verbatim-live` and neutral crates.
+- **What the tier check adds, because Rust cannot forbid a crate from declaring a dependency:**
+  - `verbatim-reader-windows` and `verbatim-core-shell` depend on no Windows-tier crate and no `windows` binding, except `verbatim-live` and a named list of crates not yet behind an API. The list is `verbatim-audio-wasapi`, `verbatim-gui`, `verbatim-input-windows`, `verbatim-control`, `verbatim-synth-hosted` and `verbatim-synth-capture`, all used by Core's shell alone. It is read from `cargo metadata` with no platform filter, as the tier check reads it now.
+  - `verbatim-live` is depended on only by these two crates.
+
+  A crate added to the list takes a written reason, as the shared-state baseline does.
+
+  Nothing inside `verbatim-live` needs a scan. Rust refuses a dependent that names a private item, so the crate's surface is exactly its `lib.rs` re-exports and the newtypes' fields. Widening it means editing that one file.
+
+#### The items
+
+- **The readers' APIs:**
+  - `UiaApi`: the element, cache request, walker, text pattern and range calls, `SetFocus`, `Select`, the provider probe, the registration calls (`AddFocusChangedEventHandler` and its kin, `CreateEventHandlerGroup`, `CreateCacheRequest`, `GetRootElementBuildCache`), and `run`, which runs a remote program.
+  - `MsaaApi`: `AccessibleObjectFromEvent`, `accNavigate`, `accParent`, `accChild`, `accChildCount`, `AccessibleChildren`, `get_acc*`, `IAccIdentity` and `WindowFromAccessibleObject`.
+  - `WindowsApi`: `SendMessageTimeoutW`, `GetLastError`, `IsWindow`, and Core's present `RawWindows` calls.
+
+  `WinPlatform`'s compositions move into `Platform<A>`:
+  - the walker and request caches;
+  - `text_pattern` then the range;
+  - clone then change;
+  - `elements`' fill per named element;
+  - `CHILDID_SELF` as the object itself;
+  - `object_child`'s ids;
+  - the identity read once;
+  - `locale`;
+  - the window message's rules for gone and abandoned.
+- **A remote program's call is typed.** `UiaCall::Run` carries the element and the program as typed steps, the batch's `Op`s it fuses (serde in `verbatim-model`), never its bytecode. `Live` emits the bytecode with `verbatim-uia-rops` (`programs/emit.rs` moves into `verbatim-live`).
+
+  Its failure is answered as its kind, each with its code, in place of one bare `HRESULT` (`crates/verbatim-uia-rops/src/operation.rs` 409 to 415). The kinds are:
+  - `Unavailable`, `Import` and `Execute`;
+  - `Uia`, `ResultType` and `Unsupported`;
+  - `MissingResult` and `Failed`.
+
+  With the kind recorded, the choice of plain calls for a window after a failure (`programs/mod.rs` 595 to 602) replays, from `Platform`.
+- **The decoders' inputs are recorded raw:**
+  - A `VARIANT` is an answer of its type tag and its payload. `Variant::of`'s rules (`crates/verbatim-uia/src/com.rs` 295 to 335) become `Platform`'s one parse, `answers::new_value`. `variant_bool`'s miss (`com.rs` 258) becomes an error, not `false`.
+  - For MSAA's children and steps, `MsaaApi` answers the raw `VARIANT`s that `accNavigate`, `accChild`, `accParent` and `AccessibleChildren` give.
+  - `ranges_of` and `elements_of` call `Length` and each `GetElement` through the API, so a failure is kept, not dropped (`crates/verbatim-uia/src/text.rs` 78 to 86, `element.rs` 316 to 323).
+- **The process facts have one rule for "ended."** `ProcessApi` holds `open(pid, access)`, `created`, `exit_code`, `image`, `wait(handle, timeout)` and `close`. One neutral rule, `run_state`, judges them: a run has ended when its id opens no process, or opens one created at another time, or a wait of zero on it is signalled; otherwise it runs. The rule uses a wait of zero, not `STILL_ACTIVE`, since a process may exit with code 259.
+
+  It replaces five rules:
+  - `check_run` and `open_to_wait` (`crates/verbatim-win32/src/process.rs` 262 to 361);
+  - `process_state` (`crates/verbatim-reader-rules-rewrite/src/answers/windows.rs` 120 to 141);
+  - `held.rs` 131 to 150;
+  - the guardian's reads of a wait and then a code (`crates/verbatim-process/src/lib.rs` 184 and 355, `guardian/job.rs` 186 to 196).
+
+  `verbatim-win32` gets a `process::Live` for `ProcessApi`, which the guardian and `verbatim-process` use with `run_state`. Their blocking waits stay waits on the same handle. `process_raw`'s reconstruction of codes (`process.rs` 108 to 110) goes, because the open's own failure is answered.
+- **The shells' neutral halves, with a recorded start.** The two shells' loops move into `verbatim-core-shell-logic` and `verbatim-reader-rules-rewrite`, over `LinkApi`:
+  - Core's shell's `serve`: the wait, the due check, `take` and the steps;
+  - a reader's `turn`, `due_if_passed`, `step`, `effect` and `exit_code` (`crates/verbatim-reader-windows/src/shell.rs` 629 to 948).
+
+  `LinkApi`'s calls are: wait on the port, take an item, write to a pipe, and end a child.
+
+  Each process's start is one typed `Start`, read once and recorded as one line before any other. It holds:
+  - the command line as parsed;
+  - every environment variable the process reads: `VERBATIM_LOG_FOLDER`, the test audio and fault variables, the control pipe, the ready event and the ignored processes;
+  - the settings read;
+  - its own process.
+
+  A pipe's end with its cause, and a failed write, are `LinkApi` answers (`crates/verbatim-process/src/link.rs` 1058 to 1100, `shell.rs` 706 to 731).
+
+  The replay then runs the shells' own halves. `verbatim-scenario-replay`'s `core.rs` and `reader.rs` loops go, and so do the bench's copies: its effect dispatch, its stop at the first failed registration, and its `Await` that never answers.
+- **The registration plan and its routing.** These move into neutral code:
+  - the plan: `FOLLOWED`, `desktop_parts`, `follow_parts` and `group` (`crates/verbatim-reader-windows/src/events.rs` 205 to 420);
+  - the routing of a callback to its registration (`events.rs` 150 to 200).
+
+  `UiaApi`'s registration calls carry the follow, window, event and cache ids they register. The registration thread's queue is stamped, and its `superseded` skip is a recorded line, so the replay routes each recorded callback by the live routing.
+- **The remote walk.** A `Descendants` step runs as one remote program for each stretch of the tree that UI Automation serves in one process. Today it runs by calls (`programs/table.rs` 28).
+
+  The program does the following:
+  - It walks with the step's view, depth, node cap, matcher, prune and descend rules.
+  - It reads the step's properties.
+  - It stops at a child that has a window of its own, unless that window is in the program's list of windows to cross. It returns such a child unwalked, with its window handle, its parent's place and its depth.
+  - When it reaches its instruction budget, it returns every element it has not yet walked, with the same places.
+
+  These returned children are the program's frontier. `Platform` builds the list of windows to cross before the program runs. It is the windows Core's verdicts say are UI Automation (`Windows::Cross`'s `verdicts`) that descend from the subject's window and belong to the subject's process. The ancestry and process reads are `WindowsApi` calls, one or two per verdict.
+
+  `Platform` then continues the walk from the frontier, one child at a time, as `children` and `in_its_window` decide today:
+  - A window read through MSAA is walked by `MsaaApi` calls, as now.
+  - A window with no verdict is probed, as now, and kept in `Descended`'s `probes`.
+  - A UI Automation window, or the unwalked rest after a budget stop, gets another program rooted at that child.
+
+  The walk's node count and its node cap carry across programs, so the nodes, their tree order and `complete` are what the walk by calls gives. Its table row gives a base cost and a cost per node. The budget stays under 10,000 executed instructions per program. The emit is in `verbatim-live`; the frontier, the list and the continuation are in `Platform`.
+- **The API matrix case for the remote walk.** A new case, `step_descendants` among `crates/verbatim-api-matrix/src/uia`'s cases, runs the program from a mockapp window. That window hosts two children:
+  - a child window served by another provider in the same process: mockapp's MSAA provider, which reaches UI Automation through the MSAA proxy;
+  - a child window of a second mockapp process, attached with `SetParent`.
+
+  It checks four things:
+  - with neither window in the list, the program returns each child as a frontier entry with its window handle, and none of its descendants;
+  - with the same-process child in the list, the program walks into the proxy's elements, or it fails with a kind the case pins;
+  - with the other process's child in the list, it does what the case pins;
+  - a budget set to stop mid-walk returns the unwalked elements, and the continued walk gives the same nodes, in the same order, as the walk by calls.
+
+  The case's answer for the other process's child decides whether the list keeps only the subject's process, as written above. It is run before the program is built.
+
+The audit ranks the remaining boundaries below these, and they stay outside this amendment:
+
+- the keyboard hook's glue (the permit gate and the hook's start are already shared, built on this branch);
+- speech and the synthesizer link;
+- audio;
+- the GUI;
+- the guardian's state machine.
+
+The tier check's named list covers them.
+
+#### Speech
+
+No sequence's speech changes. The product's decisions are moved, not changed, and the replay compares what Core hands its speech queue, as it does now. The remote walk answers the same nodes, in the same order, as the walk by calls. If a moved rule shows a difference in replay, the move is defective, and the committed recordings, which must still replay with the same speech, find it.
+
+#### States added
+
+None in a reducer:
+
+- `Replayed` holds the turn's cursor and the used lines, as the replay's `World` does now.
+- `Recorded<A>` holds only `A` and its recorder.
+- The remote walk's frontier is a local of one step's execution, emptied before the step answers.
+
+#### What it replaces, and what relied on it
+
+| Replaced | Relied on by | Maps to |
+| --- | --- | --- |
+| `replay.rs`'s cooked `ReplayPlatform` (1,155 lines) | the scenario replay's readers | `Platform<Replayed>` |
+| The cooked `Platform` trait | every step, and `Scripted` | `Platform<A>`, the struct; `Scripted` becomes a scripted implementation of the API traits, for unit tests of logic |
+| `WinPlatform`'s 42 `record` sites and its compositions (`crates/verbatim-reader-windows/src/platform.rs`, 1,497 lines) | the readers | `Platform<Recorded<Live>>`; the sites become `Live`'s methods |
+| `Recorder::call`'s string kinds and hand-built argument lists: 17 sites writing a `Debug` text | every recording's matching | the typed call enums; old recordings are not read (no compatibility with old dumps) and are recorded again |
+| `Variant::of` and `raw_variant`, two decoders | every UI Automation value | one parse in `Platform`, over the raw tag and payload |
+| The remote program failure's bare `HRESULT` | `programs/mod.rs`' choice of plain calls | the typed kind |
+| Five rules for "ended" | Core's shell's `open`, the readers' `await_exit`, the outpost's `hold_run`, ignored processes, the guardian | `run_state` over `ProcessApi` |
+| `RawWindows`, `Composed<R>`, `SystemRaw`, `ReplayRaw` | Core's window facts | `WindowsApi`, `ProcessApi`, `Composed<A>`, `Live`, `Replayed` |
+| The scenario replay's own loops and the bench's copies | the replay | the shells' neutral halves |
+| Registration lines with only an id and a runtime id | the replay's delivery of callbacks | lines with the plan's ids, routed by the live routing |
+| Start inputs that are not recorded | nothing replayable | one `Start` line per process |
+| `Descendants` by calls | every walk down | a program per stretch, with the walk by calls kept for MSAA and as the frontier's continuation |
+
+Every mapping keeps a test that passes on the old code first:
+
+- The committed recordings' replays, `cargo xtask scenario replay --exact`, test every move. They are recorded again once, with the typed calls, before the move, and replay with the same speech after it.
+- A moved rule takes its old site's unit tests with it.
+- The remote walk's equivalence to the walk by calls is the API matrix case above.
+
+#### Facts added or changed
+
+| Fact | Owner | Writers | Readers |
+| --- | --- | --- | --- |
+| A call and its answer | the process's recorder | `Recorded<A>` alone | `Replayed`, the loader |
+| A run's state | Windows; held nowhere | none | `run_state`, read at each decision |
+| A process's start inputs | the process | its shell, once, before any thread | the shell's neutral half; the replay |
+| A registration's plan ids | the registration thread's neutral plan | the plan | the routing, live and replayed |
+| The windows a program may cross | the walking step, for its one execution | `Platform`, from Core's verdicts in the step and its own `WindowsApi` reads | the program's `UiaCall::Run` arguments |
+
+Core's verdicts are still held by Core alone. The step carries them, as `Windows::Cross` does today, and the list is derived from them inside the one step, never kept.
+
+#### Decisions made outside Core's running job
+
+| Decision | Facts | Sees them, in order? |
+| --- | --- | --- |
+| A reader's run has ended (its `await_exit`), the outpost's held run | `ProcessApi`'s reads, made by the deciding process | yes: one rule over its own reads |
+| A callback's registration | the registration plan, on the registration thread | yes: the plan and the routing run on that thread |
+| A window goes to plain calls after a remote program fails | the failure's kind, on the reader's worker | yes: the kind is the call's own answer |
+| A walk crosses into a child window, or stops there | Core's verdicts, sent in the step; the child's window, ancestry and process, read in the step | yes: the verdicts are the step's own arguments, and the reads are the step's own calls; a window with no verdict is probed and reported, as now |
+
+#### Mechanisms added for speed
+
+- **The remote walk.** One program for each stretch, in place of a cross-process call per node and per property. It saves round trips into the application on every walk down: a dialog's walk, the object navigator's children, and the focus ancestry's siblings. The walk by calls stays for MSAA and for the frontier.
+
+  Before the program is kept, it is measured against the walk by calls, on the committed recordings' walks and on the matrix case's tree. A program that does not save time is not kept, and the walk stays by calls (performance budget, section 8.3).
+- **`Recorded<A>` is not one.** It is a generic wrapper with no dynamic dispatch, and with recording off it is not in the type.
+
+#### States: invalid values each new type can hold
+
+| Type | Invalid value | Why the type cannot remove it |
+| --- | --- | --- |
+| A raw `VARIANT`, tag and payload | none: one variant per tag the readers read, and `Unread(tag)` for another | none to remove |
+| An object's recording id in `Replayed` | an id already released | the log can hold a use after a release only if the product made one; `Replayed` refuses it as a miss |
+| A call enum's variant | none: each variant carries exactly its method's arguments | none to remove |
+| `Start` | none: parsed once at the boundary, and a malformed input refused as a start failure | none to remove |
+| A program's frontier entry | none: `Window { element, handle, place }` or `Unwalked { element, place }`, each with only its own data | none to remove |
+| A `verbatim-live` object newtype | none reachable: its field is private | none to remove |
+
+#### Order
+
+| Rule | What keeps it |
+| --- | --- |
+| A call's answer line comes after its call line, once | `Recorded<A>` writes both around the one call, through `Recorder::call` |
+| A `release` comes after its `mint`, once | the id's owner drops once (section 3.2, unchanged) |
+| A process's `Start` line comes before any other of its lines | the shell writes it before it starts a thread; the loader refuses a log whose first line after the header is not a `Start` line |
+| A registration's call comes before its callbacks | the replay's existing miss for a callback of a registration never made |
+| The walk's nodes come in tree order across programs | the frontier carries each entry's parent's place and depth, and `Platform` continues each entry where the walk by calls would have reached it |
+
+#### Threads
+
+| Resource | Used by | Blocks on it | Dropped by |
+| --- | --- | --- | --- |
+| A COM object inside `Live` | the thread that holds it, as now | no change | as now, on a thread that may block |
+| A process handle from `ProcessApi::open` | the deciding thread | a wait of zero never blocks; the guardian's and Core's exit waits block on their own threads, as now | its owner, by `close` at drop |
+| `Replayed` | the replay's one thread | nothing | the replay |
+| A frontier's elements | the worker running the step | nothing | the step, before it answers, on that worker, as now |
+
+No work moves between threads or processes: the code moves between crates, and each piece runs on the thread it runs on now.
+
+#### Lifetimes
+
+| Resource | Owner | Until |
+| --- | --- | --- |
+| A process handle | an owned handle type of `ProcessApi`'s caller | its drop, which calls `close` once |
+| A recording id in `Replayed` | the object that holds it | its drop's `release` |
+| A frontier entry | the walking step's execution | the step's answer |
+
+#### Failures
+
+| Failure | Becomes |
+| --- | --- |
+| A Windows or COM call fails | its `HRESULT` in the answer; `Platform` classifies it with `answers::failure`, the one decoder |
+| A remote program fails | its typed kind with its code; `Platform` decides the plain-calls path and the step's `CallError`; for a walk, the stretch is walked by calls |
+| A frontier child's window is gone as it is crossed | left out, as `children` leaves it out now |
+| A process cannot be opened | its open's code; `run_state` gives `Refused` for access denied, ended for an id that opens no process, and `Failed(code)` otherwise |
+| The replay meets a call the log lacks | a miss, listed; the call answers `CallError::Failed`, so the replay runs on |
+| A line does not parse into the call types | the load fails, naming the line |
+
+#### Test tools
+
+| Tool | Can produce what reality cannot | Cannot produce |
+| --- | --- | --- |
+| `Replayed` | nothing: only recorded answers, in recorded order within a turn; an unrecorded call is a miss | any sequence no recording holds |
+| The scripted API implementation, for unit tests of logic | any answer to any call | timing, and a call the logic does not make |
+| The API matrix's `step_descendants` case | nothing: real Windows and mockapp's real providers | an application's own provider faults |
+
+#### Size
+
+These are estimates, without tests:
+
+| Part | Added | Deleted | Moved |
+| --- | --- | --- | --- |
+| The five traits, their call and answer types, and the macro | about 450 | | |
+| `Recorded<A>` and `Replayed`, written by the macro and its glue | about 300 | `replay.rs`'s 1,155, the 42 sites' closures | |
+| `verbatim-live` | about 150 | | about 1,200 of `WinPlatform`'s calls, the emit, and the registration calls |
+| `Platform<A>`'s compositions | | about 300, the second copy | about 900 |
+| The `VARIANT`'s one parse | | about 80 | about 120 |
+| The remote program's typed failure | about 40 | | |
+| `ProcessApi` and `run_state` | about 150 | about 250 | |
+| The shells' neutral halves | | | about 900 |
+| `Start` | about 120 | | |
+| The registration plan and routing | about 80, its lines | | about 400 |
+| The remote walk: the program's emit and row, the frontier and the continuation | about 350 | | |
+| The matrix case | about 200 | | |
+| The tier check's rule | about 60 | | |
+| **Total** | **about 1,900** | **about 1,800** | **about 3,500** |
+
+NVDA records nothing, so there is no NVDA figure to set the recording against. NVDA reads a node's children one node at a time, from that node's cached children, and corrects each to its window's API (`NVDAObjects/UIA/__init__.py` 2220 to 2233). The remote walk is therefore beyond NVDA, as the existing remote programs are, and it keeps NVDA's correction at each window it crosses.
+
 ## 13. Decisions for Dickson
 
 1. **Threads and work.** With recording on, each thread in section 3.9 writes its own lines under one lock per process; the hook thread puts each key's record in a ring of its own, which Core's shell drains when it next takes the hook's ring, with no wake added; the audio thread pushes its pass records into a ring of their own, which its delivery thread drains and writes; the speech side writes the hook's speech posts as it takes them; a segment thread of each recording process makes the next segment, touching every page of it while it makes it and before it hands it over, so no root waits on I/O at a first touch and no segment is used by two threads (section 8.1), and retires a filled one (the thread: Dickson, 2026-12-10, in place of the log's writer, since logging moves onto `tracing-appender`); and the recording process, one process the guardian starts when recording is on, finalizes every log after the guardian's end and, at the `video` level, copies the screen on a thread of its own and joins the video (Dickson, 2026-12-09). No other thread is added. Recommended: as described. Approved (Dickson, 2026-12-09).
