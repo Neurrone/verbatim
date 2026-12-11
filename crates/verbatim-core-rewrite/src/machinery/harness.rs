@@ -455,7 +455,7 @@ impl Shared {
                 | Owner::Call(_)
                 | Owner::Watch(_)
                 | Owner::Ping(_)
-                | Owner::Filters(_)
+                | Owner::Registration(_)
                 | Owner::Control(_) => None,
             })
             .collect()
@@ -484,7 +484,7 @@ impl Shared {
             | Owner::Call(_)
             | Owner::Watch(_)
             | Owner::Ping(_)
-            | Owner::Filters(_)
+            | Owner::Registration(_)
             | Owner::Control(_) => None,
         });
         Outstanding {

@@ -10,7 +10,7 @@ use verbatim_protocol::peer::{
     FromListener, NodeWindow, ProcessKey, ProcessRun, ServedBy, fixtures,
 };
 
-use super::peers::{first, opening, starts};
+use super::peers::{opening, starts};
 use super::settings::{NOTEPAD, commit, committed, with_programs, words};
 use super::{APP, Rig, ask};
 use crate::{AppOutpost, Input, Peer};
@@ -28,10 +28,7 @@ fn run(created: u64) -> ProcessRun {
 #[track_caller]
 fn told_run(rig: &mut Rig, created: u64) {
     let item = FromListener::Process(ProcessKey::Run(run(created)));
-    assert_eq!(
-        rig.tells(item),
-        [format!("watch Listener 40 created {created}")]
-    );
+    assert_eq!(rig.tells(item), [format!("watch 40 created {created}")]);
 }
 
 fn records(rig: &mut Rig) -> Vec<String> {
@@ -72,9 +69,9 @@ fn a_listeners_restart_across_a_reuse_ends_the_old_runs_record_and_keeps_the_new
             ["close gone"]
         );
         assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
-        assert_eq!(starts(&mut rig), opening(first(), &[run(1)]));
+        assert_eq!(starts(&mut rig), opening());
         let exits = |rig: &mut Rig| {
-            rig.tells(FromListener::ProcessExited(run(1))).nothing();
+            rig.step(Input::ProgramExited(run(1))).nothing();
         };
         if exited_first {
             exits(&mut rig);

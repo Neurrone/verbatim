@@ -62,7 +62,7 @@ use verbatim_model::{DEFECT_TARGET, Earcon, Pid, ReaderSettings};
 use verbatim_protocol::peer::end::{ChildEnd, ENDED_BY_CORE};
 use verbatim_protocol::peer::{FromListener, FromOutpost, PeerGeneration, ProcessRun, Time};
 
-use verbatim_live::core_shell::door::process::{ExitWait, Exiting};
+use verbatim_live::core_shell::door::process::{ExitWait, Exiting, RunState, run_state};
 
 use crate::control::{Control, answer_open_menu, dump_reply, idle_reply};
 use crate::harness::{Acts, Fault, ReadyEvent};
@@ -182,6 +182,7 @@ impl CoreInbox {
             item @ (Item::Launched(..)
             | Item::LaunchFailed(_)
             | Item::Exited(_)
+            | Item::ProgramExited(_)
             | Item::Unwaited(_)
             | Item::Unjoined(_)
             | Item::Strayed(_)
@@ -817,6 +818,15 @@ impl Devices for Detached {
     }
 }
 
+/// A program's run Core had the shell watch for its exit.
+enum ProgramWatch {
+    /// It runs: the wait on Windows' thread pool, which holds the process
+    /// open and posts its exit.
+    Waiting(ExitWait),
+    /// Its exit is posted, and not yet stepped.
+    Told,
+}
+
 /// Core's shell, on Core's thread.
 pub struct CoreShell<W, D> {
     port: RootPort<ToCore>,
@@ -828,6 +838,13 @@ pub struct CoreShell<W, D> {
     /// The I/O thread's inbox.
     io: Inbox<ReadControl<FromChild>>,
     table: Table<Writer, Kept, ExitWait>,
+    /// The runs Core has the shell watch, each until its exit is stepped
+    /// (`docs/design/protocol.md`, change 4).
+    programs: std::collections::BTreeMap<ProcessRun, ProgramWatch>,
+    /// The waits of the exits taken for the last step, each holding its
+    /// process open until that step is made, so that no other process
+    /// takes the id while Core still holds a record of the run.
+    stepped_exits: Vec<ExitWait>,
     launcher: Launcher,
     ignored: IgnoredProcesses,
     windows: W,
@@ -1015,6 +1032,8 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             inbox,
             io,
             table: Table::default(),
+            programs: std::collections::BTreeMap::new(),
+            stepped_exits: Vec::new(),
             launcher,
             ignored,
             windows,
@@ -1302,6 +1321,68 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         vec![Input::Launched(open, pid)]
     }
 
+    /// Watches `run` for its exit, posted as [`Item::ProgramExited`]: at
+    /// once for a run that has ended by the one rule for "ended", or whose
+    /// id names a later process; otherwise by a wait on Windows' thread
+    /// pool. A run watched already is not watched again; one that cannot be
+    /// opened is not watched, and its exit is never told, as an
+    /// `Unopenable` program's is not (`docs/design/protocol.md`, change 4).
+    fn watch(&mut self, run: ProcessRun) {
+        if self.programs.contains_key(&run) {
+            return;
+        }
+        let exiting = match run_state(run) {
+            RunState::Runs(process) => Exiting::from(process),
+            RunState::Ended => {
+                self.programs.insert(run, ProgramWatch::Told);
+                // Refused only as the process ends.
+                drop(self.inbox.send(Item::ProgramExited(run)));
+                return;
+            }
+            RunState::Refused => {
+                tracing::debug!(pid = run.pid.0, "a program to watch cannot be opened now");
+                return;
+            }
+            RunState::Failed(code) => {
+                tracing::warn!(
+                    pid = run.pid.0,
+                    code,
+                    "a program to watch could not be opened"
+                );
+                return;
+            }
+        };
+        let inbox = self.inbox.clone();
+        match ExitWait::start(exiting, move || {
+            let _ = inbox.send(Item::ProgramExited(run));
+        }) {
+            Ok(wait) => {
+                self.programs.insert(run, ProgramWatch::Waiting(wait));
+            }
+            // A failure of Windows' pool, such as no memory, outside
+            // Verbatim's code: the run is not watched, and Core runs on.
+            Err(error) => {
+                tracing::error!(target: DEFECT_TARGET, pid = run.pid.0, %error,
+                    "a program's exit cannot be waited for; it is not watched");
+            }
+        }
+    }
+
+    /// Takes a watched run's exit: its watch ends, its wait, which holds
+    /// the process open, kept until the exit is stepped.
+    fn program_exited(&mut self, run: ProcessRun) -> Vec<Input> {
+        match self.programs.remove(&run) {
+            Some(ProgramWatch::Waiting(wait)) => self.stepped_exits.push(wait),
+            Some(ProgramWatch::Told) => {}
+            None => {
+                tracing::error!(target: DEFECT_TARGET, pid = run.pid.0,
+                    "an exit of a program not watched");
+                return Vec::new();
+            }
+        }
+        vec![Input::ProgramExited(run)]
+    }
+
     /// Takes a closing child's exit: its code read through Core's recorded
     /// process calls while its handle is held, and parsed once.
     fn exited(&mut self, exit: &Exit) -> Vec<Input> {
@@ -1373,6 +1454,11 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
                 let (generation, message, window) = sending.into_parts();
                 self.send(generation, &message, window, inline);
             }
+            Effect::Watch(runs) => {
+                for run in runs.iter() {
+                    self.watch(*run);
+                }
+            }
             Effect::ClosePipe(open) => self.close_pipe(open.close()),
             Effect::Launch(ticket, kind) => {
                 self.launcher.launch(ticket, kind, self.inbox.clone());
@@ -1427,6 +1513,8 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
     }
 
     fn take<S: crate::Steps>(&mut self, woken: Woken, reducer: &S) -> Taken {
+        // The exits taken before were stepped, so their processes close.
+        self.stepped_exits.clear();
         Taken::Inputs(match woken.0 {
             Waking::Item(Item::Arrived(Arrived::Message(generation, message))) => {
                 vec![self.recorder.take(message).input(generation)]
@@ -1441,6 +1529,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             Waking::Item(Item::Launched(ticket, resources)) => self.launched(ticket, resources),
             Waking::Item(Item::LaunchFailed(ticket)) => vec![Input::LaunchFailed(ticket)],
             Waking::Item(Item::Exited(exit)) => self.exited(&exit),
+            Waking::Item(Item::ProgramExited(run)) => self.program_exited(run),
             Waking::Item(Item::Unwaited(generation)) => {
                 vec![Input::Exited(generation, ChildEnd::EndedByCore)]
             }

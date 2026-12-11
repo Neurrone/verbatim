@@ -1054,3 +1054,17 @@ mod percent_tests {
         assert!(Percent::try_from(10_001).is_err());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::WindowHandle;
+
+    /// A handle of 0 names no window; any other is kept whole, its bits
+    /// those Windows gave.
+    #[test]
+    fn a_handle_of_zero_is_no_window() {
+        assert_eq!(WindowHandle::new(0), None);
+        assert_eq!(WindowHandle::new(0x1_0234), Some(WindowHandle(0x1_0234)));
+        assert_eq!(WindowHandle::new(-1), Some(WindowHandle(u64::MAX)));
+    }
+}

@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use verbatim_protocol::peer::{NonEmpty, ProcessKey, ProcessRun};
+use verbatim_protocol::peer::{NonEmpty, ProcessKey};
 
 use super::cx::Cx;
 use super::queue::{Entry, Running};
@@ -19,12 +19,6 @@ pub(crate) struct Applications {
 }
 
 impl Applications {
-    /// Every opened run it holds a record of, as a listener is to watch
-    /// them; `None` with none.
-    fn runs(&self) -> Option<NonEmpty<ProcessRun>> {
-        NonEmpty::new(self.by_key.iter().filter_map(|key| key.run()).collect())
-    }
-
     #[cfg(test)]
     pub(crate) fn records(&self) -> Vec<String> {
         let records = self.by_key.iter();
@@ -52,9 +46,6 @@ pub(super) enum Told {
     Started(ProcessKey),
     /// It exited: its record is dropped.
     Exited(ProcessKey),
-    /// A listener is up: it is to watch every opened run held, any of which
-    /// may have exited unseen while no listener ran.
-    Listening,
 }
 
 impl From<Job> for crate::features::Job {
@@ -85,7 +76,6 @@ impl Entry for Job {
                         records.by_key.remove(&key);
                         None
                     }
-                    Told::Listening => records.runs(),
                 };
                 if let Some(runs) = watch {
                     shared.watch_runs(runs);

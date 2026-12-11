@@ -77,14 +77,14 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
 - Each pair has its own messages, one set per state, so that a message its
   peer cannot take is not written (`message.rs`,
   [the protocol's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/protocol.md), change 3): the listener's
-  `ToListener` (an `Ask` of `ListenerAsk`, `Cancel`, `HeldView`, `Watch`) and
-  `FromListener` (an `Answer` of `ListenerResult`, an `Event`, a `Process`, a
-  `ProcessExited`); an outpost's `ToUnassignedOutpost` (`Assign`, `Ping`,
+  `ToListener` (an `Ask` of `ListenerAsk`, `Cancel`, `HeldView`) and
+  `FromListener` (an `Answer` of `ListenerResult`, an `Event`, a `Process`);
+  an outpost's `ToUnassignedOutpost` (`Assign`, `Ping`,
   `Handled`) before its program and `ToAssignedOutpost` (an `Ask` of
   `OutpostAsk`, `Cancel`, `HeldView`) after it, and `FromOutpost` (an
   `Answer` of `OutpostResult`, a follow's `Event`) in both. A request has one
   `Answer`, whose `Outcome` is its result, `Refused`, `NotThere`,
-  `NotResponding` or `Ended`. `Ping`, `Barrier`, `SetFilters` and an outpost's
+  `NotResponding` or `Ended`. `Ping`, `Barrier` and an outpost's
   `Follow` are asks of their own, not steps: a follow is a standing ask, whose
   events name it and whose one answer is its ending. A `ListenerBatch` is a
   batch with no step only an outpost runs (`WaitForCaret`).

@@ -96,7 +96,6 @@ fn each_message_core_sends_travels_and_returns_the_same() {
         ToListener::Ask(ask(ListenerAsk::Steps(
             batch::Batch::new(steps()).unwrap().into(),
         ))),
-        ToListener::Ask(ask(ListenerAsk::SetFilters(batch::Filters::default()))),
         ToListener::Ask(ask(ListenerAsk::Ping)),
         ToListener::Ask(ask(ListenerAsk::Barrier)),
         ToListener::Cancel(cancel()),
@@ -307,10 +306,9 @@ fn each_outcome_and_a_tell_travel_and_return_the_same() {
     let told = [
         encoded(&FromListener::Event(event())),
         encoded(&FromListener::Process(ProcessKey::Run(fixtures::RUN))),
-        encoded(&FromListener::ProcessExited(fixtures::RUN)),
         encoded(&FromListener::Answer(Answer {
             number,
-            outcome: Outcome::Result(ListenerResult::FiltersSet),
+            outcome: Outcome::Result(ListenerResult::Idle),
             spent: Spent::NoWorker,
         })),
     ];
@@ -981,16 +979,16 @@ fn a_sealed_subject_travels_and_returns_the_same() {
     }
 }
 
-/// A watch of no run, and a program named by an empty name, are refused as
+/// A list of no run, and a program named by an empty name, are refused as
 /// they are read, so no later code meets them (`docs/design/protocol.md`,
 /// changes 4 and 19).
 #[test]
-fn an_empty_watch_or_name_is_refused_as_it_is_read() {
-    let watch: Result<ToListener, _> = serde_json::from_str(r#"{"Watch":[]}"#);
-    assert!(watch.is_err(), "{watch:?}");
-    let run = r#"{"Watch":[{"pid":40,"created":1}]}"#;
-    let watch: ToListener = serde_json::from_str(run).unwrap();
-    assert_eq!(encoded(&watch), run);
+fn an_empty_list_or_name_is_refused_as_it_is_read() {
+    let runs: Result<NonEmpty<ProcessRun>, _> = serde_json::from_str("[]");
+    assert!(runs.is_err(), "{runs:?}");
+    let run = r#"[{"pid":40,"created":1}]"#;
+    let runs: NonEmpty<ProcessRun> = serde_json::from_str(run).unwrap();
+    assert_eq!(encoded(&runs), run);
     let name: Result<AppName, _> = serde_json::from_str(r#"{"Read":""}"#);
     assert!(name.is_err(), "{name:?}");
     let name: AppName = serde_json::from_str(r#"{"Read":"Notepad"}"#).unwrap();

@@ -9,10 +9,10 @@ use std::sync::Weak;
 use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
-use super::batch::{Batch, Filters, ListenerBatch, Results, Vitals};
+use super::batch::{Batch, ListenerBatch, Results, Vitals};
 use super::ids::{Id, IdRef, NamesIds, Node, Object, PeerGeneration, SeenRef, names_no_ids};
 use super::position::Position;
-use super::program::{NonEmpty, ProcessKey, ProcessRun};
+use super::program::{ProcessKey, ProcessRun};
 use super::tell::Tell;
 use verbatim_model::objects::FollowGroup;
 
@@ -246,9 +246,6 @@ pub enum ToListener {
     Cancel(Cancel),
     /// The held view alone, once Core has stepped a reader's whole window.
     HeldView(HeldView),
-    /// Watch each of these runs for its exit, which is told as
-    /// `ProcessExited`, at once for one already gone.
-    Watch(NonEmpty<ProcessRun>),
 }
 
 /// What Core asks the listener.
@@ -256,12 +253,11 @@ pub enum ToListener {
 pub enum ListenerAsk {
     /// Steps from the shared list that the listener takes.
     Steps(ListenerBatch),
-    /// Tell these kinds of event from now on; answered once the start's
-    /// registrations are made.
-    SetFilters(Filters),
     /// Answer at once how it is.
     Ping,
-    /// Answer once it has no work left.
+    /// Answer once it has no work left: never before the desktop
+    /// registration of its start is made (`docs/design/protocol.md`, change
+    /// 4).
     Barrier,
 }
 
@@ -270,8 +266,6 @@ pub enum ListenerAsk {
 pub enum ListenerResult {
     /// The steps' outcomes.
     Steps(Results),
-    /// The filters are applied.
-    FiltersSet,
     /// How it is.
     Pong(Vitals),
     /// It has no work left.
@@ -288,8 +282,6 @@ pub enum FromListener {
     /// A program, before the first message naming it, as the listener's
     /// record of its process is made or changes to a later run.
     Process(ProcessKey),
-    /// A watched run exited, told only from its wait or its watch's open.
-    ProcessExited(ProcessRun),
 }
 
 /// What Core writes an outpost with no program, which may only be asked how
@@ -460,7 +452,7 @@ impl FromListener {
     ) -> Self {
         let program = match &self {
             Self::Event(tell) => Some(tell.program()),
-            Self::Answer(_) | Self::Process(_) | Self::ProcessExited(_) => about,
+            Self::Answer(_) | Self::Process(_) => about,
         };
         self.names_ids(&mut |reference| brought.push(reference.hold(of, program)));
         self

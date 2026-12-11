@@ -6,8 +6,6 @@
 //! Each step is declared once, with its answer, so a batch and the parse of
 //! its answer cannot disagree.
 
-use std::collections::BTreeSet;
-
 use std::fmt;
 
 use serde::de::DeserializeOwned;
@@ -23,7 +21,6 @@ pub use verbatim_model::batch::{
     Check, EffectTest, FoundText, Located, MAX_DEPTH, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_NODES,
     MAX_STEPS, MAX_UNITS, MAX_WHOLE_UNITS, RangeText, Relation, StepRefusal, View,
 };
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::matcher::Matcher;
 use verbatim_model::objects::{MsaaIds, Probe, RuntimeId};
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -293,13 +290,6 @@ pub enum Before {
     Baseline(IdRef<Baseline>),
     /// The selection an earlier [`Caret`] read.
     SelectionOf(StepPlace),
-}
-
-/// What the listener tells Core of.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Filters {
-    /// The kinds of event.
-    pub kinds: BTreeSet<EventKind>,
 }
 
 /// Declares the steps: each one's fields and its answer.
@@ -1492,7 +1482,6 @@ names_no_ids!(
     Condition,
     SelectionEdge,
     StepHolds,
-    Filters,
     FoundText,
     Located,
     Missing,

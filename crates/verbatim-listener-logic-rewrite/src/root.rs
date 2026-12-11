@@ -64,8 +64,6 @@ impl<E: Clone + Debug> Root<E> for ListenerRoot<E> {
                 Input::Completed(worker, outcome, figures)
             }
             ShellInput::Answered(ListenerAnswer::Registered(made)) => Input::Registered(made),
-            ShellInput::Answered(ListenerAnswer::Exited(process)) => Input::Exited(process),
-            ShellInput::Answered(ListenerAnswer::Unopenable(run)) => Input::Unopenable(run),
             ShellInput::Delivered(heard) => Input::Heard(heard),
         };
         // Only the desktop's registration, made at its start, fails it.

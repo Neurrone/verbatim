@@ -49,9 +49,7 @@ fn told(reader: PeerGeneration, object: Told) -> Tell {
     let heard = FromListener::Event(Box::new(tell));
     match heard.parse(reader, None, &mut Vec::new()) {
         FromListener::Event(tell) => *tell,
-        message @ (FromListener::Answer(_)
-        | FromListener::Process(_)
-        | FromListener::ProcessExited(_)) => panic!("{message:?}"),
+        message @ (FromListener::Answer(_) | FromListener::Process(_)) => panic!("{message:?}"),
     }
 }
 
@@ -229,8 +227,8 @@ fn closes(told: usize) -> Rig {
     rig.lingering.insert(rig.generation(APP));
     for (place, step) in steps.into_iter().enumerate() {
         if place == told {
-            let exited = FromListener::ProcessExited(fixtures::RUN);
-            assert_eq!(rig.tells(exited), tells, "{told}");
+            let exited = Input::ProgramExited(fixtures::RUN);
+            assert_eq!(rig.step(exited), tells, "{told}");
         }
         assert_eq!(step(&mut rig), runs[place], "{told} {place}");
     }
@@ -248,8 +246,8 @@ fn a_programs_exit_ends_its_outpost_and_answers_it_as_not_there() {
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let outpost = rig.generation(APP);
     rig.lingering.insert(outpost);
-    let exited = FromListener::ProcessExited(fixtures::RUN);
-    assert_eq!(rig.tells(exited), ["close gone", "say NotThere"]);
+    let exited = Input::ProgramExited(fixtures::RUN);
+    assert_eq!(rig.step(exited), ["close gone", "say NotThere"]);
     assert_eq!(
         rig.decided(),
         super::lines(&[Decision::Ended(APP.peer(), outpost)])
@@ -275,8 +273,7 @@ fn a_programs_exit_told_after_its_outposts_end_runs_no_outpost_again() {
         rig.step(Input::PipeEnded(outpost)),
         ["close gone", "say ReaderEnded"]
     );
-    let exited = FromListener::ProcessExited(fixtures::RUN);
-    rig.tells(exited).nothing();
+    rig.step(Input::ProgramExited(fixtures::RUN)).nothing();
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
     rig.step(Input::Exited(outpost, closed)).nothing();
     rig.pass(HANDLING_DEADLINE).nothing();

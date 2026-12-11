@@ -47,7 +47,8 @@ pub mod launch {
 /// A process's end and the waits on it.
 pub mod process {
     pub use verbatim_process::child::end_without_detach;
-    pub use verbatim_process::run::{ProcessRead, read_process};
+    pub use verbatim_process::run::{ProcessRead, read_process, run_state};
+    pub use verbatim_reader_rules_rewrite::answers::windows::RunState;
     pub use verbatim_win32::process::{ExitWait, Exiting};
 }
 

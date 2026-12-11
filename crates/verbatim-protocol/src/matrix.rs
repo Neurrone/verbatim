@@ -196,8 +196,8 @@ impl Row {
 }
 
 /// The asks of a pair beside the batch that call into an application: an
-/// outpost's `Follow`, which registers for its node's events. A `Ping`, a
-/// `Barrier` and the listener's `SetFilters` make no call
+/// outpost's `Follow`, which registers for its node's events. A `Ping` and
+/// a `Barrier` make no call
 /// (`docs/design/protocol.md`, change 3).
 pub const ASKS: &[&str] = &["Follow"];
 

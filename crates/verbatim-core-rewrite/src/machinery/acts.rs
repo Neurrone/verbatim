@@ -18,8 +18,10 @@ pub(crate) fn of_effect(effect: &Effect) -> Option<Act> {
         Effect::Work(work) => of_work(work.work()),
         // A message to a reader runs in the batch; whether a window is hung
         // is read, which changes nothing; a child Core starts and ends is one
-        // of Verbatim's own processes; a popped menu is Verbatim's own window.
+        // of Verbatim's own processes; a program's exit is waited on, which
+        // changes nothing; a popped menu is Verbatim's own window.
         Effect::Send(..)
+        | Effect::Watch(_)
         | Effect::ClosePipe(_)
         | Effect::Launch(..)
         | Effect::Open(..)

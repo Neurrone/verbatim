@@ -68,13 +68,12 @@ pub(super) fn words(echo: TypingEcho) -> Profile {
 #[track_caller]
 fn process(rig: &mut Rig, pid: u32) {
     let told = rig.tells(FromListener::Process(ProcessKey::Run(super::run(pid))));
-    assert_eq!(told, [format!("watch Listener {pid} created 1")]);
+    assert_eq!(told, [format!("watch {pid} created 1")]);
 }
 
 /// The listener tells that process `pid`'s run exited.
 fn exited(rig: &mut Rig, pid: u32) {
-    rig.tells(FromListener::ProcessExited(super::run(pid)))
-        .nothing();
+    rig.step(Input::ProgramExited(super::run(pid))).nothing();
 }
 
 /// Control `number` in a window of `owner`, which serves it.

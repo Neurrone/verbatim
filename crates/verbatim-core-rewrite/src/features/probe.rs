@@ -2,11 +2,10 @@
 //! is built: a job given as an async function, and a record that holds
 //! whatever the job gives it and keeps which results came.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::property::PropertyId;
-use verbatim_protocol::peer::batch::Filters;
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{
     Answers, IdRef, Identity, NotRead, PropertySet, Time, Token, Unanswered,
@@ -347,10 +346,8 @@ pub enum Woke {
 }
 
 /// The probe's record.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Probe {
-    /// What it wants told.
-    filters: Filters,
     /// The events told, in order.
     told: Vec<Happened>,
     /// The results whose jobs ran, in order.
@@ -374,39 +371,7 @@ pub struct Probe {
     _not_send: NotSend,
 }
 
-impl Default for Probe {
-    fn default() -> Self {
-        Self {
-            filters: Filters {
-                kinds: BTreeSet::new(),
-            },
-            told: Vec::new(),
-            woke: Vec::new(),
-            elements: Vec::new(),
-            focused: Vec::new(),
-            watched: Vec::new(),
-            call: None,
-            read: None,
-            follow: None,
-            due: None,
-            speech: BTreeMap::new(),
-            _not_send: NotSend::default(),
-        }
-    }
-}
-
 impl Probe {
-    /// What it wants told.
-    #[must_use]
-    pub const fn filters(&self) -> &Filters {
-        &self.filters
-    }
-
-    /// Wants these told in place of the last.
-    pub fn set_filters(&mut self, filters: Filters) {
-        self.filters = filters;
-    }
-
     /// The events told, in order.
     #[must_use]
     pub fn told(&self) -> &[Happened] {

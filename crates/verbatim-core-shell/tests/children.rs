@@ -2,8 +2,8 @@
 //! it, the reducer's part played by each test: the rewrite's listener and an
 //! outpost launched, a ping answered, a pipe closed and the child's exit
 //! told with its end; a launch that fails; a child ended; a program
-//! opened, or not, inline; and a request whose window is hung refused
-//! unwritten (`books/dev/src/reference/crates/verbatim-core-shell.md`).
+//! opened, or not, inline; a program's run watched for its exit; and a
+//! request whose window is hung refused unwritten (`books/dev/src/reference/crates/verbatim-core-shell.md`).
 //! The readers' executables must be built first:
 //! `cargo build -p verbatim-reader-windows --bins`.
 
@@ -259,6 +259,7 @@ fn launch(
         | Input::Opened(..)
         | Input::Unopened(..)
         | Input::Exited(..)
+        | Input::ProgramExited(_)
         | Input::Hooked
         | Input::Pressed(..)
         | Input::Deferred { .. }
@@ -322,6 +323,7 @@ fn exited(shell: &mut CoreShell<Hung, Detached>, generation: PeerGeneration) -> 
         | Input::Opened(..)
         | Input::Unopened(..)
         | Input::Exited(..)
+        | Input::ProgramExited(_)
         | Input::Hooked
         | Input::Pressed(..)
         | Input::Deferred { .. }
@@ -387,6 +389,7 @@ fn a_launch_of_a_missing_executable_fails() {
         | Input::Opened(..)
         | Input::Unopened(..)
         | Input::Exited(..)
+        | Input::ProgramExited(_)
         | Input::Hooked
         | Input::Pressed(..)
         | Input::Deferred { .. }
@@ -533,4 +536,55 @@ fn a_program_is_opened_inline_only_while_its_run_runs() {
     );
     drop(ignored_child.stdin.take());
     ignored_child.wait().expect("the child ends");
+}
+
+/// A watched run is told exited once its process exits, through the
+/// shell's wait on it: the child, Windows' `sort`, runs until the test
+/// closes its input (`docs/design/protocol.md`, change 4).
+#[test]
+fn a_watched_programs_exit_is_told_once_it_exits() {
+    let (mut running, run) = sort();
+    let mut shell = shell(launcher(&readers()), IgnoredProcesses::none(), false);
+    let runs = verbatim_protocol::peer::NonEmpty::new(vec![run]).expect("one run");
+    assert!(apply(&mut shell, Effect::Watch(runs)).is_empty());
+    drop(running.stdin.take());
+    running.wait().expect("the child ends");
+    let ended = until(&mut shell, |input| {
+        if let Input::ProgramExited(exited) = input {
+            Some(exited)
+        } else {
+            None
+        }
+    });
+    assert_eq!(ended, run);
+}
+
+/// A run gone as its watch opens, or whose id names a later process, is
+/// told exited at once, through Core's inbox (`docs/design/protocol.md`,
+/// change 4).
+#[test]
+fn a_run_gone_at_its_watch_is_told_exited_at_once() {
+    let (mut running, run) = sort();
+    drop(running.stdin.take());
+    running.wait().expect("the child ends");
+    let (mut alive, later) = sort();
+    let earlier = ProcessRun {
+        created: later.created - 1,
+        ..later
+    };
+    let mut shell = shell(launcher(&readers()), IgnoredProcesses::none(), false);
+    for gone in [run, earlier] {
+        let runs = verbatim_protocol::peer::NonEmpty::new(vec![gone]).expect("one run");
+        assert!(apply(&mut shell, Effect::Watch(runs)).is_empty());
+        let ended = until(&mut shell, |input| {
+            if let Input::ProgramExited(exited) = input {
+                Some(exited)
+            } else {
+                None
+            }
+        });
+        assert_eq!(ended, gone);
+    }
+    drop(alive.stdin.take());
+    alive.wait().expect("the child ends");
 }

@@ -178,7 +178,6 @@ impl Pair for FromListener {
                 bench.registry.push_back(Asked::Register(()));
                 Did::RegistersDesktop
             }
-            ListenerAsks::Await(process) => Did::Awaits(process),
         }
     }
 
@@ -232,7 +231,7 @@ impl Pair for FromListener {
                 outcome.map(|_| Results { steps: Vec::new() }),
                 spent,
             )),
-            other @ (Self::Event(_) | Self::Process(_) | Self::ProcessExited(_)) => Err(other),
+            other @ (Self::Event(_) | Self::Process(_)) => Err(other),
         }
     }
 }
@@ -478,7 +477,6 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
             | Did::Gave(..)
             | Did::Ended(_)
             | Did::Abandoned(_)
-            | Did::Awaits(_)
             | Did::RegistersDesktop
             | Did::Registers(_)
             | Did::Unregisters(_)
@@ -502,7 +500,6 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
                 | Did::Gave(..)
                 | Did::Ended(_)
                 | Did::Abandoned(_)
-                | Did::Awaits(_)
                 | Did::RegistersDesktop
                 | Did::Registers(_)
                 | Did::Unregisters(_)
@@ -552,7 +549,6 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
                 | Did::Gave(..)
                 | Did::Ended(_)
                 | Did::Abandoned(_)
-                | Did::Awaits(_)
                 | Did::RegistersDesktop
                 | Did::Registers(_)
                 | Did::Unregisters(_)

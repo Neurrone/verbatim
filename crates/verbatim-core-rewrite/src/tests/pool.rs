@@ -91,8 +91,8 @@ fn the_pool_waits_for_verbatims_own_outpost() {
 }
 
 /// Core says it is ready once, at the step that makes the last of its five
-/// facts hold: its keyboard hook installed, its listener's first filters
-/// set, its first focus committed, its own outpost and two of the pool up.
+/// facts hold: its keyboard hook installed, its listener's desktop
+/// registration made, its first focus committed, its own outpost and two of the pool up.
 #[test]
 fn core_says_it_is_ready_once_when_its_five_facts_hold() {
     let mut rig = Rig::pooled();
@@ -117,22 +117,19 @@ fn core_is_not_ready_while_any_fact_is_missing() {
     let mut rig = Rig::pooled();
     rig.listening();
     rig.change(commit).nothing();
-    // No listener has set its filters.
+    // No listener has answered its registration.
     let mut rig = Rig::pooled();
     rig.step(Input::Hooked).nothing();
     rig.change(commit).nothing();
-    let ready = [super::WATCHES_OWN, "work FocusWindow(Focus)", "ready"];
-    assert_eq!(rig.ready(Peer::Listener), ready);
-    // Its listener is up, but has yet to answer its filters.
-    let mut rig = Rig::pooled();
-    rig.step(Input::Hooked).nothing();
-    rig.change(commit).nothing();
-    assert_eq!(
-        super::peers::starts(&mut rig),
-        super::peers::opening(super::peers::first(), &[])
-    );
     let ready = ["work FocusWindow(Focus)", "ready"];
-    assert_eq!(rig.answer(Peer::Listener, super::changed()), ready);
+    assert_eq!(rig.ready(Peer::Listener), ready);
+    // Its listener is up, but has yet to answer its registration.
+    let mut rig = Rig::pooled();
+    rig.step(Input::Hooked).nothing();
+    rig.change(commit).nothing();
+    assert_eq!(super::peers::starts(&mut rig), super::peers::opening());
+    let ready = ["work FocusWindow(Focus)", "ready"];
+    assert_eq!(rig.answer(Peer::Listener, super::registered()), ready);
 }
 
 /// With every other fact true, Core is not ready while fewer than two

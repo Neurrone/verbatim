@@ -1,26 +1,24 @@
 //! The peers' links: their starts, their ends, and how Core judges that
 //! each lives.
 
-use std::collections::BTreeSet;
 use std::time::Duration;
 
 use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::peer::batch::{
-    Filters, MOST_ABANDONED, Malformed, Missing, Results, Sealed, StepOutcome, Subject,
+    MOST_ABANDONED, Malformed, Missing, Results, Sealed, StepOutcome, Subject,
 };
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{
-    FromListener, Id, Keeper, Outcome, PeerGeneration, ProcessKey, ProcessRun, fixtures, step,
+    FromListener, Id, Keeper, Outcome, PeerGeneration, ProcessKey, fixtures, step,
 };
 
 use super::Did;
 use super::requests::watch_node;
 use super::{
-    APP, OTHER, OWN, Reply, Rig, WATCHES_OWN, activated, ask, at, changed, just_under, plan, says,
-    vitals,
+    APP, OTHER, Reply, Rig, activated, ask, at, just_under, plan, registered, says, vitals,
 };
 use crate::machinery::reducer::{PROBED_FOR, SHUTDOWN_LIMIT, SILENT_FOR, TERMINATED_BOUND};
 use crate::machinery::tickets::{Wake, after};
@@ -235,13 +233,7 @@ fn a_new_generation_starts_afresh() {
     rig.step(Input::Listener(old, late)).nothing();
     // It sends nothing.
     rig.deaf.insert(rig.generation(Peer::Listener));
-    assert_eq!(
-        rig.ready(Peer::Listener),
-        [
-            WATCHES_OWN,
-            "ask Listener SetFilters(Filters { kinds: {MsaaFocus, Foreground, MenuStart, MenuEnd, PopupStart, PopupEnd, SwitchEnd, DesktopSwitch, UiaFocus} })",
-        ]
-    );
+    assert_eq!(rig.ready(Peer::Listener), ["ask Listener Barrier"]);
     let told = rig.read(|core| format!("{:?}", core.features.probe.told()));
     assert_eq!(
         told,
@@ -349,7 +341,7 @@ fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
     let listener = rig.generation(Peer::Listener);
     assert_eq!(rig.step(Input::PipeEnded(listener)), ["close gone"]);
     assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
-    assert_eq!(rig.ready(Peer::Listener), [WATCHES_OWN]);
+    rig.ready(Peer::Listener).nothing();
     // The listener ends a question that names nothing of its own.
     let steps = vec![StepOutcome::NotThere(Missing::Id)];
     for (outcome, said) in [
@@ -605,72 +597,11 @@ fn a_time_that_has_come_is_asked_for_again() {
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
-/// Filters that let events of these kinds through.
-fn filters(kinds: &[EventKind]) -> Filters {
-    Filters {
-        kinds: kinds.iter().copied().collect(),
-    }
-}
-
-/// The filters of a feature that has yet to change them.
-pub(super) fn first() -> Filters {
-    Filters::default()
-}
-
-#[track_caller]
-fn set(rig: &mut Rig, filters: Filters) -> Did {
-    rig.change(|core| core.features.probe.set_filters(filters))
-}
-
-/// What the listener is told when the features want `filters`: the reducer hears
-/// of desktop switches whatever they want.
-fn sent(mut filters: Filters) -> Filters {
-    filters.kinds.extend(MACHINERYS);
-    filters
-}
-
-/// The kinds the machinery takes whatever the features want: the desktop
-/// switch, the focuses, and the foreground and menu kinds the drain reads.
-const MACHINERYS: [EventKind; 9] = [
-    EventKind::DesktopSwitch,
-    EventKind::UiaFocus,
-    EventKind::MsaaFocus,
-    EventKind::Foreground,
-    EventKind::MenuStart,
-    EventKind::MenuEnd,
-    EventKind::PopupStart,
-    EventKind::PopupEnd,
-    EventKind::SwitchEnd,
-];
-
-/// The listener's filters.
-fn change(filters: Filters) -> String {
-    format!("ask Listener SetFilters({:?})", sent(filters))
-}
-
-/// What a listener is told as it starts: at its launch, the runs Core
-/// holds, its own and `watched`, and at its first `Ping`'s answer its
-/// filters (`docs/design/protocol.md`, change 4).
-pub(super) fn opening(filters: Filters, watched: &[ProcessRun]) -> Vec<String> {
-    let runs = [OWN].into_iter().chain(watched.iter().copied());
-    let runs = runs.map(|run| format!("{} created {}", run.pid.0, run.created));
-    let watch = format!("watch Listener {}", runs.collect::<Vec<_>>().join(", "));
-    vec![watch, change(filters)]
-}
-
-/// And so are the focuses, which the focus job, Core's own, takes, and the
-/// foregrounds and the menu and task switcher events the drain reads, as
-/// NVDA's hook takes every `WinEvent` (`docs/design/live-focus.md`, section
-/// 6.2).
-#[test]
-fn desktop_switches_focuses_foregrounds_and_menus_are_told_though_no_feature_wants_them() {
-    let mut rig = Rig::new();
-    set(&mut rig, Filters::default()).nothing();
-    let filters = Filters {
-        kinds: BTreeSet::from(MACHINERYS),
-    };
-    let change = format!("ask Listener SetFilters({filters:?})");
-    assert_eq!(starts(&mut rig), [WATCHES_OWN.to_owned(), change]);
+/// What a listener is asked as it starts: at its first `Ping`'s answer,
+/// the `Barrier` that follows its desktop registration
+/// (`docs/design/protocol.md`, change 4).
+pub(super) fn opening() -> Vec<String> {
+    vec!["ask Listener Barrier".to_owned()]
 }
 
 /// The listener that is starting becomes ready. What it is sent, which is left
@@ -684,9 +615,9 @@ pub(super) fn starts(rig: &mut Rig) -> Did {
 const RESTARTS: [&str; 2] = ["close gone", "launch Listener"];
 
 #[test]
-fn each_listener_is_told_the_runs_to_watch_and_then_its_filters_once() {
+fn each_listener_is_asked_its_registration_once() {
     let mut rig = Rig::new();
-    assert_eq!(starts(&mut rig), opening(first(), &[]));
+    assert_eq!(starts(&mut rig), opening());
     let deadline = Some(after(rig.now, HANDLING_DEADLINE));
     assert_eq!(rig.deadlines.last(), Some(&deadline));
     assert_eq!(
@@ -694,8 +625,8 @@ fn each_listener_is_told_the_runs_to_watch_and_then_its_filters_once() {
         ["close gone"]
     );
     assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
-    assert_eq!(starts(&mut rig), opening(first(), &[]));
-    rig.answer(Peer::Listener, changed()).nothing();
+    assert_eq!(starts(&mut rig), opening());
+    rig.answer(Peer::Listener, registered()).nothing();
     rig.pass(Duration::from_mins(1)).nothing();
     assert_eq!(
         rig.decided(),
@@ -728,11 +659,11 @@ fn endings() -> [Outcome<Results>; 4] {
     ]
 }
 
-/// A listener that does not take its filters, at its start or later, is
-/// ended, as one whose watch on the desktop failed was: nothing is heard
-/// without them (`docs/design/protocol.md`, change 4).
+/// A listener that does not answer its first `Barrier` `Idle` is ended,
+/// as one whose desktop registration failed is: nothing is heard without
+/// it (`docs/design/protocol.md`, change 4).
 #[test]
-fn a_listener_that_does_not_take_its_filters_is_run_again_once() {
+fn a_listener_whose_registration_is_not_answered_is_run_again_once() {
     let missing = vec![StepOutcome::NotThere(Missing::Object)];
     let wrong = [Vec::new(), missing].map(super::answered);
     let wrong = wrong.into_iter().chain([activated()]).map(Reply::from);
@@ -745,7 +676,7 @@ fn a_listener_that_does_not_take_its_filters_is_run_again_once() {
     for outcome in answers.chain([None]) {
         let label = format!("{outcome:?}");
         let mut rig = Rig::new();
-        assert_eq!(starts(&mut rig), opening(first(), &[]), "{label}");
+        assert_eq!(starts(&mut rig), opening(), "{label}");
         let listener = rig.generation(Peer::Listener);
         let wrong = matches!(
             outcome,
@@ -762,68 +693,19 @@ fn a_listener_that_does_not_take_its_filters_is_run_again_once() {
             "{label}"
         );
         assert_eq!(passed, RESTARTS, "{label}");
-        assert_eq!(starts(&mut rig), opening(first(), &[]), "{label}");
-        rig.answer(Peer::Listener, changed()).nothing();
+        assert_eq!(starts(&mut rig), opening(), "{label}");
+        rig.answer(Peer::Listener, registered()).nothing();
         rig.pass(Duration::from_mins(1)).nothing();
     }
 }
 
 #[test]
-fn a_change_of_filters_answered_just_in_time_ends_nothing() {
+fn a_registration_answered_just_in_time_ends_nothing() {
     let mut rig = Rig::new();
-    assert_eq!(starts(&mut rig), opening(first(), &[]));
+    assert_eq!(starts(&mut rig), opening());
     rig.pass(just_under(HANDLING_DEADLINE)).nothing();
-    rig.answer(Peer::Listener, changed()).nothing();
+    rig.answer(Peer::Listener, registered()).nothing();
     rig.pass(HANDLING_DEADLINE).nothing();
-}
-
-/// Each changes the kinds of event.
-#[test]
-fn the_filters_a_step_leaves_changed_are_sent_once() {
-    let new = || filters(&[EventKind::UiaFocus, EventKind::Alert]);
-    let mut rig = Rig::new();
-    assert_eq!(starts(&mut rig), opening(first(), &[]));
-    assert_eq!(set(&mut rig, new()), [change(new())]);
-    assert_eq!(set(&mut rig, new()), [""; 0], "none changed");
-    let twice = |rig: &mut Rig, last: Filters| {
-        rig.does(|cx| {
-            cx.change(|core| {
-                core.features
-                    .probe
-                    .set_filters(filters(&[EventKind::NameChange]));
-            });
-            cx.change(|core| core.features.probe.set_filters(last));
-        })
-    };
-    assert_eq!(twice(&mut rig, first()), [change(first())]);
-    assert_eq!(twice(&mut rig, first()), [""; 0], "changed back");
-}
-
-#[test]
-fn filters_changed_with_no_listener_up_are_in_the_next_opening() {
-    let mut rig = Rig::new();
-    let starting = || filters(&[EventKind::Alert]);
-    set(&mut rig, starting()).nothing();
-    assert_eq!(starts(&mut rig), opening(starting(), &[]));
-    assert_eq!(
-        rig.step(Input::PipeEnded(rig.generation(Peer::Listener))),
-        ["close gone"]
-    );
-    assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
-    // The second failure's replacement waits a second.
-    rig.launch_failed(rig.generation(Peer::Listener)).nothing();
-    let waiting = || filters(&[EventKind::NameChange]);
-    set(&mut rig, waiting()).nothing();
-    assert_eq!(rig.pass(Duration::from_secs(1)), ["launch Listener"]);
-    assert_eq!(starts(&mut rig), opening(waiting(), &[]));
-    assert_eq!(
-        rig.decided(),
-        [
-            "ended Listener 2",
-            "exited 2 Deliberate(PipeClosed)",
-            "ended Listener 6"
-        ]
-    );
 }
 
 /// The listener tells of it, before its first event, and Core has it
@@ -831,17 +713,17 @@ fn filters_changed_with_no_listener_up_are_in_the_next_opening() {
 #[track_caller]
 fn tells_of(rig: &mut Rig, pid: u32) {
     let item = FromListener::Process(ProcessKey::Run(super::run(pid)));
-    assert_eq!(rig.tells(item), [format!("watch Listener {pid} created 1")]);
+    assert_eq!(rig.tells(item), [format!("watch {pid} created 1")]);
 }
 
-/// A new listener watches every run Core holds, which the one before told
-/// of and which had not exited (`docs/design/protocol.md`, change 4).
+/// A run is watched once, by Core's shell, whatever listener told of it:
+/// a new listener is asked no watch, and a run's exit is stepped as it
+/// comes (`docs/design/protocol.md`, change 4).
 #[test]
-fn a_new_listener_watches_the_programs_core_holds() {
+fn a_new_listener_is_asked_no_watch_of_the_programs_core_holds() {
     let mut rig = Rig::new();
     let exits = |rig: &mut Rig, pid| {
-        let exited = FromListener::ProcessExited(super::run(pid));
-        rig.tells(exited).nothing();
+        rig.step(Input::ProgramExited(super::run(pid))).nothing();
     };
     rig.listening();
     tells_of(&mut rig, 60);
@@ -850,30 +732,27 @@ fn a_new_listener_watches_the_programs_core_holds() {
     let first_listener = rig.generation(Peer::Listener);
     assert_eq!(rig.step(Input::PipeEnded(first_listener)), ["close gone"]);
     assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
-    assert_eq!(starts(&mut rig), opening(first(), &[super::run(70)]));
+    assert_eq!(starts(&mut rig), opening());
     exits(&mut rig, 70);
-    let second_listener = rig.generation(Peer::Listener);
-    assert_eq!(rig.step(Input::PipeEnded(second_listener)), ["close gone"]);
-    assert_eq!(rig.pass(Duration::from_secs(1)), ["launch Listener"]);
-    assert_eq!(starts(&mut rig), opening(first(), &[]));
+    assert_eq!(
+        rig.read(|core| core.applications.records()),
+        ["7 created 1"]
+    );
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
-    let ended = |listener| {
-        [
-            Decision::Ended(Peer::Listener, listener),
-            Decision::Exited(listener, closed),
-        ]
-    };
     assert_eq!(
         rig.decided(),
-        super::lines(&[ended(first_listener), ended(second_listener)].concat())
+        super::lines(&[
+            Decision::Ended(Peer::Listener, first_listener),
+            Decision::Exited(first_listener, closed),
+        ])
     );
 }
 
 /// A program told of just before its listener ends, whose record is made
-/// in turn behind a job that waits, is in the next listener's watch,
-/// written by the job at its start: the ended listener is sent none.
+/// in turn behind a job that waits, is watched as the record is made,
+/// whatever listener runs then.
 #[test]
-fn a_program_told_of_as_its_listener_ends_is_watched_by_the_next() {
+fn a_program_told_of_as_its_listener_ends_is_watched_as_its_record_is_made() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let item = FromListener::Process(ProcessKey::Run(super::run(60)));
@@ -882,46 +761,12 @@ fn a_program_told_of_as_its_listener_ends_is_watched_by_the_next() {
         rig.step(Input::PipeEnded(rig.generation(Peer::Listener))),
         ["close gone"]
     );
-    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
-    assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
-    assert_eq!(starts(&mut rig), opening(first(), &[super::run(60)]));
-    assert_eq!(
-        rig.decided(),
-        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
-    );
-}
-
-/// A program the starting listener tells of while a job waits has its
-/// first record made by a job behind it, after the start's job wrote the
-/// runs Core held: that job writes its run to the listener, which still
-/// starts, its first `Ping` unanswered (`docs/design/protocol.md`,
-/// change 4).
-#[test]
-fn a_programs_first_record_made_while_the_listener_starts_is_watched_by_it() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(
-        rig.step(Input::PipeEnded(rig.generation(Peer::Listener))),
-        ["close gone"]
-    );
-    assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
-    let starting = rig.generation(Peer::Listener);
-    rig.silent.insert(starting);
-    rig.deaf.insert(starting);
-    assert_eq!(
-        rig.ready(Peer::Listener),
-        ["ask Listener Ping", WATCHES_OWN]
-    );
-    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    let item = FromListener::Process(ProcessKey::Run(super::run(60)));
-    rig.tells(item).nothing();
     assert_eq!(
         rig.answer(APP, activated()),
-        ["say Ok(None)", "watch Listener 60 created 1"]
+        ["say Ok(None)", "watch 60 created 1"]
     );
-    assert_eq!(
-        rig.answer(Peer::Listener, vitals(false, 0)),
-        [change(first())]
-    );
+    assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
+    assert_eq!(starts(&mut rig), opening());
     assert_eq!(
         rig.decided(),
         ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
@@ -957,12 +802,9 @@ fn a_starting_listeners_process_is_taken_and_counted() {
     let mut rig = Rig::new();
     let listener = rig.generation(Peer::Listener);
     rig.silent.insert(listener);
-    assert_eq!(
-        rig.ready(Peer::Listener),
-        ["ask Listener Ping", WATCHES_OWN]
-    );
+    assert_eq!(rig.ready(Peer::Listener), ["ask Listener Ping"]);
     let told = FromListener::Process(ProcessKey::Run(super::run(60)));
-    assert_eq!(rig.tells(told), ["watch Listener 60 created 1"]);
+    assert_eq!(rig.tells(told), ["watch 60 created 1"]);
     rig.answer(Peer::Listener, vitals(false, 0)).nothing();
     let held = &rig.peers[&listener].held;
     let second = verbatim_protocol::peer::Position(std::num::NonZeroU64::new(2).expect("2"));

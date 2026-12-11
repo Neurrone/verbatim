@@ -13,13 +13,13 @@ use verbatim_core_rewrite::{Input as CoreInput, ToChild};
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_model::Pid;
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
-use verbatim_protocol::peer::{FromListener, FromOutpost, Id, PeerGeneration, ProcessRun, Worked};
+use verbatim_protocol::peer::{FromListener, FromOutpost, Id, PeerGeneration, Worked};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::{Heard, hooked_heard};
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::rig::stepping;
-use verbatim_reader_rules_rewrite::role::{Hears, ListenerAnswer, Role};
+use verbatim_reader_rules_rewrite::role::{Hears, Role};
 use verbatim_reader_rules_rewrite::shell::{self, Ending, Item, Left, Root, Woke};
 use verbatim_reader_rules_rewrite::win_event::{Hooked, LISTENER_KINDS, set_hooks};
 use verbatim_reader_rules_rewrite::worker::Outcome;
@@ -453,7 +453,7 @@ impl Reader {
         match self {
             Self::Listener(reading, _) => {
                 reading.world.borrow_mut().enter(thread, place);
-                match reading.given_at(place, exit_of) {
+                match reading.given_at(place, |_| None) {
                     Some(item) => reading.take(item),
                     None => Vec::new(),
                 }
@@ -584,19 +584,4 @@ fn set_listener_hooks(world: &Rc<RefCell<World>>, thread: ThreadNo) -> Hooks {
             Hooks::Failed
         }
     }
-}
-
-/// A listener's item from a thread the replay does not run, its recorded
-/// `send`'s content: an exit wait's.
-fn exit_of(content: &serde_json::Value) -> Option<Item<Element, FromListener>> {
-    let answered = content.get("Answered")?;
-    if let Some(run) = answered.get("Exited") {
-        return serde_json::from_value::<ProcessRun>(run.clone())
-            .ok()
-            .map(|run| Item::Answered(ListenerAnswer::Exited(run)));
-    }
-    let run = answered.get("Unopenable")?;
-    serde_json::from_value::<ProcessRun>(run.clone())
-        .ok()
-        .map(|run| Item::Answered(ListenerAnswer::Unopenable(run)))
 }

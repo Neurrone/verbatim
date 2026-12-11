@@ -25,7 +25,7 @@ use verbatim_protocol::peer::plan::Prepared;
 use verbatim_protocol::peer::{
     Answer, Cancel, CancelReason, Counted, Follow, FromListener, FromOutpost, Handled, HeldView,
     Id, IdRef, ListenerAsk, NoPlace, Node, NonEmpty, Outcome, PeerGeneration, ProcessKey,
-    ProcessRun, RequestNumber, Tell, Time, ToListener, Unanswered, WINDOW,
+    ProcessRun, RequestNumber, Tell, Time, Unanswered, WINDOW,
 };
 use verbatim_protocol::peer::{Backwards, NotRead, Object, Payload, ServedBy, Spent};
 
@@ -43,8 +43,8 @@ use super::kinds::{Kind, Teller};
 use super::links::{
     self, Asking, AssignedOutpost, Bound, Child, ChildFacts, ChildKind, ChildState, Closing,
     Deadline, Delivered, Each, Ending, GenerationRecord, Halt, Integrity, Launch, LaunchTicket,
-    Launched, Life, ListenerTold, MOST_HELD, Names, Open, Out, Owner, Pair, Paired, Peer, Posed,
-    Replied, Sending, ToChild, UnassignedOutpost, Unsent,
+    Launched, Life, MOST_HELD, Names, Open, Out, Owner, Pair, Paired, Peer, Posed, Replied,
+    Sending, ToChild, UnassignedOutpost, Unsent,
 };
 use super::peers::{self, Became};
 use super::pump::{Heard, PUMP_MAX_DELAY, Urgency};
@@ -108,6 +108,9 @@ pub enum Input {
     Unopened(PeerGeneration, Unopened),
     /// A child's process exited, for this reason.
     Exited(PeerGeneration, ChildEnd),
+    /// A program's run that Core had its shell watch ([`Effect::Watch`])
+    /// exited, or was gone as its watch opened.
+    ProgramExited(ProcessRun),
     /// The keyboard hook is installed, a fact of Core's readiness
     /// (`docs/design/protocol.md`, change 2).
     Hooked,
@@ -203,6 +206,11 @@ pub enum Effect {
     /// request is hung. Only [`Open::send`] makes one, while the child's
     /// pipe is open.
     Send(Sending),
+    /// Watch each of these runs for its exit, told as
+    /// [`Input::ProgramExited`], at once for one already gone; a run
+    /// watched already is not watched twice, and one that cannot be opened
+    /// is not watched (`docs/design/protocol.md`, change 4).
+    Watch(NonEmpty<ProcessRun>),
     /// Close a child's pipe, and wait for its exit.
     ClosePipe(Open),
     /// Start a child of this kind, answering with the ticket.
@@ -237,7 +245,7 @@ pub enum Effect {
     /// Give up on the worker doing this blocking work.
     AbandonWork(RequestNumber),
     /// Core is ready, said once: its keyboard hook is installed, its
-    /// listener's first filters are set, its first focus is committed, and
+    /// listener's desktop registration is made, its first focus is committed, and
     /// Verbatim's own outpost and two unassigned outposts are up
     /// (`docs/design/protocol.md`, change 2).
     Ready,
@@ -609,9 +617,10 @@ const POOL: usize = 2;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Readiness {
     /// Not yet: whether its keyboard hook is installed, and whether a
-    /// listener has answered its first filters. Its other facts are read
-    /// from Core's records as it is checked.
-    Waiting { hooked: bool, filtered: bool },
+    /// listener has answered the `Barrier` that follows its desktop
+    /// registration. Its other facts are read from Core's records as it is
+    /// checked.
+    Waiting { hooked: bool, registered: bool },
     /// Every fact but the committed focus has held, so the startup focus
     /// job was queued, once (`docs/design/live-focus.md`, section 6.9).
     /// Its other facts are read from Core's records as it is checked.
@@ -726,17 +735,10 @@ impl Shared {
         self.effects.push(Effect::Profiles(stack));
     }
 
-    /// Has the listener watch `runs`, if it has a pipe, from its launch on.
-    /// One with none is told every run Core holds at its launch
-    /// (`docs/design/protocol.md`, change 4).
+    /// Has Core's shell watch `runs` for their exits, which it tells as
+    /// [`Input::ProgramExited`] (`docs/design/protocol.md`, change 4).
     pub(super) fn watch_runs(&mut self, runs: NonEmpty<ProcessRun>) {
-        let Some(listener) = self.core.links.serving(Peer::Listener) else {
-            return;
-        };
-        if let Some((_, _, open)) = self.core.links.sending(listener) {
-            let watch = ToChild::Listener(ToListener::Watch(runs));
-            open.send(&mut self.effects, watch, None);
-        }
+        self.effects.push(Effect::Watch(runs));
     }
 }
 
@@ -911,7 +913,7 @@ impl Reducer {
             told_stack,
             readiness: Readiness::Waiting {
                 hooked: false,
-                filtered: false,
+                registered: false,
             },
             harness: Harness::default(),
             lifetime: Lifetime::Running,
@@ -974,7 +976,7 @@ impl Reducer {
     pub fn integrity(&self, run: ProcessRun) -> Option<Integrity> {
         match self.core().links.facts(Peer::Outpost(run))? {
             ChildFacts::Assigned(outpost) => Some(outpost.integrity()),
-            ChildFacts::Listener(_) | ChildFacts::Unassigned(_) => None,
+            ChildFacts::Listener | ChildFacts::Unassigned(_) => None,
         }
     }
 
@@ -1175,6 +1177,7 @@ impl Shared {
             }
             Input::PipeEnded(from) => self.close(from, Unanswered::ReaderEnded),
             Input::Launched(open, pid) => self.launched(open, pid),
+            Input::ProgramExited(run) => self.run_exited(run),
             // Its ticket comes back once, so a child it names is still pending.
             Input::LaunchFailed(ticket) => self.close(ticket.generation(), Unanswered::ReaderEnded),
             Input::Opened(generation, run, integrity) => self.opened(generation, run, integrity),
@@ -1332,9 +1335,7 @@ impl Shared {
     fn listener_said(&mut self, from: PeerGeneration, message: FromListener) {
         let of = match &message {
             FromListener::Answer(answer) => Some(answer.number),
-            FromListener::Event(_) | FromListener::Process(_) | FromListener::ProcessExited(_) => {
-                None
-            }
+            FromListener::Event(_) | FromListener::Process(_) => None,
         };
         let Ok(about) = self.taken(from, Pair::Listener, of) else {
             return;
@@ -1356,16 +1357,19 @@ impl Shared {
                 let made = applications::Job(applications::Told::Started(key));
                 self.queue(made.into());
             }
-            FromListener::ProcessExited(run) => {
-                let key = ProcessKey::Run(run);
-                let dropped = applications::Job(applications::Told::Exited(key));
-                self.queue(dropped.into());
-                for (_, up) in self.core.links.all_up() {
-                    up.withdrawn.retain(|(_, about)| about.program != key);
-                }
-                self.program_exited(run);
-            }
         }
+    }
+
+    /// A watched run exited: its record is dropped in turn, the answers
+    /// withdrawn for it are forgotten, and its outpost ends.
+    fn run_exited(&mut self, run: ProcessRun) {
+        let key = ProcessKey::Run(run);
+        let dropped = applications::Job(applications::Told::Exited(key));
+        self.queue(dropped.into());
+        for (_, up) in self.core.links.all_up() {
+            up.withdrawn.retain(|(_, about)| about.program != key);
+        }
+        self.program_exited(run);
     }
 
     /// Takes a message of an outpost's: an answer, or an event of a follow.
@@ -1463,17 +1467,17 @@ impl Shared {
             | Err(Halt::Unanswered(_) | Halt::Refused | Halt::Ended | Halt::Withdrawn) => {
                 self.kill(probed);
             }
-            Ok(Replied::Steps(_) | Replied::FiltersSet | Replied::Idle) => {
+            Ok(Replied::Steps(_) | Replied::Idle) => {
                 self.log(Decision::Malformed(probed, Some(Malformed::Kind)));
                 self.kill(probed);
             }
         }
     }
 
-    /// Ends a listener that did not take its filters, as an unanswered
-    /// opening of its watch on the desktop did (`docs/design/protocol.md`,
+    /// Ends a listener whose first `Barrier` was not answered `Idle`, as
+    /// its desktop registration was not made (`docs/design/protocol.md`,
     /// change 4).
-    fn filters_failed(&mut self, listener: PeerGeneration, ending: &Ending) {
+    fn registration_failed(&mut self, listener: PeerGeneration, ending: &Ending) {
         if self.core.links.up(listener).is_none() {
             // Its end is what ended the request.
             return;
@@ -1877,16 +1881,16 @@ impl Shared {
                 self.log(Decision::WatchEnded(number, how));
             }
             Owner::Ping(probed) => self.judge(probed, &ending),
-            Owner::Filters(_) if matches!(ending, Ok(Replied::FiltersSet)) => {
-                if let Readiness::Waiting { filtered, .. } = &mut self.readiness {
-                    *filtered = true;
+            Owner::Registration(_) if matches!(ending, Ok(Replied::Idle)) => {
+                if let Readiness::Waiting { registered, .. } = &mut self.readiness {
+                    *registered = true;
                 }
             }
-            Owner::Filters(listener) => self.filters_failed(listener, &ending),
+            Owner::Registration(listener) => self.registration_failed(listener, &ending),
             Owner::Barrier(reader) => {
                 let answered = match &ending {
                     Ok(Replied::Idle) | Err(Halt::Unanswered(Unanswered::ReaderEnded)) => true,
-                    Ok(Replied::Steps(_) | Replied::FiltersSet | Replied::Pong(_)) => {
+                    Ok(Replied::Steps(_) | Replied::Pong(_)) => {
                         self.refused(from, Some(Malformed::Kind));
                         false
                     }
@@ -2130,7 +2134,7 @@ impl Shared {
         let generation = PeerGeneration(self.core.mint());
         let launch = match peer {
             Peer::Listener => {
-                let facts = ChildFacts::Listener(ListenerTold::default());
+                let facts = ChildFacts::Listener;
                 self.effects.push(Effect::Launch(
                     LaunchTicket::new(generation),
                     ChildKind::Listener,
@@ -2209,7 +2213,7 @@ impl Shared {
     fn queue_initial_focus(&mut self) {
         let waiting = Readiness::Waiting {
             hooked: true,
-            filtered: true,
+            registered: true,
         };
         if self.readiness == waiting && self.up() {
             self.readiness = Readiness::Focusing;
@@ -2413,13 +2417,6 @@ impl Shared {
             },
         };
         self.send(generation, ping);
-        if peer == Peer::Listener {
-            // It is always listening: it is to watch every run Core holds,
-            // after its first `Ping`, in turn with the jobs that make and
-            // drop their records (`docs/design/protocol.md`, change 4).
-            let watch = applications::Job(applications::Told::Listening);
-            self.queue(watch.into());
-        }
     }
 
     /// The child `generation` answered its first `Ping`: it is up, and sent
@@ -2458,7 +2455,7 @@ impl Shared {
             self.queue(focus::Job::reattach(run).into());
         }
         if peer == Peer::Listener {
-            self.tell_filters();
+            self.ask_registration(generation);
         }
     }
 
@@ -2793,48 +2790,20 @@ impl Shared {
         self.ticket(Awaited::Request(number))
     }
 
-    /// Tells the listener what to tell Core of, once it is up and whenever
-    /// that changed; it answers once its start's registrations are made
+    /// Asks the listener up, `listener`, for a `Barrier`, which it answers
+    /// once its desktop registration is made and no work is left: a fact
+    /// of Core's readiness, and one it is ended without
     /// (`docs/design/protocol.md`, change 4).
-    fn tell_filters(&mut self) {
-        let mut filters = self.core.features.filters();
-        // The reducer drops the held keys at one.
-        filters.kinds.insert(EventKind::DesktopSwitch);
-        // The focus job is Core's own, and the drain's foreground rules,
-        // menu slot and fake focus read these, as NVDA's hook takes every
-        // `WinEvent` (`docs/design/live-focus.md`, section 6.2).
-        filters.kinds.extend([
-            EventKind::UiaFocus,
-            EventKind::MsaaFocus,
-            EventKind::Foreground,
-            EventKind::MenuStart,
-            EventKind::MenuEnd,
-            EventKind::PopupStart,
-            EventKind::PopupEnd,
-            EventKind::SwitchEnd,
-        ]);
-        let Some(listener) = self.core.links.serving(Peer::Listener) else {
-            return;
-        };
-        let Some(ChildFacts::Listener(ListenerTold { filters: told })) =
-            self.core.links.told(listener)
-        else {
-            return;
-        };
-        if told.as_ref() == Some(&filters) {
-            return;
-        }
-        *told = Some(filters.clone());
+    fn ask_registration(&mut self, listener: PeerGeneration) {
         let at = after(self.core.now, HANDLING_DEADLINE);
-        let change = Paired::Listener(ListenerAsk::SetFilters(filters));
-        self.post_own(listener, change, Owner::Filters(listener), Some(at));
+        let barrier = Paired::Listener(ListenerAsk::Barrier);
+        self.post_own(listener, barrier, Owner::Registration(listener), Some(at));
     }
 
     /// Ends the step: sends what is owed the peers, and says when to wake.
     fn write(&mut self) {
         self.fill_pool();
         self.say_ready();
-        self.tell_filters();
         self.idle_rules();
         self.exit_rule();
         // Each generation named is linked, as the list was taken in this call.
@@ -2939,7 +2908,7 @@ fn ending(outcome: Outcome<Replied>) -> Ending {
 fn answer_probes(ending: &Ending) -> Vec<Probe> {
     match ending {
         Ok(Replied::Steps(results)) => results.probes(),
-        Ok(Replied::FiltersSet | Replied::Pong(_) | Replied::Idle)
+        Ok(Replied::Pong(_) | Replied::Idle)
         | Err(Halt::Ended | Halt::Refused | Halt::Unanswered(_) | Halt::Withdrawn) => Vec::new(),
     }
 }

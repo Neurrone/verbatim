@@ -1,7 +1,7 @@
 //! A reader's shell's live half: the main thread's [`Link`] over Windows,
 //! which reads Core's command pipe, writes to Core, starts, feeds, abandons
 //! and ends workers, asks the registration thread for registrations, their
-//! ends and releases, without waiting, and waits for processes
+//! ends and releases, without waiting
 //! (`books/dev/src/reference/crates/verbatim-reader-windows.md`,
 //! "The shell and the executables"). The turn that steps the root and
 //! makes its effects is the neutral half's
@@ -12,10 +12,8 @@
 //! ended without running DLLs' detach code.
 //!
 //! The main thread holds no fact but the root: the worker table holds only
-//! each live worker's channel, lease and thread, and the exit waits only
-//! the processes the root asked to wait on, each a wait on Windows' thread
-//! pool that posts the exit to the main thread's inbox
-//! (`docs/design/protocol.md`, change 17).
+//! each live worker's channel, lease and thread (`docs/design/protocol.md`,
+//! change 17).
 
 use std::collections::BTreeMap;
 use std::os::windows::io::OwnedHandle;
@@ -28,22 +26,19 @@ use verbatim_model::DEFECT_TARGET;
 use verbatim_process::child::end_without_detach;
 use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unposted, Woke as PortWoke, encode};
 use verbatim_process::log;
-use verbatim_process::run::run_state;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::transport::{PortReader, Reading as PortReading};
+use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{FromListener, FromOutpost};
-use verbatim_protocol::peer::{ProcessRun, Time};
-use verbatim_reader_rules_rewrite::answers::windows::RunState;
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::{Runs, UnopenedElement};
-use verbatim_reader_rules_rewrite::role::{ListenerAnswer, ListenerAsks, OutpostAsks};
+use verbatim_reader_rules_rewrite::role::{ListenerAsks, OutpostAsks};
 use verbatim_reader_rules_rewrite::shell::{
     self as neutral, Defect, Ending, Io, Item, Link, Reading, Root, Unsent, Waits, Woke,
 };
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
-use verbatim_win32::process::{ExitWait, Exiting};
 use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::api::{ClockApi, Recorded};
 
@@ -68,113 +63,28 @@ pub trait Served:
     + Sized
     + 'static
 {
-    /// What the process waits on for it, dropped at the reader's end.
-    type Waits: Default;
-
     /// Makes what the root asked, without waiting: its answer comes to the
     /// inbox.
     fn ask(process: &mut Process<Self>, asks: Self::Asks);
-
-    /// Takes an answer as it comes from the inbox, before the root does:
-    /// nothing by default.
-    fn arrived(_: &mut Process<Self>, _: &Self::Answer) {}
 }
 
-/// What the shell's own part of a reader reaches: the process's hearing,
-/// the main thread's inbox, and the reader's own waits.
+/// What the shell's own part of a reader reaches: the process's hearing
+/// and the main thread's inbox.
 pub struct Process<S: Served> {
     hearing: Hearing<S::Delivered>,
     registering: Registering<S>,
     inbox: Posts<S>,
-    waits: S::Waits,
-}
-
-impl Process<FromListener> {
-    /// Tells the root when `run`'s process exits: at once for one that has
-    /// ended by the one rule for "ended"; otherwise by a wait on Windows'
-    /// thread pool on the same process, which posts the exit to the inbox.
-    /// What it tells reaches the root through the inbox's recorded hand-off.
-    fn await_exit(&mut self, run: ProcessRun) {
-        let exiting = match run_state(run) {
-            RunState::Runs(process) => Exiting::from(process),
-            RunState::Ended => {
-                let _ = self.inbox.send(Item::Answered(ListenerAnswer::Exited(run)));
-                return;
-            }
-            // It may run, so its exit is not told: the root watches it no
-            // more, as an `Unopenable` program is never watched
-            // (`docs/design/protocol.md`, change 4).
-            RunState::Refused => {
-                tracing::debug!(
-                    pid = run.pid.0,
-                    "a process to wait for cannot be opened now"
-                );
-                let _ = self
-                    .inbox
-                    .send(Item::Answered(ListenerAnswer::Unopenable(run)));
-                return;
-            }
-            RunState::Failed(code) => {
-                tracing::warn!(
-                    pid = run.pid.0,
-                    code,
-                    "a process to wait for could not be opened"
-                );
-                let _ = self
-                    .inbox
-                    .send(Item::Answered(ListenerAnswer::Unopenable(run)));
-                return;
-            }
-        };
-        let inbox = self.inbox.clone();
-        match ExitWait::start(exiting, move || {
-            let _ = inbox.send(Item::Answered(ListenerAnswer::Exited(run)));
-        }) {
-            Ok(wait) => {
-                // The root awaits each run once, while it is watched, so a
-                // run already waited on is a defect of the root's.
-                if self.waits.insert(run, wait).is_some() {
-                    tracing::error!(target: DEFECT_TARGET, pid = run.pid.0,
-                        "a run already waited on was awaited again");
-                }
-            }
-            // A failure of Windows' pool, such as no memory, outside
-            // Verbatim's code. The listener ends, and Core's relaunch has the
-            // next one watch every run from Core's records
-            // (`docs/design/protocol.md`, sequence 9).
-            Err(error) => {
-                tracing::error!(pid = run.pid.0, %error,
-                    "a process's exit cannot be waited for");
-                defect("a process's exit wait could not start");
-            }
-        }
-    }
 }
 
 impl Served for FromListener {
-    /// The wait on each process whose exit the root awaits, until it is
-    /// told; its drop cancels it.
-    type Waits = BTreeMap<ProcessRun, ExitWait>;
-
     fn ask(process: &mut Process<Self>, asks: ListenerAsks) {
         match asks {
             ListenerAsks::RegisterDesktop => process.registering.register(()),
-            ListenerAsks::Await(run) => process.await_exit(run),
-        }
-    }
-
-    fn arrived(process: &mut Process<Self>, answer: &ListenerAnswer) {
-        if let ListenerAnswer::Exited(run) = answer {
-            // Its wait has called back, so its drop waits on no more than
-            // that call's return.
-            drop(process.waits.remove(run));
         }
     }
 }
 
 impl Served for FromOutpost {
-    type Waits = ();
-
     fn ask(process: &mut Process<Self>, asks: OutpostAsks<Element>) {
         match asks {
             OutpostAsks::Register(following) => process.registering.register(following),
@@ -281,14 +191,6 @@ pub(crate) fn start_log() {
 /// before its shell runs, such as one given a command line it cannot read.
 pub(crate) fn start_failed() -> ! {
     end_without_detach(ReaderEnd::StartFailed.code())
-}
-
-/// Ends the process for a defect, logged first, rather than release what
-/// the root holds on the main thread.
-fn defect(what: &str) -> ! {
-    tracing::error!(target: DEFECT_TARGET, what, "the reader ends at a defect");
-    log::finish(verbatim_recording::recorder::quit());
-    end_without_detach(ReaderEnd::Defect.code())
 }
 
 /// Runs the root `make` makes on this thread over Core's pipes, `commands`
@@ -421,7 +323,6 @@ impl<S: Served> Shell<S> {
                 hearing,
                 registering,
                 inbox,
-                waits: S::Waits::default(),
             },
             _mta: mta,
             runs,
@@ -492,7 +393,7 @@ impl<S: Served> Shell<S> {
     /// abandoned ones included, so that no call is cut off; then every
     /// registration closed, which waits for running callbacks, after every
     /// registration asked before, which the registration thread makes in
-    /// order; the hooks removed; the exit waits cancelled; and the process
+    /// order; the hooks removed; and the process
     /// ended without detach code, which releases nothing the root holds, nor
     /// what was left unstepped and unmade, `held`. At a defect the process
     /// ends at once, holding everything.
@@ -512,7 +413,6 @@ impl<S: Served> Shell<S> {
         }
         self.process.registering.end();
         drop(hooks);
-        drop(std::mem::take(&mut self.process.waits));
         log::finish(verbatim_recording::recorder::quit());
         let _held = held;
         end_without_detach(code)
@@ -529,11 +429,7 @@ impl<S: Served> Link<Element, S> for Shell<S> {
     type Posted = Posting<S>;
 
     fn take(&mut self, posted: Self::Posted) -> Item<Element, S> {
-        let item = self.recorder.take(posted);
-        if let Item::Answered(answer) = &item {
-            S::arrived(&mut self.process, answer);
-        }
-        item
+        self.recorder.take(posted)
     }
 
     fn received(&mut self, body: &[u8]) {

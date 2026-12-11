@@ -313,3 +313,45 @@ impl<E: Clone> Ids<E> {
         std::mem::take(&mut self.released)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use verbatim_protocol::peer::fixtures::window;
+    use verbatim_protocol::peer::{FromOutpost, Id, Keeper, WorkerId};
+
+    use super::{Ids, Released};
+    use crate::crew::Crew;
+
+    /// Losing by a slot or a window marks lost, and releases, only the
+    /// objects of that slot or in that window, each once.
+    #[test]
+    fn objects_are_lost_by_their_slot_or_window_alone() {
+        let mut crew = Crew::<String, FromOutpost>::default();
+        let (one, other) = (crew.open(), crew.open());
+        let worker = WorkerId::mint(1);
+        let id = |number| Id::mint(Keeper::Worker(worker), number);
+        let mut ids = Ids::<String>::default();
+        ids.bring((one, Some(worker)), (id(1), Some(window(30))));
+        ids.bring((one, Some(worker)), (id(2), Some(window(31))));
+        ids.bring((other, Some(worker)), (id(3), Some(window(30))));
+
+        ids.lose(|slot, _| slot == other);
+        let released = |ids: &mut Ids<String>| -> Vec<Id> {
+            let taken = ids.take_released().into_iter();
+            taken
+                .map(|(_, released)| match released {
+                    Released::Kept(id) => id,
+                    Released::Lent(_) => panic!("no element was lent"),
+                })
+                .collect()
+        };
+        assert_eq!(released(&mut ids), vec![id(3)]);
+
+        ids.lose(|_, window| window.is_some_and(|window| window.handle.0 == 31));
+        assert_eq!(released(&mut ids), vec![id(2)]);
+        ids.lose(|slot, _| slot == other);
+        assert_eq!(released(&mut ids), Vec::<Id>::new());
+        let lost: Vec<_> = ids.all().collect();
+        assert_eq!(lost, vec![(id(1), false), (id(2), true), (id(3), true)]);
+    }
+}

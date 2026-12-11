@@ -105,7 +105,7 @@ pub(super) const fn client(child: i32) -> MsaaIds {
 #[track_caller]
 fn told_of(rig: &mut Rig) {
     let process = FromListener::Process(ProcessKey::Run(fixtures::RUN));
-    assert_eq!(rig.tells(process), ["watch Listener 40 created 1"]);
+    assert_eq!(rig.tells(process), ["watch 40 created 1"]);
 }
 
 /// The application answers with the outcomes `steps`.

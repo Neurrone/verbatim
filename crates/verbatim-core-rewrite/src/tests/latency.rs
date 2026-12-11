@@ -214,7 +214,7 @@ fn an_item_stepped_while_a_job_awaits_begins_its_own_trace() {
     let item = FromListener::Process(ProcessKey::Run(super::run(60)));
     rig.tells(item).nothing();
     let did = answered_with(&mut rig, Spent::NoWorker);
-    assert_eq!(did, ["say Ok(None)", "watch Listener 60 created 1"]);
+    assert_eq!(did, ["say Ok(None)", "watch 60 created 1"]);
     let asked = path(&rig, 0).cause().trace().get();
     let did = rig.probe(|mut cx: Cx| async move {
         cx.say("after");

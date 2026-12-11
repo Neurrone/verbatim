@@ -29,13 +29,9 @@ decodes Core's frames and turns the shell's inputs into the listener's.
   names an older run than the record's is dropped, that run having exited;
   one whose read failed while the record holds an opened run is named by that
   run; a read of a later run replaces the record and is told, with no exit.
-- Core has the listener watch each opened run it holds records of
-  (`ToListener::Watch`): a run not yet watched is awaited, and its exit, or its
-  being gone or its id naming a later process as its watch opens, is told as
-  `ProcessExited`, after the endings of the requests it was to answer, and
-  ends the record if it still holds that run. Nothing of a run is told after
-  its exit. A second watch of a run does nothing (`docs/design/protocol.md`,
-  change 4).
+  The listener learns no exit: Core's shell watches each run Core holds, so
+  an exited run's record and its workers stay until a later run of its id
+  replaces them or the listener ends (`docs/design/protocol.md`, change 4).
 - Core is likewise told of a window's owner (`NodeWindow::program`) before the
   first event or answer that names the window, a console window's owner being
   its client, which may never be an event's process. A worker reads each owner's
@@ -49,9 +45,9 @@ decodes Core's frames and turns the shell's inputs into the listener's.
   The listener sets no timer.
 - It listens from its start: `Listener::new` asks the registration thread
   for the desktop's registration (`ListenerAsks::RegisterDesktop`), and takes the
-  processes it ignores, from its launch line. A `SetFilters` is answered
-  `FiltersSet` once that registration is made, and changes which events it
-  tells; programs, exits and destructions are told whatever the filters. A
+  processes it ignores, from its launch line. It tells programs, window
+  destructions and the fixed kinds Core's drain reads (`TOLD`); a `Barrier`
+  waits for that registration, as for any work left. A
   failed registration ends it `StartFailed`, and a follow's registration
   answer, which it never asks for, is a defect. An event's element it does
   not check is released on its application's check worker, or, when the

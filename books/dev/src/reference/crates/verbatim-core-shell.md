@@ -126,7 +126,7 @@ before any thread runs.
   Core's inbox; speech's threads post it the speech frames.
 - A launch thread, `verbatim-launch-<generation>`, per launch.
 - Windows' pool runs each exit wait's callback, which posts the exit's
-  generation to Core's inbox and nothing else.
+  generation, or a watched program's run, to Core's inbox and nothing else.
 
 A panic on any of the shell's threads ends the process with a reader's
 panic code, after a line on the defect target. A failed wait of Core's
@@ -207,6 +207,16 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
   `ENDED_BY_CORE` and is answered `Exited(EndedByCore)`.
 - `EndChild(generation)`: `TerminateJobObject` with `ENDED_BY_CORE`. Its
   `Exited` is the `ClosePipe` before it's.
+- `Watch(runs)`: inline, for each run not watched yet: the run is judged
+  by `run_state` on one open, and a running run gets an `ExitWait` whose
+  callback posts `Item::ProgramExited(run)`; one gone or whose id names a
+  later process is posted at once; one refused or failed is logged and not
+  watched, and a wait that cannot start is a defect log, the run not
+  watched and Core not ended (`docs/design/typed-protocol.md`, section 7.3).
+  A run's wait, and its handle, is kept until the next `take` after Core
+  stepped its `ProgramExited`, so no other process can take its id while
+  Core still holds its record. The shell lives as long as Core, so a
+  listener's restart touches no watch.
 - An `Open` Core drops undischarged, a defect, logs it on the defect
   target and posts `Item::Strayed` to Core's thread, which ends the child
   as `ClosePipe` and `EndChild` would; Core takes its exit as one of a

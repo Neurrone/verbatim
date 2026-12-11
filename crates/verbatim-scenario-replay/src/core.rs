@@ -491,6 +491,7 @@ impl Replaying {
                 None => Vec::new(),
             },
             Item::Exited(generation) => self.exited(number(generation)),
+            Item::ProgramExited(run) => vec![Input::ProgramExited(run)],
             Item::Unwaited(generation) => self
                 .launched_generation(number(generation))
                 .map(|generation| Input::Exited(generation, ChildEnd::EndedByCore))
@@ -725,7 +726,9 @@ impl Shell for Replaying {
             Effect::SendKeys(_) | Effect::Press(_) => {
                 self.miss("Core sent keys, which no key held or command makes yet");
             }
-            Effect::EndChild(_)
+            // A watched program's exit comes as recorded, as a child's does.
+            Effect::Watch(_)
+            | Effect::EndChild(_)
             | Effect::Profiles(_)
             | Effect::AbandonWork(_)
             | Effect::OutpostEnded(..) => {}

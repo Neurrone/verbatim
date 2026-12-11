@@ -76,7 +76,7 @@ NVDA's pump ends a run of focus and foreground events at any other event it acce
 
 Verbatim: Core's drain ports the run, and any accepted event that is neither an MSAA focus nor a foreground ends it (`crates/verbatim-core-rewrite/src/machinery/drain.rs`). Entries NVDA's pump never receives, such as UIA events, focus reads and Core's queries, neither join a run nor end it. Further:
 
-- The listener tells Core only of the kinds Core's filters name: the MSAA focus, the foreground, menu start and end, popup start and end, switch end, desktop switch and the UIA focus (`tell_filters`, `crates/verbatim-core-rewrite/src/machinery/reducer.rs`). It drops the generic changes and an object's destroy after their reads, so none of them ends a run.
+- The listener tells Core only of the kinds Core's drain reads: the MSAA focus, the foreground, menu start and end, popup start and end, switch end, desktop switch and the UIA focus (`TOLD`, `crates/verbatim-listener-logic-rewrite/src/lib.rs`). It drops the generic changes and an object's destroy after their reads, so none of them ends a run.
 - The listener drops an event from a window Windows calls hung, but for a destroy, an end of a menu, a popup or the task switcher, a system caret and a desktop switch (`hang_tested`, `crates/verbatim-listener-logic-rewrite/src/lib.rs`).
 - The listener does not hook the IA2 caret, document-load, attribute and page events, live region changes or scrolling start (`LISTENER_KINDS`, `crates/verbatim-reader-rules-rewrite/src/win_event.rs`).
 

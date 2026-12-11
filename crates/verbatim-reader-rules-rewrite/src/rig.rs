@@ -18,7 +18,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::fmt::Debug;
 
 use verbatim_protocol::peer::fixtures::text;
-use verbatim_protocol::peer::{FromListener, FromOutpost, Id, ProcessRun};
+use verbatim_protocol::peer::{FromListener, FromOutpost, Id};
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
@@ -148,8 +148,6 @@ pub enum Did<M> {
     Ended(u64),
     /// This worker was abandoned to its call.
     Abandoned(u64),
-    /// This process's exit is awaited.
-    Awaits(ProcessRun),
     /// The desktop's registration was asked for.
     RegistersDesktop,
     /// This follow's registration was asked for.
@@ -227,7 +225,6 @@ impl<E: Debug> Shown<E> for FromListener {
     fn asked(asks: &ListenerAsks) -> Did<Self> {
         match asks {
             ListenerAsks::RegisterDesktop => Did::RegistersDesktop,
-            ListenerAsks::Await(process) => Did::Awaits(*process),
         }
     }
 }

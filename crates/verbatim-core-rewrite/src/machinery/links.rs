@@ -8,9 +8,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use verbatim_protocol::peer::batch::{
-    Batch, Filters, ListenerBatch, MAX_NODES, Malformed, Results, Vitals,
-};
+use verbatim_protocol::peer::batch::{Batch, ListenerBatch, MAX_NODES, Malformed, Results, Vitals};
 use verbatim_protocol::peer::plan::Prepared;
 use verbatim_protocol::peer::{
     Ask, Assignment, Cancel, CancelReason, Counted, Follow, Handled, HeldView, Id, ListenerAsk,
@@ -378,8 +376,8 @@ pub enum Integrity {
 /// has written (`docs/design/protocol.md`, change 2).
 #[derive(Debug)]
 pub(crate) enum ChildFacts {
-    /// The listener, with what it was last told.
-    Listener(ListenerTold),
+    /// The listener.
+    Listener,
     /// An outpost with no program.
     Unassigned(UnassignedOutpost),
     /// An outpost Core writes its program to at its launch, or has written
@@ -387,17 +385,10 @@ pub(crate) enum ChildFacts {
     Assigned(AssignedOutpost),
 }
 
-/// What a listener was last told of what to tell Core.
-#[derive(Debug, Default)]
-pub(crate) struct ListenerTold {
-    /// Its filters, `None` until its first are sent.
-    pub(super) filters: Option<Filters>,
-}
-
 /// What a job asks a reader: one plan for every pair, turned into its
 /// pair's message as its reader is found, by the pair the reader's address
 /// names (`docs/design/protocol.md`, change 3). Core's own asks, a `Ping`
-/// and the listener's filters, are made as their pair's message from the
+/// and a `Barrier`, are made as their pair's message from the
 /// start, so that none can name a pair that does not take it.
 #[derive(Debug)]
 pub(crate) enum Asking {
@@ -569,8 +560,6 @@ impl ToChild {
 pub(crate) enum Replied {
     /// Steps' outcomes.
     Steps(Results),
-    /// The listener's filters are applied.
-    FiltersSet,
     /// How the child is.
     Pong(Vitals),
     /// The child has no work left, which Core never asks.
@@ -581,7 +570,6 @@ impl From<ListenerResult> for Replied {
     fn from(result: ListenerResult) -> Self {
         match result {
             ListenerResult::Steps(results) => Self::Steps(results),
-            ListenerResult::FiltersSet => Self::FiltersSet,
             ListenerResult::Pong(vitals) => Self::Pong(vitals),
             ListenerResult::Idle => Self::Idle,
         }
@@ -724,15 +712,12 @@ impl<T> Posed<Deliver<T>> {
             };
             let outcome = match ending {
                 Ok(Replied::Steps(results)) => parse(results, misread).unwrap_or_else(&mut broke),
-                Ok(Replied::FiltersSet | Replied::Pong(_) | Replied::Idle) => {
-                    broke(Malformed::Kind)
-                }
+                Ok(Replied::Pong(_) | Replied::Idle) | Err(Halt::Refused) => broke(Malformed::Kind),
                 Err(Halt::Unanswered(why)) => Err(why.into()),
                 // A request whose work failed in its reader is answered as
                 // its reader's end is (Claude, 2026-12-08).
                 Err(Halt::Ended) => Err(Unanswered::ReaderEnded.into()),
                 Err(Halt::Withdrawn) => withdrawn().map_or_else(|| broke(Malformed::Kind), Err),
-                Err(Halt::Refused) => broke(Malformed::Kind),
             };
             Delivered {
                 outcome: deliver(outcome),
@@ -810,8 +795,9 @@ pub(crate) enum Owner {
     Watch(Each),
     /// The reducer, of a peer it probes.
     Ping(PeerGeneration),
-    /// The reducer, of the listener's filters.
-    Filters(PeerGeneration),
+    /// The reducer, of the listener's first `Barrier`, which it answers
+    /// once its desktop registration is made: a fact of Core's readiness.
+    Registration(PeerGeneration),
     /// The reducer, of a reader asked whether it is idle.
     Barrier(PeerGeneration),
     /// A control request, answered as its ending arrives.
@@ -844,7 +830,7 @@ impl Out {
     /// ping, which is liveness, nor a barrier, which asks for idleness.
     pub(super) const fn is_work(&self) -> bool {
         match self.owner {
-            Owner::Front(..) | Owner::Call(_) | Owner::Filters(_) => true,
+            Owner::Front(..) | Owner::Call(_) | Owner::Registration(_) => true,
             Owner::Watch(_) | Owner::Ping(_) | Owner::Barrier(_) | Owner::Control(_) => false,
         }
     }
@@ -881,7 +867,7 @@ impl fmt::Debug for Out {
             Owner::Call(_) => "Out(call)",
             Owner::Watch(_) => "Out(watch)",
             Owner::Ping(_) => "Out(ping)",
-            Owner::Filters(_) => "Out(filters)",
+            Owner::Registration(_) => "Out(registration)",
             Owner::Barrier(_) => "Out(barrier)",
             Owner::Control(_) => "Out(control)",
         })
@@ -1237,14 +1223,6 @@ impl Links {
     pub(super) fn pair(&mut self, generation: PeerGeneration) -> Option<Pair> {
         let (peer, child) = self.child(generation)?;
         child.linked().map(|_| Pair::of(peer))
-    }
-
-    /// What the generation `generation`, once up, was last told.
-    pub(super) fn told(&mut self, generation: PeerGeneration) -> Option<&mut ChildFacts> {
-        match &mut self.child(generation)?.1.state {
-            ChildState::Up { facts, .. } => Some(facts),
-            ChildState::Starting { .. } | ChildState::Ending(_) => None,
-        }
     }
 
     /// The generation `generation`, once up.

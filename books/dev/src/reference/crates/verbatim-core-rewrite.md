@@ -167,15 +167,14 @@ logged as `Decision::WatchEnded`, and no job is told.
 The reducer's own timers have a private ticket, `Due`.
 
 The listener is always listening (`docs/design/protocol.md`, change 4): it
-registers its hooks at its start and tells every event its filters allow.
-`Shared::tell_filters` ends each step: it sends the listener `SetFilters` once
-it is up, and again whenever `Features::filters`, with the desktop switches and
-the UI Automation and MSAA focuses the reducer itself needs, gives others than
-it last sent; readiness counts the first one answered, and one refused or
-unanswered ends the listener (`Shared::filters_failed`), which is then run
+registers its hooks at its start and tells the fixed kinds Core's drain reads.
+At each listener's first `Ping` answer Core asks it a `Barrier`, owned by
+`Owner::Registration`, which it answers `Idle` once its desktop registration
+is made; readiness counts that answer, and one not `Idle` or unanswered by its
+deadline ends the listener (`Shared::registration_failed`), which is then run
 again. Each child writes its own pair's messages (change 3), decoded by Core's
 shell as they are read: the listener's `FromListener`, an answer, an event, a
-`Process` or a `ProcessExited`, and an outpost's `FromOutpost`, an answer or an
+`Process`, and an outpost's `FromOutpost`, an answer or an
 event naming its follow. A follow is a standing ask, `OutpostAsk::Follow`,
 whose one answer is its ending. A message of the other pair's, or an event
 naming a request that is no follow, is logged as malformed and dropped, as is
@@ -185,7 +184,7 @@ steps or a follow (`links::Asking`), is turned into its pair's message
 names (`links::Pair::of`); one that pair does not take, as a follow of a node
 the listener keeps, is answered `Refused` unsent and logged as
 `Defect::Plan` (`PlanFault::Unsent`). Core's own asks, a `Ping` and the
-listener's `SetFilters`, are made as their pair's message from the start, so
+listener's registration `Barrier`, are made as their pair's message from the start, so
 none can name a pair that does not take it. A step cannot name another plan's
 step, or one past the last place: `place`, `result` and `point` answer
 `NoPlace`, which a job passes up with `?`, and Core logs the job's giving up
@@ -210,14 +209,12 @@ another wanted.
 Every program is named by its key, `ProcessKey`: `Run(ProcessRun)`, its id
 and creation time, or `Unopenable(Pid)` for one Windows lets no one open,
 whose creation time is never guessed. The listener's `Process` and
-`ProcessExited` items queue an in-turn `applications::Job`, which makes or
+the shell's `Input::ProgramExited` queue an in-turn `applications::Job`, which makes or
 drops the program's record in `core.applications`
 (`machinery/applications.rs`, `by_key`). A `Process` of an opened run ends a record of its id
 as unopenable, whose exit is never told. The job that makes a run's record
-has the listener watch it (`ToListener::Watch`) if the listener has a pipe,
-starting or up, and a job queued at each listener's `Launched` has it watch
-every run held, so that a run that exited while no listener ran is told
-exited. Jobs judge the key their input carried, never a pid looked up
+has Core's shell watch it (`Effect::Watch`), which steps its exit as
+`Input::ProgramExited`, whatever listener runs. Jobs judge the key their input carried, never a pid looked up
 later: a request's reader is the event's program or the window's serving
 process (`Reader::Program`), and one whose program is unopenable is
 answered `NotThere` unsent.

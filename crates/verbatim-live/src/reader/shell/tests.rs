@@ -4,11 +4,10 @@
 
 use std::io::Write as _;
 
-use verbatim_model::Pid;
 use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::transport::{BlockingWriter, put_frame};
 use verbatim_protocol::peer::end::ReaderEnd;
-use verbatim_protocol::peer::{FromListener, ProcessRun, Time};
+use verbatim_protocol::peer::{FromListener, Time};
 use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
@@ -53,10 +52,8 @@ impl Root<Element> for Overdue {
     ) -> Result<Vec<Effect<Element, FromListener>>, ReaderEnd> {
         self.stepped.push(match input {
             ShellInput::Due => "due",
-            ShellInput::Answered(ListenerAnswer::Exited(_)) => "exited",
-            ShellInput::Completed(..)
-            | ShellInput::Answered(ListenerAnswer::Registered(_) | ListenerAnswer::Unopenable(_))
-            | ShellInput::Delivered(_) => "other",
+            ShellInput::Answered(ListenerAnswer::Registered(_)) => "registered",
+            ShellInput::Completed(..) | ShellInput::Delivered(_) => "other",
         });
         Ok(Vec::new())
     }
@@ -76,18 +73,14 @@ fn a_passed_due_is_stepped_before_queued_input() {
         let mut shell =
             Shell::<FromListener>::new((commands, messages), unrecorded(), Runs::Listener)
                 .expect("a shell");
-        let run = ProcessRun {
-            pid: Pid(4),
-            created: 1,
-        };
         shell
             .process
             .inbox
-            .send(Item::Answered(ListenerAnswer::Exited(run)))
+            .send(Item::Answered(ListenerAnswer::Registered(Ok(()))))
             .expect("queued");
         let mut root = Overdue::default();
         let mut left = Left::default();
-        while !root.stepped.contains(&"exited") {
+        while !root.stepped.contains(&"registered") {
             let woke = shell.wait(root.next_due()).expect("a wake");
             woken(&mut root, &mut shell, woke, &mut left).expect("a turn");
         }
@@ -95,7 +88,7 @@ fn a_passed_due_is_stepped_before_queued_input() {
     })
     .join()
     .expect("the shell's thread");
-    assert_eq!(stepped, ["due", "exited"]);
+    assert_eq!(stepped, ["due", "registered"]);
 }
 
 /// A frame of Core's that does not decode ends the reader as `Malformed`,

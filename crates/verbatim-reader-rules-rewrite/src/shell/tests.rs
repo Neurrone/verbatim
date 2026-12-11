@@ -2,9 +2,8 @@
 //! queued input, an undecodable frame's end, a worker that could not start,
 //! and each ending's code.
 
-use verbatim_model::Pid;
 use verbatim_protocol::peer::end::ReaderEnd;
-use verbatim_protocol::peer::{FromListener, ProcessRun, Time};
+use verbatim_protocol::peer::{FromListener, Time};
 use verbatim_windows_calls::api::ClockApi;
 
 use super::{
@@ -132,10 +131,8 @@ impl Root<E> for Writing {
                 self.due = None;
                 "due"
             }
-            ShellInput::Answered(ListenerAnswer::Exited(_)) => "exited",
-            ShellInput::Completed(..)
-            | ShellInput::Answered(ListenerAnswer::Registered(_) | ListenerAnswer::Unopenable(_))
-            | ShellInput::Delivered(_) => "other",
+            ShellInput::Answered(ListenerAnswer::Registered(_)) => "registered",
+            ShellInput::Completed(..) | ShellInput::Delivered(_) => "other",
         });
         Ok(self.effects())
     }
@@ -145,11 +142,8 @@ impl Root<E> for Writing {
     }
 }
 
-fn exited() -> Item<E, FromListener> {
-    Item::Answered(ListenerAnswer::Exited(ProcessRun {
-        pid: Pid(4),
-        created: 1,
-    }))
+fn registered() -> Item<E, FromListener> {
+    Item::Answered(ListenerAnswer::Registered(Ok(())))
 }
 
 /// A due that has passed is stepped before input queued behind it, though
@@ -165,11 +159,23 @@ fn a_passed_due_is_stepped_before_queued_input() {
         ..Scripted::default()
     };
     let mut left = Left::default();
-    woken(&mut root, &mut link, Woke::Items(vec![exited()]), &mut left).expect("a turn");
-    assert_eq!(root.stepped, ["exited"]);
+    woken(
+        &mut root,
+        &mut link,
+        Woke::Items(vec![registered()]),
+        &mut left,
+    )
+    .expect("a turn");
+    assert_eq!(root.stepped, ["registered"]);
     link.now = 100;
-    woken(&mut root, &mut link, Woke::Items(vec![exited()]), &mut left).expect("a turn");
-    assert_eq!(root.stepped, ["exited", "due", "exited"]);
+    woken(
+        &mut root,
+        &mut link,
+        Woke::Items(vec![registered()]),
+        &mut left,
+    )
+    .expect("a turn");
+    assert_eq!(root.stepped, ["registered", "due", "registered"]);
     assert_eq!(link.made, ["take", "take", "due"]);
 }
 
@@ -211,7 +217,7 @@ fn a_worker_that_could_not_start_ends_the_reader_as_start_failed() {
     let ending = woken(
         &mut root,
         &mut link,
-        Woke::Items(vec![unstarted, exited()]),
+        Woke::Items(vec![unstarted, registered()]),
         &mut left,
     )
     .expect_err("its end");
@@ -238,8 +244,13 @@ fn effects_are_made_in_order_until_a_defect() {
     };
     let mut link = Scripted::default();
     let mut left = Left::default();
-    let ending =
-        woken(&mut root, &mut link, Woke::Items(vec![exited()]), &mut left).expect_err("its end");
+    let ending = woken(
+        &mut root,
+        &mut link,
+        Woke::Items(vec![registered()]),
+        &mut left,
+    )
+    .expect_err("its end");
     assert!(
         matches!(ending, Ending::Defect("no such worker")),
         "{ending:?}"

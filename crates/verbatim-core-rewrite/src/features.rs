@@ -17,7 +17,6 @@ pub mod uia;
 pub mod window;
 
 use verbatim_model::FocusTextKind;
-use verbatim_protocol::peer::batch::Filters;
 use verbatim_protocol::peer::{AppFailure, Identity, property_set, props};
 
 use crate::core::Core;
@@ -399,30 +398,6 @@ pub struct Features {
     /// The probe's record.
     #[cfg(any(test, feature = "sim"))]
     pub probe: probe::Probe,
-}
-
-impl Features {
-    /// What the listener tells Core of: the probe's filters, in the tests
-    /// and the replay; nothing else yet.
-    // TODO(port): each kind of event a list has a handler for, but for the
-    // processes the settings ignore. Deriving the kinds from the lists makes
-    // the listener hear changes across the desktop whose reads the
-    // recordings do not hold yet, so it waits for new recordings, which are
-    // paused until replay is exact.
-    #[cfg_attr(
-        not(any(test, feature = "sim")),
-        expect(clippy::unused_self, reason = "the probe's record is the only one yet")
-    )]
-    pub(crate) fn filters(&self) -> Filters {
-        #[cfg(any(test, feature = "sim"))]
-        {
-            self.probe.filters().clone()
-        }
-        #[cfg(not(any(test, feature = "sim")))]
-        {
-            Filters::default()
-        }
-    }
 }
 
 /// What text the focus has, by which the hook holds caret keys: an edit

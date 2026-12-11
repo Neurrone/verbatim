@@ -34,7 +34,7 @@ use verbatim_protocol::peer::message::{
     Answer, Ask, FromListener, FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult,
     OutpostAsk, OutpostResult, ToAssignedOutpost, ToListener, ToUnassignedOutpost,
 };
-use verbatim_protocol::peer::{NonEmpty, Outcome, ProcessRun, RequestNumber, Spent};
+use verbatim_protocol::peer::{Outcome, ProcessRun, RequestNumber, Spent};
 
 use verbatim_process::arguments::Pipes;
 use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
@@ -316,37 +316,6 @@ fn a_request_before_an_outposts_program_ends_it_as_malformed() {
     let mut started = start(Reader::Outpost, "shell-test-outpost-early");
     started.send(&ToAssignedOutpost::Ask(ask(1, OutpostAsk::Barrier)));
     assert_eq!(started.ended(), ChildEnd::Deliberate(ReaderEnd::Malformed));
-}
-
-/// A run the listener is told to watch is told exited once its process
-/// exits, through the shell's wait on it: the child, Windows' `sort`, runs
-/// until the test closes its input.
-#[test]
-fn a_watched_runs_exit_is_told() {
-    let mut sort = std::process::Command::new("sort.exe")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
-        .spawn()
-        .expect("a child");
-    let ProcessRead::Running { created, .. } = read_process(sort.id()) else {
-        panic!("the child does not run");
-    };
-    let run = ProcessRun {
-        pid: Pid(sort.id()),
-        created,
-    };
-    let mut started = start(Reader::Listener, "shell-test-watch");
-    let runs = NonEmpty::new(vec![run]).expect("one run");
-    started.send(&ToListener::Watch(runs));
-    drop(sort.stdin.take());
-    sort.wait().expect("the child ends");
-    let (told, started) = listeners_next(started, "the exit is told");
-    let told = told.expect("a frame before the pipe's end");
-    assert!(
-        matches!(told, FromListener::ProcessExited(exited) if exited == run),
-        "{told:?}"
-    );
-    assert_eq!(started.ended(), ChildEnd::Deliberate(ReaderEnd::PipeClosed));
 }
 
 /// A frame of Core's that does not decode ends the listener with its one end

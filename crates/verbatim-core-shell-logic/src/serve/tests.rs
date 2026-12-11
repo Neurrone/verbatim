@@ -59,6 +59,7 @@ impl Shell for Recording {
             Effect::Launch(_, ChildKind::Listener) => "Launch(Listener)".to_owned(),
             Effect::Log(_, decision) => format!("Log({decision:?})"),
             other @ (Effect::Send(..)
+            | Effect::Watch(_)
             | Effect::ClosePipe(_)
             | Effect::Launch(..)
             | Effect::Open(..)
@@ -200,6 +201,7 @@ fn an_inline_result_is_stepped_after_its_list() {
             | Input::Opened(..)
             | Input::Unopened(..)
             | Input::Exited(..)
+            | Input::ProgramExited(_)
             | Input::Hooked
             | Input::Pressed(..)
             | Input::Deferred { .. }

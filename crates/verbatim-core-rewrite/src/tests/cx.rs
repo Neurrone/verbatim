@@ -195,6 +195,7 @@ mod sim {
         let found = effects.into_iter().filter_map(|effect| match effect {
             Effect::Log(_, Decision::Defect(defect)) => Some(defect),
             Effect::Send(..)
+            | Effect::Watch(_)
             | Effect::ClosePipe(_)
             | Effect::Launch(..)
             | Effect::Open(..)

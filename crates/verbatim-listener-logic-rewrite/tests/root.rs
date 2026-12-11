@@ -14,10 +14,8 @@ use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_listener_logic_rewrite::{Input, Listener};
 use verbatim_model::Pid;
 use verbatim_protocol::peer::end::ReaderEnd;
-use verbatim_protocol::peer::fixtures::{RUN, request, text};
-use verbatim_protocol::peer::{
-    AppFailure, Ask, Handled, HeldView, ListenerAsk, NonEmpty, Time, ToListener,
-};
+use verbatim_protocol::peer::fixtures::{request, text};
+use verbatim_protocol::peer::{AppFailure, Ask, Handled, HeldView, ListenerAsk, Time, ToListener};
 use verbatim_reader_rules_rewrite::platform::CallError;
 use verbatim_reader_rules_rewrite::rig::Element;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
@@ -74,30 +72,6 @@ fn a_frame_is_stepped_as_cores_message() {
     assert_eq!(text(&stepped), text(&expected));
     let garbled = root.message(b"{\"Ask\":", NOW);
     assert!(matches!(garbled, Err(Stop::Undecoded(_))), "{garbled:?}");
-}
-
-/// A watched run's exit and a watched run that cannot be opened are
-/// stepped as the listener's inputs, each told Core its own way.
-#[test]
-fn a_runs_end_is_stepped_as_the_listeners() {
-    let watch = || ToListener::Watch(NonEmpty::new(vec![RUN]).unwrap());
-    let mut told = Vec::new();
-    for (answer, input) in [
-        (ListenerAnswer::Exited(RUN), Input::Exited(RUN)),
-        (ListenerAnswer::Unopenable(RUN), Input::Unopenable(RUN)),
-    ] {
-        let (mut root, mut listener) = pair();
-        root.message(&frame(&watch()), NOW).unwrap();
-        listener.step(Input::Core(watch()), NOW).unwrap();
-        let stepped = root.step(ShellInput::Answered(answer), NOW).unwrap();
-        let expected = listener.step(input, NOW).unwrap();
-        assert_eq!(text(&stepped), text(&expected));
-        told.push(text(&stepped));
-    }
-    assert_ne!(
-        told[0], told[1],
-        "an exit and an unopenable run are told apart"
-    );
 }
 
 /// A desktop registration that failed ends the listener as a failed start;

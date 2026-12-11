@@ -12,8 +12,7 @@ use verbatim_protocol::peer::PropertyReads;
 use verbatim_protocol::peer::batch::{Sealed, Subject};
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{
-    FromListener, NotRead, Outcome, Plan, ProcessKey, RequestNumber, Tell, Told, Unanswered,
-    fixtures, step,
+    NotRead, Outcome, Plan, ProcessKey, RequestNumber, Tell, Told, Unanswered, fixtures, step,
 };
 
 use super::Did;
@@ -852,8 +851,7 @@ fn the_listener_forgets_a_withdrawn_request_by_program() {
         asks_of(&mut rig, 1);
         rig.answer(Peer::Listener, activated()).nothing();
         if exits {
-            let gone = FromListener::ProcessExited(super::run(60));
-            rig.tells(gone).nothing();
+            rig.step(Input::ProgramExited(super::run(60))).nothing();
         }
         asks_of(&mut rig, 0);
         let stopped: &[&str] = if exits {

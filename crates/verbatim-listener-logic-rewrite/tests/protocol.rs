@@ -32,23 +32,22 @@ use verbatim_model::objects::WindowRelation;
 use verbatim_model::objects::{MsaaIds, Probe, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::batch::{
-    Batch, BatchStep, Done, Filters, ListenerBatch, Missing, NodeRead, Op, Read, Results, Sealed,
+    Batch, BatchStep, Done, ListenerBatch, Missing, NodeRead, Op, Read, Results, Sealed,
     StepOutcome, Subject, Vitals,
 };
 use verbatim_protocol::peer::fixtures::{self, request, text};
 use verbatim_protocol::peer::window::{Active, Facet, InFront, TellWindow, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
     Answer, AppFailure, AppName, Ask, Cancel, CancelReason, Checked, FromListener, Handled,
-    HeldView, Id, IdRef, Keeper, Kept, ListenerAsk, ListenerResult, NoAnswer, NodeWindow, NonEmpty,
-    Outcome, Payload, Position, ProcessKey, ProcessRun, Program, ProgramOf, PropertyReads,
-    ServedBy, Spent, Tell, Time, ToListener, Token, Told, Worked, WorkerId,
+    HeldView, Id, IdRef, Keeper, Kept, ListenerAsk, ListenerResult, NoAnswer, NodeWindow, Outcome,
+    Payload, Position, ProcessKey, ProcessRun, Program, ProgramOf, PropertyReads, ServedBy, Spent,
+    Tell, Time, ToListener, Token, Told, Worked, WorkerId,
 };
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::event::{
     About, CheckedElement, CheckedEvent, EventCheck, Foreground, Front, Heard, Msaa, Object,
 };
 use verbatim_reader_rules_rewrite::platform::{Call, CallError};
-use verbatim_reader_rules_rewrite::reader::Dump;
 use verbatim_reader_rules_rewrite::rig::{
     Desk, Element, Given, MayBlock, Taken, stepping, unopened,
 };
@@ -100,9 +99,6 @@ const KINDS: &[EventKind] = &[
     EventKind::UiaElementSelected,
     EventKind::HungWindow,
 ];
-
-/// The `SetFilters` that `Listening::started` sends.
-const FILTERS: u64 = 10;
 
 /// Nothing in front, as Windows says when no window is: NVDA's 0 from
 /// `getForegroundWindow` and `getAncestor` (`winUser.py` 560 to 562 and 626
@@ -184,11 +180,11 @@ fn conhost() -> (Pid, Option<Program>) {
 }
 
 impl Listening {
-    /// One just started, which ignores `ignored`: it asks for its desktop's
-    /// registration first.
+    /// One just started, which ignores `ignored` and tells the kinds the
+    /// tests send: it asks for its desktop's registration first.
     fn new(ignored: &[Pid]) -> Self {
         let ignored: BTreeSet<Pid> = ignored.iter().copied().collect();
-        let (listener, started) = stepping(|| Listener::new(ignored));
+        let (listener, started) = stepping(|| Listener::telling(ignored, KINDS));
         let mut listening = Self {
             listener,
             desk: Desk::default(),
@@ -209,14 +205,11 @@ impl Listening {
         listening
     }
 
-    /// One whose registration is made, and which tells the kinds the tests
-    /// send, set by request `FILTERS`.
+    /// One whose registration is made.
     fn started(ignored: &[Pid]) -> Self {
         let mut listening = Self::new(ignored);
         listening.registered(Ok(()));
         assert_eq!(listening.did(), []);
-        listening.set_filters(FILTERS, KINDS);
-        assert_eq!(listening.did(), [filters_set(FILTERS)]);
         listening
     }
 
@@ -240,7 +233,7 @@ impl Listening {
         let did = self.desk.did();
         for effect in &did {
             match effect {
-                Did::RegistersDesktop | Did::Awaits(_) => {
+                Did::RegistersDesktop => {
                     self.asks.push_back(self.desk.asked());
                 }
                 // An outpost's asks, which the listener never makes, are
@@ -265,27 +258,9 @@ impl Listening {
     fn registered(&mut self, made: Call<()>) {
         match self.asks.pop_front() {
             Some(ListenerAsks::RegisterDesktop) => {}
-            asked @ (Some(ListenerAsks::Await(_)) | None) => panic!("{asked:?}"),
+            None => panic!("no registration was asked"),
         }
         self.input(Input::Registered(made));
-    }
-
-    /// The registration thread's answer to the wait for `run`.
-    #[track_caller]
-    fn awaited(&mut self, run: ProcessRun) -> ProcessRun {
-        match self.asks.pop_front() {
-            Some(ListenerAsks::Await(awaited)) if awaited == run => run,
-            asked @ (Some(ListenerAsks::Await(_) | ListenerAsks::RegisterDesktop) | None) => {
-                panic!("{asked:?}")
-            }
-        }
-    }
-
-    /// `run` exited, as its wait reports.
-    #[track_caller]
-    fn exited(&mut self, run: ProcessRun) {
-        let run = self.awaited(run);
-        self.input(Input::Exited(run));
     }
 
     fn ask(&mut self, number: u64, ask: ListenerAsk) {
@@ -296,11 +271,6 @@ impl Listening {
             ask,
         });
         self.input(Input::Core(ask));
-    }
-
-    fn set_filters(&mut self, number: u64, kinds: &[EventKind]) {
-        let kinds = kinds.iter().copied().collect();
-        self.ask(number, ListenerAsk::SetFilters(Filters { kinds }));
     }
 
     fn ping(&mut self, number: u64) {
@@ -333,12 +303,6 @@ impl Listening {
             ids: ids.iter().copied().collect(),
         };
         self.input(Input::Core(ToListener::HeldView(self.held.clone())));
-    }
-
-    /// Core has it watch `runs`.
-    fn watch(&mut self, runs: &[ProcessRun]) {
-        let runs = NonEmpty::new(runs.to_vec()).expect("a run");
-        self.input(Input::Core(ToListener::Watch(runs)));
     }
 
     /// What an event of `kind` says, from the test's process, heard now.
@@ -697,10 +661,6 @@ fn process(key: ProcessKey) -> Did {
     Did::Sent(FromListener::Process(key))
 }
 
-fn exit(run: ProcessRun) -> Did {
-    Did::Sent(FromListener::ProcessExited(run))
-}
-
 /// Every worker job's figures, as the tests' workers give them.
 fn job_worked() -> Worked {
     fixtures::worked(1, 2, 3)
@@ -733,10 +693,6 @@ fn ended(number: u64, outcome: Outcome<Results>) -> Did {
 fn results(number: u64, steps: Vec<StepOutcome>) -> Did {
     let steps = ListenerResult::Steps(Results { steps });
     answer_spent(number, steps, Spent::Worker(job_worked()))
-}
-
-fn filters_set(number: u64) -> Did {
-    answer(number, ListenerResult::FiltersSet)
 }
 
 fn pong(number: u64, abandoned: u32) -> Did {
@@ -800,94 +756,17 @@ fn focused() -> Listening {
     listening
 }
 
-/// A `SetFilters` is answered once the start's registration is made, and
-/// its filters apply from the step that answers it; one after that is
-/// answered at once (`docs/design/protocol.md`, change 4).
+/// A run's listener tells the kinds Core reads, and a window's
+/// destruction, from its start: a kind beside them is not told, and a
+/// destruction is, with the process it names (`docs/design/protocol.md`,
+/// change 4).
 #[test]
-fn filters_are_set_once_the_desktop_is_registered() {
-    let mut listening = Listening::new(&[]);
-    listening.set_filters(2, &[EventKind::Alert]);
-    assert_eq!(listening.did(), []);
-    listening.registered(Ok(()));
-    assert_eq!(listening.did(), [filters_set(2)]);
-    listening.set_filters(3, &[EventKind::SystemCaret]);
-    assert_eq!(listening.did(), [filters_set(3)]);
-    let front = front_of(NOTEPAD);
-    listening.msaa(
-        EventKind::Alert,
-        (NOTEPAD, -4),
-        Ok(Some(in_front(NOTEPAD))),
-        front.clone(),
-    );
-    assert_eq!(listening.did(), []);
-    let caret = listening.msaa(
-        EventKind::SystemCaret,
-        (NOTEPAD, -4),
-        Ok(Some(in_front(NOTEPAD))),
-        front,
-    );
-    let told = msaa_told(&caret, KEY, (NOTEPAD, -4), Ok(Some(in_front(NOTEPAD))));
-    assert_eq!(listening.did(), [process(KEY), event(told)]);
-}
-
-/// A `Barrier` waits for the start's registration, as for any work left.
-#[test]
-fn a_barrier_waits_for_the_desktop_registration() {
-    let mut listening = Listening::new(&[]);
-    listening.barrier(2);
-    assert_eq!(listening.did(), []);
-    listening.registered(Ok(()));
-    assert_eq!(listening.did(), [idle(2)]);
-}
-
-/// Filters waiting for the registration are applied in the order they came,
-/// each answered, and one Core cancelled is neither applied nor answered.
-#[test]
-fn a_cancelled_set_filters_is_not_applied() {
-    let mut listening = Listening::new(&[]);
-    listening.set_filters(2, &[EventKind::Alert]);
-    listening.set_filters(3, &[EventKind::SystemCaret]);
-    listening.set_filters(4, &[EventKind::Alert]);
-    listening.cancel(4, CancelReason::Withdrawn);
-    assert_eq!(listening.did(), []);
-    listening.registered(Ok(()));
-    assert_eq!(listening.did(), [filters_set(2), filters_set(3)]);
-    let front = front_of(NOTEPAD);
-    listening.msaa(
-        EventKind::Alert,
-        (NOTEPAD, -4),
-        Ok(Some(in_front(NOTEPAD))),
-        front,
-    );
-    assert_eq!(listening.did(), []);
-}
-
-/// The start's registration failed: the listener cannot hear, and its step
-/// says so, for the shell to end it `StartFailed`. The `SetFilters` waiting
-/// is answered by the pipe's end alone.
-#[test]
-fn a_failed_desktop_registration_fails_the_start() {
-    let mut listening = Listening::new(&[]);
-    listening.set_filters(2, KINDS);
-    assert_eq!(listening.did(), []);
-    let asked = listening.asks.pop_front();
-    assert!(
-        matches!(asked, Some(ListenerAsks::RegisterDesktop)),
-        "{asked:?}"
-    );
-    let failed = CallError::Failed(AppFailure::TimedOut);
-    let failed = listening.step(Input::Registered(Err(failed)));
-    assert_eq!(failed, Err(StartFailed));
-}
-
-/// Before the first `SetFilters` no event is told but a window's
-/// destruction, with the process it names; a watched run's exit is told too
-/// (`docs/design/protocol.md`, change 4).
-#[test]
-fn only_destruction_and_programs_are_told_before_any_filters() {
-    let mut listening = Listening::new(&[]);
-    listening.registered(Ok(()));
-    assert_eq!(listening.did(), []);
+fn a_run_tells_the_kinds_core_reads_and_destruction_alone() {
+    let (mut listener, _) = stepping(|| Listener::<Element>::new(BTreeSet::new()));
+    let effects = stepping(|| listener.step(Input::Registered(Ok(())), Time(0)));
+    assert_eq!(effects.map(|effects| effects.len()), Ok(0));
+    let mut listening = Listening::started(&[]);
+    listening.listener = listener;
     let front = front_of(NOTEPAD);
     listening.msaa(
         EventKind::Alert,
@@ -901,14 +780,59 @@ fn only_destruction_and_programs_are_told_before_any_filters() {
         EventKind::Destroy,
         (NOTEPAD, 0),
         Ok(Some(in_front(NOTEPAD))),
-        front,
+        front.clone(),
     );
     let told = msaa_told(&destroyed, KEY, (NOTEPAD, 0), Ok(Some(in_front(NOTEPAD))));
     assert_eq!(listening.did(), [process(KEY), event(told)]);
-    listening.watch(&[RUN]);
-    assert_eq!(listening.did(), [Did::Awaits(RUN)]);
-    listening.exited(RUN);
-    assert_eq!(listening.did(), [exit(RUN)]);
+    let focus = listening.msaa(
+        EventKind::MsaaFocus,
+        (NOTEPAD, -4),
+        Ok(Some(in_front(NOTEPAD))),
+        front,
+    );
+    let told = msaa_told(&focus, KEY, (NOTEPAD, -4), Ok(Some(in_front(NOTEPAD))));
+    assert_eq!(listening.did(), [event(told)]);
+}
+
+/// A `Barrier` waits for the start's registration, as for any work left.
+#[test]
+fn a_barrier_waits_for_the_desktop_registration() {
+    let mut listening = Listening::new(&[]);
+    listening.barrier(2);
+    assert_eq!(listening.did(), []);
+    listening.registered(Ok(()));
+    assert_eq!(listening.did(), [idle(2)]);
+}
+
+/// A `Barrier` Core cancelled while the registration is made is not
+/// answered.
+#[test]
+fn a_cancelled_barrier_is_not_answered() {
+    let mut listening = Listening::new(&[]);
+    listening.barrier(2);
+    listening.barrier(3);
+    listening.cancel(3, CancelReason::Withdrawn);
+    assert_eq!(listening.did(), []);
+    listening.registered(Ok(()));
+    assert_eq!(listening.did(), [idle(2)]);
+}
+
+/// The start's registration failed: the listener cannot hear, and its step
+/// says so, for the shell to end it `StartFailed`. The `Barrier` waiting
+/// is answered by the pipe's end alone.
+#[test]
+fn a_failed_desktop_registration_fails_the_start() {
+    let mut listening = Listening::new(&[]);
+    listening.barrier(2);
+    assert_eq!(listening.did(), []);
+    let asked = listening.asks.pop_front();
+    assert!(
+        matches!(asked, Some(ListenerAsks::RegisterDesktop)),
+        "{asked:?}"
+    );
+    let failed = CallError::Failed(AppFailure::TimedOut);
+    let failed = listening.step(Input::Registered(Err(failed)));
+    assert_eq!(failed, Err(StartFailed));
 }
 
 #[test]
@@ -968,23 +892,6 @@ fn an_element_in_an_ignored_processs_window_is_released() {
     assert_eq!(listening.did(), []);
 }
 
-/// A watched run that cannot be opened to wait on is watched no more, as
-/// an `Unopenable` program is not: a later `Watch` of it asks its wait
-/// again, whose exit is told.
-#[test]
-fn a_run_that_cannot_be_waited_on_is_watched_no_more() {
-    let mut listening = Listening::started(&[]);
-    listening.watch(&[RUN]);
-    assert_eq!(listening.did(), [Did::Awaits(RUN)]);
-    let run = listening.awaited(RUN);
-    listening.input(Input::Unopenable(run));
-    assert_eq!(listening.did(), []);
-    listening.watch(&[RUN]);
-    assert_eq!(listening.did(), [Did::Awaits(RUN)]);
-    listening.exited(RUN);
-    assert_eq!(listening.did(), [exit(RUN)]);
-}
-
 /// A console's window names its client as its owner, while its events come
 /// from its console host: the client is told before the first event that
 /// names its window, though it was never an event's process.
@@ -1000,9 +907,9 @@ fn a_windows_owner_is_told_before_the_first_event_that_names_it() {
     assert_eq!(listening.did(), [process(KEY), event(told)]);
 }
 
-/// An owner a batch's worker read is told before the answer that names its
-/// window, again after its exit was told: what Core is told of a process
-/// comes before anything that names it.
+/// An owner a batch's worker read, not told yet, is told before the answer
+/// that names its window, and one told already is not told again: what Core
+/// is told of a process comes before anything that names it.
 #[test]
 fn a_windows_owner_is_told_before_the_first_answer_that_names_it() {
     let mut listening = Listening::started(&[]);
@@ -1013,17 +920,18 @@ fn a_windows_owner_is_told_before_the_first_answer_that_names_it() {
     listening.checked(CHECK, focus_found(&about, "focus"));
     let told = focus_told(&about, HOST, 0, none_kept());
     assert_eq!(listening.did(), [process(KEY), event(told)]);
-    listening.watch(&[RUN]);
-    assert_eq!(listening.did(), [Did::Awaits(RUN)]);
-    listening.exited(RUN);
-    assert_eq!(listening.did(), [exit(RUN)]);
     listening.steps(3, vec![read(&token(0))]);
     assert_eq!(listening.did(), [Did::Gave(READING, Given::Steps(3))]);
     let mut run = listening.steps_job(READING, 3, &[root(0)]);
     let done = read_by(&mut run, READING, 0);
+    let other = ProcessKey::Run(ProcessRun {
+        pid: Pid(7000),
+        created: 1,
+    });
     assert_eq!(run.read_owner(KEY), Ok(()));
+    assert_eq!(run.read_owner(other), Ok(()));
     listening.ran(READING, run);
-    assert_eq!(listening.did(), [process(KEY), results(3, vec![done])]);
+    assert_eq!(listening.did(), [process(other), results(3, vec![done])]);
 }
 
 /// A worker reads an owner before what its root has taken since. A process
@@ -1031,7 +939,7 @@ fn a_windows_owner_is_told_before_the_first_answer_that_names_it() {
 /// events and exit. One created before it has exited, as Windows gives an
 /// ended process's id to a later one: the root replaces the known one and
 /// tells the new one, before the event that names its window, and leaves the
-/// known one's exit to its wait (`docs/design/protocol.md`, change 4).
+/// known one's exit to Core's shell's wait (`docs/design/protocol.md`, change 4).
 #[test]
 fn an_owners_read_replaces_only_a_process_known_by_its_id_created_before_it() {
     for (created, replaces) in [(2, false), (0, true)] {
@@ -1318,12 +1226,12 @@ fn a_repeated_focus_sees_the_element_of_the_one_before() {
 #[test]
 fn elements_are_released_once_core_names_them_no_more() {
     let mut listening = focused();
-    // Its messages were the filters' answer, the process and the event.
+    // Its messages were the process and the event.
+    listening.hold(1, &[]);
+    assert_eq!(listening.did(), []);
+    listening.hold(2, &[root(0)]);
+    assert_eq!(listening.did(), []);
     listening.hold(2, &[]);
-    assert_eq!(listening.did(), []);
-    listening.hold(3, &[root(0)]);
-    assert_eq!(listening.did(), []);
-    listening.hold(3, &[]);
     assert_eq!(listening.did(), [Did::Gave(READING, Given::Release(0, 1))]);
     listening.release(READING, (0, 1));
     assert_eq!(listening.did(), []);
@@ -1360,31 +1268,6 @@ fn a_foreground_stop_loses_no_element_the_root_keeps() {
     );
 }
 
-/// A request is answered not there when its process exits: the busy
-/// worker releases the element it was lent, and what it read, and ends once
-/// its call returns.
-#[test]
-fn a_request_ends_when_its_process_does() {
-    let mut listening = focused();
-    listening.steps(2, vec![read(&token(0))]);
-    assert_eq!(listening.did(), [Did::Gave(READING, Given::Steps(2))]);
-    let mut late = listening.steps_job(READING, 2, &[root(0)]);
-    listening.watch(&[RUN]);
-    assert_eq!(listening.did(), [Did::Awaits(RUN)]);
-    listening.exited(RUN);
-    assert_eq!(
-        listening.did(),
-        [ended(2, Outcome::NotThere), exit(RUN), Did::Ended(CHECK)]
-    );
-    read_by(&mut late, READING, 0);
-    listening.ran(READING, late);
-    assert_eq!(listening.did(), [Did::Gave(READING, Given::Release(0, 1))]);
-    listening.release(READING, (0, 1));
-    assert_eq!(listening.did(), [Did::Gave(READING, Given::Release(1, 0))]);
-    listening.release(READING, (1, 0));
-    assert_eq!(listening.did(), [Did::Ended(READING)]);
-}
-
 /// MSAA events are told as they are heard, a foreground whose window is
 /// not yet in front among them, each judged by what was in front then:
 /// Core defers that foreground in its drain, as NVDA does
@@ -1419,12 +1302,11 @@ fn a_foreground_not_yet_in_front_is_told_at_once() {
 #[test]
 fn a_barrier_waits_for_a_registration_and_a_check_and_a_ping_for_nothing() {
     let mut listening = Listening::new(&[]);
-    listening.set_filters(FILTERS, KINDS);
     listening.barrier(2);
     listening.ping(3);
     assert_eq!(listening.did(), [pong(3, 0)]);
     listening.registered(Ok(()));
-    assert_eq!(listening.did(), [filters_set(FILTERS), idle(2)]);
+    assert_eq!(listening.did(), [idle(2)]);
     let about = listening.uia(EventKind::UiaFocus, "focus");
     assert_eq!(listening.did(), first_event(KEY));
     listening.barrier(4);
@@ -1573,39 +1455,9 @@ fn what_another_reader_keeps_is_not_there_alone_or_beside_its_own() {
     assert_eq!(listening.did(), [results(3, vec![missing, done])]);
 }
 
-/// Once a process exits, nothing of it is told: its reading worker ends, its
-/// running check's answer is released
-/// where it ran, and an event that arrives as it has ended makes it no
-/// application again.
-#[test]
-fn nothing_of_a_process_is_told_after_its_exit() {
-    let mut listening = Listening::started(&[]);
-    let about = listening.uia(EventKind::UiaFocus, "focus");
-    let notepad = front_of(NOTEPAD);
-    assert_eq!(listening.did(), first_event(KEY));
-    listening.watch(&[RUN]);
-    assert_eq!(listening.did(), [Did::Awaits(RUN)]);
-    listening.exited(RUN);
-    assert_eq!(listening.did(), [exit(RUN), Did::Ended(READING)]);
-    listening.check(CHECK, (&about, "focus"), &[], &[]);
-    listening.checked(CHECK, focus_found(&about, "focus"));
-    assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Release(0, 1))]);
-    listening.release(CHECK, (0, 1));
-    assert_eq!(listening.did(), [Did::Ended(CHECK)]);
-    listening.process.1 = None;
-    listening.uia(EventKind::UiaFocus, "late");
-    listening.msaa(
-        EventKind::Alert,
-        (NOTEPAD, -4),
-        Ok(Some(in_front(NOTEPAD))),
-        notepad,
-    );
-    assert_eq!(listening.did(), [Did::ReleasesOnRegistration(1)]);
-}
-
 /// An element belongs to the process its event came from, though its window
 /// is another's, as a web view's host's is: it is read on that process's
-/// worker, and released with what was read of it at that process's exit.
+/// worker.
 #[test]
 fn an_element_belongs_to_the_process_its_event_came_from() {
     let web = ProcessRun {
@@ -1630,52 +1482,13 @@ fn an_element_belongs_to_the_process_its_event_came_from() {
     let done = read_by(&mut run, READING, 0);
     listening.ran(READING, run);
     assert_eq!(listening.did(), [results(2, vec![done])]);
-    listening.watch(&[web]);
-    assert_eq!(listening.did(), [Did::Awaits(web)]);
-    listening.exited(web);
-    assert_eq!(
-        listening.did(),
-        [
-            exit(web),
-            Did::Ended(CHECK),
-            Did::Gave(READING, Given::Release(1, 0)),
-        ]
-    );
-    let lost = Dump {
-        ids: vec![(kept_by(READING, 0), true), (root(0), true)],
-        vitals: Vitals {
-            stalled: false,
-            abandoned: 0,
-        },
-    };
-    assert_eq!(listening.listener.dump(), lost);
-    listening.release(READING, (1, 0));
-    assert_eq!(listening.did(), [Did::Gave(READING, Given::Release(0, 1))]);
-    listening.release(READING, (0, 1));
-    assert_eq!(listening.did(), [Did::Ended(READING)]);
-}
-
-/// Core has a new listener watch the runs it holds: one that has gone is
-/// told exited as its watch opens, and a second watch of a run asks no
-/// second wait.
-#[test]
-fn a_watched_run_that_has_gone_is_told_exited_once() {
-    let mut listening = Listening::started(&[]);
-    listening.watch(&[RUN]);
-    assert_eq!(listening.did(), [Did::Awaits(RUN)]);
-    listening.watch(&[RUN]);
-    assert_eq!(listening.did(), []);
-    // It had gone before the listener started.
-    listening.exited(RUN);
-    assert_eq!(listening.did(), [exit(RUN)]);
 }
 
 /// A listener restarts and the old program's id is reused
 /// (`docs/design/protocol.md`, sequence 16): the new run is told and
-/// recorded, and Core's watch of the old run tells only its exit, leaving the
-/// new run's record and its events.
+/// recorded, and its events are told as its.
 #[test]
-fn a_watch_of_a_run_whose_id_is_reused_tells_its_exit_and_keeps_the_new_run() {
+fn a_run_whose_id_is_reused_is_told_as_the_new_run() {
     let mut listening = Listening::started(&[]);
     listening.process = (PROCESS, Some(running(2)));
     let later = running(2).key;
@@ -1688,11 +1501,6 @@ fn a_watch_of_a_run_whose_id_is_reused_tells_its_exit_and_keeps_the_new_run() {
     );
     let told = msaa_told(&alert, later, (NOTEPAD, -4), Ok(Some(in_front(NOTEPAD))));
     assert_eq!(listening.did(), [process(later), event(told)]);
-    // Core holds the old run: its id names a later process.
-    listening.watch(&[RUN]);
-    assert_eq!(listening.did(), [Did::Awaits(RUN)]);
-    listening.exited(RUN);
-    assert_eq!(listening.did(), [exit(RUN)]);
     let alert = listening.msaa(
         EventKind::Alert,
         (NOTEPAD, -4),
@@ -1704,10 +1512,10 @@ fn a_watch_of_a_run_whose_id_is_reused_tells_its_exit_and_keeps_the_new_run() {
 }
 
 /// A read of a later run of an id replaces its record and is told, with no
-/// exit: the run it replaces is told exited by its own wait alone, which
-/// leaves the new record (`docs/design/protocol.md`, change 4).
+/// exit, and an event read of the old run is dropped
+/// (`docs/design/protocol.md`, change 4).
 #[test]
-fn a_process_with_a_reused_id_replaces_the_one_before_whose_wait_tells_its_exit() {
+fn a_process_with_a_reused_id_replaces_the_one_before() {
     let mut listening = Listening::started(&[]);
     let notepad = front_of(NOTEPAD);
     let alert = listening.msaa(
@@ -1716,12 +1524,8 @@ fn a_process_with_a_reused_id_replaces_the_one_before_whose_wait_tells_its_exit(
         Ok(Some(in_front(NOTEPAD))),
         notepad.clone(),
     );
-    listening.watch(&[RUN]);
     let told = msaa_told(&alert, KEY, (NOTEPAD, -4), Ok(Some(in_front(NOTEPAD))));
-    assert_eq!(
-        listening.did(),
-        [process(KEY), event(told), Did::Awaits(RUN)]
-    );
+    assert_eq!(listening.did(), [process(KEY), event(told)]);
     listening.process.1 = Some(running(2));
     let later = running(2).key;
     let alert = listening.msaa(
@@ -1741,9 +1545,6 @@ fn a_process_with_a_reused_id_replaces_the_one_before_whose_wait_tells_its_exit(
         notepad.clone(),
     );
     assert_eq!(listening.did(), []);
-    // The old one's exit, told by its wait, is not the new one's.
-    listening.exited(RUN);
-    assert_eq!(listening.did(), [exit(RUN)]);
     listening.process.1 = Some(running(2));
     let alert = listening.msaa(
         EventKind::Alert,
@@ -1955,11 +1756,11 @@ fn a_cancelled_barrier_is_never_answered() {
 /// end.
 #[test]
 #[should_panic(
-    expected = "effects never taken: [Sent(Answer(Answer { number: RequestNumber(10), outcome: Result(FiltersSet), spent: NoWorker }))]"
+    expected = "effects never taken: [Sent(Answer(Answer { number: RequestNumber(10), outcome: Result(Idle), spent: NoWorker }))]"
 )]
 fn an_effect_never_taken_fails_the_test() {
     let mut listening = Listening::new(&[]);
-    listening.set_filters(FILTERS, KINDS);
+    listening.barrier(10);
     listening.registered(Ok(()));
 }
 
@@ -1985,13 +1786,9 @@ fn a_job_taken_and_never_answered_fails_the_test() {
 
 /// The same for an ask of the registration thread never answered.
 #[test]
-#[should_panic(
-    expected = "asks never answered: [Await(ProcessRun { pid: Pid(8120), created: 1 })]"
-)]
+#[should_panic(expected = "asks never answered: [RegisterDesktop]")]
 fn an_ask_never_answered_fails_the_test() {
-    let mut listening = Listening::started(&[]);
-    listening.watch(&[RUN]);
-    assert_eq!(listening.did(), [Did::Awaits(RUN)]);
+    drop(Listening::new(&[]));
 }
 
 /// An element dropped on its way strays, and fails the step that dropped

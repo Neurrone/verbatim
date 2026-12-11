@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use verbatim_core_rewrite::{ChildKind, HarnessNumber, SpeechProgress};
-use verbatim_protocol::peer::PeerGeneration;
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 
 /// The parts of an item that differ between Core's shell, which holds
 /// them live, and the replay, which reads what a line holds of them.
@@ -46,6 +46,9 @@ pub enum Item<P: Parts> {
     LaunchFailed(P::Ticket),
     /// A closing child's process exited, told by its wait.
     Exited(P::Exit),
+    /// A program's run that Core had its shell watch exited, told by its
+    /// wait, or was gone as its watch opened, told by the shell at once.
+    ProgramExited(ProcessRun),
     /// A closing child whose exit could not be waited for, so Core's
     /// thread ended it: posted by Core's thread to itself, so that the
     /// failed start of the wait reaches the reducer as a stamped hand-off,

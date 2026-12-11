@@ -129,7 +129,7 @@ Focus speech: the subject of each focus utterance not yet ended, the control it 
 
 ## Core: `Application`, one per process
 
-Created only with its identity, its process id and its creation time, by the listener's `Process` item, so identity is never optional, and dropped at its `ProcessExited` item, which is its lifecycle: one struct, each per-feature fact one map. Built as `core.applications` (`machinery/applications.rs`) with `process` alone, made and dropped by an in-turn job the reducer queues at those items; the other fields come with their features.
+Created only with its identity, its process id and its creation time, by the listener's `Process` item, so identity is never optional, and dropped at Core's shell's `ProgramExited` item, which is its lifecycle: one struct, each per-feature fact one map. Built as `core.applications` (`machinery/applications.rs`) with `process` alone, made and dropped by an in-turn job the reducer queues at those items; the other fields come with their features.
 
 ```rust
 struct Application {
@@ -227,7 +227,7 @@ The pending facts are predicates over `waiting`, read as `Core::focus_waits` and
 
 ## The listener
 
-- The listener is always listening and has one state: it registers its desktop handlers at its start, holds the filters of Core's last `SetFilters`, applied in the step that answers it, and watches the exit of each program Core names in a `Watch` ([the protocol's design](../design/protocol.md), change 4).
+- The listener is always listening and has one state: it registers its desktop handlers at its start and tells a fixed list of the kinds Core reads; Core's shell, not the listener, watches each program's exit ([the protocol's design](../design/protocol.md), change 4).
 - `registration: Unregistered | Registering { job } | Registered | Failed { error }`.
 - `ListenedApp`, one per process: `target: Waitable(handle) | Unwaitable { created }`; two `WorkerSlot`s, `Idle(gen) | Busy { gen, job, since } | Abandoned { gen, since, replacement }`; tokens, each with `enum TokenFor { Focus, Other }`; custom property ids `Resolved(PropertyId) | Unavailable(RegisterError)`, so UI Automation's id 0 never stands in; `probes`, the probes begun in the last half second; the console thread map; identity.
 

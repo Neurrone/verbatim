@@ -7,7 +7,7 @@
 
 use std::fmt::Debug;
 
-use verbatim_protocol::peer::{FromListener, FromOutpost, ProcessRun, RequestNumber};
+use verbatim_protocol::peer::{FromListener, FromOutpost, RequestNumber};
 
 use crate::arena::Names;
 use crate::event::{CheckedEvent, EventCheck, Heard};
@@ -77,9 +77,6 @@ pub enum ListenerAsks {
     /// Have the registration thread register for the desktop's events,
     /// after everything asked of it before, and answer once it has.
     RegisterDesktop,
-    /// Report when a process exits: at once for one that has, even when its
-    /// id is another's now.
-    Await(ProcessRun),
 }
 
 /// What the listener's process answers.
@@ -87,10 +84,6 @@ pub enum ListenerAsks {
 pub enum ListenerAnswer {
     /// Whether the desktop's registration was made: its one answer.
     Registered(Call<()>),
-    /// A run it awaits exited, or was gone as its wait opened.
-    Exited(ProcessRun),
-    /// A run it awaits could not be opened to wait on.
-    Unopenable(ProcessRun),
 }
 
 /// What only an outpost asks of its process.

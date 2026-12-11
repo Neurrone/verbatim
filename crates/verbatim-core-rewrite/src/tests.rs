@@ -87,9 +87,9 @@ const INTEGRITY: u32 = 0x2000;
 /// Core's own process, whose outpost runs from its start.
 const OWN: ProcessRun = run(7);
 
-/// A listener up has Core's own process watched, the one program Core
-/// knows from its start (`docs/design/protocol.md`, change 4).
-const WATCHES_OWN: &str = "watch Listener 7 created 1";
+/// Core's shell watches Core's own process, the one program Core knows
+/// from its start (`docs/design/protocol.md`, change 4).
+const WATCHES_OWN: &str = "watch 7 created 1";
 
 /// The application the tests read, and another, each by its outpost.
 const APP: AppOutpost = AppOutpost::of(fixtures::RUN);
@@ -131,9 +131,12 @@ struct Rig {
     late: bool,
     /// The peers that answer no ping by themselves.
     silent: BTreeSet<PeerGeneration>,
-    /// The listeners that answer no filters by themselves, whose filters
-    /// are shown.
+    /// The listeners that do not answer by themselves the `Barrier` that
+    /// follows their desktop registration, which is shown.
     deaf: BTreeSet<PeerGeneration>,
+    /// The listeners asked that `Barrier` already: every later one is the
+    /// harness's.
+    registering: BTreeSet<PeerGeneration>,
     /// What the others have yet to answer.
     owed: Vec<(PeerGeneration, Said)>,
     /// What Core's shell has yet to step, the first first.
@@ -200,7 +203,7 @@ impl Rig {
     fn new() -> Self {
         let mut rig = Self::starting();
         rig.unopenable.insert(OWN.pid.0);
-        let did = ["launch Listener", "open 7"];
+        let did = ["launch Listener", "open 7", WATCHES_OWN];
         assert_eq!(rig.step(Input::Time), did);
         let own = Decision::NotOpened(
             Peer::Outpost(OWN),
@@ -239,6 +242,7 @@ impl Rig {
         let did = [
             "launch Listener",
             "open 7",
+            WATCHES_OWN,
             "launch Outpost",
             "assign 7",
             "launch Outpost",
@@ -264,6 +268,7 @@ impl Rig {
             late: false,
             silent: BTreeSet::new(),
             deaf: BTreeSet::new(),
+            registering: BTreeSet::new(),
             owed: Vec::new(),
             shell: VecDeque::new(),
             unopenable: BTreeSet::new(),
@@ -396,6 +401,7 @@ impl Rig {
             | Effect::Launch(..)
             | Effect::Open(..)
             | Effect::EndChild(_)) => self.child(effect),
+            Effect::Watch(runs) => format!("watch {}", watched(&runs)),
             Effect::StopAllSpeech => "stop all speech".to_owned(),
             Effect::Ready => "ready".to_owned(),
             Effect::Answer(answer) => {
@@ -494,8 +500,9 @@ impl Rig {
     }
 
     /// What Core's shell does of a message to a child: the child reads it
-    /// by its side of the protocol, a ping or filters it answers by itself
-    /// unless it is silent or deaf, and the rest is a line.
+    /// by its side of the protocol, a ping or a listener's first `Barrier`
+    /// it answers by itself unless it is silent or deaf, and the rest is a
+    /// line.
     fn sent(
         &mut self,
         to: PeerGeneration,
@@ -517,7 +524,7 @@ impl Rig {
                 side.handled(*handled);
                 Ok(())
             }
-            ToChild::Listener(ToListener::Ask(_) | ToListener::Watch(_))
+            ToChild::Listener(ToListener::Ask(_))
             | ToChild::Unassigned(
                 ToUnassignedOutpost::Assign(_) | ToUnassignedOutpost::Ping { .. },
             )
@@ -528,8 +535,8 @@ impl Rig {
             ToChild::Listener(ToListener::Ask(mut ask)) => {
                 let asked = match &ask.ask {
                     ListenerAsk::Steps(batch) => self.steps(batch.steps()),
-                    ListenerAsk::SetFilters(filters) => Asked::Filters(format!("{filters:?}")),
                     ListenerAsk::Ping => Asked::Ping,
+                    ListenerAsk::Barrier if self.registering.insert(to) => Asked::Registration,
                     ListenerAsk::Barrier => Asked::Barrier,
                 };
                 return self.ask(to, &peer, &mut ask, listener_names, &asked, judged);
@@ -566,9 +573,6 @@ impl Rig {
             ToChild::Listener(ToListener::HeldView(_))
             | ToChild::Assigned(ToAssignedOutpost::HeldView(_))
             | ToChild::Unassigned(ToUnassignedOutpost::Handled(_)) => format!("held view {peer}"),
-            ToChild::Listener(ToListener::Watch(runs)) => {
-                format!("watch {peer} {}", watched(&runs))
-            }
             ToChild::Unassigned(ToUnassignedOutpost::Assign(assigned)) => {
                 format!("assign {}", assigned.program.pid.0)
             }
@@ -576,8 +580,8 @@ impl Rig {
     }
 
     /// A request asked of `to`, its `asked`, which names `names`: its side
-    /// opens it; a ping or filters it answers by itself unless it is silent
-    /// or deaf, and the rest is a line.
+    /// opens it; a ping or a listener's first `Barrier` it answers by itself
+    /// unless it is silent or deaf, and the rest is a line.
     fn ask<A>(
         &mut self,
         to: PeerGeneration,
@@ -591,11 +595,13 @@ impl Rig {
         side.read(&ask.held, Some((ask.number, names(&mut ask.ask))), &[])
             .expect("the protocol's rules are kept");
         let answered = match asked {
-            Asked::Filters(_) if !self.deaf.contains(&to) => Some(Reply::FiltersSet),
+            Asked::Registration if !self.deaf.contains(&to) => Some(Reply::Idle),
             Asked::Ping if !self.silent.contains(&to) => Some(vitals(false, 0)),
-            Asked::Steps(_) | Asked::Filters(_) | Asked::Ping | Asked::Follow | Asked::Barrier => {
-                None
-            }
+            Asked::Steps(_)
+            | Asked::Registration
+            | Asked::Ping
+            | Asked::Follow
+            | Asked::Barrier => None,
         };
         if let Some(answered) = answered {
             let said = reply(to, self, ask.number, answered);
@@ -682,6 +688,7 @@ impl Rig {
             }
             Effect::EndChild(peer) => format!("end {}", self.name(peer)),
             effect @ (Effect::Send(..)
+            | Effect::Watch(_)
             | Effect::Say(..)
             | Effect::Profiles(_)
             | Effect::StopAllSpeech
@@ -985,14 +992,14 @@ impl Rig {
     }
 
     /// Brings the listener, launched at the start, up and ready at once: it
-    /// is told to watch Core's own process and then its filters, which only
-    /// a listener that answers no filters by itself shows.
+    /// is asked the `Barrier` that follows its desktop registration, which
+    /// only a listener that does not answer it by itself shows.
     #[track_caller]
     fn listening(&mut self) {
         self.listening_asking([]);
     }
 
-    /// The same, with `after` done in the same step, after its watch.
+    /// The same, with `after` done in the same step.
     #[track_caller]
     fn listening_asking<const N: usize>(&mut self, after: [&str; N]) {
         self.doing(|cx| cx.serve(Peer::Listener));
@@ -1000,17 +1007,15 @@ impl Rig {
         let launched = self.launched(generation);
         self.run(launched);
         let did = self.done();
-        if self.deaf.contains(&generation) {
-            let filters = "Filters { kinds: {MsaaFocus, Foreground, MenuStart, MenuEnd, PopupStart, PopupEnd, SwitchEnd, DesktopSwitch, UiaFocus} }";
-            let watch = [
-                WATCHES_OWN.to_owned(),
-                format!("ask Listener SetFilters({filters})"),
-            ];
-            assert_eq!(did, [&watch[..], &after.map(str::to_owned)[..]].concat());
-        } else {
-            let watch = [WATCHES_OWN.to_owned()];
-            assert_eq!(did, [&watch[..], &after.map(str::to_owned)[..]].concat());
-        }
+        let registration = self
+            .deaf
+            .contains(&generation)
+            .then(|| "ask Listener Barrier".to_owned());
+        let expected: Vec<String> = registration
+            .into_iter()
+            .chain(after.map(str::to_owned))
+            .collect();
+        assert_eq!(did, expected);
     }
 
     /// The ids `peer` keeps, as of a message sent to it now.
@@ -1408,8 +1413,6 @@ enum Reply {
     Steps(Outcome<Results>),
     /// How it is.
     Pong(Vitals),
-    /// The listener's filters are applied.
-    FiltersSet,
     /// It is idle.
     Idle,
 }
@@ -1434,7 +1437,6 @@ fn reply(from: PeerGeneration, rig: &Rig, number: RequestNumber, reply: Reply) -
         (true, Reply::Pong(vitals)) => {
             listened(number, Outcome::Result(ListenerResult::Pong(vitals)))
         }
-        (true, Reply::FiltersSet) => listened(number, Outcome::Result(ListenerResult::FiltersSet)),
         (false, Reply::Pong(vitals)) => {
             let outcome = Outcome::Result(OutpostResult::Pong(vitals));
             FromOutpost::Answer(Answer {
@@ -1444,7 +1446,6 @@ fn reply(from: PeerGeneration, rig: &Rig, number: RequestNumber, reply: Reply) -
             })
             .into()
         }
-        (false, Reply::FiltersSet) => panic!("an outpost sets no filters"),
         (true, Reply::Idle) => listened(number, Outcome::Result(ListenerResult::Idle)),
         (false, Reply::Idle) => {
             let outcome = Outcome::Result(OutpostResult::Idle);
@@ -1473,9 +1474,7 @@ fn listener_names(ask: &mut ListenerAsk) -> &mut dyn NamesIds {
     match ask {
         ListenerAsk::Steps(batch) => batch,
         // Nothing, a value of no size, which leaks nothing.
-        ListenerAsk::SetFilters(_) | ListenerAsk::Ping | ListenerAsk::Barrier => {
-            Box::leak(Box::new(()))
-        }
+        ListenerAsk::Ping | ListenerAsk::Barrier => Box::leak(Box::new(())),
     }
 }
 
@@ -1497,8 +1496,9 @@ enum Asked {
     Follow,
     /// How the child is.
     Ping,
-    /// These filters, as text.
-    Filters(String),
+    /// A listener's first `Barrier`, which follows its desktop
+    /// registration.
+    Registration,
     /// Whether it is idle: a line, which the test answers in its turn
     /// behind what it has that reader say first, as a reader's pipe orders
     /// them.
@@ -1511,8 +1511,7 @@ impl fmt::Display for Asked {
             Self::Steps(kinds) => formatter.write_str(kinds),
             Self::Follow => formatter.write_str("Follow"),
             Self::Ping => formatter.write_str("Ping"),
-            Self::Filters(filters) => write!(formatter, "SetFilters({filters})"),
-            Self::Barrier => formatter.write_str("Barrier"),
+            Self::Registration | Self::Barrier => formatter.write_str("Barrier"),
         }
     }
 }
@@ -1903,9 +1902,10 @@ fn says(text: &'static str) -> Job {
     })
 }
 
-/// The answer of the listener's filters.
-const fn changed() -> Reply {
-    Reply::FiltersSet
+/// The answer of the listener's first `Barrier`, once its desktop
+/// registration is made.
+const fn registered() -> Reply {
+    Reply::Idle
 }
 
 /// Why each request a cancel names was cancelled.

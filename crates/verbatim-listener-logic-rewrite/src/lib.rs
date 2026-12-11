@@ -34,12 +34,10 @@ use verbatim_model::objects::{Probe, probe_stands};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::NoAnswer;
-use verbatim_protocol::peer::batch::Filters;
 use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{
     Answer, Ask, CancelReason, Checked, FromListener, ListenerAsk, ListenerResult,
-    Outcome as Ending, ProcessKey, ProcessRun, RequestNumber, Spent, Tell, Time, ToListener, Told,
-    Worked,
+    Outcome as Ending, ProcessKey, RequestNumber, Spent, Tell, Time, ToListener, Told, Worked,
 };
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{
@@ -67,12 +65,6 @@ pub enum Input<E: Debug> {
     Registered(Call<()>),
     /// An event.
     Heard(Heard<E>),
-    /// A watched run exited, or was gone as its watch opened.
-    Exited(ProcessRun),
-    /// A watched run that cannot be opened to wait on, which is watched no
-    /// more and whose exit is never told, as an `Unopenable` program's is
-    /// not (`docs/design/protocol.md`, change 4).
-    Unopenable(ProcessRun),
     /// Whether a thread of the process that must not stall has.
     Stalled(bool),
 }
@@ -81,13 +73,30 @@ pub enum Input<E: Debug> {
 /// (`docs/design/protocol.md`, change 4).
 #[derive(Debug)]
 enum Desktop {
-    /// The registration thread makes it: the `SetFilters` asks that wait for
-    /// it, in the order they came, each with the filters it applies as it is
-    /// answered. A `Barrier` waits for it as for any work left.
-    Registering(Vec<(RequestNumber, Filters)>),
-    /// It is made: a `SetFilters` is applied and answered at once.
+    /// The registration thread makes it: a `Barrier` waits for it as for
+    /// any work left, so Core's readiness, which waits on its first
+    /// `Barrier`, follows it.
+    Registering,
+    /// It is made.
     Registered,
 }
+
+/// The kinds of `WinEvent` and UI Automation event told, beside a window's
+/// destruction, which is told whatever its kind: those Core's focus job,
+/// its drain's foreground rules, menu slot and fake focus, and its held
+/// keys' drop at a desktop switch read (`docs/design/live-focus.md`,
+/// section 6.2).
+const TOLD: [EventKind; 9] = [
+    EventKind::UiaFocus,
+    EventKind::MsaaFocus,
+    EventKind::Foreground,
+    EventKind::MenuStart,
+    EventKind::MenuEnd,
+    EventKind::PopupStart,
+    EventKind::PopupEnd,
+    EventKind::SwitchEnd,
+    EventKind::DesktopSwitch,
+];
 
 /// The listener's desktop registration failed, so it cannot hear what it
 /// is for: the shell ends the process with `ReaderEnd::StartFailed`, whose
@@ -108,8 +117,11 @@ struct Workers {
 }
 
 /// The listener's record of a process id: the run it names now, made as Core
-/// is told of it, changed only to a run created later, and dropped at that
-/// run's exit (`docs/design/protocol.md`, change 4).
+/// is told of it, and changed only to a run created later, which drops all
+/// that was of the earlier run. Its exit, which Core's shell watches, drops
+/// nothing here: the record and its workers stay until a later run of its
+/// id replaces it, or the listener ends (`docs/design/protocol.md`,
+/// change 4).
 #[derive(Debug)]
 struct ListenedApp {
     /// The run, as every message names it.
@@ -136,16 +148,13 @@ pub struct Listener<E: Debug> {
     /// launch line, the same for the whole run (change 5).
     ignored: BTreeSet<Pid>,
     desktop: Desktop,
-    /// The filters applied, by the last `SetFilters` answered: none until
-    /// the first, so that only what is told whatever the filters is told.
-    /// Those still waiting for the registration are in [`Desktop`].
-    filters: Filters,
+    /// The kinds of event told beside a window's destruction: [`TOLD`],
+    /// fixed for the whole run.
+    told: &'static [EventKind],
     /// The `Barrier`s, each answered once no work is left.
     barriers: BTreeSet<RequestNumber>,
     /// By the id Windows names in an event.
     apps: BTreeMap<Pid, ListenedApp>,
-    /// The runs Core has it watch, each until it reports the run's exit.
-    watched: BTreeSet<ProcessRun>,
     /// The worker that reads windows as NVDA's plain `Window`, tied to no
     /// application and never closed, so a hung application cannot hold it
     /// (`docs/design/live-focus.md`, section 8.5).
@@ -257,6 +266,16 @@ impl<E: Clone + Debug> Listener<E> {
     /// changes 4 and 10).
     #[must_use]
     pub fn new(ignored: BTreeSet<Pid>) -> (Self, Vec<Effect<E, FromListener>>) {
+        Self::telling(ignored, &TOLD)
+    }
+
+    /// The same, telling the kinds `told` beside a window's destruction in
+    /// place of [`TOLD`]: for the tests of the kinds a run does not tell.
+    #[must_use]
+    pub fn telling(
+        ignored: BTreeSet<Pid>,
+        told: &'static [EventKind],
+    ) -> (Self, Vec<Effect<E, FromListener>>) {
         let mut reader = Reader::default();
         reader.crew.most_abandoned = Some(MOST_ABANDONED_EACH);
         reader.effect(Effect::Own(ListenerAsks::RegisterDesktop));
@@ -264,13 +283,10 @@ impl<E: Clone + Debug> Listener<E> {
         let mut listener = Self {
             reader,
             ignored,
-            desktop: Desktop::Registering(Vec::new()),
-            filters: Filters {
-                kinds: BTreeSet::new(),
-            },
+            desktop: Desktop::Registering,
+            told,
             barriers: BTreeSet::new(),
             apps: BTreeMap::new(),
-            watched: BTreeSet::new(),
             plain,
         };
         let started = listener.reader.finish();
@@ -301,10 +317,6 @@ impl<E: Clone + Debug> Listener<E> {
                 return Err(StartFailed);
             }
             Input::Heard(heard) => self.heard(heard),
-            Input::Exited(process) => self.exited(process),
-            Input::Unopenable(run) => {
-                self.watched.remove(&run);
-            }
             Input::Stalled(stalled) => self.reader.stalled = stalled,
         }
         self.go_on();
@@ -331,10 +343,6 @@ impl<E: Clone + Debug> Listener<E> {
                         let run = Run::reading_owners(number, deadline, batch.into_batch());
                         self.start(run);
                     }
-                    ListenerAsk::SetFilters(filters) => match &mut self.desktop {
-                        Desktop::Registering(waiting) => waiting.push((number, filters)),
-                        Desktop::Registered => self.set_filters(number, filters),
-                    },
                     ListenerAsk::Ping => {
                         let vitals = self.reader.vitals();
                         self.answer(number, ListenerResult::Pong(vitals));
@@ -347,26 +355,14 @@ impl<E: Clone + Debug> Listener<E> {
             ToListener::Cancel(cancel) => {
                 for (number, reason) in cancel.cancelled {
                     self.barriers.remove(&number);
-                    if let Desktop::Registering(waiting) = &mut self.desktop {
-                        waiting.retain(|(waiting, _)| *waiting != number);
-                    }
                     self.reader.cancel(number, reason);
                 }
                 self.reader.held(&cancel.held);
             }
             ToListener::HeldView(held) => self.reader.held(&held),
-            ToListener::Watch(runs) => {
-                for run in runs.iter() {
-                    // A second watch of a run does nothing.
-                    if self.watched.insert(*run) {
-                        self.reader.effect(Effect::Own(ListenerAsks::Await(*run)));
-                    }
-                }
-            }
         }
     }
 
-    /// Answers a request with its result.
     /// Answers a request with its result, which no worker job gave.
     fn answer(&mut self, number: RequestNumber, result: ListenerResult) {
         let outcome = Ending::Result(result);
@@ -378,16 +374,10 @@ impl<E: Clone + Debug> Listener<E> {
         }));
     }
 
-    /// Applies filters, and answers the `SetFilters` that set them.
-    fn set_filters(&mut self, number: RequestNumber, filters: Filters) {
-        self.filters = filters;
-        self.answer(number, ListenerResult::FiltersSet);
-    }
-
     /// Answers each `Barrier`, while no work is left: no event held, no
     /// worker's job but a release, and the desktop registered.
     fn go_on(&mut self) {
-        let registering = matches!(self.desktop, Desktop::Registering(_));
+        let registering = matches!(self.desktop, Desktop::Registering);
         let works = registering || self.reader.crew.unfinished();
         if works {
             return;
@@ -432,15 +422,11 @@ impl<E: Clone + Debug> Listener<E> {
         self.reader.crew.discard(slot, run);
     }
 
-    /// The desktop registration is made: applies and answers the
-    /// `SetFilters` that waited for it, in the order they came.
+    /// The desktop registration is made: the `Barrier`s may be answered
+    /// once no other work is left.
     fn registered(&mut self) {
         match std::mem::replace(&mut self.desktop, Desktop::Registered) {
-            Desktop::Registering(waiting) => {
-                for (number, filters) in waiting {
-                    self.set_filters(number, filters);
-                }
-            }
+            Desktop::Registering => {}
             Desktop::Registered => {
                 let twice = "a second desktop registration";
                 self.reader.effect(Effect::Defect(twice));
@@ -475,10 +461,10 @@ impl<E: Clone + Debug> Listener<E> {
     }
 
     /// Whether an event is told: never one of an ignored process; a
-    /// window's destruction whatever the filters, and any other kind once
-    /// they allow it (`docs/design/protocol.md`, change 4).
+    /// window's destruction, and any other kind among those it tells
+    /// (`docs/design/protocol.md`, change 4).
     fn passes(&self, kind: EventKind, process: Pid) -> bool {
-        let allowed = kind == EventKind::Destroy || self.filters.kinds.contains(&kind);
+        let allowed = kind == EventKind::Destroy || self.told.contains(&kind);
         allowed && !self.ignored.contains(&process)
     }
 
@@ -496,7 +482,7 @@ impl<E: Clone + Debug> Listener<E> {
     }
 
     /// Knows the programs that windows about to be sent name, as it knows
-    /// an event's, whatever the filters: a console window's owner is its
+    /// an event's, whatever their kinds: a console window's owner is its
     /// client, which may never be an event's process.
     fn know_programs(&mut self, programs: Programs) {
         let new: Vec<_> = programs
@@ -513,7 +499,7 @@ impl<E: Clone + Debug> Listener<E> {
     /// than the one recorded, which has exited. The record of its id changes
     /// only to a run created later, or from an unopenable run to an opened
     /// one, and Core is told of the change before what names it. No exit is
-    /// told from a read: the replaced run's own wait tells it.
+    /// told from a read: Core's shell's wait on the replaced run tells it.
     fn learn(&mut self, read: ProcessKey) -> Option<ProcessKey> {
         let pid = read.pid();
         let held = self.apps.get(&pid).map(|app| app.key);
@@ -684,22 +670,6 @@ impl<E: Clone + Debug> Listener<E> {
             },
             Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => false,
         }
-    }
-
-    /// A watched run exited: drops all that was of it, then tells Core.
-    fn exited(&mut self, run: ProcessRun) {
-        if !self.watched.remove(&run) {
-            return;
-        }
-        let pid = run.pid;
-        if self
-            .apps
-            .get(&pid)
-            .is_some_and(|app| app.key == ProcessKey::Run(run))
-        {
-            self.forget(pid);
-        }
-        self.reader.send(FromListener::ProcessExited(run));
     }
 
     /// Drops the record of the id `pid` and all that was of its run.
