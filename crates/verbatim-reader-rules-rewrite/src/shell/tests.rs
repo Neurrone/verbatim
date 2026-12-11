@@ -270,3 +270,56 @@ fn each_ending_exits_with_its_code() {
         assert_eq!(exit_code(&ending), end, "{ending:?}");
     }
 }
+
+/// What the pipes complete ends the reader as it says: Core's pipe ended
+/// between frames, failed, or a write that failed; frames read before the
+/// pipe's end are stepped first, and a completion for no pipe of the
+/// reader's ends nothing.
+#[test]
+fn the_pipes_completions_end_the_reader_as_they_say() {
+    let error = || std::io::Error::other("failed");
+    let mut root = Writing::default();
+    let mut link = Scripted::default();
+    let mut left = Left::default();
+    let mut io = |root: &mut Writing, io| woken(root, &mut link, Woke::Io(io), &mut left);
+    let ended = Io::Read {
+        frames: vec![b"ok".to_vec()],
+        then: Reading::Ended(Ok(())),
+    };
+    let ending = io(&mut root, ended).expect_err("its end");
+    assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
+    assert_eq!(root.stepped, ["message"]);
+    let failed = Io::Read {
+        frames: Vec::new(),
+        then: Reading::Ended(Err(error())),
+    };
+    let ending = io(&mut root, failed).expect_err("its end");
+    assert!(matches!(ending, Ending::PipeFailed(_)), "{ending:?}");
+    let ending = io(&mut root, Io::Written(Err(error()))).expect_err("its end");
+    assert!(matches!(ending, Ending::WriteFailed(_)), "{ending:?}");
+    io(&mut root, Io::Written(Ok(()))).expect("a write that succeeded");
+    io(&mut root, Io::Stray(9)).expect("a stray completion");
+    let going = Io::Read {
+        frames: vec![b"ok".to_vec()],
+        then: Reading::Going,
+    };
+    io(&mut root, going).expect("a read that goes on");
+    assert_eq!(root.stepped, ["message", "message"]);
+}
+
+/// A wake for the root's due steps it with `Due`, told to the link first.
+#[test]
+fn a_due_wake_steps_the_root_with_due() {
+    let mut root = Writing {
+        due: Some(Time(100)),
+        ..Writing::default()
+    };
+    let mut link = Scripted::default();
+    let mut left = Left::default();
+    woken(&mut root, &mut link, Woke::Due, &mut left).expect("a turn");
+    assert_eq!(
+        (root.stepped.as_slice(), root.due),
+        (["due"].as_slice(), None)
+    );
+    assert_eq!(link.made, ["due"]);
+}
