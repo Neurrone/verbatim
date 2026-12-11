@@ -1,15 +1,16 @@
-//! The Windows platform's call lines, read back from a recorder installed
-//! as this test binary's own (`docs/design/recording.md`, section 3.1): a
-//! call writes its raw arguments and its raw answer, a failure as its
-//! code, never as the failure decoded, and an object a call answers is
-//! named by a recording id that its release names again.
+//! The Windows platform's typed call lines, read back from a recorder
+//! installed as this test binary's own (`docs/design/recording.md`, "The
+//! replay build's amendment"): a call writes its typed call and its raw
+//! answer, a failure as its code, never as the failure decoded, and an
+//! object a call answers is named by a recording id that its release names
+//! again.
 
 use std::num::{NonZeroU32, NonZeroU64};
 
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::MsaaIds;
-use verbatim_reader_rules_rewrite::platform::{Platform as _, Windows as _};
-use verbatim_reader_windows::platform::{CallsOnly, WinPlatform};
+use verbatim_reader_rules_rewrite::platform::{Runs, Windows as _};
+use verbatim_reader_windows::platform::{end, worker};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::memory::Memory;
 use verbatim_win32::threads::Mta;
@@ -28,7 +29,7 @@ fn a_call_writes_its_raw_answer_and_an_object_its_release() {
     .expect("the test's recorder");
     std::thread::spawn(|| {
         let mta = Mta::join().expect("the apartment");
-        let mut platform = WinPlatform::new(mta, CallsOnly).expect("a client");
+        let mut platform = worker(mta, Runs::Outpost).expect("a client");
         let desktop = platform.desktop().expect("the desktop's window");
         let element = platform
             .window_element(desktop, &[])
@@ -40,7 +41,7 @@ fn a_call_writes_its_raw_answer_and_an_object_its_release() {
             child: 0,
         });
         assert!(failed.is_err());
-        platform.end().leave();
+        end(platform).leave();
     })
     .join()
     .expect("the platform's thread");
@@ -53,22 +54,22 @@ fn a_call_writes_its_raw_answer_and_an_object_its_release() {
     };
     // The element's answer names it by its id, and its release names it
     // again, after it.
-    let asked = line("call", "uia element from handle");
+    let asked = line("typed", "{\"uia\":{\"element_from_handle\":");
     let (_, answered) = &written[asked + 1];
     let id = answered
-        .split("\"object\":")
+        .split("\"answer\":{\"Ok\":")
         .nth(1)
         .and_then(|rest| rest.split('}').next())
         .unwrap_or_else(|| panic!("an object's id: {answered}"));
     assert!(line("release", id) > asked, "{written:#?}");
     // The failed call's answer is the code Windows gave, a number, where
     // the platform decodes it into a failure.
-    let asked = line("call", "msaa object from event");
+    let asked = line("typed", "{\"msaa\":{\"object_from_event\":");
     let (kind, answered) = &written[asked + 1];
-    assert_eq!(*kind, "answer");
+    assert_eq!(*kind, "returned");
     // `E_INVALIDARG`, for a window that is none.
     assert!(
-        answered.ends_with("\"result\":{\"hresult\":-2147024809}}"),
+        answered.ends_with("\"answer\":{\"Err\":-2147024809}}"),
         "a code: {answered}"
     );
 }

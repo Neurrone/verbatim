@@ -13,8 +13,7 @@ use verbatim_model::{Pid, WindowHandle};
 
 use super::{Programs, named_programs, property_changed};
 use crate::platform::Value;
-use crate::scripted::{Apis, Script, Scripted, el, most, scripted};
-use verbatim_recording::ids::ObjectId;
+use crate::scripted::{Scripted, el, scripted};
 
 fn notepad_program() -> Program {
     Program {

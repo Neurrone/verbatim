@@ -30,9 +30,7 @@ use verbatim_reader_rules_rewrite::event::{
 use verbatim_reader_rules_rewrite::platform::{Call, CallError, UnopenedElement, Value};
 use verbatim_reader_rules_rewrite::registration::Following;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
-use verbatim_uia::{
-    Group, InMta, Keyed, Part, Registration, Reply, Scope, Subscription, Uia,
-};
+use verbatim_uia::{Group, InMta, Keyed, Part, Registration, Reply, Scope, Subscription, Uia};
 use verbatim_win32::calls::{self, Charge};
 use verbatim_win32::held_locks::CheckedLock;
 use verbatim_win32::threads::{MayBlock, Mta};

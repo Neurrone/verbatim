@@ -13,8 +13,8 @@ use verbatim_model::peer::{NodeWindow, NonEmpty};
 use verbatim_model::{TerminalText, TextUnit};
 
 use super::{Answered, Segment, UNSUPPORTED, Unanswered, missed};
-use crate::platform::Apis;
 use crate::arena::{Held, Node};
+use crate::platform::Apis;
 use crate::platform::{CallError, End, Platform};
 use crate::run::Found;
 use crate::text::{Text, Unit, small};

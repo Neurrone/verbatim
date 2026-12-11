@@ -9,11 +9,11 @@ use std::fmt::Debug;
 
 use verbatim_model::peer::{FromListener, FromOutpost, ProcessRun, RequestNumber};
 
-use crate::platform::Apis;
 use crate::arena::Names;
 use crate::event::{CheckedEvent, EventCheck};
 use crate::ids::Ids;
 use crate::outbox::Outgoing;
+use crate::platform::Apis;
 use crate::platform::{Call, Opens};
 use crate::registration::Following;
 use crate::run::Run;

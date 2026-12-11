@@ -13,11 +13,13 @@ use verbatim_model::peer::{FollowGroup, RequestNumber};
 use verbatim_raw::ObjectId;
 use verbatim_raw::raw::Raw;
 use verbatim_reader_rules_rewrite::answers::{self, Api};
+use verbatim_reader_rules_rewrite::bench::Element;
 use verbatim_reader_rules_rewrite::bench::Registrar;
 use verbatim_reader_rules_rewrite::platform::{Call, CallError};
-use verbatim_reader_rules_rewrite::replay::{Answers, Element};
+use verbatim_recording::api::uia::UiaCall;
+use verbatim_recording::api::{Call as Typed, Copies, Source};
 use verbatim_recording::ids::ThreadNo;
-use verbatim_recording::line::Kind;
+use verbatim_recording::line::{Json, Kind};
 
 use crate::judge::Judge;
 use crate::recording::{Process, Role, begins_turn};
@@ -59,8 +61,15 @@ pub struct World {
     turn: Option<Turn>,
     /// The call lines answered, and the hand-offs matched, by place.
     used: BTreeSet<usize>,
-    /// Each call's place, by its kind and arguments, in log order.
+    /// Each untyped call's place, by its kind and arguments, in log order.
+    // TODO(replay): the untyped lines go as the hook's filter, the
+    // registrations, Core's windows and the shells' starts move behind the
+    // API traits (the amendment's "Callbacks" and "The shells' neutral
+    // halves").
     calls: HashMap<(String, String), Vec<usize>>,
+    /// Each typed call, with its objects named by the reference each was
+    /// first received as, by place in log order.
+    typed: Vec<(usize, Typed)>,
     /// Each element's runtime id, as a recorded read gave it.
     runtime_ids: HashMap<ObjectId, Raw>,
     /// The registrations made, by recorded id.
@@ -79,7 +88,30 @@ impl World {
     pub fn new(process: Rc<Process>, judge: Rc<RefCell<Judge>>) -> Self {
         let mut calls: HashMap<(String, String), Vec<usize>> = HashMap::new();
         let mut runtime_ids = HashMap::new();
+        let mut typed = Vec::new();
+        let mut copies = Copies::default();
         for (place, line) in process.lines.iter().enumerate() {
+            if let Kind::Copy(copied) = &line.kind {
+                copies.add(copied.object, copied.of);
+            }
+            if let Kind::Typed(verbatim_recording::line::Typed(call)) = &line.kind {
+                let call = call.by_origin(&copies);
+                if let Typed::Uia(UiaCall::RuntimeId { element }) = &call
+                    && let Some(answer) = process.answer_of(place)
+                    && let Some(Kind::Returned(returned)) =
+                        process.lines.get(answer).map(|line| &line.kind)
+                    && let Ok(Ok(id)) =
+                        serde_json::from_str::<Result<Vec<i32>, i32>>(returned.answer.text())
+                {
+                    // As the registration's line writes the element's
+                    // runtime id.
+                    let id = id.into_iter().map(|part| Raw::Int(i64::from(part)));
+                    runtime_ids
+                        .entry(*element)
+                        .or_insert_with(|| Raw::List(id.collect()));
+                }
+                typed.push((place, call));
+            }
             let Kind::Call(call) = &line.kind else {
                 continue;
             };
@@ -102,6 +134,7 @@ impl World {
             turn: None,
             used: BTreeSet::new(),
             calls,
+            typed,
             runtime_ids,
             routes: BTreeMap::new(),
             judge,
@@ -396,8 +429,10 @@ fn key(args: &[Raw]) -> String {
     format!("{args:?}")
 }
 
-impl Answers for World {
-    fn answer(&mut self, kind: &str, args: Vec<Raw>) -> Option<Raw> {
+impl World {
+    /// The recorded raw answer to an untyped call of `kind` made now with
+    /// `args`; `None` for a miss, which it lists.
+    pub fn answer(&mut self, kind: &str, args: Vec<Raw>) -> Option<Raw> {
         let ahead = self.ahead();
         let found = ahead.into_iter().find(|(_, place)| {
             !self.used.contains(place)
@@ -429,7 +464,8 @@ impl Answers for World {
         None
     }
 
-    fn now(&mut self) -> u64 {
+    /// A clock read made now: the turn's next `clock` line.
+    pub fn now(&mut self) -> u64 {
         let ahead = self.ahead();
         let clock = ahead.into_iter().find_map(|(at, place)| {
             if let Some(Kind::Clock(clock)) = self.process.lines.get(place).map(|line| &line.kind) {
@@ -450,11 +486,87 @@ impl Answers for World {
         time
     }
 
-    fn unparsed(&mut self, kind: &str, answer: &Raw) {
+    /// Lists a recorded answer of `kind` whose shape no parse takes.
+    pub fn unparsed(&mut self, kind: &str, answer: &Raw) {
         self.judge.borrow_mut().miss(
             &self.process.id,
             format_args!("{kind}: no parse takes its answer {answer:?}"),
         );
+    }
+
+    /// The recorded answer to the typed `call` made now: the turn's next
+    /// unused recorded call equal to it; failing that, the earliest unused
+    /// one, listed as a departure; failing that, none, listed as a miss
+    /// (`docs/design/recording.md`, section 5.1).
+    pub fn typed(&mut self, call: &Typed) -> Option<Json> {
+        let equal = |world: &Self, place: usize| {
+            !world.used.contains(&place)
+                && world
+                    .typed
+                    .binary_search_by_key(&place, |(each, _)| *each)
+                    .ok()
+                    .and_then(|at| world.typed.get(at))
+                    .is_some_and(|(_, recorded)| recorded == call)
+        };
+        let found = self
+            .ahead()
+            .into_iter()
+            .find(|(_, place)| equal(self, *place));
+        let place = if let Some((at, place)) = found {
+            self.reach(at);
+            place
+        } else {
+            let earliest = self
+                .typed
+                .iter()
+                .map(|(place, _)| *place)
+                .find(|place| equal(self, *place));
+            let Some(place) = earliest else {
+                self.judge
+                    .borrow_mut()
+                    .miss(&self.process.id, format_args!("{call:?}"));
+                return None;
+            };
+            self.judge.borrow_mut().departure(
+                &self.process.id,
+                format_args!("{call:?} was answered outside its turn"),
+            );
+            place
+        };
+        self.used.insert(place);
+        let answer = self.process.answer_of(place);
+        if let Some(Kind::Returned(returned)) = answer
+            .and_then(|answer| self.process.lines.get(answer))
+            .map(|line| &line.kind)
+        {
+            return Some(returned.answer.clone());
+        }
+        self.judge.borrow_mut().miss(
+            &self.process.id,
+            format_args!("{call:?}: its recorded call never returned"),
+        );
+        None
+    }
+}
+
+/// A process's world as the source of its typed calls' answers, which
+/// every platform of the process shares.
+#[derive(Clone, Debug)]
+pub struct Turns(pub Rc<RefCell<World>>);
+
+impl Source for Turns {
+    fn answer(&mut self, call: &Typed) -> Option<Json> {
+        self.0.borrow_mut().typed(call)
+    }
+
+    fn unparsed(&mut self, call: &Typed, error: &serde_json::Error) {
+        self.0.borrow().miss(format_args!(
+            "{call:?}: its recorded answer does not read: {error}"
+        ));
+    }
+
+    fn now(&mut self) -> u64 {
+        self.0.borrow_mut().now()
     }
 }
 
@@ -492,12 +604,12 @@ impl Registrar for World {
         window: WindowHandle,
         group: FollowGroup,
     ) -> Call<()> {
-        let Some(runtime_id) = self.runtime_ids.get(&element.id()).cloned() else {
+        let Some(runtime_id) = self.runtime_ids.get(element).cloned() else {
             self.judge.borrow_mut().miss(
                 &self.process.id,
                 format_args!(
                     "a follow of {}, whose runtime id the recording never read",
-                    element.id()
+                    element
                 ),
             );
             return Err(CallError::Gone);
@@ -510,7 +622,7 @@ impl Registrar for World {
                 &self.process.id,
                 format_args!(
                     "a follow of {}, which the recording never registered",
-                    element.id()
+                    element
                 ),
             );
             return Err(CallError::Gone);
@@ -532,3 +644,6 @@ impl Registrar for World {
         );
     }
 }
+
+#[cfg(test)]
+mod tests;

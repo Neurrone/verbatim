@@ -58,6 +58,12 @@ pub struct Process {
 }
 
 impl Process {
+    /// The loaded log `log`, indexed.
+    #[must_use]
+    pub fn of(log: verbatim_recording::load::Log) -> Self {
+        index(log.id, log.lines.into_iter().map(|n| (n.n.get(), n.line)))
+    }
+
     /// The place of the line numbered `number`.
     #[must_use]
     pub fn place(&self, number: u64) -> Option<usize> {
@@ -140,10 +146,7 @@ impl Recording {
     /// When it does not load, or holds no Core.
     pub fn load(bytes: &[u8]) -> Result<Self, Unloaded> {
         let Folder { logs } = load_sealed(bytes).map_err(Unloaded::Load)?;
-        let processes: Vec<Process> = logs
-            .into_iter()
-            .map(|log| index(log.id, log.lines.into_iter().map(|n| (n.n.get(), n.line))))
-            .collect();
+        let processes: Vec<Process> = logs.into_iter().map(Process::of).collect();
         if !processes
             .iter()
             .any(|process| matches!(process.id, LogId::Core { .. }))
@@ -206,9 +209,14 @@ fn index(id: LogId, numbered: impl Iterator<Item = (u64, Line)>) -> Process {
         answers: HashMap::new(),
     };
     for (place, line) in lines.iter().enumerate() {
-        if let Kind::Answer(answer) = &line.kind
-            && let Some(call) = process.place(answer.call.get())
-        {
+        let answered = if let Kind::Answer(answer) = &line.kind {
+            Some(answer.call)
+        } else if let Kind::Returned(returned) = &line.kind {
+            Some(returned.call)
+        } else {
+            None
+        };
+        if let Some(call) = answered.and_then(|call| process.place(call.get())) {
             answers.insert(call, place);
         }
         let Origin::Thread(number) = line.th else {

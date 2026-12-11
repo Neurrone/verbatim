@@ -19,21 +19,22 @@ use verbatim_model::peer::{
 use verbatim_outpost_logic_rewrite::{self as outpost, Outpost};
 use verbatim_raw::raw::Raw;
 use verbatim_reader_rules_rewrite::answers::{self, RunHold};
-use verbatim_reader_rules_rewrite::bench::{Bench, Did, Pair, Registrar};
+use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair, Registrar};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::{FOLLOWED, Heard, acceptance, heard_win, uia_heard};
-use verbatim_reader_rules_rewrite::platform::Value;
+use verbatim_reader_rules_rewrite::platform::{Platform, Runs, Value};
 use verbatim_reader_rules_rewrite::reader::Effect;
-use verbatim_reader_rules_rewrite::replay::{Answers as _, Element, ReplayRaw, Shared};
 use verbatim_reader_rules_rewrite::rig::stepping;
 use verbatim_reader_rules_rewrite::role::{ListenerAnswer, Role};
 use verbatim_reader_rules_rewrite::win_event::{LISTENER_KINDS, RawWinEvent, WinEvent, filter};
 use verbatim_reader_rules_rewrite::worker::Outcome;
+use verbatim_recording::api::Replayed;
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::Kind;
 
 use crate::core::without_trace_ids;
-use crate::world::{Route, World};
+use crate::untyped::ReplayRaw;
+use crate::world::{Route, Turns, World};
 
 /// What a reader's own threads hand its root, made by the replay.
 #[derive(Debug)]
@@ -66,7 +67,7 @@ enum Given<M: Pair, H> {
 struct Parts<M: Pair, H> {
     generation: PeerGeneration,
     world: Rc<RefCell<World>>,
-    bench: Bench<M>,
+    bench: Bench<M, Turns>,
     /// The next place on the pipe to Core.
     sent: u32,
     /// What its threads handed its root, until the root takes it.
@@ -84,12 +85,11 @@ where
     <M as Role<Element>>::Job: serde::Serialize,
 {
     fn new(generation: PeerGeneration, world: &Rc<RefCell<World>>) -> Self {
-        let answers: Shared = world.clone();
         let registrar: Rc<RefCell<dyn Registrar>> = world.clone();
         Self {
             generation,
             world: Rc::clone(world),
-            bench: Bench::over(answers, registrar),
+            bench: Bench::over(Turns(Rc::clone(world)), registrar),
             sent: 0,
             given: BTreeMap::new(),
             ended: false,
@@ -455,9 +455,8 @@ impl Listening {
     }
 
     fn callback(&mut self, thread: ThreadNo, kind: &str, args: &[Raw]) {
-        let answers: Shared = self.parts.world.clone();
         let heard = match kind {
-            "win_event" => win_event(&answers, args),
+            "win_event" => win_event(&self.parts.world, args),
             uia => match uia_of(uia, args) {
                 Some((registration, kind, sender, change)) => {
                     match self.parts.world.borrow().route(registration) {
@@ -498,7 +497,7 @@ fn world_answer(content: &serde_json::Value) -> Option<listener::Input<Element>>
 
 /// What the listener's hook thread hears of a recorded `WinEvent`: its
 /// filter, then the shared builder.
-fn win_event(answers: &Shared, args: &[Raw]) -> Option<Heard<Element>> {
+fn win_event(world: &Rc<RefCell<World>>, args: &[Raw]) -> Option<Heard<Element>> {
     let [
         Raw::Int(hook),
         Raw::Uint(event),
@@ -509,7 +508,7 @@ fn win_event(answers: &Shared, args: &[Raw]) -> Option<Heard<Element>> {
         Raw::Uint(time),
     ] = args
     else {
-        answers
+        world
             .borrow_mut()
             .unparsed("win_event", &Raw::List(args.to_vec()));
         return None;
@@ -518,7 +517,7 @@ fn win_event(answers: &Shared, args: &[Raw]) -> Option<Heard<Element>> {
     let hwnd = isize::try_from(*hwnd).ok()?;
     let id_object = i32::try_from(*id_object).ok()?;
     let id_child = i32::try_from(*id_child).ok()?;
-    let desktop_name = answers
+    let desktop_name = world
         .borrow_mut()
         .answer("is desktop name hook", vec![Raw::Int(*hook)]);
     let desktop_name = matches!(desktop_name, Some(Raw::Bool(true)));
@@ -528,7 +527,7 @@ fn win_event(answers: &Shared, args: &[Raw]) -> Option<Heard<Element>> {
         id_object,
         id_child,
     };
-    let mut reads = ReplayRaw::new(Rc::clone(answers));
+    let mut reads = ReplayRaw::new(Rc::clone(world));
     let kept = filter(raw, LISTENER_KINDS, desktop_name, &mut reads)?;
     let delivered = WinEvent {
         kind: kept.kind,
@@ -541,8 +540,7 @@ fn win_event(answers: &Shared, args: &[Raw]) -> Option<Heard<Element>> {
         // Not an input of any reducer: the time it was raised is logged.
         raised_ms_ago: 0,
     };
-    let mut platform =
-        verbatim_reader_rules_rewrite::replay::ReplayPlatform::new(Rc::clone(answers));
+    let mut platform = Platform::new(Replayed::new(Turns(Rc::clone(world))), Runs::Listener);
     heard_win(&mut platform, &delivered)
 }
 
@@ -564,7 +562,7 @@ fn uia_of(kind: &str, args: &[Raw]) -> Option<(u64, EventKind, Element, Option<C
         return None;
     };
     let id = i32::try_from(*id).ok()?;
-    let sender = Element::of(*sender);
+    let sender = *sender;
     match kind {
         "uia focus" => Some((*registration, EventKind::UiaFocus, sender, None)),
         "uia property" => {

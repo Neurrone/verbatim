@@ -39,7 +39,6 @@ impl Objects for Fake {
 }
 
 impl TestApi for Fake {
-
     fn element_of(&mut self, window: &isize) -> Result<Result<String, i32>, Self::Miss> {
         Ok(match window {
             1 => Ok("list".to_owned()),

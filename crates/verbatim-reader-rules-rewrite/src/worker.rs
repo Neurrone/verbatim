@@ -6,10 +6,10 @@ use std::fmt::Debug;
 
 use verbatim_model::peer::{Follow, Id, NamesIds, RequestNumber};
 
-use crate::platform::Apis;
 use crate::arena::{Arena, Names};
 use crate::crew::WorkerId;
 use crate::execute::{self, Segment, Unanswered};
+use crate::platform::Apis;
 use crate::platform::{Abandoned, Opens, Platform, UnopenedElement};
 use crate::role::Role;
 use crate::run::{Opened, Run};

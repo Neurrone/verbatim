@@ -21,13 +21,13 @@ use verbatim_model::{Backend, Pid, WindowHandle};
 use crate::arena::Names;
 use crate::crew::WorkerId;
 use crate::event::{uia_cache, uia_heard};
+use crate::platform::Ancestor;
 use crate::platform::{CallError, Field, Value, WindowFacts};
 use crate::run::Run;
-use crate::scripted::{Apis, MayBlock, Script, Scripted, el, logged, most, scripted};
-use verbatim_recording::ids::ObjectId;
-use crate::platform::{Ancestor};
+use crate::scripted::{Apis, MayBlock, Script, el, logged, scripted};
 use crate::values::cache_for;
 use crate::worker::{Job, Outcome, Worker};
+use verbatim_recording::ids::ObjectId;
 
 /// A `SysTreeView32` window of Notepad's, read through MSAA.
 pub(super) const TREE: WindowHandle = WindowHandle(33);
@@ -142,7 +142,11 @@ impl Reader {
         let run = Run::new(request(self.asked), deadline, batch);
         let job = Job::<_, FromOutpost>::Steps(run);
         let outcome = self.worker.run(job, Names::new());
-        assert!(self.worker.platform.world().done(), "{:?}", self.worker.platform);
+        assert!(
+            self.worker.platform.world().done(),
+            "{:?}",
+            self.worker.platform
+        );
         outcome
     }
 
@@ -162,7 +166,14 @@ impl Reader {
     /// placing, `first` of its answer to name Notepad.
     pub(super) fn fetches_fruit(&mut self, first: bool) {
         let script = self.script();
-        script.object(MsaaIds { window: WindowHandle(33), object: -4, child: 5 }, Ok::<_, CallError>(el("fruit")));
+        script.object(
+            MsaaIds {
+                window: WindowHandle(33),
+                object: -4,
+                child: 5,
+            },
+            Ok::<_, CallError>(el("fruit")),
+        );
         script.object_window(el("fruit"), Ok::<_, CallError>(TREE));
         place(script, IN_TREE, first);
     }
@@ -226,7 +237,14 @@ fn a_kept_window_is_fetched_only_by_a_step_that_needs_its_object() {
     reader.fetches_fruit(true);
     replaces_tree(reader.script(), NOTEPAD);
     let script = reader.script();
-    script.object(MsaaIds { window: WindowHandle(33), object: -4, child: 0 }, Ok::<_, CallError>(el("folders")));
+    script.object(
+        MsaaIds {
+            window: WindowHandle(33),
+            object: -4,
+            child: 0,
+        },
+        Ok::<_, CallError>(el("folders")),
+    );
     let fruit_ids = HeldIds {
         event: Some(MsaaIds {
             window: TREE,
@@ -260,9 +278,14 @@ fn a_kept_windows_fetch_error_is_its_steps() {
         let tree = reader.keep_tree();
         reader.fetches_fruit(true);
         replaces_tree(reader.script(), NOTEPAD);
-        reader
-            .script()
-            .object(MsaaIds { window: WindowHandle(33), object: -4, child: 0 }, Err::<ObjectId, _>(error));
+        reader.script().object(
+            MsaaIds {
+                window: WindowHandle(33),
+                object: -4,
+                child: 0,
+            },
+            Err::<ObjectId, _>(error),
+        );
         match (reader.outcome(vec![is_one_of(fruit(), tree)], None), answer) {
             (Outcome::Ran(run), Some(answer)) => {
                 assert_eq!(format!("{:?}", run.finish()), answer, "{error:?}");
@@ -291,7 +314,14 @@ fn a_fetch_for_a_step_on_a_window_kept_in_its_batch_answers_its_error() {
         script.window(WindowHandle(33), facts("SysTreeView32", NOTEPAD));
         place(script, IN_TREE, true);
         replaces_tree(script, NOTEPAD);
-        script.object(MsaaIds { window: WindowHandle(33), object: -4, child: 0 }, Err::<ObjectId, _>(error));
+        script.object(
+            MsaaIds {
+                window: WindowHandle(33),
+                object: -4,
+                child: 0,
+            },
+            Err::<ObjectId, _>(error),
+        );
         let first_child = Op::Related(BatchStep::boxed(Related {
             subject: Subject::Result(StepPlace(0)),
             relation: Relation::FirstChild,
@@ -313,7 +343,14 @@ fn a_kept_window_whose_handle_was_reused_is_gone_with_no_fetch() {
     let mut reader = Reader::new();
     let tree = reader.keep_tree();
     let script = reader.script();
-    script.object(MsaaIds { window: WindowHandle(33), object: -4, child: 0 }, Ok::<_, CallError>(el("folders")));
+    script.object(
+        MsaaIds {
+            window: WindowHandle(33),
+            object: -4,
+            child: 0,
+        },
+        Ok::<_, CallError>(el("folders")),
+    );
     script.object_window(el("folders"), Ok::<_, CallError>(TREE));
     place(script, (TREE, "SysTreeView32", REUSER), true);
     replaces_tree(script, REUSER);
@@ -342,7 +379,10 @@ fn a_windows_provider_and_identity_are_read_with_no_object() {
     script.window(WindowHandle(33), facts("SysTreeView32", NOTEPAD));
     place(script, IN_TREE, true);
     script.now(Time(0));
-    script.provider(WindowHandle(33), Ok::<_, CallError>(ProviderAnswer::NoProvider),);
+    script.provider(
+        WindowHandle(33),
+        Ok::<_, CallError>(ProviderAnswer::NoProvider),
+    );
     script.window(WindowHandle(33), facts("SysTreeView32", NOTEPAD));
     let set = vec![
         PropertyId::UiaProvider,
@@ -354,9 +394,20 @@ fn a_windows_provider_and_identity_are_read_with_no_object() {
     script.window(WindowHandle(33), facts("SysTreeView32", NOTEPAD));
     place(script, IN_TREE, true);
     replaces_tree(script, NOTEPAD);
-    script.object(MsaaIds { window: WindowHandle(33), object: -4, child: 0 }, Ok::<_, CallError>(el("folders")));
+    script.object(
+        MsaaIds {
+            window: WindowHandle(33),
+            object: -4,
+            child: 0,
+        },
+        Ok::<_, CallError>(el("folders")),
+    );
     let name = Value::Text("Folders".to_owned());
-    script.field(el("folders"), Field::Role, Ok::<_, CallError>(Value::I4(35)));
+    script.field(
+        el("folders"),
+        Field::Role,
+        Ok::<_, CallError>(Value::I4(35)),
+    );
     script.field(el("folders"), Field::Name, Ok::<_, CallError>(name));
     script.object_ids(el("folders"), CLIENT);
     let set = vec![PropertyId::Name, PropertyId::MsaaAddress];
@@ -433,7 +484,9 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
                 reader.script().field(el("fruit"), Field::Role, role);
             }
             let gone = Err::<Value, _>(CallError::Gone);
-            reader.script().field(el("fruit"), first_field(entry.msaa), gone);
+            reader
+                .script()
+                .field(el("fruit"), first_field(entry.msaa), gone);
             let outcomes = reader.ask(vec![read(Subject::from(&fruit), vec![entry.id])]);
             assert_eq!(
                 format!("{outcomes:?}"),
@@ -474,7 +527,10 @@ fn a_runtime_id_whose_call_failed_is_no_identity() {
         let script = reader.script();
         let refreshed = Ok::<_, CallError>(el("document"));
         script.refresh(el("document"), &cache, refreshed);
-        script.runtime_id(el("document"), Err::<verbatim_model::peer::ElementKey, _>(error),);
+        script.runtime_id(
+            el("document"),
+            Err::<verbatim_model::peer::ElementKey, _>(error),
+        );
         script.caches("document", 30005, Value::Text("fruit".to_owned()));
         let (outcomes, lines) = logged(|| reader.ask(vec![read(Subject::from(&document), set)]));
         let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
@@ -551,7 +607,14 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
     let mut reader = Reader::new();
     let tree = reader.keep_tree();
     let script = reader.script();
-    script.object(MsaaIds { window: WindowHandle(33), object: -4, child: 0 }, Ok::<_, CallError>(el("folders")));
+    script.object(
+        MsaaIds {
+            window: WindowHandle(33),
+            object: -4,
+            child: 0,
+        },
+        Ok::<_, CallError>(el("folders")),
+    );
     script.object_window(el("folders"), Ok::<_, CallError>(TREE));
     place(script, IN_TREE, true);
     let client = Subject::Msaa {
@@ -637,7 +700,9 @@ fn a_failed_property_is_sent_failed_and_logged_once() {
     let mut reader = Reader::new();
     let steps = reads_fruit(&mut reader, Err(CallError::Failed(AppFailure::TimedOut)));
     let described = Ok::<_, CallError>(Value::Text("ripe".to_owned()));
-    reader.script().field(el("fruit"), Field::Description, described);
+    reader
+        .script()
+        .field(el("fruit"), Field::Description, described);
     let (outcomes, lines) = logged(|| reader.ask(steps));
     let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");

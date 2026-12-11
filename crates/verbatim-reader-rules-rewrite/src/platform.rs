@@ -10,7 +10,6 @@ use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{AppFailure, NoAnswer, ThreadId};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 
-
 /// Why a call has no answer, inside a reader: never sent as it is
 /// ([`CallError::sendable`]).
 #[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]

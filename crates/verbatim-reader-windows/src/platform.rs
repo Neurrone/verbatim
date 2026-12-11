@@ -32,7 +32,10 @@ pub type WinPlatform = Platform<Recorded<Live>>;
 /// The COM error when the client cannot be made.
 pub fn worker(mta: Mta, runs: Runs) -> windows::core::Result<WinPlatform> {
     let live = Live::new(mta)?;
-    Ok(Platform::new(Recorded::new(live, verbatim_recording::recorder::get()), runs))
+    Ok(Platform::new(
+        Recorded::new(live, verbatim_recording::recorder::get()),
+        runs,
+    ))
 }
 
 /// A platform on this thread, which `mta` says is in the apartment, on the
@@ -42,7 +45,10 @@ pub fn worker(mta: Mta, runs: Runs) -> windows::core::Result<WinPlatform> {
 #[must_use]
 pub fn shared(mta: Mta, uia: Uia) -> WinPlatform {
     let live = Live::with_client(mta, uia);
-    Platform::new(Recorded::new(live, verbatim_recording::recorder::get()), Runs::Listener)
+    Platform::new(
+        Recorded::new(live, verbatim_recording::recorder::get()),
+        Runs::Listener,
+    )
 }
 
 /// Ends a platform, giving back its thread's proof of the apartment.
@@ -53,9 +59,15 @@ pub fn end(platform: WinPlatform) -> Mta {
 
 /// An event's sender, delivered to this thread, filled by a cache request of
 /// `ids`, under the recording id its `callback` line gave it.
-pub fn delivered(platform: &mut WinPlatform, sender: &IUIAutomationElement, ids: &[i32]) -> Element {
+pub fn delivered(
+    platform: &mut WinPlatform,
+    sender: &IUIAutomationElement,
+    ids: &[i32],
+) -> Element {
     let api = platform.api();
-    let live = api.live().element(verbatim_uia::ById::delivered(sender.clone(), ids));
+    let live = api
+        .live()
+        .element(verbatim_uia::ById::delivered(sender.clone(), ids));
     api.delivered(live, verbatim_uia::delivered_sender())
 }
 

@@ -35,8 +35,6 @@ pub mod outbox;
 pub mod platform;
 pub mod reader;
 pub mod registration;
-#[cfg(feature = "replay")]
-pub mod replay;
 #[cfg(feature = "rig")]
 pub mod rig;
 pub mod role;

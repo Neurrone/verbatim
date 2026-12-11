@@ -22,12 +22,12 @@ use verbatim_model::peer::end::ChildEnd;
 use verbatim_model::peer::{PeerGeneration, ProcessRun, Time};
 use verbatim_model::{Message, Pid, ReaderSettings};
 use verbatim_raw::raw::Raw;
-use verbatim_reader_rules_rewrite::replay::{Answers as _, ReplayRaw};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Got, Kind, Take};
 
 use crate::keys::Keys;
 use crate::recording::Process;
+use crate::untyped::ReplayRaw;
 use crate::world::World;
 
 /// What Core's reducer starts from, read back from its `send` line.
@@ -158,13 +158,12 @@ impl Core {
         world: Rc<RefCell<World>>,
         settings: &Settings,
     ) -> Result<Self, verbatim_model::GestureParseError> {
-        let answers: verbatim_reader_rules_rewrite::replay::Shared = world.clone();
         world.borrow_mut().on_from_last(thread);
         let (replies, answered) = channel();
         Ok(Self {
             thread,
             log,
-            windows: Composing::new(ReplayRaw::new(answers)),
+            windows: Composing::new(ReplayRaw::new(Rc::clone(&world))),
             world,
             state: State::Unstarted,
             tickets: BTreeMap::new(),

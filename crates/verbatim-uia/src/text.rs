@@ -75,7 +75,9 @@ pub fn text_pattern(
 }
 
 /// The ranges of a range array, in order. Local.
-fn ranges_of(array: &IUIAutomationTextRangeArray) -> windows::core::Result<Vec<IUIAutomationTextRange>> {
+fn ranges_of(
+    array: &IUIAutomationTextRangeArray,
+) -> windows::core::Result<Vec<IUIAutomationTextRange>> {
     // SAFETY: `array` is a live range array; reading it stays in this
     // process.
     let length = unsafe { array.Length() }?;

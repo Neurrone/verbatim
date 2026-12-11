@@ -45,8 +45,10 @@ pub enum ProcessRead {
 /// (Claude, 2026-12-07). `None` for a process that has ended.
 #[must_use]
 pub fn program(pid: verbatim_model::Pid) -> Option<verbatim_model::peer::Program> {
-    let read =
-        verbatim_reader_rules_rewrite::answers::windows::program(&mut crate::system_windows::SystemRaw, pid);
+    let read = verbatim_reader_rules_rewrite::answers::windows::program(
+        &mut crate::system_windows::SystemRaw,
+        pid,
+    );
     match read {
         Ok(program) => program,
         Err(never) => match never {},

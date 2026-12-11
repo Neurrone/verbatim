@@ -16,9 +16,9 @@ use std::convert::Infallible;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomationCondition, IUIAutomationElement, IUIAutomationElementArray,
-    IUIAutomationTextPattern, IUIAutomationTextRange, IUIAutomationTreeWalker,
-    TextUnit as UiaUnit, TextUnit_Character, TextUnit_Document, TextUnit_Line, TextUnit_Page,
-    TextUnit_Paragraph, TextUnit_Word, UIA_PROPERTY_ID, UIA_TEXTATTRIBUTE_ID,
+    IUIAutomationTextPattern, IUIAutomationTextRange, IUIAutomationTreeWalker, TextUnit as UiaUnit,
+    TextUnit_Character, TextUnit_Document, TextUnit_Line, TextUnit_Page, TextUnit_Paragraph,
+    TextUnit_Word, UIA_PROPERTY_ID, UIA_TEXTATTRIBUTE_ID,
 };
 use windows::core::Interface;
 
@@ -286,7 +286,11 @@ impl UiaApi for Live {
     }
 
     fn focused(&mut self, request: &Request) -> Result<Result<Element, i32>, Infallible> {
-        code(self.uia.focused_by(&request.0).map(|found| self.element(found)))
+        code(
+            self.uia
+                .focused_by(&request.0)
+                .map(|found| self.element(found)),
+        )
     }
 
     fn element_from_handle(
@@ -313,11 +317,13 @@ impl UiaApi for Live {
         property: &i32,
         ignore_default: &bool,
     ) -> Result<Result<Raw, CachedFailure>, Infallible> {
-        Ok(match self.opened(element).cached(*property, *ignore_default) {
-            Ok(read) => Ok(verbatim_uia::raw_variant(&read)),
-            Err(CachedRead::Failed(error)) => Err(CachedFailure::Failed(error.code().0)),
-            Err(CachedRead::NotRequested) => Err(CachedFailure::NotRequested),
-        })
+        Ok(
+            match self.opened(element).cached(*property, *ignore_default) {
+                Ok(read) => Ok(verbatim_uia::raw_variant(&read)),
+                Err(CachedRead::Failed(error)) => Err(CachedFailure::Failed(error.code().0)),
+                Err(CachedRead::NotRequested) => Err(CachedFailure::NotRequested),
+            },
+        )
     }
 
     fn current(
@@ -326,7 +332,10 @@ impl UiaApi for Live {
         property: &i32,
         ignore_default: &bool,
     ) -> Result<Result<Raw, i32>, Infallible> {
-        let read = self.opened(element).element().current_value(*property, *ignore_default);
+        let read = self
+            .opened(element)
+            .element()
+            .current_value(*property, *ignore_default);
         code(read.map(|read| verbatim_uia::raw_variant(&read)))
     }
 
@@ -335,7 +344,10 @@ impl UiaApi for Live {
         element: &Element,
         property: &i32,
     ) -> Result<Result<ElementsOr<Element>, i32>, Infallible> {
-        let read = self.opened(element).element().current_value(*property, false);
+        let read = self
+            .opened(element)
+            .element()
+            .current_value(*property, false);
         code(read.and_then(|read| {
             Ok(match named(&read)? {
                 Some(named) => ElementsOr::Elements(
@@ -394,7 +406,10 @@ impl UiaApi for Live {
         )
     }
 
-    fn not_condition(&mut self, condition: &Condition) -> Result<Result<Condition, i32>, Infallible> {
+    fn not_condition(
+        &mut self,
+        condition: &Condition,
+    ) -> Result<Result<Condition, i32>, Infallible> {
         code(self.uia.not_condition(&condition.0).map(Condition))
     }
 
@@ -409,11 +424,16 @@ impl UiaApi for Live {
         to: &TreeStep,
         request: &Request,
     ) -> Result<Result<Option<Element>, i32>, Infallible> {
-        let stepped = request.0.walk(&walker.0, self.opened(from).element(), step(*to));
+        let stepped = request
+            .0
+            .walk(&walker.0, self.opened(from).element(), step(*to));
         code(stepped.map(|found| found.map(|found| self.element(found))))
     }
 
-    fn text_pattern(&mut self, element: &Element) -> Result<Result<Option<Pattern>, i32>, Infallible> {
+    fn text_pattern(
+        &mut self,
+        element: &Element,
+    ) -> Result<Result<Option<Pattern>, i32>, Infallible> {
         let found = verbatim_uia::text::text_pattern(self.opened(element).element());
         code(found.map(|found| found.map(Pattern)).map_err(joined))
     }
@@ -423,7 +443,12 @@ impl UiaApi for Live {
     }
 
     fn selection(&mut self, pattern: &Pattern) -> Result<Result<Vec<Range>, i32>, Infallible> {
-        code(pattern.0.selection().map(|ranges| ranges.into_iter().map(Range).collect()))
+        code(
+            pattern
+                .0
+                .selection()
+                .map(|ranges| ranges.into_iter().map(Range).collect()),
+        )
     }
 
     fn visible_ranges(&mut self, pattern: &Pattern) -> Result<Result<Vec<Range>, i32>, Infallible> {
@@ -442,7 +467,11 @@ impl UiaApi for Live {
         other: &Range,
         other_end: &Endpoint,
     ) -> Result<Result<i32, i32>, Infallible> {
-        code(range.0.compare_endpoints(end(*at), &other.0, end(*other_end)))
+        code(
+            range
+                .0
+                .compare_endpoints(end(*at), &other.0, end(*other_end)),
+        )
     }
 
     fn clone_range(&mut self, range: &Range) -> Result<Result<Range, i32>, Infallible> {
@@ -483,7 +512,11 @@ impl UiaApi for Live {
         other: &Range,
         other_end: &Endpoint,
     ) -> Result<Result<(), i32>, Infallible> {
-        code(range.0.move_endpoint_to(end(*at), &other.0, end(*other_end)))
+        code(
+            range
+                .0
+                .move_endpoint_to(end(*at), &other.0, end(*other_end)),
+        )
     }
 
     fn attribute_value(
@@ -562,7 +595,10 @@ impl MsaaApi for Live {
         code(object.0.window_read().map(|window| window.unwrap_or(0)))
     }
 
-    fn identity_string(&mut self, object: &Object) -> Result<Result<Option<Vec<u8>>, i32>, Infallible> {
+    fn identity_string(
+        &mut self,
+        object: &Object,
+    ) -> Result<Result<Option<Vec<u8>>, i32>, Infallible> {
         code(object.0.identity_string())
     }
 
@@ -577,20 +613,37 @@ impl MsaaApi for Live {
         Ok(object.0.canonical())
     }
 
-    fn text_field(&mut self, object: &Object, read: &TextField) -> Result<Result<Utf16, i32>, Infallible> {
+    fn text_field(
+        &mut self,
+        object: &Object,
+        read: &TextField,
+    ) -> Result<Result<Utf16, i32>, Infallible> {
         let text = object.0.text_field(field(*read));
         code(text.map(|text| Utf16::from(text.as_str())))
     }
 
     fn role(&mut self, object: &Object) -> Result<Result<Raw, i32>, Infallible> {
-        code(object.0.role_value().map(|role| verbatim_uia::raw_variant(&role)))
+        code(
+            object
+                .0
+                .role_value()
+                .map(|role| verbatim_uia::raw_variant(&role)),
+        )
     }
 
     fn state(&mut self, object: &Object) -> Result<Result<Raw, i32>, Infallible> {
-        code(object.0.state_value().map(|state| verbatim_uia::raw_variant(&state)))
+        code(
+            object
+                .0
+                .state_value()
+                .map(|state| verbatim_uia::raw_variant(&state)),
+        )
     }
 
-    fn location(&mut self, object: &Object) -> Result<Result<(i32, i32, i32, i32), i32>, Infallible> {
+    fn location(
+        &mut self,
+        object: &Object,
+    ) -> Result<Result<(i32, i32, i32, i32), i32>, Infallible> {
         let rect = object.0.location_read();
         code(rect.map(|rect| (rect.left, rect.top, rect.width, rect.height)))
     }
@@ -599,7 +652,10 @@ impl MsaaApi for Live {
         code(object.0.parent().map(|parent| parent.map(Object)))
     }
 
-    fn children(&mut self, object: &Object) -> Result<Result<Vec<Reached<Object>>, i32>, Infallible> {
+    fn children(
+        &mut self,
+        object: &Object,
+    ) -> Result<Result<Vec<Reached<Object>>, i32>, Infallible> {
         let children = object.0.children_reached();
         code(children.map(|children| children.into_iter().map(reached).collect()))
     }
@@ -612,7 +668,11 @@ impl MsaaApi for Live {
         code(object.0.focus_reached().map(reached))
     }
 
-    fn navigate(&mut self, object: &Object, navdir: &i32) -> Result<Result<Reached<Object>, i32>, Infallible> {
+    fn navigate(
+        &mut self,
+        object: &Object,
+        navdir: &i32,
+    ) -> Result<Result<Reached<Object>, i32>, Infallible> {
         code(object.0.navigate_reached(*navdir).map(reached))
     }
 
@@ -635,12 +695,14 @@ impl MsaaApi for Live {
         w: &usize,
         l: &isize,
     ) -> Result<Sent, Infallible> {
-        Ok(match verbatim_ia2::send_integers(*window, message(*sent), *w, *l) {
-            Ok(answer) => Sent::Answer(answer),
-            Err(Unanswered::Failed(code)) => Sent::Failed(code.0),
-            Err(Unanswered::Gone) => Sent::Gone,
-            Err(Unanswered::Abandoned) => Sent::Abandoned,
-        })
+        Ok(
+            match verbatim_ia2::send_integers(*window, message(*sent), *w, *l) {
+                Ok(answer) => Sent::Answer(answer),
+                Err(Unanswered::Failed(code)) => Sent::Failed(code.0),
+                Err(Unanswered::Gone) => Sent::Gone,
+                Err(Unanswered::Abandoned) => Sent::Abandoned,
+            },
+        )
     }
 }
 
@@ -675,7 +737,9 @@ impl WindowsApi for Live {
     }
 
     fn text(&mut self, window: &isize) -> Result<Utf16, Infallible> {
-        Ok(Utf16::from(verbatim_win32::window::text_raw(*window).as_str()))
+        Ok(Utf16::from(
+            verbatim_win32::window::text_raw(*window).as_str(),
+        ))
     }
 
     fn ancestor(&mut self, window: &isize, which: &u32) -> Result<isize, Infallible> {

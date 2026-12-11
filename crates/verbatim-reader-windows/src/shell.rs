@@ -427,12 +427,7 @@ fn defect(what: &str) -> ! {
 /// `messages` written, both opened for overlapped I/O, until its clean
 /// end, which ends the process. Its workers run their steps as `runs`
 /// says. It installs no hooks: the outpost's.
-pub fn run<R: Root>(
-    root: R,
-    pipes: (OwnedHandle, OwnedHandle),
-    log: &ReaderLog,
-    runs: Runs,
-) -> ! {
+pub fn run<R: Root>(root: R, pipes: (OwnedHandle, OwnedHandle), log: &ReaderLog, runs: Runs) -> ! {
     start(pipes, log, runs).serve(root, |_| Ok(None))
 }
 

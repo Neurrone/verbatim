@@ -18,9 +18,9 @@ use verbatim_model::peer::{MsaaIds, Probe, probe_stands};
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{Pid, Role, WindowHandle};
 
-use crate::platform::Apis;
 use crate::arena::{Lent, Names};
 use crate::node::{AnswerPrograms, backend_by_class, nearest_window, place, probe, top};
+use crate::platform::Apis;
 use crate::platform::{
     Access, Ancestor, Call, CallError, Condition, Opens, Platform, UnopenedElement, Value, Walk,
     Windows,
@@ -766,16 +766,21 @@ mod tests {
     use super::{About, CheckedEvent, EventCheck, has_focus};
     use crate::arena::Names;
     use crate::platform::{Access, CallError, Condition, UnopenedElement, Value, Walk};
-    use crate::scripted::{Apis, MayBlock, Script, Scripted, el, logged, most, scripted};
-    use verbatim_recording::ids::ObjectId;
+    use crate::scripted::{Apis, MayBlock, el, logged, scripted};
     use crate::values::uia;
+    use verbatim_recording::ids::ObjectId;
 
     /// The check of a focus on "sender", which is no window, whose walk up
     /// to its nearest window answers `walk`; of a notification when
     /// `notification`.
-    fn checked(notification: bool, walk: Result<Option<ObjectId>, CallError>) -> CheckedEvent<ObjectId> {
+    fn checked(
+        notification: bool,
+        walk: Result<Option<ObjectId>, CallError>,
+    ) -> CheckedEvent<ObjectId> {
         let mut script = scripted();
-        script.world().caches("sender", uia::NATIVE_WINDOW, Value::Absent);
+        script
+            .world()
+            .caches("sender", uia::NATIVE_WINDOW, Value::Absent);
         let windowed = Condition::Not(Box::new(Condition::Property(30020, Value::I4(0))));
         let walk_to = (Walk::Normalize, &windowed, &[30020]);
         script

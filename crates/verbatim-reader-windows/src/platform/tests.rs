@@ -3,11 +3,12 @@ use std::sync::Arc;
 use verbatim_model::peer::MsaaIds;
 use verbatim_model::peer::{AppFailure, FailureCode, NAMED};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
-use verbatim_reader_rules_rewrite::platform::{Ancestor, CallError, Platform, Value, Windows};
+use verbatim_reader_rules_rewrite::answers::{Api, failure, new_value};
+use verbatim_reader_rules_rewrite::platform::{Ancestor, CallError, Runs, Value, Windows};
 use verbatim_win32::calls;
 use verbatim_win32::threads::Mta;
 
-use super::{CallsOnly, UIA, WinPlatform, failure, value};
+use super::{WinPlatform, end, shared, worker};
 use crate::events::Hearing;
 use crate::worker::Lease;
 
@@ -22,25 +23,26 @@ fn desktop_client() -> MsaaIds {
 }
 
 /// Runs `test` with a platform, on a thread of its own in the apartment.
-fn on_a_platform(test: impl FnOnce(&mut WinPlatform<CallsOnly>) + Send + 'static) {
+fn on_a_platform(test: impl FnOnce(&mut WinPlatform) + Send + 'static) {
     std::thread::spawn(move || {
         let mta = Mta::join().expect("the apartment");
-        let mut platform = WinPlatform::new(mta, CallsOnly).expect("a client");
+        let mut platform = worker(mta, Runs::Outpost).expect("a client");
         test(&mut platform);
-        platform.end().leave();
+        end(platform).leave();
     })
     .join()
     .expect("the platform's thread");
 }
 
-/// Each `VARIANT` the readers read is the trait's value, by its raw form
-/// and the shared parse, and another type fails the read rather than
-/// standing for one; the sentinels and arrays are `verbatim-uia`'s raw
-/// form's tests.
+/// Each `VARIANT` the readers read is the platform's value, by the raw
+/// form `Live` answers and the shared parse, and another type fails the
+/// read rather than standing for one; the sentinels and arrays are
+/// `verbatim-uia`'s raw form's tests.
 #[test]
-fn a_variant_is_the_traits_value_or_a_failed_read() {
+fn a_variant_is_the_platforms_value_or_a_failed_read() {
     use windows::Win32::System::Variant::VARIANT;
-    let unreadable = Err(CallError::Failed(AppFailure::Unreadable));
+    let value = |variant: &VARIANT| new_value(&verbatim_uia::raw_variant(variant));
+    let unreadable = Err(AppFailure::Unreadable);
     assert_eq!(value(&VARIANT::default()), Ok(Value::Absent));
     assert_eq!(value(&VARIANT::from(true)), Ok(Value::Bool(true)));
     assert_eq!(value(&VARIANT::from(-4i32)), Ok(Value::I4(-4)));
@@ -185,28 +187,31 @@ fn each_named_code_is_windows_own() {
 fn an_abort_is_a_refusal_only_from_a_dead_gate() {
     use windows::Win32::Foundation::{E_ABORT, E_ACCESSDENIED};
     use windows::Win32::UI::Accessibility::{UIA_E_ELEMENTNOTAVAILABLE, UIA_E_TIMEOUT};
-    let error = |code: i32| windows::core::Error::from_hresult(windows::core::HRESULT(code));
+    // As `Platform` decodes a failed call's code, reading this thread's
+    // gate as `Live` answers it.
+    let failure = |api: Api, code: i32| failure(api, code, calls::abandoned);
+    const UIA: Api = Api::Uia;
     let code = |code: windows::core::HRESULT| {
         let code = FailureCode::try_from(code.0).expect("a failure");
         CallError::Failed(AppFailure::Code(code))
     };
     std::thread::spawn(move || {
-        let abort = error(E_ABORT.0);
+        let abort = E_ABORT.0;
         // No gate, as a callback thread has none.
-        assert_eq!(failure(UIA, &abort), code(E_ABORT));
+        assert_eq!(failure(UIA, abort), code(E_ABORT));
         let (lease, leased) = Lease::new();
         calls::install(Arc::new(leased));
-        assert_eq!(failure(UIA, &abort), code(E_ABORT), "a live gate");
+        assert_eq!(failure(UIA, abort), code(E_ABORT), "a live gate");
         drop(lease);
-        assert_eq!(failure(UIA, &abort), CallError::Refused);
+        assert_eq!(failure(UIA, abort), CallError::Refused);
         // A dead gate's thread may still meet another failure.
-        let gone = error(UIA_E_ELEMENTNOTAVAILABLE.cast_signed());
-        assert_eq!(failure(UIA, &gone), CallError::Gone);
-        let denied = error(E_ACCESSDENIED.0);
-        assert_eq!(failure(UIA, &denied), code(E_ACCESSDENIED));
-        let timeout = error(UIA_E_TIMEOUT.cast_signed());
+        let gone = UIA_E_ELEMENTNOTAVAILABLE.cast_signed();
+        assert_eq!(failure(UIA, gone), CallError::Gone);
+        let denied = E_ACCESSDENIED.0;
+        assert_eq!(failure(UIA, denied), code(E_ACCESSDENIED));
+        let timeout = UIA_E_TIMEOUT.cast_signed();
         assert_eq!(
-            failure(UIA, &timeout),
+            failure(UIA, timeout),
             CallError::Failed(AppFailure::TimedOut)
         );
         calls::uninstall();
@@ -302,7 +307,8 @@ fn measure_a_followed_events_local_calls() {
     std::thread::spawn(|| {
         let mta = Mta::join().expect("the apartment");
         let hearing = Hearing::<()>::new(&mta, Arc::new(|()| {})).expect("a shared client");
-        let mut platform = WinPlatform::shared(mta, &hearing, CallsOnly);
+        let uia = hearing.client(&mta);
+        let mut platform = shared(mta, uia);
         let front = verbatim_win32::window::gui_thread(verbatim_win32::window::GuiOf::Foreground)
             .and_then(|thread| thread.focus)
             .or_else(verbatim_win32::window::foreground_window_handle)
@@ -319,9 +325,10 @@ fn measure_a_followed_events_local_calls() {
         );
         let made = mean(|| {
             let mta = Mta::join().expect("the apartment");
-            let made = WinPlatform::shared(mta, &hearing, CallsOnly);
+            let uia = hearing.client(&mta);
+            let made = shared(mta, uia);
             black_box(&made);
-            made.end().leave();
+            end(made).leave();
         });
         let accepted = mean(|| drop(black_box(acceptance(&mut platform, window))));
         let hung = mean(|| {
@@ -333,7 +340,7 @@ fn measure_a_followed_events_local_calls() {
              hang check {hung:?}, process read {running:?}",
             facts.class
         );
-        platform.end().leave();
+        end(platform).leave();
     })
     .join()
     .expect("the measuring thread");

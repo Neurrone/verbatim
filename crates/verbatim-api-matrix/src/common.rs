@@ -23,13 +23,13 @@ use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::{Backend, Role, State, StateSet, TextDetails, TextUnit};
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
+use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_reader_rules_rewrite::registration::Following;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
 use verbatim_reader_rules_rewrite::run::{Opened, Run};
 use verbatim_reader_rules_rewrite::worker::{OpenedFollow, Opening, OutpostJob, Worker};
 use verbatim_reader_windows::events::{self, FollowHeard, Hearing};
-use verbatim_reader_windows::platform::Programs;
-use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
+use verbatim_reader_windows::platform::{Element, WinPlatform, end, worker};
 use verbatim_reader_windows::worker::{Done, Lease, ToWorker, spawn};
 use verbatim_uia_rops::counting;
 use verbatim_win32::threads::{MayBlock, Mta};
@@ -277,6 +277,10 @@ enum Given {
     /// A job run with the worker's thread counting the instructions of
     /// each program it runs (`verbatim_uia_rops::counting`, which counts
     /// per thread), whose outcome and those counts come back.
+    #[expect(
+        dead_code,
+        reason = "the contract suite's, gated until the remote programs' typed call"
+    )]
     Counted(Job, mpsc::Sender<(Outcome, Vec<Option<u32>>)>),
 }
 
@@ -290,16 +294,17 @@ pub struct OnWorker {
 }
 
 impl OnWorker {
-    /// A worker that keeps nothing yet, reading through `programs`.
+    /// A worker that keeps nothing yet, running its steps as an outpost's
+    /// worker does.
     ///
     /// # Panics
     ///
     /// When its thread cannot start or join the apartment.
-    pub fn start<M: Programs + Send + 'static>(programs: M) -> Self {
+    pub fn start() -> Self {
         let (jobs, received) = mpsc::channel::<Given>();
         let thread = MayBlock::spawn("verbatim-matrix-worker", move |may_block| {
             let mta = Mta::join().expect("the thread joins the apartment");
-            let platform = WinPlatform::new(mta, programs).expect("a platform");
+            let platform = worker(mta, Runs::Outpost).expect("a platform");
             let mut worker = Worker::new(WorkerId::mint(1), platform, may_block.clone());
             while let Ok(given) = received.recv() {
                 match given {
@@ -314,7 +319,7 @@ impl OnWorker {
                     }
                 }
             }
-            worker.end().end().leave();
+            end(worker.end()).leave();
         });
         Self {
             jobs: Some(jobs),
@@ -343,6 +348,10 @@ impl OnWorker {
     /// # Panics
     ///
     /// When the worker's thread has ended.
+    #[expect(
+        dead_code,
+        reason = "the contract suite's, gated until the remote programs' typed call"
+    )]
     pub fn run_counted(&self, job: Job) -> (Outcome, Vec<Option<u32>>) {
         let (answer, answered) = mpsc::channel();
         let jobs = self.jobs.as_ref().expect("held until dropped");
@@ -391,7 +400,7 @@ impl Reader {
         let mta = Mta::join().expect("the thread joins the apartment");
         let hearing = hearing(&mta);
         Self {
-            worker: OnWorker::start(CallsOnly),
+            worker: OnWorker::start(),
             hearing: Some(hearing),
             mta: Some(mta),
         }
@@ -642,13 +651,13 @@ pub fn ancestors(subject: Subject) -> Op {
 /// When the thread cannot start, join the apartment or make a client, or
 /// `calls` panics.
 pub fn on_platform<T: Send + 'static>(
-    calls: impl FnOnce(&mut WinPlatform<CallsOnly>) -> T + Send + 'static,
+    calls: impl FnOnce(&mut WinPlatform) -> T + Send + 'static,
 ) -> T {
     let thread = MayBlock::spawn("verbatim-matrix-platform", move |_| {
         let mta = Mta::join().expect("the thread joins the apartment");
-        let mut platform = WinPlatform::new(mta, CallsOnly).expect("a platform");
+        let mut platform = worker(mta, Runs::Outpost).expect("a platform");
         let answer = calls(&mut platform);
-        platform.end().leave();
+        end(platform).leave();
         answer
     })
     .expect("the platform's thread");
@@ -798,7 +807,8 @@ pub fn abandoned(
         Done::Ran(outcome, _) => answers.send(outcome).expect("the test waits"),
         Done::Unstarted(error) => panic!("the worker did not start: {error}"),
     };
-    let thread = spawn(WorkerId::mint(2), CallsOnly, leased, jobs, send).expect("a worker thread");
+    let thread =
+        spawn(WorkerId::mint(2), Runs::Outpost, leased, jobs, send).expect("a worker thread");
     let run = |job: Job| {
         to.send(verbatim_recording::recorder::get().send(ToWorker::Job(job, Names::new())))
             .expect("the worker waits");

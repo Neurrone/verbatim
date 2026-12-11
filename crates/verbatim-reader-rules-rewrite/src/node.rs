@@ -15,12 +15,12 @@ use verbatim_model::peer::{
 use verbatim_model::peer::{HeldIds, MsaaIds, Probe};
 use verbatim_model::{Backend, Pid, WindowHandle};
 
-use crate::platform::{Apis, MsaaObject};
 use crate::arena::{Arena, HeldObject, Names, Node, NotHeld, Still, WindowNode};
 use crate::platform::{
     Ancestor, Call, CallError, Condition, Direction, Field, PlainRead, Platform, Step, Stepped,
     Value, Walk, Windows, or_none,
 };
+use crate::platform::{Apis, MsaaObject};
 use crate::values::{Object, own_window, uia};
 
 /// `OBJID_CLIENT`.
@@ -450,7 +450,10 @@ pub fn nearest_window<P: Apis>(
 
 /// Which interface a window is read through, `None` when its class does not
 /// say and its provider must be asked for.
-pub fn backend_by_class<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Option<Backend> {
+pub fn backend_by_class<P: Apis>(
+    platform: &mut Platform<P>,
+    window: WindowHandle,
+) -> Option<Backend> {
     let class = platform.window(window)?.class;
     let root = platform.ancestor(window, Ancestor::Root)?;
     let root = platform.window(root)?.class;

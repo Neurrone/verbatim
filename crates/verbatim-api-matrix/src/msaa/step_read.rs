@@ -5,7 +5,7 @@ use verbatim_model::Role;
 use verbatim_model::peer::batch::{Missing, StepOutcome};
 use verbatim_model::property::PropertyId;
 use verbatim_model::request::MsaaIds;
-use verbatim_reader_rules_rewrite::platform::{CallError, Field, Platform};
+use verbatim_reader_rules_rewrite::platform::{CallError, Field};
 
 use crate::common::{
     Api, CLIENT, Child, MockApp, Reader, Taskbar, after_gone, answer, hung, on_platform, read,

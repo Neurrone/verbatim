@@ -4,7 +4,7 @@
 use verbatim_model::peer::batch::{Missing, StepOutcome};
 use verbatim_model::property::PropertyId;
 use verbatim_model::{Role, WindowHandle};
-use verbatim_reader_rules_rewrite::platform::{Access, CallError, Platform, Value};
+use verbatim_reader_rules_rewrite::platform::{Access, CallError, Value};
 use verbatim_reader_rules_rewrite::values::uia;
 
 use crate::common::{

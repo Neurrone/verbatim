@@ -12,10 +12,10 @@ use verbatim_model::property::{
 };
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
 
-use crate::platform::{Apis, MsaaObject};
 use crate::platform::{
     Access, Call, CallError, Field, PlainFacts, Platform, Value, WindowFacts, Windows,
 };
+use crate::platform::{Apis, MsaaObject};
 use crate::text;
 
 /// UI Automation's numbers for the properties the rules name.
@@ -899,7 +899,10 @@ fn window_of(handle: i32) -> Option<WindowHandle> {
 
 /// The window an element is, from its cache, as an event's callback reads
 /// its sender: `None` when it is none, or its read failed, which is logged.
-pub fn own_window<P: Apis>(platform: &mut Platform<P>, element: &P::Element) -> Option<WindowHandle> {
+pub fn own_window<P: Apis>(
+    platform: &mut Platform<P>,
+    element: &P::Element,
+) -> Option<WindowHandle> {
     match own_window_read(platform, element) {
         Ok(window) => window,
         // Logged on the defect target where it was read.

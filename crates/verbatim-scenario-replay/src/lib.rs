@@ -31,6 +31,7 @@ mod keys;
 pub mod reader;
 pub mod recording;
 pub mod report;
+mod untyped;
 pub mod world;
 
 use std::cell::RefCell;

@@ -158,7 +158,9 @@ impl<A: Objects> MsaaObject<A> {
     /// An object as a test holds it: by an event's ids, or reached with no
     /// identity, at its held child id.
     pub(crate) fn held(object: A::Object, held: HeldIds) -> Self {
-        let acquired = held.event.map_or(Acquired::Reached(None), Acquired::ByEvent);
+        let acquired = held
+            .event
+            .map_or(Acquired::Reached(None), Acquired::ByEvent);
         Self {
             object,
             child: held.held_child,
@@ -254,10 +256,12 @@ impl<A: Apis> Platform<A> {
     /// read only for `E_ABORT`. A missed read of the gate answers the call
     /// as failed, as every miss does.
     fn failure(&mut self, api: Api, code: i32) -> CallError {
-        answers::failure(api, code, || self.api.abandoned().unwrap_or_else(|miss| {
-            let Missed = miss.into();
-            false
-        }))
+        answers::failure(api, code, || {
+            self.api.abandoned().unwrap_or_else(|miss| {
+                let Missed = miss.into();
+                false
+            })
+        })
     }
 
     /// A call's answer, its failure decoded once.
@@ -543,7 +547,12 @@ impl<A: Apis> Platform<A> {
     }
 
     /// `range` moved by `count` units, with how many it moved.
-    pub fn move_by(&mut self, range: &A::Range, by: RangeUnit, count: i32) -> Call<(A::Range, i32)> {
+    pub fn move_by(
+        &mut self,
+        range: &A::Range,
+        by: RangeUnit,
+        count: i32,
+    ) -> Call<(A::Range, i32)> {
         let mut moved = 0;
         let copy = self.changed(range, |platform, copy| {
             let read = platform.api.move_by(copy, &unit(by), &count);
@@ -830,7 +839,11 @@ impl<A: Apis> Platform<A> {
     }
 
     /// What a step reached from `object`, as an object of its own.
-    fn reach(&mut self, object: &MsaaObject<A>, reached: Reached<A::Object>) -> Option<MsaaObject<A>> {
+    fn reach(
+        &mut self,
+        object: &MsaaObject<A>,
+        reached: Reached<A::Object>,
+    ) -> Option<MsaaObject<A>> {
         match reached {
             Reached::Nothing | Reached::Other => None,
             Reached::Child(child) => Some(self.reached_child(object, child)),
@@ -866,14 +879,19 @@ impl<A: Apis> Platform<A> {
         Ok(match self.msaa(read)? {
             // The object itself has the focus.
             Reached::Child(CHILDID_SELF) => Some(object.clone()),
-            reached @ (Reached::Nothing | Reached::Child(_) | Reached::Object(_) | Reached::Other) => {
-                self.reach(object, reached)
-            }
+            reached @ (Reached::Nothing
+            | Reached::Child(_)
+            | Reached::Object(_)
+            | Reached::Other) => self.reach(object, reached),
         })
     }
 
     /// A step from an MSAA object.
-    pub fn object_step(&mut self, object: &MsaaObject<A>, step: Step) -> Call<Stepped<MsaaObject<A>>> {
+    pub fn object_step(
+        &mut self,
+        object: &MsaaObject<A>,
+        step: Step,
+    ) -> Call<Stepped<MsaaObject<A>>> {
         let read = match step {
             Step::Navigate(direction) => self.api.navigate(&object.object, &direction.navdir()),
             Step::FirstOfChildren => self.api.first_child(&object.object),
@@ -932,12 +950,16 @@ impl<A: Apis> Windows for Platform<A> {
 
     /// A miss answers none.
     fn desktop(&mut self) -> Option<WindowHandle> {
-        Reads(&mut self.api).desktop().map_or_else(none, facts::handle)
+        Reads(&mut self.api)
+            .desktop()
+            .map_or_else(none, facts::handle)
     }
 
     /// A miss answers none.
     fn foreground(&mut self) -> Option<WindowHandle> {
-        Reads(&mut self.api).foreground().map_or_else(none, facts::handle)
+        Reads(&mut self.api)
+            .foreground()
+            .map_or_else(none, facts::handle)
     }
 
     /// A miss answers none.

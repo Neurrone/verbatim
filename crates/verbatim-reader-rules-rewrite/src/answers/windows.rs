@@ -4,9 +4,9 @@
 //! the answers mean, for the readers' [`Windows`] and Core's shell alike,
 //! live and in the replay.
 
+use std::convert::Infallible;
 use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program, ProviderAnswer, ThreadId};
-use std::convert::Infallible;
 
 use verbatim_model::{Pid, WindowHandle};
 

@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::{Id, Keeper};
 
-use crate::platform::Apis;
 use crate::crew::WorkerId;
 use crate::ids::KeptNode;
+use crate::platform::Apis;
 use crate::platform::UnopenedElement;
 use crate::values::Object;
 

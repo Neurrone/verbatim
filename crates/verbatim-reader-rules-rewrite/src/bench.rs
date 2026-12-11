@@ -30,10 +30,15 @@ use crate::arena::Names;
 use crate::crew::WorkerId;
 use crate::outbox::Outgoing;
 use crate::platform::UnopenedElement;
+use crate::platform::{Platform, ReplayMayBlock, Runs};
 use crate::reader::Effect;
 use crate::registration::Following;
-use crate::replay::{Element, ReplayMayBlock, ReplayPlatform, Shared};
 use crate::rig::Shown;
+use verbatim_recording::api::{Replayed, Source};
+use verbatim_recording::ids::ObjectId;
+
+/// An element as the replay holds it: its recording id.
+pub type Element = ObjectId;
 use crate::rig::unstrayed;
 pub use crate::rig::{Did, Given};
 use crate::role::{FollowRegistered, ListenerAnswer, ListenerAsks, OutpostAsks, Role};
@@ -50,10 +55,17 @@ pub trait Pair: Shown<Element> {
     type Registration: std::fmt::Debug;
 
     /// Does what its root asks of its process alone, and says what it did.
-    fn ask(bench: &mut Bench<Self>, asks: Self::Asks) -> Did<Self>;
+    fn ask(bench: &mut Bench<Self, impl Source + Clone>, asks: Self::Asks) -> Did<Self>;
 
     /// Makes a registration at `now`, and gives its answer.
-    fn make(bench: &mut Bench<Self>, registration: Self::Registration, now: u64) -> Self::Answer;
+    fn make(
+        bench: &mut Bench<Self, impl Source + Clone>,
+        registration: Self::Registration,
+        now: u64,
+    ) -> Self::Answer;
+
+    /// How its workers' platforms run their steps.
+    const RUNS: Runs;
 
     /// A request of steps.
     fn ask_steps(ask: Ask<Batch>) -> Self::To;
@@ -77,8 +89,9 @@ pub trait Pair: Shown<Element> {
 impl Pair for FromOutpost {
     type To = ToAssignedOutpost;
     type Registration = Following<Element>;
+    const RUNS: Runs = Runs::Outpost;
 
-    fn ask(bench: &mut Bench<Self>, asks: OutpostAsks<Element>) -> Did<Self> {
+    fn ask(bench: &mut Bench<Self, impl Source + Clone>, asks: OutpostAsks<Element>) -> Did<Self> {
         match asks {
             OutpostAsks::Register(following) => {
                 let did = Did::Registers(following.number.0.get());
@@ -95,7 +108,11 @@ impl Pair for FromOutpost {
     /// Registers on each element, as the registration thread does, by the
     /// registration stand-in: a registration on an element is a call to
     /// it, and one that fails stops the registration there.
-    fn make(bench: &mut Bench<Self>, following: Following<Element>, _: u64) -> FollowRegistered {
+    fn make(
+        bench: &mut Bench<Self, impl Source + Clone>,
+        following: Following<Element>,
+        _: u64,
+    ) -> FollowRegistered {
         let Following {
             number,
             elements,
@@ -178,8 +195,9 @@ impl Pair for FromListener {
     type To = ToListener;
     /// The desktop's.
     type Registration = ();
+    const RUNS: Runs = Runs::Listener;
 
-    fn ask(bench: &mut Bench<Self>, asks: ListenerAsks) -> Did<Self> {
+    fn ask(bench: &mut Bench<Self, impl Source + Clone>, asks: ListenerAsks) -> Did<Self> {
         match asks {
             ListenerAsks::RegisterDesktop => {
                 bench.registry.push_back(Registry::Register(()));
@@ -189,7 +207,7 @@ impl Pair for FromListener {
         }
     }
 
-    fn make(bench: &mut Bench<Self>, (): (), _: u64) -> ListenerAnswer {
+    fn make(bench: &mut Bench<Self, impl Source + Clone>, (): (), _: u64) -> ListenerAnswer {
         let made = bench.registrar.borrow_mut().desktop();
         bench.desktop = made.is_ok();
         ListenerAnswer::Registered(made)
@@ -287,14 +305,14 @@ pub trait Registrar: std::fmt::Debug {
 /// A reader's workers and its registration thread, and what its root asked
 /// for, which writes Core messages `M`.
 #[derive(Debug)]
-pub struct Bench<M: Pair> {
+pub struct Bench<M: Pair, S: Source + Clone> {
     /// The recording's answers, which every platform it makes shares.
-    answers: Shared,
+    answers: S,
     /// The registration thread's stand-in.
     registrar: Rc<RefCell<dyn Registrar>>,
     /// What the next message says Core holds.
     pub held: HeldView,
-    workers: BTreeMap<WorkerId, Worker<ReplayPlatform>>,
+    workers: BTreeMap<WorkerId, Worker<Replayed<S>>>,
     jobs: VecDeque<(WorkerId, Job<Element, M>, Names<Element>)>,
     /// What the registration thread is asked and has not made.
     registry: VecDeque<Registry<M::Registration>>,
@@ -306,11 +324,11 @@ pub struct Bench<M: Pair> {
     did: Vec<Did<M>>,
 }
 
-impl<M: Pair> Bench<M> {
+impl<M: Pair, S: Source + Clone> Bench<M, S> {
     /// A bench over a process's recorded answers and its registration
     /// stand-in.
     #[must_use]
-    pub fn over(answers: Shared, registrar: Rc<RefCell<dyn Registrar>>) -> Self {
+    pub fn over(answers: S, registrar: Rc<RefCell<dyn Registrar>>) -> Self {
         Self {
             answers,
             registrar,
@@ -329,8 +347,8 @@ impl<M: Pair> Bench<M> {
 
     /// A platform over the recording's answers.
     #[must_use]
-    pub fn platform(&self) -> ReplayPlatform {
-        ReplayPlatform::new(Rc::clone(&self.answers))
+    pub fn platform(&self) -> Platform<Replayed<S>> {
+        Platform::new(Replayed::new(self.answers.clone()), M::RUNS)
     }
 
     /// Does what a root asked, dropping no element on its way.
@@ -442,8 +460,10 @@ impl<M: Pair> Bench<M> {
                         self.registrar.borrow_mut().unfollow(number);
                     }
                     Registry::Release(elements) => {
+                        // Opened here, the registration thread; a recording
+                        // id holds nothing to release.
                         for element in elements {
-                            drop(element.open(&ReplayMayBlock));
+                            let _: Element = element.open(&ReplayMayBlock);
                         }
                     }
                 }

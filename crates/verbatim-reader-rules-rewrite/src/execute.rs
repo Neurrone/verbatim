@@ -27,10 +27,10 @@ use verbatim_model::peer::batch::{
 use verbatim_model::peer::{Failure, Follow, Id, IdRef, NamesIds, PropertyReads};
 use verbatim_model::property::PropertyId;
 
-use crate::platform::Apis;
 use crate::arena::{Arena, Held, HeldObject, Names, Node, NotHeld, WindowNode};
 use crate::event::named_programs;
 use crate::node::{AnswerPrograms, Crossing, Finder, PlainNow, Reached};
+use crate::platform::Apis;
 use crate::platform::{
     self, Abandoned, CallError, PlainFacts, PlainRead, Platform, UnopenedElement, Windows as _,
 };
@@ -397,7 +397,11 @@ impl<P: Apis> Segment<'_, P> {
     /// # Errors
     ///
     /// [`Abandoned`] when a call was refused: the run stops at that step.
-    pub fn run_calls(&mut self, platform: &mut Platform<P>, through: usize) -> Result<(), Abandoned> {
+    pub fn run_calls(
+        &mut self,
+        platform: &mut Platform<P>,
+        through: usize,
+    ) -> Result<(), Abandoned> {
         let to_go = through.saturating_add(1).saturating_sub(self.run.place());
         let count = self.steps().count().min(to_go);
         self.calls(platform, count)
@@ -453,7 +457,11 @@ impl<P: Apis> Segment<'_, P> {
     /// # Errors
     ///
     /// [`Unfound`] when the subject cannot be found.
-    pub fn import(&mut self, platform: &mut Platform<P>, subject: &Subject) -> Result<Imported<P>, Unfound> {
+    pub fn import(
+        &mut self,
+        platform: &mut Platform<P>,
+        subject: &Subject,
+    ) -> Result<Imported<P>, Unfound> {
         self.one(platform, subject).map(Imported).map_err(Unfound)
     }
 
@@ -753,13 +761,21 @@ impl<P: Apis> Segment<'_, P> {
     }
 
     /// What a subject names first, a window's object not fetched.
-    fn one_reached(&mut self, platform: &mut Platform<P>, subject: &Subject) -> Answered<Reached<P>> {
+    fn one_reached(
+        &mut self,
+        platform: &mut Platform<P>,
+        subject: &Subject,
+    ) -> Answered<Reached<P>> {
         let first = self.reached(platform, subject)?.into_iter().next();
         first.ok_or(Unanswered::NotThere(Missing::Object))
     }
 
     /// The objects a subject names, a window's own fetched.
-    fn subjects(&mut self, platform: &mut Platform<P>, subject: &Subject) -> Answered<Vec<Node<P>>> {
+    fn subjects(
+        &mut self,
+        platform: &mut Platform<P>,
+        subject: &Subject,
+    ) -> Answered<Vec<Node<P>>> {
         let reached = self.reached(platform, subject)?;
         reached
             .into_iter()
@@ -780,7 +796,11 @@ impl<P: Apis> Segment<'_, P> {
     }
 
     /// What a subject names, a window's own object not fetched.
-    fn reached(&mut self, platform: &mut Platform<P>, subject: &Subject) -> Answered<Vec<Reached<P>>> {
+    fn reached(
+        &mut self,
+        platform: &mut Platform<P>,
+        subject: &Subject,
+    ) -> Answered<Vec<Reached<P>>> {
         let found = match subject {
             Subject::Node(name) => return Ok(vec![self.by_id(platform, name)?]),
             Subject::Token(name, _) => return Ok(vec![self.by_id(platform, name)?]),
@@ -823,7 +843,11 @@ impl<P: Apis> Segment<'_, P> {
     }
 
     /// The node a kept id names, a window's own object fetched.
-    pub(crate) fn node_by_id<K>(&mut self, platform: &mut Platform<P>, name: &IdRef<K>) -> Answered<Node<P>> {
+    pub(crate) fn node_by_id<K>(
+        &mut self,
+        platform: &mut Platform<P>,
+        name: &IdRef<K>,
+    ) -> Answered<Node<P>> {
         let reached = self.by_id(platform, name)?;
         self.fetch(platform, reached)
     }
