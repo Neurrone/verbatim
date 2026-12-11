@@ -11,8 +11,8 @@ use verbatim_model::peer::{MsaaIds, Time};
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{Pid, WindowHandle};
 
-use super::{Programs, named_programs, property_changed};
-use crate::platform::Value;
+use super::{Programs, named_programs, property_changed, win_heard};
+use crate::platform::{Ancestor, Style, Value, WindowFacts};
 use crate::scripted::{Scripted, el, scripted};
 
 fn notepad_program() -> Program {
@@ -131,35 +131,20 @@ fn a_desktop_switch_carries_whether_the_input_desktop_opens() {
         name: AppName::of("csrss"),
     };
     for opens in [true, false] {
-        let mut script = Scripted::new();
+        let mut script = scripted();
         script
-            .then("desktop()", Some(DESKTOP))
-            .then("window(65552)", Some(desktop()))
-            .then("ancestor(65552, Root)", None::<WindowHandle>)
-            .then("desktop()", Some(DESKTOP))
-            .then("ancestor(65552, RootOwner)", None::<WindowHandle>)
-            .then("desktop()", Some(DESKTOP))
-            .then("ancestor(65552, Parent)", None::<WindowHandle>)
-            .then("foreground()", None::<WindowHandle>)
-            .then(
-                "foreground_thread()",
-                None::<crate::platform::ThreadWindows>,
-            )
-            .then("window(65552)", Some(desktop()))
-            .then("desktop()", Some(DESKTOP))
-            .then("window(65552)", Some(desktop()))
-            .then("window(65552)", Some(desktop()))
-            .then("window(65552)", Some(desktop()))
-            .then("foreground()", None::<WindowHandle>)
-            .then(
-                "foreground_thread()",
-                None::<crate::platform::ThreadWindows>,
-            )
-            .then("input_desktop_opens()", opens)
-            .then("window(65552)", Some(desktop()))
-            .then("program(640)", Some(csrss.clone()))
-            .then("hung(65552)", false)
-            .then("now()", Time(5));
+            .world()
+            .desktop(Some(DESKTOP))
+            .window(DESKTOP, Some(desktop()))
+            .ancestor(DESKTOP, Ancestor::Root, None)
+            .ancestor(DESKTOP, Ancestor::RootOwner, None)
+            .ancestor(DESKTOP, Ancestor::Parent, None)
+            .foreground(None)
+            .foreground_thread(None)
+            .input_desktop_opens(opens)
+            .program(Pid(640), Some(csrss.clone()))
+            .hung(DESKTOP, false)
+            .now(Time(5));
         let ids = MsaaIds {
             window: WindowHandle(0),
             object: 0,

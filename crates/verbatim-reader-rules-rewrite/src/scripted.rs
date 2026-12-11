@@ -40,7 +40,7 @@ use verbatim_recording::utf16::Utf16;
 pub(crate) use crate::platform::ReplayMayBlock as MayBlock;
 use crate::platform::{
     Access, Ancestor, Call as Answer, CallError, Condition, End, Field, MsaaObject, PlainRead,
-    Platform, RangeUnit, Runs, Step, Stepped, TextLength, Value, Walk, WindowFacts,
+    Platform, RangeUnit, Runs, Step, Stepped, TextLength, ThreadWindows, Value, Walk, WindowFacts,
 };
 
 thread_local! {
@@ -1616,6 +1616,40 @@ impl Script {
             fact,
             &Call::Windows(WindowsCall::Desktop {}),
             &handle(answer),
+        );
+        self
+    }
+
+    /// The foreground window.
+    #[track_caller]
+    pub(crate) fn foreground(&mut self, answer: Option<WindowHandle>) -> &mut Self {
+        let fact = self.fact(format!("foreground(): {answer:?}"));
+        self.put(
+            fact,
+            &Call::Windows(WindowsCall::Foreground {}),
+            &handle(answer),
+        );
+        self
+    }
+
+    /// The foreground thread's windows.
+    #[track_caller]
+    pub(crate) fn foreground_thread(&mut self, answer: Option<ThreadWindows>) -> &mut Self {
+        let fact = self.fact(format!("foreground_thread(): {answer:?}"));
+        let answer = answer.map(|windows| (handle(windows.active), handle(windows.focus)));
+        let call = Call::Windows(WindowsCall::GuiThread { thread: 0 });
+        self.put(fact, &call, &answer);
+        self
+    }
+
+    /// Whether the input desktop opens.
+    #[track_caller]
+    pub(crate) fn input_desktop_opens(&mut self, opens: bool) -> &mut Self {
+        let fact = self.fact(format!("input_desktop_opens(): {opens}"));
+        self.put(
+            fact,
+            &Call::Windows(WindowsCall::InputDesktopOpens {}),
+            &opens,
         );
         self
     }

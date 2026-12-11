@@ -769,6 +769,10 @@ impl WindowsApi for Live {
     fn hung_app(&mut self, window: &isize) -> Result<bool, Infallible> {
         Ok(verbatim_win32::window::hung_app(*window))
     }
+
+    fn input_desktop_opens(&mut self) -> Result<bool, Infallible> {
+        Ok(verbatim_win32::window::input_desktop_opens())
+    }
 }
 
 impl ProcessApi for Live {

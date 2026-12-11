@@ -801,6 +801,9 @@ crate::api! {
         HungOfGhost => fn hung_of_ghost(window: P<isize>) -> P<isize>;
         /// `IsHungAppWindow`.
         HungApp => fn hung_app(window: P<isize>) -> P<bool>;
+        /// Whether `OpenInputDesktop` opens the input desktop now, its
+        /// handle closed at once.
+        InputDesktopOpens => fn input_desktop_opens() -> P<bool>;
     }
 }
 
