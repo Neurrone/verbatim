@@ -11,15 +11,15 @@ use verbatim_model::peer::{Time, Worked};
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 
-pub use verbatim_live::{Lease, Leased};
+pub use crate::{Lease, Leased};
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
 use verbatim_recording::recorder::{Recorder, Stamped};
 use verbatim_win32::threads::{MayBlock, Mta};
 
 use verbatim_reader_rules_rewrite::platform::Runs;
 
-use crate::platform::Element;
-use crate::shell::Served;
+use crate::reader::platform::Element;
+use crate::reader::shell::Served;
 
 /// What a worker tells the root.
 #[derive(Debug)]
@@ -80,7 +80,8 @@ fn run<R: Served>(
     may_block: &MayBlock,
     recorder: &'static Recorder,
 ) {
-    let platform = Mta::join().and_then(|mta| crate::platform::worker(mta, runs, leased, recorder));
+    let platform =
+        Mta::join().and_then(|mta| crate::reader::platform::worker(mta, runs, leased, recorder));
     let platform = match platform {
         Ok(platform) => platform,
         Err(error) => {
@@ -114,7 +115,7 @@ fn run<R: Served>(
     }
     // Its objects are let go here, then the thread's own UI Automation objects, before it leaves the
     // apartment.
-    let mta = crate::platform::end(worker.end());
+    let mta = crate::reader::platform::end(worker.end());
     verbatim_uia::release_thread_state();
     mta.leave();
 }

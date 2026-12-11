@@ -17,7 +17,7 @@ use verbatim_reader_rules_rewrite::shell::{
 };
 
 use super::Shell;
-use crate::platform::Element;
+use crate::reader::platform::Element;
 use verbatim_recording::recorder::unrecorded;
 
 /// A root whose due has passed until it is stepped with `Due`, which takes

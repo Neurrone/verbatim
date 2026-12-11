@@ -316,7 +316,7 @@ safe to call.
   test makes a fetch time out at the fault point `PatternFetchTimesOut`
   ([verbatim-faults](verbatim-faults.md)).
 - The calls by UI Automation's own ids, which the rewrite's Windows
-  `Platform` makes ([verbatim-reader-windows](verbatim-reader-windows.md))
+  `Platform` makes ([verbatim-live](verbatim-live.md))
   and which apply none of the old readers' rules, the proxy rule or a
   shape's gates: `raw_condition`, `control_condition`, `not_condition`
   and `walker`; and `ByIdExt` on an element: `current_value` and

@@ -46,9 +46,10 @@ use verbatim_recording::api::{ClockApi, Recorded};
 use verbatim_win32::process::{ExitWait, Exiting, run_state};
 use verbatim_win32::threads::Mta;
 
-use crate::events::{Hearing, Hooks, Registering, Registers, forbid_com};
-use crate::platform::Element;
-use crate::worker::{self, Done, Lease, ToWorker};
+use crate::reader::Started;
+use crate::reader::events::{Hearing, Hooks, Registering, Registers, forbid_com};
+use crate::reader::platform::Element;
+use crate::reader::worker::{self, Done, Lease, ToWorker};
 use verbatim_recording::ids::{Dir, PipeId, Places};
 use verbatim_recording::line::Json;
 use verbatim_recording::recorder::{Recorder, Stamped};
@@ -252,7 +253,7 @@ enum Leased {
 /// UI Automation's threads goes on to the default hook and is caught by the
 /// handler's guard, which drops the event, as a callback's thread is UI
 /// Automation's to keep.
-pub fn install_panic_hook() {
+pub(crate) fn install_panic_hook() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current();
@@ -268,7 +269,7 @@ pub fn install_panic_hook() {
 /// Starts the reader's log, on standard error, which Core made its log
 /// file (`docs/design/logging-latency.md`, section 3.1); a log that cannot
 /// start ends the process as `StartFailed`.
-pub fn start_log() {
+pub(crate) fn start_log() {
     if let Err(error) = log::start(None, log::Chosen::from_env(None)) {
         verbatim_process::report_error!("the reader's log cannot start: {error}");
         start_failed();
@@ -277,7 +278,7 @@ pub fn start_log() {
 
 /// Ends the process as `StartFailed`, for a reader that could not start
 /// before its shell runs, such as one given a command line it cannot read.
-pub fn start_failed() -> ! {
+pub(crate) fn start_failed() -> ! {
     end_without_detach(ReaderEnd::StartFailed.code())
 }
 
@@ -293,16 +294,15 @@ fn defect(what: &str) -> ! {
 /// read and `messages` written, both opened for overlapped I/O, until its
 /// clean end, which ends the process. Its workers run their steps as `runs`
 /// says. It installs no hooks: the outpost's. Its lines are written
-/// through `recorder`, which `verbatim_live::Live::start` handed out, and
-/// the root is made with it, so that the calls it makes are recorded
+/// through the recorder `started` holds, which the reader's start handed out,
+/// and the root is made with it, so that the calls it makes are recorded
 /// (`docs/design/recording.md`, section 3.1).
 pub fn run<R: Root<Element, Sent: Served>>(
     make: impl FnOnce(&'static Recorder) -> R,
-    pipes: (OwnedHandle, OwnedHandle),
-    recorder: &'static Recorder,
+    started: Started,
     runs: Runs,
 ) -> ! {
-    let shell = start(pipes, recorder, runs);
+    let shell = start(started.pipes, started.recorder, runs);
     let root = make(shell.recorder);
     shell.serve(root, |_| Ok(None))
 }
@@ -311,11 +311,10 @@ pub fn run<R: Root<Element, Sent: Served>>(
 /// over the desktop installed on a hook thread before its start.
 pub fn run_listener<R: Root<Element, Sent = FromListener>>(
     make: impl FnOnce(&'static Recorder) -> R,
-    pipes: (OwnedHandle, OwnedHandle),
-    recorder: &'static Recorder,
+    started: Started,
     runs: Runs,
 ) -> ! {
-    let shell = start(pipes, recorder, runs);
+    let shell = start(started.pipes, started.recorder, runs);
     let root = make(shell.recorder);
     shell.serve(root, |hearing| Hooks::start(hearing).map(Some))
 }
@@ -352,7 +351,7 @@ struct Shell<S: Served> {
     /// unreleased until the process ends.
     unsent: Vec<Stamped<ToWorker<S>>>,
     /// The run's clock, each read recorded.
-    clock: Recorded<verbatim_live::System>,
+    clock: Recorded<crate::System>,
     /// The process's recorder, handed out by its start.
     recorder: &'static Recorder,
     /// The main thread's membership of the apartment, held for its life.
@@ -415,7 +414,7 @@ impl<S: Served> Shell<S> {
             workers: BTreeMap::new(),
             ended: Vec::new(),
             unsent: Vec::new(),
-            clock: Recorded::new(verbatim_live::System, recorder),
+            clock: Recorded::new(crate::System, recorder),
             recorder,
             process: Process {
                 hearing,

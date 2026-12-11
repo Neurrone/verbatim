@@ -178,7 +178,7 @@ const REPORTS: &str = "/src/machinery/reducer.rs";
 const MINTING: &[&str] = &[
     "verbatim-model",
     "verbatim-reader-rules-rewrite",
-    "verbatim-reader-windows",
+    "verbatim-live",
     "verbatim-outpost-logic-rewrite",
     "verbatim-listener-logic-rewrite",
     "verbatim-core-rewrite",
@@ -969,18 +969,18 @@ enum Stage",
         let sources = BTreeMap::from([
             (super::CREW.to_owned(), mint.clone()),
             (
-                "crates/verbatim-reader-windows/src/shell.rs".to_owned(),
+                "crates/verbatim-live/src/reader/shell.rs".to_owned(),
                 mint,
             ),
             (
-                "crates/verbatim-reader-windows/src/worker.rs".to_owned(),
+                "crates/verbatim-live/src/reader/worker.rs".to_owned(),
                 test.to_owned(),
             ),
         ]);
         assert_eq!(
             super::worker_mints(&sources),
             [
-                "crates/verbatim-reader-windows/src/shell.rs:2: only the reader's crew mints a worker's id, in crates/verbatim-reader-rules-rewrite/src/crew.rs"
+                "crates/verbatim-live/src/reader/shell.rs:2: only the reader's crew mints a worker's id, in crates/verbatim-reader-rules-rewrite/src/crew.rs"
             ]
         );
     }

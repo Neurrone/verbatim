@@ -1,12 +1,14 @@
 [package]
 name = "verbatim-live"
-description = "The readers' API traits over Windows: each method one call, deciding nothing"
+description = "The one door to Windows: the API traits over Windows, each method one call, the readers' Windows half and the processes' starts"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
 tracing.workspace = true
 verbatim-ia2.workspace = true
 verbatim-model.workspace = true
@@ -18,6 +20,10 @@ verbatim-uia-rops.workspace = true
 verbatim-win32.workspace = true
 windows.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[dev-dependencies]
+verbatim-model = { workspace = true, features = ["fixtures"] }
+verbatim-test-temp.workspace = true
 
 [lints]
 workspace = true

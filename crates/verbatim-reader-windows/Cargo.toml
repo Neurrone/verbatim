@@ -1,26 +1,17 @@
 [package]
 name = "verbatim-reader-windows"
-description = "The rewrite's readers on Windows: the Windows Platform, the workers and the reader shell"
+description = "The rewrite's two reader binaries, which reach Windows through verbatim-live alone"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
 [dependencies]
-serde.workspace = true
-serde_json.workspace = true
-tracing.workspace = true
-verbatim-ia2.workspace = true
 verbatim-listener-logic-rewrite.workspace = true
 verbatim-live.workspace = true
-verbatim-model.workspace = true
 verbatim-outpost-logic-rewrite.workspace = true
-verbatim-process.workspace = true
 verbatim-recording.workspace = true
 verbatim-reader-rules-rewrite.workspace = true
-verbatim-uia.workspace = true
-verbatim-win32.workspace = true
-windows.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [[bin]]
@@ -32,8 +23,11 @@ name = "verbatim-outpost-rewrite"
 path = "src/bin/outpost.rs"
 
 [dev-dependencies]
+serde.workspace = true
 verbatim-model = { workspace = true, features = ["fixtures"] }
+verbatim-process.workspace = true
 verbatim-test-temp.workspace = true
+verbatim-win32.workspace = true
 
 [lints]
 workspace = true

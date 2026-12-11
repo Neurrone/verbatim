@@ -80,9 +80,11 @@ changed crate's own guide leaves those claims stale.
   rewrite's reader of one application.
 - [verbatim-listener-logic-rewrite](verbatim-listener-logic-rewrite.md) — the
   rewrite's reader of every application's events.
+- [verbatim-live](verbatim-live.md) — the one door to Windows: the API
+  traits over Windows, each process's start, and the readers' Windows
+  `Platform` and the threads that make its calls.
 - [verbatim-reader-windows](verbatim-reader-windows.md) — the rewrite's
-  readers on Windows: the Windows `Platform` and the threads that make its
-  calls.
+  two reader binaries.
 - [verbatim-core-shell](verbatim-core-shell.md) — the rewrite's Core
   process: Core's reducer stepped on Core's thread, and its children
   launched, held, read, written and ended.

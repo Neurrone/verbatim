@@ -13,11 +13,11 @@ use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
 
 use super::{Done, ToWorker, spawn};
-use verbatim_live::Lease;
+use crate::Lease;
 use verbatim_reader_rules_rewrite::platform::Runs;
 
 /// Two reads of the desktop window's client object's name.
-fn reads() -> Job<crate::platform::Element, FromListener> {
+fn reads() -> Job<crate::reader::platform::Element, FromListener> {
     const OBJID_CLIENT: i32 = -4;
     let ids = MsaaIds {
         window: WindowHandle::from(verbatim_win32::window::desktop_window()),
@@ -39,7 +39,12 @@ fn reads() -> Job<crate::platform::Element, FromListener> {
 
 /// What worker 7 answers for the reads, with its lease held or let go
 /// before they run, and the job's figures.
-fn ran(held: bool) -> (Outcome<crate::platform::Element, FromListener>, Worked) {
+fn ran(
+    held: bool,
+) -> (
+    Outcome<crate::reader::platform::Element, FromListener>,
+    Worked,
+) {
     let (lease, leased) = Lease::new();
     let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();

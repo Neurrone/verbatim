@@ -28,7 +28,7 @@ use verbatim_reader_rules_rewrite::platform::{Abandoned, End};
 use verbatim_reader_rules_rewrite::programs::{self, Next, Ran};
 use verbatim_reader_rules_rewrite::run::Run;
 
-use verbatim_reader_windows::platform::{Range, WinApis, WinPlatform};
+use verbatim_live::reader::platform::{Range, WinApis, WinPlatform};
 
 use crate::common::{Child, MockApp, batch, reach};
 

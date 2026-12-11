@@ -17,12 +17,12 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 use std::sync::mpsc;
 
+use verbatim_live::reader::events::{Hearing, Registering};
+use verbatim_live::reader::platform::{Element, WinApis, end, worker};
 use verbatim_model::peer::{FollowGroup, FromOutpost};
 use verbatim_reader_rules_rewrite::platform::{Apis, ReadsBy, Runs, UnopenedElement, Windows as _};
 use verbatim_reader_rules_rewrite::registration::{FollowHeard, Following};
 use verbatim_reader_rules_rewrite::run::FollowedElement;
-use verbatim_reader_windows::events::{Hearing, Registering};
-use verbatim_reader_windows::platform::{Element, WinApis, end, worker};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Kind, Line, Origin};
 use verbatim_recording::memory::Memory;

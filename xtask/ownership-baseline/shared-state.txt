@@ -119,7 +119,7 @@ crates/verbatim-reader-rules/src/text/mod.rs 3
 # holds again (an AddRef) under the lock for its call; the lock hands the
 # client to UI Automation's callback threads and copies no fact (shells
 # design 3.4).
-crates/verbatim-reader-windows/src/events.rs 1
+crates/verbatim-live/src/reader/events.rs 1
 # reason: the run recording's one lock per process, which every recording
 # thread appends its lines through and which holds only the log's bytes
 # written and its sink (the recording's design, section 8.1); each

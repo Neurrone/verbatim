@@ -547,10 +547,10 @@ and for its deadline.
 
 ### An event a rewrite reader's callback hears
 
-A callback of `verbatim-reader-windows` makes no call into an application:
+A reader's callback (`verbatim-live`) makes no call into an application:
 its sender's properties come from the event's cache, and a follow's
 window is the one its registration was given
-([verbatim-reader-windows](crates/verbatim-reader-windows.md), "Callbacks
+([verbatim-live](crates/verbatim-live.md), "Callbacks
 and hooks"). Each event of a followed element still makes these local
 calls, to Windows in this process or the kernel:
 
@@ -575,7 +575,7 @@ calls, to Windows in this process or the kernel:
 
 Measured on this machine on 2026-12-07 in a release build by
 `measure_a_followed_events_local_calls`
-(`crates/verbatim-reader-windows/src/platform/tests.rs`, ignored, its
+(`crates/verbatim-live/src/reader/platform/tests.rs`, ignored, its
 comment giving the command), on Notepad's document window and process,
 each part the mean of 20,000 runs after 1,000 to warm up, over three runs:
 making the platform 41 to 49 ns, the acceptance facts 17.3 to 18.9 µs,

@@ -20,8 +20,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 
-use verbatim_live::Charge;
-use verbatim_live::Live;
+use crate::Charge;
+use crate::Live;
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::{FromListener, FromOutpost, RequestNumber};
@@ -39,7 +39,7 @@ use verbatim_win32::calls;
 use verbatim_win32::held_locks::CheckedLock;
 use verbatim_win32::threads::{MayBlock, Mta};
 
-use crate::platform::{Element, WinApis};
+use crate::reader::platform::{Element, WinApis};
 
 /// Where callbacks hand what they heard, `D`: the root's inbox.
 pub type Deliver<D> = Arc<dyn Fn(D) + Send + Sync>;
@@ -112,7 +112,7 @@ impl<D> Hearing<D> {
 /// Marks this thread as one that releases no COM object of an
 /// application's (`verbatim_win32::calls::forbid_com`): a reader's main
 /// thread, which holds no API that makes a counted call, and its hook
-/// thread, whose gate refuses every counted call (`verbatim_live::Charge`).
+/// thread, whose gate refuses every counted call (`crate::Charge`).
 pub fn forbid_com() {
     calls::forbid_com();
 }
@@ -192,9 +192,10 @@ where
             }
         };
         let uia = hearing.client(&mta);
-        let mut platform = crate::platform::shared(mta, uia, Charge::Unleased, hearing.recorder());
+        let mut platform =
+            crate::reader::platform::shared(mta, uia, Charge::Unleased, hearing.recorder());
         let delivered = registration::heard(&mut platform, of, kind, callback);
-        crate::platform::end(platform).leave();
+        crate::reader::platform::end(platform).leave();
         if let Some(delivered) = delivered {
             hearing.deliver(delivered);
         }
@@ -354,7 +355,7 @@ impl<S: Registers> Registering<S> {
                 SERVED.with_borrow_mut(|registrars| registrars.remove(&id))
             {
                 registrar.end(&mut api);
-                crate::platform::end_api(api).leave();
+                crate::reader::platform::end_api(api).leave();
             } else {
                 tracing::error!(target: DEFECT_TARGET,
                     "a reader's registrations were ended twice on the registration thread");
@@ -432,7 +433,7 @@ impl Hooks {
                 format!("the hook thread could not join the apartment: {error}")
             })?;
             let uia = hearing.client(&mta);
-            let platform = Rc::new(RefCell::new(crate::platform::shared(
+            let platform = Rc::new(RefCell::new(crate::reader::platform::shared(
                 mta,
                 uia,
                 Charge::Refusing,
@@ -487,10 +488,10 @@ mod tests {
         if std::env::var_os(RELEASING).is_some() {
             let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
             let uia = verbatim_uia::Uia::new().expect("a client");
-            let mut platform = crate::platform::shared(
+            let mut platform = crate::reader::platform::shared(
                 mta,
                 uia,
-                verbatim_live::Charge::Unleased,
+                crate::Charge::Unleased,
                 verbatim_recording::recorder::unrecorded(),
             );
             let api = platform.api();
@@ -510,7 +511,7 @@ mod tests {
         let output = std::process::Command::new(std::env::current_exe().expect("this test binary"))
             .args([
                 "--exact",
-                "events::tests::an_element_released_on_a_refusing_thread_ends_the_process",
+                "reader::events::tests::an_element_released_on_a_refusing_thread_ends_the_process",
                 "--nocapture",
                 "--test-threads=1",
             ])
@@ -528,7 +529,7 @@ mod tests {
             );
             assert!(
                 stderr.lines().any(|line| line
-                    == "a COM object was released on the thread \"events::tests::an_element_released_on_a_refusing_thread_ends_the_process\", which must stay responsive"),
+                    == "a COM object was released on the thread \"reader::events::tests::an_element_released_on_a_refusing_thread_ends_the_process\", which must stay responsive"),
                 "{stderr}"
             );
             assert!(!stdout.contains("the release was let through"), "{stdout}");

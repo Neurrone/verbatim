@@ -9,6 +9,9 @@ use std::process::{ChildStdin, Command, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::Duration;
 
+use verbatim_live::reader::events::{self, Hearing, Registering};
+use verbatim_live::reader::platform::{Element, WinApis, WinPlatform, end, worker};
+use verbatim_live::reader::worker::{Done, Lease, ToWorker, spawn};
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::Follow;
 use verbatim_model::peer::batch::{
@@ -30,9 +33,6 @@ use verbatim_reader_rules_rewrite::registration::Following;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
 use verbatim_reader_rules_rewrite::run::{Opened, Run};
 use verbatim_reader_rules_rewrite::worker::{OpenedFollow, Opening, OutpostJob, Worker};
-use verbatim_reader_windows::events::{self, Hearing, Registering};
-use verbatim_reader_windows::platform::{Element, WinApis, WinPlatform, end, worker};
-use verbatim_reader_windows::worker::{Done, Lease, ToWorker, spawn};
 use verbatim_uia_rops::counting;
 use verbatim_win32::threads::{MayBlock, Mta};
 

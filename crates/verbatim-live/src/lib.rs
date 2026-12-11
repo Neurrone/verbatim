@@ -16,15 +16,23 @@
     allow(
         clippy::arithmetic_side_effects,
         clippy::as_conversions,
+        clippy::exit,
         clippy::expect_used,
         clippy::indexing_slicing,
         clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
         clippy::unwrap_used
     )
 )]
-#![forbid(unsafe_code)]
+// One `unsafe` block, each a reader's take of the pipes it inherited
+// (`reader::begin`), carries its own `expect`.
+#![deny(unsafe_code)]
 
 mod program;
+pub mod reader;
 mod start;
 
 pub use start::Line;

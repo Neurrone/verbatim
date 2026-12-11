@@ -3,7 +3,7 @@
 //! composition, parse and classification is `Platform`'s; `Live` makes each
 //! call and `Recorded` writes its lines.
 
-use verbatim_live::{Charge, Leased, Live};
+use crate::{Charge, Leased, Live};
 use verbatim_reader_rules_rewrite::platform::{Platform, Runs};
 use verbatim_recording::api::{Held, Recorded};
 use verbatim_recording::recorder::Recorder;
@@ -12,10 +12,10 @@ use verbatim_win32::threads::Mta;
 
 /// A UI Automation element as a reader holds it: the live element with its
 /// recording id.
-pub type Element = Held<verbatim_live::Element>;
+pub type Element = Held<crate::Element>;
 
 /// A UI Automation text range as a reader holds it.
-pub type Range = Held<verbatim_live::Range>;
+pub type Range = Held<crate::Range>;
 
 /// The APIs a reader calls on Windows, each call recorded.
 pub type WinApis = Recorded<Live>;

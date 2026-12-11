@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use verbatim_live::{Charge, Lease};
+use crate::{Charge, Lease};
 use verbatim_model::peer::MsaaIds;
 use verbatim_model::peer::{AppFailure, FailureCode, NAMED};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
@@ -9,7 +9,7 @@ use verbatim_reader_rules_rewrite::platform::{Ancestor, CallError, ReadsBy, Runs
 use verbatim_win32::threads::Mta;
 
 use super::{WinPlatform, end, shared, worker};
-use crate::events::Hearing;
+use crate::reader::events::Hearing;
 
 /// The client object of the desktop's window, which every session has.
 fn desktop_client() -> MsaaIds {

@@ -551,7 +551,7 @@ by Core on entering the window: one acquisition) (per-hop `accParent` walks, out
   kept node. Local window functions on the application's handles are not
   counted (`books/dev/src/reference/performance.md`, "What counts as a call").
 - The reads the rewrite's Windows `Platform` makes
-  ([verbatim-reader-windows](verbatim-reader-windows.md)), each answering
+  ([verbatim-live](verbatim-live.md)), each answering
   its call's error so that a gone object is told from a failed read
   (`is_gone`): `Accessible::of_event`, `text_field`, `role_value`,
   `state_value`, `location_read`, `parent`, `children_reached` and

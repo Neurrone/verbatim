@@ -116,12 +116,14 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-ia2",
             "verbatim-input-windows",
             "verbatim-listener",
-            // The readers' API traits over Windows, the readers' only door to
-            // it (`docs/design/recording.md`, "The replay build's amendment").
+            // The one door to Windows of the readers and Core's shell: the
+            // API traits over Windows, the readers' Windows half and the
+            // processes' starts (`docs/design/recording.md`, "The replay
+            // build's amendment"), in no role, as the readers' binaries.
             "verbatim-live",
             "verbatim-outpost",
             "verbatim-process",
-            // The rewrite's readers on Windows, in no role, so that it may
+            // The rewrite's two reader binaries, in no role, so that it may
             // reach both roles' logic crates for their executables while
             // neither reaches it (Dickson, 2026-12-06).
             "verbatim-reader-windows",
@@ -199,18 +201,20 @@ const NOT_YET_MOVED: &str = "its calls move into verbatim-live with the replay b
 /// named list.
 const OUTSIDE: &str = "outside the amendment, not yet behind an API";
 
-/// The doors: the readers' binaries and Core's shell. Only they depend on
-/// [`LIVE`].
+/// The crates besides the doors that depend on [`LIVE`], each with why: a
+/// test tool that runs its calls against real applications, never a crate
+/// a process ships.
+pub const LIVE_TESTED_BY: &[(&str, &str)] = &[(
+    "verbatim-api-matrix",
+    "runs the readers' platform over Live against real applications",
+)];
+
+/// The doors: the readers' binaries and Core's shell. Only they, and
+/// [`LIVE_TESTED_BY`], depend on [`LIVE`].
 pub const DOORS: &[Door] = &[
     Door {
         name: "verbatim-reader-windows",
-        named: &[
-            ("verbatim-ia2", NOT_YET_MOVED),
-            ("verbatim-process", NOT_YET_MOVED),
-            ("verbatim-uia", NOT_YET_MOVED),
-            ("verbatim-win32", NOT_YET_MOVED),
-            ("windows", NOT_YET_MOVED),
-        ],
+        named: &[],
     },
     Door {
         name: "verbatim-core-shell",
@@ -230,9 +234,14 @@ pub const DOORS: &[Door] = &[
 /// Each offence against `doors` in `graph`'s direct edges: a door's
 /// dependency on a Windows-tier crate or a Windows binding that is neither
 /// [`LIVE`] nor named, and a dependency on [`LIVE`] of any crate but a
-/// door, `LIVE`'s own tests aside.
+/// door or one of `tested_by`, `LIVE`'s own tests aside.
 #[must_use]
-pub fn door_offences(graph: &Graph, tiers: &[(Tier, &[&str])], doors: &[Door]) -> Vec<String> {
+pub fn door_offences(
+    graph: &Graph,
+    tiers: &[(Tier, &[&str])],
+    doors: &[Door],
+    tested_by: &[(&str, &str)],
+) -> Vec<String> {
     let mut offences = Vec::new();
     for (id, (name, member)) in &graph.packages {
         if !member {
@@ -242,7 +251,7 @@ pub fn door_offences(graph: &Graph, tiers: &[(Tier, &[&str])], doors: &[Door]) -
         for dep in graph.edges.get(id).map_or(&[][..], Vec::as_slice) {
             let dep_name = graph.name(dep);
             if dep_name == LIVE {
-                if door.is_none() {
+                if door.is_none() && !tested_by.iter().any(|(tester, _)| *tester == name) {
                     offences.push(format!(
                         "{name} depends on {LIVE}, which only {} may",
                         doors
@@ -664,7 +673,7 @@ pub fn check(metadata: &Value) -> Result<(BTreeSet<String>, Vec<String>), String
     let graph = Graph::from_metadata(metadata)?;
     let covered = covered(&graph, REDUCERS);
     let mut offences = offences(&graph, TIERS, ROLES);
-    offences.extend(door_offences(&graph, TIERS, DOORS));
+    offences.extend(door_offences(&graph, TIERS, DOORS, LIVE_TESTED_BY));
     offences.extend(third_party_offences(
         &graph,
         &covered,
@@ -797,10 +806,12 @@ mod tests {
             (Tier::Windows, &["outpost", "listener", "win32", LIVE]),
             (Tier::Tool, &["xtask"]),
         ];
+        let tested_by = &[("outpost", "a test tool")];
         let kept = graph(
             &members,
             &["windows"],
             &[
+                ("outpost", LIVE),
                 ("listener", LIVE),
                 ("listener", "outpost"),
                 ("listener", "model"),
@@ -808,7 +819,10 @@ mod tests {
                 (LIVE, "windows"),
             ],
         );
-        assert_eq!(door_offences(&kept, tiers, DOOR), Vec::<String>::new());
+        assert_eq!(
+            door_offences(&kept, tiers, DOOR, tested_by),
+            Vec::<String>::new()
+        );
         let broken = graph(
             &members,
             &["windows"],
@@ -820,7 +834,7 @@ mod tests {
             ],
         );
         assert_eq!(
-            door_offences(&broken, tiers, DOOR),
+            door_offences(&broken, tiers, DOOR, &[]),
             [
                 "listener depends on win32: its calls into Windows go through verbatim-live",
                 "listener depends on windows: its calls into Windows go through verbatim-live",

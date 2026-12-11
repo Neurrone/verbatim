@@ -1896,9 +1896,9 @@ name = "verbatim-api-matrix"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "verbatim-live",
  "verbatim-model",
  "verbatim-reader-rules-rewrite",
- "verbatim-reader-windows",
  "verbatim-recording",
  "verbatim-uia",
  "verbatim-uia-rops",
@@ -2278,12 +2278,15 @@ dependencies = [
 name = "verbatim-live"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "tracing",
  "verbatim-ia2",
  "verbatim-model",
  "verbatim-process",
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
+ "verbatim-test-temp",
  "verbatim-uia",
  "verbatim-uia-rops",
  "verbatim-win32",
@@ -2410,9 +2413,6 @@ name = "verbatim-reader-windows"
 version = "0.1.0"
 dependencies = [
  "serde",
- "serde_json",
- "tracing",
- "verbatim-ia2",
  "verbatim-listener-logic-rewrite",
  "verbatim-live",
  "verbatim-model",
@@ -2421,9 +2421,7 @@ dependencies = [
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
  "verbatim-test-temp",
- "verbatim-uia",
  "verbatim-win32",
- "windows",
  "workspace-hack",
 ]
 
