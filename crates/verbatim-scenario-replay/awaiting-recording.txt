@@ -1,0 +1,21 @@
+# The scenarios with no recording in the current format, each awaiting one
+# (docs/design/recording.md, section 6.5). `cargo xtask scenario replay`
+# reports each by name, fails a scenario with no recording that is not
+# here, and fails a scenario here that has one: delete its line when it is
+# recorded. One name a line; a line that begins with # is a comment.
+#
+# Recorded in the old format, recording.jsonl:
+dialog_in_notepad
+explorer_focus
+mockapp_dialog
+quit_with_the_verbatim_menu_open
+verbatim_menu_exit
+# Never recorded:
+fast_keys_in_notepad
+notepad_caret
+review_word
+say_all_in_notepad
+say_all_stopped
+switching_windows
+terminal_in_use
+terminal_output

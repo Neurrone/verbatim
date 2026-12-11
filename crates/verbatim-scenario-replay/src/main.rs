@@ -61,8 +61,11 @@ fn main() -> ExitCode {
     let found = files::walk(&root).map_err(|problems| problems.join("\n"));
     match found.and_then(|found| chosen(&found, &names)) {
         Ok(chosen) => {
+            for name in &chosen.awaiting {
+                println!("{name}: awaiting its recording in the current format");
+            }
             let mut passed = true;
-            for (name, path) in chosen {
+            for (name, path) in chosen.replay {
                 let ran = replay_twice(&path).and_then(|departures| {
                     if exact && !departures.is_empty() {
                         return Err(departures.join("\n"));
@@ -133,19 +136,44 @@ fn twice(first: &Replayed, second: &Replayed) -> Result<(), String> {
     Ok(())
 }
 
-/// The scenarios named, or every one with a recording, each with its
-/// recording's path; a name that is a database's or a folder's path is
-/// replayed as itself.
-fn chosen(found: &[Found], names: &[String]) -> Result<Vec<(String, PathBuf)>, String> {
+/// The scenarios awaiting a recording in the current format, one name a
+/// line, `#` beginning a comment.
+const AWAITING: &str = include_str!("../awaiting-recording.txt");
+
+/// What a run replays, and the scenarios it reports as awaiting a
+/// recording.
+#[derive(Debug, PartialEq, Eq)]
+struct Chosen {
+    /// Each scenario to replay, by name, with its recording's path.
+    replay: Vec<(String, PathBuf)>,
+    /// Each scenario on the awaiting list, by name.
+    awaiting: Vec<String>,
+}
+
+/// The names on the awaiting list `text`.
+fn awaiting(text: &str) -> Vec<&str> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect()
+}
+
+/// The scenarios named, or every one; a name that is a database's or a
+/// folder's path is replayed as itself.
+fn chosen(found: &[Found], names: &[String]) -> Result<Chosen, String> {
     let recording = |found: &Found| found.folder().join(verbatim_recording_db::DATABASE);
     if names.is_empty() {
-        return Ok(found
+        let scenarios: Vec<(String, PathBuf, bool)> = found
             .iter()
-            .filter(|found| recording(found).exists())
-            .map(|found| (found.scenario.name.clone(), recording(found)))
-            .collect());
+            .map(|found| {
+                let path = recording(found);
+                let recorded = path.exists();
+                (found.scenario.name.clone(), path, recorded)
+            })
+            .collect();
+        return every(scenarios, &awaiting(AWAITING));
     }
-    names
+    let replay = names
         .iter()
         .map(|name| {
             let path = Path::new(name);
@@ -158,7 +186,51 @@ fn chosen(found: &[Found], names: &[String]) -> Result<Vec<(String, PathBuf)>, S
                 .map(|found| (name.clone(), recording(found)))
                 .ok_or_else(|| format!("no scenario is named {name}"))
         })
-        .collect()
+        .collect::<Result<_, String>>()?;
+    Ok(Chosen {
+        replay,
+        awaiting: Vec::new(),
+    })
+}
+
+/// Every scenario of `scenarios`, each with its recording's path and
+/// whether it has one, checked against the awaiting list `awaiting`: one
+/// with a recording is replayed, and one with none is reported when it is
+/// on the list; one with none off the list, one on the list with a
+/// recording, and a name on the list that is no scenario each fail.
+fn every(scenarios: Vec<(String, PathBuf, bool)>, awaiting: &[&str]) -> Result<Chosen, String> {
+    let mut chosen = Chosen {
+        replay: Vec::new(),
+        awaiting: Vec::new(),
+    };
+    let mut problems = Vec::new();
+    for name in awaiting {
+        if !scenarios.iter().any(|(each, _, _)| each == name) {
+            problems.push(format!(
+                "{name} is awaiting a recording, but is no scenario"
+            ));
+        }
+    }
+    for (name, path, recorded) in scenarios {
+        let listed = awaiting.contains(&name.as_str());
+        match (recorded, listed) {
+            (true, false) => chosen.replay.push((name, path)),
+            (false, true) => chosen.awaiting.push(name),
+            (false, false) => problems.push(format!(
+                "{name} has no recording and is not awaiting one: record it with \
+                 cargo xtask e2e {name} --keep-recording, or add it to awaiting-recording.txt"
+            )),
+            (true, true) => problems.push(format!(
+                "{name} has a recording but is listed as awaiting one: delete its line in \
+                 awaiting-recording.txt"
+            )),
+        }
+    }
+    if problems.is_empty() {
+        Ok(chosen)
+    } else {
+        Err(problems.join("\n"))
+    }
 }
 
 #[cfg(test)]
@@ -180,6 +252,40 @@ mod tests {
             },
             answered: Vec::new(),
         }
+    }
+
+    /// The scenarios of [`super::every`]'s cases: `recorded` has a
+    /// recording, `waiting` has none.
+    fn scenarios() -> Vec<(String, std::path::PathBuf, bool)> {
+        vec![
+            ("recorded".to_owned(), "r".into(), true),
+            ("waiting".to_owned(), "w".into(), false),
+        ]
+    }
+
+    /// A scenario with a recording is replayed and one on the awaiting
+    /// list is reported; one with none off the list, one listed with a
+    /// recording, and a listed name that is no scenario each fail.
+    #[test]
+    fn every_scenario_is_replayed_or_awaiting_its_recording() {
+        let chosen = super::every(scenarios(), &["waiting"]).unwrap();
+        assert_eq!(chosen.replay, vec![("recorded".to_owned(), "r".into())]);
+        assert_eq!(chosen.awaiting, vec!["waiting".to_owned()]);
+        let unlisted = super::every(scenarios(), &[]).unwrap_err();
+        assert!(unlisted.contains("waiting has no recording"), "{unlisted}");
+        let stale = super::every(scenarios(), &["waiting", "recorded"]).unwrap_err();
+        assert!(stale.contains("recorded has a recording"), "{stale}");
+        let unknown = super::every(scenarios(), &["waiting", "gone"]).unwrap_err();
+        assert!(unknown.contains("gone is awaiting"), "{unknown}");
+    }
+
+    /// The committed list names only scenarios, and reads its comments as
+    /// none.
+    #[test]
+    fn the_awaiting_list_reads_names_without_its_comments() {
+        let names = super::awaiting(super::AWAITING);
+        assert!(names.contains(&"verbatim_menu_exit"), "{names:?}");
+        assert!(names.iter().all(|name| !name.contains(' ')), "{names:?}");
     }
 
     /// Two replays that said or departed otherwise fail the run-twice

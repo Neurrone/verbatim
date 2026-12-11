@@ -9,6 +9,10 @@ against the recorded one. `cargo xtask scenario replay [<name>...]` runs it
 over each scenario's committed `recording.sqlite`, read by
 [verbatim-recording-db](verbatim-recording-db.md); a path names a recording
 of its own, a database or its folder, as `cargo xtask recording open` does.
+With no names it runs every scenario, checked against the committed list of
+those awaiting a recording, `crates/verbatim-scenario-replay/awaiting-recording.txt`:
+a scenario on it is reported by name; one with no recording off it, one on it
+with a recording, and a name on it that is no scenario each fail.
 
 ## A replay
 
@@ -54,9 +58,10 @@ of Core's `due` lines. Each runs where it was recorded:
   the shell's does (`registration::heard`).
 
 `World` (`src/world.rs`) answers each process's calls: within the thread's
-turn, the first unused call of the same kind and arguments; failing that,
-the earliest unused one in the process, listed as a departure; failing that,
-a miss. A clock read takes the turn's next clock line. Core's turns run on
+turn, the first unused recorded call equal to it; failing that, a miss,
+since a call is never answered across a world input's arrival. A turn
+entered at a place its thread has no line at is a miss, and ends the turn,
+so no later call is answered from a turn gone stale. A clock read takes the turn's next clock line. Core's turns run on
 from where its last stopped, since its loop reads the clock for its timer
 before writing a message's `take`.
 
@@ -66,7 +71,8 @@ before writing a message's `take`.
   recording's `Speak` hand-offs (`src/report.rs`).
 - A miss fails the replay: a call the recording does not answer, a key the
   hook decides otherwise, a callback of a hook or handler never set, a turn of
-  a reader never started, or a log that stopped short.
+  a reader never started, a turn entered at a place its thread lacks, a
+  `gap`, or a log that stopped short.
 - A departure is listed and fails nothing, since a changed build may order
   its hand-offs otherwise; `--exact`, the completeness check's mode, fails on
   one.
