@@ -75,6 +75,9 @@ const OPEN: &[(&str, &[&str])] = &[
             // decisions the shell logs (Claude, 2026-12-10).
             "Refusal",
             "NoObject",
+            // Why a dialog is said without its text, in the decisions the
+            // shell logs (Claude, 2026-12-11).
+            "NoDialogText",
         ],
     ),
     ("event.rs", &["EventObject"]),
