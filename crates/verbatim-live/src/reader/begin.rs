@@ -106,14 +106,9 @@ where
         }
     };
     let pipes = line.pipes();
-    #[expect(
-        unsafe_code,
-        reason = "taking ownership of inherited handles cannot be checked"
-    )]
-    // SAFETY: the values of the overlapped pipe ends this process
-    // inherited and uses nowhere else; `inherited_pipe_handles` checks that
-    // they are distinct open pipes, so a malformed command line fails here.
-    let pipes = unsafe { verbatim_process::inherited_pipe_handles(pipes.pipe_in, pipes.pipe_out) };
+    // The values its launch line names, taken once, checked to be distinct
+    // open pipes, so a malformed command line fails here.
+    let pipes = verbatim_process::take_launch_pipes(pipes.pipe_in, pipes.pipe_out);
     let pipes = match pipes {
         Ok(pipes) => pipes,
         Err(error) => {

@@ -839,6 +839,38 @@ fn child_log_handle(exe_path: &Path, file_stem: &str) -> Option<HANDLE> {
     }
 }
 
+/// Whether this process has taken its launch line's pipes
+/// ([`take_launch_pipes`]).
+static LAUNCH_PIPES_TAKEN: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Takes the two pipe handles this process's launch line names, once per
+/// process, as [`inherited_pipe_handles`] checks and takes them: the values
+/// must differ and each must name an open pipe.
+///
+/// It is safe because the take is the process's one: its launcher made the
+/// handles for this process alone and named them on its line, nothing of
+/// the process but this take owns them, and a second take is refused
+/// rather than giving a second owner.
+///
+/// # Errors
+///
+/// A second take, or as [`inherited_pipe_handles`].
+pub fn take_launch_pipes(
+    pipe_in: usize,
+    pipe_out: usize,
+) -> io::Result<(OwnedHandle, OwnedHandle)> {
+    if LAUNCH_PIPES_TAKEN.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        return Err(io::Error::other(
+            "this process's launch pipes were already taken",
+        ));
+    }
+    // SAFETY: the values its launch line names, which its launcher made
+    // for it alone and nothing else in the process owns; this is the
+    // process's one take, the flag above refusing another.
+    unsafe { inherited_pipe_handles(pipe_in, pipe_out) }
+}
+
 /// Turns the raw values of a child's two inherited pipe handles, as its
 /// command line passed them, into the handles it reads commands from and
 /// writes messages to, whether they were opened synchronous or overlapped
@@ -915,6 +947,17 @@ fn to_io(error: windows::core::Error) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The launch pipes are taken once per process: a second take is
+    /// refused before its values are read, so no handle gets two owners.
+    /// The first take's values name no pipe, so it takes nothing.
+    #[test]
+    fn launch_pipes_are_taken_once() {
+        let first = take_launch_pipes(7, 7).unwrap_err();
+        assert!(first.to_string().contains("the same"), "{first}");
+        let second = take_launch_pipes(7, 7).unwrap_err();
+        assert!(second.to_string().contains("already taken"), "{second}");
+    }
 
     /// Whether `handle` is inheritable.
     fn is_inheritable(handle: &OwnedHandle) -> bool {
