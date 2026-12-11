@@ -65,7 +65,6 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-input",
             "verbatim-audio",
             "verbatim-text",
-            "verbatim-world",
             "verbatim-recording",
             "verbatim-raw",
             // An extension's SDK never carries the GPL tier (Dickson,
@@ -101,7 +100,6 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-api-matrix",
             "verbatim-app",
             "verbatim-audio-wasapi",
-            "verbatim-capture",
             "verbatim-control",
             // The rewrite's Core process: its reducer served by its shell.
             "verbatim-core-shell",
@@ -576,7 +574,7 @@ pub fn check(metadata: &Value) -> Result<(BTreeSet<String>, Vec<String>), String
 }
 
 /// The features only tests and the replay turn on.
-const TEST_FEATURES: &[&str] = &["sim", "fixtures", "world"];
+const TEST_FEATURES: &[&str] = &["sim", "fixtures"];
 
 /// Each product crate of `metadata` that turns a test feature on for the
 /// product, by a dependency or by default

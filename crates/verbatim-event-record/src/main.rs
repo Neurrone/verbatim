@@ -23,6 +23,7 @@
 )]
 
 mod behind;
+mod hooks;
 mod line;
 mod print;
 mod record;

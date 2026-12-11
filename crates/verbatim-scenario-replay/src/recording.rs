@@ -117,6 +117,8 @@ pub enum Unloaded {
     NoCore,
     /// The keyboard's tables do not parse.
     Gestures(verbatim_model::GestureParseError),
+    /// Core's settings could not be read back from its log.
+    Settings(String),
 }
 
 impl std::fmt::Display for Unloaded {
@@ -125,6 +127,7 @@ impl std::fmt::Display for Unloaded {
             Self::Load(error) => write!(f, "{error}"),
             Self::NoCore => f.write_str("the recording holds no Core"),
             Self::Gestures(error) => write!(f, "the keyboard's tables: {error}"),
+            Self::Settings(why) => write!(f, "Core's settings: {why}"),
         }
     }
 }

@@ -6,8 +6,6 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use verbatim_world::World;
-
 use crate::mockapp;
 use crate::scenario::{Fixture, Reference, Scenario};
 use crate::speech::{self, Both, Expected};
@@ -22,8 +20,6 @@ const ROOTS: [&str; 2] = [
 pub const SNAPSHOT: &str = "snapshot.txt";
 /// What NVDA said.
 pub const NVDA: &str = "nvda.txt";
-/// The worlds of NVDA's two runs.
-pub const WORLDS: [&str; 2] = ["world-1.jsonl", "world-2.jsonl"];
 
 /// A scenario and where it is.
 #[derive(Clone, Debug)]
@@ -196,30 +192,18 @@ fn read<T>(
     }
 }
 
-/// Checks the files in the scenario's folder, which has all of NVDA's as
+/// Checks the files in the scenario's folder, which has NVDA's speech as
 /// soon as it has any file.
 fn check_folder(root: &Path, found: &Found) -> Vec<String> {
     let scenario = &found.scenario;
     let folder = found.folder();
     let mut problems = Vec::new();
-    for name in WORLDS {
-        let load = |text: &str| World::load(text).map_err(|error| error.to_string());
-        let Some(world) = read(&folder, name, load, &mut problems) else {
-            continue;
-        };
-        let mut steps = world.steps().zip(&scenario.steps);
-        if world.steps().count() != scenario.steps.len()
-            || !steps.all(|(recorded, step)| *recorded == step.marker(recorded.t))
-        {
-            problems.push(format!("{name}: its steps are not the scenario's"));
-        }
-    }
     let nvda = read(&folder, NVDA, speech::parse_nvda, &mut problems);
     let snapshot = read(&folder, SNAPSHOT, speech::parse_snapshot, &mut problems);
-    let recorded = [WORLDS[0], WORLDS[1], NVDA];
+    let recorded = [NVDA];
     let has = |name: &&str| folder.join(name).exists();
     match scenario.reference {
-        // NVDA's run comes whole, with its worlds, as soon as any file does.
+        // NVDA's speech comes as soon as any file does.
         Reference::Nvda if has(&SNAPSHOT) || recorded.iter().any(has) => {
             let missing = recorded.iter().filter(|name| !has(name));
             problems.extend(missing.map(|name| format!("{name} is missing")));
@@ -259,8 +243,8 @@ fn check_headings<T>(name: &str, scenario: &Scenario, steps: &[(String, T)]) -> 
     (!same).then(|| format!("{name}: its headings are not the scenario's steps"))
 }
 
-/// A step cites a parity entry exactly where Verbatim differs from NVDA on
-/// the world of one of its runs.
+/// A step cites a parity entry exactly where Verbatim differs from NVDA in
+/// one of its runs.
 fn check_differs(root: &Path, snapshot: &Expected, nvda: &Both) -> Result<(), String> {
     match (snapshot.speech != *nvda, &snapshot.differs) {
         (false, None) => Ok(()),
@@ -274,7 +258,6 @@ fn check_differs(root: &Path, snapshot: &Expected, nvda: &Both) -> Result<(), St
 mod tests {
     use super::*;
 
-    const WORLD: &str = include_str!("../../verbatim-world/tests/worlds/notepad.jsonl");
     const SCENARIO: &str = "parity docs/parity/text.md#the-caret
 fixture text-box text=words.txt
 
@@ -314,30 +297,9 @@ press a
         }
     }
 
-    /// `WORLD` with the scenario's steps, or others.
-    fn world(steps: &[&str]) -> String {
-        let mut lines: Vec<String> = WORLD
-            .lines()
-            .filter(|line| !line.starts_with("{\"step\"") && !line.starts_with("{\"end\""))
-            .map(str::to_owned)
-            .collect();
-        for (n, (step, until)) in (1..).zip(steps.iter().zip(["caret 0", "handled"])) {
-            lines.push(format!(
-                "{{\"step\":{{\"t\":{n},\"n\":{n},\"part\":\"body\",\"action\":\"press\",\"target\":\"{step}\",\"until\":\"{until}\"}}}}"
-            ));
-        }
-        lines.join("\n")
-    }
-
     fn folder(snapshot: &str, nvda: &str) -> Vec<(&'static str, String)> {
-        let world = world(&["leftarrow", "a"]);
         let steps = |said| format!("step 1: press leftarrow\nnothing\nstep 2: press a\n{said}\n");
-        vec![
-            (WORLDS[0], world.clone()),
-            (WORLDS[1], world),
-            (SNAPSHOT, steps(snapshot)),
-            (NVDA, steps(nvda)),
-        ]
+        vec![(SNAPSHOT, steps(snapshot)), (NVDA, steps(nvda))]
     }
 
     fn findings(name: &str, files: &[(&str, String)]) -> Vec<String> {
@@ -361,7 +323,7 @@ press a
     #[test]
     fn a_snapshot_holds_no_opening() {
         let mut files = folder("say a", "say a");
-        files[2].1 = format!("opening\nsay keys\n{}", files[2].1);
+        files[0].1 = format!("opening\nsay keys\n{}", files[0].1);
         assert_eq!(
             findings("opening", &files),
             ["keys: snapshot.txt: \"opening\" comes before any step"]
@@ -420,19 +382,10 @@ press a
     #[test]
     fn a_missing_or_foreign_file_is_found() {
         let mut files = folder("say a", "say a");
-        files.remove(0);
-        assert_eq!(
-            findings("missing", &files),
-            ["keys: world-1.jsonl is missing"]
-        );
+        files.remove(1);
+        assert_eq!(findings("missing", &files), ["keys: nvda.txt is missing"]);
         let mut files = folder("say a", "say a");
-        files[0].1 = world(&["leftarrow", "b"]);
-        assert_eq!(
-            findings("steps", &files),
-            ["keys: world-1.jsonl: its steps are not the scenario's"]
-        );
-        let mut files = folder("say a", "say a");
-        files[3].1 = "step 2: press a\nsay a\n".to_owned();
+        files[1].1 = "step 2: press a\nsay a\n".to_owned();
         assert_eq!(
             findings("headings", &files),
             ["keys: nvda.txt: its headings are not the scenario's steps"]

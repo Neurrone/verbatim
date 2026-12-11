@@ -572,7 +572,6 @@ A read of the destroyed element fails as unavailable, and never answers for the 
 
 - Verbatim's choice, as NVDA judges a duplicate: as it checks a UIA focus event, the listener's worker reads, with a plain property read, whether each element it keeps for Core still has the keyboard focus: focused, not focused, or failed when the read fails (`crates/verbatim-reader-rules-rewrite/src/event.rs`, `EventCheck::run`). The tell carries those answers to Core, which takes the focus as a repeat only when the last focus accepted is still focused (`crates/verbatim-core-rewrite/src/machinery/focus.rs`, `drops`). The kept element is not replaced under the reused id, and Core keeps the node's caret and terminal state.
 
-- The recorder reads the element it last found under the id when its name, class or list differs, and names the new one apart when that fails ([verbatim-capture](crates/verbatim-capture.md)).
 
 #### Workarounds that didn't work
 

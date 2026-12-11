@@ -559,11 +559,7 @@ Ported from NVDA's functions named in section 3.4, in their order and names:
 - Its job, `machinery/desktop.rs`, ports `processDesktopSwitchWinEvent`:
   - `Payload::DesktopSwitch { input_desktop_open: true }`: a due of 200 ms, NVDA's `callLater(200, ...)`, made by `cx.queue_after`, its ticket held in a `DesktopReturn { Idle, Due(Ticket) }` field of the input desktop's record, the state plan's planned record beside `Foreground`, since a due's ticket lives in the variant that waits for it. No commit cancels it: NVDA's `_handleUserDesktop` always runs and queues `gainFocus` with no repeat test, so the focus is said again even when a focus was committed in the 200 ms, and Verbatim does the same. A second switch back within the 200 ms replaces the ticket, where NVDA runs both calls and says the focus twice; listed in section 11. The due's job runs `object_with_focus` (section 6.9), as NVDA's `_handleUserDesktop` calls `objectWithFocus()` when its timer runs, and the focus joins as a queued focus, writing `LastQueuedFocus`, as NVDA queues `gainFocus` on it with no repeat test (`IAccessibleHandler/__init__.py` 809 to 813). The outcomes ADR 0003 rules for this read ("A frozen window", Dickson, 2026-11-19) hold: a ghost in front commits NVDA's plain window, spoken; no window in front commits the plain desktop, "Desktop window"; a hung or gone window says nothing. Both plain outcomes are read as plain nodes by the listener in the focus speech build (section 8.5; Dickson, 2026-12-10); until then each gives no object, logged as `NoObject::Plain` (section 6.9).
   - `input_desktop_open: false`: `Shared::stop_all_speech`, then `cx.say(Message::SecureDesktop)`, at normal priority until speech has priorities, where NVDA's is `NOW` (section 11). The message is new, NVDA's string "Secure Desktop". Then `TODO(port)`: the sleeping focus, the state plan's planned `Now::Sleeping { restore }`, built with the secure desktop and lock item.
-- The replay's speaker (`crates/verbatim-scenario-replay/src/speaker.rs`) gains `enum Playback { Speaking, Paused { since: Time } }`:
-  - `TogglePause` flips it, as NVDA's `pauseSpeech`.
-  - A `Cancel` ends a pause, as `cancelSpeech` sets `isPaused` false (`speech/speech.py` 233).
-  - While paused, no utterance's time to be heard runs.
-  - `keys.rs` 70 to 75 then calls the speaker in place of `self.stop(pause)`.
+- The replay compares what Core hands its speech queue, so a pause changes nothing it judges, and it times no utterance (Claude, 2026-12-11).
 
 ### 6.7 The presentable ancestors the focus enters
 

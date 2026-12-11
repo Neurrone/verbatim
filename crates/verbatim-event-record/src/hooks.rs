@@ -41,8 +41,6 @@ pub struct RawEvent {
     pub object: i32,
     /// `idChild`.
     pub child: i32,
-    /// The thread that raised it.
-    pub thread: u32,
     /// When Windows raised it, on `GetTickCount`'s clock.
     pub time: u32,
 }
@@ -86,7 +84,7 @@ unsafe extern "system" fn deliver(
     hwnd: HWND,
     object: i32,
     child: i32,
-    thread: u32,
+    _thread: u32,
     time: u32,
 ) {
     tell(|here| {
@@ -97,7 +95,6 @@ unsafe extern "system" fn deliver(
             hwnd: hwnd.0.expose_provenance().cast_signed(),
             object,
             child,
-            thread,
             time,
         }))
     });

@@ -7,11 +7,10 @@ use std::collections::BTreeMap;
 
 use verbatim_input::extra::{passed_on_sequence, source_of};
 use verbatim_input::state::Act;
-use verbatim_input::{
-    DecisionConfig, DecisionMachine, HoldPermit, HookedKey, KeyEvent, KeyInput, KeyboardLayout,
-    Tables, Verdict,
-};
-use verbatim_model::{GestureId, GestureParseError, HookForeground, KeySeq};
+use verbatim_config::Settings;
+use verbatim_core_shell_logic::start::KeysStart;
+use verbatim_input::{DecisionMachine, HoldPermit, HookedKey, KeyEvent, KeyInput, Verdict};
+use verbatim_model::{GestureParseError, HookForeground, KeySeq, WindowHandle};
 use verbatim_recording::line::KeyRecord;
 
 /// The `LLKHF_EXTENDED` flag of a key's record.
@@ -39,16 +38,15 @@ pub struct Keys {
 }
 
 impl Keys {
-    /// The hook with the desktop layout's tables.
+    /// The hook as `settings` start it, by Core's own start of it.
     ///
     /// # Errors
     ///
     /// When the menu's gesture does not parse.
-    pub fn new() -> Result<Self, GestureParseError> {
-        let show_menu = GestureId::parse("kb:verbatim+v")?;
-        let tables = Tables::for_layout(KeyboardLayout::Desktop, show_menu);
+    pub fn new(settings: &Settings) -> Result<Self, GestureParseError> {
+        let (config, tables) = KeysStart::new(settings)?.into_parts();
         Ok(Self {
-            machine: DecisionMachine::new(DecisionConfig::default(), tables.gesture_map()),
+            machine: DecisionMachine::new(config, tables.gesture_map()),
             last_key: KeySeq::NONE_YET,
             hooked: BTreeMap::new(),
         })
@@ -87,16 +85,26 @@ impl Keys {
         if let Some(view) = read.view {
             self.machine.desktop(view.desktop_switches, Vec::new);
         }
-        let outstanding = self.machine.has_outstanding();
-        let permit = read
-            .view
-            .filter(|view| view.holds_keys && (view.focus_text.has_text() || outstanding))
-            .filter(|view| read.window == Some(isize::from(view.window)))
-            // An input method's composition is not recorded (the crate
-            // guide's "Limits").
-            .map_or(HoldPermit::None, |view| {
-                HoldPermit::in_front(view.focus_text, vk, || false)
-            });
+        // The window in front was read where the gate lets the hook read
+        // it; a read the gate does not match is a departure.
+        let gated = HoldPermit::gate(read.view, self.machine.has_outstanding());
+        let permit = match (gated, read.window) {
+            (None, None) => HoldPermit::None,
+            (Some(view), Some(window)) => HoldPermit::for_window(
+                view,
+                WindowHandle(u64::from_ne_bytes(window.to_ne_bytes())),
+                vk,
+                // An input method's composition is not recorded (the crate
+                // guide's "Limits").
+                || false,
+            ),
+            (Some(_), None) => {
+                return Err("the hook read no window in front where the gate reads it".to_owned());
+            }
+            (None, Some(_)) => {
+                return Err("the hook read the window in front where the gate does not".to_owned());
+            }
+        };
         let source = source_of(record.extra);
         let decision = self.machine.on_key(KeyInput {
             event,

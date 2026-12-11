@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 
 use verbatim_config::{ConfigError, ConfigStore, Settings};
 use verbatim_process::held::{BadPids, IGNORE_PIDS_ENV, IgnoredProcesses};
-use verbatim_recording::raw::{Bytes, Raw};
+use verbatim_core_shell_logic::start;
+use verbatim_recording::raw::Raw;
 use verbatim_recording::recorder;
 use verbatim_recording::utf16::Utf16;
 use verbatim_win32::process::{ProcessRead, read_process};
@@ -42,29 +43,14 @@ pub struct SettingsRead(Raw);
 #[must_use]
 pub fn read_settings(folder: &Path) -> (Settings, Option<ConfigError>, SettingsRead) {
     let read = std::fs::read(folder.join(ConfigStore::SETTINGS_FILE));
-    let raw = match &read {
-        Ok(bytes) => Raw::Bytes(Bytes(bytes.clone())),
-        Err(error) => io_raw(error),
-    };
-    let (settings, error) = match ConfigStore::from_read(folder, read) {
-        Ok(store) => (store.settings().clone(), None),
-        Err(error) => (Settings::default(), Some(error)),
-    };
+    let raw = start::read_raw(&read);
+    let (settings, error) = start::settings_of(folder, read);
     (settings, error, SettingsRead(raw))
 }
 
 /// A path, raw, as its UTF-16 code units.
 fn path_raw(path: &Path) -> Raw {
     Raw::Str(Utf16::new(path.as_os_str().encode_wide().collect()))
-}
-
-/// An I/O failure, raw: the Win32 error code Windows gave, or its text
-/// where it has none.
-fn io_raw(error: &std::io::Error) -> Raw {
-    match error.raw_os_error() {
-        Some(code) => Raw::Int(i64::from(code)),
-        None => Raw::Str(Utf16::from(error.to_string().as_str())),
-    }
 }
 
 /// Writes the reads Core made before its recorder started, `folder` and

@@ -22,6 +22,10 @@ that Core's shell runs over Windows' (`docs/design/recording.md`, section
   built yet is answered so, after its `unbuilt` callback is told.
 - `check`, the answer to `Effect::Check`: which asked windows are hung, and
   what is in use.
+- `start`: what Core's shell starts from, shared with the replay: the
+  settings file's read as it is recorded (`read_raw`) and read back
+  (`read_of`), the settings parsed from it (`settings_of`), and the
+  keyboard hook's start from the settings (`KeysStart`).
 - `RunOpened`, what opening a run to watch it came to, as the `open run`
   call records it (`raw`) and the replay reads it back (`parse`), and the
   input it gives the reducer (`input`).

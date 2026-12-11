@@ -10,6 +10,8 @@
 //! Tests replace the reads, as a reader's tests replace its judge of a hung
 //! window.
 
+pub mod start;
+
 use verbatim_core_rewrite::{
     Asked, Blocking, FocusWindowRead, InUse, Input, Integrity, Relation, Unopened, WindowRead,
     Work, WorkAnswer, WorkAnswered,

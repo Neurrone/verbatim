@@ -30,7 +30,7 @@ step it takes, in its own order and with its own setup, so you see where
 its expectations and NVDA part, and whether each place they part is a
 difference the ledger records.
 
-To make NVDA's runs of a scenario file instead, quit NVDA and Verbatim, turn the lock keys off and run `cargo xtask scenario nvda <name>...`. Today it runs each scenario four times, twice with NVDA alone and twice with a recorder beside NVDA, and keeps the recorded runs' worlds and NVDA's speech in them. Run recording replaces that recording, leaving NVDA's one reference run ([the skeleton phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/skeleton.md), "The prototype"). It needs the pinned build installed and no add-on, and it starts and exits NVDA itself ([the scenario design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/scenarios.md)).
+To make NVDA's runs of a scenario file instead, quit NVDA and Verbatim, turn the lock keys off and run `cargo xtask scenario nvda <name>...`. It runs each scenario twice with NVDA alone and keeps both runs' speech in the scenario's `nvda.txt`; Verbatim's own runs are what is recorded and replayed. It needs the pinned build installed and no add-on, and it starts and exits NVDA itself ([the scenario design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/scenarios.md)).
 
 ## Installing the add-on
 

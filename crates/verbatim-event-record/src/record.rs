@@ -11,7 +11,7 @@ use std::sync::{Arc, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use verbatim_capture::hooks::{Heard, Hook, RawEvent, Sink, spawn_hook_thread};
+use crate::hooks::{Heard, Hook, RawEvent, Sink, spawn_hook_thread};
 use verbatim_ia2::event_clock;
 use verbatim_ia2::event_thread::EVENT_THREAD_PRIORITY;
 use verbatim_process::report_error;

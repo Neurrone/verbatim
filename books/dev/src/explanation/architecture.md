@@ -25,8 +25,7 @@ Verbatim rebuilt on it ([the roadmap](https://github.com/Neurrone/verbatim/blob/
   [verbatim-outpost-logic-rewrite](../reference/crates/verbatim-outpost-logic-rewrite.md),
   [verbatim-reader-rules-rewrite](../reference/crates/verbatim-reader-rules-rewrite.md)),
   and the replay that tests them
-  ([verbatim-world](../reference/crates/verbatim-world.md),
-  [verbatim-scenario-replay](../reference/crates/verbatim-scenario-replay.md)).
+  ([verbatim-scenario-replay](../reference/crates/verbatim-scenario-replay.md)).
   It has no shells yet, so nothing of it runs on the desktop.
 - **What the product runs today:** `verbatim.exe`
   ([verbatim-app](../reference/crates/verbatim-app.md)) links today's Core

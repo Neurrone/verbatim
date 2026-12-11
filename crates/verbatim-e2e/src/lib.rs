@@ -64,7 +64,6 @@ pub mod compare;
 pub mod nvda;
 mod nvda_capture;
 pub mod nvda_run;
-mod recorder;
 pub mod recording;
 pub mod registry;
 pub mod run_recording;

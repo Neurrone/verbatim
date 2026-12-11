@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+verbatim-config.workspace = true
 verbatim-core-rewrite.workspace = true
 verbatim-core-shell-logic.workspace = true
 verbatim-input.workspace = true

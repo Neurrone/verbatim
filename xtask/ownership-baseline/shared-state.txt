@@ -24,9 +24,6 @@ crates/verbatim-audio/src/notices.rs 4
 crates/verbatim-audio/src/silent.rs 1
 crates/verbatim-audio/src/sound.rs 1
 crates/verbatim-audio/src/wav.rs 1
-# reason: Windows calls a WinEvent callback with nothing of its caller's, so
-# the thread's own sink is the only hand-off.
-crates/verbatim-capture/src/hooks.rs 1
 crates/verbatim-control/src/server.rs 2
 # reason: the driver and its running job take turns on one thread, and a job's
 # calls that act at once need Core's records.
@@ -49,6 +46,9 @@ crates/verbatim-core-shell/src/core_exit.rs 1
 crates/verbatim-core-shell/src/latency.rs 1
 crates/verbatim-core/src/batch.rs 2
 crates/verbatim-core/src/event_queue/driver.rs 3
+# reason: Windows calls a WinEvent callback with nothing of its caller's, so
+# the thread's own sink is the only hand-off.
+crates/verbatim-event-record/src/hooks.rs 1
 # reason: the console-close handler runs on a thread Windows starts, with
 # nothing of the guardian's, and must clear the screen reader flag only if
 # the guardian raised it.
@@ -108,14 +108,11 @@ crates/verbatim-process/src/port_queue.rs 3
 crates/verbatim-process/src/transport.rs 1
 # reason: a test's workers all call the one replayed Windows, and count
 # their new connections to it together.
-crates/verbatim-reader-rules-rewrite/src/bench.rs 2
+crates/verbatim-reader-rules-rewrite/src/bench.rs 1
 # reason: the reader rules' rig's checks that a root releases no element as
 # it steps, and that no element in transit is dropped on its way, which a
 # drop can be told only through the thread.
 crates/verbatim-reader-rules-rewrite/src/rig.rs 2
-# reason: as bench.rs's, a test's workers all call the one replayed Windows,
-# and count their new connections to it together.
-crates/verbatim-reader-rules-rewrite/src/world.rs 2
 crates/verbatim-reader-rules/src/text/mod.rs 3
 # reason: the process's shared UI Automation client, which each callback
 # holds again (an AddRef) under the lock for its call; the lock hands the
@@ -137,9 +134,19 @@ crates/verbatim-reader-windows/src/events.rs 1
 crates/verbatim-recording/src/memory.rs 2
 crates/verbatim-recording/src/recorder.rs 4
 # reason: an Open dropped inside Core's step calls its drop hook, a plain
-# function with no reference to the replay, as the world's unopened
-# elements do; the thread's count is the hand-off the step reads.
-crates/verbatim-scenario-replay/src/lib.rs 2
+# function with no reference to the replay; the thread's count is the
+# hand-off the step reads. And Core's process's recorded answers, which
+# Core's replayed Windows reads inside the product's composition while the
+# replay's scheduler places Core's turns in the same record: the one
+# process's answers, held once, reached from both.
+crates/verbatim-scenario-replay/src/core.rs 2
+# reason: a reader's process's recorded answers, which its replayed
+# Windows reads inside the product's composition while the scheduler
+# places its turns: the one process's answers, held once, reached from both.
+crates/verbatim-scenario-replay/src/reader.rs 1
+# reason: the one list of misses and departures, which every process's
+# answers add to as the replay runs; it is read once, at the end.
+crates/verbatim-scenario-replay/src/world.rs 1
 crates/verbatim-speech/src/driver.rs 1
 crates/verbatim-speech/src/host.rs 2
 crates/verbatim-speech/src/manager.rs 4

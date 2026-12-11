@@ -142,7 +142,11 @@ impl Replay {
             }
         }
         let world = worlds.get(at).map(Rc::clone).ok_or(Unloaded::NoCore)?;
-        let core = Core::new(log, thread, world).map_err(Unloaded::Gestures)?;
+        let settings = processes
+            .get(at)
+            .ok_or(Unloaded::NoCore)
+            .and_then(|process| crate::core::settings(process).map_err(Unloaded::Settings))?;
+        let core = Core::new(log, thread, world, &settings).map_err(Unloaded::Gestures)?;
         Ok(Self {
             processes,
             judge,

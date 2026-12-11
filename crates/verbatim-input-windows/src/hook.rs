@@ -197,19 +197,13 @@ pub(crate) unsafe extern "system" fn keyboard_hook(
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
-/// What Core's `view` lets the machine do with a key, of virtual-key code
-/// `vk`, and the window in front when it was read for that. The
-/// window is read only when the view lets keys be held and either the
-/// focus has text or a key waits in the machine's line (`outstanding`);
-/// otherwise the permit is [`HoldPermit::None`] with no call. The view
-/// applies only while the window it names is still in front: until Core
-/// catches up with a change, no key is held or deferred. A window whose
-/// process has higher integrity than Verbatim's is one where keys may not
-/// be held, since Windows would drop a key sent again to it
-/// ([`ForegroundView`]). With the view's window in front, which keys are
-/// held is [`HoldPermit::in_front`]'s rule: Enter is held only in a text
-/// field other than a terminal, as NVDA binds its new-line script only
-/// where a new line is announced, never in a terminal (NVDA's
+/// What Core's `view` lets the machine do with a key of virtual-key code
+/// `vk`, and the window in front when it was read for that, by
+/// [`HoldPermit::gate`] and [`HoldPermit::for_window`]. A window whose process has higher integrity
+/// than Verbatim's is one where keys may not be held, since Windows would
+/// drop a key sent again to it ([`ForegroundView`]). Enter is held only in
+/// a text field other than a terminal, as NVDA binds its new-line script
+/// only where a new line is announced, never in a terminal (NVDA's
 /// `script_caret_newLine`, `editableText.py` 208 to 238), and not while an
 /// input method or a keyboard text service composes typing in the window
 /// in front (`composes`), where NVDA's focus is the composition, which has
@@ -221,17 +215,13 @@ fn permit(
     front: fn() -> HWND,
     composes: impl Fn(HWND) -> bool,
 ) -> (HoldPermit, Option<HWND>) {
-    let Some(view) =
-        view.filter(|view| view.holds_keys && (view.focus_text.has_text() || outstanding))
-    else {
+    let Some(view) = HoldPermit::gate(view, outstanding) else {
         return (HoldPermit::None, None);
     };
     let window = front();
-    let permit = if typed::window_handle(window) == view.window {
-        HoldPermit::in_front(view.focus_text, vk, || composes(window))
-    } else {
-        HoldPermit::None
-    };
+    let permit = HoldPermit::for_window(view, typed::window_handle(window), vk, || {
+        composes(window)
+    });
     (permit, Some(window))
 }
 

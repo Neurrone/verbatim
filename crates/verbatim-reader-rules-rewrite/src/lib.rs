@@ -47,7 +47,5 @@ mod text;
 pub mod values;
 pub mod win_event;
 pub mod worker;
-#[cfg(feature = "world")]
-pub mod world;
 
 pub use node::nearest_window;

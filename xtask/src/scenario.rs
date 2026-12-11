@@ -1,11 +1,11 @@
-//! `cargo xtask scenario`: NVDA's recording runs of a scenario file, and the
+//! `cargo xtask scenario`: NVDA's reference runs of a scenario file, and the
 //! snapshot written from what Verbatim said
 //! (`docs/design/rewrite/scenarios.md`).
 
 use std::fs;
 use std::process::{Command, ExitCode};
 
-use verbatim_e2e::nvda_run::{self, COMMIT_ENV, ENV, RUNS};
+use verbatim_e2e::nvda_run::{self, ENV, RUNS};
 use verbatim_e2e::{artifacts, scenario_file};
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::scenario::{Fixture, Reference};
@@ -45,8 +45,8 @@ fn find(name: &str) -> Result<&'static Found, String> {
         .ok_or_else(|| format!("no scenario file is named {name}"))
 }
 
-/// Runs each scenario with NVDA alone and with the recorder, twice each, and
-/// takes what the two recorded runs made into its folder.
+/// Runs each scenario with NVDA alone, twice, and takes the two runs' speech
+/// into its folder.
 fn nvda(found: &[&Found]) -> Result<(), String> {
     let none = found
         .iter()
@@ -59,16 +59,7 @@ fn nvda(found: &[&Found]) -> Result<(), String> {
         ));
     }
     let root = workspace_root();
-    // Read as the recorder is built, since a later commit is not its.
-    let commit = commit()?;
     agent::build(root)?;
-    let built = Command::new(env!("CARGO"))
-        .args(["build", "--package", "verbatim-capture"])
-        .current_dir(root)
-        .status();
-    if !built.is_ok_and(|status| status.success()) {
-        return Err("the recorder did not build".to_owned());
-    }
     let logs = root.join(r"target\nvda-agent");
     fs::create_dir_all(&logs).map_err(|error| format!("{}: {error}", logs.display()))?;
     let _agent = Agent::start(root, &logs, agent::PORT)?;
@@ -94,12 +85,11 @@ fn nvda(found: &[&Found]) -> Result<(), String> {
                 .arg("--nocapture")
                 .env(verbatim_e2e::ENDPOINT_ENV, agent::ENDPOINT)
                 .env(ENV, run)
-                .env(COMMIT_ENV, &commit)
                 .current_dir(root)
                 .status()
                 .map_err(|error| error.to_string())?;
             if !test.success() {
-                let failed = format!("{name}: run {run} made no recording");
+                let failed = format!("{name}: run {run} left no speech");
                 if !notepad {
                     return Err(failed);
                 }
@@ -115,19 +105,6 @@ fn nvda(found: &[&Found]) -> Result<(), String> {
         println!("xtask scenario: wrote {}", found.folder().display());
     }
     Ok(())
-}
-
-/// The commit checked out.
-fn commit() -> Result<String, String> {
-    let output = Command::new("git")
-        .args(["rev-parse", "HEAD"])
-        .current_dir(workspace_root())
-        .output()
-        .map_err(|error| format!("git: {error}"))?;
-    if !output.status.success() {
-        return Err("git could not name the commit".to_owned());
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 /// Writes the scenario's snapshot from what Verbatim said in its last live

@@ -1053,7 +1053,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
- "verbatim-capture",
  "verbatim-core",
  "verbatim-faults",
  "verbatim-ia2",
@@ -1066,7 +1065,6 @@ dependencies = [
  "verbatim-uia",
  "verbatim-uia-rops",
  "verbatim-win32",
- "verbatim-world",
  "windows",
  "windows-core",
  "workspace-hack",
@@ -1966,22 +1964,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "verbatim-capture"
-version = "0.1.0"
-dependencies = [
- "clap",
- "serde",
- "serde_json",
- "verbatim-model",
- "verbatim-process",
- "verbatim-win32",
- "verbatim-world",
- "windows",
- "windows-core",
- "workspace-hack",
-]
-
-[[package]]
 name = "verbatim-config"
 version = "0.1.0"
 dependencies = [
@@ -2068,7 +2050,9 @@ dependencies = [
 name = "verbatim-core-shell-logic"
 version = "0.1.0"
 dependencies = [
+ "verbatim-config",
  "verbatim-core-rewrite",
+ "verbatim-input",
  "verbatim-model",
  "verbatim-raw",
  "verbatim-reader-rules-rewrite",
@@ -2086,7 +2070,6 @@ dependencies = [
  "sha2",
  "tracing",
  "verbatim-agent",
- "verbatim-capture",
  "verbatim-config",
  "verbatim-control",
  "verbatim-core",
@@ -2096,7 +2079,6 @@ dependencies = [
  "verbatim-replay",
  "verbatim-scenario",
  "verbatim-test-temp",
- "verbatim-world",
  "workspace-hack",
 ]
 
@@ -2107,7 +2089,6 @@ dependencies = [
  "clap",
  "serde_json",
  "verbatim-agent",
- "verbatim-capture",
  "verbatim-control",
  "verbatim-ia2",
  "verbatim-process",
@@ -2396,7 +2377,6 @@ dependencies = [
  "verbatim-model",
  "verbatim-raw",
  "verbatim-text",
- "verbatim-world",
  "workspace-hack",
 ]
 
@@ -2464,7 +2444,6 @@ dependencies = [
  "serde_json",
  "verbatim-input",
  "verbatim-test-temp",
- "verbatim-world",
  "workspace-hack",
 ]
 
@@ -2474,6 +2453,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "verbatim-config",
  "verbatim-core-rewrite",
  "verbatim-core-shell-logic",
  "verbatim-input",
@@ -2688,15 +2668,6 @@ dependencies = [
  "verbatim-recording",
  "verbatim-test-console",
  "windows",
- "workspace-hack",
-]
-
-[[package]]
-name = "verbatim-world"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
  "workspace-hack",
 ]
 
@@ -2953,7 +2924,6 @@ dependencies = [
  "verbatim-term-sim",
  "verbatim-test-temp",
  "verbatim-uia",
- "verbatim-world",
  "windows",
  "workspace-hack",
 ]

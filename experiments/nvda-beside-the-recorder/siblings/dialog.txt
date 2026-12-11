@@ -1,8 +1,0 @@
-d-1: key to foreground 651 ms, foreground to speech 442 ms, first speech 1092.4 ms
-d-2: key to foreground 608 ms, foreground to speech 396 ms, first speech 1004.4 ms
-d-alone-1: key to foreground 583 ms, foreground to speech 288 ms, first speech 871.1 ms
-d-alone-2: key to foreground 579 ms, foreground to speech 181 ms, first speech 760.4 ms
-d2-1: key to foreground 571 ms, foreground to speech 437 ms, first speech 1007.8 ms
-d2-2: key to foreground 630 ms, foreground to speech 359 ms, first speech 988.5 ms
-d2-alone-1: key to foreground 569 ms, foreground to speech 225 ms, first speech 793.6 ms
-d2-alone-2: key to foreground 598 ms, foreground to speech 245 ms, first speech 842.5 ms

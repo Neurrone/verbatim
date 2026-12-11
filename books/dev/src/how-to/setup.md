@@ -298,9 +298,6 @@ thread of its own:
   that names another package's program as `<program>.exe` declares it in
   its manifest's `[package.metadata.verbatim] runs`, and declares nothing
   else ("Which check to run" above).
-- Recorded worlds (`xtask/src/worlds.rs`): every world in the repository
-  loads in the current format
-  ([verbatim-world](../reference/crates/verbatim-world.md)).
 - Sealed records (`xtask/src/sealing.rs`), which holds the rewrite's Core to
   private fields, to private enums for what carries data, to the marker
   that stops a job keeping a record across a wait, and to no future made

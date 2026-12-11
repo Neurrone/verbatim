@@ -7,11 +7,9 @@ publish.workspace = true
 license.workspace = true
 
 [features]
-# The platform over the world server, for the simulator and tests.
-world = ["rig", "dep:verbatim-world"]
 # The platform over a recording of Verbatim's own run, for the replay.
 replay = ["rig", "dep:serde_json"]
-# A test's side of a reader's root with no world, for reducer tests.
+# A test's side of a reader's root, for reducer tests.
 rig = ["verbatim-model/fixtures"]
 
 [dependencies]
@@ -21,12 +19,10 @@ tracing.workspace = true
 verbatim-model.workspace = true
 verbatim-raw.workspace = true
 verbatim-text.workspace = true
-verbatim-world = { workspace = true, optional = true }
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 verbatim-model = { workspace = true, features = ["fixtures"] }
-verbatim-world.workspace = true
 
 [lints]
 workspace = true

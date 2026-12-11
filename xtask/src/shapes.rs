@@ -37,11 +37,6 @@ const CHILDREN_READ: &str = "crates/verbatim-uia/src/client.rs";
 /// Where a raw cache refill may be made.
 const UIA_CRATE: &str = "crates/verbatim-uia/";
 
-/// The world reader, `verbatim-capture`, which reads everything raw, apart
-/// from Verbatim's parse, so that a misreading there is found at replay
-/// (Claude, 2026-12-04).
-const CAPTURE_CRATE: &str = "crates/verbatim-capture/";
-
 /// Where a remote program's element may be claimed as a shape.
 const ROPS_CRATE: &str = "crates/verbatim-uia-rops/";
 
@@ -110,9 +105,6 @@ fn check_sources(sources: &[(String, String)]) -> Result<(), String> {
 /// The rule `code`, a line of the file at `path` without its comments and
 /// strings, breaks, if any.
 fn broken_rule(path: &str, code: &str) -> Option<&'static str> {
-    if path.starts_with(CAPTURE_CRATE) {
-        return None;
-    }
     let in_shape_module = path.starts_with(SHAPE_MODULE);
     let reads = cached_reads(code);
     let allowed =

@@ -67,9 +67,13 @@ count the replay's processes share.
 
 ## Keys
 
-`src/keys.rs` decides each recorded key with the hook's decision machine and
-compares its decision with the recorded one, then gives Core the hooked key
-its `take` names.
+`src/keys.rs` decides each recorded key with the hook's decision machine,
+started from the settings Core read (its log's `settings file` call) by
+Core's own `KeysStart`, and with the live hook's permit, `HoldPermit::gate`
+and `HoldPermit::for_window` over the window the record says the hook read;
+a window read the gate does not make, or one it makes and the record lacks,
+is a miss. It compares the decision with the recorded one, then gives Core
+the hooked key its `take` names.
 
 ## Limits
 

@@ -22,7 +22,6 @@ The `form` column is empty for an item the source states whole. Any other item i
 ## Making it again
 
 - When the `nvda` pin moves, or the generator changes, stage the new pin and run `python -I docs/porting/port-list/generate.py`. It needs the Python version it names, because another version can write an item's name differently. It runs its tests, reads the commit the index pins, and writes `items.tsv` and `stamp.txt`.
-- When the `nvda` pin moves, also check the recorder's typed copy of NVDA's UI Automation event lists, the `NVDA` and `NVDA_CALLS` tables in `crates/verbatim-capture/src/uia/events.rs`, against `source/UIAHandler/__init__.py` at the new pin, line by line: each table names the lines it was typed from, and nothing reads NVDA's source to check it.
 - `cargo xtask docs` fails until that is done, and for each ruling whose item is no longer in the list. Move such a ruling to the item's new name, or delete it if NVDA dropped the item.
 - `python -I docs/porting/port-list/phases.py` adds the phase of each item that a phase file names and that has no row yet. It changes no row, and writes nothing when two rows rule on one item, which it names.
 

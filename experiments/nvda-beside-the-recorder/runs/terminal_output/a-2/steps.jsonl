@@ -1,2 +1,0 @@
-{"step":{"t":49171714,"n":1,"part":"body","action":"type","target":"echo hello","until":"last-line ready> echo hello"}}
-{"step":{"t":63236097,"n":2,"part":"body","action":"press","target":"enter","until":"last-line ready>"}}

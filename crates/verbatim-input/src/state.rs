@@ -17,7 +17,9 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Duration;
 
-use verbatim_model::{CaretKey, FocusTextKind, GestureId, KeyPart, TraceId, VerbatimKeys};
+use verbatim_model::{
+    CaretKey, FocusTextKind, GestureId, HookForeground, KeyPart, TraceId, VerbatimKeys, WindowHandle,
+};
 
 use crate::keys;
 use crate::map::GestureMap;
@@ -143,6 +145,36 @@ pub enum HoldPermit {
 }
 
 impl HoldPermit {
+    /// The view the hook reads the window in front for: Core's `view`
+    /// when it lets keys be held and either the focus has text or a key
+    /// waits in the machine's line (`outstanding`); otherwise none, and
+    /// the permit is [`HoldPermit::None`] with no read. The hook and the
+    /// replay of recordings both decide by this and [`Self::for_window`],
+    /// so the two cannot differ.
+    #[must_use]
+    pub fn gate(view: Option<HookForeground>, outstanding: bool) -> Option<HookForeground> {
+        view.filter(|view| view.holds_keys && (view.focus_text.has_text() || outstanding))
+    }
+
+    /// What `view`, past [`Self::gate`], lets the machine do with a key of
+    /// virtual-key code `vk` while the window `front` is in front: nothing
+    /// unless it is the window the view names, since until Core catches
+    /// up with a change no key is held or deferred; then
+    /// [`Self::in_front`]'s rule.
+    #[must_use]
+    pub fn for_window(
+        view: HookForeground,
+        front: WindowHandle,
+        vk: u16,
+        composes: impl FnOnce() -> bool,
+    ) -> Self {
+        if front == view.window {
+            Self::in_front(view.focus_text, vk, composes)
+        } else {
+            Self::None
+        }
+    }
+
     /// What a focus whose text is `text` lets the machine do with the key
     /// of virtual-key code `vk`, while the window Core's view names is in
     /// front and lets keys be held there: a caret key is held in a text

@@ -1,6 +1,6 @@
 # File Explorer reuses a destroyed item's runtime id
 
-Why the recorder reads the element it last found under a runtime id when another seems to have taken it ([verbatim-capture](../../books/dev/src/reference/crates/verbatim-capture.md), "How it works").
+How often File Explorer gives a new item the runtime id of one it destroyed, cited by the UI Automation bug list ([uia-bugs.md](../../books/dev/src/reference/uia-bugs.md)).
 
 `reuse.py` opens a folder of four items, goes into its subfolder with Enter and back with Backspace 20 times, and looks at each item shown. `hold` keeps a reference to every item seen, and `free` keeps none. It takes the desktop and closes what it opened. Run it with `uv run --no-project --with comtypes python reuse.py free`.
 

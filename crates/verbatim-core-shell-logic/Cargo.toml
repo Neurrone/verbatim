@@ -7,7 +7,9 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+verbatim-config.workspace = true
 verbatim-core-rewrite.workspace = true
+verbatim-input.workspace = true
 verbatim-model.workspace = true
 verbatim-raw.workspace = true
 verbatim-reader-rules-rewrite.workspace = true

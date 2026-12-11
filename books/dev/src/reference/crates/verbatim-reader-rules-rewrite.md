@@ -281,26 +281,18 @@ send, and fails the test at its end on an effect never taken.
 none, and
 `Lent::placed` makes a check's placed element.
 
-With the feature `world`, which brings `rig`, `WorldPlatform` answers the
-same calls from [verbatim-world](verbatim-world.md), and `Bench` runs a
-reducer's workers over a recorded world for scenario replay, lists every
-effect, and counts the new connections its platforms make
-(`Bench::connections`, calls of `window_element`). Every way it takes
-effects must be used and drops none: `Bench::did` hands all of them;
+With the feature `replay`, `Bench` runs a reader's workers over a
+recording's answers for scenario replay (`Bench::over`, `Bench::run_on`),
+lists every effect, and takes its registrations in order. Every way it
+takes effects must be used and drops none: `Bench::did` hands all of them;
 `Bench::sent` the messages, failing on any other effect; `Bench::result` a
 batch's answer, failing on any other effect or a second answer; and
 `Bench::sent_and` and `Bench::result_and` the same with every other effect.
 `Bench::untaken` names the effects not yet taken. The bench does not fail on
-a read its world could not answer: scenario replay reports the world's
-misses itself (`Server::misses`). A recorded process neither refused nor
-given its creation time (`world::program`) is a broken record, and panics.
+a read the recording could not answer: scenario replay lists its misses
+itself.
 
-`WorldPlatform` and `Bench::result`'s check that a batch is answered once
-have no test. The tests of how `WorldPlatform` translates a world into a
-platform's answers, and the bench's test of a batch answered twice, went
-with the readers' world, and `Scripted` replaces neither: it tests the
-executor, not the world's translation. They stay untested until the
-recording build settles the world server's fate.
+`Bench::result`'s check that a batch is answered once has no test.
 
 ## Limits
 

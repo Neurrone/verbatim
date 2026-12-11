@@ -122,3 +122,58 @@ fn items_out_of_order_depart() {
     let replayed = replay(text.as_bytes()).expect("it loads");
     assert_ne!(replayed.judge.departures, Vec::<String>::new());
 }
+
+/// The Verbatim menu opened and closed, recorded on the rewrite.
+const MENU: &str = include_str!(
+    "../../verbatim-core-rewrite/src/features/gui/scenarios/verbatim_menu_exit/recording.jsonl"
+);
+
+/// `text` as its bytes are written in a raw answer.
+fn hex(text: &str) -> String {
+    text.bytes().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The replayed hook starts from the settings Core read, as Core's own
+/// start does: with no Verbatim key set, the menu's gesture is not one.
+#[test]
+fn the_hook_decides_by_the_recorded_settings() {
+    let on = hex("caps_lock = true\ninsert = true\nnumpad_insert = true\n");
+    let off = hex("caps_lock = false\ninsert = false\nnumpad_insert = false\n");
+    assert!(MENU.contains(&on), "the recording's settings set the Verbatim keys");
+    let text = MENU.replacen(&on, &off, 1);
+    let replayed = replay(text.as_bytes()).expect("it loads");
+    assert!(
+        replayed
+            .judge
+            .misses
+            .iter()
+            .any(|miss| miss.contains("decided")),
+        "{:?}",
+        replayed.judge.misses
+    );
+}
+
+/// The hook reads the window in front only where the live hook's gate
+/// does: a key whose record names a window its view gave no reason to
+/// read is a miss.
+#[test]
+fn a_window_read_the_gate_does_not_make_is_a_miss() {
+    let text = broken(|_, line| {
+        (line.contains(r#""key":{"seq":1,"#) && line.contains(r#""flags":16,"#)).then(|| {
+            line.replace(
+                r#""view":null,"window":null"#,
+                r#""view":null,"window":4242"#,
+            )
+        })
+    });
+    let replayed = replay(text.as_bytes()).expect("it loads");
+    assert!(
+        replayed
+            .judge
+            .misses
+            .iter()
+            .any(|miss| miss.contains("where the gate does not")),
+        "{:?}",
+        replayed.judge.misses
+    );
+}

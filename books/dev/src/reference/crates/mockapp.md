@@ -532,9 +532,6 @@ under test which (`tests/common/outpost.rs`).
 
 Each file's module comment says exactly what it asserts; in outline:
 
-- `world_capture.rs`: the separate recorder's capture of mockapp's window: what one call
-  caches of an element is what each access path reads live, and the world
-  written from it answers as mockapp does.
 - `batch.rs`: the request list's two executors on UI Automation subjects,
   generated programs and call by call, answer every batch shape alike.
 - `batch_faults.rs` (`faults` feature): the program builder's fallback

@@ -65,10 +65,6 @@ changed crate's own guide leaves those claims stale.
   queue of async jobs, its reducer, and the peers it asks.
 - [verbatim-replay](verbatim-replay.md) — a dump replayed through the
   reducer, each input and its effects on one line (`cargo xtask replay`).
-- [verbatim-world](verbatim-world.md) — the world server: accessibility
-  reads answered from a recorded world, to Rust and through C.
-- [verbatim-capture](verbatim-capture.md) — the separate recorder: what it reads of
-  Windows and the applications at each event beside another screen reader.
 - [verbatim-recording](verbatim-recording.md) — the run recording, Verbatim's
   recording of its own runs: its format, stamps, recorder, loader, finalizing
   and sealing.

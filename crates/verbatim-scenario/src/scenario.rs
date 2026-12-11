@@ -5,7 +5,6 @@
 use std::fmt;
 
 use verbatim_input::keys::vk_from_name;
-use verbatim_world::format::{self, Part, WorldTime};
 
 use crate::mockapp::Mode;
 use crate::text;
@@ -368,25 +367,10 @@ impl Step {
         std::iter::once(&self.action).chain(&self.then)
     }
 
-    /// All it does, as the recording's markers and the speech files hold it.
+    /// All it does, as the speech files hold it.
     fn words(&self) -> String {
         let actions: Vec<_> = self.actions().map(ToString::to_string).collect();
         actions.join(", then ")
-    }
-
-    /// Its marker in a recording, its input sent at `t`.
-    #[must_use]
-    pub fn marker(&self, t: WorldTime) -> format::Step {
-        let words = self.words();
-        let (action, target) = head(&words);
-        format::Step {
-            t,
-            n: self.n,
-            part: Part::Body,
-            action: action.to_owned(),
-            target: target.to_owned(),
-            until: Some(self.until.to_string()),
-        }
     }
 
     /// Its heading in a speech file.
@@ -700,11 +684,6 @@ hold tab 3
         assert_eq!(
             scenario.steps[2].then,
             [Action::Front("text-box"), Action::Close]
-        );
-        let marker = scenario.steps[1].marker(WorldTime(5));
-        assert_eq!(
-            serde_json::to_string(&marker).expect("a line"),
-            r#"{"t":5,"n":2,"part":"body","action":"press","target":"verbatim+t verbatim+t","until":"handled"}"#
         );
     }
 

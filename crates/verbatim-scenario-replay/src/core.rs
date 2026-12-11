@@ -22,9 +22,12 @@ use verbatim_model::{Message, Pid, ReaderSettings};
 use verbatim_raw::raw::Raw;
 use verbatim_reader_rules_rewrite::replay::{Answers as _, ReplayRaw};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
+use verbatim_config::Settings;
+use verbatim_core_shell_logic::start;
 use verbatim_recording::line::{Got, Kind, Take};
 
 use crate::keys::Keys;
+use crate::recording::Process;
 use crate::world::World;
 
 /// What Core's reducer starts from, read back from its `send` line.
@@ -153,6 +156,7 @@ impl Core {
         log: LogId,
         thread: ThreadNo,
         world: Rc<RefCell<World>>,
+        settings: &Settings,
     ) -> Result<Self, verbatim_model::GestureParseError> {
         let answers: verbatim_reader_rules_rewrite::replay::Shared = world.clone();
         world.borrow_mut().on_from_last(thread);
@@ -166,7 +170,7 @@ impl Core {
             tickets: BTreeMap::new(),
             children: BTreeMap::new(),
             places: BTreeMap::new(),
-            keys: Keys::new()?,
+            keys: Keys::new(settings)?,
             outbox: Vec::new(),
             spoken: Vec::new(),
             decisions: Vec::new(),
@@ -679,4 +683,35 @@ pub fn without_trace_ids(value: serde_json::Value) -> serde_json::Value {
         | serde_json::Value::Number(_)
         | serde_json::Value::String(_)) => other,
     }
+}
+
+/// The settings Core started with, from its log's `settings file` read,
+/// parsed as Core parsed them.
+///
+/// # Errors
+///
+/// The log holds no such read, or one Core does not write.
+pub fn settings(process: &Process) -> Result<Settings, String> {
+    let (place, args) = process
+        .lines
+        .iter()
+        .enumerate()
+        .find_map(|(place, line)| match &line.kind {
+            Kind::Call(call) if call.kind == "settings file" => Some((place, &call.args)),
+            _ => None,
+        })
+        .ok_or("Core's log holds no settings file read")?;
+    let answer = process.answer_of(place).and_then(|at| process.lines.get(at));
+    let Some(Kind::Answer(answer)) = answer.map(|line| &line.kind) else {
+        return Err("Core's settings file read has no answer".to_owned());
+    };
+    let Some(Raw::Str(path)) = args.first() else {
+        return Err(format!("the settings file read names no path: {args:?}"));
+    };
+    let path = std::path::PathBuf::from(path.lossy());
+    let root = path
+        .parent()
+        .ok_or_else(|| format!("the settings file {} has no folder", path.display()))?;
+    let read = start::read_of(&answer.result)?;
+    Ok(start::settings_of(root, read).0)
 }

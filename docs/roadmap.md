@@ -154,7 +154,7 @@ Each lane owns the crates and folders below, and checks a kept crate it owns jus
 |---|---|---|
 | Windows | A new crate for the Windows `Platform`, the readers' Windows executors and the shells; `verbatim-process`, `verbatim-supervisor`, `verbatim-app`, `verbatim-input-windows`, `verbatim-speech`, `verbatim-audio`, `verbatim-audio-wasapi`, the synthesizer crates but `verbatim-synth-capture`, `verbatim-uia`, `verbatim-uia-rops`, `verbatim-ia2`, `verbatim-win32`, `verbatim-gui` and `verbatim-control`; the extension host; the injection helper; `extensions/builtin/` (planned); the recorder's capture in the readers' reducers; deleting today's crates in the deletion's order | Incremental, 2 jobs |
 | Core | `verbatim-core-rewrite` (`machinery/` and `features/`), `verbatim-reader-rules-rewrite`, `verbatim-listener-logic-rewrite`, `verbatim-outpost-logic-rewrite`, `verbatim-model`, `verbatim-names-ids`, `verbatim-input`, `verbatim-text`, `verbatim-i18n` and `verbatim-config`: all porting outside the built-in extensions. It starts at the live focus. | Incremental, 2 jobs |
-| Tooling | `verbatim-world`, `verbatim-capture`, `verbatim-event-record`, `verbatim-scenario`, `verbatim-scenario-replay`, `verbatim-e2e`, `verbatim-agent`, `mockapp`, `verbatim-term-sim`, `verbatim-test-console`, `verbatim-faults`, `verbatim-trace-waits`, `verbatim-inspect` and `verbatim-synth-capture`; `xtask/`; the skills and brief tuning; `docs/` and `books/` but the crate guides, which belong to each crate's owner | Only while fewer than two lanes build: until the Core lane starts, then in a slot released in `lanes.md` |
+| Tooling | `verbatim-event-record`, `verbatim-scenario`, `verbatim-scenario-replay`, `verbatim-e2e`, `verbatim-agent`, `mockapp`, `verbatim-term-sim`, `verbatim-test-console`, `verbatim-faults`, `verbatim-trace-waits`, `verbatim-inspect` and `verbatim-synth-capture`; `xtask/`; the skills and brief tuning; `docs/` and `books/` but the crate guides, which belong to each crate's owner | Only while fewer than two lanes build: until the Core lane starts, then in a slot released in `lanes.md` |
 
 ### Shared files
 
@@ -163,7 +163,6 @@ Each shared file has one owner. A change to one lands first as its own small com
 - The `Platform` trait, `crates/verbatim-reader-rules-rewrite/src/platform.rs`: Core's; the Windows lane implements it.
 - The reader reducers, `reader.rs`, `crew.rs`, `worker.rs`, `run.rs`, `arena.rs` and `outbox.rs` beside it: Core's.
 - The step list, `crates/verbatim-model/src/peer/` (`step.rs`, `batch.rs`, `plan.rs`, `message.rs`): Core's, each new step Dickson's.
-- The world format, `crates/verbatim-world/src/format.rs` and `reads.rs`: Tooling's; the Windows lane's recorder writes it.
 - `crates/verbatim-scenario-replay`: Tooling's; a Core change that breaks it fixes it.
 - The root `Cargo.toml`, `crates/workspace-hack` and `xtask/src/tiers.rs`: edited by the lane adding a crate.
 

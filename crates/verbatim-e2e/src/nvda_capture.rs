@@ -1,4 +1,4 @@
-//! NVDA in a recording run: its pinned configuration, and the capture loaded
+//! NVDA in a reference run: its pinned configuration, and the capture loaded
 //! into it (`nvda/verbatimCapture.py`), which tells what NVDA says and does
 //! as it happens. Everything is decided from that log ([`Log`]): when NVDA
 //! has handled a step, and what it said.
@@ -17,11 +17,6 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use verbatim_scenario::scenario::{Action, Evidence, Keys, Step};
 use verbatim_scenario::speech::Line;
-use verbatim_world::format::{
-    Act, Action as WorldAction, Key, Line as WorldLine, Of, Say, Speech, WorldTime,
-};
-
-use crate::recorder::{Clock, Input};
 use crate::scenario_file::{says, spoken};
 use crate::timeline::Timeline;
 
@@ -52,13 +47,6 @@ pub(crate) enum Did {
     Said(u32),
     /// It cancelled its speech.
     Cancel,
-    /// Its synthesizer was given an utterance: its text, its last index, and
-    /// the request it was made from, as the world names it.
-    Utter(String, u32, Of),
-    /// Its synthesizer reached an index, as far as it was heard.
-    Reached(u32),
-    /// Its synthesizer was cancelled.
-    Silenced,
     /// It played a sound.
     Sound(String),
     /// It played a tone: its hertz and milliseconds.
@@ -68,13 +56,6 @@ pub(crate) enum Did {
     Key(u16, u16, u32, String, Option<bool>, Option<i64>),
     /// It passed on a key it had kept: the code and the flags.
     Resent(u16, u32),
-    /// Its helper registered in a process.
-    Helper(u32),
-    /// It is about to do this to an application.
-    Act(WorldAction),
-    /// It is about to do something to an application that it could not
-    /// name: why.
-    Unrecorded(String),
     /// It executed an event: its name, and its object's for a focus.
     Event(String, Option<String>),
     /// It did everything queued before this number came, and whether it then
@@ -139,16 +120,10 @@ impl Log {
                 | Did::Say(..)
                 | Did::Said(_)
                 | Did::Cancel
-                | Did::Utter(..)
-                | Did::Reached(_)
-                | Did::Silenced
                 | Did::Sound(_)
                 | Did::Tone(..)
                 | Did::Key(..)
                 | Did::Resent(..)
-                | Did::Helper(_)
-                | Did::Act(_)
-                | Did::Unrecorded(_)
                 | Did::Event(..)
                 | Did::Answer(..) => None,
             })
@@ -187,16 +162,10 @@ impl Log {
                 | Did::Say(..)
                 | Did::Said(_)
                 | Did::Cancel
-                | Did::Utter(..)
-                | Did::Reached(_)
-                | Did::Silenced
                 | Did::Sound(_)
                 | Did::Tone(..)
                 | Did::Key(..)
                 | Did::Resent(..)
-                | Did::Helper(_)
-                | Did::Act(_)
-                | Did::Unrecorded(_)
                 | Did::Event(..)
                 | Did::Answer(..) => false,
             }),
@@ -235,52 +204,34 @@ impl Log {
                 Did::Ready(_)
                 | Did::Said(_)
                 | Did::Cancel
-                | Did::Utter(..)
-                | Did::Reached(_)
-                | Did::Silenced
                 | Did::Key(..)
                 | Did::Resent(..)
-                | Did::Helper(_)
-                | Did::Act(_)
-                | Did::Unrecorded(_)
                 | Did::Event(..)
                 | Did::Answer(..) => None,
             })
             .collect()
     }
 
-    /// The world's lines for the keys in `range`, each passed on when NVDA
-    /// passed it, at once or after keeping it.
+    /// Fails when NVDA took a key of the scenario's for one it was sending
+    /// on itself, and so ignored it.
     ///
     /// # Errors
     ///
-    /// Returns an error when NVDA took one for a key it was sending on itself,
-    /// and so ignored it.
-    pub(crate) fn keys(&self, range: Range<usize>, clock: Clock) -> io::Result<Vec<WorldLine>> {
-        let mut keys: Vec<Key> = Vec::new();
+    /// Names the key NVDA ignored.
+    pub(crate) fn check_keys(&self, range: Range<usize>) -> io::Result<()> {
+        // The keys NVDA kept and has not passed on: the code and the flags.
+        let mut kept: Vec<(u16, u32)> = Vec::new();
         // What NVDA has pressed and not released.
         let mut down: Vec<u16> = Vec::new();
         for entry in &self.0[range] {
             match &entry.did {
-                Did::Key(vk, scan, flags, chars, toggled, passed) => keys.push(Key {
-                    t: clock.at(entry.at)?,
-                    vk: *vk,
-                    scan: *scan,
-                    flags: *flags,
-                    injected: flags & 0x10 != 0,
-                    chars: chars.clone(),
-                    toggled: *toggled,
-                    passed: passed.map(|passed| clock.at(passed)).transpose()?,
-                }),
+                Did::Key(vk, _, flags, _, _, None) => kept.push((*vk, *flags)),
+                Did::Key(_, _, _, _, _, Some(_)) => {}
                 Did::Resent(vk, flags) => {
-                    let same = |key: &&mut Key| {
-                        key.vk == *vk && (key.flags ^ flags) & RELEASED == 0 && key.passed.is_none()
-                    };
-                    let kept = keys.iter_mut().find(same);
-                    let was_kept = kept.is_some();
-                    if let Some(key) = kept {
-                        key.passed = Some(clock.at(entry.at)?);
-                    }
+                    let same = kept
+                        .iter()
+                        .position(|(key, key_flags)| key == vk && (key_flags ^ flags) & RELEASED == 0);
+                    let was_kept = same.map(|at| kept.remove(at)).is_some();
                     // NVDA releases each key it presses, and a held key was
                     // kept many times but released once.
                     let its_own = if flags & RELEASED == 0 {
@@ -300,73 +251,17 @@ impl Log {
                 | Did::Say(..)
                 | Did::Said(_)
                 | Did::Cancel
-                | Did::Utter(..)
-                | Did::Reached(_)
-                | Did::Silenced
                 | Did::Sound(_)
                 | Did::Tone(..)
-                | Did::Helper(_)
-                | Did::Act(_)
-                | Did::Unrecorded(_)
                 | Did::Event(..)
                 | Did::Answer(..) => {}
             }
         }
-        Ok(keys.into_iter().map(WorldLine::Key).collect())
+        Ok(())
     }
 }
 
-/// The utterances NVDA's synthesizer was given and has not finished, each
-/// a world line once it is heard to its end or cut off.
-#[derive(Debug, Default)]
-struct Utterances(Vec<(Speech, u32)>);
-
-impl Utterances {
-    /// Takes what the synthesizer did at `t`, and answers the lines of the
-    /// utterances that it ended.
-    fn did(&mut self, t: WorldTime, did: &Did) -> Vec<Speech> {
-        match did {
-            Did::Utter(text, last, of) => {
-                let speech = Speech {
-                    t,
-                    of: *of,
-                    text: text.clone(),
-                    heard: None,
-                };
-                self.0.push((speech, *last));
-                Vec::new()
-            }
-            // An index inside an utterance ends none.
-            Did::Reached(index) => {
-                let ends = self.0.iter().position(|(_, last)| last == index);
-                let ended = ends.map(|at| self.0.remove(at).0);
-                ended
-                    .map(|speech| Speech {
-                        heard: Some(t),
-                        ..speech
-                    })
-                    .into_iter()
-                    .collect()
-            }
-            Did::Silenced => self.0.drain(..).map(|(speech, _)| speech).collect(),
-            Did::Ready(_)
-            | Did::Say(..)
-            | Did::Said(_)
-            | Did::Cancel
-            | Did::Sound(_)
-            | Did::Tone(..)
-            | Did::Key(..)
-            | Did::Resent(..)
-            | Did::Helper(_)
-            | Did::Act(_)
-            | Did::Unrecorded(_)
-            | Did::Event(..)
-            | Did::Answer(..) => Vec::new(),
-        }
-    }
-}
-
-/// A recording run's NVDA and its capture's connection, ended when this is
+/// A reference run's NVDA and its capture's connection, ended when this is
 /// dropped.
 pub(crate) struct Nvda {
     stream: TcpStream,
@@ -441,8 +336,6 @@ impl Nvda {
     pub(crate) fn start(
         folder: &Path,
         launch: impl FnOnce(&str, &[String]) -> io::Result<()>,
-        recorder: Input,
-        clock: Clock,
         timeline: Timeline,
     ) -> io::Result<Self> {
         let plugins = folder.join(r"scratchpad\globalPlugins");
@@ -465,7 +358,7 @@ impl Nvda {
         let (connected, connection) = mpsc::channel();
         thread::spawn(move || connected.send(listener.accept()));
         match connection.recv_timeout(LIMIT) {
-            Ok(Ok((stream, _))) => Self::connected(stream, EXIT, recorder, clock, timeline),
+            Ok(Ok((stream, _))) => Self::connected(stream, EXIT, timeline),
             failed => Err(io::Error::other(format!(
                 "NVDA's capture did not connect within {LIMIT:?}, so NVDA is ended with its \
                  launch at the run's cleanup: {failed:?}"
@@ -477,8 +370,6 @@ impl Nvda {
     pub(crate) fn connected(
         stream: TcpStream,
         exit_wait: Duration,
-        recorder: Input,
-        clock: Clock,
         timeline: Timeline,
     ) -> io::Result<Self> {
         let (read, lines) = mpsc::channel();
@@ -492,40 +383,11 @@ impl Nvda {
             version: String::new(),
         };
         let reader = BufReader::new(reader?);
-        let mut utterances = Utterances::default();
         thread::spawn(move || {
             // A read fails only when the process has ended, as a killed one
             // does, and would fail again.
             for line in reader.lines().map_while(Result::ok) {
-                let entry = Entry::parse(&line).and_then(|entry| {
-                    // Told as it happens, since the world dates it by then.
-                    match &entry.did {
-                        Did::Helper(helper) => {
-                            recorder.tell(&serde_json::json!({ "helper": helper }))?;
-                        }
-                        Did::Act(action) => recorder.tell(&WorldLine::Act(Act {
-                            t: clock.at(entry.at)?,
-                            action: action.clone(),
-                            event: None,
-                        }))?,
-                        Did::Unrecorded(why) => {
-                            return Err(io::Error::other(format!(
-                                "NVDA did something to an application that could not be recorded: {why}"
-                            )));
-                        }
-                        Did::Say(n, text) => recorder.tell(&WorldLine::Say(Say {
-                            t: clock.at(entry.at)?,
-                            n: *n,
-                            text: text.clone(),
-                        }))?,
-                        did @ (Did::Ready(_) | Did::Said(_) | Did::Cancel | Did::Utter(..) | Did::Reached(_) | Did::Silenced | Did::Sound(_) | Did::Tone(..) | Did::Key(..) | Did::Resent(..) | Did::Event(..) | Did::Answer(..)) => {
-                            for speech in utterances.did(clock.at(entry.at)?, did) {
-                                recorder.tell(&WorldLine::Speech(speech))?;
-                            }
-                        }
-                    }
-                    Ok(entry)
-                });
+                let entry = Entry::parse(&line);
                 if let Ok(entry) = &entry
                     && entry.is_speech()
                 {
@@ -766,88 +628,9 @@ mod tests {
         assert_eq!(log.speech(0..4), expected);
     }
 
-    #[test]
-    fn an_utterance_is_heard_to_its_last_index_or_cut_off() {
-        let mut utterances = Utterances::default();
-        let mut did = |t, line: &str| {
-            let entry = Entry::parse(line).expect("a line");
-            utterances.did(WorldTime(t), &entry.did)
-        };
-        let speech = |t, of, text: &str, heard: Option<u64>| Speech {
-            t: WorldTime(t),
-            of,
-            text: text.to_owned(),
-            heard: heard.map(WorldTime),
-        };
-        assert_eq!(did(10, r#"[1,"utter",["one  ",2,{"ends":1}]]"#), []);
-        assert_eq!(did(20, r#"[2,"reached",1]"#), []);
-        // The next utterance can be given before the last index's report.
-        assert_eq!(did(30, r#"[3,"utter",["two  ",4,{"say":2}]]"#), []);
-        assert_eq!(
-            did(40, r#"[4,"reached",2]"#),
-            [speech(10, Of::Ends(1), "one  ", Some(40))]
-        );
-        // Speech with no text has no request.
-        assert_eq!(did(50, r#"[5,"utter",["",5,"no_say"]]"#), []);
-        assert_eq!(
-            did(60, r#"[6,"silenced",null]"#),
-            [
-                speech(30, Of::Say(2), "two  ", None),
-                speech(50, Of::NoSay, "", None)
-            ]
-        );
-        assert_eq!(did(70, r#"[7,"reached",4]"#), []);
-        assert!(Entry::parse(r#"[8,"utter",["three",null,{"ends":3}]]"#).is_err());
-        assert!(Entry::parse(r#"[8,"utter",["three",6,null]]"#).is_err());
-    }
-
-    #[test]
-    fn a_key_nvda_kept_is_passed_when_it_sends_it_again() {
-        let clock: Clock =
-            serde_json::from_str(r#"{"origin":0,"frequency":1000000}"#).expect("a clock");
-        let log = log(&[
-            r#"[10,"key",[45,82,17,"",null,null]]"#,
-            r#"[20,"key",[40,80,17,"",null,null]]"#,
-            r#"[25,"key",[40,80,145,"",null,null]]"#,
-            r#"[30,"resent",[40,17]]"#,
-            r#"[31,"resent",[40,145]]"#,
-        ]);
-        let passed: Vec<_> = log
-            .keys(0..5, clock)
-            .expect("its own")
-            .into_iter()
-            .map(|line| match line {
-                WorldLine::Key(key) => (key.vk, key.passed.map(|t| t.0)),
-                other @ (WorldLine::Header(_)
-                | WorldLine::Process(_)
-                | WorldLine::Window(_)
-                | WorldLine::Foreground(_)
-                | WorldLine::Thread(_)
-                | WorldLine::Desktop(_)
-                | WorldLine::Element(_)
-                | WorldLine::Focus(_)
-                | WorldLine::Gone(_)
-                | WorldLine::Msaa(_)
-                | WorldLine::Text(_)
-                | WorldLine::Message(_)
-                | WorldLine::Event(_)
-                | WorldLine::Act(_)
-                | WorldLine::Step(_)
-                | WorldLine::End(_)
-                | WorldLine::Resumed(_)
-                | WorldLine::Reader(_)
-                | WorldLine::Say(_)
-                | WorldLine::Speech(_)
-                | WorldLine::Clipboard(_)) => panic!("{other:?}"),
-            })
-            .collect();
-        assert_eq!(passed, [(45, None), (40, Some(30)), (40, Some(31))]);
-    }
-
     /// Whether the keys NVDA says it sent on are all its own, after Control
     /// was passed on and Home or Down Arrow, held for two presses, kept.
     fn are_its_own(resent: &[(u16, u32)]) -> bool {
-        let clock = serde_json::from_str(r#"{"origin":0,"frequency":1000000}"#).expect("a clock");
         let mut lines: Vec<String> = [
             r#"[1,"key",[162,29,16,"",null,2]]"#,
             r#"[3,"key",[36,71,17,"",null,null]]"#,
@@ -864,7 +647,7 @@ mod tests {
         }
         let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
         let log = log(&lines);
-        log.keys(0..log.0.len(), clock).is_ok()
+        log.check_keys(0..log.0.len()).is_ok()
     }
 
     #[test]
