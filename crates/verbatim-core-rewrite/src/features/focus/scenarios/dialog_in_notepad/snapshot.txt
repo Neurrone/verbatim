@@ -1,8 +1,8 @@
 # Verbatim's expected speech for dialog_in_notepad.
 
 step 1: press control+o
-differs docs/parity/focus-context.md#a-dialogs-text
-say Open dialog
+differs docs/parity/focus-announcement.md#text-on-focus
+say Open dialog File name:
 say File name: combo box collapsed
 say edit Alt+ n
 

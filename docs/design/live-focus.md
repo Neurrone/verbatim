@@ -1816,12 +1816,7 @@ On Notepad's Open dialog: "Open dialog File name:", NVDA's, where the branch sai
 
 ##### Cost
 
-The branch's walk took 848 ms and 3,612 calls in Notepad's outpost. The capture's window tree has 52 windows under the dialog, 38 of them visible. The estimate, to be replaced by the measurement:
-- Crossed windows: each visible child window the walk reaches, at most 38. For each, the walk reads its client or element where it read the window's own object, and no longer reads the window object's own children: its system menu, title bar, menu bar, two scroll bars and size grip, the non-client objects of every MSAA window object, each read with the walk's property set.
-- Subtrees dropped: the non-client objects of each crossed window, six for a window with every non-client part, so up to about 230 objects for 38 windows, each read with the walk's property set. How many of the 3,612 calls they took is not in the kept logs, which give the walk's total only; the new recording of the first step gives the count per object, and the estimate is replaced by it.
-- Added per crossed window: an address read in place of the role read, the API choice (a class read, local, or a probe for a window with no class rule or verdict), and one client or element fetch.
-
-The figure is measured on the Open dialog and a message box, not assumed.
+The branch's walk took 848 ms and 3,612 calls in Notepad's outpost. With the crossing, one live `dialog_in_notepad` run (2026-12-11) gives "Open dialog File name:", as NVDA says it, and its walk took 418 ms and 2,903 calls on the outpost's worker, answering 46 nodes. It crossed into 27 child windows that neither class nor verdict decided, each probed: 22 had no provider and were read through MSAA, and 5 had one. The 34 walks of those UI Automation windows' trees took 280 ms of the 418, and the first of them alone 270 ms; the 225 MSAA text reads took 15 ms, and the 1,700 local window reads about 10 ms. The message box is not yet measured.
 
 The shortcut's spelling replaces the `TODO(port)` in `features/announcement/speech.rs` (214): `getKeyboardShortcutsSpeech`, `_getKeyboardShortcutSpeech`, `_splitShortcut` and `_splitSequentialShortcut` ported as written, each key of one character said as the existing `SegmentContent::Character` (`crates/verbatim-model/src/speech.rs` 168 to 173), which the speech process says by the character table and as itself otherwise, NVDA's `processSpeechSymbol` and character mode together; a longer key is text. No call into the application, and no change to the speech messages. "Alt+n" becomes "Alt+" then the character "n", as NVDA's "Alt+ n". The pending entry "Keyboard shortcuts" closes as NVDA's.
 
