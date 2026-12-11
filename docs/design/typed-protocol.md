@@ -28,6 +28,7 @@ Site numbers are those of the audit of NVDA's 39 object-tree traversals (section
   - No new crate: `verbatim-raw` merges into the planned `verbatim-protocol`, and part 1 of this design is built as part of that split.
   - Concrete types with fewer generics, Core's references kept apart from the reader's live objects (sections 3.1, 4.2).
   - The event thread 0 is a named case.
+- Dickson, 2026-12-11, approving the design for building: the walk kinds and the paused references (section 4); the typed references and the other splits by API and source (sections 3 and 7); section 18's WIT as the extension `read` interface; Core's shell watching program exits (section 7.3); no listener send timer; `verbatim-raw` into `verbatim-protocol` (section 2.1); `start` for a walk's starting node in Rust and WIT alike.
 - The replay build (`docs/design/recording.md` on branch `replay`, "The replay build's amendment"): the readers' decisions run in neutral code over raw API traits declared once by `api!` in `verbatim-raw`; it is landing now and touches the same reader files (section 12).
 - `CLAUDE.md`, "Design principles" and "The principles in code"; `REVIEW.md`, "Reviewing a design" (section 16 holds its tables).
 
@@ -658,7 +659,7 @@ What the listener's watch did, and who relied on it:
 | Dropped its own record of the exited run (`forget`, `lib.rs` 690 to 697) | the listener's check that a tell's run is current (`lib.rs` 665 to 673) | the listener keeps the record until its id names a later run, which replaces it as change 4 already says; a tell of an exited run cannot come, so the check judges as before. The cost is a record per exited program until its id is reused |
 | Was rebuilt from Core's whole list at each listener launch | a listener relaunch | not needed: the shell does not relaunch |
 
-This reverses `docs/roadmap/product.md` 641 ("Core learns an application's exit once, from the listener") and `docs/design/protocol.md` 257 and change 8 ("The listener stays the one watcher of a program's exit"), by Dickson's ruling of 2026-12-11; the build rewrites them. NVDA learns an exit at each focus change by a zero wait on each module's handle (`api.py` 103; `appModuleHandler.py` 272 to 290, 609 to 620); Verbatim's wait tells it at once, which the outposts' ending needs (`docs/roadmap/product.md` 640). The IME candidate items need the destroy of a candidate window's object with its window (`IAccessibleHandler/__init__.py` 924 to 940), which the destroy tell carries, and the shows of the candidate classes, which Core's drain accepts by the class it reads (`eventHandler.py` 506 to 514); neither needs a process on the tell.
+This reverses `docs/roadmap/product.md` 641 ("Core learns an application's exit once, from the listener") and `docs/design/protocol.md` 257 and change 8 ("The listener stays the one watcher of a program's exit"), by Dickson's ruling of 2026-12-11; those two lines now state it, and the build rewrites the rest of change 8 that names the listener's `ProcessExited`. NVDA learns an exit at each focus change by a zero wait on each module's handle (`api.py` 103; `appModuleHandler.py` 272 to 290, 609 to 620); Verbatim's wait tells it at once, which the outposts' ending needs (`docs/roadmap/product.md` 640). The IME candidate items need the destroy of a candidate window's object with its window (`IAccessibleHandler/__init__.py` 924 to 940), which the destroy tell carries, and the shows of the candidate classes, which Core's drain accepts by the class it reads (`eventHandler.py` 506 to 514); neither needs a process on the tell.
 
 ## 8. What the replaced code takes in and gives out
 
@@ -753,7 +754,7 @@ Verbatim, today and after: per told event, the hook thread's callback (NVDA's on
 The replay build (branch `replay`) is landing the raw API traits and rewriting `verbatim-reader-rules-rewrite`'s `event.rs`, `node.rs`, `platform.rs` and `answers.rs`, `verbatim-reader-windows` and `verbatim-live`. Everything here touches those files, so the build starts when it lands, in three parts, each landing whole (memory "No gaps between builds"):
 
 1. Within the protocol split (`docs/roadmap/skeleton.md`): `verbatim-protocol` made from `verbatim-model`'s `peer/` and `cause.rs` with `verbatim-raw`'s API traits, call enums, `Recorded` and `Replayed`; `verbatim-raw`'s recording format into `verbatim-recording`; the raw traits' typed arguments (section 2.3), `RawWindows` and `ProcessRaw` merged, and the other duplicates of section 2.2, with the five recordings made again: they change the recording's lines, which part 2's replays need.
-2. Core's references and the reader's objects, subjects, properties and matchers (section 3), the typed tells, the listener's fixes and the exit watch in Core's shell (section 7), with Core's drain taking the window facts and runs.
+2. Core's references and the reader's objects, subjects, properties and matchers (section 3), the typed tells, the listener's fixes and the exit watch in Core's shell (section 7), with Core's drain taking the window facts and runs; every rule of the old `crates/verbatim-reader-rules` is checked to be carried, each with a test.
 3. The walk kinds' first build (section 6) with site 4.
 
 Nothing starts before the replay build lands; this design's review runs meanwhile.
@@ -783,12 +784,12 @@ From the rewrite's "Three kinds of test" (`docs/design/rewrite/design.md`):
 
 For Dickson:
 
-1. **The extension read op's WIT** (item 1, a public contract): section 18's interface, the sixteen walk kinds with `read-node` and `test`, replaces `related`, `ancestors` and `descendants` in `docs/design/rewrite/extensions-design.md` and `extension-api-additions.md`. Recommended as written.
+1. **The extension read op's WIT** (item 1, a public contract): section 18's interface, the sixteen walk kinds with `read-node` and `test`, replaces `related`, `ancestors` and `descendants` in `docs/design/rewrite/extensions-design.md` and `extension-api-additions.md` (Dickson, 2026-12-11).
 
-Where his rulings of 2026-12-11 met the code, for him to confirm or reverse:
+Where his rulings of 2026-12-11 met the code, approved with the design (Dickson, 2026-12-11):
 
 - `WindowHandle`, `ThreadId` and `Pid` stay in `verbatim-model`, not `verbatim-protocol`, because the model's property values, tree and speech types name them and the protocol depends on the model (section 2.1). `verbatim-raw`'s recording format goes to `verbatim-recording` rather than the protocol, so speech and audio, which depend on `verbatim-recording`, are not rebuilt by a message change.
-- With the exit watch in Core's shell, the listener keeps a record per exited program until its id names a later run (section 7.3). This reverses `docs/roadmap/product.md` 641 and `docs/design/protocol.md` 257 and change 8, as he ruled; the build rewrites them.
+- With the exit watch in Core's shell, the listener keeps a record per exited program until its id names a later run (section 7.3). This reverses `docs/roadmap/product.md` 641 and `docs/design/protocol.md` 257 and change 8, as he ruled; those two lines now state it.
 
 Claude's (Claude, 2026-12-11), each reversible:
 
@@ -955,7 +956,7 @@ Each type this design defines or changes, with the invalid values tried against 
 
 ## 18. The extension `read` interface
 
-This WIT replaces the `read` block of `docs/design/rewrite/extensions-design.md` ("Typed reads in one request") and section 1 of `docs/design/rewrite/extension-api-additions.md`. It uses the package's existing `types` interface for `property-id`, `property-value`, `refusal` and `window-path`, and the `text` interface's `anchor`, unchanged; the `text` interface's `text-step` takes `subject: borrow<uia-node>` in place of `borrow<node>`. Handles in a `borrow` appear only in what a guest sends, and owned handles only in what it receives, as the component model requires.
+This WIT (Dickson, 2026-12-11) replaces the `read` block of `docs/design/rewrite/extensions-design.md` ("Typed reads in one request") and section 1 of `docs/design/rewrite/extension-api-additions.md`. It uses the package's existing `types` interface for `property-id`, `property-value`, `refusal` and `window-path`, and the `text` interface's `anchor`, unchanged; the `text` interface's `text-step` takes `subject: borrow<uia-node>` in place of `borrow<node>`. Handles in a `borrow` appear only in what a guest sends, and owned handles only in what it receives, as the component model requires.
 
 ```wit
 /// The nodes a module holds, one resource per API, so an operation can name

@@ -638,7 +638,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 
 - [ ] At most one outpost serves an application at any time (Dickson, 2026-10-29): the replacement starts only once the old process has exited, the old one killed 1 second after its shutdown message (Dickson, 2026-11-06); a unit test checks it.
 - [ ] An outpost ends only when its application exits, when it fails or stops answering, or when Verbatim exits, never for being idle (Dickson, 2026-11-10, confirmed 2026-11-16); outposts' memory is bounded without idle retirement.
-- [ ] Core learns an application's exit once, from the listener.
+- [ ] Core learns an application's exit once, from its own shell's wait on the program's run, since the shell already waits on its children and lives as long as Core (Dickson, 2026-12-11; `docs/design/typed-protocol.md`, section 7.3).
 - [ ] Retirement only on evidence that the fault is Verbatim's (Dickson, 2026-11-05): an outpost that looks stuck checks itself with a fresh worker making one cheap call; only if that sticks does a one-shot check process make the same call; the check answering while the outpost is stuck means retire, the check stuck too means the application is at fault, and the outpost's threads are capped while it waits. Both observations are taken at the same time, so an application that recovers between them never gets a healthy outpost retired.
 - [ ] Backoff that does not reset for a repeated failure of the same reason, and restarts stopping after a number of same-reason failures until the application comes to the foreground (Dickson, 2026-11-05).
 - [ ] Caps on the threads an outpost can abandon while an application is hung.
