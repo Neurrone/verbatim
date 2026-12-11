@@ -28,7 +28,7 @@ use verbatim_win32::calls::count;
 
 pub use windows::Win32::System::Variant::VARIANT;
 
-pub use verbatim_protocol::api::uia::Endpoint;
+pub use verbatim_windows_calls::api::uia::Endpoint;
 
 /// UI Automation's form of an endpoint.
 const fn uia_endpoint(endpoint: Endpoint) -> TextPatternRangeEndpoint {

@@ -5,18 +5,18 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use std::rc::Rc;
-use verbatim_protocol::api::uia::UiaPropertyId;
+use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::FollowGroup;
-use verbatim_protocol::api::uia::UiaCall;
-use verbatim_protocol::api::{
-    Call, Handled, Registration, Replayed, ReplayedSink, Route, Source, TreeScope, WinEventSink,
-};
 use verbatim_protocol::ids::{ObjectId, ThreadNo};
 use verbatim_protocol::line::Json;
 use verbatim_protocol::peer::RequestNumber;
+use verbatim_windows_calls::api::uia::UiaCall;
+use verbatim_windows_calls::api::{
+    Call, Handled, Registration, Replayed, ReplayedSink, Route, Source, TreeScope, WinEventSink,
+};
 
 use super::{Following, Registrar, desktop_parts, follow_parts};
 use crate::platform::{CallError, ReplayMayBlock, UnopenedElement};
@@ -130,7 +130,7 @@ impl Source for Plan {
     fn blob(
         &mut self,
         call: &Call,
-        hash: verbatim_protocol::blob::Hash,
+        hash: verbatim_windows_calls::blob::Hash,
     ) -> Option<std::sync::Arc<[u8]>> {
         panic!("{call:?}: a registration's answer names no blob, yet named {hash}");
     }

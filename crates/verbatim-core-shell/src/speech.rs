@@ -23,10 +23,10 @@ use verbatim_config::{ConfigStore, ConfigValue, Settings, SpeechConfig};
 use verbatim_control::plane::{Broadcast, PlaneInbox, SynthName};
 use verbatim_core_rewrite::{IdleAnswer, SpeechProgress};
 use verbatim_live::core_shell::door::run as clock;
-use verbatim_protocol::api::FilesApi;
 use verbatim_protocol::peer::Time;
 use verbatim_recording::line::Recorded;
 use verbatim_recording::recorder::{Observed, Recorder};
+use verbatim_windows_calls::api::FilesApi;
 
 use verbatim_live::core_shell::door::link::{PortQueue, Poster};
 use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};

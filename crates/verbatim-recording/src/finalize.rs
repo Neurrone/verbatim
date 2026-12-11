@@ -28,7 +28,7 @@ use crate::line::{Cut, End, Exit, ExitLine, Got, Kind, Line, Origin, Release, Re
 use crate::load::{
     BLOBS, Ending, LoadError, Log, content, line_start, load_log, segment_files, split,
 };
-use verbatim_protocol::api::{Call, ProcessCall};
+use verbatim_windows_calls::api::{Call, ProcessCall};
 
 /// What finalizing found at the log's end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -4,11 +4,11 @@
 
 use std::fmt;
 
-use verbatim_protocol::api::program::{
+use verbatim_protocol::peer::Time;
+use verbatim_windows_calls::api::program::{
     AnyValue, CaretAnswer, Got, MoveAnswer, ProgramFailure, RangeGot, StepRead, Text, TextAnswer,
     UnitAnswer, VisibleAnswer,
 };
-use verbatim_protocol::peer::Time;
 
 use crate::execute::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
 use crate::platform::{Apis, Platform};

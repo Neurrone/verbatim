@@ -7,7 +7,7 @@
 //! time; the guarantee is the same, checked as each read is made.
 
 use std::sync::Arc;
-use verbatim_protocol::api::uia::TreeStep;
+use verbatim_windows_calls::api::uia::TreeStep;
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Variant::VARIANT;

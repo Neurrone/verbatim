@@ -25,7 +25,11 @@ changed crate's own guide leaves those claims stale.
 - [verbatim-model](verbatim-model.md) — the normalized tree, event, and
   identity vocabulary every other crate speaks.
 - [verbatim-protocol](verbatim-protocol.md) — the messages between
-  Verbatim's processes, their references, and the real-API matrix.
+  Verbatim's processes, their references, a recording's lines, and the
+  real-API matrix.
+- [verbatim-windows-calls](verbatim-windows-calls.md) — the API traits at
+  Verbatim's boundary with Windows and applications, recorded and replayed
+  by construction, and the values their calls carry.
 - [verbatim-i18n](verbatim-i18n.md) — Fluent localization (D10).
 - [verbatim-config](verbatim-config.md) — settings schema and persistence.
 - [verbatim-input](verbatim-input.md) — the pure gesture decision machine,

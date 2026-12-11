@@ -26,9 +26,9 @@ use std::os::windows::io::OwnedHandle;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use verbatim_core_shell_logic::{ExitRead, RunOpened, inbox};
-use verbatim_protocol::api::{ClockApi, Recorded};
 use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
 use verbatim_recording::recorder::{Recorder, Stamped};
+use verbatim_windows_calls::api::{ClockApi, Recorded};
 
 use verbatim_live::core_shell::door::guardian::{
     ExitingSignal, GuardianLink, StampReader, StampWriter, Started, Stops,
@@ -42,7 +42,7 @@ use verbatim_core_rewrite::{
     Reducer, ToChild, Wake, Work, WorkAnswered,
 };
 use verbatim_gui::MenuHandle;
-use verbatim_protocol::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted};
+use verbatim_windows_calls::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted};
 
 use crate::menu::{Gui, GuiEnding};
 use crate::windows::IgnoredProcesses;

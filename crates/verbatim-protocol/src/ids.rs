@@ -9,8 +9,8 @@ use std::str::FromStr;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize, Serializer};
 
-pub use crate::object::{BadName, ObjectId, ThreadNo};
-use crate::object::{as_text, from_text, number};
+pub use verbatim_windows_calls::object::{BadName, ObjectId, ThreadNo};
+use verbatim_windows_calls::object::{as_text, from_text, number};
 
 /// What a reader is: the two processes Core's shell launches that read
 /// applications.

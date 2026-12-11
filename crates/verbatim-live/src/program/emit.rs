@@ -11,11 +11,11 @@ use windows::Win32::UI::Accessibility::{
 };
 
 use verbatim_model::{MAX_CHUNK_BYTES, MAX_RANGE_BYTES};
-use verbatim_protocol::api::uia::{Endpoint, TextUnit as RangeUnit};
 use verbatim_reader_rules_rewrite::values::uia;
 use verbatim_uia_rops::{Builder, Comparison, Reg, kind};
+use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as RangeUnit};
 
-use verbatim_protocol::api::program::{Ends, Movement, Of, Reading, Shape, Shapes, Spot};
+use verbatim_windows_calls::api::program::{Ends, Movement, Of, Reading, Shape, Shapes, Spot};
 
 type Range = Reg<kind::TextRange>;
 type Flag = Reg<kind::Bool>;

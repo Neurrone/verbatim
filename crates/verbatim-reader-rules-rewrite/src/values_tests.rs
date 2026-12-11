@@ -8,11 +8,11 @@ use verbatim_model::objects::RuntimeId;
 use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
-use verbatim_protocol::api::msaa::IntegerMessage;
-use verbatim_protocol::api::uia::TreeStep;
-use verbatim_protocol::api::uia::UiaPropertyId;
 use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{AppFailure, PropertyRead, PropertyReads};
+use verbatim_windows_calls::api::msaa::IntegerMessage;
+use verbatim_windows_calls::api::uia::TreeStep;
+use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use super::{
     Nearest, Object, Source, Unread, WindowSet, cache_for, own_window, read, read_element, uia,

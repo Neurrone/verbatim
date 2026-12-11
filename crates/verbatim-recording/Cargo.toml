@@ -15,6 +15,7 @@ serde_json = { workspace = true, features = ["raw_value"] }
 verbatim-protocol.workspace = true
 # The blob store's hash, SHA-256 (`docs/design/recording.md`, section 6.6).
 sha2 = "0.11"
+verbatim-windows-calls.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]

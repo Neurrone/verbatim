@@ -3,7 +3,7 @@
 //! A point is a collapsed range.
 
 use std::cmp::Ordering;
-use verbatim_protocol::api::uia::{Endpoint, TextUnit as UiaTextUnit};
+use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as UiaTextUnit};
 
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::property::TextSummary;

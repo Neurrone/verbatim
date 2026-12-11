@@ -5,7 +5,7 @@
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use verbatim_protocol::api::{MenuAt, MenuEnded, MenuPosted};
+use verbatim_windows_calls::api::{MenuAt, MenuEnded, MenuPosted};
 
 use crate::windows::IgnoredProcesses;
 use verbatim_control::client::Client;

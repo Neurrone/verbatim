@@ -16,7 +16,7 @@ use super::Writes;
 use super::uia::TextUnit;
 use super::{Live, Objects, Recorded, Replayed, Shape as ApiShape};
 use crate::blob::Hash;
-use crate::ids::ObjectId;
+use crate::object::ObjectId;
 use crate::utf16::Utf16;
 
 /// Where a step's point is, for its program.

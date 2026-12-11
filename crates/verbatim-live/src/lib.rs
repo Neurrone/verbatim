@@ -51,17 +51,6 @@ use windows::core::Interface;
 
 use verbatim_ia2::Accessible;
 use verbatim_model::{Pid, ThreadId, WindowHandle};
-use verbatim_protocol::api::msaa::{IntegerMessage, NavDir, Reached, TextField};
-use verbatim_protocol::api::program::{ProgramAnswer, ProgramFailure, Shapes};
-use verbatim_protocol::api::uia::{
-    CachedFailure, ConditionValue, ElementsOr, Endpoint, Probe, TextUnit, TreeStep, UiaAttributeId,
-    UiaPropertyId,
-};
-use verbatim_protocol::api::{
-    Ancestor, ClockApi, GuiThreadOf, Handled, HookScope, LinkApi, MsaaApi, Objects, ProcessApi,
-    Route, ThreadWindows, TreeScope, UiaApi, UiaCallback, UiaEventApi, UiaSink, WinEventApi,
-    WinEventSink, WindowOwner, WindowsApi,
-};
 use verbatim_reader_rules_rewrite::platform::{Apis, Opens};
 use verbatim_recording::raw::Raw;
 use verbatim_recording::utf16::Utf16;
@@ -69,6 +58,17 @@ use verbatim_uia::text::{TextPatternExt, TextRangeExt};
 use verbatim_uia::{ById, ByIdExt, CachedRead, CallFailure, IdRequest, InMta, Subscription, Uia};
 use verbatim_win32::process::QueryHandle;
 use verbatim_win32::threads::{MayBlock, Mta};
+use verbatim_windows_calls::api::msaa::{IntegerMessage, NavDir, Reached, TextField};
+use verbatim_windows_calls::api::program::{ProgramAnswer, ProgramFailure, Shapes};
+use verbatim_windows_calls::api::uia::{
+    CachedFailure, ConditionValue, ElementsOr, Endpoint, Probe, TextUnit, TreeStep, UiaAttributeId,
+    UiaPropertyId,
+};
+use verbatim_windows_calls::api::{
+    Ancestor, ClockApi, GuiThreadOf, Handled, HookScope, LinkApi, MsaaApi, Objects, ProcessApi,
+    Route, ThreadWindows, TreeScope, UiaApi, UiaCallback, UiaEventApi, UiaSink, WinEventApi,
+    WinEventSink, WindowOwner, WindowsApi,
+};
 
 /// Windows, as the readers call it, on a thread in the apartment, with its
 /// own client or the process's shared one.

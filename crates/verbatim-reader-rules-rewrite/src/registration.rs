@@ -17,15 +17,15 @@
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
-use verbatim_protocol::api::uia::UiaPropertyId;
+use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use verbatim_model::event_kind::{EventKind, Source as KindSource, Teller};
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::property::PropertyId;
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
-use verbatim_protocol::api::{Handled, Missed, Route, TreeScope, UiaCallback, UiaEventApi};
 use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{AppFailure, RequestNumber};
+use verbatim_windows_calls::api::{Handled, Missed, Route, TreeScope, UiaCallback, UiaEventApi};
 
 use crate::answers::{self, Api};
 use crate::event::{FOLLOWED, Heard, NotHeard, acceptance, uia_cache, uia_heard};

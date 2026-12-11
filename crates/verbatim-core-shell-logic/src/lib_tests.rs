@@ -10,14 +10,14 @@ use verbatim_core_rewrite::{
     FocusWindowRead, InUse, Input, Integrity, StartWindow, Unopened, WindowRead,
 };
 use verbatim_model::{Pid, ThreadId, WindowHandle};
-use verbatim_protocol::api::{
-    Ancestor, GuiThreadOf, Objects, ProcessApi, ThreadWindows, WindowOwner, WindowsApi,
-};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{PeerGeneration, ProcessKey, ProcessRun};
-use verbatim_protocol::utf16::Utf16;
+use verbatim_windows_calls::api::{
+    Ancestor, GuiThreadOf, Objects, ProcessApi, ThreadWindows, WindowOwner, WindowsApi,
+};
+use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Composing, ExitRead, RunOpened, Windows, check};
 
@@ -649,7 +649,7 @@ fn the_ignored_processes_held_are_those_that_run() {
 fn the_ignored_pids_are_read_from_the_harnesss_variable() {
     use crate::start::ignored_pids;
     use verbatim_model::pids::IGNORE_PIDS_ENV;
-    use verbatim_protocol::start::{CoreStart, FileRead, Variable};
+    use verbatim_windows_calls::start::{CoreStart, FileRead, Variable};
     let start = |value: Option<&str>| CoreStart::<Vec<u8>> {
         arguments: Vec::new(),
         folder: Utf16::from("C:\\Verbatim"),

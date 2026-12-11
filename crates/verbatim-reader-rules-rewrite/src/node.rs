@@ -2,9 +2,9 @@
 //! around it.
 
 use verbatim_model::objects::ProviderAnswer;
-use verbatim_protocol::api::msaa::NavDir;
-use verbatim_protocol::api::uia::TreeStep;
-use verbatim_protocol::api::uia::{ConditionValue, UiaPropertyId};
+use verbatim_windows_calls::api::msaa::NavDir;
+use verbatim_windows_calls::api::uia::TreeStep;
+use verbatim_windows_calls::api::uia::{ConditionValue, UiaPropertyId};
 
 use std::collections::BTreeMap;
 use verbatim_protocol::peer::batch::{Known, Redirect, Relation, Verdict, WalkEnd};

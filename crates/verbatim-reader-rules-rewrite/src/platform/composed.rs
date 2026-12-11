@@ -20,17 +20,17 @@ use verbatim_model::ThreadId;
 use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{CallCounts, CallKind};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
-use verbatim_protocol::api::msaa::{IntegerMessage, Reached, TextField};
-use verbatim_protocol::api::uia::{
+use verbatim_protocol::ids::ObjectId;
+use verbatim_protocol::peer::Time;
+use verbatim_windows_calls::api::msaa::{IntegerMessage, Reached, TextField};
+use verbatim_windows_calls::api::uia::{
     CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep, UiaAttributeId, UiaPropertyId,
 };
-use verbatim_protocol::api::{
+use verbatim_windows_calls::api::{
     ClockApi, Count, Counted, Gated, Held, LinkApi, Missed, MsaaApi, Objects, ProcessApi, Recorded,
     Replayed, Source, UiaApi, Unmade, WindowsApi,
 };
-use verbatim_protocol::ids::ObjectId;
-use verbatim_protocol::peer::Time;
-use verbatim_protocol::utf16::Utf16;
+use verbatim_windows_calls::utf16::Utf16;
 
 use super::{
     Access, Ancestor, Call, CallError, Condition, Field, Opens, PlainRead, Step, Stepped,
@@ -97,7 +97,7 @@ impl<S: Source> Apis for Replayed<S> {
     }
 }
 
-impl<A: Apis + verbatim_protocol::api::Live> Apis for Recorded<A> {
+impl<A: Apis + verbatim_windows_calls::api::Live> Apis for Recorded<A> {
     type MayBlock = A::MayBlock;
 
     fn blocking(release: Box<dyn FnOnce() + Send>) {

@@ -8,7 +8,6 @@ use verbatim_model::event_kind::{EVENT_KINDS, Source as KindSource};
 use verbatim_model::objects::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::property::{MsaaRead, PROPERTIES, PropertyId};
 use verbatim_model::{Backend, Pid, WindowHandle};
-use verbatim_protocol::api::uia::UiaPropertyId;
 use verbatim_protocol::peer::batch::{
     Ancestors, Batch, BatchStep, Candidates, Done, IsOneOf, Known, Op, Read, Redirect, Related,
     Relation, Sealed, StepOutcome, StepPlace, Subject,
@@ -19,6 +18,7 @@ use verbatim_protocol::peer::{
     AppFailure, AppName, FromOutpost, IdRef, Node as NodeKind, ProcessKey, ProcessRun, Program,
     Time,
 };
+use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
@@ -855,7 +855,7 @@ fn each_read_of_an_objects_children_counts_every_call_it_makes() {
 /// says the window is gone, and the application's failure otherwise.
 #[test]
 fn a_failed_message_is_gone_only_when_its_window_is() {
-    use verbatim_protocol::api::msaa::IntegerMessage::ListViewItemCount;
+    use verbatim_windows_calls::api::msaa::IntegerMessage::ListViewItemCount;
     let window = WindowHandle(256);
     let failure = AppFailure::of_code(0x8000_4005_u32.cast_signed());
     let mut platform = scripted();

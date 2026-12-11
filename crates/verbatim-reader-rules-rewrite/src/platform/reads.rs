@@ -5,8 +5,8 @@
 //! call counts").
 
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_protocol::api::{ClockApi, Missed, ProcessApi, WindowsApi};
 use verbatim_protocol::peer::{AppName, ProcessKey, Program, Time};
+use verbatim_windows_calls::api::{ClockApi, Missed, ProcessApi, WindowsApi};
 
 use super::{Ancestor, PlainRead, ThreadWindows, WindowFacts, Windows};
 use crate::answers::windows as facts;

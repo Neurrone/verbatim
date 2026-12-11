@@ -30,7 +30,6 @@ use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unposted, Woke as Port
 use verbatim_process::log;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::transport::{PortReader, Reading as PortReading};
-use verbatim_protocol::api::{ClockApi, Recorded};
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{FromListener, FromOutpost};
 use verbatim_protocol::peer::{ProcessRun, Time};
@@ -45,6 +44,7 @@ use verbatim_reader_rules_rewrite::shell::{
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
 use verbatim_win32::process::{ExitWait, Exiting, run_state};
 use verbatim_win32::threads::Mta;
+use verbatim_windows_calls::api::{ClockApi, Recorded};
 
 use crate::reader::Started;
 use crate::reader::events::{Hearing, Hooks, Registering, Registers, forbid_com};

@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use verbatim_i18n::FluentLanguageLoader;
-use verbatim_protocol::api::FilesApi;
+use verbatim_windows_calls::api::FilesApi;
 
 /// What became of the `locale` setting.
 #[derive(Debug, PartialEq, Eq)]

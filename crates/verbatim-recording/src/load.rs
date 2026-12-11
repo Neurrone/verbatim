@@ -46,7 +46,7 @@ use crate::line::{
     Exit, Header, HeaderLine, Kind, Line, Origin, Returned, Sent, Take, Typed, VERSION,
 };
 use crate::raw::Raw;
-use verbatim_protocol::api::Call;
+use verbatim_windows_calls::api::Call;
 
 /// One process's log, loaded.
 #[derive(Clone, Debug, PartialEq)]

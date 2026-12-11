@@ -14,8 +14,8 @@ use super::{
     TreeScope, UiaCallback, UiaEventApi, UiaSink, Unmade, WinEventApi, WinEventSink, Writes,
 };
 use crate::blob::{BlobRef, Hash};
-use crate::ids::{ObjectId, ThreadNo};
-use crate::line::{Clock, Copied, Delivered, Json, Kind, Refused, Release, Returned, Typed};
+use crate::json::Json;
+use crate::object::{ObjectId, ThreadNo};
 use crate::start::FileRead;
 
 api! {
@@ -31,6 +31,89 @@ api! {
         FileOf => fn file_of(window: P<isize>) -> super::others::Rd, counts nothing;
     }
 }
+
+/// A line the test writer keeps: the kinds of a recording's lines that
+/// [`Writes`] writes, as the recording's own lines hold them
+/// (`verbatim_protocol::line::Kind`, which depends on this crate).
+#[derive(Clone, Debug, PartialEq)]
+enum Kind {
+    Typed(Typed),
+    Returned(Returned),
+    Copy(Copied),
+    Release(Release),
+    Clock(Clock),
+    Delivered(Delivered),
+    Refused(Refused),
+}
+
+impl Kind {
+    /// The kind's name, as the recording's line names it.
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Typed(_) => "typed",
+            Self::Returned(_) => "returned",
+            Self::Copy(_) => "copy",
+            Self::Release(_) => "release",
+            Self::Clock(_) => "clock",
+            Self::Delivered(_) => "delivered",
+            Self::Refused(_) => "refused",
+        }
+    }
+
+    /// The kind's content, as the recording's line writes it.
+    fn content(&self) -> Result<String, serde_json::Error> {
+        match self {
+            Self::Typed(Typed(call)) => serde_json::to_string(call),
+            Self::Returned(Returned { call, answer }) => serde_json::to_string(&(call, answer)),
+            Self::Copy(content) => serde_json::to_string(content),
+            Self::Release(content) => serde_json::to_string(content),
+            Self::Clock(content) => serde_json::to_string(content),
+            Self::Delivered(content) => serde_json::to_string(content),
+            Self::Refused(content) => serde_json::to_string(content),
+        }
+    }
+}
+
+/// A call made.
+#[derive(Clone, Debug, PartialEq)]
+struct Typed(Call);
+
+/// A call's answer.
+#[derive(Clone, Debug, PartialEq)]
+struct Returned {
+    call: NonZeroU64,
+    answer: Json,
+}
+
+/// A new reference to an object.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+struct Copied {
+    object: ObjectId,
+    of: ObjectId,
+}
+
+/// A reference dropped.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+struct Release {
+    object: ObjectId,
+}
+
+/// A clock read.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+struct Clock {
+    us: u64,
+}
+
+/// A callback delivered to a registration.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+struct Delivered {
+    to: ObjectId,
+    callback: Callback,
+}
+
+/// A call the gate refused.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+struct Refused {}
 
 thread_local! {
     /// Whether this thread's fake worker was abandoned.
@@ -362,28 +445,8 @@ fn a_blob_is_stored_once_and_replayed_from_the_store() {
         .iter()
         .filter_map(|kind| match kind {
             Kind::Returned(returned) => Some(returned.answer.text().to_owned()),
-            Kind::Process(_)
-            | Kind::Thread(_)
-            | Kind::Call(_)
-            | Kind::Answer(_)
-            | Kind::Release(_)
-            | Kind::Send(_)
-            | Kind::Take(_)
-            | Kind::Receive(_)
+            Kind::Release(_)
             | Kind::Clock(_)
-            | Kind::Due(_)
-            | Kind::Panic(_)
-            | Kind::Gap(_)
-            | Kind::Stopped(_)
-            | Kind::Cut(_)
-            | Kind::End(_)
-            | Kind::Key(_)
-            | Kind::Speech(_)
-            | Kind::Synth(_)
-            | Kind::Device(_)
-            | Kind::Pass(_)
-            | Kind::Generation(_)
-            | Kind::Exit(_)
             | Kind::Typed(_)
             | Kind::Copy(_)
             | Kind::Delivered(_)

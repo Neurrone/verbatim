@@ -4,10 +4,6 @@
 //! on, chosen alike live and in the replay, since both run this logic over
 //! the API's answers.
 
-use verbatim_protocol::api::program::{
-    CaretAnswer, Ends, ProgramAnswer, ProgramFailure, Shape, Shapes, Spot, StepAnswer, StepRead,
-};
-use verbatim_protocol::api::uia::UiaPropertyId;
 use verbatim_protocol::ids::ObjectId;
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::batch::Done;
@@ -15,7 +11,11 @@ use verbatim_protocol::peer::batch::{
     BatchStep, Caret, ComparePoints, Missing, Op, Order, Point, ReadRange, Sealed, StepOutcome,
     Subject,
 };
-use verbatim_protocol::utf16::Utf16;
+use verbatim_windows_calls::api::program::{
+    CaretAnswer, Ends, ProgramAnswer, ProgramFailure, Shape, Shapes, Spot, StepAnswer, StepRead,
+};
+use verbatim_windows_calls::api::uia::UiaPropertyId;
+use verbatim_windows_calls::utf16::Utf16;
 
 use super::calls_tests::{IN_EDIT, Reader, place};
 use crate::platform::{CallError, Value};

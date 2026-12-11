@@ -23,7 +23,6 @@ use crate::Charge;
 use crate::{Live, System};
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::event_kind::EventKind;
-use verbatim_protocol::api::{Recorded, UiaSink, WinEventSink};
 use verbatim_protocol::peer::{FromListener, FromOutpost, RequestNumber};
 use verbatim_reader_rules_rewrite::event::{Heard, hooked_heard};
 use verbatim_reader_rules_rewrite::platform::UnopenedElement;
@@ -37,6 +36,7 @@ use verbatim_uia::{InMta, Uia};
 use verbatim_win32::calls;
 use verbatim_win32::held_locks::CheckedLock;
 use verbatim_win32::threads::{MayBlock, Mta};
+use verbatim_windows_calls::api::{Recorded, UiaSink, WinEventSink};
 
 use crate::reader::platform::{Element, WinApis};
 

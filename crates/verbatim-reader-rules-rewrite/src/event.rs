@@ -4,8 +4,8 @@
 //! find.
 
 use std::collections::{BTreeMap, BTreeSet};
-use verbatim_protocol::api::uia::TreeStep;
-use verbatim_protocol::api::uia::UiaPropertyId;
+use verbatim_windows_calls::api::uia::TreeStep;
+use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use verbatim_model::class::Class;
 use verbatim_model::event_kind::EventKind;
@@ -29,7 +29,7 @@ use crate::platform::{
 };
 use crate::platform::{Apis, WindowReads};
 use crate::values::{self, Nearest, Unread, uia};
-use verbatim_protocol::api::{ClockApi, ProcessApi, WindowsApi};
+use verbatim_windows_calls::api::{ClockApi, ProcessApi, WindowsApi};
 
 /// An event, as the callback that heard it posts it. The callback reads
 /// Windows' own state and the event's cache, and decides nothing.
@@ -387,10 +387,10 @@ pub fn hooked_heard<A: WindowsApi + ProcessApi + ClockApi, E>(
     api: &mut A,
     hooked: crate::win_event::Hooked,
     kinds: &[crate::win_event::WinEventKind],
-    callback: verbatim_protocol::api::MsaaCallback,
+    callback: verbatim_windows_calls::api::MsaaCallback,
 ) -> Option<Heard<E>> {
     use crate::win_event::{ApiReads, Hooked, RawWinEvent, filter, told};
-    let verbatim_protocol::api::MsaaCallback::WinEvent {
+    let verbatim_windows_calls::api::MsaaCallback::WinEvent {
         event,
         window,
         object,
@@ -812,8 +812,8 @@ mod tests {
     use crate::platform::{Access, CallError, Condition, UnopenedElement, Value};
     use crate::scripted::{Apis, MayBlock, el, logged, scripted};
     use crate::values::uia;
-    use verbatim_protocol::api::uia::{TreeStep, UiaPropertyId};
     use verbatim_protocol::ids::ObjectId;
+    use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
 
     /// The check of a focus on "sender", which is no window, whose walk up
     /// to its nearest window answers `walk`; of a notification when
@@ -828,7 +828,7 @@ mod tests {
             .caches("sender", uia::NATIVE_WINDOW, &Value::Absent);
         let windowed = Condition::Not(Box::new(Condition::Property(
             UiaPropertyId(30020),
-            verbatim_protocol::api::uia::ConditionValue::I4(0),
+            verbatim_windows_calls::api::uia::ConditionValue::I4(0),
         )));
         let walk_to = (TreeStep::Normalize, &windowed, &[UiaPropertyId(30020)]);
         if walk == Err(CallError::Refused) {

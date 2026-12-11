@@ -4,15 +4,13 @@ The messages between Verbatim's processes, split out of
 [verbatim-model](verbatim-model.md) so that a message change does not rebuild
 the crates that depend on the model alone (`docs/roadmap/skeleton.md`, the protocol split, approved by Dickson,
 2026-12-10). It is in the vocabulary tier and depends on the model, whose
-vocabulary its messages carry, and on [verbatim-names-ids](verbatim-names-ids.md),
-whose derive names this crate.
+vocabulary its messages carry, on [verbatim-names-ids](verbatim-names-ids.md),
+whose derive names this crate, and on
+[verbatim-windows-calls](verbatim-windows-calls.md), whose calls and values a
+recording's lines frame.
 
-- `api`: the API traits at Verbatim's boundary with Windows and
-  applications, each declared once by `api!` and recorded and replayed by
-  construction; the recorder that writes their lines is
-  [verbatim-recording](verbatim-recording.md)'s, which guides the module.
-- `raw`, `utf16`, `ids`, `object`, `blob`, `line` and `start`: what a
-  recording of them holds, its format, which the recording crate re-exports.
+- `ids` and `line`: a recording's lines, its format, and the ids it names
+  its processes, threads and pipes by, which the recording crate re-exports.
   They are here, not in the recording crate, because the readers' deciding
   layer and Core, on a reducer's path, name them, and the recorder reaches
   files and threads, which the determinism rule forbids on that path.

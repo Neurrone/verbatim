@@ -19,25 +19,25 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::{self, Debug};
 use std::num::NonZeroU32;
-use verbatim_protocol::api::uia::{UiaAttributeId, UiaPropertyId};
-use verbatim_protocol::api::{GuiThreadOf, WindowOwner};
+use verbatim_windows_calls::api::uia::{UiaAttributeId, UiaPropertyId};
+use verbatim_windows_calls::api::{GuiThreadOf, WindowOwner};
 
 use serde::Serialize;
 
 use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_protocol::api::msaa::{IntegerMessage, MsaaCall, Reached, TextField};
-use verbatim_protocol::api::program::{ProgramAnswer, ProgramFailure, Shapes};
-use verbatim_protocol::api::uia::{
-    CachedFailure, ElementsOr, Endpoint, Probe, TextUnit, TreeStep, UiaCall,
-};
-use verbatim_protocol::api::{Call, ProcessCall, Replayed, Source, WindowsCall};
 use verbatim_protocol::ids::{ObjectId, ThreadNo};
 use verbatim_protocol::line::Json;
 use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{AppFailure, AppName, ProcessKey, Program, Time};
-use verbatim_protocol::raw::{F64Bits, Raw, RawAnswer};
-use verbatim_protocol::utf16::Utf16;
+use verbatim_windows_calls::api::msaa::{IntegerMessage, MsaaCall, Reached, TextField};
+use verbatim_windows_calls::api::program::{ProgramAnswer, ProgramFailure, Shapes};
+use verbatim_windows_calls::api::uia::{
+    CachedFailure, ElementsOr, Endpoint, Probe, TextUnit, TreeStep, UiaCall,
+};
+use verbatim_windows_calls::api::{Call, ProcessCall, Replayed, Source, WindowsCall};
+use verbatim_windows_calls::raw::{F64Bits, Raw, RawAnswer};
+use verbatim_windows_calls::utf16::Utf16;
 
 pub(crate) use crate::platform::ReplayMayBlock as MayBlock;
 use crate::platform::{
@@ -557,7 +557,7 @@ impl Source for Script {
     fn blob(
         &mut self,
         call: &Call,
-        hash: verbatim_protocol::blob::Hash,
+        hash: verbatim_windows_calls::blob::Hash,
     ) -> Option<std::sync::Arc<[u8]>> {
         panic!("{call:?}: a reader reads no file, yet named the blob {hash}");
     }
@@ -641,12 +641,12 @@ impl Source for Script {
 
     /// A script sets no hook: its facts are a reader's calls, and the
     /// hook's registration answers none of them.
-    fn hooked(&mut self, _: ObjectId, _: verbatim_protocol::api::WinEventSink) {
+    fn hooked(&mut self, _: ObjectId, _: verbatim_windows_calls::api::WinEventSink) {
         panic!("the test scripted no hook");
     }
 
     /// A script registers no UI Automation handler, as it sets no hook.
-    fn handled(&mut self, _: ObjectId, _: verbatim_protocol::api::ReplayedSink) {
+    fn handled(&mut self, _: ObjectId, _: verbatim_windows_calls::api::ReplayedSink) {
         panic!("the test scripted no handler");
     }
 

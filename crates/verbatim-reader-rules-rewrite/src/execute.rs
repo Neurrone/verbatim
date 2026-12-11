@@ -15,8 +15,8 @@ pub use self::text::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
 pub use crate::text::{Unit, char_count, range_text, reads_ahead, text_range_unit};
 
 use std::sync::Arc;
-use verbatim_protocol::api::uia::TreeStep;
-use verbatim_protocol::api::uia::UiaPropertyId;
+use verbatim_windows_calls::api::uia::TreeStep;
+use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::WindowHandle;

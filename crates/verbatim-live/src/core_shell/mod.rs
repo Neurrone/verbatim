@@ -15,8 +15,8 @@ pub mod door;
 
 use std::convert::Infallible;
 
-use verbatim_protocol::api::{Objects, ShellApi, Signalled, TestFault};
 use verbatim_recording::utf16::Utf16;
+use verbatim_windows_calls::api::{Objects, ShellApi, Signalled, TestFault};
 
 /// Core's shell's acts on its process and its harness, as Windows makes
 /// them.
@@ -103,8 +103,8 @@ pub fn fail(text: &str, code: u32) -> ! {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_protocol::api::{ShellApi, Signalled, TestFault};
     use verbatim_recording::utf16::Utf16;
+    use verbatim_windows_calls::api::{ShellApi, Signalled, TestFault};
 
     use super::Shell;
 

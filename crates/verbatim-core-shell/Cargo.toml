@@ -35,6 +35,7 @@ verbatim-reader-rules-rewrite.workspace = true
 verbatim-speech.workspace = true
 verbatim-synth-capture.workspace = true
 verbatim-synth-hosted.workspace = true
+verbatim-windows-calls.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]

@@ -5,7 +5,6 @@ use std::num::NonZeroU32;
 use std::path::Path;
 
 use rusqlite::Connection;
-use verbatim_protocol::api::{FilesApi, Recorded};
 use verbatim_recording::files::Disk;
 use verbatim_recording::finalize::finalize;
 use verbatim_recording::ids::LogId;
@@ -15,6 +14,7 @@ use verbatim_recording::memory::Memory;
 use verbatim_recording::utf16::Utf16;
 use verbatim_recording::video::{VideoEnd, VideoLine, line_text};
 use verbatim_test_temp::TempFolder;
+use verbatim_windows_calls::api::{FilesApi, Recorded};
 
 use crate::write::args_of;
 use crate::{DATABASE, DATABASE_PART, LoadDbError, SealFolderError, load, seal_folder, video_of};

@@ -4,8 +4,8 @@
 
 use verbatim_core_shell_logic::start::Ignored;
 pub use verbatim_core_shell_logic::{Composing, Windows};
-use verbatim_protocol::api::{Objects, Recorded};
 use verbatim_recording::recorder::Recorder;
+use verbatim_windows_calls::api::{Objects, Recorded};
 
 /// Windows' own answers, recorded.
 pub type System = Composing<Recorded<verbatim_live::System>>;

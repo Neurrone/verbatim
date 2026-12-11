@@ -3,7 +3,7 @@
 //! "The replay build's amendment", "A remote program's call is typed").
 //! Each run of fusable text steps on one UI Automation text is one program,
 //! and every other step runs by calls, in order. The program is one typed
-//! call, [`UiaApi::run`](verbatim_protocol::api::UiaApi::run), carrying the
+//! call, [`UiaApi::run`](verbatim_windows_calls::api::UiaApi::run), carrying the
 //! steps' shapes; the live API builds and runs it and reads its registers,
 //! deciding nothing, and the choice here is made alike live and in the
 //! replay. A step's program fills what the step reads ([`Raw`]) as its
@@ -27,12 +27,12 @@ pub mod table;
 use std::fmt;
 
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
-use verbatim_protocol::api::program::{
+use verbatim_protocol::peer::batch::{self, Op, Point, PointOf, Subject, When};
+use verbatim_windows_calls::api::program::{
     Ends, Movement, Of, ProgramAnswer, ProgramFailure, Reading, Shape, Shapes, Spot,
 };
-use verbatim_protocol::api::uia::TextUnit;
-use verbatim_protocol::api::{Missed, Unmade};
-use verbatim_protocol::peer::batch::{self, Op, Point, PointOf, Subject, When};
+use verbatim_windows_calls::api::uia::TextUnit;
+use verbatim_windows_calls::api::{Missed, Unmade};
 
 use crate::execute::{Imported, Raw, Segment, text_range_unit};
 use crate::platform::{Abandoned, Apis, Platform};

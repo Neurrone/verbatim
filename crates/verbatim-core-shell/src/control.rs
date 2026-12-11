@@ -14,8 +14,8 @@ use verbatim_core_rewrite::{
 };
 use verbatim_core_shell_logic::inbox;
 use verbatim_model::Pid;
-use verbatim_protocol::api::MenuPosted;
 use verbatim_protocol::peer::{AppName, ProcessKey};
+use verbatim_windows_calls::api::MenuPosted;
 
 /// A request the plane forwarded, as Core's thread takes it; its reply
 /// token is no content of its hand-off ([`inbox::Control`]).

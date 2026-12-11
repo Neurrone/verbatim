@@ -9,10 +9,10 @@ use verbatim_model::property::{
     MsaaRead, Number, PlacePart, PropertyId, PropertyValue, UiaConversion, WindowRead,
 };
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
-use verbatim_protocol::api::msaa::IntegerMessage;
-use verbatim_protocol::api::uia::UiaPropertyId;
 use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{AppFailure, PropertyRead, PropertyReads};
+use verbatim_windows_calls::api::msaa::IntegerMessage;
+use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use crate::platform::{
     Access, Call, CallError, Field, PlainFacts, Platform, Value, WindowFacts, Windows,
@@ -23,7 +23,7 @@ use crate::text;
 /// UI Automation's numbers for the properties the rules name.
 pub mod uia {
     #![expect(missing_docs, reason = "each is UI Automation's own name")]
-    pub use verbatim_protocol::api::uia::{UiaAttributeId, UiaPropertyId};
+    pub use verbatim_windows_calls::api::uia::{UiaAttributeId, UiaPropertyId};
     pub const CONTROL_TYPE: UiaPropertyId = UiaPropertyId(30003);
     pub const NAME: UiaPropertyId = UiaPropertyId(30005);
     pub const HAS_KEYBOARD_FOCUS: UiaPropertyId = UiaPropertyId(30008);
@@ -975,7 +975,7 @@ pub fn parent_automation_id<P: Apis>(
     element: &P::Element,
 ) -> Call<Option<String>> {
     use crate::platform::Condition;
-    use verbatim_protocol::api::uia::TreeStep;
+    use verbatim_windows_calls::api::uia::TreeStep;
     let cache = [uia::AUTOMATION_ID];
     let Some(parent) = platform.walk(element, TreeStep::Parent, &Condition::Raw, &cache)? else {
         return Ok(None);

@@ -9,10 +9,10 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
 use std::convert::Infallible;
 
-use verbatim_protocol::api::{Objects, ProcessApi};
 use verbatim_protocol::peer::ProcessRun;
 pub use verbatim_reader_rules_rewrite::answers::windows::{Exit, Opening, RunState};
 use verbatim_recording::utf16::Utf16;
+use verbatim_windows_calls::api::{Objects, ProcessApi};
 use windows::Win32::Foundation::{
     ERROR_INSUFFICIENT_BUFFER, FILETIME, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
@@ -59,7 +59,7 @@ pub fn program(pid: verbatim_model::Pid) -> Option<verbatim_protocol::peer::Prog
 
 /// A process opened for limited query and to be waited on, closed when
 /// dropped: the object of the process calls
-/// (`verbatim_protocol::api::ProcessApi`).
+/// (`verbatim_windows_calls::api::ProcessApi`).
 #[derive(Debug)]
 pub struct QueryHandle(OwnedHandle);
 
@@ -226,7 +226,7 @@ pub fn read_process(pid: u32) -> ProcessRead {
 }
 
 /// kernel32's process calls, each one call, deciding nothing
-/// (`verbatim_protocol::api::ProcessApi`): the process opened for limited
+/// (`verbatim_windows_calls::api::ProcessApi`): the process opened for limited
 /// query and closed as its handle drops.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Live;

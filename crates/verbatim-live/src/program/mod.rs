@@ -9,12 +9,12 @@ mod emit;
 
 use windows::Win32::UI::Accessibility::{IUIAutomationElement, IUIAutomationTextRange};
 
-use verbatim_protocol::api::program::{
+use verbatim_recording::utf16::Utf16;
+use verbatim_uia_rops::{Error, Import, Outcome, ProgramCache, Read, Reg, StrRead, Value, kind};
+use verbatim_windows_calls::api::program::{
     AnyValue, CaretAnswer, Got, MoveAnswer, ProgramAnswer, ProgramFailure, RangeGot, Shapes,
     StepAnswer, StepRead, Text, TextAnswer, UnitAnswer, VisibleAnswer,
 };
-use verbatim_recording::utf16::Utf16;
-use verbatim_uia_rops::{Error, Import, Outcome, ProgramCache, Read, Reg, StrRead, Value, kind};
 
 use self::emit::{
     CaretRegisters, Gathered, MoveRegisters, Registers, TextRegisters, UnitRegisters,

@@ -6,11 +6,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
 
-use verbatim_protocol::api::program::{AnswerIds, ProgramFailure};
-use verbatim_protocol::api::{Call, Copies, UiaCall};
 use verbatim_recording::ids::{LogId, ObjectId, ReaderRole};
 use verbatim_recording::line::{Kind, Returned, Typed};
 use verbatim_recording::memory::Memory;
+use verbatim_windows_calls::api::program::{AnswerIds, ProgramFailure};
+use verbatim_windows_calls::api::{Call, Copies, UiaCall};
 
 use verbatim_model::{TextDetails, TextMovement, TextUnit};
 use verbatim_protocol::peer::batch::{

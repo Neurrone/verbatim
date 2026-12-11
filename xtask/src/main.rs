@@ -219,6 +219,7 @@ mod trace;
 const LINUX_CRATES: &[&str] = &[
     "verbatim-model",
     "verbatim-protocol",
+    "verbatim-windows-calls",
     "verbatim-names-ids",
     "verbatim-core",
     "verbatim-core-rewrite",

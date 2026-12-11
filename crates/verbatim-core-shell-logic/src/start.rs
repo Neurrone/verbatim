@@ -12,11 +12,11 @@ use verbatim_core_rewrite::features::gui::SHOW_GUI;
 use verbatim_input::{DecisionConfig, Tables};
 use verbatim_model::pids::{BadPids, IGNORE_PIDS_ENV, parse_pids};
 use verbatim_model::{GestureId, GestureParseError, Pid};
-use verbatim_protocol::api::ProcessApi;
 use verbatim_protocol::peer::ProcessRun;
+use verbatim_windows_calls::api::ProcessApi;
 
 use crate::{RunOpened, Windows};
-use verbatim_protocol::start::CoreStart;
+use verbatim_windows_calls::start::CoreStart;
 
 /// The manual-reset event the end-to-end harness made before the launch,
 /// which Core sets once it is ready: read by Core's start, and named in

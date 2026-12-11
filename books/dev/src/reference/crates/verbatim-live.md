@@ -2,7 +2,7 @@
 
 The one door to Windows of the readers and Core's shell
 (`docs/design/recording.md`, "The replay build's amendment"): `Live`, which
-implements each of [verbatim-protocol](verbatim-protocol.md)'s API traits with one
+implements each of [verbatim-windows-calls](verbatim-windows-calls.md)'s API traits with one
 call into Windows or an application per method, deciding nothing; each
 process's start; and the readers' Windows half, the calls the listener and
 the outposts make, as the Windows `Platform` of

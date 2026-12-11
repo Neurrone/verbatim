@@ -12,8 +12,8 @@
 use verbatim_live::System;
 use verbatim_live::reader::{self, platform::Element, shell};
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
-use verbatim_protocol::api::Recorded;
 use verbatim_recording::recorder::Recorder;
+use verbatim_windows_calls::api::Recorded;
 
 fn main() {
     let (runs, started) = reader::outpost(env!("VERBATIM_COMMIT"));

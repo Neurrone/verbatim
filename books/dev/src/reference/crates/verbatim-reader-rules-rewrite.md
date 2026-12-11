@@ -234,7 +234,7 @@ reducer's step and a test's workers and registration thread fail a test that
 dropped one (`rig::unstrayed`). An element released while a reducer steps
 (`rig::stepping`) fails it too.
 
-The platform holds its APIs behind its gate (`verbatim_protocol::api::Gated`).
+The platform holds its APIs behind its gate (`verbatim_windows_calls::api::Gated`).
 UI Automation's and MSAA's calls are the gate's own methods, so none is made
 around it. Each call's declaration says what it counts as (a UI Automation
 call, one that also connects to a window, an MSAA call or a window

@@ -32,7 +32,7 @@
 #![forbid(unsafe_code)]
 
 pub mod account;
-pub use verbatim_protocol::blob;
+pub use verbatim_windows_calls::blob;
 pub mod files;
 pub mod finalize;
 pub mod hash;
@@ -40,11 +40,11 @@ pub use verbatim_protocol::ids;
 pub use verbatim_protocol::line;
 pub mod load;
 pub mod memory;
-pub use verbatim_protocol::raw;
-pub use verbatim_protocol::start;
+pub use verbatim_windows_calls::raw;
+pub use verbatim_windows_calls::start;
 pub mod recorder;
 pub mod seal;
-pub use verbatim_protocol::utf16;
+pub use verbatim_windows_calls::utf16;
 pub mod video;
 
 #[cfg(test)]

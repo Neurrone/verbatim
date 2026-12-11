@@ -6,10 +6,10 @@
 
 use verbatim_model::ThreadId;
 use verbatim_model::objects::ProviderAnswer;
-use verbatim_protocol::api::{GuiThreadOf, ProcessApi, WindowOwner, WindowsApi};
 use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
-use verbatim_protocol::utf16::Utf16;
+use verbatim_windows_calls::api::{GuiThreadOf, ProcessApi, WindowOwner, WindowsApi};
+use verbatim_windows_calls::utf16::Utf16;
 
 use verbatim_model::{Pid, WindowHandle};
 
@@ -255,7 +255,7 @@ pub fn program<A: ProcessApi>(api: &mut A, pid: Pid) -> Result<Option<Program>, 
     })
 }
 
-pub use verbatim_protocol::api::uia::Probe as ProbeRaw;
+pub use verbatim_windows_calls::api::uia::Probe as ProbeRaw;
 
 /// What a raw probe found, the one rule over its raw answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -537,11 +537,11 @@ mod tests {
 
     use std::sync::Arc;
 
-    use verbatim_protocol::api::{
-        Call, Objects, Replayed, ReplayedSink, Source, WinEventSink, WindowsCall,
-    };
     use verbatim_protocol::ids::ObjectId;
     use verbatim_protocol::line::Json;
+    use verbatim_windows_calls::api::{
+        Call, Objects, Replayed, ReplayedSink, Source, WinEventSink, WindowsCall,
+    };
 
     use super::*;
 
@@ -767,7 +767,11 @@ mod tests {
             panic!("no counted call");
         }
 
-        fn blob(&mut self, call: &Call, _: verbatim_protocol::blob::Hash) -> Option<Arc<[u8]>> {
+        fn blob(
+            &mut self,
+            call: &Call,
+            _: verbatim_windows_calls::blob::Hash,
+        ) -> Option<Arc<[u8]>> {
             panic!("{call:?}: no blob");
         }
     }

@@ -7,9 +7,9 @@ use verbatim_model::ThreadId;
 use verbatim_model::objects::{FollowGroup, HeldIds, MsaaIds};
 use verbatim_model::property::PropertyId;
 use verbatim_model::{Backend, Pid, TextMovement, TextUnit, WindowHandle};
-use verbatim_protocol::api::msaa::NavDir;
-use verbatim_protocol::api::uia::{ConditionValue, UiaPropertyId};
-use verbatim_protocol::api::uia::{Endpoint, TextUnit as UiaTextUnit, TreeStep};
+use verbatim_windows_calls::api::msaa::NavDir;
+use verbatim_windows_calls::api::uia::{ConditionValue, UiaPropertyId};
+use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as UiaTextUnit, TreeStep};
 
 use crate::values::uia::{CULTURE, NATIVE_WINDOW};
 use verbatim_protocol::peer::Follow;

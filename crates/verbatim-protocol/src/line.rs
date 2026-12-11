@@ -23,11 +23,12 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::{Deserialize, Serialize, Serializer};
-use serde_json::value::RawValue;
+
+pub use verbatim_windows_calls::json::Json;
+use verbatim_windows_calls::raw::Raw;
+use verbatim_windows_calls::utf16::Utf16;
 
 use crate::ids::{LogId, ObjectId, PipePlace, ThreadNo};
-use crate::raw::Raw;
-use crate::utf16::Utf16;
 
 /// The format's version, which the header carries. A change to any line
 /// kind changes it and ships a one-way converter (section 6.4).
@@ -190,7 +191,7 @@ pub enum Kind {
 /// A typed API's call, before it is made.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct Typed(pub crate::api::Call);
+pub struct Typed(pub verbatim_windows_calls::api::Call);
 
 /// A typed call's answer, written `[call, answer]`.
 #[derive(Clone, Debug, PartialEq)]
@@ -221,7 +222,7 @@ pub struct Delivered {
     /// The registration's recording id.
     pub to: ObjectId,
     /// The callback.
-    pub callback: crate::api::Callback,
+    pub callback: verbatim_windows_calls::api::Callback,
 }
 
 /// A new reference to an object, with its own id.
@@ -237,7 +238,7 @@ pub struct Copied {
 /// A process's start, its files' bytes as `C`: their hash in its line.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ProcessStart<C = crate::blob::Hash> {
+pub struct ProcessStart<C = verbatim_windows_calls::blob::Hash> {
     /// Its process id, which the guardian's log's name does not hold.
     pub pid: NonZeroU32,
     /// Its image's path.
@@ -248,7 +249,7 @@ pub struct ProcessStart<C = crate::blob::Hash> {
     /// Windows reuses a process id (section 7.3).
     pub created: u64,
     /// What it read of its surroundings at its start.
-    pub start: crate::start::Start<C>,
+    pub start: verbatim_windows_calls::start::Start<C>,
 }
 
 /// The COM apartment a thread is in.
@@ -313,49 +314,6 @@ pub struct Answer {
 pub struct Release {
     /// The object.
     pub object: ObjectId,
-}
-
-/// A hand-off's item as the JSON text its own `Serialize` wrote, kept as
-/// text so that a [`Utf16`] in it, with its unpaired surrogates, is written
-/// and read back as it was, which a `serde_json::Value` refuses.
-///
-/// `serde_json` writes a float that is not finite as `null`, so an item's
-/// type holds a float that can be NaN or infinite as [`crate::raw::F64Bits`].
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Json(Box<RawValue>);
-
-impl Json {
-    /// `item`, written by its own `Serialize`.
-    ///
-    /// # Errors
-    ///
-    /// Its `Serialize` failed, such as a map whose keys are not strings.
-    pub fn of<T: Serialize + ?Sized>(item: &T) -> Result<Self, serde_json::Error> {
-        serde_json::value::to_raw_value(item).map(Self)
-    }
-
-    /// The JSON text `bytes`, such as a pipe message's frame body, checked
-    /// as JSON but kept as it is.
-    ///
-    /// # Errors
-    ///
-    /// The bytes are not JSON.
-    pub fn parse(bytes: &[u8]) -> Result<Self, serde_json::Error> {
-        serde_json::from_slice(bytes).map(Self)
-    }
-
-    /// The text.
-    #[must_use]
-    pub fn text(&self) -> &str {
-        self.0.get()
-    }
-}
-
-impl PartialEq for Json {
-    fn eq(&self, other: &Self) -> bool {
-        self.text() == other.text()
-    }
 }
 
 /// A hand-off given, or a pipe message about to be written.
@@ -492,7 +450,7 @@ pub enum Cut {
     Torn(NonZeroU64),
     /// A line named a blob whose store file is missing or not whole
     /// (section 6.6): that line and every one after it, cut off.
-    Unstored(crate::blob::Hash),
+    Unstored(verbatim_windows_calls::blob::Hash),
 }
 
 /// The process's end, written by finalizing.
@@ -1073,7 +1031,7 @@ mod tests {
                 pid: NonZeroU32::new(812).unwrap(),
                 image: Utf16::from(r"C:\v\core.exe"),
                 created: 133_800_000_000_000_000,
-                start: crate::start::Start::Unreplayed,
+                start: verbatim_windows_calls::start::Start::Unreplayed,
             }),
             Kind::Thread(ThreadStart {
                 name: Some("core".to_owned()),
@@ -1125,7 +1083,9 @@ mod tests {
             }),
             Kind::Stopped(Stopped { why: StopWhy::Quit }),
             Kind::Cut(Cut::Torn(NonZeroU64::new(5).unwrap())),
-            Kind::Cut(Cut::Unstored(crate::blob::Hash::new([7; 32]))),
+            Kind::Cut(Cut::Unstored(verbatim_windows_calls::blob::Hash::new(
+                [7; 32],
+            ))),
             Kind::End(End {
                 exit: Exit::Code(0xC000_0005),
             }),

@@ -8,7 +8,7 @@
 //! and replayed.
 
 use verbatim_model::WindowHandle;
-use verbatim_protocol::api::{
+use verbatim_windows_calls::api::{
     HookScope, Missed, WinEventApi, WinEventSink, WindowOwner, WindowsApi,
 };
 
@@ -830,10 +830,10 @@ mod hooks_tests {
     use std::rc::Rc;
 
     use verbatim_model::{Pid, ThreadId};
-    use verbatim_protocol::ObjectId;
-    use verbatim_protocol::api::{Call, Registration, Replayed, Source, WindowsCall};
     use verbatim_protocol::ids::ThreadNo;
     use verbatim_protocol::line::Json;
+    use verbatim_windows_calls::api::{Call, Registration, Replayed, Source, WindowsCall};
+    use verbatim_windows_calls::object::ObjectId;
 
     use super::*;
 
@@ -872,7 +872,7 @@ mod hooks_tests {
             self.hooked.push(hook);
         }
 
-        fn handled(&mut self, _: ObjectId, _: verbatim_protocol::api::ReplayedSink) {
+        fn handled(&mut self, _: ObjectId, _: verbatim_windows_calls::api::ReplayedSink) {
             panic!("the hooks add no UI Automation handler");
         }
 
@@ -883,7 +883,7 @@ mod hooks_tests {
         fn blob(
             &mut self,
             call: &Call,
-            hash: verbatim_protocol::blob::Hash,
+            hash: verbatim_windows_calls::blob::Hash,
         ) -> Option<std::sync::Arc<[u8]>> {
             panic!("{call:?}: a hook's filter reads no blob, yet named {hash}");
         }

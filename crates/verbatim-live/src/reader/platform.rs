@@ -4,11 +4,11 @@
 //! call and `Recorded` writes its lines.
 
 use crate::{Charge, Leased, Live};
-use verbatim_protocol::api::{Held, Recorded};
 use verbatim_reader_rules_rewrite::platform::{Platform, Runs};
 use verbatim_recording::recorder::Recorder;
 use verbatim_uia::Uia;
 use verbatim_win32::threads::Mta;
+use verbatim_windows_calls::api::{Held, Recorded};
 
 /// A UI Automation element as a reader holds it: the live element with its
 /// recording id.

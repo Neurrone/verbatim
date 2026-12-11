@@ -8,11 +8,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use verbatim_protocol::ObjectId;
-use verbatim_protocol::api::{Call as Typed, Copies, ReplayedSink, Source, WinEventSink};
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::{Json, Kind};
+use verbatim_windows_calls::api::{Call as Typed, Copies, ReplayedSink, Source, WinEventSink};
+use verbatim_windows_calls::object::ObjectId;
 
 use crate::judge::Judge;
 use crate::recording::{Process, begins_turn};

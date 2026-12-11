@@ -13,8 +13,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use verbatim_protocol::api::FilesApi;
 use verbatim_recording::utf16::Utf16;
+use verbatim_windows_calls::api::FilesApi;
 
 use crate::convert::Converter;
 use crate::numbers::{self, count_u64};
@@ -250,8 +250,8 @@ fn int_to_i16(sample: i32, shift: i32) -> i16 {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_protocol::api::FolderRead;
     use verbatim_recording::start::FileRead;
+    use verbatim_windows_calls::api::FolderRead;
 
     use super::*;
 
@@ -329,7 +329,7 @@ mod tests {
     /// replay whose recording lacks it does.
     struct OneFile(Utf16, FileRead<Vec<u8>>);
 
-    impl verbatim_protocol::api::Objects for OneFile {
+    impl verbatim_windows_calls::api::Objects for OneFile {
         type Element = std::convert::Infallible;
         type Range = std::convert::Infallible;
         type Object = std::convert::Infallible;
@@ -340,18 +340,18 @@ mod tests {
         type Pattern = std::convert::Infallible;
         type Ending = std::convert::Infallible;
         type Blob = Vec<u8>;
-        type Miss = verbatim_protocol::api::Missed;
+        type Miss = verbatim_windows_calls::api::Missed;
     }
 
     impl FilesApi for OneFile {
         fn read(&mut self, path: &Utf16) -> Result<FileRead<Vec<u8>>, Self::Miss> {
             (*path == self.0)
                 .then(|| self.1.clone())
-                .ok_or(verbatim_protocol::api::Missed)
+                .ok_or(verbatim_windows_calls::api::Missed)
         }
 
         fn list(&mut self, _: &Utf16) -> Result<FolderRead, Self::Miss> {
-            Err(verbatim_protocol::api::Missed)
+            Err(verbatim_windows_calls::api::Missed)
         }
     }
 

@@ -11,14 +11,14 @@ use verbatim_core_rewrite::{FocusWindowRead, StartWindow};
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{Composing, ExitRead, Windows};
 use verbatim_model::{Pid, ThreadId, WindowHandle};
-use verbatim_protocol::api::{
-    Ancestor, GuiThreadOf, LinkApi, MenuApi, MenuAt, MenuEnded, MenuPosted, Objects, ProcessApi,
-    Recorded, Replayed, ThreadWindows, WindowOwner, WindowsApi,
-};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::utf16::Utf16;
+use verbatim_windows_calls::api::{
+    Ancestor, GuiThreadOf, LinkApi, MenuApi, MenuAt, MenuEnded, MenuPosted, Objects, ProcessApi,
+    Recorded, Replayed, ThreadWindows, WindowOwner, WindowsApi,
+};
 
 use super::{Turns, World};
 use crate::judge::Judge;

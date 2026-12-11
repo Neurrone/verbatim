@@ -45,9 +45,9 @@ use crate::line::{
     Returned, Sent, StopWhy, Stopped, Synth, Take, ThreadRole, ThreadStart, Typed, assemble,
     header_text,
 };
-pub use verbatim_protocol::api::ObjectRef;
-use verbatim_protocol::api::{Call as ApiCall, Callback as ApiCallback, Only, Writes};
-use verbatim_protocol::blob::{BlobRef, Hash};
+pub use verbatim_windows_calls::api::ObjectRef;
+use verbatim_windows_calls::api::{Call as ApiCall, Callback as ApiCallback, Only, Writes};
+use verbatim_windows_calls::blob::{BlobRef, Hash};
 
 /// The bytes a [`Sink`] keeps free, after any failure, for the log's last
 /// lines: a `gap` line and the `stopped` line, whose failure text is cut
@@ -226,7 +226,7 @@ impl std::fmt::Debug for Recorder {
 }
 
 /// The recorder writes the input lines of a recorded API
-/// ([`verbatim_protocol::api::Recorded`]), which alone can call these methods.
+/// ([`verbatim_windows_calls::api::Recorded`]), which alone can call these methods.
 impl Writes for Recorder {
     fn typed(&self, call: &mut dyn FnMut() -> Option<ApiCall>, _: Only) -> Option<NonZeroU64> {
         let Self::On(log) = self else {

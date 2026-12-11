@@ -19,14 +19,14 @@ use verbatim_core_shell_logic::serve::{self, Shell, Steps, Taken};
 use verbatim_core_shell_logic::start::{self, Ignored};
 use verbatim_core_shell_logic::{Composing, Windows as _};
 use verbatim_model::{Message, Pid, ReaderSettings};
-use verbatim_protocol::ObjectId;
-use verbatim_protocol::api::{MenuApi, MenuAt, Replayed, ShellApi as _};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
-use verbatim_protocol::utf16::Utf16;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Kind, Take};
 use verbatim_recording::start::{CoreStart, Start};
+use verbatim_windows_calls::api::{MenuApi, MenuAt, Replayed, ShellApi as _};
+use verbatim_windows_calls::object::ObjectId;
+use verbatim_windows_calls::utf16::Utf16;
 
 use crate::keys::Keys;
 use crate::recording::Process;
@@ -794,7 +794,7 @@ fn hold_ignored(world: &Rc<RefCell<World>>, pids: &[Pid]) -> Ignored<ObjectId> {
     match Ignored::hold(&mut Replayed::new(Turns(Rc::clone(world))), pids) {
         Ok(held) => held,
         // The replay listed the miss, which fails the scenario.
-        Err(verbatim_protocol::api::Missed) => Ignored::none(),
+        Err(verbatim_windows_calls::api::Missed) => Ignored::none(),
     }
 }
 

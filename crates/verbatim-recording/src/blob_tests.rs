@@ -18,7 +18,7 @@ use crate::memory::{Memory, MemoryStore};
 use crate::recorder::hash_of;
 use crate::start::FileRead;
 use crate::utf16::Utf16;
-use verbatim_protocol::api::{FilesApi, Recorded};
+use verbatim_windows_calls::api::{FilesApi, Recorded};
 
 fn core(pid: u32) -> LogId {
     LogId::Core {

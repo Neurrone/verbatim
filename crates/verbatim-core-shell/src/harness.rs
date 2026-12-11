@@ -5,8 +5,8 @@
 use std::ffi::OsString;
 
 use verbatim_live::core_shell::Shell;
-use verbatim_protocol::api::{Recorded, ShellApi as _, Signalled, TestFault};
 use verbatim_recording::utf16::Utf16;
+use verbatim_windows_calls::api::{Recorded, ShellApi as _, Signalled, TestFault};
 
 /// Core's shell's recorded acts on its process and its harness.
 pub type Acts = Recorded<Shell>;

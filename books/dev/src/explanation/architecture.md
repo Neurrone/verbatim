@@ -26,7 +26,10 @@ Verbatim rebuilt on it ([the roadmap](https://github.com/Neurrone/verbatim/blob/
   [verbatim-reader-rules-rewrite](../reference/crates/verbatim-reader-rules-rewrite.md)),
   and the replay that tests them
   ([verbatim-scenario-replay](../reference/crates/verbatim-scenario-replay.md)).
-  It has no shells yet, so nothing of it runs on the desktop.
+  Its processes run on the desktop: Core's shell
+  ([verbatim-core-shell](../reference/crates/verbatim-core-shell.md)), the
+  readers' binaries ([verbatim-reader-windows](../reference/crates/verbatim-reader-windows.md))
+  and the guardian ([verbatim-guardian](../reference/crates/verbatim-guardian.md)).
 - **What the product runs today:** `verbatim.exe`
   ([verbatim-app](../reference/crates/verbatim-app.md)) links today's Core
   ([verbatim-core](../reference/crates/verbatim-core.md)), whose interaction

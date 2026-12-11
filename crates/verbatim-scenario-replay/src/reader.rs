@@ -13,7 +13,6 @@ use verbatim_core_rewrite::{Input as CoreInput, ToChild};
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_model::Pid;
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
-use verbatim_protocol::api::{Callback, Replayed, WinEventSink};
 use verbatim_protocol::peer::{FromListener, FromOutpost, Id, PeerGeneration, ProcessRun, Worked};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
@@ -27,6 +26,7 @@ use verbatim_reader_rules_rewrite::worker::Outcome;
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::{Delivered, Kind};
 use verbatim_recording::start::Start;
+use verbatim_windows_calls::api::{Callback, Replayed, WinEventSink};
 
 use crate::core::without_trace_ids;
 use crate::world::{Turns, World};

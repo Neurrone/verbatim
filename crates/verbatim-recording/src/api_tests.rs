@@ -8,7 +8,7 @@ use verbatim_model::Pid;
 use crate::ids::LogId;
 use crate::memory::Memory;
 use crate::utf16::Utf16;
-use verbatim_protocol::api::{
+use verbatim_windows_calls::api::{
     MsaaCallback, Objects, ProcessApi, Recorded, WinEventApi, WinEventSink,
 };
 
@@ -164,7 +164,7 @@ impl WinEventApi for Fake {
     fn set_win_event_hook(
         &mut self,
         event: u32,
-        _: verbatim_protocol::api::HookScope,
+        _: verbatim_windows_calls::api::HookScope,
         sink: WinEventSink,
     ) -> Result<Option<u32>, Self::Miss> {
         SINK.with(|slot| *slot.borrow_mut() = Some(sink));
@@ -182,7 +182,7 @@ fn the_loader_takes_a_delivery_only_to_a_registration_made() {
     let hook = recorded
         .set_win_event_hook(
             0x8005,
-            verbatim_protocol::api::HookScope::AllProcesses,
+            verbatim_windows_calls::api::HookScope::AllProcesses,
             WinEventSink::new(|_| {}),
         )
         .unwrap()
@@ -223,7 +223,7 @@ fn a_delivered_line_gives_its_callbacks_sender() {
     let hook = recorded
         .set_win_event_hook(
             0x8005,
-            verbatim_protocol::api::HookScope::AllProcesses,
+            verbatim_windows_calls::api::HookScope::AllProcesses,
             WinEventSink::new(|_| {}),
         )
         .unwrap()
@@ -265,7 +265,7 @@ fn the_loader_takes_a_delivery_before_its_registrations_answer() {
     let hook = recorded
         .set_win_event_hook(
             0x8005,
-            verbatim_protocol::api::HookScope::AllProcesses,
+            verbatim_windows_calls::api::HookScope::AllProcesses,
             WinEventSink::new(|_| {}),
         )
         .unwrap()

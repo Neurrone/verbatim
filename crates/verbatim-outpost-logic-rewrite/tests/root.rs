@@ -19,7 +19,6 @@ use serde::Serialize;
 use verbatim_model::Pid;
 use verbatim_outpost_logic_rewrite::Stage;
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
-use verbatim_protocol::api::{Objects, ProcessApi};
 use verbatim_protocol::peer::batch::Vitals;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::fixtures::{RUN, request, text};
@@ -27,10 +26,11 @@ use verbatim_protocol::peer::{
     Answer, Ask, Assignment, FromOutpost, Handled, HeldView, Outcome, OutpostAsk, OutpostResult,
     Spent, Time, ToAssignedOutpost, ToUnassignedOutpost,
 };
-use verbatim_protocol::utf16::Utf16;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::rig::Element;
 use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop};
+use verbatim_windows_calls::api::{Objects, ProcessApi};
+use verbatim_windows_calls::utf16::Utf16;
 
 /// `E_ACCESSDENIED`.
 const ACCESS_DENIED: i32 = 0x8007_0005_u32.cast_signed();

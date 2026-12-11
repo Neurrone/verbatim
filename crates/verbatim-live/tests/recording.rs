@@ -10,11 +10,11 @@ use std::num::{NonZeroU32, NonZeroU64};
 use verbatim_live::reader::platform::{end, worker};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
-use verbatim_protocol::api::program::{Shape, Shapes};
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs, Windows as _};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::memory::Memory;
 use verbatim_win32::threads::Mta;
+use verbatim_windows_calls::api::program::{Shape, Shapes};
 
 /// A window handle no window has: Windows' handles are even.
 const NO_WINDOW: isize = 0x7FFF_FFF1;

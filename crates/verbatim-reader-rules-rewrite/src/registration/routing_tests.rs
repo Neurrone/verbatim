@@ -6,14 +6,14 @@
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_protocol::api::callback::UiaCallback;
-use verbatim_protocol::api::uia::UiaPropertyId;
 use verbatim_protocol::peer::fixtures::element_key;
 use verbatim_protocol::peer::{
     AppFailure, AppName, Payload, ProcessKey, ProcessRun, Program, Time,
 };
-use verbatim_protocol::raw::{Raw, RawAnswer};
-use verbatim_protocol::utf16::Utf16;
+use verbatim_windows_calls::api::callback::UiaCallback;
+use verbatim_windows_calls::api::uia::UiaPropertyId;
+use verbatim_windows_calls::raw::{Raw, RawAnswer};
+use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Desktop, heard};
 use crate::event::{Heard, uia_cache};

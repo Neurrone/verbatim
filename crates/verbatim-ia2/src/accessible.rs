@@ -406,9 +406,9 @@ impl Accessible {
 }
 
 /// What an object's read of another object found.
-pub type Reached = verbatim_protocol::api::msaa::Reached<Accessible>;
+pub type Reached = verbatim_windows_calls::api::msaa::Reached<Accessible>;
 
-pub use verbatim_protocol::api::msaa::TextField;
+pub use verbatim_windows_calls::api::msaa::TextField;
 
 /// The rewrite's reads of an object, each its one call's answer with its
 /// error, so the Windows `Platform` tells a gone object from a failed read

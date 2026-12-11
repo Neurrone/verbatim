@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ObjectId;
+use crate::object::ObjectId;
 use crate::utf16::Utf16;
 
 /// One raw value. A call's arguments and its answer are made of these.

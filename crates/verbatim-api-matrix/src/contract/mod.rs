@@ -20,7 +20,6 @@ mod step_visible;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::common::{Driver, Job, OnWorker, Outcome};
-use verbatim_protocol::api::uia::Endpoint;
 use verbatim_protocol::peer::batch::{Done, Op, OpKind, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::ids::NamesIds;
@@ -28,6 +27,7 @@ use verbatim_reader_rules_rewrite::execute::{Raw, Segment, Unit};
 use verbatim_reader_rules_rewrite::platform::Abandoned;
 use verbatim_reader_rules_rewrite::programs::{self, Next, Ran};
 use verbatim_reader_rules_rewrite::run::Run;
+use verbatim_windows_calls::api::uia::Endpoint;
 
 use verbatim_live::reader::platform::{Range, WinApis, WinPlatform};
 

@@ -39,8 +39,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use verbatim_model::{Pid, ThreadId, WindowHandle};
 
 use crate::blob::{BlobRef, Hash, Kept};
-use crate::ids::ObjectId;
-use crate::line::Json;
+use crate::json::Json;
+use crate::object::ObjectId;
 use crate::utf16::Utf16;
 
 /// What writes a recorded API's input lines: the recording crate's
@@ -1086,7 +1086,7 @@ macro_rules! api {
 
             /// The objects its arguments name.
             #[must_use]
-            pub fn objects(&self) -> Vec<$crate::ids::ObjectId> {
+            pub fn objects(&self) -> Vec<$crate::object::ObjectId> {
                 let mut out = Vec::new();
                 // An API whose calls take no object leaves `out` untouched.
                 let into = &mut out;
@@ -1102,7 +1102,7 @@ macro_rules! api {
             }
 
             /// Changes each object its arguments name by `change`.
-            pub fn objects_mut(&mut self, change: &mut dyn FnMut(&mut $crate::ids::ObjectId)) {
+            pub fn objects_mut(&mut self, change: &mut dyn FnMut(&mut $crate::object::ObjectId)) {
                 // An API whose calls take no object leaves `change` uncalled.
                 let _ = &change;
                 match self {
@@ -1121,8 +1121,8 @@ macro_rules! api {
             /// The answer is not of the call's answer type.
             pub fn answered(
                 &self,
-                answer: &$crate::line::Json,
-            ) -> Result<Vec<$crate::ids::ObjectId>, serde_json::Error> {
+                answer: &$crate::json::Json,
+            ) -> Result<Vec<$crate::object::ObjectId>, serde_json::Error> {
                 let mut out = Vec::new();
                 match self {
                     $(
@@ -1143,7 +1143,7 @@ macro_rules! api {
             /// The answer is not of the call's answer type.
             pub fn answered_blobs(
                 &self,
-                answer: &$crate::line::Json,
+                answer: &$crate::json::Json,
             ) -> Result<Vec<$crate::blob::Hash>, serde_json::Error> {
                 let mut out = Vec::new();
                 match self {
@@ -1183,7 +1183,7 @@ macro_rules! api {
                         if let Some(answer) = <$answer as $crate::api::Shape>::wire::<A>(answer) {
                             recorder.returned(
                                 call,
-                                $crate::line::Json::of(&answer),
+                                $crate::json::Json::of(&answer),
                                 $crate::api::Only(()),
                             );
                         }

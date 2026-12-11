@@ -3,7 +3,7 @@
 //! assembly makes its answer from it ([`Segment::assemble`]).
 
 use std::cmp::Ordering;
-use verbatim_protocol::api::uia::Endpoint;
+use verbatim_windows_calls::api::uia::Endpoint;
 
 use verbatim_model::{TerminalText, TextUnit};
 use verbatim_protocol::peer::batch::{

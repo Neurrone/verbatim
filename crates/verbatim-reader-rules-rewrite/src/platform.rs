@@ -328,9 +328,9 @@ pub trait Windows {
     fn plain(&mut self, window: WindowHandle) -> PlainRead;
 }
 
-use verbatim_protocol::api::msaa::NavDir;
-use verbatim_protocol::api::uia::{ConditionValue, UiaPropertyId};
-pub use verbatim_protocol::api::{Ancestor, ThreadWindows};
+use verbatim_windows_calls::api::msaa::NavDir;
+use verbatim_windows_calls::api::uia::{ConditionValue, UiaPropertyId};
+pub use verbatim_windows_calls::api::{Ancestor, ThreadWindows};
 
 mod composed;
 mod reads;

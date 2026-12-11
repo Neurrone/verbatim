@@ -58,12 +58,12 @@ use verbatim_live::core_shell::door::process::{ProcessRead, read_process};
 use verbatim_live::core_shell::door::run::report_error;
 use verbatim_live::core_shell::door::run::{self as log, LogFolder};
 use verbatim_model::{DEFECT_TARGET, Pid, TraceId};
-use verbatim_protocol::api::Recorded;
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_protocol::peer::end::CoreEnd;
 use verbatim_recording::files::Disk;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::{CoreStart, Start as Read};
+use verbatim_windows_calls::api::Recorded;
 
 /// The guardian's executable, which a user runs (`docs/design/guardian.md`,
 /// section 1), `verbatim-guardian.exe` while `verbatim-app` holds

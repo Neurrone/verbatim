@@ -8,7 +8,7 @@ use std::convert::Infallible;
 use std::time::{Duration, Instant};
 
 use verbatim_gui::{Ended, Ending, MenuHandle, Placement, Posted};
-use verbatim_protocol::api::{MenuApi, MenuAt, MenuEnded, MenuPosted, Objects};
+use verbatim_windows_calls::api::{MenuApi, MenuAt, MenuEnded, MenuPosted, Objects};
 
 /// The GUI's handle.
 #[derive(Debug)]
@@ -87,9 +87,9 @@ mod tests {
     use std::num::NonZeroU32;
     use std::time::Duration;
 
-    use verbatim_protocol::api::{MenuApi, MenuAt, MenuEnded, MenuPosted, Recorded};
     use verbatim_recording::ids::LogId;
     use verbatim_recording::memory::Memory;
+    use verbatim_windows_calls::api::{MenuApi, MenuAt, MenuEnded, MenuPosted, Recorded};
 
     use super::Gui;
 

@@ -168,7 +168,7 @@ fn a_desktop_switch_carries_whether_the_input_desktop_opens() {
 #[test]
 fn a_hooks_win_event_is_heard_when_the_filter_keeps_it() {
     use crate::win_event::{Hooked, LISTENER_KINDS};
-    use verbatim_protocol::api::MsaaCallback;
+    use verbatim_windows_calls::api::MsaaCallback;
     let callback = |event: u32| MsaaCallback::WinEvent {
         event,
         window: 30,

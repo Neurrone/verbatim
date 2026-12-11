@@ -15,6 +15,7 @@ verbatim-reader-rules-rewrite.workspace = true
 verbatim-recording.workspace = true
 verbatim-text.workspace = true
 verbatim-win32.workspace = true
+verbatim-windows-calls.workspace = true
 windows.workspace = true
 windows-core.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }

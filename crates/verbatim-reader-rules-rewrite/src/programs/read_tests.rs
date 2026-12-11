@@ -5,13 +5,13 @@
 
 use std::cmp::Ordering;
 
-use verbatim_protocol::api::program::{
+use verbatim_protocol::ids::ObjectId;
+use verbatim_protocol::peer::Time;
+use verbatim_windows_calls::api::program::{
     AnyValue, CaretAnswer, MoveAnswer, ProgramFailure, StepRead, TextAnswer, UnitAnswer,
     VisibleAnswer,
 };
-use verbatim_protocol::ids::ObjectId;
-use verbatim_protocol::peer::Time;
-use verbatim_protocol::utf16::Utf16;
+use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Unread, raw};
 use crate::execute::Raw;

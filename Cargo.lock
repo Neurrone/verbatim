@@ -1980,6 +1980,7 @@ dependencies = [
  "verbatim-uia",
  "verbatim-uia-rops",
  "verbatim-win32",
+ "verbatim-windows-calls",
  "windows",
  "workspace-hack",
 ]
@@ -2025,9 +2026,9 @@ dependencies = [
  "serde_json",
  "tracing",
  "verbatim-model",
- "verbatim-protocol",
  "verbatim-recording",
  "verbatim-test-temp",
+ "verbatim-windows-calls",
  "workspace-hack",
 ]
 
@@ -2130,6 +2131,7 @@ dependencies = [
  "verbatim-test-console",
  "verbatim-test-temp",
  "verbatim-win32",
+ "verbatim-windows-calls",
  "workspace-hack",
 ]
 
@@ -2145,6 +2147,7 @@ dependencies = [
  "verbatim-model",
  "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
+ "verbatim-windows-calls",
  "workspace-hack",
 ]
 
@@ -2257,9 +2260,9 @@ dependencies = [
  "rust-embed",
  "unic-langid",
  "verbatim-model",
- "verbatim-protocol",
  "verbatim-recording",
  "verbatim-text",
+ "verbatim-windows-calls",
  "workspace-hack",
 ]
 
@@ -2272,12 +2275,12 @@ dependencies = [
  "verbatim-faults",
  "verbatim-model",
  "verbatim-process",
- "verbatim-protocol",
  "verbatim-reader-rules",
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
  "verbatim-text",
  "verbatim-win32",
+ "verbatim-windows-calls",
  "windows",
  "workspace-hack",
 ]
@@ -2385,6 +2388,7 @@ dependencies = [
  "verbatim-uia",
  "verbatim-uia-rops",
  "verbatim-win32",
+ "verbatim-windows-calls",
  "windows",
  "workspace-hack",
 ]
@@ -2453,6 +2457,7 @@ dependencies = [
  "verbatim-model",
  "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
+ "verbatim-windows-calls",
  "workspace-hack",
 ]
 
@@ -2483,6 +2488,7 @@ dependencies = [
  "serde_json",
  "verbatim-model",
  "verbatim-names-ids",
+ "verbatim-windows-calls",
  "workspace-hack",
 ]
 
@@ -2506,6 +2512,7 @@ dependencies = [
  "verbatim-model",
  "verbatim-protocol",
  "verbatim-text",
+ "verbatim-windows-calls",
  "workspace-hack",
 ]
 
@@ -2524,6 +2531,7 @@ dependencies = [
  "verbatim-recording",
  "verbatim-test-temp",
  "verbatim-win32",
+ "verbatim-windows-calls",
  "workspace-hack",
 ]
 
@@ -2551,6 +2559,7 @@ dependencies = [
  "verbatim-model",
  "verbatim-protocol",
  "verbatim-test-temp",
+ "verbatim-windows-calls",
  "workspace-hack",
 ]
 
@@ -2561,9 +2570,9 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "verbatim-protocol",
  "verbatim-recording",
  "verbatim-test-temp",
+ "verbatim-windows-calls",
  "workspace-hack",
 ]
 
@@ -2608,6 +2617,7 @@ dependencies = [
  "verbatim-recording",
  "verbatim-recording-db",
  "verbatim-scenario",
+ "verbatim-windows-calls",
  "workspace-hack",
 ]
 
@@ -2780,6 +2790,7 @@ dependencies = [
  "verbatim-recording",
  "verbatim-text",
  "verbatim-win32",
+ "verbatim-windows-calls",
  "windows",
  "windows-core",
  "workspace-hack",
@@ -2814,7 +2825,18 @@ dependencies = [
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
  "verbatim-test-console",
+ "verbatim-windows-calls",
  "windows",
+ "workspace-hack",
+]
+
+[[package]]
+name = "verbatim-windows-calls"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "verbatim-model",
  "workspace-hack",
 ]
 

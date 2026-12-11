@@ -23,8 +23,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use verbatim_process::scheduling::prioritize_role;
-use verbatim_protocol::api::{MsaaCallback, WinEventSink};
 use verbatim_win32::window::handle_value;
+use verbatim_windows_calls::api::{MsaaCallback, WinEventSink};
 
 use crate::event_clock;
 use crate::event_thread::EVENT_THREAD_PRIORITY;

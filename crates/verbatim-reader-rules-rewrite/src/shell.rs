@@ -19,9 +19,9 @@ use std::io;
 
 use serde::de::DeserializeOwned;
 use verbatim_model::DEFECT_TARGET;
-use verbatim_protocol::api::ClockApi;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{Time, Worked};
+use verbatim_windows_calls::api::ClockApi;
 
 use crate::arena::Names;
 use crate::crew::WorkerId;

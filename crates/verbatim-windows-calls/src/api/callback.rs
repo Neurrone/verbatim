@@ -19,8 +19,8 @@ use serde::{Deserialize, Serialize};
 use verbatim_model::Pid;
 
 use super::{Call, Held, Missed, ObjectRef, Objects, Only, Recorded, Replayed, Source, Writes};
-use crate::ids::ObjectId;
-use crate::line::Json;
+use crate::json::Json;
+use crate::object::ObjectId;
 use crate::raw::Raw;
 use crate::utf16::Utf16;
 

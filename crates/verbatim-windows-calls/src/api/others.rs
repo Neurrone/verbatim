@@ -11,7 +11,7 @@ use super::{
     Bl, En, Live, Missed, Objects, Only, P, Pr, Recorded, Replayed, Shape, Source, Writes,
 };
 use crate::blob::Hash;
-use crate::ids::ObjectId;
+use crate::object::ObjectId;
 use crate::start::FileRead;
 use crate::utf16::Utf16;
 
