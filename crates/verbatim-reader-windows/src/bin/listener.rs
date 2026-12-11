@@ -35,7 +35,8 @@ use verbatim_process::report_error;
 use verbatim_process::transport::Parts;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
-use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
+use verbatim_reader_rules_rewrite::platform::Runs;
+use verbatim_reader_windows::platform::{Element, WinPlatform};
 use verbatim_reader_windows::shell::{self, Root, ShellInput, Stop};
 use verbatim_recording::ids::ReaderRole;
 use verbatim_recording::raw::Raw;
@@ -58,7 +59,7 @@ impl Root for ListenerRoot {
         &mut self,
         parts: Parts<'_>,
         now: Time,
-        _: &mut WinPlatform<CallsOnly>,
+        _: &mut WinPlatform,
     ) -> Result<Vec<Effect<Element, FromListener>>, Stop> {
         let message = decode::<ToListener>(parts)?;
         let stepped = self.listener.step(Input::Core(message), now);
@@ -69,7 +70,7 @@ impl Root for ListenerRoot {
         &mut self,
         input: ShellInput<FromListener>,
         now: Time,
-        _: &mut WinPlatform<CallsOnly>,
+        _: &mut WinPlatform,
     ) -> Result<Vec<Effect<Element, FromListener>>, ReaderEnd> {
         let input = match input {
             // It asks for no due (`next_due`), as a foreground's events pass
@@ -146,5 +147,5 @@ fn main() {
         role: ReaderRole::Listener,
         recording: line.recording,
     };
-    shell::run_listener(make, pipes, &log, || CallsOnly)
+    shell::run_listener(make, pipes, &log, Runs::Listener)
 }

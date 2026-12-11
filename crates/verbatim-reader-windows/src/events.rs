@@ -31,13 +31,13 @@ use verbatim_reader_rules_rewrite::platform::{Call, CallError, UnopenedElement, 
 use verbatim_reader_rules_rewrite::registration::Following;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
 use verbatim_uia::{
-    ById, Group, InMta, Keyed, Part, Registration, Reply, Scope, Subscription, Uia,
+    Group, InMta, Keyed, Part, Registration, Reply, Scope, Subscription, Uia,
 };
 use verbatim_win32::calls::{self, Charge};
 use verbatim_win32::held_locks::CheckedLock;
 use verbatim_win32::threads::{MayBlock, Mta};
 
-use crate::platform::{CallsOnly, Element, UIA, WinPlatform, failure};
+use crate::platform::{Element, WinPlatform};
 
 /// What an outpost's callback hands its root: an event of an element it
 /// follows under request `number`, with the facts of its nearest window.
@@ -144,7 +144,7 @@ trait Of: Copy + Send + Sync + 'static {
     /// Builds what was heard of `sender`, on the callback's thread.
     fn heard(
         self,
-        platform: &mut WinPlatform<CallsOnly>,
+        platform: &mut WinPlatform,
         kind: EventKind,
         sender: Element,
         change: Option<(PropertyId, Result<Value, AppFailure>)>,
@@ -160,7 +160,7 @@ impl Of for Desktop {
 
     fn heard(
         self,
-        platform: &mut WinPlatform<CallsOnly>,
+        platform: &mut WinPlatform,
         kind: EventKind,
         sender: Element,
         change: Option<(PropertyId, Result<Value, AppFailure>)>,
@@ -179,7 +179,7 @@ impl Of for Follow {
 
     fn heard(
         self,
-        platform: &mut WinPlatform<CallsOnly>,
+        platform: &mut WinPlatform,
         kind: EventKind,
         sender: Element,
         change: Option<(PropertyId, Result<Value, AppFailure>)>,
@@ -240,10 +240,11 @@ fn heard_uia<O: Of>(
             return;
         }
     };
-    let mut platform = WinPlatform::shared(mta, hearing, CallsOnly);
-    let sender = platform.delivered(ById::delivered(raw.clone(), ids));
+    let uia = hearing.client(&mta);
+    let mut platform = crate::platform::shared(mta, uia);
+    let sender = crate::platform::delivered(&mut platform, raw, ids);
     let delivered = of.heard(&mut platform, kind, sender, change);
-    platform.end().leave();
+    crate::platform::end(platform).leave();
     match delivered {
         Ok(delivered) => hearing.deliver(delivered),
         // A refusal on a callback thread, which has no gate, is a defect.
@@ -276,7 +277,11 @@ fn heard_uia<O: Of>(
 /// What a failed registration says, logged here, where the registration
 /// thread answers it (`books/dev/src/reference/crates/verbatim-reader-windows.md`, "The Windows `Platform`").
 fn registration_failed(error: &windows::core::Error) -> CallError {
-    let error = failure(UIA, error);
+    let error = verbatim_reader_rules_rewrite::answers::failure(
+        verbatim_reader_rules_rewrite::answers::Api::Uia,
+        error.code().0,
+        verbatim_win32::calls::abandoned,
+    );
     error.log_taken("a registration failed; its maker is answered");
     error
 }
@@ -445,7 +450,7 @@ pub fn register_follow(
             .map(|followed| (followed.window, followed.element.open(may_block)))
             .collect();
         let each = arrived.into_iter().map(|(window, element)| {
-            let agile = AgileReference::new(element.of(mta).element())?;
+            let agile = AgileReference::new(verbatim_live::Live::registered(mta, element.inner()))?;
             Ok(Keyed {
                 parts: follow_parts(&hearing, number, window),
                 scope: Scope::Elements(vec![agile]),
@@ -501,7 +506,10 @@ impl Hooks {
         let hearing = hearing.clone();
         let make = Arc::new(move || {
             let hearing = hearing.clone();
-            let platform = Mta::join().map(|mta| WinPlatform::shared(mta, &hearing, CallsOnly));
+            let platform = Mta::join().map(|mta| {
+                let uia = hearing.client(&mta);
+                crate::platform::shared(mta, uia)
+            });
             let platform = match platform {
                 Ok(platform) => Some(std::cell::RefCell::new(platform)),
                 Err(error) => {
@@ -541,7 +549,6 @@ mod tests {
     use verbatim_ia2::{LISTENER_SUBSCRIPTIONS, WinEvent, tell_kind};
 
     use super::{FOLLOWED, LISTENER_KINDS, refuse_calls};
-    use crate::platform::Element;
 
     /// The environment variable that makes the test below its own child.
     const RELEASING: &str = "VERBATIM_TEST_RELEASE_ON_A_REFUSING_THREAD";
@@ -557,7 +564,8 @@ mod tests {
             let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
             let uia = verbatim_uia::Uia::new().expect("a client");
             let root = uia.root_element().expect("the desktop's root");
-            let first = Element::new(&mta, verbatim_uia::ById::delivered(root, &[]));
+            let mut platform = crate::platform::shared(mta, uia);
+            let first = crate::platform::delivered(&mut platform, &root, &[]);
             let second = first.clone();
             drop(first);
             refuse_calls();

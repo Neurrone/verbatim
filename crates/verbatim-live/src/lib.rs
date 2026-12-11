@@ -91,6 +91,15 @@ impl Live {
         self.opened(element).element()
     }
 
+    /// An element's UI Automation object on the registration thread, which
+    /// `mta` says is in the apartment, for a follow's registration.
+    // Until the registration calls go through `UiaApi` (the amendment's
+    // "The registration plan and its routing").
+    #[must_use]
+    pub fn registered<'a>(mta: &'a Mta, element: &'a Element) -> &'a IUIAutomationElement {
+        element.0.get(mta).element()
+    }
+
     /// A range's UI Automation object, for a remote program to import.
     // Until the remote programs' typed call, as `uia_element`.
     #[must_use]

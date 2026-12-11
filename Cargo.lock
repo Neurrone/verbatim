@@ -2406,6 +2406,7 @@ dependencies = [
  "tracing",
  "verbatim-ia2",
  "verbatim-listener-logic-rewrite",
+ "verbatim-live",
  "verbatim-model",
  "verbatim-outpost-logic-rewrite",
  "verbatim-process",

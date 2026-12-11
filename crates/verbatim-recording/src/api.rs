@@ -455,6 +455,11 @@ impl<A> Recorded<A> {
     pub const fn new(api: A, recorder: &'static Recorder) -> Self {
         Self { api, recorder }
     }
+
+    /// Ends it, giving back the API it wrapped.
+    pub fn into_api(self) -> A {
+        self.api
+    }
 }
 
 impl<A: Objects> Objects for Recorded<A> {

@@ -12,6 +12,7 @@ serde_json.workspace = true
 tracing.workspace = true
 verbatim-ia2.workspace = true
 verbatim-listener-logic-rewrite.workspace = true
+verbatim-live.workspace = true
 verbatim-model.workspace = true
 verbatim-outpost-logic-rewrite.workspace = true
 verbatim-process.workspace = true

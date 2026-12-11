@@ -25,6 +25,8 @@
 
 pub mod events;
 pub mod platform;
-pub mod programs;
+// TODO(port): the remote programs, which move into `verbatim-live` (their
+// emit) and the logic tier (their choice of steps) behind `UiaCall::Run`.
+// pub mod programs;
 pub mod shell;
 pub mod worker;

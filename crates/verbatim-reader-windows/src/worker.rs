@@ -18,7 +18,9 @@ use verbatim_recording::recorder::Stamped;
 use verbatim_win32::calls::{self, Charge};
 use verbatim_win32::threads::{MayBlock, Mta};
 
-use crate::platform::{Element, Programs, WinPlatform};
+use verbatim_reader_rules_rewrite::platform::Runs;
+
+use crate::platform::Element;
 use crate::shell::Served;
 
 /// The root's hold on a worker: while the root keeps it, the worker's calls
@@ -77,38 +79,38 @@ pub enum ToWorker<R: Served> {
 }
 
 /// Starts worker `id`'s thread, which runs each job it is sent, with its
-/// `programs`, and gives its outcome to `done`, until its end; one that
+/// `runs`, and gives its outcome to `done`, until its end; one that
 /// cannot start gives `done` that alone. It makes its calls only while
 /// `leased`'s lease is held.
 ///
 /// # Errors
 ///
 /// When the thread cannot be started.
-pub fn spawn<R: Served, M: Programs + Send + 'static>(
+pub fn spawn<R: Served>(
     id: WorkerId,
-    programs: M,
+    runs: Runs,
     leased: Leased,
     jobs: Receiver<Stamped<ToWorker<R>>>,
     done: impl Fn(WorkerId, Done<R>) + Send + 'static,
 ) -> std::io::Result<JoinHandle<()>> {
     let name = format!("verbatim-worker-{}", id.get());
     MayBlock::spawn(name, move |may_block| {
-        run(id, programs, leased, &jobs, &done, may_block);
+        run(id, runs, leased, &jobs, &done, may_block);
     })
 }
 
 /// The worker's thread. One that cannot join UI Automation tells the root
 /// so as its first word, and the shell ends the reader with `StartFailed`
 /// (`docs/design/protocol.md`, change 6).
-fn run<R: Served, M: Programs>(
+fn run<R: Served>(
     id: WorkerId,
-    programs: M,
+    runs: Runs,
     leased: Leased,
     jobs: &Receiver<Stamped<ToWorker<R>>>,
     done: &impl Fn(WorkerId, Done<R>),
     may_block: &MayBlock,
 ) {
-    let platform = Mta::join().and_then(|mta| WinPlatform::new(mta, programs));
+    let platform = Mta::join().and_then(|mta| crate::platform::worker(mta, runs));
     let platform = match platform {
         Ok(platform) => platform,
         Err(error) => {
@@ -148,7 +150,7 @@ fn run<R: Served, M: Programs>(
     // Its objects are let go here, as the gate lets a release through, then
     // the thread's own UI Automation objects, before it leaves the
     // apartment.
-    let mta = worker.end().end();
+    let mta = crate::platform::end(worker.end());
     calls::uninstall();
     verbatim_uia::release_thread_state();
     mta.leave();

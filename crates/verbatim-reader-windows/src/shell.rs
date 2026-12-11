@@ -45,7 +45,9 @@ use verbatim_win32::process::{ExitWait, Opened, open_to_wait};
 use verbatim_win32::threads::Mta;
 
 use crate::events::{self, FollowHeard, Hearing, Hooks, refuse_calls};
-use crate::platform::{CallsOnly, Element, Programs, WinPlatform};
+use verbatim_reader_rules_rewrite::platform::Runs;
+
+use crate::platform::{Element, WinPlatform};
 use crate::worker::{self, Done, Lease, ToWorker};
 use verbatim_process::recording::args::ChildRecording;
 use verbatim_process::recording::start::{Build, Starting};
@@ -235,7 +237,7 @@ pub trait Root {
         &mut self,
         parts: Parts<'_>,
         now: Time,
-        platform: &mut WinPlatform<CallsOnly>,
+        platform: &mut WinPlatform,
     ) -> Result<Vec<Effect<Element, Self::Sent>>, Stop>;
 
     /// Takes an input at `now`, and says what to do; `platform` is the
@@ -249,7 +251,7 @@ pub trait Root {
         &mut self,
         input: ShellInput<Self::Sent>,
         now: Time,
-        platform: &mut WinPlatform<CallsOnly>,
+        platform: &mut WinPlatform,
     ) -> Result<Vec<Effect<Element, Self::Sent>>, ReaderEnd>;
 
     /// When it is next to be stepped with no other input.
@@ -423,28 +425,28 @@ fn defect(what: &str) -> ! {
 
 /// Runs `root` on this thread over Core's pipes, `commands` read and
 /// `messages` written, both opened for overlapped I/O, until its clean
-/// end, which ends the process. Its workers' platforms answer remote
-/// programs as `programs` makes them. It installs no hooks: the outpost's.
-pub fn run<R: Root, M: Programs + Send + 'static>(
+/// end, which ends the process. Its workers run their steps as `runs`
+/// says. It installs no hooks: the outpost's.
+pub fn run<R: Root>(
     root: R,
     pipes: (OwnedHandle, OwnedHandle),
     log: &ReaderLog,
-    programs: impl Fn() -> M,
+    runs: Runs,
 ) -> ! {
-    start(pipes, log, programs).serve(root, |_| Ok(None))
+    start(pipes, log, runs).serve(root, |_| Ok(None))
 }
 
 /// Runs the root `make` makes as [`run`] does, with the listener's hooks
 /// over the desktop installed on a hook thread before its start. The root
 /// is made once the reader records, so that what it reads of its command
 /// line is a recorded input (`docs/design/recording.md`, section 3.1).
-pub fn run_listener<R: Root<Sent = FromListener>, M: Programs + Send + 'static>(
+pub fn run_listener<R: Root<Sent = FromListener>>(
     make: impl FnOnce() -> R,
     pipes: (OwnedHandle, OwnedHandle),
     log: &ReaderLog,
-    programs: impl Fn() -> M,
+    runs: Runs,
 ) -> ! {
-    let shell = start(pipes, log, programs);
+    let shell = start(pipes, log, runs);
     shell.serve(make(), |hearing| Hooks::start(hearing).map(Some))
 }
 
@@ -493,13 +495,13 @@ fn start_recorder(log: &ReaderLog) {
 }
 
 /// The main thread's shell, or the process's end when it cannot start.
-fn start<S: Served, M: Programs + Send + 'static, F: Fn() -> M>(
+fn start<S: Served>(
     (commands, messages): (OwnedHandle, OwnedHandle),
     log: &ReaderLog,
-    programs: F,
-) -> Shell<S, M, F> {
+    runs: Runs,
+) -> Shell<S> {
     prioritize_role("main", ThreadPriority::Highest);
-    match Shell::new((commands, messages), log, programs) {
+    match Shell::new((commands, messages), log, runs) {
         Ok(shell) => shell,
         Err(error) => {
             tracing::error!(%error, "the reader could not start");
@@ -509,7 +511,7 @@ fn start<S: Served, M: Programs + Send + 'static, F: Fn() -> M>(
 }
 
 /// The main thread's resources.
-struct Shell<S: Served, M, F> {
+struct Shell<S: Served> {
     port: RootPort<Stamped<Item<S>>>,
     process: Process<S>,
     reader: PortReader,
@@ -521,9 +523,8 @@ struct Shell<S: Served, M, F> {
     /// The threads of workers sent their end and not yet joined.
     ended: Vec<JoinHandle<()>>,
     left: Left<S>,
-    platform: WinPlatform<CallsOnly>,
-    programs: F,
-    _programs: std::marker::PhantomData<fn() -> M>,
+    platform: WinPlatform,
+    runs: Runs,
 }
 
 /// The places of a reader's pipe, counted by its main thread.
@@ -542,11 +543,11 @@ struct Left<S: Served> {
     effects: Vec<Effect<Element, S>>,
 }
 
-impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
+impl<S: Served> Shell<S> {
     fn new(
         (commands, messages): (OwnedHandle, OwnedHandle),
         log: &ReaderLog,
-        programs: F,
+        runs: Runs,
     ) -> std::io::Result<Self> {
         let mta = Mta::join().map_err(std::io::Error::other)?;
         refuse_calls();
@@ -565,7 +566,8 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
         // The first read starts as a posted wake of the reader's key.
         port.port().post(reader.key())?;
         let writer = PipeWriter::new(port.associate(messages)?);
-        let platform = WinPlatform::shared(mta, &hearing, CallsOnly);
+        let uia = hearing.client(&mta);
+        let platform = crate::platform::shared(mta, uia);
         let places = verbatim_recording::recorder::get()
             .id()
             .map(|child| PipePlaces {
@@ -595,8 +597,7 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
                 waits: S::Waits::default(),
             },
             platform,
-            programs,
-            _programs: std::marker::PhantomData,
+            runs,
         })
     }
 
@@ -867,8 +868,7 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
                 Done::Unstarted(error) => Item::Unstarted(worker, error),
             });
         };
-        let platform = (self.programs)();
-        match worker::spawn(id, platform, leased, taken, done) {
+        match worker::spawn(id, self.runs, leased, taken, done) {
             Ok(join) => {
                 let lease = Leased::Held(lease);
                 let jobs = Jobs(jobs);
@@ -1002,7 +1002,9 @@ mod tests {
     use verbatim_model::peer::end::ReaderEnd;
 
     use super::{Ending, Item, Parts, Root, Shell, ShellInput, Stop, Undecoded, exit_code};
-    use crate::platform::{CallsOnly, Element, WinPlatform};
+    use verbatim_reader_rules_rewrite::platform::Runs;
+
+    use crate::platform::{Element, WinPlatform};
     use verbatim_model::peer::FromListener;
     use verbatim_reader_rules_rewrite::crew::WorkerId;
     use verbatim_reader_rules_rewrite::role::ListenerAnswer;
@@ -1021,7 +1023,7 @@ mod tests {
             &mut self,
             _: Parts<'_>,
             _: Time,
-            _: &mut WinPlatform<CallsOnly>,
+            _: &mut WinPlatform,
         ) -> Result<Vec<Effect<Element, FromListener>>, Stop> {
             self.stepped.push("other");
             Ok(Vec::new())
@@ -1031,7 +1033,7 @@ mod tests {
             &mut self,
             input: ShellInput<FromListener>,
             _: Time,
-            _: &mut WinPlatform<CallsOnly>,
+            _: &mut WinPlatform,
         ) -> Result<Vec<Effect<Element, FromListener>>, ReaderEnd> {
             self.stepped.push(match input {
                 ShellInput::Due => "due",
@@ -1059,7 +1061,7 @@ mod tests {
                 pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
             let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
             let mut shell =
-                Shell::new((commands, messages), &unrecorded(), || CallsOnly).expect("a shell");
+                Shell::new((commands, messages), &unrecorded(), Runs::Listener).expect("a shell");
             let run = ProcessRun {
                 pid: Pid(4),
                 created: 1,
@@ -1094,7 +1096,7 @@ mod tests {
             &mut self,
             parts: Parts<'_>,
             _: Time,
-            _: &mut WinPlatform<CallsOnly>,
+            _: &mut WinPlatform,
         ) -> Result<Vec<Effect<Element, FromListener>>, Stop> {
             if parts.body != b"ok" {
                 return Err(Stop::Undecoded(Undecoded("not ok".to_owned())));
@@ -1107,7 +1109,7 @@ mod tests {
             &mut self,
             _: ShellInput<FromListener>,
             _: Time,
-            _: &mut WinPlatform<CallsOnly>,
+            _: &mut WinPlatform,
         ) -> Result<Vec<Effect<Element, FromListener>>, ReaderEnd> {
             self.stepped += 1;
             Ok(Vec::new())
@@ -1127,7 +1129,7 @@ mod tests {
             let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
             let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
             let mut shell =
-                Shell::new((commands, messages), &unrecorded(), || CallsOnly).expect("a shell");
+                Shell::new((commands, messages), &unrecorded(), Runs::Listener).expect("a shell");
             let mut frame = Vec::new();
             for message in [&b"ok"[..], b"not a message"] {
                 put_frame(&mut frame, |body| {
@@ -1166,7 +1168,7 @@ mod tests {
                 pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
             let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
             let mut shell =
-                Shell::new((commands, messages), &unrecorded(), || CallsOnly).expect("a shell");
+                Shell::new((commands, messages), &unrecorded(), Runs::Listener).expect("a shell");
             let unstarted = Item::Unstarted(WorkerId::mint(3), "no apartment".to_owned());
             shell.process.inbox.send(unstarted).expect("queued");
             let run = ProcessRun {

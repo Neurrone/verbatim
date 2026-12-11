@@ -38,8 +38,8 @@ use verbatim_process::transport::Parts;
 use verbatim_reader_rules_rewrite::answers::RunHold;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_windows::events::FollowHeard;
-use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
-use verbatim_reader_windows::programs::Remote;
+use verbatim_reader_rules_rewrite::platform::Runs;
+use verbatim_reader_windows::platform::{Element, WinPlatform};
 use verbatim_reader_windows::shell::{self, Root, ShellInput, Stop};
 use verbatim_recording::ids::ReaderRole;
 use verbatim_recording::raw::Raw;
@@ -107,7 +107,7 @@ impl Root for OutpostRoot {
         &mut self,
         parts: Parts<'_>,
         _: Time,
-        _: &mut WinPlatform<CallsOnly>,
+        _: &mut WinPlatform,
     ) -> Result<Vec<Effect<Element, FromOutpost>>, Stop> {
         let untaken = |Untaken(stage)| {
             Stop::Undecoded(Undecoded(format!(
@@ -134,7 +134,7 @@ impl Root for OutpostRoot {
         &mut self,
         input: ShellInput<FromOutpost>,
         _: Time,
-        _: &mut WinPlatform<CallsOnly>,
+        _: &mut WinPlatform,
     ) -> Result<Vec<Effect<Element, FromOutpost>>, ReaderEnd> {
         let input = match input {
             // It asks for no due (`next_due`), as no caret watch waits in an
@@ -200,10 +200,11 @@ fn main() {
         role: ReaderRole::Outpost,
         recording: line.recording,
     };
-    match Mode::of(line.options) {
-        Mode::Remote => shell::run(root, pipes, &log, || Remote),
-        Mode::CallsOnly => shell::run(root, pipes, &log, || CallsOnly),
-    }
+    // TODO(port): the remote programs through `UiaCall::Run` (the replay
+    // build's amendment, "A remote program's call is typed") run the
+    // `Mode::Remote` workers' text steps as programs again.
+    let _ = Mode::of(line.options);
+    shell::run(root, pipes, &log, Runs::Outpost)
 }
 
 /// How the outpost's workers read: runs of text steps as remote programs,
