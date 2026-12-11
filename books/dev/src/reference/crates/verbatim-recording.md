@@ -6,7 +6,7 @@ Verbatim's recording of its own runs, the run recording: the format of its lines
 
 Every process of a recorded run writes its own log through its one recorder, which its start installs (`recorder::install`, called by `verbatim_live::Live::start` in Core and the readers, and by the guardian's own start) and hands to every writer as a `&'static Recorder`; no writer reads a process-wide recorder, and only `recorder::quit`, at a deliberate end, reads the installed one. What does not record, an old crate, a tool or a test, is handed `recorder::unrecorded()`, which writes nothing. The Windows side's memory-mapped segments are `verbatim_process::recording`'s `Sink`; the recording process, `verbatim-recorder.exe`, finalizes and seals every log at the end and makes the video. The writers, each where its fact is made:
 
-- Core's shell: the pipes' `send` lines and its I/O thread's `receive` lines, the `take` of each child message, its clock reads, the keyboard hook's `key` records drained from the hook's ring, each child's exit code, and the speech side's `speech` lines.
+- Core's shell: the pipes' `send` lines and its I/O thread's `receive` lines, the `take` of each child message, its clock reads, the keyboard hook's `key` records drained from the hook's ring, each child's exit code as the `open`, `created` and `exit_code` process calls that read it, and the speech side's `speech` lines.
 - The speech side: the synthesizer link's `synth` lines (an audio chunk by its length and `hash::fnv1a`, never its samples), and the mixer's `device` and `pass` lines, drained from the audio thread's ring by the delivery thread.
 - A reader: its pipe's `send` and `receive` lines, its clock reads, the gate's reading as a `gate` call, a `delivered` line for each WinEvent its hooks receive and for each UI Automation handler call as it arrives.
 - The guardian: `generation` and `exit` for each Core generation.
@@ -137,6 +137,8 @@ A `gap` or `stopped` line may come from the thread numbered next, before its `th
 3. It writes `cut` with the torn line's length where one was, and appends `end`.
 
 It may run again over a log it finalized: it answers `Finalized::Before` and deletes any empty segment left. A log that cannot be finalized is left as written, which the loader reads as unfinalized.
+
+`finalize::exit_codes` finds the exit codes a folder's logs hold, by process id and creation time: the guardian's `exit` lines, and Core's reads of its readers' exits, each an `open` by the reader's id followed by the `created` and `exit_code` calls on the process it answered. A code or creation time whose read failed keys nothing, so that process's end stays unknown. Only the guardian's log may hold an `exit` line; the loader refuses one in any other.
 
 ## Sealing
 

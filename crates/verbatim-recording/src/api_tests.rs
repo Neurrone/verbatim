@@ -113,6 +113,43 @@ fn the_loader_reads_each_answer_as_its_calls_type() {
     assert!(error.contains("no answer or callback gave"), "{error}");
 }
 
+/// A reader's exit code is found in Core's log from the calls that read
+/// it, keyed by the id its `open` named and the creation time read on the
+/// process it opened; a code with no creation time read keys nothing, and
+/// the guardian's `exit` line keys its own (`docs/design/recording.md`,
+/// section 7.3).
+#[test]
+fn exit_codes_are_read_from_cores_calls_and_the_guardians_lines() {
+    let core = memory();
+    let mut recorded = Recorded::new(Fake, core.recorder);
+    let process = recorded.open(&1).unwrap().unwrap();
+    recorded.created(&process).unwrap().unwrap();
+    assert_eq!(recorded.exit_code(&process).unwrap(), Ok(259));
+    drop(process);
+    // Opened again and its code read with no creation time: no key.
+    let process = recorded.open(&1).unwrap().unwrap();
+    recorded.exit_code(&process).unwrap().unwrap();
+    drop(process);
+    let guardian = Memory::start(LogId::Guardian).unwrap();
+    guardian.recorder.observe(|| {
+        crate::recorder::Observed::Exit(crate::line::ExitLine {
+            pid: NonZeroU32::new(9).unwrap(),
+            created: crate::line::Got::Read(3),
+            code: crate::line::Got::Read(1),
+        })
+    });
+    let logs = [core.log().unwrap(), guardian.log().unwrap()];
+    assert_eq!(
+        crate::finalize::exit_codes(logs.iter()),
+        [
+            ((NonZeroU32::new(1).unwrap(), 7), 259),
+            ((NonZeroU32::new(9).unwrap(), 3), 1)
+        ]
+        .into_iter()
+        .collect()
+    );
+}
+
 thread_local! {
     /// The sink [`Fake`]'s last hook was given.
     static SINK: std::cell::RefCell<Option<WinEventSink>> = const { std::cell::RefCell::new(None) };

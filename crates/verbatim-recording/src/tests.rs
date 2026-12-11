@@ -1404,11 +1404,11 @@ fn a_clock_read_and_a_call_are_written() {
     );
 }
 
-/// Core's log may hold its readers' `exit` lines, since Core's shell reads
-/// their codes; a reader's log may not (`docs/design/recording.md`,
-/// section 7.3).
+/// Only the guardian's log holds `exit` lines: Core's shell reads its
+/// readers' codes through its recorded process calls
+/// (`docs/design/recording.md`, section 7.3).
 #[test]
-fn an_exit_line_loads_in_cores_log_and_is_refused_in_a_readers() {
+fn an_exit_line_loads_only_in_the_guardians_log() {
     let one = NonZeroU32::MIN;
     let exit = || {
         crate::recorder::Observed::Exit(crate::line::ExitLine {
@@ -1417,13 +1417,16 @@ fn an_exit_line_loads_in_cores_log_and_is_refused_in_a_readers() {
             code: crate::line::Got::Read(0),
         })
     };
+    let guardian = crate::memory::Memory::start(LogId::Guardian).unwrap();
+    guardian.recorder.observe(exit);
+    assert!(guardian.log().is_ok());
     let core = crate::memory::Memory::start(LogId::Core {
         pid: one,
         generation: one,
     })
     .unwrap();
     core.recorder.observe(exit);
-    assert!(core.log().is_ok());
+    assert!(core.log().is_err());
     let reader = crate::memory::Memory::start(LogId::Reader {
         role: ReaderRole::Outpost,
         pid: one,

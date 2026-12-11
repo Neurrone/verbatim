@@ -1152,11 +1152,9 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
                 let Item::Exited(Exit(generation)) = self.recorder.take(item) else {
                     continue;
                 };
-                let read = self.table.exited(generation, |child| {
-                    let read = self.windows.exit_code(Pid(child.pid));
-                    record_exit(self.recorder, child, read);
-                    read
-                });
+                let read = self
+                    .table
+                    .exited(generation, |child| self.windows.exit_code(Pid(child.pid)));
                 // Core has stepped its last: the exit is logged, not stepped.
                 drop(exit_input(generation, read));
             }
@@ -1344,11 +1342,9 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     /// process calls while its handle is held, and parsed once.
     fn exited(&mut self, exit: &Exit) -> Vec<Input> {
         let Exit(generation) = *exit;
-        let read = self.table.exited(generation, |child| {
-            let read = self.windows.exit_code(Pid(child.pid));
-            record_exit(self.recorder, child, read);
-            read
-        });
+        let read = self
+            .table
+            .exited(generation, |child| self.windows.exit_code(Pid(child.pid)));
         exit_input(generation, read)
     }
 
@@ -1371,54 +1367,6 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         }
         self.table.settle(generation);
     }
-}
-
-/// Writes a reader's exit code, `read` as its recorded call read it, to
-/// Core's log as the `exit` line the finalizer keys by the reader's id and
-/// creation time, since Core holds the readers' handles as the guardian
-/// holds Core's (`docs/design/recording.md`, section 7.3; Claude,
-/// 2026-12-11). The line is an output: the replay answers the code from
-/// the call. A read that failed is written as such; nothing is read while
-/// Core does not record.
-fn record_exit(
-    recorder: &Recorder,
-    child: &verbatim_live::core_shell::door::launch::Kept,
-    read: ExitRead,
-) {
-    write_exit(recorder, (child.pid, || child.created()), read);
-}
-
-/// [`record_exit`] through `recorder`, of process `pid` whose creation
-/// time `created` reads: nothing, and no read, while it does not record.
-fn write_exit(
-    recorder: &verbatim_recording::recorder::Recorder,
-    (pid, created): (u32, impl FnOnce() -> std::io::Result<u64>),
-    read: ExitRead,
-) {
-    use verbatim_recording::line::{ExitLine, Got};
-    use verbatim_recording::recorder::{Observed, Recorder};
-    if matches!(recorder, Recorder::Off) {
-        return;
-    }
-    let Some(pid) = NonZeroU32::new(pid) else {
-        tracing::error!(target: DEFECT_TARGET, "a launched child has process id 0");
-        return;
-    };
-    let code = match read {
-        ExitRead::Code(code) => Got::Read(code),
-        ExitRead::Unopened(code) | ExitRead::Unread(code) => Got::Failed {
-            os_error: Some(code),
-        },
-        // Only the replay misses, and it records nothing.
-        ExitRead::Missed => Got::Failed { os_error: None },
-    };
-    recorder.observe(|| {
-        Observed::Exit(ExitLine {
-            pid,
-            created: Got::of(&created()),
-            code,
-        })
-    });
 }
 
 /// The input of a closing child's exit, given what was read of its code:
@@ -1726,45 +1674,6 @@ mod control_tests;
 
 #[cfg(test)]
 mod tests {
-    /// A reader's exit is written with each read as it went, a failed
-    /// one as `failed` with its Windows code; while Core does not record,
-    /// nothing is written and its creation time is not read.
-    #[test]
-    fn an_exit_is_written_as_read_and_nothing_is_read_unrecorded() {
-        let off = verbatim_recording::recorder::Recorder::Off;
-        super::write_exit(
-            &off,
-            (7, || panic!("the creation time is read while unrecorded")),
-            super::ExitRead::Code(0),
-        );
-        let memory =
-            verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
-                pid: std::num::NonZeroU32::MIN,
-                generation: std::num::NonZeroU32::MIN,
-            })
-            .expect("a memory recorder");
-        super::write_exit(
-            memory.recorder,
-            (7, || Err(std::io::Error::from_raw_os_error(5))),
-            super::ExitRead::Unread(6),
-        );
-        super::write_exit(memory.recorder, (8, || Ok(41)), super::ExitRead::Code(3));
-        assert_eq!(
-            memory.written().expect("the log"),
-            [
-                (
-                    "exit",
-                    r#"{"pid":7,"created":{"failed":{"os_error":5}},"code":{"failed":{"os_error":6}}}"#
-                        .to_owned()
-                ),
-                (
-                    "exit",
-                    r#"{"pid":8,"created":{"read":41},"code":{"read":3}}"#.to_owned()
-                ),
-            ]
-        );
-    }
-
     /// An exit whose code cannot be read is stepped at once as an end that
     /// names the miss, not left to the reducer's bound.
     #[test]

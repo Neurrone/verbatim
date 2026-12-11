@@ -307,7 +307,7 @@ deadline (`Devices::farewell`, a warning when it is not heard), and for
 waited for until the same deadline, a warning when it does not come;
 the exits of the readers whose pipes the quit closed are waited for until
 the same deadline (`await_exits`, while the resource table still awaits
-one), each read and recorded as an `exit` line and none stepped, and
+one), each code read through the recorded process calls and none stepped, and
 anything else the inbox brings is taken and dropped, so that a recording
 holds every reader's exit code; the
 control plane finishes within `PLANE_FINISH`, writing the `sound: exit`

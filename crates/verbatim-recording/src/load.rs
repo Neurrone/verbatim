@@ -845,16 +845,13 @@ fn check(
                 }
                 threads.writer(thread, gapped).map_err(rule)?;
             }
-            // The guardian writes Core's exits, and Core's shell its
-            // readers', since each holds its children's handles.
+            // The guardian writes the exits it learns; Core's shell reads
+            // its readers' through its recorded process calls instead.
             Kind::Exit(_) => {
-                match id {
-                    LogId::Guardian | LogId::Core { .. } => {}
-                    LogId::Reader { .. } => {
-                        return Err(rule(
-                            "an exit line in a reader's log, which holds no child".to_owned(),
-                        ));
-                    }
+                if id != LogId::Guardian {
+                    return Err(rule(
+                        "an exit line, which only the guardian writes".to_owned(),
+                    ));
                 }
                 threads.writer(thread, gapped).map_err(rule)?;
             }

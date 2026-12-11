@@ -12,9 +12,9 @@ use std::time::{Duration, Instant};
 use verbatim_process::ExitRead;
 use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_recording::account::{Account, By, LogOutcome, Logs, Outcome, Seal};
-use verbatim_recording::finalize::finalize;
+use verbatim_recording::finalize::{exit_codes, finalize};
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{Exit, ExitLine, Got, Kind};
+use verbatim_recording::line::{Exit, Kind};
 use verbatim_recording::load::{BLOBS, Log, holds_nothing, load_files, segment_files};
 use verbatim_recording::seal::seal_folder;
 use verbatim_win32::token::Token;
@@ -108,49 +108,6 @@ fn process_of(log: &Log) -> Named {
     Ok((process.pid, process.created))
 }
 
-/// The exit codes the logs hold, by process id and creation time: the
-/// guardian writes Core's, and Core its readers'.
-fn exits<'a>(logs: impl Iterator<Item = &'a Log>) -> BTreeMap<(NonZeroU32, u64), u32> {
-    logs.flat_map(|log| &log.lines)
-        .filter_map(|numbered| match &numbered.line.kind {
-            // An exit whose code or creation time was unread is no code:
-            // its end stays unknown.
-            Kind::Exit(ExitLine {
-                pid,
-                created: Got::Read(created),
-                code: Got::Read(code),
-            }) => Some(((*pid, *created), *code)),
-            Kind::Exit(ExitLine { .. })
-            | Kind::Typed(_)
-            | Kind::Returned(_)
-            | Kind::Copy(_)
-            | Kind::Delivered(_)
-            | Kind::Process(_)
-            | Kind::Thread(_)
-            | Kind::Call(_)
-            | Kind::Answer(_)
-            | Kind::Release(_)
-            | Kind::Send(_)
-            | Kind::Take(_)
-            | Kind::Receive(_)
-            | Kind::Clock(_)
-            | Kind::Due(_)
-            | Kind::Refused(_)
-            | Kind::Panic(_)
-            | Kind::Gap(_)
-            | Kind::Stopped(_)
-            | Kind::Cut(_)
-            | Kind::End(_)
-            | Kind::Key(_)
-            | Kind::Speech(_)
-            | Kind::Synth(_)
-            | Kind::Device(_)
-            | Kind::Pass(_)
-            | Kind::Generation(_) => None,
-        })
-        .collect()
-}
-
 /// How the guardian's own exit is learnt: from its handle while the
 /// recording process holds it, else from no log.
 pub enum GuardianExit<'a> {
@@ -170,7 +127,7 @@ pub fn finalize_logs(
     running: Running,
 ) -> Result<Logs, String> {
     let read = read_logs(folder)?;
-    let codes = exits(read.iter().filter_map(|(_, read)| match read {
+    let codes = exit_codes(read.iter().filter_map(|(_, read)| match read {
         Read::Loaded(log) => Some(&**log),
         Read::Empty | Read::Refused(_) => None,
     }));
@@ -271,7 +228,7 @@ pub fn finalize_logs(
 }
 
 /// A log's exit code: the guardian's from its handle, any other's from the
-/// guardian's log.
+/// guardian's log or Core's ([`exit_codes`]).
 fn exit_of(
     id: LogId,
     process: Option<&(NonZeroU32, u64)>,

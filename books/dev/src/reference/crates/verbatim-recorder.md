@@ -33,10 +33,10 @@ the start of `main`.
   its `process` line as ended, running or unknown, by an open of its id
   and its creation time; the running waited for until the deadline; each ended log finalized
   (`verbatim_recording::finalize`) with its exit code, the guardian's
-  from its handle and every other from the `exit` lines of the guardian's
-  log and of Core's, which writes its readers' (an `exit` line whose code
-  or creation time was unread, `line::Got::Failed`, leaves its end
-  unknown); and
+  from its handle and every other from the guardian's `exit` lines and
+  Core's recorded reads of its readers' exits
+  (`verbatim_recording::finalize::exit_codes`; a code or creation time
+  that was unread leaves its end unknown); and
   the folder sealed (`verbatim_recording::seal::seal_folder`) once every
   log is. `--finalize <folder>` takes the token, refuses a folder that is
   done or still written, and finishes it without waiting.

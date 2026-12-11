@@ -482,7 +482,7 @@ pub unsafe fn take_inherited(value: usize) -> io::Result<OwnedHandle> {
 /// # Errors
 ///
 /// The read's error.
-pub fn created_of(process: &impl AsRawHandle) -> io::Result<u64> {
+fn created_of(process: &impl AsRawHandle) -> io::Result<u64> {
     let mut created = FILETIME::default();
     let (mut exited, mut kernel, mut user) = (
         FILETIME::default(),

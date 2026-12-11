@@ -45,7 +45,8 @@ that Core's shell runs over Windows' (`docs/design/recording.md`, section
   the reducer (`input`).
 - `ExitRead`, what reading a closing child's exit code came to, which
   `Windows::exit_code` gives over the same recorded process calls, the
-  child opened by its id and its code read, live and in the replay alike,
+  child opened by its id, its creation time read, which with the id keys
+  the code in the recording, and its code read, live and in the replay alike,
   and the child's end it says (`end`).
 
 ## Tests

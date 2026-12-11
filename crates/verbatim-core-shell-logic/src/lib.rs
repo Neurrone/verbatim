@@ -69,7 +69,8 @@ pub trait Windows {
 
     /// Reads the exit code of Core's child `pid`, whose exit Core's wait
     /// saw and whose handle Core still holds, so that its id names no
-    /// other process: opened by its id, then its code read
+    /// other process: opened by its id, its creation time read, which
+    /// with the id keys the code in the recording, then its code read
     /// (`docs/design/recording.md`, "The replay build's amendment").
     fn exit_code(&mut self, pid: Pid) -> ExitRead;
 }
@@ -151,12 +152,24 @@ impl<A: WindowsApi + ProcessApi> Windows for Composing<A> {
     }
 
     fn exit_code(&mut self, pid: Pid) -> ExitRead {
-        let read = match self.0.open(&pid.0) {
-            Ok(Ok(process)) => self.0.exit_code(&process),
+        let process = match self.0.open(&pid.0) {
+            Ok(Ok(process)) => process,
             Ok(Err(code)) => return ExitRead::Unopened(code),
-            Err(miss) => Err(miss),
+            Err(miss) => {
+                let Missed = miss.into();
+                return ExitRead::Missed;
+            }
         };
-        match read {
+        // Read for the recording alone: the finalizer keys this child's
+        // code by its id and this creation time, from these calls' lines,
+        // to the child's own log (`docs/design/recording.md`, section 7.3).
+        // Core needs no check of it, since its held handle keeps the id
+        // from reuse; a failed read leaves the child's end unknown there.
+        if let Err(miss) = self.0.created(&process) {
+            let Missed = miss.into();
+            return ExitRead::Missed;
+        }
+        match self.0.exit_code(&process) {
             Ok(Ok(code)) => ExitRead::Code(code),
             Ok(Err(code)) => ExitRead::Unread(code),
             Err(miss) => {
