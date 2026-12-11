@@ -732,6 +732,22 @@ fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Option<WindowFac
     Some(facts)
 }
 
+/// The properties an outpost follows on the focus, each by UI Automation's
+/// id, with the property Core is told of when it changes (UI Automation's
+/// focus properties, NVDA's local group's properties), in UI Automation's
+/// order, read by the outpost's registration live and by the replay's
+/// delivery of a recorded property change.
+pub const FOLLOWED: [(i32, PropertyId); 8] = [
+    (crate::values::uia::NAME, PropertyId::Name),
+    (crate::values::uia::VALUE, PropertyId::Value),
+    (crate::values::uia::RANGE_VALUE, PropertyId::RangeValue),
+    (crate::values::uia::TOGGLE_STATE, PropertyId::States),
+    (crate::values::uia::IS_ENABLED, PropertyId::States),
+    (crate::values::uia::EXPAND_STATE, PropertyId::States),
+    (crate::values::uia::HELP_TEXT, PropertyId::Description),
+    (crate::values::uia::CONTROLLER_FOR, PropertyId::Suggestions),
+];
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;

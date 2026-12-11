@@ -1,0 +1,293 @@
+//! A loaded recording, indexed for the replay: each process's lines, its
+//! threads' lines in order, each call's answer, and the turns the replay
+//! steps its reducers at (`docs/design/recording.md`, section 4.1).
+
+use std::collections::{BTreeMap, HashMap};
+
+use verbatim_recording::ids::{Dir, LogId, PipePlace, ReaderRole, ThreadNo};
+use verbatim_recording::line::{Kind, Line, Origin, Sent, Take};
+use verbatim_recording::load::{Folder, LoadError, load_sealed};
+
+/// What one thread of a process is to the replay: one of the threads it
+/// runs again, or one whose hand-offs it takes from the recording.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// Core's thread, which runs its reducer.
+    Core,
+    /// A reader's main thread, which runs its root.
+    Root,
+    /// A reader's worker.
+    Worker(u64),
+    /// A reader's registration thread.
+    Registration,
+    /// A thread a reader's callbacks run on: the hook thread's, or UI
+    /// Automation's.
+    Callbacks,
+    /// Any other: the speech side's, a launch's, an exit wait's, the
+    /// control plane's, the GUI's. What it hands Core is taken from the
+    /// recording.
+    World,
+}
+
+/// One thread's lines.
+#[derive(Debug)]
+pub struct Thread {
+    /// Its name, as its `thread` line gives it.
+    pub name: Option<String>,
+    /// What it is to the replay.
+    pub role: Role,
+    /// Its lines' places in its process's, in order.
+    pub lines: Vec<usize>,
+}
+
+/// One process's log.
+#[derive(Debug)]
+pub struct Process {
+    /// The log's id.
+    pub id: LogId,
+    /// Its lines in order.
+    pub lines: Vec<Line>,
+    /// Each line's number in the log.
+    pub numbers: Vec<u64>,
+    /// Each line's place, by its number.
+    by_number: HashMap<u64, usize>,
+    /// Its threads.
+    pub threads: BTreeMap<ThreadNo, Thread>,
+    /// Each call's answer's place, by the call's place.
+    answers: HashMap<usize, usize>,
+}
+
+impl Process {
+    /// The place of the line numbered `number`.
+    #[must_use]
+    pub fn place(&self, number: u64) -> Option<usize> {
+        self.by_number.get(&number).copied()
+    }
+
+    /// The place of the answer of the call at `call`; none for a call that
+    /// never returned.
+    #[must_use]
+    pub fn answer_of(&self, call: usize) -> Option<usize> {
+        self.answers.get(&call).copied()
+    }
+
+    /// The thread of the line at `place`.
+    #[must_use]
+    pub fn thread_of(&self, place: usize) -> Option<ThreadNo> {
+        match self.lines.get(place)?.th {
+            Origin::Thread(thread) => Some(thread),
+            Origin::Finalizer => None,
+        }
+    }
+
+    /// The first thread named `name`.
+    #[must_use]
+    pub fn named(&self, name: &str) -> Option<ThreadNo> {
+        let mut threads = self.threads.iter();
+        threads
+            .find(|(_, thread)| thread.name.as_deref() == Some(name))
+            .map(|(number, _)| *number)
+    }
+}
+
+/// Whether a line begins a thread's turn: a hand-off it takes, a pipe
+/// message it reads, a callback that runs on it, or a key Core's thread
+/// takes from the hook's records.
+#[must_use]
+pub const fn begins_turn(kind: &Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Take(_) | Kind::Receive(_) | Kind::Callback(_) | Kind::Key(_)
+    )
+}
+
+/// A recording, loaded.
+#[derive(Debug)]
+pub struct Recording {
+    /// Its processes, the guardian's, Core's and the readers'.
+    pub processes: Vec<Process>,
+}
+
+/// Why a recording cannot be replayed.
+#[derive(Debug)]
+pub enum Unloaded {
+    /// The loader refused it.
+    Load(LoadError),
+    /// It holds no Core.
+    NoCore,
+    /// The keyboard's tables do not parse.
+    Gestures(verbatim_model::GestureParseError),
+}
+
+impl std::fmt::Display for Unloaded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Load(error) => write!(f, "{error}"),
+            Self::NoCore => f.write_str("the recording holds no Core"),
+            Self::Gestures(error) => write!(f, "the keyboard's tables: {error}"),
+        }
+    }
+}
+
+impl Recording {
+    /// The sealed recording `bytes`, indexed.
+    ///
+    /// # Errors
+    ///
+    /// When it does not load, or holds no Core.
+    pub fn load(bytes: &[u8]) -> Result<Self, Unloaded> {
+        let Folder { logs } = load_sealed(bytes).map_err(Unloaded::Load)?;
+        let processes: Vec<Process> = logs
+            .into_iter()
+            .map(|log| index(log.id, log.lines.into_iter().map(|n| (n.n.get(), n.line))))
+            .collect();
+        if !processes
+            .iter()
+            .any(|process| matches!(process.id, LogId::Core { .. }))
+        {
+            return Err(Unloaded::NoCore);
+        }
+        Ok(Self { processes })
+    }
+
+    /// The process of log `id`.
+    #[must_use]
+    pub fn process(&self, id: LogId) -> Option<usize> {
+        self.processes.iter().position(|process| process.id == id)
+    }
+
+    /// The `receive` of the message at `place`: its process and its line's
+    /// place in it.
+    #[must_use]
+    pub fn receive_of(&self, place: PipePlace) -> Option<(usize, usize)> {
+        let reader = match place.pipe.dir {
+            Dir::ToChild => self.process(place.pipe.child)?,
+            Dir::ToCore => {
+                let generation = place.pipe.child.generation()?;
+                self.processes.iter().position(|process| {
+                    matches!(process.id, LogId::Core { .. })
+                        && process.id.generation() == Some(generation)
+                })?
+            }
+        };
+        let process = self.processes.get(reader)?;
+        let at = process
+            .lines
+            .iter()
+            .position(|line| matches!(&line.kind, Kind::Receive(receive) if receive.at == place))?;
+        Some((reader, at))
+    }
+}
+
+/// Indexes one log's lines.
+fn index(id: LogId, numbered: impl Iterator<Item = (u64, Line)>) -> Process {
+    let mut lines = Vec::new();
+    let mut numbers = Vec::new();
+    for (number, line) in numbered {
+        numbers.push(number);
+        lines.push(line);
+    }
+    let by_number = numbers
+        .iter()
+        .enumerate()
+        .map(|(place, number)| (*number, place))
+        .collect();
+    let mut threads: BTreeMap<ThreadNo, Thread> = BTreeMap::new();
+    let mut answers = HashMap::new();
+    let mut process = Process {
+        id,
+        lines: Vec::new(),
+        numbers,
+        by_number,
+        threads: BTreeMap::new(),
+        answers: HashMap::new(),
+    };
+    for (place, line) in lines.iter().enumerate() {
+        if let Kind::Answer(answer) = &line.kind
+            && let Some(call) = process.place(answer.call.get())
+        {
+            answers.insert(call, place);
+        }
+        let Origin::Thread(number) = line.th else {
+            continue;
+        };
+        let thread = threads.entry(number).or_insert_with(|| Thread {
+            name: None,
+            role: Role::World,
+            lines: Vec::new(),
+        });
+        if let Kind::Thread(start) = &line.kind {
+            thread.name.clone_from(&start.name);
+        }
+        thread.lines.push(place);
+    }
+    let reader = matches!(id, LogId::Reader { .. });
+    for thread in threads.values_mut() {
+        let calls_back = thread.lines.iter().any(|place| {
+            matches!(
+                lines.get(*place).map(|line| &line.kind),
+                Some(Kind::Callback(_))
+            )
+        });
+        thread.role = role(reader, thread.name.as_deref(), calls_back);
+    }
+    process.lines = lines;
+    process.threads = threads;
+    process.answers = answers;
+    process
+}
+
+/// What a thread named `name` is to the replay, in a reader's process or
+/// Core's, `calls_back` when callbacks run on it.
+fn role(reader: bool, name: Option<&str>, calls_back: bool) -> Role {
+    if !reader {
+        return if name == Some("verbatim-core") {
+            Role::Core
+        } else {
+            Role::World
+        };
+    }
+    match name {
+        Some("main") => Role::Root,
+        Some("verbatim-uia-registrations") => Role::Registration,
+        Some(name) => match name
+            .strip_prefix("verbatim-worker-")
+            .and_then(|id| id.parse().ok())
+        {
+            Some(id) => Role::Worker(id),
+            None if calls_back => Role::Callbacks,
+            None => Role::World,
+        },
+        None if calls_back => Role::Callbacks,
+        None => Role::World,
+    }
+}
+
+/// The role of a reader's log.
+#[must_use]
+pub const fn reader_role(id: LogId) -> Option<ReaderRole> {
+    match id {
+        LogId::Reader { role, .. } => Some(role),
+        LogId::Guardian | LogId::Core { .. } => None,
+    }
+}
+
+/// What a `take` line names.
+#[must_use]
+pub fn taken(kind: &Kind) -> Option<&Take> {
+    if let Kind::Take(take) = kind {
+        Some(take)
+    } else {
+        None
+    }
+}
+
+/// A `send` line's hand-off content, as JSON text.
+#[must_use]
+pub fn hand_of(kind: &Kind) -> Option<&str> {
+    if let Kind::Send(Sent::Hand(json)) = kind {
+        Some(json.text())
+    } else {
+        None
+    }
+}

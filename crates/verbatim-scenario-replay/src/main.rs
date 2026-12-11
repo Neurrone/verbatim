@@ -1,5 +1,5 @@
 //! `cargo xtask scenario replay [<name>...]`: replays scenarios' recordings,
-//! and fails where Verbatim does not say what NVDA said.
+//! and fails where Verbatim does not say what its recording said.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).
@@ -20,13 +20,14 @@
     )
 )]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{self, ExitCode};
 use std::thread;
 use std::time::Duration;
 
 use verbatim_scenario::files::{self, Found};
-use verbatim_scenario_replay::report::Run;
+use verbatim_scenario_replay::report::{Verdict, verdict};
+use verbatim_scenario_replay::{Replayed, replay};
 
 /// How long the replays may take, many times what they do.
 const LIMIT: Duration = Duration::from_secs(20);
@@ -53,14 +54,19 @@ fn main() -> ExitCode {
     let names: Vec<String> = std::env::args().skip(1).collect();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let found = files::walk(&root).map_err(|problems| problems.join("\n"));
-    match found.and_then(|found| chosen(found, &names)) {
+    match found.and_then(|found| chosen(&found, &names)) {
         Ok(chosen) => {
             let mut passed = true;
-            for (found, number) in chosen.iter().flat_map(|found| [(found, 1), (found, 2)]) {
-                let ran = Run::replay(&root, found, number);
+            for (name, path) in chosen {
+                let ran = replay_twice(&path);
                 passed &= ran.is_ok();
-                let (Ok(text) | Err(text)) = ran;
-                print!("{text}");
+                match ran {
+                    Ok(()) => println!("{name}: same speech, no miss"),
+                    Err(text) => {
+                        println!("FAILED {name}:\n{text}");
+                        println!("record it again with: cargo xtask e2e {name} --keep-recording");
+                    }
+                }
             }
             if passed {
                 ExitCode::SUCCESS
@@ -75,16 +81,53 @@ fn main() -> ExitCode {
     }
 }
 
-/// The scenarios named, or every one that has recordings.
-fn chosen(mut found: Vec<Found>, names: &[String]) -> Result<Vec<Found>, String> {
+/// Replays the recording at `path` twice: each must say what the recording
+/// said with no miss, and the two must do the same (the run-twice check).
+fn replay_twice(path: &Path) -> Result<(), String> {
+    let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let first = replay(&bytes).map_err(|error| error.to_string())?;
+    let second = replay(&bytes).map_err(|error| error.to_string())?;
+    if let Verdict::Differs(text) = verdict(&first) {
+        return Err(text);
+    }
+    twice(&first, &second)
+}
+
+/// The run-twice check: two replays of one recording said and departed
+/// alike.
+fn twice(first: &Replayed, second: &Replayed) -> Result<(), String> {
+    if first.spoken != second.spoken || first.judge.departures != second.judge.departures {
+        return Err(format!(
+            "two replays differ:\n  first {:?}\n  second {:?}",
+            first.judge.departures, second.judge.departures
+        ));
+    }
+    Ok(())
+}
+
+/// The scenarios named, or every one with a recording, each with its
+/// recording's path; a name that is a file's path is replayed as itself.
+fn chosen(found: &[Found], names: &[String]) -> Result<Vec<(String, PathBuf)>, String> {
+    let recording = |found: &Found| found.folder().join("recording.jsonl");
     if names.is_empty() {
-        found.retain(|found| found.folder().exists());
-        return Ok(found);
+        return Ok(found
+            .iter()
+            .filter(|found| recording(found).exists())
+            .map(|found| (found.scenario.name.clone(), recording(found)))
+            .collect());
     }
-    let unknown = |name: &&String| !found.iter().any(|found| found.scenario.name == **name);
-    if let Some(name) = names.iter().find(unknown) {
-        return Err(format!("no scenario is named {name}"));
-    }
-    found.retain(|found| names.contains(&found.scenario.name));
-    Ok(found)
+    names
+        .iter()
+        .map(|name| {
+            let path = Path::new(name);
+            if path.is_file() {
+                return Ok((name.clone(), path.to_path_buf()));
+            }
+            found
+                .iter()
+                .find(|found| found.scenario.name == *name)
+                .map(|found| (name.clone(), recording(found)))
+                .ok_or_else(|| format!("no scenario is named {name}"))
+        })
+        .collect()
 }

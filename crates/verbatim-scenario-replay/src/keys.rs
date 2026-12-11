@@ -1,120 +1,152 @@
-//! What the keyboard hook does with each recorded key.
+//! The keyboard hook's stand-in (`docs/design/recording.md`, section 5.3):
+//! each recorded key decided again by the product's `DecisionMachine` from
+//! what its decision read, its decision held against the recorded one,
+//! and what reaches Core kept for Core's `take` of it.
 
-use verbatim_core_rewrite::Core;
-use verbatim_core_rewrite::commands::{self, Resolved};
-use verbatim_core_rewrite::features;
+use std::collections::BTreeMap;
+
+use verbatim_input::extra::{passed_on_sequence, source_of};
+use verbatim_input::state::Act;
 use verbatim_input::{
-    DecisionConfig, DecisionMachine, HoldPermit, HookedKey, KeyEvent, KeyInput, KeySource,
-    KeySpeechEffect, KeyboardLayout, Tables, Verdict,
+    DecisionConfig, DecisionMachine, HoldPermit, HookedKey, KeyEvent, KeyInput, KeyboardLayout,
+    Tables, Verdict,
 };
-use verbatim_model::stroke::{SentTransition, Stroke};
-use verbatim_model::{FocusTextKind, GestureId, GestureParseError, KeySeq};
-use verbatim_world::Deed;
-use verbatim_world::format::Key;
+use verbatim_model::{GestureId, GestureParseError, HookForeground, KeySeq};
+use verbatim_recording::line::KeyRecord;
 
-use super::Replay;
+/// The `LLKHF_EXTENDED` flag of a key's record.
+const EXTENDED: u32 = 0x01;
+/// The `LLKHF_INJECTED` flag.
+const INJECTED: u32 = 0x10;
+/// The `LLKHF_UP` flag.
+const UP: u32 = 0x80;
 
-/// What the keyboard hook asks of Core: its features' own answers, unless a
-/// test gives others.
-#[derive(Clone, Copy, Debug)]
-pub struct Keyboard {
-    /// What text the focus has.
-    pub focus_text: fn(&Core) -> FocusTextKind,
-    /// What a press of a gesture comes to.
-    pub command: fn(&Core, &GestureId) -> Resolved,
+/// What the hook's decision read, as its record writes it.
+#[derive(Debug, serde::Deserialize)]
+struct Read {
+    num_lock: bool,
+    view: Option<HookForeground>,
+    window: Option<isize>,
 }
 
-impl Default for Keyboard {
-    fn default() -> Self {
-        Self {
-            focus_text: features::focus_text,
-            command: commands::resolve,
-        }
+/// The hook's stand-in.
+#[derive(Debug)]
+pub struct Keys {
+    machine: DecisionMachine,
+    last_key: KeySeq,
+    /// What each key gives Core, by its number, until Core takes it.
+    hooked: BTreeMap<u64, HookedKey>,
+}
+
+impl Keys {
+    /// The hook with the desktop layout's tables.
+    ///
+    /// # Errors
+    ///
+    /// When the menu's gesture does not parse.
+    pub fn new() -> Result<Self, GestureParseError> {
+        let show_menu = GestureId::parse("kb:verbatim+v")?;
+        let tables = Tables::for_layout(KeyboardLayout::Desktop, show_menu);
+        Ok(Self {
+            machine: DecisionMachine::new(DecisionConfig::default(), tables.gesture_map()),
+            last_key: KeySeq::NONE_YET,
+            hooked: BTreeMap::new(),
+        })
     }
-}
 
-/// The hook's decisions, as the product makes them.
-pub(crate) fn machine() -> Result<DecisionMachine, GestureParseError> {
-    let show_menu = GestureId::parse("kb:verbatim+v")?;
-    let tables = Tables::for_layout(KeyboardLayout::Desktop, show_menu);
-    Ok(DecisionMachine::new(
-        DecisionConfig::default(),
-        tables.gesture_map(),
-    ))
-}
-
-impl Replay {
-    /// Does with a key what the hook would.
-    pub(crate) fn key(&mut self, key: &Key) {
+    /// Decides the key `record` holds, as the hook did; `Err` with what
+    /// differs when the decision is not the recorded one.
+    ///
+    /// # Errors
+    ///
+    /// The decision, or its key's number, is not the recorded one.
+    pub fn decide(&mut self, record: &KeyRecord) -> Result<(), String> {
+        let recorded: serde_json::Value =
+            serde_json::from_str(record.decision.text()).map_err(|error| error.to_string())?;
+        if let Some(place) = passed_on_sequence(record.extra) {
+            self.machine.passed_on(place);
+            return same(&recorded, &serde_json::json!({"decision": "passed on"}));
+        }
+        if recorded == serde_json::json!({"decision": "undecided"}) {
+            return Ok(());
+        }
+        let read: Read = serde_json::from_str(record.read.text())
+            .map_err(|error| format!("its read: {error}"))?;
+        let vk = u16::try_from(record.vk)
+            .map_err(|error| format!("virtual key {}: {error}", record.vk))?;
         let event = KeyEvent {
-            vk: key.vk,
-            scan_code: key.scan.into(),
-            extended: key.flags & 1 != 0,
-            injected: key.injected,
-            pressed: key.flags & 0x80 == 0,
+            vk,
+            scan_code: record.scan,
+            extended: record.flags & EXTENDED != 0,
+            injected: record.flags & INJECTED != 0,
+            pressed: record.flags & UP == 0,
         };
-        let text = (self.keyboard.focus_text)(&self.reducer.core());
+        // Which Alt keys were down at a desktop switch is not recorded: the
+        // view's switch count is taken with none (the crate guide's
+        // "Limits").
+        if let Some(view) = read.view {
+            self.machine.desktop(view.desktop_switches, Vec::new);
+        }
+        let outstanding = self.machine.has_outstanding();
+        let permit = read
+            .view
+            .filter(|view| view.holds_keys && (view.focus_text.has_text() || outstanding))
+            .filter(|view| read.window == Some(isize::from(view.window)))
+            // An input method's composition is not recorded (the crate
+            // guide's "Limits").
+            .map_or(HoldPermit::None, |view| {
+                HoldPermit::in_front(view.focus_text, vk, || false)
+            });
+        let source = source_of(record.extra);
         let decision = self.machine.on_key(KeyInput {
             event,
-            now: self.now.0,
-            num_lock: false,
-            source: KeySource::User,
-            // The hook's composition condition is not applied here (the
-            // crate guide's "Limits").
-            permit: HoldPermit::in_front(text, event.vk, || false),
-            may_mask: false,
+            now: record.arrived,
+            num_lock: read.num_lock,
+            source,
+            permit,
+            may_mask: read.view.is_some_and(|view| view.holds_keys),
         });
         if event.pressed {
             self.last_key = KeySeq::after(self.last_key);
         }
-        match decision.speech {
-            Some(KeySpeechEffect::Cancel) => self.cancel(self.last_key),
-            Some(KeySpeechEffect::TogglePause) => self.speaker.toggle_pause(self.now),
-            None => {}
+        if record.seq != Some(self.last_key.get()) {
+            return Err(format!(
+                "key {:?} was numbered {}",
+                record.seq,
+                self.last_key.get()
+            ));
         }
-        let verdict = decision.verdict();
-        if let Some(hooked) =
-            HookedKey::for_core(self.last_key, self.now.0, event, KeySource::User, decision)
-        {
-            let inputs =
-                verbatim_core_rewrite::hooked(&self.reducer.core(), &hooked, self.keyboard.command);
-            for input in inputs {
-                self.core(input);
-            }
-        }
-        if verdict == Verdict::Pass {
-            let stroke = Stroke {
-                vk: event.vk,
-                scan_code: event.scan_code,
-                extended: event.extended,
-                sequence: 0,
-            };
-            self.pass(stroke, event.pressed);
-        }
-    }
-
-    /// Sends the program keys that the hook held or deferred.
-    pub(crate) fn send_keys(&mut self, keys: Vec<SentTransition>) {
-        for key in keys {
-            let (stroke, transitions) = match key {
-                SentTransition::Held(held) => (held.stroke, vec![true, false]),
-                SentTransition::Deferred { stroke, pressed } => (stroke, vec![pressed]),
-            };
-            self.machine.passed_on(stroke.sequence);
-            for pressed in transitions {
-                self.pass(stroke, pressed);
-            }
-        }
-    }
-
-    fn pass(&mut self, stroke: Stroke, pressed: bool) {
-        let deed = Deed::Pass {
-            vk: stroke.vk,
-            extended: stroke.extended,
-            released: !pressed,
+        let act = match &decision.act {
+            Act::Swallowed => "swallowed",
+            Act::Gesture { .. } => "gesture",
+            Act::Held { .. } => "held",
+            Act::Reaches { .. } => "reaches",
+            Act::Shared { .. } => "shared",
         };
-        // The server logs a miss.
-        let done = self.server.borrow_mut().did(self.now, deed.clone());
-        self.note(format_args!("passed {deed:?}: {done:?}"));
+        let passed = decision.verdict() == Verdict::Pass;
+        let decided = serde_json::json!({
+            "decision": if passed { "pass" } else { "swallow" },
+            "act": act,
+        });
+        if let Some(hooked) =
+            HookedKey::for_core(self.last_key, record.arrived, event, source, decision)
+        {
+            self.hooked.insert(self.last_key.get(), hooked);
+        }
+        same(&recorded, &decided)
+    }
+
+    /// What key `seq` gave Core, taken once.
+    pub fn take(&mut self, seq: u64) -> Option<HookedKey> {
+        self.hooked.remove(&seq)
+    }
+}
+
+/// Whether the replayed decision is the recorded one.
+fn same(recorded: &serde_json::Value, replayed: &serde_json::Value) -> Result<(), String> {
+    if recorded == replayed {
+        Ok(())
+    } else {
+        Err(format!("decided {replayed}, recorded {recorded}"))
     }
 }

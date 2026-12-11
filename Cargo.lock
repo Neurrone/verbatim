@@ -2070,6 +2070,7 @@ version = "0.1.0"
 dependencies = [
  "verbatim-core-rewrite",
  "verbatim-model",
+ "verbatim-raw",
  "verbatim-reader-rules-rewrite",
  "workspace-hack",
 ]
@@ -2471,16 +2472,18 @@ dependencies = [
 name = "verbatim-scenario-replay"
 version = "0.1.0"
 dependencies = [
- "verbatim-capture",
+ "serde",
+ "serde_json",
  "verbatim-core-rewrite",
+ "verbatim-core-shell-logic",
  "verbatim-input",
  "verbatim-listener-logic-rewrite",
  "verbatim-model",
  "verbatim-outpost-logic-rewrite",
+ "verbatim-raw",
  "verbatim-reader-rules-rewrite",
+ "verbatim-recording",
  "verbatim-scenario",
- "verbatim-speech",
- "verbatim-world",
  "workspace-hack",
 ]
 

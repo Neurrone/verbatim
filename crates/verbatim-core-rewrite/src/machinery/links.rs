@@ -109,7 +109,7 @@ impl From<AppOutpost> for Peer {
 }
 
 /// What kind of process a launch starts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ChildKind {
     /// The focus listener.
     Listener,

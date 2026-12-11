@@ -10,9 +10,15 @@
 //! Tests replace the reads, as a reader's tests replace its judge of a hung
 //! window.
 
-use verbatim_core_rewrite::{FocusWindowRead, InUse, Relation, WindowRead};
+use verbatim_core_rewrite::{
+    Asked, Blocking, FocusWindowRead, InUse, Input, Integrity, Relation, Unopened, WindowRead,
+    Work, WorkAnswer, WorkAnswered,
+};
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::window::ServingProcess;
+use verbatim_model::peer::{PeerGeneration, ProcessRun, RequestNumber};
+use verbatim_raw::raw::Raw;
+use verbatim_raw::utf16::Utf16;
 use verbatim_reader_rules_rewrite::answers::windows::{
     self as compose, Composed, RawWindows, Readability,
 };
@@ -148,4 +154,140 @@ impl<R: RawWindows + Clone> Windows for Composing<R> {
             program: program.key,
         }
     }
+}
+
+/// What Core's shell found of a program's run it was asked to open for an
+/// outpost (`docs/design/protocol.md`, change 1, `Open`): written raw as the
+/// answer of the shell's `open run` call, so that the replay reads the same
+/// answer back into the same input (`docs/design/recording.md`, section 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunOpened {
+    /// The harness names its process to be ignored, and it was not opened.
+    Ignored,
+    /// It is the run asked for and runs, with its integrity level: `None`
+    /// when its token cannot be read.
+    Running(Option<u32>),
+    /// Its run has ended, or its process is another run.
+    Gone,
+    /// Windows refused the opening.
+    Refused,
+    /// A call failed, with its `HRESULT`.
+    Failed(i32),
+}
+
+impl RunOpened {
+    /// Its raw form, the answer of the `open run` call.
+    #[must_use]
+    pub fn raw(self) -> Raw {
+        let word = |word: &str| Raw::Str(Utf16::from(word));
+        match self {
+            Self::Ignored => word("ignored"),
+            Self::Running(integrity) => Raw::List(vec![
+                word("running"),
+                integrity.map_or(Raw::Null, |level| Raw::Uint(u64::from(level))),
+            ]),
+            Self::Gone => word("gone"),
+            Self::Refused => word("refused"),
+            Self::Failed(code) => Raw::Hresult(code),
+        }
+    }
+
+    /// The answer `raw` writes, `None` for a shape no answer has.
+    #[must_use]
+    pub fn parse(raw: &Raw) -> Option<Self> {
+        let word = |raw: &Raw| {
+            if let Raw::Str(text) = raw {
+                Some(text.lossy())
+            } else {
+                None
+            }
+        };
+        if let Raw::Hresult(code) = raw {
+            return Some(Self::Failed(*code));
+        }
+        if let Raw::List(parts) = raw
+            && let [running, integrity] = parts.as_slice()
+            && word(running).as_deref() == Some("running")
+        {
+            if matches!(integrity, Raw::Null) {
+                return Some(Self::Running(None));
+            }
+            if let Raw::Uint(level) = integrity {
+                return u32::try_from(*level)
+                    .ok()
+                    .map(|level| Self::Running(Some(level)));
+            }
+            return None;
+        }
+        match word(raw)?.as_str() {
+            "ignored" => Some(Self::Ignored),
+            "gone" => Some(Self::Gone),
+            "refused" => Some(Self::Refused),
+            _ => None,
+        }
+    }
+
+    /// The reducer's input for an opening of `run`, of the outpost of
+    /// `generation`.
+    #[must_use]
+    pub const fn input(self, generation: PeerGeneration, run: ProcessRun) -> Input {
+        match self {
+            Self::Ignored => Input::Unopened(generation, Unopened::Ignored),
+            Self::Running(integrity) => Input::Opened(
+                generation,
+                run,
+                match integrity {
+                    Some(level) => Integrity::Level(level),
+                    None => Integrity::Unreadable,
+                },
+            ),
+            Self::Gone => Input::Unopened(generation, Unopened::Gone),
+            Self::Refused => Input::Unopened(generation, Unopened::Refused),
+            Self::Failed(_) => Input::Unopened(generation, Unopened::Failed),
+        }
+    }
+}
+
+/// Does `work` inline, as a check's reads are: calls to Windows on window
+/// handles alone, which send no application a message. Each kind is named,
+/// so that a new kind fails to compile until the shell answers it; a kind
+/// the shell does not do yet is answered so, after `unbuilt` is told it.
+pub fn work<W: Windows>(
+    windows: &W,
+    work: Work,
+    unbuilt: impl FnOnce(&'static str),
+) -> WorkAnswered {
+    match work.ask() {
+        Asked::Acceptance(asked, answer) => {
+            let read = |window| (window, windows.acceptance(window));
+            answer.done(asked.into_iter().map(read).collect())
+        }
+        Asked::ForegroundWindow(answer) => answer.done(windows.foreground_window()),
+        Asked::FocusWindow(relation, answer) => answer.done(windows.focus_window(relation)),
+        Asked::ReadClipboard(answer) => not_built("read the clipboard", answer, unbuilt),
+        Asked::WriteClipboard(_, answer) => not_built("write the clipboard", answer, unbuilt),
+        Asked::Open(_, answer) => not_built("open", answer, unbuilt),
+        Asked::KeyState(_, answer) => not_built("read a key's state", answer, unbuilt),
+        Asked::Hung(_, answer) => not_built("find hung windows", answer, unbuilt),
+        Asked::MovePointer(_, answer) => not_built("move the pointer", answer, unbuilt),
+    }
+}
+
+/// Answers a kind of work the shell does not do yet.
+fn not_built<B: Blocking>(
+    work: &'static str,
+    answer: WorkAnswer<B>,
+    unbuilt: impl FnOnce(&'static str),
+) -> WorkAnswered {
+    unbuilt(work);
+    answer.not_built()
+}
+
+/// A check's answer: which of `asked`'s windows are hung, and what is in
+/// use.
+pub fn check<W: Windows>(windows: &W, asked: Vec<(RequestNumber, WindowHandle)>) -> Input {
+    let hung = asked.into_iter();
+    let hung = hung.filter(|(_, window)| windows.hung(*window));
+    let hung = hung.map(|(number, _)| number).collect();
+    Input::Checked(hung, windows.in_use())
 }

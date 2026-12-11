@@ -257,3 +257,50 @@ pub mod windows;
 
 #[cfg(test)]
 mod tests;
+
+/// What an outpost found of the program's run it was assigned, as it holds
+/// it for its life: written raw as the answer of its `hold run` call, so
+/// that the replay reads the same answer back (`docs/design/recording.md`,
+/// section 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunHold {
+    /// It is the run asked for, and is held.
+    Held,
+    /// Its run has ended, or its process is another run.
+    Gone,
+    /// Windows refused the opening.
+    Refused,
+    /// A call failed, with its `HRESULT`.
+    Failed(i32),
+}
+
+impl RunHold {
+    /// Its raw form, the answer of the `hold run` call.
+    #[must_use]
+    pub fn raw(self) -> Raw {
+        let word = |word: &str| Raw::Str(verbatim_raw::utf16::Utf16::from(word));
+        match self {
+            Self::Held => word("held"),
+            Self::Gone => word("gone"),
+            Self::Refused => word("refused"),
+            Self::Failed(code) => Raw::Hresult(code),
+        }
+    }
+
+    /// The answer `raw` writes, `None` for a shape no answer has.
+    #[must_use]
+    pub fn parse(raw: &Raw) -> Option<Self> {
+        if let Raw::Hresult(code) = raw {
+            return Some(Self::Failed(*code));
+        }
+        let Raw::Str(text) = raw else {
+            return None;
+        };
+        match text.lossy().as_str() {
+            "held" => Some(Self::Held),
+            "gone" => Some(Self::Gone),
+            "refused" => Some(Self::Refused),
+            _ => None,
+        }
+    }
+}

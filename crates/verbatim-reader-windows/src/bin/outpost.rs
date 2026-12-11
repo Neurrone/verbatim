@@ -35,12 +35,14 @@ use verbatim_process::arguments::rewrite::OutpostLine;
 use verbatim_process::link::{Undecoded, decode};
 use verbatim_process::report_error;
 use verbatim_process::transport::Parts;
+use verbatim_reader_rules_rewrite::answers::RunHold;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_windows::events::FollowHeard;
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
 use verbatim_reader_windows::programs::Remote;
 use verbatim_reader_windows::shell::{self, Root, ShellInput, Stop};
 use verbatim_recording::ids::ReaderRole;
+use verbatim_recording::raw::Raw;
 use verbatim_win32::process::{Hold, RunHeld, hold_run};
 
 /// The outpost's root, as the shell steps it, which holds its program's
@@ -57,8 +59,26 @@ impl OutpostRoot {
     /// another process while the outpost starts; `StartFailed` when it
     /// cannot be opened, since Core opened the same run just before and it
     /// may still run (`docs/design/protocol.md`, change 6).
+    /// Holds the assigned program's run, recorded as the `hold run` call,
+    /// whose answer the replay reads back (`docs/design/recording.md`,
+    /// section 4).
     fn hold(assignment: &Assignment) -> Result<RunHeld, Stop> {
-        match hold_run(assignment.program) {
+        let run = assignment.program;
+        let found = verbatim_recording::recorder::get().call(
+            "hold run",
+            || vec![Raw::Uint(u64::from(run.pid.0)), Raw::Uint(run.created)],
+            || hold_run(run),
+            |hold| {
+                match hold {
+                    Hold::Held(_) => RunHold::Held,
+                    Hold::Gone => RunHold::Gone,
+                    Hold::Refused => RunHold::Refused,
+                    Hold::Failed(error) => RunHold::Failed(error.code().0),
+                }
+                .raw()
+            },
+        );
+        match found {
             Hold::Held(held) => Ok(held),
             Hold::Gone => Err(Stop::Ends(ReaderEnd::ProgramGone)),
             Hold::Refused => {

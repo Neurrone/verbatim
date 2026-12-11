@@ -36,7 +36,7 @@ use crate::replay::{Element, ReplayMayBlock, ReplayPlatform, Shared};
 use crate::rig::Shown;
 use crate::rig::unstrayed;
 pub use crate::rig::{Did, Given};
-use crate::role::{FollowRegistered, ListenerAnswer, ListenerAsks, OutpostAsks};
+use crate::role::{FollowRegistered, ListenerAnswer, ListenerAsks, OutpostAsks, Role};
 use crate::worker::{Job, Outcome, Worker};
 
 /// A reader's side of its pair, as a test writes Core's messages to it
@@ -388,19 +388,6 @@ impl<M: Pair> Bench<M> {
         &self.did
     }
 
-    /// The job given first, not yet run: its worker and its content as
-    /// the live root's `send` writes it, for the replay to match.
-    ///
-    /// # Panics
-    ///
-    /// When the job does not serialize, which every job does.
-    #[must_use]
-    pub fn next_job(&self) -> Option<(WorkerId, String)> {
-        let (id, job, names) = self.jobs.front()?;
-        let content = serde_json::to_string(&(job, names)).expect("a job serializes");
-        Some((*id, content))
-    }
-
     /// Runs the job given first, and says what its worker posts, dropping
     /// no element on its way.
     #[track_caller]
@@ -409,6 +396,29 @@ impl<M: Pair> Bench<M> {
             let (id, job, names) = self.jobs.pop_front()?;
             let worker = self.workers.get_mut(&id)?;
             Some((id, worker.run(job, names)))
+        })
+    }
+
+    /// Runs the first job given to worker `id` and not yet run, as the
+    /// worker's thread takes its jobs in the order given, and says what it
+    /// posts with the job's content as the live root's `send` writes it,
+    /// dropping no element on its way; `None` when it was given none.
+    ///
+    /// # Panics
+    ///
+    /// When the job does not serialize, which every job does.
+    #[track_caller]
+    pub fn run_on(&mut self, id: WorkerId) -> Option<(String, Outcome<Element, M>)>
+    where
+        <M as Role<Element>>::Job: serde::Serialize,
+    {
+        unstrayed(|| {
+            let place = self.jobs.iter().position(|(worker, ..)| *worker == id)?;
+            let (_, job, names) = self.jobs.remove(place)?;
+            let content = serde_json::to_string(&serde_json::json!({ "Job": [&job, &names] }))
+                .expect("a job serializes");
+            let worker = self.workers.get_mut(&id)?;
+            Some((content, worker.run(job, names)))
         })
     }
 

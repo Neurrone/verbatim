@@ -15,22 +15,18 @@
 use std::sync::Arc;
 
 use windows::Win32::System::Variant::VARIANT;
-use windows::Win32::UI::Accessibility::{
-    IUIAutomationElement, UIA_ControllerForPropertyId,
-    UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_HelpTextPropertyId,
-    UIA_IsEnabledPropertyId, UIA_NamePropertyId, UIA_RangeValueValuePropertyId,
-    UIA_ToggleToggleStatePropertyId, UIA_ValueValuePropertyId,
-};
+use windows::Win32::UI::Accessibility::IUIAutomationElement;
 use windows::core::AgileReference;
 
-use verbatim_ia2::WinEventKind;
 use verbatim_model::event_kind::{EventKind, Source as KindSource, Teller};
 use verbatim_model::peer::RequestNumber;
 use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{AppFailure, FollowGroup};
 use verbatim_model::property::PropertyId;
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
-use verbatim_reader_rules_rewrite::event::{Heard, NotHeard, acceptance, uia_cache, uia_heard};
+use verbatim_reader_rules_rewrite::event::{
+    FOLLOWED, Heard, NotHeard, acceptance, uia_cache, uia_heard,
+};
 use verbatim_reader_rules_rewrite::platform::{Call, CallError, UnopenedElement, Value};
 use verbatim_reader_rules_rewrite::registration::Following;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
@@ -198,23 +194,6 @@ impl Of for Follow {
         })
     }
 }
-
-/// The properties an outpost follows on the focus, each by UI Automation's
-/// id, with the property Core is told of when it changes
-/// (`verbatim_uia::FOCUS_PROPERTIES`, NVDA's local group's properties).
-const FOLLOWED: [(i32, PropertyId); 8] = [
-    (UIA_NamePropertyId.0, PropertyId::Name),
-    (UIA_ValueValuePropertyId.0, PropertyId::Value),
-    (UIA_RangeValueValuePropertyId.0, PropertyId::RangeValue),
-    (UIA_ToggleToggleStatePropertyId.0, PropertyId::States),
-    (UIA_IsEnabledPropertyId.0, PropertyId::States),
-    (
-        UIA_ExpandCollapseExpandCollapseStatePropertyId.0,
-        PropertyId::States,
-    ),
-    (UIA_HelpTextPropertyId.0, PropertyId::Description),
-    (UIA_ControllerForPropertyId.0, PropertyId::Suggestions),
-];
 
 /// UI Automation's event id of a kind that comes from one.
 fn uia_event(kind: EventKind) -> Option<i32> {

@@ -7,22 +7,19 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-# The replay's tests run probes, the tests' stand-in for a feature.
-verbatim-core-rewrite = { workspace = true, features = ["sim"] }
+serde.workspace = true
+serde_json.workspace = true
+verbatim-core-rewrite.workspace = true
+verbatim-core-shell-logic.workspace = true
 verbatim-input.workspace = true
 verbatim-listener-logic-rewrite.workspace = true
-verbatim-model = { workspace = true, features = ["fixtures"] }
+verbatim-model.workspace = true
 verbatim-outpost-logic-rewrite.workspace = true
-verbatim-reader-rules-rewrite = { workspace = true, features = ["world"] }
+verbatim-raw.workspace = true
+verbatim-reader-rules-rewrite = { workspace = true, features = ["replay"] }
+verbatim-recording.workspace = true
 verbatim-scenario.workspace = true
-verbatim-speech.workspace = true
-verbatim-world.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
-
-# A test holds the recorder's registrations and event cache to what the
-# replay takes (`src/event.rs`); the recorder builds on Windows only.
-[target.'cfg(windows)'.dev-dependencies]
-verbatim-capture.workspace = true
 
 [lints]
 workspace = true

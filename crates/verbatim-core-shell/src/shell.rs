@@ -25,7 +25,9 @@ use std::num::NonZeroU32;
 use std::os::windows::io::OwnedHandle;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use verbatim_core_shell_logic::RunOpened;
 use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
+use verbatim_recording::raw::Raw;
 use verbatim_recording::recorder::Stamped;
 
 use verbatim_model::peer::end::CoreEnd;
@@ -36,9 +38,8 @@ use verbatim_process::guardian::page::{
 use verbatim_control::plane::{Broadcast, ControlPlane, CoreSink, Finished, PlaneInbox};
 use verbatim_control::protocol::Program;
 use verbatim_core_rewrite::{
-    Asked, Blocking, ChildKind, ControlInput, Effect, HarnessNumber, IdleAnswer, Input, Integrity,
-    LaunchTicket, Leaving, Reducer, SpeechProgress, ToChild, Unopened, Wake, Work, WorkAnswer,
-    WorkAnswered,
+    ChildKind, ControlInput, Effect, HarnessNumber, IdleAnswer, Input, LaunchTicket, Leaving,
+    Reducer, SpeechProgress, ToChild, Wake, Work, WorkAnswered,
 };
 use verbatim_gui::{Ended as GuiEnded, Ending, MenuHandle, Placement, Posted};
 use verbatim_input::FromHook;
@@ -1079,27 +1080,39 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     }
 
     /// Opens a program for its outpost, inline: one open by id, on which its
-    /// creation time, a wait of zero and its integrity level are read.
+    /// creation time, a wait of zero and its integrity level are read,
+    /// recorded as the `open run` call, whose answer the replay reads back
+    /// into the same input (`docs/design/recording.md`, section 4).
     fn open(&self, generation: PeerGeneration, run: ProcessRun) -> Input {
-        if self.ignored.contains(run.pid) {
-            tracing::debug!(?generation, ?run, "an ignored program is not opened");
-            return Input::Unopened(generation, Unopened::Ignored);
-        }
-        match open_run(run) {
-            RunRead::Running { integrity } => {
-                let integrity = integrity.map_or(Integrity::Unreadable, Integrity::Level);
-                Input::Opened(generation, run, integrity)
+        let opened = verbatim_recording::recorder::get().call(
+            "open run",
+            || vec![Raw::Uint(u64::from(run.pid.0)), Raw::Uint(run.created)],
+            || {
+                if self.ignored.contains(run.pid) {
+                    return RunOpened::Ignored;
+                }
+                match open_run(run) {
+                    RunRead::Running { integrity } => RunOpened::Running(integrity),
+                    RunRead::Gone => RunOpened::Gone,
+                    RunRead::Refused => RunOpened::Refused,
+                    RunRead::Failed(error) => {
+                        tracing::warn!(?generation, ?run, %error, "a program could not be opened");
+                        RunOpened::Failed(error.code().0)
+                    }
+                }
+            },
+            |opened| opened.raw(),
+        );
+        match opened {
+            RunOpened::Ignored => {
+                tracing::debug!(?generation, ?run, "an ignored program is not opened");
             }
-            RunRead::Gone => Input::Unopened(generation, Unopened::Gone),
-            RunRead::Refused => {
+            RunOpened::Refused => {
                 tracing::debug!(?generation, ?run, "a program refused its opening");
-                Input::Unopened(generation, Unopened::Refused)
             }
-            RunRead::Failed(error) => {
-                tracing::warn!(?generation, ?run, %error, "a program could not be opened");
-                Input::Unopened(generation, Unopened::Failed)
-            }
+            RunOpened::Running(_) | RunOpened::Gone | RunOpened::Failed(_) => {}
         }
+        opened.input(generation, run)
     }
 
     /// Holds a launched child's resources, has the I/O thread read its
@@ -1258,10 +1271,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             Effect::Open(generation, run) => inline.push(self.open(generation, run)),
             Effect::EndChild(generation) => self.end_child(generation),
             Effect::Check(windows) => {
-                let hung = windows.into_iter();
-                let hung = hung.filter(|(_, window)| self.windows.hung(*window));
-                let hung = hung.map(|(number, _)| number).collect();
-                inline.push(Input::Checked(hung, self.windows.in_use()));
+                inline.push(verbatim_core_shell_logic::check(&self.windows, windows));
             }
             Effect::Log(traced, decision) => crate::log::decision(traced, &decision),
             Effect::Ready => {
@@ -1427,27 +1437,12 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
 }
 
 impl<W: Windows, D: Devices> CoreShell<W, D> {
-    /// Does `work` inline, as a check's reads are: calls to Windows on
-    /// window handles alone, which send no application a message. Each
-    /// kind is named, so that a new kind fails to compile until the shell
-    /// answers it.
+    /// Does `work` inline, as a check's reads are, by the shell's neutral
+    /// half.
     fn work(&self, work: Work) -> WorkAnswered {
-        match work.ask() {
-            Asked::Acceptance(windows, answer) => {
-                let read = |window| (window, self.windows.acceptance(window));
-                answer.done(windows.into_iter().map(read).collect())
-            }
-            Asked::ForegroundWindow(answer) => answer.done(self.windows.foreground_window()),
-            Asked::FocusWindow(relation, answer) => {
-                answer.done(self.windows.focus_window(relation))
-            }
-            Asked::ReadClipboard(answer) => not_built("read the clipboard", answer),
-            Asked::WriteClipboard(_, answer) => not_built("write the clipboard", answer),
-            Asked::Open(_, answer) => not_built("open", answer),
-            Asked::KeyState(_, answer) => not_built("read a key's state", answer),
-            Asked::Hung(_, answer) => not_built("find hung windows", answer),
-            Asked::MovePointer(_, answer) => not_built("move the pointer", answer),
-        }
+        verbatim_core_shell_logic::work(&self.windows, work, |work| {
+            tracing::error!(target: DEFECT_TARGET, work, "Core's shell does no such blocking work yet");
+        })
     }
 
     /// Takes a request of the control plane's: a read answered at once
@@ -1535,13 +1530,6 @@ fn start_io(core: Inbox<ToCore>) -> std::io::Result<Inbox<ReadControl<FromChild>
 #[cfg(test)]
 #[path = "control_tests.rs"]
 mod control_tests;
-
-/// The answer to a work the shell does not do yet, logged as Core's
-/// defect: no feature built asks it.
-fn not_built<W: Blocking>(work: &'static str, answer: WorkAnswer<W>) -> WorkAnswered {
-    tracing::error!(target: DEFECT_TARGET, work, "Core's shell does no such blocking work yet");
-    answer.not_built()
-}
 
 #[cfg(test)]
 mod tests {

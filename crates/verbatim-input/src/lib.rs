@@ -35,6 +35,7 @@
     )
 )]
 
+pub mod extra;
 pub mod harness;
 pub mod hooked;
 pub mod keys;

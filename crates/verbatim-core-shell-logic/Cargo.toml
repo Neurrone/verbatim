@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 verbatim-core-rewrite.workspace = true
 verbatim-model.workspace = true
+verbatim-raw.workspace = true
 verbatim-reader-rules-rewrite.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 

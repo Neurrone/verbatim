@@ -434,15 +434,18 @@ pub fn run<R: Root, M: Programs + Send + 'static>(
     start(pipes, log, programs).serve(root, |_| Ok(None))
 }
 
-/// Runs `root` as [`run`] does, with the listener's hooks over the desktop
-/// installed on a hook thread before its start.
+/// Runs the root `make` makes as [`run`] does, with the listener's hooks
+/// over the desktop installed on a hook thread before its start. The root
+/// is made once the reader records, so that what it reads of its command
+/// line is a recorded input (`docs/design/recording.md`, section 3.1).
 pub fn run_listener<R: Root<Sent = FromListener>, M: Programs + Send + 'static>(
-    root: R,
+    make: impl FnOnce() -> R,
     pipes: (OwnedHandle, OwnedHandle),
     log: &ReaderLog,
     programs: impl Fn() -> M,
 ) -> ! {
-    start(pipes, log, programs).serve(root, |hearing| Hooks::start(hearing).map(Some))
+    let shell = start(pipes, log, programs);
+    shell.serve(make(), |hearing| Hooks::start(hearing).map(Some))
 }
 
 /// Whether a reader records, and as which role: its log's name is made of

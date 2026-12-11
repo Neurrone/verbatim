@@ -22,17 +22,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_SYSKEYUP,
 };
 
+use verbatim_input::extra::{passed_on_sequence, source_of};
 use verbatim_input::state::{
-    Act, DecisionMachine, HoldPermit, KeyInput, KeySource, PressReport, VK_MASK, Verdict,
+    Act, DecisionMachine, HoldPermit, KeyInput, PressReport, VK_MASK, Verdict,
 };
 use verbatim_input::{KeyDecision, KeyEvent};
 use verbatim_model::stroke::Stroke;
 use verbatim_model::{HookForeground, KeySeq, TraceId};
 
 use crate::typed::Typed;
-use crate::{
-    Effects, ForegroundView, KeyPorts, KeyReport, OWN_INPUT_TAG, passed_on_sequence, typed,
-};
+use crate::{Effects, ForegroundView, KeyPorts, KeyReport, typed};
 
 /// Per-hook-thread state reached by the hook procedure.
 ///
@@ -320,15 +319,6 @@ fn report_mask(state: &mut HookState, mask: Option<(u32, u32)>) {
             },
             pressed,
         });
-    }
-}
-
-/// Who sent a key, by its event's extra information.
-fn source_of(extra_info: usize) -> KeySource {
-    if extra_info == OWN_INPUT_TAG {
-        KeySource::Own
-    } else {
-        KeySource::User
     }
 }
 

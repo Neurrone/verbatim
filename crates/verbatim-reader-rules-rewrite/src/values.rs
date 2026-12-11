@@ -31,7 +31,9 @@ pub mod uia {
     pub const NATIVE_WINDOW: i32 = 30020;
     pub const IS_OFFSCREEN: i32 = 30022;
     pub const IS_REQUIRED: i32 = 30025;
+    pub const HELP_TEXT: i32 = 30013;
     pub const HAS_TEXT: i32 = 30040;
+    pub const VALUE: i32 = 30045;
     pub const VALUE_IS_READ_ONLY: i32 = 30046;
     pub const IS_VALUE_PATTERN_AVAILABLE: i32 = 30043;
     pub const RANGE_VALUE: i32 = 30047;
