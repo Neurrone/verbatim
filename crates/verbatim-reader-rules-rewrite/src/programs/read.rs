@@ -208,3 +208,7 @@ fn unit<A: Apis>(
         None => found,
     })
 }
+
+#[cfg(test)]
+#[path = "read_tests.rs"]
+mod tests;

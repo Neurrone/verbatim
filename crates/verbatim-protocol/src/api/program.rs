@@ -646,3 +646,7 @@ impl ApiShape for Answered {
 
 /// The recording's form of a program's answer.
 pub type AnswerIds = ProgramAnswer<ObjectId>;
+
+#[cfg(test)]
+#[path = "program_tests.rs"]
+mod tests;
