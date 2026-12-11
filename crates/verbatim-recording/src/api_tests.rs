@@ -164,7 +164,7 @@ impl WinEventApi for Fake {
     fn set_win_event_hook(
         &mut self,
         event: u32,
-        _: u32,
+        _: verbatim_protocol::api::HookScope,
         sink: WinEventSink,
     ) -> Result<Option<u32>, Self::Miss> {
         SINK.with(|slot| *slot.borrow_mut() = Some(sink));
@@ -180,7 +180,11 @@ fn the_loader_takes_a_delivery_only_to_a_registration_made() {
     let memory = memory();
     let mut recorded = Recorded::new(Fake, memory.recorder);
     let hook = recorded
-        .set_win_event_hook(0x8005, 0, WinEventSink::new(|_| {}))
+        .set_win_event_hook(
+            0x8005,
+            verbatim_protocol::api::HookScope::AllProcesses,
+            WinEventSink::new(|_| {}),
+        )
         .unwrap()
         .unwrap();
     let event = MsaaCallback::WinEvent {
@@ -217,7 +221,11 @@ fn a_delivered_line_gives_its_callbacks_sender() {
     let memory = memory();
     let mut recorded = Recorded::new(Fake, memory.recorder);
     let hook = recorded
-        .set_win_event_hook(0x8005, 0, WinEventSink::new(|_| {}))
+        .set_win_event_hook(
+            0x8005,
+            verbatim_protocol::api::HookScope::AllProcesses,
+            WinEventSink::new(|_| {}),
+        )
         .unwrap()
         .unwrap();
     let event = MsaaCallback::WinEvent {
@@ -255,7 +263,11 @@ fn the_loader_takes_a_delivery_before_its_registrations_answer() {
     let memory = memory();
     let mut recorded = Recorded::new(Fake, memory.recorder);
     let hook = recorded
-        .set_win_event_hook(0x8005, 0, WinEventSink::new(|_| {}))
+        .set_win_event_hook(
+            0x8005,
+            verbatim_protocol::api::HookScope::AllProcesses,
+            WinEventSink::new(|_| {}),
+        )
         .unwrap()
         .unwrap();
     let event = MsaaCallback::WinEvent {

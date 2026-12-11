@@ -820,8 +820,11 @@ fn each_read_of_an_objects_children_counts_every_call_it_makes() {
     let first = platform.object_step(&list, Step::FirstOfChildren);
     assert!(matches!(first, Ok(Stepped::Child(1))), "{first:?}");
     assert_eq!(platform.take_counts().msaa, 1);
-    let last = platform.object_step(&list, Step::LastOfChildren);
-    assert!(matches!(last, Ok(Stepped::Child(3))), "{last:?}");
+    let final_child = platform.object_step(&list, Step::LastOfChildren);
+    assert!(
+        matches!(final_child, Ok(Stepped::Child(3))),
+        "{final_child:?}"
+    );
     assert_eq!(platform.take_counts().msaa, 2);
     let children = platform.object_children(&list);
     assert!(

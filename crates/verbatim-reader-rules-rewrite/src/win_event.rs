@@ -814,7 +814,7 @@ impl<A: WindowsApi> FilterReads for ApiReads<'_, A> {
             Ok(class) => class.lossy(),
             // A window whose class Windows does not give, one gone, has
             // none, as NVDA's `getClassName` gives an empty name.
-            Err(_) => String::new(),
+            Err(_failed) => String::new(),
         });
         self.or_nothing(read, String::new())
     }
