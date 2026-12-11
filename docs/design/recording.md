@@ -686,7 +686,7 @@ Decisions where the text was silent or the code differed (Claude, 2026-12-11):
 - **An answer keeps its result's tag.** A typed answer is written as its type writes it, so a `Result` stays `{"Ok":...}` or `{"Err":...}`, not the untagged value and `{"err":code}` above: the answer's type is the shape's `At<Ids>`, a plain `Result`, and untagging it needs a type of its own threaded through every shape. The tags the study measured, `Raw`'s on the string-kind calls, went with the typed calls.
 - **A clock read keeps its absolute time.** Its offset from the line's `t` would make the content depend on a time the writer reads under the lock after it encodes the content, for the study's 0.5%.
 - **A callback, a `delivered` line keyed `cb`, keeps its object form** `{"to":...,"callback":...}`; only a call is written as an array. A refused call is keyed `rf`, the header line `hd`.
-- **The old `call` and `answer` kinds stay** while the scenario replay's world still matches them; no live code writes them.
+- **The old `call` and `answer` kinds stay** while `verbatim-recording`'s own tests write them through its test-only `Recorder::call`; no live code writes them, and the scenario replay no longer matches them (Claude, 2026-12-12).
 - **The merged order stays in `verbatim-recording`** (`seal::seal`, giving each line's place), beside the line types and their tests; the database's writing, `seal_folder` and the reader are `verbatim-recording-db`'s.
 - **A `shape` row's arguments are the call's arguments alone**, a JSON array, its kind being its `kind` column, so the kind is not held twice.
 - **The video's lines are the `video` table, and a torn last line's length the `video_cut` table**, so the one video reader gives what `video.jsonl` gave.

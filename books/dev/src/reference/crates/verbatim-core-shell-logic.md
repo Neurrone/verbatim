@@ -36,8 +36,13 @@ that Core's shell runs over Windows' (`docs/design/recording.md`, section
   what is in use.
 - `start`: what Core's shell starts from, shared with the replay: the
   settings parsed from the settings file's read that Core's `Start` holds
-  (`settings_of`), and the keyboard hook's start from the settings
-  (`KeysStart`).
+  (`settings_of`), the keyboard hook's start from the settings
+  (`KeysStart`), and the processes to ignore: `ignored_pids`, the one
+  parse of `VERBATIM_IGNORE_PIDS` from `Start`, and `Ignored::hold`, which
+  holds each through `ProcessApi`'s recorded `open` and `wait`, leaving out
+  one that cannot be opened or has exited, so the replay holds exactly
+  what live held; `Ignored::open_run` opens a program unless it is
+  ignored.
 - `RunOpened`, what opening a run for its outpost came to, which
   `Windows::open_run` gives over the recorded process calls by the one rule
   for "ended" (`run_state`, in `verbatim-reader-rules-rewrite`'s

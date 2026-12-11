@@ -39,7 +39,9 @@ before any thread runs.
   while the environment changes; namespaces the speech pipeline's own
   trace ids by its pid, above Core's trace numbers, which stay below
   2^32; holds the processes
-  `VERBATIM_IGNORE_PIDS` names (`IgnoredProcesses`); reads what the keyboard hook starts with
+  `VERBATIM_IGNORE_PIDS` names, through `verbatim-core-shell-logic`'s
+  `Ignored::hold` over its recorded process calls
+  (`windows::IgnoredProcesses`, `windows::hold_ignored`); reads what the keyboard hook starts with
   (`keys::KeysStart`: the Verbatim keys, NVDA's two speech interrupt
   settings and the keyboard layout's gesture table) and what speech starts
   with, after loading the strings of the settings' `locale` into the
