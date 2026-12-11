@@ -2155,7 +2155,6 @@ dependencies = [
  "verbatim-i18n",
  "verbatim-input-windows",
  "verbatim-model",
- "verbatim-recording",
  "verbatim-speech",
  "verbatim-test-temp",
  "windows",

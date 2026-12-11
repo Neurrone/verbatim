@@ -19,10 +19,7 @@ use verbatim_config::themes::{self, LoadedTheme};
 use verbatim_config::{ConfigStore, ThemeConfig};
 use verbatim_gui::ThemeHost;
 use verbatim_model::{Earcon, Input, ThemeOptions, Utterance};
-use verbatim_recording::api::{FilesApi, FolderRead};
 use verbatim_recording::files::Disk;
-use verbatim_recording::start::FileRead;
-use verbatim_recording::utf16::Utf16;
 use verbatim_speech::{ActiveTheme, SpeechManager};
 
 use crate::ShellCommand;
@@ -107,16 +104,6 @@ impl ThemeHost for AppThemeHost {
         let _ = self
             .commands
             .send(ShellCommand::Input(Box::new(crate::arrived(input))));
-    }
-
-    fn read_file(&self, path: &Utf16) -> FileRead {
-        let Ok(read) = Disk.read(path);
-        read
-    }
-
-    fn list_folder(&self, folder: &Utf16) -> FolderRead {
-        let Ok(list) = Disk.list(folder);
-        list
     }
 }
 

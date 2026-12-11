@@ -23,7 +23,6 @@
 //! builds, with every string resolved, and reports each change back.
 
 use std::collections::BTreeMap;
-use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -35,9 +34,6 @@ use verbatim_model::{
     Phrase, Presentation, SegmentContent, SoundSource, SpeechPriority, TextFormat, Theme,
     ThemeOptions, Tone, TraceId, Utterance, UtteranceSegment,
 };
-use verbatim_recording::api::{EntryKind, FilesApi, FolderRead, Objects};
-use verbatim_recording::start::FileRead;
-use verbatim_recording::utf16::Utf16;
 
 use crate::bridge::ffi;
 use crate::plan::accessible_name;
@@ -67,40 +63,6 @@ pub trait ThemeHost: Send + Sync {
     fn speak(&self, utterance: Utterance);
     /// Reports `earcon` as the active theme says.
     fn play_earcon(&self, earcon: Earcon);
-    /// Reads the file at `path` through the process's files, recorded
-    /// where the process records (`docs/design/recording.md`, "Files read
-    /// while running").
-    fn read_file(&self, path: &Utf16) -> FileRead;
-    /// Lists the folder at `folder` through the process's files, as
-    /// [`read_file`](Self::read_file).
-    fn list_folder(&self, folder: &Utf16) -> FolderRead;
-}
-
-/// A host's files, as the [`FilesApi`] that a sound's decode reads
-/// through.
-struct HostFiles<'a>(&'a dyn ThemeHost);
-
-impl Objects for HostFiles<'_> {
-    type Element = Infallible;
-    type Range = Infallible;
-    type Object = Infallible;
-    type Process = Infallible;
-    type Request = Infallible;
-    type Walker = Infallible;
-    type Condition = Infallible;
-    type Pattern = Infallible;
-    type Ending = Infallible;
-    type Miss = Infallible;
-}
-
-impl FilesApi for HostFiles<'_> {
-    fn read(&mut self, path: &Utf16) -> Result<FileRead, Infallible> {
-        Ok(self.0.read_file(path))
-    }
-
-    fn list(&mut self, folder: &Utf16) -> Result<FolderRead, Infallible> {
-        Ok(self.0.list_folder(folder))
-    }
 }
 
 /// A sound the sound choice offers.
@@ -559,7 +521,7 @@ impl ThemePanel {
             .iter()
             .map(PathBuf::as_path)
             .chain(std::iter::once(self.sounds_dir().as_path()))
-            .flat_map(|dir| wav_files(&*self.host, dir))
+            .flat_map(wav_files)
             .collect();
         if let Some(SoundSource::File(file)) = &setting.sound {
             files.push(file.clone());
@@ -842,7 +804,7 @@ impl ThemePanel {
         let sound = match source {
             SoundSource::Tone(tone) => Sound::tone(tone.frequency_hz, tone.duration_ms),
             SoundSource::File(file) => match current.sound_path(file, &self.sounds_dir()) {
-                Some(path) => Sound::from_wav_file(&mut HostFiles(&*self.host), &path),
+                Some(path) => read_sound(&path),
                 None => return,
             },
         };
@@ -1050,19 +1012,26 @@ fn index_of(index: Option<usize>) -> i32 {
         .unwrap_or(-1)
 }
 
-/// The names of the WAV files in `dir`, as `host` lists it: none when the
-/// list fails, as for a theme with no folder of its own yet.
-fn wav_files(host: &dyn ThemeHost, dir: &Path) -> Vec<String> {
-    let Some(units) = Utf16::of_path(dir) else {
-        return Vec::new();
-    };
-    let FolderRead::Entries(entries) = host.list_folder(&units) else {
-        return Vec::new();
-    };
-    entries
+/// The sound file at `path`, read directly: the GUI is not replayed, so
+/// its own reads go through neither `FilesApi` nor the recording's blob
+/// store (`docs/design/recording.md`, "The GUI's rule").
+fn read_sound(path: &Path) -> Result<Sound, verbatim_audio::AudioError> {
+    let bytes = std::fs::read(path).map_err(|error| {
+        verbatim_audio::AudioError::Stream(format!("{}: {error}", path.display()))
+    })?;
+    Sound::from_wav(std::io::Cursor::new(bytes))
+}
+
+/// The names of the WAV files in `dir`, read directly as
+/// [`read_sound`] reads: none when the folder cannot be read, as for a
+/// theme with no folder of its own yet.
+fn wav_files(dir: &Path) -> Vec<String> {
+    std::fs::read_dir(dir)
         .into_iter()
-        .filter(|entry| entry.kind == EntryKind::File)
-        .filter_map(|entry| String::from_utf16(entry.name.units()).ok())
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| {
             name.rsplit_once('.')
                 .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("wav"))
@@ -1259,7 +1228,6 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use verbatim_model::Role;
-    use verbatim_recording::files::Disk;
 
     use super::*;
 
@@ -1349,14 +1317,6 @@ mod tests {
         }
         fn play_earcon(&self, earcon: Earcon) {
             self.events.lock().unwrap().push(earcon);
-        }
-        fn read_file(&self, path: &Utf16) -> FileRead {
-            let Ok(read) = Disk.read(path);
-            read
-        }
-        fn list_folder(&self, folder: &Utf16) -> FolderRead {
-            let Ok(list) = Disk.list(folder);
-            list
         }
     }
 
