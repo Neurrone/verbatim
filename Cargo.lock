@@ -2052,6 +2052,7 @@ dependencies = [
 name = "verbatim-core-shell-logic"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "verbatim-config",
  "verbatim-core-rewrite",
  "verbatim-input",

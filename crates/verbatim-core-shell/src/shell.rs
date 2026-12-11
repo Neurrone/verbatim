@@ -26,6 +26,7 @@ use std::os::windows::io::OwnedHandle;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use verbatim_core_shell_logic::RunOpened;
+use verbatim_recording::api::{ClockApi, Recorded};
 use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
 use verbatim_recording::recorder::Stamped;
 
@@ -744,6 +745,8 @@ pub struct CoreShell<W, D> {
     /// A test's fault, injected at the first wait, then none, unless it
     /// waits for the exit.
     fault: Fault,
+    /// The run's clock, each read recorded.
+    clock: Recorded<verbatim_live::System>,
 }
 
 impl<W, D> std::fmt::Debug for CoreShell<W, D> {
@@ -810,7 +813,7 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         own,
         announcement,
     } = verbatim_recording::recorder::get().take(reducing);
-    let mut reducer = Reducer::new(crate::Shell::now(&shell), &settings, own);
+    let mut reducer = Reducer::new(crate::Shell::now(&mut shell), &settings, own);
     if let Some(said) = announcement {
         reducer.announce_recording(said);
     }
@@ -870,6 +873,7 @@ pub(crate) fn why_ended(ended: Ended) -> CoreEnd {
         }
         // The panic hook logged it.
         Ended::Panicked(_) => CoreEnd::Panicked,
+        Ended::Exited(never) => match never {},
     }
 }
 
@@ -914,6 +918,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             ready,
             watched,
             fault,
+            clock: Recorded::new(verbatim_live::System, verbatim_recording::recorder::get()),
         })
     }
 
@@ -1285,12 +1290,17 @@ fn exit_input(generation: PeerGeneration, read: Option<std::io::Result<u32>>) ->
 
 impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
     type Woken = Woken;
+    type Exited = Infallible;
 
-    fn now(&self) -> Time {
-        Time(verbatim_recording::recorder::get().now(verbatim_process::clock::now_us))
+    fn now(&mut self) -> Time {
+        Time(self.clock.now())
     }
 
-    fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) {
+    fn due(&mut self) {
+        verbatim_recording::recorder::get().due();
+    }
+
+    fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) -> Result<(), Infallible> {
         match effect {
             Effect::Send(sending) => {
                 let (generation, message, window) = sending.into_parts();
@@ -1326,9 +1336,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             Effect::Exit(leaving) => self.exit(leaving),
             Effect::Say(id, key, speech, unsaid) => {
                 // Stamped as the shell applies it, after the step.
-                let path = unsaid.said(Time(
-                    verbatim_recording::recorder::get().now(verbatim_process::clock::now_us),
-                ));
+                let path = unsaid.said(Time(self.clock.now()));
                 self.devices.speak(SpeechEffect::say(id, key, speech, path));
             }
             Effect::StopAllSpeech => self.devices.speak(SpeechEffect::stop_all()),
@@ -1348,58 +1356,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             // Every `Work` is answered at once.
             Effect::AbandonWork(_) => {}
         }
-    }
-
-    fn wait(&mut self, due: Option<Wake>) -> std::io::Result<Vec<Woken>> {
-        let left = |at: Time| {
-            let now = verbatim_process::clock::now_us();
-            Duration::from_micros(at.0.saturating_sub(now))
-        };
-        // The stamp covers the whole turn: 0 just before the wait, busy as
-        // it returns (`docs/design/guardian.md`, section 2.1). This is the
-        // one place Core's thread waits.
-        self.watched.stamp.idle();
-        // A sleep's end is timed on its own high-resolution timer; every
-        // other wake keeps the port's whole milliseconds.
-        let woke = match due {
-            Some(Wake::Sleep(at)) => match self.port.wait_for_sleep(&self.sleep, left(at)) {
-                Ok(Slept::Ended) => Ok(None),
-                Ok(Slept::Woke(woke)) => Ok(Some(woke)),
-                Err(error) => Err(error),
-            },
-            Some(Wake::Timer(at)) => self.port.wait(Some(left(at))).map(Some),
-            None => self.port.wait(None).map(Some),
-        };
-        self.watched.stamp.busy();
-        // A test fault fires in the turn after the first wait, so a hang
-        // starts from idle, as the stamp sees it.
-        // A fault at the exit is kept for it.
-        if !self.fault.waits_for_exit() {
-            std::mem::replace(&mut self.fault, Fault::None).inject();
-        }
-        let Some(woke) = woke? else {
-            return Ok(vec![Woken(Waking::Slept)]);
-        };
-        Ok(match woke {
-            Woke::Inbox(items) => items
-                .into_iter()
-                .map(|item| match item {
-                    ToCore::Item(item) => Ok(Woken(Waking::Item(
-                        verbatim_recording::recorder::get().take(item),
-                    ))),
-                    ToCore::Arrived(arrived) => Ok(Woken(Waking::Item(Item::Arrived(arrived)))),
-                    ToCore::IoFailed(error) | ToCore::PlaneFailed(error) => Err(error),
-                })
-                .collect::<std::io::Result<_>>()?,
-            Woke::Io(completion) => match self.devices.keys(&completion) {
-                Some(told) => told
-                    .into_iter()
-                    .map(|told| Woken(Waking::Hooked(told)))
-                    .collect(),
-                None => vec![Woken(Waking::Io(completion))],
-            },
-            Woke::Due => vec![Woken(Waking::Due)],
-        })
+        Ok(())
     }
 
     fn take<S: crate::Steps>(&mut self, woken: Woken, reducer: &S) -> Taken {
@@ -1468,6 +1425,60 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
     }
 }
 
+impl<W: Windows, D: Devices> crate::Waits for CoreShell<W, D> {
+    fn wait(&mut self, due: Option<Wake>) -> std::io::Result<Vec<Woken>> {
+        let left = |at: Time| {
+            let now = verbatim_process::clock::now_us();
+            Duration::from_micros(at.0.saturating_sub(now))
+        };
+        // The stamp covers the whole turn: 0 just before the wait, busy as
+        // it returns (`docs/design/guardian.md`, section 2.1). This is the
+        // one place Core's thread waits.
+        self.watched.stamp.idle();
+        // A sleep's end is timed on its own high-resolution timer; every
+        // other wake keeps the port's whole milliseconds.
+        let woke = match due {
+            Some(Wake::Sleep(at)) => match self.port.wait_for_sleep(&self.sleep, left(at)) {
+                Ok(Slept::Ended) => Ok(None),
+                Ok(Slept::Woke(woke)) => Ok(Some(woke)),
+                Err(error) => Err(error),
+            },
+            Some(Wake::Timer(at)) => self.port.wait(Some(left(at))).map(Some),
+            None => self.port.wait(None).map(Some),
+        };
+        self.watched.stamp.busy();
+        // A test fault fires in the turn after the first wait, so a hang
+        // starts from idle, as the stamp sees it.
+        // A fault at the exit is kept for it.
+        if !self.fault.waits_for_exit() {
+            std::mem::replace(&mut self.fault, Fault::None).inject();
+        }
+        let Some(woke) = woke? else {
+            return Ok(vec![Woken(Waking::Slept)]);
+        };
+        Ok(match woke {
+            Woke::Inbox(items) => items
+                .into_iter()
+                .map(|item| match item {
+                    ToCore::Item(item) => Ok(Woken(Waking::Item(
+                        verbatim_recording::recorder::get().take(item),
+                    ))),
+                    ToCore::Arrived(arrived) => Ok(Woken(Waking::Item(Item::Arrived(arrived)))),
+                    ToCore::IoFailed(error) | ToCore::PlaneFailed(error) => Err(error),
+                })
+                .collect::<std::io::Result<_>>()?,
+            Woke::Io(completion) => match self.devices.keys(&completion) {
+                Some(told) => told
+                    .into_iter()
+                    .map(|told| Woken(Waking::Hooked(told)))
+                    .collect(),
+                None => vec![Woken(Waking::Io(completion))],
+            },
+            Woke::Due => vec![Woken(Waking::Due)],
+        })
+    }
+}
+
 impl<W: Windows, D: Devices> CoreShell<W, D> {
     /// Does `work` inline, as a check's reads are, by the shell's neutral
     /// half.
@@ -1483,7 +1494,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     fn control<S: crate::Steps>(&mut self, control: Control, reducer: &S) -> Vec<Input> {
         match control {
             Control::Read(read) => {
-                reducer.read(read);
+                read.answer(|| reducer.status(), || reducer.focus_report());
                 Vec::new()
             }
             Control::AwaitIdle {
@@ -1722,7 +1733,7 @@ mod tests {
                 .inbox
                 .send(failure(std::io::Error::other(message)))
                 .expect("Core's inbox takes it");
-            let error = crate::Shell::wait(&mut shell, None).expect_err("Core's wait fails");
+            let error = crate::Waits::wait(&mut shell, None).expect_err("Core's wait fails");
             assert_eq!(error.to_string(), message);
         }
     }
@@ -1739,7 +1750,7 @@ mod tests {
         let mut shell = detached(crate::harness::ReadyEvent::Named(name));
         assert!(!event.is_set());
         let mut inline = Vec::new();
-        crate::Shell::apply(
+        let Ok(()) = crate::Shell::apply(
             &mut shell,
             verbatim_core_rewrite::Effect::Ready,
             &mut inline,

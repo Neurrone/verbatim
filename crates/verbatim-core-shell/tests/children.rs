@@ -35,7 +35,7 @@ use verbatim_core_shell::harness::{Fault, ReadyEvent};
 use verbatim_core_shell::launch::Launcher;
 use verbatim_core_shell::shell::{CoreShell, Detached, Watched};
 use verbatim_core_shell::windows::Windows;
-use verbatim_core_shell::{Shell, Taken};
+use verbatim_core_shell::{Shell, Taken, Waits};
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::message::{
     Ask, FromListener, FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult, OutpostResult,
@@ -163,7 +163,7 @@ fn launcher(folder: &Path) -> Launcher {
 /// Applies `effect`, and returns what it gave at once.
 fn apply(shell: &mut CoreShell<Hung, Detached>, effect: Effect) -> Vec<Input> {
     let mut inline = Vec::new();
-    shell.apply(effect, &mut inline);
+    let Ok(()) = shell.apply(effect, &mut inline);
     inline
 }
 
@@ -184,8 +184,12 @@ impl verbatim_core_shell::Steps for NoKeys {
         panic!("a detached shell takes no key: {hooked:?}")
     }
 
-    fn read(&self, read: verbatim_core_shell::control::Read) {
-        panic!("these tests forward no request: {read:?}")
+    fn status(&self) -> verbatim_core_rewrite::Status {
+        panic!("these tests forward no request")
+    }
+
+    fn focus_report(&self) -> verbatim_core_rewrite::FocusReport {
+        panic!("these tests forward no request")
     }
 }
 

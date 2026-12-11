@@ -166,7 +166,7 @@ impl Replay {
         let recorded = recorded_speech(&self.processes);
         let words = words(&self.processes);
         let answered = self.core.answered.try_iter().collect();
-        let spoken = std::mem::take(&mut self.core.spoken);
+        let spoken = self.core.spoken();
         let judge = std::mem::take(&mut *self.judge.borrow_mut());
         Replayed {
             spoken,
@@ -325,7 +325,7 @@ impl Replay {
 
     /// Moves Core's messages to its children onto their pipes.
     fn deliver_core(&mut self) {
-        for (place, message) in self.core.outbox.drain(..) {
+        for (place, message) in self.core.written() {
             self.to_children.insert(place, message);
         }
     }

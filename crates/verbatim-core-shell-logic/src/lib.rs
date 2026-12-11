@@ -1,5 +1,6 @@
-//! Core's shell's platform-neutral half: what Core's thread reads of Windows' windows for the reducer, inline, at
-//! the moment the reducer asks (`docs/design/rewrite/design.md`, "The front
+//! Core's shell's platform-neutral half: its loop ([`serve`]), which the
+//! live shell and the replay both run, and what Core's thread reads of
+//! Windows' windows for the reducer, inline, at the moment the reducer asks (`docs/design/rewrite/design.md`, "The front
 //! window"): whether a request's window is hung, before it is sent, what
 //! is in use, at a check, and the facts acceptance judges a window by
 //! (`docs/design/live-focus.md`, section 6.1), and the window NVDA's
@@ -10,6 +11,20 @@
 //! Tests replace the reads, as a reader's tests replace its judge of a hung
 //! window.
 
+// Unit tests may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::unwrap_used
+    )
+)]
+
+pub mod serve;
 pub mod start;
 
 use verbatim_core_rewrite::{

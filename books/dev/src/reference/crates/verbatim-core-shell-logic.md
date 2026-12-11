@@ -7,6 +7,17 @@ that Core's shell runs over Windows' (`docs/design/recording.md`, section
 
 ## What it holds
 
+- `serve`, Core's loop: `begin`, which steps `Input::Time` at the start,
+  then for each wait (`Waits::wait`) a `turn`, which steps `Input::Time`
+  when the reducer's due has passed, telling the shell (`Shell::due`, the
+  recording's `due` line), then what the wait brought, taken just before it
+  is stepped (`Shell::take`), and `steps`, which applies each step's effects
+  in order and steps an effect's inline result after its whole list. The
+  time is read through the shell's clock (`Shell::now`). An exit ends the
+  loop through `Shell::Exited`: never in the live shell, whose exit ends the
+  process, and at the end of Core's run in the replay, which steps a turn at
+  a time as the recording woke Core's thread and so implements `Shell`
+  without `Waits`.
 - `Windows`, the reads Core's thread makes of windows inline, at the moment
   the reducer asks: whether a request's window is hung, what is in use, the
   facts acceptance judges a window by, the window NVDA's `objectWithFocus`
@@ -35,6 +46,9 @@ that Core's shell runs over Windows' (`docs/design/recording.md`, section
 
 ## Tests
 
-It has no tests of its own: the composition's rules are tested in
+`serve`'s tests run the loop over stand-in shells: the listener's launch
+applied before the first wait, an inline result stepped after its list,
+`Time` stepped first when due, and a failed wait's end straying no live
+child. The composition's rules are tested in
 `verbatim-reader-rules-rewrite`'s `answers::windows`, and the whole of it by
 the replay over the committed recordings.

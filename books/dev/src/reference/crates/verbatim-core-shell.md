@@ -129,7 +129,9 @@ restart path of `docs/design/guardian.md`.
 
 ## Core's loop
 
-`serve` first steps `Input::Time` at the start, which brings out the
+The loop is the shell's neutral half, `verbatim-core-shell-logic`'s
+`serve`, which the replay runs too; this crate re-exports it and gives it
+the live shell (`Shell` and `Waits`). `serve` first steps `Input::Time` at the start, which brings out the
 effects `Reducer::new` queued, given Core's own process as `main` read it,
 the listener's launch and Core's own outpost among them, so that
 Core does not wait before its first child is launched. Then, for each
@@ -318,8 +320,7 @@ Core's inbox as `Item::Control`, turned once into the shell's `Control`
 (`control::Control::of`); its failure is posted as `ToCore::PlaneFailed`,
 which fails Core's wait as the I/O thread's does. Core's thread takes
 each in turn: `Status` and `DumpFocus` are read between two steps from
-the reducer's records (`Steps::read`, `Reducer::status` and
-`Reducer::focus_report`, turned into the protocol's shapes by
+the reducer's records (`Steps::status` and `Steps::focus_report`, turned into the protocol's shapes by
 `control::status_reply` and `control::focus_reply`) and answered at once,
 the focus report in D5's shape: each reader's held ids listed, a pending
 entry's wait as the place in Verbatim's source it waits at

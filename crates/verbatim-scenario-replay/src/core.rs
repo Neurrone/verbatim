@@ -4,18 +4,18 @@
 //! over the recording's answers (`docs/design/recording.md`, section 4).
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use verbatim_config::Settings;
-use verbatim_core_rewrite::commands;
 use verbatim_core_rewrite::{
     ChildKind, ControlInput, Decision, Effect, HarnessNumber, Input, LaunchTicket, Leaving,
     Reducer, Reply, SpeechProgress, ToChild,
 };
+use verbatim_core_shell_logic::serve::{self, Shell, Steps, Taken};
 use verbatim_core_shell_logic::start;
 use verbatim_core_shell_logic::{Composing, RunOpened, Windows as _};
 use verbatim_model::peer::end::ChildEnd;
@@ -110,14 +110,25 @@ pub enum Spoken {
     DropStale(Vec<u64>),
 }
 
-/// Core, replayed.
+/// Core, replayed: its reducer, and its shell's replayed half, which the
+/// loop's neutral half steps a turn at a time, as the recording woke Core's
+/// thread (`verbatim_core_shell_logic::serve`).
 #[derive(Debug)]
 pub struct Core {
     thread: ThreadNo,
+    state: State,
+    shell: Replaying,
+    /// The answers Core gave the control plane, in order.
+    pub answered: Receiver<String>,
+}
+
+/// Core's shell in the replay: what it applies, read back from the
+/// recording.
+#[derive(Debug)]
+struct Replaying {
     log: LogId,
     world: Rc<RefCell<World>>,
     windows: Composing<Replayed<Turns>>,
-    state: State,
     tickets: BTreeMap<PeerGeneration, LaunchTicket>,
     children: BTreeMap<PeerGeneration, LogId>,
     places: BTreeMap<PeerGeneration, NonZeroU32>,
@@ -126,14 +137,24 @@ pub struct Core {
     ignored: BTreeSet<Pid>,
     /// The messages Core wrote to its children, each at its place, for
     /// the scheduler to deliver.
-    pub outbox: Vec<(PipePlace, ToChild)>,
+    outbox: Vec<(PipePlace, ToChild)>,
     /// What Core said, stopped and dropped, in order.
-    pub spoken: Vec<Spoken>,
+    spoken: Vec<Spoken>,
     /// What Core's decisions log said, in order.
-    pub decisions: Vec<Decision>,
+    decisions: Vec<Decision>,
     replies: Sender<String>,
-    /// The answers Core gave the control plane, in order.
-    pub answered: Receiver<String>,
+    /// How many steps of Core's own timer the loop has made.
+    dues: u64,
+}
+
+/// What woke Core's thread in the replay, one thing at a time.
+#[derive(Debug)]
+enum Woke {
+    /// A `take` of its thread's, with the input a replayed reader wrote for
+    /// a message it names.
+    Take(Take, Option<Input>),
+    /// A wake that brought nothing: its timer's.
+    Due,
 }
 
 thread_local! {
@@ -143,7 +164,7 @@ thread_local! {
 }
 
 /// The replay's drop hook of a launched child's open pipe: counts it, for
-/// the step under way to list.
+/// the turn under way to list.
 fn stray(_: PeerGeneration) {
     // The count is modular by intent: only whether it moved is read.
     STRAYED.set(STRAYED.get().wrapping_add(1));
@@ -165,19 +186,22 @@ impl Core {
         let (replies, answered) = channel();
         Ok(Self {
             thread,
-            log,
-            windows: Composing::new(Replayed::new(Turns(Rc::clone(&world)))),
-            world,
             state: State::Unstarted,
-            tickets: BTreeMap::new(),
-            children: BTreeMap::new(),
-            places: BTreeMap::new(),
-            keys: Keys::new(&started.settings)?,
-            ignored: started.ignored,
-            outbox: Vec::new(),
-            spoken: Vec::new(),
-            decisions: Vec::new(),
-            replies,
+            shell: Replaying {
+                log,
+                windows: Composing::new(Replayed::new(Turns(Rc::clone(&world)))),
+                world,
+                tickets: BTreeMap::new(),
+                children: BTreeMap::new(),
+                places: BTreeMap::new(),
+                keys: Keys::new(&started.settings)?,
+                ignored: started.ignored,
+                outbox: Vec::new(),
+                spoken: Vec::new(),
+                decisions: Vec::new(),
+                replies,
+                dues: 0,
+            },
             answered,
         })
     }
@@ -185,13 +209,13 @@ impl Core {
     /// Its log.
     #[must_use]
     pub const fn log(&self) -> LogId {
-        self.log
+        self.shell.log
     }
 
     /// The answers of its process.
     #[must_use]
     pub const fn world(&self) -> &Rc<RefCell<World>> {
-        &self.world
+        &self.shell.world
     }
 
     /// Core's records, while it runs.
@@ -209,6 +233,17 @@ impl Core {
         self.reducer()?.next_due().map(|due| due.at().0)
     }
 
+    /// The messages Core wrote to its children since the last call, each
+    /// at its place.
+    pub fn written(&mut self) -> std::vec::Drain<'_, (PipePlace, ToChild)> {
+        self.shell.outbox.drain(..)
+    }
+
+    /// What Core said, stopped and dropped, in order, taken.
+    pub fn spoken(&mut self) -> Vec<Spoken> {
+        std::mem::take(&mut self.shell.spoken)
+    }
+
     /// Takes the run of `take` and `key` lines at `places` Core's thread
     /// was woken with, in order, given what the replayed readers wrote to
     /// Core's pipes, by the place of each message's `receive`.
@@ -216,36 +251,32 @@ impl Core {
         let Some(first) = places.first() else {
             return;
         };
-        self.world.borrow_mut().enter(self.thread, *first);
+        self.shell.world.borrow_mut().enter(self.thread, *first);
         for place in places {
-            let kind = self
-                .world
-                .borrow()
-                .process()
-                .lines
-                .get(*place)
-                .map(|line| line.kind.clone());
+            let kind = self.shell.line(*place);
             match kind {
                 Some(Kind::Key(record)) => {
-                    if let Err(differs) = self.keys.decide(&record) {
-                        self.miss(format_args!("a key decided otherwise: {differs}"));
+                    if let Err(differs) = self.shell.keys.decide(&record) {
+                        self.shell
+                            .miss(format_args!("a key decided otherwise: {differs}"));
                     }
                 }
                 Some(Kind::Take(take)) => {
-                    // The loop checks its timer before each input; for a
-                    // message, before its `take` is written, so the check
-                    // was made where a clock read comes just before it.
-                    let checked = match &take {
-                        Take::Line(number) => {
-                            !self.received(number.get()) || self.world.borrow().clock_before(*place)
-                        }
-                        Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } => true,
-                    };
-                    if checked && matches!(self.state, State::Running(_)) {
-                        let _ = self.due();
+                    if matches!(self.state, State::Unstarted) {
+                        self.start(&take);
+                        continue;
                     }
-                    let inputs = self.taken(&take, received);
-                    self.steps(inputs);
+                    let message = match &take {
+                        Take::Line(number) => self
+                            .shell
+                            .world
+                            .borrow()
+                            .process()
+                            .place(number.get())
+                            .and_then(|sent| received.remove(&sent)),
+                        Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } => None,
+                    };
+                    self.turn(vec![Woke::Take(take, message)]);
                 }
                 Some(_) | None => {}
             }
@@ -253,45 +284,103 @@ impl Core {
     }
 
     /// The step of Core's own timer its `due` line at `place` records,
-    /// unless the check before an input already made it.
+    /// from a wake that brought nothing, unless the check before an input
+    /// already made it.
     pub fn due_line(&mut self, place: usize) {
-        if self.world.borrow().consumed(self.thread, place) {
+        if self.shell.world.borrow().consumed(self.thread, place) {
             return;
         }
-        self.world.borrow_mut().enter(self.thread, place);
-        let stepped = self.due();
-        if !stepped {
-            self.world
+        self.shell.world.borrow_mut().enter(self.thread, place);
+        let dues = self.shell.dues;
+        self.turn(vec![Woke::Due]);
+        if self.shell.dues == dues {
+            self.shell
+                .world
                 .borrow()
                 .departure("a step of Core's timer the replayed Core found not due");
         }
     }
 
-    /// Whether the take of line `number` is of a message from a reader.
-    fn received(&self, number: u64) -> bool {
-        let world = self.world.borrow();
-        let process = world.process();
-        process
-            .place(number)
-            .and_then(|place| process.lines.get(place))
-            .is_some_and(|line| matches!(line.kind, Kind::Receive(_)))
+    /// Starts Core's reducer from its start's `take`, as Core's thread does
+    /// before its loop, and begins the loop.
+    fn start(&mut self, take: &Take) {
+        let reducing = match take {
+            Take::Line(number) => self.shell.hand(number.get()),
+            Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } => None,
+        };
+        let Some(Ok(Reducing {
+            settings,
+            own,
+            announcement,
+        })) = reducing.map(|text| serde_json::from_str::<Reducing>(&text))
+        else {
+            self.shell
+                .miss(format_args!("Core took {take:?} before its start"));
+            return;
+        };
+        let now = self.shell.world.borrow_mut().now();
+        let mut reducer = Reducer::new(Time(now), &settings, own);
+        if let Some(said) = announcement {
+            reducer.announce_recording(said);
+        }
+        self.state = State::Running(Box::new(reducer));
+        let State::Running(reducer) = &mut self.state else {
+            return;
+        };
+        if let Err(()) = serve::begin(reducer.as_mut(), &mut self.shell) {
+            self.state = State::Exited;
+        }
     }
 
-    /// Steps `Time` when Core's due has passed, reading the clock only
-    /// when Core has a due, as Core's loop does.
-    fn due(&mut self) -> bool {
-        let Some(due) = self.next_due() else {
-            return false;
+    /// One turn of Core's loop, as its shell's neutral half makes it.
+    fn turn(&mut self, woken: Vec<Woke>) {
+        let State::Running(reducer) = &mut self.state else {
+            self.shell
+                .departure("Core's thread woke after Core's run ended");
+            return;
         };
-        let passed = due <= self.world.borrow_mut().now();
-        if passed {
-            self.steps(vec![Input::Time]);
+        let strayed = STRAYED.get();
+        match serve::turn(reducer.as_mut(), &mut self.shell, woken) {
+            Ok(()) => {}
+            Err(serve::Stop::Exited(())) => self.state = State::Exited,
+            Err(serve::Stop::Released(lost)) => self
+                .shell
+                .miss(format_args!("Core released its keys for {lost:?}")),
         }
-        passed
+        // The count is modular by intent: only its change is read.
+        if STRAYED.get() != strayed {
+            self.shell
+                .miss("Core dropped a launched child's open pipe undischarged");
+        }
+    }
+}
+
+impl Replaying {
+    /// The kind of its thread's line at `place`.
+    fn line(&self, place: usize) -> Option<Kind> {
+        self.world
+            .borrow()
+            .process()
+            .lines
+            .get(place)
+            .map(|line| line.kind.clone())
+    }
+
+    /// The content of the hand-off whose `send` is line `number`.
+    fn hand(&self, number: u64) -> Option<String> {
+        let world = self.world.borrow();
+        let process = world.process();
+        let place = process.place(number)?;
+        let Kind::Send(verbatim_recording::line::Sent::Hand(json)) =
+            &process.lines.get(place)?.kind
+        else {
+            return None;
+        };
+        Some(json.text().to_owned())
     }
 
     /// The inputs a `take` of Core's thread gives its reducer.
-    fn taken(&mut self, take: &Take, received: &mut BTreeMap<usize, Input>) -> Vec<Input> {
+    fn taken<D: Steps>(&mut self, take: &Take, reducer: &D) -> Vec<Input> {
         match take {
             Take::Line(number) => {
                 let place = self.world.borrow().process().place(number.get());
@@ -299,18 +388,8 @@ impl Core {
                     self.miss(format_args!("a take of line {number}, which the log lacks"));
                     return Vec::new();
                 };
-                let kind = self
-                    .world
-                    .borrow()
-                    .process()
-                    .lines
-                    .get(place)
-                    .map(|line| line.kind.clone());
-                match kind {
-                    Some(Kind::Receive(receive)) => match received.remove(&place) {
-                        Some(input) => vec![input],
-                        None => self.unreplayed(&receive),
-                    },
+                match self.line(place) {
+                    Some(Kind::Receive(receive)) => self.unreplayed(&receive),
                     Some(Kind::Send(verbatim_recording::line::Sent::Hand(json))) => {
                         self.item(json.text())
                     }
@@ -324,8 +403,8 @@ impl Core {
             }
             Take::Key { item, .. } => match serde_json::from_str::<Told>(item.text()) {
                 Ok(Told::Key(seq)) => {
-                    if let (Some(hooked), Some(reducer)) = (self.keys.take(seq), self.reducer()) {
-                        verbatim_core_rewrite::hooked(&reducer.core(), &hooked, commands::resolve)
+                    if let Some(hooked) = self.keys.take(seq) {
+                        reducer.key(&hooked)
                     } else {
                         self.miss(format_args!(
                             "key {seq}, which the replay's hook gave Core no input of"
@@ -352,7 +431,7 @@ impl Core {
     /// The input of a reader's message no replayed reader wrote: the
     /// recorded one, read back, and listed.
     fn unreplayed(&mut self, receive: &verbatim_recording::line::Receive) -> Vec<Input> {
-        self.world.borrow().departure(format_args!(
+        self.departure(format_args!(
             "Core took {:?}, which no replayed reader wrote",
             receive.at
         ));
@@ -394,10 +473,6 @@ impl Core {
     /// The inputs of an item Core's inbox took, read back from its
     /// hand-off's content.
     fn item(&mut self, text: &str) -> Vec<Input> {
-        if let Ok(reducing) = serde_json::from_str::<Reducing>(text) {
-            self.start(&reducing);
-            return Vec::new();
-        }
         let item = match serde_json::from_str::<Item>(text) {
             Ok(item) => item,
             Err(error) => {
@@ -425,22 +500,6 @@ impl Core {
                 Vec::new()
             }
         }
-    }
-
-    /// Starts Core's reducer, as Core's thread does before its loop.
-    fn start(&mut self, reducing: &Reducing) {
-        let Reducing {
-            settings,
-            own,
-            announcement,
-        } = reducing;
-        let now = self.world.borrow_mut().now();
-        let mut reducer = Reducer::new(Time(now), settings, *own);
-        if let Some(said) = announcement {
-            reducer.announce_recording(*said);
-        }
-        self.state = State::Running(Box::new(reducer));
-        self.steps(vec![Input::Time]);
     }
 
     /// The ticket of generation `number`, which Core's launch holds.
@@ -542,35 +601,62 @@ impl Core {
         }
     }
 
-    /// Steps the reducer with `inputs` and what each effect gives at once,
-    /// in order, each at the clock read its step makes.
-    fn steps(&mut self, inputs: Vec<Input>) {
-        let mut queue = VecDeque::from(inputs);
-        while let Some(input) = queue.pop_front() {
-            // Core reads its clock only for a step: none after its exit.
-            if !matches!(self.state, State::Running(_)) {
-                return;
-            }
-            let now = Time(self.world.borrow_mut().now());
-            let strayed = STRAYED.get();
-            let State::Running(reducer) = &mut self.state else {
-                return;
-            };
-            let effects = reducer.step(input, now);
-            let mut inline = Vec::new();
-            for effect in effects {
-                self.apply(effect, &mut inline);
-            }
-            // The count is modular by intent: only its change is read.
-            if STRAYED.get() != strayed {
-                self.miss("Core dropped a launched child's open pipe undischarged");
-            }
-            queue.extend(inline);
-        }
+    /// Writes `message` to the child of `generation`, at its next place.
+    fn write(&mut self, generation: PeerGeneration, message: ToChild) {
+        let Some(child) = self.children.get(&generation).copied() else {
+            self.miss(format_args!(
+                "a message to {generation:?}, which never launched"
+            ));
+            return;
+        };
+        let place = self
+            .places
+            .get(&generation)
+            .map_or(Some(NonZeroU32::MIN), |place| place.checked_add(1));
+        let Some(place) = place else {
+            self.miss(format_args!(
+                "a message to {generation:?} past the pipe's last place"
+            ));
+            return;
+        };
+        self.places.insert(generation, place);
+        self.outbox.push((
+            PipePlace {
+                pipe: PipeId {
+                    child,
+                    dir: Dir::ToChild,
+                },
+                place,
+            },
+            message,
+        ));
     }
 
-    /// Does an effect as Core's shell does.
-    fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) {
+    fn miss(&self, what: impl std::fmt::Display) {
+        self.world.borrow().miss(what);
+    }
+
+    fn departure(&self, what: impl std::fmt::Display) {
+        self.world.borrow().departure(what);
+    }
+}
+
+/// Core's shell's replayed half: its clock and its effects over the
+/// recording, and what each `take` of its thread gives the reducer.
+impl Shell for Replaying {
+    type Woken = Woke;
+    /// The replay's end of Core's run.
+    type Exited = ();
+
+    fn now(&mut self) -> Time {
+        Time(self.world.borrow_mut().now())
+    }
+
+    fn due(&mut self) {
+        self.dues = self.dues.wrapping_add(1);
+    }
+
+    fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) -> Result<(), ()> {
         match effect {
             Effect::Send(sending) => {
                 let (generation, message, window) = sending.into_parts();
@@ -578,7 +664,7 @@ impl Core {
                     && self.windows.hung(window)
                 {
                     inline.push(Input::RefusedHung(number));
-                    return;
+                    return Ok(());
                 }
                 self.write(generation, message);
             }
@@ -616,7 +702,7 @@ impl Core {
             )),
             Effect::Answer(answer) => answer.give(),
             Effect::AnswerAfterSpeech(answer) => answer.give(),
-            Effect::Exit(_) => self.state = State::Exited,
+            Effect::Exit(_) => return Err(()),
             Effect::Log(_, decision) => self.decisions.push(decision),
             Effect::SendKeys(_) | Effect::Press(_) => {
                 self.miss("Core sent keys, which no key held or command makes yet");
@@ -628,41 +714,16 @@ impl Core {
             | Effect::OutpostEnded(..)
             | Effect::ShowMenu => {}
         }
+        Ok(())
     }
 
-    /// Writes `message` to the child of `generation`, at its next place.
-    fn write(&mut self, generation: PeerGeneration, message: ToChild) {
-        let Some(child) = self.children.get(&generation).copied() else {
-            self.miss(format_args!(
-                "a message to {generation:?}, which never launched"
-            ));
-            return;
-        };
-        let place = self
-            .places
-            .get(&generation)
-            .map_or(Some(NonZeroU32::MIN), |place| place.checked_add(1));
-        let Some(place) = place else {
-            self.miss(format_args!(
-                "a message to {generation:?} past the pipe's last place"
-            ));
-            return;
-        };
-        self.places.insert(generation, place);
-        self.outbox.push((
-            PipePlace {
-                pipe: PipeId {
-                    child,
-                    dir: Dir::ToChild,
-                },
-                place,
-            },
-            message,
-        ));
-    }
-
-    fn miss(&self, what: impl std::fmt::Display) {
-        self.world.borrow().miss(what);
+    fn take<D: Steps>(&mut self, woken: Woke, reducer: &D) -> Taken {
+        Taken::Inputs(match woken {
+            Woke::Take(_, Some(message)) => vec![message],
+            Woke::Take(take, None) => self.taken(&take, reducer),
+            // Stepped as `Time`, before it is taken.
+            Woke::Due => Vec::new(),
+        })
     }
 }
 

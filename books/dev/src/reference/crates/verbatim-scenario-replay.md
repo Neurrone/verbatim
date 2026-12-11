@@ -25,9 +25,9 @@ each line that begins a turn (`take`, `receive`, `delivered`, `key`) and each
 of Core's `due` lines. Each runs where it was recorded:
 
 - Core's turn (`src/core.rs`) takes the run of `take` and `key` lines one
-  wake brought, in order, and steps the reducer as `serve` does: the timer's
-  check before each input, made for a message only where a clock read comes
-  just before its `take`; each item read back from its hand-off's content
+  wake brought, in order, and runs a `turn` of Core's loop
+  (`verbatim-core-shell-logic`'s `serve`) for each `take`, and for a `due`
+  line no check consumed, over the replay's shell: each item read back from its hand-off's content
   into the input the shell makes of it; a reader's message given as the
   replayed reader wrote it. Its effects are done by the shell's neutral half
   (`verbatim-core-shell-logic`) over the recording's answers, and Core's

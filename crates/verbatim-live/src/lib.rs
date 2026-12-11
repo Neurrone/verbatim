@@ -881,6 +881,13 @@ forward!(ProcessApi {
 
 impl ClockApi for Live {
     fn now(&mut self) -> u64 {
+        System.now()
+    }
+}
+
+/// The run's clock (`verbatim_process::clock`).
+impl ClockApi for System {
+    fn now(&mut self) -> u64 {
         verbatim_process::clock::now_us()
     }
 }

@@ -24,7 +24,7 @@ use crate::harness::{Fault, ReadyEvent};
 use crate::launch::Launcher;
 use crate::shell::{CoreShell, Detached, Devices, Item, Stop, Unstarted, Watched, test_pipe};
 use crate::windows::Windows;
-use crate::{Shell, Taken};
+use crate::{Shell, Taken, Waits};
 
 /// How long a test waits for what it is owed before it fails.
 const BOUND: Duration = Duration::from_secs(10);
@@ -104,7 +104,7 @@ fn shell() -> (CoreShell<NoWindows, Detached>, String) {
 }
 
 /// A reducer as Core's thread makes it.
-fn reducer<D: Devices>(shell: &CoreShell<NoWindows, D>) -> Reducer {
+fn reducer<D: Devices>(shell: &mut CoreShell<NoWindows, D>) -> Reducer {
     let own = ProcessRun {
         pid: Pid(std::process::id()),
         created: 1,
@@ -150,7 +150,7 @@ fn a_held_control_pipe_fails_the_start() {
 #[test]
 fn a_status_is_answered_from_the_reducers_records() {
     let (mut shell, pipe) = shell();
-    let reducer = reducer(&shell);
+    let reducer = reducer(&mut shell);
     let client = ask(&pipe, Request::Status);
     assert!(taken(&mut shell, &reducer).is_empty());
     let Frame::Reply { payload, .. } = client.join().expect("the client") else {
@@ -180,7 +180,7 @@ fn a_status_is_answered_from_the_reducers_records() {
 #[test]
 fn an_idle_wait_is_stepped_and_its_token_answers_the_client() {
     let (mut shell, pipe) = shell();
-    let reducer = reducer(&shell);
+    let reducer = reducer(&mut shell);
     for answered in [true, false] {
         let client = ask(
             &pipe,
@@ -221,7 +221,7 @@ fn an_idle_wait_is_stepped_and_its_token_answers_the_client() {
 #[test]
 fn a_tree_dump_is_stepped_and_its_token_answers_the_client() {
     let (mut shell, pipe) = shell();
-    let reducer = reducer(&shell);
+    let reducer = reducer(&mut shell);
     let client = ask(&pipe, Request::DumpTree { locations: true });
     let mut inputs = taken(&mut shell, &reducer);
     let Some(Input::Control(ControlInput::DumpTree { locations, reply })) = inputs.pop() else {
@@ -243,7 +243,7 @@ fn a_tree_dump_is_stepped_and_its_token_answers_the_client() {
 #[test]
 fn each_quit_source_stops_the_hook_and_steps_how_core_leaves() {
     let (mut shell, pipe, noted) = noted_shell();
-    let reducer = reducer(&shell);
+    let reducer = reducer(&mut shell);
     let mut client = Client::connect_pipe_named(&pipe).expect("the client connects");
     client.send(Request::Quit).expect("sent");
     let mut taken_by = vec![taken(&mut shell, &reducer)];
@@ -300,7 +300,7 @@ fn an_outposts_end_reaches_an_event_subscriber() {
     };
     let end = ChildEnd::Deliberate(ReaderEnd::ProgramGone);
     let mut inline = Vec::new();
-    shell.apply(Effect::OutpostEnded(program, end), &mut inline);
+    let Ok(()) = shell.apply(Effect::OutpostEnded(program, end), &mut inline);
     assert!(inline.is_empty());
     assert_eq!(
         client.next_frame().expect("a frame"),
@@ -381,7 +381,7 @@ fn noted_shell() -> (CoreShell<NoWindows, Noting>, String, Noted) {
 #[test]
 fn an_error_logged_plays_the_error_sound_on_cores_thread() {
     let (mut shell, _pipe, noted) = noted_shell();
-    let reducer = reducer(&shell);
+    let reducer = reducer(&mut shell);
     shell
         .inbox
         .send(Item::ErrorLogged.into())
@@ -396,7 +396,7 @@ fn an_error_logged_plays_the_error_sound_on_cores_thread() {
 #[test]
 fn open_menu_pops_the_menu_at_the_pointer_and_is_answered_ok() {
     let (mut shell, pipe, noted) = noted_shell();
-    let reducer = reducer(&shell);
+    let reducer = reducer(&mut shell);
     let client = ask(&pipe, Request::OpenMenu);
     assert!(taken(&mut shell, &reducer).is_empty());
     let Frame::Reply { payload, .. } = client.join().expect("the client") else {
@@ -411,7 +411,7 @@ fn open_menu_pops_the_menu_at_the_pointer_and_is_answered_ok() {
 #[test]
 fn open_menu_after_the_gui_has_ended_is_answered_with_an_error() {
     let (mut shell, pipe) = shell();
-    let reducer = reducer(&shell);
+    let reducer = reducer(&mut shell);
     let client = ask(&pipe, Request::OpenMenu);
     assert!(taken(&mut shell, &reducer).is_empty());
     let Frame::Error { message, .. } = client.join().expect("the client") else {
@@ -445,7 +445,7 @@ fn a_sleep_ends_cores_wait_at_its_time() {
 #[test]
 fn a_lost_gui_loop_ends_core_with_its_own_reason() {
     let (mut shell, _pipe) = shell();
-    let reducer = reducer(&shell);
+    let reducer = reducer(&mut shell);
     shell
         .inbox
         .send(Item::ReleaseHeldKeys(crate::Lost::GuiLoopEnded).into())
