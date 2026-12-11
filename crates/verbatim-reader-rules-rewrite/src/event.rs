@@ -24,11 +24,12 @@ use verbatim_protocol::peer::{
 
 use crate::arena::{Lent, Names};
 use crate::node::{AnswerPrograms, backend_by_class, nearest_window, place, probe, top};
-use crate::platform::Apis;
 use crate::platform::{
     Access, Ancestor, Call, CallError, Condition, Opens, Platform, UnopenedElement, Value, Windows,
 };
+use crate::platform::{Apis, WindowReads};
 use crate::values::{self, Nearest, Unread, uia};
+use verbatim_protocol::api::{ClockApi, ProcessApi, WindowsApi};
 
 /// An event, as the callback that heard it posts it. The callback reads
 /// Windows' own state and the event's cache, and decides nothing.
@@ -293,8 +294,14 @@ pub fn uia_heard<P: Apis>(
     let cached = values::read_element(platform, &sender, nearest, &cached).map_err(not_heard)?;
     let payload = change.map(|change| property_changed(platform, (&sender, nearest), change));
     let payload = payload.transpose()?;
-    let about =
-        stamped(platform, kind, (process, window), cached, payload).ok_or(NotHeard::NoProcess)?;
+    let about = stamped(
+        &mut platform.reads(),
+        kind,
+        (process, window),
+        cached,
+        payload,
+    )
+    .ok_or(NotHeard::NoProcess)?;
     // Put on its way only once it is heard, so that no path drops it in
     // transit.
     let object = Object::Uia {
@@ -376,12 +383,12 @@ fn property_changed<P: Apis>(
 /// anything, built by [`win_heard`]; nothing for an event the filter drops,
 /// one filtered over a replayed read the recording lacks, which the replay
 /// listed, or a kind told nothing of ([`crate::win_event::told`]).
-pub fn hooked_heard<P: Apis>(
-    platform: &mut Platform<P>,
+pub fn hooked_heard<A: WindowsApi + ProcessApi + ClockApi, E>(
+    api: &mut A,
     hooked: crate::win_event::Hooked,
     kinds: &[crate::win_event::WinEventKind],
     callback: verbatim_protocol::api::MsaaCallback,
-) -> Option<Heard<P::Element>> {
+) -> Option<Heard<E>> {
     use crate::win_event::{ApiReads, Hooked, RawWinEvent, filter, told};
     let verbatim_protocol::api::MsaaCallback::WinEvent {
         event,
@@ -396,7 +403,7 @@ pub fn hooked_heard<P: Apis>(
         id_object: object,
         id_child: child,
     };
-    let mut reads = ApiReads::new(platform.api());
+    let mut reads = ApiReads::new(api);
     let kept = filter(raw, kinds, hooked == Hooked::DesktopName, &mut reads);
     if reads.missed() {
         return None;
@@ -418,7 +425,7 @@ pub fn hooked_heard<P: Apis>(
         object: kept.id_object,
         child,
     };
-    win_heard(platform, kind, ids)
+    win_heard(&mut WindowReads(api), kind, ids)
 }
 
 /// What a `WinEvent` callback posts for an event of `kind` naming `ids`, its
@@ -426,11 +433,11 @@ pub fn hooked_heard<P: Apis>(
 /// is taken to name ([`named_window`]), with its facts, what is in front,
 /// and the stamps every event takes ([`stamped`]). `None` for an event with
 /// no window, or whose process Windows does not name.
-pub fn win_heard<P: Apis>(
-    platform: &mut Platform<P>,
+pub fn win_heard<A: WindowsApi + ProcessApi + ClockApi, E>(
+    platform: &mut WindowReads<'_, A>,
     kind: EventKind,
     ids: MsaaIds,
-) -> Option<Heard<P::Element>> {
+) -> Option<Heard<E>> {
     let named = Some(ids.window).filter(|window| window.0 != 0);
     let (handle, window) = named_window(platform, kind, named)?;
     let ids = MsaaIds {
@@ -455,8 +462,8 @@ pub fn win_heard<P: Apis>(
 /// `None` for an event whose process Windows does not name, as for a window
 /// that has gone: nothing tells Core of an event of a process it was not
 /// told of.
-fn stamped<P: Apis>(
-    platform: &mut Platform<P>,
+fn stamped<A: WindowsApi + ProcessApi + ClockApi>(
+    platform: &mut WindowReads<'_, A>,
     kind: EventKind,
     (process, window): (Option<Pid>, Option<WindowHandle>),
     cached: PropertyReads,
@@ -731,8 +738,8 @@ fn facet<P: Windows>(platform: &mut P, handle: WindowHandle) -> Option<Facet> {
 /// The window an MSAA event is taken to name, with its facts: the desktop for
 /// none, and for one that has gone with the menu, the popup or the switcher
 /// that ended (`IAccessibleHandler/internalWinEventHandler.py` 112 to 136).
-pub fn named_window<P: Apis>(
-    platform: &mut Platform<P>,
+pub fn named_window<P: Windows>(
+    platform: &mut P,
     kind: EventKind,
     window: Option<WindowHandle>,
 ) -> Option<(WindowHandle, TellWindow)> {
@@ -821,7 +828,7 @@ mod tests {
             .caches("sender", uia::NATIVE_WINDOW, &Value::Absent);
         let windowed = Condition::Not(Box::new(Condition::Property(
             UiaPropertyId(30020),
-            Value::I4(0),
+            verbatim_protocol::api::uia::ConditionValue::I4(0),
         )));
         let walk_to = (TreeStep::Normalize, &windowed, &[UiaPropertyId(30020)]);
         if walk == Err(CallError::Refused) {

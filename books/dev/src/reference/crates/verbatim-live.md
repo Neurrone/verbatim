@@ -162,9 +162,10 @@ listener's hooks through the recorded API (`set_hooks` in
 `verbatim-reader-rules-rewrite`'s `win_event`, one `WinEventApi`
 registration per raw event, each with its own sink, so that which hook
 heard an event is the sink's own); each sink runs the filter over
-`WindowsApi` and builds what it heard (`hooked_heard`), its platform's
-gate refusing every counted call (`verbatim_live::Charge::Refusing`, each
-refusal logged as a defect), and the thread marked by `forbid_com` as one
+`WindowsApi` and builds what it heard (`hooked_heard`, through
+`WindowReads`), over `System` recorded, which has the window, process and
+clock reads alone, so that no call into an application can be written
+there, and the thread marked by `forbid_com` as one
 that releases no element, so that a release there ends a debug build, with the listener's `WinEvent` kinds over the desktop. An outpost
 has no hook and no hook thread: the listener alone watches a window's
 destruction (`docs/design/protocol.md`, change 8).

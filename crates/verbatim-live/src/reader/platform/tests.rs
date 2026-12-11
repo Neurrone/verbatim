@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::{Charge, Lease};
 use verbatim_model::objects::MsaaIds;
-use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
+use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, FailureCode, NAMED};
 use verbatim_reader_rules_rewrite::answers::{Api, failure, new_value};
 use verbatim_reader_rules_rewrite::platform::{Ancestor, CallError, ReadsBy, Runs, Value, Windows};
@@ -203,76 +203,6 @@ fn a_failure_decodes_by_windows_own_codes() {
         failure(UIA, timeout),
         CallError::Failed(AppFailure::TimedOut)
     );
-}
-
-/// Counts the lines logged on the defect target and elsewhere.
-#[derive(Default)]
-struct Counted {
-    defects: std::sync::atomic::AtomicUsize,
-    others: std::sync::atomic::AtomicUsize,
-}
-
-impl Counted {
-    fn counts(&self) -> (usize, usize) {
-        use std::sync::atomic::Ordering::Relaxed;
-        (self.defects.load(Relaxed), self.others.load(Relaxed))
-    }
-}
-
-impl tracing::Subscriber for Counted {
-    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
-        true
-    }
-    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
-        tracing::span::Id::from_u64(1)
-    }
-    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
-    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
-    fn event(&self, event: &tracing::Event<'_>) {
-        use std::sync::atomic::Ordering::Relaxed;
-        let count = if event.metadata().target() == DEFECT_TARGET {
-            &self.defects
-        } else {
-            &self.others
-        };
-        count.fetch_add(1, Relaxed);
-    }
-    fn enter(&self, _: &tracing::span::Id) {}
-    fn exit(&self, _: &tracing::span::Id) {}
-}
-
-/// The hook thread's gate refuses its first counted call, writing one
-/// defect line, and every later one without asking again; a call made in
-/// this process passes, uncounted, and writes nothing.
-#[test]
-fn the_refusing_gate_logs_a_refusal_once() {
-    std::thread::spawn(|| {
-        let mta = Mta::join().expect("the apartment");
-        let uia = verbatim_uia::Uia::new().expect("a client");
-        let mut platform = shared(
-            mta,
-            uia,
-            Charge::Refusing,
-            verbatim_recording::recorder::unrecorded(),
-        );
-        let lines = Arc::new(Counted::default());
-        tracing::subscriber::with_default(Arc::clone(&lines), || {
-            let desktop = WindowHandle::from(verbatim_win32::window::desktop_window());
-            assert_eq!(platform.window(desktop).map(|_| ()), Some(()));
-            assert_eq!(lines.counts(), (0, 0), "a window's read asks no gate");
-            assert_eq!(
-                platform.object(desktop_client()).map(drop),
-                Err(CallError::Refused)
-            );
-            assert_eq!(lines.counts(), (1, 0), "a refusal logs one defect");
-            assert_eq!(platform.focused(&[]).map(drop), Err(CallError::Refused));
-            assert_eq!(lines.counts(), (1, 0), "the gate is asked once");
-        });
-        assert!(platform.take_counts().is_empty());
-        end(platform).leave();
-    })
-    .join()
-    .expect("the gated thread");
 }
 
 /// The mean time of `work` over 20,000 runs after 1,000 to warm up.

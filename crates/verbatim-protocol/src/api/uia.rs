@@ -8,7 +8,7 @@ use verbatim_model::WindowHandle;
 
 use super::program::{Answered, ProgramFailure, Shapes};
 use super::{Cd, El, Ids, Named, P, Pt, Rn, Rq, Wk};
-use crate::raw::Raw;
+use crate::raw::{F64Bits, Raw};
 use crate::utf16::Utf16;
 
 /// A UI Automation property id (`PROPERTYID`), written in a line as its
@@ -94,6 +94,22 @@ pub enum CachedFailure {
     NotRequested,
 }
 
+/// The value a property condition compares a property with, of the
+/// `VARIANT` types UI Automation's conditions take, each written in a line
+/// by its name.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConditionValue {
+    /// `VT_BOOL`.
+    Bool(bool),
+    /// `VT_I4`.
+    I4(i32),
+    /// `VT_R8`, by its bits.
+    R8(F64Bits),
+    /// `VT_BSTR`.
+    Text(Utf16),
+}
+
 /// What the raw provider probe, `WM_GETOBJECT` sent with `UiaRootObjectId`,
 /// answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,8 +175,8 @@ api! {
         RawCondition => fn raw_condition() -> Result<Cd, P<i32>>, counts nothing;
         /// `get_ControlViewCondition`.
         ControlCondition => fn control_condition() -> Result<Cd, P<i32>>, counts nothing;
-        /// `CreatePropertyCondition`, of a value given as its `VARIANT`.
-        PropertyCondition => fn property_condition(property: P<UiaPropertyId>, value: P<Raw>) -> Result<Cd, P<i32>>, counts nothing;
+        /// `CreatePropertyCondition`.
+        PropertyCondition => fn property_condition(property: P<UiaPropertyId>, value: P<ConditionValue>) -> Result<Cd, P<i32>>, counts nothing;
         /// `CreateNotCondition`.
         NotCondition => fn not_condition(condition: Cd) -> Result<Cd, P<i32>>, counts nothing;
         /// `CreateTreeWalker`.

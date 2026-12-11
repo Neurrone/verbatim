@@ -151,7 +151,8 @@ fn a_desktop_switch_carries_whether_the_input_desktop_opens() {
             object: 0,
             child: 0,
         };
-        let heard = win_heard(&mut script, EventKind::DesktopSwitch, ids).expect("heard");
+        let heard: crate::event::Heard<()> =
+            win_heard(&mut script.reads(), EventKind::DesktopSwitch, ids).expect("heard");
         assert_eq!(
             heard.about.payload,
             Payload::DesktopSwitch {

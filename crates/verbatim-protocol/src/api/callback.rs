@@ -16,6 +16,7 @@ use super::uia::UiaPropertyId;
 use serde::de::SeqAccess;
 use serde::ser::SerializeSeq;
 use serde::{Deserialize, Serialize};
+use verbatim_model::Pid;
 
 use super::{Call, Held, Missed, ObjectRef, Objects, Only, Recorded, Replayed, Source, Writes};
 use crate::ids::ObjectId;
@@ -32,8 +33,8 @@ pub enum Registration {
     WinEvent {
         /// The event hooked: `eventMin` and `eventMax` both.
         event: u32,
-        /// The process it is scoped to, 0 for every process.
-        process: u32,
+        /// The processes it is scoped to.
+        process: HookScope,
     },
     /// [`UiaEventApi::create_event_handler_group`].
     UiaGroup {},
@@ -503,14 +504,23 @@ impl std::fmt::Debug for WinEventSink {
     }
 }
 
+/// The processes a `WinEvent` hook is scoped to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HookScope {
+    /// Every process: `idProcess` 0.
+    AllProcesses,
+    /// This process alone.
+    One(Pid),
+}
+
 /// MSAA's registration: `SetWinEventHook`, out of context, on the calling
 /// thread, which must run a message loop for the hook's events to arrive.
 pub trait WinEventApi: Objects {
     /// A hook set, removed when it is dropped, on the thread that set it.
     type Hook: std::fmt::Debug;
 
-    /// `SetWinEventHook` of `event` alone, scoped to `process`, 0 for every
-    /// process, each event handed to `sink` on this thread: the hook, or
+    /// `SetWinEventHook` of `event` alone, scoped to `process`, each event handed to `sink` on this thread: the hook, or
     /// none when Windows refused it, which it gives no reason for.
     ///
     /// # Errors
@@ -519,7 +529,7 @@ pub trait WinEventApi: Objects {
     fn set_win_event_hook(
         &mut self,
         event: u32,
-        process: u32,
+        process: HookScope,
         sink: WinEventSink,
     ) -> Result<Option<Self::Hook>, Self::Miss>;
 }
@@ -532,7 +542,7 @@ impl<A: WinEventApi, C> WinEventApi for super::Gated<A, C> {
     fn set_win_event_hook(
         &mut self,
         event: u32,
-        process: u32,
+        process: HookScope,
         sink: WinEventSink,
     ) -> Result<Option<Self::Hook>, Self::Miss> {
         self.api.set_win_event_hook(event, process, sink)
@@ -548,7 +558,7 @@ impl<A: WinEventApi> WinEventApi for Recorded<A> {
     fn set_win_event_hook(
         &mut self,
         event: u32,
-        process: u32,
+        process: HookScope,
         sink: WinEventSink,
     ) -> Result<Option<Self::Hook>, Self::Miss> {
         let (api, recorder) = self.parts();
@@ -929,7 +939,7 @@ impl<S: Source> WinEventApi for Replayed<S> {
     fn set_win_event_hook(
         &mut self,
         event: u32,
-        process: u32,
+        process: HookScope,
         sink: WinEventSink,
     ) -> Result<Option<ObjectId>, Self::Miss> {
         let call = Call::Registration(Registration::WinEvent { event, process });

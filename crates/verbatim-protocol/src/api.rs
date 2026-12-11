@@ -1434,8 +1434,8 @@ pub mod program;
 pub mod uia;
 
 pub use callback::{
-    Callback, Handled, MsaaCallback, Registration, ReplayedSink, Route, TreeScope, UiaCallback,
-    UiaEventApi, UiaSink, WinEventApi, WinEventSink,
+    Callback, Handled, HookScope, MsaaCallback, Registration, ReplayedSink, Route, TreeScope,
+    UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink,
 };
 pub use msaa::{MsaaApi, MsaaCall, MsaaKind};
 pub use others::{

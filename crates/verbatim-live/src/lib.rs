@@ -54,15 +54,16 @@ use verbatim_model::{Pid, ThreadId, WindowHandle};
 use verbatim_protocol::api::msaa::{IntegerMessage, NavDir, Reached, TextField};
 use verbatim_protocol::api::program::{ProgramAnswer, ProgramFailure, Shapes};
 use verbatim_protocol::api::uia::{
-    CachedFailure, ElementsOr, Endpoint, Probe, TextUnit, TreeStep, UiaAttributeId, UiaPropertyId,
+    CachedFailure, ConditionValue, ElementsOr, Endpoint, Probe, TextUnit, TreeStep, UiaAttributeId,
+    UiaPropertyId,
 };
 use verbatim_protocol::api::{
-    Ancestor, ClockApi, GuiThreadOf, Handled, LinkApi, MsaaApi, Objects, ProcessApi, Route,
-    ThreadWindows, TreeScope, UiaApi, UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink,
-    WindowOwner, WindowsApi,
+    Ancestor, ClockApi, GuiThreadOf, Handled, HookScope, LinkApi, MsaaApi, Objects, ProcessApi,
+    Route, ThreadWindows, TreeScope, UiaApi, UiaCallback, UiaEventApi, UiaSink, WinEventApi,
+    WinEventSink, WindowOwner, WindowsApi,
 };
 use verbatim_reader_rules_rewrite::platform::{Apis, Opens};
-use verbatim_recording::raw::{Raw, RawAnswer};
+use verbatim_recording::raw::Raw;
 use verbatim_recording::utf16::Utf16;
 use verbatim_uia::text::{TextPatternExt, TextRangeExt};
 use verbatim_uia::{ById, ByIdExt, CachedRead, CallFailure, IdRequest, InMta, Subscription, Uia};
@@ -235,26 +236,13 @@ const fn unit(unit: TextUnit) -> UiaUnit {
     }
 }
 
-/// `E_INVALIDARG`, UI Automation's answer for a condition's value it does
-/// not take.
-const E_INVALIDARG: i32 = windows::Win32::Foundation::E_INVALIDARG.0;
-
-/// A condition's value, given as its `VARIANT`'s tag and payload, as UI
-/// Automation takes it.
-fn variant(value: &Raw) -> Result<VARIANT, i32> {
-    let Raw::Variant(answer) = value else {
-        return Err(E_INVALIDARG);
-    };
-    let RawAnswer { vt, v } = answer.as_ref();
-    match (*vt, v) {
-        (11, Raw::Bool(value)) => Ok(VARIANT::from(*value)),
-        (3, Raw::Int(value)) => i32::try_from(*value)
-            .ok()
-            .map(VARIANT::from)
-            .ok_or(E_INVALIDARG),
-        (5, Raw::Float(value)) => Ok(VARIANT::from(value.value())),
-        (8, Raw::Str(text)) => Ok(VARIANT::from(windows::core::BSTR::from_wide(text.units()))),
-        _ => Err(E_INVALIDARG),
+/// A condition's value as the `VARIANT` UI Automation takes.
+fn variant(value: &ConditionValue) -> VARIANT {
+    match value {
+        ConditionValue::Bool(value) => VARIANT::from(*value),
+        ConditionValue::I4(value) => VARIANT::from(*value),
+        ConditionValue::R8(value) => VARIANT::from(value.value()),
+        ConditionValue::Text(text) => VARIANT::from(windows::core::BSTR::from_wide(text.units())),
     }
 }
 
@@ -402,12 +390,9 @@ impl UiaApi for Live {
     fn property_condition(
         &mut self,
         property: &UiaPropertyId,
-        value: &Raw,
+        value: &ConditionValue,
     ) -> Result<Result<Condition, i32>, Infallible> {
-        let value = match variant(value) {
-            Ok(value) => value,
-            Err(code) => return Ok(Err(code)),
-        };
+        let value = variant(value);
         code(
             self.uia
                 .property_condition(UIA_PROPERTY_ID(property.0), &value)
@@ -915,9 +900,6 @@ pub enum Charge {
     /// A thread whose calls are always made: the registration thread's and
     /// a UI Automation callback's.
     Unleased,
-    /// A thread that must stay responsive, the hook thread, which makes no
-    /// counted call: one asked is refused, and each refusal is a defect.
-    Refusing,
 }
 
 /// The root's hold on a worker: while the root keeps it, the worker's calls
@@ -947,12 +929,6 @@ impl LinkApi for Live {
         Ok(match &self.charge {
             Charge::Worker(Leased(lease)) => lease.strong_count() == 0,
             Charge::Unleased => false,
-            Charge::Refusing => {
-                tracing::error!(target: verbatim_model::DEFECT_TARGET,
-                    thread = std::thread::current().name().unwrap_or(""),
-                    "a counted call on a thread that must stay responsive was refused");
-                true
-            }
         })
     }
 }
@@ -1043,7 +1019,9 @@ fn subscription(handled: &Handled, ids: &[i32], sink: UiaSink<Element>) -> Subsc
                       display: Option<String>,
                       activity: Option<String>| {
                     let text = |text: Option<String>| {
-                        // The library reads an empty string as none.
+                        // The library reads an empty `BSTR`, a null one
+                        // included, which COM reads as empty, as none: none
+                        // is the empty string itself, not a miss.
                         Utf16::new(text.map_or_else(Vec::new, |text| text.encode_utf16().collect()))
                     };
                     let made = arrived(raw, &ids, |sender| UiaCallback::Notification {
@@ -1151,15 +1129,20 @@ impl UiaEventApi for Live {
     }
 }
 
-impl WinEventApi for Live {
+impl WinEventApi for System {
     type Hook = Hook;
 
     fn set_win_event_hook(
         &mut self,
         event: u32,
-        process: u32,
+        process: HookScope,
         sink: WinEventSink,
     ) -> Result<Option<Hook>, Infallible> {
+        // Windows reads process 0 as every process.
+        let process = match process {
+            HookScope::AllProcesses => 0,
+            HookScope::One(process) => process.0,
+        };
         Ok(verbatim_ia2::sink_hook::set(event, process, sink).map(|hook| Hook { _hook: hook }))
     }
 }

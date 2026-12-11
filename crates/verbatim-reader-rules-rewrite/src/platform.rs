@@ -179,7 +179,7 @@ pub enum Condition {
     /// The control view's.
     Control,
     /// Those whose property has this value.
-    Property(UiaPropertyId, Value),
+    Property(UiaPropertyId, ConditionValue),
     /// Those this does not hold for.
     Not(Box<Self>),
 }
@@ -329,12 +329,14 @@ pub trait Windows {
 }
 
 use verbatim_protocol::api::msaa::NavDir;
-use verbatim_protocol::api::uia::UiaPropertyId;
+use verbatim_protocol::api::uia::{ConditionValue, UiaPropertyId};
 pub use verbatim_protocol::api::{Ancestor, ThreadWindows};
 
 mod composed;
+mod reads;
 
 pub use composed::{Apis, MsaaObject, Platform, ReadsBy, ReplayMayBlock, Runs};
+pub use reads::WindowReads;
 
 /// A proof that the thread may block, which opens an element of `E`: its
 /// platform's [`Apis::MayBlock`].

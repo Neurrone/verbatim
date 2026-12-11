@@ -445,7 +445,7 @@ impl Script {
             Condition::Property(property, value) => {
                 self.local(&Call::Uia(UiaCall::PropertyCondition {
                     property: *property,
-                    value: raw(value),
+                    value: value.clone(),
                 }))
             }
             Condition::Not(inner) => {

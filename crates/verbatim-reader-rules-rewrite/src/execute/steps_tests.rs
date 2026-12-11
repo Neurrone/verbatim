@@ -8,7 +8,7 @@ use verbatim_model::objects::{FollowGroup, HeldIds, MsaaIds};
 use verbatim_model::property::PropertyId;
 use verbatim_model::{Backend, Pid, TextMovement, TextUnit, WindowHandle};
 use verbatim_protocol::api::msaa::NavDir;
-use verbatim_protocol::api::uia::UiaPropertyId;
+use verbatim_protocol::api::uia::{ConditionValue, UiaPropertyId};
 use verbatim_protocol::api::uia::{Endpoint, TextUnit as UiaTextUnit, TreeStep};
 
 use crate::values::uia::{CULTURE, NATIVE_WINDOW};
@@ -472,7 +472,10 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
     script.walk(
         el("save"),
         TreeStep::Normalize,
-        &Condition::Not(Box::new(Condition::Property(NATIVE_WINDOW, Value::I4(0)))),
+        &Condition::Not(Box::new(Condition::Property(
+            NATIVE_WINDOW,
+            ConditionValue::I4(0),
+        ))),
         &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("pane"))),
     );
@@ -1891,7 +1894,10 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     script.walk(
         el("screen"),
         TreeStep::Normalize,
-        &Condition::Not(Box::new(Condition::Property(NATIVE_WINDOW, Value::I4(0)))),
+        &Condition::Not(Box::new(Condition::Property(
+            NATIVE_WINDOW,
+            ConditionValue::I4(0),
+        ))),
         &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("terminal"))),
     );
@@ -2543,7 +2549,10 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     script.walk(
         el("save"),
         TreeStep::Normalize,
-        &Condition::Not(Box::new(Condition::Property(NATIVE_WINDOW, Value::I4(0)))),
+        &Condition::Not(Box::new(Condition::Property(
+            NATIVE_WINDOW,
+            ConditionValue::I4(0),
+        ))),
         &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("pane"))),
     );
@@ -2560,7 +2569,10 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     script.walk(
         el("wrap"),
         TreeStep::Normalize,
-        &Condition::Not(Box::new(Condition::Property(NATIVE_WINDOW, Value::I4(0)))),
+        &Condition::Not(Box::new(Condition::Property(
+            NATIVE_WINDOW,
+            ConditionValue::I4(0),
+        ))),
         &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("pane"))),
     );
@@ -2712,7 +2724,10 @@ fn a_walk_descends_only_below_the_nodes_its_matcher_holds_of() {
     script.walk(
         el("save"),
         TreeStep::Normalize,
-        &Condition::Not(Box::new(Condition::Property(NATIVE_WINDOW, Value::I4(0)))),
+        &Condition::Not(Box::new(Condition::Property(
+            NATIVE_WINDOW,
+            ConditionValue::I4(0),
+        ))),
         &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("pane"))),
     );

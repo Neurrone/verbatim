@@ -4,7 +4,7 @@
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_protocol::api::msaa::NavDir;
 use verbatim_protocol::api::uia::TreeStep;
-use verbatim_protocol::api::uia::UiaPropertyId;
+use verbatim_protocol::api::uia::{ConditionValue, UiaPropertyId};
 
 use std::collections::BTreeMap;
 use verbatim_protocol::peer::batch::{Known, Redirect, Relation, Verdict, WalkEnd};
@@ -338,7 +338,7 @@ pub(crate) fn after_failed_parent(
 
 /// The view of the elements that are windows (NVDA's `windowTreeWalker`).
 fn windows() -> Condition {
-    let none = Condition::Property(uia::NATIVE_WINDOW, Value::I4(0));
+    let none = Condition::Property(uia::NATIVE_WINDOW, ConditionValue::I4(0));
     Condition::Not(Box::new(none))
 }
 

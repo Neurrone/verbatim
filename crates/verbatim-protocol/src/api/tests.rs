@@ -559,10 +559,10 @@ impl WinEventApi for Fake {
     fn set_win_event_hook(
         &mut self,
         event: u32,
-        process: u32,
+        process: super::HookScope,
         sink: WinEventSink,
     ) -> Result<Option<u32>, Self::Miss> {
-        if process == 7 {
+        if process == super::HookScope::One(verbatim_model::Pid(7)) {
             return Ok(None);
         }
         SINKS.with(|sinks| sinks.borrow_mut().push(sink));
@@ -593,10 +593,14 @@ fn a_recorded_hook_writes_its_registration_and_each_delivery() {
     let into = std::rc::Rc::clone(&heard);
     let sink = WinEventSink::new(move |callback| into.borrow_mut().push(callback));
     let hook = recorded
-        .set_win_event_hook(0x8005, 0, sink)
+        .set_win_event_hook(0x8005, super::HookScope::AllProcesses, sink)
         .unwrap()
         .unwrap();
-    let failed = recorded.set_win_event_hook(0x8005, 7, WinEventSink::new(|_| {}));
+    let failed = recorded.set_win_event_hook(
+        0x8005,
+        super::HookScope::One(verbatim_model::Pid(7)),
+        WinEventSink::new(|_| {}),
+    );
     assert!(failed.unwrap().is_none());
     SINKS.with(|sinks| sinks.borrow()[0].deliver(EVENT));
     assert_eq!(*heard.borrow(), [EVENT]);
@@ -606,9 +610,9 @@ fn a_recorded_hook_writes_its_registration_and_each_delivery() {
     assert_eq!(
         content,
         [
-            r#"["registration win_event",32773,0]"#,
+            r#"["registration win_event",32773,"all_processes"]"#,
             r#"[1,"o1.1"]"#,
-            r#"["registration win_event",32773,7]"#,
+            r#"["registration win_event",32773,{"one":7}]"#,
             r"[3,null]",
             r#"{"to":"o1.1","callback":{"msaa":{"win_event":{"event":32773,"window":12,"object":-4,"child":0,"thread":3,"time":99}}}}"#,
             r#"{"object":"o1.1"}"#,
@@ -624,7 +628,11 @@ fn a_replayed_hook_keeps_its_sink_by_the_recorded_id() {
     let written = Written::new();
     let mut recorded = Recorded::new(Fake, written);
     let hook = recorded
-        .set_win_event_hook(0x8005, 0, WinEventSink::new(|_| {}))
+        .set_win_event_hook(
+            0x8005,
+            super::HookScope::AllProcesses,
+            WinEventSink::new(|_| {}),
+        )
         .unwrap()
         .unwrap();
     let id = hook.id().unwrap();
@@ -632,13 +640,20 @@ fn a_replayed_hook_keeps_its_sink_by_the_recorded_id() {
     let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let into = std::rc::Rc::clone(&heard);
     let sink = WinEventSink::new(move |callback| into.borrow_mut().push(callback));
-    assert_eq!(replayed.set_win_event_hook(0x8005, 0, sink), Ok(Some(id)));
+    assert_eq!(
+        replayed.set_win_event_hook(0x8005, super::HookScope::AllProcesses, sink),
+        Ok(Some(id))
+    );
     let hooks = &replayed.source().hooks;
     assert_eq!(hooks.len(), 1);
     assert_eq!(hooks[0].0, id);
     hooks[0].1.deliver(EVENT);
     assert_eq!(*heard.borrow(), [EVENT]);
-    let missed = replayed.set_win_event_hook(0x8006, 0, WinEventSink::new(|_| {}));
+    let missed = replayed.set_win_event_hook(
+        0x8006,
+        super::HookScope::AllProcesses,
+        WinEventSink::new(|_| {}),
+    );
     assert_eq!(missed, Err(Missed));
     assert_eq!(replayed.source().hooks.len(), 1);
 }
@@ -863,7 +878,7 @@ fn a_call_is_its_kind_then_its_arguments() {
         super::Call::Test(TestCall::ElementOf { window: 1 }),
         super::Call::Registration(super::Registration::WinEvent {
             event: 0x8005,
-            process: 7,
+            process: super::HookScope::One(verbatim_model::Pid(7)),
         }),
         super::Call::Registration(super::Registration::UiaGroup {}),
     ];
@@ -875,7 +890,7 @@ fn a_call_is_its_kind_then_its_arguments() {
         texts,
         [
             r#"["test element_of",1]"#,
-            r#"["registration win_event",32773,7]"#,
+            r#"["registration win_event",32773,{"one":7}]"#,
             r#"["registration uia_group"]"#,
         ]
     );

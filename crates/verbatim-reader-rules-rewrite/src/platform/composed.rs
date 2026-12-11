@@ -29,13 +29,12 @@ use verbatim_protocol::api::{
     Replayed, Source, UiaApi, Unmade, WindowsApi,
 };
 use verbatim_protocol::ids::ObjectId;
-use verbatim_protocol::peer::{AppName, ProcessKey, Time};
-use verbatim_protocol::raw::{F64Bits, Raw, RawAnswer};
+use verbatim_protocol::peer::Time;
 use verbatim_protocol::utf16::Utf16;
 
 use super::{
     Access, Ancestor, Call, CallError, Condition, Field, Opens, PlainRead, Step, Stepped,
-    TextLength, ThreadWindows, Value, WindowFacts, Windows, element_key,
+    TextLength, ThreadWindows, Value, WindowFacts, WindowReads, Windows, element_key,
 };
 use crate::answers::windows as facts;
 use crate::answers::{self, Api};
@@ -46,12 +45,6 @@ const NATIVE_WINDOW: UiaPropertyId = UiaPropertyId(30020);
 
 /// MSAA's `CHILDID_SELF`.
 const CHILDID_SELF: i32 = 0;
-
-/// A `VARIANT`'s type tags, of the values a condition takes.
-const VT_I4: u16 = 3;
-const VT_R8: u16 = 5;
-const VT_BSTR: u16 = 8;
-const VT_BOOL: u16 = 11;
 
 /// Every API a reader calls, with what a reader's threads need of its
 /// objects.
@@ -364,7 +357,12 @@ impl<A: Apis> Platform<A> {
 
     /// The time now.
     pub fn now(&mut self) -> Time {
-        Time(self.api.now())
+        self.reads().now()
+    }
+
+    /// Its window, process and clock reads.
+    pub const fn reads(&mut self) -> WindowReads<'_, Gated<A, Tally>> {
+        WindowReads(&mut self.api)
     }
 
     /// Answers steps that a remote program may run as one.
@@ -567,10 +565,7 @@ impl<A: Apis> Platform<A> {
         let made = match condition {
             Condition::Raw => self.api.raw_condition(),
             Condition::Control => self.api.control_condition(),
-            Condition::Property(id, value) => {
-                let value = variant(value)?;
-                self.api.property_condition(id, &value)
-            }
+            Condition::Property(id, value) => self.api.property_condition(id, value),
             Condition::Not(inner) => {
                 let inner = self.condition(inner)?;
                 self.api.not_condition(&inner)
@@ -738,13 +733,7 @@ impl<A: Apis> Platform<A> {
     /// A miss answers one whose facts are not read, as a process that
     /// cannot be opened is told.
     pub fn program(&mut self, process: Pid) -> Option<Program> {
-        facts::program(&mut self.api, process).unwrap_or_else(|miss| {
-            let Missed = miss.into();
-            Some(Program {
-                key: ProcessKey::Unopenable(process),
-                name: AppName::NotRead,
-            })
-        })
+        self.reads().program(process)
     }
 
     /// What a window's provider is, by the raw probe.
@@ -757,13 +746,7 @@ impl<A: Apis> Platform<A> {
 
     /// Whether a window counts as hung. A miss answers that it does not.
     pub fn hung(&mut self, window: WindowHandle) -> bool {
-        facts::hang_state(&mut self.api, window).map_or_else(
-            |miss| {
-                let Missed = miss.into();
-                false
-            },
-            facts::Readability::is_hung,
-        )
+        self.reads().hung(window)
     }
 
     /// Whether this process can open the input desktop now
@@ -772,10 +755,7 @@ impl<A: Apis> Platform<A> {
     /// cannot on the secure desktop. A miss answers that it does not open,
     /// as a failed open.
     pub fn input_desktop_opens(&mut self) -> bool {
-        self.api.input_desktop_opens().unwrap_or_else(|miss| {
-            let Missed = miss.into();
-            false
-        })
+        self.reads().input_desktop_opens()
     }
 
     /// Sends a window a message whose parameters and answer are integers. A
@@ -1122,37 +1102,28 @@ fn miss_as_child<A: Apis>(object: &MsaaObject<A>, child: i32, miss: A::Miss) -> 
 }
 
 impl<A: Apis> Windows for Platform<A> {
-    /// A miss answers no window.
     fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
-        facts::window_facts(&mut self.api, window).unwrap_or_else(none)
+        self.reads().window(window)
     }
 
-    /// A miss answers no ancestor.
     fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
-        facts::ancestor(&mut self.api, window, which).unwrap_or_else(none)
+        self.reads().ancestor(window, which)
     }
 
-    /// A miss answers none.
     fn desktop(&mut self) -> Option<WindowHandle> {
-        WindowsApi::desktop(&mut self.api).unwrap_or_else(none)
+        self.reads().desktop()
     }
 
-    /// A miss answers none.
     fn foreground(&mut self) -> Option<WindowHandle> {
-        WindowsApi::foreground(&mut self.api).unwrap_or_else(none)
+        self.reads().foreground()
     }
 
-    /// A miss answers none.
     fn foreground_thread(&mut self) -> Option<ThreadWindows> {
-        facts::foreground_thread(&mut self.api).unwrap_or_else(none)
+        self.reads().foreground_thread()
     }
 
-    /// A miss answers a window gone.
     fn plain(&mut self, window: WindowHandle) -> PlainRead {
-        facts::plain(&mut self.api, window).unwrap_or_else(|miss| {
-            let Missed = miss.into();
-            PlainRead::Gone
-        })
+        self.reads().plain(window)
     }
 }
 
@@ -1160,20 +1131,4 @@ impl<A: Apis> Windows for Platform<A> {
 fn none<T>(miss: impl Into<Missed>) -> Option<T> {
     let Missed = miss.into();
     None
-}
-
-/// A condition's value as UI Automation takes it, as its `VARIANT`.
-fn variant(value: &Value) -> Call<Raw> {
-    let (vt, v) = match value {
-        Value::Bool(value) => (VT_BOOL, Raw::Bool(*value)),
-        Value::I4(value) => (VT_I4, Raw::Int(i64::from(*value))),
-        Value::R8(value) => (VT_R8, Raw::Float(F64Bits::of(*value))),
-        Value::Text(value) => (VT_BSTR, Raw::Str(Utf16::from(value.as_str()))),
-        Value::Absent | Value::Mixed | Value::I4s(_) | Value::R8s(_) => {
-            tracing::error!(target: DEFECT_TARGET, ?value,
-                "a condition on a value UI Automation's conditions do not take");
-            return Err(CallError::Defect);
-        }
-    };
-    Ok(Raw::Variant(Box::new(RawAnswer { vt, v })))
 }

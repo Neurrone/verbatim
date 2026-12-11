@@ -8,7 +8,9 @@
 //! and replayed.
 
 use verbatim_model::WindowHandle;
-use verbatim_protocol::api::{Missed, WinEventApi, WinEventSink, WindowOwner, WindowsApi};
+use verbatim_protocol::api::{
+    HookScope, Missed, WinEventApi, WinEventSink, WindowOwner, WindowsApi,
+};
 
 /// `CHILDID_SELF`.
 pub const CHILDID_SELF: i32 = 0;
@@ -710,8 +712,8 @@ pub enum HooksFailed {
     Refused {
         /// The event.
         event: u32,
-        /// The process, 0 for every process.
-        process: u32,
+        /// The processes it was scoped to.
+        process: HookScope,
     },
     /// A replayed read or registration the recording lacks, listed.
     Missed,
@@ -738,14 +740,14 @@ pub fn set_hooks<A: WinEventApi + WindowsApi>(
     sink: impl Fn(Hooked) -> WinEventSink,
 ) -> Result<Vec<A::Hook>, HooksFailed> {
     let mut hooks = Vec::new();
-    let hook = |api: &mut A, event: u32, process: u32, hooked: Hooked| {
+    let hook = |api: &mut A, event: u32, process: HookScope, hooked: Hooked| {
         api.set_win_event_hook(event, process, sink(hooked))
             .map_err(missed)?
             .ok_or(HooksFailed::Refused { event, process })
     };
     for (event, kind) in SUBSCRIPTIONS {
         if kinds.contains(&kind) {
-            hooks.push(hook(api, event, 0, Hooked::Event)?);
+            hooks.push(hook(api, event, HookScope::AllProcesses, Hooked::Event)?);
         }
     }
     if kinds.contains(&WinEventKind::DesktopName) {
@@ -760,7 +762,7 @@ pub fn set_hooks<A: WinEventApi + WindowsApi>(
         hooks.push(hook(
             api,
             EVENT_OBJECT_NAMECHANGE,
-            process.0,
+            HookScope::One(process),
             Hooked::DesktopName,
         )?);
     }
@@ -891,7 +893,7 @@ mod hooks_tests {
         }
     }
 
-    fn hook(event: u32, process: u32) -> Call {
+    fn hook(event: u32, process: HookScope) -> Call {
         Call::Registration(Registration::WinEvent { event, process })
     }
 
@@ -908,7 +910,7 @@ mod hooks_tests {
             .map(|(event, _)| *event)
             .collect();
         for (n, event) in (1..).zip(&events) {
-            script = script.answers(hook(*event, 0), &Some(id(n)));
+            script = script.answers(hook(*event, HookScope::AllProcesses), &Some(id(n)));
         }
         (script, events)
     }
@@ -926,7 +928,10 @@ mod hooks_tests {
         })
         .unwrap();
         assert_eq!(hooks.len(), events.len());
-        let calls: Vec<Call> = events.iter().map(|event| hook(*event, 0)).collect();
+        let calls: Vec<Call> = events
+            .iter()
+            .map(|event| hook(*event, HookScope::AllProcesses))
+            .collect();
         assert_eq!(api.source().made, calls);
     }
 
@@ -948,7 +953,10 @@ mod hooks_tests {
                     process: Pid(600),
                 }),
             )
-            .answers(hook(EVENT_OBJECT_NAMECHANGE, 600), &Some(id(99)));
+            .answers(
+                hook(EVENT_OBJECT_NAMECHANGE, HookScope::One(Pid(600))),
+                &Some(id(99)),
+            );
         let mut api = Replayed::new(script);
         let made = Rc::new(RefCell::new(Vec::new()));
         let sinks = Rc::clone(&made);
@@ -963,10 +971,13 @@ mod hooks_tests {
         expected.push(Hooked::DesktopName);
         assert_eq!(*made.borrow(), expected);
         assert_eq!(api.source().hooked, hooks);
-        let mut calls: Vec<Call> = events.iter().map(|event| hook(*event, 0)).collect();
+        let mut calls: Vec<Call> = events
+            .iter()
+            .map(|event| hook(*event, HookScope::AllProcesses))
+            .collect();
         calls.push(Call::Windows(WindowsCall::Desktop {}));
         calls.push(Call::Windows(WindowsCall::Owner { window: DESKTOP }));
-        calls.push(hook(EVENT_OBJECT_NAMECHANGE, 600));
+        calls.push(hook(EVENT_OBJECT_NAMECHANGE, HookScope::One(Pid(600))));
         assert_eq!(api.source().made, calls);
     }
 
@@ -999,7 +1010,10 @@ mod hooks_tests {
         let mut api = Replayed::new(script);
         let made = set_hooks(&mut api, NAMED, |_| WinEventSink::new(|_| {}));
         assert_eq!(made.unwrap_err(), HooksFailed::NoDesktopProcess);
-        let mut calls: Vec<Call> = events.iter().map(|event| hook(*event, 0)).collect();
+        let mut calls: Vec<Call> = events
+            .iter()
+            .map(|event| hook(*event, HookScope::AllProcesses))
+            .collect();
         calls.push(Call::Windows(WindowsCall::Desktop {}));
         assert_eq!(api.source().made, calls);
     }
@@ -1013,7 +1027,8 @@ mod hooks_tests {
             .find(|(_, kind)| LISTENER_KINDS.contains(kind))
             .map(|(event, _)| *event)
             .unwrap();
-        let script = Script::default().answers(hook(first, 0), &None::<ObjectId>);
+        let script =
+            Script::default().answers(hook(first, HookScope::AllProcesses), &None::<ObjectId>);
         let made = set_hooks(&mut Replayed::new(script), LISTENER_KINDS, |_| {
             WinEventSink::new(|_| {})
         });
@@ -1021,7 +1036,7 @@ mod hooks_tests {
             made.unwrap_err(),
             HooksFailed::Refused {
                 event: first,
-                process: 0
+                process: HookScope::AllProcesses
             }
         );
         let made = set_hooks(

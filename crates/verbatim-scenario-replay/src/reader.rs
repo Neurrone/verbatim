@@ -18,7 +18,7 @@ use verbatim_protocol::peer::{FromListener, FromOutpost, Id, PeerGeneration, Pro
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::{Heard, hooked_heard};
-use verbatim_reader_rules_rewrite::platform::{Platform, ReadsBy, Runs};
+use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::rig::stepping;
 use verbatim_reader_rules_rewrite::role::{Hears, ListenerAnswer, Role};
 use verbatim_reader_rules_rewrite::shell::{self, Ending, Item, Left, Root, Woke};
@@ -567,8 +567,8 @@ fn set_listener_hooks(world: &Rc<RefCell<World>>, thread: ThreadNo) -> Hooks {
             let Some(world) = world.upgrade() else {
                 return;
             };
-            let mut platform = Platform::new(Replayed::new(Turns(world)), Runs::Listener);
-            if let Some(made) = hooked_heard(&mut platform, hooked, LISTENER_KINDS, callback) {
+            let mut api = Replayed::new(Turns(world));
+            if let Some(made) = hooked_heard(&mut api, hooked, LISTENER_KINDS, callback) {
                 heard.borrow_mut().push(made);
             }
         })
