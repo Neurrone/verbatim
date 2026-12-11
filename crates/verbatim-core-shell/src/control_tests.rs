@@ -5,6 +5,8 @@
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use verbatim_recording::api::{MenuAt, MenuEnded, MenuPosted};
+
 use verbatim_control::client::Client;
 use verbatim_control::plane::ABANDONED;
 use verbatim_control::protocol::{
@@ -352,15 +354,17 @@ impl Devices for Noting {
         crate::shell::Heard::Heard
     }
 
-    fn show_menu(&self, at: verbatim_gui::Placement) -> verbatim_gui::Posted {
+    fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
         self.note(format!("show menu {at:?}"));
-        verbatim_gui::Posted::Taken
+        MenuPosted::Taken
     }
 
-    fn end_menu(&self) -> verbatim_gui::Ending {
+    fn end_menu(&mut self, _: std::time::Duration) {
         self.note("end menu".to_owned());
-        let (gone, _) = verbatim_gui::menu();
-        gone.end()
+    }
+
+    fn menu_ended(&mut self) -> MenuEnded {
+        MenuEnded::Gone
     }
 }
 

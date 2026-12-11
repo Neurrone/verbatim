@@ -9,7 +9,10 @@ use std::rc::Rc;
 
 use verbatim_core_rewrite::{FocusWindowRead, Relation};
 use verbatim_core_shell_logic::{Composing, Windows as _};
-use verbatim_recording::api::{LinkApi, Objects, ProcessApi, Recorded, Replayed, WindowsApi};
+use verbatim_recording::api::{
+    LinkApi, MenuApi, MenuAt, MenuEnded, MenuPosted, Objects, ProcessApi, Recorded, Replayed,
+    WindowsApi,
+};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::utf16::Utf16;
@@ -246,4 +249,56 @@ fn cores_window_reads_replay_as_they_ran() {
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
+}
+
+impl MenuApi for Fake {
+    fn show(&mut self, _: &MenuAt) -> Result<MenuPosted, Infallible> {
+        Ok(MenuPosted::Taken)
+    }
+
+    fn end(&mut self, _: &std::time::Duration) -> Result<(), Infallible> {
+        Ok(())
+    }
+
+    fn ended(&mut self) -> Result<MenuEnded, Infallible> {
+        Ok(MenuEnded::Gone)
+    }
+}
+
+/// What Core's shell asks of the GUI: the menu popped at `at`, then the
+/// GUI's end asked for and waited for.
+fn menu_session<A: MenuApi>(api: &mut A, at: MenuAt) -> Result<(MenuPosted, MenuEnded), A::Miss> {
+    let posted = api.show(&at)?;
+    api.end(&std::time::Duration::from_secs(2))?;
+    Ok((posted, api.ended()?))
+}
+
+/// The GUI's menu calls replay where Core's shell made them, answered from
+/// the log; one the log lacks, the menu popped elsewhere, is a miss.
+#[test]
+fn cores_menu_calls_replay_as_they_ran() {
+    let mut recorded = None;
+    let (turns, judge) = replaying(|mut api| {
+        recorded = Some(menu_session(&mut api, MenuAt::Pointer).unwrap());
+    });
+    let mut replayed = Replayed::new(turns);
+    assert_eq!(
+        Some(menu_session(&mut replayed, MenuAt::Pointer).unwrap()),
+        recorded
+    );
+    assert!(
+        judge.borrow().misses.is_empty(),
+        "{:?}",
+        judge.borrow().misses
+    );
+    assert!(
+        replayed.show(&MenuAt::CentreOfDesktop).is_err(),
+        "the menu was never popped at the desktop's centre"
+    );
+    assert_eq!(
+        judge.borrow().misses.len(),
+        1,
+        "{:?}",
+        judge.borrow().misses
+    );
 }

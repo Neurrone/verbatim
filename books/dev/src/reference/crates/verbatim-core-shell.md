@@ -447,6 +447,13 @@ pressed and released alone reaches Core as one press that cuts speech, is
 a modifier and runs nothing. The shell's other tests and
 `tests/children.rs` run with `shell::Detached`, no hook, no speech and a
 GUI whose loop has gone, so every menu post is answered `Ended`.
+Core's thread makes its posts to the GUI through `MenuApi` over the GUI's
+handle (`menu::Gui`) wrapped in `Recorded`: the menu popped at the desktop's
+centre or the pointer, answered whether the GUI took it, the GUI's end
+asked for with its bound, and the wait for it, answered `Gone`, `TimedOut`,
+or `Unasked` for a wait with no end asked, a defect. So each is a typed
+line the replay checks where the shell makes it and answers from the log;
+the GUI's own drawing is not replayed.
 `shell`'s test fails Core's wait with the shell I/O thread's failed wait,
 which then ends the process as Core's own failed wait does.
 `shell`'s control tests (`src/control_tests.rs`) run a shell with a real

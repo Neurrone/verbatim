@@ -1113,8 +1113,8 @@ pub use callback::{
 };
 pub use msaa::{MsaaApi, MsaaCall, MsaaKind};
 pub use others::{
-    ClockApi, EntryKind, FilesApi, FilesCall, FolderEntry, FolderRead, LinkApi, ProcessApi,
-    ProcessCall,
+    ClockApi, EntryKind, FilesApi, FilesCall, FolderEntry, FolderRead, LinkApi, MenuApi, MenuAt,
+    MenuCall, MenuEnded, MenuKind, MenuPosted, ProcessApi, ProcessCall,
 };
 pub use uia::{UiaApi, UiaCall, UiaKind};
 
@@ -1132,6 +1132,8 @@ pub enum Call {
     Process(ProcessCall),
     /// A call of [`FilesApi`].
     Files(FilesCall),
+    /// A call of [`MenuApi`].
+    Menu(MenuCall),
     /// A registration, which takes a sink for its callbacks.
     Registration(Registration),
     /// A call of the test API.
@@ -1149,6 +1151,7 @@ impl Call {
             Self::Msaa(call) => call.objects(),
             Self::Process(call) => call.objects(),
             Self::Files(call) => call.objects(),
+            Self::Menu(call) => call.objects(),
             Self::Registration(registration) => registration.objects(),
             #[cfg(test)]
             Self::Test(call) => call.objects(),
@@ -1173,6 +1176,7 @@ impl Call {
             Self::Msaa(call) => call.objects_mut(change),
             Self::Process(call) => call.objects_mut(change),
             Self::Files(call) => call.objects_mut(change),
+            Self::Menu(call) => call.objects_mut(change),
             Self::Registration(registration) => registration.objects_mut(change),
             #[cfg(test)]
             Self::Test(call) => call.objects_mut(change),
@@ -1191,6 +1195,7 @@ impl Call {
             Self::Msaa(call) => call.answered(answer),
             Self::Process(call) => call.answered(answer),
             Self::Files(call) => call.answered(answer),
+            Self::Menu(call) => call.answered(answer),
             Self::Registration(registration) => registration.answered(answer),
             #[cfg(test)]
             Self::Test(call) => call.answered(answer),

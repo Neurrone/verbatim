@@ -41,7 +41,10 @@ use verbatim_core_rewrite::{
     ChildKind, ControlInput, Effect, HarnessNumber, IdleAnswer, Input, LaunchTicket, Leaving,
     Reducer, SpeechProgress, ToChild, Wake, Work, WorkAnswered,
 };
-use verbatim_gui::{Ended as GuiEnded, Ending, MenuHandle, Placement, Posted};
+use verbatim_gui::MenuHandle;
+use verbatim_recording::api::{MenuApi, MenuAt, MenuEnded, MenuPosted};
+
+use crate::menu::Gui;
 use verbatim_input::FromHook;
 use verbatim_input_windows::{InputHook, KeyRecords, LastKey};
 use verbatim_model::peer::end::{ChildEnd, ENDED_BY_CORE};
@@ -552,10 +555,49 @@ pub trait Devices {
     fn farewell(&mut self, until: Instant) -> Heard;
 
     /// Asks the GUI to pop Verbatim's menu, as `at` says.
-    fn show_menu(&self, at: Placement) -> Posted;
+    fn show_menu(&mut self, at: MenuAt) -> MenuPosted;
 
-    /// Asks the GUI to end.
-    fn end_menu(&self) -> Ending;
+    /// Asks the GUI to end, its end waited for up to `within` by
+    /// [`Devices::menu_ended`].
+    fn end_menu(&mut self, within: Duration);
+
+    /// Waits for the GUI's end that [`Devices::end_menu`] asked for.
+    fn menu_ended(&mut self) -> MenuEnded;
+}
+
+/// The GUI's menu calls, each recorded: a shell's devices hold one.
+#[derive(Debug)]
+struct Menu(Recorded<Gui>);
+
+impl Menu {
+    /// The GUI behind `menu`, its calls recorded to `recorder`.
+    fn new(menu: MenuHandle, recorder: &'static Recorder) -> Self {
+        Self(Recorded::new(Gui::new(menu), recorder))
+    }
+
+    fn show(&mut self, at: MenuAt) -> MenuPosted {
+        let result = self.0.show(&at);
+        match result {
+            Ok(answer) => answer,
+            Err(never) => match never {},
+        }
+    }
+
+    fn end(&mut self, within: Duration) {
+        let result = self.0.end(&within);
+        match result {
+            Ok(answer) => answer,
+            Err(never) => match never {},
+        }
+    }
+
+    fn ended(&mut self) -> MenuEnded {
+        let result = self.0.ended();
+        match result {
+            Ok(answer) => answer,
+            Err(never) => match never {},
+        }
+    }
 }
 
 /// The keyboard hook and today's speech pipeline, started with Core's
@@ -567,7 +609,7 @@ pub struct Attached {
     hook: Hook,
     speech: Speech,
     /// The GUI, which the main thread runs.
-    menu: MenuHandle,
+    menu: Menu,
     /// The process's recorder, which writes each key's `take`.
     recorder: &'static Recorder,
 }
@@ -658,7 +700,7 @@ impl Attached {
                 records,
             },
             speech,
-            menu,
+            menu: Menu::new(menu, core.recorder()),
             recorder: core.recorder(),
         })
     }
@@ -703,12 +745,16 @@ impl Devices for Attached {
         self.speech.farewell(until)
     }
 
-    fn show_menu(&self, at: Placement) -> Posted {
+    fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
         self.menu.show(at)
     }
 
-    fn end_menu(&self) -> Ending {
-        self.menu.end()
+    fn end_menu(&mut self, within: Duration) {
+        self.menu.end(within);
+    }
+
+    fn menu_ended(&mut self) -> MenuEnded {
+        self.menu.ended()
     }
 }
 
@@ -718,7 +764,7 @@ impl Devices for Attached {
 /// every menu post `Ended`.
 #[derive(Debug)]
 pub struct Detached {
-    menu: MenuHandle,
+    menu: Menu,
 }
 
 impl Detached {
@@ -727,10 +773,15 @@ impl Detached {
     /// # Errors
     ///
     /// None: the shape's.
-    pub fn attach(_: &mut RootPort<ToCore>, _: (&CoreInbox, &PlaneInbox)) -> std::io::Result<Self> {
+    pub fn attach(
+        _: &mut RootPort<ToCore>,
+        (core, _): (&CoreInbox, &PlaneInbox),
+    ) -> std::io::Result<Self> {
         // The loop is dropped unrun, so the handle's posts are refused.
         let (menu, _gone) = verbatim_gui::menu();
-        Ok(Self { menu })
+        Ok(Self {
+            menu: Menu::new(menu, core.recorder()),
+        })
     }
 }
 
@@ -758,12 +809,16 @@ impl Devices for Detached {
         Heard::Heard
     }
 
-    fn show_menu(&self, at: Placement) -> Posted {
+    fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
         self.menu.show(at)
     }
 
-    fn end_menu(&self) -> Ending {
-        self.menu.end()
+    fn end_menu(&mut self, within: Duration) {
+        self.menu.end(within);
+    }
+
+    fn menu_ended(&mut self) -> MenuEnded {
+        self.menu.ended()
     }
 }
 
@@ -1007,7 +1062,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             reason = "a clock reading plus two seconds stays in the clock's range"
         )]
         let deadline = Instant::now() + EXIT_LIMIT;
-        let ending = self.devices.end_menu();
+        self.devices.end_menu(EXIT_LIMIT);
         match leaving {
             Leaving::Quit => {
                 if self.devices.farewell(deadline) == Heard::NotHeard {
@@ -1016,8 +1071,14 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             }
             Leaving::Replaced => tracing::info!("Core is replaced, and plays no exit sound"),
         }
-        if ending.wait(deadline) == GuiEnded::TimedOut {
-            tracing::warn!(bound = ?EXIT_LIMIT, "the GUI did not end by its bound");
+        match self.devices.menu_ended() {
+            MenuEnded::Gone => {}
+            MenuEnded::TimedOut => {
+                tracing::warn!(bound = ?EXIT_LIMIT, "the GUI did not end by its bound");
+            }
+            MenuEnded::Unasked => {
+                tracing::error!(target: DEFECT_TARGET, "the GUI's end was waited for unasked");
+            }
         }
         self.await_exits(deadline);
         match self.plane.finish(PLANE_FINISH) {
@@ -1379,7 +1440,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             Effect::Answer(answer) => answer.give(),
             Effect::AnswerAfterSpeech(answer) => self.devices.after_speech(answer),
             Effect::ShowMenu => {
-                if self.devices.show_menu(Placement::CentreOfDesktop) == Posted::Ended {
+                if self.devices.show_menu(MenuAt::CentreOfDesktop) == MenuPosted::Ended {
                     tracing::warn!("Verbatim's menu was asked for after the GUI ended");
                 }
             }
@@ -1563,7 +1624,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             // As a click on the tray icon: at the pointer, without Core's
             // queue (`verbatim_control::protocol::Request::OpenMenu`).
             Control::OpenMenu(reply) => {
-                answer_open_menu(reply, self.devices.show_menu(Placement::Pointer));
+                answer_open_menu(reply, self.devices.show_menu(MenuAt::Pointer));
                 Vec::new()
             }
         }

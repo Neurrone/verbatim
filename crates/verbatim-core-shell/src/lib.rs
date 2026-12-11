@@ -35,6 +35,7 @@ pub mod latency;
 pub mod launch;
 pub mod locale;
 pub mod log;
+pub mod menu;
 pub mod shell;
 pub mod speech;
 pub mod table;

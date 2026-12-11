@@ -85,6 +85,8 @@ The loader reads each `returned` line as its call's answer type, refusing one th
 
 `WindowsApi` is the first API declared: Windows' reads of windows that send no application a message.
 
+`MenuApi` is Core's posts to the GUI's thread, its menu popped, its end asked for and the wait for that end, whose answers Core's shell acts on (`verbatim_core_shell::menu::Gui`); the GUI's drawing is not replayed.
+
 `FilesApi` reads a file whole and lists a folder, for the files a process reads while it runs: the locale folder, a theme's sound files and the theme folder's list. Its live implementation is `files::Disk`, over `std`; Core's shell wraps it in `Recorded`, so each read is a typed line, and `verbatim-i18n`, `verbatim-audio` and the GUI's theme page read through whichever `FilesApi` they are given. A path is its UTF-16 units (`Utf16::of_path`), so a path that is not valid text on Windows is read exactly.
 
 ## Hand-offs and stamps

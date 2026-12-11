@@ -14,9 +14,9 @@ use verbatim_core_rewrite::{
     Answered, Committed, DumpAnswer, DumpFailed, DumpedNode, FocusReport, HarnessNumber, Idleness,
     Outstanding, Reply, ReportedEntry, ReportedLine, Status,
 };
-use verbatim_gui::Posted;
 use verbatim_model::Pid;
 use verbatim_model::peer::{AppName, ProcessKey};
+use verbatim_recording::api::MenuPosted;
 
 /// A request the plane forwarded, as Core's thread takes it; its reply
 /// token is no content of its hand-off.
@@ -100,10 +100,10 @@ impl Read {
 
 /// Answers `OpenMenu`'s `responder` with what became of its post to the
 /// GUI: `Ok` once taken, an error once the GUI's loop has ended.
-pub fn answer_open_menu(responder: Responder, posted: Posted) {
+pub fn answer_open_menu(responder: Responder, posted: MenuPosted) {
     responder.answer(match posted {
-        Posted::Taken => Answer::Reply(ReplyPayload::Ok),
-        Posted::Ended => Answer::Error(MENU_ENDED.to_owned()),
+        MenuPosted::Taken => Answer::Reply(ReplyPayload::Ok),
+        MenuPosted::Ended => Answer::Error(MENU_ENDED.to_owned()),
     });
 }
 

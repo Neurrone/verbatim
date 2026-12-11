@@ -622,6 +622,7 @@ impl Source for Script {
             Call::Windows(_) | Call::Uia(_) | Call::Msaa(_) | Call::Process(_) => {}
             Call::Registration(_) => panic!("the test scripted no hook"),
             Call::Files(_) => panic!("a reader reads no file while it runs"),
+            Call::Menu(_) => panic!("a reader pops no menu"),
         }
         let found = key(&self.canonical(call));
         let Some(queue) = self

@@ -22,7 +22,7 @@ use verbatim_model::peer::end::ChildEnd;
 use verbatim_model::peer::{PeerGeneration, ProcessRun, Time};
 use verbatim_model::pids::{IGNORE_PIDS_ENV, parse_pids};
 use verbatim_model::{Message, Pid, ReaderSettings};
-use verbatim_raw::api::Replayed;
+use verbatim_raw::api::{MenuApi, MenuAt, Replayed};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Got, Kind, Take};
 use verbatim_recording::start::{CoreStart, Start};
@@ -129,6 +129,9 @@ struct Replaying {
     log: LogId,
     world: Rc<RefCell<World>>,
     windows: Composing<Replayed<Turns>>,
+    /// The GUI's menu, each post checked against Core's log where the
+    /// shell makes it and answered from it.
+    menu: Replayed<Turns>,
     tickets: BTreeMap<PeerGeneration, LaunchTicket>,
     children: BTreeMap<PeerGeneration, LogId>,
     places: BTreeMap<PeerGeneration, NonZeroU32>,
@@ -190,6 +193,7 @@ impl Core {
             shell: Replaying {
                 log,
                 windows: Composing::new(Replayed::new(Turns(Rc::clone(&world)))),
+                menu: Replayed::new(Turns(Rc::clone(&world))),
                 world,
                 tickets: BTreeMap::new(),
                 children: BTreeMap::new(),
@@ -575,7 +579,14 @@ impl Replaying {
     /// replay keeps.
     fn control(&mut self, control: &Control) -> Vec<Input> {
         match *control {
-            Control::Read(_) | Control::OpenMenu => Vec::new(),
+            Control::Read(_) => Vec::new(),
+            // As the shell pops it, at the pointer, without Core's queue; a
+            // miss is the world's to list, and the answer only the control
+            // plane's reply.
+            Control::OpenMenu => {
+                let _ = self.menu.show(&MenuAt::Pointer);
+                Vec::new()
+            }
             Control::AwaitIdle { after, within } => {
                 let replies = self.replies.clone();
                 vec![Input::Control(ControlInput::AwaitIdle {
@@ -711,8 +722,12 @@ impl Shell for Replaying {
             | Effect::Profiles(_)
             | Effect::AbandonWork(_)
             | Effect::Ready
-            | Effect::OutpostEnded(..)
-            | Effect::ShowMenu => {}
+            | Effect::OutpostEnded(..) => {}
+            // As the shell pops it; a miss is the world's to list, and the
+            // answer only the shell's log.
+            Effect::ShowMenu => {
+                let _ = self.menu.show(&MenuAt::CentreOfDesktop);
+            }
         }
         Ok(())
     }

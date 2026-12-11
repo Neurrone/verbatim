@@ -135,3 +135,52 @@ pub enum EntryKind {
     /// Something else, such as a link.
     Other,
 }
+
+api! {
+    /// Core's posts to the GUI's thread, which pops Verbatim's menu and
+    /// ends it: each a call whose answer Core's shell acts on, so that the
+    /// replay checks it where it is made and answers it from the log. The
+    /// GUI's own drawing is not replayed.
+    pub trait MenuApi, calls MenuCall, kinds MenuKind, in Menu, open {
+        /// Asks the GUI to pop the menu, as `at` says.
+        Show => fn show(at: P<MenuAt>) -> P<MenuPosted>;
+        /// Asks the GUI to end, its end waited for up to `within` from now
+        /// by [`MenuApi::ended`]. A GUI already gone ends at once.
+        End => fn end(within: P<std::time::Duration>) -> P<()>;
+        /// Waits for the end [`MenuApi::end`] asked for, until its bound.
+        Ended => fn ended() -> P<MenuEnded>;
+    }
+}
+
+/// Where the menu pops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MenuAt {
+    /// At the desktop's centre, as NVDA's `showGui` pops it for NVDA+N.
+    CentreOfDesktop,
+    /// At the pointer, as a click on the tray icon pops it.
+    Pointer,
+}
+
+/// Whether a post reached the GUI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MenuPosted {
+    /// The GUI's channel took it.
+    Taken,
+    /// The GUI's loop had returned and dropped its channel.
+    Ended,
+}
+
+/// How the wait for the GUI's end ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MenuEnded {
+    /// The GUI has removed its tray icon and ended its loops, or its loop
+    /// had already returned.
+    Gone,
+    /// Its bound came first.
+    TimedOut,
+    /// No end was asked for before the wait: a defect of the caller.
+    Unasked,
+}
