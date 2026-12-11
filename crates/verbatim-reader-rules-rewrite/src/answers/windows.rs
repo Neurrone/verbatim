@@ -772,12 +772,9 @@ mod tests {
         }
     }
 
-    /// `ERROR_INVALID_WINDOW_HANDLE` as an `HRESULT`.
-
-    /// A window that exists answers each of its reads, so one whose class,
-    /// style or text read fails after `IsWindow` ended between the reads:
-    /// it is none, or gone, and never a window of an empty class, a style
-    /// of 0 or an empty text.
+    /// A window whose class, style or text read fails as an invalid handle
+    /// after `IsWindow` ended between the reads: it is none, or gone, and
+    /// never a window of an empty class, a style of 0 or an empty text.
     #[test]
     fn a_window_whose_read_fails_after_it_exists_is_gone() {
         let window = WindowHandle(0x20);
