@@ -4,7 +4,12 @@
 
 // Test code may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).
-#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::unwrap_used
+)]
 
 use std::collections::BTreeSet;
 use std::convert::Infallible;
@@ -173,11 +178,11 @@ fn an_assignment_whose_run_cannot_be_held_ends_the_outpost() {
         ..RUNNING
     };
     assert_eq!(end(reused), ReaderEnd::ProgramGone);
-    let refused = Program {
+    let denied = Program {
         opened: Err(ACCESS_DENIED),
         ..RUNNING
     };
-    assert_eq!(end(refused), ReaderEnd::StartFailed);
+    assert_eq!(end(denied), ReaderEnd::StartFailed);
 }
 
 /// The outpost asks for no due, so a due its shell steps is the shell's

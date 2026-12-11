@@ -18,7 +18,7 @@ use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 
-use super::{Ended, Shell, Steps, Taken, Waits, serve, serve_to_end, steps};
+use super::{Ended, Lost, Shell, Steps, Taken, ThreadName, Waits, serve, serve_to_end, steps};
 
 /// What the stand-in shell saw, in order.
 #[derive(Debug, PartialEq, Eq)]
@@ -304,4 +304,101 @@ fn cores_end_at_a_failed_wait_strays_no_live_child() {
         (strays.load(Ordering::Relaxed), reducer)
     });
     assert_eq!(ended.0, 0);
+}
+
+/// A shell whose one wake hands back another thread's `ReleaseHeldKeys`,
+/// for the thread it names, and that exits when Core does.
+struct Releasing {
+    lost: Option<Lost>,
+}
+
+impl Shell for Releasing {
+    type Woken = Input;
+    type Exited = &'static str;
+
+    fn now(&mut self) -> Time {
+        Time(1_000)
+    }
+
+    fn due(&mut self) {}
+
+    fn apply(&mut self, effect: Effect, _: &mut Vec<Input>) -> Result<(), &'static str> {
+        if let Effect::Exit(_) = effect {
+            return Err("exited");
+        }
+        Ok(())
+    }
+
+    fn take<D: Steps>(&mut self, woken: Input, _: &D) -> Taken {
+        match self.lost.take() {
+            Some(lost) => Taken::Release(lost),
+            None => Taken::Inputs(vec![woken]),
+        }
+    }
+}
+
+impl Waits for Releasing {
+    fn wait(&mut self, _due: Option<Wake>) -> std::io::Result<Vec<Input>> {
+        Ok(vec![Input::KeysReset])
+    }
+}
+
+/// A lost thread's release, taken at a wake, stops Core's loop with the
+/// thread it names, before anything else of that wake is stepped.
+#[test]
+fn a_lost_threads_release_stops_the_loop() {
+    let lost = Lost::Panicked {
+        thread: ThreadName::Named("speech".to_owned()),
+    };
+    let mut reducer = Scripted {
+        script: |_: &Input| Vec::new(),
+        taken: Vec::new(),
+        due: None,
+    };
+    let mut shell = Releasing {
+        lost: Some(lost.clone()),
+    };
+    let ended = serve(&mut reducer, &mut shell);
+    assert!(
+        matches!(&ended, Ended::Released(released) if *released == lost),
+        "{ended:?}"
+    );
+    assert_eq!(reducer.taken, ["Time"]);
+}
+
+/// Core's exit, in a shell whose exit returns, stops the loop with it.
+#[test]
+fn cores_exit_stops_the_loop() {
+    let mut reducer = Scripted {
+        script: |input: &Input| {
+            if let Input::KeysReset = input {
+                vec![Effect::Exit(verbatim_core_rewrite::Leaving::Quit)]
+            } else {
+                Vec::new()
+            }
+        },
+        taken: Vec::new(),
+        due: None,
+    };
+    let mut shell = Releasing { lost: None };
+    let ended = serve(&mut reducer, &mut shell);
+    assert!(matches!(ended, Ended::Exited("exited")), "{ended:?}");
+    assert_eq!(reducer.taken, ["Time", "KeysReset"]);
+}
+
+/// A thread is shown by its name, or as unnamed with its id, as a
+/// hand-off's line writes it; only a named thread is the one so named.
+#[test]
+fn a_thread_is_shown_by_its_name() {
+    let named = ThreadName::Named("speech".to_owned());
+    let unnamed = ThreadName::Unnamed(std::thread::current().id());
+    assert_eq!(serde_json::to_string(&named).unwrap(), "\"speech\"");
+    assert_eq!(
+        unnamed.to_string(),
+        format!("an unnamed thread, {:?}", std::thread::current().id())
+    );
+    assert_eq!(
+        [named.is("speech"), named.is("core"), unnamed.is("speech")],
+        [true, false, false]
+    );
 }

@@ -17,6 +17,7 @@ verbatim-reader-rules-rewrite.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
+serde_json.workspace = true
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
 # A test of the loop launches by itself, with a ticket only the `sim`
 # feature makes.
