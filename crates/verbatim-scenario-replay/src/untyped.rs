@@ -8,13 +8,13 @@
 // halves"), whose calls `World::typed` answers.
 
 use std::cell::RefCell;
-use std::convert::Infallible;
 use std::rc::Rc;
 
 use verbatim_model::{Pid, WindowHandle};
+use verbatim_raw::api::Missed;
 use verbatim_raw::raw::Raw;
 use verbatim_raw::utf16::Utf16;
-use verbatim_reader_rules_rewrite::answers::windows::{self as compose, ProcessRaw, RawWindows};
+use verbatim_reader_rules_rewrite::answers::windows::{ProcessRaw, RawWindows};
 use verbatim_reader_rules_rewrite::platform::Ancestor;
 use verbatim_reader_rules_rewrite::win_event::FilterReads;
 
@@ -23,10 +23,10 @@ use crate::world::World;
 /// Windows' raw reads answered from the recording's untyped lines, as the
 /// live raw half records them: Core's shell's and a reader's filter's.
 ///
-/// A miss, which the world lists and which fails the scenario, answers as
-/// the read's own "none" (no window, an empty text, a process that cannot
-/// be opened), so that the replay runs on, as `Platform` answers a typed
-/// miss; the composed reads it feeds take no miss of their own.
+/// A miss, which the world lists and which fails the scenario, is passed
+/// up as [`Missed`], and the composing layer answers it, as `Platform`
+/// answers a typed miss (`docs/design/recording.md`, "The replay build's
+/// amendment").
 #[derive(Clone, Debug)]
 pub struct ReplayRaw {
     world: Rc<RefCell<World>>,
@@ -39,25 +39,33 @@ impl ReplayRaw {
         Self { world }
     }
 
-    /// The answer to `kind` with `args`, parsed by `parse`; `None` for a
-    /// miss or an answer of another shape, which is listed.
+    /// Whether the hook numbered `hook` is the install's hook scoped to
+    /// csrss's process, as the hook's callback read it.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`], listed.
+    pub fn desktop_name_hook(&self, hook: i64) -> Result<bool, Missed> {
+        self.read("is desktop name hook", &[Raw::Int(hook)], bool_of)
+    }
+
+    /// The answer to `kind` with `args`, parsed by `parse`.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] for a miss or an answer of another shape, which is
+    /// listed.
     fn read<T>(
         &self,
         kind: &str,
         args: &[Raw],
         parse: impl FnOnce(&Raw) -> Option<T>,
-    ) -> Option<T> {
-        let raw = self.world.borrow_mut().answer(kind, args)?;
-        let parsed = parse(&raw);
-        if parsed.is_none() {
+    ) -> Result<T, Missed> {
+        let raw = self.world.borrow_mut().answer(kind, args).ok_or(Missed)?;
+        parse(&raw).ok_or_else(|| {
             self.world.borrow_mut().unparsed(kind, &raw);
-        }
-        parsed
-    }
-
-    /// A window handle's read; a listed miss reads as no window.
-    fn handle(&self, kind: &str, args: &[Raw]) -> isize {
-        self.read(kind, args, int_of::<isize>).unwrap_or(0)
+            Missed
+        })
     }
 }
 
@@ -193,144 +201,153 @@ fn list_of(raw: &Raw) -> Option<&[Raw]> {
 }
 
 impl RawWindows for ReplayRaw {
-    type Miss = Infallible;
+    type Miss = Missed;
 
-    fn exists(&mut self, handle: WindowHandle) -> Result<bool, Infallible> {
-        Ok({
-            self.read("is window", &[window_raw(handle)], bool_of)
-                .unwrap_or(false)
-        })
+    fn exists(&mut self, handle: WindowHandle) -> Result<bool, Missed> {
+        self.read("is window", &[window_raw(handle)], bool_of)
     }
 
-    fn class_name(&mut self, handle: WindowHandle) -> Result<String, Infallible> {
-        Ok({
-            self.read("window class", &[window_raw(handle)], text_of)
-                .unwrap_or_default()
-        })
+    fn class_name(&mut self, handle: WindowHandle) -> Result<String, Missed> {
+        self.read("window class", &[window_raw(handle)], text_of)
     }
 
-    fn owner(&mut self, handle: WindowHandle) -> Result<(u32, u32), Infallible> {
-        Ok({
-            let parse = |raw: &Raw| match list_of(raw)? {
-                [thread, process] => Some((uint_of(thread)?, uint_of(process)?)),
+    fn owner(&mut self, handle: WindowHandle) -> Result<(u32, u32), Missed> {
+        let parse = |raw: &Raw| match list_of(raw)? {
+            [thread, process] => Some((uint_of(thread)?, uint_of(process)?)),
+            _ => None,
+        };
+        self.read("window owner", &[window_raw(handle)], parse)
+    }
+
+    fn console_host(&mut self, client: u32) -> Result<Option<u32>, Missed> {
+        let parse = |raw: &Raw| nullable(raw, uint_of);
+        self.read("console host", &[Raw::Uint(u64::from(client))], parse)
+    }
+
+    fn visible(&mut self, handle: WindowHandle) -> Result<bool, Missed> {
+        self.read("is window visible", &[window_raw(handle)], bool_of)
+    }
+
+    fn ex_style(&mut self, handle: WindowHandle) -> Result<u32, Missed> {
+        self.read("window ex style", &[window_raw(handle)], uint_of)
+    }
+
+    fn style(&mut self, handle: WindowHandle) -> Result<isize, Missed> {
+        self.read("window style", &[window_raw(handle)], int_of)
+    }
+
+    fn text(&mut self, handle: WindowHandle) -> Result<String, Missed> {
+        self.read("window text", &[window_raw(handle)], text_of)
+    }
+
+    fn ancestor(&mut self, handle: WindowHandle, which: Ancestor) -> Result<isize, Missed> {
+        let args = [
+            window_raw(handle),
+            Raw::Str(Utf16::from(format!("{which:?}").as_str())),
+        ];
+        self.read("window ancestor", &args, int_of)
+    }
+
+    fn desktop(&mut self) -> Result<isize, Missed> {
+        self.read("desktop window", &[], int_of)
+    }
+
+    fn foreground(&mut self) -> Result<isize, Missed> {
+        self.read("foreground window", &[], int_of)
+    }
+
+    fn gui_thread(&mut self, thread: u32) -> Result<Option<(isize, isize)>, Missed> {
+        let parse = |raw: &Raw| {
+            nullable(raw, |read| match list_of(read)? {
+                [active, focus] => Some((int_of(active)?, int_of(focus)?)),
                 _ => None,
-            };
-            self.read("window owner", &[window_raw(handle)], parse)
-                .unwrap_or((0, 0))
-        })
+            })
+        };
+        self.read("gui thread info", &[Raw::Uint(u64::from(thread))], parse)
     }
 
-    fn console_host(&mut self, client: u32) -> Result<Option<u32>, Infallible> {
-        Ok({
-            let parse = |raw: &Raw| nullable(raw, uint_of);
-            self.read("console host", &[Raw::Uint(u64::from(client))], parse)
-                .flatten()
-        })
+    fn ghost_of(&mut self, handle: WindowHandle) -> Result<isize, Missed> {
+        self.read("ghost of hung window", &[window_raw(handle)], int_of)
     }
 
-    fn visible(&mut self, handle: WindowHandle) -> Result<bool, Infallible> {
-        Ok({
-            self.read("is window visible", &[window_raw(handle)], bool_of)
-                .unwrap_or(false)
-        })
+    fn hung_of_ghost(&mut self, handle: WindowHandle) -> Result<isize, Missed> {
+        self.read("hung window of ghost", &[window_raw(handle)], int_of)
     }
 
-    fn ex_style(&mut self, handle: WindowHandle) -> Result<u32, Infallible> {
-        Ok({
-            self.read("window ex style", &[window_raw(handle)], uint_of)
-                .unwrap_or(0)
-        })
+    fn hung_app(&mut self, handle: WindowHandle) -> Result<bool, Missed> {
+        self.read("is hung app window", &[window_raw(handle)], bool_of)
     }
 
-    fn style(&mut self, handle: WindowHandle) -> Result<isize, Infallible> {
-        Ok({ self.handle("window style", &[window_raw(handle)]) })
+    fn process(&mut self, pid: Pid) -> Result<ProcessRaw, Missed> {
+        let parse = |raw: &Raw| match failable(raw, |opened| list_of(opened).map(<[Raw]>::to_vec))?
+        {
+            Err(code) => Some(ProcessRaw::Unopened(code)),
+            Ok(opened) => match opened.as_slice() {
+                [exit, created, image] => Some(ProcessRaw::Opened {
+                    exit: failable(exit, uint_of)?,
+                    created: failable(created, uint_of)?,
+                    image: failable(image, text_of)?,
+                }),
+                _ => None,
+            },
+        };
+        self.read("open process", &[Raw::Uint(u64::from(pid.0))], parse)
+    }
+}
+
+/// The hook's filter's reads over the replay's untyped lines, keeping the
+/// first miss. The filter takes no miss of its own, so a read after a miss
+/// answers nothing found, and [`FilterLines::kept`] drops the filter's
+/// answer: an event filtered over a miss is never delivered.
+#[derive(Debug)]
+pub struct FilterLines {
+    raw: ReplayRaw,
+    missed: Result<(), Missed>,
+}
+
+impl FilterLines {
+    /// The filter's reads over `raw`.
+    #[must_use]
+    pub const fn new(raw: ReplayRaw) -> Self {
+        Self {
+            raw,
+            missed: Ok(()),
+        }
     }
 
-    fn text(&mut self, handle: WindowHandle) -> Result<String, Infallible> {
-        Ok({
-            self.read("window text", &[window_raw(handle)], text_of)
-                .unwrap_or_default()
-        })
+    /// The filter's answer, `kept`, made over these reads.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] when a read missed, which the world listed.
+    pub fn kept<T>(self, kept: T) -> Result<T, Missed> {
+        self.missed.map(|()| kept)
     }
 
-    fn ancestor(&mut self, handle: WindowHandle, which: Ancestor) -> Result<isize, Infallible> {
-        Ok({
-            let args = vec![
-                window_raw(handle),
-                Raw::Str(Utf16::from(format!("{which:?}").as_str())),
-            ];
-            self.handle("window ancestor", &args)
-        })
-    }
-
-    fn desktop(&mut self) -> Result<isize, Infallible> {
-        Ok({ self.handle("desktop window", &[]) })
-    }
-
-    fn foreground(&mut self) -> Result<isize, Infallible> {
-        Ok({ self.handle("foreground window", &[]) })
-    }
-
-    fn gui_thread(&mut self, thread: u32) -> Result<Option<(isize, isize)>, Infallible> {
-        Ok({
-            let parse = |raw: &Raw| {
-                nullable(raw, |read| match list_of(read)? {
-                    [active, focus] => Some((int_of(active)?, int_of(focus)?)),
-                    _ => None,
-                })
-            };
-            self.read("gui thread info", &[Raw::Uint(u64::from(thread))], parse)
-                .flatten()
-        })
-    }
-
-    fn ghost_of(&mut self, handle: WindowHandle) -> Result<isize, Infallible> {
-        Ok({ self.handle("ghost of hung window", &[window_raw(handle)]) })
-    }
-
-    fn hung_of_ghost(&mut self, handle: WindowHandle) -> Result<isize, Infallible> {
-        Ok({ self.handle("hung window of ghost", &[window_raw(handle)]) })
-    }
-
-    fn hung_app(&mut self, handle: WindowHandle) -> Result<bool, Infallible> {
-        Ok({
-            self.read("is hung app window", &[window_raw(handle)], bool_of)
-                .unwrap_or(false)
-        })
-    }
-
-    fn process(&mut self, pid: Pid) -> Result<ProcessRaw, Infallible> {
-        Ok({
-            let parse =
-                |raw: &Raw| match failable(raw, |opened| list_of(opened).map(<[Raw]>::to_vec))? {
-                    Err(code) => Some(ProcessRaw::Unopened(code)),
-                    Ok(opened) => match opened.as_slice() {
-                        [exit, created, image] => Some(ProcessRaw::Opened {
-                            exit: failable(exit, uint_of)?,
-                            created: failable(created, uint_of)?,
-                            image: failable(image, text_of)?,
-                        }),
-                        _ => None,
-                    },
-                };
-            self.read("open process", &[Raw::Uint(u64::from(pid.0))], parse)
-                // A miss, listed, reads as a process that cannot be opened.
-                .unwrap_or(ProcessRaw::Unopened(compose::E_ACCESSDENIED))
+    /// What `read` found, or `nothing` after keeping its miss.
+    fn or_nothing<T>(&mut self, read: Result<T, Missed>, nothing: T) -> T {
+        read.unwrap_or_else(|miss| {
+            self.missed = Err(miss);
+            nothing
         })
     }
 }
 
-impl FilterReads for ReplayRaw {
+impl FilterReads for FilterLines {
     fn desktop(&mut self) -> isize {
-        self.handle("desktop window", &[])
+        let read = self.raw.read("desktop window", &[], int_of);
+        self.or_nothing(read, 0)
     }
 
     fn foreground(&mut self) -> isize {
-        self.handle("foreground window", &[])
+        let read = self.raw.read("foreground window", &[], int_of);
+        self.or_nothing(read, 0)
     }
 
     fn class(&mut self, window: isize) -> String {
-        self.read("window class", &[Raw::handle(window)], text_of)
-            .unwrap_or_default()
+        let read = self
+            .raw
+            .read("window class", &[Raw::handle(window)], text_of);
+        self.or_nothing(read, String::new())
     }
 }

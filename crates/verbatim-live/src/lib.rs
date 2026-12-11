@@ -295,7 +295,7 @@ impl UiaApi for Live {
         code(found.map(|found| self.element(found)))
     }
 
-    fn build_updated_cache(
+    fn refill(
         &mut self,
         element: &Element,
         request: &Request,

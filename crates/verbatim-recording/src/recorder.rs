@@ -46,6 +46,8 @@ use crate::line::{
     header_text,
 };
 use crate::raw::Raw;
+pub use verbatim_raw::api::ObjectRef;
+use verbatim_raw::api::{Call as ApiCall, Only, Writes};
 
 /// The bytes a [`Sink`] keeps free, after any failure, for the log's last
 /// lines: a `gap` line and the `stopped` line, whose failure text is cut
@@ -159,16 +161,6 @@ impl<T> Stamped<T> {
     }
 }
 
-/// An object's recording id, or none when its process does not record.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ObjectRef {
-    /// Its process does not record, its recording stopped, or the calling
-    /// thread has no number for it.
-    Off,
-    /// Its id.
-    Id(ObjectId),
-}
-
 /// Whether [`Recorder::thread`] numbered the thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[must_use]
@@ -200,6 +192,47 @@ impl std::fmt::Debug for Recorder {
             Self::Off => formatter.write_str("Recorder::Off"),
             Self::On(log) => write!(formatter, "Recorder::On({})", log.id),
         }
+    }
+}
+
+/// The recorder writes the input lines of a recorded API
+/// ([`verbatim_raw::api::Recorded`]), which alone can call these methods.
+impl Writes for Recorder {
+    fn typed(&self, call: &mut dyn FnMut() -> Option<ApiCall>, _: Only) -> Option<NonZeroU64> {
+        let Self::On(log) = self else {
+            return None;
+        };
+        log.write(&Kind::Typed(Typed(call()?)))
+    }
+
+    fn returned(&self, call: NonZeroU64, answer: Result<Json, serde_json::Error>, _: Only) {
+        let Self::On(log) = self else {
+            return;
+        };
+        match answer {
+            Ok(answer) => {
+                log.write(&Kind::Returned(Returned { call, answer }));
+            }
+            Err(error) => log.stop(StopWhy::Failed(format!(
+                "a typed call's answer could not be written: {error}"
+            ))),
+        }
+    }
+
+    fn mint(&self, _: Only) -> ObjectRef {
+        Self::mint(self)
+    }
+
+    fn copy(&self, of: ObjectRef, _: Only) -> ObjectRef {
+        Self::copy(self, of)
+    }
+
+    fn release(&self, object: ObjectRef, _: Only) {
+        Self::release(self, object);
+    }
+
+    fn clock(&self, us: u64, _: Only) {
+        Self::clock(self, us);
     }
 }
 
@@ -488,44 +521,10 @@ impl Recorder {
         }
     }
 
-    /// Makes a typed call through `make`, writing a `typed` line with the
-    /// call `call` gives before it, and a `returned` line with the answer
-    /// `answer` reads from its result after it. Nothing is read when the
-    /// process does not record; nothing is written for a call `call` cannot
-    /// name, an object in it having no id, or an answer `answer` does not
-    /// give, which is a replayed miss.
-    pub(crate) fn api_call<R>(
-        &self,
-        call: impl FnOnce() -> Option<crate::api::Call>,
-        make: impl FnOnce() -> R,
-        answer: impl FnOnce(&R) -> Option<Result<Json, serde_json::Error>>,
-    ) -> R {
-        let Self::On(log) = self else {
-            return make();
-        };
-        let Some(call) = call() else {
-            return make();
-        };
-        let number = log.write(&Kind::Typed(Typed(call)));
-        let result = make();
-        if let Some(call) = number {
-            match answer(&result) {
-                Some(Ok(answer)) => {
-                    log.write(&Kind::Returned(Returned { call, answer }));
-                }
-                Some(Err(error)) => log.stop(StopWhy::Failed(format!(
-                    "a typed call's answer could not be written: {error}"
-                ))),
-                None => {}
-            }
-        }
-        result
-    }
-
     /// A new id for a new reference to the object `of` names, written as a
     /// `copy` line.
     #[must_use]
-    pub(crate) fn copy(&self, of: ObjectRef) -> ObjectRef {
+    fn copy(&self, of: ObjectRef) -> ObjectRef {
         let ObjectRef::Id(of) = of else {
             return ObjectRef::Off;
         };

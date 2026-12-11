@@ -1,16 +1,19 @@
-//! An API declared by [`crate::api!`], recorded through [`Recorded`] and
-//! answered again through [`Replayed`] from the lines it wrote.
+//! An API declared by `api!`, recorded through [`Recorded`] into a writer
+//! that keeps its lines, and answered again through [`Replayed`] from them.
+//! The recorder's own lines and their loader are tested in the recording
+//! crate.
 
 use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroU64};
+use std::sync::{Mutex, PoisonError};
 
-use super::{Call, Copies, El, Missed, Objects, P, Recorded, Replayed, Source};
-use crate::ids::LogId;
-use crate::line::{Json, Kind, Returned, Typed};
-use crate::load::Log;
-use crate::memory::Memory;
+use super::{
+    Call, Copies, El, Missed, ObjectRef, Objects, Only, P, Recorded, Replayed, Source, Writes,
+};
+use crate::ids::{ObjectId, ThreadNo};
+use crate::line::{Clock, Copied, Json, Kind, Release, Returned, Typed};
 
-crate::api! {
+api! {
     /// An API of windows that each hold one element, for these tests.
     pub trait TestApi, calls TestCall, in Test {
         /// The element of a window.
@@ -19,6 +22,76 @@ crate::api! {
         NameOf => fn name_of(element: El) -> Result<P<String>, P<i32>>;
         /// An element's children.
         Children => fn children(element: El) -> Vec<El>;
+    }
+}
+
+/// A writer that keeps its lines, numbered from 1, and mints the ids of
+/// thread 1.
+#[derive(Debug, Default)]
+struct Written {
+    lines: Mutex<Vec<Kind>>,
+    minted: Mutex<u32>,
+}
+
+impl Written {
+    fn new() -> &'static Self {
+        Box::leak(Box::default())
+    }
+
+    fn lines(&self) -> Vec<Kind> {
+        self.lines
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn push(&self, kind: Kind) -> NonZeroU64 {
+        let mut lines = self.lines.lock().unwrap_or_else(PoisonError::into_inner);
+        lines.push(kind);
+        NonZeroU64::new(lines.len() as u64).unwrap()
+    }
+}
+
+impl Writes for Written {
+    fn typed(&self, call: &mut dyn FnMut() -> Option<Call>, _: Only) -> Option<NonZeroU64> {
+        Some(self.push(Kind::Typed(Typed(call()?))))
+    }
+
+    fn returned(&self, call: NonZeroU64, answer: Result<Json, serde_json::Error>, _: Only) {
+        self.push(Kind::Returned(Returned {
+            call,
+            answer: answer.unwrap(),
+        }));
+    }
+
+    fn mint(&self, _: Only) -> ObjectRef {
+        let mut minted = self.minted.lock().unwrap_or_else(PoisonError::into_inner);
+        *minted += 1;
+        ObjectRef::Id(ObjectId {
+            thread: ThreadNo(NonZeroU32::MIN),
+            n: NonZeroU32::new(*minted).unwrap(),
+        })
+    }
+
+    fn copy(&self, of: ObjectRef, only: Only) -> ObjectRef {
+        let ObjectRef::Id(of) = of else {
+            return ObjectRef::Off;
+        };
+        let minted = self.mint(only);
+        if let ObjectRef::Id(object) = minted {
+            self.push(Kind::Copy(Copied { object, of }));
+        }
+        minted
+    }
+
+    fn release(&self, object: ObjectRef, _: Only) {
+        if let ObjectRef::Id(object) = object {
+            self.push(Kind::Release(Release { object }));
+        }
+    }
+
+    fn clock(&self, us: u64, _: Only) {
+        self.push(Kind::Clock(Clock { us }));
     }
 }
 
@@ -55,14 +128,6 @@ impl TestApi for Fake {
     }
 }
 
-fn memory() -> Memory {
-    Memory::start(LogId::Core {
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-    })
-    .unwrap()
-}
-
 /// The calls a recorded session makes: the names of a window's element
 /// and of its first child, through a clone, then a failed read.
 fn session<A: TestApi>(api: &mut A) -> Result<(String, String, i32), A::Miss> {
@@ -87,16 +152,17 @@ struct Lines {
 }
 
 impl Lines {
-    fn of(log: &Log) -> Self {
+    fn of(written: &Written) -> Self {
         let mut calls = Vec::new();
         let mut answers = Vec::new();
         let mut copies = Copies::default();
-        for numbered in &log.lines {
-            if let Kind::Typed(Typed(call)) = &numbered.line.kind {
-                calls.push((numbered.n, call.by_origin(&copies)));
-            } else if let Kind::Copy(copied) = &numbered.line.kind {
+        for (n, kind) in (1..).zip(written.lines()) {
+            let n = NonZeroU64::new(n).unwrap();
+            if let Kind::Typed(Typed(call)) = &kind {
+                calls.push((n, call.by_origin(&copies)));
+            } else if let Kind::Copy(copied) = &kind {
                 copies.add(copied.object, copied.of);
-            } else if let Kind::Returned(Returned { call: of, answer }) = &numbered.line.kind {
+            } else if let Kind::Returned(Returned { call: of, answer }) = &kind {
                 answers.push((*of, answer.clone()));
             }
         }
@@ -138,14 +204,14 @@ impl Source for Lines {
 
 /// Every call writes a `typed` line before it and a `returned` line after,
 /// its objects as their ids; a clone writes a `copy` and each reference's
-/// drop its own `release`; the loader reads it all back.
+/// drop its own `release`.
 #[test]
 fn a_recorded_api_writes_each_call_and_answer() {
-    let memory = memory();
-    let answered = session(&mut Recorded::new(Fake, memory.recorder)).unwrap();
+    let written = Written::new();
+    let answered = session(&mut Recorded::new(Fake, written)).unwrap();
     assert_eq!(answered, ("LIST".to_owned(), "LIST.0".to_owned(), -1));
-    let written = memory.written().unwrap();
-    let kinds: Vec<&str> = written.iter().map(|(kind, _)| *kind).collect();
+    let lines = written.lines();
+    let kinds: Vec<&str> = lines.iter().map(Kind::name).collect();
     assert_eq!(
         kinds,
         [
@@ -158,18 +224,19 @@ fn a_recorded_api_writes_each_call_and_answer() {
             "release", "release", // first, then the element
         ]
     );
-    assert_eq!(written[0].1, r#"{"test":{"element_of":{"window":1}}}"#);
-    assert_eq!(written[1].1, r#"{"call":3,"answer":{"Ok":"o1.1"}}"#);
-    assert_eq!(written[12].1, r#"{"call":14,"answer":{"Err":-1}}"#);
+    let content = |at: usize| lines[at].content().unwrap();
+    assert_eq!(content(0), r#"{"test":{"element_of":{"window":1}}}"#);
+    assert_eq!(content(1), r#"{"call":1,"answer":{"Ok":"o1.1"}}"#);
+    assert_eq!(content(12), r#"{"call":12,"answer":{"Err":-1}}"#);
 }
 
 /// The replay answers every call of the same session as it was recorded,
 /// with no miss.
 #[test]
 fn a_replayed_api_answers_as_recorded() {
-    let memory = memory();
-    let recorded = session(&mut Recorded::new(Fake, memory.recorder)).unwrap();
-    let mut replayed = Replayed::new(Lines::of(&memory.log().unwrap()));
+    let written = Written::new();
+    let recorded = session(&mut Recorded::new(Fake, written)).unwrap();
+    let mut replayed = Replayed::new(Lines::of(written));
     assert_eq!(session(&mut replayed), Ok(recorded));
     assert_eq!(replayed.source().misses, Vec::<String>::new());
 }
@@ -177,33 +244,10 @@ fn a_replayed_api_answers_as_recorded() {
 /// A call the recording lacks is a miss, listed, and the caller stops.
 #[test]
 fn a_call_the_recording_lacks_is_a_miss() {
-    let memory = memory();
-    let mut recorded = Recorded::new(Fake, memory.recorder);
+    let written = Written::new();
+    let mut recorded = Recorded::new(Fake, written);
     recorded.element_of(&1).unwrap().unwrap();
-    let mut replayed = Replayed::new(Lines::of(&memory.log().unwrap()));
+    let mut replayed = Replayed::new(Lines::of(written));
     assert_eq!(replayed.element_of(&7), Err(Missed));
     assert_eq!(replayed.source().misses.len(), 1);
-}
-
-/// A recorded answer its call's type does not read is refused by the
-/// loader, and a call on an object no line gave.
-#[test]
-fn the_loader_reads_each_answer_as_its_calls_type() {
-    let memory = memory();
-    let mut recorded = Recorded::new(Fake, memory.recorder);
-    recorded.element_of(&1).unwrap().unwrap();
-    let text = |memory: &Memory| String::from_utf8(memory.bytes()).unwrap();
-    let good = text(&memory);
-    assert!(memory.log().is_ok());
-    let wrong = good.replace(r#""answer":{"Ok":"o1.1"}"#, r#""answer":{"Ok":5}"#);
-    assert_ne!(wrong, good);
-    let error = format!("{:?}", memory.load_text(&wrong).unwrap_err());
-    assert!(error.contains("answer type does not read"), "{error}");
-    let unknown = good.replace(
-        r#"{"element_of":{"window":1}}"#,
-        r#"{"name_of":{"element":"o1.9"}}"#,
-    );
-    assert_ne!(unknown, good);
-    let error = format!("{:?}", memory.load_text(&unknown).unwrap_err());
-    assert!(error.contains("no answer or callback gave"), "{error}");
 }

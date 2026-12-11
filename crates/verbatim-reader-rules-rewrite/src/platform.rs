@@ -420,26 +420,6 @@ mod composed;
 
 pub use composed::{Apis, MsaaObject, Platform, ReadsBy, ReplayMayBlock, Runs};
 
-thread_local! {
-    /// How many unopened elements were dropped on their way on this
-    /// thread ([`count_stray`]).
-    static STRAYED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-/// Counts an unopened element dropped on its way, for a test's check that
-/// none was: the stray of a platform whose elements hold no reference.
-pub fn count_stray() {
-    // The count is modular by intent: only whether it moved is read.
-    STRAYED.set(STRAYED.get().wrapping_add(1));
-}
-
-/// How many unopened elements were dropped on their way on this thread,
-/// modular: only its change is read.
-#[must_use]
-pub fn strayed() -> u64 {
-    STRAYED.get()
-}
-
 /// A proof that the thread may block, which opens an element of `E`: its
 /// platform's [`Apis::MayBlock`].
 pub trait Opens<E> {}

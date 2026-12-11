@@ -30,9 +30,17 @@ use crate::worker::{Job, OutpostJob};
 thread_local! {
     /// How many element references have been released on this thread.
     static RELEASED: Cell<u64> = const { Cell::new(0) };
+    /// How many unopened elements were dropped on their way on this
+    /// thread ([`count_stray`]).
+    static STRAYED: Cell<u64> = const { Cell::new(0) };
 }
 
-pub(crate) use crate::platform::count_stray;
+/// Counts an unopened element dropped on its way, for [`unstrayed`]: the
+/// stray of a platform whose elements hold no reference.
+pub(crate) fn count_stray() {
+    // The count is modular by intent: only whether it moved is read.
+    STRAYED.set(STRAYED.get().wrapping_add(1));
+}
 
 /// Runs `run`, checking that it drops no unopened element on its way: the
 /// test hook of [`UnopenedElement`]'s drop, which a root's step
@@ -45,10 +53,10 @@ pub(crate) use crate::platform::count_stray;
 /// When it dropped one.
 #[track_caller]
 pub fn unstrayed<T>(run: impl FnOnce() -> T) -> T {
-    let before = crate::platform::strayed();
+    let before = STRAYED.get();
     let ran = run();
     // The count is modular by intent: only its change is read.
-    let strayed = crate::platform::strayed().wrapping_sub(before);
+    let strayed = STRAYED.get().wrapping_sub(before);
     assert_eq!(strayed, 0, "unopened elements were dropped on their way");
     ran
 }

@@ -3,14 +3,15 @@
 //! construction (`docs/design/recording.md`, "The replay build's
 //! amendment").
 //!
-//! [`api!`](crate::api) declares an API from one list of its methods. From
+//! `api!`, this module's own macro, declares an API from one list of its
+//! methods. From
 //! that list it writes:
 //!
 //! - the trait, each method exactly one call, deciding nothing;
 //! - the API's call enum, one variant per method with its arguments, objects
 //!   given as their recording ids;
 //! - [`Recorded`]'s implementation, which makes the call through the API it
-//!   wraps and writes the `call` and `answer` lines;
+//!   wraps and has its [`Writes`] write the `typed` and `returned` lines;
 //! - [`Replayed`]'s implementation, which answers the call from a
 //!   recording's lines.
 //!
@@ -19,16 +20,65 @@
 //! `Option`, `Vec`, `Result` or pair of shapes. A shape names one type for
 //! each set of [`Objects`]: the live API's, [`Recorded`]'s, which pairs each
 //! object with its recording id, and the recording's own, [`Ids`].
+//!
+//! The recorder that writes the lines is the recording crate's, behind
+//! [`Writes`], so that this module, which the readers' deciding layer on a
+//! reducer's path names, reaches no file, thread or clock. Each of its
+//! methods takes an [`Only`], which only this module makes, so that only
+//! [`Recorded`] and [`Held`] write an input line (the amendment, "How the
+//! compiler enforces it").
 
 use std::fmt::{self, Debug};
 use std::marker::PhantomData;
+use std::num::NonZeroU64;
 
 use serde::{Deserialize, Serialize};
 
 use crate::ids::ObjectId;
 use crate::line::Json;
-use crate::recorder::{ObjectRef, Recorder};
 use crate::utf16::Utf16;
+
+/// What writes a recorded API's input lines: the recording crate's
+/// recorder, or nothing for a process that does not record.
+pub trait Writes: Debug + Sync {
+    /// Writes a `typed` line with the call `call` gives, and gives its line
+    /// number. Gives none, with `call` not asked, when nothing is recorded;
+    /// none too for a call `call` cannot name, an object in it having no
+    /// id.
+    fn typed(&self, call: &mut dyn FnMut() -> Option<Call>, only: Only) -> Option<NonZeroU64>;
+
+    /// Writes the `returned` line of the call whose `typed` line is `call`;
+    /// an answer that could not be written ends the recording, failed.
+    fn returned(&self, call: NonZeroU64, answer: Result<Json, serde_json::Error>, only: Only);
+
+    /// A new id for an object just received.
+    fn mint(&self, only: Only) -> ObjectRef;
+
+    /// A new id for a new reference to the object `of` names, written as a
+    /// `copy` line.
+    fn copy(&self, of: ObjectRef, only: Only) -> ObjectRef;
+
+    /// Writes a reference's `release` line.
+    fn release(&self, object: ObjectRef, only: Only);
+
+    /// Writes a read of the clock, `us`, as a `clock` line.
+    fn clock(&self, us: u64, only: Only);
+}
+
+/// The proof that a [`Writes`] method is called from this module: its field
+/// is private, so no other crate makes one.
+#[derive(Debug)]
+pub struct Only(());
+
+/// An object's recording id, or none when its process does not record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectRef {
+    /// Its process does not record, its recording stopped, or the calling
+    /// thread has no number for it.
+    Off,
+    /// Its id.
+    Id(ObjectId),
+}
 
 /// The kinds of object an API hands out, one type each.
 pub trait Objects {
@@ -75,7 +125,7 @@ pub trait Shape {
     type At<O: Objects>;
 
     /// A live answer, each object in it given its recording id.
-    fn held<A: Objects>(at: Self::At<A>, recorder: &'static Recorder) -> Self::At<Recorded<A>>;
+    fn held<A: Objects>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>>;
 
     /// Its form in a line: each object as its id; none when an object has
     /// no id, which happens only once its thread's recording stopped.
@@ -150,7 +200,7 @@ pub enum Pt {}
 impl<T: Clone> Shape for P<T> {
     type At<O: Objects> = T;
 
-    fn held<A: Objects>(at: T, _: &'static Recorder) -> T {
+    fn held<A: Objects>(at: T, _: &'static dyn Writes) -> T {
         at
     }
 
@@ -179,7 +229,7 @@ macro_rules! object_shape {
         impl Shape for $shape {
             type At<O: Objects> = O::$kind;
 
-            fn held<A: Objects>(at: A::$kind, recorder: &'static Recorder) -> Held<A::$kind> {
+            fn held<A: Objects>(at: A::$kind, recorder: &'static dyn Writes) -> Held<A::$kind> {
                 Held::minted(at, recorder)
             }
 
@@ -220,7 +270,7 @@ object_shape!(Pt, Pattern);
 impl<S: Shape> Shape for Option<S> {
     type At<O: Objects> = Option<S::At<O>>;
 
-    fn held<A: Objects>(at: Self::At<A>, recorder: &'static Recorder) -> Self::At<Recorded<A>> {
+    fn held<A: Objects>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
         at.map(|at| S::held::<A>(at, recorder))
     }
 
@@ -247,7 +297,7 @@ impl<S: Shape> Shape for Option<S> {
 impl<S: Shape> Shape for Vec<S> {
     type At<O: Objects> = Vec<S::At<O>>;
 
-    fn held<A: Objects>(at: Self::At<A>, recorder: &'static Recorder) -> Self::At<Recorded<A>> {
+    fn held<A: Objects>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
         at.into_iter()
             .map(|at| S::held::<A>(at, recorder))
             .collect()
@@ -284,7 +334,7 @@ impl Arg for Vec<Rn> {
 impl<S: Shape, E: Shape> Shape for Result<S, E> {
     type At<O: Objects> = Result<S::At<O>, E::At<O>>;
 
-    fn held<A: Objects>(at: Self::At<A>, recorder: &'static Recorder) -> Self::At<Recorded<A>> {
+    fn held<A: Objects>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
         at.map(|at| S::held::<A>(at, recorder))
             .map_err(|at| E::held::<A>(at, recorder))
     }
@@ -314,7 +364,7 @@ impl<S: Shape, E: Shape> Shape for Result<S, E> {
 impl<S: Shape, T: Shape> Shape for (S, T) {
     type At<O: Objects> = (S::At<O>, T::At<O>);
 
-    fn held<A: Objects>(at: Self::At<A>, recorder: &'static Recorder) -> Self::At<Recorded<A>> {
+    fn held<A: Objects>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
         (S::held::<A>(at.0, recorder), T::held::<A>(at.1, recorder))
     }
 
@@ -340,7 +390,7 @@ pub enum Named {}
 impl Shape for Named {
     type At<O: Objects> = uia::ElementsOr<O::Element>;
 
-    fn held<A: Objects>(at: Self::At<A>, recorder: &'static Recorder) -> Self::At<Recorded<A>> {
+    fn held<A: Objects>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
         match at {
             uia::ElementsOr::Elements(elements) => {
                 uia::ElementsOr::Elements(<Vec<El>>::held::<A>(elements, recorder))
@@ -377,7 +427,7 @@ pub enum Reach {}
 impl Shape for Reach {
     type At<O: Objects> = msaa::Reached<O::Object>;
 
-    fn held<A: Objects>(at: Self::At<A>, recorder: &'static Recorder) -> Self::At<Recorded<A>> {
+    fn held<A: Objects>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
         match at {
             msaa::Reached::Nothing => msaa::Reached::Nothing,
             msaa::Reached::Child(child) => msaa::Reached::Child(child),
@@ -413,15 +463,15 @@ impl Shape for Reach {
 pub struct Held<T> {
     inner: T,
     id: ObjectRef,
-    recorder: &'static Recorder,
+    recorder: &'static dyn Writes,
 }
 
 impl<T> Held<T> {
     /// `inner`, just received, with a new id.
-    fn minted(inner: T, recorder: &'static Recorder) -> Self {
+    fn minted(inner: T, recorder: &'static dyn Writes) -> Self {
         Self {
             inner,
-            id: recorder.mint(),
+            id: recorder.mint(Only(())),
             recorder,
         }
     }
@@ -443,7 +493,7 @@ impl<T: Clone> Clone for Held<T> {
     fn clone(&self) -> Self {
         Self {
             inner: self.inner.clone(),
-            id: self.recorder.copy(self.id),
+            id: self.recorder.copy(self.id, Only(())),
             recorder: self.recorder,
         }
     }
@@ -451,7 +501,7 @@ impl<T: Clone> Clone for Held<T> {
 
 impl<T> Drop for Held<T> {
     fn drop(&mut self) {
-        self.recorder.release(self.id);
+        self.recorder.release(self.id, Only(()));
     }
 }
 
@@ -479,13 +529,13 @@ impl<T: Debug> Debug for Held<T> {
 #[derive(Debug)]
 pub struct Recorded<A> {
     api: A,
-    recorder: &'static Recorder,
+    recorder: &'static dyn Writes,
 }
 
 impl<A> Recorded<A> {
     /// `api`, recording into `recorder`.
     #[must_use]
-    pub const fn new(api: A, recorder: &'static Recorder) -> Self {
+    pub const fn new(api: A, recorder: &'static dyn Writes) -> Self {
         Self { api, recorder }
     }
 
@@ -611,13 +661,13 @@ impl<S: Source> Replayed<S> {
 }
 
 /// Declares an API: its trait, its call enum, and the [`Recorded`] and
-/// [`Replayed`] implementations, from one list of its methods.
+/// [`Replayed`] implementations, from one list of its methods. It is this
+/// module's own, since [`Recorded`]'s implementation makes an [`Only`].
 ///
 /// Each method is written as its call enum's variant, then its signature
 /// with a shape for each argument and for its answer (see `WindowsApi`'s
 /// declaration below): an argument is a plain value or one object, and the
 /// answer any shape.
-#[macro_export]
 macro_rules! api {
     (
         $(#[$meta:meta])*
@@ -719,27 +769,29 @@ macro_rules! api {
                     $($arg: &<$arg_shape as $crate::api::Shape>::At<Self>),*
                 ) -> Result<<$answer as $crate::api::Shape>::At<Self>, Self::Miss> {
                     let (api, recorder) = self.parts();
-                    recorder.api_call(
-                        || {
+                    let typed = recorder.typed(
+                        &mut || {
                             Some($crate::api::Call::$wrap($calls::$variant {
                                 $($arg: <$arg_shape as $crate::api::Shape>::wire::<A>($arg)?),*
                             }))
                         },
-                        || {
-                            api.$method($(&*<$arg_shape as $crate::api::Arg>::inner::<A>($arg)),*)
-                                .map(|answer| {
-                                    <$answer as $crate::api::Shape>::held::<A>(answer, recorder)
-                                })
-                        },
-                        // A miss, which only a replayed API gives, has no
-                        // answer to write.
-                        |answer| {
-                            answer.as_ref().ok().and_then(|answer| {
-                                <$answer as $crate::api::Shape>::wire::<A>(answer)
-                                    .map(|answer| $crate::line::Json::of(&answer))
-                            })
-                        },
-                    )
+                        $crate::api::Only(()),
+                    );
+                    let result = api
+                        .$method($(&*<$arg_shape as $crate::api::Arg>::inner::<A>($arg)),*)
+                        .map(|answer| <$answer as $crate::api::Shape>::held::<A>(answer, recorder));
+                    // A miss, which only a replayed API gives, has no answer
+                    // to write.
+                    if let (Some(call), Ok(answer)) = (typed, &result) {
+                        if let Some(answer) = <$answer as $crate::api::Shape>::wire::<A>(answer) {
+                            recorder.returned(
+                                call,
+                                $crate::line::Json::of(&answer),
+                                $crate::api::Only(()),
+                            );
+                        }
+                    }
+                    result
                 }
             )*
         }
@@ -762,8 +814,7 @@ macro_rules! api {
 
 impl<A> Recorded<A> {
     /// The API and the recorder, borrowed apart.
-    #[doc(hidden)]
-    pub fn parts(&mut self) -> (&mut A, &'static Recorder) {
+    fn parts(&mut self) -> (&mut A, &'static dyn Writes) {
         (&mut self.api, self.recorder)
     }
 
@@ -801,7 +852,7 @@ impl<T> Held<T> {
     }
 }
 
-crate::api! {
+api! {
     /// Windows' reads of windows, each one call that sends no application
     /// a message, answered raw: a window as its handle's value, 0 for none.
     pub trait WindowsApi, calls WindowsCall, in Windows {

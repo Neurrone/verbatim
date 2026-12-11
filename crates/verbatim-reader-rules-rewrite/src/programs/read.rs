@@ -5,7 +5,7 @@
 use std::fmt;
 
 use verbatim_model::peer::Time;
-use verbatim_recording::api::program::{
+use verbatim_raw::api::program::{
     AnyValue, CaretAnswer, Got, MoveAnswer, ProgramFailure, RangeGot, StepRead, Text, TextAnswer,
     UnitAnswer, VisibleAnswer,
 };

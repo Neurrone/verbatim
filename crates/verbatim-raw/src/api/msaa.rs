@@ -78,7 +78,7 @@ impl IntegerMessage {
     }
 }
 
-crate::api! {
+api! {
     /// MSAA's calls.
     pub trait MsaaApi, calls MsaaCall, in Msaa {
         /// `AccessibleObjectFromEvent`: the object and the child id it

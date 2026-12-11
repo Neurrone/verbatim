@@ -1,6 +1,6 @@
 [package]
 name = "verbatim-raw"
-description = "The raw values a recording of Verbatim's own runs holds: a raw value, a string from outside, an object's recording id"
+description = "What a recording of Verbatim's own runs holds: its raw values, ids and lines, and the API traits with their typed calls"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

@@ -12,7 +12,6 @@
 
 pub mod start;
 
-use std::convert::Infallible;
 use verbatim_core_rewrite::{
     Asked, Blocking, FocusWindowRead, InUse, Input, Integrity, Relation, Unopened, WindowRead,
     Work, WorkAnswer, WorkAnswered,
@@ -20,6 +19,7 @@ use verbatim_core_rewrite::{
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{PeerGeneration, ProcessRun, RequestNumber};
+use verbatim_raw::api::Missed;
 use verbatim_raw::raw::Raw;
 use verbatim_raw::utf16::Utf16;
 use verbatim_reader_rules_rewrite::answers::windows::{
@@ -65,7 +65,7 @@ impl<R> Composing<R> {
     }
 }
 
-impl<R: RawWindows<Miss = Infallible> + Clone> Composing<R> {
+impl<R: RawWindows<Miss: Into<Missed>> + Clone> Composing<R> {
     /// The raw reads, for one composed read.
     fn reads(&self) -> R {
         self.0.clone()
@@ -73,15 +73,19 @@ impl<R: RawWindows<Miss = Infallible> + Clone> Composing<R> {
 
     /// `window`, or the hung window it stands for when it is a ghost.
     fn judged(reads: &mut R, window: WindowHandle) -> WindowHandle {
-        read(compose::hung_of_ghost(reads, window)).unwrap_or(window)
+        found(compose::hung_of_ghost(reads, window)).unwrap_or(window)
     }
 }
 
-impl<R: RawWindows<Miss = Infallible> + Clone> Windows for Composing<R> {
+/// A miss of the raw reads, which only the replay's untyped reads give and
+/// it lists, is answered as `Platform` answers a typed one
+/// (`docs/design/recording.md`, "The replay build's amendment"): as no
+/// window, a window gone, or one not hung.
+impl<R: RawWindows<Miss: Into<Missed>> + Clone> Windows for Composing<R> {
     fn hung(&self, window: WindowHandle) -> bool {
         let reads = &mut self.reads();
         let judged = Self::judged(reads, window);
-        read(compose::readability(reads, judged)).is_hung()
+        compose::readability(reads, judged).is_ok_and(Readability::is_hung)
     }
 
     fn in_use(&self) -> Option<InUse> {
@@ -90,11 +94,11 @@ impl<R: RawWindows<Miss = Infallible> + Clone> Windows for Composing<R> {
         let front = Self::judged(&mut composed.0, front);
         // A window gone between the reads leaves nothing in front.
         let root_owner = composed.ancestor(front, Ancestor::RootOwner)?;
-        let own = read(compose::window_thread(&mut composed.0, front))?;
+        let own = found(compose::window_thread(&mut composed.0, front))?;
         // The thread of the window with the keyboard focus, else, with no
         // focus window or one gone, the window in front's own.
-        let focus = read(compose::thread_focus(&mut composed.0, Some(own)))
-            .and_then(|focus| read(compose::window_thread(&mut composed.0, focus)));
+        let focus = found(compose::thread_focus(&mut composed.0, Some(own)))
+            .and_then(|focus| found(compose::window_thread(&mut composed.0, focus)));
         Some(InUse::new(root_owner, focus.unwrap_or(own)))
     }
 
@@ -116,31 +120,48 @@ impl<R: RawWindows<Miss = Infallible> + Clone> Windows for Composing<R> {
     /// ADR 0003's plain window ("A frozen window").
     fn focus_window(&self, relation: Relation) -> FocusWindowRead {
         let mut composed = Composed(self.reads());
-        let desktop = WindowHandle::from(read(composed.0.desktop()));
+        let desktop = match composed.0.desktop() {
+            Ok(desktop) => desktop,
+            Err(miss) => {
+                let Missed = miss.into();
+                return FocusWindowRead::Gone;
+            }
+        };
+        let desktop = WindowHandle::from(desktop);
         let front = composed.foreground().unwrap_or(desktop);
         let focus = match relation {
             // NVDA reads the focus of the front window's thread, whose id is
             // 0 for a window gone since, which Windows reads as the
             // foreground thread's.
             Relation::Focus => {
-                let thread = read(compose::window_thread(&mut composed.0, front));
-                read(compose::thread_focus(&mut composed.0, thread)).unwrap_or(front)
+                let thread = match compose::window_thread(&mut composed.0, front) {
+                    Ok(thread) => thread,
+                    Err(miss) => {
+                        let Missed = miss.into();
+                        return FocusWindowRead::Gone;
+                    }
+                };
+                found(compose::thread_focus(&mut composed.0, thread)).unwrap_or(front)
             }
             Relation::Foreground => front,
         };
         if focus == desktop {
             return FocusWindowRead::Desktop(focus);
         }
-        if let Some(hung) = read(compose::hung_of_ghost(&mut composed.0, focus)) {
+        if let Some(hung) = found(compose::hung_of_ghost(&mut composed.0, focus)) {
             return FocusWindowRead::Ghost {
                 window: focus,
                 stands_for: hung,
             };
         }
-        match read(compose::readability(&mut composed.0, focus)) {
-            Readability::Gone => return FocusWindowRead::Gone,
-            Readability::Ghosted | Readability::Hung => return FocusWindowRead::Hung(focus),
-            Readability::Readable => {}
+        match compose::readability(&mut composed.0, focus) {
+            Err(miss) => {
+                let Missed = miss.into();
+                return FocusWindowRead::Gone;
+            }
+            Ok(Readability::Gone) => return FocusWindowRead::Gone,
+            Ok(Readability::Ghosted | Readability::Hung) => return FocusWindowRead::Hung(focus),
+            Ok(Readability::Readable) => {}
         }
         let WindowRead::Found(facts) = self.acceptance(focus) else {
             return FocusWindowRead::Gone;
@@ -149,7 +170,7 @@ impl<R: RawWindows<Miss = Infallible> + Clone> Windows for Composing<R> {
             ServingProcess::Process(pid) => pid,
             ServingProcess::UnreadConsole => return FocusWindowRead::ConsoleHostUnread(focus),
         };
-        let Some(program) = read(compose::program(&mut composed.0, pid)) else {
+        let Some(program) = found(compose::program(&mut composed.0, pid)) else {
             return FocusWindowRead::Gone;
         };
         FocusWindowRead::Program {
@@ -159,11 +180,13 @@ impl<R: RawWindows<Miss = Infallible> + Clone> Windows for Composing<R> {
     }
 }
 
-/// A read that cannot miss: Windows' own, and the replay's, whose misses
-/// it lists.
-fn read<T>(read: Result<T, Infallible>) -> T {
-    let Ok(value) = read;
-    value
+/// What a read found; none for a miss, which only the replay's untyped
+/// reads give and it lists.
+fn found<T>(read: Result<Option<T>, impl Into<Missed>>) -> Option<T> {
+    read.unwrap_or_else(|miss| {
+        let Missed = miss.into();
+        None
+    })
 }
 
 /// What Core's shell found of a program's run it was asked to open for an

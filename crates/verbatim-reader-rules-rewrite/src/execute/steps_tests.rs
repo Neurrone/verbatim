@@ -32,7 +32,7 @@ use crate::worker::{Job, Opening, Outcome};
 use verbatim_model::peer::batch::{
     ComparePoints, Descendants, SelectionEdge, View, Walk as DescendantWalk, Windows,
 };
-use verbatim_recording::ids::ObjectId;
+use verbatim_raw::ids::ObjectId;
 
 use verbatim_model::peer::{AppFailure, FailureCode, FromOutpost};
 

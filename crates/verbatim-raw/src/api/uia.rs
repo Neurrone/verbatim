@@ -99,7 +99,7 @@ pub enum ElementsOr<E> {
 /// The recording's form of [`ElementsOr`], for [`Named`].
 pub(crate) type NamedIds = ElementsOr<<Ids as super::Objects>::Element>;
 
-crate::api! {
+api! {
     /// UI Automation's calls.
     pub trait UiaApi, calls UiaCall, in Uia {
         /// `CreateCacheRequest` with these properties cached and the
@@ -109,8 +109,10 @@ crate::api! {
         Focused => fn focused(request: Rq) -> Result<El, P<i32>>;
         /// `ElementFromHandleBuildCache`.
         ElementFromHandle => fn element_from_handle(window: P<isize>, request: Rq) -> Result<El, P<i32>>;
-        /// `BuildUpdatedCache`.
-        BuildUpdatedCache => fn build_updated_cache(element: El, request: Rq) -> Result<El, P<i32>>;
+        /// `BuildUpdatedCache` through the request's shape, the one refill
+        /// of an element `verbatim-uia` makes, so that its cache holds
+        /// exactly what the request asks.
+        Refill => fn refill(element: El, request: Rq) -> Result<El, P<i32>>;
         /// `GetCachedPropertyValueEx`.
         Cached => fn cached(element: El, property: P<i32>, ignore_default: P<bool>) -> Result<P<Raw>, P<CachedFailure>>;
         /// `GetCurrentPropertyValueEx`.

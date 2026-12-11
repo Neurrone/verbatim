@@ -17,15 +17,15 @@ use std::fmt::{self, Debug};
 use verbatim_model::peer::{AppFailure, ElementKey, HeldIds, MsaaIds, Program, ProviderAnswer};
 use verbatim_model::peer::{AppName, ProcessKey, ThreadId, Time};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
-use verbatim_recording::api::msaa::{IntegerMessage, Reached, Sent, TextField};
-use verbatim_recording::api::uia::{CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep};
-use verbatim_recording::api::{
+use verbatim_raw::api::msaa::{IntegerMessage, Reached, Sent, TextField};
+use verbatim_raw::api::uia::{CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep};
+use verbatim_raw::api::{
     ClockApi, Held, LinkApi, Missed, MsaaApi, Objects, ProcessApi, Recorded, Replayed, Source,
     UiaApi, WindowsApi,
 };
-use verbatim_recording::ids::ObjectId;
-use verbatim_recording::raw::{F64Bits, Raw, RawAnswer};
-use verbatim_recording::utf16::Utf16;
+use verbatim_raw::ids::ObjectId;
+use verbatim_raw::raw::{F64Bits, Raw, RawAnswer};
+use verbatim_raw::utf16::Utf16;
 
 use super::{
     Access, Ancestor, Call, CallError, Condition, End, Field, Opens, PlainRead, RangeUnit, Step,
@@ -90,10 +90,11 @@ impl<S: Source> Apis for Replayed<S> {
         release();
     }
 
-    /// Counts the stray, for `rig::unstrayed`: a replayed element holds no
-    /// reference to release.
+    /// Counts the stray, for `rig::unstrayed`, the only reader of the
+    /// count: a replayed element holds no reference to release.
     fn stray(_: ObjectId) {
-        super::count_stray();
+        #[cfg(feature = "rig")]
+        crate::rig::count_stray();
     }
 }
 
@@ -385,7 +386,7 @@ impl<A: Apis> Platform<A> {
     /// The element again, with `cache` cached anew.
     pub fn refresh(&mut self, element: &A::Element, cache: &[i32]) -> Call<A::Element> {
         let request = self.request(cache)?;
-        let read = self.api.build_updated_cache(element, &request);
+        let read = self.api.refill(element, &request);
         self.uia(read)
     }
 
@@ -433,7 +434,7 @@ impl<A: Apis> Platform<A> {
         let request = self.request(&[NATIVE_WINDOW])?;
         let mut built = Vec::with_capacity(named.len());
         for named in &named {
-            let read = self.api.build_updated_cache(named, &request);
+            let read = self.api.refill(named, &request);
             built.push(self.uia(read)?);
         }
         Ok(built)

@@ -7,10 +7,10 @@ use verbatim_model::peer::batch::{
 use verbatim_model::peer::fixtures::sent;
 use verbatim_model::peer::{Node, Token};
 use verbatim_model::{TextDetails, TextMovement, TextUnit};
-use verbatim_recording::api::uia::TextUnit as RangeUnit;
+use verbatim_raw::api::uia::TextUnit as RangeUnit;
 
 use super::{Fused, fusable, movable, movement, same};
-use verbatim_recording::api::program::{Movement, Reading};
+use verbatim_raw::api::program::{Movement, Reading};
 
 fn node(number: u64) -> Subject {
     Subject::Node(sent::<Node>(number, 1))

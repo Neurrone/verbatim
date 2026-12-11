@@ -34,8 +34,8 @@ use crate::platform::{Platform, ReadsBy, ReplayMayBlock, Runs};
 use crate::reader::Effect;
 use crate::registration::Following;
 use crate::rig::Shown;
-use verbatim_recording::api::{Replayed, Source};
-use verbatim_recording::ids::ObjectId;
+use verbatim_raw::api::{Replayed, Source};
+use verbatim_raw::ids::ObjectId;
 
 /// An element as the replay holds it: its recording id.
 pub type Element = ObjectId;

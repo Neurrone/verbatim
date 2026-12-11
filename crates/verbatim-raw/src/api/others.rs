@@ -2,10 +2,10 @@
 //! application's: its processes, its clock and its worker's charge
 //! (`docs/design/recording.md`, "The replay build's amendment").
 
-use super::{P, Pr, Recorded, Replayed, Source};
+use super::{Only, P, Pr, Recorded, Replayed, Source};
 use crate::utf16::Utf16;
 
-crate::api! {
+api! {
     /// kernel32's process calls. A process opened is closed when its
     /// object is dropped.
     pub trait ProcessApi, calls ProcessCall, in Process {
@@ -31,7 +31,9 @@ pub trait ClockApi {
 impl<A: ClockApi> ClockApi for Recorded<A> {
     fn now(&mut self) -> u64 {
         let (api, recorder) = self.parts();
-        recorder.now(|| api.now())
+        let us = api.now();
+        recorder.clock(us, Only(()));
+        us
     }
 }
 
@@ -41,7 +43,7 @@ impl<S: Source> ClockApi for Replayed<S> {
     }
 }
 
-crate::api! {
+api! {
     /// The calling thread's link to its shell.
     pub trait LinkApi, calls LinkCall, in Link {
         /// Whether the calling worker was abandoned, so that it makes no

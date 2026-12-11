@@ -33,7 +33,7 @@ use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::Kind;
 
 use crate::core::without_trace_ids;
-use crate::untyped::ReplayRaw;
+use crate::untyped::{FilterLines, ReplayRaw};
 use crate::world::{Route, Turns, World};
 
 /// What a reader's own threads hand its root, made by the replay.
@@ -517,18 +517,21 @@ fn win_event(world: &Rc<RefCell<World>>, args: &[Raw]) -> Option<Heard<Element>>
     let hwnd = isize::try_from(*hwnd).ok()?;
     let id_object = i32::try_from(*id_object).ok()?;
     let id_child = i32::try_from(*id_child).ok()?;
-    let desktop_name = world
-        .borrow_mut()
-        .answer("is desktop name hook", &[Raw::Int(*hook)]);
-    let desktop_name = matches!(desktop_name, Some(Raw::Bool(true)));
+    let raw_reads = ReplayRaw::new(Rc::clone(world));
+    // A miss, or an answer of another shape, is listed and the event not
+    // delivered.
+    let desktop_name = raw_reads.desktop_name_hook(*hook).ok()?;
     let raw = RawWinEvent {
         event,
         hwnd,
         id_object,
         id_child,
     };
-    let mut reads = ReplayRaw::new(Rc::clone(world));
-    let kept = filter(raw, LISTENER_KINDS, desktop_name, &mut reads)?;
+    let mut reads = FilterLines::new(raw_reads);
+    let kept = filter(raw, LISTENER_KINDS, desktop_name, &mut reads);
+    // An event filtered over a miss, which the world listed, is not
+    // delivered.
+    let kept = reads.kept(kept).ok()??;
     let delivered = WinEvent {
         kind: kept.kind,
         event,

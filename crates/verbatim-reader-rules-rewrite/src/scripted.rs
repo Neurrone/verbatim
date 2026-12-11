@@ -27,16 +27,16 @@ use verbatim_model::peer::{
     AppFailure, AppName, ElementKey, HeldIds, MsaaIds, ProcessKey, Program, ProviderAnswer, Time,
 };
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_recording::api::msaa::{IntegerMessage, MsaaCall, Reached, Sent, TextField};
-use verbatim_recording::api::program::{ProgramAnswer, ProgramFailure, Shapes};
-use verbatim_recording::api::uia::{
+use verbatim_raw::api::msaa::{IntegerMessage, MsaaCall, Reached, Sent, TextField};
+use verbatim_raw::api::program::{ProgramAnswer, ProgramFailure, Shapes};
+use verbatim_raw::api::uia::{
     CachedFailure, ElementsOr, Endpoint, Probe, TextUnit, TreeStep, UiaCall,
 };
-use verbatim_recording::api::{Call, LinkCall, ProcessCall, Replayed, Source, WindowsCall};
-use verbatim_recording::ids::{ObjectId, ThreadNo};
-use verbatim_recording::line::Json;
-use verbatim_recording::raw::{F64Bits, Raw, RawAnswer};
-use verbatim_recording::utf16::Utf16;
+use verbatim_raw::api::{Call, LinkCall, ProcessCall, Replayed, Source, WindowsCall};
+use verbatim_raw::ids::{ObjectId, ThreadNo};
+use verbatim_raw::line::Json;
+use verbatim_raw::raw::{F64Bits, Raw, RawAnswer};
+use verbatim_raw::utf16::Utf16;
 
 pub(crate) use crate::platform::ReplayMayBlock as MayBlock;
 use crate::platform::{
@@ -762,7 +762,7 @@ impl Script {
         let fact = self.fact(format!("refresh({element:?}, {cache:?}): {answer:?}"));
         let request = self.request(cache);
         let answer = self.result(By::Uia, answer);
-        let call = Call::Uia(UiaCall::BuildUpdatedCache { element, request });
+        let call = Call::Uia(UiaCall::Refill { element, request });
         self.put(fact, &call, &answer);
         self
     }
@@ -811,7 +811,7 @@ impl Script {
                 self.put(fact, &call, &answer);
                 let request = self.request(&[crate::values::uia::NATIVE_WINDOW]);
                 for id in named {
-                    let call = Call::Uia(UiaCall::BuildUpdatedCache {
+                    let call = Call::Uia(UiaCall::Refill {
                         element: id,
                         request,
                     });

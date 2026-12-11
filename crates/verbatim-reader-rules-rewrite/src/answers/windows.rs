@@ -4,9 +4,9 @@
 //! the answers mean, for the readers' [`Windows`] and Core's shell alike,
 //! live and in the replay.
 
-use std::convert::Infallible;
 use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program, ProviderAnswer, ThreadId};
+use verbatim_raw::api::Missed;
 
 use verbatim_model::{Pid, WindowHandle};
 
@@ -188,7 +188,7 @@ pub fn program<R: RawWindows>(reads: &mut R, pid: Pid) -> Result<Option<Program>
     })
 }
 
-pub use verbatim_recording::api::uia::Probe as ProbeRaw;
+pub use verbatim_raw::api::uia::Probe as ProbeRaw;
 
 /// What a raw probe found, the one rule over its raw answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -371,41 +371,53 @@ pub fn hang_state<R: RawWindows>(
     Ok(Readability::Readable)
 }
 
-/// The readers' and the shell's [`Windows`] over raw reads that cannot
-/// miss, Windows' own.
+/// The readers' and the shell's [`Windows`] over raw reads: Windows' own,
+/// which cannot miss, or the replay's untyped ones, whose misses the replay
+/// lists. A miss is answered here, the one composing layer, as `Platform`
+/// answers a typed one (`docs/design/recording.md`, "The replay build's
+/// amendment"): as no window, or a window gone.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Composed<R>(pub R);
 
-impl<R: RawWindows<Miss = Infallible>> Windows for Composed<R> {
+impl<R: RawWindows<Miss: Into<Missed>>> Windows for Composed<R> {
+    /// A miss answers no window.
     fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
-        let Ok(facts) = window_facts(&mut self.0, window);
-        facts
+        window_facts(&mut self.0, window).unwrap_or_else(none)
     }
 
+    /// A miss answers a window gone.
     fn plain(&mut self, window: WindowHandle) -> PlainRead {
-        let Ok(read) = plain(&mut self.0, window);
-        read
+        plain(&mut self.0, window).unwrap_or_else(|miss| {
+            let Missed = miss.into();
+            PlainRead::Gone
+        })
     }
 
+    /// A miss answers no ancestor.
     fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
-        let Ok(ancestor) = ancestor(&mut self.0, window, which);
-        ancestor
+        ancestor(&mut self.0, window, which).unwrap_or_else(none)
     }
 
+    /// A miss answers none.
     fn desktop(&mut self) -> Option<WindowHandle> {
-        let Ok(desktop) = self.0.desktop();
-        handle(desktop)
+        self.0.desktop().map_or_else(none, handle)
     }
 
+    /// A miss answers none.
     fn foreground(&mut self) -> Option<WindowHandle> {
-        let Ok(foreground) = self.0.foreground();
-        handle(foreground)
+        self.0.foreground().map_or_else(none, handle)
     }
 
+    /// A miss answers none.
     fn foreground_thread(&mut self) -> Option<ThreadWindows> {
-        let Ok(windows) = foreground_thread(&mut self.0);
-        windows
+        foreground_thread(&mut self.0).unwrap_or_else(none)
     }
+}
+
+/// A miss's answer: none.
+fn none<T>(miss: impl Into<Missed>) -> Option<T> {
+    let Missed = miss.into();
+    None
 }
 
 /// A window's facts, `None` for one that does not exist.

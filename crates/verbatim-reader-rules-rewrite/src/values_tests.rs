@@ -16,7 +16,7 @@ use super::{
 use crate::platform::{Access, Ancestor, Condition, Field, Walk};
 use crate::platform::{CallError, Value, WindowFacts};
 use crate::scripted::{Apis, Scripted, el, scripted};
-use verbatim_recording::ids::ObjectId;
+use verbatim_raw::ids::ObjectId;
 
 /// The window the elements and objects are read in.
 const WINDOW: WindowHandle = WindowHandle(0x100);

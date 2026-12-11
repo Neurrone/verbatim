@@ -94,7 +94,7 @@ pub struct Windows {
 /// The header as its own line.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct HeaderLine {
+pub struct HeaderLine {
     /// The header.
     pub header: Header,
 }

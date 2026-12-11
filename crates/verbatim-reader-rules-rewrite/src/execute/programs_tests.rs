@@ -7,11 +7,11 @@
 use verbatim_model::peer::Time;
 use verbatim_model::peer::batch::Done;
 use verbatim_model::peer::batch::{BatchStep, Caret, Missing, Op, Sealed, StepOutcome, Subject};
-use verbatim_recording::api::program::{
+use verbatim_raw::api::program::{
     CaretAnswer, ProgramAnswer, ProgramFailure, Shape, Shapes, StepAnswer, StepRead,
 };
-use verbatim_recording::ids::ObjectId;
-use verbatim_recording::utf16::Utf16;
+use verbatim_raw::ids::ObjectId;
+use verbatim_raw::utf16::Utf16;
 
 use super::calls_tests::{IN_EDIT, Reader, place};
 use crate::platform::{CallError, Value};

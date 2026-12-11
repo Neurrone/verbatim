@@ -130,11 +130,6 @@ crates/verbatim-reader-windows/src/events.rs 1
 # test share the buffer, and the leaked recorder is the 'static the writers take.
 crates/verbatim-recording/src/memory.rs 2
 crates/verbatim-recording/src/recorder.rs 4
-# reason: the replay's one list of misses and departures, which every
-# process's answers add to, and each process's recorded answers, which its
-# replayed platform reads inside the product's composition while the
-# scheduler places its turns: each held once, reached from both.
-crates/verbatim-scenario-replay/src/lib.rs 2
 # reason: an Open dropped inside Core's step calls its drop hook, a plain
 # function with no reference to the replay; the thread's count is the
 # hand-off the step reads. And Core's process's recorded answers, which
@@ -142,13 +137,28 @@ crates/verbatim-scenario-replay/src/lib.rs 2
 # replay's scheduler places Core's turns in the same record: the one
 # process's answers, held once, reached from both.
 crates/verbatim-scenario-replay/src/core.rs 2
+# reason: the replay's one list of misses and departures, which every
+# process's answers add to, and each process's recorded answers, which its
+# replayed platform reads inside the product's composition while the
+# scheduler places its turns: each held once, reached from both.
+crates/verbatim-scenario-replay/src/lib.rs 2
 # reason: a reader's process's recorded answers, which its replayed
 # Windows reads inside the product's composition while the scheduler
 # places its turns: the one process's answers, held once, reached from both.
 crates/verbatim-scenario-replay/src/reader.rs 1
+# reason: the untyped raw reads' handle on their process's recorded
+# answers, which Core's and a reader's composition read while the scheduler
+# places their turns: the one process's answers, held once, reached from
+# both. It was the deleted reader replay's `Shared`, an alias the count did
+# not see, and goes with the untyped lines.
+crates/verbatim-scenario-replay/src/untyped.rs 1
 # reason: the one list of misses and departures, which every process's
-# answers add to as the replay runs; it is read once, at the end.
-crates/verbatim-scenario-replay/src/world.rs 1
+# answers add to as the replay runs; it is read once, at the end. And
+# `Turns`, the replayed APIs' source, the handle on a process's recorded
+# answers that `Replayed` reads while the scheduler places its turns: the
+# one process's answers, held once, reached from both, in place of the
+# deleted reader replay's `Shared`.
+crates/verbatim-scenario-replay/src/world.rs 2
 crates/verbatim-speech/src/driver.rs 1
 crates/verbatim-speech/src/host.rs 2
 crates/verbatim-speech/src/manager.rs 4
