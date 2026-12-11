@@ -30,6 +30,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use verbatim_model::WindowHandle;
 
 use verbatim_win32::window::handle_value;
 
@@ -65,18 +66,18 @@ use verbatim_reader_rules_rewrite::win_event::{
 struct Reads;
 
 impl FilterReads for Reads {
-    fn desktop(&mut self) -> isize {
+    fn desktop(&mut self) -> Option<WindowHandle> {
         // SAFETY: `GetDesktopWindow` has no preconditions.
-        handle_value(unsafe { GetDesktopWindow() })
+        WindowHandle::new(handle_value(unsafe { GetDesktopWindow() }))
     }
 
-    fn foreground(&mut self) -> isize {
+    fn foreground(&mut self) -> Option<WindowHandle> {
         // SAFETY: `GetForegroundWindow` has no preconditions.
-        handle_value(unsafe { GetForegroundWindow() })
+        WindowHandle::new(handle_value(unsafe { GetForegroundWindow() }))
     }
 
-    fn class(&mut self, window: isize) -> String {
-        crate::window::window_class_name(window)
+    fn class(&mut self, window: WindowHandle) -> String {
+        crate::window::window_class_name(isize::from(window))
     }
 }
 
@@ -860,9 +861,12 @@ mod tests {
     fn a_window_objects_show_is_kept_only_for_the_window_in_front() {
         let shown = |object: i32, kinds: &[WinEventKind], front: isize| {
             shown_in_front((EVENT_OBJECT_SHOW, 42, object, CHILDID_SELF), kinds, || {
-                front
+                WindowHandle::new(front)
             })
         };
+        // An event on no window is not the window in front when none is.
+        let nowhere = (EVENT_OBJECT_SHOW, 0, OBJID_WINDOW.0, CHILDID_SELF);
+        assert!(!shown_in_front(nowhere, LISTENER_SUBSCRIPTIONS, || None));
         assert!(shown(OBJID_WINDOW.0, LISTENER_SUBSCRIPTIONS, 42));
         assert!(!shown(OBJID_WINDOW.0, LISTENER_SUBSCRIPTIONS, 7));
         assert!(!shown(OBJID_CLIENT.0, LISTENER_SUBSCRIPTIONS, 42));

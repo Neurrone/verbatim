@@ -19,6 +19,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::{self, Debug};
 use std::num::NonZeroU32;
+use verbatim_protocol::api::uia::{UiaAttributeId, UiaPropertyId};
+use verbatim_protocol::api::{GuiThreadOf, WindowOwner};
 
 use serde::Serialize;
 
@@ -39,9 +41,8 @@ use verbatim_protocol::utf16::Utf16;
 
 pub(crate) use crate::platform::ReplayMayBlock as MayBlock;
 use crate::platform::{
-    Access, Ancestor, Call as Answer, CallError, Condition, End, Field, MsaaObject, PlainRead,
-    Platform, RangeUnit, ReadsBy, Runs, Step, Stepped, TextLength, ThreadWindows, Value, Walk,
-    WindowFacts,
+    Access, Ancestor, Call as Answer, CallError, Condition, Field, MsaaObject, PlainRead, Platform,
+    ReadsBy, Runs, Step, Stepped, TextLength, ThreadWindows, Value, WindowFacts,
 };
 
 thread_local! {
@@ -270,49 +271,6 @@ fn raw(value: &Value) -> Raw {
     Raw::Variant(Box::new(RawAnswer { vt, v }))
 }
 
-const fn tree_step(to: Walk) -> TreeStep {
-    match to {
-        Walk::Parent => TreeStep::Parent,
-        Walk::FirstChild => TreeStep::FirstChild,
-        Walk::LastChild => TreeStep::LastChild,
-        Walk::Next => TreeStep::Next,
-        Walk::Previous => TreeStep::Previous,
-        Walk::Normalize => TreeStep::Normalize,
-    }
-}
-
-const fn endpoint(end: End) -> Endpoint {
-    match end {
-        End::Start => Endpoint::Start,
-        End::Finish => Endpoint::End,
-    }
-}
-
-const fn unit(unit: RangeUnit) -> TextUnit {
-    match unit {
-        RangeUnit::Character => TextUnit::Character,
-        RangeUnit::Word => TextUnit::Word,
-        RangeUnit::Line => TextUnit::Line,
-        RangeUnit::Paragraph => TextUnit::Paragraph,
-        RangeUnit::Page => TextUnit::Page,
-        RangeUnit::Document => TextUnit::Document,
-    }
-}
-
-/// `GetAncestor`'s flag.
-const fn ga(which: Ancestor) -> u32 {
-    match which {
-        Ancestor::Parent => 1,
-        Ancestor::Root => 2,
-        Ancestor::RootOwner => 3,
-    }
-}
-
-/// A handle as Windows answers it, 0 for none.
-fn handle(window: Option<WindowHandle>) -> isize {
-    window.map_or(0, isize::from)
-}
-
 impl Script {
     fn new() -> Self {
         Self {
@@ -431,7 +389,7 @@ impl Script {
     /// Answers `window`'s style word with `bits` set, by fact `fact`: the
     /// one word a window's facts and its plain facts both read.
     #[track_caller]
-    fn put_style(&mut self, fact: usize, window: isize, bits: isize) {
+    fn put_style(&mut self, fact: usize, window: WindowHandle, bits: isize) {
         let call = Call::Windows(WindowsCall::Style { window });
         let found = self
             .answers
@@ -459,7 +417,7 @@ impl Script {
     }
 
     /// The cache request of `ids`.
-    fn request(&mut self, ids: &[i32]) -> ObjectId {
+    fn request(&mut self, ids: &[UiaPropertyId]) -> ObjectId {
         self.local(&Call::Uia(UiaCall::CacheRequest {
             properties: ids.to_vec(),
         }))
@@ -729,10 +687,10 @@ impl Script {
     pub(crate) fn caches(
         &mut self,
         element: &'static str,
-        property: i32,
+        property: UiaPropertyId,
         value: &Value,
     ) -> &mut Self {
-        let fact = self.world_fact(format!("{element} caches {property}: {value:?}"));
+        let fact = self.world_fact(format!("{element} caches {}: {value:?}", property.0));
         for ignore_default in [false, true] {
             let call = Call::Uia(UiaCall::Cached {
                 element: el(element),
@@ -747,7 +705,11 @@ impl Script {
     /// `element`'s cache, read for `property`, which its request did not
     /// hold: a defect of the reader's, the one a cached read can make.
     #[track_caller]
-    pub(crate) fn not_requested(&mut self, element: &'static str, property: i32) -> &mut Self {
+    pub(crate) fn not_requested(
+        &mut self,
+        element: &'static str,
+        property: UiaPropertyId,
+    ) -> &mut Self {
         let fact = self.fact(format!("{element} did not request {property}"));
         for ignore_default in [false, true] {
             let call = Call::Uia(UiaCall::Cached {
@@ -763,7 +725,11 @@ impl Script {
 
     /// The focus, read with `cache` cached.
     #[track_caller]
-    pub(crate) fn focused(&mut self, cache: &[i32], answer: Answer<ObjectId>) -> &mut Self {
+    pub(crate) fn focused(
+        &mut self,
+        cache: &[UiaPropertyId],
+        answer: Answer<ObjectId>,
+    ) -> &mut Self {
         let fact = self.fact(format!("focused({cache:?}): {answer:?}"));
         let request = self.request(cache);
         let answer = Self::result(By::Uia, answer);
@@ -776,7 +742,7 @@ impl Script {
     pub(crate) fn window_element(
         &mut self,
         window: WindowHandle,
-        cache: &[i32],
+        cache: &[UiaPropertyId],
         answer: Answer<ObjectId>,
     ) -> &mut Self {
         let fact = self.fact(format!(
@@ -785,10 +751,7 @@ impl Script {
         ));
         let request = self.request(cache);
         let answer = Self::result(By::Uia, answer);
-        let call = Call::Uia(UiaCall::ElementFromHandle {
-            window: isize::from(window),
-            request,
-        });
+        let call = Call::Uia(UiaCall::ElementFromHandle { window, request });
         self.put(fact, &call, &answer);
         self
     }
@@ -798,7 +761,7 @@ impl Script {
     pub(crate) fn refresh(
         &mut self,
         element: ObjectId,
-        cache: &[i32],
+        cache: &[UiaPropertyId],
         answer: Answer<ObjectId>,
     ) -> &mut Self {
         let fact = self.fact(format!("refresh({element:?}, {cache:?}): {answer:?}"));
@@ -814,7 +777,7 @@ impl Script {
     pub(crate) fn current(
         &mut self,
         element: ObjectId,
-        property: i32,
+        property: UiaPropertyId,
         access: Access,
         answer: Answer<Value>,
     ) -> &mut Self {
@@ -837,7 +800,7 @@ impl Script {
     pub(crate) fn elements(
         &mut self,
         element: ObjectId,
-        property: i32,
+        property: UiaPropertyId,
         answer: Answer<Vec<ObjectId>>,
     ) -> &mut Self {
         let fact = self.fact(format!("elements({element:?}, {property}): {answer:?}"));
@@ -887,9 +850,9 @@ impl Script {
     pub(crate) fn walk(
         &mut self,
         from: ObjectId,
-        to: Walk,
+        to: TreeStep,
         view: &Condition,
-        cache: &[i32],
+        cache: &[UiaPropertyId],
         answer: Answer<Option<ObjectId>>,
     ) -> &mut Self {
         let fact = self.fact(format!(
@@ -901,7 +864,7 @@ impl Script {
         let call = Call::Uia(UiaCall::Walk {
             walker,
             from,
-            step: tree_step(to),
+            step: to,
             request,
         });
         self.put(fact, &call, &answer);
@@ -994,9 +957,9 @@ impl Script {
     pub(crate) fn compare(
         &mut self,
         range: ObjectId,
-        end: End,
+        end: Endpoint,
         other: ObjectId,
-        other_end: End,
+        other_end: Endpoint,
         answer: Answer<i64>,
     ) -> &mut Self {
         let fact = self.fact(format!(
@@ -1007,9 +970,9 @@ impl Script {
         let answer = Self::result(By::Uia, answer);
         let call = Call::Uia(UiaCall::CompareEndpoints {
             range,
-            end: endpoint(end),
+            end,
             other,
-            other_end: endpoint(other_end),
+            other_end,
         });
         self.put(fact, &call, &answer);
         self
@@ -1020,14 +983,11 @@ impl Script {
     pub(crate) fn expand(
         &mut self,
         range: ObjectId,
-        to: RangeUnit,
+        to: TextUnit,
         answer: Answer<ObjectId>,
     ) -> &mut Self {
         let fact = self.fact(format!("expand({range:?}, {to:?}): {answer:?}"));
-        let call = Call::Uia(UiaCall::ExpandToEnclosingUnit {
-            range,
-            unit: unit(to),
-        });
+        let call = Call::Uia(UiaCall::ExpandToEnclosingUnit { range, unit: to });
         let made = answer.as_ref().ok().copied();
         let answer = Self::result(By::Uia, answer.map(drop));
         self.change(fact, &call, &answer, made);
@@ -1039,14 +999,14 @@ impl Script {
     pub(crate) fn move_by(
         &mut self,
         range: ObjectId,
-        by: RangeUnit,
+        by: TextUnit,
         count: i32,
         answer: Answer<(ObjectId, i32)>,
     ) -> &mut Self {
         let fact = self.fact(format!("move_by({range:?}, {by:?}, {count}): {answer:?}"));
         let call = Call::Uia(UiaCall::Move {
             range,
-            unit: unit(by),
+            unit: by,
             count,
         });
         let made = answer.as_ref().ok().map(|(made, _)| *made);
@@ -1081,9 +1041,9 @@ impl Script {
     pub(crate) fn set_end(
         &mut self,
         range: ObjectId,
-        end: End,
+        end: Endpoint,
         other: ObjectId,
-        other_end: End,
+        other_end: Endpoint,
         answer: Answer<ObjectId>,
     ) -> &mut Self {
         let fact = self.fact(format!(
@@ -1091,9 +1051,9 @@ impl Script {
         ));
         let call = Call::Uia(UiaCall::MoveEndpointByRange {
             range,
-            end: endpoint(end),
+            end,
             other,
-            other_end: endpoint(other_end),
+            other_end,
         });
         let made = answer.as_ref().ok().copied();
         let answer = Self::result(By::Uia, answer.map(drop));
@@ -1106,7 +1066,7 @@ impl Script {
     pub(crate) fn attribute(
         &mut self,
         range: ObjectId,
-        attribute: i32,
+        attribute: UiaAttributeId,
         answer: Answer<Value>,
     ) -> &mut Self {
         let fact = self.fact(format!("attribute({range:?}, {attribute}): {answer:?}"));
@@ -1162,7 +1122,7 @@ impl Script {
     #[track_caller]
     pub(crate) fn program(&mut self, pid: Pid, answer: Option<Program>) -> &mut Self {
         let fact = self.fact(format!("program({}): {answer:?}", pid.0));
-        let open = Call::Process(ProcessCall::Open { pid: pid.0 });
+        let open = Call::Process(ProcessCall::Open { pid });
         let Some(Program { key, name }) = answer else {
             self.put(fact, &open, &Err::<ObjectId, i32>(INVALID_PARAMETER));
             return self;
@@ -1217,9 +1177,7 @@ impl Script {
                 panic!("no probe answers {error:?}")
             }
         };
-        let call = Call::Uia(UiaCall::ProviderProbe {
-            window: isize::from(window),
-        });
+        let call = Call::Uia(UiaCall::ProviderProbe { window });
         self.put(fact, &call, &probe);
         self
     }
@@ -1228,11 +1186,10 @@ impl Script {
     #[track_caller]
     pub(crate) fn hung(&mut self, window: WindowHandle, hung: bool) -> &mut Self {
         let fact = self.fact(format!("hung({}): {hung}", window.0));
-        let window = isize::from(window);
         self.put(
             fact,
             &Call::Windows(WindowsCall::GhostOf { window }),
-            &0_isize,
+            &None::<WindowHandle>,
         );
         self.put(fact, &Call::Windows(WindowsCall::HungApp { window }), &hung);
         self
@@ -1264,7 +1221,7 @@ impl Script {
             }
         };
         let call = Call::Msaa(MsaaCall::SendMessage {
-            window: isize::from(window),
+            window,
             message: IntegerMessage::of(message)
                 .unwrap_or_else(|| panic!("message {message} is not one of integers")),
             w: usize::try_from(w).unwrap_or_else(|_| panic!("a parameter of {w}")),
@@ -1287,7 +1244,7 @@ impl Script {
             window.0
         ));
         let call = Call::Msaa(MsaaCall::ObjectFromEvent {
-            window: isize::from(window),
+            window,
             object,
             child,
         });
@@ -1576,7 +1533,7 @@ impl Script {
         let call = match step {
             Step::Navigate(direction) => MsaaCall::Navigate {
                 object,
-                navdir: direction.navdir(),
+                navdir: direction,
             },
             Step::FirstOfChildren => MsaaCall::FirstChild { object },
             Step::LastOfChildren => MsaaCall::LastChild { object },
@@ -1589,7 +1546,7 @@ impl Script {
     #[track_caller]
     pub(crate) fn window(&mut self, window: WindowHandle, facts: Option<WindowFacts>) -> &mut Self {
         let fact = self.fact(format!("window({}): {facts:?}", window.0));
-        let w = isize::from(window);
+        let w = window;
         let Some(facts) = facts else {
             self.put(
                 fact,
@@ -1609,7 +1566,10 @@ impl Script {
             &Call::Windows(WindowsCall::ClassName { window: w }),
             &class,
         );
-        let owner = (facts.thread.get(), facts.program.0);
+        let owner = Some(WindowOwner {
+            thread: facts.thread,
+            process: facts.program,
+        });
         self.put(
             fact,
             &Call::Windows(WindowsCall::Owner { window: w }),
@@ -1617,10 +1577,10 @@ impl Script {
         );
         if facts.class == CONSOLE {
             let host = match facts.process {
-                ServingProcess::Process(host) => Some(host.0),
+                ServingProcess::Process(host) => Some(host),
                 ServingProcess::UnreadConsole => None,
             };
-            let client = facts.program.0;
+            let client = facts.program;
             self.put(
                 fact,
                 &Call::Windows(WindowsCall::ConsoleHost { client }),
@@ -1648,7 +1608,7 @@ impl Script {
     #[track_caller]
     pub(crate) fn plain(&mut self, window: WindowHandle, read: PlainRead) -> &mut Self {
         let fact = self.fact(format!("plain({}): {read:?}", window.0));
-        let w = isize::from(window);
+        let w = window;
         let PlainRead::Found(facts) = read else {
             self.put(
                 fact,
@@ -1679,11 +1639,8 @@ impl Script {
         answer: Option<WindowHandle>,
     ) -> &mut Self {
         let fact = self.fact(format!("ancestor({}, {which:?}): {answer:?}", window.0));
-        let call = Call::Windows(WindowsCall::Ancestor {
-            window: isize::from(window),
-            which: ga(which),
-        });
-        self.put(fact, &call, &handle(answer));
+        let call = Call::Windows(WindowsCall::Ancestor { window, which });
+        self.put(fact, &call, &answer);
         self
     }
 
@@ -1691,11 +1648,7 @@ impl Script {
     #[track_caller]
     pub(crate) fn desktop(&mut self, answer: Option<WindowHandle>) -> &mut Self {
         let fact = self.fact(format!("desktop(): {answer:?}"));
-        self.put(
-            fact,
-            &Call::Windows(WindowsCall::Desktop {}),
-            &handle(answer),
-        );
+        self.put(fact, &Call::Windows(WindowsCall::Desktop {}), &answer);
         self
     }
 
@@ -1703,11 +1656,7 @@ impl Script {
     #[track_caller]
     pub(crate) fn foreground(&mut self, answer: Option<WindowHandle>) -> &mut Self {
         let fact = self.fact(format!("foreground(): {answer:?}"));
-        self.put(
-            fact,
-            &Call::Windows(WindowsCall::Foreground {}),
-            &handle(answer),
-        );
+        self.put(fact, &Call::Windows(WindowsCall::Foreground {}), &answer);
         self
     }
 
@@ -1715,8 +1664,9 @@ impl Script {
     #[track_caller]
     pub(crate) fn foreground_thread(&mut self, answer: Option<ThreadWindows>) -> &mut Self {
         let fact = self.fact(format!("foreground_thread(): {answer:?}"));
-        let answer = answer.map(|windows| (handle(windows.active), handle(windows.focus)));
-        let call = Call::Windows(WindowsCall::GuiThread { thread: 0 });
+        let call = Call::Windows(WindowsCall::GuiThread {
+            thread: GuiThreadOf::Foreground,
+        });
         self.put(fact, &call, &answer);
         self
     }

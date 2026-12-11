@@ -3,6 +3,7 @@
 //! (`docs/design/recording.md`, "The replay build's amendment").
 
 use serde::{Deserialize, Serialize};
+use verbatim_model::Pid;
 
 use std::sync::Arc;
 
@@ -20,7 +21,7 @@ api! {
     pub trait ProcessApi, calls ProcessCall, kinds ProcessKind, in Process, open {
         /// `OpenProcess` for limited query and to be waited on, since every
         /// rule of whether a run has ended waits on it (`run_state`).
-        Open => fn open(pid: P<u32>) -> Result<Pr, P<i32>>;
+        Open => fn open(pid: P<Pid>) -> Result<Pr, P<i32>>;
         /// `GetExitCodeProcess`.
         ExitCode => fn exit_code(process: Pr) -> Result<P<u32>, P<i32>>;
         /// `GetProcessTimes`' creation time, in 100 ns.

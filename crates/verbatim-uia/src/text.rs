@@ -28,21 +28,13 @@ use verbatim_win32::calls::count;
 
 pub use windows::Win32::System::Variant::VARIANT;
 
-/// A text range's end.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Endpoint {
-    /// Its start.
-    Start,
-    /// Its end.
-    End,
-}
+pub use verbatim_protocol::api::uia::Endpoint;
 
-impl Endpoint {
-    fn uia(self) -> TextPatternRangeEndpoint {
-        match self {
-            Endpoint::Start => TextPatternRangeEndpoint_Start,
-            Endpoint::End => TextPatternRangeEndpoint_End,
-        }
+/// UI Automation's form of an endpoint.
+const fn uia_endpoint(endpoint: Endpoint) -> TextPatternRangeEndpoint {
+    match endpoint {
+        Endpoint::Start => TextPatternRangeEndpoint_Start,
+        Endpoint::End => TextPatternRangeEndpoint_End,
     }
 }
 
@@ -297,7 +289,9 @@ impl TextRangeExt for IUIAutomationTextRange {
     ) -> windows::core::Result<i32> {
         count(CallKind::Uia)?;
         // SAFETY: both ranges are live; the endpoints are plain values.
-        unsafe { self.CompareEndpoints(endpoint.uia(), other, other_endpoint.uia()) }
+        unsafe {
+            self.CompareEndpoints(uia_endpoint(endpoint), other, uia_endpoint(other_endpoint))
+        }
     }
 
     fn expand(&self, unit: TextUnit) -> windows::core::Result<()> {
@@ -321,7 +315,9 @@ impl TextRangeExt for IUIAutomationTextRange {
     ) -> windows::core::Result<()> {
         count(CallKind::Uia)?;
         // SAFETY: as in `compare_endpoints`.
-        unsafe { self.MoveEndpointByRange(endpoint.uia(), other, other_endpoint.uia()) }
+        unsafe {
+            self.MoveEndpointByRange(uia_endpoint(endpoint), other, uia_endpoint(other_endpoint))
+        }
     }
 
     fn move_endpoint_by_unit(
@@ -332,7 +328,7 @@ impl TextRangeExt for IUIAutomationTextRange {
     ) -> windows::core::Result<i32> {
         count(CallKind::Uia)?;
         // SAFETY: as in `expand`.
-        let moved = unsafe { self.MoveEndpointByUnit(endpoint.uia(), unit, count_by) }?;
+        let moved = unsafe { self.MoveEndpointByUnit(uia_endpoint(endpoint), unit, count_by) }?;
         Ok(signed_move(count_by, moved))
     }
 

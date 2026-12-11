@@ -4,6 +4,8 @@
 //! find.
 
 use std::collections::{BTreeMap, BTreeSet};
+use verbatim_protocol::api::uia::TreeStep;
+use verbatim_protocol::api::uia::UiaPropertyId;
 
 use verbatim_model::class::Class;
 use verbatim_model::event_kind::EventKind;
@@ -24,8 +26,7 @@ use crate::arena::{Lent, Names};
 use crate::node::{AnswerPrograms, backend_by_class, nearest_window, place, probe, top};
 use crate::platform::Apis;
 use crate::platform::{
-    Access, Ancestor, Call, CallError, Condition, Opens, Platform, UnopenedElement, Value, Walk,
-    Windows,
+    Access, Ancestor, Call, CallError, Condition, Opens, Platform, UnopenedElement, Value, Windows,
 };
 use crate::values::{self, Nearest, Unread, uia};
 
@@ -220,7 +221,7 @@ impl Front {
 
 /// UI Automation's number for the process id, which every event's cache
 /// holds.
-const PROCESS_ID: i32 = 30002;
+const PROCESS_ID: UiaPropertyId = UiaPropertyId(30002);
 
 /// The properties of an event of `kind` its callback reads from the
 /// event's cache, with `changed`, the property whose change it tells.
@@ -237,7 +238,7 @@ fn uia_cached(kind: EventKind, changed: Option<PropertyId>) -> (Vec<PropertyId>,
 /// The cache request of an event of `kind` that tells a change of
 /// `changed`: what its sender is to be cached with for [`uia_heard`].
 #[must_use]
-pub fn uia_cache(kind: EventKind, changed: Option<PropertyId>) -> Vec<i32> {
+pub fn uia_cache(kind: EventKind, changed: Option<PropertyId>) -> Vec<UiaPropertyId> {
     let (_, all) = uia_cached(kind, changed);
     let mut cache = values::cache_for(&all);
     cache.push(PROCESS_ID);
@@ -637,7 +638,7 @@ fn focus_reads<P: Apis>(
         |name: &str| cached(PropertyId::ClassName) == Some(&PropertyValue::Text(name.to_owned()));
     let unnamed = cached(PropertyId::Name).is_none();
     if is(Role::MenuItem) && class("NetUITWMenuItem") && unnamed {
-        let sibling = platform.walk(element, Walk::Previous, &Condition::Raw, &[]);
+        let sibling = platform.walk(element, TreeStep::Previous, &Condition::Raw, &[]);
         let sibling = sibling
             .map(|sibling| sibling.is_some())
             .map_err(|error| error.into_message("a placeholder's sibling read"));
@@ -779,7 +780,7 @@ fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Option<WindowFac
 /// focus properties, NVDA's local group's properties), in UI Automation's
 /// order, read by the outpost's registration live and by the replay's
 /// delivery of a recorded property change.
-pub const FOLLOWED: [(i32, PropertyId); 8] = [
+pub const FOLLOWED: [(UiaPropertyId, PropertyId); 8] = [
     (crate::values::uia::NAME, PropertyId::Name),
     (crate::values::uia::VALUE, PropertyId::Value),
     (crate::values::uia::RANGE_VALUE, PropertyId::RangeValue),
@@ -801,9 +802,10 @@ mod tests {
 
     use super::{About, CheckedEvent, EventCheck, has_focus};
     use crate::arena::Names;
-    use crate::platform::{Access, CallError, Condition, UnopenedElement, Value, Walk};
+    use crate::platform::{Access, CallError, Condition, UnopenedElement, Value};
     use crate::scripted::{Apis, MayBlock, el, logged, scripted};
     use crate::values::uia;
+    use verbatim_protocol::api::uia::{TreeStep, UiaPropertyId};
     use verbatim_protocol::ids::ObjectId;
 
     /// The check of a focus on "sender", which is no window, whose walk up
@@ -817,8 +819,11 @@ mod tests {
         script
             .world()
             .caches("sender", uia::NATIVE_WINDOW, &Value::Absent);
-        let windowed = Condition::Not(Box::new(Condition::Property(30020, Value::I4(0))));
-        let walk_to = (Walk::Normalize, &windowed, &[30020]);
+        let windowed = Condition::Not(Box::new(Condition::Property(
+            UiaPropertyId(30020),
+            Value::I4(0),
+        )));
+        let walk_to = (TreeStep::Normalize, &windowed, &[UiaPropertyId(30020)]);
         if walk == Err(CallError::Refused) {
             // The walk is the check's first counted call.
             script.world().refuse_from(0);

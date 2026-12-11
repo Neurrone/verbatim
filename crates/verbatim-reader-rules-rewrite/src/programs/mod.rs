@@ -35,7 +35,7 @@ use verbatim_protocol::api::{Missed, Unmade};
 use verbatim_protocol::peer::batch::{self, Op, Point, PointOf, Subject, When};
 
 use crate::execute::{Imported, Raw, Segment, text_range_unit};
-use crate::platform::{Abandoned, Apis, Platform, RangeUnit};
+use crate::platform::{Abandoned, Apis, Platform};
 use crate::values::Object;
 
 pub use self::read::Unread;
@@ -275,7 +275,7 @@ pub(crate) fn fusable(step: &Op) -> Option<(Fused<'_>, table::Row)> {
             reading: if read.whole {
                 Reading::Span(movable(read.unit)?)
             } else {
-                Reading::Units(uia_unit(text_range_unit(read.unit)?))
+                Reading::Units(text_range_unit(read.unit)?)
             },
         },
         Op::ReadRange(read) => Fused::ReadRange(read),
@@ -303,25 +303,13 @@ pub(crate) fn fusable(step: &Op) -> Option<(Fused<'_>, table::Row)> {
     Some((fused, row))
 }
 
-/// UI Automation's unit for a range unit.
-const fn uia_unit(unit: RangeUnit) -> TextUnit {
-    match unit {
-        RangeUnit::Character => TextUnit::Character,
-        RangeUnit::Word => TextUnit::Word,
-        RangeUnit::Line => TextUnit::Line,
-        RangeUnit::Paragraph => TextUnit::Paragraph,
-        RangeUnit::Page => TextUnit::Page,
-        RangeUnit::Document => TextUnit::Document,
-    }
-}
-
 /// The unit a program moves by for `unit`, if it can: one UI Automation
 /// has, or the document.
 pub(crate) fn movable(unit: verbatim_model::TextUnit) -> Option<TextUnit> {
     if unit == verbatim_model::TextUnit::Document {
         Some(TextUnit::Document)
     } else {
-        text_range_unit(unit).map(uia_unit)
+        text_range_unit(unit)
     }
 }
 

@@ -3,6 +3,7 @@
 //! A point is a collapsed range.
 
 use std::cmp::Ordering;
+use verbatim_protocol::api::uia::{Endpoint, TextUnit as UiaTextUnit};
 
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::property::TextSummary;
@@ -12,7 +13,7 @@ use verbatim_model::{
 use verbatim_protocol::peer::AppFailure;
 
 use crate::platform::Apis;
-use crate::platform::{Call, CallError, End, Platform, RangeUnit, TextLength, Value};
+use crate::platform::{Call, CallError, Platform, TextLength, Value};
 use crate::values::uia;
 
 /// Why a text read gave nothing.
@@ -73,21 +74,21 @@ pub struct Unit<R> {
 
 /// The range unit a text unit is read by, if UI Automation has one.
 #[must_use]
-pub const fn text_range_unit(unit: TextUnit) -> Option<RangeUnit> {
+pub const fn text_range_unit(unit: TextUnit) -> Option<UiaTextUnit> {
     Some(match unit {
         // TODO(port): a grapheme cluster, where the provider's character is
         // less (the editable text phase).
-        TextUnit::Character => RangeUnit::Character,
-        TextUnit::Word => RangeUnit::Word,
-        TextUnit::Line => RangeUnit::Line,
-        TextUnit::Paragraph => RangeUnit::Paragraph,
-        TextUnit::Page => RangeUnit::Page,
+        TextUnit::Character => UiaTextUnit::Character,
+        TextUnit::Word => UiaTextUnit::Word,
+        TextUnit::Line => UiaTextUnit::Line,
+        TextUnit::Paragraph => UiaTextUnit::Paragraph,
+        TextUnit::Page => UiaTextUnit::Page,
         // A unit UI Automation has none of.
         TextUnit::Sentence | TextUnit::Document => return None,
     })
 }
 
-const fn range_unit(unit: TextUnit) -> Result<RangeUnit, Miss> {
+const fn range_unit(unit: TextUnit) -> Result<UiaTextUnit, Miss> {
     match text_range_unit(unit) {
         Some(unit) => Ok(unit),
         None => Err(Miss::NoSuchUnit),
@@ -174,23 +175,25 @@ impl<P: Apis> Text<'_, P> {
     /// # Errors
     ///
     /// When a call fails, as for every read here.
-    pub fn at(&mut self, range: &P::Range, end: End) -> Call<P::Range> {
+    pub fn at(&mut self, range: &P::Range, end: Endpoint) -> Call<P::Range> {
         let other = match end {
-            End::Start => End::Finish,
-            End::Finish => End::Start,
+            Endpoint::Start => Endpoint::End,
+            Endpoint::End => Endpoint::Start,
         };
         self.platform.set_end(range, other, range, end)
     }
 
     /// The text's start or end.
-    pub fn edge(&mut self, end: End) -> Result<P::Range, Miss> {
+    pub fn edge(&mut self, end: Endpoint) -> Result<P::Range, Miss> {
         let document = self.platform.document(self.element)?.ok_or(Miss::NoText)?;
         Ok(self.at(&document, end)?)
     }
 
     /// Where `one` lies by `other`.
     pub fn order(&mut self, one: &P::Range, other: &P::Range) -> Call<Ordering> {
-        let past = self.platform.compare(one, End::Start, other, End::Start)?;
+        let past = self
+            .platform
+            .compare(one, Endpoint::Start, other, Endpoint::Start)?;
         Ok(past.cmp(&0))
     }
 
@@ -200,7 +203,8 @@ impl<P: Apis> Text<'_, P> {
             Ordering::Greater => (other, one),
             Ordering::Less | Ordering::Equal => (one, other),
         };
-        self.platform.set_end(from, End::Finish, to, End::Start)
+        self.platform
+            .set_end(from, Endpoint::End, to, Endpoint::Start)
     }
 
     /// The caret and the selection, as `UIATextInfo` takes them
@@ -213,8 +217,8 @@ impl<P: Apis> Text<'_, P> {
         };
         let past = self
             .platform
-            .compare(&range, End::Finish, &range, End::Start)?;
-        let caret = self.at(&range, End::Start)?;
+            .compare(&range, Endpoint::End, &range, Endpoint::Start)?;
+        let caret = self.at(&range, Endpoint::Start)?;
         Ok(Some(Selected {
             range,
             caret,
@@ -230,7 +234,11 @@ impl<P: Apis> Text<'_, P> {
     ) -> Result<(P::Range, i32), Miss> {
         let TextMovement { unit, count } = movement;
         if unit == TextUnit::Document {
-            let end = if count < 0 { End::Start } else { End::Finish };
+            let end = if count < 0 {
+                Endpoint::Start
+            } else {
+                Endpoint::End
+            };
             let to = self.edge(end)?;
             let still = count == 0 || self.order(from, &to)? == Ordering::Equal;
             return Ok((to, if still { 0 } else { count.signum() }));
@@ -239,15 +247,17 @@ impl<P: Apis> Text<'_, P> {
         // From the unit's start, collapsed, as NVDA moves its review
         // position: a whole unit stops short of an empty last line.
         let expanded = self.platform.expand(from, unit)?;
-        let start = self.at(&expanded, End::Start)?;
+        let start = self.at(&expanded, Endpoint::Start)?;
         Ok(self.platform.move_by(&start, unit, count)?)
     }
 
     /// The unit at a point.
     pub fn unit_at(&mut self, at: &P::Range, unit: TextUnit) -> Result<Unit<P::Range>, Miss> {
         let range = self.platform.expand(at, range_unit(unit)?)?;
-        let start = self.at(&range, End::Start)?;
-        let before = self.platform.set_end(&start, End::Finish, at, End::Start)?;
+        let start = self.at(&range, Endpoint::Start)?;
+        let before = self
+            .platform
+            .set_end(&start, Endpoint::End, at, Endpoint::Start)?;
         let before = self
             .platform
             .text(&before, TextLength::most(MAX_CHUNK_BYTES)?)?;
@@ -320,7 +330,7 @@ impl<P: Apis> Text<'_, P> {
         let count = i32::from(count);
         let (end, moved) = self.moved(at, TextMovement { unit, count })?;
         let end = if moved < count {
-            self.edge(End::Finish)?
+            self.edge(Endpoint::End)?
         } else {
             end
         };
@@ -340,7 +350,7 @@ impl<P: Apis> Text<'_, P> {
 
     /// How many characters lie before a point.
     pub fn char_offset(&mut self, at: &P::Range) -> Result<u32, Miss> {
-        let start = self.edge(End::Start)?;
+        let start = self.edge(Endpoint::Start)?;
         let before = self.between(&start, at)?;
         // PERF(port): the text before the point crosses to be counted, by
         // calls and by a remote program alike; a program could count it
@@ -371,7 +381,7 @@ impl<P: Apis> Text<'_, P> {
             let range = self.platform.extend(from, count)?;
             let most = TextLength::most(units.len().saturating_add(1))?;
             if self.platform.text(&range, most)? == units {
-                return self.at(&range, End::Finish);
+                return self.at(&range, Endpoint::End);
             }
         }
         Err(CallError::Failed(AppFailure::Unreadable))
@@ -400,7 +410,7 @@ fn read_summary<P: Apis>(text: &mut Text<'_, P>) -> Result<TextSummary, Miss> {
             let (selection, _) = text.range(&selected.range)?;
             return Ok(TextSummary::Selected(selection));
         }
-        None => text.edge(End::Start)?,
+        None => text.edge(Endpoint::Start)?,
     };
     Ok(TextSummary::Line(text.unit_at(&at, TextUnit::Line)?.text))
 }

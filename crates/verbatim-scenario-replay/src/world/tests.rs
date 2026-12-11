@@ -9,10 +9,10 @@ use std::rc::Rc;
 
 use verbatim_core_rewrite::{FocusWindowRead, Relation};
 use verbatim_core_shell_logic::{Composing, ExitRead, Windows};
-use verbatim_model::Pid;
+use verbatim_model::{Pid, ThreadId, WindowHandle};
 use verbatim_protocol::api::{
-    LinkApi, MenuApi, MenuAt, MenuEnded, MenuPosted, Objects, ProcessApi, Recorded, Replayed,
-    WindowsApi,
+    Ancestor, GuiThreadOf, LinkApi, MenuApi, MenuAt, MenuEnded, MenuPosted, Objects, ProcessApi,
+    Recorded, Replayed, ThreadWindows, WindowOwner, WindowsApi,
 };
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_recording::ids::LogId;
@@ -22,6 +22,9 @@ use verbatim_recording::utf16::Utf16;
 use super::{Turns, World};
 use crate::judge::Judge;
 use crate::recording::Process;
+
+/// The process [`Fake`] refuses to open.
+const REFUSED: Pid = Pid(9);
 
 /// Processes whose image names their id, and which a second open finds
 /// created later, as a process id reused.
@@ -45,9 +48,9 @@ impl Objects for Fake {
 }
 
 impl ProcessApi for Fake {
-    fn open(&mut self, pid: &u32) -> Result<Result<u32, i32>, Infallible> {
+    fn open(&mut self, pid: &Pid) -> Result<Result<u32, i32>, Infallible> {
         self.opened += 1;
-        Ok(if *pid == 0 { Err(-1) } else { Ok(*pid) })
+        Ok(if *pid == REFUSED { Err(-1) } else { Ok(pid.0) })
     }
 
     fn exit_code(&mut self, _: &u32) -> Result<Result<u32, i32>, Infallible> {
@@ -71,66 +74,84 @@ impl ProcessApi for Fake {
     }
 }
 
-/// The desktop, 1, and one window in front, 10, of thread 5 in process 7,
-/// its own root and root owner.
+/// The desktop, [`DESKTOP`], and one window in front, [`FRONT`], of thread
+/// 5 in process 7, its own root and root owner.
 impl WindowsApi for Fake {
-    fn is_window(&mut self, window: &isize) -> Result<bool, Infallible> {
-        Ok(matches!(window, 1 | 10))
+    fn is_window(&mut self, window: &WindowHandle) -> Result<bool, Infallible> {
+        Ok(*window == DESKTOP || *window == FRONT)
     }
 
-    fn class_name(&mut self, window: &isize) -> Result<Utf16, Infallible> {
-        Ok(Utf16::from(if *window == 1 { "#32769" } else { "Notepad" }))
+    fn class_name(&mut self, window: &WindowHandle) -> Result<Utf16, Infallible> {
+        Ok(Utf16::from(if *window == DESKTOP {
+            "#32769"
+        } else {
+            "Notepad"
+        }))
     }
 
-    fn owner(&mut self, _: &isize) -> Result<(u32, u32), Infallible> {
-        Ok((5, 7))
+    fn owner(&mut self, _: &WindowHandle) -> Result<Option<WindowOwner>, Infallible> {
+        Ok(Some(WindowOwner {
+            thread: ThreadId::new(5).unwrap(),
+            process: Pid(7),
+        }))
     }
 
-    fn console_host(&mut self, _: &u32) -> Result<Option<u32>, Infallible> {
+    fn console_host(&mut self, _: &Pid) -> Result<Option<Pid>, Infallible> {
         Ok(None)
     }
 
-    fn visible(&mut self, _: &isize) -> Result<bool, Infallible> {
+    fn visible(&mut self, _: &WindowHandle) -> Result<bool, Infallible> {
         Ok(true)
     }
 
-    fn ex_style(&mut self, _: &isize) -> Result<u32, Infallible> {
+    fn ex_style(&mut self, _: &WindowHandle) -> Result<u32, Infallible> {
         Ok(0)
     }
 
-    fn style(&mut self, _: &isize) -> Result<isize, Infallible> {
+    fn style(&mut self, _: &WindowHandle) -> Result<isize, Infallible> {
         Ok(0x1000_0000)
     }
 
-    fn text(&mut self, _: &isize) -> Result<Utf16, Infallible> {
+    fn text(&mut self, _: &WindowHandle) -> Result<Utf16, Infallible> {
         Ok(Utf16::from("Untitled"))
     }
 
-    fn ancestor(&mut self, window: &isize, which: &u32) -> Result<isize, Infallible> {
-        Ok(if *which == 1 { 1 } else { *window })
+    fn ancestor(
+        &mut self,
+        window: &WindowHandle,
+        which: &Ancestor,
+    ) -> Result<Option<WindowHandle>, Infallible> {
+        Ok(Some(if *which == Ancestor::Parent {
+            DESKTOP
+        } else {
+            *window
+        }))
     }
 
-    fn desktop(&mut self) -> Result<isize, Infallible> {
-        Ok(1)
+    fn desktop(&mut self) -> Result<Option<WindowHandle>, Infallible> {
+        Ok(Some(DESKTOP))
     }
 
-    fn foreground(&mut self) -> Result<isize, Infallible> {
-        Ok(10)
+    fn foreground(&mut self) -> Result<Option<WindowHandle>, Infallible> {
+        Ok(Some(FRONT))
     }
 
-    fn gui_thread(&mut self, _: &u32) -> Result<Option<(isize, isize)>, Infallible> {
-        Ok(Some((10, 10)))
+    fn gui_thread(&mut self, _: &GuiThreadOf) -> Result<Option<ThreadWindows>, Infallible> {
+        Ok(Some(ThreadWindows {
+            active: Some(FRONT),
+            focus: Some(FRONT),
+        }))
     }
 
-    fn ghost_of(&mut self, _: &isize) -> Result<isize, Infallible> {
-        Ok(0)
+    fn ghost_of(&mut self, _: &WindowHandle) -> Result<Option<WindowHandle>, Infallible> {
+        Ok(None)
     }
 
-    fn hung_of_ghost(&mut self, _: &isize) -> Result<isize, Infallible> {
-        Ok(0)
+    fn hung_of_ghost(&mut self, _: &WindowHandle) -> Result<Option<WindowHandle>, Infallible> {
+        Ok(None)
     }
 
-    fn hung_app(&mut self, _: &isize) -> Result<bool, Infallible> {
+    fn hung_app(&mut self, _: &WindowHandle) -> Result<bool, Infallible> {
         Ok(false)
     }
 
@@ -138,6 +159,12 @@ impl WindowsApi for Fake {
         Ok(true)
     }
 }
+
+/// [`Fake`]'s desktop window.
+const DESKTOP: WindowHandle = WindowHandle(1);
+
+/// [`Fake`]'s window in front.
+const FRONT: WindowHandle = WindowHandle(10);
 
 /// A worker abandoned once it has opened a process.
 impl LinkApi for Fake {
@@ -153,12 +180,12 @@ impl LinkApi for Fake {
 fn a_refusal_replays_where_it_was_recorded() {
     let (turns, judge) = replaying(|mut api| {
         assert!(!api.abandoned().unwrap());
-        api.open(&7).unwrap().unwrap();
+        api.open(&Pid(7)).unwrap().unwrap();
         assert!(api.abandoned().unwrap());
     });
     let mut replayed = Replayed::new(turns);
     assert!(!replayed.abandoned().unwrap(), "no refusal before the open");
-    assert!(replayed.open(&7).unwrap().is_ok());
+    assert!(replayed.open(&Pid(7)).unwrap().is_ok());
     assert!(replayed.abandoned().unwrap(), "the refusal after it");
     assert!(!replayed.abandoned().unwrap(), "used once");
     let judge = judge.borrow();
@@ -169,12 +196,12 @@ fn a_refusal_replays_where_it_was_recorded() {
 /// What a session reads: process 7 opened twice, each with its creation
 /// time, and a process that cannot be opened.
 fn session<A: ProcessApi>(api: &mut A) -> Result<(u64, u64, i32), A::Miss> {
-    let first = api.open(&7)?.unwrap();
+    let first = api.open(&Pid(7))?.unwrap();
     let created = api.created(&first)?.unwrap();
     drop(first);
-    let again = api.open(&7)?.unwrap();
+    let again = api.open(&Pid(7))?.unwrap();
     let later = api.created(&again)?.unwrap();
-    let refused = api.open(&0)?.unwrap_err();
+    let refused = api.open(&REFUSED)?.unwrap_err();
     Ok((created, later, refused))
 }
 
@@ -215,15 +242,18 @@ fn each_call_takes_the_next_unused_equal_call() {
 #[test]
 fn a_call_past_the_recorded_ones_is_a_miss() {
     let (turns, judge) = replaying(|mut api| {
-        api.open(&7).unwrap().unwrap();
+        api.open(&Pid(7)).unwrap().unwrap();
     });
     let mut replayed = Replayed::new(turns);
-    assert!(replayed.open(&7).unwrap().is_ok());
+    assert!(replayed.open(&Pid(7)).unwrap().is_ok());
     assert!(
-        replayed.open(&7).is_err(),
+        replayed.open(&Pid(7)).is_err(),
         "a second open was never recorded"
     );
-    assert!(replayed.open(&8).is_err(), "process 8 was never opened");
+    assert!(
+        replayed.open(&Pid(8)).is_err(),
+        "process 8 was never opened"
+    );
     assert_eq!(
         judge.borrow().misses.len(),
         2,
@@ -312,7 +342,7 @@ fn cores_menu_calls_replay_as_they_ran() {
 /// and the failed open of a process that cannot be opened, with no miss.
 #[test]
 fn an_exit_code_replays_as_the_shell_read_it() {
-    let read = |windows: &mut dyn Windows| [windows.exit_code(Pid(7)), windows.exit_code(Pid(0))];
+    let read = |windows: &mut dyn Windows| [windows.exit_code(Pid(7)), windows.exit_code(REFUSED)];
     let mut recorded = None;
     let (turns, judge) = replaying(|api| recorded = Some(read(&mut Composing::new(api))));
     assert_eq!(

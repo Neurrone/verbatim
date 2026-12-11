@@ -188,7 +188,7 @@ fn core_exits(log: &Log, codes: &mut BTreeMap<(NonZeroU32, u64), u32>) {
                 match call {
                     ProcessCall::Open { pid } => {
                         if let (Some(pid), Ok(Ok(process))) = (
-                            NonZeroU32::new(*pid),
+                            NonZeroU32::new(pid.0),
                             serde_json::from_str::<Result<ObjectId, i32>>(text),
                         ) {
                             opened.insert(process, (pid, None));

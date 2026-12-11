@@ -8,13 +8,15 @@ use verbatim_model::objects::RuntimeId;
 use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
+use verbatim_protocol::api::uia::TreeStep;
+use verbatim_protocol::api::uia::UiaPropertyId;
 use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{AppFailure, PropertyRead, PropertyReads};
 
 use super::{
     Nearest, Object, Source, Unread, WindowSet, cache_for, own_window, read, read_element, uia,
 };
-use crate::platform::{Access, Ancestor, Condition, Field, Walk};
+use crate::platform::{Access, Ancestor, Condition, Field};
 use crate::platform::{CallError, Value, WindowFacts};
 use crate::scripted::{Apis, Scripted, el, scripted};
 use verbatim_protocol::ids::ObjectId;
@@ -23,21 +25,21 @@ use verbatim_protocol::ids::ObjectId;
 const WINDOW: WindowHandle = WindowHandle(0x100);
 
 /// UI Automation's numbers for the properties `uia` does not name.
-const BOUNDING_RECTANGLE: i32 = 30001;
-const PROCESS_ID: i32 = 30002;
-const ACCELERATOR_KEY: i32 = 30006;
-const ACCESS_KEY: i32 = 30007;
-const HELP_TEXT: i32 = 30013;
-const IS_CONTROL_ELEMENT: i32 = 30016;
-const IS_CONTENT_ELEMENT: i32 = 30017;
-const IS_VALUE_PATTERN_AVAILABLE: i32 = 30043;
-const VALUE_VALUE: i32 = 30045;
-const GRID_ROW_COUNT: i32 = 30062;
-const GRID_COLUMN_COUNT: i32 = 30063;
-const GRID_ITEM_ROW: i32 = 30064;
-const GRID_ITEM_COLUMN: i32 = 30065;
-const POSITION_IN_SET: i32 = 30152;
-const FULL_DESCRIPTION: i32 = 30159;
+const BOUNDING_RECTANGLE: UiaPropertyId = UiaPropertyId(30001);
+const PROCESS_ID: UiaPropertyId = UiaPropertyId(30002);
+const ACCELERATOR_KEY: UiaPropertyId = UiaPropertyId(30006);
+const ACCESS_KEY: UiaPropertyId = UiaPropertyId(30007);
+const HELP_TEXT: UiaPropertyId = UiaPropertyId(30013);
+const IS_CONTROL_ELEMENT: UiaPropertyId = UiaPropertyId(30016);
+const IS_CONTENT_ELEMENT: UiaPropertyId = UiaPropertyId(30017);
+const IS_VALUE_PATTERN_AVAILABLE: UiaPropertyId = UiaPropertyId(30043);
+const VALUE_VALUE: UiaPropertyId = UiaPropertyId(30045);
+const GRID_ROW_COUNT: UiaPropertyId = UiaPropertyId(30062);
+const GRID_COLUMN_COUNT: UiaPropertyId = UiaPropertyId(30063);
+const GRID_ITEM_ROW: UiaPropertyId = UiaPropertyId(30064);
+const GRID_ITEM_COLUMN: UiaPropertyId = UiaPropertyId(30065);
+const POSITION_IN_SET: UiaPropertyId = UiaPropertyId(30152);
+const FULL_DESCRIPTION: UiaPropertyId = UiaPropertyId(30159);
 
 /// UI Automation's control types the tests name.
 const BUTTON: i32 = 50000;
@@ -50,7 +52,7 @@ const SEPARATOR: i32 = 50038;
 
 /// A platform whose element `e` caches `values`, and every other property
 /// a role or state read looks at as absent.
-fn element(values: &[(i32, Value)]) -> Scripted {
+fn element(values: &[(UiaPropertyId, Value)]) -> Scripted {
     let mut script = scripted();
     for property in [
         uia::CONTROL_TYPE,
@@ -87,7 +89,7 @@ fn readings(
 }
 
 /// The one property `id` of an element caching `values`.
-fn one(values: &[(i32, Value)], id: PropertyId) -> Option<PropertyValue> {
+fn one(values: &[(UiaPropertyId, Value)], id: PropertyId) -> Option<PropertyValue> {
     let mut script = element(values);
     let [reading] = readings(&mut script, &[id])
         .try_into()
@@ -346,7 +348,7 @@ fn the_state_flags_each_give_their_state() {
 
 #[test]
 fn a_value_is_the_value_patterns_else_the_range_rounded_and_none_for_explorers_items() {
-    let value = |values: &[(i32, Value)]| {
+    let value = |values: &[(UiaPropertyId, Value)]| {
         let mut all = vec![
             (VALUE_VALUE, Value::Absent),
             (uia::RANGE_VALUE, Value::Absent),
@@ -684,7 +686,7 @@ fn a_parent_automation_id_is_read_from_the_raw_parent() {
     let mut script = element(&[]);
     script.world().walk(
         el("e"),
-        Walk::Parent,
+        TreeStep::Parent,
         &Condition::Raw,
         &[uia::AUTOMATION_ID],
         Ok::<_, CallError>(Some(el("p"))),
@@ -699,7 +701,7 @@ fn a_parent_automation_id_is_read_from_the_raw_parent() {
     let mut script = element(&[]);
     script.world().walk(
         el("e"),
-        Walk::Parent,
+        TreeStep::Parent,
         &Condition::Raw,
         &[uia::AUTOMATION_ID],
         Ok::<_, CallError>(Some(el("p"))),
@@ -712,7 +714,7 @@ fn a_parent_automation_id_is_read_from_the_raw_parent() {
     let mut script = element(&[]);
     script.world().walk(
         el("e"),
-        Walk::Parent,
+        TreeStep::Parent,
         &Condition::Raw,
         &[uia::AUTOMATION_ID],
         Ok::<Option<ObjectId>, CallError>(None),
@@ -729,7 +731,7 @@ fn suggestion(parent: &str, control: i32) -> Vec<Result<Option<PropertyValue>, A
     let mut script = element(&[(uia::CONTROL_TYPE, Value::I4(control))]);
     script.world().walk(
         el("e"),
-        Walk::Parent,
+        TreeStep::Parent,
         &Condition::Raw,
         &[uia::AUTOMATION_ID],
         Ok::<_, CallError>(Some(el("p"))),

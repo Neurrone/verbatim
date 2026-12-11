@@ -2466,6 +2466,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "verbatim-model",
  "verbatim-protocol",
  "verbatim-test-temp",
  "workspace-hack",

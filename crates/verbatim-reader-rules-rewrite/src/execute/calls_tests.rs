@@ -8,6 +8,7 @@ use verbatim_model::event_kind::{EVENT_KINDS, Source as KindSource};
 use verbatim_model::objects::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::property::{MsaaRead, PROPERTIES, PropertyId};
 use verbatim_model::{Backend, Pid, WindowHandle};
+use verbatim_protocol::api::uia::UiaPropertyId;
 use verbatim_protocol::peer::batch::{
     Ancestors, Batch, BatchStep, Candidates, Done, IsOneOf, Known, Op, Read, Redirect, Related,
     Relation, Sealed, StepOutcome, StepPlace, Subject, WindowOf,
@@ -466,11 +467,11 @@ pub(super) fn values(outcomes: &[StepOutcome]) -> String {
 fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
     let mut reader = Reader::new();
     let script = reader.script();
-    script.focused(&[30020], Ok::<_, CallError>(el("document")));
-    script.caches("document", 30020, &Value::I4(31));
+    script.focused(&[UiaPropertyId(30020)], Ok::<_, CallError>(el("document")));
+    script.caches("document", UiaPropertyId(30020), &Value::I4(31));
     place(script, IN_EDIT, true);
     let document = Ok::<_, CallError>(el("document"));
-    script.refresh(el("document"), &[30020], document);
+    script.refresh(el("document"), &[UiaPropertyId(30020)], document);
     reader.fetches_fruit(false);
     let kept = reader.ask(vec![
         read(Subject::Focus(Sealed::fixture()), Vec::new()),
@@ -531,11 +532,11 @@ fn a_runtime_id_whose_call_failed_is_no_identity() {
     for (error, lines_logged) in cases {
         let mut reader = Reader::new();
         let script = reader.script();
-        script.focused(&[30020], Ok::<_, CallError>(el("document")));
-        script.caches("document", 30020, &Value::I4(31));
+        script.focused(&[UiaPropertyId(30020)], Ok::<_, CallError>(el("document")));
+        script.caches("document", UiaPropertyId(30020), &Value::I4(31));
         place(script, IN_EDIT, true);
         let document = Ok::<_, CallError>(el("document"));
-        script.refresh(el("document"), &[30020], document);
+        script.refresh(el("document"), &[UiaPropertyId(30020)], document);
         let kept = reader.ask(vec![read(Subject::Focus(Sealed::fixture()), Vec::new())]);
         let [StepOutcome::Done(document)] = kept.as_slice() else {
             panic!("{kept:?}");
@@ -550,7 +551,11 @@ fn a_runtime_id_whose_call_failed_is_no_identity() {
             el("document"),
             Err::<verbatim_model::objects::ElementKey, _>(error),
         );
-        script.caches("document", 30005, &Value::Text("fruit".to_owned()));
+        script.caches(
+            "document",
+            UiaPropertyId(30005),
+            &Value::Text("fruit".to_owned()),
+        );
         let (outcomes, lines) = logged(|| reader.ask(vec![read(Subject::from(&document), set)]));
         let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
             panic!("{outcomes:?}");
@@ -603,8 +608,12 @@ fn no_event_kind_reads_its_sender_by_a_call() {
         for property in uia_cache(kind, None) {
             script.world().caches("sender", property, &Value::Absent);
         }
-        script.world().caches("sender", 30002, &Value::I4(8120));
-        script.world().caches("sender", 30020, &Value::I4(31));
+        script
+            .world()
+            .caches("sender", UiaPropertyId(30002), &Value::I4(8120));
+        script
+            .world()
+            .caches("sender", UiaPropertyId(30020), &Value::I4(31));
         let runtime_id =
             Ok::<_, CallError>(verbatim_protocol::peer::fixtures::element_key(&[42, 1]));
         script.world().runtime_id(el("sender"), runtime_id);

@@ -17,6 +17,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use verbatim_protocol::api::uia::UiaPropertyId;
 
 use verbatim_model::event_kind::{EventKind, Source as KindSource, Teller};
 use verbatim_model::objects::FollowGroup;
@@ -218,7 +219,7 @@ pub struct Part {
     /// What it is added for, and over what.
     pub handled: Handled,
     /// The ids its cache request asks.
-    pub cache: Vec<i32>,
+    pub cache: Vec<UiaPropertyId>,
 }
 
 /// UI Automation's event id of a kind that comes from one.
@@ -235,7 +236,7 @@ fn uia_event(kind: EventKind) -> Option<i32> {
 
 /// The ids an event of `kind` telling a change of each of `changed` is
 /// cached with: what [`uia_heard`] reads.
-fn cache(kind: EventKind, changed: &[PropertyId]) -> Vec<i32> {
+fn cache(kind: EventKind, changed: &[PropertyId]) -> Vec<UiaPropertyId> {
     let mut ids = uia_cache(kind, None);
     for property in changed {
         ids.extend(uia_cache(kind, Some(*property)));
@@ -259,7 +260,7 @@ fn event_part(kind: EventKind, scope: TreeScope) -> Option<Part> {
 
 /// The ids the desktop's focus handler caches the focus with.
 #[must_use]
-pub fn focus_cache() -> Vec<i32> {
+pub fn focus_cache() -> Vec<UiaPropertyId> {
     cache(EventKind::UiaFocus, &[])
 }
 
@@ -497,7 +498,7 @@ impl<A: Apis + UiaEventApi> Registrar<A> {
         parts: &[Part],
         sink: &mut impl FnMut(EventKind) -> A::Sink,
     ) -> Call<(A::Group, Vec<A::Handler>)> {
-        let mut requests: BTreeMap<&[i32], A::Request> = BTreeMap::new();
+        let mut requests: BTreeMap<&[UiaPropertyId], A::Request> = BTreeMap::new();
         let group = made(api.create_event_handler_group())?;
         let mut handlers = Vec::new();
         for part in parts {

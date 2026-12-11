@@ -545,7 +545,7 @@ mod tests {
     /// names, in its order.
     #[test]
     fn the_followed_properties_are_the_focus_properties() {
-        let followed: Vec<i32> = FOLLOWED.iter().map(|(id, _)| *id).collect();
+        let followed: Vec<i32> = FOLLOWED.iter().map(|(id, _)| id.0).collect();
         let focus: Vec<i32> = verbatim_uia::FOCUS_PROPERTIES
             .iter()
             .map(|id| id.0)

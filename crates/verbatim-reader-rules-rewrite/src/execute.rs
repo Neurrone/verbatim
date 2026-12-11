@@ -15,6 +15,8 @@ pub use self::text::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
 pub use crate::text::{Unit, char_count, range_text, reads_ahead, text_range_unit};
 
 use std::sync::Arc;
+use verbatim_protocol::api::uia::TreeStep;
+use verbatim_protocol::api::uia::UiaPropertyId;
 
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::WindowHandle;
@@ -1078,7 +1080,7 @@ impl<P: Apis> Segment<'_, P> {
         platform: &mut Platform<P>,
         node: &Node<P>,
         view: View,
-        cache: &[i32],
+        cache: &[UiaPropertyId],
         crossing: Option<&mut Crossing<'_>>,
     ) -> Answered<Vec<Node<P>>> {
         let mut objects = Vec::new();
@@ -1088,10 +1090,10 @@ impl<P: Apis> Segment<'_, P> {
                     View::Raw => platform::Condition::Raw,
                     View::Control => platform::Condition::Control,
                 };
-                let first = platform::Walk::FirstChild;
+                let first = TreeStep::FirstChild;
                 let mut next = platform.walk(element, first, &view, cache)?;
                 while let Some(child) = next {
-                    next = platform.walk(&child, platform::Walk::Next, &view, cache)?;
+                    next = platform.walk(&child, TreeStep::Next, &view, cache)?;
                     objects.push(Object::Uia(child));
                 }
             }

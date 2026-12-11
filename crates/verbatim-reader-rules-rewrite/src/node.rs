@@ -2,6 +2,9 @@
 //! around it.
 
 use verbatim_model::objects::ProviderAnswer;
+use verbatim_protocol::api::msaa::NavDir;
+use verbatim_protocol::api::uia::TreeStep;
+use verbatim_protocol::api::uia::UiaPropertyId;
 
 use std::collections::BTreeMap;
 use verbatim_protocol::peer::batch::{Known, Redirect, Relation, Verdict, WalkEnd, WindowOf};
@@ -16,8 +19,8 @@ use verbatim_protocol::peer::{AppFailure, NoAnswer, NodeWindow, Program, Program
 
 use crate::arena::{Arena, HeldObject, Names, Node, NotHeld, Still, WindowNode};
 use crate::platform::{
-    Ancestor, Call, CallError, Condition, Direction, Field, PlainRead, Platform, Step, Stepped,
-    Value, Walk, Windows, or_none,
+    Ancestor, Call, CallError, Condition, Field, PlainRead, Platform, Step, Stepped, Value,
+    Windows, or_none,
 };
 use crate::platform::{Apis, MsaaObject};
 use crate::values::{Object, own_window, uia};
@@ -443,7 +446,7 @@ pub fn nearest_window<P: Apis>(
         return Ok(Some(own));
     }
     let cache = [uia::NATIVE_WINDOW];
-    let above = platform.walk(element, Walk::Normalize, &windows(), &cache)?;
+    let above = platform.walk(element, TreeStep::Normalize, &windows(), &cache)?;
     Ok(above.and_then(|above| own_window(platform, &above)))
 }
 
@@ -719,7 +722,7 @@ impl<P: Apis> Finder<'_, P> {
         node: &Node<P>,
         relation: Relation,
         crossing: &mut Crossing<'_>,
-        cache: &[i32],
+        cache: &[UiaPropertyId],
     ) -> Call<Vec<Node<P>>> {
         if relation == Relation::Parent {
             return Ok(match self.parent(node, crossing, cache)? {
@@ -730,10 +733,10 @@ impl<P: Apis> Finder<'_, P> {
         let found = match node.object() {
             Object::Uia(element) => {
                 let walk = match relation {
-                    Relation::FirstChild => Walk::FirstChild,
-                    Relation::LastChild => Walk::LastChild,
-                    Relation::NextSibling => Walk::Next,
-                    Relation::PreviousSibling => Walk::Previous,
+                    Relation::FirstChild => TreeStep::FirstChild,
+                    Relation::LastChild => TreeStep::LastChild,
+                    Relation::NextSibling => TreeStep::Next,
+                    Relation::PreviousSibling => TreeStep::Previous,
                     Relation::ControllerFor | Relation::FirstSelectedItem => {
                         let (property, most) = match relation {
                             Relation::ControllerFor => (uia::CONTROLLER_FOR, usize::MAX),
@@ -802,13 +805,13 @@ impl<P: Apis> Finder<'_, P> {
         object: &MsaaObject<P>,
         relation: Relation,
         crossing: &mut Crossing<'_>,
-        cache: &[i32],
+        cache: &[UiaPropertyId],
     ) -> Call<Vec<Node<P>>> {
         let direction = match relation {
-            Relation::NextSibling => Direction::Next,
-            Relation::PreviousSibling => Direction::Previous,
-            Relation::FirstChild => Direction::FirstChild,
-            Relation::LastChild => Direction::LastChild,
+            Relation::NextSibling => NavDir::Next,
+            Relation::PreviousSibling => NavDir::Previous,
+            Relation::FirstChild => NavDir::FirstChild,
+            Relation::LastChild => NavDir::LastChild,
             Relation::Parent | Relation::ControllerFor | Relation::FirstSelectedItem => {
                 return Ok(Vec::new());
             }
@@ -819,11 +822,9 @@ impl<P: Apis> Finder<'_, P> {
             .object_step(object, Step::Navigate(direction))?;
         if matches!(stepped, Stepped::Nothing) && child == 0 {
             stepped = match direction {
-                Direction::FirstChild => {
-                    self.platform.object_step(object, Step::FirstOfChildren)?
-                }
-                Direction::LastChild => self.platform.object_step(object, Step::LastOfChildren)?,
-                Direction::Next | Direction::Previous => Stepped::Nothing,
+                NavDir::FirstChild => self.platform.object_step(object, Step::FirstOfChildren)?,
+                NavDir::LastChild => self.platform.object_step(object, Step::LastOfChildren)?,
+                NavDir::Next | NavDir::Previous => Stepped::Nothing,
             };
         }
         let reached = match stepped {
@@ -832,9 +833,9 @@ impl<P: Apis> Finder<'_, P> {
                 // NVDA's sanity check of the child id (1273 to 1283, 1295
                 // to 1305, 1320 to 1328, 1348 to 1356).
                 let kept = match direction {
-                    Direction::Next => child > 0 && to > child,
-                    Direction::Previous => child > 1 && to < child,
-                    Direction::FirstChild | Direction::LastChild => child == 0 && to > 0,
+                    NavDir::Next => child > 0 && to > child,
+                    NavDir::Previous => child > 1 && to < child,
+                    NavDir::FirstChild | NavDir::LastChild => child == 0 && to > 0,
                 };
                 if !kept {
                     return Ok(Vec::new());
@@ -847,7 +848,7 @@ impl<P: Apis> Finder<'_, P> {
         let window = self.platform.object_window(&reached)?;
         // A child is kept only in a window at or below the object's, or
         // when the object is the desktop window's (1329 to 1333).
-        if matches!(direction, Direction::FirstChild | Direction::LastChild)
+        if matches!(direction, NavDir::FirstChild | NavDir::LastChild)
             && self.platform.desktop() != Some(node.window.handle)
             && !self.descends(window, node.window.handle)
         {
@@ -895,13 +896,13 @@ impl<P: Apis> Finder<'_, P> {
         &mut self,
         node: &Node<P>,
         crossing: &mut Crossing<'_>,
-        cache: &[i32],
+        cache: &[UiaPropertyId],
     ) -> Call<Parent<P>> {
         match node.object() {
             Object::Uia(element) => {
-                let above = self
-                    .platform
-                    .walk(element, Walk::Parent, &Condition::Raw, cache)?;
+                let above =
+                    self.platform
+                        .walk(element, TreeStep::Parent, &Condition::Raw, cache)?;
                 let Some(above) = above else {
                     return Ok(Parent::Top);
                 };
@@ -966,7 +967,7 @@ impl<P: Apis> Finder<'_, P> {
         object: Object<P>,
         subject: WindowHandle,
         crossing: &mut Crossing<'_>,
-        cache: &[i32],
+        cache: &[UiaPropertyId],
     ) -> Call<Option<Node<P>>> {
         let into = match &object {
             Object::Msaa(child) => match self.platform.object_address(child) {
@@ -1024,7 +1025,7 @@ impl<P: Apis> Finder<'_, P> {
         window: WindowHandle,
         reached: Option<Object<P>>,
         crossing: &mut Crossing<'_>,
-        cache: &[i32],
+        cache: &[UiaPropertyId],
     ) -> Call<Parent<P>> {
         // The desktop stays a plain window, and ends a walk.
         if self.platform.desktop() == Some(window) {
@@ -1082,7 +1083,7 @@ impl<P: Apis> Finder<'_, P> {
         from: &Node<P>,
         (until, depth, include_subject): (&[Known], u32, bool),
         crossing: &mut Crossing<'_>,
-        cache: &[i32],
+        cache: &[UiaPropertyId],
     ) -> Call<(Vec<Node<P>>, WalkEnd)> {
         let mut until = self.until(until)?;
         let mut above: Vec<Node<P>> = Vec::new();

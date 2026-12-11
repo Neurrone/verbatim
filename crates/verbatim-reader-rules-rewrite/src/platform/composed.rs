@@ -21,7 +21,9 @@ use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{CallCounts, CallKind};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_protocol::api::msaa::{IntegerMessage, Reached, Sent, TextField};
-use verbatim_protocol::api::uia::{CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep};
+use verbatim_protocol::api::uia::{
+    CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep, UiaAttributeId, UiaPropertyId,
+};
 use verbatim_protocol::api::{
     ClockApi, Count, Counted, Gated, Held, LinkApi, Missed, MsaaApi, Objects, ProcessApi, Recorded,
     Replayed, Source, UiaApi, Unmade, WindowsApi,
@@ -32,15 +34,15 @@ use verbatim_protocol::raw::{F64Bits, Raw, RawAnswer};
 use verbatim_protocol::utf16::Utf16;
 
 use super::{
-    Access, Ancestor, Call, CallError, Condition, End, Field, Opens, PlainRead, RangeUnit, Step,
-    Stepped, TextLength, ThreadWindows, Value, Walk, WindowFacts, Windows, element_key,
+    Access, Ancestor, Call, CallError, Condition, Field, Opens, PlainRead, Step, Stepped,
+    TextLength, ThreadWindows, Value, WindowFacts, Windows, element_key,
 };
 use crate::answers::windows as facts;
 use crate::answers::{self, Api};
 use crate::execute::Segment;
 
 /// The property a window's element is read with as a property names it.
-const NATIVE_WINDOW: i32 = 30020;
+const NATIVE_WINDOW: UiaPropertyId = UiaPropertyId(30020);
 
 /// MSAA's `CHILDID_SELF`.
 const CHILDID_SELF: i32 = 0;
@@ -163,7 +165,7 @@ pub struct Platform<A: Apis> {
     runs: Runs,
     /// The cache requests made, by the property ids they ask, so that a
     /// request is made once.
-    requests: BTreeMap<Vec<i32>, A::Request>,
+    requests: BTreeMap<Vec<UiaPropertyId>, A::Request>,
     /// The walkers of the raw and control views, made at their first use.
     raw: Option<A::Walker>,
     control: Option<A::Walker>,
@@ -402,7 +404,7 @@ impl<A: Apis> Platform<A> {
     }
 
     /// The cache request of `ids`, made once.
-    fn request(&mut self, ids: &[i32]) -> Call<A::Request> {
+    fn request(&mut self, ids: &[UiaPropertyId]) -> Call<A::Request> {
         if let Some(request) = self.requests.get(ids) {
             return Ok(request.clone());
         }
@@ -413,7 +415,7 @@ impl<A: Apis> Platform<A> {
     }
 
     /// The focused element, with `cache` cached.
-    pub fn focused(&mut self, cache: &[i32]) -> Call<A::Element> {
+    pub fn focused(&mut self, cache: &[UiaPropertyId]) -> Call<A::Element> {
         let request = self.request(cache)?;
         let read = self.api.focused(&request);
         Self::uia(read)
@@ -421,7 +423,11 @@ impl<A: Apis> Platform<A> {
 
     /// A window's element, with `cache` cached: a new connection to its
     /// application.
-    pub fn window_element(&mut self, window: WindowHandle, cache: &[i32]) -> Call<A::Element> {
+    pub fn window_element(
+        &mut self,
+        window: WindowHandle,
+        cache: &[UiaPropertyId],
+    ) -> Call<A::Element> {
         if self.runs == Runs::Listener {
             // A defect, which an end-to-end run fails on; the call is still
             // made.
@@ -429,25 +435,30 @@ impl<A: Apis> Platform<A> {
                 "the listener made a new connection to an application (ElementFromHandle)");
         }
         let request = self.request(cache)?;
-        let read = self.api.element_from_handle(&isize::from(window), &request);
+        let read = self.api.element_from_handle(&window, &request);
         Self::uia(read)
     }
 
     /// The element again, with `cache` cached anew.
-    pub fn refresh(&mut self, element: &A::Element, cache: &[i32]) -> Call<A::Element> {
+    pub fn refresh(&mut self, element: &A::Element, cache: &[UiaPropertyId]) -> Call<A::Element> {
         let request = self.request(cache)?;
         let read = self.api.refill(element, &request);
         Self::uia(read)
     }
 
     /// A property's cached value.
-    pub fn cached(&mut self, element: &A::Element, property: i32, access: Access) -> Call<Value> {
+    pub fn cached(
+        &mut self,
+        element: &A::Element,
+        property: UiaPropertyId,
+        access: Access,
+    ) -> Call<Value> {
         let ignore = access == Access::IgnoreDefault;
         match self.api.cached(element, &property, &ignore) {
             Ok(Ok(read)) => answers::value(&read),
             Ok(Err(CachedFailure::Failed(code))) => Err(answers::failure(Api::Uia, code)),
             Ok(Err(CachedFailure::NotRequested)) => {
-                tracing::error!(target: DEFECT_TARGET, property,
+                tracing::error!(target: DEFECT_TARGET, property = property.0,
                     "a cached read of a property its request did not hold");
                 Err(CallError::Defect)
             }
@@ -456,7 +467,12 @@ impl<A: Apis> Platform<A> {
     }
 
     /// A property's current value.
-    pub fn current(&mut self, element: &A::Element, property: i32, access: Access) -> Call<Value> {
+    pub fn current(
+        &mut self,
+        element: &A::Element,
+        property: UiaPropertyId,
+        access: Access,
+    ) -> Call<Value> {
         let ignore = access == Access::IgnoreDefault;
         let read = self.api.current(element, &property, &ignore);
         answers::value(&Self::uia(read)?)
@@ -464,7 +480,11 @@ impl<A: Apis> Platform<A> {
 
     /// The elements a property's current value names, each read with its
     /// own window cached.
-    pub fn elements(&mut self, element: &A::Element, property: i32) -> Call<Vec<A::Element>> {
+    pub fn elements(
+        &mut self,
+        element: &A::Element,
+        property: UiaPropertyId,
+    ) -> Call<Vec<A::Element>> {
         let read = self.api.current_elements(element, &property);
         let named = match Self::uia(read)? {
             ElementsOr::Elements(named) => named,
@@ -506,21 +526,13 @@ impl<A: Apis> Platform<A> {
     pub fn walk(
         &mut self,
         from: &A::Element,
-        to: Walk,
+        to: TreeStep,
         view: &Condition,
-        cache: &[i32],
+        cache: &[UiaPropertyId],
     ) -> Call<Option<A::Element>> {
         let walker = self.walker(view)?;
         let request = self.request(cache)?;
-        let step = match to {
-            Walk::Parent => TreeStep::Parent,
-            Walk::FirstChild => TreeStep::FirstChild,
-            Walk::LastChild => TreeStep::LastChild,
-            Walk::Next => TreeStep::Next,
-            Walk::Previous => TreeStep::Previous,
-            Walk::Normalize => TreeStep::Normalize,
-        };
-        let read = self.api.walk(&walker, from, &step, &request);
+        let read = self.api.walk(&walker, from, &to, &request);
         Self::uia(read)
     }
 
@@ -616,13 +628,11 @@ impl<A: Apis> Platform<A> {
     pub fn compare(
         &mut self,
         range: &A::Range,
-        end: End,
+        end: Endpoint,
         other: &A::Range,
-        other_end: End,
+        other_end: Endpoint,
     ) -> Call<i64> {
-        let read = self
-            .api
-            .compare_endpoints(range, &endpoint(end), other, &endpoint(other_end));
+        let read = self.api.compare_endpoints(range, &end, other, &other_end);
         Self::uia(read).map(i64::from)
     }
 
@@ -640,23 +650,18 @@ impl<A: Apis> Platform<A> {
     }
 
     /// `range` expanded to its enclosing unit.
-    pub fn expand(&mut self, range: &A::Range, to: RangeUnit) -> Call<A::Range> {
+    pub fn expand(&mut self, range: &A::Range, to: TextUnit) -> Call<A::Range> {
         self.changed(range, |platform, copy| {
-            let read = platform.api.expand_to_enclosing_unit(copy, &unit(to));
+            let read = platform.api.expand_to_enclosing_unit(copy, &to);
             Self::uia(read)
         })
     }
 
     /// `range` moved by `count` units, with how many it moved.
-    pub fn move_by(
-        &mut self,
-        range: &A::Range,
-        by: RangeUnit,
-        count: i32,
-    ) -> Call<(A::Range, i32)> {
+    pub fn move_by(&mut self, range: &A::Range, by: TextUnit, count: i32) -> Call<(A::Range, i32)> {
         let mut moved = 0;
         let copy = self.changed(range, |platform, copy| {
-            let read = platform.api.move_by(copy, &unit(by), &count);
+            let read = platform.api.move_by(copy, &by, &count);
             moved = Self::uia(read)?;
             Ok(())
         })?;
@@ -680,23 +685,20 @@ impl<A: Apis> Platform<A> {
     pub fn set_end(
         &mut self,
         range: &A::Range,
-        end: End,
+        end: Endpoint,
         other: &A::Range,
-        other_end: End,
+        other_end: Endpoint,
     ) -> Call<A::Range> {
         self.changed(range, |platform, copy| {
-            let read = platform.api.move_endpoint_by_range(
-                copy,
-                &endpoint(end),
-                other,
-                &endpoint(other_end),
-            );
+            let read = platform
+                .api
+                .move_endpoint_by_range(copy, &end, other, &other_end);
             Self::uia(read)
         })
     }
 
     /// A text attribute's value over `range`.
-    pub fn attribute(&mut self, range: &A::Range, attribute: i32) -> Call<Value> {
+    pub fn attribute(&mut self, range: &A::Range, attribute: UiaAttributeId) -> Call<Value> {
         let read = self.api.attribute_value(range, &attribute);
         answers::value(&Self::uia(read)?)
     }
@@ -747,7 +749,7 @@ impl<A: Apis> Platform<A> {
 
     /// What a window's provider is, by the raw probe.
     pub fn provider(&mut self, window: WindowHandle) -> Call<ProviderAnswer> {
-        match self.api.provider_probe(&isize::from(window)) {
+        match self.api.provider_probe(&window) {
             Ok(probe) => facts::provider(probe),
             Err(unmade) => Err(unmade_error(unmade)),
         }
@@ -789,7 +791,7 @@ impl<A: Apis> Platform<A> {
                 "a window message's parameters do not fit the platform's");
             return Err(CallError::Defect);
         };
-        match self.api.send_message(&isize::from(window), &sent, &w, &l) {
+        match self.api.send_message(&window, &sent, &w, &l) {
             Ok(Sent::Answer(answer)) => i64::try_from(answer).map_err(|error| {
                 tracing::error!(target: DEFECT_TARGET, answer, %error,
                     "a window message's answer does not fit an i64");
@@ -806,7 +808,7 @@ impl<A: Apis> Platform<A> {
     pub fn object(&mut self, ids: MsaaIds) -> Call<MsaaObject<A>> {
         let read = self
             .api
-            .object_from_event(&isize::from(ids.window), &ids.object, &ids.child);
+            .object_from_event(&ids.window, &ids.object, &ids.child);
         let (object, child) = Self::msaa(read)?;
         Ok(MsaaObject {
             object,
@@ -819,7 +821,7 @@ impl<A: Apis> Platform<A> {
     pub fn object_window(&mut self, object: &MsaaObject<A>) -> Call<WindowHandle> {
         let read = self.api.window_of(&object.object);
         // An object that names no window is one no reader can place.
-        facts::handle(Self::msaa(read)?).ok_or(CallError::Failed(AppFailure::Unreadable))
+        Self::msaa(read)?.ok_or(CallError::Failed(AppFailure::Unreadable))
     }
 
     /// An MSAA object's event ids and the child id it holds.
@@ -1029,7 +1031,7 @@ impl<A: Apis> Platform<A> {
         step: Step,
     ) -> Call<Stepped<MsaaObject<A>>> {
         let read = match step {
-            Step::Navigate(direction) => self.api.navigate(&object.object, &direction.navdir()),
+            Step::Navigate(direction) => self.api.navigate(&object.object, &direction),
             Step::FirstOfChildren => self.api.first_child(&object.object),
             Step::LastOfChildren => self.api.last_child(&object.object),
         };
@@ -1086,12 +1088,12 @@ impl<A: Apis> Windows for Platform<A> {
 
     /// A miss answers none.
     fn desktop(&mut self) -> Option<WindowHandle> {
-        WindowsApi::desktop(&mut self.api).map_or_else(none, facts::handle)
+        WindowsApi::desktop(&mut self.api).unwrap_or_else(none)
     }
 
     /// A miss answers none.
     fn foreground(&mut self) -> Option<WindowHandle> {
-        WindowsApi::foreground(&mut self.api).map_or_else(none, facts::handle)
+        WindowsApi::foreground(&mut self.api).unwrap_or_else(none)
     }
 
     /// A miss answers none.
@@ -1128,22 +1130,4 @@ fn variant(value: &Value) -> Call<Raw> {
         }
     };
     Ok(Raw::Variant(Box::new(RawAnswer { vt, v })))
-}
-
-const fn endpoint(end: End) -> Endpoint {
-    match end {
-        End::Start => Endpoint::Start,
-        End::Finish => Endpoint::End,
-    }
-}
-
-const fn unit(unit: RangeUnit) -> TextUnit {
-    match unit {
-        RangeUnit::Character => TextUnit::Character,
-        RangeUnit::Word => TextUnit::Word,
-        RangeUnit::Line => TextUnit::Line,
-        RangeUnit::Paragraph => TextUnit::Paragraph,
-        RangeUnit::Page => TextUnit::Page,
-        RangeUnit::Document => TextUnit::Document,
-    }
 }

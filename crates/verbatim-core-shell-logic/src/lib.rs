@@ -126,7 +126,7 @@ impl<A: WindowsApi + ProcessApi> Windows for Composing<A> {
     }
 
     fn foreground_window(&mut self) -> Option<WindowHandle> {
-        self.0.foreground().map_or_else(none, compose::handle)
+        self.0.foreground().unwrap_or_else(none)
     }
 
     fn open_run(&mut self, run: ProcessRun) -> RunOpened {
@@ -152,7 +152,7 @@ impl<A: WindowsApi + ProcessApi> Windows for Composing<A> {
     }
 
     fn exit_code(&mut self, pid: Pid) -> ExitRead {
-        let process = match self.0.open(&pid.0) {
+        let process = match self.0.open(&pid) {
             Ok(Ok(process)) => process,
             Ok(Err(code)) => return ExitRead::Unopened(code),
             Err(miss) => {
@@ -184,14 +184,16 @@ impl<A: WindowsApi + ProcessApi> Windows for Composing<A> {
     /// window a ghost stands in for, and a hung window. A ghost in front is
     /// ADR 0003's plain window ("A frozen window").
     fn focus_window(&mut self, relation: Relation) -> FocusWindowRead {
+        // Windows always has a desktop window; one it does not name is
+        // read as a miss is.
         let desktop = match self.0.desktop() {
-            Ok(desktop) => desktop,
+            Ok(Some(desktop)) => desktop,
+            Ok(None) => return FocusWindowRead::Gone,
             Err(miss) => {
                 let Missed = miss.into();
                 return FocusWindowRead::Gone;
             }
         };
-        let desktop = WindowHandle::from(desktop);
         let front = self.foreground_window().unwrap_or(desktop);
         let focus = match relation {
             // NVDA reads the focus of the front window's thread, whose id is
@@ -266,12 +268,12 @@ impl<A: WindowsApi> verbatim_reader_rules_rewrite::platform::Windows for Composi
 
     /// A miss answers none.
     fn desktop(&mut self) -> Option<WindowHandle> {
-        self.0.desktop().map_or_else(none, compose::handle)
+        self.0.desktop().unwrap_or_else(none)
     }
 
     /// A miss answers none.
     fn foreground(&mut self) -> Option<WindowHandle> {
-        self.0.foreground().map_or_else(none, compose::handle)
+        self.0.foreground().unwrap_or_else(none)
     }
 
     /// A miss answers none.

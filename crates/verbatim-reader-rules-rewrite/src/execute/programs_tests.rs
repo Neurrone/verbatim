@@ -7,6 +7,7 @@
 use verbatim_protocol::api::program::{
     CaretAnswer, ProgramAnswer, ProgramFailure, Shape, Shapes, StepAnswer, StepRead,
 };
+use verbatim_protocol::api::uia::UiaPropertyId;
 use verbatim_protocol::ids::ObjectId;
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::batch::Done;
@@ -30,8 +31,8 @@ fn caret() -> Op {
 /// Notepad. The time is read as a program is sent.
 fn focuses_document(script: &mut Script, first: bool) {
     script.now(Time(5));
-    script.focused(&[30020], Ok::<_, CallError>(el("document")));
-    script.caches("document", 30020, &Value::I4(31));
+    script.focused(&[UiaPropertyId(30020)], Ok::<_, CallError>(el("document")));
+    script.caches("document", UiaPropertyId(30020), &Value::I4(31));
     place(script, IN_EDIT, first);
 }
 

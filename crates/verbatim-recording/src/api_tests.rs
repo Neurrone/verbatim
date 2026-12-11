@@ -3,6 +3,7 @@
 //! answer as its call's type.
 
 use std::num::NonZeroU32;
+use verbatim_model::Pid;
 
 use crate::ids::LogId;
 use crate::memory::Memory;
@@ -30,8 +31,8 @@ impl Objects for Fake {
 }
 
 impl ProcessApi for Fake {
-    fn open(&mut self, pid: &u32) -> Result<Result<String, i32>, Self::Miss> {
-        Ok(match pid {
+    fn open(&mut self, pid: &Pid) -> Result<Result<String, i32>, Self::Miss> {
+        Ok(match pid.0 {
             1 => Ok("notepad".to_owned()),
             _ => Err(-1),
         })
@@ -72,12 +73,12 @@ fn memory() -> Memory {
 fn the_recorder_writes_a_recorded_apis_lines() {
     let memory = memory();
     let mut recorded = Recorded::new(Fake, memory.recorder);
-    let process = recorded.open(&1).unwrap().unwrap();
+    let process = recorded.open(&Pid(1)).unwrap().unwrap();
     let copy = process.clone();
     assert_eq!(recorded.created(&copy).unwrap(), Ok(7));
     drop(copy);
     drop(process);
-    assert_eq!(recorded.open(&2).unwrap().unwrap_err(), -1);
+    assert_eq!(recorded.open(&Pid(2)).unwrap().unwrap_err(), -1);
     let written = memory.written().unwrap();
     let kinds: Vec<&str> = written.iter().map(|(kind, _)| *kind).collect();
     assert_eq!(
@@ -101,7 +102,7 @@ fn the_recorder_writes_a_recorded_apis_lines() {
 fn the_loader_reads_each_answer_as_its_calls_type() {
     let memory = memory();
     let mut recorded = Recorded::new(Fake, memory.recorder);
-    recorded.open(&1).unwrap().unwrap();
+    recorded.open(&Pid(1)).unwrap().unwrap();
     let text = |memory: &Memory| String::from_utf8(memory.bytes()).unwrap();
     let good = text(&memory);
     assert!(memory.log().is_ok());
@@ -124,12 +125,12 @@ fn the_loader_reads_each_answer_as_its_calls_type() {
 fn exit_codes_are_read_from_cores_calls_and_the_guardians_lines() {
     let core = memory();
     let mut recorded = Recorded::new(Fake, core.recorder);
-    let process = recorded.open(&1).unwrap().unwrap();
+    let process = recorded.open(&Pid(1)).unwrap().unwrap();
     recorded.created(&process).unwrap().unwrap();
     assert_eq!(recorded.exit_code(&process).unwrap(), Ok(259));
     drop(process);
     // Opened again and its code read with no creation time: no key.
-    let process = recorded.open(&1).unwrap().unwrap();
+    let process = recorded.open(&Pid(1)).unwrap().unwrap();
     recorded.exit_code(&process).unwrap().unwrap();
     drop(process);
     let guardian = Memory::start(LogId::Guardian).unwrap();

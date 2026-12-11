@@ -11,8 +11,7 @@ use windows::Win32::UI::Accessibility::{
 };
 
 use verbatim_model::{MAX_CHUNK_BYTES, MAX_RANGE_BYTES};
-use verbatim_protocol::api::uia::TextUnit as RangeUnit;
-use verbatim_reader_rules_rewrite::platform::End;
+use verbatim_protocol::api::uia::{Endpoint, TextUnit as RangeUnit};
 use verbatim_reader_rules_rewrite::values::uia;
 use verbatim_uia_rops::{Builder, Comparison, Reg, kind};
 
@@ -161,10 +160,10 @@ struct Cx {
 }
 
 impl Cx {
-    const fn endpoint(self, end: End) -> Number {
+    const fn endpoint(self, end: Endpoint) -> Number {
         match end {
-            End::Start => self.start,
-            End::Finish => self.end,
+            Endpoint::Start => self.start,
+            Endpoint::End => self.end,
         }
     }
 }
@@ -329,8 +328,8 @@ fn emit(b: &mut Builder, cx: Cx, ranges: &[Range], done: &[Step], shape: &Shape)
 )]
 fn at_spot(b: &mut Builder, cx: Cx, ranges: &[Range], done: &[Step], spot: Spot) -> Range {
     let range = match spot {
-        Spot::Start => return edge(b, cx, End::Start),
-        Spot::End => return edge(b, cx, End::Finish),
+        Spot::Start => return edge(b, cx, Endpoint::Start),
+        Spot::End => return edge(b, cx, Endpoint::End),
         Spot::Imported(index) => ranges.get(index).copied(),
         Spot::Step(step, of) => done.get(step).and_then(|done| done.read.point(of)),
     };
@@ -373,10 +372,10 @@ impl Gathered {
 }
 
 /// `Text::at`: `range` collapsed at `end`, on a copy.
-fn at(b: &mut Builder, cx: Cx, range: Range, end: End) -> Range {
+fn at(b: &mut Builder, cx: Cx, range: Range, end: Endpoint) -> Range {
     let other = match end {
-        End::Start => End::Finish,
-        End::Finish => End::Start,
+        Endpoint::Start => Endpoint::End,
+        Endpoint::End => Endpoint::Start,
     };
     let copy = b.text_range_clone(range);
     b.text_range_move_endpoint_by_range(copy, cx.endpoint(other), range, cx.endpoint(end));
@@ -384,7 +383,7 @@ fn at(b: &mut Builder, cx: Cx, range: Range, end: End) -> Range {
 }
 
 /// `Text::edge`.
-fn edge(b: &mut Builder, cx: Cx, end: End) -> Range {
+fn edge(b: &mut Builder, cx: Cx, end: Endpoint) -> Range {
     let document = b.text_pattern_get_document_range(cx.pattern);
     at(b, cx, document, end)
 }
@@ -448,7 +447,15 @@ fn moved(b: &mut Builder, cx: Cx, from: Range, movement: Movement) -> (Range, Nu
     if by == RangeUnit::Document {
         // The document: its start or end, and one unit unless the point
         // was there already.
-        let to = edge(b, cx, if count < 0 { End::Start } else { End::Finish });
+        let to = edge(
+            b,
+            cx,
+            if count < 0 {
+                Endpoint::Start
+            } else {
+                Endpoint::End
+            },
+        );
         let went = b.new_int(count.signum());
         if count != 0 {
             let past = order(b, cx, from, to);
@@ -460,7 +467,7 @@ fn moved(b: &mut Builder, cx: Cx, from: Range, movement: Movement) -> (Range, Nu
     let by = unit(b, by);
     let expanded = b.text_range_clone(from);
     b.text_range_expand_to_enclosing_unit(expanded, by);
-    let start = at(b, cx, expanded, End::Start);
+    let start = at(b, cx, expanded, Endpoint::Start);
     let to = b.text_range_clone(start);
     let count = b.int(count);
     let went = b.text_range_move(to, by, count);
@@ -472,7 +479,7 @@ fn unit_at(b: &mut Builder, cx: Cx, point: Range, by: RangeUnit) -> UnitRegister
     let by = unit(b, by);
     let range = b.text_range_clone(point);
     b.text_range_expand_to_enclosing_unit(range, by);
-    let start = at(b, cx, range, End::Start);
+    let start = at(b, cx, range, Endpoint::Start);
     let before = b.text_range_clone(start);
     b.text_range_move_endpoint_by_range(before, cx.end, point, cx.start);
     let limit = most(b, MAX_CHUNK_BYTES);
@@ -486,7 +493,7 @@ fn unit_at(b: &mut Builder, cx: Cx, point: Range, by: RangeUnit) -> UnitRegister
 fn unit_of(b: &mut Builder, start: Range, range: Range) -> UnitRegisters {
     let limit = most(b, MAX_CHUNK_BYTES + 1);
     let text = b.text_range_get_text(range, limit);
-    let culture = b.int(uia::CULTURE);
+    let culture = b.int(uia::CULTURE.0);
     let culture = b.text_range_get_attribute_value(range, culture);
     UnitRegisters {
         start: b.add_to_results(start),
@@ -499,7 +506,7 @@ fn unit_of(b: &mut Builder, start: Range, range: Range) -> UnitRegisters {
 
 /// `Text::char_offset`'s read: the text before a point, all of it.
 fn before(b: &mut Builder, cx: Cx, point: Range) -> Text {
-    let start = edge(b, cx, End::Start);
+    let start = edge(b, cx, Endpoint::Start);
     let before = between(b, cx, start, point);
     let all = b.int(-1);
     let text = b.text_range_get_text(before, all);
@@ -520,7 +527,7 @@ fn caret(b: &mut Builder, cx: Cx, char_offset: bool) -> CaretRegisters {
         let range = b.array_get_at(ranges, none).assume::<kind::TextRange>();
         let past = b.text_range_compare_endpoints(range, cx.end, range, cx.start);
         let empty = b.equal(past, cx.zero);
-        let caret = at(b, cx, range, End::Start);
+        let caret = at(b, cx, range, Endpoint::Start);
         let before = char_offset.then(|| before(b, cx, caret));
         let selection_end = b.new_null().assume::<kind::TextRange>();
         b.set(selection_end, caret);
@@ -528,10 +535,10 @@ fn caret(b: &mut Builder, cx: Cx, char_offset: bool) -> CaretRegisters {
         let from_top = b.new_int(0);
         let selected = b.not(empty);
         b.if_(selected, |b| {
-            let top = edge(b, cx, End::Start);
+            let top = edge(b, cx, Endpoint::Start);
             let order = order(b, cx, caret, top);
             b.set(from_top, order);
-            let finish = at(b, cx, range, End::Finish);
+            let finish = at(b, cx, range, Endpoint::End);
             b.set(end, finish);
             b.set(selection_end, finish);
         });
@@ -572,7 +579,7 @@ fn read_text(
         }
         Reading::Units(by) => units(b, cx, point, (by, count), (&mut found, &mut ended)),
     };
-    let end = at(b, cx, first.range, End::Finish);
+    let end = at(b, cx, first.range, Endpoint::End);
     let before = char_offset.then(|| before(b, cx, first.start));
     TextRegisters {
         moved: went,
@@ -657,7 +664,7 @@ fn span(
     let asked = b.int(asked);
     let short = b.compare(went, asked, Comparison::LessThan);
     b.if_(short, |b| {
-        let finish = edge(b, cx, End::Finish);
+        let finish = edge(b, cx, Endpoint::End);
         b.set(end, finish);
     });
     let range = between(b, cx, point, end);
@@ -687,9 +694,9 @@ fn visible(b: &mut Builder, cx: Cx) -> VisibleRegisters {
             b.set(range, copy);
         },
     );
-    let top = edge(b, cx, End::Start);
-    let start = at(b, cx, range, End::Start);
-    let end = at(b, cx, range, End::Finish);
+    let top = edge(b, cx, Endpoint::Start);
+    let start = at(b, cx, range, Endpoint::Start);
+    let end = at(b, cx, range, Endpoint::End);
     let from_top = order(b, cx, start, top);
     let limit = most(b, MAX_RANGE_BYTES + 1);
     let text = b.text_range_get_text(range, limit);

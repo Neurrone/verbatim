@@ -7,6 +7,7 @@
 //! time; the guarantee is the same, checked as each read is made.
 
 use std::sync::Arc;
+use verbatim_protocol::api::uia::TreeStep;
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Variant::VARIANT;
@@ -32,23 +33,6 @@ pub struct IdRequest {
 pub struct ById {
     element: IUIAutomationElement,
     ids: Arc<[i32]>,
-}
-
-/// A step of a tree walker.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    /// To the parent.
-    Parent,
-    /// To the first child.
-    FirstChild,
-    /// To the last child.
-    LastChild,
-    /// To the next sibling.
-    Next,
-    /// To the previous sibling.
-    Previous,
-    /// To the element, or its nearest ancestor the walker's view holds.
-    Normalize,
 }
 
 impl Uia {
@@ -149,16 +133,16 @@ impl IdRequest {
         &self,
         walker: &IUIAutomationTreeWalker,
         from: &IUIAutomationElement,
-        step: Step,
+        step: TreeStep,
     ) -> windows::core::Result<Option<ById>> {
         let cache = &self.request;
         let stepped = match step {
-            Step::Parent => walker.parent(from, cache),
-            Step::FirstChild => walker.first_child(from, cache),
-            Step::LastChild => walker.last_child(from, cache),
-            Step::Next => walker.next_sibling(from, cache),
-            Step::Previous => walker.previous_sibling(from, cache),
-            Step::Normalize => walker.normalize(from, cache),
+            TreeStep::Parent => walker.parent(from, cache),
+            TreeStep::FirstChild => walker.first_child(from, cache),
+            TreeStep::LastChild => walker.last_child(from, cache),
+            TreeStep::Next => walker.next_sibling(from, cache),
+            TreeStep::Previous => walker.previous_sibling(from, cache),
+            TreeStep::Normalize => walker.normalize(from, cache),
         };
         match stepped {
             Ok(element) => Ok(Some(self.filled(element))),

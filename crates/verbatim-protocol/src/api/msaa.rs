@@ -3,6 +3,7 @@
 //! call, answered raw.
 
 use serde::{Deserialize, Serialize};
+use verbatim_model::WindowHandle;
 
 use super::{Ob, P, Reach};
 use crate::raw::Raw;
@@ -20,6 +21,21 @@ pub enum TextField {
     Description,
     /// `get_accKeyboardShortcut`.
     Shortcut,
+}
+
+/// An `accNavigate` direction, of those the readers take, written in a
+/// line by name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NavDir {
+    /// `NAVDIR_NEXT`.
+    Next,
+    /// `NAVDIR_PREVIOUS`.
+    Previous,
+    /// `NAVDIR_FIRSTCHILD`.
+    FirstChild,
+    /// `NAVDIR_LASTCHILD`.
+    LastChild,
 }
 
 /// What an object reached from another is (`accNavigate`, `accFocus`,
@@ -83,12 +99,12 @@ api! {
     pub trait MsaaApi, calls MsaaCall, kinds MsaaKind, in Msaa, gated {
         /// `AccessibleObjectFromEvent`: the object and the child id it
         /// gives.
-        ObjectFromEvent => fn object_from_event(window: P<isize>, object: P<i32>, child: P<i32>) -> Result<(Ob, P<i32>), P<i32>>, counts Msaa;
+        ObjectFromEvent => fn object_from_event(window: P<WindowHandle>, object: P<i32>, child: P<i32>) -> Result<(Ob, P<i32>), P<i32>>, counts Msaa;
         /// The same `IAccessible` at another child id: no call into the
         /// application, but a new object.
         WithChild => fn with_child(object: Ob, child: P<i32>) -> Ob, counts nothing;
-        /// `WindowFromAccessibleObject`, 0 for none.
-        WindowOf => fn window_of(object: Ob) -> Result<P<isize>, P<i32>>, counts Msaa;
+        /// `WindowFromAccessibleObject`, none for none.
+        WindowOf => fn window_of(object: Ob) -> Result<P<Option<WindowHandle>>, P<i32>>, counts Msaa;
         /// `QueryInterface` for `IAccIdentity`: whether the object has one.
         /// It crosses into the application the first time an object's proxy
         /// is asked, as a measurement over mockapp's objects showed (about
@@ -122,7 +138,7 @@ api! {
         /// `get_accFocus`.
         Focus => fn focus(object: Ob) -> Result<Reach, P<i32>>, counts Msaa;
         /// `accNavigate` in direction `navdir`.
-        Navigate => fn navigate(object: Ob, navdir: P<i32>) -> Result<Reach, P<i32>>, counts Msaa;
+        Navigate => fn navigate(object: Ob, navdir: P<NavDir>) -> Result<Reach, P<i32>>, counts Msaa;
         /// The first child, as NVDA reads it.
         FirstChild => fn first_child(object: Ob) -> Result<Reach, P<i32>>, counts Msaa;
         /// The last child, as NVDA reads it.
@@ -131,6 +147,6 @@ api! {
         TakeFocus => fn take_focus(object: Ob) -> Result<P<()>, P<i32>>, counts Msaa;
         /// `SendMessageTimeoutW` of a message whose parameters and answer
         /// are integers.
-        SendMessage => fn send_message(window: P<isize>, message: P<IntegerMessage>, w: P<usize>, l: P<isize>) -> P<Sent>, counts WindowMessage;
+        SendMessage => fn send_message(window: P<WindowHandle>, message: P<IntegerMessage>, w: P<usize>, l: P<isize>) -> P<Sent>, counts WindowMessage;
     }
 }

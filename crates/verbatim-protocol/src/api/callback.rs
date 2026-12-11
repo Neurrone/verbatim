@@ -12,6 +12,7 @@
 //! ([`UiaEventApi`]); each handler's call names the plan's registration it
 //! is for ([`Route`]), so the replay matches it to the recorded one.
 
+use super::uia::UiaPropertyId;
 use serde::{Deserialize, Serialize};
 
 use super::{Call, Held, Missed, ObjectRef, Objects, Only, Recorded, Replayed, Source, Writes};
@@ -172,7 +173,7 @@ pub enum Handled {
     /// `AddPropertyChangedEventHandler` of `properties`.
     Properties {
         /// The properties' ids.
-        properties: Vec<i32>,
+        properties: Vec<UiaPropertyId>,
         /// Over what.
         scope: TreeScope,
     },
@@ -211,7 +212,7 @@ pub enum UiaCallback<E> {
         /// The sender.
         sender: E,
         /// The property's id.
-        property: i32,
+        property: UiaPropertyId,
         /// The new value, as its `VARIANT`.
         value: Raw,
     },

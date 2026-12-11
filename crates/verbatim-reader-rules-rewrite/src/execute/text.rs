@@ -3,6 +3,7 @@
 //! assembly makes its answer from it ([`Segment::assemble`]).
 
 use std::cmp::Ordering;
+use verbatim_protocol::api::uia::Endpoint;
 
 use verbatim_model::{TerminalText, TextUnit};
 use verbatim_protocol::peer::batch::{
@@ -15,7 +16,7 @@ use verbatim_protocol::peer::{NodeWindow, NonEmpty};
 use super::{Answered, Segment, UNSUPPORTED, Unanswered, missed};
 use crate::arena::{Held, Node};
 use crate::platform::Apis;
-use crate::platform::{CallError, End, Platform};
+use crate::platform::{CallError, Platform};
 use crate::run::Found;
 use crate::text::{Text, Unit, small};
 use crate::values::Object;
@@ -216,7 +217,7 @@ impl<P: Apis> Segment<'_, P> {
                     text.units(&at, step.unit, step.count)?
                 };
                 let first = units.first().ok_or(Unanswered::Failed(Failure::NoUnit))?;
-                let end = text.at(&first.range, End::Finish)?;
+                let end = text.at(&first.range, Endpoint::End)?;
                 let char_offset = step.char_offset.then(|| text.char_offset(&first.start));
                 let char_offset = char_offset.transpose()?;
                 let read = TextRead {
@@ -393,9 +394,9 @@ impl<P: Apis> Segment<'_, P> {
         let char_offset = char_offset.transpose()?;
         let mut ends = None;
         if !selected.empty {
-            let top = text.edge(End::Start)?;
+            let top = text.edge(Endpoint::Start)?;
             let at_text_start = text.order(&selected.caret, &top)?.is_eq();
-            ends = Some((text.at(&selected.range, End::Finish)?, at_text_start));
+            ends = Some((text.at(&selected.range, Endpoint::End)?, at_text_start));
         }
         Ok(Some(CaretRead {
             range: selected.range,
@@ -449,12 +450,15 @@ impl<P: Apis> Segment<'_, P> {
         let range = match (shown.first(), shown.last()) {
             (Some(first), Some(last)) => {
                 text.platform
-                    .set_end(first, End::Finish, last, End::Finish)?
+                    .set_end(first, Endpoint::End, last, Endpoint::End)?
             }
             _ => text.platform.document(text.element)?.ok_or(NO_TEXT)?,
         };
-        let top = text.edge(End::Start)?;
-        let (start, end) = (text.at(&range, End::Start)?, text.at(&range, End::Finish)?);
+        let top = text.edge(Endpoint::Start)?;
+        let (start, end) = (
+            text.at(&range, Endpoint::Start)?,
+            text.at(&range, Endpoint::End)?,
+        );
         let at_text_start = text.order(&start, &top)?.is_eq();
         let text = text.range(&range)?.0;
         Ok(VisibleRead {
@@ -496,8 +500,8 @@ impl<P: Apis> Segment<'_, P> {
         point: &Point,
     ) -> Answered<P::Range> {
         let (id, offset) = match point {
-            Point::Start => return Ok(text_of(platform, node)?.edge(End::Start)?),
-            Point::End => return Ok(text_of(platform, node)?.edge(End::Finish)?),
+            Point::Start => return Ok(text_of(platform, node)?.edge(Endpoint::Start)?),
+            Point::End => return Ok(text_of(platform, node)?.edge(Endpoint::End)?),
             // An offset past what a string can hold is outside the text.
             Point::Held { anchor, offset } => {
                 (anchor.id(), usize::try_from(*offset).unwrap_or(usize::MAX))
@@ -505,8 +509,8 @@ impl<P: Apis> Segment<'_, P> {
             Point::Baseline { baseline, end } => {
                 let range = self.arena.selection(baseline.id()).map_err(missed)?;
                 let end = match end {
-                    SelectionEdge::Start => End::Start,
-                    SelectionEdge::End => End::Finish,
+                    SelectionEdge::Start => Endpoint::Start,
+                    SelectionEdge::End => Endpoint::End,
                 };
                 return Ok(text_of(platform, node)?.at(&range, end)?);
             }

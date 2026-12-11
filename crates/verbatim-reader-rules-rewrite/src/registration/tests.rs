@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use std::rc::Rc;
+use verbatim_protocol::api::uia::UiaPropertyId;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
@@ -161,7 +162,7 @@ fn the_desktop_registers_its_root_then_its_focus_then_its_group() {
         "focus".to_owned(),
         "group".to_owned(),
     ];
-    let mut caches: Vec<&[i32]> = Vec::new();
+    let mut caches: Vec<&[UiaPropertyId]> = Vec::new();
     for part in &parts {
         if !caches.contains(&part.cache.as_slice()) {
             caches.push(&part.cache);

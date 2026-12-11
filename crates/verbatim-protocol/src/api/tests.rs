@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use super::uia::UiaPropertyId;
 use super::{
     Call, Callback, Copies, Count, Counted, El, Gate, Gated, Handled, LinkApi, Missed,
     MsaaCallback, ObjectRef, Objects, Only, P, Recorded, Replayed, ReplayedSink, Route, Source,
@@ -705,7 +706,7 @@ impl UiaEventApi for Fake {
 /// The handler of a follow's name changes, for the handler tests.
 fn names() -> Handled {
     Handled::Properties {
-        properties: vec![30005],
+        properties: vec![UiaPropertyId(30005)],
         scope: TreeScope::Element,
     }
 }
@@ -752,7 +753,7 @@ fn a_recorded_handler_writes_its_registration_and_each_invocation() {
     );
     let property = UiaCallback::Property {
         sender: "button".to_owned(),
-        property: 30005,
+        property: UiaPropertyId(30005),
         value: crate::raw::Raw::Bool(true),
     };
     UIA_SINKS.with(|sinks| sinks.borrow()[0].deliver(property));
@@ -768,7 +769,7 @@ fn a_recorded_handler_writes_its_registration_and_each_invocation() {
         [(
             UiaCallback::Property {
                 sender: (),
-                property: 30005,
+                property: UiaPropertyId(30005),
                 value: crate::raw::Raw::Bool(true),
             },
             sender,

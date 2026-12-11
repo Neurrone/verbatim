@@ -83,7 +83,7 @@ A method's arguments and answer are shapes (`Shape`): a plain value `P<T>`, an o
 
 The loader reads each `returned` line as its call's answer type, refusing one that does not read, and counts the objects it gives, so a later call or `copy` on an object no line gave is refused.
 
-`WindowsApi` is the first API declared: Windows' reads of windows that send no application a message.
+`WindowsApi` is the first API declared: Windows' reads of windows that send no application a message. Every API's arguments are typed, so no call takes a value Windows would read otherwise: a window is a `WindowHandle`, a process a `Pid`, an `accNavigate` direction a `NavDir`, a `GetAncestor` flag an `Ancestor`, the thread whose GUI windows are read a `GuiThreadOf` (the foreground's, which Windows takes as thread 0, or a thread's), and a UI Automation property or text attribute a `UiaPropertyId` or `UiaAttributeId`. A window or process Windows answers as 0 is none, parsed by the live implementation, which alone holds Windows' numbers for these types.
 
 `MenuApi` is Core's posts to the GUI's thread, its menu popped, its end asked for, answered as an object of its own (`Objects::Ending`), and the wait, which takes that end, whose answers Core's shell acts on (`verbatim_core_shell::menu::Gui`); the GUI's drawing is not replayed. `ShellApi` is Core's shell's acts that no hand-off line holds: the harness's ready event set, and a test's fault, written before it is acted (`verbatim_live::core_shell::Shell`).
 

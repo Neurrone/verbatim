@@ -7,7 +7,8 @@
 //! answered from a recording in replay, so one copy of each rule runs live
 //! and replayed.
 
-use verbatim_protocol::api::{Missed, WinEventApi, WinEventSink, WindowsApi};
+use verbatim_model::WindowHandle;
+use verbatim_protocol::api::{Missed, WinEventApi, WinEventSink, WindowOwner, WindowsApi};
 
 /// `CHILDID_SELF`.
 pub const CHILDID_SELF: i32 = 0;
@@ -95,12 +96,12 @@ pub struct RawWinEvent {
 /// The filter's reads of Windows, each one call that sends no application
 /// a message, made raw and recorded by the hook's callback.
 pub trait FilterReads {
-    /// `GetDesktopWindow`.
-    fn desktop(&mut self) -> isize;
-    /// `GetForegroundWindow`, 0 for none.
-    fn foreground(&mut self) -> isize;
+    /// `GetDesktopWindow`, none for none.
+    fn desktop(&mut self) -> Option<WindowHandle>;
+    /// `GetForegroundWindow`, none for none.
+    fn foreground(&mut self) -> Option<WindowHandle>;
     /// The window's class, empty for none.
-    fn class(&mut self, window: isize) -> String;
+    fn class(&mut self, window: WindowHandle) -> String;
 }
 
 /// What the filter kept of an event: its kind, the object it is delivered
@@ -133,7 +134,8 @@ pub fn filter(
     } = raw;
     let mut class = None;
     let kind = if desktop_name {
-        (hwnd == reads.desktop()).then_some(WinEventKind::DesktopName)
+        let window = WindowHandle::new(hwnd);
+        (window.is_some() && window == reads.desktop()).then_some(WinEventKind::DesktopName)
     } else {
         let ids = (event, hwnd, id_object, id_child);
         let reads = std::cell::RefCell::new(reads);
@@ -143,7 +145,10 @@ pub fn filter(
             wanted_kind(
                 ids,
                 kinds,
-                |window| reads.borrow_mut().class(window),
+                |window| {
+                    WindowHandle::new(window)
+                        .map_or_else(String::new, |window| reads.borrow_mut().class(window))
+                },
                 &mut class,
             )
         }
@@ -535,13 +540,13 @@ pub fn wanted_kind(
 pub fn shown_in_front(
     (event, hwnd, id_object, id_child): (u32, isize, i32, i32),
     kinds: &[WinEventKind],
-    in_front: impl FnOnce() -> isize,
+    in_front: impl FnOnce() -> Option<WindowHandle>,
 ) -> bool {
     event == EVENT_OBJECT_SHOW
         && id_object == OBJID_WINDOW
         && id_child == CHILDID_SELF
         && kinds.contains(&WinEventKind::Show)
-        && in_front() == hwnd
+        && WindowHandle::new(hwnd).is_some_and(|window| in_front() == Some(window))
 }
 
 /// The object an event of `kind` on (`id_object`, `id_child`) is delivered
@@ -745,14 +750,17 @@ pub fn set_hooks<A: WinEventApi + WindowsApi>(
     }
     if kinds.contains(&WinEventKind::DesktopName) {
         let desktop = api.desktop().map_err(missed)?;
-        let (_, process) = api.owner(&desktop).map_err(missed)?;
-        if process == 0 {
+        let owner = match desktop {
+            Some(desktop) => api.owner(&desktop).map_err(missed)?,
+            None => None,
+        };
+        let Some(WindowOwner { process, .. }) = owner else {
             return Err(HooksFailed::NoDesktopProcess);
-        }
+        };
         hooks.push(hook(
             api,
             EVENT_OBJECT_NAMECHANGE,
-            process,
+            process.0,
             Hooked::DesktopName,
         )?);
     }
@@ -789,17 +797,17 @@ impl<'a, A: WindowsApi> ApiReads<'a, A> {
 }
 
 impl<A: WindowsApi> FilterReads for ApiReads<'_, A> {
-    fn desktop(&mut self) -> isize {
+    fn desktop(&mut self) -> Option<WindowHandle> {
         let read = self.api.desktop();
-        self.or_nothing(read, 0)
+        self.or_nothing(read, None)
     }
 
-    fn foreground(&mut self) -> isize {
+    fn foreground(&mut self) -> Option<WindowHandle> {
         let read = self.api.foreground();
-        self.or_nothing(read, 0)
+        self.or_nothing(read, None)
     }
 
-    fn class(&mut self, window: isize) -> String {
+    fn class(&mut self, window: WindowHandle) -> String {
         let read = self.api.class_name(&window).map(|class| class.lossy());
         self.or_nothing(read, String::new())
     }
@@ -811,6 +819,7 @@ mod hooks_tests {
     use std::num::NonZeroU32;
     use std::rc::Rc;
 
+    use verbatim_model::{Pid, ThreadId};
     use verbatim_protocol::ObjectId;
     use verbatim_protocol::api::{Call, Registration, Replayed, Source, WindowsCall};
     use verbatim_protocol::ids::ThreadNo;
@@ -916,6 +925,9 @@ mod hooks_tests {
         assert_eq!(api.source().made, calls);
     }
 
+    /// The desktop window the hook tests' Windows names.
+    const DESKTOP: WindowHandle = WindowHandle(0x10);
+
     /// An install of the desktop's name change hooks it scoped to the
     /// desktop window's process, after its raw events, with a `DesktopName`
     /// sink.
@@ -923,10 +935,13 @@ mod hooks_tests {
     fn the_desktops_name_is_hooked_in_its_process() {
         let (script, events) = every_event(Script::default(), NAMED);
         let script = script
-            .answers(Call::Windows(WindowsCall::Desktop {}), &0x10_isize)
+            .answers(Call::Windows(WindowsCall::Desktop {}), &Some(DESKTOP))
             .answers(
-                Call::Windows(WindowsCall::Owner { window: 0x10 }),
-                &(5_u32, 600_u32),
+                Call::Windows(WindowsCall::Owner { window: DESKTOP }),
+                &Some(WindowOwner {
+                    thread: ThreadId::new(5).unwrap(),
+                    process: Pid(600),
+                }),
             )
             .answers(hook(EVENT_OBJECT_NAMECHANGE, 600), &Some(id(99)));
         let mut api = Replayed::new(script);
@@ -945,7 +960,7 @@ mod hooks_tests {
         assert_eq!(api.source().hooked, hooks);
         let mut calls: Vec<Call> = events.iter().map(|event| hook(*event, 0)).collect();
         calls.push(Call::Windows(WindowsCall::Desktop {}));
-        calls.push(Call::Windows(WindowsCall::Owner { window: 0x10 }));
+        calls.push(Call::Windows(WindowsCall::Owner { window: DESKTOP }));
         calls.push(hook(EVENT_OBJECT_NAMECHANGE, 600));
         assert_eq!(api.source().made, calls);
     }
@@ -956,15 +971,32 @@ mod hooks_tests {
     fn a_desktop_with_no_process_fails_the_hooks() {
         let (script, _) = every_event(Script::default(), NAMED);
         let script = script
-            .answers(Call::Windows(WindowsCall::Desktop {}), &0x10_isize)
+            .answers(Call::Windows(WindowsCall::Desktop {}), &Some(DESKTOP))
             .answers(
-                Call::Windows(WindowsCall::Owner { window: 0x10 }),
-                &(0_u32, 0_u32),
+                Call::Windows(WindowsCall::Owner { window: DESKTOP }),
+                &None::<WindowOwner>,
             );
         let made = set_hooks(&mut Replayed::new(script), NAMED, |_| {
             WinEventSink::new(|_| {})
         });
         assert_eq!(made.unwrap_err(), HooksFailed::NoDesktopProcess);
+    }
+
+    /// A desktop window Windows does not name sets no name hook and asks
+    /// no owner, and the setting fails.
+    #[test]
+    fn no_desktop_window_fails_the_hooks() {
+        let (script, events) = every_event(Script::default(), NAMED);
+        let script = script.answers(
+            Call::Windows(WindowsCall::Desktop {}),
+            &None::<WindowHandle>,
+        );
+        let mut api = Replayed::new(script);
+        let made = set_hooks(&mut api, NAMED, |_| WinEventSink::new(|_| {}));
+        assert_eq!(made.unwrap_err(), HooksFailed::NoDesktopProcess);
+        let mut calls: Vec<Call> = events.iter().map(|event| hook(*event, 0)).collect();
+        calls.push(Call::Windows(WindowsCall::Desktop {}));
+        assert_eq!(api.source().made, calls);
     }
 
     /// A hook Windows refuses fails the setting, naming it; a registration
@@ -1006,7 +1038,8 @@ mod hooks_tests {
             id_object: OBJID_WINDOW,
             id_child: CHILDID_SELF,
         };
-        let script = Script::default().answers(Call::Windows(WindowsCall::Desktop {}), &0x10_isize);
+        let script =
+            Script::default().answers(Call::Windows(WindowsCall::Desktop {}), &Some(DESKTOP));
         let mut api = Replayed::new(script);
         let mut reads = ApiReads::new(&mut api);
         let kept = filter(raw, NAMED, true, &mut reads);

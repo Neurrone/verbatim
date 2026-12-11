@@ -41,29 +41,31 @@ use std::convert::Infallible;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomationCondition, IUIAutomationElement, IUIAutomationElementArray,
-    IUIAutomationTextPattern, IUIAutomationTextRange, IUIAutomationTreeWalker, NotificationKind,
-    NotificationProcessing, StructureChangeType, TextUnit as UiaUnit, TextUnit_Character,
-    TextUnit_Document, TextUnit_Line, TextUnit_Page, TextUnit_Paragraph, TextUnit_Word,
-    TreeScope as UiaTreeScope, TreeScope_Element, TreeScope_Subtree, UIA_EVENT_ID, UIA_PROPERTY_ID,
-    UIA_TEXTATTRIBUTE_ID,
+    IUIAutomationTextPattern, IUIAutomationTextRange, IUIAutomationTreeWalker, NAVDIR_FIRSTCHILD,
+    NAVDIR_LASTCHILD, NAVDIR_NEXT, NAVDIR_PREVIOUS, NotificationKind, NotificationProcessing,
+    StructureChangeType, TextUnit as UiaUnit, TextUnit_Character, TextUnit_Document, TextUnit_Line,
+    TextUnit_Page, TextUnit_Paragraph, TextUnit_Word, TreeScope as UiaTreeScope, TreeScope_Element,
+    TreeScope_Subtree, UIA_EVENT_ID, UIA_PROPERTY_ID, UIA_TEXTATTRIBUTE_ID,
 };
 use windows::core::Interface;
 
 use verbatim_ia2::{Accessible, Unanswered};
-use verbatim_protocol::api::msaa::{IntegerMessage, Reached, Sent, TextField};
+use verbatim_model::{Pid, ThreadId, WindowHandle};
+use verbatim_protocol::api::msaa::{IntegerMessage, NavDir, Reached, Sent, TextField};
 use verbatim_protocol::api::program::{ProgramAnswer, ProgramFailure, Shapes};
-use verbatim_protocol::api::uia::{CachedFailure, ElementsOr, Endpoint, Probe, TextUnit, TreeStep};
+use verbatim_protocol::api::uia::{
+    CachedFailure, ElementsOr, Endpoint, Probe, TextUnit, TreeStep, UiaAttributeId, UiaPropertyId,
+};
 use verbatim_protocol::api::{
-    ClockApi, Handled, LinkApi, MsaaApi, Objects, ProcessApi, Route, TreeScope, UiaApi,
-    UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink, WindowsApi,
+    Ancestor, ClockApi, GuiThreadOf, Handled, LinkApi, MsaaApi, Objects, ProcessApi, Route,
+    ThreadWindows, TreeScope, UiaApi, UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink,
+    WindowOwner, WindowsApi,
 };
 use verbatim_reader_rules_rewrite::platform::{Apis, Opens};
 use verbatim_recording::raw::{Raw, RawAnswer};
 use verbatim_recording::utf16::Utf16;
-use verbatim_uia::text::{Endpoint as UiaEnd, TextPatternExt, TextRangeExt};
-use verbatim_uia::{
-    ById, ByIdExt, CachedRead, CallFailure, IdRequest, InMta, Step, Subscription, Uia,
-};
+use verbatim_uia::text::{TextPatternExt, TextRangeExt};
+use verbatim_uia::{ById, ByIdExt, CachedRead, CallFailure, IdRequest, InMta, Subscription, Uia};
 use verbatim_win32::process::QueryHandle;
 use verbatim_win32::threads::{MayBlock, Mta};
 
@@ -222,24 +224,6 @@ fn joined(failed: CallFailure) -> windows::core::Error {
     error
 }
 
-const fn step(step: TreeStep) -> Step {
-    match step {
-        TreeStep::Parent => Step::Parent,
-        TreeStep::FirstChild => Step::FirstChild,
-        TreeStep::LastChild => Step::LastChild,
-        TreeStep::Next => Step::Next,
-        TreeStep::Previous => Step::Previous,
-        TreeStep::Normalize => Step::Normalize,
-    }
-}
-
-const fn end(end: Endpoint) -> UiaEnd {
-    match end {
-        Endpoint::Start => UiaEnd::Start,
-        Endpoint::End => UiaEnd::End,
-    }
-}
-
 const fn unit(unit: TextUnit) -> UiaUnit {
     match unit {
         TextUnit::Character => TextUnit_Character,
@@ -290,8 +274,12 @@ fn named(read: &VARIANT) -> windows::core::Result<Option<Vec<IUIAutomationElemen
 }
 
 impl UiaApi for Live {
-    fn cache_request(&mut self, properties: &Vec<i32>) -> Result<Result<Request, i32>, Infallible> {
-        code(self.uia.id_request(properties).map(Request))
+    fn cache_request(
+        &mut self,
+        properties: &Vec<UiaPropertyId>,
+    ) -> Result<Result<Request, i32>, Infallible> {
+        let ids: Vec<i32> = properties.iter().map(|property| property.0).collect();
+        code(self.uia.id_request(&ids).map(Request))
     }
 
     fn focused(&mut self, request: &Request) -> Result<Result<Element, i32>, Infallible> {
@@ -316,10 +304,10 @@ impl UiaApi for Live {
 
     fn element_from_handle(
         &mut self,
-        window: &isize,
+        window: &WindowHandle,
         request: &Request,
     ) -> Result<Result<Element, i32>, Infallible> {
-        let found = self.uia.window_element_by(*window, &request.0);
+        let found = self.uia.window_element_by(isize::from(*window), &request.0);
         code(found.map(|found| self.element(found)))
     }
 
@@ -335,11 +323,11 @@ impl UiaApi for Live {
     fn cached(
         &mut self,
         element: &Element,
-        property: &i32,
+        property: &UiaPropertyId,
         ignore_default: &bool,
     ) -> Result<Result<Raw, CachedFailure>, Infallible> {
         Ok(
-            match self.opened(element).cached(*property, *ignore_default) {
+            match self.opened(element).cached(property.0, *ignore_default) {
                 Ok(read) => Ok(verbatim_uia::raw_variant(&read)),
                 Err(CachedRead::Failed(error)) => Err(CachedFailure::Failed(error.code().0)),
                 Err(CachedRead::NotRequested) => Err(CachedFailure::NotRequested),
@@ -350,25 +338,25 @@ impl UiaApi for Live {
     fn current(
         &mut self,
         element: &Element,
-        property: &i32,
+        property: &UiaPropertyId,
         ignore_default: &bool,
     ) -> Result<Result<Raw, i32>, Infallible> {
         let read = self
             .opened(element)
             .element()
-            .current_value(*property, *ignore_default);
+            .current_value(property.0, *ignore_default);
         code(read.map(|read| verbatim_uia::raw_variant(&read)))
     }
 
     fn current_elements(
         &mut self,
         element: &Element,
-        property: &i32,
+        property: &UiaPropertyId,
     ) -> Result<Result<ElementsOr<Element>, i32>, Infallible> {
         let read = self
             .opened(element)
             .element()
-            .current_value(*property, false);
+            .current_value(property.0, false);
         code(read.and_then(|read| {
             Ok(match named(&read)? {
                 Some(named) => ElementsOr::Elements(
@@ -413,7 +401,7 @@ impl UiaApi for Live {
 
     fn property_condition(
         &mut self,
-        property: &i32,
+        property: &UiaPropertyId,
         value: &Raw,
     ) -> Result<Result<Condition, i32>, Infallible> {
         let value = match variant(value) {
@@ -422,7 +410,7 @@ impl UiaApi for Live {
         };
         code(
             self.uia
-                .property_condition(UIA_PROPERTY_ID(*property), &value)
+                .property_condition(UIA_PROPERTY_ID(property.0), &value)
                 .map(Condition),
         )
     }
@@ -445,9 +433,7 @@ impl UiaApi for Live {
         to: &TreeStep,
         request: &Request,
     ) -> Result<Result<Option<Element>, i32>, Infallible> {
-        let stepped = request
-            .0
-            .walk(&walker.0, self.opened(from).element(), step(*to));
+        let stepped = request.0.walk(&walker.0, self.opened(from).element(), *to);
         code(stepped.map(|found| found.map(|found| self.element(found))))
     }
 
@@ -488,11 +474,7 @@ impl UiaApi for Live {
         other: &Range,
         other_end: &Endpoint,
     ) -> Result<Result<i32, i32>, Infallible> {
-        code(
-            range
-                .0
-                .compare_endpoints(end(*at), &other.0, end(*other_end)),
-        )
+        code(range.0.compare_endpoints(*at, &other.0, *other_end))
     }
 
     fn clone_range(&mut self, range: &Range) -> Result<Result<Range, i32>, Infallible> {
@@ -523,7 +505,7 @@ impl UiaApi for Live {
         by: &TextUnit,
         count: &i32,
     ) -> Result<Result<i32, i32>, Infallible> {
-        code(range.0.move_endpoint_by_unit(end(*at), unit(*by), *count))
+        code(range.0.move_endpoint_by_unit(*at, unit(*by), *count))
     }
 
     fn move_endpoint_by_range(
@@ -533,19 +515,15 @@ impl UiaApi for Live {
         other: &Range,
         other_end: &Endpoint,
     ) -> Result<Result<(), i32>, Infallible> {
-        code(
-            range
-                .0
-                .move_endpoint_to(end(*at), &other.0, end(*other_end)),
-        )
+        code(range.0.move_endpoint_to(*at, &other.0, *other_end))
     }
 
     fn attribute_value(
         &mut self,
         range: &Range,
-        attribute: &i32,
+        attribute: &UiaAttributeId,
     ) -> Result<Result<Raw, i32>, Infallible> {
-        let read = range.0.attribute(UIA_TEXTATTRIBUTE_ID(*attribute));
+        let read = range.0.attribute(UIA_TEXTATTRIBUTE_ID(attribute.0));
         code(read.map(|read| verbatim_uia::raw_variant(&read)))
     }
 
@@ -562,8 +540,8 @@ impl UiaApi for Live {
         Ok(name.map(|name| Utf16::from(name.as_str())))
     }
 
-    fn provider_probe(&mut self, window: &isize) -> Result<Probe, Infallible> {
-        Ok(verbatim_uia::raw_probe_parts(*window))
+    fn provider_probe(&mut self, window: &WindowHandle) -> Result<Probe, Infallible> {
+        Ok(verbatim_uia::raw_probe_parts(isize::from(*window)))
     }
 
     fn run(
@@ -609,11 +587,11 @@ const fn message(message: IntegerMessage) -> verbatim_ia2::IntegerMessage {
 impl MsaaApi for Live {
     fn object_from_event(
         &mut self,
-        window: &isize,
+        window: &WindowHandle,
         object: &i32,
         child: &i32,
     ) -> Result<Result<(Object, i32), i32>, Infallible> {
-        let made = Accessible::of_event(*window, *object, *child);
+        let made = Accessible::of_event(isize::from(*window), *object, *child);
         code(made.map(|accessible| {
             let child = accessible.child();
             (Object(accessible), child)
@@ -624,8 +602,16 @@ impl MsaaApi for Live {
         Ok(Object(object.0.with_child(*child)))
     }
 
-    fn window_of(&mut self, object: &Object) -> Result<Result<isize, i32>, Infallible> {
-        code(object.0.window_read().map(|window| window.unwrap_or(0)))
+    fn window_of(
+        &mut self,
+        object: &Object,
+    ) -> Result<Result<Option<WindowHandle>, i32>, Infallible> {
+        code(
+            object
+                .0
+                .window_read()
+                .map(|window| window.and_then(WindowHandle::new)),
+        )
     }
 
     fn query_identity(&mut self, object: &Object) -> Result<Result<bool, i32>, Infallible> {
@@ -708,9 +694,15 @@ impl MsaaApi for Live {
     fn navigate(
         &mut self,
         object: &Object,
-        navdir: &i32,
+        navdir: &NavDir,
     ) -> Result<Result<Reached<Object>, i32>, Infallible> {
-        code(object.0.navigate_reached(*navdir).map(reached))
+        let navdir = match navdir {
+            NavDir::Next => NAVDIR_NEXT,
+            NavDir::Previous => NAVDIR_PREVIOUS,
+            NavDir::FirstChild => NAVDIR_FIRSTCHILD,
+            NavDir::LastChild => NAVDIR_LASTCHILD,
+        };
+        code(object.0.navigate_reached(navdir.cast_signed()).map(reached))
     }
 
     fn first_child(&mut self, object: &Object) -> Result<Result<Reached<Object>, i32>, Infallible> {
@@ -727,13 +719,13 @@ impl MsaaApi for Live {
 
     fn send_message(
         &mut self,
-        window: &isize,
+        window: &WindowHandle,
         sent: &IntegerMessage,
         w: &usize,
         l: &isize,
     ) -> Result<Sent, Infallible> {
         Ok(
-            match verbatim_ia2::send_integers(*window, message(*sent), *w, *l) {
+            match verbatim_ia2::send_integers(isize::from(*window), message(*sent), *w, *l) {
                 Ok(answer) => Sent::Answer(answer),
                 Err(Unanswered::Failed(code)) => Sent::Failed(code.0),
                 Err(Unanswered::Gone) => Sent::Gone,
@@ -763,67 +755,87 @@ impl Objects for System {
 }
 
 impl WindowsApi for System {
-    fn is_window(&mut self, window: &isize) -> Result<bool, Infallible> {
-        Ok(verbatim_win32::window::window_exists(*window))
+    fn is_window(&mut self, window: &WindowHandle) -> Result<bool, Infallible> {
+        Ok(verbatim_win32::window::window_exists(isize::from(*window)))
     }
 
-    fn class_name(&mut self, window: &isize) -> Result<Utf16, Infallible> {
-        let class = verbatim_win32::window::class_name(*window);
+    fn class_name(&mut self, window: &WindowHandle) -> Result<Utf16, Infallible> {
+        let class = verbatim_win32::window::class_name(isize::from(*window));
         Ok(Utf16::from(class.as_deref().unwrap_or_default()))
     }
 
-    fn owner(&mut self, window: &isize) -> Result<(u32, u32), Infallible> {
-        Ok(verbatim_win32::window::owner_raw(*window))
+    fn owner(&mut self, window: &WindowHandle) -> Result<Option<WindowOwner>, Infallible> {
+        let (thread, process) = verbatim_win32::window::owner_raw(isize::from(*window));
+        Ok(ThreadId::new(thread)
+            .zip(Pid::known(process))
+            .map(|(thread, process)| WindowOwner { thread, process }))
     }
 
-    fn console_host(&mut self, client: &u32) -> Result<Option<u32>, Infallible> {
-        Ok(verbatim_win32::provider::console_host_of(*client))
+    fn console_host(&mut self, client: &Pid) -> Result<Option<Pid>, Infallible> {
+        Ok(verbatim_win32::provider::console_host_of(client.0).and_then(Pid::known))
     }
 
-    fn visible(&mut self, window: &isize) -> Result<bool, Infallible> {
-        Ok(verbatim_win32::window::window_is_visible(*window))
+    fn visible(&mut self, window: &WindowHandle) -> Result<bool, Infallible> {
+        Ok(verbatim_win32::window::window_is_visible(isize::from(
+            *window,
+        )))
     }
 
-    fn ex_style(&mut self, window: &isize) -> Result<u32, Infallible> {
-        Ok(verbatim_win32::window::ex_style(*window))
+    fn ex_style(&mut self, window: &WindowHandle) -> Result<u32, Infallible> {
+        Ok(verbatim_win32::window::ex_style(isize::from(*window)))
     }
 
-    fn style(&mut self, window: &isize) -> Result<isize, Infallible> {
-        Ok(verbatim_win32::window::style(*window))
+    fn style(&mut self, window: &WindowHandle) -> Result<isize, Infallible> {
+        Ok(verbatim_win32::window::style(isize::from(*window)))
     }
 
-    fn text(&mut self, window: &isize) -> Result<Utf16, Infallible> {
+    fn text(&mut self, window: &WindowHandle) -> Result<Utf16, Infallible> {
         Ok(Utf16::from(
-            verbatim_win32::window::text_raw(*window).as_str(),
+            verbatim_win32::window::text_raw(isize::from(*window)).as_str(),
         ))
     }
 
-    fn ancestor(&mut self, window: &isize, which: &u32) -> Result<isize, Infallible> {
-        Ok(verbatim_win32::window::ancestor_by_flag(*window, *which))
+    fn ancestor(
+        &mut self,
+        window: &WindowHandle,
+        which: &Ancestor,
+    ) -> Result<Option<WindowHandle>, Infallible> {
+        let ancestor = verbatim_win32::window::ancestor_raw(isize::from(*window), *which);
+        Ok(WindowHandle::new(ancestor))
     }
 
-    fn desktop(&mut self) -> Result<isize, Infallible> {
-        Ok(verbatim_win32::window::desktop_window())
+    fn desktop(&mut self) -> Result<Option<WindowHandle>, Infallible> {
+        Ok(WindowHandle::new(verbatim_win32::window::desktop_window()))
     }
 
-    fn foreground(&mut self) -> Result<isize, Infallible> {
-        Ok(verbatim_win32::window::foreground_window_handle().unwrap_or(0))
+    fn foreground(&mut self) -> Result<Option<WindowHandle>, Infallible> {
+        Ok(verbatim_win32::window::foreground_window_handle().and_then(WindowHandle::new))
     }
 
-    fn gui_thread(&mut self, thread: &u32) -> Result<Option<(isize, isize)>, Infallible> {
-        Ok(verbatim_win32::window::gui_thread_raw(*thread))
+    fn gui_thread(&mut self, thread: &GuiThreadOf) -> Result<Option<ThreadWindows>, Infallible> {
+        // Windows reads thread 0 as the foreground thread.
+        let thread = match thread {
+            GuiThreadOf::Foreground => 0,
+            GuiThreadOf::Of(thread) => thread.get(),
+        };
+        let read = verbatim_win32::window::gui_thread_raw(thread);
+        Ok(read.map(|(active, focus)| ThreadWindows {
+            active: WindowHandle::new(active),
+            focus: WindowHandle::new(focus),
+        }))
     }
 
-    fn ghost_of(&mut self, window: &isize) -> Result<isize, Infallible> {
-        Ok(verbatim_win32::window::ghost_of(*window).unwrap_or(0))
+    fn ghost_of(&mut self, window: &WindowHandle) -> Result<Option<WindowHandle>, Infallible> {
+        Ok(verbatim_win32::window::ghost_of(isize::from(*window)).and_then(WindowHandle::new))
     }
 
-    fn hung_of_ghost(&mut self, window: &isize) -> Result<isize, Infallible> {
-        Ok(verbatim_win32::window::hung_window_from_ghost(*window).unwrap_or(0))
+    fn hung_of_ghost(&mut self, window: &WindowHandle) -> Result<Option<WindowHandle>, Infallible> {
+        let hung = verbatim_win32::window::hung_window_from_ghost(isize::from(*window));
+        Ok(hung.and_then(WindowHandle::new))
     }
 
-    fn hung_app(&mut self, window: &isize) -> Result<bool, Infallible> {
-        Ok(verbatim_win32::window::hung_app(*window))
+    fn hung_app(&mut self, window: &WindowHandle) -> Result<bool, Infallible> {
+        Ok(verbatim_win32::window::hung_app(isize::from(*window)))
     }
 
     fn input_desktop_opens(&mut self) -> Result<bool, Infallible> {
@@ -832,7 +844,7 @@ impl WindowsApi for System {
 }
 
 impl ProcessApi for System {
-    fn open(&mut self, pid: &u32) -> Result<Result<Process, i32>, Infallible> {
+    fn open(&mut self, pid: &Pid) -> Result<Result<Process, i32>, Infallible> {
         Ok(verbatim_win32::process::Live.open(pid)?.map(Process))
     }
 
@@ -871,26 +883,26 @@ macro_rules! forward {
 }
 
 forward!(WindowsApi {
-    fn is_window(&mut self, window: &isize) -> Result<bool, Infallible>;
-    fn class_name(&mut self, window: &isize) -> Result<Utf16, Infallible>;
-    fn owner(&mut self, window: &isize) -> Result<(u32, u32), Infallible>;
-    fn console_host(&mut self, client: &u32) -> Result<Option<u32>, Infallible>;
-    fn visible(&mut self, window: &isize) -> Result<bool, Infallible>;
-    fn ex_style(&mut self, window: &isize) -> Result<u32, Infallible>;
-    fn style(&mut self, window: &isize) -> Result<isize, Infallible>;
-    fn text(&mut self, window: &isize) -> Result<Utf16, Infallible>;
-    fn ancestor(&mut self, window: &isize, which: &u32) -> Result<isize, Infallible>;
-    fn desktop(&mut self) -> Result<isize, Infallible>;
-    fn foreground(&mut self) -> Result<isize, Infallible>;
-    fn gui_thread(&mut self, thread: &u32) -> Result<Option<(isize, isize)>, Infallible>;
-    fn ghost_of(&mut self, window: &isize) -> Result<isize, Infallible>;
-    fn hung_of_ghost(&mut self, window: &isize) -> Result<isize, Infallible>;
-    fn hung_app(&mut self, window: &isize) -> Result<bool, Infallible>;
+    fn is_window(&mut self, window: &WindowHandle) -> Result<bool, Infallible>;
+    fn class_name(&mut self, window: &WindowHandle) -> Result<Utf16, Infallible>;
+    fn owner(&mut self, window: &WindowHandle) -> Result<Option<WindowOwner>, Infallible>;
+    fn console_host(&mut self, client: &Pid) -> Result<Option<Pid>, Infallible>;
+    fn visible(&mut self, window: &WindowHandle) -> Result<bool, Infallible>;
+    fn ex_style(&mut self, window: &WindowHandle) -> Result<u32, Infallible>;
+    fn style(&mut self, window: &WindowHandle) -> Result<isize, Infallible>;
+    fn text(&mut self, window: &WindowHandle) -> Result<Utf16, Infallible>;
+    fn ancestor(&mut self, window: &WindowHandle, which: &Ancestor) -> Result<Option<WindowHandle>, Infallible>;
+    fn desktop(&mut self) -> Result<Option<WindowHandle>, Infallible>;
+    fn foreground(&mut self) -> Result<Option<WindowHandle>, Infallible>;
+    fn gui_thread(&mut self, thread: &GuiThreadOf) -> Result<Option<ThreadWindows>, Infallible>;
+    fn ghost_of(&mut self, window: &WindowHandle) -> Result<Option<WindowHandle>, Infallible>;
+    fn hung_of_ghost(&mut self, window: &WindowHandle) -> Result<Option<WindowHandle>, Infallible>;
+    fn hung_app(&mut self, window: &WindowHandle) -> Result<bool, Infallible>;
     fn input_desktop_opens(&mut self) -> Result<bool, Infallible>;
 });
 
 forward!(ProcessApi {
-    fn open(&mut self, pid: &u32) -> Result<Result<Process, i32>, Infallible>;
+    fn open(&mut self, pid: &Pid) -> Result<Result<Process, i32>, Infallible>;
     fn exit_code(&mut self, process: &Process) -> Result<Result<u32, i32>, Infallible>;
     fn created(&mut self, process: &Process) -> Result<Result<u64, i32>, Infallible>;
     fn image(&mut self, process: &Process) -> Result<Result<Utf16, i32>, Infallible>;
@@ -1010,13 +1022,16 @@ fn subscription(handled: &Handled, ids: &[i32], sink: UiaSink<Element>) -> Subsc
             }
         }
         Handled::Properties { properties, .. } => Subscription::PropertyValues {
-            properties: properties.iter().copied().map(UIA_PROPERTY_ID).collect(),
+            properties: properties
+                .iter()
+                .map(|property| UIA_PROPERTY_ID(property.0))
+                .collect(),
             callback: std::sync::Arc::new(
                 move |raw: &IUIAutomationElement, property: i32, value: &VARIANT| {
                     let value = verbatim_uia::raw_variant(value);
                     let made = arrived(raw, &ids, |sender| UiaCallback::Property {
                         sender,
-                        property,
+                        property: UiaPropertyId(property),
                         value,
                     });
                     if let Some(made) = made {

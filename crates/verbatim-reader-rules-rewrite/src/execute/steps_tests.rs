@@ -7,6 +7,11 @@ use verbatim_model::ThreadId;
 use verbatim_model::objects::{FollowGroup, HeldIds, MsaaIds};
 use verbatim_model::property::PropertyId;
 use verbatim_model::{Backend, Pid, TextMovement, TextUnit, WindowHandle};
+use verbatim_protocol::api::msaa::NavDir;
+use verbatim_protocol::api::uia::UiaPropertyId;
+use verbatim_protocol::api::uia::{Endpoint, TextUnit as UiaTextUnit, TreeStep};
+
+use crate::values::uia::{CULTURE, NATIVE_WINDOW};
 use verbatim_protocol::peer::Follow;
 use verbatim_protocol::peer::batch::{
     Ancestors, Ancestry, BatchStep, Candidates, Caret, Check, Chunks, Condition as When, Descended,
@@ -25,9 +30,7 @@ use super::calls_tests::{
 use crate::arena::Names;
 use crate::platform::{CallError, Stepped, Value, WindowFacts};
 
-use crate::platform::{
-    Ancestor, Condition, Direction, End, Field, RangeUnit, Step, TextLength, Walk,
-};
+use crate::platform::{Ancestor, Condition, Field, Step, TextLength};
 use crate::scripted::{Script, el, logged, most};
 use crate::worker::{Job, Opening, Outcome};
 use verbatim_protocol::ids::ObjectId;
@@ -44,9 +47,9 @@ fn focus() -> Op {
 
 /// Scripts the read of the focus, Notepad's document, `first` of its
 /// answer to name Notepad, and the element's refresh for `cache`.
-fn focuses_document(script: &mut Script, first: bool, cache: &[i32]) {
-    script.focused(&[30020], Ok::<_, CallError>(el("document")));
-    script.caches("document", 30020, &Value::I4(31));
+fn focuses_document(script: &mut Script, first: bool, cache: &[UiaPropertyId]) {
+    script.focused(&[NATIVE_WINDOW], Ok::<_, CallError>(el("document")));
+    script.caches("document", NATIVE_WINDOW, &Value::I4(31));
     place(script, IN_EDIT, first);
     if !cache.is_empty() {
         script.refresh(el("document"), cache, Ok::<_, CallError>(el("document")));
@@ -109,14 +112,20 @@ fn units(text: &str) -> Vec<u16> {
 fn a_walk_that_fails_at_its_first_parent_logs_the_failure_once() {
     let mut reader = Reader::new();
     let script = reader.script();
-    script.focused(&[30020], Ok::<_, CallError>(el("notepad")));
-    script.caches("notepad", 30020, &Value::I4(30));
+    script.focused(&[NATIVE_WINDOW], Ok::<_, CallError>(el("notepad")));
+    script.caches("notepad", NATIVE_WINDOW, &Value::I4(30));
     place(script, (NOTEPAD_TOP, "Notepad", NOTEPAD), true);
     let notepad = Ok::<_, CallError>(el("notepad"));
-    script.refresh(el("notepad"), &[30020], notepad);
+    script.refresh(el("notepad"), &[NATIVE_WINDOW], notepad);
     let timed_out = CallError::Failed(AppFailure::TimedOut);
     let up = Err::<Option<ObjectId>, _>(timed_out);
-    script.walk(el("notepad"), Walk::Parent, &Condition::Raw, &[30020], up);
+    script.walk(
+        el("notepad"),
+        TreeStep::Parent,
+        &Condition::Raw,
+        &[NATIVE_WINDOW],
+        up,
+    );
     let steps = vec![
         read(Subject::Focus(Sealed::fixture()), Vec::new()),
         Op::Ancestors(BatchStep::boxed(Ancestors {
@@ -143,30 +152,45 @@ fn a_walk_that_fails_at_its_first_parent_logs_the_failure_once() {
 fn a_focus_is_read_with_its_ancestors() {
     let mut reader = Reader::new();
     let script = reader.script();
-    let cache: &[i32] = &[30003, 30005, 30012, 30020, 30086, 30174];
+    let cache: &[UiaPropertyId] = &[
+        UiaPropertyId(30003),
+        UiaPropertyId(30005),
+        UiaPropertyId(30012),
+        NATIVE_WINDOW,
+        UiaPropertyId(30086),
+        UiaPropertyId(30174),
+    ];
     focuses_document(script, true, cache);
-    script.caches("document", 30005, &Value::Text("Text editor".to_owned()));
-    script.caches("document", 30012, &Value::Text("RichEditD2DPT".to_owned()));
-    script.caches("document", 30174, &Value::Absent);
-    script.caches("document", 30003, &Value::I4(50030));
+    script.caches(
+        "document",
+        UiaPropertyId(30005),
+        &Value::Text("Text editor".to_owned()),
+    );
+    script.caches(
+        "document",
+        UiaPropertyId(30012),
+        &Value::Text("RichEditD2DPT".to_owned()),
+    );
+    script.caches("document", UiaPropertyId(30174), &Value::Absent);
+    script.caches("document", UiaPropertyId(30003), &Value::I4(50030));
     // The role's raw parent, for NVDA's suggestion list item rule.
     script.walk(
         el("document"),
-        Walk::Parent,
+        TreeStep::Parent,
         &Condition::Raw,
-        &[30011],
+        &[UiaPropertyId(30011)],
         Ok::<_, CallError>(Some(el("raw"))),
     );
-    script.caches("raw", 30011, &Value::Absent);
+    script.caches("raw", UiaPropertyId(30011), &Value::Absent);
     let notepad = Ok::<_, CallError>(Some(el("notepad")));
     script.walk(
         el("document"),
-        Walk::Parent,
+        TreeStep::Parent,
         &Condition::Raw,
         cache,
         notepad,
     );
-    script.caches("notepad", 30020, &Value::I4(30));
+    script.caches("notepad", NATIVE_WINDOW, &Value::I4(30));
     script.desktop(Some(DESKTOP));
     script.hung(WindowHandle(30), false);
     script.window(WindowHandle(30), facts("Notepad", NOTEPAD));
@@ -181,21 +205,35 @@ fn a_focus_is_read_with_its_ancestors() {
     let runtime_id = verbatim_protocol::peer::fixtures::element_key(&[42, 30]);
     script.runtime_id(el("notepad"), Ok::<_, CallError>(runtime_id));
     let desktop = Ok::<_, CallError>(Some(el("desktop")));
-    script.walk(el("notepad"), Walk::Parent, &Condition::Raw, cache, desktop);
-    script.caches("desktop", 30020, &Value::I4(10));
-    script.desktop(Some(DESKTOP));
-    script.caches("notepad", 30005, &Value::Text("fruit - Notepad".to_owned()));
-    script.caches("notepad", 30012, &Value::Text("Notepad".to_owned()));
-    script.caches("notepad", 30174, &Value::Absent);
-    script.caches("notepad", 30003, &Value::I4(50032));
     script.walk(
         el("notepad"),
-        Walk::Parent,
+        TreeStep::Parent,
         &Condition::Raw,
-        &[30011],
+        cache,
+        desktop,
+    );
+    script.caches("desktop", NATIVE_WINDOW, &Value::I4(10));
+    script.desktop(Some(DESKTOP));
+    script.caches(
+        "notepad",
+        UiaPropertyId(30005),
+        &Value::Text("fruit - Notepad".to_owned()),
+    );
+    script.caches(
+        "notepad",
+        UiaPropertyId(30012),
+        &Value::Text("Notepad".to_owned()),
+    );
+    script.caches("notepad", UiaPropertyId(30174), &Value::Absent);
+    script.caches("notepad", UiaPropertyId(30003), &Value::I4(50032));
+    script.walk(
+        el("notepad"),
+        TreeStep::Parent,
+        &Condition::Raw,
+        &[UiaPropertyId(30011)],
         Ok::<_, CallError>(Some(el("desktop"))),
     );
-    script.caches("desktop", 30011, &Value::Absent);
+    script.caches("desktop", UiaPropertyId(30011), &Value::Absent);
     let set = vec![PropertyId::Name, PropertyId::Role];
     let outcomes = reader.ask(vec![
         read(Subject::Focus(Sealed::fixture()), set.clone()),
@@ -252,8 +290,8 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
     let outcomes = reader.ask(vec![caret]);
     assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
     let script = reader.script();
-    focuses_document(script, true, &[30020, 30040]);
-    script.caches("document", 30040, &Value::Bool(true));
+    focuses_document(script, true, &[NATIVE_WINDOW, UiaPropertyId(30040)]);
+    script.caches("document", UiaPropertyId(30040), &Value::Bool(true));
     script.selection(
         el("document"),
         Ok::<_, CallError>(Some(Vec::<ObjectId>::new())),
@@ -261,24 +299,28 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
     script.document(el("document"), Ok::<_, CallError>(Some(el("whole"))));
     script.set_end(
         el("whole"),
-        End::Finish,
+        Endpoint::End,
         el("whole"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("start")),
     );
-    script.expand(el("start"), RangeUnit::Line, Ok::<_, CallError>(el("line")));
+    script.expand(
+        el("start"),
+        UiaTextUnit::Line,
+        Ok::<_, CallError>(el("line")),
+    );
     script.set_end(
         el("line"),
-        End::Finish,
+        Endpoint::End,
         el("line"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("start")),
     );
     script.set_end(
         el("start"),
-        End::Finish,
+        Endpoint::End,
         el("start"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("start")),
     );
     script.text(el("start"), most(65536), Ok::<_, CallError>(units("")));
@@ -287,7 +329,7 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
         most(65537),
         Ok::<_, CallError>(units("one two\r")),
     );
-    script.attribute(el("line"), 40004, Ok::<_, CallError>(Value::I4(2057)));
+    script.attribute(el("line"), CULTURE, Ok::<_, CallError>(Value::I4(2057)));
     script.locale(2057, Some("en-GB"));
     let summary = read(
         Subject::Focus(Sealed::fixture()),
@@ -307,8 +349,12 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
 fn the_programs_focus_is_read_through_ui_automation_with_no_hung_check() {
     let mut reader = Reader::new();
     let script = reader.script();
-    focuses_document(script, true, &[30005, 30020]);
-    script.caches("document", 30005, &Value::Text("Text editor".to_owned()));
+    focuses_document(script, true, &[UiaPropertyId(30005), NATIVE_WINDOW]);
+    script.caches(
+        "document",
+        UiaPropertyId(30005),
+        &Value::Text("Text editor".to_owned()),
+    );
     let set = vec![PropertyId::Name, PropertyId::MsaaAddress];
     let outcomes = reader.ask(vec![read(Subject::Focus(Sealed::fixture()), set)]);
     let read = "PropertyReads([PropertyRead { id: Name, value: Ok(Some(Text(\"Text editor\"))) }, \
@@ -357,38 +403,38 @@ fn an_act_past_its_due_time_fails() {
     script.document(el("document"), Ok::<_, CallError>(Some(el("whole"))));
     script.set_end(
         el("whole"),
-        End::Start,
+        Endpoint::Start,
         el("whole"),
-        End::Finish,
+        Endpoint::End,
         Ok::<_, CallError>(el("end")),
     );
     script.document(el("document"), Ok::<_, CallError>(Some(el("whole"))));
     script.set_end(
         el("whole"),
-        End::Start,
+        Endpoint::Start,
         el("whole"),
-        End::Finish,
+        Endpoint::End,
         Ok::<_, CallError>(el("end")),
     );
     script.compare(
         el("end"),
-        End::Start,
+        Endpoint::Start,
         el("end"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(0_i64),
     );
     script.set_end(
         el("end"),
-        End::Finish,
+        Endpoint::End,
         el("end"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("end")),
     );
     script.now(Time(3_100_000));
     let denied = FailureCode::try_from(0x8007_0005_u32.cast_signed()).expect("a failure");
     let denied = AppFailure::Code(denied);
     script.select(el("end"), Err::<(), _>(CallError::Failed(denied)));
-    focuses_document(script, false, &[30020]);
+    focuses_document(script, false, &[NATIVE_WINDOW]);
     let due = reader.ask_due(vec![select(), focus()], Some(Time(3_100_000)));
     let answered = format!(
         "[Failed(Call(Code(E_ACCESSDENIED (0x80070005)))), Done(Read({}))]",
@@ -409,24 +455,28 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
     let script = reader.script();
     let pane = (WindowHandle(34), "Fruit", NOTEPAD);
     script.window(WindowHandle(34), facts("Fruit", NOTEPAD));
-    script.window_element(WindowHandle(34), &[30020], Ok::<_, CallError>(el("pane")));
+    script.window_element(
+        WindowHandle(34),
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(el("pane")),
+    );
     place(script, pane, true);
     script.walk(
         el("pane"),
-        Walk::FirstChild,
+        TreeStep::FirstChild,
         &Condition::Raw,
-        &[30020],
+        &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("save"))),
     );
-    script.caches("save", 30020, &Value::I4(0));
+    script.caches("save", NATIVE_WINDOW, &Value::I4(0));
     script.walk(
         el("save"),
-        Walk::Normalize,
-        &Condition::Not(Box::new(Condition::Property(30020, Value::I4(0)))),
-        &[30020],
+        TreeStep::Normalize,
+        &Condition::Not(Box::new(Condition::Property(NATIVE_WINDOW, Value::I4(0)))),
+        &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("pane"))),
     );
-    script.caches("pane", 30020, &Value::I4(34));
+    script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
     place(script, pane, false);
     let first_child = Op::Related(BatchStep::boxed(Related {
         subject: Subject::Window {
@@ -468,16 +518,20 @@ fn a_ui_automation_child_that_is_another_windows_root_changes_api() {
     let script = reader.script();
     let pane = (WindowHandle(34), "Fruit", NOTEPAD);
     script.window(WindowHandle(34), facts("Fruit", NOTEPAD));
-    script.window_element(WindowHandle(34), &[30020], Ok::<_, CallError>(el("pane")));
+    script.window_element(
+        WindowHandle(34),
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(el("pane")),
+    );
     place(script, pane, true);
     script.walk(
         el("pane"),
-        Walk::FirstChild,
+        TreeStep::FirstChild,
         &Condition::Raw,
-        &[30020],
+        &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("inner"))),
     );
-    script.caches("inner", 30020, &Value::I4(35));
+    script.caches("inner", NATIVE_WINDOW, &Value::I4(35));
     script.desktop(Some(DESKTOP));
     script.hung(WindowHandle(35), false);
     script.window(WindowHandle(35), facts("Edit", NOTEPAD));
@@ -526,7 +580,7 @@ fn a_reference_to_what_is_not_kept_here_is_not_there_and_as_another_sort_a_defec
         offset: 0,
     };
     focuses_document(reader.script(), true, &[]);
-    focuses_document(reader.script(), false, &[30020]);
+    focuses_document(reader.script(), false, &[NATIVE_WINDOW]);
     let outcomes = reader.ask(vec![
         read(Subject::from(&elsewhere), Vec::new()),
         read_text(Subject::Focus(Sealed::fixture()), place),
@@ -544,24 +598,28 @@ fn a_reference_to_what_is_not_kept_here_is_not_there_and_as_another_sort_a_defec
 
     script.set_end(
         el("whole"),
-        End::Finish,
+        Endpoint::End,
         el("whole"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("start")),
     );
-    script.expand(el("start"), RangeUnit::Line, Ok::<_, CallError>(el("line")));
+    script.expand(
+        el("start"),
+        UiaTextUnit::Line,
+        Ok::<_, CallError>(el("line")),
+    );
     script.set_end(
         el("line"),
-        End::Finish,
+        Endpoint::End,
         el("line"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("start")),
     );
     script.set_end(
         el("start"),
-        End::Finish,
+        Endpoint::End,
         el("start"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("start")),
     );
     script.text(el("start"), most(65536), Ok::<_, CallError>(units("")));
@@ -570,13 +628,13 @@ fn a_reference_to_what_is_not_kept_here_is_not_there_and_as_another_sort_a_defec
         most(65537),
         Ok::<_, CallError>(units("one two\r")),
     );
-    script.attribute(el("line"), 40004, Ok::<_, CallError>(Value::I4(2057)));
+    script.attribute(el("line"), CULTURE, Ok::<_, CallError>(Value::I4(2057)));
     script.locale(2057, Some("en-GB"));
     script.set_end(
         el("line"),
-        End::Start,
+        Endpoint::Start,
         el("line"),
-        End::Finish,
+        Endpoint::End,
         Ok::<_, CallError>(el("end")),
     );
     let line = reader.ask(vec![read_text(Subject::from(&document), Point::Start)]);
@@ -609,13 +667,17 @@ fn a_reference_to_what_is_not_kept_here_is_not_there_and_as_another_sort_a_defec
 #[test]
 fn an_element_with_anothers_runtime_id_is_another_object() {
     let mut reader = Reader::new();
-    focuses_document(reader.script(), true, &[30020]);
+    focuses_document(reader.script(), true, &[NATIVE_WINDOW]);
     let old = reader.ask(vec![focus()]);
     let script = reader.script();
-    script.focused(&[30020], Ok::<_, CallError>(el("later")));
-    script.caches("later", 30020, &Value::I4(31));
+    script.focused(&[NATIVE_WINDOW], Ok::<_, CallError>(el("later")));
+    script.caches("later", NATIVE_WINDOW, &Value::I4(31));
     place(script, IN_EDIT, true);
-    script.refresh(el("later"), &[30020], Ok::<_, CallError>(el("later")));
+    script.refresh(
+        el("later"),
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(el("later")),
+    );
     let new = reader.ask(vec![focus()]);
     let ([StepOutcome::Done(old)], [StepOutcome::Done(new)]) = (old.as_slice(), new.as_slice())
     else {
@@ -625,10 +687,14 @@ fn an_element_with_anothers_runtime_id_is_another_object() {
     let script = reader.script();
     script.refresh(
         el("document"),
-        &[30020],
+        &[NATIVE_WINDOW],
         Err::<ObjectId, _>(CallError::Gone),
     );
-    script.refresh(el("later"), &[30020], Ok::<_, CallError>(el("later")));
+    script.refresh(
+        el("later"),
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(el("later")),
+    );
     let outcomes = reader.ask(vec![
         read(Subject::from(&old), Vec::new()),
         read(Subject::from(&new), Vec::new()),
@@ -1211,23 +1277,23 @@ fn the_line_at_the_caret_is_read_from_the_lines_start() {
     let mut reader = Reader::new();
     let script = reader.script();
     focuses_document(script, true, &[]);
-    script.refresh(el("document"), &[30020], Ok::<_, CallError>(el("document")));
+    script.refresh(el("document"), OWN, Ok::<_, CallError>(el("document")));
     script.selection(
         el("document"),
         Ok::<_, CallError>(Some(vec![el("rdocument_0_0")])),
     );
     script.compare(
         el("rdocument_0_0"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(0_i64),
     );
     script.set_end(
         el("rdocument_0_0"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.document(
@@ -1236,23 +1302,23 @@ fn the_line_at_the_caret_is_read_from_the_lines_start() {
     );
     script.set_end(
         el("rdocument_0_20"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_20"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.compare(
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(0_i64),
     );
     script.set_end(
         el("rdocument_0_0"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.text(
@@ -1262,21 +1328,21 @@ fn the_line_at_the_caret_is_read_from_the_lines_start() {
     );
     script.expand(
         el("rdocument_0_0"),
-        RangeUnit::Line,
+        UiaTextUnit::Line,
         Ok::<_, CallError>(el("rdocument_0_8")),
     );
     script.set_end(
         el("rdocument_0_8"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_8"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.set_end(
         el("rdocument_0_0"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.text(
@@ -1291,15 +1357,15 @@ fn the_line_at_the_caret_is_read_from_the_lines_start() {
     );
     script.attribute(
         el("rdocument_0_8"),
-        40004,
+        CULTURE,
         Ok::<_, CallError>(Value::I4(2057)),
     );
     script.locale(2057, Some("en-GB"));
     script.set_end(
         el("rdocument_0_8"),
-        End::Start,
+        Endpoint::Start,
         el("rdocument_0_8"),
-        End::Finish,
+        Endpoint::End,
         Ok::<_, CallError>(el("rdocument_8_8")),
     );
     let first = StepPlace(0);
@@ -1331,7 +1397,7 @@ fn the_line_at_the_caret_is_read_from_the_lines_start() {
 )]
 fn a_review_key_reads_on_from_the_point_core_holds() {
     let mut reader = Reader::new();
-    focuses_document(reader.script(), true, &[30020]);
+    focuses_document(reader.script(), true, &[NATIVE_WINDOW]);
     let asked = reader.ask(vec![focus()]);
     let [StepOutcome::Done(focused)] = asked.as_slice() else {
         panic!("{asked:?}");
@@ -1344,28 +1410,28 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
     );
     script.set_end(
         el("rdocument_0_20"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_20"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.expand(
         el("rdocument_0_0"),
-        RangeUnit::Line,
+        UiaTextUnit::Line,
         Ok::<_, CallError>(el("rdocument_0_8")),
     );
     script.set_end(
         el("rdocument_0_8"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_8"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.set_end(
         el("rdocument_0_0"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.text(
@@ -1380,15 +1446,15 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
     );
     script.attribute(
         el("rdocument_0_8"),
-        40004,
+        CULTURE,
         Ok::<_, CallError>(Value::I4(2057)),
     );
     script.locale(2057, Some("en-GB"));
     script.set_end(
         el("rdocument_0_8"),
-        End::Start,
+        Endpoint::Start,
         el("rdocument_0_8"),
-        End::Finish,
+        Endpoint::End,
         Ok::<_, CallError>(el("rdocument_8_8")),
     );
     let outcomes = reader.ask(vec![read_text(Subject::from(&node), Point::Start)]);
@@ -1409,26 +1475,26 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
     );
     script.set_end(
         el("rdocument_0_4"),
-        End::Start,
+        Endpoint::Start,
         el("rdocument_0_4"),
-        End::Finish,
+        Endpoint::End,
         Ok::<_, CallError>(el("rdocument_4_4")),
     );
     script.expand(
         el("rdocument_4_4"),
-        RangeUnit::Word,
+        UiaTextUnit::Word,
         Ok::<_, CallError>(el("rdocument_4_8")),
     );
     script.set_end(
         el("rdocument_4_8"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_4_8"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_4_4")),
     );
     script.move_by(
         el("rdocument_4_4"),
-        RangeUnit::Word,
+        UiaTextUnit::Word,
         1,
         Ok::<_, CallError>((el("rdocument_8_8"), 1)),
     );
@@ -1438,23 +1504,23 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
     );
     script.set_end(
         el("rdocument_0_20"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_20"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.compare(
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         el("rdocument_8_8"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(-8_i64),
     );
     script.set_end(
         el("rdocument_0_0"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_8_8"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_8")),
     );
     script.text(
@@ -1464,21 +1530,21 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
     );
     script.expand(
         el("rdocument_8_8"),
-        RangeUnit::Line,
+        UiaTextUnit::Line,
         Ok::<_, CallError>(el("rdocument_8_16")),
     );
     script.set_end(
         el("rdocument_8_16"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_8_16"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_8_8")),
     );
     script.set_end(
         el("rdocument_8_8"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_8_8"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_8_8")),
     );
     script.text(
@@ -1493,15 +1559,15 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
     );
     script.attribute(
         el("rdocument_8_16"),
-        40004,
+        CULTURE,
         Ok::<_, CallError>(Value::I4(2057)),
     );
     script.locale(2057, Some("en-GB"));
     script.set_end(
         el("rdocument_8_16"),
-        End::Start,
+        Endpoint::Start,
         el("rdocument_8_16"),
-        End::Finish,
+        Endpoint::End,
         Ok::<_, CallError>(el("rdocument_16_16")),
     );
     let next_word = Op::Move(BatchStep::boxed(Move {
@@ -1539,7 +1605,7 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
 )]
 fn say_all_reads_lines_ahead_and_moves_the_caret() {
     let mut reader = Reader::new();
-    focuses_document(reader.script(), true, &[30020]);
+    focuses_document(reader.script(), true, &[NATIVE_WINDOW]);
     let asked = reader.ask(vec![focus()]);
     let [StepOutcome::Done(focused)] = asked.as_slice() else {
         panic!("{asked:?}");
@@ -1552,28 +1618,28 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
     );
     script.set_end(
         el("rdocument_0_20"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_20"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.expand(
         el("rdocument_0_0"),
-        RangeUnit::Line,
+        UiaTextUnit::Line,
         Ok::<_, CallError>(el("rdocument_0_8")),
     );
     script.set_end(
         el("rdocument_0_8"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_8"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.set_end(
         el("rdocument_0_0"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.text(
@@ -1588,45 +1654,45 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
     );
     script.attribute(
         el("rdocument_0_8"),
-        40004,
+        CULTURE,
         Ok::<_, CallError>(Value::I4(2057)),
     );
     script.locale(2057, Some("en-GB"));
     script.expand(
         el("rdocument_0_0"),
-        RangeUnit::Line,
+        UiaTextUnit::Line,
         Ok::<_, CallError>(el("rdocument_0_8")),
     );
     script.set_end(
         el("rdocument_0_8"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_8"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.move_by(
         el("rdocument_0_0"),
-        RangeUnit::Line,
+        UiaTextUnit::Line,
         1,
         Ok::<_, CallError>((el("rdocument_8_8"), 1)),
     );
     script.expand(
         el("rdocument_8_8"),
-        RangeUnit::Line,
+        UiaTextUnit::Line,
         Ok::<_, CallError>(el("rdocument_8_16")),
     );
     script.set_end(
         el("rdocument_8_16"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_8_16"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_8_8")),
     );
     script.set_end(
         el("rdocument_8_8"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_8_8"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_8_8")),
     );
     script.text(
@@ -1641,45 +1707,45 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
     );
     script.attribute(
         el("rdocument_8_16"),
-        40004,
+        CULTURE,
         Ok::<_, CallError>(Value::I4(2057)),
     );
     script.locale(2057, Some("en-GB"));
     script.expand(
         el("rdocument_8_8"),
-        RangeUnit::Line,
+        UiaTextUnit::Line,
         Ok::<_, CallError>(el("rdocument_8_16")),
     );
     script.set_end(
         el("rdocument_8_16"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_8_16"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_8_8")),
     );
     script.move_by(
         el("rdocument_8_8"),
-        RangeUnit::Line,
+        UiaTextUnit::Line,
         1,
         Ok::<_, CallError>((el("rdocument_16_16"), 1)),
     );
     script.expand(
         el("rdocument_16_16"),
-        RangeUnit::Line,
+        UiaTextUnit::Line,
         Ok::<_, CallError>(el("rdocument_16_20")),
     );
     script.set_end(
         el("rdocument_16_20"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_16_20"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_16_16")),
     );
     script.set_end(
         el("rdocument_16_16"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_16_16"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_16_16")),
     );
     script.text(
@@ -1694,33 +1760,33 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
     );
     script.attribute(
         el("rdocument_16_20"),
-        40004,
+        CULTURE,
         Ok::<_, CallError>(Value::I4(2057)),
     );
     script.locale(2057, Some("en-GB"));
     script.expand(
         el("rdocument_16_16"),
-        RangeUnit::Line,
+        UiaTextUnit::Line,
         Ok::<_, CallError>(el("rdocument_16_20")),
     );
     script.set_end(
         el("rdocument_16_20"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_16_20"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_16_16")),
     );
     script.move_by(
         el("rdocument_16_16"),
-        RangeUnit::Line,
+        UiaTextUnit::Line,
         1,
         Ok::<_, CallError>((el("rdocument_16_16"), 0)),
     );
     script.set_end(
         el("rdocument_0_8"),
-        End::Start,
+        Endpoint::Start,
         el("rdocument_0_8"),
-        End::Finish,
+        Endpoint::End,
         Ok::<_, CallError>(el("rdocument_8_8")),
     );
     let mut lines = read_text(Subject::from(&node), Point::Start);
@@ -1742,16 +1808,16 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
     let script = reader.script();
     script.compare(
         el("rdocument_16_16"),
-        End::Start,
+        Endpoint::Start,
         el("rdocument_16_16"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(0_i64),
     );
     script.set_end(
         el("rdocument_16_16"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_16_16"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_16_16")),
     );
     script.now(Time(3_100_000));
@@ -1797,7 +1863,7 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     script.window(WindowHandle(40), facts.clone());
     script.window_element(
         WindowHandle(40),
-        &[30020],
+        &[NATIVE_WINDOW],
         Ok::<_, CallError>(el("terminal")),
     );
     script.window(WindowHandle(40), facts.clone());
@@ -1809,23 +1875,27 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     );
     script.program(Pid(9000), program);
     script.desktop(Some(DESKTOP));
-    script.refresh(el("terminal"), &[30020], Ok::<_, CallError>(el("terminal")));
+    script.refresh(
+        el("terminal"),
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(el("terminal")),
+    );
     script.walk(
         el("terminal"),
-        Walk::FirstChild,
+        TreeStep::FirstChild,
         &Condition::Raw,
-        &[30020],
+        &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("screen"))),
     );
-    script.caches("screen", 30020, &Value::I4(0));
+    script.caches("screen", NATIVE_WINDOW, &Value::I4(0));
     script.walk(
         el("screen"),
-        Walk::Normalize,
-        &Condition::Not(Box::new(Condition::Property(30020, Value::I4(0)))),
-        &[30020],
+        TreeStep::Normalize,
+        &Condition::Not(Box::new(Condition::Property(NATIVE_WINDOW, Value::I4(0)))),
+        &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("terminal"))),
     );
-    script.caches("terminal", 30020, &Value::I4(40));
+    script.caches("terminal", NATIVE_WINDOW, &Value::I4(40));
     script.window(WindowHandle(40), facts);
     script.ancestor(WindowHandle(40), Ancestor::Root, Some(WindowHandle(40)));
     script.ancestor(
@@ -1867,38 +1937,38 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     );
     script.set_end(
         el("rscreen_0_24"),
-        End::Finish,
+        Endpoint::End,
         el("rscreen_0_24"),
-        End::Finish,
+        Endpoint::End,
         Ok::<_, CallError>(el("rscreen_0_24")),
     );
     script.document(el("screen"), Ok::<_, CallError>(Some(el("rscreen_0_24"))));
     script.set_end(
         el("rscreen_0_24"),
-        End::Finish,
+        Endpoint::End,
         el("rscreen_0_24"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rscreen_0_0")),
     );
     script.set_end(
         el("rscreen_0_24"),
-        End::Finish,
+        Endpoint::End,
         el("rscreen_0_24"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rscreen_0_0")),
     );
     script.set_end(
         el("rscreen_0_24"),
-        End::Start,
+        Endpoint::Start,
         el("rscreen_0_24"),
-        End::Finish,
+        Endpoint::End,
         Ok::<_, CallError>(el("rscreen_24_24")),
     );
     script.compare(
         el("rscreen_0_0"),
-        End::Start,
+        Endpoint::Start,
         el("rscreen_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(0_i64),
     );
     script.text(
@@ -1919,38 +1989,38 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     );
     script.set_end(
         el("rscreen_0_36"),
-        End::Finish,
+        Endpoint::End,
         el("rscreen_0_36"),
-        End::Finish,
+        Endpoint::End,
         Ok::<_, CallError>(el("rscreen_0_36")),
     );
     script.document(el("screen"), Ok::<_, CallError>(Some(el("rscreen_0_36"))));
     script.set_end(
         el("rscreen_0_36"),
-        End::Finish,
+        Endpoint::End,
         el("rscreen_0_36"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rscreen_0_0")),
     );
     script.set_end(
         el("rscreen_0_36"),
-        End::Finish,
+        Endpoint::End,
         el("rscreen_0_36"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rscreen_0_0")),
     );
     script.set_end(
         el("rscreen_0_36"),
-        End::Start,
+        Endpoint::Start,
         el("rscreen_0_36"),
-        End::Finish,
+        Endpoint::End,
         Ok::<_, CallError>(el("rscreen_36_36")),
     );
     script.compare(
         el("rscreen_0_0"),
-        End::Start,
+        Endpoint::Start,
         el("rscreen_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(0_i64),
     );
     script.text(
@@ -1965,14 +2035,17 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     assert_eq!(shown.text, "PS> dir\r\nfruit\r\nveg\r\n");
 }
 
+/// The cache of an element's own window alone.
+const OWN: &[UiaPropertyId] = &[NATIVE_WINDOW];
+
 /// Scripts the calls of the conditions test's steps: the focus read
 /// again for each step that runs on it, and the text ranges its caret
 /// reads and order tests compare.
 fn conditions_calls(script: &mut Script) {
     focuses_document(script, true, &[]);
-    script.refresh(el("document"), &[30020], Ok::<_, CallError>(el("document")));
+    script.refresh(el("document"), OWN, Ok::<_, CallError>(el("document")));
     focuses_document(script, false, &[]);
-    script.refresh(el("document"), &[30020], Ok::<_, CallError>(el("document")));
+    script.refresh(el("document"), OWN, Ok::<_, CallError>(el("document")));
     focuses_document(script, false, &[]);
     script.selection(
         el("document"),
@@ -1980,16 +2053,16 @@ fn conditions_calls(script: &mut Script) {
     );
     script.compare(
         el("rdocument_0_0"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(0_i64),
     );
     script.set_end(
         el("rdocument_0_0"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.document(
@@ -1998,23 +2071,23 @@ fn conditions_calls(script: &mut Script) {
     );
     script.set_end(
         el("rdocument_0_20"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_20"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.compare(
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(0_i64),
     );
     script.set_end(
         el("rdocument_0_0"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.text(
@@ -2032,9 +2105,9 @@ fn conditions_calls(script: &mut Script) {
     );
     script.set_end(
         el("rdocument_0_20"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_20"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.document(
@@ -2043,16 +2116,16 @@ fn conditions_calls(script: &mut Script) {
     );
     script.set_end(
         el("rdocument_0_20"),
-        End::Start,
+        Endpoint::Start,
         el("rdocument_0_20"),
-        End::Finish,
+        Endpoint::End,
         Ok::<_, CallError>(el("rdocument_20_20")),
     );
     script.compare(
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         el("rdocument_20_20"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(-20_i64),
     );
     focuses_document(script, false, &[]);
@@ -2062,16 +2135,16 @@ fn conditions_calls(script: &mut Script) {
     );
     script.compare(
         el("rdocument_0_0"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(0_i64),
     );
     script.set_end(
         el("rdocument_0_0"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.document(
@@ -2080,23 +2153,23 @@ fn conditions_calls(script: &mut Script) {
     );
     script.set_end(
         el("rdocument_0_20"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_20"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.compare(
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(0_i64),
     );
     script.set_end(
         el("rdocument_0_0"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.text(
@@ -2111,9 +2184,9 @@ fn conditions_calls(script: &mut Script) {
     );
     script.set_end(
         el("rdocument_0_20"),
-        End::Start,
+        Endpoint::Start,
         el("rdocument_0_20"),
-        End::Finish,
+        Endpoint::End,
         Ok::<_, CallError>(el("rdocument_20_20")),
     );
     script.document(
@@ -2122,16 +2195,16 @@ fn conditions_calls(script: &mut Script) {
     );
     script.set_end(
         el("rdocument_0_20"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_20"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.compare(
         el("rdocument_20_20"),
-        End::Start,
+        Endpoint::Start,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(20_i64),
     );
 }
@@ -2182,16 +2255,16 @@ fn a_step_is_skipped_for_its_condition_alone() {
     );
     script.compare(
         el("rdocument_0_0"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(0_i64),
     );
     script.set_end(
         el("rdocument_0_0"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.document(
@@ -2200,23 +2273,23 @@ fn a_step_is_skipped_for_its_condition_alone() {
     );
     script.set_end(
         el("rdocument_0_20"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_20"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.compare(
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(0_i64),
     );
     script.set_end(
         el("rdocument_0_0"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.text(
@@ -2290,23 +2363,23 @@ fn a_pass_compares_with_the_held_selections_ends() {
     let mut reader = Reader::new();
     let script = reader.script();
     focuses_document(script, true, &[]);
-    script.refresh(el("document"), &[30020], Ok::<_, CallError>(el("document")));
+    script.refresh(el("document"), OWN, Ok::<_, CallError>(el("document")));
     script.selection(
         el("document"),
         Ok::<_, CallError>(Some(vec![el("rdocument_8_8")])),
     );
     script.compare(
         el("rdocument_8_8"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_8_8"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(0_i64),
     );
     script.set_end(
         el("rdocument_8_8"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_8_8"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_8_8")),
     );
     script.document(
@@ -2315,23 +2388,23 @@ fn a_pass_compares_with_the_held_selections_ends() {
     );
     script.set_end(
         el("rdocument_0_20"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_0_20"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_0")),
     );
     script.compare(
         el("rdocument_0_0"),
-        End::Start,
+        Endpoint::Start,
         el("rdocument_8_8"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(-8_i64),
     );
     script.set_end(
         el("rdocument_0_0"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_8_8"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_0_8")),
     );
     script.text(
@@ -2362,24 +2435,24 @@ fn a_pass_compares_with_the_held_selections_ends() {
     };
     reader.script().set_end(
         el("rdocument_8_8"),
-        End::Finish,
+        Endpoint::End,
         el("rdocument_8_8"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(el("caret_start")),
     );
     reader.script().set_end(
         el("rdocument_8_8"),
-        End::Start,
+        Endpoint::Start,
         el("rdocument_8_8"),
-        End::Finish,
+        Endpoint::End,
         Ok::<_, CallError>(el("caret_end")),
     );
     // The selection held is empty, so its ends lie at one place.
     reader.script().compare(
         el("caret_start"),
-        End::Start,
+        Endpoint::Start,
         el("caret_end"),
-        End::Start,
+        Endpoint::Start,
         Ok::<_, CallError>(0_i64),
     );
     let outcomes = reader.ask(vec![compared(
@@ -2430,7 +2503,11 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     let mut reader = Reader::new();
     let script = reader.script();
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
-    script.window_element(WindowHandle(34), &[30020], Ok::<_, CallError>(el("pane")));
+    script.window_element(
+        WindowHandle(34),
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(el("pane")),
+    );
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
     script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
     script.ancestor(
@@ -2440,37 +2517,37 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     );
     script.program(Pid(8120), notepad());
     script.desktop(Some(WindowHandle(10)));
-    script.refresh(el("pane"), &[30020], Ok::<_, CallError>(el("pane")));
+    script.refresh(el("pane"), &[NATIVE_WINDOW], Ok::<_, CallError>(el("pane")));
     script.walk(
         el("pane"),
-        Walk::FirstChild,
+        TreeStep::FirstChild,
         &Condition::Control,
-        &[30020],
+        &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("save"))),
     );
     script.walk(
         el("save"),
-        Walk::Next,
+        TreeStep::Next,
         &Condition::Control,
-        &[30020],
+        &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("wrap"))),
     );
     script.walk(
         el("wrap"),
-        Walk::Next,
+        TreeStep::Next,
         &Condition::Control,
-        &[30020],
+        &[NATIVE_WINDOW],
         Ok::<Option<ObjectId>, CallError>(None),
     );
-    script.caches("save", 30020, &Value::I4(0));
+    script.caches("save", NATIVE_WINDOW, &Value::I4(0));
     script.walk(
         el("save"),
-        Walk::Normalize,
-        &Condition::Not(Box::new(Condition::Property(30020, Value::I4(0)))),
-        &[30020],
+        TreeStep::Normalize,
+        &Condition::Not(Box::new(Condition::Property(NATIVE_WINDOW, Value::I4(0)))),
+        &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("pane"))),
     );
-    script.caches("pane", 30020, &Value::I4(34));
+    script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
     script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
     script.ancestor(
@@ -2479,15 +2556,15 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
         Some(WindowHandle(30)),
     );
     script.desktop(Some(WindowHandle(10)));
-    script.caches("wrap", 30020, &Value::I4(0));
+    script.caches("wrap", NATIVE_WINDOW, &Value::I4(0));
     script.walk(
         el("wrap"),
-        Walk::Normalize,
-        &Condition::Not(Box::new(Condition::Property(30020, Value::I4(0)))),
-        &[30020],
+        TreeStep::Normalize,
+        &Condition::Not(Box::new(Condition::Property(NATIVE_WINDOW, Value::I4(0)))),
+        &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("pane"))),
     );
-    script.caches("pane", 30020, &Value::I4(34));
+    script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
     script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
     script.ancestor(
@@ -2498,16 +2575,16 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     script.desktop(Some(WindowHandle(10)));
     script.walk(
         el("save"),
-        Walk::FirstChild,
+        TreeStep::FirstChild,
         &Condition::Control,
-        &[30020],
+        &[NATIVE_WINDOW],
         Ok::<Option<ObjectId>, CallError>(None),
     );
     script.walk(
         el("wrap"),
-        Walk::FirstChild,
+        TreeStep::FirstChild,
         &Condition::Control,
-        &[30020],
+        &[NATIVE_WINDOW],
         Ok::<Option<ObjectId>, CallError>(None),
     );
     let outcomes = reader.ask(vec![options()]);
@@ -2529,7 +2606,11 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     let mut reader = Reader::new();
     let script = reader.script();
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
-    script.window_element(WindowHandle(34), &[30020], Ok::<_, CallError>(el("pane")));
+    script.window_element(
+        WindowHandle(34),
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(el("pane")),
+    );
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
     script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
     script.ancestor(
@@ -2539,19 +2620,19 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     );
     script.program(Pid(8120), notepad());
     script.desktop(Some(WindowHandle(10)));
-    script.refresh(el("pane"), &[30020], Ok::<_, CallError>(el("pane")));
+    script.refresh(el("pane"), &[NATIVE_WINDOW], Ok::<_, CallError>(el("pane")));
     script.walk(
         el("pane"),
-        Walk::FirstChild,
+        TreeStep::FirstChild,
         &Condition::Control,
-        &[30020],
+        &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("save"))),
     );
     script.walk(
         el("save"),
-        Walk::Next,
+        TreeStep::Next,
         &Condition::Control,
-        &[30020],
+        &[NATIVE_WINDOW],
         Err::<Option<ObjectId>, _>(CallError::Gone),
     );
     let outcomes = reader.ask(vec![options()]);
@@ -2560,7 +2641,11 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     let mut reader = Reader::new();
     let script = reader.script();
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
-    script.window_element(WindowHandle(34), &[30020], Ok::<_, CallError>(el("pane")));
+    script.window_element(
+        WindowHandle(34),
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(el("pane")),
+    );
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
     script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
     script.ancestor(
@@ -2570,12 +2655,12 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     );
     script.program(Pid(8120), notepad());
     script.desktop(Some(WindowHandle(10)));
-    script.refresh(el("pane"), &[30020], Ok::<_, CallError>(el("pane")));
+    script.refresh(el("pane"), &[NATIVE_WINDOW], Ok::<_, CallError>(el("pane")));
     script.walk(
         el("pane"),
-        Walk::FirstChild,
+        TreeStep::FirstChild,
         &Condition::Control,
-        &[30020],
+        &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("save"))),
     );
     // The walk on from "save" follows the window's element, its refresh
@@ -2594,7 +2679,11 @@ fn a_walk_descends_only_below_the_nodes_its_matcher_holds_of() {
     let mut reader = Reader::new();
     let script = reader.script();
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
-    script.window_element(WindowHandle(34), &[30020], Ok::<_, CallError>(el("pane")));
+    script.window_element(
+        WindowHandle(34),
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(el("pane")),
+    );
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
     script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
     script.ancestor(
@@ -2604,30 +2693,30 @@ fn a_walk_descends_only_below_the_nodes_its_matcher_holds_of() {
     );
     script.program(Pid(8120), notepad());
     script.desktop(Some(WindowHandle(10)));
-    script.refresh(el("pane"), &[30020], Ok::<_, CallError>(el("pane")));
+    script.refresh(el("pane"), &[NATIVE_WINDOW], Ok::<_, CallError>(el("pane")));
     script.walk(
         el("pane"),
-        Walk::FirstChild,
+        TreeStep::FirstChild,
         &Condition::Control,
-        &[30020],
+        &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("save"))),
     );
     script.walk(
         el("save"),
-        Walk::Next,
+        TreeStep::Next,
         &Condition::Control,
-        &[30020],
+        &[NATIVE_WINDOW],
         Ok::<Option<ObjectId>, CallError>(None),
     );
-    script.caches("save", 30020, &Value::I4(0));
+    script.caches("save", NATIVE_WINDOW, &Value::I4(0));
     script.walk(
         el("save"),
-        Walk::Normalize,
-        &Condition::Not(Box::new(Condition::Property(30020, Value::I4(0)))),
-        &[30020],
+        TreeStep::Normalize,
+        &Condition::Not(Box::new(Condition::Property(NATIVE_WINDOW, Value::I4(0)))),
+        &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("pane"))),
     );
-    script.caches("pane", 30020, &Value::I4(34));
+    script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
     script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
     script.ancestor(
@@ -3000,7 +3089,7 @@ fn an_msaa_relation_is_one_navigation_from_the_objects_child_id() {
         );
         script.object_step(
             el("item"),
-            Step::Navigate(Direction::Next),
+            Step::Navigate(NavDir::Next),
             Ok::<_, CallError>(Stepped::<ObjectId>::Child(3)),
         );
         script.object_child(el("item"), 3, el("third"));
@@ -3024,7 +3113,7 @@ fn an_msaa_relation_is_one_navigation_from_the_objects_child_id() {
         );
         script.object_step(
             el("item"),
-            Step::Navigate(Direction::Next),
+            Step::Navigate(NavDir::Next),
             Ok::<_, CallError>(Stepped::<ObjectId>::Child(1)),
         );
     });
@@ -3039,7 +3128,7 @@ fn an_msaa_relation_is_one_navigation_from_the_objects_child_id() {
         );
         script.object_step(
             el("item"),
-            Step::Navigate(Direction::FirstChild),
+            Step::Navigate(NavDir::FirstChild),
             Ok::<_, CallError>(Stepped::<ObjectId>::Child(1)),
         );
     });
@@ -3054,7 +3143,7 @@ fn an_msaa_relation_is_one_navigation_from_the_objects_child_id() {
         );
         script.object_step(
             el("item"),
-            Step::Navigate(Direction::FirstChild),
+            Step::Navigate(NavDir::FirstChild),
             Ok::<_, CallError>(Stepped::<ObjectId>::Nothing),
         );
         script.object_step(
@@ -3294,7 +3383,11 @@ fn a_walk_down_reads_a_child_element_in_its_own_windows_api() {
     let mut reader = Reader::new();
     let script = reader.script();
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
-    script.window_element(WindowHandle(34), &[30020], Ok::<_, CallError>(el("pane")));
+    script.window_element(
+        WindowHandle(34),
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(el("pane")),
+    );
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
     script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
     script.ancestor(
@@ -3304,31 +3397,35 @@ fn a_walk_down_reads_a_child_element_in_its_own_windows_api() {
     );
     script.program(Pid(8120), notepad());
     script.desktop(Some(DESKTOP));
-    script.refresh(el("pane"), &[30020], Ok::<_, CallError>(el("pane")));
+    script.refresh(el("pane"), &[NATIVE_WINDOW], Ok::<_, CallError>(el("pane")));
     script.walk(
         el("pane"),
-        Walk::FirstChild,
+        TreeStep::FirstChild,
         &Condition::Control,
-        &[30020],
+        &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("inner"))),
     );
     script.walk(
         el("inner"),
-        Walk::Next,
+        TreeStep::Next,
         &Condition::Control,
-        &[30020],
+        &[NATIVE_WINDOW],
         Ok::<_, CallError>(Some(el("popup"))),
     );
     script.walk(
         el("popup"),
-        Walk::Next,
+        TreeStep::Next,
         &Condition::Control,
-        &[30020],
+        &[NATIVE_WINDOW],
         Ok::<Option<ObjectId>, CallError>(None),
     );
     // Each child is read in its own window's API, as the verdicts say.
     let crosses = |script: &mut Script, element: &'static str, window: u64| {
-        script.caches(element, 30020, &Value::I4(i32::try_from(window).unwrap()));
+        script.caches(
+            element,
+            NATIVE_WINDOW,
+            &Value::I4(i32::try_from(window).unwrap()),
+        );
         script.desktop(Some(DESKTOP));
         script.hung(WindowHandle(window), false);
         script.window(WindowHandle(window), facts("Fruit", Pid(8120)));

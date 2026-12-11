@@ -121,8 +121,8 @@ pub use shape::{
     Covers, Description, DialogText, Direction, ElementValue, Fill, FocusInput, GridCounts,
     IdRequest, Kept, LEFT_OUT_WHEN_UNSUPPORTED, ListenerEvent, ListenerProgress, ListenerSelection,
     Live, Node, NodeGates, Place, Position, PropertyEvent, RecordedEvent, Request, RoleCore,
-    SelectedItem, SelectionContainer, Shape, ShellButton, Shortcut, States, Step,
-    SuggestionsRefresh, TextAreaPattern, TextEvent, Ungated, ValueSet, WindowLookup,
+    SelectedItem, SelectionContainer, Shape, ShellButton, Shortcut, States, SuggestionsRefresh,
+    TextAreaPattern, TextEvent, Ungated, ValueSet, WindowLookup,
 };
 #[cfg(feature = "faults")]
 pub use subscribe::kept_for_tests;

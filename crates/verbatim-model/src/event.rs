@@ -97,6 +97,19 @@ impl From<ThreadId> for u32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct WindowHandle(pub u64);
 
+impl WindowHandle {
+    /// The window a handle Windows gave names, its bits kept whole; `None`
+    /// for 0, which names none.
+    #[must_use]
+    pub const fn new(window: isize) -> Option<Self> {
+        if window == 0 {
+            None
+        } else {
+            Some(Self(u64::from_ne_bytes(window.to_ne_bytes())))
+        }
+    }
+}
+
 /// A window as Windows names it, its handle's bits kept whole.
 impl From<isize> for WindowHandle {
     fn from(window: isize) -> Self {

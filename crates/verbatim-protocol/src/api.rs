@@ -34,6 +34,7 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use verbatim_model::{Pid, ThreadId, WindowHandle};
 
 use crate::blob::{BlobRef, Hash, Kept};
 use crate::ids::ObjectId;
@@ -1155,44 +1156,86 @@ impl<A> Recorded<A> {
     }
 }
 
+/// Which ancestor of a window `GetAncestor` reads, written in a line by
+/// name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ancestor {
+    /// Its parent (`GA_PARENT`).
+    Parent,
+    /// Its top-level window (`GA_ROOT`).
+    Root,
+    /// The top of its owner chain (`GA_ROOTOWNER`).
+    RootOwner,
+}
+
+/// Whose GUI thread `GetGUIThreadInfo` reads: Windows takes thread 0 for
+/// the foreground's, so no thread id stands for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GuiThreadOf {
+    /// The foreground thread.
+    Foreground,
+    /// This thread.
+    Of(ThreadId),
+}
+
+/// A thread's active and focus windows, each none when it has none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadWindows {
+    /// The active window.
+    pub active: Option<WindowHandle>,
+    /// The window with the keyboard focus.
+    pub focus: Option<WindowHandle>,
+}
+
+/// The thread and process that own a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowOwner {
+    /// The owning thread.
+    pub thread: ThreadId,
+    /// The owning process.
+    pub process: Pid,
+}
+
 api! {
     /// Windows' reads of windows, each one call that sends no application
-    /// a message, answered raw: a window as its handle's value, 0 for none.
+    /// a message: a window taken as its handle, and answered as none where
+    /// Windows answers 0.
     pub trait WindowsApi, calls WindowsCall, kinds WindowsKind, in Windows, open {
         /// `IsWindow`.
-        IsWindow => fn is_window(window: P<isize>) -> P<bool>;
+        IsWindow => fn is_window(window: P<WindowHandle>) -> P<bool>;
         /// `GetClassNameW`'s text, empty when it gives none.
-        ClassName => fn class_name(window: P<isize>) -> P<Utf16>;
-        /// `GetWindowThreadProcessId`: the owning thread and process, zeros
-        /// for no window.
-        Owner => fn owner(window: P<isize>) -> P<(u32, u32)>;
+        ClassName => fn class_name(window: P<WindowHandle>) -> P<Utf16>;
+        /// `GetWindowThreadProcessId`: the owning thread and process, none
+        /// for no window (Windows' zeros).
+        Owner => fn owner(window: P<WindowHandle>) -> P<Option<WindowOwner>>;
         /// The console host serving console client `client`, none when it
         /// cannot be read.
-        ConsoleHost => fn console_host(client: P<u32>) -> P<Option<u32>>;
+        ConsoleHost => fn console_host(client: P<Pid>) -> P<Option<Pid>>;
         /// `IsWindowVisible`.
-        Visible => fn visible(window: P<isize>) -> P<bool>;
+        Visible => fn visible(window: P<WindowHandle>) -> P<bool>;
         /// `GetWindowLongW(GWL_EXSTYLE)`.
-        ExStyle => fn ex_style(window: P<isize>) -> P<u32>;
+        ExStyle => fn ex_style(window: P<WindowHandle>) -> P<u32>;
         /// `GetWindowLongPtrW(GWL_STYLE)`.
-        Style => fn style(window: P<isize>) -> P<isize>;
+        Style => fn style(window: P<WindowHandle>) -> P<isize>;
         /// `InternalGetWindowText`'s text.
-        Text => fn text(window: P<isize>) -> P<Utf16>;
-        /// `GetAncestor` with flag `which`.
-        Ancestor => fn ancestor(window: P<isize>, which: P<u32>) -> P<isize>;
-        /// `GetDesktopWindow`.
-        Desktop => fn desktop() -> P<isize>;
-        /// `GetForegroundWindow`.
-        Foreground => fn foreground() -> P<isize>;
-        /// `GetGUIThreadInfo` of thread `thread`, 0 being the foreground
-        /// thread: its active and focus windows, or none when the call
-        /// failed.
-        GuiThread => fn gui_thread(thread: P<u32>) -> P<Option<(isize, isize)>>;
-        /// `GhostWindowFromHungWindow`.
-        GhostOf => fn ghost_of(window: P<isize>) -> P<isize>;
-        /// `HungWindowFromGhostWindow`.
-        HungOfGhost => fn hung_of_ghost(window: P<isize>) -> P<isize>;
+        Text => fn text(window: P<WindowHandle>) -> P<Utf16>;
+        /// `GetAncestor`, none for none.
+        Ancestor => fn ancestor(window: P<WindowHandle>, which: P<Ancestor>) -> P<Option<WindowHandle>>;
+        /// `GetDesktopWindow`, none for none.
+        Desktop => fn desktop() -> P<Option<WindowHandle>>;
+        /// `GetForegroundWindow`, none for none.
+        Foreground => fn foreground() -> P<Option<WindowHandle>>;
+        /// `GetGUIThreadInfo` of a thread: its active and focus windows, or
+        /// none when the call failed.
+        GuiThread => fn gui_thread(thread: P<GuiThreadOf>) -> P<Option<ThreadWindows>>;
+        /// `GhostWindowFromHungWindow`, none for none.
+        GhostOf => fn ghost_of(window: P<WindowHandle>) -> P<Option<WindowHandle>>;
+        /// `HungWindowFromGhostWindow`, none for none.
+        HungOfGhost => fn hung_of_ghost(window: P<WindowHandle>) -> P<Option<WindowHandle>>;
         /// `IsHungAppWindow`.
-        HungApp => fn hung_app(window: P<isize>) -> P<bool>;
+        HungApp => fn hung_app(window: P<WindowHandle>) -> P<bool>;
         /// Whether `OpenInputDesktop` opens the input desktop now, its
         /// handle closed at once.
         InputDesktopOpens => fn input_desktop_opens() -> P<bool>;

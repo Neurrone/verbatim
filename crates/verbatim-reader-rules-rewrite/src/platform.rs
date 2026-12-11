@@ -179,52 +179,9 @@ pub enum Condition {
     /// The control view's.
     Control,
     /// Those whose property has this value.
-    Property(i32, Value),
+    Property(UiaPropertyId, Value),
     /// Those this does not hold for.
     Not(Box<Self>),
-}
-
-/// A tree walker's step.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Walk {
-    /// To the nearest ancestor in the view.
-    Parent,
-    /// To the first child.
-    FirstChild,
-    /// To the last child.
-    LastChild,
-    /// To the next sibling.
-    Next,
-    /// To the previous sibling.
-    Previous,
-    /// To the element itself, or its nearest ancestor in the view.
-    Normalize,
-}
-
-/// One end of a range.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum End {
-    /// Its start.
-    Start,
-    /// Its end.
-    Finish,
-}
-
-/// A unit of UI Automation's text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum RangeUnit {
-    /// A character.
-    Character,
-    /// A word.
-    Word,
-    /// A line.
-    Line,
-    /// A paragraph.
-    Paragraph,
-    /// A page.
-    Page,
-    /// The whole text, `None` for an element with no text pattern.
-    Document,
 }
 
 /// What Windows says of a window, with no call into its application.
@@ -309,62 +266,16 @@ pub enum PlainRead {
     Gone,
 }
 
-/// Which ancestor of a window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ancestor {
-    /// Its parent (`GA_PARENT`).
-    Parent,
-    /// Its top-level window (`GA_ROOT`).
-    Root,
-    /// The top of its owner chain (`GA_ROOTOWNER`).
-    RootOwner,
-}
-
-/// A thread's windows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ThreadWindows {
-    /// The active one.
-    pub active: Option<WindowHandle>,
-    /// The one with the keyboard focus.
-    pub focus: Option<WindowHandle>,
-}
-
 /// A step from an MSAA object to another
 /// ([`Platform::object_step`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     /// `accNavigate` in this direction from the object's child id.
-    Navigate(Direction),
+    Navigate(NavDir),
     /// `AccessibleChildren`'s first child of the object.
     FirstOfChildren,
     /// `accChildCount`, then `AccessibleChildren`'s last child.
     LastOfChildren,
-}
-
-/// An `accNavigate` direction.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Direction {
-    /// `NAVDIR_NEXT`.
-    Next,
-    /// `NAVDIR_PREVIOUS`.
-    Previous,
-    /// `NAVDIR_FIRSTCHILD`.
-    FirstChild,
-    /// `NAVDIR_LASTCHILD`.
-    LastChild,
-}
-
-impl Direction {
-    /// Its `NAVDIR_` number.
-    #[must_use]
-    pub const fn navdir(self) -> i32 {
-        match self {
-            Self::Next => 5,
-            Self::Previous => 6,
-            Self::FirstChild => 7,
-            Self::LastChild => 8,
-        }
-    }
 }
 
 /// What a step from an MSAA object reached, as NVDA's
@@ -416,6 +327,10 @@ pub trait Windows {
     /// A window's plain facts.
     fn plain(&mut self, window: WindowHandle) -> PlainRead;
 }
+
+use verbatim_protocol::api::msaa::NavDir;
+use verbatim_protocol::api::uia::UiaPropertyId;
+pub use verbatim_protocol::api::{Ancestor, ThreadWindows};
 
 mod composed;
 

@@ -9,6 +9,7 @@ use verbatim_model::property::{
     MsaaRead, Number, PlacePart, PropertyId, PropertyValue, UiaConversion, WindowRead,
 };
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
+use verbatim_protocol::api::uia::UiaPropertyId;
 use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{AppFailure, PropertyRead, PropertyReads};
 
@@ -21,37 +22,38 @@ use crate::text;
 /// UI Automation's numbers for the properties the rules name.
 pub mod uia {
     #![expect(missing_docs, reason = "each is UI Automation's own name")]
-    pub const CONTROL_TYPE: i32 = 30003;
-    pub const NAME: i32 = 30005;
-    pub const HAS_KEYBOARD_FOCUS: i32 = 30008;
-    pub const IS_KEYBOARD_FOCUSABLE: i32 = 30009;
-    pub const IS_ENABLED: i32 = 30010;
-    pub const AUTOMATION_ID: i32 = 30011;
-    pub const CLASS_NAME: i32 = 30012;
-    pub const IS_PASSWORD: i32 = 30019;
-    pub const NATIVE_WINDOW: i32 = 30020;
-    pub const IS_OFFSCREEN: i32 = 30022;
-    pub const IS_REQUIRED: i32 = 30025;
-    pub const HELP_TEXT: i32 = 30013;
-    pub const HAS_TEXT: i32 = 30040;
-    pub const VALUE: i32 = 30045;
-    pub const VALUE_IS_READ_ONLY: i32 = 30046;
-    pub const IS_VALUE_PATTERN_AVAILABLE: i32 = 30043;
-    pub const RANGE_VALUE: i32 = 30047;
-    pub const RANGE_MINIMUM: i32 = 30049;
-    pub const RANGE_MAXIMUM: i32 = 30050;
+    pub use verbatim_protocol::api::uia::{UiaAttributeId, UiaPropertyId};
+    pub const CONTROL_TYPE: UiaPropertyId = UiaPropertyId(30003);
+    pub const NAME: UiaPropertyId = UiaPropertyId(30005);
+    pub const HAS_KEYBOARD_FOCUS: UiaPropertyId = UiaPropertyId(30008);
+    pub const IS_KEYBOARD_FOCUSABLE: UiaPropertyId = UiaPropertyId(30009);
+    pub const IS_ENABLED: UiaPropertyId = UiaPropertyId(30010);
+    pub const AUTOMATION_ID: UiaPropertyId = UiaPropertyId(30011);
+    pub const CLASS_NAME: UiaPropertyId = UiaPropertyId(30012);
+    pub const IS_PASSWORD: UiaPropertyId = UiaPropertyId(30019);
+    pub const NATIVE_WINDOW: UiaPropertyId = UiaPropertyId(30020);
+    pub const IS_OFFSCREEN: UiaPropertyId = UiaPropertyId(30022);
+    pub const IS_REQUIRED: UiaPropertyId = UiaPropertyId(30025);
+    pub const HELP_TEXT: UiaPropertyId = UiaPropertyId(30013);
+    pub const HAS_TEXT: UiaPropertyId = UiaPropertyId(30040);
+    pub const VALUE: UiaPropertyId = UiaPropertyId(30045);
+    pub const VALUE_IS_READ_ONLY: UiaPropertyId = UiaPropertyId(30046);
+    pub const IS_VALUE_PATTERN_AVAILABLE: UiaPropertyId = UiaPropertyId(30043);
+    pub const RANGE_VALUE: UiaPropertyId = UiaPropertyId(30047);
+    pub const RANGE_MINIMUM: UiaPropertyId = UiaPropertyId(30049);
+    pub const RANGE_MAXIMUM: UiaPropertyId = UiaPropertyId(30050);
     pub const COMBO_BOX_TYPE: i32 = 50003;
     pub const LIST_TYPE: i32 = 50008;
     pub const PROGRESS_BAR_TYPE: i32 = 50012;
-    pub const SELECTED_ITEMS: i32 = 30059;
-    pub const EXPAND_STATE: i32 = 30070;
-    pub const IS_SELECTED: i32 = 30079;
-    pub const TOGGLE_STATE: i32 = 30086;
-    pub const IS_DATA_VALID: i32 = 30103;
-    pub const CONTROLLER_FOR: i32 = 30104;
-    pub const IS_DIALOG: i32 = 30174;
+    pub const SELECTED_ITEMS: UiaPropertyId = UiaPropertyId(30059);
+    pub const EXPAND_STATE: UiaPropertyId = UiaPropertyId(30070);
+    pub const IS_SELECTED: UiaPropertyId = UiaPropertyId(30079);
+    pub const TOGGLE_STATE: UiaPropertyId = UiaPropertyId(30086);
+    pub const IS_DATA_VALID: UiaPropertyId = UiaPropertyId(30103);
+    pub const CONTROLLER_FOR: UiaPropertyId = UiaPropertyId(30104);
+    pub const IS_DIALOG: UiaPropertyId = UiaPropertyId(30174);
     /// The text attribute of a range's language.
-    pub const CULTURE: i32 = 40004;
+    pub const CULTURE: UiaAttributeId = UiaAttributeId(40004);
 }
 
 /// An object, in the interface it is read through.
@@ -73,7 +75,7 @@ impl<P: Apis> Clone for Object<P> {
 }
 
 /// What the role rule (`Uia::role`) reads.
-const ROLE: &[i32] = &[
+const ROLE: &[UiaPropertyId] = &[
     uia::CONTROL_TYPE,
     uia::TOGGLE_STATE,
     uia::CLASS_NAME,
@@ -83,7 +85,7 @@ const ROLE: &[i32] = &[
 
 /// What the states rule (`Uia::states`) reads beyond its entry's ids:
 /// the role rule's, which it asks, and whether it is off screen.
-const STATES: &[i32] = &[
+const STATES: &[UiaPropertyId] = &[
     uia::CONTROL_TYPE,
     uia::TOGGLE_STATE,
     uia::CLASS_NAME,
@@ -93,7 +95,7 @@ const STATES: &[i32] = &[
 ];
 
 /// What the value rule (`Uia::value`) reads beyond its entry's id.
-const VALUE: &[i32] = &[
+const VALUE: &[UiaPropertyId] = &[
     uia::RANGE_VALUE,
     uia::RANGE_MINIMUM,
     uia::RANGE_MAXIMUM,
@@ -105,7 +107,7 @@ const VALUE: &[i32] = &[
 /// What the code of property `id`'s conversion reads beyond its entry's
 /// own cached ids: the one list the cache is made from and the rule reads,
 /// so that no property's cache can miss what its rule asks.
-const fn rule_reads(id: PropertyId, conversion: UiaConversion) -> &'static [i32] {
+const fn rule_reads(id: PropertyId, conversion: UiaConversion) -> &'static [UiaPropertyId] {
     match conversion {
         UiaConversion::ControlTypeToRole
         | UiaConversion::ValueFromSelection
@@ -136,11 +138,11 @@ const fn rule_reads(id: PropertyId, conversion: UiaConversion) -> &'static [i32]
 
 /// The UI Automation properties cached to answer `set`.
 #[must_use]
-pub fn cache_for(set: &[PropertyId]) -> Vec<i32> {
+pub fn cache_for(set: &[PropertyId]) -> Vec<UiaPropertyId> {
     let mut cache = vec![uia::NATIVE_WINDOW];
     for id in set {
         if let Some(read) = id.entry().uia {
-            cache.extend_from_slice(read.cached);
+            cache.extend(read.cached.iter().copied().map(UiaPropertyId));
             cache.extend_from_slice(rule_reads(*id, read.conversion));
         }
     }
@@ -466,7 +468,7 @@ impl<P: Apis> Uia<'_, P> {
     }
 
     /// A property from the element's cache ([`cached`]).
-    fn cached(&mut self, property: i32) -> Call<Value> {
+    fn cached(&mut self, property: UiaPropertyId) -> Call<Value> {
         cached(self.platform, self.element, property)
     }
 
@@ -485,7 +487,7 @@ impl<P: Apis> Uia<'_, P> {
         }
     }
 
-    fn text(&mut self, property: i32) -> Call<Option<String>> {
+    fn text(&mut self, property: UiaPropertyId) -> Call<Option<String>> {
         Ok(match self.cached(property)? {
             Value::Text(text) if !text.is_empty() => Some(text),
             Value::Absent
@@ -499,7 +501,7 @@ impl<P: Apis> Uia<'_, P> {
         })
     }
 
-    fn number(&mut self, property: i32) -> Call<Option<i32>> {
+    fn number(&mut self, property: UiaPropertyId) -> Call<Option<i32>> {
         Ok(match self.cached(property)? {
             Value::I4(number) => Some(number),
             Value::Absent
@@ -512,7 +514,7 @@ impl<P: Apis> Uia<'_, P> {
         })
     }
 
-    fn flag(&mut self, property: i32) -> Call<Option<bool>> {
+    fn flag(&mut self, property: UiaPropertyId) -> Call<Option<bool>> {
         Ok(match self.cached(property)? {
             Value::Bool(flag) => Some(flag),
             Value::Absent
@@ -526,17 +528,21 @@ impl<P: Apis> Uia<'_, P> {
     }
 
     /// Whether a flag is set: false when it is clear or has no value.
-    fn set(&mut self, property: i32) -> Call<bool> {
+    fn set(&mut self, property: UiaPropertyId) -> Call<bool> {
         Ok(self.flag(property)? == Some(true))
     }
 
-    fn count(&mut self, property: i32) -> Call<Option<u32>> {
+    fn count(&mut self, property: UiaPropertyId) -> Call<Option<u32>> {
         let number = self.number(property)?;
         Ok(number.and_then(|count| u32::try_from(count).ok()))
     }
 
     /// `first`'s count, and `second`'s when there is one.
-    fn counts(&mut self, first: i32, second: Option<i32>) -> Call<(Option<u32>, Option<u32>)> {
+    fn counts(
+        &mut self,
+        first: UiaPropertyId,
+        second: Option<UiaPropertyId>,
+    ) -> Call<(Option<u32>, Option<u32>)> {
         let first = self.count(first)?;
         let second = match second {
             Some(second) => self.count(second)?,
@@ -556,8 +562,8 @@ impl<P: Apis> Uia<'_, P> {
         let [first, rest @ ..] = entry.cached else {
             return Ok(None);
         };
-        let first = *first;
-        let second = rest.first().copied();
+        let first = UiaPropertyId(*first);
+        let second = rest.first().copied().map(UiaPropertyId);
         Ok(match entry.conversion {
             UiaConversion::Text if id == PropertyId::Value => {
                 self.value(first)?.map(PropertyValue::Text)
@@ -646,7 +652,8 @@ impl<P: Apis> Uia<'_, P> {
                 let class = self.text(uia::CLASS_NAME)?;
                 let looping = class.is_some_and(|class| class.contains("LoopingSelector"));
                 let role = self.role()?;
-                !self.set(30043)? && (role == Role::ComboBox || (role == Role::List && looping))
+                !self.set(uia::IS_VALUE_PATTERN_AVAILABLE)?
+                    && (role == Role::ComboBox || (role == Role::List && looping))
             })),
             UiaConversion::Suggestions => {
                 let id = self.text(uia::AUTOMATION_ID)?;
@@ -686,7 +693,11 @@ impl<P: Apis> Uia<'_, P> {
     }
 
     /// The access key, else the accelerator key, as one text.
-    fn shortcut(&mut self, first: i32, second: Option<i32>) -> Call<Option<PropertyValue>> {
+    fn shortcut(
+        &mut self,
+        first: UiaPropertyId,
+        second: Option<UiaPropertyId>,
+    ) -> Call<Option<PropertyValue>> {
         let mut keys = Vec::new();
         for key in [Some(first), second].into_iter().flatten() {
             keys.extend(self.text(key)?);
@@ -825,7 +836,7 @@ impl<P: Apis> Uia<'_, P> {
     /// (`ComboBoxWithoutValuePattern`, 1377 to 1386 and 2746 to 2766); a
     /// progress bar its range value as a percentage of its range
     /// (`ProgressBar`, 2933 to 2952).
-    fn value(&mut self, value: i32) -> Call<Option<String>> {
+    fn value(&mut self, value: UiaPropertyId) -> Call<Option<String>> {
         let class = self.text(uia::CLASS_NAME)?;
         if class.as_deref() == Some("UIItem") {
             return Ok(None);
@@ -877,7 +888,7 @@ impl<P: Apis> Uia<'_, P> {
     }
 
     /// A cached property that is a real number, none otherwise.
-    fn real(&mut self, property: i32) -> Call<Option<f64>> {
+    fn real(&mut self, property: UiaPropertyId) -> Call<Option<f64>> {
         Ok(match self.cached(property)? {
             Value::R8(number) => Some(number),
             Value::Absent
@@ -935,7 +946,11 @@ fn own_window_read<P: Apis>(
 /// read, with no call into the application, that fails only for a
 /// property the request did not hold, which is the reader asking what it
 /// did not request, a defect logged here.
-fn cached<P: Apis>(platform: &mut Platform<P>, element: &P::Element, property: i32) -> Call<Value> {
+fn cached<P: Apis>(
+    platform: &mut Platform<P>,
+    element: &P::Element,
+    property: UiaPropertyId,
+) -> Call<Value> {
     platform
         .cached(element, property, Access::IgnoreDefault)
         .map_err(|error| cache_failed(property, error))
@@ -943,8 +958,8 @@ fn cached<P: Apis>(platform: &mut Platform<P>, element: &P::Element, property: i
 
 /// A failed read of a property an element's cache request held, which only
 /// a defect can cause: logged on the defect target.
-pub(crate) fn cache_failed(property: i32, error: CallError) -> CallError {
-    tracing::error!(target: DEFECT_TARGET, property, ?error,
+pub(crate) fn cache_failed(property: UiaPropertyId, error: CallError) -> CallError {
+    tracing::error!(target: DEFECT_TARGET, property = property.0, ?error,
         "a read of an element's cache failed");
     CallError::Defect
 }
@@ -958,9 +973,10 @@ pub fn parent_automation_id<P: Apis>(
     platform: &mut Platform<P>,
     element: &P::Element,
 ) -> Call<Option<String>> {
-    use crate::platform::{Condition, Walk};
+    use crate::platform::Condition;
+    use verbatim_protocol::api::uia::TreeStep;
     let cache = [uia::AUTOMATION_ID];
-    let Some(parent) = platform.walk(element, Walk::Parent, &Condition::Raw, &cache)? else {
+    let Some(parent) = platform.walk(element, TreeStep::Parent, &Condition::Raw, &cache)? else {
         return Ok(None);
     };
     Ok(
