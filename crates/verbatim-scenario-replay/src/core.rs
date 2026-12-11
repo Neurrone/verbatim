@@ -644,6 +644,9 @@ impl Core {
             .get(&generation)
             .map_or(Some(NonZeroU32::MIN), |place| place.checked_add(1));
         let Some(place) = place else {
+            self.miss(format_args!(
+                "a message to {generation:?} past the pipe's last place"
+            ));
             return;
         };
         self.places.insert(generation, place);

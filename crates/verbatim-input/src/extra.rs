@@ -36,8 +36,11 @@ pub fn passed_on_info(sequence: u32) -> usize {
 /// [`passed_on_info`]'s.
 #[must_use]
 pub fn passed_on_sequence(extra_info: usize) -> Option<u32> {
-    (extra_info & PASSED_ON_MASK == PASSED_ON_TAG)
-        .then(|| u32::try_from(extra_info & !PASSED_ON_MASK).unwrap_or(0))
+    if extra_info & PASSED_ON_MASK != PASSED_ON_TAG {
+        return None;
+    }
+    // The mask leaves the low 32 bits, so the sequence always fits.
+    u32::try_from(extra_info & !PASSED_ON_MASK).ok()
 }
 
 /// Who sent a key, by its event's extra information.
