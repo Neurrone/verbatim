@@ -25,8 +25,9 @@ changed crate's own guide leaves those claims stale.
 - [verbatim-model](verbatim-model.md) — the normalized tree, event, and
   identity vocabulary every other crate speaks.
 - [verbatim-protocol](verbatim-protocol.md) — the messages between
-  Verbatim's processes, their references, a recording's lines, and the
-  real-API matrix.
+  Verbatim's processes, their references, and the real-API matrix.
+- [verbatim-recording-line](verbatim-recording-line.md) — a recording's
+  line format and the ids its lines name, beneath the protocol.
 - [verbatim-windows-calls](verbatim-windows-calls.md) — the API traits at
   Verbatim's boundary with Windows and applications, recorded and replayed
   by construction, and the values their calls carry.

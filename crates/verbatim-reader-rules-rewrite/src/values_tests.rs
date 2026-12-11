@@ -20,7 +20,7 @@ use super::{
 use crate::platform::{Access, Ancestor, Condition, Field};
 use crate::platform::{CallError, Value, WindowFacts};
 use crate::scripted::{Apis, Scripted, el, scripted};
-use verbatim_protocol::ids::ObjectId;
+use verbatim_windows_calls::object::ObjectId;
 
 /// The window the elements and objects are read in.
 const WINDOW: WindowHandle = WindowHandle(0x100);

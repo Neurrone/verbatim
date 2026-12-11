@@ -819,10 +819,10 @@ mod hooks_tests {
     use std::rc::Rc;
 
     use verbatim_model::{Pid, ThreadId};
-    use verbatim_protocol::ids::ThreadNo;
-    use verbatim_protocol::line::Json;
     use verbatim_windows_calls::api::{Call, Registration, Replayed, Source, WindowsCall};
+    use verbatim_windows_calls::json::Json;
     use verbatim_windows_calls::object::ObjectId;
+    use verbatim_windows_calls::object::ThreadNo;
 
     use super::*;
 

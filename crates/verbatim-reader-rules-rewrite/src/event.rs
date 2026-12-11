@@ -811,8 +811,8 @@ mod tests {
     use crate::platform::{Access, CallError, Condition, UnopenedElement, Value};
     use crate::scripted::{Apis, MayBlock, el, logged, scripted};
     use crate::values::uia;
-    use verbatim_protocol::ids::ObjectId;
     use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
+    use verbatim_windows_calls::object::ObjectId;
 
     /// The check of a focus on "sender", which is no window, whose walk up
     /// to its nearest window answers `walk`; of a notification when

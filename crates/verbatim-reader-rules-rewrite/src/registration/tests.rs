@@ -10,13 +10,13 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::FollowGroup;
-use verbatim_protocol::ids::{ObjectId, ThreadNo};
-use verbatim_protocol::line::Json;
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_windows_calls::api::uia::UiaCall;
 use verbatim_windows_calls::api::{
     Call, Handled, Registration, Replayed, ReplayedSink, Route, Source, TreeScope, WinEventSink,
 };
+use verbatim_windows_calls::json::Json;
+use verbatim_windows_calls::object::{ObjectId, ThreadNo};
 
 use super::{Following, Registrar, desktop_parts, follow_parts};
 use crate::platform::{CallError, ReplayMayBlock, UnopenedElement};

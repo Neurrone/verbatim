@@ -112,6 +112,7 @@ verbatim-reader-rules = { path = "crates/verbatim-reader-rules" }
 verbatim-reader-rules-rewrite = { path = "crates/verbatim-reader-rules-rewrite" }
 verbatim-live = { path = "crates/verbatim-live" }
 verbatim-core-shell-logic = { path = "crates/verbatim-core-shell-logic" }
+verbatim-recording-line = { path = "crates/verbatim-recording-line" }
 verbatim-recording = { path = "crates/verbatim-recording" }
 verbatim-recording-db = { path = "crates/verbatim-recording-db" }
 verbatim-replay = { path = "crates/verbatim-replay" }

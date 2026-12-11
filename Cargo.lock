@@ -2545,7 +2545,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "verbatim-model",
- "verbatim-protocol",
+ "verbatim-recording-line",
  "verbatim-test-temp",
  "verbatim-windows-calls",
  "workspace-hack",
@@ -2560,6 +2560,16 @@ dependencies = [
  "serde_json",
  "verbatim-recording",
  "verbatim-test-temp",
+ "verbatim-windows-calls",
+ "workspace-hack",
+]
+
+[[package]]
+name = "verbatim-recording-line"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
  "verbatim-windows-calls",
  "workspace-hack",
 ]

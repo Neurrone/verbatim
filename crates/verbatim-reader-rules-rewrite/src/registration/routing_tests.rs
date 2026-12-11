@@ -20,7 +20,7 @@ use crate::event::{Heard, uia_cache};
 use crate::platform::{CallError, Value};
 use crate::scripted::{Scripted, el, scripted};
 use crate::values::uia::NAME;
-use verbatim_protocol::ids::ObjectId;
+use verbatim_windows_calls::object::ObjectId;
 
 const NOTEPAD: Pid = Pid(8120);
 

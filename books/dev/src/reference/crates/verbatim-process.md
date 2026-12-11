@@ -457,6 +457,20 @@ Public API:
   end-to-end harness: its own Windows Terminal. Each is held open; the
   supervisor starts no outpost for one and routes none of its facts, and
   the listener, given `--ignore-pids`, drops them before queuing.
+- `run` — what Windows says of a process by its id, by the readers' one
+  rule for "ended" (`verbatim_reader_rules_rewrite::answers::windows`) over
+  `verbatim_win32::process::Live`'s calls, unrecorded: `read_process(pid)`,
+  whether a process runs, with its creation time and executable, refuses
+  this one, has ended, or `Failed` with the error of a call that says
+  nothing of whether it runs; `run_state(run)`, which opens the process
+  once and reads, on that one handle, its creation time and a wait of zero
+  (an exited process opens with its creation time while any handle to it
+  is held), giving the opened `QueryHandle` while it runs, which the
+  readers wait on through `Exiting::from`; `open(pid)`, the opening
+  `run_state` makes, with its failure read; and `exit(process)`, the same
+  rule for a process held open (`Exit`: a wait of zero, and the exit code
+  only once it is signalled), which `Contained`, `Kept`, `Target` and the
+  guardian's `ProcessHandle` read.
 - `log` — the rewrite's one logging setup, in the guardian, Core, the
   readers and the synthesizer host (`docs/design/logging-latency.md`,
   section 3). `start(handed, chosen)` installs the subscriber and starts

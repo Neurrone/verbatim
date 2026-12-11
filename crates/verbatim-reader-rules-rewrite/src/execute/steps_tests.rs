@@ -33,10 +33,10 @@ use crate::platform::{CallError, Stepped, Value, WindowFacts};
 use crate::platform::{Ancestor, Condition, Field, Step, TextLength};
 use crate::scripted::{Script, el, logged, most};
 use crate::worker::{Job, Opening, Outcome};
-use verbatim_protocol::ids::ObjectId;
 use verbatim_protocol::peer::batch::{
     ComparePoints, Descendants, SelectionEdge, View, Walk as DescendantWalk, Windows,
 };
+use verbatim_windows_calls::object::ObjectId;
 
 use verbatim_protocol::peer::{AppFailure, FailureCode, FromOutpost};
 

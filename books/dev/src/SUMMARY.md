@@ -41,6 +41,7 @@
   - [verbatim-names-ids](reference/crates/verbatim-names-ids.md)
   - [verbatim-model](reference/crates/verbatim-model.md)
   - [verbatim-protocol](reference/crates/verbatim-protocol.md)
+  - [verbatim-recording-line](reference/crates/verbatim-recording-line.md)
   - [verbatim-windows-calls](reference/crates/verbatim-windows-calls.md)
   - [verbatim-i18n](reference/crates/verbatim-i18n.md)
   - [verbatim-config](reference/crates/verbatim-config.md)

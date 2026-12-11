@@ -34,7 +34,7 @@ api! {
 
 /// A line the test writer keeps: the kinds of a recording's lines that
 /// [`Writes`] writes, as the recording's own lines hold them
-/// (`verbatim_protocol::line::Kind`, which depends on this crate).
+/// (`verbatim_recording_line::line::Kind`, which depends on this crate).
 #[derive(Clone, Debug, PartialEq)]
 enum Kind {
     Typed(Typed),

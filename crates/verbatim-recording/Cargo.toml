@@ -12,7 +12,7 @@ serde.workspace = true
 # units it is, an unpaired surrogate as its own escape, which a Rust string
 # cannot hold.
 serde_json = { workspace = true, features = ["raw_value"] }
-verbatim-protocol.workspace = true
+verbatim-recording-line.workspace = true
 # The blob store's hash, SHA-256 (`docs/design/recording.md`, section 6.6).
 sha2 = "0.11"
 verbatim-windows-calls.workspace = true

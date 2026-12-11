@@ -4,7 +4,6 @@
 //! on, chosen alike live and in the replay, since both run this logic over
 //! the API's answers.
 
-use verbatim_protocol::ids::ObjectId;
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::batch::{
@@ -15,6 +14,7 @@ use verbatim_windows_calls::api::program::{
     CaretAnswer, Ends, ProgramAnswer, ProgramFailure, Shape, Shapes, Spot, StepAnswer, StepRead,
 };
 use verbatim_windows_calls::api::uia::UiaPropertyId;
+use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::calls_tests::{IN_EDIT, Reader, place};

@@ -20,7 +20,6 @@ use verbatim_model::ThreadId;
 use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{CallCounts, CallKind};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
-use verbatim_protocol::ids::ObjectId;
 use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::msaa::{IntegerMessage, Reached, TextField};
 use verbatim_windows_calls::api::uia::{
@@ -30,6 +29,7 @@ use verbatim_windows_calls::api::{
     ClockApi, Count, Counted, Gated, Held, LinkApi, Missed, MsaaApi, Objects, ProcessApi, Recorded,
     Replayed, Source, UiaApi, Unmade, WindowsApi,
 };
+use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::{

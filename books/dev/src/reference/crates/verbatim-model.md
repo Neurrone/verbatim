@@ -47,6 +47,11 @@ carry.
   application module (`explorer`) and whether Alt was held (`alt_held`).
   The reducer classifies events with these
   (decision D14; ADR 0003, "Acceptance judged in Core").
+- `window`: `ServingProcess`, the process that serves a window as
+  Windows' reads name it, an unread console host a variant of its own, and
+  `Same`, whether two such reads name the same, `Unknown` when either is a
+  miss; the window wrappers read them without the messages that carry
+  them.
 - `HookForeground`: what Core decides for the keyboard hook from the
   listener's foreground report (`QueueInput::Foreground`, below), with
   its desktop part (`desktop_switches`, the switches away from the user's input desktop Core has handled): whether

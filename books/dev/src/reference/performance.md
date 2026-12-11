@@ -567,7 +567,7 @@ calls, to Windows in this process or the kernel:
 - The sender's own window's hang check
   (`verbatim_win32::window::hang_state`: the ghost lookup and
   `IsHungAppWindow`).
-- Its process's read (`verbatim_win32::process::read_process`:
+- Its process's read (`verbatim_process::run::read_process`:
   `OpenProcess`, `GetExitCodeProcess`, `GetProcessTimes`,
   `QueryFullProcessImageNameW` and `CloseHandle`).
 - A window read of the nearest window for each nearest-window property

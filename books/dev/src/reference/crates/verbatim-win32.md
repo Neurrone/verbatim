@@ -185,7 +185,7 @@ Public API:
   `Same::{Yes, No, Unknown}`, so that two misses never compare equal, and
   `Serving::old_process` flattens it to `Option<Pid>` for the old crates'
   facts alone. The rewrite's window facts carry it as
-  `verbatim_protocol::peer::window::ServingProcess`. Every reader, the
+  `verbatim_model::window::ServingProcess`. Every reader, the
   shell and the tools call it: the listener's tells and its route of
   Core's MSAA reads, its foreground report, the facets and `node_window`,
   the outposts' node reads, the shell's ghost and desktop fronts, the
@@ -219,26 +219,11 @@ Public API:
   process's mandatory integrity level, which the listener reads for each
   application and Core for itself.
 - `process` — `Live`, kernel32's process calls as `ProcessApi`, each one
-  call deciding nothing, with a `QueryHandle` as its process;
-  `read_process(pid)`, composed over it: whether a process runs, with its
-  creation time and executable, refuses this one, or has ended, or
-  `Failed` with the error of a call that says nothing of whether it runs;
-  `program(pid)`, the one read of the program a process runs as Core and
-  the readers name it, one refused or failed told as unopenable and an
-  ended one as none; `identity(image)`, an application's name by its
-  executable; and the
-  wait for exits: `run_state(run)`, the one rule for "ended" over `Live`'s
-  process calls, unrecorded, which opens the process once and reads, on
-  that one handle, its creation time and a wait of zero (an exited process
-  opens with its creation time while any handle to it is held), giving the
-  opened `QueryHandle` while it runs, which the listener waits on through
-  `Exiting::from`; `open(pid)`, the opening `run_state` makes, with its
-  failure read; `exit(process)`, the same rule for a process held open
-  (`Exit`: a wait of zero, and the exit code only once it is signalled),
-  which `verbatim-process`'s `Contained`, `Kept`, `Target` and the
-  guardian's `ProcessHandle` read, each holding a `QueryHandle` (made
-  `From` an `OwnedHandle` with `SYNCHRONIZE` and query rights);
-  `QueryHandle`'s `wait` and `integrity`, `Live`'s `ProcessApi` calls;
+  call deciding nothing, with a `QueryHandle` as its process (made `From`
+  an `OwnedHandle` with `SYNCHRONIZE` and query rights), whose `wait` and
+  `integrity` are `Live`'s `ProcessApi` calls; the rule for "ended" over
+  these calls is the readers' own, applied by `verbatim_process::run`
+  ([verbatim-process](verbatim-process.md));
   `Exiting::new(process)`, a handle the caller holds already, such as a
   child's from its launch, to wait on; and
   `ExitWait::start(process, told)`, a wait on

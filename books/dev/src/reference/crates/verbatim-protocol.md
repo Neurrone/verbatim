@@ -6,14 +6,12 @@ the crates that depend on the model alone (`docs/roadmap/skeleton.md`, the proto
 2026-12-10). It is in the vocabulary tier and depends on the model, whose
 vocabulary its messages carry, on [verbatim-names-ids](verbatim-names-ids.md),
 whose derive names this crate, and on
-[verbatim-windows-calls](verbatim-windows-calls.md), whose calls and values a
-recording's lines frame.
+[verbatim-windows-calls](verbatim-windows-calls.md), whose calls and values
+its messages name. A recording's lines and ids are
+[verbatim-recording-line](verbatim-recording-line.md)'s, beneath this crate,
+so that a message change does not rebuild the recording and the window
+wrappers above it.
 
-- `ids` and `line`: a recording's lines, its format, and the ids it names
-  its processes, threads and pipes by, which the recording crate re-exports.
-  They are here, not in the recording crate, because the readers' deciding
-  layer and Core, on a reducer's path, name them, and the recorder reaches
-  files and threads, which the determinism rule forbids on that path.
 - `peer`: the messages between the rewrite's Core and the readers it asks.
 - `cause`: what caused a piece of Core's work, as its effects carry it.
 - `matrix`: the real-API matrix's file and its check.

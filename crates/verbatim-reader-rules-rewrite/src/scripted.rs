@@ -27,8 +27,6 @@ use serde::Serialize;
 use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_protocol::ids::{ObjectId, ThreadNo};
-use verbatim_protocol::line::Json;
 use verbatim_protocol::peer::{AppFailure, AppName, ProcessKey, Program, Time};
 use verbatim_windows_calls::api::msaa::{IntegerMessage, MsaaCall, Reached, TextField};
 use verbatim_windows_calls::api::program::{ProgramAnswer, ProgramFailure, Shapes};
@@ -37,6 +35,8 @@ use verbatim_windows_calls::api::uia::{
     PROVIDER_ANSWER, Probe, TextUnit, TreeStep, UiaCall,
 };
 use verbatim_windows_calls::api::{Call, ProcessCall, Replayed, Source, WindowsCall};
+use verbatim_windows_calls::json::Json;
+use verbatim_windows_calls::object::{ObjectId, ThreadNo};
 use verbatim_windows_calls::raw::{F64Bits, Raw, RawAnswer};
 use verbatim_windows_calls::utf16::Utf16;
 

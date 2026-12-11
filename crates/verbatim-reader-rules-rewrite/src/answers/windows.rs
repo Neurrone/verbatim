@@ -507,11 +507,11 @@ mod tests {
 
     use std::sync::Arc;
 
-    use verbatim_protocol::ids::ObjectId;
-    use verbatim_protocol::line::Json;
     use verbatim_windows_calls::api::{
         Call, Objects, Replayed, ReplayedSink, Source, WinEventSink, WindowsCall,
     };
+    use verbatim_windows_calls::json::Json;
+    use verbatim_windows_calls::object::ObjectId;
 
     use super::*;
 

@@ -66,6 +66,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-model",
             "verbatim-protocol",
             "verbatim-windows-calls",
+            "verbatim-recording-line",
             "verbatim-speech",
             "verbatim-config",
             "verbatim-i18n",
