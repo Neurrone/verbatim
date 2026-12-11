@@ -1611,6 +1611,8 @@ Each use, found by searching the two shells' sources for `verbatim_process::`:
 | `event` (`set_named`, `Event::named`) | Core | the ready event is part of `Start`; its signal is `LinkApi::ready` |
 | `Kept` | Core | `LinkApi::read`'s answer type |
 
+As built for Core's shell (Claude, 2026-12-11): the harness's ready event and a test's fault are the recorded calls of `ShellApi` (`verbatim_live::core_shell::Shell`), which a worker's `LinkApi`, whose one read is `abandoned`, does not share. Every other row is an item `verbatim_live::core_shell::door` names, with no call line: what Core's link reads, launches and waits for reaches Core's thread as stamped hand-off lines, and what Core writes, launches and ends is the reducer's effects, which the replay steps again, so a call line would write the fact twice. The guardian's page is only written by Core, its busy stamp each turn and its exiting signal once, and holds no input the replay reads, so neither is recorded (Dickson, 2026-12-11).
+
 #### Inputs that do not come through an API today
 
 - **The clock.** Every read of the time goes through `ClockApi::now`: `Platform<A>`'s `now` and the shells' `now` before each step, which today are `recorder::get().now(clock::now_us)` (`crates/verbatim-live/src/reader/shell.rs` 756 and 779). The reader's wait on its port with its due is `LinkApi::wait(until)`, and its `Due` answer is the `due` line (`shell.rs` 632 and 775). So the replay steps a due where the recording did.

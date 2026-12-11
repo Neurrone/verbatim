@@ -17,12 +17,12 @@
 
 use std::sync::OnceLock;
 
+use verbatim_live::core_shell::door::guardian::CrashReason;
+use verbatim_live::core_shell::door::guardian::{self as crash, Claim, Snapshot};
+use verbatim_live::core_shell::door::process::end_without_detach;
+use verbatim_live::core_shell::door::run::report_error;
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::end::CoreEnd;
-use verbatim_process::child::end_without_detach;
-use verbatim_process::guardian::page::CrashReason;
-use verbatim_process::guardian::page::crash::{self, Claim, Snapshot};
-use verbatim_process::report_error;
 
 use crate::shell::{CoreInbox, Item};
 use crate::{Lost, ThreadName};
@@ -57,7 +57,7 @@ pub fn install_panic_hook() {
         // The runtime's own line, written straight to standard error, so a
         // panic on the log's writer is still told
         // (`docs/design/logging-latency.md`, section 3.1).
-        verbatim_process::log::write_panic_line(info);
+        verbatim_live::core_shell::door::run::write_panic_line(info);
         let current = std::thread::current();
         let thread = match current.name() {
             Some(name) => ThreadName::Named(name.to_owned()),

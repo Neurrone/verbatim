@@ -59,9 +59,9 @@ const CORES: UtteranceId = CallerUtteranceId::FIRST.id();
 #[test]
 fn a_mark_and_the_end_of_cores_utterance_are_told_to_core_in_order() {
     let events = told();
-    let before = verbatim_process::clock::now_us();
+    let before = verbatim_live::core_shell::door::run::now_us();
     let now = Instant::now();
-    let after = verbatim_process::clock::now_us();
+    let after = verbatim_live::core_shell::door::run::now_us();
     events.mark_reached(CORES, TraceId::mint(), IndexMark(3), now);
     events.utterance_ended(CORES, TraceId::mint(), &UtteranceEnding::Completed, now);
     let mut told = taken(&events);

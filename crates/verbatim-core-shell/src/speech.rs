@@ -22,18 +22,18 @@ use verbatim_config::themes::{self, LoadedTheme};
 use verbatim_config::{ConfigStore, ConfigValue, Settings, SpeechConfig};
 use verbatim_control::plane::{Broadcast, PlaneInbox, SynthName};
 use verbatim_core_rewrite::{IdleAnswer, SpeechProgress};
+use verbatim_live::core_shell::door::run as clock;
 use verbatim_model::peer::Time;
-use verbatim_process::clock;
 use verbatim_recording::api::FilesApi;
 use verbatim_recording::line::Recorded;
 use verbatim_recording::recorder::{Observed, Recorder};
 
+use verbatim_live::core_shell::door::link::{PortQueue, Poster};
+use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
 use verbatim_model::{
     CallerUtteranceId, DEFECT_TARGET, Earcon, Indication, KeySeq, TraceId, UtteranceEnding,
     UtteranceId,
 };
-use verbatim_process::port_queue::{PortQueue, Poster};
-use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_speech::hosting::synth_ids;
 use verbatim_speech::{
     ActiveTheme, IndexMark, QueueItem, SettingId, SettingValue, SpeakToken, SpeechEvents,
@@ -200,7 +200,7 @@ impl Speech {
         // is logged, and the join names the missing sound.
         mixer.record(recorder, |at| placed(at, "an audio pass").0);
         if let Some(path) = record {
-            match WavRecorder::stamped(&path, verbatim_process::clock::now_us) {
+            match WavRecorder::stamped(&path, verbatim_live::core_shell::door::run::now_us) {
                 Ok(recorder) => mixer.tap(Box::new(recorder)),
                 Err(error) => tracing::warn!(%error, ?path, "the audio cannot be recorded"),
             }

@@ -12,13 +12,13 @@ use std::path::{Path, PathBuf};
 
 use verbatim_config::{ConfigError, ConfigStore, Settings};
 use verbatim_core_shell_logic::start;
-use verbatim_process::held::{BadPids, IGNORE_PIDS_ENV, IgnoredProcesses};
+use verbatim_live::core_shell::door::process::{BadPids, IGNORE_PIDS_ENV, IgnoredProcesses};
 use verbatim_recording::start::{CoreStart, FileRead, Variable};
 use verbatim_recording::utf16::Utf16;
 
 /// Every environment variable Core reads, each once, at its start.
 pub const VARIABLES: [&str; 6] = [
-    verbatim_process::log::FOLDER_VARIABLE,
+    verbatim_live::core_shell::door::run::FOLDER_VARIABLE,
     crate::harness::TEST_AUDIO,
     crate::harness::TEST_FAULT,
     crate::harness::CONTROL_PIPE,

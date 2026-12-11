@@ -11,13 +11,13 @@ use std::os::windows::io::OwnedHandle;
 use std::path::PathBuf;
 
 use verbatim_core_rewrite::{ChildKind, LaunchTicket};
+use verbatim_live::core_shell::door::launch::EVENT_PIPE_BUFFER;
+use verbatim_live::core_shell::door::launch::{ChildEnds, ChildSpec, Kept, launch_kept};
+use verbatim_live::core_shell::door::launch::{ChildRecording, CoreRecording};
+use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
+use verbatim_live::core_shell::door::launch::{ListenerLine, OutpostLine};
+use verbatim_live::core_shell::door::launch::{OutpostOptions, Pipes};
 use verbatim_model::Pid;
-use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
-use verbatim_process::arguments::{OutpostOptions, Pipes};
-use verbatim_process::overlapped::{End, Flow, pipe};
-use verbatim_process::recording::args::{ChildRecording, CoreRecording};
-use verbatim_process::transport::EVENT_PIPE_BUFFER;
-use verbatim_process::{ChildEnds, ChildSpec, Kept, launch_kept};
 
 use crate::shell::{CoreInbox, Item};
 
@@ -95,8 +95,8 @@ impl Launcher {
     /// run is not recorded.
     #[must_use]
     pub fn announcement(&self) -> Option<verbatim_model::Message> {
+        use verbatim_live::core_shell::door::launch::Recorded;
         use verbatim_model::Message;
-        use verbatim_process::recording::args::Recorded;
         match &self.recording {
             CoreRecording::Off => None,
             CoreRecording::On { recorded, .. } => Some(match recorded {

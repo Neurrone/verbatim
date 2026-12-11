@@ -192,11 +192,6 @@ pub struct Door {
     pub named: &'static [(&'static str, &'static str)],
 }
 
-/// Why a crate is named until its calls move behind an API trait: the
-/// replay build's moves still to come (`docs/design/recording.md`, "The
-/// replay build's amendment").
-const NOT_YET_MOVED: &str = "its calls move into verbatim-live with the replay build";
-
 /// Why a crate is named for good: outside the amendment, on the design's
 /// named list.
 const OUTSIDE: &str = "outside the amendment, not yet behind an API";
@@ -225,8 +220,6 @@ pub const DOORS: &[Door] = &[
             ("verbatim-input-windows", OUTSIDE),
             ("verbatim-synth-capture", OUTSIDE),
             ("verbatim-synth-hosted", OUTSIDE),
-            ("verbatim-process", NOT_YET_MOVED),
-            ("verbatim-win32", NOT_YET_MOVED),
         ],
     },
 ];

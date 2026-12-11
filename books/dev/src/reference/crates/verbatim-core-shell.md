@@ -14,12 +14,16 @@ pipeline, [verbatim-speech](verbatim-speech.md), until the speech reducer
 replaces it in the product phase (Dickson, 2026-12-06), and the control
 plane of [verbatim-control](verbatim-control.md). It is a
 Windows-specific crate and depends on `verbatim-core-rewrite`,
-`verbatim-model`, `verbatim-process`, `verbatim-win32`, `verbatim-config`,
+`verbatim-model`, `verbatim-live`, `verbatim-config`,
 `verbatim-control`, `verbatim-input`, `verbatim-input-windows`,
 `verbatim-speech`, `verbatim-audio`, `verbatim-audio-wasapi`,
 `verbatim-synth-hosted`, `verbatim-synth-capture` and `verbatim-i18n`, on
-no reader crate; its code is safe but for the
-executable's start, which changes the environment before any thread runs.
+no reader crate. It reaches Windows only through
+[verbatim-live](verbatim-live.md), whose `core_shell::door` names every
+item of `verbatim-process` and `verbatim-win32` it uses, and the outside
+crates the tier check names; its tests use those two crates directly. Its
+code is safe but for the executable's start, which changes the environment
+before any thread runs.
 
 ## The process and its threads
 

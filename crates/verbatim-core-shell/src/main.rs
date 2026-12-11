@@ -49,21 +49,21 @@ use verbatim_core_shell::windows::system;
 use verbatim_core_shell::{Lost, core_exit};
 use verbatim_gui::LoopEnd;
 use verbatim_live::Live;
+use verbatim_live::core_shell::door::guardian::{self as crash, park_forever};
+use verbatim_live::core_shell::door::guardian::{GuardianLink, LinkMiss};
+use verbatim_live::core_shell::door::launch::OutpostOptions;
+use verbatim_live::core_shell::door::launch::{CoreRecording, Refused};
+use verbatim_live::core_shell::door::process::end_without_detach;
+use verbatim_live::core_shell::door::process::{ProcessRead, read_process};
+use verbatim_live::core_shell::door::run::report_error;
+use verbatim_live::core_shell::door::run::{self as log, LogFolder};
 use verbatim_model::peer::ProcessRun;
 use verbatim_model::peer::end::CoreEnd;
 use verbatim_model::{DEFECT_TARGET, Pid, TraceId};
-use verbatim_process::arguments::OutpostOptions;
-use verbatim_process::child::end_without_detach;
-use verbatim_process::guardian::page::crash::{self, park_forever};
-use verbatim_process::guardian::page::{GuardianLink, LinkMiss};
-use verbatim_process::log::{self, LogFolder};
-use verbatim_process::recording::args::{CoreRecording, Refused};
-use verbatim_process::report_error;
 use verbatim_recording::api::Recorded;
 use verbatim_recording::files::Disk;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::{CoreStart, Start as Read};
-use verbatim_win32::process::{ProcessRead, read_process};
 
 /// The guardian's executable, which a user runs (`docs/design/guardian.md`,
 /// section 1), `verbatim-guardian.exe` while `verbatim-app` holds
@@ -113,7 +113,7 @@ fn main() -> ExitCode {
     )]
     // SAFETY: first thing in `main`, before any thread starts: every
     // process Core launches reads the same clock.
-    let handed = unsafe { verbatim_process::clock::hand_on() };
+    let handed = unsafe { verbatim_live::core_shell::door::run::hand_on() };
     if let Err(error) = handed {
         report_error!("Verbatim's Core cannot start: {error}");
         end_without_detach(CoreEnd::StartFailed.code());
@@ -436,11 +436,11 @@ fn start_log(
 fn start_recorder(arguments: &Arguments, read: &CoreStart<Vec<u8>>) -> &'static Recorder {
     Live::start(
         arguments,
-        verbatim_process::recording::start::Build {
+        verbatim_live::core_shell::door::launch::Build {
             commit: env!("VERBATIM_COMMIT"),
-            profile: verbatim_process::recording::start::Build::profile(),
+            profile: verbatim_live::core_shell::door::launch::Build::profile(),
         },
-        verbatim_process::recording::start::Starting {
+        verbatim_live::core_shell::door::launch::Starting {
             role: "core main",
             apartment: verbatim_recording::line::Apartment::None,
             start: Read::Core(read.clone()),

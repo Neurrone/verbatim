@@ -11,8 +11,8 @@ use std::sync::Arc;
 pub use verbatim_core_shell_logic::start::KeysStart;
 use verbatim_input::FromHook;
 use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts, KeyRecords, LastKey};
-use verbatim_process::link::RingPoster;
-use verbatim_process::port_queue::Poster;
+use verbatim_live::core_shell::door::link::Poster;
+use verbatim_live::core_shell::door::link::RingPoster;
 use verbatim_recording::recorder::{Recorder, Stamped};
 use verbatim_speech::QueueItem;
 

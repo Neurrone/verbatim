@@ -1331,8 +1331,8 @@ pub use callback::{
 pub use msaa::{MsaaApi, MsaaCall, MsaaKind};
 pub use others::{
     ClockApi, EntryKind, FilesApi, FilesCall, FolderEntry, FolderRead, LinkApi, MenuApi, MenuAt,
-    MenuCall, MenuEnded, MenuKind, MenuPosted, ProcessApi, ProcessCall, Signalled, ShellApi,
-    ShellCall, ShellKind, TestFault,
+    MenuCall, MenuEnded, MenuKind, MenuPosted, ProcessApi, ProcessCall, ShellApi, ShellCall,
+    ShellKind, Signalled, TestFault,
 };
 pub use uia::{UiaApi, UiaCall, UiaKind};
 

@@ -743,7 +743,7 @@ fn check(
         if ended.is_some() {
             return Err(rule("a line after the log's end".to_owned()));
         }
-        if let Some(hash) = blobs.first_bad(&line.kind, &typed)? {
+        if let Some(hash) = blobs.first_bad(&line.kind, &typed, &rule)? {
             unstored = Some(cut_at(hash, cuts, (n, place), &mut lines).map_err(rule)?);
             break;
         }
@@ -923,15 +923,14 @@ impl Blobs<'_> {
         &mut self,
         kind: &Kind,
         typed: &BTreeMap<NonZeroU64, Call>,
+        rule: &dyn Fn(String) -> LoadError,
     ) -> Result<Option<Hash>, LoadError> {
         let named = match kind {
             Kind::Process(process) => process.start.blobs(),
             Kind::Returned(returned) => match typed.get(&returned.call) {
                 Some(call) => match call.answered_blobs(&returned.answer) {
                     Ok(named) => named,
-                    // An answer its type does not parse: `typed_answer`, next,
-                    // refuses the line with why.
-                    Err(_unparsed) => return Ok(None),
+                    Err(error) => return Err(rule(unread_answer(returned.call, &error))),
                 },
                 // A call lost in a gap: its answer's type is unknown, and
                 // no replayed call is matched to it.
@@ -1051,12 +1050,14 @@ fn typed_answer(
     let Some(call) = call else {
         return Ok(Vec::new());
     };
-    call.answered(&returned.answer).map_err(|error| {
-        format!(
-            "an answer to line {} that its call's answer type does not read: {error}",
-            returned.call
-        )
-    })
+    call.answered(&returned.answer)
+        .map_err(|error| unread_answer(returned.call, &error))
+}
+
+/// Why an answer to the call at line `call` is refused: its call's answer
+/// type does not read it, as `error` says.
+fn unread_answer(call: NonZeroU64, error: &serde_json::Error) -> String {
+    format!("an answer to line {call} that its call's answer type does not read: {error}")
 }
 
 /// Refuses an object in `args` that no earlier answer or callback gave,

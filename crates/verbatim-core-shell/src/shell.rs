@@ -5,7 +5,7 @@
 //! and the effects the reducer gives, applied in order.
 //!
 //! The shell I/O thread, started with it at `Highest` priority, reads every
-//! child's message pipe (`verbatim_process::link::ReadSet`), decodes each
+//! child's message pipe (`verbatim_live::core_shell::door::link::ReadSet`), decodes each
 //! frame once, as its child's pair's message, and posts it and each pipe's
 //! end to Core's inbox. Core's thread writes every pipe itself, through each
 //! child's `PipeWriter`.
@@ -30,10 +30,10 @@ use verbatim_recording::api::{ClockApi, Recorded};
 use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
 use verbatim_recording::recorder::{Recorder, Stamped};
 
-use verbatim_model::peer::end::CoreEnd;
-use verbatim_process::guardian::page::{
+use verbatim_live::core_shell::door::guardian::{
     ExitingSignal, GuardianLink, StampReader, StampWriter, Started, Stops,
 };
+use verbatim_model::peer::end::CoreEnd;
 
 use verbatim_control::plane::{Broadcast, ControlPlane, CoreSink, Finished, PlaneInbox};
 use verbatim_control::protocol::Program;
@@ -47,21 +47,22 @@ use verbatim_recording::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted};
 use crate::menu::{Gui, GuiEnding};
 use verbatim_input::FromHook;
 use verbatim_input_windows::{InputHook, KeyRecords, LastKey};
-use verbatim_model::peer::end::{ChildEnd, ENDED_BY_CORE};
-use verbatim_model::peer::{FromListener, FromOutpost, PeerGeneration, ProcessRun, Time};
-use verbatim_model::{DEFECT_TARGET, Earcon, Pid, ReaderSettings};
-use verbatim_process::child::end_without_detach;
-use verbatim_process::held::IgnoredProcesses;
-use verbatim_process::link::{
+use verbatim_live::core_shell::door::launch::Kept;
+use verbatim_live::core_shell::door::link::Completion;
+use verbatim_live::core_shell::door::link::port_queue;
+use verbatim_live::core_shell::door::link::{
     Arrived, Decode, Inbox, PipeWriter, ReadControl, ReadSet, RingTaker, RootPort, SleepTimer,
     Slept, Unposted, Unsent, Woke, decode, encode,
 };
-use verbatim_process::overlapped::Completion;
-use verbatim_process::port_queue::port_queue;
-use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
-use verbatim_process::{Kept, report_error};
+use verbatim_live::core_shell::door::process::IgnoredProcesses;
+use verbatim_live::core_shell::door::process::end_without_detach;
+use verbatim_live::core_shell::door::run::report_error;
+use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
+use verbatim_model::peer::end::{ChildEnd, ENDED_BY_CORE};
+use verbatim_model::peer::{FromListener, FromOutpost, PeerGeneration, ProcessRun, Time};
+use verbatim_model::{DEFECT_TARGET, Earcon, Pid, ReaderSettings};
 
-use verbatim_win32::process::{ExitWait, Exiting};
+use verbatim_live::core_shell::door::process::{ExitWait, Exiting};
 
 use crate::control::{Control, answer_open_menu, dump_reply, idle_reply};
 use crate::harness::{Acts, Fault, ReadyEvent};
@@ -923,7 +924,7 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
     )?;
     crate::core_exit::connect(shell.inbox.clone());
     let errors = shell.inbox.clone();
-    verbatim_process::log::on_error(move || {
+    verbatim_live::core_shell::door::run::on_error(move || {
         // Refused only as the process ends.
         let _ = errors.send(Item::ErrorLogged);
     });
@@ -993,7 +994,7 @@ pub(crate) fn why_ended(ended: Ended) -> CoreEnd {
             tracing::error!(target: DEFECT_TARGET, "the GUI's loop ended without being asked; the process ends");
             // Unlike a panic's end, the log's writer is healthy here, so
             // the line is written before the process ends.
-            verbatim_process::log::finish(verbatim_recording::recorder::quit());
+            verbatim_live::core_shell::door::run::finish(verbatim_recording::recorder::quit());
             CoreEnd::Panicked
         }
         // The panic hook logged it.
@@ -1105,7 +1106,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             Finished::Gone => tracing::warn!("the control plane had already ended"),
         }
         tracing::info!("Core has quit; the process ends");
-        verbatim_process::log::finish(verbatim_recording::recorder::quit());
+        verbatim_live::core_shell::door::run::finish(verbatim_recording::recorder::quit());
         end_without_detach(CoreEnd::Stopped.code())
     }
 
@@ -1364,7 +1365,11 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
 /// handles as the guardian holds Core's (`docs/design/recording.md`,
 /// section 7.3; Claude, 2026-12-11). A read that failed is written as
 /// such; nothing is read while Core does not record.
-fn record_exit(recorder: &Recorder, child: &verbatim_process::Kept, code: &std::io::Result<u32>) {
+fn record_exit(
+    recorder: &Recorder,
+    child: &verbatim_live::core_shell::door::launch::Kept,
+    code: &std::io::Result<u32>,
+) {
     write_exit(recorder, (child.pid, || child.created()), code);
 }
 
@@ -1549,7 +1554,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
 impl<W: Windows, D: Devices> crate::Waits for CoreShell<W, D> {
     fn wait(&mut self, due: Option<Wake>) -> std::io::Result<Vec<Woken>> {
         let left = |at: Time| {
-            let now = verbatim_process::clock::now_us();
+            let now = verbatim_live::core_shell::door::run::now_us();
             Duration::from_micros(at.0.saturating_sub(now))
         };
         // The stamp covers the whole turn: 0 just before the wait, busy as
@@ -1752,7 +1757,7 @@ mod tests {
     /// after Core closed the pipe, which the table refuses).
     #[test]
     fn a_broken_pipe_takes_later_writes_with_no_defect() {
-        use verbatim_process::overlapped::{End, Flow, pipe};
+        use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
         let mut port = RootPort::<()>::new().expect("a port");
         let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let mut writer = Writer::Pipe(PipeWriter::new(port.associate(ours).expect("joined")), None);
@@ -1773,11 +1778,11 @@ mod tests {
     }
 
     use verbatim_core_rewrite::{InUse, Input};
+    use verbatim_live::core_shell::door::launch::OutpostOptions;
+    use verbatim_live::core_shell::door::process::IgnoredProcesses;
     use verbatim_model::peer::RequestNumber;
     use verbatim_model::peer::{PeerGeneration, ProcessRun};
     use verbatim_model::{Pid, WindowHandle};
-    use verbatim_process::arguments::OutpostOptions;
-    use verbatim_process::held::IgnoredProcesses;
 
     use super::{CoreShell, Detached, PipeWriter, RootPort, Settles, ToCore, Writer};
     use crate::launch::Launcher;
@@ -1825,7 +1830,7 @@ mod tests {
             &std::env::temp_dir(),
             OutpostOptions::default(),
             Vec::new(),
-            verbatim_process::recording::args::CoreRecording::Off,
+            verbatim_live::core_shell::door::launch::CoreRecording::Off,
         );
         let pipe = super::test_pipe();
         CoreShell::start(
@@ -1894,7 +1899,7 @@ mod tests {
             &std::env::temp_dir(),
             OutpostOptions::default(),
             Vec::new(),
-            verbatim_process::recording::args::CoreRecording::Off,
+            verbatim_live::core_shell::door::launch::CoreRecording::Off,
         );
         let pipe = super::test_pipe();
         let control = (pipe.as_str(), crate::harness::ReadyEvent::Unnamed);
@@ -1910,8 +1915,9 @@ mod tests {
         )
         .expect("the shell starts");
         let pid = std::process::id();
-        let read = verbatim_win32::process::read_process(pid);
-        let verbatim_win32::process::ProcessRead::Running { created, .. } = read else {
+        let read = verbatim_live::core_shell::door::process::read_process(pid);
+        let verbatim_live::core_shell::door::process::ProcessRead::Running { created, .. } = read
+        else {
             panic!("this process reads as {read:?}");
         };
         let run = ProcessRun {

@@ -15,11 +15,11 @@ use verbatim_control::protocol::{
 use verbatim_core_rewrite::{
     ControlInput, Effect, HarnessNumber, Idleness, Input, Leaving, Reducer, Wake,
 };
+use verbatim_live::core_shell::door::launch::OutpostOptions;
+use verbatim_live::core_shell::door::process::IgnoredProcesses;
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::{ProcessRun, Time};
 use verbatim_model::{Pid, ReaderSettings, WindowHandle};
-use verbatim_process::arguments::OutpostOptions;
-use verbatim_process::held::IgnoredProcesses;
 
 use crate::control::MENU_ENDED;
 use crate::harness::{Fault, ReadyEvent};
@@ -74,7 +74,7 @@ fn start(pipe: &str) -> Result<CoreShell<NoWindows, Detached>, Unstarted> {
 fn start_with<D: Devices>(
     pipe: &str,
     attach: impl FnOnce(
-        &mut verbatim_process::link::RootPort<crate::shell::ToCore>,
+        &mut verbatim_live::core_shell::door::link::RootPort<crate::shell::ToCore>,
         (
             &crate::shell::CoreInbox,
             &verbatim_control::plane::PlaneInbox,
@@ -85,7 +85,7 @@ fn start_with<D: Devices>(
         &std::env::temp_dir(),
         OutpostOptions::default(),
         Vec::new(),
-        verbatim_process::recording::args::CoreRecording::Off,
+        verbatim_live::core_shell::door::launch::CoreRecording::Off,
     );
     let control = (pipe, ReadyEvent::Unnamed);
     CoreShell::start(
@@ -334,7 +334,7 @@ impl Devices for Noting {
 
     fn keys(
         &mut self,
-        _: &verbatim_process::overlapped::Completion,
+        _: &verbatim_live::core_shell::door::link::Completion,
     ) -> Option<Vec<verbatim_input::FromHook>> {
         None
     }

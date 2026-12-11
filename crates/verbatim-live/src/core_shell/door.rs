@@ -1,0 +1,70 @@
+//! Every item of Windows' surroundings Core's shell names, each by name,
+//! so that its door to Windows is this one list (`docs/design/recording.md`,
+//! "What the shells take from `verbatim-process`, mapped"; the tier
+//! check's `DOORS`). None is a recorded call, each for its reason:
+//!
+//! - its link's ports, pipes and inboxes, and its launches, waits and
+//!   exits: what they read reaches Core's thread as stamped hand-off lines,
+//!   and what Core writes, launches or ends is the reducer's effects, which
+//!   the replay steps again, so a call line would write a fact twice
+//!   (Claude, 2026-12-11);
+//! - its guardian's page: Core only writes to it, the busy stamp each turn
+//!   and the exiting signal once, and reads nothing back, so the page holds
+//!   no input the replay reads (Dickson, 2026-12-11);
+//! - its log, its clock's hand-on and its threads' priorities: outputs and
+//!   the process's own set-up, never answers; each clock read the reducer
+//!   takes is a `clock` line through `ClockApi`.
+//!
+//! The items some named crate outside the amendment takes (the keyboard
+//! hook's ring and port, speech's queue, the control plane's completions)
+//! are listed here too, since Core's shell hands them on.
+
+/// Core's ports, its I/O thread's reads and its writes to its children.
+pub mod link {
+    pub use verbatim_process::link::{
+        Arrived, Decode, Inbox, PipeWriter, ReadControl, ReadSet, RingPoster, RingTaker, RootPort,
+        SleepTimer, Slept, Unposted, Unsent, Woke, decode, encode,
+    };
+    pub use verbatim_process::overlapped::Completion;
+    pub use verbatim_process::port_queue::{PortQueue, Poster, port_queue};
+}
+
+/// The launch of a reader: its pipes, its line and its job.
+pub mod launch {
+    pub use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
+    pub use verbatim_process::arguments::{OutpostOptions, Pipes};
+    pub use verbatim_process::overlapped::{End, Flow, pipe};
+    pub use verbatim_process::recording::args::{ChildRecording, CoreRecording, Recorded, Refused};
+    pub use verbatim_process::recording::start::{Build, Starting};
+    pub use verbatim_process::transport::EVENT_PIPE_BUFFER;
+    pub use verbatim_process::{ChildEnds, ChildSpec, Kept, launch_kept};
+}
+
+/// A process's end and the waits on it, and the processes Verbatim
+/// ignores, held.
+pub mod process {
+    pub use verbatim_process::child::end_without_detach;
+    pub use verbatim_process::held::{BadPids, IGNORE_PIDS_ENV, IgnoredProcesses};
+    pub use verbatim_win32::process::{ExitWait, Exiting, ProcessRead, read_process};
+}
+
+/// Core's side of its guardian's page, and its crash handshake.
+pub mod guardian {
+    pub use verbatim_process::guardian::page::crash::{
+        Claim, Snapshot, claim, install_exception_filter, park_forever,
+    };
+    pub use verbatim_process::guardian::page::{
+        CrashReason, ExitingSignal, GuardianLink, LinkMiss, StampReader, StampWriter, Started,
+        Stops,
+    };
+}
+
+/// The process's log, its clock and its threads' priorities.
+pub mod run {
+    pub use verbatim_process::clock::{Unplaced, at_us, hand_on, now_us};
+    pub use verbatim_process::log::{
+        Chosen, FOLDER_VARIABLE, LogFolder, finish, on_error, start, write_panic_line,
+    };
+    pub use verbatim_process::report_error;
+    pub use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
+}

@@ -15,6 +15,21 @@ Its one `unsafe` block is a reader's take of the pipes it inherited; every
 other unsafe call is in the wrapper crates, [verbatim-uia](verbatim-uia.md),
 [verbatim-ia2](verbatim-ia2.md) and [verbatim-win32](verbatim-win32.md).
 
+## Core's shell's door
+
+`core_shell` is Core's shell's Windows half. `core_shell::Shell` is its
+`ShellApi`, the acts no hand-off line holds, each a recorded call: the
+harness's ready event set, and a test's fault, written before it is acted.
+`core_shell::door` names, item by item, everything else of
+`verbatim-process` and `verbatim-win32` Core's shell uses: its link's
+ports, pipes and inboxes, its launches, its process waits and ends, the
+guardian's page and crash handshake, its log, its clock and its threads'
+priorities. None is a recorded call: what the link reads and launches
+reaches Core's thread as stamped hand-off lines, what Core writes, launches
+and ends is the reducer's effects, which the replay steps again, and the
+guardian's page is only written, so a call line would write a fact twice
+or record what the replay never reads (Claude and Dickson, 2026-12-11).
+
 ## A process's start
 
 `Live::arguments` reads the process's command line once, first thing in

@@ -11,6 +11,8 @@
 //! which the replay steps again, so neither is a call line (Claude,
 //! 2026-12-11).
 
+pub mod door;
+
 use std::convert::Infallible;
 
 use verbatim_recording::api::{Objects, ShellApi, Signalled, TestFault};
@@ -38,7 +40,9 @@ impl Objects for Shell {
 impl ShellApi for Shell {
     fn ready(&mut self, name: &Utf16) -> Result<Signalled, Infallible> {
         let Ok(name) = String::from_utf16(name.units()) else {
-            return Ok(Signalled::Text(Utf16::from("the event's name is not Unicode")));
+            return Ok(Signalled::Text(Utf16::from(
+                "the event's name is not Unicode",
+            )));
         };
         Ok(match verbatim_process::event::set_named(&name) {
             Ok(()) => Signalled::Set,
