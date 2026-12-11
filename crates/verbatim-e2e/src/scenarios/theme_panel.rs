@@ -42,9 +42,9 @@ const CATEGORIES: [(&str, &str, &str, &str); 6] = [
     ),
     (
         "States collapsed 2 of 6 level 0",
-        "level 1 selected: speech 1 of 19",
+        "level 1 selected: speech 1 of 20",
         "level 0 States expanded 2 of 6",
-        "19 items",
+        "20 items",
     ),
     // Five, with the cell coordinates indication NVDA's "Cell coordinates"
     // option matches (`docs/parity/focus-announcement.md`, "Table cell
