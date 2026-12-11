@@ -93,6 +93,9 @@ pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
         Starting {
             role: "guardian launch",
             apartment: Apartment::None,
+            // No replay runs the guardian (`docs/design/recording.md`, "The
+            // items", outside the amendment).
+            start: verbatim_recording::start::Start::Unreplayed,
         },
     );
     let exe = own_folder.join(RECORDER);

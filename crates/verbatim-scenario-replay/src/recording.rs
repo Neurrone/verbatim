@@ -58,6 +58,18 @@ pub struct Process {
 }
 
 impl Process {
+    /// What the process read at its start, from its `process` line.
+    #[must_use]
+    pub fn start(&self) -> Option<&verbatim_recording::start::Start> {
+        self.lines.iter().find_map(|line| {
+            if let Kind::Process(process) = &line.kind {
+                Some(&process.start)
+            } else {
+                None
+            }
+        })
+    }
+
     /// The loaded log `log`, indexed.
     #[must_use]
     pub fn of(log: verbatim_recording::load::Log) -> Self {

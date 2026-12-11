@@ -110,6 +110,7 @@ impl Memory {
                 pid: NonZeroU32::MIN,
                 image: Utf16::from("memory.exe"),
                 created: 1,
+                start: crate::start::Start::Unreplayed,
             },
             ThreadStart {
                 name: Some("test".to_owned()),

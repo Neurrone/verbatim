@@ -115,6 +115,7 @@ fn process_start() -> ProcessStart {
         pid: NonZeroU32::MIN,
         image: Utf16::from("core.exe"),
         created: 1,
+        start: crate::start::Start::Unreplayed,
     }
 }
 

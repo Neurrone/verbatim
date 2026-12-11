@@ -24,9 +24,9 @@ that Core's shell runs over Windows' (`docs/design/recording.md`, section
 - `check`, the answer to `Effect::Check`: which asked windows are hung, and
   what is in use.
 - `start`: what Core's shell starts from, shared with the replay: the
-  settings file's read as it is recorded (`read_raw`) and read back
-  (`read_of`), the settings parsed from it (`settings_of`), and the
-  keyboard hook's start from the settings (`KeysStart`).
+  settings parsed from the settings file's read that Core's `Start` holds
+  (`settings_of`), and the keyboard hook's start from the settings
+  (`KeysStart`).
 - `RunOpened`, what opening a run for its outpost came to, which
   `Windows::open_run` gives over the recorded process calls by the one rule
   for "ended" (`run_state`, in `verbatim-reader-rules-rewrite`'s

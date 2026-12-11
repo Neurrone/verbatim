@@ -12,6 +12,7 @@ use verbatim_recording::line::{
     Apartment, Header, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION, VideoStart, Windows,
 };
 use verbatim_recording::recorder::{self, Recorder};
+use verbatim_recording::start::Start;
 use verbatim_recording::utf16::Utf16;
 use verbatim_win32::machine::windows_facts;
 use verbatim_win32::process::{ProcessRead, read_process};
@@ -41,13 +42,16 @@ impl Build {
     }
 }
 
-/// How the starting thread names itself.
-#[derive(Clone, Copy, Debug)]
+/// How the starting thread names itself, and what the process read at its
+/// start, which its `process` line holds.
+#[derive(Clone, Debug)]
 pub struct Starting {
     /// Its role, as the threads tables name it.
     pub role: &'static str,
     /// Its apartment.
     pub apartment: Apartment,
+    /// What the process read of its surroundings at its start.
+    pub start: Start,
 }
 
 /// Creates the first segment of `id`'s log in `folder`, then starts and
@@ -84,7 +88,12 @@ pub fn start(folder: &Path, id: LogId, build: Build, starting: Starting) {
 /// `Recorder::off()` is installed and why is logged at warn.
 pub fn start_over(first: NewSegment, names: SegmentNames, build: Build, starting: Starting) {
     let id = names.id;
-    let begun = header(build).and_then(|header| Ok((header, process_start()?)));
+    let Starting {
+        role,
+        apartment,
+        start,
+    } = starting;
+    let begun = header(build).and_then(|header| Ok((header, process_start(start)?)));
     let (header, process) = match begun {
         Ok(begun) => begun,
         Err(why) => {
@@ -107,8 +116,8 @@ pub fn start_over(first: NewSegment, names: SegmentNames, build: Build, starting
                 process,
                 ThreadStart {
                     name: std::thread::current().name().map(str::to_owned),
-                    role: ThreadRole::Named(starting.role.to_owned()),
-                    apartment: starting.apartment,
+                    role: ThreadRole::Named(role.to_owned()),
+                    apartment,
                 },
                 Box::new(crate::clock::now_us),
             )
@@ -165,8 +174,9 @@ fn header(build: Build) -> Result<Header, String> {
     })
 }
 
-/// The `process` line: this process's id, image and creation time.
-fn process_start() -> Result<ProcessStart, String> {
+/// The `process` line: this process's id, image and creation time, and
+/// what it read at its start, `start`.
+fn process_start(start: Start) -> Result<ProcessStart, String> {
     let pid = std::num::NonZeroU32::new(std::process::id())
         .ok_or_else(|| "this process's id reads as 0".to_owned())?;
     let created = match read_process(pid.get()) {
@@ -182,5 +192,6 @@ fn process_start() -> Result<ProcessStart, String> {
         pid,
         image: Utf16::new(image.as_os_str().encode_wide().collect()),
         created,
+        start,
     })
 }

@@ -171,6 +171,7 @@ fn a_failed_recorder_start_abandons_its_segment() {
             pid: NonZeroU32::MIN,
             image: Utf16::from("g.exe"),
             created: 1,
+            start: verbatim_recording::start::Start::Unreplayed,
         },
         ThreadStart {
             name: Some("main".to_owned()),
@@ -283,6 +284,7 @@ fn per_line_cost() {
             pid: NonZeroU32::MIN,
             image: Utf16::from("g.exe"),
             created: 1,
+            start: verbatim_recording::start::Start::Unreplayed,
         },
         ThreadStart {
             name: Some("main".to_owned()),

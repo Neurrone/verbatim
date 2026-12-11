@@ -58,7 +58,8 @@ use verbatim_process::guardian::page::{GuardianLink, LinkMiss};
 use verbatim_process::log::{self, LogFolder};
 use verbatim_process::recording::args::{CoreRecording, Refused};
 use verbatim_process::report_error;
-use verbatim_win32::process::ProcessRead;
+use verbatim_recording::start::{CoreStart, Start as Read};
+use verbatim_win32::process::{ProcessRead, read_process};
 
 /// The guardian's executable, which a user runs (`docs/design/guardian.md`,
 /// section 1), `verbatim-guardian.exe` while `verbatim-app` holds
@@ -67,7 +68,8 @@ const GUARDIAN: &str = "verbatim-guardian";
 
 fn main() -> ExitCode {
     verbatim_core_shell::core_exit::install_panic_hook();
-    let arguments = match Arguments::parse(std::env::args_os().skip(1).collect()) {
+    let command_line: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let arguments = match Arguments::parse(command_line.clone()) {
         Ok(arguments) => arguments,
         Err(malformed) => {
             report_error!("Verbatim's Core was given a malformed recording: {malformed}");
@@ -120,7 +122,10 @@ fn main() -> ExitCode {
             end_without_detach(CoreEnd::StartFailed.code());
         }
     };
-    let (settings, unread, settings_read) = first::read_settings(&folder);
+    // Every read of Core's surroundings at its start, once, before its log's
+    // writer: what its log's `process` line holds.
+    let read = first::read_start(&command_line, &folder);
+    let (settings, unread) = first::settings(&read, &folder);
     let chosen = log::Chosen::from_env(settings.log_filter.as_deref());
     #[expect(
         unsafe_code,
@@ -132,15 +137,14 @@ fn main() -> ExitCode {
     unsafe {
         std::env::set_var("RUST_LOG", chosen.text());
     };
-    let logs = match LogFolder::parse(std::env::var_os(log::FOLDER_VARIABLE)) {
+    let logs = match LogFolder::parse(first::variable(&read, log::FOLDER_VARIABLE)) {
         Ok(logs) => logs,
         Err(miss) => {
             report_error!("Verbatim's Core cannot start: {miss}");
             end_without_detach(CoreEnd::StartFailed.code());
         }
     };
-    let filter = start_log(logs, chosen, &arguments.recording);
-    first::record_before(&folder, &settings_read);
+    let filter = start_log(logs, chosen, &arguments.recording, &read);
     // Core's trace numbers stay below 2^32, the speech pipeline's own ids
     // above it, so the two never meet in a speech frame.
     TraceId::namespace(std::process::id());
@@ -152,7 +156,7 @@ fn main() -> ExitCode {
     if let Some(error) = unread {
         tracing::warn!(%error, "the settings file could not be read; the defaults are used");
     }
-    let ProcessRead::Running { created, .. } = first::own_process(std::process::id()) else {
+    let ProcessRead::Running { created, .. } = read_process(std::process::id()) else {
         report_error!("Verbatim's Core cannot read its own process");
         end_without_detach(CoreEnd::StartFailed.code());
     };
@@ -160,7 +164,7 @@ fn main() -> ExitCode {
         pid: Pid(std::process::id()),
         created,
     };
-    let ignored = match first::ignored() {
+    let ignored = match first::ignored(&read) {
         Ok(ignored) => ignored,
         Err(error) => {
             tracing::error!(%error, "Core cannot start");
@@ -184,7 +188,7 @@ fn main() -> ExitCode {
             end_without_detach(CoreEnd::StartFailed.code());
         }
     };
-    let audio = match Audio::parse(std::env::var_os(harness::TEST_AUDIO)) {
+    let audio = match Audio::parse(first::variable(&read, harness::TEST_AUDIO)) {
         Ok(audio) => audio,
         Err(error) => {
             tracing::error!(%error, "Core cannot start");
@@ -192,7 +196,7 @@ fn main() -> ExitCode {
             end_without_detach(CoreEnd::StartFailed.code());
         }
     };
-    let fault = match Fault::parse(std::env::var_os(harness::TEST_FAULT)) {
+    let fault = match Fault::parse(first::variable(&read, harness::TEST_FAULT)) {
         Ok(fault) => fault,
         Err(error) => {
             tracing::error!(%error, "Core cannot start");
@@ -206,7 +210,7 @@ fn main() -> ExitCode {
         // leave off.
         tracing::warn!("started without extensions, the restart breaker's last restart");
     }
-    let pipe = match harness::control_pipe(std::env::var_os(harness::CONTROL_PIPE)) {
+    let pipe = match harness::control_pipe(first::variable(&read, harness::CONTROL_PIPE)) {
         Ok(pipe) => pipe,
         Err(error) => {
             tracing::error!(%error, "Core cannot start");
@@ -215,7 +219,7 @@ fn main() -> ExitCode {
         }
     };
     let record = sound_file(&arguments.recording);
-    let ready = ReadyEvent::parse(std::env::var_os(harness::READY_EVENT));
+    let ready = ReadyEvent::parse(first::variable(&read, harness::READY_EVENT));
     verbatim_core_shell::locale::load(verbatim_i18n::loader(), &folder, settings.locale.as_deref());
     let speech = SpeechStart::new(&settings, &folder, (audio, record));
     // Both ends of the GUI's channel are made before Core's thread, which
@@ -356,8 +360,14 @@ impl Arguments {
     }
 }
 
-/// Starts Core's log, then its recorder: the log's filter, as text.
-fn start_log(logs: LogFolder, chosen: log::Chosen, recording: &CoreRecording) -> String {
+/// Starts Core's log, then its recorder, whose `process` line holds `read`:
+/// the log's filter, as text.
+fn start_log(
+    logs: LogFolder,
+    chosen: log::Chosen,
+    recording: &CoreRecording,
+    read: &CoreStart,
+) -> String {
     let filter = chosen.text().to_owned();
     let unmade = matches!(logs, LogFolder::Unmade);
     if let Err(error) = log::start(Some(logs), chosen) {
@@ -369,14 +379,14 @@ fn start_log(logs: LogFolder, chosen: log::Chosen, recording: &CoreRecording) ->
             "the guardian could not make this launch's log folder, so no reader or synthesizer host writes a log file"
         );
     }
-    start_recorder(recording);
+    start_recorder(recording, read);
     filter
 }
 
 /// Starts Core's recorder when its generation records, after its log's
 /// writer and before any other thread (`docs/design/recording.md`, section
 /// 3.10).
-fn start_recorder(recording: &CoreRecording) {
+fn start_recorder(recording: &CoreRecording, read: &CoreStart) {
     let CoreRecording::On {
         folder, generation, ..
     } = recording
@@ -400,6 +410,7 @@ fn start_recorder(recording: &CoreRecording) {
         verbatim_process::recording::start::Starting {
             role: "core main",
             apartment: verbatim_recording::line::Apartment::None,
+            start: Read::Core(read.clone()),
         },
     );
 }

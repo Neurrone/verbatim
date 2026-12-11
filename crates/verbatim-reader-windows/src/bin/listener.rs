@@ -39,7 +39,7 @@ use verbatim_reader_rules_rewrite::role::ListenerAnswer;
 use verbatim_reader_windows::platform::{Element, WinPlatform};
 use verbatim_reader_windows::shell::{self, Root, ShellInput, Stop};
 use verbatim_recording::ids::ReaderRole;
-use verbatim_recording::raw::Raw;
+use verbatim_recording::start::Start;
 
 /// The listener's root, as the shell steps it.
 struct ListenerRoot {
@@ -129,23 +129,21 @@ fn main() {
             shell::start_failed();
         }
     };
+    let start = Start::Listener {
+        ignored: line.ignored.iter().map(|pid| pid.0).collect(),
+    };
     let ignored = line.ignored;
     let make = move || {
-        // The processes Core ignores, from the command line: an input of
-        // the listener's reducer, recorded as a call (`docs/design/recording.md`,
-        // section 3.1).
-        let ignored = verbatim_recording::recorder::get().call(
-            "ignored processes",
-            Vec::new,
-            || ignored,
-            |pids| Raw::List(pids.iter().map(|pid| Raw::Uint(u64::from(pid.0))).collect()),
-        );
+        // The processes Core ignores, from the command line, which the
+        // listener's `Start` holds (`docs/design/recording.md`, "Inputs that
+        // do not come through an API today").
         let (listener, start) = Listener::new(ignored.into_iter().collect());
         ListenerRoot { listener, start }
     };
     let log = shell::ReaderLog {
         role: ReaderRole::Listener,
         recording: line.recording,
+        start,
     };
     shell::run_listener(make, pipes, &log, Runs::Listener)
 }

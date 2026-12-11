@@ -43,6 +43,7 @@ use verbatim_reader_windows::platform::{Element, WinPlatform};
 use verbatim_reader_windows::shell::{self, Root, ShellInput, Stop};
 use verbatim_recording::api::{Held, Recorded};
 use verbatim_recording::ids::ReaderRole;
+use verbatim_recording::start::Start;
 
 /// The program's run, held open.
 type RunHeld = Held<verbatim_live::Process>;
@@ -175,18 +176,16 @@ fn main() {
     let log = shell::ReaderLog {
         role: ReaderRole::Outpost,
         recording: line.recording,
+        start: Start::Outpost {
+            remote_operations: line.options.remote_operations,
+        },
     };
     shell::run(root, pipes, &log, Runs::Outpost(reads_by(line.options)))
 }
 
-/// How the outpost's workers read, which `uia.remote_operations` chooses
-/// and Core's shell passes as the absence or presence of `--classic-uia`.
+/// How the outpost's workers read ([`ReadsBy::chosen`]).
 const fn reads_by(options: OutpostOptions) -> ReadsBy {
-    if options.remote_operations {
-        ReadsBy::Programs
-    } else {
-        ReadsBy::Calls
-    }
+    ReadsBy::chosen(options.remote_operations)
 }
 
 #[cfg(test)]

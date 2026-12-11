@@ -4,7 +4,7 @@
 //! over the recording's answers (`docs/design/recording.md`, section 4).
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -17,14 +17,15 @@ use verbatim_core_rewrite::{
     Reducer, Reply, SpeechProgress, ToChild,
 };
 use verbatim_core_shell_logic::start;
-use verbatim_core_shell_logic::{Composing, Windows as _};
+use verbatim_core_shell_logic::{Composing, RunOpened, Windows as _};
 use verbatim_model::peer::end::ChildEnd;
 use verbatim_model::peer::{PeerGeneration, ProcessRun, Time};
+use verbatim_model::pids::{IGNORE_PIDS_ENV, parse_pids};
 use verbatim_model::{Message, Pid, ReaderSettings};
 use verbatim_raw::api::Replayed;
-use verbatim_raw::raw::Raw;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Got, Kind, Take};
+use verbatim_recording::start::{CoreStart, Start};
 
 use crate::keys::Keys;
 use crate::recording::Process;
@@ -121,6 +122,8 @@ pub struct Core {
     children: BTreeMap<PeerGeneration, LogId>,
     places: BTreeMap<PeerGeneration, NonZeroU32>,
     keys: Keys,
+    /// The processes Core ignores, which it never opens.
+    ignored: BTreeSet<Pid>,
     /// The messages Core wrote to its children, each at its place, for
     /// the scheduler to deliver.
     pub outbox: Vec<(PipePlace, ToChild)>,
@@ -156,7 +159,7 @@ impl Core {
         log: LogId,
         thread: ThreadNo,
         world: Rc<RefCell<World>>,
-        settings: &Settings,
+        started: Started,
     ) -> Result<Self, verbatim_model::GestureParseError> {
         world.borrow_mut().on_from_last(thread);
         let (replies, answered) = channel();
@@ -169,7 +172,8 @@ impl Core {
             tickets: BTreeMap::new(),
             children: BTreeMap::new(),
             places: BTreeMap::new(),
-            keys: Keys::new(settings)?,
+            keys: Keys::new(&started.settings)?,
+            ignored: started.ignored,
             outbox: Vec::new(),
             spoken: Vec::new(),
             decisions: Vec::new(),
@@ -584,7 +588,11 @@ impl Core {
                 self.tickets.insert(ticket.generation(), ticket);
             }
             Effect::Open(generation, run) => {
-                let opened = self.windows.open_run(run);
+                let opened = if self.ignored.contains(&run.pid) {
+                    RunOpened::Ignored
+                } else {
+                    self.windows.open_run(run)
+                };
                 inline.push(opened.input(generation, run));
             }
             Effect::Check(windows) => {
@@ -679,40 +687,47 @@ pub fn without_trace_ids(value: serde_json::Value) -> serde_json::Value {
     }
 }
 
-/// The settings Core started with, from its log's `settings file` read,
-/// parsed as Core parsed them.
+/// What Core started with, from its log's `Start`, parsed as Core parsed
+/// it: its settings, and the processes it ignores.
+#[derive(Debug)]
+pub struct Started {
+    /// Its settings.
+    pub settings: Settings,
+    /// The processes it ignores, which it never opens.
+    pub ignored: BTreeSet<Pid>,
+}
+
+/// What Core started with ([`Started`]).
 ///
 /// # Errors
 ///
-/// The log holds no such read, or one Core does not write.
-pub fn settings(process: &Process) -> Result<Settings, String> {
-    let (place, args) = process
-        .lines
-        .iter()
-        .enumerate()
-        .find_map(|(place, line)| {
-            if let Kind::Call(call) = &line.kind
-                && call.kind == "settings file"
-            {
-                Some((place, &call.args))
-            } else {
-                None
-            }
-        })
-        .ok_or("Core's log holds no settings file read")?;
-    let answer = process
-        .answer_of(place)
-        .and_then(|at| process.lines.get(at));
-    let Some(Kind::Answer(answer)) = answer.map(|line| &line.kind) else {
-        return Err("Core's settings file read has no answer".to_owned());
+/// The log holds no Core `Start`, or one whose ignored processes do not
+/// parse, which refused Core's start.
+pub fn started(process: &Process) -> Result<Started, String> {
+    let start = core_start(process)?;
+    let folder = std::path::PathBuf::from(start.folder.lossy());
+    let settings = start::settings_of(&folder, start.settings.read()).0;
+    let ignored = match start.variable(IGNORE_PIDS_ENV) {
+        Some(list) => parse_pids(&list.lossy()).map_err(|bad| bad.to_string())?,
+        None => Vec::new(),
     };
-    let Some(Raw::Str(path)) = args.first() else {
-        return Err(format!("the settings file read names no path: {args:?}"));
-    };
-    let path = std::path::PathBuf::from(path.lossy());
-    let root = path
-        .parent()
-        .ok_or_else(|| format!("the settings file {} has no folder", path.display()))?;
-    let read = start::read_of(&answer.result)?;
-    Ok(start::settings_of(root, read).0)
+    Ok(Started {
+        settings,
+        ignored: ignored.into_iter().collect(),
+    })
+}
+
+/// Core's `Start`, from its log's `process` line.
+///
+/// # Errors
+///
+/// The log holds no Core `Start`.
+pub fn core_start(process: &Process) -> Result<&CoreStart, String> {
+    match process.start() {
+        Some(Start::Core(start)) => Ok(start),
+        Some(other @ (Start::Listener { .. } | Start::Outpost { .. } | Start::Unreplayed)) => {
+            Err(format!("Core's log starts as another process's: {other:?}"))
+        }
+        None => Err("Core's log holds no process line".to_owned()),
+    }
 }

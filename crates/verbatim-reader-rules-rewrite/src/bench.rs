@@ -29,7 +29,7 @@ use crate::crew::WorkerId;
 use crate::event::Heard;
 use crate::outbox::Outgoing;
 use crate::platform::UnopenedElement;
-use crate::platform::{Platform, ReadsBy, ReplayMayBlock, Runs};
+use crate::platform::{Platform, ReplayMayBlock, Runs};
 use crate::reader::Effect;
 use crate::registration::{self, Desktop, FollowHeard, Following, Of, Registrar};
 use crate::rig::Shown;
@@ -68,9 +68,6 @@ pub trait Pair: Shown<Element> {
         registration: Self::Registration,
     ) -> Self::Answer;
 
-    /// How its workers' platforms run their steps.
-    const RUNS: Runs;
-
     /// A request of steps.
     fn ask_steps(ask: Ask<Batch>) -> Self::To;
 
@@ -94,10 +91,6 @@ impl Pair for FromOutpost {
     type To = ToAssignedOutpost;
     type Registration = Following<Element>;
     type Delivered = FollowHeard<Element>;
-    // TODO(replay): the outpost's typed `Start` (the amendment's "The shells'
-    // neutral halves") gives how it read; the recordings are made with the
-    // settings' default, remote programs.
-    const RUNS: Runs = Runs::Outpost(ReadsBy::Programs);
 
     fn ask<S: Source + Clone + 'static>(
         bench: &mut Bench<Self, S>,
@@ -180,7 +173,6 @@ impl Pair for FromListener {
     /// The desktop's.
     type Registration = ();
     type Delivered = Heard<Element>;
-    const RUNS: Runs = Runs::Listener;
 
     fn ask<S: Source + Clone + 'static>(
         bench: &mut Bench<Self, S>,
@@ -284,6 +276,8 @@ fn sink<S: Source + Clone + 'static, O: Of + 'static>(
 pub struct Bench<M: Pair, S: Source + Clone> {
     /// The recording's answers, which every platform it makes shares.
     answers: S,
+    /// How its workers' platforms run their steps, from its `Start`.
+    runs: Runs,
     /// The registration thread's API and its registrations.
     registering: Replayed<S>,
     registrar: Registrar<Replayed<S>>,
@@ -299,10 +293,12 @@ pub struct Bench<M: Pair, S: Source + Clone> {
 }
 
 impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
-    /// A bench over a process's recorded answers.
+    /// A bench over a process's recorded answers, whose workers' platforms
+    /// run their steps as `runs` says.
     #[must_use]
-    pub fn over(answers: S) -> Self {
+    pub fn over(answers: S, runs: Runs) -> Self {
         Self {
+            runs,
             registering: Replayed::new(answers.clone()),
             answers,
             registrar: Registrar::default(),
@@ -321,7 +317,7 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
     /// A platform over the recording's answers.
     #[must_use]
     pub fn platform(&self) -> Platform<Replayed<S>> {
-        Platform::new(Replayed::new(self.answers.clone()), M::RUNS)
+        Platform::new(Replayed::new(self.answers.clone()), self.runs)
     }
 
     /// Does what a root asked, dropping no element on its way.

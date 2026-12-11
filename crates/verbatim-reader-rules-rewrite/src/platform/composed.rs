@@ -132,6 +132,20 @@ pub enum ReadsBy {
     Calls,
 }
 
+impl ReadsBy {
+    /// How an outpost's workers read, which `uia.remote_operations`
+    /// chooses and Core's shell passes as the absence or presence of
+    /// `--classic-uia`.
+    #[must_use]
+    pub const fn chosen(remote_operations: bool) -> Self {
+        if remote_operations {
+            Self::Programs
+        } else {
+            Self::Calls
+        }
+    }
+}
+
 /// The calls a reader makes, composed over its APIs. A worker owns one;
 /// every answer is read when its call is made.
 // TODO(port): Uniscribe's `ScriptBreak`, the window messages with buffers

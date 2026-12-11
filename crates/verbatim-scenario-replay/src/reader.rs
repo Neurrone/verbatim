@@ -20,7 +20,7 @@ use verbatim_reader_rules_rewrite::answers::hold_run;
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::{Heard, hooked_heard};
-use verbatim_reader_rules_rewrite::platform::{Platform, Runs};
+use verbatim_reader_rules_rewrite::platform::{Platform, ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_rules_rewrite::rig::stepping;
@@ -30,6 +30,7 @@ use verbatim_reader_rules_rewrite::worker::Outcome;
 use verbatim_recording::api::{Callback, Replayed, WinEventSink};
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::{Delivered, Kind};
+use verbatim_recording::start::Start;
 
 use crate::core::without_trace_ids;
 use crate::world::{Turns, World};
@@ -82,11 +83,11 @@ impl<M: Pair + serde::Serialize> Parts<M>
 where
     <M as Role<Element>>::Job: serde::Serialize,
 {
-    fn new(generation: PeerGeneration, world: &Rc<RefCell<World>>) -> Self {
+    fn new(generation: PeerGeneration, world: &Rc<RefCell<World>>, runs: Runs) -> Self {
         Self {
             generation,
             world: Rc::clone(world),
-            bench: Bench::over(Turns(Rc::clone(world))),
+            bench: Bench::over(Turns(Rc::clone(world)), runs),
             sent: 0,
             given: BTreeMap::new(),
             ended: false,
@@ -296,45 +297,39 @@ pub struct Outposting {
 }
 
 impl Reader {
-    /// The reader of `generation`, of kind `listener` or an outpost, over
-    /// `world`, started at its main thread's first line at `place`.
+    /// The reader of `generation` that `start`, its log's `Start`, names,
+    /// over `world`, started at its main thread's first line at `place`;
+    /// none for a `Start` no reader has.
     pub fn start(
-        listening: bool,
+        start: &Start,
         generation: PeerGeneration,
         world: &Rc<RefCell<World>>,
         (thread, place): (ThreadNo, usize),
-    ) -> (Self, Written) {
+    ) -> Option<(Self, Written)> {
         world.borrow_mut().enter(thread, place);
-        if listening {
-            let ignored = world.borrow_mut().answer("ignored processes", &[]);
-            let ignored: BTreeSet<Pid> = match ignored {
-                Some(Raw::List(pids)) => pids
-                    .iter()
-                    .filter_map(|pid| {
-                        let Raw::Uint(pid) = pid else {
-                            return None;
-                        };
-                        u32::try_from(*pid).ok().map(Pid)
-                    })
-                    .collect(),
-                Some(_) | None => BTreeSet::new(),
-            };
-            let (root, effects) = stepping(|| Listener::new(ignored));
-            let mut reader = Listening {
-                root,
-                parts: Parts::new(generation, world),
-                hooks: Hooks::Unset,
-            };
-            let written = reader.took(effects);
-            (Self::Listener(Box::new(reader)), written)
-        } else {
-            let mut reader = Outposting {
-                root: Outpost::default(),
-                parts: Parts::new(generation, world),
-            };
-            let effects = stepping(|| reader.root.start());
-            let written = reader.took(effects);
-            (Self::Outpost(Box::new(reader)), written)
+        match start {
+            Start::Listener { ignored } => {
+                let ignored = ignored.iter().copied().map(Pid).collect();
+                let (root, effects) = stepping(|| Listener::new(ignored));
+                let mut reader = Listening {
+                    root,
+                    parts: Parts::new(generation, world, Runs::Listener),
+                    hooks: Hooks::Unset,
+                };
+                let written = reader.took(effects);
+                Some((Self::Listener(Box::new(reader)), written))
+            }
+            Start::Outpost { remote_operations } => {
+                let runs = Runs::Outpost(ReadsBy::chosen(*remote_operations));
+                let mut reader = Outposting {
+                    root: Outpost::default(),
+                    parts: Parts::new(generation, world, runs),
+                };
+                let effects = stepping(|| reader.root.start());
+                let written = reader.took(effects);
+                Some((Self::Outpost(Box::new(reader)), written))
+            }
+            Start::Core(_) | Start::Unreplayed => None,
         }
     }
 

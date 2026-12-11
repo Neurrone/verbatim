@@ -45,6 +45,7 @@ mod limits;
 pub mod matcher;
 pub mod matrix;
 pub mod peer;
+pub mod pids;
 pub mod property;
 pub mod protocol;
 pub mod request;

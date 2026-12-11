@@ -232,6 +232,8 @@ pub struct ProcessStart {
     /// recording process checks to know the process has ended, since
     /// Windows reuses a process id (section 7.3).
     pub created: u64,
+    /// What it read of its surroundings at its start.
+    pub start: crate::start::Start,
 }
 
 /// The COM apartment a thread is in.
@@ -984,6 +986,7 @@ mod tests {
                 pid: NonZeroU32::new(812).unwrap(),
                 image: Utf16::from(r"C:\v\core.exe"),
                 created: 133_800_000_000_000_000,
+                start: crate::start::Start::Unreplayed,
             }),
             Kind::Thread(ThreadStart {
                 name: Some("core".to_owned()),

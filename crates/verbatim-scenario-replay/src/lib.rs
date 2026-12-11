@@ -40,7 +40,7 @@ use std::rc::Rc;
 
 use verbatim_core_rewrite::{Input, ToChild};
 use verbatim_model::peer::{PeerGeneration, RequestNumber};
-use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
+use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ThreadNo};
 use verbatim_recording::line::{Kind, StopWhy};
 
 use crate::core::{Core, Spoken, without_trace_ids};
@@ -142,11 +142,11 @@ impl Replay {
             }
         }
         let world = worlds.get(at).map(Rc::clone).ok_or(Unloaded::NoCore)?;
-        let settings = processes
+        let started = processes
             .get(at)
             .ok_or(Unloaded::NoCore)
-            .and_then(|process| crate::core::settings(process).map_err(Unloaded::Settings))?;
-        let core = Core::new(log, thread, world, &settings).map_err(Unloaded::Gestures)?;
+            .and_then(|process| crate::core::started(process).map_err(Unloaded::Settings))?;
+        let core = Core::new(log, thread, world, started).map_err(Unloaded::Gestures)?;
         Ok(Self {
             processes,
             judge,
@@ -263,19 +263,28 @@ impl Replay {
         let Some(process) = self.processes.get(turn.process) else {
             return;
         };
-        let LogId::Reader { role, peer, .. } = process.id else {
+        let LogId::Reader { peer, .. } = process.id else {
             return;
         };
         let Some(world) = self.worlds.get(turn.process).map(Rc::clone) else {
             return;
         };
         let generation = PeerGeneration(RequestNumber(peer));
-        let (reader, written) = Reader::start(
-            role == ReaderRole::Listener,
-            generation,
-            &world,
-            (turn.thread, turn.place),
-        );
+        let Some(start) = process.start() else {
+            self.judge
+                .borrow_mut()
+                .miss(&process.id, format_args!("its log holds no process line"));
+            return;
+        };
+        let Some((reader, written)) =
+            Reader::start(start, generation, &world, (turn.thread, turn.place))
+        else {
+            self.judge.borrow_mut().miss(
+                &process.id,
+                format_args!("its log starts as no reader's: {start:?}"),
+            );
+            return;
+        };
         self.readers.insert(turn.process, reader);
         self.written(turn.process, written);
     }

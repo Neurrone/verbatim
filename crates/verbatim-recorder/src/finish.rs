@@ -381,6 +381,7 @@ mod tests {
                 pid,
                 image: Utf16::from("core.exe"),
                 created,
+                start: verbatim_recording::start::Start::Unreplayed,
             },
             ThreadStart {
                 name: Some("main".to_owned()),

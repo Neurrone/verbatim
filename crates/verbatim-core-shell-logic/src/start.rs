@@ -1,7 +1,7 @@
 //! What Core's shell starts from, shared by the live shell and the replay
-//! of its recordings, so that the two cannot differ: the settings file's
-//! read, as it is recorded and parsed, and the keyboard hook's start from
-//! the settings.
+//! of its recordings, so that the two cannot differ: the settings parsed
+//! from the settings file's read, which Core's `Start` holds, and the
+//! keyboard hook's start from the settings.
 
 use std::io;
 use std::path::Path;
@@ -10,48 +10,6 @@ use verbatim_config::{ConfigError, ConfigStore, Settings};
 use verbatim_core_rewrite::features::gui::SHOW_GUI;
 use verbatim_input::{DecisionConfig, Tables};
 use verbatim_model::{GestureId, GestureParseError};
-use verbatim_raw::raw::{Bytes, Raw};
-use verbatim_raw::utf16::Utf16;
-
-/// The settings file's read, raw, as Core records it: its bytes, or the
-/// Win32 error code Windows gave, or the error's text where it has none.
-#[must_use]
-pub fn read_raw(read: &io::Result<Vec<u8>>) -> Raw {
-    match read {
-        Ok(bytes) => Raw::Bytes(Bytes(bytes.clone())),
-        Err(error) => match error.raw_os_error() {
-            Some(code) => Raw::Int(i64::from(code)),
-            None => Raw::Str(Utf16::from(error.to_string().as_str())),
-        },
-    }
-}
-
-/// The settings file's read from its raw record, [`read_raw`]'s inverse.
-///
-/// # Errors
-///
-/// A raw value [`read_raw`] does not write, named.
-pub fn read_of(raw: &Raw) -> Result<io::Result<Vec<u8>>, String> {
-    match raw {
-        Raw::Bytes(Bytes(bytes)) => Ok(Ok(bytes.clone())),
-        Raw::Int(code) => i32::try_from(*code)
-            .map(|code| Err(io::Error::from_raw_os_error(code)))
-            .map_err(|error| format!("error code {code}: {error}")),
-        Raw::Str(text) => Ok(Err(io::Error::other(text.lossy()))),
-        Raw::Uint(_)
-        | Raw::Float(_)
-        | Raw::Bool(_)
-        | Raw::Object(_)
-        | Raw::Hresult(_)
-        | Raw::Variant(_)
-        | Raw::Operand(_)
-        | Raw::Null
-        | Raw::NotSupported
-        | Raw::Mixed
-        | Raw::Unrecognized
-        | Raw::List(_) => Err(format!("not a settings read: {raw:?}")),
-    }
-}
 
 /// The settings `read` from the folder `root` holds: the defaults with the
 /// error for a file that could not be read or parsed.

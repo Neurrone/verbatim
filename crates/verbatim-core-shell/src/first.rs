@@ -1,22 +1,30 @@
-//! What Core reads of the system as it starts, recorded
-//! (`docs/design/recording.md`, section 3.10): its own folder and the
-//! settings file, read before its log's writer and so its recorder start,
-//! are written as `call` lines with their raw answers once the recorder
-//! has started, before any other thread's line; its own process and the
-//! ignored processes' variable, read after, are recorded where they are
-//! read.
+//! What Core reads of the system as it starts, read once before its log's
+//! writer and so its recorder start, into its `Start`, which its log's
+//! `process` line holds (`docs/design/recording.md`, "Inputs that do not
+//! come through an API today"): its command line, its own folder, the
+//! settings file's read and each environment variable it reads. Its own
+//! process is read after, unrecorded: the reducer's start, which holds it,
+//! is a recorded hand-off.
 
 use std::ffi::OsString;
-use std::os::windows::ffi::OsStrExt as _;
+use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
 use std::path::{Path, PathBuf};
 
 use verbatim_config::{ConfigError, ConfigStore, Settings};
 use verbatim_core_shell_logic::start;
 use verbatim_process::held::{BadPids, IGNORE_PIDS_ENV, IgnoredProcesses};
-use verbatim_recording::raw::Raw;
-use verbatim_recording::recorder;
+use verbatim_recording::start::{CoreStart, FileRead, Variable};
 use verbatim_recording::utf16::Utf16;
-use verbatim_win32::process::{ProcessRead, read_process};
+
+/// Every environment variable Core reads, each once, at its start.
+pub const VARIABLES: [&str; 6] = [
+    verbatim_process::log::FOLDER_VARIABLE,
+    crate::harness::TEST_AUDIO,
+    crate::harness::TEST_FAULT,
+    crate::harness::CONTROL_PIPE,
+    crate::harness::READY_EVENT,
+    IGNORE_PIDS_ENV,
+];
 
 /// The folder Core's executable is in, beside which the readers are, and
 /// the settings file.
@@ -31,80 +39,50 @@ pub fn own_folder() -> std::io::Result<PathBuf> {
         .ok_or_else(|| std::io::Error::other(format!("{} has no folder", exe.display())))
 }
 
-/// The settings file, read once and never written, as it was read: its
-/// bytes or the read's error, raw, kept to be recorded once the recorder
-/// has started.
-#[derive(Debug)]
-pub struct SettingsRead(Raw);
+/// A value from the system as its UTF-16 code units.
+fn wide(value: &std::ffi::OsStr) -> Utf16 {
+    Utf16::new(value.encode_wide().collect())
+}
 
-/// The settings file in `folder`, read once and never written: its
-/// settings, the defaults with the error for a file that could not be read
-/// or parsed, and the read as it was.
+/// What Core reads at its start, given its `arguments` after its
+/// executable and its own `folder`: the settings file there, read once and
+/// never written, and each of [`VARIABLES`].
 #[must_use]
-pub fn read_settings(folder: &Path) -> (Settings, Option<ConfigError>, SettingsRead) {
+pub fn read_start(arguments: &[OsString], folder: &Path) -> CoreStart {
     let read = std::fs::read(folder.join(ConfigStore::SETTINGS_FILE));
-    let raw = start::read_raw(&read);
-    let (settings, error) = start::settings_of(folder, read);
-    (settings, error, SettingsRead(raw))
+    let variables = VARIABLES.iter().map(|name| Variable {
+        name: (*name).to_owned(),
+        value: std::env::var_os(name).as_deref().map(wide),
+    });
+    CoreStart {
+        arguments: arguments.iter().map(|argument| wide(argument)).collect(),
+        folder: wide(folder.as_os_str()),
+        settings: FileRead::of(&read),
+        variables: variables.collect(),
+    }
 }
 
-/// A path, raw, as its UTF-16 code units.
-fn path_raw(path: &Path) -> Raw {
-    Raw::Str(Utf16::new(path.as_os_str().encode_wide().collect()))
-}
-
-/// Writes the reads Core made before its recorder started, `folder` and
-/// `settings`, as `call` lines with their raw answers: called once the
-/// recorder has started, before any other thread starts.
-pub fn record_before(folder: &Path, settings: &SettingsRead) {
-    let recorder = recorder::get();
-    recorder.call("own folder", Vec::new, || (), |()| path_raw(folder));
-    recorder.call(
-        "settings file",
-        || vec![path_raw(&folder.join(ConfigStore::SETTINGS_FILE))],
-        || (),
-        |()| settings.0.clone(),
-    );
-}
-
-/// What Windows says of Core's own process, `pid`, recorded as a `call`
-/// line whose answer is the process's creation time and image, or the
-/// read's outcome.
+/// The settings `start` read: the defaults with the error for a file that
+/// could not be read or parsed.
 #[must_use]
-pub fn own_process(pid: u32) -> ProcessRead {
-    recorder::get().call(
-        "process",
-        || vec![Raw::Uint(u64::from(pid))],
-        || read_process(pid),
-        |read| match read {
-            ProcessRead::Running { created, image } => Raw::List(vec![
-                Raw::Uint(*created),
-                Raw::Str(Utf16::from(image.as_str())),
-            ]),
-            ProcessRead::Refused => Raw::Str(Utf16::from("refused")),
-            ProcessRead::Ended => Raw::Str(Utf16::from("ended")),
-            ProcessRead::Failed(error) => Raw::Hresult(error.code().0),
-        },
-    )
+pub fn settings(start: &CoreStart, folder: &Path) -> (Settings, Option<ConfigError>) {
+    start::settings_of(folder, start.settings.read())
 }
 
-/// The processes Verbatim ignores, from their environment variable, read
-/// as a `call` line whose answer is the variable's value, null when it is
-/// not set.
+/// The variable `name` as `start` read it, as `std` gives it.
+#[must_use]
+pub fn variable(start: &CoreStart, name: &str) -> Option<OsString> {
+    start
+        .variable(name)
+        .map(|value| OsString::from_wide(value.units()))
+}
+
+/// The processes Verbatim ignores, from their variable as `start` read it,
+/// held.
 ///
 /// # Errors
 ///
 /// As [`IgnoredProcesses::parse`].
-pub fn ignored() -> Result<IgnoredProcesses, BadPids> {
-    let value: Option<OsString> = recorder::get().call(
-        "environment variable",
-        || vec![Raw::Str(Utf16::from(IGNORE_PIDS_ENV))],
-        || std::env::var_os(IGNORE_PIDS_ENV),
-        |value| {
-            value.as_ref().map_or(Raw::Null, |value| {
-                Raw::Str(Utf16::new(value.encode_wide().collect()))
-            })
-        },
-    );
-    IgnoredProcesses::parse(value)
+pub fn ignored(start: &CoreStart) -> Result<IgnoredProcesses, BadPids> {
+    IgnoredProcesses::parse(variable(start, IGNORE_PIDS_ENV))
 }

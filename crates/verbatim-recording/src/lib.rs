@@ -40,6 +40,7 @@ pub use verbatim_raw::line;
 pub mod load;
 pub mod memory;
 pub use verbatim_raw::raw;
+pub use verbatim_raw::start;
 pub mod recorder;
 pub mod seal;
 pub use verbatim_raw::utf16;

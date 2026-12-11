@@ -24,6 +24,7 @@ pub mod ids;
 pub mod line;
 pub mod object;
 pub mod raw;
+pub mod start;
 pub mod utf16;
 
 pub use object::ObjectId;

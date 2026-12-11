@@ -53,6 +53,7 @@ use verbatim_process::recording::start::{Build, Starting};
 use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
 use verbatim_recording::line::{Apartment, Json};
 use verbatim_recording::recorder::Stamped;
+use verbatim_recording::start::Start;
 
 /// What a root takes besides Core's messages ([`Root::message`]).
 #[derive(Debug)]
@@ -435,6 +436,9 @@ pub struct ReaderLog {
     pub role: ReaderRole,
     /// Its recording, from its command line.
     pub recording: ChildRecording,
+    /// What it parsed of its command line, which its log's `process` line
+    /// holds.
+    pub start: Start,
 }
 
 /// Starts the reader's recorder, on its main thread once it has joined
@@ -467,6 +471,7 @@ fn start_recorder(log: &ReaderLog) {
         Starting {
             role: "reader main",
             apartment: Apartment::Mta,
+            start: log.start.clone(),
         },
     );
 }
@@ -976,6 +981,9 @@ mod tests {
         super::ReaderLog {
             role: verbatim_recording::ids::ReaderRole::Outpost,
             recording: verbatim_process::recording::args::ChildRecording::Off,
+            start: super::Start::Outpost {
+                remote_operations: true,
+            },
         }
     }
 
