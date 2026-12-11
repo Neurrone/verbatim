@@ -53,7 +53,7 @@ Where each type lives, with no new crate:
 | A UI Automation tree step | `api::uia::TreeStep` (`verbatim-raw`); `platform::Walk` (reader); `verbatim_uia::Step` (`shape/by_id.rs` 39); `shape::Direction` (`verbatim-uia/src/shape/mod.rs` 578); `NavigationDirection` (`verbatim-uia-rops/src/opcode.rs` 351) | `TreeStep`; the protocol's `Step` (section 4.2) is its five moves, `Normalize` being its own kind | `Walk` and `verbatim_uia::Step` deleted, their users taking `TreeStep`. `shape::Direction` is used only by `verbatim-uia-rops` and `verbatim-ia2`'s old batch: deleted with them or replaced by `TreeStep`. `NavigationDirection` stays as the remote operations' opcode operand, made from `TreeStep` by one `TryFrom` |
 | An `accNavigate` direction | `navdir: P<i32>` in `MsaaApi::navigate`; `platform::Direction` (reader `platform.rs` 345); `NavigateDirection` (`verbatim-ia2/src/acquire.rs` 1323, old path) | `NavDir` | `platform::Direction` deleted; `acquire.rs`'s goes with the old outpost |
 | A `GetAncestor` flag | `which: P<u32>` in `WindowsApi::ancestor`; the reader's `Ancestor` (`platform.rs` 313) | `Ancestor` | the reader takes it from the protocol |
-| A walk relation of the protocol | old `batch::Relation`, re-exported by `peer/batch.rs` 22 | `Step`, `Relation` and `MsaaRelation` (section 4.2) | old one stays only on the old path. Same-name, different fact: `peer::objects::Relation` (a window's relation to another) becomes `WindowRelation`; Core's `work::Relation` (which window a focus starts from) becomes `StartWindow` |
+| A walk relation of the protocol | old `batch::Relation`, re-exported by `peer/batch.rs` 22 | `StepMove`, `Relation` and `MsaaRelation` (section 4.2) | old one stays only on the old path. Same-name, different fact: `peer::objects::Relation` (a window's relation to another) becomes `WindowRelation`; Core's `work::Relation` (which window a focus starts from) becomes `StartWindow` |
 | The window a focus read starts from | `WindowOf::Focused`, `WindowOf::Foreground` (`peer/batch.rs` 92, no writer); Core's `work::Relation` (`machinery/work.rs` 207) | Core's, renamed `StartWindow`, read by Core's shell | `WindowOf` deleted; a window subject is the handle itself (section 3.3) |
 | A text endpoint; a text unit of the raw API | `api::uia::Endpoint` and `TextUnit`; reader `End` and `RangeUnit` (`platform.rs`); `verbatim_uia::text::Endpoint` | the raw pair | reader `End`, `RangeUnit` and `verbatim_uia::text::Endpoint` deleted. The model's `text::TextUnit` stays: Core's unit, with NVDA's sentence, a different set |
 | An MSAA text field | `api::msaa::TextField`; `verbatim_ia2::TextField` (`accessible.rs` 394) | the raw one | `verbatim-ia2` takes it; `verbatim-live`'s mapping (`lib.rs` 564) goes |
@@ -269,13 +269,13 @@ A test NVDA's loop makes on one node goes in the kind's `stop.at`, `enter` or `p
 Each kind is an enum with one variant per tree it can walk: `Raw`, NVDA's relations with each object in its window's API (`correctAPIForRelation`); `Simple`, NVDA's simple view (section 4.6); `Uia`, a UI Automation walker from a UI Automation node. Core adds each variant through its own constructor, whose handle is typed by that variant's answer, and parses the answer against the request it sent.
 
 ```rust
-pub enum Step { Parent, Next, Previous, FirstChild, LastChild }       // the five with simple forms
-pub enum Relation { Step(Step), Container, Child(u16), LabelledBy, ActiveChild }  // NVDA's base NVDAObject's
+pub enum StepMove { Parent, Next, Previous, FirstChild, LastChild }       // the five with simple forms
+pub enum Relation { Move(StepMove), Container, Child(u16), LabelledBy, ActiveChild }  // NVDA's base NVDAObject's
 pub enum MsaaRelation { NextSkipWindows }                             // defined on an MSAA class only
 /// At most 10 each: `path![..]` checks the count at compile time; `TryFrom`
 /// at run time, in deserialization and in an extension's parse.
 pub struct RawPath(ArrayVec<Relation, 10>);
-pub struct SimplePath(ArrayVec<Step, 10>);
+pub struct SimplePath(ArrayVec<StepMove, 10>);
 
 pub struct SimpleView { unavailable: Matcher, content: Matcher }      // private: Core's one port writes it
 pub enum UiaWalker { Raw, Control, Where(UiaCondition) }
@@ -288,44 +288,44 @@ pub enum Direction { Forward, Back }
 pub enum OrderDirection { Forward { start_past: bool }, Back { start_before: bool } }
 
 pub enum PathFrom {
-    Raw { from: Subject<NodeRef>, path: RawPath, reads: NodeReads<NodeRef> },                        // => PathAnswer<NodeRef>
-    Simple { from: Subject<NodeRef>, view: SimpleView, path: SimplePath, reads: NodeReads<NodeRef> }, // => PathAnswer<NodeRef>
+    Raw { start: Subject<NodeRef>, path: RawPath, reads: NodeReads<NodeRef> },                        // => PathAnswer<NodeRef>
+    Simple { start: Subject<NodeRef>, view: SimpleView, path: SimplePath, reads: NodeReads<NodeRef> }, // => PathAnswer<NodeRef>
 }
-pub struct MsaaRelated { pub from: Subject<MsaaNodeRef>, pub relation: MsaaRelation, pub reads: NodeReads<NodeRef> } // => Option<NodeAnswer<NodeRef>>
-pub struct UiaControllerFor { pub from: Subject<UiaNodeRef>, pub reads: NodeReads<UiaNodeRef> }           // => Vec<NodeAnswer<UiaNodeRef>>
-pub struct Ia2ControllerFor { pub from: Subject<Ia2NodeRef>, pub reads: NodeReads<MsaaNodeRef> }          // => Option<NodeAnswer<MsaaNodeRef>>
-pub struct Ia2ErrorMessage { pub from: Subject<Ia2NodeRef>, pub reads: NodeReads<MsaaNodeRef> }           // => Option<NodeAnswer<MsaaNodeRef>>
-pub struct Ia2Details { pub from: Subject<Ia2NodeRef>, pub reads: NodeReads<MsaaNodeRef> }                // => Vec<NodeAnswer<MsaaNodeRef>>
+pub struct MsaaRelated { pub start: Subject<MsaaNodeRef>, pub relation: MsaaRelation, pub reads: NodeReads<NodeRef> } // => Option<NodeAnswer<NodeRef>>
+pub struct UiaControllerFor { pub start: Subject<UiaNodeRef>, pub reads: NodeReads<UiaNodeRef> }           // => Vec<NodeAnswer<UiaNodeRef>>
+pub struct Ia2ControllerFor { pub start: Subject<Ia2NodeRef>, pub reads: NodeReads<MsaaNodeRef> }          // => Option<NodeAnswer<MsaaNodeRef>>
+pub struct Ia2ErrorMessage { pub start: Subject<Ia2NodeRef>, pub reads: NodeReads<MsaaNodeRef> }           // => Option<NodeAnswer<MsaaNodeRef>>
+pub struct Ia2Details { pub start: Subject<Ia2NodeRef>, pub reads: NodeReads<MsaaNodeRef> }                // => Vec<NodeAnswer<MsaaNodeRef>>
 
 pub enum Ancestors {
-    Raw { from: Subject<NodeRef>, up: UpBy, include_start: bool, stop: WalkStop, reads: NodeReads<NodeRef> },  // => CrossingWalkAnswer
-    Simple { from: Subject<NodeRef>, view: SimpleView, include_start: bool, stop: WalkStop, reads: NodeReads<NodeRef> }, // => CrossingWalkAnswer
-    Uia { from: Subject<UiaNodeRef>, walker: UiaWalker, include_start: bool, stop: WalkStop, reads: NodeReads<UiaNodeRef> }, // => WalkAnswer<UiaNodeRef>
+    Raw { start: Subject<NodeRef>, up: UpBy, include_start: bool, stop: WalkStop, reads: NodeReads<NodeRef> },  // => CrossingWalkAnswer
+    Simple { start: Subject<NodeRef>, view: SimpleView, include_start: bool, stop: WalkStop, reads: NodeReads<NodeRef> }, // => CrossingWalkAnswer
+    Uia { start: Subject<UiaNodeRef>, walker: UiaWalker, include_start: bool, stop: WalkStop, reads: NodeReads<UiaNodeRef> }, // => WalkAnswer<UiaNodeRef>
 }
 pub enum UpBy { Parent, Container }
 pub enum Siblings {                                   // Raw and Simple => CrossingWalkAnswer; Uia => WalkAnswer<UiaNodeRef>
-    Raw { from: Subject<NodeRef>, direction: Direction, stop: WalkStop, reads: NodeReads<NodeRef> },
-    Simple { from: Subject<NodeRef>, view: SimpleView, direction: Direction, stop: WalkStop, reads: NodeReads<NodeRef> },
-    Uia { from: Subject<UiaNodeRef>, walker: UiaWalker, direction: Direction, stop: WalkStop, reads: NodeReads<UiaNodeRef> },
+    Raw { start: Subject<NodeRef>, direction: Direction, stop: WalkStop, reads: NodeReads<NodeRef> },
+    Simple { start: Subject<NodeRef>, view: SimpleView, direction: Direction, stop: WalkStop, reads: NodeReads<NodeRef> },
+    Uia { start: Subject<UiaNodeRef>, walker: UiaWalker, direction: Direction, stop: WalkStop, reads: NodeReads<UiaNodeRef> },
 }
 pub enum FirstChildren { /* Raw, Simple, Uia as Siblings, without a direction */ }
 pub enum DocumentOrder { /* Raw, Simple, Uia as Siblings, with `way: OrderDirection` and `within: Option<Known>` for `direction` */ }
-pub struct Flow { pub from: Subject<Ia2NodeRef>, pub direction: Direction, pub stop: WalkStop, pub reads: NodeReads<MsaaNodeRef> } // => WalkAnswer<MsaaNodeRef>
+pub struct Flow { pub start: Subject<Ia2NodeRef>, pub direction: Direction, pub stop: WalkStop, pub reads: NodeReads<MsaaNodeRef> } // => WalkAnswer<MsaaNodeRef>
 
 pub enum Subtree {
-    Raw { from: Subject<NodeRef>, enter: Matcher, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<NodeRef>, budget: Budget },  // => TreeAnswer
-    Simple { from: Subject<NodeRef>, view: SimpleView, enter: Matcher, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<NodeRef>, budget: Budget }, // => TreeAnswer
-    Uia { from: Subject<UiaNodeRef>, walker: UiaWalker, enter: Matcher, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<UiaNodeRef>, budget: Budget }, // => UiaTreeAnswer
+    Raw { start: Subject<NodeRef>, enter: Matcher, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<NodeRef>, budget: Budget },  // => TreeAnswer
+    Simple { start: Subject<NodeRef>, view: SimpleView, enter: Matcher, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<NodeRef>, budget: Budget }, // => TreeAnswer
+    Uia { start: Subject<UiaNodeRef>, walker: UiaWalker, enter: Matcher, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<UiaNodeRef>, budget: Budget }, // => UiaTreeAnswer
 }
 pub struct DepthAndPause { depth: Option<Depth>, pause: Option<Pause> }    // private; DepthAndPause::new refuses from_depth > depth
 pub struct Pause { pub at: Matcher, pub from_depth: Depth }
 pub enum WalkOrder { Depth, Breadth }
 
 pub enum UiaFind {
-    First { from: Subject<UiaNodeRef>, condition: UiaCondition, reads: NodeReads<UiaNodeRef> },                   // => Option<NodeAnswer<UiaNodeRef>>
-    All { from: Subject<UiaNodeRef>, condition: UiaCondition, reads: NodeReads<UiaNodeRef>, budget: Budget },     // => FindAllAnswer
+    First { start: Subject<UiaNodeRef>, condition: UiaCondition, reads: NodeReads<UiaNodeRef> },                   // => Option<NodeAnswer<UiaNodeRef>>
+    All { start: Subject<UiaNodeRef>, condition: UiaCondition, reads: NodeReads<UiaNodeRef>, budget: Budget },     // => FindAllAnswer
 }
-pub struct UiaNormalize { pub from: Subject<UiaNodeRef>, pub walker: UiaWalker, pub reads: NodeReads<UiaNodeRef> } // => Option<NodeAnswer<UiaNodeRef>>
+pub struct UiaNormalize { pub start: Subject<UiaNodeRef>, pub walker: UiaWalker, pub reads: NodeReads<UiaNodeRef> } // => Option<NodeAnswer<UiaNodeRef>>
 pub struct ChildAt { pub subject: Subject<TextNodeRef>, pub at: Point, pub edge: TextEdge, pub root: Known, pub reads: NodeReads<UiaNodeRef> }  // => Option<ChildAtAnswer>
 pub enum TextEdge { Start, End }
 pub struct ChildAtAnswer { pub child: NodeAnswer<UiaNodeRef>, pub past: bool }
@@ -382,8 +382,8 @@ Each kind is one op of the extension `read` interface (`docs/design/rewrite/exte
 
 Each is defined in the reader as NVDA defines it.
 
-- **`Step`s on NVDA's raw relations: `Parent`, `Next`, `Previous`, `FirstChild`, `LastChild`**: MSAA `IAccessible/__init__.py` 1229 to 1370 (a simple child's parent is child 0; `accParent` with the window hack; `accNavigate` with the first and last child's `AccessibleChildren` fallback; `correctAPIForRelation`), with the Mozilla document's parent fallback to `NAVRELATION_NODE_CHILD_OF` (`NVDAObjects/IAccessible/mozilla.py` 172 to 187) added by the Mozilla item; UI Automation `UIA/__init__.py` 2136 to 2209 by `RawViewWalker` with the base cache request; a plain window `window/__init__.py` 255 to 292. Today's `related`, `msaa_related` and `Finder::parent` (`node.rs` 714 to 866), generalised.
-- **`Step`s in the simple view**: `simpleParent`, `simpleNext`, `simplePrevious`, `simpleFirstChild`, `simpleLastChild` (`NVDAObjects/__init__.py` 982 to 1046), each passing nodes the view leaves out.
+- **`StepMove`s on NVDA's raw relations: `Parent`, `Next`, `Previous`, `FirstChild`, `LastChild`**: MSAA `IAccessible/__init__.py` 1229 to 1370 (a simple child's parent is child 0; `accParent` with the window hack; `accNavigate` with the first and last child's `AccessibleChildren` fallback; `correctAPIForRelation`), with the Mozilla document's parent fallback to `NAVRELATION_NODE_CHILD_OF` (`NVDAObjects/IAccessible/mozilla.py` 172 to 187) added by the Mozilla item; UI Automation `UIA/__init__.py` 2136 to 2209 by `RawViewWalker` with the base cache request; a plain window `window/__init__.py` 255 to 292. Today's `related`, `msaa_related` and `Finder::parent` (`node.rs` 714 to 866), generalised.
+- **`StepMove`s in the simple view**: `simpleParent`, `simpleNext`, `simplePrevious`, `simpleFirstChild`, `simpleLastChild` (`NVDAObjects/__init__.py` 982 to 1046), each passing nodes the view leaves out.
 - **Steps along a UI Automation walker**: the walker's call with its condition, `GetParentElement` and the rest; `NormalizeElement` for `UiaNormalize`; `FindFirst` and `FindAll` with `TreeScope_Descendants` one call each.
 - **`children`, which `Subtree` walks**: MSAA `AccessibleChildren` (`IAccessible/__init__.py` 1372); UI Automation the cached children of NVDA's base cache request with `TreeScope_Children` (`UIA/__init__.py` 2211 to 2229), a request that sets no tree filter (no `TreeFilter` in NVDA's source) and so has UI Automation's default, the control view; each child in its window's API. So `Subtree::Raw` walks UI Automation children in the control view, as today's dialog walk does. In the simple view, simple first child then simple next; along a walker, its first child then next.
 - **`Container`**: `parent` (`NVDAObjects/__init__.py` 684), except an MSAA window root, whose container is `findGroupboxObject` (`IAccessibleHandler/__init__.py` 1137 to 1164; `IAccessible/__init__.py` 2336 to 2341): earlier sibling windows by `GW_HWNDPREV` until none or a self-loop, each window's class, `BS_GROUPBOX` style and visibility read by plain calls; for a candidate only, its client object's role and location; the first whose rectangle contains the subject's wins, else the parent. Lands with the `WindowRoot` item. Only on NVDA's raw relations.
@@ -409,7 +409,7 @@ Each example is code that passes the workspace's lints: no `unwrap`, and `?` onl
 fn focus_line(plan: &mut Plan, token: TokenRef, seal: Seal, old: &FocusLine) -> Prepared<CrossingWalkAnswer> {
     let focus = plan.add_read(Read::<FocusRead>::of(Subject::<UiaNodeRef>::token(token, seal).into()));
     plan.add_ancestors(Ancestors::Raw {
-        from: Subject::earlier(focus.node()),
+        start: Subject::earlier(focus.node()),
         up: UpBy::Parent, // UpBy::Container once the WindowRoot item ports A7
         include_start: false,
         stop: WalkStop { before: old.known(), at: None, most: Some(Steps::of::<99>()) },
@@ -434,7 +434,7 @@ fn dialog_walk(plan: &mut Plan, dialog: NodeRef) -> Result<Prepared<TreeAnswer>,
         from_depth: Depth::of::<2>(),
     };
     Ok(plan.add_subtree(Subtree::Raw {
-        from: Subject::node(dialog),
+        start: Subject::node(dialog),
         enter: Matcher::all(nonempty![shown, is_any_of::<props::Role>(CONTAINERS)]),
         levels: DepthAndPause::new(None, Some(pause))?,
         order: WalkOrder::Depth,
@@ -455,9 +455,9 @@ fn dialog_walk(plan: &mut Plan, dialog: NodeRef) -> Result<Prepared<TreeAnswer>,
 ```rust
 fn next_in_simple_review(plan: &mut Plan, navigator: NodeRef, view: SimpleView) -> Prepared<PathAnswer<NodeRef>> {
     plan.add_path(PathFrom::Simple {
-        from: Subject::node(navigator),
+        start: Subject::node(navigator),
         view,
-        path: path![Step::Next],
+        path: path![StepMove::Next],
         reads: NodeReads::always::<ObjectSpeech>(),
     })
 }
@@ -479,7 +479,7 @@ fn next_heading(plan: &mut Plan, text: UiaNodeRef, caret_step: StepPlace, root: 
     let walker = UiaWalker::Where(UiaCondition::Or(nonempty![heading, UiaCondition::runtime_id_of(&root)]));
     // NVDA's goneNextOnce is ChildAt's `past`: one guarded step for each value.
     let walk = |start_past| DocumentOrder::Uia {
-        from: Subject::earlier(at.child()),
+        start: Subject::earlier(at.child()),
         walker: walker.clone(),
         way: OrderDirection::Forward { start_past },
         within: Some(Known(root.clone().into())),
@@ -520,7 +520,7 @@ fn focus_tell(hwnd: isize, thread: u32, at: Time) -> Option<ListenerTell> {
 | A1 to A5, the relations | section 4.5 | n/a |
 | A6, `presentationType` | `SimpleView` (4.6) | n/a |
 | A7, `findGroupboxObject` | `Relation::Container`, `UpBy::Container` | n/a |
-| G0, single property reads of a related object | `PathFrom::Raw` of one relation (first: the five `Step`s) | 1 |
+| G0, single property reads of a related object | `PathFrom::Raw` of one relation (first: the five `StepMove`s) | 1 |
 | 1, focus ancestry (first) | `Ancestors::Raw(UpBy::Parent, then UpBy::Container)` with the focus's `Read` | 1 |
 | 2, focus-entered speech | site 1's walk, per-class reads as `NodeReads.when` (IA role client, ids, `WS_SYSMENU`, a status bar's value) | 1 with site 1 |
 | 3, IAccessible focus acceptance (first, `focused_above`) | `Ancestors::Raw(UpBy::Parent, include_start: true, stop.at: focused)`, NVDA testing the object itself first (`IAccessible/__init__.py` 882 to 885) | 1 |
@@ -563,7 +563,7 @@ fn focus_tell(hwnd: isize, thread: u32, at: Time) -> Option<ListenerTell> {
 
 Sites above one round trip, and why: 4 (names after the sibling rules, next names after the names, texts after both), 5 and 6 (object speech of the chosen nodes), 9 (comparisons with the groupbox's own name), 10 (an action is not a read), 18 and 24 (a count sets an index or a bound), 31 and 37 (a neighbour rule failed), 34 (the range decides acceptance).
 
-The first build carries: the types of section 3; `PathFrom::Raw` with the five `Step`s; `Ancestors::Raw` with `UpBy::Parent`; `Subtree::Raw` and `Subtree::Uia` with walker `Raw`, with `Resume::Tree` and `Resume::UiaTree`; `UiaControllerFor`. Each deferred part, its sites, its roadmap items and its section here:
+The first build carries: the types of section 3; `PathFrom::Raw` with the five `StepMove`s; `Ancestors::Raw` with `UpBy::Parent`; `Subtree::Raw` and `Subtree::Uia` with walker `Raw`, with `Resume::Tree` and `Resume::UiaTree`; `UiaControllerFor`. Each deferred part, its sites, its roadmap items and its section here:
 
 | Deferred | Sites | Roadmap items | Section |
 | --- | --- | --- | --- |
@@ -794,7 +794,7 @@ Claude's (Claude, 2026-12-11), each reversible:
 
 - Core's `NodeRef` and the reader's `Object<P>` as the one representation of an object in its API on each side; `Backend` kept as the window verdict.
 - Each duplicate's surviving type and crate in section 2.2; `UiaPropertyId` as the raw id beside the table (a change to the recording's lines).
-- The kinds as enums with a variant per tree; `CrossingWalkAnswer` and `WalkAnswer<R>` as two answer shapes; relations split into `Step`, `Relation` and `MsaaRelation`; `ChildAt` as its own kind for site 34's narrowing.
+- The kinds as enums with a variant per tree; `CrossingWalkAnswer` and `WalkAnswer<R>` as two answer shapes; relations split into `StepMove`, `Relation` and `MsaaRelation`; `ChildAt` as its own kind for site 34's narrowing.
 - Wire answers with indexes, parsed once by Core into index-free answers.
 - Names that say what each type holds: `NodeAnswer<R>` (one node with its read values, its window held by its reference), `WalkAnswer<R>` and `WalkEnd` (a walk that cannot cross windows), `CrossingWalkAnswer` and `CrossingWalkEnd` (one along NVDA's relations), `PathAnswer<R>` and `PathPlace`, `TreeAnswer`, `UiaTreeAnswer`, `FindAllAnswer` and `AnswerTree<R>` for a subtree's and a find's answers, `PausedTreeRef`, `PausedUiaTreeRef`, `PausedFindAllRef`, `WalkStop`, `UpBy`, `OrderDirection`, `DepthAndPause`, `NodeReads<R>`, `PropertyChange`. References end in `Ref` (`NodeRef`, `UiaNodeRef`, `MsaaNodeRef`, `PlainMsaaNodeRef`, `Ia2NodeRef`, `WindowNodeRef`, `TokenRef`, `AnchorRef`, `TextNodeRef`, `PausedTreeRef`, `PausedUiaTreeRef`, `PausedFindAllRef`), so a reference never reads like the object.
 - Subjects' sealed forms written only by constructors per reference type.
@@ -922,7 +922,7 @@ Each type this design defines or changes, with the invalid values tried against 
 | `Subject<WindowNodeRef>` | a text step, `Activate` or `TakeFocus` on a plain window | compile-fail |
 | `Earlier<R>` | an earlier step whose answer holds another reference type | compile-fail: `StepPlace<R>` is made by `Plan::add` from the step's answer type |
 | `Earlier` item | an index past its list | run time: the list's length is known only when it runs; `NotThere` |
-| `Step`, `Relation`, `MsaaRelation` | `Container`, `LabelledBy` or `Child(i)` in the simple view; `NextSkipWindows` on a UI Automation node or plain window; `Container` along a walker | compile-fail: `SimplePath` holds `Step`s; `MsaaRelated` takes `Subject<MsaaNodeRef>`; `UpBy` is only in `Ancestors::Raw` |
+| `StepMove`, `Relation`, `MsaaRelation` | `Container`, `LabelledBy` or `Child(i)` in the simple view; `NextSkipWindows` on a UI Automation node or plain window; `Container` along a walker | compile-fail: `SimplePath` holds `StepMove`s; `MsaaRelated` takes `Subject<MsaaNodeRef>`; `UpBy` is only in `Ancestors::Raw` |
 | `MsaaRelation` | `NextSkipWindows` on an MSAA node that is no group box | run time: the class is Core's choice, so Core writes it only for a node it classed as one; on another node it runs NVDA's algorithm, which is defined on any MSAA object |
 | `RawPath`, `SimplePath` | 11 relations | compile-fail for `path!`; parse for `TryFrom` and deserialization. An empty path answers the start itself, which is valid |
 | `WalkAnswer<UiaNodeRef>` | a window crossing or probes in a walker's line | compile-fail: `WalkEnd` has no crossing and `WalkAnswer` no probes; the parse refuses a wire answer with one |
@@ -989,7 +989,7 @@ interface read {
   resource paused-find-all;
 
   /// An earlier step's answer, or one node of its list.
-  record earlier { step: u8, item: option<u32> }
+  record earlier { place: u8, item: option<u32> }
 
   /// Any node as a subject, or Core's committed focus or foreground.
   variant subject {
@@ -1052,7 +1052,7 @@ interface read {
   /// Properties of one node.
   record read-node { subject: subject, set: list<property-id> }
   /// Whether one node matches a matcher, TOML text.
-  record test { subject: subject, matcher: string, set: list<property-id> }
+  record test { subject: subject, matcher: string }
   /// A chain of up to ten relations along NVDA's relations.
   record path-raw { start: subject, path: list<relation>, reads: node-reads }
   /// A chain of up to ten simple moves.
@@ -1098,7 +1098,7 @@ interface read {
   /// UI Automation's NormalizeElement.
   record uia-normalize { start: uia-subject, walker: uia-walker, reads: node-reads }
   /// The child of a text range at a position, NVDA's narrowing loop.
-  record child-at { text: uia-subject, at: text-point, edge: text-edge, root: known, reads: node-reads }
+  record child-at { subject: uia-subject, at: text-point, edge: text-edge, root: known, reads: node-reads }
   /// Resume a paused subtree along NVDA's relations.
   record resume-tree { paused: paused-tree, budget: u16 }
   /// Resume a paused subtree along a walker.
@@ -1153,7 +1153,7 @@ interface read {
   variant walk-end { before(u32), matched, most, exhausted, failed }
   /// How a walk along NVDA's relations ended.
   variant crossing-walk-end {
-    before(u32), matched, most, exhausted, process-boundary, parent-failed, plain-from, msaa-window,
+    before(u32), matched, most, exhausted, process-boundary, parent-failed, plain-from, msaa,
   }
   /// A walk along NVDA's relations or the simple view.
   record crossing-walk-answer { nodes: list<node-answer>, end: crossing-walk-end }
@@ -1250,6 +1250,8 @@ Where WIT cannot say what Rust does, and what Core's boundary parse refuses inst
 | An answer case matching its operation | a function has one result type | none needed: the host writes the answers, and the SDK's typed handle per step parses its own case |
 | `walk-end::before` and a tree node's `parent` naming real places | a number | none needed: the host writes them, from answers Core has already parsed |
 | An anchor of the subject's own text | two handles cannot be compared by type | none: the reader answers `not-there`, as for every text step |
+
+Names match the Rust field for field: a walk's starting node is `start` on both sides, since WIT reserves `from`; the remaining differences are forced, `read-node` for `Read` because the interface's function is `read`, and `step` for `BatchStep`. Today's text fields `MoveBySentence.from` and `Moved.from` and the window `ParentFailed.from` name no walk's start and are not in this interface.
 
 The SDK keeps one typed builder per operation, so a Rust guest gets the Rust types back: `request.ancestors_uia(subject, walker)` returns a handle whose answer is a list of UI Automation nodes.
 
@@ -1365,45 +1367,45 @@ pub struct TakeFocus { pub subject: Subject<ActionNodeRef> }  // changed
 
 // The walk kinds (section 4.2). Condition: Condition.
 pub enum PathFrom {                                    // new
-    Raw { from: Subject<NodeRef>, path: RawPath, reads: NodeReads<NodeRef> },
-    Simple { from: Subject<NodeRef>, view: SimpleView, path: SimplePath, reads: NodeReads<NodeRef> },
+    Raw { start: Subject<NodeRef>, path: RawPath, reads: NodeReads<NodeRef> },
+    Simple { start: Subject<NodeRef>, view: SimpleView, path: SimplePath, reads: NodeReads<NodeRef> },
 }
-pub struct MsaaRelated { pub from: Subject<MsaaNodeRef>, pub relation: MsaaRelation, pub reads: NodeReads<NodeRef> }  // new
-pub struct UiaControllerFor { pub from: Subject<UiaNodeRef>, pub reads: NodeReads<UiaNodeRef> }  // new
-pub struct Ia2ControllerFor { pub from: Subject<Ia2NodeRef>, pub reads: NodeReads<MsaaNodeRef> }  // new
-pub struct Ia2ErrorMessage { pub from: Subject<Ia2NodeRef>, pub reads: NodeReads<MsaaNodeRef> }  // new
-pub struct Ia2Details { pub from: Subject<Ia2NodeRef>, pub reads: NodeReads<MsaaNodeRef> }  // new
+pub struct MsaaRelated { pub start: Subject<MsaaNodeRef>, pub relation: MsaaRelation, pub reads: NodeReads<NodeRef> }  // new
+pub struct UiaControllerFor { pub start: Subject<UiaNodeRef>, pub reads: NodeReads<UiaNodeRef> }  // new
+pub struct Ia2ControllerFor { pub start: Subject<Ia2NodeRef>, pub reads: NodeReads<MsaaNodeRef> }  // new
+pub struct Ia2ErrorMessage { pub start: Subject<Ia2NodeRef>, pub reads: NodeReads<MsaaNodeRef> }  // new
+pub struct Ia2Details { pub start: Subject<Ia2NodeRef>, pub reads: NodeReads<MsaaNodeRef> }  // new
 pub enum Ancestors {                                   // changed: was one struct
-    Raw { from: Subject<NodeRef>, up: UpBy, include_start: bool, stop: WalkStop, reads: NodeReads<NodeRef> },
-    Simple { from: Subject<NodeRef>, view: SimpleView, include_start: bool, stop: WalkStop, reads: NodeReads<NodeRef> },
-    Uia { from: Subject<UiaNodeRef>, walker: UiaWalker, include_start: bool, stop: WalkStop, reads: NodeReads<UiaNodeRef> },
+    Raw { start: Subject<NodeRef>, up: UpBy, include_start: bool, stop: WalkStop, reads: NodeReads<NodeRef> },
+    Simple { start: Subject<NodeRef>, view: SimpleView, include_start: bool, stop: WalkStop, reads: NodeReads<NodeRef> },
+    Uia { start: Subject<UiaNodeRef>, walker: UiaWalker, include_start: bool, stop: WalkStop, reads: NodeReads<UiaNodeRef> },
 }
 pub enum Siblings {                                    // new
-    Raw { from: Subject<NodeRef>, direction: Direction, stop: WalkStop, reads: NodeReads<NodeRef> },
-    Simple { from: Subject<NodeRef>, view: SimpleView, direction: Direction, stop: WalkStop, reads: NodeReads<NodeRef> },
-    Uia { from: Subject<UiaNodeRef>, walker: UiaWalker, direction: Direction, stop: WalkStop, reads: NodeReads<UiaNodeRef> },
+    Raw { start: Subject<NodeRef>, direction: Direction, stop: WalkStop, reads: NodeReads<NodeRef> },
+    Simple { start: Subject<NodeRef>, view: SimpleView, direction: Direction, stop: WalkStop, reads: NodeReads<NodeRef> },
+    Uia { start: Subject<UiaNodeRef>, walker: UiaWalker, direction: Direction, stop: WalkStop, reads: NodeReads<UiaNodeRef> },
 }
 pub enum FirstChildren {                               // new
-    Raw { from: Subject<NodeRef>, stop: WalkStop, reads: NodeReads<NodeRef> },
-    Simple { from: Subject<NodeRef>, view: SimpleView, stop: WalkStop, reads: NodeReads<NodeRef> },
-    Uia { from: Subject<UiaNodeRef>, walker: UiaWalker, stop: WalkStop, reads: NodeReads<UiaNodeRef> },
+    Raw { start: Subject<NodeRef>, stop: WalkStop, reads: NodeReads<NodeRef> },
+    Simple { start: Subject<NodeRef>, view: SimpleView, stop: WalkStop, reads: NodeReads<NodeRef> },
+    Uia { start: Subject<UiaNodeRef>, walker: UiaWalker, stop: WalkStop, reads: NodeReads<UiaNodeRef> },
 }
 pub enum DocumentOrder {                               // new
-    Raw { from: Subject<NodeRef>, way: OrderDirection, within: Option<Known>, stop: WalkStop, reads: NodeReads<NodeRef> },
-    Simple { from: Subject<NodeRef>, view: SimpleView, way: OrderDirection, within: Option<Known>, stop: WalkStop, reads: NodeReads<NodeRef> },
-    Uia { from: Subject<UiaNodeRef>, walker: UiaWalker, way: OrderDirection, within: Option<Known>, stop: WalkStop, reads: NodeReads<UiaNodeRef> },
+    Raw { start: Subject<NodeRef>, way: OrderDirection, within: Option<Known>, stop: WalkStop, reads: NodeReads<NodeRef> },
+    Simple { start: Subject<NodeRef>, view: SimpleView, way: OrderDirection, within: Option<Known>, stop: WalkStop, reads: NodeReads<NodeRef> },
+    Uia { start: Subject<UiaNodeRef>, walker: UiaWalker, way: OrderDirection, within: Option<Known>, stop: WalkStop, reads: NodeReads<UiaNodeRef> },
 }
-pub struct Flow { pub from: Subject<Ia2NodeRef>, pub direction: Direction, pub stop: WalkStop, pub reads: NodeReads<MsaaNodeRef> }  // new
+pub struct Flow { pub start: Subject<Ia2NodeRef>, pub direction: Direction, pub stop: WalkStop, pub reads: NodeReads<MsaaNodeRef> }  // new
 pub enum Subtree {                                     // new
-    Raw { from: Subject<NodeRef>, enter: Matcher, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<NodeRef>, budget: Budget },
-    Simple { from: Subject<NodeRef>, view: SimpleView, enter: Matcher, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<NodeRef>, budget: Budget },
-    Uia { from: Subject<UiaNodeRef>, walker: UiaWalker, enter: Matcher, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<UiaNodeRef>, budget: Budget },
+    Raw { start: Subject<NodeRef>, enter: Matcher, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<NodeRef>, budget: Budget },
+    Simple { start: Subject<NodeRef>, view: SimpleView, enter: Matcher, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<NodeRef>, budget: Budget },
+    Uia { start: Subject<UiaNodeRef>, walker: UiaWalker, enter: Matcher, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<UiaNodeRef>, budget: Budget },
 }
 pub enum UiaFind {                                     // new
-    First { from: Subject<UiaNodeRef>, condition: UiaCondition, reads: NodeReads<UiaNodeRef> },
-    All { from: Subject<UiaNodeRef>, condition: UiaCondition, reads: NodeReads<UiaNodeRef>, budget: Budget },
+    First { start: Subject<UiaNodeRef>, condition: UiaCondition, reads: NodeReads<UiaNodeRef> },
+    All { start: Subject<UiaNodeRef>, condition: UiaCondition, reads: NodeReads<UiaNodeRef>, budget: Budget },
 }
-pub struct UiaNormalize { pub from: Subject<UiaNodeRef>, pub walker: UiaWalker, pub reads: NodeReads<UiaNodeRef> }  // new
+pub struct UiaNormalize { pub start: Subject<UiaNodeRef>, pub walker: UiaWalker, pub reads: NodeReads<UiaNodeRef> }  // new
 pub struct ChildAt { pub subject: Subject<TextNodeRef>, pub at: Point, pub edge: TextEdge, pub root: Known, pub reads: NodeReads<UiaNodeRef> }  // new
 pub enum Resume {                                      // new: the paused reference is moved in
     Tree { paused: PausedTreeRef, budget: Budget },
@@ -1412,11 +1414,11 @@ pub enum Resume {                                      // new: the paused refere
 }
 
 // The walk kinds' parameters.
-pub enum Step { Parent, Next, Previous, FirstChild, LastChild }  // new
-pub enum Relation { Step(Step), Container, Child(u16), LabelledBy, ActiveChild }  // changed: was Parent, FirstChild, LastChild, NextSibling, PreviousSibling, ControllerFor, FirstSelectedItem
+pub enum StepMove { Parent, Next, Previous, FirstChild, LastChild }  // new
+pub enum Relation { Move(StepMove), Container, Child(u16), LabelledBy, ActiveChild }  // changed: was Parent, FirstChild, LastChild, NextSibling, PreviousSibling, ControllerFor, FirstSelectedItem
 pub enum MsaaRelation { NextSkipWindows }              // new
 pub struct RawPath(ArrayVec<Relation, 10>);            // new
-pub struct SimplePath(ArrayVec<Step, 10>);             // new
+pub struct SimplePath(ArrayVec<StepMove, 10>);             // new
 pub struct SimpleView { unavailable: Matcher, content: Matcher }  // new: written only by Core's port of presentationType
 pub enum UpBy { Parent, Container }                    // new
 pub enum Direction { Forward, Back }                   // new
