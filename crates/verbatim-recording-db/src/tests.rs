@@ -215,3 +215,140 @@ fn an_order_that_misplaces_a_line_is_refused() {
         Err(SealFolderError::Order)
     ));
 }
+
+/// A video whose last line a crash cut is sealed with the cut's length,
+/// and reads back as the file did.
+#[test]
+fn a_torn_video_is_sealed_with_its_cut() {
+    let folder = TempFolder::new("recording-db-torn");
+    recorded_folder(folder.path(), 5);
+    let start = VideoLine::VideoStart {
+        at: 5,
+        rate: 24,
+        width: 8,
+        height: 6,
+    };
+    let mut text = line_text(&start).unwrap();
+    text.push_str("{\"video_fr");
+    std::fs::write(folder.path().join("video.jsonl"), text).unwrap();
+    let from_file = video_of(folder.path()).unwrap().unwrap();
+    assert_eq!(from_file.torn.map(std::num::NonZeroU64::get), Some(10));
+    seal_folder(folder.path()).unwrap();
+    assert_eq!(video_of(folder.path()).unwrap(), Some(from_file));
+}
+
+/// The video's rows are checked as the logs' are: a second cut, a cut of
+/// no length and a line that is no video line each fail the read, naming
+/// the table and row; a database with no video has none.
+#[test]
+fn a_broken_video_row_fails_the_read() {
+    let folder = TempFolder::new("recording-db-video");
+    recorded_folder(folder.path(), 6);
+    let path = seal_folder(folder.path()).unwrap();
+    assert_eq!(video_of(folder.path()).unwrap(), None);
+    let pristine = std::fs::read(&path).unwrap();
+    let broken = |sql: &str| -> String {
+        std::fs::write(&path, &pristine).unwrap();
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(sql).unwrap();
+        drop(db);
+        video_of(folder.path()).unwrap_err().to_string()
+    };
+    assert_eq!(
+        broken("INSERT INTO video_cut (bytes) VALUES (3), (4)"),
+        "video_cut, row all: 2 rows, not one"
+    );
+    assert_eq!(
+        broken("INSERT INTO video_cut (bytes) VALUES (0)"),
+        "video_cut, row 0: no length"
+    );
+    let line = broken("INSERT INTO video (place, json) VALUES (1, '{}')");
+    assert!(line.starts_with("video, row 1: "), "{line}");
+}
+
+/// A blob row whose name is no hash, and a log whose name names no log,
+/// fail the load, naming the row.
+#[test]
+fn a_misnamed_blob_or_log_fails_the_load() {
+    let folder = TempFolder::new("recording-db-names");
+    recorded_folder(folder.path(), 7);
+    let path = seal_folder(folder.path()).unwrap();
+    let pristine = std::fs::read(&path).unwrap();
+    let broken = |sql: &str| -> String {
+        std::fs::write(&path, &pristine).unwrap();
+        let db = Connection::open(&path).unwrap();
+        assert!(db.execute(sql, []).unwrap() > 0, "{sql}");
+        drop(db);
+        load(&path).unwrap_err().to_string()
+    };
+    assert_eq!(
+        broken("UPDATE blob SET hash = 'not-a-hash'"),
+        "blob, row not-a-hash: the name is no hash"
+    );
+    let log = broken("UPDATE log SET name = 'nobody-1'");
+    assert!(log.starts_with("log, row nobody-1: "), "{log}");
+}
+
+/// The view of the lines is printed one JSON object a line, in the merged
+/// order, a line for each of the view's rows, with every column named.
+#[test]
+fn the_lines_view_prints_a_json_object_a_line() {
+    let folder = TempFolder::new("recording-db-print");
+    recorded_folder(folder.path(), 8);
+    let path = seal_folder(folder.path()).unwrap();
+    let mut out = Vec::new();
+    crate::read::print_lines(&path, &mut out).unwrap();
+    let printed: Vec<serde_json::Value> = String::from_utf8(out)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let db = Connection::open(&path).unwrap();
+    let rows: i64 = db
+        .query_row("SELECT COUNT(*) FROM lines", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(i64::try_from(printed.len()).unwrap(), rows);
+    let places: Vec<i64> = printed
+        .iter()
+        .map(|line| line["place"].as_i64().unwrap())
+        .collect();
+    assert_eq!(places, (0..rows).collect::<Vec<_>>());
+    let columns = [
+        "place", "process", "n", "thread", "t", "kind", "call", "content", "inputs", "answer",
+        "answers",
+    ];
+    for line in &printed {
+        let mut keys: Vec<&str> = line
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        let mut expected = columns.to_vec();
+        expected.sort_unstable();
+        assert_eq!(keys, expected);
+    }
+    let calls: Vec<&str> = printed
+        .iter()
+        .filter_map(|line| line["call"].as_str())
+        .collect();
+    assert_eq!(calls, ["files read", "files read"]);
+}
+
+/// The reasons a folder is not sealed read as the tool prints them.
+#[test]
+fn a_refused_seal_says_why() {
+    assert_eq!(
+        SealFolderError::Markers.to_string(),
+        "markers.jsonl has no table yet, so it is not sealed"
+    );
+    assert_eq!(
+        SealFolderError::Unfinalized(vec![core(3), core(4)]).to_string(),
+        "not finalized, so not sealed: core-3-1 core-4-1"
+    );
+    assert_eq!(
+        SealFolderError::Order.to_string(),
+        "the sealed order does not place each line of the folder once, a defect"
+    );
+}

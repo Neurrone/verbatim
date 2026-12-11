@@ -409,3 +409,7 @@ pub fn check<W: Windows>(windows: &mut W, asked: Vec<(RequestNumber, WindowHandl
     let hung = hung.map(|(number, _)| number).collect();
     Input::Checked(hung, windows.in_use())
 }
+
+#[cfg(test)]
+#[path = "lib_tests.rs"]
+mod tests;
