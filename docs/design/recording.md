@@ -539,11 +539,11 @@ The runner writes its markers to its own file, `markers.jsonl`, each with the ra
 
 ### 6.4 Versions
 
-The header's version is the format's. A change to any line kind ships a one-way converter, run once over the committed corpus with `cargo xtask recordings --convert`, and the converted files are committed; `cargo xtask ci` loads every committed recording in the current format (Dickson, 2026-11-28). The code reads only the current format. A user's recording is opened with the tools of the commit its header names; it is never converted (no compatibility for ad-hoc dumps, the same ruling; memory, "No old-dump compatibility").
+The header's version is the format's. A change to any line kind ships a one-way converter, run once over the committed corpus with `cargo xtask recordings --convert`, and the converted files are committed; `cargo xtask ci` loads every committed recording in the current format (Dickson, 2026-11-28). One exception: the typed calls' version step records the corpus again, since no converter can produce the raw answers the old recordings lack (Dickson, 2026-12-11; section 6.5). The code reads only the current format. A user's recording is opened with the tools of the commit its header names; it is never converted (no compatibility for ad-hoc dumps, the same ruling; memory, "No old-dump compatibility").
 
 ### 6.5 The format's amendment: compact lines, a sealed database and smaller first segments
 
-This amendment is for review before it is built (Claude, 2026-12-11). It carries Dickson's ruling on the format (Dickson, 2026-12-11), from the study of the recording's bytes, `dialog_in_notepad`: 8,345,602 bytes, 64,529 lines over 19.5 s. It replaces the parts of sections 6.1, 6.2 and 8.2 named below. The finalized folder's contents and a zip are not in it; they wait for Dickson's word.
+This amendment is for review before it is built (Claude, 2026-12-11). It carries Dickson's ruling on the format (Dickson, 2026-12-11), from the study of the recording's bytes, `dialog_in_notepad`: 8,345,602 bytes, 64,529 lines over 19.5 s. It replaces the parts of sections 6.1, 6.2 and 8.2 named below. **The finalized recording** is a folder of `recording.sqlite`, `video.mp4` and `recorder.jsonl`, zipped only to be shared. No share or pack command is built now, since agents and tests use recordings until the GUI offers them (Dickson, 2026-12-11).
 
 #### The ruling
 
@@ -606,18 +606,25 @@ The harness's video check (`crates/verbatim-e2e/src/run_recording.rs` 255) reads
 - `seal_folder`'s check that a folder was sealed before (`sealed_before`, `crates/verbatim-recording/src/seal.rs` 299) checks `recording.sqlite`.
 - The loader's `NAMED_ENTRIES` (`crates/verbatim-recording/src/load.rs` 119) admits `recording.sqlite` and `recording.sqlite.part` in place of `recording.jsonl` and its `.part`.
 
-The tables. No fact is held in two of them: what a `call` row holds is not in its `line` row, and the reader rebuilds each object's references from the calls and lines.
+The tables deduplicate (Dickson, 2026-12-11). A call, an answer and a payload that repeat are each stored once, in a table of distinct values, and each row that uses one names it. No fact is held twice: a distinct table is its value's one home, and a `line` row holds no content that a `call` row holds. The reader rebuilds each object's references from the calls and lines.
 
 | Table | One row per | Columns |
 | --- | --- | --- |
 | `header` | the recording | the header line, as JSON, which the reader parses as `load_sealed` parses the first line (`load.rs` 476), so the reader rebuilds the same `Folder` |
 | `log` | log | its id and its name (`LogId`) |
-| `line` | line of every log | its log, its number `n` in the log as the loader counts it (a `gap` adding its lost count), its thread, its absolute `t`, its kind, and its content as JSON; a call's and an answer's content is null, since `call` holds it |
-| `call` | typed call | its log and its line's `n`, its API and method, its arguments as JSON, and its answer's line number and answer as JSON, null for a call never answered; the answer's thread and time are its `line` row's |
+| `kind` | distinct kind name, of a line or a call | its id and its name |
+| `shape` | distinct call: a kind and its arguments | its id, its kind, its arguments as JSON |
+| `answer` | distinct answer | its id, the answer as JSON |
+| `body` | distinct payload: a hand-off's item, a `pass` line's `inputs`, any other line's content | its id, the payload as JSON |
+| `line` | line of every log | its log, its number `n` in the log as the loader counts it (a `gap` adding its lost count), its thread, its absolute `t`, its kind, and its `body`, none for a call or an answer; a `pass` line names its `inputs` apart from the rest of its body |
+| `call` | call made | its log and its line's `n`, its `shape`, and its answer's line number and `answer`, none for a call never answered; the call's and the answer's threads and times are their `line` rows' |
 | `marker` | runner marker | its kind, its time on Verbatim's clock, its content |
 | `video` | line of `video.jsonl` | its kind and its content, as the video's loader reads them |
 
-- **The view `lines`.** It returns every line whole: process name, thread, absolute time, kind, arguments, and for a call the answer joined. It is ordered by `place`, a column of `line` that sealing writes by the merged order of section 3.12. `place` serves the view alone: the replay orders each process's lines by `n`, and orders processes by its own rules.
+- **Distinct values are found by the writer, not by the database.** `seal_folder` keeps a map from each value to its id while it writes, so the tables carry no unique index, which would store each value a second time.
+- **Measured** on `dialog_in_notepad` (8,345,602 bytes, 64,528 lines; 2,360 distinct calls of 28,554, 670 distinct answers, 6,854 distinct payloads), with Python's `sqlite3` (SQLite 3.53.1) over today's lines, with the `line(log, n)` index: one row per line with its content, 6,602,752 bytes, built in 0.50 s; deduplicated, 4,952,064 bytes, built in 0.56 s. The build measures both again in Rust over the compact lines and writes the figures here.
+
+- **The view `lines`.** It joins the distinct tables back, so every row it returns is a line whole: process name, thread, absolute time, kind, arguments or body, and for a call the answer joined. It is ordered by `place`, a column of `line` that sealing writes by the merged order of section 3.12. `place` serves the view alone: the replay orders each process's lines by `n`, and orders processes by its own rules.
 - **Indexes.** Only those the replay's and the tools' queries need: `line(log, n)`, `call(log, n)` and `line(place)`. Others are added when a query needs one.
 - **Its writer.** Only `seal_folder`, in the recording process's finish or the finalize command. Nothing writes a database while Verbatim runs.
 
@@ -660,7 +667,7 @@ The wait can fall on a root, but only for a hand-off larger than any recorded so
 
 | Replaced | Relied on by | Maps to |
 | --- | --- | --- |
-| The long keys and tagged values of section 6.2 | the loader; every committed recording | the short keys and untagged typed values; the corpus's question below |
+| The long keys and tagged values of section 6.2 | the loader; every committed recording | the short keys and untagged typed values; the corpus recorded again |
 | `recording.jsonl`, the sealed file (section 6.1) | the replay; the scenario discovery (`crates/verbatim-scenario-replay/src/main.rs` 130); `verbatim-e2e`'s run recording (`run_recording.rs` 218); the recorder's finish; `crates/verbatim-scenario-replay/tests/broken.rs` | `recording.sqlite`, read through `verbatim-recording-db`; the discovery looks for `recording.sqlite`; `broken.rs` loads the committed database into a `Folder` and breaks its copy there, so each check is still shown failing |
 | `load_sealed` and `seal` in `verbatim-recording` | the replay, the recorder and the tests above | `verbatim-recording-db`'s reader and `seal_folder` |
 | `seal`'s merge into one file | the one file's order | the `place` column, by the same rule of section 3.12, for the view |
@@ -670,13 +677,14 @@ The wait can fall on a root, but only for a hand-off larger than any recorded so
 
 The documents that name `recording.jsonl` change with it: section 6.1, `docs/design/rewrite/scenarios.md`, `docs/roadmap/skeleton.md`, `books/dev/src/how-to/e2e.md`, and the crate guides `books/dev/src/reference/crates/verbatim-recording.md` and `verbatim-scenario-replay.md`, beside a new guide for `verbatim-recording-db`. `.gitattributes` gains `*.sqlite binary`, so git never changes a committed database's bytes.
 
-**A question for Dickson: the committed corpus.** His ruling of 2026-11-28 (section 6.4) is that every format change ships a one-way converter over the committed corpus. No converter can serve this change: the old recordings hold string-kind calls, and lack the raw answers the typed calls need, such as the calls the deciding layer now makes itself, so no conversion can produce them. Recommended: record the corpus again with the typed calls, once, as the API amendment already needs, in place of a converter for this version step.
+**The committed corpus is recorded again**, not converted (Dickson, 2026-12-11), an exception to the converter ruling of section 6.4: the old recordings hold string-kind calls and lack the raw answers the typed calls need, such as the calls the deciding layer now makes itself, so no conversion can produce them.
 
 #### Facts added or changed
 
 | Fact | Owner | Writers | Readers |
 | --- | --- | --- | --- |
 | A sealed recording | its folder | `seal_folder`, once | `verbatim-recording-db`'s reader, the tools |
+| A distinct call, answer or payload | its distinct table | `seal_folder`, once, through its map of values | every row that names it, through the view |
 | A line's merged place | the sealed database | `seal_folder`, once | the view alone |
 | The markers and the video's lines | `markers.jsonl` and `video.jsonl` until the seal, then the database | the runner and the frame thread; then `seal_folder` | the one video reader, the join, the harness |
 | A segment's size | the sink, from the segment's number or the line | the sink, when it asks `Make` | the segment thread |
@@ -744,7 +752,7 @@ None. The smaller first segment saves disk, not time. Its cost, a `Make` every t
 These are estimates, without tests:
 
 - short keys and the array form, in `line.rs` and the macro: about 150 lines changed;
-- `verbatim-recording-db`, with the schema, `seal_folder`'s database writing, the reader and the one video reader: about 550 added, with about 330 of `seal.rs` and `load_sealed` moved;
+- `verbatim-recording-db`, with the schema, `seal_folder`'s deduplicating writer, the reader and the one video reader: about 600 added, with about 330 of `seal.rs` and `load_sealed` moved;
 - the tools' `print` and `open` over it: about 100;
 - the segment sizes and the long line's rule: about 80.
 
