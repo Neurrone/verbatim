@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use verbatim_i18n::FluentLanguageLoader;
+use verbatim_recording::api::FilesApi;
 
 /// What became of the `locale` setting.
 #[derive(Debug, PartialEq, Eq)]
@@ -22,8 +23,13 @@ pub enum Locale {
 
 /// Loads into `loader` the strings of `locale`, the `locale` setting, from
 /// the `locale` folder in `folder`, beside the executable; the embedded
-/// English stays the fallback.
-pub fn load(loader: &FluentLanguageLoader, folder: &Path, locale: Option<&str>) -> Locale {
+/// English stays the fallback. The folder is read through `files`.
+pub fn load<F: FilesApi>(
+    loader: &FluentLanguageLoader,
+    files: &mut F,
+    folder: &Path,
+    locale: Option<&str>,
+) -> Locale {
     let Some(locale) = locale else {
         return Locale::Unset;
     };
@@ -31,7 +37,7 @@ pub fn load(loader: &FluentLanguageLoader, folder: &Path, locale: Option<&str>) 
         tracing::warn!(locale, "the configured locale is not a language tag");
         return Locale::NotATag;
     };
-    match verbatim_i18n::load_locale_dir_into(loader, &folder.join("locale"), &[requested]) {
+    match verbatim_i18n::load_locale_dir_into(loader, files, &folder.join("locale"), &[requested]) {
         Ok(languages) => {
             tracing::info!(?languages, "locales loaded");
             Locale::Loaded
@@ -46,6 +52,8 @@ pub fn load(loader: &FluentLanguageLoader, folder: &Path, locale: Option<&str>) 
 #[cfg(test)]
 mod tests {
     use std::fs;
+
+    use verbatim_recording::files::Disk;
 
     use super::{Locale, load};
 
@@ -71,7 +79,10 @@ mod tests {
     fn a_locale_with_a_folder_loads_its_strings() {
         let folder = folder("loads");
         let loader = verbatim_i18n::new_loader();
-        assert_eq!(load(&loader, &folder, Some("de")), Locale::Loaded);
+        assert_eq!(
+            load(&loader, &mut Disk, &folder, Some("de")),
+            Locale::Loaded
+        );
         assert_eq!(loader.get("message-no-caret"), "Keine Einfügemarke");
         let _ = fs::remove_dir_all(folder);
     }
@@ -88,7 +99,7 @@ mod tests {
             (Some("de"), &missing, Locale::NotLoaded),
         ] {
             let loader = verbatim_i18n::new_loader();
-            assert_eq!(load(&loader, at, locale), outcome);
+            assert_eq!(load(&loader, &mut Disk, at, locale), outcome);
             assert_eq!(loader.get("message-no-caret"), "No caret");
         }
         let _ = fs::remove_dir_all(folder);

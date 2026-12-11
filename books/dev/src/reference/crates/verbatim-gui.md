@@ -92,8 +92,9 @@ Public API:
   and sounds folders, the theme the configuration names with its options
   (`configured`), `activate` (make a theme the one speech presents with,
   live, and tell the reducer what it wants fetched), `set_options`,
-  `persist` (save the choice), and `play`, `speak`, and `play_earcon` for
-  previews. The app implements it over its configuration store and speech
+  `persist` (save the choice), `play`, `speak`, and `play_earcon` for
+  previews, and `read_file` and `list_folder`, the process's files, through
+  which the page lists the sound files and decodes a sound to play. The app implements it over its configuration store and speech
   manager.
 - `TerminalHost` (trait) and `TerminalChange` — what the Terminal page
   needs from the app: `reader_settings`, the reader settings as they are

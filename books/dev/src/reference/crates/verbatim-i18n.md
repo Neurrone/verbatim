@@ -8,8 +8,9 @@ Public API:
 
 - `loader()` — the process-wide `FluentLanguageLoader`; `new_loader()`
   builds an isolated one for tests.
-- `load_locale_dir(dir, requested)` — negotiates and loads locale-folder
-  languages over the embedded fallback.
+- `load_locale_dir(files, dir, requested)` — reads the locale folder
+  through `files`, a `FilesApi`, and negotiates and loads its languages
+  over the embedded fallback.
 - `t!` — a statically known message, `t!("tray-list-gone", name = name)`,
   expanding to `fl!` over `loader()`, so a message-id typo or a wrong
   argument fails the build. `fl!` reads the `i18n.toml` of the crate it is
@@ -78,7 +79,11 @@ come with isolation on again, so `load_locale_dir_into` turns it off
 after loading them. `LocaleDirAssets` exists because
 i18n-embed's own filesystem assets type yields bare file names without the
 language folder, which breaks language negotiation; this implementation
-yields `language/file` paths. The pseudo-locale test generates
+yields `language/file` paths. It reads every language's files through
+the `FilesApi` as the load starts, so a replay whose recording lacks a
+read fails the load with `LocaleError::Missed`, and a listed file that
+cannot be read is left out: i18n-embed's callbacks return no error, and a
+negotiated language with no file left would panic inside it. The pseudo-locale test generates
 a bracket-wrapped translation of every English message into a temporary
 locale, loads it, and asserts every message id resolves through it to
 exactly its English text in brackets — proof no string bypasses the

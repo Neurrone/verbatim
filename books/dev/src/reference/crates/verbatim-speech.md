@@ -284,10 +284,11 @@ Public API:
   for the positional sound phase.
 - `ActiveTheme` and `ThemeHandle` — a theme ready to present with, and a
   cloneable, switchable handle on the active one. `ActiveTheme::new(theme,
-  sound_path, options)` resolves every indication against the default
-  theme, decodes each sound file the theme names through `sound_path` (a
-  file name to its path, which the shell gets from `verbatim-config`'s
-  `LoadedTheme::sound_path`), generates its tones, and reports and logs
+  sound_file, options)` resolves every indication against the default
+  theme, takes each sound file the theme names from `sound_file` (a file
+  name to its decoded sound, which the shell finds through
+  `verbatim-config`'s `LoadedTheme::sound_path` and decodes with
+  `Sound::from_wav_file` over its `FilesApi`), generates its tones, and reports and logs
   each sound that is missing or cannot be decoded (`problems`);
   `with_options` changes the settings that go with it, keeping its
   sounds; `reported` gives the details it reports, from which Core

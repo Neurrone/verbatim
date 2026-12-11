@@ -13,6 +13,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use verbatim_recording::api::FilesApi;
+use verbatim_recording::utf16::Utf16;
+
 use crate::convert::Converter;
 use crate::numbers::{self, count_u64};
 use crate::{AudioError, DeviceFormat, PcmFormat};
@@ -117,16 +120,24 @@ impl Sound {
         Self::from_pcm(format, samples)
     }
 
-    /// Decodes a WAV file, as [`from_wav`](Self::from_wav).
+    /// Decodes the WAV file at `path`, read through `files`, as
+    /// [`from_wav`](Self::from_wav) (`docs/design/recording.md`, "Files read
+    /// while running").
     ///
     /// # Errors
     ///
-    /// Returns [`AudioError::Stream`] when the file cannot be opened or
-    /// decoded.
-    pub fn from_wav_file(path: &Path) -> Result<Self, AudioError> {
-        let file = std::fs::File::open(path)
-            .map_err(|error| AudioError::Stream(format!("{}: {error}", path.display())))?;
-        Self::from_wav(std::io::BufReader::new(file))
+    /// Returns [`AudioError::Stream`] when the path is not text on this
+    /// host, the file cannot be read, a replay's recording lacks the read, or
+    /// the bytes cannot be decoded.
+    pub fn from_wav_file<F: FilesApi>(files: &mut F, path: &Path) -> Result<Self, AudioError> {
+        let unread =
+            |why: &dyn fmt::Display| AudioError::Stream(format!("{}: {why}", path.display()));
+        let units = Utf16::of_path(path).ok_or_else(|| unread(&"the path is not text"))?;
+        let read = files
+            .read(&units)
+            .map_err(|_missed: F::Miss| unread(&"the recording does not answer the read"))?;
+        let bytes = read.read().map_err(|error| unread(&error))?;
+        Self::from_wav(std::io::Cursor::new(bytes))
     }
 
     /// A sine tone at `frequency_hz` lasting `duration_ms`, fading in and
@@ -236,6 +247,10 @@ fn int_to_i16(sample: i32, shift: i32) -> i16 {
 
 #[cfg(test)]
 mod tests {
+    use verbatim_recording::api::FolderRead;
+    use verbatim_recording::raw::Bytes;
+    use verbatim_recording::start::FileRead;
+
     use super::*;
 
     /// A WAV file in memory, written with hound.
@@ -305,6 +320,66 @@ mod tests {
         assert_eq!(
             &*Sound::from_wav(float.as_slice()).expect("float").samples,
             &[-i16::MAX]
+        );
+    }
+
+    /// Files that hold one file's read, and miss every other read as a
+    /// replay whose recording lacks it does.
+    struct OneFile(Utf16, FileRead);
+
+    impl verbatim_recording::api::Objects for OneFile {
+        type Element = std::convert::Infallible;
+        type Range = std::convert::Infallible;
+        type Object = std::convert::Infallible;
+        type Process = std::convert::Infallible;
+        type Request = std::convert::Infallible;
+        type Walker = std::convert::Infallible;
+        type Condition = std::convert::Infallible;
+        type Pattern = std::convert::Infallible;
+        type Miss = verbatim_recording::api::Missed;
+    }
+
+    impl FilesApi for OneFile {
+        fn read(&mut self, path: &Utf16) -> Result<FileRead, Self::Miss> {
+            (*path == self.0)
+                .then(|| self.1.clone())
+                .ok_or(verbatim_recording::api::Missed)
+        }
+
+        fn list(&mut self, _: &Utf16) -> Result<FolderRead, Self::Miss> {
+            Err(verbatim_recording::api::Missed)
+        }
+    }
+
+    #[test]
+    fn a_wav_file_is_decoded_from_its_read_and_its_error_names_it() {
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 8_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let data = wav(spec, |writer| writer.write_sample(7_i16).expect("sample"));
+        let path = Path::new("sounds/beep.wav");
+        let units = Utf16::of_path(path).expect("text");
+        let mut files = OneFile(units.clone(), FileRead::Bytes(Bytes(data)));
+        let sound = Sound::from_wav_file(&mut files, path).expect("decodes");
+        assert_eq!(&*sound.samples, &[7]);
+
+        let mut absent = OneFile(units, FileRead::Code(2));
+        let error = Sound::from_wav_file(&mut absent, path).expect_err("absent");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "audio stream error: sounds/beep.wav: {}",
+                std::io::Error::from_raw_os_error(2)
+            )
+        );
+        let error =
+            Sound::from_wav_file(&mut absent, Path::new("other.wav")).expect_err("not recorded");
+        assert_eq!(
+            error.to_string(),
+            "audio stream error: other.wav: the recording does not answer the read"
         );
     }
 

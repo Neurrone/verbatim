@@ -685,7 +685,11 @@ fn load_locales(exe_dir: &std::path::Path, config: &ConfigStore) {
         tracing::warn!(locale, "configured locale is not a valid language tag");
         return;
     };
-    match verbatim_i18n::load_locale_dir(&exe_dir.join("locale"), &[requested]) {
+    match verbatim_i18n::load_locale_dir(
+        &mut verbatim_recording::files::Disk,
+        &exe_dir.join("locale"),
+        &[requested],
+    ) {
         Ok(loaded) => tracing::info!(?loaded, "locales loaded"),
         Err(error) => tracing::warn!(%error, "locale folder not loaded; using embedded English"),
     }

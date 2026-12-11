@@ -36,7 +36,7 @@
 
 use std::ffi::OsString;
 use std::panic::AssertUnwindSafe;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use verbatim_core_shell::first;
@@ -58,6 +58,9 @@ use verbatim_process::guardian::page::{GuardianLink, LinkMiss};
 use verbatim_process::log::{self, LogFolder};
 use verbatim_process::recording::args::{CoreRecording, Refused};
 use verbatim_process::report_error;
+use verbatim_recording::api::Recorded;
+use verbatim_recording::files::Disk;
+use verbatim_recording::recorder;
 use verbatim_recording::start::{CoreStart, Start as Read};
 use verbatim_win32::process::{ProcessRead, read_process};
 
@@ -220,8 +223,7 @@ fn main() -> ExitCode {
     };
     let record = sound_file(&arguments.recording);
     let ready = ReadyEvent::parse(first::variable(&read, harness::READY_EVENT));
-    verbatim_core_shell::locale::load(verbatim_i18n::loader(), &folder, settings.locale.as_deref());
-    let speech = SpeechStart::new(&settings, &folder, (audio, record));
+    let speech = language_and_speech(&settings, &folder, (audio, record));
     // Both ends of the GUI's channel are made before Core's thread, which
     // uses the handle, so a command it posts before the GUI runs is taken
     // as the GUI starts.
@@ -264,6 +266,21 @@ fn main() -> ExitCode {
             end_without_detach(CoreEnd::StartFailed.code());
         }
     }
+}
+
+/// Loads the settings' language, then reads what speech starts with: the
+/// locale folder and the theme's sounds, read through the recorder, so each
+/// read is an input line (`docs/design/recording.md`, "Files read while
+/// running").
+fn language_and_speech(
+    settings: &verbatim_config::Settings,
+    folder: &Path,
+    audio: (Audio, Option<PathBuf>),
+) -> SpeechStart {
+    let mut files = Recorded::new(Disk, recorder::get());
+    let locale = settings.locale.as_deref();
+    verbatim_core_shell::locale::load(verbatim_i18n::loader(), &mut files, folder, locale);
+    SpeechStart::new(settings, folder, audio, &mut files)
 }
 
 /// Ends the process for `run_core`'s end on Core's thread: it returns only

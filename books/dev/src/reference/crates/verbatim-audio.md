@@ -141,7 +141,8 @@ Public API:
   its caller ends it. Each converts the sound to the device's format on
   the calling thread (an error also when it cannot be converted).
 - `Sound` — a sound decoded to 16-bit PCM, shared as `Arc<Sound>`:
-  `from_wav` and `from_wav_file` decode WAV files (8, 16, 24, or 32-bit
+  `from_wav` and `from_wav_file` (which reads the file through a
+  `FilesApi`) decode WAV files (8, 16, 24, or 32-bit
   integer PCM, or 32-bit float, any rate and channel count, through the
   small pure-Rust `hound` crate), `from_pcm` takes samples, and
   `tone(frequency_hz, duration_ms)` generates a sine at 48 kHz, about

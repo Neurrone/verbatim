@@ -33,6 +33,7 @@
 
 pub mod account;
 pub use verbatim_raw::api;
+pub mod files;
 pub mod finalize;
 pub mod hash;
 pub use verbatim_raw::ids;

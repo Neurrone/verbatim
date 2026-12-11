@@ -11,9 +11,8 @@ use crate::messages::{
     theme_preview_samples,
 };
 use crate::{
-    LocaleError, earcon_text, format_text, load_locale_dir, message_text, phrase_text,
-    presentation_name, state_name, theme_default_description, theme_default_name,
-    theme_problem_text, typing_echo_name,
+    earcon_text, format_text, message_text, phrase_text, presentation_name, state_name,
+    theme_default_description, theme_default_name, theme_problem_text, typing_echo_name,
 };
 
 #[test]
@@ -239,18 +238,4 @@ fn each_theme_problem_names_its_indication_and_file() {
     for (problem, text) in cases {
         assert_eq!(theme_problem_text(&problem), text, "{problem:?}");
     }
-}
-
-#[test]
-fn a_locale_folder_that_is_not_a_folder_is_an_error_naming_it() {
-    let temp = verbatim_test_temp::TempFolder::new("i18n-not-a-folder");
-    let file = temp.path().join("locale.txt");
-    std::fs::write(&file, "").expect("write a file");
-    let error = load_locale_dir(&file, &[]).expect_err("a file is no locale folder");
-    assert!(matches!(&error, LocaleError::NotADirectory(path) if *path == file));
-    assert_eq!(
-        error.to_string(),
-        format!("locale folder {} is not a directory", file.display())
-    );
-    assert!(std::error::Error::source(&error).is_none());
 }

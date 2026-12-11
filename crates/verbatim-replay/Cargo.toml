@@ -8,8 +8,10 @@ license.workspace = true
 
 [dependencies]
 serde_json.workspace = true
+verbatim-audio.workspace = true
 verbatim-core.workspace = true
 verbatim-model.workspace = true
+verbatim-recording.workspace = true
 # The theme presenter, so an utterance is rendered as the text Verbatim
 # reports as queued.
 verbatim-speech.workspace = true

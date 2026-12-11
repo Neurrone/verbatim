@@ -17,13 +17,14 @@ use std::time::Instant;
 
 use serde::Serialize;
 use serde_json::json;
-use verbatim_audio::{MixerBuilder, WavRecorder};
+use verbatim_audio::{MixerBuilder, Sound, WavRecorder};
 use verbatim_config::themes::{self, LoadedTheme};
 use verbatim_config::{ConfigStore, ConfigValue, Settings, SpeechConfig};
 use verbatim_control::plane::{Broadcast, PlaneInbox, SynthName};
 use verbatim_core_rewrite::{IdleAnswer, SpeechProgress};
 use verbatim_model::peer::Time;
 use verbatim_process::clock;
+use verbatim_recording::api::FilesApi;
 use verbatim_recording::line::Recorded;
 use verbatim_recording::recorder::{Observed, Recorder};
 
@@ -81,12 +82,13 @@ impl SpeechStart {
     /// theme that cannot be loaded is logged, and the built-in default
     /// theme is used in its place, so speech never depends on a theme
     /// file. It plays on `audio`, and records to `record` at a recording's
-    /// `video` level.
+    /// `video` level. The theme's sound files are read through `files`.
     #[must_use]
-    pub fn new(
+    pub fn new<F: FilesApi>(
         settings: &Settings,
         folder: &Path,
         (audio, record): (Audio, Option<PathBuf>),
+        files: &mut F,
     ) -> Self {
         let id = &settings.theme.id;
         let options = settings.theme.options;
@@ -101,7 +103,10 @@ impl SpeechStart {
         }
         let theme = ActiveTheme::new(
             loaded.theme.clone(),
-            |file| loaded.sound_path(file, &sounds),
+            |file| {
+                let path = loaded.sound_path(file, &sounds)?;
+                Some(Sound::from_wav_file(files, &path))
+            },
             options,
         );
         Self {

@@ -36,6 +36,9 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use verbatim_recording::api::{EntryKind, FilesApi, FolderRead};
+use verbatim_recording::utf16::Utf16;
+
 pub use i18n_embed::fluent::FluentLanguageLoader;
 use i18n_embed::fluent::fluent_language_loader;
 use i18n_embed::{AssetsMultiplexor, I18nAssets, I18nEmbedError, LanguageLoader};
@@ -87,7 +90,8 @@ pub fn new_loader() -> FluentLanguageLoader {
 }
 
 /// Loads `requested` languages into the shared [`loader`] from a locale
-/// folder, keeping embedded English as the fallback for missing messages.
+/// folder, read through `files`, keeping embedded English as the fallback
+/// for missing messages.
 ///
 /// The languages actually loaded are negotiated against what the folder
 /// provides, so requesting a language with no translations quietly resolves
@@ -96,13 +100,15 @@ pub fn new_loader() -> FluentLanguageLoader {
 ///
 /// # Errors
 ///
-/// Returns an error when the folder does not exist or a negotiated
-/// language's resources fail to load or parse.
-pub fn load_locale_dir(
+/// Returns an error when the folder cannot be listed, a negotiated
+/// language's resources fail to load or parse, or a replay's recording
+/// lacks one of the reads.
+pub fn load_locale_dir<F: FilesApi>(
+    files: &mut F,
     locale_dir: &Path,
     requested: &[LanguageIdentifier],
 ) -> Result<Vec<LanguageIdentifier>, LocaleError> {
-    load_locale_dir_into(loader(), locale_dir, requested)
+    load_locale_dir_into(loader(), files, locale_dir, requested)
 }
 
 /// [`load_locale_dir`] against an explicit loader instance.
@@ -110,8 +116,9 @@ pub fn load_locale_dir(
 /// # Errors
 ///
 /// Same conditions as [`load_locale_dir`].
-pub fn load_locale_dir_into(
+pub fn load_locale_dir_into<F: FilesApi>(
     loader: &FluentLanguageLoader,
+    files: &mut F,
     locale_dir: &Path,
     requested: &[LanguageIdentifier],
 ) -> Result<Vec<LanguageIdentifier>, LocaleError> {
@@ -119,7 +126,7 @@ pub fn load_locale_dir_into(
     // the embedded resources keep the fallback language available (the
     // loader refuses to load without it).
     let from_dir: Box<dyn I18nAssets + Send + Sync> =
-        Box::new(LocaleDirAssets::try_new(locale_dir)?);
+        Box::new(LocaleDirAssets::read(files, locale_dir)?);
     let assets = AssetsMultiplexor::new([from_dir, Box::new(EmbeddedLocalizations)]);
     let selected = i18n_embed::select(loader, &assets, requested).map_err(LocaleError::Load)?;
     // The languages just loaded come with Fluent's bidi isolation on again;
@@ -131,8 +138,13 @@ pub fn load_locale_dir_into(
 /// Error from [`load_locale_dir`].
 #[derive(Debug)]
 pub enum LocaleError {
-    /// The locale folder does not exist or is not a directory.
-    NotADirectory(PathBuf),
+    /// The locale folder's path is not text on this host.
+    NotText(PathBuf),
+    /// The locale folder could not be listed: it does not exist, is not a
+    /// folder, or its list failed, with the system's error.
+    NotListed(PathBuf, String),
+    /// A replay's recording does not answer the read of this path.
+    Missed(PathBuf),
     /// Loading or parsing localization resources failed.
     Load(I18nEmbedError),
 }
@@ -140,8 +152,26 @@ pub enum LocaleError {
 impl fmt::Display for LocaleError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotADirectory(path) => {
-                write!(f, "locale folder {} is not a directory", path.display())
+            Self::NotText(path) => {
+                write!(
+                    f,
+                    "locale folder {} is not a path this system reads",
+                    path.display()
+                )
+            }
+            Self::NotListed(path, error) => {
+                write!(
+                    f,
+                    "locale folder {} cannot be listed: {error}",
+                    path.display()
+                )
+            }
+            Self::Missed(path) => {
+                write!(
+                    f,
+                    "the recording does not answer the read of {}",
+                    path.display()
+                )
             }
             Self::Load(error) => write!(f, "failed to load localizations: {error}"),
         }
@@ -151,14 +181,22 @@ impl fmt::Display for LocaleError {
 impl std::error::Error for LocaleError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::NotADirectory(_) => None,
+            Self::NotText(_) | Self::NotListed(..) | Self::Missed(_) => None,
             Self::Load(error) => Some(error),
         }
     }
 }
 
-/// A locale folder on disk: one subfolder per language, each holding that
-/// language's Fluent resources — for example `locale/de/verbatim.ftl`.
+/// A locale folder's files: one subfolder per language, each holding that
+/// language's Fluent resources — for example `locale/de/verbatim.ftl` —
+/// read whole through a [`FilesApi`] as the load starts
+/// (`docs/design/recording.md`, "Files read while running").
+///
+/// Every language's files are read, not only the negotiated languages':
+/// the loader's callbacks return no error, and a negotiated language whose
+/// file then failed would leave the loader with no bundle for it, which
+/// i18n-embed 0.16 panics at. Verbatim ships no translations, so the folder
+/// is the user's and small.
 ///
 /// Deliberately not `i18n_embed::FileSystemAssets`: that type's
 /// `filenames_iter` yields bare file names without the language folder
@@ -166,46 +204,77 @@ impl std::error::Error for LocaleError {
 /// from it. This implementation yields `language/file` paths, the layout the
 /// loader expects.
 struct LocaleDirAssets {
-    base_dir: PathBuf,
+    /// Each file read, as `language/file`, with its bytes. A file whose
+    /// list or read failed is left out, as if it were not there.
+    files: Vec<(String, Vec<u8>)>,
 }
 
 impl LocaleDirAssets {
-    fn try_new(base_dir: &Path) -> Result<Self, LocaleError> {
-        if !base_dir.is_dir() {
-            return Err(LocaleError::NotADirectory(base_dir.to_path_buf()));
+    fn read<F: FilesApi>(files: &mut F, base_dir: &Path) -> Result<Self, LocaleError> {
+        let missed = |path: &Path| LocaleError::Missed(path.to_path_buf());
+        let units =
+            Utf16::of_path(base_dir).ok_or_else(|| LocaleError::NotText(base_dir.to_path_buf()))?;
+        let languages = match files.list(&units).map_err(|_missed| missed(base_dir))? {
+            FolderRead::Entries(entries) => entries,
+            FolderRead::Code(code) => {
+                let error = std::io::Error::from_raw_os_error(code).to_string();
+                return Err(LocaleError::NotListed(base_dir.to_path_buf(), error));
+            }
+            FolderRead::Text(text) => {
+                return Err(LocaleError::NotListed(base_dir.to_path_buf(), text.lossy()));
+            }
+        };
+        let mut read = Vec::new();
+        for language in languages
+            .iter()
+            .filter(|entry| entry.kind == EntryKind::Folder)
+        {
+            let Some(language) = text(&language.name) else {
+                continue;
+            };
+            let folder = base_dir.join(&language);
+            let Some(units) = Utf16::of_path(&folder) else {
+                continue;
+            };
+            let FolderRead::Entries(entries) =
+                files.list(&units).map_err(|_missed| missed(&folder))?
+            else {
+                continue;
+            };
+            for file in entries.iter().filter(|entry| entry.kind == EntryKind::File) {
+                let Some(name) = text(&file.name) else {
+                    continue;
+                };
+                let path = folder.join(&name);
+                let Some(units) = Utf16::of_path(&path) else {
+                    continue;
+                };
+                if let Ok(bytes) = files.read(&units).map_err(|_missed| missed(&path))?.read() {
+                    read.push((format!("{language}/{name}"), bytes));
+                }
+            }
         }
-        Ok(Self {
-            base_dir: base_dir.to_path_buf(),
-        })
+        Ok(Self { files: read })
     }
+}
+
+/// A name as Rust text, none when it is not text: the loader names its
+/// files by text.
+fn text(name: &Utf16) -> Option<String> {
+    String::from_utf16(name.units()).ok()
 }
 
 impl I18nAssets for LocaleDirAssets {
     fn get_files(&self, file_path: &str) -> Vec<Cow<'_, [u8]>> {
-        std::fs::read(self.base_dir.join(file_path))
-            .map(Cow::from)
-            .into_iter()
+        self.files
+            .iter()
+            .filter(|(path, _)| path == file_path)
+            .map(|(_, bytes)| Cow::from(bytes.as_slice()))
             .collect()
     }
 
     fn filenames_iter(&self) -> Box<dyn Iterator<Item = String> + '_> {
-        let mut filenames = Vec::new();
-        if let Ok(languages) = std::fs::read_dir(&self.base_dir) {
-            for language_entry in languages.flatten() {
-                let Some(language) = language_entry.file_name().to_str().map(String::from) else {
-                    continue;
-                };
-                let Ok(files) = std::fs::read_dir(language_entry.path()) else {
-                    continue;
-                };
-                for file_entry in files.flatten() {
-                    if let Some(file_name) = file_entry.file_name().to_str() {
-                        filenames.push(format!("{language}/{file_name}"));
-                    }
-                }
-            }
-        }
-        Box::new(filenames.into_iter())
+        Box::new(self.files.iter().map(|(path, _)| path.clone()))
     }
 }
 
@@ -1189,24 +1258,18 @@ pub fn theme_problem_text(problem: &verbatim_model::ThemeProblem) -> String {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_test_temp::TempFolder;
+    use crate::locale_tests::Folders;
 
     use super::*;
 
     #[test]
     fn locale_dir_overrides_language_and_keeps_fallback() {
-        let temp = TempFolder::new("i18n-locale");
-        let dir = temp.path();
-        std::fs::create_dir(dir.join("de")).expect("create locale dir");
-        std::fs::write(
-            dir.join("de").join("verbatim.ftl"),
-            "startup-message = Verbatim startet.\n",
-        )
-        .expect("write German resource");
+        let dir = Path::new("locale");
+        let mut files = Folders::one_language(dir, "de", "startup-message = Verbatim startet.\n");
 
         let loader = new_loader();
         let german: LanguageIdentifier = "de".parse().expect("valid language id");
-        load_locale_dir_into(&loader, dir, &[german]).expect("locale dir loads");
+        load_locale_dir_into(&loader, &mut files, dir, &[german]).expect("locale dir loads");
 
         assert_eq!(
             loader.get("startup-message"),
@@ -1222,12 +1285,12 @@ mod tests {
 
     #[test]
     fn missing_translation_falls_back_to_embedded_english() {
-        let temp = TempFolder::new("i18n-locale-empty");
-        let dir = temp.path();
+        let dir = Path::new("locale");
+        let mut files = Folders::default().folder(dir, &[]);
 
         let loader = new_loader();
         let untranslated: LanguageIdentifier = "fr".parse().expect("valid language id");
-        load_locale_dir_into(&loader, dir, &[untranslated]).expect("locale dir loads");
+        load_locale_dir_into(&loader, &mut files, dir, &[untranslated]).expect("locale dir loads");
 
         assert_eq!(
             loader.get("startup-message"),
@@ -1279,14 +1342,13 @@ mod tests {
             })
             .collect();
 
-        let temp = TempFolder::new("i18n-pseudo");
-        let dir = temp.path();
-        std::fs::create_dir(dir.join("en-XA")).expect("create pseudo locale dir");
-        std::fs::write(dir.join("en-XA").join("verbatim.ftl"), pseudo).expect("write pseudo ftl");
+        let dir = Path::new("locale");
+        let mut files = Folders::one_language(dir, "en-XA", &pseudo);
 
         let loader = new_loader();
         let pseudo_locale: LanguageIdentifier = "en-XA".parse().expect("valid language id");
-        load_locale_dir_into(&loader, dir, &[pseudo_locale]).expect("pseudo locale loads");
+        load_locale_dir_into(&loader, &mut files, dir, &[pseudo_locale])
+            .expect("pseudo locale loads");
 
         let english = new_loader();
         for id in ids {
@@ -1885,5 +1947,7 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod locale_tests;
 #[cfg(test)]
 mod wording_tests;

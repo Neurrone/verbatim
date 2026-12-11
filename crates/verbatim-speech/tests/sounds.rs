@@ -22,12 +22,13 @@
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use verbatim_audio::{AudioTap, DeviceFormat, MixerBuilder};
+use verbatim_audio::{AudioTap, DeviceFormat, MixerBuilder, Sound};
 use verbatim_model::{
     Earcon, Indication, IndicationSetting, Presentation, SegmentContent, SoundSource,
     SpeechPriority, TextFormat, Theme, ThemeOptions, TraceId, Utterance, UtteranceEnding,
     UtteranceId, UtteranceSegment,
 };
+use verbatim_recording::files::Disk;
 use verbatim_speech::{
     ActiveTheme, IndexMark, SettingId, SettingValue, SpeakToken, SpeechEvents, SpeechItem,
     SpeechManager, SpeechManagerConfig, SpeechSettingsStore, SynthDriver, SynthId, SynthRegistry,
@@ -225,7 +226,7 @@ fn a_sound_plays_at_its_place_between_the_words_and_the_synth_never_sees_it() {
     );
     harness.manager.themes().set(ActiveTheme::new(
         theme,
-        |_| Some(wav.clone()),
+        |_| Some(Sound::from_wav_file(&mut Disk, &wav)),
         ThemeOptions::default(),
     ));
     drop(folder);
@@ -380,7 +381,7 @@ fn waiting_for_an_event_returns_once_its_sound_has_played_to_its_end() {
     let (folder, wav) = loud_wav("exit");
     harness.manager.themes().set(ActiveTheme::new(
         Theme::builtin_default(),
-        |_| Some(wav.clone()),
+        |_| Some(Sound::from_wav_file(&mut Disk, &wav)),
         ThemeOptions::default(),
     ));
     assert!(

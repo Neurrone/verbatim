@@ -19,6 +19,10 @@ use verbatim_config::themes::{self, LoadedTheme};
 use verbatim_config::{ConfigStore, ThemeConfig};
 use verbatim_gui::ThemeHost;
 use verbatim_model::{Earcon, Input, ThemeOptions, Utterance};
+use verbatim_recording::api::{FilesApi, FolderRead};
+use verbatim_recording::files::Disk;
+use verbatim_recording::start::FileRead;
+use verbatim_recording::utf16::Utf16;
 use verbatim_speech::{ActiveTheme, SpeechManager};
 
 use crate::ShellCommand;
@@ -104,6 +108,16 @@ impl ThemeHost for AppThemeHost {
             .commands
             .send(ShellCommand::Input(Box::new(crate::arrived(input))));
     }
+
+    fn read_file(&self, path: &Utf16) -> FileRead {
+        let Ok(read) = Disk.read(path);
+        read
+    }
+
+    fn list_folder(&self, folder: &Utf16) -> FolderRead {
+        let Ok(list) = Disk.list(folder);
+        list
+    }
 }
 
 /// The theme the configuration names, with the settings that go with it.
@@ -133,7 +147,10 @@ pub(crate) fn prepare(
     }
     let active = ActiveTheme::new(
         loaded.theme.clone(),
-        |file| loaded.sound_path(file, sounds_dir),
+        |file| {
+            let path = loaded.sound_path(file, sounds_dir)?;
+            Some(Sound::from_wav_file(&mut Disk, &path))
+        },
         options,
     );
     tracing::info!(theme = %loaded.theme.id, ?options, reported = ?active.reported(), "theme in use");

@@ -1,8 +1,11 @@
-//! The calls of a process's surroundings that the readers make beside an
-//! application's: its processes, its clock and its worker's charge
+//! The calls of a process's surroundings beside an application's: its
+//! processes, its clock, its worker's charge and its files
 //! (`docs/design/recording.md`, "The replay build's amendment").
 
+use serde::{Deserialize, Serialize};
+
 use super::{Only, P, Pr, Recorded, Replayed, Source};
+use crate::start::FileRead;
 use crate::utf16::Utf16;
 
 api! {
@@ -57,4 +60,49 @@ api! {
         /// further call into an application.
         Abandoned => fn abandoned() -> P<bool>;
     }
+}
+
+api! {
+    /// The files a process reads while it runs, beside those its start
+    /// reads (`Start`): a file's bytes and a folder's list.
+    pub trait FilesApi, calls FilesCall, in Files {
+        /// Reads the file at `path`, whole.
+        Read => fn read(path: P<Utf16>) -> P<FileRead>;
+        /// Lists the folder at `folder`.
+        List => fn list(folder: P<Utf16>) -> P<FolderRead>;
+    }
+}
+
+/// A folder's list, or the list's error.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum FolderRead {
+    /// Its entries, in the order Windows gave them.
+    Entries(Vec<FolderEntry>),
+    /// The Win32 error code Windows gave.
+    Code(i32),
+    /// The error's text, for an error with no code.
+    Text(Utf16),
+}
+
+/// An entry of a folder.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FolderEntry {
+    /// Its name.
+    pub name: Utf16,
+    /// What it is.
+    pub kind: EntryKind,
+}
+
+/// What a folder's entry is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntryKind {
+    /// A file.
+    File,
+    /// A folder.
+    Folder,
+    /// Something else, such as a link.
+    Other,
 }

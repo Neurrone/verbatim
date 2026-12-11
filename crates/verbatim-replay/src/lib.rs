@@ -33,6 +33,7 @@ use verbatim_core::{DumpContents, replay};
 use verbatim_model::{
     Arrival, Effect, Input, SpeechPriority, Theme, ThemeOptions, TraceId, UtteranceId,
 };
+use verbatim_recording::files::Disk;
 use verbatim_speech::{ActiveTheme, ThemeHandle, ThemePresenter};
 
 /// The file line a dump's first input is on: the header is line 1 and the
@@ -165,7 +166,10 @@ impl Renderer {
     pub fn new(sounds: &Path) -> Self {
         let theme = ActiveTheme::new(
             Theme::builtin_default(),
-            |file| Some(sounds.join(file)).filter(|path| path.is_file()),
+            |file| {
+                let path = Some(sounds.join(file)).filter(|path| path.is_file())?;
+                Some(verbatim_audio::Sound::from_wav_file(&mut Disk, &path))
+            },
             ThemeOptions::default(),
         );
         Self {

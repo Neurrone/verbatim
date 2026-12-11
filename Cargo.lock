@@ -1926,6 +1926,7 @@ dependencies = [
  "verbatim-input-windows",
  "verbatim-model",
  "verbatim-process",
+ "verbatim-recording",
  "verbatim-speech",
  "verbatim-supervisor",
  "verbatim-synth-capture",
@@ -2153,6 +2154,7 @@ dependencies = [
  "verbatim-i18n",
  "verbatim-input-windows",
  "verbatim-model",
+ "verbatim-recording",
  "verbatim-speech",
  "verbatim-test-temp",
  "windows",
@@ -2168,7 +2170,7 @@ dependencies = [
  "rust-embed",
  "unic-langid",
  "verbatim-model",
- "verbatim-test-temp",
+ "verbatim-recording",
  "verbatim-text",
  "workspace-hack",
 ]
@@ -2453,8 +2455,10 @@ name = "verbatim-replay"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "verbatim-audio",
  "verbatim-core",
  "verbatim-model",
+ "verbatim-recording",
  "verbatim-speech",
  "workspace-hack",
 ]

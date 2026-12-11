@@ -15,11 +15,10 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use tracing::warn;
-use verbatim_audio::Sound;
+use verbatim_audio::{AudioError, Sound};
 use verbatim_i18n::{
     cell_column, cell_row, character_description, character_name, format_text, level, message_text,
     negated_state_name, phrase_text, position_in_set, role_name, state_name,
@@ -51,14 +50,14 @@ pub struct ActiveTheme {
 
 impl ActiveTheme {
     /// Makes `theme` ready: resolves each of the catalogue's indications,
-    /// decodes every sound file it names, found through `sound_path` (a file
-    /// name to the file, `None` when there is none), and generates its
-    /// tones. A sound that is missing or cannot be decoded is reported in
+    /// takes every sound file it names from `sound_file` (a file name to the
+    /// file's decoded sound or the error reading or decoding it, `None` when
+    /// there is no such file), and generates its tones. A sound that is missing or cannot be decoded is reported in
     /// [`problems`](Self::problems) and logged, and the indications using
     /// it are spoken instead.
     pub fn new(
         theme: Theme,
-        sound_path: impl Fn(&str) -> Option<PathBuf>,
+        mut sound_file: impl FnMut(&str) -> Option<Result<Sound, AudioError>>,
         options: ThemeOptions,
     ) -> Self {
         let settings: HashMap<Indication, IndicationSetting> = Indication::catalogue()
@@ -81,14 +80,14 @@ impl ActiveTheme {
                 SoundSource::Tone(tone) => Sound::tone(tone.frequency_hz, tone.duration_ms)
                     .map_err(|error| (format!("{}Hz", tone.frequency_hz), error.to_string())),
                 SoundSource::File(file) => {
-                    let Some(path) = sound_path(file) else {
+                    let Some(decoded) = sound_file(file) else {
                         problems.push(ThemeProblem::MissingSound {
                             indication: *indication,
                             file: file.clone(),
                         });
                         continue;
                     };
-                    Sound::from_wav_file(&path).map_err(|error| (file.clone(), error.to_string()))
+                    decoded.map_err(|error| (file.clone(), error.to_string()))
                 }
             };
             match decoded {
@@ -646,6 +645,13 @@ mod tests {
 
     use super::*;
 
+    /// The WAV file at `path`, read with `std` as a test's fixture.
+    fn decode(path: &std::path::Path) -> Result<Sound, AudioError> {
+        let file =
+            std::fs::File::open(path).map_err(|error| AudioError::Stream(error.to_string()))?;
+        Sound::from_wav(std::io::BufReader::new(file))
+    }
+
     fn utterance_of(segments: Vec<UtteranceSegment>) -> Utterance {
         Utterance {
             trace_id: TraceId::mint(),
@@ -685,7 +691,7 @@ mod tests {
         writer.finalize().expect("finish the WAV");
         let active = ActiveTheme::new(
             theme,
-            |file| (file != "absent.wav").then(|| wav.clone()),
+            |file| (file != "absent.wav").then(|| decode(&wav)),
             options,
         );
         drop(dir);
@@ -1243,7 +1249,11 @@ mod tests {
         let sounds = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sounds");
         let active = ActiveTheme::new(
             Theme::builtin_default(),
-            |file| Some(sounds.join(file)).filter(|path| path.is_file()),
+            |file| {
+                Some(sounds.join(file))
+                    .filter(|path| path.is_file())
+                    .map(|path| decode(&path))
+            },
             ThemeOptions::default(),
         );
         assert_eq!(active.problems(), []);

@@ -41,6 +41,37 @@ impl Utf16 {
         String::from_utf16_lossy(&self.0)
     }
 
+    /// The path `path` names, exactly: on Windows its UTF-16 units as the
+    /// system holds them, elsewhere its text, `None` for a path that is not
+    /// text there.
+    #[must_use]
+    pub fn of_path(path: &std::path::Path) -> Option<Self> {
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStrExt as _;
+            Some(Self(path.as_os_str().encode_wide().collect()))
+        }
+        #[cfg(not(windows))]
+        {
+            path.to_str().map(Self::from)
+        }
+    }
+
+    /// The path these units name, [`of_path`](Self::of_path)'s inverse:
+    /// `None` off Windows for units that are not text.
+    #[must_use]
+    pub fn path(&self) -> Option<std::path::PathBuf> {
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStringExt as _;
+            Some(std::ffi::OsString::from_wide(&self.0).into())
+        }
+        #[cfg(not(windows))]
+        {
+            String::from_utf16(&self.0).ok().map(Into::into)
+        }
+    }
+
     /// The JSON string literal that holds these units, quotes included.
     #[must_use]
     pub fn json(&self) -> String {
@@ -170,6 +201,17 @@ mod tests {
         let written = serde_json::to_string(&Utf16::new(units.to_vec())).unwrap();
         assert_eq!(written, "\"a\\uD800b\\uDFFF\"");
         assert_eq!(round_trip(&units).units(), units);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_path_that_is_not_text_survives_as_its_units() {
+        use std::os::windows::ffi::OsStringExt as _;
+        let units = [0x0043, 0x003A, 0x005C, 0xD800, 0x0061];
+        let path = std::path::PathBuf::from(std::ffi::OsString::from_wide(&units));
+        let held = Utf16::of_path(&path).unwrap();
+        assert_eq!(held.units(), units);
+        assert_eq!(held.path().unwrap(), path);
     }
 
     #[test]

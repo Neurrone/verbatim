@@ -42,7 +42,8 @@ executable's start, which changes the environment before any thread runs.
   interface's language loader (`locale::load`), so that speech and the menu
   are made in the user's language (`speech::SpeechStart`: the speech section, read only, and the
   configured theme, its sounds loaded, or the built-in one when it cannot
-  load); parses what the end-to-end harness sets (`harness`: the ready
+  load), the locale folder and the sound files read through one
+  `Recorded<Disk>`, so each read is an input line; parses what the end-to-end harness sets (`harness`: the ready
   event and the test audio, which a value other than `null` refuses, ending
   the start with `StartFailed`'s code); parses its recording arguments and
   starts its recorder (`docs/design/recording.md`, section 3.10), whose

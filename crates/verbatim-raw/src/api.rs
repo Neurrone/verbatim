@@ -888,7 +888,10 @@ pub use callback::{
     UiaEventApi, UiaSink, WinEventApi, WinEventSink,
 };
 pub use msaa::{MsaaApi, MsaaCall};
-pub use others::{ClockApi, LinkApi, LinkCall, ProcessApi, ProcessCall};
+pub use others::{
+    ClockApi, EntryKind, FilesApi, FilesCall, FolderEntry, FolderRead, LinkApi, LinkCall,
+    ProcessApi, ProcessCall,
+};
 pub use uia::{UiaApi, UiaCall};
 
 /// A call of any API, as its `call` line holds it.
@@ -905,6 +908,8 @@ pub enum Call {
     Process(ProcessCall),
     /// A call of [`LinkApi`].
     Link(LinkCall),
+    /// A call of [`FilesApi`].
+    Files(FilesCall),
     /// A registration, which takes a sink for its callbacks.
     Registration(Registration),
     /// A call of the test API.
@@ -922,6 +927,7 @@ impl Call {
             Self::Msaa(call) => call.objects(),
             Self::Process(call) => call.objects(),
             Self::Link(call) => call.objects(),
+            Self::Files(call) => call.objects(),
             Self::Registration(registration) => registration.objects(),
             #[cfg(test)]
             Self::Test(call) => call.objects(),
@@ -946,6 +952,7 @@ impl Call {
             Self::Msaa(call) => call.objects_mut(change),
             Self::Process(call) => call.objects_mut(change),
             Self::Link(call) => call.objects_mut(change),
+            Self::Files(call) => call.objects_mut(change),
             Self::Registration(registration) => registration.objects_mut(change),
             #[cfg(test)]
             Self::Test(call) => call.objects_mut(change),
@@ -964,6 +971,7 @@ impl Call {
             Self::Msaa(call) => call.answered(answer),
             Self::Process(call) => call.answered(answer),
             Self::Link(call) => call.answered(answer),
+            Self::Files(call) => call.answered(answer),
             Self::Registration(registration) => registration.answered(answer),
             #[cfg(test)]
             Self::Test(call) => call.answered(answer),
