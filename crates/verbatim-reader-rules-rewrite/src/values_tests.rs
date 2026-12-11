@@ -14,7 +14,9 @@ use super::{
     Nearest, Object, Source, Unread, WindowSet, cache_for, own_window, read, read_element, uia,
 };
 use crate::platform::{CallError, Value, WindowFacts};
-use crate::scripted::{Named, Scripted};
+use crate::scripted::{Apis, Script, Scripted, el, most, scripted};
+use verbatim_recording::ids::ObjectId;
+use crate::platform::{Access, Ancestor, Condition, Field, Walk};
 
 /// The window the elements and objects are read in.
 const WINDOW: WindowHandle = WindowHandle(0x100);
@@ -48,7 +50,7 @@ const SEPARATOR: i32 = 50038;
 /// A platform whose element `e` caches `values`, and every other property
 /// a role or state read looks at as absent.
 fn element(values: &[(i32, Value)]) -> Scripted {
-    let mut script = Scripted::new();
+    let mut script = scripted();
     for property in [
         uia::CONTROL_TYPE,
         uia::CLASS_NAME,
@@ -66,10 +68,10 @@ fn element(values: &[(i32, Value)]) -> Scripted {
         uia::IS_DATA_VALID,
         uia::VALUE_IS_READ_ONLY,
     ] {
-        script.caches("e", property, Value::Absent);
+        script.world().caches("e", property, Value::Absent);
     }
     for (property, value) in values {
-        script.caches("e", *property, value.clone());
+        script.world().caches("e", *property, value.clone());
     }
     script
 }
@@ -79,7 +81,7 @@ fn readings(
     script: &mut Scripted,
     set: &[PropertyId],
 ) -> Vec<Result<Option<PropertyValue>, AppFailure>> {
-    let reads = read_element(script, &Named("e"), Nearest::Known(WINDOW), set).expect("a read");
+    let reads = read_element(script, &el("e"), Nearest::Known(WINDOW), set).expect("a read");
     reads.0.into_iter().map(|read| read.value).collect()
 }
 
@@ -525,19 +527,13 @@ fn suggestions_are_read_only_for_a_text_field_by_its_controller_for_relation() {
         ])
     };
     let mut script = field(true, "");
-    script.then(
-        format!("elements(e, {})", uia::CONTROLLER_FOR),
-        Ok::<_, CallError>(vec![Named("list")]),
-    );
+    script.world().elements(el("e"), uia::CONTROLLER_FOR, Ok::<_, CallError>(vec![el("list")]),);
     assert_eq!(
         readings(&mut script, &[PropertyId::Suggestions]),
         [Ok(Some(PropertyValue::Flag(true)))]
     );
     let mut script = field(false, "SearchTextBox");
-    script.then(
-        format!("elements(e, {})", uia::CONTROLLER_FOR),
-        Ok::<_, CallError>(Vec::<Named>::new()),
-    );
+    script.world().elements(el("e"), uia::CONTROLLER_FOR, Ok::<_, CallError>(Vec::<ObjectId>::new()),);
     assert_eq!(
         readings(&mut script, &[PropertyId::Suggestions]),
         [Ok(Some(PropertyValue::Flag(false)))]
@@ -556,10 +552,7 @@ fn a_property_whose_call_fails_carries_its_failure_and_the_rest_are_read() {
         (uia::AUTOMATION_ID, text("")),
         (uia::NAME, text("Search")),
     ]);
-    script.then(
-        format!("elements(e, {})", uia::CONTROLLER_FOR),
-        Err::<Vec<Named>, _>(CallError::Failed(AppFailure::TimedOut)),
-    );
+    script.world().elements(el("e"), uia::CONTROLLER_FOR, Err::<Vec<ObjectId>, _>(CallError::Failed(AppFailure::TimedOut)),);
     assert_eq!(
         readings(&mut script, &[PropertyId::Suggestions, PropertyId::Name]),
         [Err(AppFailure::TimedOut), Ok(Some(shown("Search")))]
@@ -577,14 +570,18 @@ fn a_call_made_on_what_is_gone_or_refused_fails_the_whole_read() {
             (uia::HAS_TEXT, Value::Bool(true)),
             (uia::AUTOMATION_ID, text("")),
         ]);
-        script.then(
-            format!("elements(e, {})", uia::CONTROLLER_FOR),
-            Err::<Vec<Named>, _>(error),
-        );
+        if error == CallError::Defect {
+            // No call into an application answers a defect: a cached read
+            // of a property its request did not hold is one.
+            script.world().not_requested("e", uia::HAS_TEXT);
+        } else {
+            let failed = Err::<Vec<ObjectId>, _>(error);
+            script.world().elements(el("e"), uia::CONTROLLER_FOR, failed);
+        }
         assert_eq!(
             read_element(
                 &mut script,
-                &Named("e"),
+                &el("e"),
                 Nearest::Known(WINDOW),
                 &[PropertyId::Suggestions]
             ),
@@ -598,10 +595,10 @@ fn a_call_made_on_what_is_gone_or_refused_fails_the_whole_read() {
 fn a_runtime_id_is_read_live_and_one_that_failed_is_no_identity() {
     let runtime = |answer: Result<verbatim_model::peer::ElementKey, CallError>| {
         let mut script = element(&[]);
-        script.then("runtime_id(e)", answer);
+        script.world().runtime_id(el("e"), answer);
         read_element(
             &mut script,
-            &Named("e"),
+            &el("e"),
             Nearest::Known(WINDOW),
             &[PropertyId::RuntimeId],
         )
@@ -627,9 +624,9 @@ fn a_runtime_id_is_read_live_and_one_that_failed_is_no_identity() {
 #[test]
 fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() {
     let mut script = element(&[]);
-    script
-        .then("window(256)", Some(facts("Edit", true)))
-        .then("window(256)", Some(facts("Edit", true)));
+    script.world()
+        .window(WindowHandle(256), Some(facts("Edit", true)))
+        .window(WindowHandle(256), Some(facts("Edit", true)));
     assert_eq!(
         readings(
             &mut script,
@@ -639,11 +636,11 @@ fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() 
     );
     // A nearest window gone is gone, never one with no class.
     let mut script = element(&[]);
-    script.then("window(256)", None::<WindowFacts>);
+    script.world().window(WindowHandle(256), None::<WindowFacts>);
     assert_eq!(
         read_element(
             &mut script,
-            &Named("e"),
+            &el("e"),
             Nearest::Known(WINDOW),
             &[PropertyId::WindowClass]
         ),
@@ -654,7 +651,7 @@ fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() 
     assert_eq!(
         read_element(
             &mut script,
-            &Named("e"),
+            &el("e"),
             Nearest::Unread,
             &[PropertyId::WindowClass, PropertyId::WindowShown],
         ),
@@ -665,30 +662,21 @@ fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() 
 #[test]
 fn a_parent_automation_id_is_read_from_the_raw_parent() {
     let mut script = element(&[]);
-    script.then(
-        format!("walk(e, Parent, Raw, [{}])", uia::AUTOMATION_ID),
-        Ok::<_, CallError>(Some(Named("p"))),
-    );
-    script.caches("p", uia::AUTOMATION_ID, text("Shell"));
+    script.world().walk(el("e"), Walk::Parent, &Condition::Raw, &[uia::AUTOMATION_ID], Ok::<_, CallError>(Some(el("p"))),);
+    script.world().caches("p", uia::AUTOMATION_ID, text("Shell"));
     assert_eq!(
         readings(&mut script, &[PropertyId::ParentAutomationId]),
         [Ok(Some(shown("Shell")))]
     );
     let mut script = element(&[]);
-    script.then(
-        format!("walk(e, Parent, Raw, [{}])", uia::AUTOMATION_ID),
-        Ok::<_, CallError>(Some(Named("p"))),
-    );
-    script.caches("p", uia::AUTOMATION_ID, text(""));
+    script.world().walk(el("e"), Walk::Parent, &Condition::Raw, &[uia::AUTOMATION_ID], Ok::<_, CallError>(Some(el("p"))),);
+    script.world().caches("p", uia::AUTOMATION_ID, text(""));
     assert_eq!(
         readings(&mut script, &[PropertyId::ParentAutomationId]),
         [Ok(None)]
     );
     let mut script = element(&[]);
-    script.then(
-        format!("walk(e, Parent, Raw, [{}])", uia::AUTOMATION_ID),
-        Ok::<Option<Named>, CallError>(None),
-    );
+    script.world().walk(el("e"), Walk::Parent, &Condition::Raw, &[uia::AUTOMATION_ID], Ok::<Option<ObjectId>, CallError>(None),);
     assert_eq!(
         readings(&mut script, &[PropertyId::ParentAutomationId]),
         [Ok(None)]
@@ -699,12 +687,9 @@ fn a_parent_automation_id_is_read_from_the_raw_parent() {
 /// automation id, read for its role and states: its role judged once.
 fn suggestion(parent: &str, control: i32) -> Vec<Result<Option<PropertyValue>, AppFailure>> {
     let mut script = element(&[(uia::CONTROL_TYPE, Value::I4(control))]);
-    script.then(
-        format!("walk(e, Parent, Raw, [{}])", uia::AUTOMATION_ID),
-        Ok::<_, CallError>(Some(Named("p"))),
-    );
-    script.caches("p", uia::AUTOMATION_ID, text(parent));
-    let object = Object::Uia(Named("e"));
+    script.world().walk(el("e"), Walk::Parent, &Condition::Raw, &[uia::AUTOMATION_ID], Ok::<_, CallError>(Some(el("p"))),);
+    script.world().caches("p", uia::AUTOMATION_ID, text(parent));
+    let object = Object::Uia(el("e"));
     let set = [PropertyId::Role, PropertyId::States];
     let reads = read(&mut script, WINDOW, Source::Object(&object, &set)).expect("a read");
     reads.0.into_iter().map(|read| read.value).collect()
@@ -749,11 +734,11 @@ fn content_is_a_control_element_that_is_a_content_element() {
 fn an_elements_own_window_is_its_native_window_and_none_otherwise() {
     let mut script = element(&[(uia::NATIVE_WINDOW, Value::I4(0x300))]);
     assert_eq!(
-        own_window(&mut script, &Named("e")),
+        own_window(&mut script, &el("e")),
         Some(WindowHandle(0x300))
     );
     let mut script = element(&[(uia::NATIVE_WINDOW, text("0x300"))]);
-    assert_eq!(own_window(&mut script, &Named("e")), None);
+    assert_eq!(own_window(&mut script, &el("e")), None);
 }
 
 /// `set` of MSAA object `o` in `script`, each property's reading in order.
@@ -761,7 +746,7 @@ fn msaa(
     script: &mut Scripted,
     set: &[PropertyId],
 ) -> Vec<Result<Option<PropertyValue>, AppFailure>> {
-    let object = Object::Msaa(Named("o"));
+    let object = Object::Msaa(script.world().object_of(el("o")));
     let reads = read(script, WINDOW, Source::Object(&object, set)).expect("a read");
     reads.0.into_iter().map(|read| read.value).collect()
 }
@@ -770,14 +755,11 @@ fn msaa(
 /// `accRole` and one `accState` call.
 #[test]
 fn an_msaa_role_and_states_are_read_by_nvdas_tables() {
-    let mut script = Scripted::new();
-    script
-        .then("field(o, Role)", Ok::<_, CallError>(Value::I4(44)))
-        .then(
-            "field(o, State)",
-            Ok::<_, CallError>(Value::I4(0x4 | 0x10 | 0x10_0000)),
-        )
-        .then("object_ids(o)", WHOLE);
+    let mut script = scripted();
+    script.world()
+        .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(44)))
+        .field(el("o"), Field::State, Ok::<_, CallError>(Value::I4(0x4 | 0x10 | 0x10_0000)),)
+        .object_ids(el("o"), WHOLE);
     assert_eq!(
         msaa(&mut script, &[PropertyId::Role, PropertyId::States]),
         [
@@ -789,10 +771,10 @@ fn an_msaa_role_and_states_are_read_by_nvdas_tables() {
             ])))
         ]
     );
-    let mut script = Scripted::new();
-    script
-        .then("field(o, Role)", Ok::<_, CallError>(Value::I4(0)))
-        .then("field(o, State)", Ok::<_, CallError>(Value::Absent));
+    let mut script = scripted();
+    script.world()
+        .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(0)))
+        .field(el("o"), Field::State, Ok::<_, CallError>(Value::Absent));
     assert_eq!(
         msaa(&mut script, &[PropertyId::Role]),
         [Ok(Some(PropertyValue::Role(Role::Unknown)))]
@@ -801,14 +783,11 @@ fn an_msaa_role_and_states_are_read_by_nvdas_tables() {
 
 #[test]
 fn a_half_checked_msaa_progress_bar_is_a_busy_indicator() {
-    let mut script = Scripted::new();
-    script
-        .then("field(o, Role)", Ok::<_, CallError>(Value::I4(48)))
-        .then(
-            "field(o, State)",
-            Ok::<_, CallError>(Value::I4(0x20 | 0x800)),
-        )
-        .then("object_ids(o)", WHOLE);
+    let mut script = scripted();
+    script.world()
+        .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(48)))
+        .field(el("o"), Field::State, Ok::<_, CallError>(Value::I4(0x20 | 0x800)),)
+        .object_ids(el("o"), WHOLE);
     assert_eq!(
         msaa(&mut script, &[PropertyId::Role, PropertyId::States]),
         [
@@ -823,13 +802,10 @@ fn a_half_checked_msaa_progress_bar_is_a_busy_indicator() {
 /// property fails only by its own read.
 #[test]
 fn a_failed_msaa_state_read_fails_only_the_states() {
-    let mut script = Scripted::new();
-    script
-        .then("field(o, Role)", Ok::<_, CallError>(Value::I4(44)))
-        .then(
-            "field(o, State)",
-            Err::<Value, _>(CallError::Failed(AppFailure::TimedOut)),
-        );
+    let mut script = scripted();
+    script.world()
+        .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(44)))
+        .field(el("o"), Field::State, Err::<Value, _>(CallError::Failed(AppFailure::TimedOut)),);
     assert_eq!(
         msaa(&mut script, &[PropertyId::Role, PropertyId::States]),
         [
@@ -837,14 +813,11 @@ fn a_failed_msaa_state_read_fails_only_the_states() {
             Err(AppFailure::TimedOut)
         ]
     );
-    let mut script = Scripted::new();
-    script
-        .then(
-            "field(o, Role)",
-            Err::<Value, _>(CallError::Failed(AppFailure::TimedOut)),
-        )
-        .then("field(o, State)", Ok::<_, CallError>(Value::I4(0x10)))
-        .then("object_ids(o)", WHOLE);
+    let mut script = scripted();
+    script.world()
+        .field(el("o"), Field::Role, Err::<Value, _>(CallError::Failed(AppFailure::TimedOut)),)
+        .field(el("o"), Field::State, Ok::<_, CallError>(Value::I4(0x10)))
+        .object_ids(el("o"), WHOLE);
     assert_eq!(
         msaa(&mut script, &[PropertyId::Role, PropertyId::States]),
         [
@@ -856,17 +829,14 @@ fn a_failed_msaa_state_read_fails_only_the_states() {
 
 #[test]
 fn an_msaa_objects_texts_and_location_are_its_fields() {
-    let mut script = Scripted::new();
-    script
-        .then("field(o, Role)", Ok::<_, CallError>(Value::I4(43)))
-        .then("field(o, Name)", Ok::<_, CallError>(text("OK")))
-        .then("field(o, Value)", Ok::<_, CallError>(text("")))
-        .then("field(o, Description)", Ok::<_, CallError>(Value::Absent))
-        .then("field(o, Shortcut)", Ok::<_, CallError>(text("Alt+O")))
-        .then(
-            "field(o, Location)",
-            Ok::<_, CallError>(Value::I4s(vec![1, 2, 30, 40])),
-        );
+    let mut script = scripted();
+    script.world()
+        .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(43)))
+        .field(el("o"), Field::Name, Ok::<_, CallError>(text("OK")))
+        .field(el("o"), Field::Value, Ok::<_, CallError>(text("")))
+        .field(el("o"), Field::Description, Ok::<_, CallError>(Value::Absent))
+        .field(el("o"), Field::Shortcut, Ok::<_, CallError>(text("Alt+O")))
+        .field(el("o"), Field::Location, Ok::<_, CallError>(Value::I4s(vec![1, 2, 30, 40])),);
     assert_eq!(
         msaa(
             &mut script,
@@ -895,7 +865,7 @@ fn an_msaa_objects_texts_and_location_are_its_fields() {
 
 #[test]
 fn an_msaa_property_with_no_msaa_read_has_no_value() {
-    let mut script = Scripted::new();
+    let mut script = scripted();
     assert_eq!(
         msaa(
             &mut script,
@@ -915,26 +885,26 @@ fn a_tree_view_items_child_count_walks_its_children_by_message() {
         }),
         held_child: 0,
     };
-    let mut script = Scripted::new();
-    script
-        .then("window(256)", Some(facts("SysTreeView32", true)))
-        .then("object_ids(o)", ids)
-        .then("message(256, 4394, 7, 0)", Ok::<_, CallError>(100_i64))
-        .then("message(256, 4362, 4, 100)", Ok::<_, CallError>(101_i64))
-        .then("message(256, 4362, 1, 101)", Ok::<_, CallError>(102_i64))
-        .then("message(256, 4362, 1, 102)", Ok::<_, CallError>(0_i64));
+    let mut script = scripted();
+    script.world()
+        .window(WindowHandle(256), Some(facts("SysTreeView32", true)))
+        .object_ids(el("o"), ids)
+        .message(WindowHandle(256), 4394, 7, 0, Ok::<_, CallError>(100_i64))
+        .message(WindowHandle(256), 4362, 4, 100, Ok::<_, CallError>(101_i64))
+        .message(WindowHandle(256), 4362, 1, 101, Ok::<_, CallError>(102_i64))
+        .message(WindowHandle(256), 4362, 1, 102, Ok::<_, CallError>(0_i64));
     assert_eq!(
         msaa(&mut script, &[PropertyId::ChildCount]),
         [Ok(Some(PropertyValue::Count(2)))]
     );
-    let mut script = Scripted::new();
-    script
-        .then("window(256)", Some(facts("SysListView32", true)))
-        .then("object_ids(o)", ids);
+    let mut script = scripted();
+    script.world()
+        .window(WindowHandle(256), Some(facts("SysListView32", true)))
+        .object_ids(el("o"), ids);
     assert_eq!(msaa(&mut script, &[PropertyId::ChildCount]), [Ok(None)]);
-    let mut script = Scripted::new();
-    script.then("window(256)", None::<WindowFacts>);
-    let object = Object::Msaa(Named("o"));
+    let mut script = scripted();
+    script.world().window(WindowHandle(256), None::<WindowFacts>);
+    let object = Object::Msaa(script.world().object_of(el("o")));
     assert_eq!(
         read(
             &mut script,
@@ -951,21 +921,21 @@ fn focus_within_is_a_focused_state_on_the_object_or_an_ancestor() {
         event: None,
         held_child: 0,
     };
-    let mut script = Scripted::new();
-    script
-        .then("field(o, State)", Ok::<_, CallError>(Value::I4(0)))
-        .then("object_ids(o)", whole)
-        .then("object_parent(o)", Ok::<_, CallError>(Some(Named("p"))))
-        .then("field(p, State)", Ok::<_, CallError>(Value::I4(0x4)));
+    let mut script = scripted();
+    script.world()
+        .field(el("o"), Field::State, Ok::<_, CallError>(Value::I4(0)))
+        .object_ids(el("o"), whole)
+        .object_parent(el("o"), Ok::<_, CallError>(Some(el("p"))))
+        .field(el("p"), Field::State, Ok::<_, CallError>(Value::I4(0x4)));
     assert_eq!(
         msaa(&mut script, &[PropertyId::FocusedWithin]),
         [Ok(Some(PropertyValue::Flag(true)))]
     );
-    let mut script = Scripted::new();
-    script
-        .then("field(o, State)", Ok::<_, CallError>(Value::Absent))
-        .then("object_ids(o)", whole)
-        .then("object_parent(o)", Ok::<Option<Named>, CallError>(None));
+    let mut script = scripted();
+    script.world()
+        .field(el("o"), Field::State, Ok::<_, CallError>(Value::Absent))
+        .object_ids(el("o"), whole)
+        .object_parent(el("o"), Ok::<Option<ObjectId>, CallError>(None));
     assert_eq!(
         msaa(&mut script, &[PropertyId::FocusedWithin]),
         [Ok(Some(PropertyValue::Flag(false)))]
@@ -975,12 +945,12 @@ fn focus_within_is_a_focused_state_on_the_object_or_an_ancestor() {
         event: None,
         held_child: 3,
     };
-    let mut script = Scripted::new();
-    script
-        .then("field(o, State)", Ok::<_, CallError>(Value::I4(0)))
-        .then("object_ids(o)", simple)
-        .then("object_child(o, 0)", Named("p"))
-        .then("field(p, State)", Ok::<_, CallError>(Value::I4(0x4)));
+    let mut script = scripted();
+    script.world()
+        .field(el("o"), Field::State, Ok::<_, CallError>(Value::I4(0)))
+        .object_ids(el("o"), simple)
+        .object_child(el("o"), 0, el("p"))
+        .field(el("p"), Field::State, Ok::<_, CallError>(Value::I4(0x4)));
     assert_eq!(
         msaa(&mut script, &[PropertyId::FocusedWithin]),
         [Ok(Some(PropertyValue::Flag(true)))]
@@ -993,11 +963,11 @@ fn an_msaa_objects_address_and_window_facts_need_no_field() {
         event: None,
         held_child: 3,
     };
-    let mut script = Scripted::new();
-    script
-        .then("object_ids(o)", ids)
-        .then("window(256)", Some(facts("Button", false)))
-        .then("window(256)", Some(facts("Button", false)));
+    let mut script = scripted();
+    script.world()
+        .object_ids(el("o"), ids)
+        .window(WindowHandle(256), Some(facts("Button", false)))
+        .window(WindowHandle(256), Some(facts("Button", false)));
     assert_eq!(
         msaa(
             &mut script,
@@ -1027,10 +997,10 @@ fn a_window_gone_fails_a_read_of_its_facts() {
         PropertyId::Process,
     ] {
         let set = WindowSet::of(&[id]).expect("the window's facts");
-        let mut script = Scripted::new();
-        script.then("window(256)", None::<WindowFacts>);
+        let mut script = scripted();
+        script.world().window(WindowHandle(256), None::<WindowFacts>);
         assert_eq!(
-            read::<Scripted>(&mut script, WINDOW, Source::Window(&set)),
+            read::<Apis>(&mut script, WINDOW, Source::Window(&set)),
             Err(CallError::Gone),
             "{id:?}"
         );
@@ -1047,9 +1017,9 @@ fn a_window_set_is_only_of_the_windows_own_facts() {
         PropertyId::AutomationId,
     ])
     .expect("the window's facts");
-    let mut script = Scripted::new();
-    script.then("window(256)", Some(facts("Button", false)));
-    let reads = read::<Scripted>(&mut script, WINDOW, Source::Window(&set)).expect("a read");
+    let mut script = scripted();
+    script.world().window(WindowHandle(256), Some(facts("Button", false)));
+    let reads = read::<Apis>(&mut script, WINDOW, Source::Window(&set)).expect("a read");
     assert_eq!(
         reads
             .0
@@ -1097,61 +1067,61 @@ const WHOLE: HeldIds = HeldIds {
 #[test]
 fn the_edit_of_a_named_combo_box_has_no_name() {
     let edit = |script: &mut Scripted| {
-        script
-            .then("field(o, Role)", Ok::<_, CallError>(Value::I4(42)))
-            .then("object_ids(o)", WHOLE)
-            .then("object_address(o)", None::<MsaaIds>);
+        script.world()
+            .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(42)))
+            .object_ids(el("o"), WHOLE)
+            .object_address(el("o"), None::<MsaaIds>);
     };
     let combo = |script: &mut Scripted, name: &str| {
-        script
-            .then("field(c, Role)", Ok::<_, CallError>(Value::I4(46)))
-            .then("field(c, Name)", Ok::<_, CallError>(text(name)));
+        script.world()
+            .field(el("c"), Field::Role, Ok::<_, CallError>(Value::I4(46)))
+            .field(el("c"), Field::Name, Ok::<_, CallError>(text(name)));
     };
     // Directly under the combo box.
-    let mut script = Scripted::new();
+    let mut script = scripted();
     edit(&mut script);
-    script
-        .then("object_parent(o)", Ok::<_, CallError>(Some(Named("c"))))
-        .then("object_window(c)", Ok::<_, CallError>(WINDOW));
+    script.world()
+        .object_parent(el("o"), Ok::<_, CallError>(Some(el("c"))))
+        .object_window(el("c"), Ok::<_, CallError>(WINDOW));
     combo(&mut script, "File name:");
     assert_eq!(msaa(&mut script, &[PropertyId::Name]), [Ok(None)]);
     // Through its window's object.
-    let mut script = Scripted::new();
+    let mut script = scripted();
     edit(&mut script);
     let window_object = MsaaIds {
         window: WINDOW,
         object: 0,
         child: 0,
     };
-    script
-        .then("object_parent(o)", Ok::<_, CallError>(Some(Named("w"))))
-        .then("object_window(w)", Ok::<_, CallError>(WINDOW))
-        .then("field(w, Role)", Ok::<_, CallError>(Value::I4(9)))
-        .then("object_ids(w)", WHOLE)
-        .then("object_address(w)", Some(window_object))
-        .then("field(w, Role)", Ok::<_, CallError>(Value::I4(9)))
-        .then("ancestor(256, Parent)", Some(WindowHandle(300)))
-        .then("desktop()", Some(WindowHandle(1)))
-        .then("object(300, -4, 0)", Ok::<_, CallError>(Named("c")));
+    script.world()
+        .object_parent(el("o"), Ok::<_, CallError>(Some(el("w"))))
+        .object_window(el("w"), Ok::<_, CallError>(WINDOW))
+        .field(el("w"), Field::Role, Ok::<_, CallError>(Value::I4(9)))
+        .object_ids(el("w"), WHOLE)
+        .object_address(el("w"), Some(window_object))
+        .field(el("w"), Field::Role, Ok::<_, CallError>(Value::I4(9)))
+        .ancestor(WindowHandle(256), Ancestor::Parent, Some(WindowHandle(300)))
+        .desktop(Some(WindowHandle(1)))
+        .object(MsaaIds { window: WindowHandle(300), object: -4, child: 0 }, Ok::<_, CallError>(el("c")));
     combo(&mut script, "File name:");
     assert_eq!(msaa(&mut script, &[PropertyId::Name]), [Ok(None)]);
     // Under a combo box named only white space, its own name.
-    let mut script = Scripted::new();
+    let mut script = scripted();
     edit(&mut script);
-    script
-        .then("object_parent(o)", Ok::<_, CallError>(Some(Named("c"))))
-        .then("object_window(c)", Ok::<_, CallError>(WINDOW));
+    script.world()
+        .object_parent(el("o"), Ok::<_, CallError>(Some(el("c"))))
+        .object_window(el("c"), Ok::<_, CallError>(WINDOW));
     combo(&mut script, " ");
-    script.then("field(o, Name)", Ok::<_, CallError>(text("Search")));
+    script.world().field(el("o"), Field::Name, Ok::<_, CallError>(text("Search")));
     assert_eq!(
         msaa(&mut script, &[PropertyId::Name]),
         [Ok(Some(shown("Search")))]
     );
     // A name of white space alone is none.
-    let mut script = Scripted::new();
-    script
-        .then("field(o, Role)", Ok::<_, CallError>(Value::I4(43)))
-        .then("field(o, Name)", Ok::<_, CallError>(text(" \t")));
+    let mut script = scripted();
+    script.world()
+        .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(43)))
+        .field(el("o"), Field::Name, Ok::<_, CallError>(text(" \t")));
     assert_eq!(msaa(&mut script, &[PropertyId::Name]), [Ok(None)]);
 }
 
@@ -1185,13 +1155,13 @@ fn a_multi_line_edit_window_gives_its_client_the_multi_line_state() {
         ("Button", 0x4, client, false),
         ("Edit", 0x4, WHOLE, false),
     ] {
-        let mut script = Scripted::new();
-        script
-            .then("field(o, State)", Ok::<_, CallError>(Value::I4(0)))
-            .then("field(o, Role)", Ok::<_, CallError>(Value::I4(42)))
-            .then("object_ids(o)", ids);
+        let mut script = scripted();
+        script.world()
+            .field(el("o"), Field::State, Ok::<_, CallError>(Value::I4(0)))
+            .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(42)))
+            .object_ids(el("o"), ids);
         if ids == client {
-            script.then("window(256)", styled(class, style));
+            script.world().window(WindowHandle(256), styled(class, style));
         }
         let expected = if multiline {
             states(&[State::Multiline])
@@ -1223,16 +1193,10 @@ fn a_combo_box_with_no_value_pattern_has_its_selected_items_name() {
         let chooses =
             !value_pattern && (control_type == COMBO_BOX || class.contains("LoopingSelector"));
         if chooses {
-            let items = selected.map_or_else(Vec::new, |_| vec![Named("item")]);
-            script.then(
-                format!("elements(e, {})", uia::SELECTED_ITEMS),
-                Ok::<_, CallError>(items),
-            );
+            let items = selected.map_or_else(Vec::new, |_| vec![el("item")]);
+            script.world().elements(el("e"), uia::SELECTED_ITEMS, Ok::<_, CallError>(items),);
             if let Some(name) = selected {
-                script.then(
-                    format!("current(item, {}, Plain)", uia::NAME),
-                    Ok::<_, CallError>(text(name)),
-                );
+                script.world().current(el("item"), uia::NAME, Access::Plain, Ok::<_, CallError>(text(name)),);
             }
         }
         let [reading] = readings(&mut script, &[PropertyId::Value])
@@ -1288,18 +1252,18 @@ fn a_progress_bars_value_is_its_range_as_a_percentage() {
 #[test]
 fn a_tree_views_item_has_no_value_and_an_outline_items_number_is_dropped() {
     let read = |class: &str, role: i32, value: &str| {
-        let mut script = Scripted::new();
-        script
-            .then("field(o, Role)", Ok::<_, CallError>(Value::I4(role)))
-            .then("window(256)", Some(facts(class, false)));
+        let mut script = scripted();
+        script.world()
+            .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(role)))
+            .window(WindowHandle(256), Some(facts(class, false)));
         let tree = class == "SysTreeView32" && matches!(role, 36 | 12);
         if tree {
-            script.then("window(256)", Some(facts(class, false)));
+            script.world().window(WindowHandle(256), Some(facts(class, false)));
         } else {
-            script
-                .then("field(o, State)", Ok::<_, CallError>(Value::I4(0)))
-                .then("window(256)", Some(facts(class, false)))
-                .then("field(o, Value)", Ok::<_, CallError>(text(value)));
+            script.world()
+                .field(el("o"), Field::State, Ok::<_, CallError>(Value::I4(0)))
+                .window(WindowHandle(256), Some(facts(class, false)))
+                .field(el("o"), Field::Value, Ok::<_, CallError>(text(value)));
         }
         msaa(&mut script, &[PropertyId::Role, PropertyId::Value])
     };
@@ -1344,38 +1308,32 @@ fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
     };
     let count = |n: u32| Ok(Some(PropertyValue::Count(n)));
     // The desktop's third icon of five.
-    let mut script = Scripted::new();
-    script
-        .then("field(o, Role)", Ok::<_, CallError>(Value::I4(34)))
-        .then("window(256)", Some(facts("SysListView32", true)))
-        .then("object_ids(o)", at(3))
-        .then("message(256, 4100, 0, 0)", Ok::<_, CallError>(5_i64));
+    let mut script = scripted();
+    script.world()
+        .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(34)))
+        .window(WindowHandle(256), Some(facts("SysListView32", true)))
+        .object_ids(el("o"), at(3))
+        .message(WindowHandle(256), 4100, 0, 0, Ok::<_, CallError>(5_i64));
     assert_eq!(msaa(&mut script, &PLACE), [count(3), count(5), Ok(None)]);
-    assert!(script.done(), "{script:?}");
+    assert!(script.world().done(), "{script:?}");
     // The second of three items at level 2, its item mapped.
     let tree = |mapped: i64| {
         let item = if mapped == 0 { 7 } else { mapped };
-        let mut script = Scripted::new();
-        script
-            .then("field(o, Role)", Ok::<_, CallError>(Value::I4(36)))
-            .then("window(256)", Some(facts("SysTreeView32", true)))
-            .then("window(256)", Some(facts("SysTreeView32", true)))
-            .then("object_ids(o)", at(7))
-            .then("field(o, Value)", Ok::<_, CallError>(text("2")))
-            .then("object_ids(o)", at(7))
-            .then("message(256, 4394, 7, 0)", Ok::<_, CallError>(mapped))
-            .then(
-                format!("message(256, 4362, 2, {item})"),
-                Ok::<_, CallError>(90_i64),
-            )
-            .then("message(256, 4362, 2, 90)", Ok::<_, CallError>(0_i64))
-            .then(
-                format!("message(256, 4362, 1, {item})"),
-                Ok::<_, CallError>(110_i64),
-            )
-            .then("message(256, 4362, 1, 110)", Ok::<_, CallError>(0_i64));
+        let mut script = scripted();
+        script.world()
+            .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(36)))
+            .window(WindowHandle(256), Some(facts("SysTreeView32", true)))
+            .window(WindowHandle(256), Some(facts("SysTreeView32", true)))
+            .object_ids(el("o"), at(7))
+            .field(el("o"), Field::Value, Ok::<_, CallError>(text("2")))
+            .object_ids(el("o"), at(7))
+            .message(WindowHandle(256), 4394, 7, 0, Ok::<_, CallError>(mapped))
+            .message(WindowHandle(256), 4362, 2, item, Ok::<_, CallError>(90_i64),)
+            .message(WindowHandle(256), 4362, 2, 90, Ok::<_, CallError>(0_i64))
+            .message(WindowHandle(256), 4362, 1, item, Ok::<_, CallError>(110_i64),)
+            .message(WindowHandle(256), 4362, 1, 110, Ok::<_, CallError>(0_i64));
         let place = msaa(&mut script, &PLACE);
-        assert!(script.done(), "{script:?}");
+        assert!(script.world().done(), "{script:?}");
         place
     };
     assert_eq!(tree(100), [count(2), count(3), count(2)]);
@@ -1383,12 +1341,12 @@ fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
     assert_eq!(tree(0), [count(2), count(3), count(2)]);
     // A list view's scroll bar, and a plain list box's item, have none.
     for (class, role) in [("SysListView32", 3), ("ListBox", 34)] {
-        let mut script = Scripted::new();
-        script
-            .then("field(o, Role)", Ok::<_, CallError>(Value::I4(role)))
-            .then("window(256)", Some(facts(class, true)));
+        let mut script = scripted();
+        script.world()
+            .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(role)))
+            .window(WindowHandle(256), Some(facts(class, true)));
         assert_eq!(msaa(&mut script, &PLACE), [Ok(None), Ok(None), Ok(None)]);
-        assert!(script.done(), "{script:?}");
+        assert!(script.world().done(), "{script:?}");
     }
 }
 
@@ -1408,19 +1366,19 @@ fn a_lists_shortcut_is_read_only_of_a_list() {
     };
     assert_eq!(shortcut(LIST), Some(shown("Alt+L")));
     assert_eq!(shortcut(BUTTON), None);
-    let msaa_shortcut = |role: i32, calls: &[(&str, Value)]| {
-        let mut script = Scripted::new();
-        script.then("field(o, Role)", Ok::<_, CallError>(Value::I4(role)));
-        script.then("field(o, State)", Ok::<_, CallError>(Value::Absent));
-        for (call, value) in calls {
-            script.then(*call, Ok::<_, CallError>(value.clone()));
+    let msaa_shortcut = |role: i32, calls: &[(Field, Value)]| {
+        let mut script = scripted();
+        script.world().field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(role)));
+        script.world().field(el("o"), Field::State, Ok::<_, CallError>(Value::Absent));
+        for (field, value) in calls {
+            script.world().field(el("o"), *field, Ok::<_, CallError>(value.clone()));
         }
         let read = msaa(&mut script, &[PropertyId::ListShortcut]);
-        assert!(script.done(), "every scripted call made: {script:?}");
+        assert!(script.world().done(), "every scripted call made: {script:?}");
         read
     };
     // ROLE_SYSTEM_LIST and ROLE_SYSTEM_PUSHBUTTON.
-    let list = msaa_shortcut(0x21, &[("field(o, Shortcut)", text("Alt+L"))]);
+    let list = msaa_shortcut(0x21, &[(Field::Shortcut, text("Alt+L"))]);
     assert_eq!(list, [Ok(Some(shown("Alt+L")))]);
     assert_eq!(msaa_shortcut(0x2B, &[]), [Ok(None)]);
 }
@@ -1441,16 +1399,16 @@ fn a_generic_clients_child_count_is_read_only_of_a_client() {
         held_child: 0,
     };
     let count = |ids: Option<HeldIds>, role: i32, count: Option<i32>| {
-        let mut script = Scripted::new();
-        script.then("field(o, Role)", Ok::<_, CallError>(Value::I4(role)));
+        let mut script = scripted();
+        script.world().field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(role)));
         if let Some(ids) = ids {
-            script.then("object_ids(o)", ids);
+            script.world().object_ids(el("o"), ids);
         }
         if let Some(count) = count {
-            script.then("object_child_count(o)", Ok::<_, CallError>(count));
+            script.world().object_child_count(el("o"), Ok::<_, CallError>(count));
         }
         let read = msaa(&mut script, &[PropertyId::ClientChildCount]);
-        assert!(script.done(), "every scripted call made: {script:?}");
+        assert!(script.world().done(), "every scripted call made: {script:?}");
         read
     };
     // ROLE_SYSTEM_CLIENT, and ROLE_SYSTEM_DIALOG, whose ids are not read.

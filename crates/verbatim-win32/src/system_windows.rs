@@ -7,6 +7,8 @@
 //! recorded raw, and `verbatim_reader_rules_rewrite::answers::windows`
 //! composes what they mean.
 
+use std::convert::Infallible;
+
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::answers::windows::{Composed, ProcessRaw, RawWindows};
 use verbatim_reader_rules_rewrite::platform::Ancestor;
@@ -57,26 +59,28 @@ fn result<T>(read: &Result<T, i32>, ok: impl FnOnce(&T) -> Raw) -> Raw {
 }
 
 impl RawWindows for SystemRaw {
-    fn exists(&mut self, handle: WindowHandle) -> bool {
-        record(
+    type Miss = Infallible;
+
+    fn exists(&mut self, handle: WindowHandle) -> Result<bool, Infallible> {
+        Ok(record(
             "is window",
             || vec![window(handle)],
             || crate::window::window_exists(isize::from(handle)),
             |found| Raw::Bool(*found),
-        )
+        ))
     }
 
-    fn class_name(&mut self, handle: WindowHandle) -> String {
-        record(
+    fn class_name(&mut self, handle: WindowHandle) -> Result<String, Infallible> {
+        Ok(record(
             "window class",
             || vec![window(handle)],
             || crate::window::class_name(isize::from(handle)).unwrap_or_default(),
             |class| text(class),
-        )
+        ))
     }
 
-    fn owner(&mut self, handle: WindowHandle) -> (u32, u32) {
-        record(
+    fn owner(&mut self, handle: WindowHandle) -> Result<(u32, u32), Infallible> {
+        Ok(record(
             "window owner",
             || vec![window(handle)],
             || crate::window::owner_raw(isize::from(handle)),
@@ -86,83 +90,83 @@ impl RawWindows for SystemRaw {
                     Raw::Uint(u64::from(*process)),
                 ])
             },
-        )
+        ))
     }
 
-    fn console_host(&mut self, client: u32) -> Option<u32> {
-        record(
+    fn console_host(&mut self, client: u32) -> Result<Option<u32>, Infallible> {
+        Ok(record(
             "console host",
             || vec![Raw::Uint(u64::from(client))],
             || crate::provider::console_host_of(client),
             |host| host.map_or(Raw::Null, |host| Raw::Uint(u64::from(host))),
-        )
+        ))
     }
 
-    fn visible(&mut self, handle: WindowHandle) -> bool {
-        record(
+    fn visible(&mut self, handle: WindowHandle) -> Result<bool, Infallible> {
+        Ok(record(
             "is window visible",
             || vec![window(handle)],
             || crate::window::window_is_visible(isize::from(handle)),
             |visible| Raw::Bool(*visible),
-        )
+        ))
     }
 
-    fn ex_style(&mut self, handle: WindowHandle) -> u32 {
-        record(
+    fn ex_style(&mut self, handle: WindowHandle) -> Result<u32, Infallible> {
+        Ok(record(
             "window ex style",
             || vec![window(handle)],
             || crate::window::ex_style(isize::from(handle)),
             |style| Raw::Uint(u64::from(*style)),
-        )
+        ))
     }
 
-    fn style(&mut self, handle: WindowHandle) -> isize {
-        record(
+    fn style(&mut self, handle: WindowHandle) -> Result<isize, Infallible> {
+        Ok(record(
             "window style",
             || vec![window(handle)],
             || crate::window::style(isize::from(handle)),
             |style| Raw::handle(*style),
-        )
+        ))
     }
 
-    fn text(&mut self, handle: WindowHandle) -> String {
-        record(
+    fn text(&mut self, handle: WindowHandle) -> Result<String, Infallible> {
+        Ok(record(
             "window text",
             || vec![window(handle)],
             || crate::window::text_raw(isize::from(handle)),
             |read| text(read),
-        )
+        ))
     }
 
-    fn ancestor(&mut self, handle: WindowHandle, which: Ancestor) -> isize {
-        record(
+    fn ancestor(&mut self, handle: WindowHandle, which: Ancestor) -> Result<isize, Infallible> {
+        Ok(record(
             "window ancestor",
             || vec![window(handle), text(&format!("{which:?}"))],
             || crate::window::ancestor_raw(isize::from(handle), which),
             |found| Raw::handle(*found),
-        )
+        ))
     }
 
-    fn desktop(&mut self) -> isize {
-        record(
+    fn desktop(&mut self) -> Result<isize, Infallible> {
+        Ok(record(
             "desktop window",
             Vec::new,
             crate::window::desktop_window,
             |found| Raw::handle(*found),
-        )
+        ))
     }
 
-    fn foreground(&mut self) -> isize {
-        record(
+    fn foreground(&mut self) -> Result<isize, Infallible> {
+        Ok(record(
             "foreground window",
             Vec::new,
             || crate::window::foreground_window_handle().unwrap_or(0),
             |found| Raw::handle(*found),
-        )
+        ))
     }
 
-    fn gui_thread(&mut self, thread: u32) -> Option<(isize, isize)> {
-        record(
+    fn gui_thread(&mut self, thread: u32) -> Result<Option<(isize, isize)>, Infallible> {
+        Ok(record(
             "gui thread info",
             || vec![Raw::Uint(u64::from(thread))],
             || crate::window::gui_thread_raw(thread),
@@ -171,38 +175,38 @@ impl RawWindows for SystemRaw {
                     Raw::List(vec![Raw::handle(active), Raw::handle(focus)])
                 })
             },
-        )
+        ))
     }
 
-    fn ghost_of(&mut self, handle: WindowHandle) -> isize {
-        record(
+    fn ghost_of(&mut self, handle: WindowHandle) -> Result<isize, Infallible> {
+        Ok(record(
             "ghost of hung window",
             || vec![window(handle)],
             || crate::window::ghost_of(isize::from(handle)).unwrap_or(0),
             |ghost| Raw::handle(*ghost),
-        )
+        ))
     }
 
-    fn hung_of_ghost(&mut self, handle: WindowHandle) -> isize {
-        record(
+    fn hung_of_ghost(&mut self, handle: WindowHandle) -> Result<isize, Infallible> {
+        Ok(record(
             "hung window of ghost",
             || vec![window(handle)],
             || crate::window::hung_window_from_ghost(isize::from(handle)).unwrap_or(0),
             |hung| Raw::handle(*hung),
-        )
+        ))
     }
 
-    fn hung_app(&mut self, handle: WindowHandle) -> bool {
-        record(
+    fn hung_app(&mut self, handle: WindowHandle) -> Result<bool, Infallible> {
+        Ok(record(
             "is hung app window",
             || vec![window(handle)],
             || crate::window::hung_app(isize::from(handle)),
             |hung| Raw::Bool(*hung),
-        )
+        ))
     }
 
-    fn process(&mut self, pid: Pid) -> ProcessRaw {
-        record(
+    fn process(&mut self, pid: Pid) -> Result<ProcessRaw, Infallible> {
+        Ok(record(
             "open process",
             || vec![Raw::Uint(u64::from(pid.0))],
             || crate::process::process_raw(pid.0),
@@ -218,6 +222,6 @@ impl RawWindows for SystemRaw {
                     result(image, |image| text(image)),
                 ]),
             },
-        )
+        ))
     }
 }

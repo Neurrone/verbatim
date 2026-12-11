@@ -765,18 +765,22 @@ mod tests {
 
     use super::{About, CheckedEvent, EventCheck, has_focus};
     use crate::arena::Names;
-    use crate::platform::{CallError, UnopenedElement, Value};
-    use crate::scripted::{MayBlock, Named, Scripted, logged};
+    use crate::platform::{Access, CallError, Condition, UnopenedElement, Value, Walk};
+    use crate::scripted::{Apis, MayBlock, Script, Scripted, el, logged, most, scripted};
+    use verbatim_recording::ids::ObjectId;
     use crate::values::uia;
 
     /// The check of a focus on "sender", which is no window, whose walk up
     /// to its nearest window answers `walk`; of a notification when
     /// `notification`.
-    fn checked(notification: bool, walk: Result<Option<Named>, CallError>) -> CheckedEvent<Named> {
-        let mut script = Scripted::new();
-        script.caches("sender", uia::NATIVE_WINDOW, Value::Absent);
-        let call = "walk(sender, Normalize, Not(Property(30020, I4(0))), [30020])";
-        script.then(call, walk);
+    fn checked(notification: bool, walk: Result<Option<ObjectId>, CallError>) -> CheckedEvent<ObjectId> {
+        let mut script = scripted();
+        script.world().caches("sender", uia::NATIVE_WINDOW, Value::Absent);
+        let windowed = Condition::Not(Box::new(Condition::Property(30020, Value::I4(0))));
+        let walk_to = (Walk::Normalize, &windowed, &[30020]);
+        script
+            .world()
+            .walk(el("sender"), walk_to.0, walk_to.1, walk_to.2, walk);
         let (kind, payload) = if notification {
             let payload = Payload::Notification {
                 kind: verbatim_model::NotificationKind::Other,
@@ -798,12 +802,12 @@ mod tests {
                 cached: PropertyReads::default(),
                 payload,
             },
-            element: UnopenedElement::of::<Scripted>(Named("sender")),
+            element: UnopenedElement::of::<Apis>(el("sender")),
             runtime_id: verbatim_model::peer::fixtures::element_key(&[42, 1]),
             probes: BTreeMap::new(),
         };
         let found = check.run(&mut script, &Names::new(), &MayBlock);
-        assert!(script.done(), "{script:?}");
+        assert!(script.world().done(), "{script:?}");
         found
     }
 
@@ -832,7 +836,6 @@ mod tests {
     /// failed keeps its kind; a refusal is a defect. Each is logged once.
     #[test]
     fn a_keyboard_focus_read_with_no_answer_says_why() {
-        let call = format!("current(sender, {}, Plain)", uia::HAS_KEYBOARD_FOCUS);
         let debug = vec![(false, Level::DEBUG)];
         let cases = [
             (Ok(Value::Bool(true)), Ok(true), Vec::new()),
@@ -854,12 +857,15 @@ mod tests {
             ),
         ];
         for (answer, expected, expected_lines) in cases {
-            let mut script = Scripted::new();
-            script.then(call.clone(), answer);
-            let (focused, lines) = logged(|| has_focus(&mut script, &Named("sender")));
+            let mut script = scripted();
+            let focus = uia::HAS_KEYBOARD_FOCUS;
+            script
+                .world()
+                .current(el("sender"), focus, Access::Plain, answer);
+            let (focused, lines) = logged(|| has_focus(&mut script, &el("sender")));
             assert_eq!(focused, expected);
             assert_eq!(lines, expected_lines, "{expected:?}");
-            assert!(script.done(), "{script:?}");
+            assert!(script.world().done(), "{script:?}");
         }
     }
 }

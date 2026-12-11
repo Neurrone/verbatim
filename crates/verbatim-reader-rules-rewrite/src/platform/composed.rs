@@ -20,8 +20,9 @@ use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_recording::api::msaa::{IntegerMessage, Reached, Sent, TextField};
 use verbatim_recording::api::uia::{CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep};
 use verbatim_recording::api::{
-    ClockApi, LinkApi, Missed, MsaaApi, Objects, ProcessApi, UiaApi, WindowsApi,
+    ClockApi, LinkApi, Missed, MsaaApi, Objects, ProcessApi, Replayed, Source, UiaApi, WindowsApi,
 };
+use verbatim_recording::ids::ObjectId;
 use verbatim_recording::raw::{F64Bits, Raw, RawAnswer};
 use verbatim_recording::utf16::Utf16;
 
@@ -58,6 +59,23 @@ pub trait Apis: UiaApi + MsaaApi + WindowsApi + ProcessApi + ClockApi + LinkApi 
     /// releases the element on a thread that may block, never the dropping
     /// one.
     fn stray(element: Self::Element);
+}
+
+/// A replay's or a logic test's thread's proof that it may block: its
+/// elements are recording ids, which hold nothing to release.
+#[derive(Clone, Copy, Debug)]
+pub struct ReplayMayBlock;
+
+impl Opens<ObjectId> for ReplayMayBlock {}
+
+impl<S: Source> Apis for Replayed<S> {
+    type MayBlock = ReplayMayBlock;
+
+    /// Counts the stray, for `rig::unstrayed`: a replayed element holds no
+    /// reference to release.
+    fn stray(_: ObjectId) {
+        super::count_stray();
+    }
 }
 
 /// How a reader's platform runs its steps, and whether it may connect to an
@@ -106,6 +124,20 @@ pub struct MsaaObject<A: Objects> {
     object: A::Object,
     child: i32,
     acquired: Acquired,
+}
+
+#[cfg(test)]
+impl<A: Objects> MsaaObject<A> {
+    /// An object as a test holds it: by an event's ids, or reached with no
+    /// identity, at its held child id.
+    pub(crate) fn held(object: A::Object, held: HeldIds) -> Self {
+        let acquired = held.event.map_or(Acquired::Reached(None), Acquired::ByEvent);
+        Self {
+            object,
+            child: held.held_child,
+            acquired,
+        }
+    }
 }
 
 impl<A: Objects> Clone for MsaaObject<A> {

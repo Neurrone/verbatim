@@ -23,7 +23,9 @@ use crate::crew::WorkerId;
 use crate::event::{uia_cache, uia_heard};
 use crate::platform::{CallError, Field, Value, WindowFacts};
 use crate::run::Run;
-use crate::scripted::{MayBlock, Named, Scripted, logged};
+use crate::scripted::{Apis, MayBlock, Script, Scripted, el, logged, most, scripted};
+use verbatim_recording::ids::ObjectId;
+use crate::platform::{Ancestor};
 use crate::values::cache_for;
 use crate::worker::{Job, Outcome, Worker};
 
@@ -66,19 +68,19 @@ pub(super) fn notepad() -> Option<Program> {
 /// `process`: its facts, its top-level and root owner windows, its
 /// process's program the first time an answer names it, and the desktop.
 pub(super) fn place(
-    script: &mut Scripted,
+    script: &mut Script,
     (window, class, process): (WindowHandle, &str, Pid),
     first: bool,
 ) {
     let w = window.0;
-    script.then(format!("window({w})"), facts(class, process));
-    script.then(format!("ancestor({w}, Root)"), Some(NOTEPAD_TOP));
-    script.then(format!("ancestor({w}, RootOwner)"), Some(NOTEPAD_TOP));
+    script.window(WindowHandle(w), facts(class, process));
+    script.ancestor(WindowHandle(w), Ancestor::Root, Some(NOTEPAD_TOP));
+    script.ancestor(WindowHandle(w), Ancestor::RootOwner, Some(NOTEPAD_TOP));
     if first {
         let program = if process == NOTEPAD { notepad() } else { None };
-        script.then(format!("program({})", process.0), program);
+        script.program(Pid(process.0), program);
     }
-    script.then("desktop()", Some(DESKTOP));
+    script.desktop(Some(DESKTOP));
 }
 
 pub(super) const IN_TREE: (WindowHandle, &str, Pid) = (TREE, "SysTreeView32", NOTEPAD);
@@ -95,20 +97,20 @@ pub(super) const CLIENT: HeldIds = HeldIds {
 };
 
 pub(super) struct Reader {
-    pub(super) worker: Worker<Scripted>,
+    pub(super) worker: Worker<Apis>,
     asked: u64,
 }
 
 impl Reader {
     pub(super) fn new() -> Self {
         Self {
-            worker: Worker::new(WorkerId::mint(1), Scripted::new(), MayBlock),
+            worker: Worker::new(WorkerId::mint(1), scripted(), MayBlock),
             asked: 0,
         }
     }
 
-    pub(super) fn script(&mut self) -> &mut Scripted {
-        &mut self.worker.platform
+    pub(super) fn script(&mut self) -> &mut Script {
+        self.worker.platform.world()
     }
 
     /// Runs `steps` as one batch: every call scripted for it is made.
@@ -134,20 +136,20 @@ impl Reader {
         &mut self,
         steps: Vec<Op>,
         deadline: Option<Time>,
-    ) -> Outcome<Named, FromOutpost> {
+    ) -> Outcome<ObjectId, FromOutpost> {
         self.asked += 1;
         let batch = Batch::new(steps).expect("a well-formed batch");
         let run = Run::new(request(self.asked), deadline, batch);
         let job = Job::<_, FromOutpost>::Steps(run);
         let outcome = self.worker.run(job, Names::new());
-        assert!(self.worker.platform.done(), "{:?}", self.worker.platform);
+        assert!(self.worker.platform.world().done(), "{:?}", self.worker.platform);
         outcome
     }
 
     /// Keeps the tree's window, read with no property, and gives its name.
     pub(super) fn keep_tree(&mut self) -> IdRef<NodeKind> {
         self.script()
-            .then("window(33)", facts("SysTreeView32", NOTEPAD));
+            .window(WindowHandle(33), facts("SysTreeView32", NOTEPAD));
         place(self.script(), IN_TREE, true);
         let outcomes = self.ask(vec![read(tree(), Vec::new())]);
         let [StepOutcome::Done(done)] = outcomes.as_slice() else {
@@ -160,8 +162,8 @@ impl Reader {
     /// placing, `first` of its answer to name Notepad.
     pub(super) fn fetches_fruit(&mut self, first: bool) {
         let script = self.script();
-        script.then("object(33, -4, 5)", Ok::<_, CallError>(Named("fruit")));
-        script.then("object_window(fruit)", Ok::<_, CallError>(TREE));
+        script.object(MsaaIds { window: WindowHandle(33), object: -4, child: 5 }, Ok::<_, CallError>(el("fruit")));
+        script.object_window(el("fruit"), Ok::<_, CallError>(TREE));
         place(script, IN_TREE, first);
     }
 }
@@ -206,11 +208,11 @@ pub(super) fn is_one_of(subject: Subject, known: IdRef<NodeKind>) -> Op {
 
 /// A kept window is placed again, with no call into its application, as a
 /// step judges it: its process was read already in the answer.
-pub(super) fn replaces_tree(script: &mut Scripted, process: Pid) {
-    script.then("window(33)", facts("SysTreeView32", process));
-    script.then("ancestor(33, Root)", Some(NOTEPAD_TOP));
-    script.then("ancestor(33, RootOwner)", Some(NOTEPAD_TOP));
-    script.then("desktop()", Some(DESKTOP));
+pub(super) fn replaces_tree(script: &mut Script, process: Pid) {
+    script.window(WindowHandle(33), facts("SysTreeView32", process));
+    script.ancestor(WindowHandle(33), Ancestor::Root, Some(NOTEPAD_TOP));
+    script.ancestor(WindowHandle(33), Ancestor::RootOwner, Some(NOTEPAD_TOP));
+    script.desktop(Some(DESKTOP));
 }
 
 /// A window kept with an empty read makes no call into its application:
@@ -224,7 +226,7 @@ fn a_kept_window_is_fetched_only_by_a_step_that_needs_its_object() {
     reader.fetches_fruit(true);
     replaces_tree(reader.script(), NOTEPAD);
     let script = reader.script();
-    script.then("object(33, -4, 0)", Ok::<_, CallError>(Named("folders")));
+    script.object(MsaaIds { window: WindowHandle(33), object: -4, child: 0 }, Ok::<_, CallError>(el("folders")));
     let fruit_ids = HeldIds {
         event: Some(MsaaIds {
             window: TREE,
@@ -233,8 +235,8 @@ fn a_kept_window_is_fetched_only_by_a_step_that_needs_its_object() {
         }),
         held_child: 5,
     };
-    script.then("object_ids(fruit)", fruit_ids);
-    script.then("object_ids(folders)", CLIENT);
+    script.object_ids(el("fruit"), fruit_ids);
+    script.object_ids(el("folders"), CLIENT);
     let outcomes = reader.ask(vec![is_one_of(fruit(), tree)]);
     assert_eq!(format!("{outcomes:?}"), "[Done(IsOneOf(None))]");
 }
@@ -260,7 +262,7 @@ fn a_kept_windows_fetch_error_is_its_steps() {
         replaces_tree(reader.script(), NOTEPAD);
         reader
             .script()
-            .then("object(33, -4, 0)", Err::<Named, _>(error));
+            .object(MsaaIds { window: WindowHandle(33), object: -4, child: 0 }, Err::<ObjectId, _>(error));
         match (reader.outcome(vec![is_one_of(fruit(), tree)], None), answer) {
             (Outcome::Ran(run), Some(answer)) => {
                 assert_eq!(format!("{:?}", run.finish()), answer, "{error:?}");
@@ -272,8 +274,8 @@ fn a_kept_windows_fetch_error_is_its_steps() {
 }
 
 /// A step on a window kept in its own batch fetches the window's object,
-/// and the fetch's error is the step's: gone is not there, a failure fails
-/// it with its kind, and a defect fails it as one.
+/// and the fetch's error is the step's: gone is not there, and a failure
+/// fails it with its kind. No fetch answers a defect.
 #[test]
 fn a_fetch_for_a_step_on_a_window_kept_in_its_batch_answers_its_error() {
     let cases = [
@@ -282,15 +284,14 @@ fn a_fetch_for_a_step_on_a_window_kept_in_its_batch_answers_its_error() {
             CallError::Failed(AppFailure::Unreadable),
             "Failed(Call(Unreadable))",
         ),
-        (CallError::Defect, "Failed(Defect)"),
     ];
     for (error, answer) in cases {
         let mut reader = Reader::new();
         let script = reader.script();
-        script.then("window(33)", facts("SysTreeView32", NOTEPAD));
+        script.window(WindowHandle(33), facts("SysTreeView32", NOTEPAD));
         place(script, IN_TREE, true);
         replaces_tree(script, NOTEPAD);
-        script.then("object(33, -4, 0)", Err::<Named, _>(error));
+        script.object(MsaaIds { window: WindowHandle(33), object: -4, child: 0 }, Err::<ObjectId, _>(error));
         let first_child = Op::Related(BatchStep::boxed(Related {
             subject: Subject::Result(StepPlace(0)),
             relation: Relation::FirstChild,
@@ -312,8 +313,8 @@ fn a_kept_window_whose_handle_was_reused_is_gone_with_no_fetch() {
     let mut reader = Reader::new();
     let tree = reader.keep_tree();
     let script = reader.script();
-    script.then("object(33, -4, 0)", Ok::<_, CallError>(Named("folders")));
-    script.then("object_window(folders)", Ok::<_, CallError>(TREE));
+    script.object(MsaaIds { window: WindowHandle(33), object: -4, child: 0 }, Ok::<_, CallError>(el("folders")));
+    script.object_window(el("folders"), Ok::<_, CallError>(TREE));
     place(script, (TREE, "SysTreeView32", REUSER), true);
     replaces_tree(script, REUSER);
     let client = Subject::Msaa {
@@ -338,14 +339,11 @@ fn a_kept_window_whose_handle_was_reused_is_gone_with_no_fetch() {
 fn a_windows_provider_and_identity_are_read_with_no_object() {
     let mut reader = Reader::new();
     let script = reader.script();
-    script.then("window(33)", facts("SysTreeView32", NOTEPAD));
+    script.window(WindowHandle(33), facts("SysTreeView32", NOTEPAD));
     place(script, IN_TREE, true);
-    script.then("now()", Time(0));
-    script.then(
-        "provider(33)",
-        Ok::<_, CallError>(ProviderAnswer::NoProvider),
-    );
-    script.then("window(33)", facts("SysTreeView32", NOTEPAD));
+    script.now(Time(0));
+    script.provider(WindowHandle(33), Ok::<_, CallError>(ProviderAnswer::NoProvider),);
+    script.window(WindowHandle(33), facts("SysTreeView32", NOTEPAD));
     let set = vec![
         PropertyId::UiaProvider,
         PropertyId::RuntimeId,
@@ -353,14 +351,14 @@ fn a_windows_provider_and_identity_are_read_with_no_object() {
     ];
     let unfetched = reader.ask(vec![read(tree(), set)]);
     let script = reader.script();
-    script.then("window(33)", facts("SysTreeView32", NOTEPAD));
+    script.window(WindowHandle(33), facts("SysTreeView32", NOTEPAD));
     place(script, IN_TREE, true);
     replaces_tree(script, NOTEPAD);
-    script.then("object(33, -4, 0)", Ok::<_, CallError>(Named("folders")));
+    script.object(MsaaIds { window: WindowHandle(33), object: -4, child: 0 }, Ok::<_, CallError>(el("folders")));
     let name = Value::Text("Folders".to_owned());
-    script.then("field(folders, Role)", Ok::<_, CallError>(Value::I4(35)));
-    script.then("field(folders, Name)", Ok::<_, CallError>(name));
-    script.then("object_ids(folders)", CLIENT);
+    script.field(el("folders"), Field::Role, Ok::<_, CallError>(Value::I4(35)));
+    script.field(el("folders"), Field::Name, Ok::<_, CallError>(name));
+    script.object_ids(el("folders"), CLIENT);
     let set = vec![PropertyId::Name, PropertyId::MsaaAddress];
     let fetched = reader.ask(vec![read(tree(), set)]);
     let address = "PropertyRead { id: MsaaAddress, value: Ok(Some(MsaaAddress(HeldIds { \
@@ -398,11 +396,11 @@ pub(super) fn values(outcomes: &[StepOutcome]) -> String {
 fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
     let mut reader = Reader::new();
     let script = reader.script();
-    script.then("focused([30020])", Ok::<_, CallError>(Named("document")));
+    script.focused(&[30020], Ok::<_, CallError>(el("document")));
     script.caches("document", 30020, Value::I4(31));
     place(script, IN_EDIT, true);
-    let document = Ok::<_, CallError>(Named("document"));
-    script.then("refresh(document, [30020])", document);
+    let document = Ok::<_, CallError>(el("document"));
+    script.refresh(el("document"), &[30020], document);
     reader.fetches_fruit(false);
     let kept = reader.ask(vec![
         read(Subject::Focus(Sealed::fixture()), Vec::new()),
@@ -416,8 +414,8 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
     for entry in PROPERTIES {
         if entry.uia.is_some() {
             let cache = cache_for(&[entry.id]);
-            let call = format!("refresh(document, {cache:?})");
-            reader.script().then(call, Err::<Named, _>(CallError::Gone));
+            let gone = Err::<ObjectId, _>(CallError::Gone);
+            reader.script().refresh(el("document"), &cache, gone);
             let outcomes = reader.ask(vec![read(Subject::from(&document), vec![entry.id])]);
             assert_eq!(
                 format!("{outcomes:?}"),
@@ -432,10 +430,10 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
             // A name or a value reads the role first, judged beside it.
             if matches!(entry.msaa, Some(MsaaRead::Name | MsaaRead::Value)) {
                 let role = Ok::<_, CallError>(Value::I4(10));
-                reader.script().then("field(fruit, Role)", role);
+                reader.script().field(el("fruit"), Field::Role, role);
             }
-            let call = format!("field(fruit, {:?})", first_field(entry.msaa));
-            reader.script().then(call, Err::<Value, _>(CallError::Gone));
+            let gone = Err::<Value, _>(CallError::Gone);
+            reader.script().field(el("fruit"), first_field(entry.msaa), gone);
             let outcomes = reader.ask(vec![read(Subject::from(&fruit), vec![entry.id])]);
             assert_eq!(
                 format!("{outcomes:?}"),
@@ -461,11 +459,11 @@ fn a_runtime_id_whose_call_failed_is_no_identity() {
     for (error, lines_logged) in cases {
         let mut reader = Reader::new();
         let script = reader.script();
-        script.then("focused([30020])", Ok::<_, CallError>(Named("document")));
+        script.focused(&[30020], Ok::<_, CallError>(el("document")));
         script.caches("document", 30020, Value::I4(31));
         place(script, IN_EDIT, true);
-        let document = Ok::<_, CallError>(Named("document"));
-        script.then("refresh(document, [30020])", document);
+        let document = Ok::<_, CallError>(el("document"));
+        script.refresh(el("document"), &[30020], document);
         let kept = reader.ask(vec![read(Subject::Focus(Sealed::fixture()), Vec::new())]);
         let [StepOutcome::Done(document)] = kept.as_slice() else {
             panic!("{kept:?}");
@@ -474,12 +472,9 @@ fn a_runtime_id_whose_call_failed_is_no_identity() {
         let set = vec![PropertyId::RuntimeId, PropertyId::Name];
         let cache = cache_for(&set);
         let script = reader.script();
-        let refreshed = Ok::<_, CallError>(Named("document"));
-        script.then(format!("refresh(document, {cache:?})"), refreshed);
-        script.then(
-            "runtime_id(document)",
-            Err::<verbatim_model::peer::ElementKey, _>(error),
-        );
+        let refreshed = Ok::<_, CallError>(el("document"));
+        script.refresh(el("document"), &cache, refreshed);
+        script.runtime_id(el("document"), Err::<verbatim_model::peer::ElementKey, _>(error),);
         script.caches("document", 30005, Value::Text("fruit".to_owned()));
         let (outcomes, lines) = logged(|| reader.ask(vec![read(Subject::from(&document), set)]));
         let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
@@ -529,20 +524,20 @@ fn no_event_kind_reads_its_sender_by_a_call() {
         .iter()
         .filter(|entry| matches!(entry.source, KindSource::Uia(_)));
     for kind in uia.map(|entry| entry.kind) {
-        let mut script = Scripted::new();
+        let mut script = scripted();
         for property in uia_cache(kind, None) {
-            script.caches("sender", property, Value::Absent);
+            script.world().caches("sender", property, Value::Absent);
         }
-        script.caches("sender", 30002, Value::I4(8120));
-        script.caches("sender", 30020, Value::I4(31));
+        script.world().caches("sender", 30002, Value::I4(8120));
+        script.world().caches("sender", 30020, Value::I4(31));
         let runtime_id = Ok::<_, CallError>(verbatim_model::peer::fixtures::element_key(&[42, 1]));
-        script.then("runtime_id(sender)", runtime_id);
-        script.then("program(8120)", notepad());
-        script.then("hung(31)", false);
-        script.then("now()", Time(0));
-        let heard = uia_heard(&mut script, kind, (Named("sender"), None), None);
+        script.world().runtime_id(el("sender"), runtime_id);
+        script.world().program(Pid(8120), notepad());
+        script.world().hung(WindowHandle(31), false);
+        script.world().now(Time(0));
+        let heard = uia_heard(&mut script, kind, (el("sender"), None), None);
         assert!(heard.is_ok(), "{kind:?}: {heard:?}");
-        assert!(script.done(), "{kind:?}: {script:?}");
+        assert!(script.world().done(), "{kind:?}: {script:?}");
     }
 }
 
@@ -556,8 +551,8 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
     let mut reader = Reader::new();
     let tree = reader.keep_tree();
     let script = reader.script();
-    script.then("object(33, -4, 0)", Ok::<_, CallError>(Named("folders")));
-    script.then("object_window(folders)", Ok::<_, CallError>(TREE));
+    script.object(MsaaIds { window: WindowHandle(33), object: -4, child: 0 }, Ok::<_, CallError>(el("folders")));
+    script.object_window(el("folders"), Ok::<_, CallError>(TREE));
     place(script, IN_TREE, true);
     let client = Subject::Msaa {
         ids: MsaaIds {
@@ -584,29 +579,28 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
         held_child: 5,
     };
     // A simple child's parent is its object at child 0, with no call.
-    script.then("object_ids(fruit)", held);
-    script.then("object_child(fruit, 0)", Named("parent"));
+    script.object_ids(el("fruit"), held);
+    script.object_child(el("fruit"), 0, el("parent"));
     replaces_tree(script, NOTEPAD);
     let unaddressed = HeldIds {
         event: None,
         held_child: 0,
     };
-    script.then("object_ids(parent)", unaddressed);
-    script.then("object_ids(folders)", CLIENT);
-    script.then("same_object(parent, folders)", false);
-    script.then("object_window(parent)", Ok::<_, CallError>(TREE));
-    script.then("object_window(folders)", Ok::<_, CallError>(TREE));
-    script.then("object_identity(parent)", None::<Vec<u8>>);
-    script.then("object_identity(folders)", None::<Vec<u8>>);
+    script.object_ids(el("parent"), unaddressed);
+    script.object_ids(el("folders"), CLIENT);
+    script.same_object(el("parent"), el("folders"), false);
+    script.object_window(el("parent"), Ok::<_, CallError>(TREE));
+    script.object_window(el("folders"), Ok::<_, CallError>(TREE));
+    script.object_identity(el("parent"), None::<Vec<u8>>);
+    script.object_identity(el("folders"), None::<Vec<u8>>);
     let fields = [
-        ("Location", Value::I4s(vec![1, 2, 3, 4])),
-        ("Role", Value::I4(35)),
-        ("Name", Value::Text("Folders".to_owned())),
+        (Field::Location, Value::I4s(vec![1, 2, 3, 4])),
+        (Field::Role, Value::I4(35)),
+        (Field::Name, Value::Text("Folders".to_owned())),
     ];
     for (field, value) in fields {
         for object in ["parent", "folders"] {
-            let call = format!("field({object}, {field})");
-            script.then(call, Ok::<_, CallError>(value.clone()));
+            script.field(el(object), field, Ok::<_, CallError>(value.clone()));
         }
     }
     let walk = Ancestors {
@@ -627,8 +621,8 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
 fn reads_fruit(reader: &mut Reader, name: Result<Value, CallError>) -> Vec<Op> {
     reader.fetches_fruit(true);
     let script = reader.script();
-    script.then("field(fruit, Role)", Ok::<_, CallError>(Value::I4(36)));
-    script.then("field(fruit, Name)", name);
+    script.field(el("fruit"), Field::Role, Ok::<_, CallError>(Value::I4(36)));
+    script.field(el("fruit"), Field::Name, name);
     vec![read(
         fruit(),
         vec![PropertyId::Name, PropertyId::Description],
@@ -643,7 +637,7 @@ fn a_failed_property_is_sent_failed_and_logged_once() {
     let mut reader = Reader::new();
     let steps = reads_fruit(&mut reader, Err(CallError::Failed(AppFailure::TimedOut)));
     let described = Ok::<_, CallError>(Value::Text("ripe".to_owned()));
-    reader.script().then("field(fruit, Description)", described);
+    reader.script().field(el("fruit"), Field::Description, described);
     let (outcomes, lines) = logged(|| reader.ask(steps));
     let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
@@ -656,19 +650,14 @@ fn a_failed_property_is_sent_failed_and_logged_once() {
 }
 
 /// A gone object fails the whole read as not there, logging nothing; a
-/// defect fails the step, logged by its maker, not here; a refused call
-/// stops the run, which no step answers.
+/// refused call stops the run, which no step answers. No MSAA call answers
+/// a defect.
 #[test]
 fn a_read_gone_refused_or_broken_fails_whole() {
     let mut reader = Reader::new();
     let steps = reads_fruit(&mut reader, Err(CallError::Gone));
     let (outcomes, lines) = logged(|| reader.ask(steps));
     assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
-    assert_eq!(lines, []);
-    let mut reader = Reader::new();
-    let steps = reads_fruit(&mut reader, Err(CallError::Defect));
-    let (outcomes, lines) = logged(|| reader.ask(steps));
-    assert_eq!(format!("{outcomes:?}"), "[Failed(Defect)]");
     assert_eq!(lines, []);
     let mut reader = Reader::new();
     let steps = reads_fruit(&mut reader, Err(CallError::Refused));

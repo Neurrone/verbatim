@@ -24,7 +24,9 @@ use super::calls_tests::{
 use crate::arena::Names;
 use crate::platform::{CallError, Stepped, Value, WindowFacts};
 
-use crate::scripted::{Named, Scripted, logged};
+use crate::scripted::{Apis, Script, Scripted, el, logged, most, scripted};
+use verbatim_recording::ids::ObjectId;
+use crate::platform::{Ancestor, Condition, Direction, End, Field, RangeUnit, Step, TextLength, Walk};
 use crate::worker::{Job, Opening, Outcome};
 use verbatim_model::peer::batch::{
     ComparePoints, Descendants, SelectionEdge, View, Walk as DescendantWalk, Windows,
@@ -39,13 +41,12 @@ fn focus() -> Op {
 
 /// Scripts the read of the focus, Notepad's document, `first` of its
 /// answer to name Notepad, and the element's refresh for `cache`.
-fn focuses_document(script: &mut Scripted, first: bool, cache: &str) {
-    script.then("focused([30020])", Ok::<_, CallError>(Named("document")));
+fn focuses_document(script: &mut Script, first: bool, cache: &[i32]) {
+    script.focused(&[30020], Ok::<_, CallError>(el("document")));
     script.caches("document", 30020, Value::I4(31));
     place(script, IN_EDIT, first);
     if !cache.is_empty() {
-        let call = format!("refresh(document, {cache})");
-        script.then(call, Ok::<_, CallError>(Named("document")));
+        script.refresh(el("document"), cache, Ok::<_, CallError>(el("document")));
     }
 }
 
@@ -105,14 +106,14 @@ fn units(text: &str) -> Vec<u16> {
 fn a_walk_that_fails_at_its_first_parent_logs_the_failure_once() {
     let mut reader = Reader::new();
     let script = reader.script();
-    script.then("focused([30020])", Ok::<_, CallError>(Named("notepad")));
+    script.focused(&[30020], Ok::<_, CallError>(el("notepad")));
     script.caches("notepad", 30020, Value::I4(30));
     place(script, (NOTEPAD_TOP, "Notepad", NOTEPAD), true);
-    let notepad = Ok::<_, CallError>(Named("notepad"));
-    script.then("refresh(notepad, [30020])", notepad);
-    let up = "walk(notepad, Parent, Raw, [30020])";
+    let notepad = Ok::<_, CallError>(el("notepad"));
+    script.refresh(el("notepad"), &[30020], notepad);
     let timed_out = CallError::Failed(AppFailure::TimedOut);
-    script.then(up, Err::<Option<Named>, _>(timed_out));
+    let up = Err::<Option<ObjectId>, _>(timed_out);
+    script.walk(el("notepad"), Walk::Parent, &Condition::Raw, &[30020], up);
     let steps = vec![
         read(Subject::Focus(Sealed::fixture()), Vec::new()),
         Op::Ancestors(BatchStep::boxed(Ancestors {
@@ -139,46 +140,40 @@ fn a_walk_that_fails_at_its_first_parent_logs_the_failure_once() {
 fn a_focus_is_read_with_its_ancestors() {
     let mut reader = Reader::new();
     let script = reader.script();
-    let cache = "[30003, 30005, 30012, 30020, 30086, 30174]";
+    let cache: &[i32] = &[30003, 30005, 30012, 30020, 30086, 30174];
     focuses_document(script, true, cache);
     script.caches("document", 30005, Value::Text("Text editor".to_owned()));
     script.caches("document", 30012, Value::Text("RichEditD2DPT".to_owned()));
     script.caches("document", 30174, Value::Absent);
     script.caches("document", 30003, Value::I4(50030));
     // The role's raw parent, for NVDA's suggestion list item rule.
-    script.then(
-        "walk(document, Parent, Raw, [30011])",
-        Ok::<_, CallError>(Some(Named("raw"))),
-    );
+    script.walk(el("document"), Walk::Parent, &Condition::Raw, &[30011], Ok::<_, CallError>(Some(el("raw"))),);
     script.caches("raw", 30011, Value::Absent);
-    let up = format!("walk(document, Parent, Raw, {cache})");
-    script.then(up, Ok::<_, CallError>(Some(Named("notepad"))));
+    let notepad = Ok::<_, CallError>(Some(el("notepad")));
+    script.walk(el("document"), Walk::Parent, &Condition::Raw, cache, notepad);
     script.caches("notepad", 30020, Value::I4(30));
-    script.then("desktop()", Some(DESKTOP));
-    script.then("hung(30)", false);
-    script.then("window(30)", facts("Notepad", NOTEPAD));
-    script.then("ancestor(30, Root)", Some(NOTEPAD_TOP));
-    script.then("window(30)", facts("Notepad", NOTEPAD));
-    script.then("now()", Time(0));
+    script.desktop(Some(DESKTOP));
+    script.hung(WindowHandle(30), false);
+    script.window(WindowHandle(30), facts("Notepad", NOTEPAD));
+    script.ancestor(WindowHandle(30), Ancestor::Root, Some(NOTEPAD_TOP));
+    script.window(WindowHandle(30), facts("Notepad", NOTEPAD));
+    script.now(Time(0));
     let provider = verbatim_model::peer::ProviderAnswer::Provider;
-    script.then("provider(30)", Ok::<_, CallError>(provider));
-    script.then("window(30)", facts("Notepad", NOTEPAD));
-    script.then("window(30)", facts("Notepad", NOTEPAD));
+    script.provider(WindowHandle(30), Ok::<_, CallError>(provider));
+    script.window(WindowHandle(30), facts("Notepad", NOTEPAD));
+    script.window(WindowHandle(30), facts("Notepad", NOTEPAD));
     place(script, (NOTEPAD_TOP, "Notepad", NOTEPAD), false);
     let runtime_id = verbatim_model::peer::fixtures::element_key(&[42, 30]);
-    script.then("runtime_id(notepad)", Ok::<_, CallError>(runtime_id));
-    let up = format!("walk(notepad, Parent, Raw, {cache})");
-    script.then(up, Ok::<_, CallError>(Some(Named("desktop"))));
+    script.runtime_id(el("notepad"), Ok::<_, CallError>(runtime_id));
+    let desktop = Ok::<_, CallError>(Some(el("desktop")));
+    script.walk(el("notepad"), Walk::Parent, &Condition::Raw, cache, desktop);
     script.caches("desktop", 30020, Value::I4(10));
-    script.then("desktop()", Some(DESKTOP));
+    script.desktop(Some(DESKTOP));
     script.caches("notepad", 30005, Value::Text("fruit - Notepad".to_owned()));
     script.caches("notepad", 30012, Value::Text("Notepad".to_owned()));
     script.caches("notepad", 30174, Value::Absent);
     script.caches("notepad", 30003, Value::I4(50032));
-    script.then(
-        "walk(notepad, Parent, Raw, [30011])",
-        Ok::<_, CallError>(Some(Named("desktop"))),
-    );
+    script.walk(el("notepad"), Walk::Parent, &Condition::Raw, &[30011], Ok::<_, CallError>(Some(el("desktop"))),);
     script.caches("desktop", 30011, Value::Absent);
     let set = vec![PropertyId::Name, PropertyId::Role];
     let outcomes = reader.ask(vec![
@@ -223,11 +218,8 @@ fn a_focus_is_read_with_its_ancestors() {
 fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
     let mut reader = Reader::new();
     let script = reader.script();
-    focuses_document(script, true, "");
-    script.then(
-        "selection(document)",
-        Ok::<_, CallError>(Some(Vec::<Named>::new())),
-    );
+    focuses_document(script, true, &[]);
+    script.selection(el("document"), Ok::<_, CallError>(Some(Vec::<ObjectId>::new())),);
     let caret = Op::Caret(BatchStep::boxed(verbatim_model::peer::batch::Caret {
         subject: Subject::Focus(Sealed::fixture()),
         adopt: None,
@@ -236,42 +228,18 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
     let outcomes = reader.ask(vec![caret]);
     assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
     let script = reader.script();
-    focuses_document(script, true, "[30020, 30040]");
+    focuses_document(script, true, &[30020, 30040]);
     script.caches("document", 30040, Value::Bool(true));
-    script.then(
-        "selection(document)",
-        Ok::<_, CallError>(Some(Vec::<Named>::new())),
-    );
-    script.then(
-        "document(document)",
-        Ok::<_, CallError>(Some(Named("whole"))),
-    );
-    script.then(
-        "set_end(whole, Finish, whole, Start)",
-        Ok::<_, CallError>(Named("start")),
-    );
-    script.then("expand(start, Line)", Ok::<_, CallError>(Named("line")));
-    script.then(
-        "set_end(line, Finish, line, Start)",
-        Ok::<_, CallError>(Named("start")),
-    );
-    script.then(
-        "set_end(start, Finish, start, Start)",
-        Ok::<_, CallError>(Named("start")),
-    );
-    script.then(
-        "text(start, Most(UnitCount(65536)))",
-        Ok::<_, CallError>(units("")),
-    );
-    script.then(
-        "text(line, Most(UnitCount(65537)))",
-        Ok::<_, CallError>(units("one two\r")),
-    );
-    script.then(
-        "attribute(line, 40004)",
-        Ok::<_, CallError>(Value::I4(2057)),
-    );
-    script.then("locale(2057)", Some("en-GB".to_owned()));
+    script.selection(el("document"), Ok::<_, CallError>(Some(Vec::<ObjectId>::new())),);
+    script.document(el("document"), Ok::<_, CallError>(Some(el("whole"))),);
+    script.set_end(el("whole"), End::Finish, el("whole"), End::Start, Ok::<_, CallError>(el("start")),);
+    script.expand(el("start"), RangeUnit::Line, Ok::<_, CallError>(el("line")));
+    script.set_end(el("line"), End::Finish, el("line"), End::Start, Ok::<_, CallError>(el("start")),);
+    script.set_end(el("start"), End::Finish, el("start"), End::Start, Ok::<_, CallError>(el("start")),);
+    script.text(el("start"), most(65536), Ok::<_, CallError>(units("")),);
+    script.text(el("line"), most(65537), Ok::<_, CallError>(units("one two\r")),);
+    script.attribute(el("line"), 40004, Ok::<_, CallError>(Value::I4(2057)),);
+    script.locale(2057, Some("en-GB".to_owned()));
     let summary = read(
         Subject::Focus(Sealed::fixture()),
         vec![PropertyId::TextSummary],
@@ -290,7 +258,7 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
 fn the_programs_focus_is_read_through_ui_automation_with_no_hung_check() {
     let mut reader = Reader::new();
     let script = reader.script();
-    focuses_document(script, true, "[30005, 30020]");
+    focuses_document(script, true, &[30005, 30020]);
     script.caches("document", 30005, Value::Text("Text editor".to_owned()));
     let set = vec![PropertyId::Name, PropertyId::MsaaAddress];
     let outcomes = reader.ask(vec![read(Subject::Focus(Sealed::fixture()), set)]);
@@ -306,7 +274,7 @@ fn a_window_that_is_not_there_is_no_object() {
     let mut reader = Reader::new();
     reader
         .script()
-        .then("window(99)", None::<crate::platform::WindowFacts>);
+        .window(WindowHandle(99), None::<crate::platform::WindowFacts>);
     let window = Subject::Window {
         which: WindowOf::Handle(WindowHandle(99)),
         backend: Backend::Msaa,
@@ -331,38 +299,23 @@ fn an_act_past_its_due_time_fails() {
         }))
     };
     let mut reader = Reader::new();
-    reader.script().then("now()", Time(3_100_000));
+    reader.script().now(Time(3_100_000));
     let late = reader.ask_due(vec![select(), focus()], Some(Time(3_099_999)));
     assert_eq!(format!("{late:?}"), "[Failed(PastDue), Failed(PastDue)]");
     let script = reader.script();
-    script.then("now()", Time(3_100_000));
-    focuses_document(script, true, "");
-    script.then(
-        "document(document)",
-        Ok::<_, CallError>(Some(Named("whole"))),
-    );
-    script.then(
-        "set_end(whole, Start, whole, Finish)",
-        Ok::<_, CallError>(Named("end")),
-    );
-    script.then(
-        "document(document)",
-        Ok::<_, CallError>(Some(Named("whole"))),
-    );
-    script.then(
-        "set_end(whole, Start, whole, Finish)",
-        Ok::<_, CallError>(Named("end")),
-    );
-    script.then("compare(end, Start, end, Start)", Ok::<_, CallError>(0_i64));
-    script.then(
-        "set_end(end, Finish, end, Start)",
-        Ok::<_, CallError>(Named("end")),
-    );
-    script.then("now()", Time(3_100_000));
+    script.now(Time(3_100_000));
+    focuses_document(script, true, &[]);
+    script.document(el("document"), Ok::<_, CallError>(Some(el("whole"))),);
+    script.set_end(el("whole"), End::Start, el("whole"), End::Finish, Ok::<_, CallError>(el("end")),);
+    script.document(el("document"), Ok::<_, CallError>(Some(el("whole"))),);
+    script.set_end(el("whole"), End::Start, el("whole"), End::Finish, Ok::<_, CallError>(el("end")),);
+    script.compare(el("end"), End::Start, el("end"), End::Start, Ok::<_, CallError>(0_i64));
+    script.set_end(el("end"), End::Finish, el("end"), End::Start, Ok::<_, CallError>(el("end")),);
+    script.now(Time(3_100_000));
     let denied = FailureCode::try_from(0x8007_0005_u32.cast_signed()).expect("a failure");
     let denied = AppFailure::Code(denied);
-    script.then("select(end)", Err::<(), _>(CallError::Failed(denied)));
-    focuses_document(script, false, "[30020]");
+    script.select(el("end"), Err::<(), _>(CallError::Failed(denied)));
+    focuses_document(script, false, &[30020]);
     let due = reader.ask_due(vec![select(), focus()], Some(Time(3_100_000)));
     let answered = format!(
         "[Failed(Call(Code(E_ACCESSDENIED (0x80070005)))), Done(Read({}))]",
@@ -382,21 +335,12 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
     let mut reader = Reader::new();
     let script = reader.script();
     let pane = (WindowHandle(34), "Fruit", NOTEPAD);
-    script.then("window(34)", facts("Fruit", NOTEPAD));
-    script.then(
-        "window_element(34, [30020])",
-        Ok::<_, CallError>(Named("pane")),
-    );
+    script.window(WindowHandle(34), facts("Fruit", NOTEPAD));
+    script.window_element(WindowHandle(34), &[30020], Ok::<_, CallError>(el("pane")),);
     place(script, pane, true);
-    script.then(
-        "walk(pane, FirstChild, Raw, [30020])",
-        Ok::<_, CallError>(Some(Named("save"))),
-    );
+    script.walk(el("pane"), Walk::FirstChild, &Condition::Raw, &[30020], Ok::<_, CallError>(Some(el("save"))),);
     script.caches("save", 30020, Value::I4(0));
-    script.then(
-        "walk(save, Normalize, Not(Property(30020, I4(0))), [30020])",
-        Ok::<_, CallError>(Some(Named("pane"))),
-    );
+    script.walk(el("save"), Walk::Normalize, &Condition::Not(Box::new(Condition::Property(30020, Value::I4(0)))), &[30020], Ok::<_, CallError>(Some(el("pane"))),);
     script.caches("pane", 30020, Value::I4(34));
     place(script, pane, false);
     let first_child = Op::Related(BatchStep::boxed(Related {
@@ -420,9 +364,12 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
         Follow::of(&save.node, FollowGroup::Base),
     );
     let opened = reader.worker.open(&opening, &Names::new());
-    assert!(reader.worker.platform.done());
-    let opened_save = "Ok(Opened { elements: [FollowedElement { element: UnopenedElement(save), \
-                       window: WindowHandle(34) }], group: Base })";
+    assert!(reader.worker.platform.world().done());
+    let opened_save = format!(
+        "Ok(Opened {{ elements: [FollowedElement {{ element: UnopenedElement({:?}), \
+         window: WindowHandle(34) }}], group: Base }})",
+        el("save")
+    );
     assert_eq!(format!("{:?}", opened.opened), opened_save);
 }
 
@@ -435,23 +382,17 @@ fn a_ui_automation_child_that_is_another_windows_root_changes_api() {
     let mut reader = Reader::new();
     let script = reader.script();
     let pane = (WindowHandle(34), "Fruit", NOTEPAD);
-    script.then("window(34)", facts("Fruit", NOTEPAD));
-    script.then(
-        "window_element(34, [30020])",
-        Ok::<_, CallError>(Named("pane")),
-    );
+    script.window(WindowHandle(34), facts("Fruit", NOTEPAD));
+    script.window_element(WindowHandle(34), &[30020], Ok::<_, CallError>(el("pane")),);
     place(script, pane, true);
-    script.then(
-        "walk(pane, FirstChild, Raw, [30020])",
-        Ok::<_, CallError>(Some(Named("inner"))),
-    );
+    script.walk(el("pane"), Walk::FirstChild, &Condition::Raw, &[30020], Ok::<_, CallError>(Some(el("inner"))),);
     script.caches("inner", 30020, Value::I4(35));
-    script.then("desktop()", Some(DESKTOP));
-    script.then("hung(35)", false);
-    script.then("window(35)", facts("Edit", NOTEPAD));
-    script.then("ancestor(35, Root)", Some(WindowHandle(35)));
-    script.then("window(35)", facts("Edit", NOTEPAD));
-    script.then("object(35, -4, 0)", Ok::<_, CallError>(Named("client")));
+    script.desktop(Some(DESKTOP));
+    script.hung(WindowHandle(35), false);
+    script.window(WindowHandle(35), facts("Edit", NOTEPAD));
+    script.ancestor(WindowHandle(35), Ancestor::Root, Some(WindowHandle(35)));
+    script.window(WindowHandle(35), facts("Edit", NOTEPAD));
+    script.object(MsaaIds { window: WindowHandle(35), object: -4, child: 0 }, Ok::<_, CallError>(el("client")));
     place(script, (WindowHandle(35), "Edit", NOTEPAD), false);
     let first_child = Op::Related(BatchStep::boxed(Related {
         subject: Subject::Window {
@@ -470,7 +411,7 @@ fn a_ui_automation_child_that_is_another_windows_root_changes_api() {
         panic!("{reached:?}");
     };
     assert_eq!(client.window.handle, WindowHandle(35));
-    assert!(reader.worker.platform.done());
+    assert!(reader.worker.platform.world().done());
 }
 
 /// A reference to what another reader keeps, or to what this one released,
@@ -486,8 +427,8 @@ fn a_reference_to_what_is_not_kept_here_is_not_there_and_as_another_sort_a_defec
         anchor: IdRef::sent(elsewhere.id(), None),
         offset: 0,
     };
-    focuses_document(reader.script(), true, "");
-    focuses_document(reader.script(), false, "[30020]");
+    focuses_document(reader.script(), true, &[]);
+    focuses_document(reader.script(), false, &[30020]);
     let outcomes = reader.ask(vec![
         read(Subject::from(&elsewhere), Vec::new()),
         read_text(Subject::Focus(Sealed::fixture()), place),
@@ -501,41 +442,17 @@ fn a_reference_to_what_is_not_kept_here_is_not_there_and_as_another_sort_a_defec
     };
     let document = node(document);
     let script = reader.script();
-    script.then(
-        "document(document)",
-        Ok::<_, CallError>(Some(Named("whole"))),
-    );
+    script.document(el("document"), Ok::<_, CallError>(Some(el("whole"))),);
 
-    script.then(
-        "set_end(whole, Finish, whole, Start)",
-        Ok::<_, CallError>(Named("start")),
-    );
-    script.then("expand(start, Line)", Ok::<_, CallError>(Named("line")));
-    script.then(
-        "set_end(line, Finish, line, Start)",
-        Ok::<_, CallError>(Named("start")),
-    );
-    script.then(
-        "set_end(start, Finish, start, Start)",
-        Ok::<_, CallError>(Named("start")),
-    );
-    script.then(
-        "text(start, Most(UnitCount(65536)))",
-        Ok::<_, CallError>(units("")),
-    );
-    script.then(
-        "text(line, Most(UnitCount(65537)))",
-        Ok::<_, CallError>(units("one two\r")),
-    );
-    script.then(
-        "attribute(line, 40004)",
-        Ok::<_, CallError>(Value::I4(2057)),
-    );
-    script.then("locale(2057)", Some("en-GB".to_owned()));
-    script.then(
-        "set_end(line, Start, line, Finish)",
-        Ok::<_, CallError>(Named("end")),
-    );
+    script.set_end(el("whole"), End::Finish, el("whole"), End::Start, Ok::<_, CallError>(el("start")),);
+    script.expand(el("start"), RangeUnit::Line, Ok::<_, CallError>(el("line")));
+    script.set_end(el("line"), End::Finish, el("line"), End::Start, Ok::<_, CallError>(el("start")),);
+    script.set_end(el("start"), End::Finish, el("start"), End::Start, Ok::<_, CallError>(el("start")),);
+    script.text(el("start"), most(65536), Ok::<_, CallError>(units("")),);
+    script.text(el("line"), most(65537), Ok::<_, CallError>(units("one two\r")),);
+    script.attribute(el("line"), 40004, Ok::<_, CallError>(Value::I4(2057)),);
+    script.locale(2057, Some("en-GB".to_owned()));
+    script.set_end(el("line"), End::Start, el("line"), End::Finish, Ok::<_, CallError>(el("end")),);
     let line = reader.ask(vec![read_text(Subject::from(&document), Point::Start)]);
     let [StepOutcome::Done(Done::ReadText(line))] = line.as_slice() else {
         panic!("{line:?}");
@@ -566,16 +483,13 @@ fn a_reference_to_what_is_not_kept_here_is_not_there_and_as_another_sort_a_defec
 #[test]
 fn an_element_with_anothers_runtime_id_is_another_object() {
     let mut reader = Reader::new();
-    focuses_document(reader.script(), true, "[30020]");
+    focuses_document(reader.script(), true, &[30020]);
     let old = reader.ask(vec![focus()]);
     let script = reader.script();
-    script.then("focused([30020])", Ok::<_, CallError>(Named("later")));
+    script.focused(&[30020], Ok::<_, CallError>(el("later")));
     script.caches("later", 30020, Value::I4(31));
     place(script, IN_EDIT, true);
-    script.then(
-        "refresh(later, [30020])",
-        Ok::<_, CallError>(Named("later")),
-    );
+    script.refresh(el("later"), &[30020], Ok::<_, CallError>(el("later")),);
     let new = reader.ask(vec![focus()]);
     let ([StepOutcome::Done(old)], [StepOutcome::Done(new)]) = (old.as_slice(), new.as_slice())
     else {
@@ -583,14 +497,8 @@ fn an_element_with_anothers_runtime_id_is_another_object() {
     };
     let (old, new) = (node(old), node(new));
     let script = reader.script();
-    script.then(
-        "refresh(document, [30020])",
-        Err::<Named, _>(CallError::Gone),
-    );
-    script.then(
-        "refresh(later, [30020])",
-        Ok::<_, CallError>(Named("later")),
-    );
+    script.refresh(el("document"), &[30020], Err::<ObjectId, _>(CallError::Gone),);
+    script.refresh(el("later"), &[30020], Ok::<_, CallError>(el("later")),);
     let outcomes = reader.ask(vec![
         read(Subject::from(&old), Vec::new()),
         read(Subject::from(&new), Vec::new()),
@@ -630,42 +538,35 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
     let set = || vec![PropertyId::Name, PropertyId::MsaaAddress];
     let mut reader = Reader::new();
     let script = reader.script();
-    script.then("object(52, -4, 0)", Ok::<_, CallError>(Named("list")));
-    script.then("field(list, Role)", Ok::<_, CallError>(Value::I4(33)));
-    script.then("window(52)", facts("SysListView32", NOTEPAD));
-    script.then(
-        "object_focus(list)",
-        Ok::<_, CallError>(Some(Named("focused"))),
-    );
+    script.object(MsaaIds { window: WindowHandle(52), object: -4, child: 0 }, Ok::<_, CallError>(el("list")));
+    script.field(el("list"), Field::Role, Ok::<_, CallError>(Value::I4(33)));
+    script.window(WindowHandle(52), facts("SysListView32", NOTEPAD));
     let unaddressed = HeldIds {
         event: None,
         held_child: 1,
     };
-    script.then("object_ids(focused)", unaddressed);
-    script.then(
-        "object_window(focused)",
-        Ok::<_, CallError>(WindowHandle(52)),
-    );
-    script.then("object_child(list, 1)", Named("bin"));
-    script.then("object_window(bin)", Ok::<_, CallError>(WindowHandle(52)));
+    script.object_ids(el("focused"), unaddressed);
+    script.object_focus(el("list"), Ok::<_, CallError>(Some(el("focused"))));
+    script.object_child(el("list"), 1, el("bin"));
+    script.object_window(el("bin"), Ok::<_, CallError>(WindowHandle(52)));
     place(script, in_list, true);
     let name = Value::Text("Recycle Bin".to_owned());
-    script.then("field(bin, Role)", Ok::<_, CallError>(Value::I4(34)));
-    script.then("field(bin, Name)", Ok::<_, CallError>(name));
+    script.field(el("bin"), Field::Role, Ok::<_, CallError>(Value::I4(34)));
+    script.field(el("bin"), Field::Name, Ok::<_, CallError>(name));
     let at = |child| HeldIds {
         event: Some(MsaaIds { child, ..list }),
         held_child: child,
     };
-    script.then("object_ids(bin)", at(1));
+    script.object_ids(el("bin"), at(1));
     let redirected = reader.ask(vec![read(subject(Redirect::ListChild), set())]);
     let script = reader.script();
-    script.then("object(52, -4, 0)", Ok::<_, CallError>(Named("list")));
-    script.then("object_window(list)", Ok::<_, CallError>(WindowHandle(52)));
+    script.object(MsaaIds { window: WindowHandle(52), object: -4, child: 0 }, Ok::<_, CallError>(el("list")));
+    script.object_window(el("list"), Ok::<_, CallError>(WindowHandle(52)));
     place(script, in_list, true);
     let name = Value::Text("Desktop".to_owned());
-    script.then("field(list, Role)", Ok::<_, CallError>(Value::I4(33)));
-    script.then("field(list, Name)", Ok::<_, CallError>(name));
-    script.then("object_ids(list)", at(0));
+    script.field(el("list"), Field::Role, Ok::<_, CallError>(Value::I4(33)));
+    script.field(el("list"), Field::Name, Ok::<_, CallError>(name));
+    script.object_ids(el("list"), at(0));
     let plain = reader.ask(vec![read(subject(Redirect::No), set())]);
     let item = "PropertyReads([PropertyRead { id: Name, value: Ok(Some(Text(\"Recycle Bin\"))) }, \
                 PropertyRead { id: MsaaAddress, value: Ok(Some(MsaaAddress(HeldIds { event: \
@@ -721,44 +622,43 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
         held_child: child,
     };
     let script = reader.script();
-    script.then("object(33, -4, 5)", Ok::<_, CallError>(Named("again")));
-    script.then("object_window(again)", Ok::<_, CallError>(WindowHandle(33)));
+    script.object(MsaaIds { window: WindowHandle(33), object: -4, child: 5 }, Ok::<_, CallError>(el("again")));
+    script.object_window(el("again"), Ok::<_, CallError>(WindowHandle(33)));
     place(script, IN_TREE, true);
-    script.then("object_ids(again)", at(5));
-    script.then("object_ids(fruit)", at(5));
-    script.then("same_object(again, fruit)", false);
-    script.then("object_window(again)", Ok::<_, CallError>(WindowHandle(33)));
-    script.then("object_window(fruit)", Ok::<_, CallError>(WindowHandle(33)));
-    script.then("object_identity(again)", None::<Vec<u8>>);
-    script.then("object_identity(fruit)", None::<Vec<u8>>);
+    script.object_ids(el("again"), at(5));
+    script.object_ids(el("fruit"), at(5));
+    script.same_object(el("again"), el("fruit"), false);
+    script.object_window(el("again"), Ok::<_, CallError>(WindowHandle(33)));
+    script.object_window(el("fruit"), Ok::<_, CallError>(WindowHandle(33)));
+    script.object_identity(el("again"), None::<Vec<u8>>);
+    script.object_identity(el("fruit"), None::<Vec<u8>>);
     let fields = [
-        ("Location", Value::I4s(vec![1, 2, 3, 4])),
-        ("Role", Value::I4(36)),
-        ("Name", Value::Text("Fruit".to_owned())),
+        (Field::Location, Value::I4s(vec![1, 2, 3, 4])),
+        (Field::Role, Value::I4(36)),
+        (Field::Name, Value::Text("Fruit".to_owned())),
     ];
     for (field, value) in fields {
         for object in ["again", "fruit"] {
-            let call = format!("field({object}, {field})");
-            script.then(call, Ok::<_, CallError>(value.clone()));
+            script.field(el(object), field, Ok::<_, CallError>(value.clone()));
         }
     }
-    script.then("object(33, -4, 5)", Ok::<_, CallError>(Named("again")));
-    script.then("object_window(again)", Ok::<_, CallError>(WindowHandle(33)));
+    script.object(MsaaIds { window: WindowHandle(33), object: -4, child: 5 }, Ok::<_, CallError>(el("again")));
+    script.object_window(el("again"), Ok::<_, CallError>(WindowHandle(33)));
     place(script, IN_TREE, false);
-    script.then("object_ids(again)", at(5));
-    script.then("object_ids(fruit)", at(5));
+    script.object_ids(el("again"), at(5));
+    script.object_ids(el("fruit"), at(5));
     let same = reader.ask(vec![is(5, true), is(5, false)]);
     let script = reader.script();
-    script.then("object(33, -4, 6)", Ok::<_, CallError>(Named("veg")));
-    script.then("object_window(veg)", Ok::<_, CallError>(WindowHandle(33)));
+    script.object(MsaaIds { window: WindowHandle(33), object: -4, child: 6 }, Ok::<_, CallError>(el("veg")));
+    script.object_window(el("veg"), Ok::<_, CallError>(WindowHandle(33)));
     place(script, IN_TREE, true);
-    script.then("object_ids(veg)", at(6));
-    script.then("object_ids(fruit)", at(5));
-    script.then("object(33, -4, 6)", Ok::<_, CallError>(Named("veg")));
-    script.then("object_window(veg)", Ok::<_, CallError>(WindowHandle(33)));
+    script.object_ids(el("veg"), at(6));
+    script.object_ids(el("fruit"), at(5));
+    script.object(MsaaIds { window: WindowHandle(33), object: -4, child: 6 }, Ok::<_, CallError>(el("veg")));
+    script.object_window(el("veg"), Ok::<_, CallError>(WindowHandle(33)));
     place(script, IN_TREE, false);
-    script.then("object_ids(veg)", at(6));
-    script.then("object_ids(fruit)", at(5));
+    script.object_ids(el("veg"), at(6));
+    script.object_ids(el("fruit"), at(5));
     let other = reader.ask(vec![is(6, true), is(6, false)]);
     assert_eq!(
         format!("{same:?}"),
@@ -799,14 +699,14 @@ fn two_msaa_objects_whose_windows_cannot_be_read_are_not_judged_one() {
         held_child: 5,
     };
     let script = reader.script();
-    script.then("object(33, -4, 5)", Ok::<_, CallError>(Named("again")));
-    script.then("object_window(again)", Ok::<_, CallError>(WindowHandle(33)));
+    script.object(MsaaIds { window: WindowHandle(33), object: -4, child: 5 }, Ok::<_, CallError>(el("again")));
+    script.object_window(el("again"), Ok::<_, CallError>(WindowHandle(33)));
     place(script, IN_TREE, true);
-    script.then("object_ids(again)", at);
-    script.then("object_ids(fruit)", at);
-    script.then("same_object(again, fruit)", false);
+    script.object_ids(el("again"), at);
+    script.object_ids(el("fruit"), at);
+    script.same_object(el("again"), el("fruit"), false);
     let hung = Err::<WindowHandle, _>(CallError::Failed(AppFailure::TimedOut));
-    script.then("object_window(again)", hung);
+    script.object_window(el("again"), hung);
     let judged = reader.ask(vec![step]);
     assert_eq!(format!("{judged:?}"), "[Failed(Call(TimedOut))]");
 }
@@ -819,43 +719,43 @@ const FORM: (WindowHandle, &str, Pid) =
 
 /// Scripts the calls that place a node in `window`, whose top level and
 /// root owner is `top`.
-fn place_in(script: &mut Scripted, (window, class, process): (WindowHandle, &str, Pid), top: u64) {
+fn place_in(script: &mut Script, (window, class, process): (WindowHandle, &str, Pid), top: u64) {
     let w = window.0;
-    script.then(format!("window({w})"), facts(class, process));
-    script.then(format!("ancestor({w}, Root)"), Some(WindowHandle(top)));
-    script.then(format!("ancestor({w}, RootOwner)"), Some(WindowHandle(top)));
-    script.then("desktop()", Some(DESKTOP));
+    script.window(WindowHandle(w), facts(class, process));
+    script.ancestor(WindowHandle(w), Ancestor::Root, Some(WindowHandle(top)));
+    script.ancestor(WindowHandle(w), Ancestor::RootOwner, Some(WindowHandle(top)));
+    script.desktop(Some(DESKTOP));
 }
 
 /// Scripts a walk up from the edit box's client object: its window object,
 /// then the form's client, by the window object's parent window, and the
 /// form's window object, at the top; the form's provider is probed when
 /// `probes`.
-fn walks_from_box(script: &mut Scripted, probes: bool) {
+fn walks_from_box(script: &mut Script, probes: bool) {
     walks_to_form(script);
-    script.then("hung(50)", false);
-    script.then("window(50)", facts(FORM.1, NOTEPAD));
-    script.then("ancestor(50, Root)", Some(FORM.0));
-    script.then("window(50)", facts(FORM.1, NOTEPAD));
+    script.hung(WindowHandle(50), false);
+    script.window(WindowHandle(50), facts(FORM.1, NOTEPAD));
+    script.ancestor(WindowHandle(50), Ancestor::Root, Some(FORM.0));
+    script.window(WindowHandle(50), facts(FORM.1, NOTEPAD));
     if probes {
-        script.then("now()", Time(0));
+        script.now(Time(0));
         let none = verbatim_model::peer::ProviderAnswer::NoProvider;
-        script.then("provider(50)", Ok::<_, CallError>(none));
-        script.then("window(50)", facts(FORM.1, NOTEPAD));
+        script.provider(WindowHandle(50), Ok::<_, CallError>(none));
+        script.window(WindowHandle(50), facts(FORM.1, NOTEPAD));
     }
-    script.then("object(50, -4, 0)", Ok::<_, CallError>(Named("form")));
+    script.object(MsaaIds { window: WindowHandle(50), object: -4, child: 0 }, Ok::<_, CallError>(el("form")));
     place_in(script, FORM, 50);
-    script.then("object_ids(form)", WHOLE);
-    script.then("object_address(form)", msaa_ids(50, -4, 0));
-    let parent = Ok::<_, CallError>(Some(Named("form_window")));
-    script.then("object_parent(form)", parent);
-    script.then("object_window(form_window)", Ok::<_, CallError>(FORM.0));
+    script.object_ids(el("form"), WHOLE);
+    script.object_address(el("form"), msaa_ids(50, -4, 0));
+    let parent = Ok::<_, CallError>(Some(el("form_window")));
+    script.object_parent(el("form"), parent);
+    script.object_window(el("form_window"), Ok::<_, CallError>(FORM.0));
     place_in(script, FORM, 50);
-    script.then("object_ids(form_window)", WHOLE);
-    script.then("object_address(form_window)", msaa_ids(50, 0, 0));
-    script.then("field(form_window, Role)", Ok::<_, CallError>(Value::I4(9)));
-    script.then("ancestor(50, Parent)", Some(DESKTOP));
-    script.then("desktop()", Some(DESKTOP));
+    script.object_ids(el("form_window"), WHOLE);
+    script.object_address(el("form_window"), msaa_ids(50, 0, 0));
+    script.field(el("form_window"), Field::Role, Ok::<_, CallError>(Value::I4(9)));
+    script.ancestor(WindowHandle(50), Ancestor::Parent, Some(DESKTOP));
+    script.desktop(Some(DESKTOP));
 }
 
 /// The ids of an object held at child 0, which a walk asks before its
@@ -877,26 +777,26 @@ const fn msaa_ids(window: u64, object: i32, child: i32) -> Option<MsaaIds> {
 
 /// Scripts a walk up from the edit box's client object to its window
 /// object, whose parent window is the form's, up to the form's API.
-fn walks_to_form(script: &mut Scripted) {
+fn walks_to_form(script: &mut Script) {
     let ids = msaa_ids;
-    script.then("object(51, -4, 0)", Ok::<_, CallError>(Named("box")));
-    script.then("object_window(box)", Ok::<_, CallError>(BOX.0));
-    script.then("window(51)", facts(BOX.1, NOTEPAD));
-    script.then("ancestor(51, Root)", Some(FORM.0));
-    script.then("ancestor(51, RootOwner)", Some(FORM.0));
-    script.then("program(8120)", notepad());
-    script.then("desktop()", Some(DESKTOP));
-    script.then("object_ids(box)", WHOLE);
-    script.then("object_address(box)", ids(51, -4, 0));
-    let parent = Ok::<_, CallError>(Some(Named("box_window")));
-    script.then("object_parent(box)", parent);
-    script.then("object_window(box_window)", Ok::<_, CallError>(BOX.0));
+    script.object(MsaaIds { window: WindowHandle(51), object: -4, child: 0 }, Ok::<_, CallError>(el("box")));
+    script.object_window(el("box"), Ok::<_, CallError>(BOX.0));
+    script.window(WindowHandle(51), facts(BOX.1, NOTEPAD));
+    script.ancestor(WindowHandle(51), Ancestor::Root, Some(FORM.0));
+    script.ancestor(WindowHandle(51), Ancestor::RootOwner, Some(FORM.0));
+    script.program(Pid(8120), notepad());
+    script.desktop(Some(DESKTOP));
+    script.object_ids(el("box"), WHOLE);
+    script.object_address(el("box"), ids(51, -4, 0));
+    let parent = Ok::<_, CallError>(Some(el("box_window")));
+    script.object_parent(el("box"), parent);
+    script.object_window(el("box_window"), Ok::<_, CallError>(BOX.0));
     place_in(script, BOX, 50);
-    script.then("object_ids(box_window)", WHOLE);
-    script.then("object_address(box_window)", ids(51, 0, 0));
-    script.then("field(box_window, Role)", Ok::<_, CallError>(Value::I4(9)));
-    script.then("ancestor(51, Parent)", Some(FORM.0));
-    script.then("desktop()", Some(DESKTOP));
+    script.object_ids(el("box_window"), WHOLE);
+    script.object_address(el("box_window"), ids(51, 0, 0));
+    script.field(el("box_window"), Field::Role, Ok::<_, CallError>(Value::I4(9)));
+    script.ancestor(WindowHandle(51), Ancestor::Parent, Some(FORM.0));
+    script.desktop(Some(DESKTOP));
 }
 
 /// A walk into a hung window ends there, its API plain whatever its
@@ -906,9 +806,9 @@ fn walks_to_form(script: &mut Scripted) {
 fn a_walk_into_a_hung_window_reads_no_class() {
     let mut reader = Reader::new();
     walks_to_form(reader.script());
-    reader.script().then("hung(50)", true);
+    reader.script().hung(WindowHandle(50), true);
     // The hung window's own facts, which the walk's end judges.
-    reader.script().then("window(50)", facts(FORM.1, NOTEPAD));
+    reader.script().window(WindowHandle(50), facts(FORM.1, NOTEPAD));
     let outcomes = reader.ask(vec![walk_from_box(Vec::new(), Vec::new())]);
     let walked = walked(&outcomes);
     let windows: Vec<_> = walked
@@ -929,20 +829,20 @@ fn a_walk_into_a_hung_window_reads_no_class() {
 fn an_empty_parent_goes_on_from_the_window_above() {
     let mut reader = Reader::new();
     let script = reader.script();
-    script.then("object(51, -4, 0)", Ok::<_, CallError>(Named("box")));
-    script.then("object_window(box)", Ok::<_, CallError>(BOX.0));
-    script.then("window(51)", facts(BOX.1, NOTEPAD));
-    script.then("ancestor(51, Root)", Some(FORM.0));
-    script.then("ancestor(51, RootOwner)", Some(FORM.0));
-    script.then("program(8120)", notepad());
-    script.then("desktop()", Some(DESKTOP));
-    script.then("object_ids(box)", WHOLE);
-    script.then("object_address(box)", msaa_ids(51, -4, 0));
-    script.then("object_parent(box)", Ok::<_, CallError>(None::<Named>));
-    script.then("ancestor(51, Parent)", Some(FORM.0));
-    script.then("desktop()", Some(DESKTOP));
-    script.then("hung(50)", true);
-    script.then("window(50)", facts(FORM.1, NOTEPAD));
+    script.object(MsaaIds { window: WindowHandle(51), object: -4, child: 0 }, Ok::<_, CallError>(el("box")));
+    script.object_window(el("box"), Ok::<_, CallError>(BOX.0));
+    script.window(WindowHandle(51), facts(BOX.1, NOTEPAD));
+    script.ancestor(WindowHandle(51), Ancestor::Root, Some(FORM.0));
+    script.ancestor(WindowHandle(51), Ancestor::RootOwner, Some(FORM.0));
+    script.program(Pid(8120), notepad());
+    script.desktop(Some(DESKTOP));
+    script.object_ids(el("box"), WHOLE);
+    script.object_address(el("box"), msaa_ids(51, -4, 0));
+    script.object_parent(el("box"), Ok::<_, CallError>(None::<ObjectId>));
+    script.ancestor(WindowHandle(51), Ancestor::Parent, Some(FORM.0));
+    script.desktop(Some(DESKTOP));
+    script.hung(WindowHandle(50), true);
+    script.window(WindowHandle(50), facts(FORM.1, NOTEPAD));
     let outcomes = reader.ask(vec![walk_from_box(Vec::new(), Vec::new())]);
     let walked = walked(&outcomes);
     assert_eq!(walked.ancestors.len(), 0);
@@ -983,7 +883,7 @@ fn walked(outcomes: &[StepOutcome]) -> &Ancestry {
 /// (`nvda/source/NVDAObjects/window/__init__.py` 84 to 121).
 #[test]
 fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
-    let names = |script: &mut Scripted| {
+    let names = |script: &mut Script| {
         let names = [
             ("box_window", "Box"),
             ("form", "Form"),
@@ -992,11 +892,8 @@ fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
         for (object, name) in names {
             let name = Ok::<_, CallError>(Value::Text(name.to_owned()));
             let role = if object.ends_with("window") { 9 } else { 10 };
-            script.then(
-                format!("field({object}, Role)"),
-                Ok::<_, CallError>(Value::I4(role)),
-            );
-            script.then(format!("field({object}, Name)"), name);
+            script.field(el(object), Field::Role, Ok::<_, CallError>(Value::I4(role)),);
+            script.field(el(object), Field::Name, name);
         }
     };
     let mut reader = Reader::new();
@@ -1027,28 +924,23 @@ fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
 /// A window object's parent is its parent window's client object, at that
 /// window's event ids, as `WindowRoot`'s parent is
 /// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 2325 to 2328); a
-/// window object is at no event ids of its own.
+/// window object reached from another is at the address its identity
+/// names, its window's `OBJID_WINDOW`.
 #[test]
 fn a_window_objects_parent_is_its_parent_windows_client_by_event_ids() {
     let mut reader = Reader::new();
     let script = reader.script();
     walks_from_box(script, true);
-    let unaddressed = HeldIds {
-        event: None,
-        held_child: 0,
-    };
     let client = MsaaIds {
         window: FORM.0,
         object: -4,
         child: 0,
     };
-    script.then("object_ids(box_window)", unaddressed);
     let at_client = HeldIds {
         event: Some(client),
         held_child: 0,
     };
-    script.then("object_ids(form)", at_client);
-    script.then("object_ids(form_window)", unaddressed);
+    script.object_ids(el("form"), at_client);
     let outcomes = reader.ask(vec![walk_from_box(
         vec![PropertyId::MsaaAddress],
         Vec::new(),
@@ -1066,7 +958,9 @@ fn a_window_objects_parent_is_its_parent_windows_client_by_event_ids() {
         )
     };
     let form_client = "Some(MsaaIds { window: WindowHandle(50), object: -4, child: 0 })";
-    let expected = [address("None"), address(form_client), address("None")];
+    let box_window = "Some(MsaaIds { window: WindowHandle(51), object: 0, child: 0 })";
+    let form_window = "Some(MsaaIds { window: WindowHandle(50), object: 0, child: 0 })";
+    let expected = [address(box_window), address(form_client), address(form_window)];
     assert_eq!(addresses, expected);
     assert_eq!(walked.end, WalkEnd::Top);
 }
@@ -1094,69 +988,24 @@ fn caret(subject: Subject) -> Op {
 fn the_line_at_the_caret_is_read_from_the_lines_start() {
     let mut reader = Reader::new();
     let script = reader.script();
-    focuses_document(script, true, "");
-    script.then(
-        "refresh(document, [30020])",
-        Ok::<_, CallError>(Named("document")),
-    );
-    script.then(
-        "selection(document)",
-        Ok::<_, CallError>(Some(vec![Named("rdocument_0_0")])),
-    );
-    script.then(
-        "compare(rdocument_0_0, Finish, rdocument_0_0, Start)",
-        Ok::<_, CallError>(0_i64),
-    );
-    script.then(
-        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "document(document)",
-        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
-    );
-    script.then(
-        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "compare(rdocument_0_0, Start, rdocument_0_0, Start)",
-        Ok::<_, CallError>(0_i64),
-    );
-    script.then(
-        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then("text(rdocument_0_0, Whole)", Ok::<_, CallError>(units("")));
-    script.then(
-        "expand(rdocument_0_0, Line)",
-        Ok::<_, CallError>(Named("rdocument_0_8")),
-    );
-    script.then(
-        "set_end(rdocument_0_8, Finish, rdocument_0_8, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "text(rdocument_0_0, Most(UnitCount(65536)))",
-        Ok::<_, CallError>(units("")),
-    );
-    script.then(
-        "text(rdocument_0_8, Most(UnitCount(65537)))",
-        Ok::<_, CallError>(units("one two\r")),
-    );
-    script.then(
-        "attribute(rdocument_0_8, 40004)",
-        Ok::<_, CallError>(Value::I4(2057)),
-    );
-    script.then("locale(2057)", Some("en-GB".to_owned()));
-    script.then(
-        "set_end(rdocument_0_8, Start, rdocument_0_8, Finish)",
-        Ok::<_, CallError>(Named("rdocument_8_8")),
-    );
+    focuses_document(script, true, &[]);
+    script.refresh(el("document"), &[30020], Ok::<_, CallError>(el("document")),);
+    script.selection(el("document"), Ok::<_, CallError>(Some(vec![el("rdocument_0_0")])),);
+    script.compare(el("rdocument_0_0"), End::Finish, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(0_i64),);
+    script.set_end(el("rdocument_0_0"), End::Finish, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.document(el("document"), Ok::<_, CallError>(Some(el("rdocument_0_20"))),);
+    script.set_end(el("rdocument_0_20"), End::Finish, el("rdocument_0_20"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.compare(el("rdocument_0_0"), End::Start, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(0_i64),);
+    script.set_end(el("rdocument_0_0"), End::Finish, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.text(el("rdocument_0_0"), TextLength::Whole, Ok::<_, CallError>(units("")));
+    script.expand(el("rdocument_0_0"), RangeUnit::Line, Ok::<_, CallError>(el("rdocument_0_8")),);
+    script.set_end(el("rdocument_0_8"), End::Finish, el("rdocument_0_8"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.set_end(el("rdocument_0_0"), End::Finish, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.text(el("rdocument_0_0"), most(65536), Ok::<_, CallError>(units("")),);
+    script.text(el("rdocument_0_8"), most(65537), Ok::<_, CallError>(units("one two\r")),);
+    script.attribute(el("rdocument_0_8"), 40004, Ok::<_, CallError>(Value::I4(2057)),);
+    script.locale(2057, Some("en-GB".to_owned()));
+    script.set_end(el("rdocument_0_8"), End::Start, el("rdocument_0_8"), End::Finish, Ok::<_, CallError>(el("rdocument_8_8")),);
     let first = StepPlace(0);
     let line = read_text(
         Subject::Result(first),
@@ -1182,129 +1031,48 @@ fn the_line_at_the_caret_is_read_from_the_lines_start() {
 #[test]
 fn a_review_key_reads_on_from_the_point_core_holds() {
     let mut reader = Reader::new();
-    focuses_document(reader.script(), true, "[30020]");
+    focuses_document(reader.script(), true, &[30020]);
     let asked = reader.ask(vec![focus()]);
     let [StepOutcome::Done(focused)] = asked.as_slice() else {
         panic!("{asked:?}");
     };
     let node = node(focused);
     let script = reader.script();
-    script.then(
-        "document(document)",
-        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
-    );
-    script.then(
-        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "expand(rdocument_0_0, Line)",
-        Ok::<_, CallError>(Named("rdocument_0_8")),
-    );
-    script.then(
-        "set_end(rdocument_0_8, Finish, rdocument_0_8, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "text(rdocument_0_0, Most(UnitCount(65536)))",
-        Ok::<_, CallError>(units("")),
-    );
-    script.then(
-        "text(rdocument_0_8, Most(UnitCount(65537)))",
-        Ok::<_, CallError>(units("one two\r")),
-    );
-    script.then(
-        "attribute(rdocument_0_8, 40004)",
-        Ok::<_, CallError>(Value::I4(2057)),
-    );
-    script.then("locale(2057)", Some("en-GB".to_owned()));
-    script.then(
-        "set_end(rdocument_0_8, Start, rdocument_0_8, Finish)",
-        Ok::<_, CallError>(Named("rdocument_8_8")),
-    );
+    script.document(el("document"), Ok::<_, CallError>(Some(el("rdocument_0_20"))),);
+    script.set_end(el("rdocument_0_20"), End::Finish, el("rdocument_0_20"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.expand(el("rdocument_0_0"), RangeUnit::Line, Ok::<_, CallError>(el("rdocument_0_8")),);
+    script.set_end(el("rdocument_0_8"), End::Finish, el("rdocument_0_8"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.set_end(el("rdocument_0_0"), End::Finish, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.text(el("rdocument_0_0"), most(65536), Ok::<_, CallError>(units("")),);
+    script.text(el("rdocument_0_8"), most(65537), Ok::<_, CallError>(units("one two\r")),);
+    script.attribute(el("rdocument_0_8"), 40004, Ok::<_, CallError>(Value::I4(2057)),);
+    script.locale(2057, Some("en-GB".to_owned()));
+    script.set_end(el("rdocument_0_8"), End::Start, el("rdocument_0_8"), End::Finish, Ok::<_, CallError>(el("rdocument_8_8")),);
     let outcomes = reader.ask(vec![read_text(Subject::from(&node), Point::Start)]);
     let [StepOutcome::Done(Done::ReadText(line))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
     };
     let start = line.chunks.first().start.clone();
     let script = reader.script();
-    script.then(
-        "extend(rdocument_0_0, 4)",
-        Ok::<_, CallError>(Named("rdocument_0_4")),
-    );
-    script.then(
-        "text(rdocument_0_4, Most(UnitCount(5)))",
-        Ok::<_, CallError>(units("one ")),
-    );
-    script.then(
-        "set_end(rdocument_0_4, Start, rdocument_0_4, Finish)",
-        Ok::<_, CallError>(Named("rdocument_4_4")),
-    );
-    script.then(
-        "expand(rdocument_4_4, Word)",
-        Ok::<_, CallError>(Named("rdocument_4_8")),
-    );
-    script.then(
-        "set_end(rdocument_4_8, Finish, rdocument_4_8, Start)",
-        Ok::<_, CallError>(Named("rdocument_4_4")),
-    );
-    script.then(
-        "move_by(rdocument_4_4, Word, 1)",
-        Ok::<_, CallError>((Named("rdocument_8_8"), 1)),
-    );
-    script.then(
-        "document(document)",
-        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
-    );
-    script.then(
-        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "compare(rdocument_0_0, Start, rdocument_8_8, Start)",
-        Ok::<_, CallError>(-8_i64),
-    );
-    script.then(
-        "set_end(rdocument_0_0, Finish, rdocument_8_8, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_8")),
-    );
-    script.then(
-        "text(rdocument_0_8, Whole)",
-        Ok::<_, CallError>(units("one two\r")),
-    );
-    script.then(
-        "expand(rdocument_8_8, Line)",
-        Ok::<_, CallError>(Named("rdocument_8_16")),
-    );
-    script.then(
-        "set_end(rdocument_8_16, Finish, rdocument_8_16, Start)",
-        Ok::<_, CallError>(Named("rdocument_8_8")),
-    );
-    script.then(
-        "set_end(rdocument_8_8, Finish, rdocument_8_8, Start)",
-        Ok::<_, CallError>(Named("rdocument_8_8")),
-    );
-    script.then(
-        "text(rdocument_8_8, Most(UnitCount(65536)))",
-        Ok::<_, CallError>(units("")),
-    );
-    script.then(
-        "text(rdocument_8_16, Most(UnitCount(65537)))",
-        Ok::<_, CallError>(units("red fox\r")),
-    );
-    script.then(
-        "attribute(rdocument_8_16, 40004)",
-        Ok::<_, CallError>(Value::I4(2057)),
-    );
-    script.then("locale(2057)", Some("en-GB".to_owned()));
-    script.then(
-        "set_end(rdocument_8_16, Start, rdocument_8_16, Finish)",
-        Ok::<_, CallError>(Named("rdocument_16_16")),
-    );
+    script.extend(el("rdocument_0_0"), 4, Ok::<_, CallError>(el("rdocument_0_4")),);
+    script.text(el("rdocument_0_4"), most(5), Ok::<_, CallError>(units("one ")),);
+    script.set_end(el("rdocument_0_4"), End::Start, el("rdocument_0_4"), End::Finish, Ok::<_, CallError>(el("rdocument_4_4")),);
+    script.expand(el("rdocument_4_4"), RangeUnit::Word, Ok::<_, CallError>(el("rdocument_4_8")),);
+    script.set_end(el("rdocument_4_8"), End::Finish, el("rdocument_4_8"), End::Start, Ok::<_, CallError>(el("rdocument_4_4")),);
+    script.move_by(el("rdocument_4_4"), RangeUnit::Word, 1, Ok::<_, CallError>((el("rdocument_8_8"), 1)),);
+    script.document(el("document"), Ok::<_, CallError>(Some(el("rdocument_0_20"))),);
+    script.set_end(el("rdocument_0_20"), End::Finish, el("rdocument_0_20"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.compare(el("rdocument_0_0"), End::Start, el("rdocument_8_8"), End::Start, Ok::<_, CallError>(-8_i64),);
+    script.set_end(el("rdocument_0_0"), End::Finish, el("rdocument_8_8"), End::Start, Ok::<_, CallError>(el("rdocument_0_8")),);
+    script.text(el("rdocument_0_8"), TextLength::Whole, Ok::<_, CallError>(units("one two\r")),);
+    script.expand(el("rdocument_8_8"), RangeUnit::Line, Ok::<_, CallError>(el("rdocument_8_16")),);
+    script.set_end(el("rdocument_8_16"), End::Finish, el("rdocument_8_16"), End::Start, Ok::<_, CallError>(el("rdocument_8_8")),);
+    script.set_end(el("rdocument_8_8"), End::Finish, el("rdocument_8_8"), End::Start, Ok::<_, CallError>(el("rdocument_8_8")),);
+    script.text(el("rdocument_8_8"), most(65536), Ok::<_, CallError>(units("")),);
+    script.text(el("rdocument_8_16"), most(65537), Ok::<_, CallError>(units("red fox\r")),);
+    script.attribute(el("rdocument_8_16"), 40004, Ok::<_, CallError>(Value::I4(2057)),);
+    script.locale(2057, Some("en-GB".to_owned()));
+    script.set_end(el("rdocument_8_16"), End::Start, el("rdocument_8_16"), End::Finish, Ok::<_, CallError>(el("rdocument_16_16")),);
     let next_word = Op::Move(BatchStep::boxed(Move {
         subject: Subject::from(&node),
         at: Point::Held {
@@ -1336,136 +1104,46 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
 #[test]
 fn say_all_reads_lines_ahead_and_moves_the_caret() {
     let mut reader = Reader::new();
-    focuses_document(reader.script(), true, "[30020]");
+    focuses_document(reader.script(), true, &[30020]);
     let asked = reader.ask(vec![focus()]);
     let [StepOutcome::Done(focused)] = asked.as_slice() else {
         panic!("{asked:?}");
     };
     let node = node(focused);
     let script = reader.script();
-    script.then(
-        "document(document)",
-        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
-    );
-    script.then(
-        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "expand(rdocument_0_0, Line)",
-        Ok::<_, CallError>(Named("rdocument_0_8")),
-    );
-    script.then(
-        "set_end(rdocument_0_8, Finish, rdocument_0_8, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "text(rdocument_0_0, Most(UnitCount(65536)))",
-        Ok::<_, CallError>(units("")),
-    );
-    script.then(
-        "text(rdocument_0_8, Most(UnitCount(65537)))",
-        Ok::<_, CallError>(units("one two\r")),
-    );
-    script.then(
-        "attribute(rdocument_0_8, 40004)",
-        Ok::<_, CallError>(Value::I4(2057)),
-    );
-    script.then("locale(2057)", Some("en-GB".to_owned()));
-    script.then(
-        "expand(rdocument_0_0, Line)",
-        Ok::<_, CallError>(Named("rdocument_0_8")),
-    );
-    script.then(
-        "set_end(rdocument_0_8, Finish, rdocument_0_8, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "move_by(rdocument_0_0, Line, 1)",
-        Ok::<_, CallError>((Named("rdocument_8_8"), 1)),
-    );
-    script.then(
-        "expand(rdocument_8_8, Line)",
-        Ok::<_, CallError>(Named("rdocument_8_16")),
-    );
-    script.then(
-        "set_end(rdocument_8_16, Finish, rdocument_8_16, Start)",
-        Ok::<_, CallError>(Named("rdocument_8_8")),
-    );
-    script.then(
-        "set_end(rdocument_8_8, Finish, rdocument_8_8, Start)",
-        Ok::<_, CallError>(Named("rdocument_8_8")),
-    );
-    script.then(
-        "text(rdocument_8_8, Most(UnitCount(65536)))",
-        Ok::<_, CallError>(units("")),
-    );
-    script.then(
-        "text(rdocument_8_16, Most(UnitCount(65537)))",
-        Ok::<_, CallError>(units("red fox\r")),
-    );
-    script.then(
-        "attribute(rdocument_8_16, 40004)",
-        Ok::<_, CallError>(Value::I4(2057)),
-    );
-    script.then("locale(2057)", Some("en-GB".to_owned()));
-    script.then(
-        "expand(rdocument_8_8, Line)",
-        Ok::<_, CallError>(Named("rdocument_8_16")),
-    );
-    script.then(
-        "set_end(rdocument_8_16, Finish, rdocument_8_16, Start)",
-        Ok::<_, CallError>(Named("rdocument_8_8")),
-    );
-    script.then(
-        "move_by(rdocument_8_8, Line, 1)",
-        Ok::<_, CallError>((Named("rdocument_16_16"), 1)),
-    );
-    script.then(
-        "expand(rdocument_16_16, Line)",
-        Ok::<_, CallError>(Named("rdocument_16_20")),
-    );
-    script.then(
-        "set_end(rdocument_16_20, Finish, rdocument_16_20, Start)",
-        Ok::<_, CallError>(Named("rdocument_16_16")),
-    );
-    script.then(
-        "set_end(rdocument_16_16, Finish, rdocument_16_16, Start)",
-        Ok::<_, CallError>(Named("rdocument_16_16")),
-    );
-    script.then(
-        "text(rdocument_16_16, Most(UnitCount(65536)))",
-        Ok::<_, CallError>(units("")),
-    );
-    script.then(
-        "text(rdocument_16_20, Most(UnitCount(65537)))",
-        Ok::<_, CallError>(units("end\r")),
-    );
-    script.then(
-        "attribute(rdocument_16_20, 40004)",
-        Ok::<_, CallError>(Value::I4(2057)),
-    );
-    script.then("locale(2057)", Some("en-GB".to_owned()));
-    script.then(
-        "expand(rdocument_16_16, Line)",
-        Ok::<_, CallError>(Named("rdocument_16_20")),
-    );
-    script.then(
-        "set_end(rdocument_16_20, Finish, rdocument_16_20, Start)",
-        Ok::<_, CallError>(Named("rdocument_16_16")),
-    );
-    script.then(
-        "move_by(rdocument_16_16, Line, 1)",
-        Ok::<_, CallError>((Named("rdocument_16_16"), 0)),
-    );
-    script.then(
-        "set_end(rdocument_0_8, Start, rdocument_0_8, Finish)",
-        Ok::<_, CallError>(Named("rdocument_8_8")),
-    );
+    script.document(el("document"), Ok::<_, CallError>(Some(el("rdocument_0_20"))),);
+    script.set_end(el("rdocument_0_20"), End::Finish, el("rdocument_0_20"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.expand(el("rdocument_0_0"), RangeUnit::Line, Ok::<_, CallError>(el("rdocument_0_8")),);
+    script.set_end(el("rdocument_0_8"), End::Finish, el("rdocument_0_8"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.set_end(el("rdocument_0_0"), End::Finish, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.text(el("rdocument_0_0"), most(65536), Ok::<_, CallError>(units("")),);
+    script.text(el("rdocument_0_8"), most(65537), Ok::<_, CallError>(units("one two\r")),);
+    script.attribute(el("rdocument_0_8"), 40004, Ok::<_, CallError>(Value::I4(2057)),);
+    script.locale(2057, Some("en-GB".to_owned()));
+    script.expand(el("rdocument_0_0"), RangeUnit::Line, Ok::<_, CallError>(el("rdocument_0_8")),);
+    script.set_end(el("rdocument_0_8"), End::Finish, el("rdocument_0_8"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.move_by(el("rdocument_0_0"), RangeUnit::Line, 1, Ok::<_, CallError>((el("rdocument_8_8"), 1)),);
+    script.expand(el("rdocument_8_8"), RangeUnit::Line, Ok::<_, CallError>(el("rdocument_8_16")),);
+    script.set_end(el("rdocument_8_16"), End::Finish, el("rdocument_8_16"), End::Start, Ok::<_, CallError>(el("rdocument_8_8")),);
+    script.set_end(el("rdocument_8_8"), End::Finish, el("rdocument_8_8"), End::Start, Ok::<_, CallError>(el("rdocument_8_8")),);
+    script.text(el("rdocument_8_8"), most(65536), Ok::<_, CallError>(units("")),);
+    script.text(el("rdocument_8_16"), most(65537), Ok::<_, CallError>(units("red fox\r")),);
+    script.attribute(el("rdocument_8_16"), 40004, Ok::<_, CallError>(Value::I4(2057)),);
+    script.locale(2057, Some("en-GB".to_owned()));
+    script.expand(el("rdocument_8_8"), RangeUnit::Line, Ok::<_, CallError>(el("rdocument_8_16")),);
+    script.set_end(el("rdocument_8_16"), End::Finish, el("rdocument_8_16"), End::Start, Ok::<_, CallError>(el("rdocument_8_8")),);
+    script.move_by(el("rdocument_8_8"), RangeUnit::Line, 1, Ok::<_, CallError>((el("rdocument_16_16"), 1)),);
+    script.expand(el("rdocument_16_16"), RangeUnit::Line, Ok::<_, CallError>(el("rdocument_16_20")),);
+    script.set_end(el("rdocument_16_20"), End::Finish, el("rdocument_16_20"), End::Start, Ok::<_, CallError>(el("rdocument_16_16")),);
+    script.set_end(el("rdocument_16_16"), End::Finish, el("rdocument_16_16"), End::Start, Ok::<_, CallError>(el("rdocument_16_16")),);
+    script.text(el("rdocument_16_16"), most(65536), Ok::<_, CallError>(units("")),);
+    script.text(el("rdocument_16_20"), most(65537), Ok::<_, CallError>(units("end\r")),);
+    script.attribute(el("rdocument_16_20"), 40004, Ok::<_, CallError>(Value::I4(2057)),);
+    script.locale(2057, Some("en-GB".to_owned()));
+    script.expand(el("rdocument_16_16"), RangeUnit::Line, Ok::<_, CallError>(el("rdocument_16_20")),);
+    script.set_end(el("rdocument_16_20"), End::Finish, el("rdocument_16_20"), End::Start, Ok::<_, CallError>(el("rdocument_16_16")),);
+    script.move_by(el("rdocument_16_16"), RangeUnit::Line, 1, Ok::<_, CallError>((el("rdocument_16_16"), 0)),);
+    script.set_end(el("rdocument_0_8"), End::Start, el("rdocument_0_8"), End::Finish, Ok::<_, CallError>(el("rdocument_8_8")),);
     let mut lines = read_text(Subject::from(&node), Point::Start);
     if let Op::ReadText(read) = &mut lines {
         read.count = 8;
@@ -1483,16 +1161,10 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
         offset: 0,
     };
     let script = reader.script();
-    script.then(
-        "compare(rdocument_16_16, Start, rdocument_16_16, Start)",
-        Ok::<_, CallError>(0_i64),
-    );
-    script.then(
-        "set_end(rdocument_16_16, Finish, rdocument_16_16, Start)",
-        Ok::<_, CallError>(Named("rdocument_16_16")),
-    );
-    script.then("now()", Time(3_100_000));
-    script.then("select(rdocument_16_16)", Ok::<_, CallError>(()));
+    script.compare(el("rdocument_16_16"), End::Start, el("rdocument_16_16"), End::Start, Ok::<_, CallError>(0_i64),);
+    script.set_end(el("rdocument_16_16"), End::Finish, el("rdocument_16_16"), End::Start, Ok::<_, CallError>(el("rdocument_16_16")),);
+    script.now(Time(3_100_000));
+    script.select(el("rdocument_16_16"), Ok::<_, CallError>(()));
     let select = Op::Select(BatchStep::boxed(Select {
         subject: Subject::from(&node),
         start: point.clone(),
@@ -1527,34 +1199,22 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     });
     let mut reader = Reader::new();
     let script = reader.script();
-    script.then("window(40)", facts.clone());
-    script.then(
-        "window_element(40, [30020])",
-        Ok::<_, CallError>(Named("terminal")),
-    );
-    script.then("window(40)", facts.clone());
-    script.then("ancestor(40, Root)", Some(WindowHandle(40)));
-    script.then("ancestor(40, RootOwner)", Some(WindowHandle(40)));
-    script.then("program(9000)", program);
-    script.then("desktop()", Some(DESKTOP));
-    script.then(
-        "refresh(terminal, [30020])",
-        Ok::<_, CallError>(Named("terminal")),
-    );
-    script.then(
-        "walk(terminal, FirstChild, Raw, [30020])",
-        Ok::<_, CallError>(Some(Named("screen"))),
-    );
+    script.window(WindowHandle(40), facts.clone());
+    script.window_element(WindowHandle(40), &[30020], Ok::<_, CallError>(el("terminal")),);
+    script.window(WindowHandle(40), facts.clone());
+    script.ancestor(WindowHandle(40), Ancestor::Root, Some(WindowHandle(40)));
+    script.ancestor(WindowHandle(40), Ancestor::RootOwner, Some(WindowHandle(40)));
+    script.program(Pid(9000), program);
+    script.desktop(Some(DESKTOP));
+    script.refresh(el("terminal"), &[30020], Ok::<_, CallError>(el("terminal")),);
+    script.walk(el("terminal"), Walk::FirstChild, &Condition::Raw, &[30020], Ok::<_, CallError>(Some(el("screen"))),);
     script.caches("screen", 30020, Value::I4(0));
-    script.then(
-        "walk(screen, Normalize, Not(Property(30020, I4(0))), [30020])",
-        Ok::<_, CallError>(Some(Named("terminal"))),
-    );
+    script.walk(el("screen"), Walk::Normalize, &Condition::Not(Box::new(Condition::Property(30020, Value::I4(0)))), &[30020], Ok::<_, CallError>(Some(el("terminal"))),);
     script.caches("terminal", 30020, Value::I4(40));
-    script.then("window(40)", facts);
-    script.then("ancestor(40, Root)", Some(WindowHandle(40)));
-    script.then("ancestor(40, RootOwner)", Some(WindowHandle(40)));
-    script.then("desktop()", Some(WindowHandle(10)));
+    script.window(WindowHandle(40), facts);
+    script.ancestor(WindowHandle(40), Ancestor::Root, Some(WindowHandle(40)));
+    script.ancestor(WindowHandle(40), Ancestor::RootOwner, Some(WindowHandle(40)));
+    script.desktop(Some(WindowHandle(10)));
 
     let window = read(
         Subject::Window {
@@ -1582,38 +1242,14 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
         }))
     };
     let script = reader.script();
-    script.then(
-        "visible(screen)",
-        Ok::<_, CallError>(Some(vec![Named("rscreen_0_24")])),
-    );
-    script.then(
-        "set_end(rscreen_0_24, Finish, rscreen_0_24, Finish)",
-        Ok::<_, CallError>(Named("rscreen_0_24")),
-    );
-    script.then(
-        "document(screen)",
-        Ok::<_, CallError>(Some(Named("rscreen_0_24"))),
-    );
-    script.then(
-        "set_end(rscreen_0_24, Finish, rscreen_0_24, Start)",
-        Ok::<_, CallError>(Named("rscreen_0_0")),
-    );
-    script.then(
-        "set_end(rscreen_0_24, Finish, rscreen_0_24, Start)",
-        Ok::<_, CallError>(Named("rscreen_0_0")),
-    );
-    script.then(
-        "set_end(rscreen_0_24, Start, rscreen_0_24, Finish)",
-        Ok::<_, CallError>(Named("rscreen_24_24")),
-    );
-    script.then(
-        "compare(rscreen_0_0, Start, rscreen_0_0, Start)",
-        Ok::<_, CallError>(0_i64),
-    );
-    script.then(
-        "text(rscreen_0_24, Most(UnitCount(1048577)))",
-        Ok::<_, CallError>(units("PS> dir   \r\nfruit     \r\n")),
-    );
+    script.visible(el("screen"), Ok::<_, CallError>(Some(vec![el("rscreen_0_24")])),);
+    script.set_end(el("rscreen_0_24"), End::Finish, el("rscreen_0_24"), End::Finish, Ok::<_, CallError>(el("rscreen_0_24")),);
+    script.document(el("screen"), Ok::<_, CallError>(Some(el("rscreen_0_24"))),);
+    script.set_end(el("rscreen_0_24"), End::Finish, el("rscreen_0_24"), End::Start, Ok::<_, CallError>(el("rscreen_0_0")),);
+    script.set_end(el("rscreen_0_24"), End::Finish, el("rscreen_0_24"), End::Start, Ok::<_, CallError>(el("rscreen_0_0")),);
+    script.set_end(el("rscreen_0_24"), End::Start, el("rscreen_0_24"), End::Finish, Ok::<_, CallError>(el("rscreen_24_24")),);
+    script.compare(el("rscreen_0_0"), End::Start, el("rscreen_0_0"), End::Start, Ok::<_, CallError>(0_i64),);
+    script.text(el("rscreen_0_24"), most(1048577), Ok::<_, CallError>(units("PS> dir   \r\nfruit     \r\n")),);
     let outcomes = reader.ask(vec![visible()]);
     let [StepOutcome::Done(Done::Visible(shown))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
@@ -1621,38 +1257,14 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     assert_eq!(shown.text, "PS> dir\r\nfruit\r\n");
     assert!(shown.at_text_start);
     let script = reader.script();
-    script.then(
-        "visible(screen)",
-        Ok::<_, CallError>(Some(vec![Named("rscreen_0_36")])),
-    );
-    script.then(
-        "set_end(rscreen_0_36, Finish, rscreen_0_36, Finish)",
-        Ok::<_, CallError>(Named("rscreen_0_36")),
-    );
-    script.then(
-        "document(screen)",
-        Ok::<_, CallError>(Some(Named("rscreen_0_36"))),
-    );
-    script.then(
-        "set_end(rscreen_0_36, Finish, rscreen_0_36, Start)",
-        Ok::<_, CallError>(Named("rscreen_0_0")),
-    );
-    script.then(
-        "set_end(rscreen_0_36, Finish, rscreen_0_36, Start)",
-        Ok::<_, CallError>(Named("rscreen_0_0")),
-    );
-    script.then(
-        "set_end(rscreen_0_36, Start, rscreen_0_36, Finish)",
-        Ok::<_, CallError>(Named("rscreen_36_36")),
-    );
-    script.then(
-        "compare(rscreen_0_0, Start, rscreen_0_0, Start)",
-        Ok::<_, CallError>(0_i64),
-    );
-    script.then(
-        "text(rscreen_0_36, Most(UnitCount(1048577)))",
-        Ok::<_, CallError>(units("PS> dir   \r\nfruit     \r\nveg       \r\n")),
-    );
+    script.visible(el("screen"), Ok::<_, CallError>(Some(vec![el("rscreen_0_36")])),);
+    script.set_end(el("rscreen_0_36"), End::Finish, el("rscreen_0_36"), End::Finish, Ok::<_, CallError>(el("rscreen_0_36")),);
+    script.document(el("screen"), Ok::<_, CallError>(Some(el("rscreen_0_36"))),);
+    script.set_end(el("rscreen_0_36"), End::Finish, el("rscreen_0_36"), End::Start, Ok::<_, CallError>(el("rscreen_0_0")),);
+    script.set_end(el("rscreen_0_36"), End::Finish, el("rscreen_0_36"), End::Start, Ok::<_, CallError>(el("rscreen_0_0")),);
+    script.set_end(el("rscreen_0_36"), End::Start, el("rscreen_0_36"), End::Finish, Ok::<_, CallError>(el("rscreen_36_36")),);
+    script.compare(el("rscreen_0_0"), End::Start, el("rscreen_0_0"), End::Start, Ok::<_, CallError>(0_i64),);
+    script.text(el("rscreen_0_36"), most(1048577), Ok::<_, CallError>(units("PS> dir   \r\nfruit     \r\nveg       \r\n")),);
     let outcomes = reader.ask(vec![visible()]);
     let [StepOutcome::Done(Done::Visible(shown))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
@@ -1663,122 +1275,44 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
 /// Scripts the calls of the conditions test's steps: the focus read
 /// again for each step that runs on it, and the text ranges its caret
 /// reads and order tests compare.
-fn conditions_calls(script: &mut Scripted) {
-    focuses_document(script, true, "");
-    script.then(
-        "refresh(document, [30020])",
-        Ok::<_, CallError>(Named("document")),
-    );
-    focuses_document(script, false, "");
-    script.then(
-        "refresh(document, [30020])",
-        Ok::<_, CallError>(Named("document")),
-    );
-    focuses_document(script, false, "");
-    script.then(
-        "selection(document)",
-        Ok::<_, CallError>(Some(vec![Named("rdocument_0_0")])),
-    );
-    script.then(
-        "compare(rdocument_0_0, Finish, rdocument_0_0, Start)",
-        Ok::<_, CallError>(0_i64),
-    );
-    script.then(
-        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "document(document)",
-        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
-    );
-    script.then(
-        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "compare(rdocument_0_0, Start, rdocument_0_0, Start)",
-        Ok::<_, CallError>(0_i64),
-    );
-    script.then(
-        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then("text(rdocument_0_0, Whole)", Ok::<_, CallError>(units("")));
-    focuses_document(script, false, "");
-    focuses_document(script, false, "");
-    focuses_document(script, false, "");
-    focuses_document(script, false, "");
-    script.then(
-        "document(document)",
-        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
-    );
-    script.then(
-        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "document(document)",
-        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
-    );
-    script.then(
-        "set_end(rdocument_0_20, Start, rdocument_0_20, Finish)",
-        Ok::<_, CallError>(Named("rdocument_20_20")),
-    );
-    script.then(
-        "compare(rdocument_0_0, Start, rdocument_20_20, Start)",
-        Ok::<_, CallError>(-20_i64),
-    );
-    focuses_document(script, false, "");
-    script.then(
-        "selection(document)",
-        Ok::<_, CallError>(Some(vec![Named("rdocument_0_0")])),
-    );
-    script.then(
-        "compare(rdocument_0_0, Finish, rdocument_0_0, Start)",
-        Ok::<_, CallError>(0_i64),
-    );
-    script.then(
-        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "document(document)",
-        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
-    );
-    script.then(
-        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "compare(rdocument_0_0, Start, rdocument_0_0, Start)",
-        Ok::<_, CallError>(0_i64),
-    );
-    script.then(
-        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then("text(rdocument_0_0, Whole)", Ok::<_, CallError>(units("")));
-    focuses_document(script, false, "");
-    script.then(
-        "document(document)",
-        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
-    );
-    script.then(
-        "set_end(rdocument_0_20, Start, rdocument_0_20, Finish)",
-        Ok::<_, CallError>(Named("rdocument_20_20")),
-    );
-    script.then(
-        "document(document)",
-        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
-    );
-    script.then(
-        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "compare(rdocument_20_20, Start, rdocument_0_0, Start)",
-        Ok::<_, CallError>(20_i64),
-    );
+fn conditions_calls(script: &mut Script) {
+    focuses_document(script, true, &[]);
+    script.refresh(el("document"), &[30020], Ok::<_, CallError>(el("document")),);
+    focuses_document(script, false, &[]);
+    script.refresh(el("document"), &[30020], Ok::<_, CallError>(el("document")),);
+    focuses_document(script, false, &[]);
+    script.selection(el("document"), Ok::<_, CallError>(Some(vec![el("rdocument_0_0")])),);
+    script.compare(el("rdocument_0_0"), End::Finish, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(0_i64),);
+    script.set_end(el("rdocument_0_0"), End::Finish, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.document(el("document"), Ok::<_, CallError>(Some(el("rdocument_0_20"))),);
+    script.set_end(el("rdocument_0_20"), End::Finish, el("rdocument_0_20"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.compare(el("rdocument_0_0"), End::Start, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(0_i64),);
+    script.set_end(el("rdocument_0_0"), End::Finish, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.text(el("rdocument_0_0"), TextLength::Whole, Ok::<_, CallError>(units("")));
+    focuses_document(script, false, &[]);
+    focuses_document(script, false, &[]);
+    focuses_document(script, false, &[]);
+    focuses_document(script, false, &[]);
+    script.document(el("document"), Ok::<_, CallError>(Some(el("rdocument_0_20"))),);
+    script.set_end(el("rdocument_0_20"), End::Finish, el("rdocument_0_20"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.document(el("document"), Ok::<_, CallError>(Some(el("rdocument_0_20"))),);
+    script.set_end(el("rdocument_0_20"), End::Start, el("rdocument_0_20"), End::Finish, Ok::<_, CallError>(el("rdocument_20_20")),);
+    script.compare(el("rdocument_0_0"), End::Start, el("rdocument_20_20"), End::Start, Ok::<_, CallError>(-20_i64),);
+    focuses_document(script, false, &[]);
+    script.selection(el("document"), Ok::<_, CallError>(Some(vec![el("rdocument_0_0")])),);
+    script.compare(el("rdocument_0_0"), End::Finish, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(0_i64),);
+    script.set_end(el("rdocument_0_0"), End::Finish, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.document(el("document"), Ok::<_, CallError>(Some(el("rdocument_0_20"))),);
+    script.set_end(el("rdocument_0_20"), End::Finish, el("rdocument_0_20"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.compare(el("rdocument_0_0"), End::Start, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(0_i64),);
+    script.set_end(el("rdocument_0_0"), End::Finish, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.text(el("rdocument_0_0"), TextLength::Whole, Ok::<_, CallError>(units("")));
+    focuses_document(script, false, &[]);
+    script.document(el("document"), Ok::<_, CallError>(Some(el("rdocument_0_20"))),);
+    script.set_end(el("rdocument_0_20"), End::Start, el("rdocument_0_20"), End::Finish, Ok::<_, CallError>(el("rdocument_20_20")),);
+    script.document(el("document"), Ok::<_, CallError>(Some(el("rdocument_0_20"))),);
+    script.set_end(el("rdocument_0_20"), End::Finish, el("rdocument_0_20"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.compare(el("rdocument_20_20"), End::Start, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(20_i64),);
 }
 
 /// A step is skipped for its condition alone: one whose test does not
@@ -1820,36 +1354,15 @@ fn a_step_is_skipped_for_its_condition_alone() {
     };
     let mut reader = Reader::new();
     let script = reader.script();
-    focuses_document(script, true, "");
-    script.then(
-        "selection(document)",
-        Ok::<_, CallError>(Some(vec![Named("rdocument_0_0")])),
-    );
-    script.then(
-        "compare(rdocument_0_0, Finish, rdocument_0_0, Start)",
-        Ok::<_, CallError>(0_i64),
-    );
-    script.then(
-        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "document(document)",
-        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
-    );
-    script.then(
-        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "compare(rdocument_0_0, Start, rdocument_0_0, Start)",
-        Ok::<_, CallError>(0_i64),
-    );
-    script.then(
-        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then("text(rdocument_0_0, Whole)", Ok::<_, CallError>(units("")));
+    focuses_document(script, true, &[]);
+    script.selection(el("document"), Ok::<_, CallError>(Some(vec![el("rdocument_0_0")])),);
+    script.compare(el("rdocument_0_0"), End::Finish, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(0_i64),);
+    script.set_end(el("rdocument_0_0"), End::Finish, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.document(el("document"), Ok::<_, CallError>(Some(el("rdocument_0_20"))),);
+    script.set_end(el("rdocument_0_20"), End::Finish, el("rdocument_0_20"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.compare(el("rdocument_0_0"), End::Start, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(0_i64),);
+    script.set_end(el("rdocument_0_0"), End::Finish, el("rdocument_0_0"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.text(el("rdocument_0_0"), TextLength::Whole, Ok::<_, CallError>(units("")));
     let outcomes = reader.ask(vec![caret(Subject::Focus(Sealed::fixture()))]);
     let [StepOutcome::Done(Done::Caret(start))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
@@ -1915,43 +1428,16 @@ fn a_step_is_skipped_for_its_condition_alone() {
 fn a_pass_compares_with_the_held_selections_ends() {
     let mut reader = Reader::new();
     let script = reader.script();
-    focuses_document(script, true, "");
-    script.then(
-        "refresh(document, [30020])",
-        Ok::<_, CallError>(Named("document")),
-    );
-    script.then(
-        "selection(document)",
-        Ok::<_, CallError>(Some(vec![Named("rdocument_8_8")])),
-    );
-    script.then(
-        "compare(rdocument_8_8, Finish, rdocument_8_8, Start)",
-        Ok::<_, CallError>(0_i64),
-    );
-    script.then(
-        "set_end(rdocument_8_8, Finish, rdocument_8_8, Start)",
-        Ok::<_, CallError>(Named("rdocument_8_8")),
-    );
-    script.then(
-        "document(document)",
-        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
-    );
-    script.then(
-        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_0")),
-    );
-    script.then(
-        "compare(rdocument_0_0, Start, rdocument_8_8, Start)",
-        Ok::<_, CallError>(-8_i64),
-    );
-    script.then(
-        "set_end(rdocument_0_0, Finish, rdocument_8_8, Start)",
-        Ok::<_, CallError>(Named("rdocument_0_8")),
-    );
-    script.then(
-        "text(rdocument_0_8, Whole)",
-        Ok::<_, CallError>(units("one two\r")),
-    );
+    focuses_document(script, true, &[]);
+    script.refresh(el("document"), &[30020], Ok::<_, CallError>(el("document")),);
+    script.selection(el("document"), Ok::<_, CallError>(Some(vec![el("rdocument_8_8")])),);
+    script.compare(el("rdocument_8_8"), End::Finish, el("rdocument_8_8"), End::Start, Ok::<_, CallError>(0_i64),);
+    script.set_end(el("rdocument_8_8"), End::Finish, el("rdocument_8_8"), End::Start, Ok::<_, CallError>(el("rdocument_8_8")),);
+    script.document(el("document"), Ok::<_, CallError>(Some(el("rdocument_0_20"))),);
+    script.set_end(el("rdocument_0_20"), End::Finish, el("rdocument_0_20"), End::Start, Ok::<_, CallError>(el("rdocument_0_0")),);
+    script.compare(el("rdocument_0_0"), End::Start, el("rdocument_8_8"), End::Start, Ok::<_, CallError>(-8_i64),);
+    script.set_end(el("rdocument_0_0"), End::Finish, el("rdocument_8_8"), End::Start, Ok::<_, CallError>(el("rdocument_0_8")),);
+    script.text(el("rdocument_0_8"), TextLength::Whole, Ok::<_, CallError>(units("one two\r")),);
     let first = Subject::Result(StepPlace(0));
     let outcomes = reader.ask(vec![focus(), caret(first)]);
     let [
@@ -1973,25 +1459,16 @@ fn a_pass_compares_with_the_held_selections_ends() {
         baseline: start.held.clone(),
         end,
     };
-    reader.script().then(
-        "set_end(rdocument_8_8, Finish, rdocument_8_8, Start)",
-        Ok::<_, CallError>(Named("caret_start")),
-    );
-    reader.script().then(
-        "set_end(rdocument_8_8, Start, rdocument_8_8, Finish)",
-        Ok::<_, CallError>(Named("caret_end")),
-    );
+    reader.script().set_end(el("rdocument_8_8"), End::Finish, el("rdocument_8_8"), End::Start, Ok::<_, CallError>(el("caret_start")),);
+    reader.script().set_end(el("rdocument_8_8"), End::Start, el("rdocument_8_8"), End::Finish, Ok::<_, CallError>(el("caret_end")),);
     // The selection held is empty, so its ends lie at one place.
-    reader.script().then(
-        "compare(caret_start, Start, caret_end, Start)",
-        Ok::<_, CallError>(0_i64),
-    );
+    reader.script().compare(el("caret_start"), End::Start, el("caret_end"), End::Start, Ok::<_, CallError>(0_i64),);
     let outcomes = reader.ask(vec![compared(
         end(SelectionEdge::Start),
         end(SelectionEdge::End),
     )]);
     assert_eq!(format!("{outcomes:?}"), "[Done(ComparePoints(Same))]");
-    assert!(reader.worker.platform.done());
+    assert!(reader.worker.platform.world().done());
     let gone = Point::Baseline {
         baseline: verbatim_model::peer::fixtures::sent(99, 1),
         end: SelectionEdge::Start,
@@ -2029,57 +1506,33 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     };
     let mut reader = Reader::new();
     let script = reader.script();
-    script.then("window(34)", facts("Fruit", Pid(8120)));
-    script.then(
-        "window_element(34, [30020])",
-        Ok::<_, CallError>(Named("pane")),
-    );
-    script.then("window(34)", facts("Fruit", Pid(8120)));
-    script.then("ancestor(34, Root)", Some(WindowHandle(30)));
-    script.then("ancestor(34, RootOwner)", Some(WindowHandle(30)));
-    script.then("program(8120)", notepad());
-    script.then("desktop()", Some(WindowHandle(10)));
-    script.then("refresh(pane, [30020])", Ok::<_, CallError>(Named("pane")));
-    script.then(
-        "walk(pane, FirstChild, Control, [30020])",
-        Ok::<_, CallError>(Some(Named("save"))),
-    );
-    script.then(
-        "walk(save, Next, Control, [30020])",
-        Ok::<_, CallError>(Some(Named("wrap"))),
-    );
-    script.then(
-        "walk(wrap, Next, Control, [30020])",
-        Ok::<Option<Named>, CallError>(None),
-    );
+    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.window_element(WindowHandle(34), &[30020], Ok::<_, CallError>(el("pane")),);
+    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.ancestor(WindowHandle(34), Ancestor::RootOwner, Some(WindowHandle(30)));
+    script.program(Pid(8120), notepad());
+    script.desktop(Some(WindowHandle(10)));
+    script.refresh(el("pane"), &[30020], Ok::<_, CallError>(el("pane")));
+    script.walk(el("pane"), Walk::FirstChild, &Condition::Control, &[30020], Ok::<_, CallError>(Some(el("save"))),);
+    script.walk(el("save"), Walk::Next, &Condition::Control, &[30020], Ok::<_, CallError>(Some(el("wrap"))),);
+    script.walk(el("wrap"), Walk::Next, &Condition::Control, &[30020], Ok::<Option<ObjectId>, CallError>(None),);
     script.caches("save", 30020, Value::I4(0));
-    script.then(
-        "walk(save, Normalize, Not(Property(30020, I4(0))), [30020])",
-        Ok::<_, CallError>(Some(Named("pane"))),
-    );
+    script.walk(el("save"), Walk::Normalize, &Condition::Not(Box::new(Condition::Property(30020, Value::I4(0)))), &[30020], Ok::<_, CallError>(Some(el("pane"))),);
     script.caches("pane", 30020, Value::I4(34));
-    script.then("window(34)", facts("Fruit", Pid(8120)));
-    script.then("ancestor(34, Root)", Some(WindowHandle(30)));
-    script.then("ancestor(34, RootOwner)", Some(WindowHandle(30)));
-    script.then("desktop()", Some(WindowHandle(10)));
+    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.ancestor(WindowHandle(34), Ancestor::RootOwner, Some(WindowHandle(30)));
+    script.desktop(Some(WindowHandle(10)));
     script.caches("wrap", 30020, Value::I4(0));
-    script.then(
-        "walk(wrap, Normalize, Not(Property(30020, I4(0))), [30020])",
-        Ok::<_, CallError>(Some(Named("pane"))),
-    );
+    script.walk(el("wrap"), Walk::Normalize, &Condition::Not(Box::new(Condition::Property(30020, Value::I4(0)))), &[30020], Ok::<_, CallError>(Some(el("pane"))),);
     script.caches("pane", 30020, Value::I4(34));
-    script.then("window(34)", facts("Fruit", Pid(8120)));
-    script.then("ancestor(34, Root)", Some(WindowHandle(30)));
-    script.then("ancestor(34, RootOwner)", Some(WindowHandle(30)));
-    script.then("desktop()", Some(WindowHandle(10)));
-    script.then(
-        "walk(save, FirstChild, Control, [30020])",
-        Ok::<Option<Named>, CallError>(None),
-    );
-    script.then(
-        "walk(wrap, FirstChild, Control, [30020])",
-        Ok::<Option<Named>, CallError>(None),
-    );
+    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.ancestor(WindowHandle(34), Ancestor::RootOwner, Some(WindowHandle(30)));
+    script.desktop(Some(WindowHandle(10)));
+    script.walk(el("save"), Walk::FirstChild, &Condition::Control, &[30020], Ok::<Option<ObjectId>, CallError>(None),);
+    script.walk(el("wrap"), Walk::FirstChild, &Condition::Control, &[30020], Ok::<Option<ObjectId>, CallError>(None),);
     let outcomes = reader.ask(vec![options()]);
     // The pane, then its two children, each of the pane's window.
     let descendant = |number, parent: &str| {
@@ -2098,49 +1551,31 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     assert_eq!(reader.worker.kept(), 3);
     let mut reader = Reader::new();
     let script = reader.script();
-    script.then("window(34)", facts("Fruit", Pid(8120)));
-    script.then(
-        "window_element(34, [30020])",
-        Ok::<_, CallError>(Named("pane")),
-    );
-    script.then("window(34)", facts("Fruit", Pid(8120)));
-    script.then("ancestor(34, Root)", Some(WindowHandle(30)));
-    script.then("ancestor(34, RootOwner)", Some(WindowHandle(30)));
-    script.then("program(8120)", notepad());
-    script.then("desktop()", Some(WindowHandle(10)));
-    script.then("refresh(pane, [30020])", Ok::<_, CallError>(Named("pane")));
-    script.then(
-        "walk(pane, FirstChild, Control, [30020])",
-        Ok::<_, CallError>(Some(Named("save"))),
-    );
-    script.then(
-        "walk(save, Next, Control, [30020])",
-        Err::<Option<Named>, _>(CallError::Gone),
-    );
+    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.window_element(WindowHandle(34), &[30020], Ok::<_, CallError>(el("pane")),);
+    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.ancestor(WindowHandle(34), Ancestor::RootOwner, Some(WindowHandle(30)));
+    script.program(Pid(8120), notepad());
+    script.desktop(Some(WindowHandle(10)));
+    script.refresh(el("pane"), &[30020], Ok::<_, CallError>(el("pane")));
+    script.walk(el("pane"), Walk::FirstChild, &Condition::Control, &[30020], Ok::<_, CallError>(Some(el("save"))),);
+    script.walk(el("save"), Walk::Next, &Condition::Control, &[30020], Err::<Option<ObjectId>, _>(CallError::Gone),);
     let outcomes = reader.ask(vec![options()]);
     assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
     assert_eq!(reader.worker.kept(), 0);
     let mut reader = Reader::new();
     let script = reader.script();
-    script.then("window(34)", facts("Fruit", Pid(8120)));
-    script.then(
-        "window_element(34, [30020])",
-        Ok::<_, CallError>(Named("pane")),
-    );
-    script.then("window(34)", facts("Fruit", Pid(8120)));
-    script.then("ancestor(34, Root)", Some(WindowHandle(30)));
-    script.then("ancestor(34, RootOwner)", Some(WindowHandle(30)));
-    script.then("program(8120)", notepad());
-    script.then("desktop()", Some(WindowHandle(10)));
-    script.then("refresh(pane, [30020])", Ok::<_, CallError>(Named("pane")));
-    script.then(
-        "walk(pane, FirstChild, Control, [30020])",
-        Ok::<_, CallError>(Some(Named("save"))),
-    );
-    script.then(
-        "walk(save, Next, Control, [30020])",
-        Err::<Option<Named>, _>(CallError::Refused),
-    );
+    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.window_element(WindowHandle(34), &[30020], Ok::<_, CallError>(el("pane")),);
+    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.ancestor(WindowHandle(34), Ancestor::RootOwner, Some(WindowHandle(30)));
+    script.program(Pid(8120), notepad());
+    script.desktop(Some(WindowHandle(10)));
+    script.refresh(el("pane"), &[30020], Ok::<_, CallError>(el("pane")));
+    script.walk(el("pane"), Walk::FirstChild, &Condition::Control, &[30020], Ok::<_, CallError>(Some(el("save"))),);
+    script.walk(el("save"), Walk::Next, &Condition::Control, &[30020], Err::<Option<ObjectId>, _>(CallError::Refused),);
     let outcome = reader.outcome(vec![options()], None);
     assert!(matches!(outcome, Outcome::Abandoned(_)), "{outcome:?}");
     assert_eq!(reader.worker.kept(), 0);
@@ -2153,35 +1588,23 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
 fn a_walk_descends_only_below_the_nodes_its_matcher_holds_of() {
     let mut reader = Reader::new();
     let script = reader.script();
-    script.then("window(34)", facts("Fruit", Pid(8120)));
-    script.then(
-        "window_element(34, [30020])",
-        Ok::<_, CallError>(Named("pane")),
-    );
-    script.then("window(34)", facts("Fruit", Pid(8120)));
-    script.then("ancestor(34, Root)", Some(WindowHandle(30)));
-    script.then("ancestor(34, RootOwner)", Some(WindowHandle(30)));
-    script.then("program(8120)", notepad());
-    script.then("desktop()", Some(WindowHandle(10)));
-    script.then("refresh(pane, [30020])", Ok::<_, CallError>(Named("pane")));
-    script.then(
-        "walk(pane, FirstChild, Control, [30020])",
-        Ok::<_, CallError>(Some(Named("save"))),
-    );
-    script.then(
-        "walk(save, Next, Control, [30020])",
-        Ok::<Option<Named>, CallError>(None),
-    );
+    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.window_element(WindowHandle(34), &[30020], Ok::<_, CallError>(el("pane")),);
+    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.ancestor(WindowHandle(34), Ancestor::RootOwner, Some(WindowHandle(30)));
+    script.program(Pid(8120), notepad());
+    script.desktop(Some(WindowHandle(10)));
+    script.refresh(el("pane"), &[30020], Ok::<_, CallError>(el("pane")));
+    script.walk(el("pane"), Walk::FirstChild, &Condition::Control, &[30020], Ok::<_, CallError>(Some(el("save"))),);
+    script.walk(el("save"), Walk::Next, &Condition::Control, &[30020], Ok::<Option<ObjectId>, CallError>(None),);
     script.caches("save", 30020, Value::I4(0));
-    script.then(
-        "walk(save, Normalize, Not(Property(30020, I4(0))), [30020])",
-        Ok::<_, CallError>(Some(Named("pane"))),
-    );
+    script.walk(el("save"), Walk::Normalize, &Condition::Not(Box::new(Condition::Property(30020, Value::I4(0)))), &[30020], Ok::<_, CallError>(Some(el("pane"))),);
     script.caches("pane", 30020, Value::I4(34));
-    script.then("window(34)", facts("Fruit", Pid(8120)));
-    script.then("ancestor(34, Root)", Some(WindowHandle(30)));
-    script.then("ancestor(34, RootOwner)", Some(WindowHandle(30)));
-    script.then("desktop()", Some(WindowHandle(10)));
+    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.ancestor(WindowHandle(34), Ancestor::RootOwner, Some(WindowHandle(30)));
+    script.desktop(Some(WindowHandle(10)));
     let walk = Op::Descendants(BatchStep::boxed(Descendants {
         subject: Subject::Window {
             which: WindowOf::Handle(WindowHandle(34)),
@@ -2214,7 +1637,7 @@ fn a_walk_descends_only_below_the_nodes_its_matcher_holds_of() {
         descendant(1, "Some(0)"),
     );
     assert_eq!(format!("{outcomes:?}"), descended);
-    assert!(reader.worker.platform.done());
+    assert!(reader.worker.platform.world().done());
 }
 
 fn read_text(subject: Subject, at: Point) -> Op {
@@ -2258,18 +1681,18 @@ fn a_focus_chain_follows_acc_focus_to_its_end_and_stops_on_a_repeat() {
     let in_window = (WindowHandle(52), "Edit", NOTEPAD);
     let chain = |reader: &mut Reader, back_to: &'static str| {
         let script = reader.script();
-        script.then("object(52, -4, 0)", Ok::<_, CallError>(Named("client")));
-        let focus = |script: &mut Scripted, object: &str, focused: &'static str| {
-            let named = Ok::<_, CallError>(Some(Named(focused)));
-            script.then(format!("object_focus({object})"), named);
+        script.object(MsaaIds { window: WindowHandle(52), object: -4, child: 0 }, Ok::<_, CallError>(el("client")));
+        let focus = |script: &mut Script, object: &'static str, focused: &'static str| {
+            let named = Ok::<_, CallError>(Some(el(focused)));
+            script.object_focus(el(object), named);
         };
-        let compared = |script: &mut Scripted, taken: &[&str], focus: &str, same: Option<&str>| {
+        let compared = |script: &mut Script, taken: &[&'static str], focus: &'static str, same: Option<&str>| {
             for was in taken {
                 let is = same == Some(*was);
-                script.then(format!("same_object({was}, {focus})"), is);
+                script.same_object(el(was), el(focus), is);
                 if is {
-                    script.then(format!("object_ids({was})"), held);
-                    script.then(format!("object_ids({focus})"), held);
+                    script.object_ids(el(was), held);
+                    script.object_ids(el(focus), held);
                     return;
                 }
             }
@@ -2286,17 +1709,11 @@ fn a_focus_chain_follows_acc_focus_to_its_end_and_stops_on_a_repeat() {
             compared(script, &["client", "pane", back_to], back_to, Some(back_to));
             back_to
         };
-        script.then(
-            format!("object_window({ended})"),
-            Ok::<_, CallError>(WindowHandle(52)),
-        );
+        script.object_window(el(ended), Ok::<_, CallError>(WindowHandle(52)),);
         place(script, in_window, true);
         let name = Value::Text(ended.to_owned());
-        script.then(
-            format!("field({ended}, Role)"),
-            Ok::<_, CallError>(Value::I4(10)),
-        );
-        script.then(format!("field({ended}, Name)"), Ok::<_, CallError>(name));
+        script.field(el(ended), Field::Role, Ok::<_, CallError>(Value::I4(10)),);
+        script.field(el(ended), Field::Name, Ok::<_, CallError>(name));
         let read = reader.ask(vec![read(subject(), vec![PropertyId::Name])]);
         values(&read)
     };
@@ -2327,7 +1744,7 @@ fn a_plain_window_is_read_with_calls_to_windows_alone() {
             visible: true,
             disabled: false,
         });
-        script.then(format!("plain({})", window.0), found);
+        script.plain(WindowHandle(window.0), found);
         // The read takes the facts its reach read: one read of the window.
         place(script, (window, class, NOTEPAD), true);
         let set = vec![PropertyId::Name, PropertyId::Role, PropertyId::States];
@@ -2342,8 +1759,8 @@ fn a_plain_window_is_read_with_calls_to_windows_alone() {
                 verdicts: Vec::new(),
             })),
         ];
-        script.then(format!("ancestor({}, Parent)", window.0), Some(DESKTOP));
-        script.then("desktop()", Some(DESKTOP));
+        script.ancestor(WindowHandle(window.0), Ancestor::Parent, Some(DESKTOP));
+        script.desktop(Some(DESKTOP));
         let outcomes = reader.ask(steps);
         let [
             StepOutcome::Done(Done::Read(read)),
@@ -2383,7 +1800,7 @@ fn a_plain_windows_steps_end_as_nvdas_plain_window() {
     let window = WindowHandle(50);
     let mut reader = Reader::new();
     let script = reader.script();
-    script.then("plain(50)", PlainRead::Gone);
+    script.plain(WindowHandle(50), PlainRead::Gone);
     let set = vec![PropertyId::Name, PropertyId::States];
     let outcomes = reader.ask(vec![read(Subject::Plain(window), set.clone())]);
     assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
@@ -2394,11 +1811,11 @@ fn a_plain_windows_steps_end_as_nvdas_plain_window() {
         visible: true,
         disabled: false,
     });
-    script.then("plain(50)", found);
+    script.plain(WindowHandle(50), found);
     place(script, (window, "Ghost", NOTEPAD), true);
-    script.then("ancestor(50, Parent)", Some(WindowHandle(60)));
-    script.then("desktop()", Some(DESKTOP));
-    script.then("plain(50)", PlainRead::Gone);
+    script.ancestor(WindowHandle(50), Ancestor::Parent, Some(WindowHandle(60)));
+    script.desktop(Some(DESKTOP));
+    script.plain(WindowHandle(50), PlainRead::Gone);
     let it = || Subject::Result(StepPlace(0));
     let unknown = IdRef::sent(Id::mint(Keeper::Root, 77), None);
     let steps = vec![
@@ -2478,7 +1895,7 @@ fn a_plain_windows_steps_end_as_nvdas_plain_window() {
 /// The relation `relation` of the list item at child `child` of window
 /// 52's client, its object `item`, scripted by `steps` after the subject's
 /// own read: the child id of each object it reached.
-fn msaa_related(child: i32, relation: Relation, steps: impl FnOnce(&mut Scripted)) -> Vec<i32> {
+fn msaa_related(child: i32, relation: Relation, steps: impl FnOnce(&mut Script)) -> Vec<i32> {
     let list = MsaaIds {
         window: WindowHandle(52),
         object: -4,
@@ -2486,11 +1903,8 @@ fn msaa_related(child: i32, relation: Relation, steps: impl FnOnce(&mut Scripted
     };
     let mut reader = Reader::new();
     let script = reader.script();
-    script.then(
-        format!("object(52, -4, {child})"),
-        Ok::<_, CallError>(Named("item")),
-    );
-    script.then("object_window(item)", Ok::<_, CallError>(WindowHandle(52)));
+    script.object(MsaaIds { window: WindowHandle(52), object: -4, child: child }, Ok::<_, CallError>(el("item")),);
+    script.object_window(el("item"), Ok::<_, CallError>(WindowHandle(52)));
     place(script, (WindowHandle(52), "SysListView32", NOTEPAD), true);
     steps(script);
     let related = Op::Related(BatchStep::boxed(Related {
@@ -2502,7 +1916,7 @@ fn msaa_related(child: i32, relation: Relation, steps: impl FnOnce(&mut Scripted
         set: vec![PropertyId::MsaaAddress],
     }));
     let outcomes = reader.ask(vec![related]);
-    assert!(reader.worker.platform.done(), "every scripted call made");
+    assert!(reader.worker.platform.world().done(), "every scripted call made");
     let [StepOutcome::Done(Done::Related(reached))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
     };
@@ -2526,81 +1940,48 @@ fn msaa_related(child: i32, relation: Relation, steps: impl FnOnce(&mut Scripted
 #[test]
 fn an_msaa_relation_is_one_navigation_from_the_objects_child_id() {
     let next = msaa_related(2, Relation::NextSibling, |script| {
-        script.then(
-            "object_ids(item)",
-            HeldIds {
+        script.object_ids(el("item"), HeldIds {
                 event: None,
                 held_child: 2,
-            },
-        );
-        script.then(
-            "object_step(item, Navigate(Next))",
-            Ok::<_, CallError>(Stepped::<Named>::Child(3)),
-        );
-        script.then("object_child(item, 3)", Named("third"));
+            });
+        script.object_step(el("item"), Step::Navigate(Direction::Next), Ok::<_, CallError>(Stepped::<ObjectId>::Child(3)),);
+        script.object_child(el("item"), 3, el("third"));
         place(script, (WindowHandle(52), "SysListView32", NOTEPAD), false);
-        script.then(
-            "object_ids(third)",
-            HeldIds {
+        script.object_ids(el("third"), HeldIds {
                 event: None,
                 held_child: 3,
-            },
-        );
+            });
     });
     assert_eq!(next, [3]);
     let backwards = msaa_related(2, Relation::NextSibling, |script| {
-        script.then(
-            "object_ids(item)",
-            HeldIds {
+        script.object_ids(el("item"), HeldIds {
                 event: None,
                 held_child: 2,
-            },
-        );
-        script.then(
-            "object_step(item, Navigate(Next))",
-            Ok::<_, CallError>(Stepped::<Named>::Child(1)),
-        );
+            });
+        script.object_step(el("item"), Step::Navigate(Direction::Next), Ok::<_, CallError>(Stepped::<ObjectId>::Child(1)),);
     });
     assert_eq!(backwards, Vec::<i32>::new());
     let simple = msaa_related(2, Relation::FirstChild, |script| {
-        script.then(
-            "object_ids(item)",
-            HeldIds {
+        script.object_ids(el("item"), HeldIds {
                 event: None,
                 held_child: 2,
-            },
-        );
-        script.then(
-            "object_step(item, Navigate(FirstChild))",
-            Ok::<_, CallError>(Stepped::<Named>::Child(1)),
-        );
+            });
+        script.object_step(el("item"), Step::Navigate(Direction::FirstChild), Ok::<_, CallError>(Stepped::<ObjectId>::Child(1)),);
     });
     assert_eq!(simple, Vec::<i32>::new());
     let by_children = msaa_related(0, Relation::FirstChild, |script| {
-        script.then(
-            "object_ids(item)",
-            HeldIds {
+        script.object_ids(el("item"), HeldIds {
                 event: None,
                 held_child: 0,
-            },
-        );
-        script.then(
-            "object_step(item, Navigate(FirstChild))",
-            Ok::<_, CallError>(Stepped::<Named>::Nothing),
-        );
-        script.then(
-            "object_step(item, FirstOfChildren)",
-            Ok::<_, CallError>(Stepped::<Named>::Child(1)),
-        );
-        script.then("object_child(item, 1)", Named("first"));
+            });
+        script.object_step(el("item"), Step::Navigate(Direction::FirstChild), Ok::<_, CallError>(Stepped::<ObjectId>::Nothing),);
+        script.object_step(el("item"), Step::FirstOfChildren, Ok::<_, CallError>(Stepped::<ObjectId>::Child(1)),);
+        script.object_child(el("item"), 1, el("first"));
         place(script, (WindowHandle(52), "SysListView32", NOTEPAD), false);
-        script.then(
-            "object_ids(first)",
-            HeldIds {
+        script.object_ids(el("first"), HeldIds {
                 event: None,
                 held_child: 1,
-            },
-        );
+            });
     });
     assert_eq!(by_children, [1]);
 }
@@ -2649,16 +2030,16 @@ fn windows_of(walked: &Descended) -> Vec<WindowHandle> {
 
 /// Scripts the start of a walk down the form's client object, up to its
 /// children, `children`.
-fn starts_at_form(script: &mut Scripted, children: &[&'static str]) {
-    script.then("object(50, -4, 0)", Ok::<_, CallError>(Named("form")));
-    script.then("object_window(form)", Ok::<_, CallError>(FORM.0));
-    script.then("window(50)", facts(FORM.1, NOTEPAD));
-    script.then("ancestor(50, Root)", Some(FORM.0));
-    script.then("ancestor(50, RootOwner)", Some(FORM.0));
-    script.then("program(8120)", notepad());
-    script.then("desktop()", Some(DESKTOP));
-    let children: Vec<Named> = children.iter().map(|&child| Named(child)).collect();
-    script.then("object_children(form)", Ok::<_, CallError>(children));
+fn starts_at_form(script: &mut Script, children: &[&'static str]) {
+    script.object(MsaaIds { window: WindowHandle(50), object: -4, child: 0 }, Ok::<_, CallError>(el("form")));
+    script.object_window(el("form"), Ok::<_, CallError>(FORM.0));
+    script.window(WindowHandle(50), facts(FORM.1, NOTEPAD));
+    script.ancestor(WindowHandle(50), Ancestor::Root, Some(FORM.0));
+    script.ancestor(WindowHandle(50), Ancestor::RootOwner, Some(FORM.0));
+    script.program(Pid(8120), notepad());
+    script.desktop(Some(DESKTOP));
+    let children: Vec<ObjectId> = children.iter().map(|&child| el(child)).collect();
+    script.object_children(el("form"), Ok::<_, CallError>(children));
 }
 
 /// A walk down across windows takes a child window's own object as NVDA's
@@ -2676,41 +2057,38 @@ fn a_walk_down_crosses_into_a_child_window_by_its_address() {
         &["box_window", "label", "gone_window", "stray_window"],
     );
     // The edit box's window object: its client object instead.
-    script.then("object_address(box_window)", msaa_ids(51, 0, 0));
-    script.then("desktop()", Some(DESKTOP));
-    script.then("hung(51)", false);
-    script.then("window(51)", facts(BOX.1, NOTEPAD));
-    script.then("ancestor(51, Root)", Some(FORM.0));
-    script.then("window(50)", facts(FORM.1, NOTEPAD));
-    script.then("object(51, -4, 0)", Ok::<_, CallError>(Named("box")));
+    script.object_address(el("box_window"), msaa_ids(51, 0, 0));
+    script.desktop(Some(DESKTOP));
+    script.hung(WindowHandle(51), false);
+    script.window(WindowHandle(51), facts(BOX.1, NOTEPAD));
+    script.ancestor(WindowHandle(51), Ancestor::Root, Some(FORM.0));
+    script.window(WindowHandle(50), facts(FORM.1, NOTEPAD));
+    script.object(MsaaIds { window: WindowHandle(51), object: -4, child: 0 }, Ok::<_, CallError>(el("box")));
     place_in(script, BOX, 50);
-    script.then("ancestor(51, Parent)", Some(FORM.0));
+    script.ancestor(WindowHandle(51), Ancestor::Parent, Some(FORM.0));
     // A child of the form's own window, kept as it is.
-    script.then("object_address(label)", msaa_ids(50, -4, 1));
-    script.then("object_window(label)", Ok::<_, CallError>(FORM.0));
+    script.object_address(el("label"), msaa_ids(50, -4, 1));
+    script.object_window(el("label"), Ok::<_, CallError>(FORM.0));
     place_in(script, FORM, 50);
     // A child window gone as its client object is fetched.
-    script.then("object_address(gone_window)", msaa_ids(52, 0, 0));
-    script.then("desktop()", Some(DESKTOP));
-    script.then("hung(52)", false);
-    script.then("window(52)", facts("Button", NOTEPAD));
-    script.then("ancestor(52, Root)", Some(FORM.0));
-    script.then("window(50)", facts(FORM.1, NOTEPAD));
-    script.then("object(52, -4, 0)", Err::<Named, _>(CallError::Gone));
+    script.object_address(el("gone_window"), msaa_ids(52, 0, 0));
+    script.desktop(Some(DESKTOP));
+    script.hung(WindowHandle(52), false);
+    script.window(WindowHandle(52), facts("Button", NOTEPAD));
+    script.ancestor(WindowHandle(52), Ancestor::Root, Some(FORM.0));
+    script.window(WindowHandle(50), facts(FORM.1, NOTEPAD));
+    script.object(MsaaIds { window: WindowHandle(52), object: -4, child: 0 }, Err::<ObjectId, _>(CallError::Gone));
     // A window object whose window is not below the form's.
-    script.then("object_address(stray_window)", msaa_ids(60, 0, 0));
-    script.then("desktop()", Some(DESKTOP));
-    script.then("hung(60)", false);
-    script.then("window(60)", facts("Button", NOTEPAD));
-    script.then("ancestor(60, Root)", Some(WindowHandle(60)));
-    script.then("window(60)", facts("Button", NOTEPAD));
-    script.then("object(60, -4, 0)", Ok::<_, CallError>(Named("stray")));
+    script.object_address(el("stray_window"), msaa_ids(60, 0, 0));
+    script.desktop(Some(DESKTOP));
+    script.hung(WindowHandle(60), false);
+    script.window(WindowHandle(60), facts("Button", NOTEPAD));
+    script.ancestor(WindowHandle(60), Ancestor::Root, Some(WindowHandle(60)));
+    script.window(WindowHandle(60), facts("Button", NOTEPAD));
+    script.object(MsaaIds { window: WindowHandle(60), object: -4, child: 0 }, Ok::<_, CallError>(el("stray")));
     place_in(script, (WindowHandle(60), "Button", NOTEPAD), 60);
-    script.then("ancestor(60, Parent)", Some(DESKTOP));
-    script.then(
-        format!("ancestor({}, Parent)", DESKTOP.0),
-        None::<WindowHandle>,
-    );
+    script.ancestor(WindowHandle(60), Ancestor::Parent, Some(DESKTOP));
+    script.ancestor(WindowHandle(DESKTOP.0), Ancestor::Parent, None::<WindowHandle>,);
     let outcomes = reader.ask(vec![walk_down_form(Windows::Cross {
         verdicts: [51, 52, 60].map(msaa_verdict).to_vec(),
     })]);
@@ -2718,7 +2096,7 @@ fn a_walk_down_crosses_into_a_child_window_by_its_address() {
     // The box's client object, fetched in its window, then the label.
     assert_eq!(windows_of(walked), [BOX.0, FORM.0]);
     assert_eq!(walked.probes, []);
-    assert!(reader.worker.platform.done());
+    assert!(reader.worker.platform.world().done());
 }
 
 /// Core's verdict that `window` is read through MSAA.
@@ -2736,13 +2114,13 @@ fn a_raw_walk_down_keeps_a_child_windows_own_object() {
     let mut reader = Reader::new();
     let script = reader.script();
     starts_at_form(script, &["box_window"]);
-    script.then("object_window(box_window)", Ok::<_, CallError>(BOX.0));
+    script.object_window(el("box_window"), Ok::<_, CallError>(BOX.0));
     place_in(script, BOX, 50);
     let outcomes = reader.ask(vec![walk_down_form(Windows::Raw)]);
     let walked = descended(&outcomes);
     assert_eq!(windows_of(walked), [BOX.0]);
     assert_eq!(walked.probes, []);
-    assert!(reader.worker.platform.done());
+    assert!(reader.worker.platform.world().done());
 }
 
 /// A walk down across windows probes a child window no class or verdict
@@ -2754,19 +2132,19 @@ fn a_walk_down_answers_the_probe_it_made_crossing() {
     let mut reader = Reader::new();
     let script = reader.script();
     starts_at_form(script, &["box_window"]);
-    script.then("object_address(box_window)", msaa_ids(51, 0, 0));
-    script.then("desktop()", Some(DESKTOP));
-    script.then("hung(51)", false);
-    script.then("window(51)", facts(PANEL.1, NOTEPAD));
-    script.then("ancestor(51, Root)", Some(FORM.0));
-    script.then("window(50)", facts(FORM.1, NOTEPAD));
-    script.then("now()", Time(0));
+    script.object_address(el("box_window"), msaa_ids(51, 0, 0));
+    script.desktop(Some(DESKTOP));
+    script.hung(WindowHandle(51), false);
+    script.window(WindowHandle(51), facts(PANEL.1, NOTEPAD));
+    script.ancestor(WindowHandle(51), Ancestor::Root, Some(FORM.0));
+    script.window(WindowHandle(50), facts(FORM.1, NOTEPAD));
+    script.now(Time(0));
     let none = verbatim_model::peer::ProviderAnswer::NoProvider;
-    script.then("provider(51)", Ok::<_, CallError>(none));
-    script.then("window(51)", facts(PANEL.1, NOTEPAD));
-    script.then("object(51, -4, 0)", Ok::<_, CallError>(Named("box")));
+    script.provider(WindowHandle(51), Ok::<_, CallError>(none));
+    script.window(WindowHandle(51), facts(PANEL.1, NOTEPAD));
+    script.object(MsaaIds { window: WindowHandle(51), object: -4, child: 0 }, Ok::<_, CallError>(el("box")));
     place_in(script, PANEL, 50);
-    script.then("ancestor(51, Parent)", Some(FORM.0));
+    script.ancestor(WindowHandle(51), Ancestor::Parent, Some(FORM.0));
     let outcomes = reader.ask(vec![walk_down_form(Windows::Cross {
         verdicts: Vec::new(),
     })]);
@@ -2774,7 +2152,7 @@ fn a_walk_down_answers_the_probe_it_made_crossing() {
     assert_eq!(windows_of(walked), [PANEL.0]);
     let probe = "[Probe { window: WindowHandle(51), thread: ThreadId(8124), answer: NoProvider, began_us: 0 }]";
     assert_eq!(format!("{:?}", walked.probes), probe);
-    assert!(reader.worker.platform.done());
+    assert!(reader.worker.platform.world().done());
 }
 
 /// A walk down across windows reads a child element that is another
@@ -2787,55 +2165,37 @@ fn a_walk_down_answers_the_probe_it_made_crossing() {
 fn a_walk_down_reads_a_child_element_in_its_own_windows_api() {
     let mut reader = Reader::new();
     let script = reader.script();
-    script.then("window(34)", facts("Fruit", Pid(8120)));
-    script.then(
-        "window_element(34, [30020])",
-        Ok::<_, CallError>(Named("pane")),
-    );
-    script.then("window(34)", facts("Fruit", Pid(8120)));
-    script.then("ancestor(34, Root)", Some(WindowHandle(30)));
-    script.then("ancestor(34, RootOwner)", Some(WindowHandle(30)));
-    script.then("program(8120)", notepad());
-    script.then("desktop()", Some(DESKTOP));
-    script.then("refresh(pane, [30020])", Ok::<_, CallError>(Named("pane")));
-    script.then(
-        "walk(pane, FirstChild, Control, [30020])",
-        Ok::<_, CallError>(Some(Named("inner"))),
-    );
-    script.then(
-        "walk(inner, Next, Control, [30020])",
-        Ok::<_, CallError>(Some(Named("popup"))),
-    );
-    script.then(
-        "walk(popup, Next, Control, [30020])",
-        Ok::<Option<Named>, CallError>(None),
-    );
+    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.window_element(WindowHandle(34), &[30020], Ok::<_, CallError>(el("pane")),);
+    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.ancestor(WindowHandle(34), Ancestor::RootOwner, Some(WindowHandle(30)));
+    script.program(Pid(8120), notepad());
+    script.desktop(Some(DESKTOP));
+    script.refresh(el("pane"), &[30020], Ok::<_, CallError>(el("pane")));
+    script.walk(el("pane"), Walk::FirstChild, &Condition::Control, &[30020], Ok::<_, CallError>(Some(el("inner"))),);
+    script.walk(el("inner"), Walk::Next, &Condition::Control, &[30020], Ok::<_, CallError>(Some(el("popup"))),);
+    script.walk(el("popup"), Walk::Next, &Condition::Control, &[30020], Ok::<Option<ObjectId>, CallError>(None),);
     // Each child is read in its own window's API, as the verdicts say.
-    let crosses = |script: &mut Scripted, element: &'static str, window: u64| {
+    let crosses = |script: &mut Script, element: &'static str, window: u64| {
         script.caches(element, 30020, Value::I4(i32::try_from(window).unwrap()));
-        script.then("desktop()", Some(DESKTOP));
-        script.then(format!("hung({window})"), false);
-        script.then(format!("window({window})"), facts("Fruit", Pid(8120)));
-        script.then(format!("ancestor({window}, Root)"), Some(WindowHandle(30)));
-        script.then("window(30)", facts("Fruit", Pid(8120)));
-        script.then(format!("window({window})"), facts("Fruit", Pid(8120)));
-        script.then(format!("ancestor({window}, Root)"), Some(WindowHandle(30)));
-        script.then(
-            format!("ancestor({window}, RootOwner)"),
-            Some(WindowHandle(30)),
-        );
-        script.then("desktop()", Some(DESKTOP));
+        script.desktop(Some(DESKTOP));
+        script.hung(WindowHandle(window), false);
+        script.window(WindowHandle(window), facts("Fruit", Pid(8120)));
+        script.ancestor(WindowHandle(window), Ancestor::Root, Some(WindowHandle(30)));
+        script.window(WindowHandle(30), facts("Fruit", Pid(8120)));
+        script.window(WindowHandle(window), facts("Fruit", Pid(8120)));
+        script.ancestor(WindowHandle(window), Ancestor::Root, Some(WindowHandle(30)));
+        script.ancestor(WindowHandle(window), Ancestor::RootOwner, Some(WindowHandle(30)));
+        script.desktop(Some(DESKTOP));
     };
     // A pane in a child window of the subject's.
     crosses(script, "inner", 40);
-    script.then("ancestor(40, Parent)", Some(WindowHandle(34)));
+    script.ancestor(WindowHandle(40), Ancestor::Parent, Some(WindowHandle(34)));
     // A popup in a window of its own, outside the subject's.
     crosses(script, "popup", 41);
-    script.then("ancestor(41, Parent)", Some(DESKTOP));
-    script.then(
-        format!("ancestor({}, Parent)", DESKTOP.0),
-        None::<WindowHandle>,
-    );
+    script.ancestor(WindowHandle(41), Ancestor::Parent, Some(DESKTOP));
+    script.ancestor(WindowHandle(DESKTOP.0), Ancestor::Parent, None::<WindowHandle>,);
     let uia = |window| Verdict {
         window: WindowHandle(window),
         backend: Backend::Uia,
@@ -2865,5 +2225,5 @@ fn a_walk_down_reads_a_child_element_in_its_own_windows_api() {
     let walked = descended(&outcomes);
     assert_eq!(windows_of(walked), [WindowHandle(40)]);
     assert_eq!(walked.probes, []);
-    assert!(reader.worker.platform.done());
+    assert!(reader.worker.platform.world().done());
 }

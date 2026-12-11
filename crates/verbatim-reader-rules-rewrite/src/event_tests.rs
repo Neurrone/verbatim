@@ -11,9 +11,10 @@ use verbatim_model::peer::{MsaaIds, Time};
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{Pid, WindowHandle};
 
-use super::{Programs, named_programs, property_changed, win_heard};
-use crate::platform::{Style, Value, WindowFacts};
-use crate::scripted::{Named, Scripted};
+use super::{Programs, named_programs, property_changed};
+use crate::platform::Value;
+use crate::scripted::{Apis, Script, Scripted, el, most, scripted};
+use verbatim_recording::ids::ObjectId;
 
 fn notepad_program() -> Program {
     Program {
@@ -27,11 +28,11 @@ fn notepad_program() -> Program {
 
 #[test]
 fn a_changed_text_or_number_is_its_value_and_anything_else_none() {
-    let mut script = Scripted::new();
+    let mut script = scripted();
     let changed = |script: &mut Scripted, property, value| {
         property_changed(
             script,
-            (&Named("e"), crate::values::Nearest::Unread),
+            (&el("e"), crate::values::Nearest::Unread),
             (property, Ok(value)),
         )
     };
@@ -67,7 +68,7 @@ fn a_changed_text_or_number_is_its_value_and_anything_else_none() {
     assert_eq!(
         property_changed(
             &mut script,
-            (&Named("e"), crate::values::Nearest::Unread),
+            (&el("e"), crate::values::Nearest::Unread),
             (PropertyId::Name, Err(AppFailure::Unreadable)),
         ),
         Ok(Payload::PropertyChanged {

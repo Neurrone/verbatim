@@ -24,6 +24,7 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 verbatim-model = { workspace = true, features = ["fixtures"] }
+serde_json.workspace = true
 
 [lints]
 workspace = true
