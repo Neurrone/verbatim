@@ -768,7 +768,9 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
         root: &mut R,
         input: ShellInput<S>,
     ) -> Result<(), Ending> {
-        if !matches!(input, ShellInput::Due) {
+        if matches!(input, ShellInput::Due) {
+            verbatim_recording::recorder::get().due();
+        } else {
             self.due_if_passed(root)?;
         }
         let now = Time(verbatim_recording::recorder::get().now(verbatim_process::clock::now_us));

@@ -31,7 +31,7 @@ use crate::utf16::Utf16;
 
 /// The format's version, which the header carries. A change to any line
 /// kind changes it and ships a one-way converter (section 6.4).
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,6 +145,9 @@ pub enum Kind {
     Receive(Receive),
     /// A clock read a reducer is given.
     Clock(Clock),
+    /// A step of a reducer's own timer, written by the stepping thread
+    /// before it steps (section 3.5).
+    Due(Due),
     /// A panic.
     Panic(Panic),
     /// Lines lost.
@@ -368,6 +371,13 @@ pub struct Clock {
     /// The time read, in microseconds on the run's clock.
     pub us: u64,
 }
+
+/// A step of a reducer's own timer: Core's `Input::Time` stepped because
+/// its due has passed, or a reader's due step, so that a due step with no
+/// effects is told from a wake that stepped nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Due {}
 
 /// A panic, written in the panic hook on the panicking thread.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -651,6 +661,7 @@ impl Kind {
             Self::Take(_) => "take",
             Self::Receive(_) => "receive",
             Self::Clock(_) => "clock",
+            Self::Due(_) => "due",
             Self::Panic(_) => "panic",
             Self::Gap(_) => "gap",
             Self::Stopped(_) => "stopped",
@@ -686,6 +697,7 @@ impl Kind {
             Self::Take(content) => serde_json::to_string(content),
             Self::Receive(content) => serde_json::to_string(content),
             Self::Clock(content) => serde_json::to_string(content),
+            Self::Due(content) => serde_json::to_string(content),
             Self::Panic(content) => serde_json::to_string(content),
             Self::Gap(content) => serde_json::to_string(content),
             Self::Stopped(content) => serde_json::to_string(content),
@@ -826,6 +838,7 @@ fn read_kind<'de, A: MapAccess<'de>>(name: &str, map: &mut A) -> Result<Kind, A:
         "take" => Kind::Take(map.next_value()?),
         "receive" => Kind::Receive(map.next_value()?),
         "clock" => Kind::Clock(map.next_value()?),
+        "due" => Kind::Due(map.next_value()?),
         "panic" => Kind::Panic(map.next_value()?),
         "gap" => Kind::Gap(map.next_value()?),
         "stopped" => Kind::Stopped(map.next_value()?),
@@ -959,6 +972,7 @@ mod tests {
                 item: json(&serde_json::json!({"ask": 1})),
             }),
             Kind::Clock(Clock { us: 99 }),
+            Kind::Due(Due {}),
             Kind::Panic(Panic {
                 message: "boom".to_owned(),
                 location: "a.rs:1:1".to_owned(),

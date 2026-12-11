@@ -209,6 +209,10 @@ pub fn serve<D: Steps, S: Shell>(reducer: &mut D, shell: &mut S) -> Ended {
                 .next_due()
                 .is_some_and(|due| due.at() <= shell.now())
             {
+                // A step of the reducer's own timer, told in the recording
+                // from a wake that steps nothing (`docs/design/recording.md`,
+                // section 3.5).
+                verbatim_recording::recorder::get().due();
                 steps(reducer, shell, vec![Input::Time]);
             }
             match shell.take(woken, reducer) {

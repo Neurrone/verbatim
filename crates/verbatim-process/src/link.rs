@@ -875,10 +875,22 @@ pub enum ReadControl<M> {
 pub enum Arrived<M> {
     /// A message, stamped by its `receive` line.
     Message(PeerGeneration, Stamped<M>),
-    /// A frame that did not decode as a message.
-    Undecoded(PeerGeneration),
-    /// The pipe ended, after every frame the peer wrote before its end.
-    Ended(PeerGeneration),
+    /// A frame that did not decode as a message, stamped by its `receive`
+    /// line (`docs/design/recording.md`, section 3.3).
+    Undecoded(Stamped<UndecodedFrame>),
+    /// The pipe ended, after every frame the peer wrote before its end,
+    /// stamped by a `send` line of the generation.
+    Ended(Stamped<PeerGeneration>),
+}
+
+/// A frame of a peer's that did not decode, as its `receive` line holds
+/// it: its generation and its body as text.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct UndecodedFrame {
+    /// The peer's generation.
+    pub generation: PeerGeneration,
+    /// The frame's body, lossily as text.
+    pub undecoded: String,
 }
 
 /// Core's inbox has gone, so nothing read can be handed on.
@@ -979,13 +991,13 @@ impl<M: Serialize, T: From<Arrived<M>>> ReadSet<M, T> {
                     if let Err(error) = port.port().post(key) {
                         tracing::warn!(?generation, %error, "a peer's pipe could not start reading");
                         self.pipes.remove(&key);
-                        return self.hand_on(Arrived::Ended(generation));
+                        return self.hand_on(Arrived::Ended(self.recorder.send(generation)));
                     }
                     Ok(())
                 }
                 Err(error) => {
                     tracing::warn!(?generation, %error, "a peer's pipe could not join the port");
-                    self.hand_on(Arrived::Ended(generation))
+                    self.hand_on(Arrived::Ended(self.recorder.send(generation)))
                 }
             },
             ReadControl::Close(generation) => {
@@ -1059,13 +1071,14 @@ impl<M: Serialize, T: From<Arrived<M>>> ReadSet<M, T> {
                             tracing::warn!(?generation, %error, "a peer's frame did not decode");
                             // Its place is counted, so that the sender's
                             // `send` is matched; its body kept as text.
-                            if let Some(places) = places.as_mut() {
-                                drop(recorder.receive(
-                                    places.next_place(),
-                                    serde_json::json!({"undecoded": String::from_utf8_lossy(body)}),
-                                ));
-                            }
-                            Arrived::Undecoded(generation)
+                            let frame = UndecodedFrame {
+                                generation,
+                                undecoded: String::from_utf8_lossy(body).into_owned(),
+                            };
+                            Arrived::Undecoded(match places.as_mut() {
+                                Some(places) => recorder.receive(places.next_place(), frame),
+                                None => recorder.send(frame),
+                            })
                         }
                     };
                     handed(out.send(arrived.into())).map_err(|CoreGone| {
@@ -1083,7 +1096,7 @@ impl<M: Serialize, T: From<Arrived<M>>> ReadSet<M, T> {
                             tracing::warn!(?generation, %error, "a peer's pipe ended with a fault");
                         }
                         self.pipes.remove(&completion.key);
-                        self.hand_on(Arrived::Ended(generation))
+                        self.hand_on(Arrived::Ended(self.recorder.send(generation)))
                     }
                 }
             }

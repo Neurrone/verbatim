@@ -89,9 +89,14 @@ impl RemoteCache {
     }
 }
 
-/// The thread that owns `window`, `None` for a window that does not exist.
+/// The thread that owns `window`, `None` for a window that does not exist:
+/// its raw read recorded, and composed by the shared rule
+/// (`docs/design/recording.md`, section 3.1).
 fn owning_thread(window: WindowHandle) -> Option<ThreadId> {
-    verbatim_win32::window::window_thread(isize::from(window))
+    verbatim_reader_rules_rewrite::answers::windows::window_thread(
+        &mut verbatim_win32::system_windows::SystemRaw,
+        window,
+    )
 }
 
 /// What a segment does next ([`next`]).

@@ -1369,11 +1369,14 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
                         .input(generation),
                 ]
             }
-            Waking::Item(Item::Arrived(Arrived::Undecoded(generation))) => {
-                vec![Input::Undecoded(generation)]
+            Waking::Item(Item::Arrived(Arrived::Undecoded(frame))) => {
+                let frame = verbatim_recording::recorder::get().take(frame);
+                vec![Input::Undecoded(frame.generation)]
             }
             Waking::Item(Item::Arrived(Arrived::Ended(generation))) => {
-                vec![Input::PipeEnded(generation)]
+                vec![Input::PipeEnded(
+                    verbatim_recording::recorder::get().take(generation),
+                )]
             }
             Waking::Item(Item::Launched(ticket, resources)) => self.launched(ticket, resources),
             Waking::Item(Item::LaunchFailed(ticket)) => vec![Input::LaunchFailed(ticket)],

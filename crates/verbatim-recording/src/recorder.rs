@@ -540,6 +540,14 @@ impl Recorder {
         }
     }
 
+    /// Writes a `due` line: the reducer's own timer step about to be
+    /// stepped (section 3.5).
+    pub fn due(&self) {
+        if let Self::On(log) = self {
+            log.write(&Kind::Due(crate::line::Due {}));
+        }
+    }
+
     /// Reads the clock with `read` for a reducer's time, writing the
     /// reading as a `clock` line (section 3.1), and gives it.
     pub fn now(&self, read: impl FnOnce() -> u64) -> u64 {

@@ -34,6 +34,14 @@ fn unrecorded<M: Serialize>(message: M) -> Stamped<M> {
     Recorder::off().send(message)
 }
 
+/// An undecoded frame of `generation`'s with body `body`, unrecorded.
+fn undecoded(generation: PeerGeneration, body: &str) -> Stamped<UndecodedFrame> {
+    unrecorded(UndecodedFrame {
+        generation,
+        undecoded: body.to_owned(),
+    })
+}
+
 fn generation(number: u64) -> PeerGeneration {
     PeerGeneration(RequestNumber(NonZeroU64::new(number).expect("not zero")))
 }
@@ -405,7 +413,11 @@ impl<M: std::fmt::Debug + PartialEq + Serialize> CoreEnd<M> {
     /// and returns everything that did.
     fn until_ended(&mut self, generation: PeerGeneration) -> Vec<Arrived<M>> {
         let mut arrived = Vec::new();
-        while !arrived.contains(&Arrived::Ended(generation)) {
+        let ended = |arrived: &Arrived<M>| match arrived {
+            Arrived::Ended(ended) => *ended.item() == generation,
+            Arrived::Message(..) | Arrived::Undecoded(_) => false,
+        };
+        while !arrived.iter().any(ended) {
             self.turn();
             arrived.extend(self.arrived());
         }
@@ -482,13 +494,15 @@ fn each_frame_read_is_received_at_its_place() {
             (
                 "receive",
                 format!(
-                    r#"{{"at":{{"pipe":{pipe},"place":2}},"item":{{"undecoded":"\"not a note\""}}}}"#
+                    r#"{{"at":{{"pipe":{pipe},"place":2}},"item":{{"generation":5,"undecoded":"\"not a note\""}}}}"#
                 )
             ),
             (
                 "receive",
                 format!(r#"{{"at":{{"pipe":{pipe},"place":3}},"item":2}}"#)
             ),
+            // The pipe's end, stamped for Core's take.
+            ("send", r#"{"hand":5}"#.to_owned()),
         ]
     );
 }
@@ -513,9 +527,9 @@ fn core_hears_a_peers_messages_in_order_then_its_end_and_nothing_after() {
         arrived,
         [
             Arrived::Message(peer_one, unrecorded(Note(1))),
-            Arrived::Undecoded(peer_one),
+            Arrived::Undecoded(undecoded(peer_one, "not a note")),
             Arrived::Message(peer_one, unrecorded(Note(2))),
-            Arrived::Ended(peer_one),
+            Arrived::Ended(unrecorded(peer_one)),
         ]
     );
     assert!(!end.set.holds(peer_one));
@@ -552,13 +566,13 @@ fn each_pipe_decodes_its_frames_as_its_own_pairs() {
         [
             vec![
                 Arrived::Message(notes, unrecorded(Either::Note(Note(1)))),
-                Arrived::Undecoded(notes),
-                Arrived::Ended(notes),
+                Arrived::Undecoded(undecoded(notes, r#""one""#)),
+                Arrived::Ended(unrecorded(notes)),
             ],
             vec![
-                Arrived::Undecoded(words),
+                Arrived::Undecoded(undecoded(words, "1")),
                 Arrived::Message(words, unrecorded(Either::Word(Word("one".to_owned())))),
-                Arrived::Ended(words),
+                Arrived::Ended(unrecorded(words)),
             ],
         ]
     );
@@ -584,7 +598,7 @@ fn a_frame_cut_by_the_pipes_end_is_the_end() {
         end.until_ended(peer_one),
         [
             Arrived::Message(peer_one, unrecorded(Note(1))),
-            Arrived::Ended(peer_one)
+            Arrived::Ended(unrecorded(peer_one))
         ]
     );
 }
