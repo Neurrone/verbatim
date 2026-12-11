@@ -1009,8 +1009,8 @@ cleanup a guardian still running is ended alone first, so the recording
 process finishes the folder, and its job after. `Scenario::finish_recording`
 copies the folder into the scenario's artifacts and checks it: the
 account names no log left unfinalized, no failed seal and, at `video`, a
-join of at least one sound file; `recording.jsonl` loads; and at `video`,
-`video.jsonl` started and closed, and the frames it counts reach the end
+join of at least one sound file; `recording.sqlite` loads; and at `video`,
+the video's lines, read from the database, started and closed, and the frames it counts reach the end
 of the scenario's body, read on the performance counter and placed on the
 run's clock by the recording's header, or the guardian's last line where the body ends with Verbatim's own exit, since the video stops only after the guardian ends. `docs/design/recording.md` (sections 7.3 and 7.5) gives the
 recording process's own rules.

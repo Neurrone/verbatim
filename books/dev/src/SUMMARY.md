@@ -70,6 +70,7 @@
   - [verbatim-live](reference/crates/verbatim-live.md)
   - [verbatim-reader-windows](reference/crates/verbatim-reader-windows.md)
   - [verbatim-recording](reference/crates/verbatim-recording.md)
+  - [verbatim-recording-db](reference/crates/verbatim-recording-db.md)
   - [verbatim-recorder](reference/crates/verbatim-recorder.md)
   - [verbatim-scenario](reference/crates/verbatim-scenario.md)
   - [verbatim-scenario-replay](reference/crates/verbatim-scenario-replay.md)

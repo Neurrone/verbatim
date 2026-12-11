@@ -69,7 +69,9 @@ changed crate's own guide leaves those claims stale.
   reducer, each input and its effects on one line (`cargo xtask replay`).
 - [verbatim-recording](verbatim-recording.md) — the run recording, Verbatim's
   recording of its own runs: its format, stamps, recorder, loader, finalizing
-  and sealing.
+  and the merged order sealing writes.
+- [verbatim-recording-db](verbatim-recording-db.md) — the sealed recording,
+  `recording.sqlite`: sealing a folder into it, and reading it back.
 - [verbatim-scenario](verbatim-scenario.md) — the scenario file, the speech
   files beside it, and their checks.
 - [verbatim-reader-rules](verbatim-reader-rules.md) — what both readers

@@ -142,7 +142,7 @@ It may run again over a log it finalized: it answers `Finalized::Before` and del
 
 ## Sealing
 
-`seal::seal` merges a folder's logs into one file with one header. Lines of different processes are ordered by the pipes' edges first: a message's `send` line in its sender's log and its `receive` line in its receiver's name the same pipe and place (`PipePlace`: the child at the pipe's far end from Core, the direction, and the place), so a `receive` is written only after its `send`. Within those edges the earlier time comes first, and the process's id breaks a tie; each process's own order is kept, so the sealed file numbers each process's lines as its log did.
+`seal::seal` merges a folder's logs into one order under one header, each line's place, which `verbatim-recording-db`'s sealing writes. Lines of different processes are ordered by the pipes' edges first: a message's `send` line in its sender's log and its `receive` line in its receiver's name the same pipe and place (`PipePlace`: the child at the pipe's far end from Core, the direction, and the place), so a `receive` is written only after its `send`. Within those edges the earlier time comes first, and the process's id breaks a tie; each process's own order is kept.
 
 A `receive` whose `send` is in no log is refused, unless its sender's log lost lines or stopped recording for a failure. Also refused:
 
@@ -150,7 +150,7 @@ A `receive` whose `send` is in no log is refused, unless its sender's log lost l
 - two messages sent, or two received, at one place;
 - edges that contradict the logs' own orders.
 
-`seal::seal_folder` is finalizing's last step: once every log of a folder is finalized, it writes the folder's `recording.jsonl` under a `.part` name, renames it, and deletes every log's segments. A folder with a log not finalized, or one that cannot be sealed, keeps its logs. A run that finds `recording.jsonl` already written deletes the segments left.
+Sealing a folder into its database, `recording.sqlite`, and reading one back are [verbatim-recording-db](verbatim-recording-db.md)'s. `load::load_sealed_log` checks a sealed log's lines by the loader's rules, for its reader.
 
 ## The account
 

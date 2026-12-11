@@ -153,7 +153,7 @@ In replay, each step's input is released at its recorded `t`, and the speech att
 In the scenario's folder, committed:
 
 - `<name>.scenario`: the scenario.
-- `<name>/recording.jsonl`: Verbatim's sealed run recording of a live run.
+- `<name>/recording.sqlite`: Verbatim's sealed run recording of a live run.
 - `<name>/nvda.txt`: NVDA's reference speech per body step, written by the runner and never edited.
 - `<name>/snapshot.txt`: Verbatim's expected speech per body step on that world, written by `cargo xtask scenario accept` from the replays, reviewed, and owned by the developer.
 - `<name>/live.txt` (planned): only where a live run's speech is left to Verbatim's own timing (below), edited by hand.

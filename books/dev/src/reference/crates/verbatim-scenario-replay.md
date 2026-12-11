@@ -6,8 +6,9 @@ and each outpost's roots, their workers, their registration threads and
 their callbacks run again, each turn of each thread at its recorded place,
 every call answered from the recording, and every hand-off and message held
 against the recorded one. `cargo xtask scenario replay [<name>...]` runs it
-over each scenario's committed `recording.jsonl`; a path names a recording
-of its own.
+over each scenario's committed `recording.sqlite`, read by
+[verbatim-recording-db](verbatim-recording-db.md); a path names a recording
+of its own, a database or its folder, as `cargo xtask recording open` does.
 
 ## A replay
 
