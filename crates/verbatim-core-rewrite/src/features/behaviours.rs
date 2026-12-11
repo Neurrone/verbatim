@@ -1,7 +1,11 @@
 //! A control's behaviours: NVDA's overlay classes that define handlers,
-//! scripts or property overrides (`NVDAObjects/behaviors.py` and the
-//! classes of each API), as named values (`docs/design/rewrite/design.md`,
-//! "Behaviours of a control"). [`choose`] decides them from what was read of
+//! scripts or property overrides, as named values
+//! (`docs/design/rewrite/design.md`, "Behaviours of a control"). The general
+//! ones are here, as `NVDAObjects/behaviors.py` holds them; each API's
+//! overlays and its part of the choice are in its own module, as NVDA's
+//! `NVDAObjects/IAccessible/`, `UIA/` and `window/` hold theirs
+//! ([`iaccessible`](super::iaccessible), [`uia`](super::uia),
+//! [`window`](super::window)). [`choose`] decides them from what was read of
 //! the control, the program's rules add or remove some, and each present
 //! behaviour brings those it needs, as an NVDA class brings its bases. A
 //! control of the focus line keeps them, with their facts, in its
@@ -9,9 +13,10 @@
 
 use verbatim_model::Role;
 use verbatim_model::class;
-use verbatim_model::objects::{MsaaIds, objid};
+use verbatim_model::objects::MsaaIds;
 
 use super::announcement::{Presented, Rewrite};
+use super::{iaccessible, uia, window};
 
 /// A behaviour. A new one is placed in [`Is::ALL`], in its own bit, in
 /// [`Is::needs`], in [`Composed::has`] and in [`choose`].
@@ -170,11 +175,11 @@ impl Composed {
 /// tell, and never kept. Each field is `None` when the control has none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClassRead {
-    role: Option<Role>,
-    window_class: Option<String>,
-    text_pattern: Option<bool>,
-    msaa: Option<MsaaIds>,
-    client_children: Option<u32>,
+    pub(super) role: Option<Role>,
+    pub(super) window_class: Option<String>,
+    pub(super) text_pattern: Option<bool>,
+    pub(super) msaa: Option<MsaaIds>,
+    pub(super) client_children: Option<u32>,
 }
 
 impl ClassRead {
@@ -259,184 +264,32 @@ pub fn of(read: &ClassRead, rules: &Rules<'_>) -> Behaviours {
 /// The behaviours NVDA's overlay classes give a control read as `read`: each
 /// API's `findOverlayClasses`, then the window's, in NVDA's order of
 /// predicates (`NVDAObjects/UIA/__init__.py` 1221 to 1497,
-/// `NVDAObjects/IAccessible/__init__.py` 581 to 771,
-/// `NVDAObjects/window/__init__.py` 123 to 151).
+/// `NVDAObjects/IAccessible/__init__.py` 581 to 777,
+/// `NVDAObjects/window/__init__.py` 123 to 151). Each adds to a set, so
+/// only the generic client, chosen when nothing else is, depends on the
+/// order, and MSAA's choice, which makes it, is last.
 #[must_use]
 pub fn choose(read: &ClassRead) -> Behaviours {
     let mut chosen = Behaviours::NONE;
     let window_class = read.window_class.as_deref().map(class::normalize);
-    // UI Automation's, 1222 to 1480.
-    // TODO(port): every predicate before editable text: placeholder menu
-    // items, WPF rows, Excel, Word, toasts, tool tips, Edge, Chromium, PDFs,
-    // DevExpress, progress bars, Control Panel links, column headers, menu
-    // items, combo boxes, list items, search fields, suggestions,
-    // Visual Studio, consoles, terminals and list views.
-    // 1481 to 1491: a text pattern, and text that is navigable or can be
-    // selected. Only UI Automation answers whether a control has a text
-    // pattern.
-    // TODO(port): `XamlEditableText` and `WpfTextView` (1486 to 1490), and a
-    // pattern whose `SupportedTextSelection` is not none (1484).
-    if read.text_pattern == Some(true) && navigable(read.role) {
-        chosen.add(Is::EditableText);
-    }
-    // MSAA's, 581 to 771.
-    // TODO(port): Java, unfocusable containers and IAccessible2 text (582 to
-    // 595), the rest of the static map, the special cases after it (621 to
-    // 757) and the window roots (759 to 771).
-    // 599 to 619, by `_staticMap` (2840; its entries 2867 and 2868): a Win32
-    // tree view's items.
-    // NVDA reads a `SysTreeView32` window only through MSAA
-    // (`badUIAWindowClassNames`, `UIAHandler/__init__.py` 109 to 112), as
-    // `verbatim_model::class::BAD` has Verbatim read it, so the class names
-    // the API.
-    if read
-        .window_class
-        .as_deref()
-        .is_some_and(class::is_tree_view)
-        && matches!(read.role, Some(Role::TreeItem | Role::MenuItem))
-    {
-        chosen.add(Is::TreeViewItem);
-    }
-    if is_dialog(read, window_class) {
+    uia::choose(read, &mut chosen);
+    if is_dialog(read.role) {
         chosen.add(Is::Dialog);
     }
-    // The window's, `window/__init__.py` 123 to 151, which MSAA reaches only
-    // for its window's client object (`IAccessible/__init__.py` 761 to 771):
-    // the window's own object, its scroll bars and its caret share its class.
-    // `Edit`, `RichEdit`, `RichEdit20` and `RICHEDIT50W` are read only
-    // through MSAA (`class::BAD`).
-    // TODO(port): a UI Automation window element's (`UIA/__init__.py` 1493
-    // to 1506), as of a `REComboBox20W` window with no text pattern.
-    // TODO(port): "not `IAccessible2`" (765), once Verbatim reads any object
-    // through `IAccessible2` (`verbatim_model::property::Ia2Read`); until
-    // then every MSAA object is a plain `IAccessible`.
-    // 138 to 139: the desktop window, whatever reads it.
-    if window_class == Some(crate::machinery::thing::DESKTOP_CLASS) {
-        chosen.add(Is::Desktop);
-    }
-    // TODO(port): `Scintilla`, `AkelEdit` and `EXCEL7`, the caret's `UnidentifiedEdit` and
-    // `DisplayModelEditableText` (138 to 148), and a windowless rich edit's
-    // `Edit` (`IAccessible/__init__.py` 736 to 750).
-    if is_client(read.msaa)
-        && matches!(
-            window_class,
-            Some("Edit" | "RichEdit" | "RichEdit20" | "REComboBox20W" | "RICHEDIT50W")
-        )
-    {
-        // `Edit`, `RichEdit`, `RichEdit20` and `RichEdit50`, each an
-        // `EditableTextWithAutoSelectDetection` (`window/edit.py` 1037 to
-        // 1113).
-        chosen.add(Is::EditableText);
-    }
-    if chosen == Behaviours::NONE && is_generic_client(read, window_class) {
-        chosen.add(Is::GenericClient);
-    }
+    // The desktop window, whatever reads it.
+    window::choose(window_class, &mut chosen);
+    iaccessible::choose(read, window_class, &mut chosen);
     chosen
 }
 
-/// Whether NVDA makes the control a `ContentGenericClient`
-/// (`IAccessible/__init__.py` 760 to 777): a client object whose MSAA role
-/// is client, with no children, when no other class was chosen. The reader
-/// reads the count only of a client object of that role, so a count read
-/// is that test. A window class whose rules may give such a client another
-/// class, not yet ported, is not one: the static map's client entries
-/// (2836 to 2920), the special cases and extra classes by window class
-/// (621 to 735), and the window's classes (`window/__init__.py` 123 to
-/// 151), so that a client no port judges is never taken for a generic one.
-// TODO(port): each of these classes, in its phase; and the caret's
-// `UnidentifiedEdit` and `DisplayModelEditableText` (`window/__init__.py`
-// 140 to 148), which a client with a blinking caret takes.
-fn is_generic_client(read: &ClassRead, window_class: Option<&str>) -> bool {
-    /// The window classes the static map gives a client object a class.
-    const MAPPED: [&str; 25] = [
-        "ReBarWindow32",
-        "TRxRichEdit",
-        "TRichView",
-        "TRichViewEdit",
-        "TTntDrawGrid.UnicodeClass",
-        "TWizardForm",
-        "SysLink",
-        "TGroupBox",
-        "TFormOptions",
-        "TMessageForm",
-        "TTabSheet",
-        "MsiDialogCloseClass",
-        "AcrobatSDIWindow",
-        "SysMonthCal32",
-        "Scintilla",
-        "TScintilla",
-        "AkelEditW",
-        "AkelEditA",
-        "MSOUNISTAT",
-        "QWidget",
-        "Shell_TrayWnd",
-        "Shell DocObject View",
-        "listview",
-        "NUIDialog",
-        "_WwB",
-    ];
-    /// The window classes NVDA's special cases and the window's classes
-    /// may give a client object a class that `choose` does not port. A
-    /// `wxWindowNR` client is not among them: its one extra class,
-    /// `WxWebView` (`IAccessible/wx.py`), is a web view's, which has a child.
-    const SPECIAL: [&str; 12] = [
-        "Frame Notification Bar",
-        "Microsoft.IME.CandidateWindow.View",
-        "Microsoft.IME.UIManager.CandidateWindow.Host",
-        "_WwG",
-        "_WwN",
-        "_WwO",
-        "MsoCommandBar",
-        "AVL_AVView",
-        "FoxitDocWnd",
-        "WebViewWindowClass",
-        "ConsoleWindowClass",
-        "EXCEL7",
-    ];
-    /// The window class prefixes NVDA's extra classes are chosen by.
-    const PREFIXES: [&str; 4] = ["Mozilla", "Internet Explorer_", "Chrome_", "bosa_sdm"];
-    let Some(class) = window_class else {
-        return false;
-    };
-    // `mscandui` alone is matched in any case (`IAccessible/__init__.py`
-    // 650).
-    let claimed = MAPPED.contains(&class)
-        || SPECIAL.contains(&class)
-        || PREFIXES.iter().any(|prefix| class.starts_with(prefix))
-        || class.to_ascii_lowercase().starts_with("mscandui");
-    is_client(read.msaa) && read.client_children == Some(0) && !claimed
-}
-
-/// Whether NVDA makes the control a `Dialog`: by its role, a dialog, an
-/// alert or a property page (`_staticMap`, `IAccessible/__init__.py` 2847
-/// to 2849), which for UI Automation is the dialog role its reader gives an
+/// Whether NVDA makes the control a `Dialog` by its role: a dialog, an alert
+/// or a property page (`_staticMap`, `IAccessible/__init__.py` 2847 to
+/// 2849), which for UI Automation is the dialog role its reader gives an
 /// element whose `IsDialog` holds or a window of a dialog class
-/// (`UIA/__init__.py` 1407 to 1417), and an MSAA client object of an
-/// `MsiDialogCloseClass` window (2884).
-// TODO(port): `NUIDialog`'s client (2914), Office's, which is a dialog with
-// the dialog role.
-fn is_dialog(read: &ClassRead, window_class: Option<&str>) -> bool {
-    matches!(
-        read.role,
-        Some(Role::Dialog | Role::Alert | Role::PropertyPage)
-    ) || (is_client(read.msaa) && window_class == Some("MsiDialogCloseClass"))
-}
-
-/// Whether the MSAA object at `msaa` is its window's client object, as
-/// NVDA's `event_objectID` is `OBJID_CLIENT` and its `event_childID` 0.
-fn is_client(msaa: Option<MsaaIds>) -> bool {
-    msaa.is_some_and(|ids| ids.object == objid::CLIENT && ids.child == 0)
-}
-
-/// Whether text with this role is navigable, NVDA's `_hasNavigableText` for
-/// a control with a text pattern (`NVDAObjects/__init__.py` 1590 to 1603).
-// TODO(port): the editable state (1599), which Verbatim's states do not
-// carry.
-const fn navigable(role: Option<Role>) -> bool {
-    matches!(
-        role,
-        Some(Role::EditableText | Role::Terminal | Role::Document)
-    )
+/// (`UIA/__init__.py` 1407 to 1417). MSAA's client of a dialog class is its
+/// own ([`iaccessible`](super::iaccessible)).
+const fn is_dialog(role: Option<Role>) -> bool {
+    matches!(role, Some(Role::Dialog | Role::Alert | Role::PropertyPage))
 }
 
 /// `chosen`, with every behaviour a present one needs, and those they need.
@@ -534,27 +387,14 @@ pub type Override = fn(&mut Presented);
 /// written lower, as it shadows the general one in NVDA's order
 /// (`NVDAObjects/__init__.py` 180 to 185).
 pub const PRESENT: &[(Is, Override)] = &[
-    (Is::Desktop, desktop),
+    (Is::Desktop, window::desktop),
     (Is::Dialog, dialog),
-    (Is::GenericClient, generic_client),
+    (Is::GenericClient, iaccessible::generic_client),
 ];
-
-/// NVDA's `ContentGenericClient.role` (`NVDAObjects/IAccessible/__init__.py`
-/// 2291).
-fn generic_client(presented: &mut Presented) {
-    presented.set_role(Some(Role::Unknown));
-}
 
 /// NVDA's `Dialog.value = None` (`NVDAObjects/behaviors.py` 193).
 fn dialog(presented: &mut Presented) {
     presented.set_value(None);
-}
-
-/// NVDA's `Desktop._get_name` (`NVDAObjects/window/__init__.py` 412 to
-/// 413), its translated "Desktop".
-fn desktop(presented: &mut Presented) {
-    let name = super::announcement::Name::message(verbatim_model::Message::Desktop);
-    presented.set_name(Some(name));
 }
 
 /// `presented`, with the overrides of `list` that `behaviours` has, top to

@@ -137,7 +137,7 @@ const WITH_COUNT: [&str; 6] = [
     "rules",
     "hooks",
     "default::state_change",
-    "tree_view::say_item_count",
+    "sys_tree_view32::say_item_count",
     "probe::scripted",
 ];
 

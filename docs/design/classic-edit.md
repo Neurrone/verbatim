@@ -54,7 +54,7 @@ NVDA is cited at its pinned commit `732d1ce2f`. A path with no prefix is under `
 - `Edit` is in `badUIAWindowClassNames` (`UIAHandler/__init__.py` 109 to 132, checked at 1234), so its window is read through MSAA.
 - The window-level class choice runs only for the client object (`OBJID_CLIENT`, child 0) and only when the object is not IAccessible2 (`NVDAObjects/IAccessible/__init__.py` 760 to 767).
 - The normalized class `Edit` gives `edit.Edit` (`NVDAObjects/window/__init__.py` 128 to 129). `Edit` (`edit.py` 1037) has `editAPIVersion = 0` (1038), and its `TextInfo` is `EditTextInfo` (1041 to 1045).
-- The rewrite already makes this class choice in Core (`crates/verbatim-core-rewrite/src/features/behaviours.rs` 260 to 281).
+- The rewrite already makes this class choice in Core (`crates/verbatim-core-rewrite/src/features/behaviours.rs`, `choose`, with the window classes in `crates/verbatim-core-rewrite/src/features/window.rs`).
 
 ### 2.2 What `EditTextInfo` sends for version 0
 

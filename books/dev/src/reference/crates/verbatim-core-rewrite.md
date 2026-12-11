@@ -444,8 +444,15 @@ entries that answer `Pass`.
 
 ## Behaviours
 
-A control's behaviours (`features/behaviours.rs`) are NVDA's overlay classes
-as data: `Is` names each, `Behaviours` is a set of them, and `Composed` is the
+A control's behaviours are NVDA's overlay classes as data, arranged as NVDA
+arranges its objects: the general ones and the choice's frame in
+`features/behaviours.rs`, as `NVDAObjects/behaviors.py`, and each API's
+overlays, its part of the choice and its overrides in `features/iaccessible.rs`
+(with `iaccessible/sys_tree_view32.rs`, a Win32 tree view's item),
+`features/uia.rs` and `features/window.rs`, as `NVDAObjects/IAccessible/`,
+`UIA/` and `window/`. MSAA's and UI Automation's overrides of whether an
+entered ancestor is presented are theirs too, called from
+`features/announcement/presentation.rs`. `Is` names each, `Behaviours` is a set of them, and `Composed` is the
 set with each behaviour's facts, one `Option` field per behaviour that keeps
 any (`edit`, an edit field's `EditFacts`), so a behaviour with facts is present
 exactly when its facts are. `behaviours::of(read, rules)` chooses them:

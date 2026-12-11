@@ -5,7 +5,7 @@
 
 pub mod default;
 pub mod dialog;
-mod presentation;
+pub(crate) mod presentation;
 mod speech;
 
 use std::num::NonZeroU32;

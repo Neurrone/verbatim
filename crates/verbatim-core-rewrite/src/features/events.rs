@@ -11,7 +11,8 @@
 #[cfg(test)]
 use super::probe;
 use crate::features::announcement::default;
-use crate::features::{editable_text, own_program, tree_view};
+use crate::features::iaccessible::sys_tree_view32;
+use crate::features::{editable_text, own_program};
 use crate::machinery::events::{Entry, entry};
 use crate::machinery::what::{
     Alert, Caret, DescriptionChange, ElementSelected, Entered, Gained, Hide, NameChange,
@@ -46,7 +47,7 @@ pub const STATE_CHANGE: &[Entry<StateChange>] = &[
     Entry::RULES,
     Entry::HOOKS,
     entry!(default::state_change), // NVDAObjects/__init__.py 1341 to 1356
-    entry!(TreeViewItem => tree_view::say_item_count), // after it, sysTreeView32.py 216 to 226
+    entry!(TreeViewItem => sys_tree_view32::say_item_count), // after it, sysTreeView32.py 216 to 226
     #[cfg(test)]
     entry!(probe::scripted),
 ];

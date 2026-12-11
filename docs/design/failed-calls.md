@@ -347,7 +347,7 @@ Core's readers of a property value, found by `grep -rnE "\.(name|role|value|stat
 | `features/announcement.rs` 57 to 61 | the focus's name, role, value, states, description | `or_empty`: no name, no role, no value, no states, no description |
 | `features.rs` 61 to 65 | `ControlRead::split` into `FocusRead` | the `Result` copied as it is |
 | `features.rs` 68 to 70 | role, window class, text pattern for the behaviours | `or_empty` |
-| `features/tree_view.rs` 51 | the child count | `or_empty`: no count said. NVDA's tree view count does not catch a failed send (`NVDAObjects/IAccessible/sysTreeView32.py` 171 to 186), so its handler ends after the default speech (`eventHandler.py` 357 to 358) and says no count either |
+| `features/iaccessible/sys_tree_view32.rs`, `say_item_count` | the child count | `or_empty`: no count said. NVDA's tree view count does not catch a failed send (`NVDAObjects/IAccessible/sysTreeView32.py` 171 to 186), so its handler ends after the default speech (`eventHandler.py` 357 to 358) and says no count either |
 | `machinery/dump.rs` 163 to 176, 192 | every dumped property | `or_empty`: the dump shows none, as today |
 | `machinery/focus.rs` 318 to 321 | the shown focus's role, name, value, states | `or_empty` |
 | `machinery/focus.rs` 451 to 452 | role of the menu item and menu | `or_empty` |

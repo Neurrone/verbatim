@@ -1,8 +1,9 @@
 //! Whether an ancestor the focus enters is spoken: NVDA's
 //! `_get_presentationType` (`NVDAObjects/__init__.py` 909 to 979) and
 //! `_get_isPresentableFocusAncestor` (1164 to 1178), with the UI Automation
-//! and MSAA overrides outside the web classes and app modules
-//! (`docs/design/live-focus.md`, section 6.7).
+//! and MSAA overrides outside the web classes and app modules, each in its
+//! API's module (`features::uia`, `features::iaccessible`;
+//! `docs/design/live-focus.md`, section 6.7).
 // TODO(port): the overrides of app modules and of the web and Office
 // classes, each in its phase: `appModules/explorer.py`, `itunes.py`,
 // `lockapp.py`, `logonui.py`, `nlnotes.py`, `nvda.py`, `powerpnt.py`,
@@ -16,10 +17,11 @@
 // (`NVDAObjects/behaviors.py` 189 to 194; `NVDAObjects/IAccessible/__init__.py`
 // 2389 to 2398).
 
-use verbatim_model::objects::{MsaaIds, objid};
+use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Role, State};
 
 use super::{Name, Presented};
+use crate::features::{iaccessible, uia};
 
 /// What the rules read of an ancestor beyond what it presents: which API
 /// read it, with UI Automation's content flag or MSAA's address and its
@@ -45,14 +47,14 @@ pub enum Shape {
 
 /// NVDA's presentation types.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Presentation {
+pub(crate) enum Presentation {
     Unavailable,
     Layout,
     Content,
 }
 
 /// NVDA's `presentationType`, with UI Automation's override
-/// (`NVDAObjects/UIA/__init__.py` 2121 to 2128). The three settings it reads,
+/// ([`uia::presentation`]). The three settings it reads,
 /// `reportLandmarks`, `reportTables` and `reportTableCellCoords`, are at
 /// their schema defaults, all true (`config/configSpec.py`), so none makes a
 /// role layout.
@@ -90,27 +92,19 @@ pub(super) fn presentation(presented: &Presented, shape: Shape) -> Presentation 
             }
         }
     };
-    match (found, shape) {
-        (Presentation::Content, Shape::Element { content: false }) => Presentation::Layout,
-        (found, Shape::Element { .. } | Shape::Object { .. } | Shape::Unknown) => found,
+    match shape {
+        Shape::Element { content } => uia::presentation(found, content),
+        Shape::Object { .. } | Shape::Unknown => found,
     }
 }
 
-/// NVDA's `isPresentableFocusAncestor`, with MSAA's top-level client
-/// (`NVDAObjects/IAccessible/__init__.py` 2095 to 2106) and its window
-/// objects (753 to 754, 2300 to 2306). Verbatim's role map merges MSAA's
-/// client and pane into the pane role, so an MSAA pane at the client's
-/// place is taken for the client (`docs/parity/focus-context.md`).
+/// NVDA's `isPresentableFocusAncestor`, with MSAA's overrides
+/// ([`iaccessible::presentable`]).
 pub(super) fn presentable(presented: &Presented, shape: Shape) -> bool {
-    if let Shape::Object { at, system_menu } = shape {
-        let client =
-            presented.role == Some(Role::Pane) && at.object == objid::CLIENT && at.child == 0;
-        if client && system_menu {
-            return true;
-        }
-        if presented.role == Some(Role::Window) && at.child == 0 {
-            return false;
-        }
+    if let Shape::Object { at, system_menu } = shape
+        && let Some(verdict) = iaccessible::presentable(presented.role, at, system_menu)
+    {
+        return verdict;
     }
     match presentation(presented, shape) {
         Presentation::Layout | Presentation::Unavailable => false,

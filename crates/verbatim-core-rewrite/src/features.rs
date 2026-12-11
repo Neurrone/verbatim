@@ -8,11 +8,13 @@ pub mod behaviours;
 pub mod editable_text;
 pub mod events;
 pub mod gui;
+pub mod iaccessible;
 pub mod own_program;
 #[cfg(any(test, feature = "sim"))]
 pub mod probe;
 pub mod say_all;
-pub mod tree_view;
+pub mod uia;
+pub mod window;
 
 use verbatim_model::FocusTextKind;
 use verbatim_protocol::peer::batch::Filters;
