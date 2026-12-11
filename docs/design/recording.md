@@ -630,7 +630,7 @@ The tables deduplicate (Dickson, 2026-12-11). A call, an answer and a payload th
 
 #### Where the code lives
 
-- **A new crate, `verbatim-recording-db`.** It is platform-neutral and depends on `rusqlite` with `bundled`. It holds the schema, `seal_folder` with the database's writing, and the reader, which reads a database into the same `Folder` the loader gives.
+- **A new crate, `verbatim-recording-db`.** It is in the vocabulary tier and depends on `rusqlite` with `bundled`. It holds the schema, `seal_folder` with the database's writing, and the reader, which reads a database into the same `Folder` the loader gives.
 - **What links it:** the recording process, `verbatim-recorder`, which seals; and the tools that read a sealed recording: the replay, the harness and xtask. Core, the readers and the guardian link `verbatim-recording` and never open a database, so they do not carry SQLite.
 - `verbatim-recording` keeps the live loader, finalizing and the line types; its `seal` module and `load_sealed` move into the new crate.
 - **The replay** reads a sealed recording through the new crate, in place of `load_sealed`. It replays from the same `Folder`, so its rules do not change.

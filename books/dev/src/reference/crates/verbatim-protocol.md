@@ -3,7 +3,7 @@
 The messages between Verbatim's processes, split out of
 [verbatim-model](verbatim-model.md) so that a message change does not rebuild
 the crates that depend on the model alone (`docs/roadmap/skeleton.md`, the protocol split, approved by Dickson,
-2026-12-10). It is platform-neutral and depends on the model, whose
+2026-12-10). It is in the vocabulary tier and depends on the model, whose
 vocabulary its messages carry, and on [verbatim-names-ids](verbatim-names-ids.md),
 whose derive names this crate.
 
