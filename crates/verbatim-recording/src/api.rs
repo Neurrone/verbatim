@@ -433,9 +433,10 @@ impl<S: Source> Replayed<S> {
 /// Declares an API: its trait, its call enum, and the [`Recorded`] and
 /// [`Replayed`] implementations, from one list of its methods.
 ///
-/// Each method is written `Variant => fn method(argument: Shape, ..) ->
-/// Shape;`, its arguments each a plain value or one object, and its answer
-/// any shape.
+/// Each method is written as its call enum's variant, then its signature
+/// with a shape for each argument and for its answer (see `WindowsApi`'s
+/// declaration below): an argument is a plain value or one object, and the
+/// answer any shape.
 #[macro_export]
 macro_rules! api {
     (
@@ -551,10 +552,13 @@ macro_rules! api {
                                     <$answer as $crate::api::Shape>::held::<A>(answer, recorder)
                                 })
                         },
-                        |answer| match answer {
-                            Ok(answer) => <$answer as $crate::api::Shape>::wire::<A>(answer)
-                                .map(|answer| $crate::line::Json::of(&answer)),
-                            Err(_) => None,
+                        // A miss, which only a replayed API gives, has no
+                        // answer to write.
+                        |answer| {
+                            answer.as_ref().ok().and_then(|answer| {
+                                <$answer as $crate::api::Shape>::wire::<A>(answer)
+                                    .map(|answer| $crate::line::Json::of(&answer))
+                            })
                         },
                     )
                 }

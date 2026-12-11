@@ -72,7 +72,7 @@ Threads are numbered in the order they first record, in a thread-local list keye
 
 ## The API traits
 
-The `api` module holds the API traits at Verbatim's boundary with Windows and applications, each declared once by the `api!` macro from one list of its methods, written `Variant => fn method(argument: Shape, ..) -> Shape;`. From that list the macro writes the trait, its call enum, with one variant per method carrying the method's arguments, and the implementations for `Recorded` and `Replayed`, so no method can exist unrecorded or unreplayed.
+The `api` module holds the API traits at Verbatim's boundary with Windows and applications, each declared once by the `api!` macro from one list of its methods, each written as its call enum's variant and its signature in shapes. From that list the macro writes the trait, its call enum, with one variant per method carrying the method's arguments, and the implementations for `Recorded` and `Replayed`, so no method can exist unrecorded or unreplayed.
 
 A method's arguments and answer are shapes (`Shape`): a plain value `P<T>`, an object (`El`, `Rn`, `Ob`, `Pr`), or an `Option`, `Vec`, `Result` or pair of shapes. A shape names one type for each set of `Objects`: the live API's own, `Recorded`'s, which wraps each object in a `Held` with its own recording id, and the recording's, `Ids`, each object its id. An argument is a plain value or one object, handed on to the live API as it is.
 
