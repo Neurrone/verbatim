@@ -531,7 +531,7 @@ Every line carries `p` (process), `th` (thread) and `t` (time on the shared cloc
 - `panic`; `gap` (lines lost, with their count, section 8.2); `stopped` (recording stopped, with why); `cut` (written by the recording process's finalizing where a process's log ended mid-line); `end` (the process's exit code, raw, written by the recording process's finalizing: from the guardian's log for a process that ended with its generation, from Core's log for a child that exited while its generation ran, each found by the process's id and creation time, or `unknown` where neither holds it, as when the guardian died first; the guardian's own log's from the guardian's handle, which the recording process waits on, or `unknown` at `--finalize`, which holds no handle). `stopped` is written by the thread that stops recording, or, where that thread has no number yet, under the next thread number, and is always written: the recorder keeps room for it at the end of every segment.
 - The runner's markers: `step`, `end`, `reader` (scenarios.md, "The recording's markers"), unchanged but for `resumed`, which goes with held steps' reading rule.
 
-Raw values are JSON: an `HRESULT` as a number; the gate's reading as a Boolean, the answer of its own `call` (section 3.1); a `RawAnswer` as `{ "vt": n, "v": ... }`; a remote program's operand as `{ "type": <PropertyType>, "v": ... }`; binary as base64. Every string from outside, a `BSTR`, a WinRT string or a window's text, is its UTF-16 code units, written as a JSON string in which each unpaired surrogate is the escape `\uD800` to `\uDFFF` it is, which JSON's grammar allows (RFC 8259, section 7); the loader reads strings into code units with a decoder of its own, since `serde_json` refuses an unpaired surrogate into a `String`.
+Raw values are JSON: an `HRESULT` as a number; the gate's reading as a Boolean, the answer of its own `call` (section 3.1); a `RawAnswer` as `{ "vt": n, "v": ... }`; a remote program's operand as `{ "type": <PropertyType>, "v": ... }`; bytes from outside as the hash of their stored content (section 6.6). Every string from outside, a `BSTR`, a WinRT string or a window's text, is its UTF-16 code units, written as a JSON string in which each unpaired surrogate is the escape `\uD800` to `\uDFFF` it is, which JSON's grammar allows (RFC 8259, section 7); the loader reads strings into code units with a decoder of its own, since `serde_json` refuses an unpaired surrogate into a `String`.
 
 ### 6.3 Markers
 
@@ -540,6 +540,99 @@ The runner writes its markers to its own file, `markers.jsonl`, each with the ra
 ### 6.4 Versions
 
 The header's version is the format's. A change to any line kind ships a one-way converter, run once over the committed corpus with `cargo xtask recordings --convert`, and the converted files are committed; `cargo xtask ci` loads every committed recording in the current format (Dickson, 2026-11-28). The code reads only the current format. A user's recording is opened with the tools of the commit its header names; it is never converted (no compatibility for ad-hoc dumps, the same ruling; memory, "No old-dump compatibility").
+
+### 6.6 The content store
+
+This amendment is for review before it is built (Claude, 2026-12-11). It is built in the replay build with section 6.5's format change, as the same version step. Dickson's ruling (2026-12-11): each distinct content is stored once, by one mechanism for files, extensions and any other large or repeated value.
+
+**The problem.** A file read through `FilesApi::read` is answered `FileRead::Bytes`, the whole file in its answer line, as hexadecimal (`crates/verbatim-raw/src/raw.rs`, `Bytes`), so twice its size, and again at every read. Sounds are read at every theme load: at Core's start, at a theme change and at each preview in the theme panel (`crates/verbatim-core-shell/src/speech.rs`, `Speech::new`; `crates/verbatim-gui/src/theme_panel.rs`, the preview). The eight shipped sounds are 146,292 bytes (`sounds/`), so a theme load writes up to 292,584 bytes of hexadecimal into the live segments, and a preview of the longest sound 91,916. A user's theme with longer sounds costs more in proportion. Section 6.5's database deduplicates these answers, but only when it seals. An extension host's imports answer file reads too (section 3.7).
+
+**The mechanism.**
+
+- **One type.** `Content`, in `verbatim-raw`, holds bytes that came from outside whole: a file's bytes, and, once the extensions phase records them, a module's bytes (limit 19), a file a guest reads through its data folder, and an HTTP response's body. `FileRead::Bytes(Bytes)` becomes `FileRead::Content(Content)`. A value goes to the store because of its type, never by its writer's choice or its size.
+- **Made only through the recorder.** A `Content` is made only by `Writes::content(bytes)`, which the raw half calls where it read the bytes, such as `Disk::read`, the live `FilesApi` the replay build adds to `verbatim-recording`. It has two variants:
+  - `Unrecorded(bytes)`, made when the process does not record;
+  - `Stored { hash, bytes }`, made when it records, once the bytes are in the store.
+- **The store.** It is a folder, `content`, beside the log that names it: the recording's folder for Verbatim's processes, and an extension host's own subfolder for that host, the only place decision 7's grant lets it write. Each distinct content is one file, `content/<hash>`, holding the raw bytes. The name `content`, not `files`, because a module or a response body is not a file. When a process records, `Writes::content` does these steps on the calling thread, outside the recorder's lock and under a lock of the store's own:
+  1. It hashes the bytes.
+  2. If `content/<hash>` exists, the bytes are stored already, by this process or another.
+  3. If not, it writes `content/<hash>.<log>.part`, which is named by its log so that no two writers share it. It renames that file to `content/<hash>` with `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING`. If the rename fails with `ERROR_ALREADY_EXISTS`, another process stored the same bytes first, and it deletes its own part file.
+  4. It writes a `content` line, key `cn`, `[hash, length]`.
+- **The line.** A `Stored` value is written in any line as its hash alone, a string. The `cn` line holds the length. Sealing and the loader find every stored content from the `cn` lines alone, with no need to know which typed values hold one.
+- **The replay.** The replay answers a recorded call with its recorded answer, as before (section 5.1). Each `Content` in it is resolved by its hash into `Stored` with its bytes. A `Content` argument, such as a guest's write, matches by its hash.
+- **No hexadecimal.** `Raw::Bytes` and the hexadecimal `Bytes` type are deleted. No live code makes a `Raw::Bytes`: a grep finds it only in a test (`raw.rs`) and in the match arms that refuse it (`crates/verbatim-reader-rules-rewrite/src/answers.rs`, `crates/verbatim-recording/src/load.rs`). Every stored value is raw bytes on disk and a `BLOB` in the database. Section 6.2's "binary as base64" goes with it.
+
+**Decisions and reasons** (Claude, 2026-12-11):
+
+- **No size threshold: every `Content` is stored.** A threshold would give one type two forms in the format, and its writers two paths. File reads are few, made at start, at a theme load and at a module's load, and none is on the event or speech path. So a small settings file costs one store file and a short line. Text answers such as a terminal's or a document's text stay `Utf16` and inline, deduplicated when sealed. They would join the store only if a measurement of the live segments showed them to be a large share. Since most text answers are short, they would then need a threshold. That is not built before the measurement.
+- **The hash is SHA-256,** as lowercase hexadecimal, 64 characters. The `sha2` crate is already in the workspace (`crates/verbatim-gui/Cargo.toml`, `crates/verbatim-e2e/Cargo.toml`), so no dependency is adopted. Because the hash is cryptographic, a collision is not considered: two contents with one name do not occur, by accident or by a hostile extension's design, and so the store needs no comparison of bytes. Python's `hashlib` hashes the eight sounds in about 0.23 ms; the build measures `sha2` and writes the figure here. The bytes are hashed only while recording.
+- **Write, then rename without replace.** The brief's create-new on the final name was not taken. A process that crashed while writing would leave a torn file under the final name, and every later writer would take it as stored. With the rename, `content/<hash>` only ever names whole bytes, for any process that sees it, with no coordination between processes. `std::fs::rename` replaces an existing file on Windows, and a hard link fails on FAT volumes, so the Windows sink in `verbatim-process`'s `recording` module makes the rename with `MoveFileExW`, beside `Segments`. The in-memory sink of the recording's tests keeps a map.
+- **On the calling thread,** under the store's own lock, never under the recorder's: a store write blocks no other thread's line. The calling thread has just read the same bytes from disk, so writing them once more is the same kind of cost. A hand-off to the segment thread would add a waiting state for no measured need.
+- **Core's settings.** Core reads its settings before its recorder starts (section 3.10), so that read is `Unrecorded`. Once the recorder starts, Core's start turns it into `Stored` through `Writes::content`, before it writes its start's line. An `Unrecorded` value can only be written into a line by a defect. If it is, the line is not written, and the recorder stops with `stopped` naming it, as for any value that cannot be written (`unwritable`).
+- **Sealing.** Section 6.5's database gains a table `content`, one row per distinct content, with its id, its hash and its bytes as a `BLOB`. A `cn` line's `line` row names its `content` row and holds no body. Answers and bodies keep the hash. Sealing reads each store once, checks each file's length and hash against its `cn` lines, and adds each distinct hash that a `cn` line names once, across every log folder. So a host's content and Core's dedupe there. Once `recording.sqlite` is renamed into place, the `content` folders are deleted with the logs. The finalized folder keeps its three files.
+
+**The cost per theme load,** with the shipped sounds:
+
+| | Bytes written | Calls on the writing thread |
+| --- | --- | --- |
+| Before | up to 292,584 at every load, in the answer lines | none beyond the line's append |
+| After, the first load of the run | up to 146,292 once, into `content`, and about 200 a sound in lines | for each new sound: a hash, an existence check, a file's create, write and close, a rename, and the `cn` line's append |
+| After, every later load and preview | about 200 a sound, in lines | for each sound: a hash, an existence check and the `cn` line's append |
+
+**What it replaces, and who relied on it:**
+
+| Replaced | Relied on by | Maps to |
+| --- | --- | --- |
+| `FileRead::Bytes(Bytes)` | `FileRead::of` and `read`; `Disk::read`; Core's `read_start` (`crates/verbatim-core-shell/src/first.rs`); the themes' readers (`crates/verbatim-app/src/themes.rs`, `theme_panel.rs`'s `HostFiles`); the tests of `crates/verbatim-audio/src/sound.rs`, of `verbatim-i18n`'s locales and `crates/verbatim-core-shell/tests/first_lines.rs` | `FileRead::Content`, made through `Writes::content`; each test builds its `Content` through the in-memory recorder or as `Unrecorded` |
+| `Raw::Bytes` and the hexadecimal `Bytes` | the refusing arms of `answers.rs` and `load.rs`; `raw.rs`'s round-trip test | deleted with their arms and test |
+| A file's bytes inline in a line | the loader; the replay's answer to a read; grep over one line | the `cn` line and the store, resolved by the loader; grep finds the hash and then `content/<hash>` |
+
+**States**
+
+| Type | Invalid value | Why the type cannot remove it |
+| --- | --- | --- |
+| `Content::Unrecorded` written into a line | only a defect can write one | which variant a value takes depends on whether the process records, which the type cannot know; the recorder stops, naming the defect |
+| `content/<hash>` whose bytes do not match its name | only a machine crash or a disk fault can leave one | the file system's; finalizing and the loader check it |
+
+**Order**
+
+| Rule | What keeps it |
+| --- | --- |
+| A store file is whole before its name exists | the write under the part file's name, then the rename |
+| The name exists before any line names the hash | `Writes::content` returns `Stored` only after step 3; the `cn` line and every line holding the value come after |
+| Core's settings are stored before its start's line | Core's start converts them once its recorder starts, before it writes the line |
+| The database holds every content before the store is deleted | the store is deleted after the rename of `recording.sqlite.part`, with the logs |
+
+**Threads**
+
+| Resource | Used by | Blocks on it | Dropped by |
+| --- | --- | --- | --- |
+| The store's lock, one a process | any thread that makes a `Content` while recording | those threads, for one store write; it is never held with the recorder's lock | the thread holding it |
+| A part file | the thread that writes it | that thread | that thread, by the rename or by its deletion |
+
+**Lifetimes**
+
+| Resource | Owner | Until |
+| --- | --- | --- |
+| `content/<hash>` | the log folder | its folder's seal; or kept with the logs when the seal fails |
+| `content/<hash>.<log>.part` | its writer | its rename or deletion; a crashed writer's part file is deleted by finalizing |
+
+**Failures**
+
+| Failure | Becomes |
+| --- | --- |
+| A store write fails: the disk is full, or access is denied | recording stops with `stopped` naming the error, as a failed segment does (section 8.2); the `Content` is returned `Unrecorded`, so the live run reads its bytes unchanged |
+| A process crashes before its `cn` line | an orphan store file; sealing adds only the hashes that `cn` lines name, so the orphan is deleted with the store |
+| A machine crash leaves a store file missing or torn | finalizing cuts each log before the first `cn` line naming it, writes `cut`, and the account names it, as for a torn line |
+| A line names a hash no `cn` line in the folder names | a malformed recording: the load fails, naming the line |
+
+**Test tools**
+
+| Tool | Can produce what reality cannot | Cannot produce |
+| --- | --- | --- |
+| The in-memory sink's store | nothing: it is written only through `Writes::content` | a rename race between processes, or a torn file. A test of the Windows sink covers both, with two writers of one hash and a part file left behind; each check is first run once against a file broken on purpose |
+
+**Size,** estimated, with no tests: `Content` and the store's steps, about 150 lines; sealing's table and the loader's checks, about 80; the hexadecimal `Bytes` removed, about 50.
 
 ## 7. The workflows
 
