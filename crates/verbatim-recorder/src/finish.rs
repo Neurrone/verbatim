@@ -120,6 +120,9 @@ fn exits<'a>(logs: impl Iterator<Item = &'a Log>) -> BTreeMap<(NonZeroU32, u64),
                 code: Got::Read(code),
             }) => Some(((*pid, *created), *code)),
             Kind::Exit(ExitLine { .. })
+            | Kind::Typed(_)
+            | Kind::Returned(_)
+            | Kind::Copy(_)
             | Kind::Process(_)
             | Kind::Thread(_)
             | Kind::Call(_)

@@ -1,0 +1,687 @@
+//! The API traits at Verbatim's boundary with Windows and applications,
+//! each declared once, so that every call is recorded and replayed by
+//! construction (`docs/design/recording.md`, "The replay build's
+//! amendment").
+//!
+//! [`api!`](crate::api) declares an API from one list of its methods. From
+//! that list it writes:
+//!
+//! - the trait, each method exactly one call, deciding nothing;
+//! - the API's call enum, one variant per method with its arguments, objects
+//!   given as their recording ids;
+//! - [`Recorded`]'s implementation, which makes the call through the API it
+//!   wraps and writes the `call` and `answer` lines;
+//! - [`Replayed`]'s implementation, which answers the call from a
+//!   recording's lines.
+//!
+//! A method's arguments and answer are written as shapes ([`Shape`]): a
+//! plain value [`P`], an object ([`El`], [`Rn`], [`Ob`] or [`Pr`]), or an
+//! `Option`, `Vec`, `Result` or pair of shapes. A shape names one type for
+//! each set of [`Objects`]: the live API's, [`Recorded`]'s, which pairs each
+//! object with its recording id, and the recording's own, [`Ids`].
+
+use std::fmt::{self, Debug};
+use std::marker::PhantomData;
+
+use serde::{Deserialize, Serialize};
+
+use crate::ids::ObjectId;
+use crate::line::Json;
+use crate::recorder::{ObjectRef, Recorder};
+use crate::utf16::Utf16;
+
+/// The kinds of object an API hands out, one type each.
+pub trait Objects {
+    /// A UI Automation element.
+    type Element: Clone + Debug;
+    /// A UI Automation text range.
+    type Range: Clone + Debug;
+    /// An MSAA object.
+    type Object: Clone + Debug;
+    /// An open process.
+    type Process: Debug;
+}
+
+/// The recording's objects: each its recording id.
+#[derive(Debug)]
+pub enum Ids {}
+
+impl Objects for Ids {
+    type Element = ObjectId;
+    type Range = ObjectId;
+    type Object = ObjectId;
+    type Process = ObjectId;
+}
+
+/// The type of an argument or answer, for each set of [`Objects`].
+pub trait Shape {
+    /// The type with `O`'s objects.
+    type At<O: Objects>;
+
+    /// A live answer, each object in it given its recording id.
+    fn held<A: Objects>(at: Self::At<A>, recorder: &'static Recorder) -> Self::At<Recorded<A>>;
+
+    /// Its form in a line: each object as its id; none when an object has
+    /// no id, which happens only once its thread's recording stopped.
+    fn wire<A: Objects>(at: &Self::At<Recorded<A>>) -> Option<Self::At<Ids>>;
+
+    /// Adds the objects it names to `out`.
+    fn ids(at: &Self::At<Ids>, out: &mut Vec<ObjectId>);
+
+    /// Changes each object it names by `change`.
+    fn ids_mut(at: &mut Self::At<Ids>, change: &mut dyn FnMut(&mut ObjectId));
+}
+
+/// The shape of an argument: a plain value or one object, which the
+/// recorded call hands on to the live API as it is.
+pub trait Arg: Shape {
+    /// The live argument inside a recorded one.
+    fn inner<A: Objects>(at: &Self::At<Recorded<A>>) -> &Self::At<A>;
+
+    /// A replayed argument in its line's form.
+    fn replayed<S>(at: &Self::At<Replayed<S>>) -> Self::At<Ids>;
+}
+
+/// A plain value: the same type whatever the objects.
+pub struct P<T>(PhantomData<T>);
+
+/// A UI Automation element.
+pub enum El {}
+
+/// A UI Automation text range.
+pub enum Rn {}
+
+/// An MSAA object.
+pub enum Ob {}
+
+/// An open process.
+pub enum Pr {}
+
+impl<T: Clone> Shape for P<T> {
+    type At<O: Objects> = T;
+
+    fn held<A: Objects>(at: T, _: &'static Recorder) -> T {
+        at
+    }
+
+    fn wire<A: Objects>(at: &T) -> Option<T> {
+        Some(at.clone())
+    }
+
+    fn ids(_: &T, _: &mut Vec<ObjectId>) {}
+
+    fn ids_mut(_: &mut T, _: &mut dyn FnMut(&mut ObjectId)) {}
+}
+
+impl<T: Clone> Arg for P<T> {
+    fn inner<A: Objects>(at: &T) -> &T {
+        at
+    }
+
+    fn replayed<S>(at: &T) -> T {
+        at.clone()
+    }
+}
+
+/// An object shape: which of the [`Objects`] it is.
+macro_rules! object_shape {
+    ($shape:ident, $kind:ident) => {
+        impl Shape for $shape {
+            type At<O: Objects> = O::$kind;
+
+            fn held<A: Objects>(at: A::$kind, recorder: &'static Recorder) -> Held<A::$kind> {
+                Held::minted(at, recorder)
+            }
+
+            fn wire<A: Objects>(at: &Held<A::$kind>) -> Option<ObjectId> {
+                at.id()
+            }
+
+            fn ids(at: &ObjectId, out: &mut Vec<ObjectId>) {
+                out.push(*at);
+            }
+
+            fn ids_mut(at: &mut ObjectId, change: &mut dyn FnMut(&mut ObjectId)) {
+                change(at);
+            }
+        }
+
+        impl Arg for $shape {
+            fn inner<A: Objects>(at: &Held<A::$kind>) -> &A::$kind {
+                &at.inner
+            }
+
+            fn replayed<S>(at: &ObjectId) -> ObjectId {
+                *at
+            }
+        }
+    };
+}
+
+object_shape!(El, Element);
+object_shape!(Rn, Range);
+object_shape!(Ob, Object);
+object_shape!(Pr, Process);
+
+impl<S: Shape> Shape for Option<S> {
+    type At<O: Objects> = Option<S::At<O>>;
+
+    fn held<A: Objects>(at: Self::At<A>, recorder: &'static Recorder) -> Self::At<Recorded<A>> {
+        at.map(|at| S::held::<A>(at, recorder))
+    }
+
+    fn wire<A: Objects>(at: &Self::At<Recorded<A>>) -> Option<Self::At<Ids>> {
+        match at {
+            Some(at) => S::wire::<A>(at).map(Some),
+            None => Some(None),
+        }
+    }
+
+    fn ids(at: &Self::At<Ids>, out: &mut Vec<ObjectId>) {
+        if let Some(at) = at {
+            S::ids(at, out);
+        }
+    }
+
+    fn ids_mut(at: &mut Self::At<Ids>, change: &mut dyn FnMut(&mut ObjectId)) {
+        if let Some(at) = at {
+            S::ids_mut(at, change);
+        }
+    }
+}
+
+impl<S: Shape> Shape for Vec<S> {
+    type At<O: Objects> = Vec<S::At<O>>;
+
+    fn held<A: Objects>(at: Self::At<A>, recorder: &'static Recorder) -> Self::At<Recorded<A>> {
+        at.into_iter()
+            .map(|at| S::held::<A>(at, recorder))
+            .collect()
+    }
+
+    fn wire<A: Objects>(at: &Self::At<Recorded<A>>) -> Option<Self::At<Ids>> {
+        at.iter().map(S::wire::<A>).collect()
+    }
+
+    fn ids(at: &Self::At<Ids>, out: &mut Vec<ObjectId>) {
+        for at in at {
+            S::ids(at, out);
+        }
+    }
+
+    fn ids_mut(at: &mut Self::At<Ids>, change: &mut dyn FnMut(&mut ObjectId)) {
+        for at in at {
+            S::ids_mut(at, change);
+        }
+    }
+}
+
+impl<S: Shape, E: Shape> Shape for Result<S, E> {
+    type At<O: Objects> = Result<S::At<O>, E::At<O>>;
+
+    fn held<A: Objects>(at: Self::At<A>, recorder: &'static Recorder) -> Self::At<Recorded<A>> {
+        at.map(|at| S::held::<A>(at, recorder))
+            .map_err(|at| E::held::<A>(at, recorder))
+    }
+
+    fn wire<A: Objects>(at: &Self::At<Recorded<A>>) -> Option<Self::At<Ids>> {
+        match at {
+            Ok(at) => S::wire::<A>(at).map(Ok),
+            Err(at) => E::wire::<A>(at).map(Err),
+        }
+    }
+
+    fn ids(at: &Self::At<Ids>, out: &mut Vec<ObjectId>) {
+        match at {
+            Ok(at) => S::ids(at, out),
+            Err(at) => E::ids(at, out),
+        }
+    }
+
+    fn ids_mut(at: &mut Self::At<Ids>, change: &mut dyn FnMut(&mut ObjectId)) {
+        match at {
+            Ok(at) => S::ids_mut(at, change),
+            Err(at) => E::ids_mut(at, change),
+        }
+    }
+}
+
+impl<S: Shape, T: Shape> Shape for (S, T) {
+    type At<O: Objects> = (S::At<O>, T::At<O>);
+
+    fn held<A: Objects>(at: Self::At<A>, recorder: &'static Recorder) -> Self::At<Recorded<A>> {
+        (S::held::<A>(at.0, recorder), T::held::<A>(at.1, recorder))
+    }
+
+    fn wire<A: Objects>(at: &Self::At<Recorded<A>>) -> Option<Self::At<Ids>> {
+        Some((S::wire::<A>(&at.0)?, T::wire::<A>(&at.1)?))
+    }
+
+    fn ids(at: &Self::At<Ids>, out: &mut Vec<ObjectId>) {
+        S::ids(&at.0, out);
+        T::ids(&at.1, out);
+    }
+
+    fn ids_mut(at: &mut Self::At<Ids>, change: &mut dyn FnMut(&mut ObjectId)) {
+        S::ids_mut(&mut at.0, change);
+        T::ids_mut(&mut at.1, change);
+    }
+}
+
+/// A live object with its own recording id: each reference its own, so
+/// that a clone's release never ends another reference's id (section 3.2).
+pub struct Held<T> {
+    inner: T,
+    id: ObjectRef,
+    recorder: &'static Recorder,
+}
+
+impl<T> Held<T> {
+    /// `inner`, just received, with a new id.
+    fn minted(inner: T, recorder: &'static Recorder) -> Self {
+        Self {
+            inner,
+            id: recorder.mint(),
+            recorder,
+        }
+    }
+
+    /// Its recording id; none once its thread's recording stopped, or in a
+    /// process that does not record.
+    #[must_use]
+    pub const fn id(&self) -> Option<ObjectId> {
+        match self.id {
+            ObjectRef::Id(id) => Some(id),
+            ObjectRef::Off => None,
+        }
+    }
+}
+
+impl<T: Clone> Clone for Held<T> {
+    /// A new reference to the same object, with a new id, written as a
+    /// `copy` of the id it was cloned from.
+    fn clone(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+            id: self.recorder.copy(self.id),
+            recorder: self.recorder,
+        }
+    }
+}
+
+impl<T> Drop for Held<T> {
+    fn drop(&mut self) {
+        self.recorder.release(self.id);
+    }
+}
+
+impl<T: Debug> Debug for Held<T> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Held")
+            .field("inner", &self.inner)
+            .field("id", &self.id)
+            .field("recorder", self.recorder)
+            .finish()
+    }
+}
+
+/// An API whose calls are recorded: each call made through `api`, with its
+/// `call` and `answer` lines written around it.
+#[derive(Debug)]
+pub struct Recorded<A> {
+    api: A,
+    recorder: &'static Recorder,
+}
+
+impl<A> Recorded<A> {
+    /// `api`, recording into `recorder`.
+    #[must_use]
+    pub const fn new(api: A, recorder: &'static Recorder) -> Self {
+        Self { api, recorder }
+    }
+}
+
+impl<A: Objects> Objects for Recorded<A> {
+    type Element = Held<A::Element>;
+    type Range = Held<A::Range>;
+    type Object = Held<A::Object>;
+    type Process = Held<A::Process>;
+}
+
+/// Where a replayed call finds its recorded answer: the recording's lines
+/// of the turn being replayed (section 5.1).
+pub trait Source {
+    /// The recorded answer to `call`, made now; none for a miss, which the
+    /// source lists.
+    fn answer(&mut self, call: &Call) -> Option<Json>;
+
+    /// A recorded answer to `call` that its answer's type does not read: a
+    /// miss, which the source lists.
+    fn unparsed(&mut self, call: &Call, error: &serde_json::Error);
+}
+
+/// An API answered from a recording.
+#[derive(Debug)]
+pub struct Replayed<S> {
+    source: S,
+}
+
+impl<S> Replayed<S> {
+    /// An API answered from `source`.
+    #[must_use]
+    pub const fn new(source: S) -> Self {
+        Self { source }
+    }
+
+    /// Its source.
+    #[must_use]
+    pub const fn source(&self) -> &S {
+        &self.source
+    }
+}
+
+impl<S> Objects for Replayed<S> {
+    type Element = ObjectId;
+    type Range = ObjectId;
+    type Object = ObjectId;
+    type Process = ObjectId;
+}
+
+/// The `copy` lines of a log: each reference's id, with the id it was
+/// cloned from.
+#[derive(Clone, Debug, Default)]
+pub struct Copies(std::collections::BTreeMap<ObjectId, ObjectId>);
+
+impl Copies {
+    /// Adds a `copy` line's reference.
+    pub fn add(&mut self, object: ObjectId, of: ObjectId) {
+        self.0.insert(object, of);
+    }
+
+    /// The id the object `id` names was first received as.
+    #[must_use]
+    pub fn origin(&self, id: ObjectId) -> ObjectId {
+        let mut at = id;
+        while let Some(of) = self.0.get(&at) {
+            at = *of;
+        }
+        at
+    }
+}
+
+/// A replayed call that the recording does not answer: the replay lists it
+/// and the call's caller stops, never taking a default for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Missed;
+
+impl<S: Source> Replayed<S> {
+    /// The answer to `call`, read as `T`.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] when the source has no answer, or one `T` does not read.
+    pub fn answer<T: for<'de> Deserialize<'de>>(&mut self, call: &Call) -> Result<T, Missed> {
+        let answer = self.source.answer(call).ok_or(Missed)?;
+        serde_json::from_str(answer.text()).map_err(|error| {
+            self.source.unparsed(call, &error);
+            Missed
+        })
+    }
+}
+
+/// Declares an API: its trait, its call enum, and the [`Recorded`] and
+/// [`Replayed`] implementations, from one list of its methods.
+///
+/// Each method is written `Variant => fn method(argument: Shape, ..) ->
+/// Shape;`, its arguments each a plain value or one object, and its answer
+/// any shape.
+#[macro_export]
+macro_rules! api {
+    (
+        $(#[$meta:meta])*
+        pub trait $api:ident, calls $calls:ident, in $wrap:ident {
+            $(
+                $(#[$method_meta:meta])*
+                $variant:ident => fn $method:ident($($arg:ident: $arg_shape:ty),* $(,)?) -> $answer:ty;
+            )*
+        }
+    ) => {
+        $(#[$meta])*
+        pub trait $api: $crate::api::Objects + Sized {
+            /// What a call that cannot be answered gives: nothing a live
+            /// call can, and the replay's miss.
+            type Miss;
+
+            $(
+                $(#[$method_meta])*
+                ///
+                /// # Errors
+                ///
+                /// Only a replayed call, when the recording does not answer it.
+                fn $method(
+                    &mut self,
+                    $($arg: &<$arg_shape as $crate::api::Shape>::At<Self>),*
+                ) -> Result<<$answer as $crate::api::Shape>::At<Self>, Self::Miss>;
+            )*
+        }
+
+        #[doc = concat!("A call of [`", stringify!($api), "`], with its arguments.")]
+        #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "snake_case", deny_unknown_fields)]
+        pub enum $calls {
+            $(
+                #[doc = concat!("[`", stringify!($api), "::", stringify!($method), "`].")]
+                $variant {
+                    $(
+                        #[doc = concat!("`", stringify!($arg), "`.")]
+                        $arg: <$arg_shape as $crate::api::Shape>::At<$crate::api::Ids>
+                    ),*
+                }
+            ),*
+        }
+
+        impl $calls {
+            /// The objects its arguments name.
+            #[must_use]
+            pub fn objects(&self) -> Vec<$crate::ids::ObjectId> {
+                let mut out = Vec::new();
+                match self {
+                    $(
+                        Self::$variant { $($arg),* } => {
+                            $(<$arg_shape as $crate::api::Shape>::ids($arg, &mut out);)*
+                        }
+                    )*
+                }
+                out
+            }
+
+            /// Changes each object its arguments name by `change`.
+            pub fn objects_mut(&mut self, change: &mut dyn FnMut(&mut $crate::ids::ObjectId)) {
+                match self {
+                    $(
+                        Self::$variant { $($arg),* } => {
+                            $(<$arg_shape as $crate::api::Shape>::ids_mut($arg, change);)*
+                        }
+                    )*
+                }
+            }
+
+            /// The objects `answer`, its recorded answer, gives.
+            ///
+            /// # Errors
+            ///
+            /// The answer is not of the call's answer type.
+            pub fn answered(
+                &self,
+                answer: &$crate::line::Json,
+            ) -> Result<Vec<$crate::ids::ObjectId>, serde_json::Error> {
+                let mut out = Vec::new();
+                match self {
+                    $(
+                        Self::$variant { .. } => {
+                            let answer: <$answer as $crate::api::Shape>::At<$crate::api::Ids> =
+                                serde_json::from_str(answer.text())?;
+                            <$answer as $crate::api::Shape>::ids(&answer, &mut out);
+                        }
+                    )*
+                }
+                Ok(out)
+            }
+        }
+
+        impl<A: $api> $api for $crate::api::Recorded<A> {
+            type Miss = A::Miss;
+
+            $(
+                fn $method(
+                    &mut self,
+                    $($arg: &<$arg_shape as $crate::api::Shape>::At<Self>),*
+                ) -> Result<<$answer as $crate::api::Shape>::At<Self>, Self::Miss> {
+                    let (api, recorder) = self.parts();
+                    recorder.api_call(
+                        || {
+                            Some($crate::api::Call::$wrap($calls::$variant {
+                                $($arg: <$arg_shape as $crate::api::Shape>::wire::<A>($arg)?),*
+                            }))
+                        },
+                        || {
+                            api.$method($(<$arg_shape as $crate::api::Arg>::inner::<A>($arg)),*)
+                                .map(|answer| {
+                                    <$answer as $crate::api::Shape>::held::<A>(answer, recorder)
+                                })
+                        },
+                        |answer| match answer {
+                            Ok(answer) => <$answer as $crate::api::Shape>::wire::<A>(answer)
+                                .map(|answer| $crate::line::Json::of(&answer)),
+                            Err(_) => None,
+                        },
+                    )
+                }
+            )*
+        }
+
+        impl<S: $crate::api::Source> $api for $crate::api::Replayed<S> {
+            type Miss = $crate::api::Missed;
+
+            $(
+                fn $method(
+                    &mut self,
+                    $($arg: &<$arg_shape as $crate::api::Shape>::At<Self>),*
+                ) -> Result<<$answer as $crate::api::Shape>::At<Self>, Self::Miss> {
+                    let call = $crate::api::Call::$wrap($calls::$variant {
+                        $($arg: <$arg_shape as $crate::api::Arg>::replayed::<S>($arg)),*
+                    });
+                    self.answer(&call)
+                }
+            )*
+        }
+    };
+}
+
+impl<A> Recorded<A> {
+    /// The API and the recorder, borrowed apart.
+    #[doc(hidden)]
+    pub fn parts(&mut self) -> (&mut A, &'static Recorder) {
+        (&mut self.api, self.recorder)
+    }
+}
+
+crate::api! {
+    /// Windows' reads of windows, each one call that sends no application
+    /// a message, answered raw: a window as its handle's value, 0 for none.
+    pub trait WindowsApi, calls WindowsCall, in Windows {
+        /// `IsWindow`.
+        IsWindow => fn is_window(window: P<isize>) -> P<bool>;
+        /// `GetClassNameW`'s text, empty when it gives none.
+        ClassName => fn class_name(window: P<isize>) -> P<Utf16>;
+        /// `GetWindowThreadProcessId`: the owning thread and process, zeros
+        /// for no window.
+        Owner => fn owner(window: P<isize>) -> P<(u32, u32)>;
+        /// The console host serving console client `client`, none when it
+        /// cannot be read.
+        ConsoleHost => fn console_host(client: P<u32>) -> P<Option<u32>>;
+        /// `IsWindowVisible`.
+        Visible => fn visible(window: P<isize>) -> P<bool>;
+        /// `GetWindowLongW(GWL_EXSTYLE)`.
+        ExStyle => fn ex_style(window: P<isize>) -> P<u32>;
+        /// `GetWindowLongPtrW(GWL_STYLE)`.
+        Style => fn style(window: P<isize>) -> P<isize>;
+        /// `InternalGetWindowText`'s text.
+        Text => fn text(window: P<isize>) -> P<Utf16>;
+        /// `GetAncestor` with flag `which`.
+        Ancestor => fn ancestor(window: P<isize>, which: P<u32>) -> P<isize>;
+        /// `GetDesktopWindow`.
+        Desktop => fn desktop() -> P<isize>;
+        /// `GetForegroundWindow`.
+        Foreground => fn foreground() -> P<isize>;
+        /// `GetGUIThreadInfo` of thread `thread`, 0 being the foreground
+        /// thread: its active and focus windows, or none when the call
+        /// failed.
+        GuiThread => fn gui_thread(thread: P<u32>) -> P<Option<(isize, isize)>>;
+        /// `GhostWindowFromHungWindow`.
+        GhostOf => fn ghost_of(window: P<isize>) -> P<isize>;
+        /// `HungWindowFromGhostWindow`.
+        HungOfGhost => fn hung_of_ghost(window: P<isize>) -> P<isize>;
+        /// `IsHungAppWindow`.
+        HungApp => fn hung_app(window: P<isize>) -> P<bool>;
+    }
+}
+
+/// A call of any API, as its `call` line holds it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Call {
+    /// A call of [`WindowsApi`].
+    Windows(WindowsCall),
+    /// A call of the test API.
+    #[cfg(test)]
+    Test(tests::TestCall),
+}
+
+impl Call {
+    /// The objects its arguments name.
+    #[must_use]
+    pub fn objects(&self) -> Vec<ObjectId> {
+        match self {
+            Self::Windows(call) => call.objects(),
+            #[cfg(test)]
+            Self::Test(call) => call.objects(),
+        }
+    }
+
+    /// The call with each object named by the reference it was first
+    /// received as, following `copies`, so that a call on a clone matches
+    /// the replay's call on the object it was cloned from.
+    #[must_use]
+    pub fn by_origin(&self, copies: &Copies) -> Self {
+        let mut call = self.clone();
+        call.objects_mut(&mut |id: &mut ObjectId| *id = copies.origin(*id));
+        call
+    }
+
+    /// Changes each object its arguments name by `change`.
+    pub fn objects_mut(&mut self, change: &mut dyn FnMut(&mut ObjectId)) {
+        match self {
+            Self::Windows(call) => call.objects_mut(change),
+            #[cfg(test)]
+            Self::Test(call) => call.objects_mut(change),
+        }
+    }
+
+    /// The objects `answer`, its recorded answer, gives.
+    ///
+    /// # Errors
+    ///
+    /// The answer is not of the call's answer type.
+    pub fn answered(&self, answer: &Json) -> Result<Vec<ObjectId>, serde_json::Error> {
+        match self {
+            Self::Windows(call) => call.answered(answer),
+            #[cfg(test)]
+            Self::Test(call) => call.answered(answer),
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

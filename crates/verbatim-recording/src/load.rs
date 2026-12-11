@@ -33,8 +33,11 @@ use std::fs;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
 
+use crate::api::Call;
 use crate::ids::{LogId, ObjectId, ThreadNo};
-use crate::line::{Exit, Header, HeaderLine, Kind, Line, Origin, Sent, Take, VERSION};
+use crate::line::{
+    Exit, Header, HeaderLine, Kind, Line, Origin, Returned, Sent, Take, Typed, VERSION,
+};
 use crate::raw::Raw;
 
 /// One process's log, loaded.
@@ -561,6 +564,7 @@ fn check(
     let mut handed: BTreeSet<NonZeroU64> = BTreeSet::new();
     let mut lost: Vec<(NonZeroU64, NonZeroU64)> = Vec::new();
     let mut given: BTreeSet<ObjectId> = BTreeSet::new();
+    let mut typed: BTreeMap<NonZeroU64, Call> = BTreeMap::new();
     let mut ended: Option<Exit> = None;
     let mut stopped = false;
     let mut next = NonZeroU64::MIN;
@@ -600,24 +604,9 @@ fn check(
         if stopped {
             return Err(rule("a line after recording stopped".to_owned()));
         }
-        let first = n == NonZeroU64::MIN;
-        match (&line.kind, first) {
-            (Kind::Process(_), true) => {
-                if thread.0 != NonZeroU32::MIN {
-                    return Err(rule(
-                        "the process's line is not its first thread's".to_owned(),
-                    ));
-                }
-                numbered.push(Numbered { n, line });
-                continue;
-            }
-            (Kind::Process(_), false) => return Err(rule("a second process line".to_owned())),
-            (_, true) => {
-                return Err(rule(
-                    "the log does not begin with its process line".to_owned(),
-                ));
-            }
-            (_, false) => {}
+        if is_process_line(&line.kind, n, thread).map_err(rule)? {
+            numbered.push(Numbered { n, line });
+            continue;
         }
         // Lines lost before this one, its own gap's included.
         let gapped = !lost.is_empty();
@@ -651,6 +640,21 @@ fn check(
                     )));
                 }
                 give_objects(&answer.result, &mut given);
+            }
+            Kind::Typed(Typed(call)) => {
+                refuse_unknown_ids(&call.objects(), &given, gapped).map_err(rule)?;
+                threads.writer(thread, gapped).map_err(rule)?.open.insert(n);
+                typed.insert(n, call.clone());
+            }
+            Kind::Returned(returned) => {
+                let open = &mut threads.writer(thread, gapped).map_err(rule)?.open;
+                let answered = typed_answer(returned, &mut typed, open, lost_there(returned.call));
+                given.extend(answered.map_err(rule)?);
+            }
+            Kind::Copy(copied) => {
+                threads.writer(thread, gapped).map_err(rule)?;
+                let copy = refuse_unknown_ids(&[copied.of], &given, gapped).map(|()| copied.object);
+                given.insert(copy.map_err(rule)?);
             }
             Kind::Release(release) => {
                 threads.writer(thread, gapped).map_err(rule)?;
@@ -759,20 +763,79 @@ fn finalizer_line(kind: &Kind) -> Result<Option<Exit>, String> {
         | Kind::Device(_)
         | Kind::Pass(_)
         | Kind::Generation(_)
-        | Kind::Exit(_) => Err(format!(
+        | Kind::Exit(_)
+        | Kind::Typed(_)
+        | Kind::Returned(_)
+        | Kind::Copy(_) => Err(format!(
             "the finalizing wrote a {} line, which only a process writes",
             kind.name()
         )),
     }
 }
 
+/// Whether line `n` of `thread`, of `kind`, is the process's line: refused
+/// when the process's line is not the log's first, written by its first
+/// thread, or the first line is another.
+fn is_process_line(kind: &Kind, n: NonZeroU64, thread: ThreadNo) -> Result<bool, String> {
+    match (kind, n == NonZeroU64::MIN) {
+        (Kind::Process(_), true) if thread.0 != NonZeroU32::MIN => {
+            Err("the process's line is not its first thread's".to_owned())
+        }
+        (Kind::Process(_), true) => Ok(true),
+        (Kind::Process(_), false) => Err("a second process line".to_owned()),
+        (_, true) => Err("the log does not begin with its process line".to_owned()),
+        (_, false) => Ok(false),
+    }
+}
+
+/// The objects a typed call's answer `returned` gives, its call taken
+/// from `typed`, the typed calls awaiting an answer, so that the answer is
+/// read as its call's answer type: refused when it answers no call of its
+/// thread awaiting one, unless that call's line was `lost`, or when it is
+/// not of its call's answer type.
+fn typed_answer(
+    returned: &Returned,
+    typed: &mut BTreeMap<NonZeroU64, Call>,
+    open: &mut BTreeSet<NonZeroU64>,
+    lost: bool,
+) -> Result<Vec<ObjectId>, String> {
+    let call = typed.remove(&returned.call);
+    if !open.remove(&returned.call) && !lost {
+        return Err(format!(
+            "an answer to line {}, which is no call of this thread awaiting one",
+            returned.call
+        ));
+    }
+    let Some(call) = call else {
+        return Ok(Vec::new());
+    };
+    call.answered(&returned.answer).map_err(|error| {
+        format!(
+            "an answer to line {} that its call's answer type does not read: {error}",
+            returned.call
+        )
+    })
+}
+
 /// Refuses an object in `args` that no earlier answer or callback gave,
 /// unless lines were lost before.
 fn refuse_unknown(args: &[Raw], given: &BTreeSet<ObjectId>, gapped: bool) -> Result<(), String> {
-    let mut used = BTreeSet::new();
+    let mut used = Vec::new();
     for arg in args {
-        give_objects(arg, &mut used);
+        let mut each = BTreeSet::new();
+        give_objects(arg, &mut each);
+        used.extend(each);
     }
+    refuse_unknown_ids(&used, given, gapped)
+}
+
+/// Refuses an object of `used` that no earlier answer, callback or copy
+/// gave, unless lines were lost before.
+fn refuse_unknown_ids(
+    used: &[ObjectId],
+    given: &BTreeSet<ObjectId>,
+    gapped: bool,
+) -> Result<(), String> {
     if gapped {
         return Ok(());
     }

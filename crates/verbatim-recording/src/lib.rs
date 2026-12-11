@@ -32,6 +32,7 @@
 #![forbid(unsafe_code)]
 
 pub mod account;
+pub mod api;
 pub mod finalize;
 pub mod hash;
 pub mod ids;

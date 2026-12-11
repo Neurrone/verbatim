@@ -70,6 +70,20 @@ Threads are numbered in the order they first record, in a thread-local list keye
 
 `Recorder::call` takes the call as a closure and writes `call` before it and `answer` after it, reading the arguments and the raw answer only when the process records, so a call is never recorded with its answer missing on the success path. `Recorder::now` reads a reducer's time and writes it as a `clock` line. `Recorder::observe_json` writes an observation whose content may fail to encode, stopping the recorder as any encoding failure does. `Recorder::lost` counts lines lost before they reached the recorder, such as records a thread that may not block dropped from a full ring; they take numbers as lines the sink lost do, and the `gap` before the next line counts them. `Recorder::start` abandons its sink, which deletes what it wrote, when the header or the first lines cannot be written, so a failed start leaves no segment. `Recorder::id` names the log a recorder writes, from which a pipe's ends name it (`ids::Places`, each direction's places counted from 1). `Recorder::panic` never waits for the lock, since the panic may have come from inside an append on the same thread; when any thread holds it, nothing is written.
 
+## The API traits
+
+The `api` module holds the API traits at Verbatim's boundary with Windows and applications, each declared once by the `api!` macro from one list of its methods, written `Variant => fn method(argument: Shape, ..) -> Shape;`. From that list the macro writes the trait, its call enum, with one variant per method carrying the method's arguments, and the implementations for `Recorded` and `Replayed`, so no method can exist unrecorded or unreplayed.
+
+A method's arguments and answer are shapes (`Shape`): a plain value `P<T>`, an object (`El`, `Rn`, `Ob`, `Pr`), or an `Option`, `Vec`, `Result` or pair of shapes. A shape names one type for each set of `Objects`: the live API's own, `Recorded`'s, which wraps each object in a `Held` with its own recording id, and the recording's, `Ids`, each object its id. An argument is a plain value or one object, handed on to the live API as it is.
+
+- `Recorded<A>` makes each call through `A` and writes a `typed` line with the call before it and a `returned` line with the answer after it (`Recorder::api_call`). A `Held` object's clone takes a new id, written as a `copy` line naming the id it was cloned from, and each reference's drop writes its own `release`.
+- `Replayed<S>` answers each call from its `Source`, the recording's lines of the turn being replayed, reading the answer as the method's answer type. A call the source does not answer, or answers with a value its type does not read, is `Missed`, which the source lists, and every method's `Miss` passes it to the caller; a live API's `Miss` is a type with no value.
+- `Call::by_origin` names each object in a recorded call by the reference it was first received as, following the log's `copy` lines (`Copies`), so a call made on a clone matches the replay's call on the object it was cloned from.
+
+The loader reads each `returned` line as its call's answer type, refusing one that does not read, and counts the objects it gives, so a later call or `copy` on an object no line gave is refused.
+
+`WindowsApi` is the first API declared: Windows' reads of windows that send no application a message.
+
 ## Hand-offs and stamps
 
 An item crossing between threads is a `Stamped<T>`, which only this crate makes:

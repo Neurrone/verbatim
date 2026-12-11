@@ -135,6 +135,25 @@ impl Memory {
         load_log(self.id, &[(NonZeroU32::MIN, &bytes)])
     }
 
+    /// The bytes written so far.
+    #[must_use]
+    pub fn bytes(&self) -> Vec<u8> {
+        self.bytes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// `text` loaded as this recorder's log, for a test that changes what
+    /// was written to show the loader refusing it.
+    ///
+    /// # Errors
+    ///
+    /// The loader refused it.
+    pub fn load_text(&self, text: &str) -> Result<Log, LoadError> {
+        load_log(self.id, &[(NonZeroU32::MIN, text.as_bytes())])
+    }
+
     /// The kinds of the log's lines after its process and thread lines,
     /// each with its content as written.
     ///

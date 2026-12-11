@@ -521,7 +521,7 @@ Every line carries `p` (process), `th` (thread) and `t` (time on the shared cloc
 - `header`: format version, Verbatim's commit and build, Windows build, display version and revision, UI Automation core version, the clock's frequency; in a sealed file of the video level, the video start, so each line's place in the video is its time minus it.
 - `process`: the log's first line after the header: its process id, image and creation time, raw, as the process reads them of itself (`GetProcessTimes`), which the recording process uses to know the process has ended (section 7.3). Its role, generation and, for a reader, peer generation are its log's id, `p` (`LogId`), and its exit code is its `end`.
 - `thread`: a thread's first line, with its name, role and apartment.
-- `call` (its kind and raw arguments) and `answer` (the `call` line's number and the raw answer); `release`; `callback` (its kind and raw arguments, section 3.2); `key` (section 3.4, its key number null for a transition no machine decided).
+- `call` (its kind and raw arguments) and `answer` (the `call` line's number and the raw answer); `typed` (a typed API's call, `verbatim_recording::api::Call`) and `returned` (the `typed` line's number and the answer as its type wrote it), which replace `call` and `answer` as each API moves onto the traits (the amendment); `copy` (a new reference's id and the id it was cloned from); `release`; `callback` (its kind and raw arguments, section 3.2); `key` (section 3.4, its key number null for a transition no machine decided).
 - `send`, `take`, `receive`.
 - `speech`, `synth`, `device`, `pass`: section 3.6.
 - `guest`, `import`, `limit`, `guest_end`: section 3.7, with the extensions phase's host.

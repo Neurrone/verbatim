@@ -174,6 +174,37 @@ pub enum Kind {
     Generation(GenerationLine),
     /// The guardian's: the exit code of a process it learnt of.
     Exit(ExitLine),
+    /// A call of a typed API, written before it is made.
+    Typed(Typed),
+    /// A typed call's answer, written after it returned.
+    Returned(Returned),
+    /// A new reference to an object, cloned from another reference.
+    Copy(Copied),
+}
+
+/// A typed API's call, before it is made.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Typed(pub crate::api::Call);
+
+/// A typed call's answer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Returned {
+    /// The line number of its call.
+    pub call: NonZeroU64,
+    /// What came back, as the call's answer type wrote it.
+    pub answer: Json,
+}
+
+/// A new reference to an object, with its own id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Copied {
+    /// The new reference's id.
+    pub object: ObjectId,
+    /// The id of the reference it was cloned from.
+    pub of: ObjectId,
 }
 
 /// A process's start.
@@ -674,6 +705,9 @@ impl Kind {
             Self::Pass(_) => "pass",
             Self::Generation(_) => "generation",
             Self::Exit(_) => "exit",
+            Self::Typed(_) => "typed",
+            Self::Returned(_) => "returned",
+            Self::Copy(_) => "copy",
         }
     }
 
@@ -709,6 +743,9 @@ impl Kind {
             Self::Pass(content) => serde_json::to_string(content),
             Self::Generation(content) => serde_json::to_string(content),
             Self::Exit(content) => serde_json::to_string(content),
+            Self::Typed(content) => serde_json::to_string(content),
+            Self::Returned(content) => serde_json::to_string(content),
+            Self::Copy(content) => serde_json::to_string(content),
         }
     }
 }
@@ -851,6 +888,9 @@ fn read_kind<'de, A: MapAccess<'de>>(name: &str, map: &mut A) -> Result<Kind, A:
         "pass" => Kind::Pass(map.next_value()?),
         "generation" => Kind::Generation(map.next_value()?),
         "exit" => Kind::Exit(map.next_value()?),
+        "typed" => Kind::Typed(map.next_value()?),
+        "returned" => Kind::Returned(map.next_value()?),
+        "copy" => Kind::Copy(map.next_value()?),
         unknown => {
             return Err(de::Error::custom(format!(
                 "{unknown:?} is no line kind of format version {VERSION}"

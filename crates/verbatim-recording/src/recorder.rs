@@ -40,9 +40,10 @@ use serde::Serialize;
 
 use crate::ids::{LogId, ObjectId, PipePlace, ThreadNo};
 use crate::line::{
-    Answer, Apartment, Backtrace, Call, Callback, Clock, ExitLine, Gap, GenerationLine, Header,
-    Json, KeyRecord, Kind, Origin, Panic, Pass, ProcessStart, Receive, Recorded, Release, Sent,
-    StopWhy, Stopped, Synth, Take, ThreadRole, ThreadStart, assemble, header_text,
+    Answer, Apartment, Backtrace, Call, Callback, Clock, Copied, ExitLine, Gap, GenerationLine,
+    Header, Json, KeyRecord, Kind, Origin, Panic, Pass, ProcessStart, Receive, Recorded, Release,
+    Returned, Sent, StopWhy, Stopped, Synth, Take, ThreadRole, ThreadStart, Typed, assemble,
+    header_text,
 };
 use crate::raw::Raw;
 
@@ -191,6 +192,15 @@ pub enum Recorder {
     Off,
     /// The process records.
     On(Arc<Log>),
+}
+
+impl std::fmt::Debug for Recorder {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Off => formatter.write_str("Recorder::Off"),
+            Self::On(log) => write!(formatter, "Recorder::On({})", log.id),
+        }
+    }
 }
 
 /// A recording process's log.
@@ -476,6 +486,54 @@ impl Recorder {
                 ObjectRef::Off
             }
         }
+    }
+
+    /// Makes a typed call through `make`, writing a `typed` line with the
+    /// call `call` gives before it, and a `returned` line with the answer
+    /// `answer` reads from its result after it. Nothing is read when the
+    /// process does not record; nothing is written for a call `call` cannot
+    /// name, an object in it having no id, or an answer `answer` does not
+    /// give, which is a replayed miss.
+    pub(crate) fn api_call<R>(
+        &self,
+        call: impl FnOnce() -> Option<crate::api::Call>,
+        make: impl FnOnce() -> R,
+        answer: impl FnOnce(&R) -> Option<Result<Json, serde_json::Error>>,
+    ) -> R {
+        let Self::On(log) = self else {
+            return make();
+        };
+        let Some(call) = call() else {
+            return make();
+        };
+        let number = log.write(&Kind::Typed(Typed(call)));
+        let result = make();
+        if let Some(call) = number {
+            match answer(&result) {
+                Some(Ok(answer)) => {
+                    log.write(&Kind::Returned(Returned { call, answer }));
+                }
+                Some(Err(error)) => log.stop(StopWhy::Failed(format!(
+                    "a typed call's answer could not be written: {error}"
+                ))),
+                None => {}
+            }
+        }
+        result
+    }
+
+    /// A new id for a new reference to the object `of` names, written as a
+    /// `copy` line.
+    #[must_use]
+    pub(crate) fn copy(&self, of: ObjectRef) -> ObjectRef {
+        let ObjectRef::Id(of) = of else {
+            return ObjectRef::Off;
+        };
+        let minted = self.mint();
+        if let (Self::On(log), ObjectRef::Id(object)) = (self, minted) {
+            log.write(&Kind::Copy(Copied { object, of }));
+        }
+        minted
     }
 
     /// Writes the release of a reference to `object`, on whatever thread
