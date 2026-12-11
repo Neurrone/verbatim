@@ -2,17 +2,18 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The accessibility API a node or event was sourced from.
-///
-/// Arbitration picks the backend per window handle (decision D1);
-/// nodes are tagged so one tree fragment can mix sources, stitched at window
-/// boundaries. Nothing above the outpost may branch on this — it exists for
-/// diagnostics and for outpost-internal identity mapping.
+/// The value of Core's verdict on the API a window is read through: UI
+/// Automation or MSAA, never IAccessible2, which is a fact of each object,
+/// not of a window (ADR 0001, `books/dev/src/reference/adr/0001-focus.md`;
+/// `books/dev/src/explanation/architecture.md`, decision D1). Core branches
+/// on it: a window subject is read through the API its verdict names, and a
+/// walk is sent Core's standing verdicts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Backend {
     /// UI Automation.
     Uia,
-    /// MSAA (`IAccessible`), later extended with IA2 interfaces.
+    /// MSAA (`IAccessible`); whether an object in such a window is
+    /// IAccessible2 is the object's own fact.
     Msaa,
 }
 
@@ -626,9 +627,9 @@ pub struct NodeDetails {
 pub struct NodeSnapshot {
     /// Outpost-stable identity of the node.
     pub id: NodeId,
-    /// Which backend sourced this snapshot, which Core's rules for an
-    /// application's elements match, as NVDA's app modules match an
-    /// object's API class (decision D6).
+    /// The API of the window this snapshot was read through, by Core's
+    /// verdict, which Core's rules for an application's elements match, as
+    /// NVDA's app modules match an object's API class (decision D1).
     pub backend: Backend,
     /// Normalized role.
     pub role: Role,
