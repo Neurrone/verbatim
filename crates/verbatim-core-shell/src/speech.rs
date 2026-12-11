@@ -152,6 +152,7 @@ impl Speech {
         queue: (Poster<QueueItem>, PortQueue<QueueItem>),
         (core, plane): (Inbox<ToCore>, PlaneInbox),
         ledger: Arc<Ledger>,
+        recorder: &'static Recorder,
     ) -> std::io::Result<Self> {
         let SpeechStart {
             section,
@@ -167,7 +168,7 @@ impl Speech {
             (synth_ids::ESPEAK, verbatim_i18n::t!("synth-name-espeak")),
             (synth_ids::ONECORE, verbatim_i18n::t!("synth-name-onecore")),
         ] {
-            let factory = verbatim_synth_hosted::factory(host.clone(), SynthId::new(id));
+            let factory = verbatim_synth_hosted::factory(host.clone(), SynthId::new(id), recorder);
             registry.register(SynthId::new(id), name, factory);
         }
         let initial_synth = section
@@ -175,7 +176,9 @@ impl Speech {
             .as_deref()
             .map_or_else(|| SynthId::new(synth_ids::ESPEAK), SynthId::new);
         let mut mixer = match audio {
-            Audio::Device => verbatim_audio_wasapi::mixer().map_err(std::io::Error::other)?,
+            Audio::Device => {
+                verbatim_audio_wasapi::mixer(recorder).map_err(std::io::Error::other)?
+            }
             Audio::Silent => {
                 tracing::warn!(
                     "test audio: the capture synthesizer is registered, and speech plays silently in real time"
@@ -196,9 +199,7 @@ impl Speech {
         // (`docs/design/recording.md`, section 7.5), its start read on the
         // run's clock as the device first opens; a file that cannot be made
         // is logged, and the join names the missing sound.
-        mixer.record(verbatim_recording::recorder::get(), |at| {
-            placed(at, "an audio pass").0
-        });
+        mixer.record(recorder, |at| placed(at, "an audio pass").0);
         if let Some(path) = record {
             match WavRecorder::stamped(&path, verbatim_process::clock::now_us) {
                 Ok(recorder) => mixer.tap(Box::new(recorder)),
@@ -218,12 +219,15 @@ impl Speech {
             settings: Box::new(ReadOnly(section)),
             mixer,
             events: Arc::new(ToCoreEvents {
-                recorder: verbatim_recording::recorder::get(),
+                recorder,
                 sink: Shell { core, plane },
                 ledger: Arc::clone(&ledger),
             }),
             theme,
-            inbox: (Arc::new(PortInbox(posts)), Box::new(PortTaker(waiting))),
+            inbox: (
+                Arc::new(PortInbox(posts, recorder)),
+                Box::new(PortTaker(waiting)),
+            ),
         })
         .map_err(std::io::Error::other)?;
         // A plane gone means the process is ending.
@@ -554,7 +558,7 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
 
 /// The speech queue's inbox as a completion port's posting end: one
 /// `PostQueuedCompletionStatus`, which takes no lock and never waits.
-struct PortInbox(Poster<QueueItem>);
+struct PortInbox(Poster<QueueItem>, &'static Recorder);
 
 impl SpeechInbox for PortInbox {
     fn post(&self, item: QueueItem) -> Result<(), QueueItem> {
@@ -563,6 +567,10 @@ impl SpeechInbox for PortInbox {
 
     fn is_open(&self) -> bool {
         self.0.is_open()
+    }
+
+    fn recorder(&self) -> &'static Recorder {
+        self.1
     }
 }
 

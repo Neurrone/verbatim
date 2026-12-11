@@ -26,7 +26,13 @@ fn on_a_platform(test: impl FnOnce(&mut WinPlatform) + Send + 'static) {
     std::thread::spawn(move || {
         let mta = Mta::join().expect("the apartment");
         let (lease, leased) = Lease::new();
-        let mut platform = worker(mta, Runs::Outpost(ReadsBy::Programs), leased).expect("a client");
+        let mut platform = worker(
+            mta,
+            Runs::Outpost(ReadsBy::Programs),
+            leased,
+            verbatim_recording::recorder::unrecorded(),
+        )
+        .expect("a client");
         test(&mut platform);
         end(platform).leave();
         drop(lease);
@@ -117,7 +123,13 @@ fn a_call_of_an_abandoned_worker_is_refused() {
     std::thread::spawn(|| {
         let mta = Mta::join().expect("the apartment");
         let (lease, leased) = Lease::new();
-        let mut platform = worker(mta, Runs::Outpost(ReadsBy::Calls), leased).expect("a client");
+        let mut platform = worker(
+            mta,
+            Runs::Outpost(ReadsBy::Calls),
+            leased,
+            verbatim_recording::recorder::unrecorded(),
+        )
+        .expect("a client");
         drop(lease);
         let platform = &mut platform;
         assert_eq!(
@@ -251,7 +263,12 @@ fn the_refusing_gate_logs_a_refusal_once() {
     std::thread::spawn(|| {
         let mta = Mta::join().expect("the apartment");
         let uia = verbatim_uia::Uia::new().expect("a client");
-        let mut platform = shared(mta, uia, Charge::Refusing);
+        let mut platform = shared(
+            mta,
+            uia,
+            Charge::Refusing,
+            verbatim_recording::recorder::unrecorded(),
+        );
         let lines = Arc::new(Counted::default());
         tracing::subscriber::with_default(Arc::clone(&lines), || {
             let desktop = WindowHandle::from(verbatim_win32::window::desktop_window());
@@ -302,9 +319,19 @@ fn measure_a_followed_events_local_calls() {
 
     std::thread::spawn(|| {
         let mta = Mta::join().expect("the apartment");
-        let hearing = Hearing::<()>::new(&mta, Arc::new(|()| {})).expect("a shared client");
+        let hearing = Hearing::<()>::new(
+            &mta,
+            Arc::new(|()| {}),
+            verbatim_recording::recorder::unrecorded(),
+        )
+        .expect("a shared client");
         let uia = hearing.client(&mta);
-        let mut platform = shared(mta, uia, Charge::Unleased);
+        let mut platform = shared(
+            mta,
+            uia,
+            Charge::Unleased,
+            verbatim_recording::recorder::unrecorded(),
+        );
         let front = verbatim_win32::window::gui_thread(verbatim_win32::window::GuiOf::Foreground)
             .and_then(|thread| thread.focus)
             .or_else(verbatim_win32::window::foreground_window_handle)
@@ -322,7 +349,12 @@ fn measure_a_followed_events_local_calls() {
         let made = mean(|| {
             let mta = Mta::join().expect("the apartment");
             let uia = hearing.client(&mta);
-            let made = shared(mta, uia, Charge::Unleased);
+            let made = shared(
+                mta,
+                uia,
+                Charge::Unleased,
+                verbatim_recording::recorder::unrecorded(),
+            );
             black_box(&made);
             end(made).leave();
         });

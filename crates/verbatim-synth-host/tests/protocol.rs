@@ -299,6 +299,7 @@ impl Script {
         HostedSynth::start(
             std::env::current_exe().expect("the test binary"),
             SynthId::new(self.name.clone()),
+            verbatim_recording::recorder::unrecorded(),
         )
         .expect("the stand-in host starts")
     }

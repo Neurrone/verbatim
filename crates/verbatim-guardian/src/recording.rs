@@ -80,7 +80,8 @@ pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
             return GuardianRecording::Off;
         }
     };
-    start_over(
+    // Handed to the guardian's writers once they take it from here.
+    let _installed = start_over(
         first,
         SegmentNames {
             folder: folder.clone(),

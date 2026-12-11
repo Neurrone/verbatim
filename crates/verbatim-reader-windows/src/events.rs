@@ -32,7 +32,7 @@ use verbatim_reader_rules_rewrite::registration::{
 use verbatim_reader_rules_rewrite::role::{FollowRegistered, Hears, ListenerAnswer};
 use verbatim_reader_rules_rewrite::win_event::{Hooked, set_hooks};
 use verbatim_recording::api::{Recorded, UiaSink, WinEventSink};
-use verbatim_recording::recorder::Stamped;
+use verbatim_recording::recorder::{Recorder, Stamped};
 use verbatim_uia::{InMta, Uia};
 use verbatim_win32::calls;
 use verbatim_win32::held_locks::CheckedLock;
@@ -50,6 +50,8 @@ pub struct Hearing<D> {
     /// The shared client, locked only to take another hold on it.
     shared: Arc<CheckedLock<InMta<Uia>>>,
     deliver: Deliver<D>,
+    /// The process's recorder, which each callback's platform records to.
+    recorder: &'static Recorder,
 }
 
 impl<D> Clone for Hearing<D> {
@@ -57,6 +59,7 @@ impl<D> Clone for Hearing<D> {
         Self {
             shared: Arc::clone(&self.shared),
             deliver: Arc::clone(&self.deliver),
+            recorder: self.recorder,
         }
     }
 }
@@ -69,17 +72,28 @@ impl<D> std::fmt::Debug for Hearing<D> {
 
 impl<D> Hearing<D> {
     /// The process's shared client, made on this thread of the apartment,
-    /// with callbacks handing what they hear to `deliver`.
+    /// with callbacks handing what they hear to `deliver`, their calls
+    /// recorded to `recorder`.
     ///
     /// # Errors
     ///
     /// The COM error when the client cannot be made.
-    pub fn new(mta: &Mta, deliver: Deliver<D>) -> windows::core::Result<Self> {
+    pub fn new(
+        mta: &Mta,
+        deliver: Deliver<D>,
+        recorder: &'static Recorder,
+    ) -> windows::core::Result<Self> {
         let shared = InMta::new(mta, Uia::new()?);
         Ok(Self {
             shared: Arc::new(CheckedLock::new(shared)),
             deliver,
+            recorder,
         })
+    }
+
+    /// The process's recorder.
+    pub(crate) const fn recorder(&self) -> &'static Recorder {
+        self.recorder
     }
 
     /// Another hold on the shared client, for this thread of the apartment.
@@ -177,7 +191,7 @@ where
             }
         };
         let uia = hearing.client(&mta);
-        let mut platform = crate::platform::shared(mta, uia, Charge::Unleased);
+        let mut platform = crate::platform::shared(mta, uia, Charge::Unleased, hearing.recorder());
         let delivered = registration::heard(&mut platform, of, kind, callback);
         crate::platform::end(platform).leave();
         if let Some(delivered) = delivered {
@@ -207,6 +221,8 @@ enum Asked<S: Registers> {
 pub struct Registering<S: Registers> {
     asks: Sender<Stamped<Asked<S>>>,
     join: JoinHandle<()>,
+    /// The process's recorder, which each ask is written to.
+    recorder: &'static Recorder,
 }
 
 impl<S: Registers> std::fmt::Debug for Registering<S> {
@@ -233,23 +249,28 @@ impl<S: Registers> Registering<S> {
         let (asks, taken) = mpsc::channel();
         let (ready, started) = mpsc::channel();
         let hearing = hearing.clone();
+        let recorder = hearing.recorder();
         let join = MayBlock::spawn("verbatim-registrations", move |may_block| {
             let api = Mta::join().and_then(|mta| Live::new(mta, Charge::Unleased));
             let mut api = match api {
                 Ok(live) => {
                     let _ = ready.send(Ok(()));
-                    Recorded::new(live, verbatim_recording::recorder::get())
+                    Recorded::new(live, recorder)
                 }
                 Err(error) => {
                     let _ = ready.send(Err(error));
                     return;
                 }
             };
-            serve::<S>(&mut api, may_block, &hearing, &taken, &answer);
+            serve::<S>(&mut api, may_block, &hearing, &taken, &answer, recorder);
             crate::platform::end_api(api).leave();
         })?;
         match started.recv() {
-            Ok(Ok(())) => Ok(Self { asks, join }),
+            Ok(Ok(())) => Ok(Self {
+                asks,
+                join,
+                recorder,
+            }),
             Ok(Err(error)) => Err(std::io::Error::other(error)),
             Err(mpsc::RecvError) => Err(std::io::Error::other(
                 "the registration thread ended before its client was made",
@@ -275,7 +296,7 @@ impl<S: Registers> Registering<S> {
     }
 
     fn ask(&self, asked: Asked<S>) {
-        let stamped = verbatim_recording::recorder::get().send(asked);
+        let stamped = self.recorder.send(asked);
         if self.asks.send(stamped).is_err() {
             // The thread ends only at the end, which takes this value.
             tracing::error!(target: DEFECT_TARGET,
@@ -286,7 +307,7 @@ impl<S: Registers> Registering<S> {
     /// Ends the thread after everything asked before: every registration
     /// removed, which waits for running callbacks, and waits for it.
     pub fn end(self) {
-        let Self { asks, join } = self;
+        let Self { asks, join, .. } = self;
         drop(asks);
         let _ = join.join();
     }
@@ -299,10 +320,11 @@ fn serve<S: Registers>(
     hearing: &Hearing<S::Delivered>,
     taken: &Receiver<Stamped<Asked<S>>>,
     answer: &impl Fn(S::Answer),
+    recorder: &'static Recorder,
 ) {
     let mut registrar = Registrar::default();
     while let Ok(stamped) = taken.recv() {
-        match verbatim_recording::recorder::get().take(stamped) {
+        match recorder.take(stamped) {
             Asked::Register(registration) => {
                 answer(S::register(
                     &mut registrar,
@@ -360,6 +382,7 @@ impl Hooks {
                 mta,
                 uia,
                 Charge::Refusing,
+                hearing.recorder(),
             )));
             forbid_com();
             let sink = |hooked: Hooked| {
@@ -410,7 +433,12 @@ mod tests {
         if std::env::var_os(RELEASING).is_some() {
             let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
             let uia = verbatim_uia::Uia::new().expect("a client");
-            let mut platform = crate::platform::shared(mta, uia, verbatim_live::Charge::Unleased);
+            let mut platform = crate::platform::shared(
+                mta,
+                uia,
+                verbatim_live::Charge::Unleased,
+                verbatim_recording::recorder::unrecorded(),
+            );
             let api = platform.api();
             let request = api.cache_request(&Vec::new()).unwrap().unwrap();
             let first = api

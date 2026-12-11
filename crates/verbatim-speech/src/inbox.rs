@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
-use verbatim_recording::recorder::Stamped;
+use verbatim_recording::recorder::{Recorder, Stamped};
 
 use crate::manager::QueueEvent;
 
@@ -113,6 +113,11 @@ pub trait SpeechInbox: Send + Sync {
     /// refused it for now, and a later post may succeed; false means the
     /// queue thread's end has gone.
     fn is_open(&self) -> bool;
+
+    /// The process's recorder, which each post is written to as a `send`
+    /// line and the queue thread's take as its `take` line
+    /// (`docs/design/recording.md`, section 3.3).
+    fn recorder(&self) -> &'static Recorder;
 }
 
 /// The speech queue thread's end of its inbox.
@@ -126,16 +131,18 @@ pub trait SpeechInboxTaker: Send {
 /// wake the waiting queue thread, so it is for a speech pipeline no
 /// keyboard hook posts to, such as a test's.
 #[must_use]
-pub fn channel_inbox() -> (Arc<dyn SpeechInbox>, Box<dyn SpeechInboxTaker>) {
+pub fn channel_inbox(
+    recorder: &'static Recorder,
+) -> (Arc<dyn SpeechInbox>, Box<dyn SpeechInboxTaker>) {
     let (sender, receiver) = unbounded();
     (
-        Arc::new(ChannelInbox(sender)),
+        Arc::new(ChannelInbox(sender, recorder)),
         Box::new(ChannelTaker(receiver)),
     )
 }
 
 /// [`channel_inbox`]'s posting end.
-struct ChannelInbox(Sender<QueueItem>);
+struct ChannelInbox(Sender<QueueItem>, &'static Recorder);
 
 impl SpeechInbox for ChannelInbox {
     fn post(&self, item: QueueItem) -> Result<(), QueueItem> {
@@ -145,6 +152,10 @@ impl SpeechInbox for ChannelInbox {
     /// Always true: a channel inbox cannot see its taker go.
     fn is_open(&self) -> bool {
         true
+    }
+
+    fn recorder(&self) -> &'static Recorder {
+        self.1
     }
 }
 
@@ -160,6 +171,6 @@ impl SpeechInboxTaker for ChannelTaker {
 /// Posts `event` to `inbox`, giving it back when it was refused.
 pub(crate) fn post(inbox: &dyn SpeechInbox, event: QueueEvent) -> Result<(), QueueEvent> {
     inbox
-        .post(QueueItem(verbatim_recording::recorder::get().send(event)))
+        .post(QueueItem(inbox.recorder().send(event)))
         .map_err(|item| item.0.refused())
 }

@@ -78,6 +78,7 @@ use std::time::{Duration, Instant};
 use verbatim_recording::hash::fnv1a;
 use verbatim_recording::line::{Json, Synth};
 use verbatim_recording::recorder::Observed;
+use verbatim_recording::recorder::Recorder;
 
 use tracing::warn;
 use verbatim_model::UtteranceId;
@@ -110,6 +111,9 @@ const PIPE_BUFFER: u32 = 4_096;
 pub struct HostedSynth {
     exe: PathBuf,
     synth: SynthId,
+    /// The process's recorder, which each host's commands and answers are
+    /// written to.
+    recorder: &'static Recorder,
     description: HostDescription,
     host: Option<Host>,
 }
@@ -132,6 +136,8 @@ struct Host {
     silent_since: Instant,
     /// Ends the process when dropped.
     contained: Contained,
+    /// The process's recorder.
+    recorder: &'static Recorder,
 }
 
 /// What a wait for the host brought.
@@ -175,11 +181,16 @@ impl HostedSynth {
     ///
     /// Returns [`SynthError::Unavailable`] when the host cannot be started
     /// or its synthesizer cannot.
-    pub fn start(exe: PathBuf, synth: SynthId) -> Result<Self, SynthError> {
-        let (host, description) = Host::start(&exe, &synth)?;
+    pub fn start(
+        exe: PathBuf,
+        synth: SynthId,
+        recorder: &'static Recorder,
+    ) -> Result<Self, SynthError> {
+        let (host, description) = Host::start(&exe, &synth, recorder)?;
         Ok(Self {
             exe,
             synth,
+            recorder,
             description,
             host: Some(host),
         })
@@ -224,7 +235,7 @@ impl HostedSynth {
             host
         } else {
             warn!(target: "verbatim::speech", synth = %self.synth, "starting the synthesizer host again");
-            let (mut host, started) = Host::start(&self.exe, &self.synth)?;
+            let (mut host, started) = Host::start(&self.exe, &self.synth, self.recorder)?;
             // A host lost part way leaves the values as they were, to give
             // the next one.
             let mut values = started.values;
@@ -277,6 +288,7 @@ impl Host {
     fn start(
         exe: &std::path::Path,
         synth: &SynthId,
+        recorder: &'static Recorder,
     ) -> Result<(Self, HostDescription), SynthError> {
         let unavailable = |error: io::Error| {
             SynthError::Unavailable(format!(
@@ -320,6 +332,7 @@ impl Host {
             draining: VecDeque::new(),
             silent_since: Instant::now(),
             contained,
+            recorder,
         };
         match host.next(None) {
             Ok(Next::Message(FromHost::Ready(description))) => Ok((host, description)),
@@ -350,7 +363,7 @@ impl Host {
         }
         let deadline = self.hung_at();
         let commands = &mut self.commands;
-        verbatim_recording::recorder::get().observe_json(|| {
+        self.recorder.observe_json(|| {
             Json::of(message).map(|command| Observed::Synth(Synth::Command(command)))
         });
         stamped(now_us, || {
@@ -397,10 +410,15 @@ impl Host {
         if self.ended.is_some() {
             return false;
         }
-        let Self { replies, read, .. } = self;
+        let Self {
+            replies,
+            read,
+            recorder,
+            ..
+        } = self;
         let taken = replies.take(|parts| {
             let message = decode_from_host(parts.body, parts.raw)?;
-            verbatim_recording::recorder::get().observe_json(|| {
+            recorder.observe_json(|| {
                 Json::of(&answer(&message)).map(|answer| Observed::Synth(Synth::Answer(answer)))
             });
             read.push_back(message);
@@ -752,10 +770,12 @@ fn split_synthesis(driver: &DriverStamps, host: HostTiming) -> SynthTiming {
     }
 }
 
-/// A [`SynthFactory`] that starts a host for `synth` from `exe`.
-pub fn factory(exe: PathBuf, synth: SynthId) -> SynthFactory {
+/// A [`SynthFactory`] that starts a host for `synth` from `exe`, its
+/// commands and answers written to `recorder`.
+pub fn factory(exe: PathBuf, synth: SynthId, recorder: &'static Recorder) -> SynthFactory {
     Box::new(move || {
-        let synth: Box<dyn SynthDriver> = Box::new(HostedSynth::start(exe.clone(), synth.clone())?);
+        let synth: Box<dyn SynthDriver> =
+            Box::new(HostedSynth::start(exe.clone(), synth.clone(), recorder)?);
         Ok(synth)
     })
 }

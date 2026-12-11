@@ -1960,6 +1960,7 @@ dependencies = [
  "verbatim-audio",
  "verbatim-model",
  "verbatim-process",
+ "verbatim-recording",
  "windows",
  "windows-core",
  "workspace-hack",

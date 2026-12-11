@@ -72,7 +72,7 @@ fn main() {
         ignored: line.ignored.iter().map(|pid| pid.0).collect(),
     };
     let ignored = line.ignored;
-    let make = move || {
+    let make = move |_recorder| {
         // The processes Core ignores, from the command line, which the
         // listener's `Start` holds (`docs/design/recording.md`, "Inputs that
         // do not come through an API today").

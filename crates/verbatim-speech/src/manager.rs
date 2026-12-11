@@ -76,6 +76,7 @@ use crate::settings::{Setting, SettingId, SettingValue, SynthChoice, SynthId};
 use crate::theme::{ActiveTheme, ThemeHandle, ThemePresenter};
 use crate::trim::Trimmer;
 use crate::{SettingsHost, SwitchDone};
+use verbatim_recording::recorder::Recorder;
 
 /// The mint counter for the ids of the utterances the manager names
 /// itself ([`SpeechManager::speak`] and the earcons), process-wide. It
@@ -346,6 +347,7 @@ impl SpeechManager {
             theme,
             inbox: (inbox, mut taker),
         } = config;
+        let queue_recorder = inbox.recorder();
         let themes = ThemeHandle::new(theme);
         let theme = ThemePresenter::new(themes.clone());
         // Every ending passes through the waiters on its way to the
@@ -418,7 +420,8 @@ impl SpeechManager {
         let queue_handle = std::thread::Builder::new()
             .name("verbatim-speech-queue".to_owned())
             .spawn(move || {
-                QueueThread::new(synth_tx, control, queue_events, theme).run(&mut *taker);
+                QueueThread::new(synth_tx, control, queue_events, theme)
+                    .run(&mut *taker, queue_recorder);
             })
             .map_err(|error| {
                 SynthError::Unavailable(format!("failed to start queue thread: {error}"))
@@ -946,9 +949,9 @@ impl QueueThread {
         }
     }
 
-    fn run(mut self, taker: &mut dyn SpeechInboxTaker) {
+    fn run(mut self, taker: &mut dyn SpeechInboxTaker, recorder: &'static Recorder) {
         while let Some(QueueItem(event)) = taker.take() {
-            match verbatim_recording::recorder::get().take(event) {
+            match recorder.take(event) {
                 QueueEvent::Speak(id, utterance, key)
                     if key.is_some_and(|key| key < self.cancelled_through) =>
                 {

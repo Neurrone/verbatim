@@ -45,6 +45,7 @@ use std::marker::PhantomData;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::Arc;
 use std::time::Duration;
+use verbatim_recording::recorder::Recorder;
 
 use tracing::{info, warn};
 use verbatim_audio::{
@@ -306,11 +307,11 @@ fn open_error(context: &str, error: &windows::core::Error) -> OpenFailure {
 /// # Errors
 ///
 /// Returns [`AudioError::Device`] when the wake event cannot be created.
-pub fn mixer() -> Result<MixerBuilder, AudioError> {
+pub fn mixer(recorder: &'static Recorder) -> Result<MixerBuilder, AudioError> {
     let events = WasapiEvents::new()?;
     let device = events.clone();
     Ok(MixerBuilder::new(Box::new(events), move || {
-        Box::new(WasapiDevice::new(&device))
+        Box::new(WasapiDevice::new(&device, recorder))
     }))
 }
 
@@ -358,7 +359,7 @@ impl DeviceEvents for WasapiEvents {
 /// use verbatim_audio_wasapi::{WasapiDevice, WasapiEvents};
 ///
 /// let events = WasapiEvents::new().unwrap();
-/// let device = WasapiDevice::new(&events);
+/// let device = WasapiDevice::new(&events, verbatim_recording::recorder::unrecorded());
 /// let _mixer = MixerBuilder::new(Box::new(events), move || {
 ///     Box::new(device) as Box<dyn AudioDevice>
 /// });
@@ -376,14 +377,14 @@ pub struct WasapiDevice {
 
 impl WasapiDevice {
     /// A device that opens the default render endpoint when the mixer asks,
-    /// woken by `events`' waker.
+    /// woken by `events`' waker, its notices written to `recorder`.
     #[must_use]
-    pub fn new(events: &WasapiEvents) -> Self {
+    pub fn new(events: &WasapiEvents, recorder: &'static Recorder) -> Self {
         Self {
             enumerator: None,
             watcher: None,
             stream: None,
-            notices: DeviceNotices::new(waker(&events.wake)),
+            notices: DeviceNotices::new(waker(&events.wake), recorder),
             events: events.clone(),
             _audio_thread: PhantomData,
         }

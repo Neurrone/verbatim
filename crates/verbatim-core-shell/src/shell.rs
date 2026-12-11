@@ -596,6 +596,7 @@ impl Attached {
             (cuts.clone(), queue),
             (core.clone(), plane.clone()),
             ledger,
+            verbatim_recording::recorder::get(),
         )?;
         let (ring, taker) = port.ring(RING_KEYS)?;
         let (hook, records) = crate::keys::start(keys, ring, cuts, last_key)?;

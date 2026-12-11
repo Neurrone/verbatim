@@ -176,11 +176,14 @@ impl Default for ManualDevice {
             clockless: false,
             open_failures: Arc::default(),
             allocations: Arc::default(),
-            notices: DeviceNotices::new(Arc::new(move || {
-                let (state, condvar) = &*woken;
-                state.lock().unwrap().woken = true;
-                condvar.notify_all();
-            })),
+            notices: DeviceNotices::new(
+                Arc::new(move || {
+                    let (state, condvar) = &*woken;
+                    state.lock().unwrap().woken = true;
+                    condvar.notify_all();
+                }),
+                verbatim_recording::recorder::unrecorded(),
+            ),
         }
     }
 }

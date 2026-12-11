@@ -152,7 +152,7 @@ impl KeyPorts {
     /// let menu = GestureId::parse("kb:verbatim+v").expect("a gesture");
     /// let tables = Tables::for_layout(KeyboardLayout::Desktop, menu);
     /// let (commands, _taken) = port_queue::<KeyCommand>().expect("a port");
-    /// let (inbox, _taker) = verbatim_speech::channel_inbox();
+    /// let (inbox, _taker) = verbatim_speech::channel_inbox(verbatim_recording::recorder::unrecorded());
     /// let _ = KeyPorts::new(tables, commands, inbox, Arc::new(LastKey::new()));
     /// ```
     #[must_use]

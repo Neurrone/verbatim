@@ -25,6 +25,9 @@
 #![forbid(unsafe_code)]
 
 mod program;
+mod start;
+
+pub use start::Recording;
 
 use std::convert::Infallible;
 

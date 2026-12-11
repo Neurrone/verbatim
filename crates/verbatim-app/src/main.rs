@@ -728,7 +728,11 @@ fn build_speech_manager(
         registry.register(
             SynthId::new(id),
             name,
-            verbatim_synth_hosted::factory(host_exe.clone(), SynthId::new(id)),
+            verbatim_synth_hosted::factory(
+                host_exe.clone(),
+                SynthId::new(id),
+                verbatim_recording::recorder::unrecorded(),
+            ),
         );
     }
     if test_audio {
@@ -740,7 +744,7 @@ fn build_speech_manager(
     let mut mixer = if test_audio {
         MixerBuilder::silent()
     } else {
-        verbatim_audio_wasapi::mixer()
+        verbatim_audio_wasapi::mixer(verbatim_recording::recorder::unrecorded())
             .map_err(|error| verbatim_speech::SynthError::Unavailable(error.to_string()))?
     };
     // `VERBATIM_RECORD_AUDIO=<file.wav>` records everything Verbatim plays,
@@ -791,6 +795,11 @@ impl SpeechInbox for PortInbox {
 
     fn is_open(&self) -> bool {
         self.0.is_open()
+    }
+
+    /// The old app records nothing; deleted with it.
+    fn recorder(&self) -> &'static verbatim_recording::recorder::Recorder {
+        verbatim_recording::recorder::unrecorded()
     }
 }
 

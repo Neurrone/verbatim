@@ -18,6 +18,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
+use verbatim_recording::recorder::Recorder;
 
 use crate::Waker;
 
@@ -55,6 +56,8 @@ struct Inner {
     /// the device's place, and of what then asks for a reopen.
     outcome: Mutex<Outcome>,
     waker: Waker,
+    /// The process's recorder, which each notice is written to.
+    recorder: &'static Recorder,
 }
 
 /// How the last open ended, or that one is under way.
@@ -72,9 +75,10 @@ enum Outcome {
 
 impl DeviceNotices {
     /// Notices that call `waker` whenever one asks for the device to be
-    /// reopened, so the audio thread's wait ends.
+    /// reopened, so the audio thread's wait ends, each written to
+    /// `recorder`.
     #[must_use]
-    pub fn new(waker: Waker) -> Self {
+    pub fn new(waker: Waker, recorder: &'static Recorder) -> Self {
         Self {
             inner: Arc::new(Inner {
                 default_changed: AtomicBool::new(false),
@@ -82,6 +86,7 @@ impl DeviceNotices {
                 property_changed: AtomicBool::new(false),
                 outcome: Mutex::new(Outcome::Open),
                 waker,
+                recorder,
             }),
         }
     }
@@ -100,7 +105,7 @@ impl DeviceNotices {
             DeviceNotice::Available => "available",
             DeviceNotice::PropertyChanged => "property changed",
         };
-        verbatim_recording::recorder::get().observe_json(|| {
+        self.inner.recorder.observe_json(|| {
             verbatim_recording::line::Recorded::of(what, &())
                 .map(verbatim_recording::recorder::Observed::Device)
         });
@@ -221,9 +226,12 @@ mod tests {
     fn notices() -> (DeviceNotices, Arc<AtomicU32>) {
         let wakes = Arc::new(AtomicU32::new(0));
         let counter = Arc::clone(&wakes);
-        let notices = DeviceNotices::new(Arc::new(move || {
-            counter.fetch_add(1, Ordering::SeqCst);
-        }));
+        let notices = DeviceNotices::new(
+            Arc::new(move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+            }),
+            verbatim_recording::recorder::unrecorded(),
+        );
         (notices, wakes)
     }
 

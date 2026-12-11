@@ -64,21 +64,21 @@ impl Memory {
     }
 
     /// A recorder of `id`'s log, started on the calling thread and
-    /// installed as the process's own, for a test of writers that read
-    /// [`crate::recorder::get`], run as a test binary of its own since a
-    /// process installs one recorder.
+    /// installed as the process's own, for a test of what reads the
+    /// installed one, [`crate::recorder::quit`] and a panic's line, run as a
+    /// test binary of its own since a process installs one recorder.
     ///
     /// # Errors
     ///
     /// The recorder could not start, or the process has one installed.
     pub fn install(id: LogId) -> Result<Self, String> {
         let (recorder, bytes) = Self::recorder(id)?;
-        crate::recorder::install(recorder).map_err(|refused| {
+        let recorder = crate::recorder::install(recorder).map_err(|(_, refused)| {
             drop(refused);
             "the process has a recorder installed".to_owned()
         })?;
         Ok(Self {
-            recorder: crate::recorder::get(),
+            recorder,
             id,
             bytes,
         })

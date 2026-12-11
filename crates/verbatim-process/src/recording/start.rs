@@ -55,11 +55,12 @@ pub struct Starting {
 }
 
 /// Creates the first segment of `id`'s log in `folder`, then starts and
-/// installs the recorder over it. A process whose recorder cannot start
-/// runs unrecorded with `Recorder::off()` installed, and logs why: at warn,
-/// or as a defect when the first segment's name exists already, which
-/// only a naming defect makes (limit 21).
-pub fn start(folder: &Path, id: LogId, build: Build, starting: Starting) {
+/// installs the recorder over it, and hands it out. A process whose
+/// recorder cannot start runs unrecorded with `Recorder::off()` installed,
+/// and logs why: at warn, or as a defect when the first segment's name
+/// exists already, which only a naming defect makes (limit 21).
+#[must_use]
+pub fn start(folder: &Path, id: LogId, build: Build, starting: Starting) -> &'static Recorder {
     let names = SegmentNames {
         folder: folder.to_owned(),
         id,
@@ -73,20 +74,27 @@ pub fn start(folder: &Path, id: LogId, build: Build, starting: Starting) {
                 path = %path.display(),
                 "this process's first segment exists already; it runs unrecorded"
             );
-            install_off();
+            install_off()
         }
         Err(error) => {
             tracing::warn!(path = %path.display(), %error,
                 "this process's first segment could not be created; it runs unrecorded");
-            install_off();
+            install_off()
         }
     }
 }
 
 /// Starts and installs the recorder over `first`, the log's first segment,
-/// created already: the guardian's take. On a failure `first` is deleted,
-/// `Recorder::off()` is installed and why is logged at warn.
-pub fn start_over(first: NewSegment, names: SegmentNames, build: Build, starting: Starting) {
+/// created already: the guardian's take, and hands it out. On a failure
+/// `first` is deleted, `Recorder::off()` is installed and why is logged at
+/// warn.
+#[must_use]
+pub fn start_over(
+    first: NewSegment,
+    names: SegmentNames,
+    build: Build,
+    starting: Starting,
+) -> &'static Recorder {
     let id = names.id;
     let Starting {
         role,
@@ -100,8 +108,7 @@ pub fn start_over(first: NewSegment, names: SegmentNames, build: Build, starting
             if let Err(error) = first.delete() {
                 tracing::warn!(%error, "an unused first segment could not be deleted");
             }
-            unrecorded(&why);
-            return;
+            return unrecorded(&why);
         }
     };
     // `Segments::start` deletes `first` when it fails, and `Recorder::start`
@@ -123,35 +130,37 @@ pub fn start_over(first: NewSegment, names: SegmentNames, build: Build, starting
             )
         });
     match started {
-        Ok(recording) => {
-            if recorder::install(recording).is_err() {
-                tracing::error!(
-                    target: verbatim_model::DEFECT_TARGET,
-                    "a second recorder was started in one process"
-                );
-            }
-        }
+        Ok(recording) => installed(recording),
         Err(why) => unrecorded(&why),
     }
 }
 
 /// Logs why this process's recording cannot start, and installs
 /// `Recorder::off()`.
-fn unrecorded(why: &str) {
+fn unrecorded(why: &str) -> &'static Recorder {
     tracing::warn!(
         why,
         "this process's recording cannot start; it runs unrecorded"
     );
-    install_off();
+    install_off()
 }
 
-/// Installs `Recorder::off()`, so that every writer reads it.
-fn install_off() {
-    if recorder::install(Recorder::off()).is_err() {
-        tracing::error!(
-            target: verbatim_model::DEFECT_TARGET,
-            "a second recorder was started in one process"
-        );
+/// Installs `Recorder::off()`, which every writer is handed.
+fn install_off() -> &'static Recorder {
+    installed(Recorder::off())
+}
+
+/// Installs `recorder`, or keeps the one installed before, a defect.
+fn installed(recorder: Recorder) -> &'static Recorder {
+    match recorder::install(recorder) {
+        Ok(recorder) => recorder,
+        Err((first, _refused)) => {
+            tracing::error!(
+                target: verbatim_model::DEFECT_TARGET,
+                "a second recorder was started in one process"
+            );
+            first
+        }
     }
 }
 

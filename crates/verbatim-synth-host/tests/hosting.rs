@@ -57,7 +57,12 @@ fn host_exe() -> PathBuf {
 }
 
 fn onecore() -> HostedSynth {
-    HostedSynth::start(host_exe(), SynthId::new("onecore")).expect("the host starts")
+    HostedSynth::start(
+        host_exe(),
+        SynthId::new("onecore"),
+        verbatim_recording::recorder::unrecorded(),
+    )
+    .expect("the host starts")
 }
 
 fn sequence(id: u64, items: Vec<SpeechItem>) -> SpeechSequence {
@@ -344,7 +349,12 @@ fn espeak_ng_speaks_from_a_folder_with_a_non_ascii_name() {
     let exe = folder.join("verbatim-synth-host.exe");
     std::fs::copy(&built, &exe).expect("copies the host");
 
-    let mut synth = HostedSynth::start(exe, SynthId::new("espeak")).expect("eSpeak NG starts");
+    let mut synth = HostedSynth::start(
+        exe,
+        SynthId::new("espeak"),
+        verbatim_recording::recorder::unrecorded(),
+    )
+    .expect("eSpeak NG starts");
     let received = spoken(&mut synth, 1, text("hello"));
     drop(synth);
     drop(folder);
@@ -355,8 +365,12 @@ fn espeak_ng_speaks_from_a_folder_with_a_non_ascii_name() {
 /// before the next request, which a new host speaks.
 #[test]
 fn a_host_that_died_while_idle_is_replaced_before_the_next_utterance() {
-    let mut synth =
-        HostedSynth::start(host_exe(), SynthId::new("espeak")).expect("the host starts");
+    let mut synth = HostedSynth::start(
+        host_exe(),
+        SynthId::new("espeak"),
+        verbatim_recording::recorder::unrecorded(),
+    )
+    .expect("the host starts");
     let first_pid = synth.process_id().expect("a host is running");
     kill(first_pid);
     assert!(
@@ -449,8 +463,14 @@ impl SynthSink for EndsTheHost {
 /// the same text.
 #[test]
 fn an_utterance_sent_to_a_dying_host_is_sent_again_to_a_new_one() {
-    let espeak =
-        || HostedSynth::start(host_exe(), SynthId::new("espeak")).expect("the host starts");
+    let espeak = || {
+        HostedSynth::start(
+            host_exe(),
+            SynthId::new("espeak"),
+            verbatim_recording::recorder::unrecorded(),
+        )
+        .expect("the host starts")
+    };
     let mut synth = espeak();
     let first_pid = synth.process_id().expect("a host is running");
     suspend(first_pid);

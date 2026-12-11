@@ -49,11 +49,12 @@ use verbatim_win32::threads::Mta;
 use crate::events::{Hearing, Hooks, Registering, Registers, forbid_com};
 use crate::platform::Element;
 use crate::worker::{self, Done, Lease, ToWorker};
+use verbatim_live::Recording;
 use verbatim_process::recording::args::ChildRecording;
 use verbatim_process::recording::start::{Build, Starting};
 use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
 use verbatim_recording::line::{Apartment, Json};
-use verbatim_recording::recorder::Stamped;
+use verbatim_recording::recorder::{Recorder, Stamped};
 use verbatim_recording::start::Start;
 
 /// A reader's own part of the shell, named by what it writes Core: what
@@ -187,11 +188,11 @@ impl Served for FromOutpost {
 /// The main thread's inbox: each item is written in a `send` line by the
 /// thread that sends it, and stamped by that line, which the main thread's
 /// `take` names (`docs/design/recording.md`, section 3.3).
-struct Posts<S: Served>(Inbox<Posting<S>>);
+struct Posts<S: Served>(Inbox<Posting<S>>, &'static Recorder);
 
 impl<S: Served> Clone for Posts<S> {
     fn clone(&self) -> Self {
-        Self(self.0.clone())
+        Self(self.0.clone(), self.1)
     }
 }
 
@@ -207,15 +208,13 @@ type Posting<S> = Stamped<Item<Element, S>>;
 impl<S: Served> Posts<S> {
     /// Sends `item`, stamped.
     fn send(&self, item: Item<Element, S>) -> Result<(), Box<Unposted<Posting<S>>>> {
-        self.0
-            .send(verbatim_recording::recorder::get().send(item))
-            .map_err(Box::new)
+        self.0.send(self.1.send(item)).map_err(Box::new)
     }
 }
 
 /// A worker's channel: each job and end is written in a `send` line by
 /// the main thread and stamped by it, which the worker's `take` names.
-struct Jobs<S: Served>(Sender<Stamped<ToWorker<S>>>);
+struct Jobs<S: Served>(Sender<Stamped<ToWorker<S>>>, &'static Recorder);
 
 impl<S: Served> std::fmt::Debug for Jobs<S> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -226,9 +225,7 @@ impl<S: Served> std::fmt::Debug for Jobs<S> {
 impl<S: Served> Jobs<S> {
     /// Sends `message`, stamped.
     fn send(&self, message: ToWorker<S>) -> Result<(), Box<mpsc::SendError<Stamped<ToWorker<S>>>>> {
-        self.0
-            .send(verbatim_recording::recorder::get().send(message))
-            .map_err(Box::new)
+        self.0.send(self.1.send(message)).map_err(Box::new)
     }
 }
 
@@ -303,13 +300,14 @@ fn defect(what: &str) -> ! {
 /// reader records, so that the calls it makes are recorded
 /// (`docs/design/recording.md`, section 3.1).
 pub fn run<R: Root<Element, Sent: Served>>(
-    make: impl FnOnce() -> R,
+    make: impl FnOnce(&'static Recorder) -> R,
     pipes: (OwnedHandle, OwnedHandle),
     log: &ReaderLog,
     runs: Runs,
 ) -> ! {
     let shell = start(pipes, log, runs);
-    shell.serve(make(), |_| Ok(None))
+    let root = make(shell.recorder);
+    shell.serve(root, |_| Ok(None))
 }
 
 /// Runs the root `make` makes as [`run`] does, with the listener's hooks
@@ -317,13 +315,14 @@ pub fn run<R: Root<Element, Sent: Served>>(
 /// is made once the reader records, so that what it reads of its command
 /// line is a recorded input (`docs/design/recording.md`, section 3.1).
 pub fn run_listener<R: Root<Element, Sent = FromListener>>(
-    make: impl FnOnce() -> R,
+    make: impl FnOnce(&'static Recorder) -> R,
     pipes: (OwnedHandle, OwnedHandle),
     log: &ReaderLog,
     runs: Runs,
 ) -> ! {
     let shell = start(pipes, log, runs);
-    shell.serve(make(), |hearing| Hooks::start(hearing).map(Some))
+    let root = make(shell.recorder);
+    shell.serve(root, |hearing| Hooks::start(hearing).map(Some))
 }
 
 /// Whether a reader records, and as which role: its log's name is made of
@@ -339,29 +338,35 @@ pub struct ReaderLog {
     pub start: Start,
 }
 
-/// Starts the reader's recorder, on its main thread once it has joined
-/// the MTA and before any other thread starts (`recording.md` 3.10).
-fn start_recorder(log: &ReaderLog) {
-    let ChildRecording::On {
+/// Starts the reader's recorder through `verbatim_live::Live::start`, on
+/// its main thread once it has joined the MTA and before any other thread
+/// starts (`recording.md` 3.10), and hands it out.
+fn start_recorder(log: &ReaderLog) -> &'static Recorder {
+    let recording = if let ChildRecording::On {
         folder,
         generation,
         peer,
     } = &log.recording
-    else {
-        return;
+    {
+        if let Some(pid) = std::num::NonZeroU32::new(std::process::id()) {
+            Recording::On {
+                folder,
+                id: LogId::Reader {
+                    role: log.role,
+                    pid,
+                    generation: *generation,
+                    peer: *peer,
+                },
+            }
+        } else {
+            tracing::error!(target: verbatim_model::DEFECT_TARGET, "this process's id reads as 0; it runs unrecorded");
+            Recording::Off
+        }
+    } else {
+        Recording::Off
     };
-    let Some(pid) = std::num::NonZeroU32::new(std::process::id()) else {
-        tracing::error!(target: verbatim_model::DEFECT_TARGET, "this process's id reads as 0; it runs unrecorded");
-        return;
-    };
-    verbatim_process::recording::start::start(
-        folder,
-        LogId::Reader {
-            role: log.role,
-            pid,
-            generation: *generation,
-            peer: *peer,
-        },
+    verbatim_live::Live::start(
+        recording,
         Build {
             commit: env!("VERBATIM_COMMIT"),
             profile: Build::profile(),
@@ -371,7 +376,7 @@ fn start_recorder(log: &ReaderLog) {
             apartment: Apartment::Mta,
             start: log.start.clone(),
         },
-    );
+    )
 }
 
 /// The main thread's shell, or the process's end when it cannot start.
@@ -407,6 +412,8 @@ struct Shell<S: Served> {
     unsent: Vec<Stamped<ToWorker<S>>>,
     /// The run's clock, each read recorded.
     clock: Recorded<verbatim_live::System>,
+    /// The process's recorder, handed out by its start.
+    recorder: &'static Recorder,
     /// The main thread's membership of the apartment, held for its life.
     _mta: Mta,
     runs: Runs,
@@ -428,14 +435,14 @@ impl<S: Served> Shell<S> {
     ) -> std::io::Result<Self> {
         let mta = Mta::join().map_err(std::io::Error::other)?;
         forbid_com();
-        start_recorder(log);
+        let recorder = start_recorder(log);
         let mut port = RootPort::new()?;
-        let inbox = Posts(port.inbox());
+        let inbox = Posts(port.inbox(), recorder);
         let delivering = inbox.clone();
         let deliver = Arc::new(move |delivered| {
             let _ = delivering.send(Item::Delivered(delivered));
         });
-        let hearing = Hearing::new(&mta, deliver).map_err(std::io::Error::other)?;
+        let hearing = Hearing::new(&mta, deliver, recorder).map_err(std::io::Error::other)?;
         // Running before the root, so that its first registration waits
         // for no start (`docs/design/protocol.md`, change 10).
         let answering = inbox.clone();
@@ -449,18 +456,16 @@ impl<S: Served> Shell<S> {
         // The first read starts as a posted wake of the reader's key.
         port.port().post(reader.key())?;
         let writer = PipeWriter::new(port.associate(messages)?);
-        let places = verbatim_recording::recorder::get()
-            .id()
-            .map(|child| PipePlaces {
-                received: Places::new(PipeId {
-                    child,
-                    dir: Dir::ToChild,
-                }),
-                sent: Places::new(PipeId {
-                    child,
-                    dir: Dir::ToCore,
-                }),
-            });
+        let places = recorder.id().map(|child| PipePlaces {
+            received: Places::new(PipeId {
+                child,
+                dir: Dir::ToChild,
+            }),
+            sent: Places::new(PipeId {
+                child,
+                dir: Dir::ToCore,
+            }),
+        });
         Ok(Self {
             port,
             reader,
@@ -469,7 +474,8 @@ impl<S: Served> Shell<S> {
             workers: BTreeMap::new(),
             ended: Vec::new(),
             unsent: Vec::new(),
-            clock: Recorded::new(verbatim_live::System, verbatim_recording::recorder::get()),
+            clock: Recorded::new(verbatim_live::System, recorder),
+            recorder,
             process: Process {
                 hearing,
                 registering,
@@ -582,7 +588,7 @@ impl<S: Served> Link<Element, S> for Shell<S> {
     type Posted = Posting<S>;
 
     fn take(&mut self, posted: Self::Posted) -> Item<Element, S> {
-        let item = verbatim_recording::recorder::get().take(posted);
+        let item = self.recorder.take(posted);
         if let Item::Answered(answer) = &item {
             S::arrived(&mut self.process, answer);
         }
@@ -597,7 +603,7 @@ impl<S: Served> Link<Element, S> for Shell<S> {
         // no hand-off, so its stamp names nothing more. A body that is not
         // JSON, which ends the reader, is kept as text.
         let at = places.received.next_place();
-        let recorder = verbatim_recording::recorder::get();
+        let recorder = self.recorder;
         match Json::parse(body) {
             Ok(content) => drop(recorder.receive(at, content)),
             Err(error) => drop(recorder.receive(
@@ -611,13 +617,13 @@ impl<S: Served> Link<Element, S> for Shell<S> {
     }
 
     fn due(&mut self) {
-        verbatim_recording::recorder::get().due();
+        self.recorder.due();
     }
 
     fn send(&mut self, message: S) -> Result<(), Unsent> {
         let frame = encode(&message).map_err(Unsent::Failed)?;
         if let Some(places) = &mut self.places {
-            verbatim_recording::recorder::get().pipe_send(places.sent.next_place());
+            self.recorder.pipe_send(places.sent.next_place());
         }
         self.writer.send(frame).map_err(|unsent| match unsent {
             verbatim_process::link::Unsent::Failed(error) => Unsent::Failed(error),
@@ -635,10 +641,10 @@ impl<S: Served> Link<Element, S> for Shell<S> {
                 Done::Unstarted(error) => Item::Unstarted(worker, error),
             });
         };
-        match worker::spawn(id, self.runs, leased, taken, done) {
+        match worker::spawn(id, self.runs, leased, taken, done, self.recorder) {
             Ok(join) => {
                 let lease = Leased::Held(lease);
-                let jobs = Jobs(jobs);
+                let jobs = Jobs(jobs, self.recorder);
                 self.workers.insert(id, Live { jobs, lease, join });
             }
             Err(error) => {

@@ -463,7 +463,7 @@ fn control_manager_reporting(cut: Option<Sender<Unheard>>) -> ControlHarness {
         mixer,
         events: Arc::clone(&recorder) as Arc<dyn SpeechEvents>,
         theme: theme_without_sounds(),
-        inbox: verbatim_speech::channel_inbox(),
+        inbox: verbatim_speech::channel_inbox(verbatim_recording::recorder::unrecorded()),
     })
     .expect("pipeline starts");
 
@@ -529,7 +529,7 @@ fn capture_manager() -> (SpeechManager, SpeakToken, CaptureLog, Arc<Recorder>) {
         mixer: mixer(),
         events: Arc::clone(&recorder) as Arc<dyn SpeechEvents>,
         theme: theme_without_sounds(),
-        inbox: verbatim_speech::channel_inbox(),
+        inbox: verbatim_speech::channel_inbox(verbatim_recording::recorder::unrecorded()),
     })
     .expect("pipeline starts");
     (manager, token, log, recorder)
@@ -882,7 +882,7 @@ fn a_synth_that_places_marks_gets_the_whole_sequence_in_one_call() {
         mixer: mixer(),
         events: Arc::clone(&recorder) as Arc<dyn SpeechEvents>,
         theme: theme_without_sounds(),
-        inbox: verbatim_speech::channel_inbox(),
+        inbox: verbatim_speech::channel_inbox(verbatim_recording::recorder::unrecorded()),
     })
     .expect("pipeline starts");
 
@@ -1375,7 +1375,7 @@ fn values_a_driver_changes_by_itself_reach_the_mirror_and_are_saved() {
         mixer: mixer(),
         events: Arc::clone(&recorder) as Arc<dyn SpeechEvents>,
         theme: theme_without_sounds(),
-        inbox: verbatim_speech::channel_inbox(),
+        inbox: verbatim_speech::channel_inbox(verbatim_recording::recorder::unrecorded()),
     })
     .expect("pipeline starts");
     let host = manager.settings_host();
@@ -1420,7 +1420,7 @@ fn settings_manager(
         mixer: mixer(),
         events: Arc::new(Recorder::default()),
         theme: theme_without_sounds(),
-        inbox: verbatim_speech::channel_inbox(),
+        inbox: verbatim_speech::channel_inbox(verbatim_recording::recorder::unrecorded()),
     })
     .map(|(manager, _token, _sounds)| manager)
 }
@@ -1828,7 +1828,7 @@ fn a_spelled_capital_is_spoken_at_a_raised_pitch() {
         mixer: mixer(),
         events: Arc::clone(&recorder) as Arc<dyn SpeechEvents>,
         theme: theme_without_sounds(),
-        inbox: verbatim_speech::channel_inbox(),
+        inbox: verbatim_speech::channel_inbox(verbatim_recording::recorder::unrecorded()),
     })
     .expect("pipeline starts");
 

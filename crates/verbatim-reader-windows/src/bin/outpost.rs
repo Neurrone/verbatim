@@ -73,8 +73,8 @@ fn main() {
     };
     // The root and the callbacks make plain calls whatever the mode. The
     // root holds its program's run through the recorded process calls.
-    let make = || {
-        let api = Recorded::new(verbatim_live::System, verbatim_recording::recorder::get());
+    let make = |recorder: &'static verbatim_recording::recorder::Recorder| {
+        let api = Recorded::new(verbatim_live::System, recorder);
         OutpostRoot::<Element, _>::new(api)
     };
     let log = shell::ReaderLog {

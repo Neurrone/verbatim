@@ -309,7 +309,13 @@ impl OnWorker {
             let mta = Mta::join().expect("the thread joins the apartment");
             // Held for the thread's life, so its calls are always made.
             let (_lease, leased) = Lease::new();
-            let platform = worker(mta, Runs::Outpost(ReadsBy::Calls), leased).expect("a platform");
+            let platform = worker(
+                mta,
+                Runs::Outpost(ReadsBy::Calls),
+                leased,
+                verbatim_recording::recorder::unrecorded(),
+            )
+            .expect("a platform");
             let mut worker = Worker::new(WorkerId::mint(1), platform, may_block.clone());
             while let Ok(given) = received.recv() {
                 match given {
@@ -399,7 +405,10 @@ impl Reader {
     /// A worker that keeps nothing yet, whose registrations' callbacks hand
     /// what they heard to `deliver`.
     pub fn delivering(deliver: Deliver) -> Self {
-        Self::hearing(|mta| Hearing::new(mta, deliver).expect("a shared client"))
+        Self::hearing(|mta| {
+            Hearing::new(mta, deliver, verbatim_recording::recorder::unrecorded())
+                .expect("a shared client")
+        })
     }
 
     fn hearing(hearing: impl FnOnce(&Mta) -> Hearing<FollowHeard<Element>>) -> Self {
@@ -549,7 +558,12 @@ impl Child {
 /// A shared client whose callbacks hand their events to no one, for a
 /// worker that registers nothing.
 fn quiet(mta: &Mta) -> Hearing<FollowHeard<Element>> {
-    Hearing::new(mta, std::sync::Arc::new(|_| {})).expect("a shared client")
+    Hearing::new(
+        mta,
+        std::sync::Arc::new(|_| {}),
+        verbatim_recording::recorder::unrecorded(),
+    )
+    .expect("a shared client")
 }
 
 /// `steps` as a batch, each run when the ones it names are done.
@@ -683,7 +697,13 @@ pub fn on_platform<T: Send + 'static>(
     let thread = MayBlock::spawn("verbatim-matrix-platform", move |_| {
         let mta = Mta::join().expect("the thread joins the apartment");
         let (lease, leased) = Lease::new();
-        let mut platform = worker(mta, Runs::Outpost(ReadsBy::Calls), leased).expect("a platform");
+        let mut platform = worker(
+            mta,
+            Runs::Outpost(ReadsBy::Calls),
+            leased,
+            verbatim_recording::recorder::unrecorded(),
+        )
+        .expect("a platform");
         let answer = calls(&mut platform);
         end(platform).leave();
         drop(lease);
@@ -842,10 +862,11 @@ pub fn abandoned(
         leased,
         jobs,
         send,
+        verbatim_recording::recorder::unrecorded(),
     )
     .expect("a worker thread");
     let run = |job: Job| {
-        to.send(verbatim_recording::recorder::get().send(ToWorker::Job(job, Names::new())))
+        to.send(verbatim_recording::recorder::unrecorded().send(ToWorker::Job(job, Names::new())))
             .expect("the worker waits");
         answered.recv_timeout(WAIT).expect("the worker answers")
     };
@@ -858,13 +879,13 @@ pub fn abandoned(
     let (subject, _reached) = reached(app, child, steps);
     let job = job(&run, subject);
     app.hold();
-    to.send(verbatim_recording::recorder::get().send(ToWorker::Job(job, Names::new())))
+    to.send(verbatim_recording::recorder::unrecorded().send(ToWorker::Job(job, Names::new())))
         .expect("the worker waits");
     let held = app.held();
     drop(lease);
     app.release();
     let outcome = answered.recv_timeout(WAIT).expect("the worker answers");
-    to.send(verbatim_recording::recorder::get().send(ToWorker::End(Outcome::Done)))
+    to.send(verbatim_recording::recorder::unrecorded().send(ToWorker::End(Outcome::Done)))
         .expect("the worker waits");
     thread.join().expect("the worker ends");
     (held, outcome)

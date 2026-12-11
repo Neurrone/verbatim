@@ -187,7 +187,7 @@ fn harness() -> Harness {
         mixer,
         events: Arc::clone(&recorder) as Arc<dyn SpeechEvents>,
         theme: ActiveTheme::new(Theme::builtin_default(), |_| None, ThemeOptions::default()),
-        inbox: verbatim_speech::channel_inbox(),
+        inbox: verbatim_speech::channel_inbox(verbatim_recording::recorder::unrecorded()),
     })
     .expect("pipeline starts");
     Harness {

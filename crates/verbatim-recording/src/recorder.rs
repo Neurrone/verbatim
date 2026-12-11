@@ -40,12 +40,11 @@ use serde::Serialize;
 
 use crate::ids::{LogId, ObjectId, PipePlace, ThreadNo};
 use crate::line::{
-    Answer, Apartment, Backtrace, Call, Clock, Copied, Delivered, ExitLine, Gap, GenerationLine,
-    Header, Json, KeyRecord, Kind, Origin, Panic, Pass, ProcessStart, Receive, Recorded, Refused,
-    Release, Returned, Sent, StopWhy, Stopped, Synth, Take, ThreadRole, ThreadStart, Typed,
-    assemble, header_text,
+    Apartment, Backtrace, Clock, Copied, Delivered, ExitLine, Gap, GenerationLine, Header, Json,
+    KeyRecord, Kind, Origin, Panic, Pass, ProcessStart, Receive, Recorded, Refused, Release,
+    Returned, Sent, StopWhy, Stopped, Synth, Take, ThreadRole, ThreadStart, Typed, assemble,
+    header_text,
 };
-use crate::raw::Raw;
 pub use verbatim_raw::api::ObjectRef;
 use verbatim_raw::api::{Call as ApiCall, Callback as ApiCallback, Only, Writes};
 
@@ -477,13 +476,15 @@ impl Recorder {
     /// the arguments `args` gives before it, and an `answer` line with the
     /// raw answer `raw` reads from its result after it. The arguments and
     /// the answer are read only when the process records.
-    pub fn call<R>(
+    #[cfg(test)]
+    pub(crate) fn call<R>(
         &self,
         kind: &str,
-        args: impl FnOnce() -> Vec<Raw>,
+        args: impl FnOnce() -> Vec<crate::raw::Raw>,
         make: impl FnOnce() -> R,
-        raw: impl FnOnce(&R) -> Raw,
+        raw: impl FnOnce(&R) -> crate::raw::Raw,
     ) -> R {
+        use crate::line::{Answer, Call};
         let Self::On(log) = self else {
             return make();
         };
@@ -788,22 +789,34 @@ static INSTALLED: OnceLock<Recorder> = OnceLock::new();
 /// The recorder of a process that installed none, which records nothing.
 static NOT_INSTALLED: Recorder = Recorder::Off;
 
-/// Installs `recorder` as the process's one recorder, which every writer
-/// reads through [`get`], so a library's call site records with no handle
-/// passed to it (section 3.10). The process's start installs it before any
-/// thread but its log writer and its segment thread.
+/// Installs `recorder` as the process's one recorder, and hands it out:
+/// the process's start (`verbatim_live::Live::start`) installs it before
+/// any thread but its log writer and its segment thread, and passes it to
+/// every writer, `Recorded` and the shells' neutral halves (section 3.10;
+/// "The replay build's amendment"). Only [`quit`] and a panic's line read
+/// it without being handed it.
 ///
 /// # Errors
 ///
-/// A recorder was installed before, a defect: the first stays, and
-/// `recorder` is given back.
-pub fn install(recorder: Recorder) -> Result<(), Recorder> {
-    INSTALLED.set(recorder)
+/// A recorder was installed before, a defect: the first stays and is
+/// given, with `recorder` given back.
+pub fn install(recorder: Recorder) -> Result<&'static Recorder, (&'static Recorder, Recorder)> {
+    match INSTALLED.set(recorder) {
+        Ok(()) => Ok(get()),
+        Err(refused) => Err((get(), refused)),
+    }
+}
+
+/// The recorder of a process or a test that does not record, which writes
+/// nothing: the old crates', a tool's or a test's.
+#[must_use]
+pub fn unrecorded() -> &'static Recorder {
+    &NOT_INSTALLED
 }
 
 /// The process's recorder: the one installed, or [`Recorder::Off`] in a
-/// process that installed none, which does not record, such as the old
-/// app's or a test's.
+/// process that installed none. Public only until Core's shell, the
+/// guardian and the API matrix are handed theirs; then `pub(crate)`.
 #[must_use]
 pub fn get() -> &'static Recorder {
     INSTALLED.get().unwrap_or(&NOT_INSTALLED)

@@ -414,7 +414,8 @@ fn start_recorder(recording: &CoreRecording, read: &CoreStart) {
         tracing::error!(target: verbatim_model::DEFECT_TARGET, "Core's process id reads as 0; it runs unrecorded");
         return;
     };
-    verbatim_process::recording::start::start(
+    // Handed to Core's writers once its shell takes it from here.
+    let _installed = verbatim_process::recording::start::start(
         folder,
         verbatim_recording::ids::LogId::Core {
             pid,
