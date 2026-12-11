@@ -1074,3 +1074,7 @@ mod hooks_tests {
         assert!(reads.missed());
     }
 }
+
+#[cfg(test)]
+#[path = "win_event_filter_tests.rs"]
+mod filter_tests;

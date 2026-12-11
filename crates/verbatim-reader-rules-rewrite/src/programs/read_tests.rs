@@ -20,8 +20,8 @@ use crate::scripted::{el, scripted};
 const BEGAN: Time = Time(500);
 const FAILED: ProgramFailure = ProgramFailure::Uia(-5);
 
-fn text(text: &str) -> Option<Utf16> {
-    Some(Utf16::from(text))
+fn text(text: &str) -> Utf16 {
+    Utf16::from(text)
 }
 
 /// What `read` reads, its ranges by name.
@@ -37,7 +37,7 @@ fn caret(empty: bool) -> CaretAnswer<ObjectId> {
         empty: Ok(empty),
         end: Ok(Some(el("end"))),
         from_top: Ok(0),
-        before: Some(Ok(text("ab\u{1F600}"))),
+        before: Some(Ok(Some(text("ab\u{1F600}")))),
     }
 }
 
@@ -100,15 +100,17 @@ fn a_range_text_selection_and_comparison_are_read() {
         matches!(&range, Ok(Raw::ReadRange { text, truncated: false }) if text.is_empty()),
         "{range:?}"
     );
-    let range = read(StepRead::ReadRange(Ok(text("line"))));
+    let range = read(StepRead::ReadRange(Ok(Some(text("line")))));
     assert!(
         matches!(&range, Ok(Raw::ReadRange { text, truncated: false }) if text == "line"),
         "{range:?}"
     );
     assert!(matches!(read(StepRead::Select), Ok(Raw::Select(BEGAN))));
-    let orders = [-3, 0, 2].map(|order| match read(StepRead::ComparePoints(Ok(order))) {
-        Ok(Raw::ComparePoints(order)) => order,
-        other => panic!("{other:?}"),
+    let orders = [-3, 0, 2].map(|order| {
+        let Ok(Raw::ComparePoints(order)) = read(StepRead::ComparePoints(Ok(order))) else {
+            panic!("a comparison of {order}");
+        };
+        order
     });
     assert_eq!(orders, [Ordering::Less, Ordering::Equal, Ordering::Greater]);
 }
@@ -121,7 +123,7 @@ fn a_visible_span_and_a_move_are_read() {
         start: Ok(Some(el("start"))),
         end: Ok(Some(el("end"))),
         from_top: Ok(4),
-        text: Ok(text("shown")),
+        text: Ok(Some(text("shown"))),
     })) else {
         panic!("a visible span");
     };
@@ -153,7 +155,7 @@ fn unit(name: &'static str, said: &str) -> UnitAnswer<ObjectId> {
     UnitAnswer {
         start: Ok(Some(el(name))),
         range: Ok(Some(el(name))),
-        text: Ok(text(said)),
+        text: Ok(Some(text(said))),
         before: None,
         culture: Ok(AnyValue::Other),
     }
@@ -176,14 +178,14 @@ fn units(found: [bool; 2], ended: [bool; 2]) -> TextAnswer<ObjectId> {
 
 /// Each unit's text, and whether it is the text's last.
 fn read_units(answer: TextAnswer<ObjectId>) -> Result<Vec<(String, bool)>, Unread> {
-    match read(StepRead::ReadText(answer))? {
-        Raw::ReadText(read) => Ok(read
-            .units
-            .into_iter()
-            .map(|unit| (unit.text, unit.last))
-            .collect()),
-        other => panic!("{other:?}"),
-    }
+    let Raw::ReadText(read) = read(StepRead::ReadText(answer))? else {
+        panic!("a text read is read as one");
+    };
+    Ok(read
+        .units
+        .into_iter()
+        .map(|unit| (unit.text, unit.last))
+        .collect())
 }
 
 /// Units are read on until one has no next, which marks the one before it
