@@ -29,8 +29,9 @@ use verbatim_scenario::files::{self, Found};
 use verbatim_scenario_replay::report::{Verdict, verdict};
 use verbatim_scenario_replay::{Replayed, replay};
 
-/// How long the replays may take, many times what they do.
-const LIMIT: Duration = Duration::from_secs(20);
+/// How long the replays may take, many times what they do: the committed
+/// recordings, each replayed twice, take about 40 seconds in a debug build.
+const LIMIT: Duration = Duration::from_secs(300);
 
 /// Ends the process once the replays have run for [`LIMIT`], since Core
 /// never returns from a job that goes on for ever without waiting.
