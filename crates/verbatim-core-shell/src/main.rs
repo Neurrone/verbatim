@@ -45,7 +45,7 @@ use verbatim_core_shell::keys::KeysStart;
 use verbatim_core_shell::launch::Launcher;
 use verbatim_core_shell::shell::{Item, Start, Unstarted, run_core};
 use verbatim_core_shell::speech::SpeechStart;
-use verbatim_core_shell::windows::System;
+use verbatim_core_shell::windows::system;
 use verbatim_core_shell::{Lost, core_exit};
 use verbatim_gui::LoopEnd;
 use verbatim_model::peer::ProcessRun;
@@ -233,7 +233,7 @@ fn main() -> ExitCode {
     let core = std::thread::Builder::new()
         .name(core_exit::CORE_THREAD.to_owned())
         .spawn(move || {
-            let ran = std::panic::catch_unwind(AssertUnwindSafe(|| run_core(start, System)));
+            let ran = std::panic::catch_unwind(AssertUnwindSafe(|| run_core(start, system())));
             core_unstarted(ran, &pipe)
         });
     if let Err(error) = core {

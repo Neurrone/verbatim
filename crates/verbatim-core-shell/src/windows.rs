@@ -13,7 +13,11 @@
 use verbatim_core_rewrite::{FocusWindowRead, InUse, Relation, WindowRead};
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::window::ServingProcess;
-use verbatim_win32::window::{self, GuiOf, Readability};
+use verbatim_reader_rules_rewrite::answers::windows::{
+    self as compose, Composed, RawWindows, Readability,
+};
+use verbatim_reader_rules_rewrite::platform::{Ancestor, Windows as _};
+use verbatim_win32::system_windows::SystemRaw;
 
 /// The reads.
 pub trait Windows {
@@ -39,93 +43,112 @@ pub trait Windows {
     fn foreground_window(&self) -> Option<WindowHandle>;
 }
 
-/// Windows' own answers.
+/// The reads composed over Windows' raw answers, each made by `R`: Windows'
+/// own, recorded, live, and a recording's in the replay
+/// (`docs/design/recording.md`, section 3.1).
 #[derive(Clone, Copy, Debug, Default)]
-pub struct System;
+pub struct Composing<R>(pub R);
 
-impl Windows for System {
+/// Windows' own answers.
+pub type System = Composing<SystemRaw>;
+
+/// Windows' own answers, recorded.
+#[must_use]
+pub const fn system() -> System {
+    Composing(SystemRaw)
+}
+
+impl<R: RawWindows + Clone> Composing<R> {
+    /// The raw reads, for one composed read.
+    fn reads(&self) -> R {
+        self.0.clone()
+    }
+
+    /// `window`, or the hung window it stands for when it is a ghost.
+    fn judged(reads: &mut R, window: WindowHandle) -> WindowHandle {
+        compose::hung_of_ghost(reads, window).unwrap_or(window)
+    }
+}
+
+impl<R: RawWindows + Clone> Windows for Composing<R> {
     fn hung(&self, window: WindowHandle) -> bool {
-        let handle = isize::from(window);
-        let judged = window::hung_window_from_ghost(handle).unwrap_or(handle);
-        window::readability(judged).is_hung()
+        let reads = &mut self.reads();
+        let judged = Self::judged(reads, window);
+        compose::readability(reads, judged).is_hung()
     }
 
     fn in_use(&self) -> Option<InUse> {
-        let front = window::foreground_window_handle()?;
-        let front = window::hung_window_from_ghost(front).unwrap_or(front);
+        let mut composed = Composed(self.reads());
+        let front = composed.foreground()?;
+        let front = Self::judged(&mut composed.0, front);
         // A window gone between the reads leaves nothing in front.
-        let root_owner = window::root_owner_of(front)?;
-        let own = window::window_thread(front)?;
+        let root_owner = composed.ancestor(front, Ancestor::RootOwner)?;
+        let own = compose::window_thread(&mut composed.0, front)?;
         // The thread of the window with the keyboard focus, else, with no
         // focus window or one gone, the window in front's own.
-        let focus = window::thread_focus_window(GuiOf::Thread(own)).and_then(window::window_thread);
-        Some(InUse::new(
-            WindowHandle::from(root_owner),
-            focus.unwrap_or(own),
-        ))
+        let focus = compose::thread_focus(&mut composed.0, Some(own))
+            .and_then(|focus| compose::window_thread(&mut composed.0, focus));
+        Some(InUse::new(root_owner, focus.unwrap_or(own)))
     }
 
     fn acceptance(&self, window: WindowHandle) -> WindowRead {
-        let mut reads = verbatim_win32::system_windows::system_windows();
+        let mut reads = Composed(self.reads());
         match verbatim_reader_rules_rewrite::event::acceptance(&mut reads, window) {
             Some(facts) => WindowRead::Found(facts),
             None => WindowRead::Gone,
         }
     }
 
+    fn foreground_window(&self) -> Option<WindowHandle> {
+        Composed(self.reads()).foreground()
+    }
+
     /// NVDA's `kwargsFromSuper` for the focus (`NVDAObjects/window/__init__.py`
     /// 165 to 173), then its plain arms (84 to 98): the desktop window, a
     /// window a ghost stands in for, and a hung window. A ghost in front is
     /// ADR 0003's plain window ("A frozen window").
-    fn foreground_window(&self) -> Option<WindowHandle> {
-        window::foreground_window_handle().map(WindowHandle::from)
-    }
-
     fn focus_window(&self, relation: Relation) -> FocusWindowRead {
-        let front = match window::foreground_window_handle() {
-            Some(front) => front,
-            None => window::desktop_window(),
-        };
+        let mut composed = Composed(self.reads());
+        let desktop = WindowHandle::from(composed.0.desktop());
+        let front = composed.foreground().unwrap_or(desktop);
         let focus = match relation {
             // NVDA reads the focus of the front window's thread, whose id is
             // 0 for a window gone since, which Windows reads as the
             // foreground thread's.
             Relation::Focus => {
-                let of = match window::window_thread(front) {
-                    Some(thread) => GuiOf::Thread(thread),
-                    None => GuiOf::Foreground,
-                };
-                window::thread_focus_window(of).unwrap_or(front)
+                let thread = compose::window_thread(&mut composed.0, front);
+                compose::thread_focus(&mut composed.0, thread).unwrap_or(front)
             }
             Relation::Foreground => front,
         };
-        let of = WindowHandle::from;
-        if focus == window::desktop_window() {
-            return FocusWindowRead::Desktop(of(focus));
+        if focus == desktop {
+            return FocusWindowRead::Desktop(focus);
         }
-        if let Some(hung) = window::hung_window_from_ghost(focus) {
+        if let Some(hung) = compose::hung_of_ghost(&mut composed.0, focus) {
             return FocusWindowRead::Ghost {
-                window: of(focus),
-                stands_for: of(hung),
+                window: focus,
+                stands_for: hung,
             };
         }
-        match window::readability(focus) {
+        match compose::readability(&mut composed.0, focus) {
             Readability::Gone => return FocusWindowRead::Gone,
-            Readability::Ghosted | Readability::Hung => return FocusWindowRead::Hung(of(focus)),
+            Readability::Ghosted | Readability::Hung => return FocusWindowRead::Hung(focus),
             Readability::Readable => {}
         }
-        let WindowRead::Found(facts) = self.acceptance(of(focus)) else {
+        let WindowRead::Found(facts) = self.acceptance(focus) else {
             return FocusWindowRead::Gone;
         };
         let pid = match facts.window.process {
             ServingProcess::Process(pid) => pid,
-            ServingProcess::UnreadConsole => return FocusWindowRead::ConsoleHostUnread(of(focus)),
+            ServingProcess::UnreadConsole => return FocusWindowRead::ConsoleHostUnread(focus),
         };
-        let Some(program) = verbatim_win32::process::program(pid) else {
+        let Some(program) = compose::program(&mut composed.0, pid) else {
             return FocusWindowRead::Gone;
         };
-        let program = program.key;
-        FocusWindowRead::Program { facts, program }
+        FocusWindowRead::Program {
+            facts,
+            program: program.key,
+        }
     }
 }
 
@@ -136,7 +159,7 @@ mod tests {
     use verbatim_model::{Pid, WindowHandle};
     use verbatim_test_console::Console;
 
-    use super::{System, Windows};
+    use super::{Windows, system};
 
     /// The facts acceptance judges a window by are read from Windows alone:
     /// a console's window is read with its class, the console host that
@@ -147,7 +170,7 @@ mod tests {
     fn a_windows_acceptance_facts_are_read_and_a_missing_one_is_gone() {
         let (window, host, read) = Console::with(|console| {
             let window = WindowHandle::from(console.window);
-            (window, console.host, System.acceptance(window))
+            (window, console.host, system().acceptance(window))
         });
         let WindowRead::Found(facts) = read else {
             panic!("the console's window is gone: {read:?}");
@@ -164,12 +187,12 @@ mod tests {
         assert_eq!(facts.topmost, Topmost::Neither);
         assert!(!facts.desktop);
         assert!(matches!(
-            System.acceptance(WindowHandle(0)),
+            system().acceptance(WindowHandle(0)),
             WindowRead::Gone
         ));
 
         let desktop = WindowHandle::from(verbatim_win32::window::desktop_window());
-        let WindowRead::Found(facts) = System.acceptance(desktop) else {
+        let WindowRead::Found(facts) = system().acceptance(desktop) else {
             panic!("the desktop is gone");
         };
         assert!(facts.desktop);
