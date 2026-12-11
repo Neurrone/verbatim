@@ -27,7 +27,7 @@
 mod program;
 mod start;
 
-pub use start::Recording;
+pub use start::Line;
 
 use std::convert::Infallible;
 

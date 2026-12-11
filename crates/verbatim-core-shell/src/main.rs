@@ -48,7 +48,7 @@ use verbatim_core_shell::speech::SpeechStart;
 use verbatim_core_shell::windows::system;
 use verbatim_core_shell::{Lost, core_exit};
 use verbatim_gui::LoopEnd;
-use verbatim_live::Recording;
+use verbatim_live::Live;
 use verbatim_model::peer::ProcessRun;
 use verbatim_model::peer::end::CoreEnd;
 use verbatim_model::{DEFECT_TARGET, Pid, TraceId};
@@ -72,8 +72,7 @@ const GUARDIAN: &str = "verbatim-guardian";
 
 fn main() -> ExitCode {
     verbatim_core_shell::core_exit::install_panic_hook();
-    let command_line: Vec<OsString> = std::env::args_os().skip(1).collect();
-    let arguments = match Arguments::parse(command_line.clone()) {
+    let arguments = match Live::arguments::<Arguments>() {
         Ok(arguments) => arguments,
         Err(malformed) => {
             report_error!("Verbatim's Core was given a malformed recording: {malformed}");
@@ -128,7 +127,7 @@ fn main() -> ExitCode {
     };
     // Every read of Core's surroundings at its start, once, before its log's
     // writer: what its log's `process` line holds.
-    let read = first::read_start(&command_line, &folder);
+    let read = first::read_start(&arguments.line, &folder);
     let (settings, unread) = first::settings(&read, &folder);
     let chosen = log::Chosen::from_env(settings.log_filter.as_deref());
     #[expect(
@@ -148,7 +147,7 @@ fn main() -> ExitCode {
             end_without_detach(CoreEnd::StartFailed.code());
         }
     };
-    let (filter, recorder) = start_log(logs, chosen, &arguments.recording, &read);
+    let (filter, recorder) = start_log(logs, chosen, &arguments, &read);
     // Core's trace numbers stay below 2^32, the speech pipeline's own ids
     // above it, so the two never meet in a speech frame.
     TraceId::namespace(std::process::id());
@@ -336,6 +335,8 @@ enum GuardianArgument {
 /// Core's command line.
 #[derive(Debug, Default)]
 struct Arguments {
+    /// The line as it was given, which Core's start reads.
+    line: Vec<OsString>,
     /// `--guardian`, and its value.
     guardian: GuardianArgument,
     /// `--extensions-off`.
@@ -345,6 +346,29 @@ struct Arguments {
     recording: CoreRecording,
 }
 
+impl verbatim_live::Line for Arguments {
+    type Refused = Refused;
+
+    fn parse(arguments: Vec<OsString>) -> Result<Self, Refused> {
+        Self::read(arguments)
+    }
+
+    fn log(&self, pid: std::num::NonZeroU32) -> Option<(&Path, verbatim_recording::ids::LogId)> {
+        match &self.recording {
+            CoreRecording::On {
+                folder, generation, ..
+            } => Some((
+                folder,
+                verbatim_recording::ids::LogId::Core {
+                    pid,
+                    generation: *generation,
+                },
+            )),
+            CoreRecording::Off => None,
+        }
+    }
+}
+
 impl Arguments {
     /// Parses the arguments, as `args_os` gives them; one Core does not
     /// know, or one that is not Unicode, is reported and passed over.
@@ -352,9 +376,11 @@ impl Arguments {
     /// # Errors
     ///
     /// The recording's arguments are partial or malformed.
-    fn parse(arguments: Vec<OsString>) -> Result<Self, Refused> {
+    fn read(arguments: Vec<OsString>) -> Result<Self, Refused> {
+        let line = arguments.clone();
         let (recording, rest) = CoreRecording::take(arguments)?;
         let mut parsed = Self {
+            line,
             recording,
             ..Self::default()
         };
@@ -386,7 +412,7 @@ impl Arguments {
 fn start_log(
     logs: LogFolder,
     chosen: log::Chosen,
-    recording: &CoreRecording,
+    arguments: &Arguments,
     read: &CoreStart,
 ) -> (String, &'static Recorder) {
     let filter = chosen.text().to_owned();
@@ -400,35 +426,16 @@ fn start_log(
             "the guardian could not make this launch's log folder, so no reader or synthesizer host writes a log file"
         );
     }
-    (filter, start_recorder(recording, read))
+    (filter, start_recorder(arguments, read))
 }
 
 /// Starts Core's recorder through `verbatim_live::Live::start`, after its
 /// log's writer and before any other thread (`docs/design/recording.md`,
 /// section 3.10), and hands it out: `Recorder::Off` when the generation
 /// does not record.
-fn start_recorder(recording: &CoreRecording, read: &CoreStart) -> &'static Recorder {
-    let chosen = match recording {
-        CoreRecording::On {
-            folder, generation, ..
-        } => {
-            if let Some(pid) = std::num::NonZeroU32::new(std::process::id()) {
-                Recording::On {
-                    folder,
-                    id: verbatim_recording::ids::LogId::Core {
-                        pid,
-                        generation: *generation,
-                    },
-                }
-            } else {
-                tracing::error!(target: verbatim_model::DEFECT_TARGET, "Core's process id reads as 0; it runs unrecorded");
-                Recording::Off
-            }
-        }
-        CoreRecording::Off => Recording::Off,
-    };
-    verbatim_live::Live::start(
-        chosen,
+fn start_recorder(arguments: &Arguments, read: &CoreStart) -> &'static Recorder {
+    Live::start(
+        arguments,
         verbatim_process::recording::start::Build {
             commit: env!("VERBATIM_COMMIT"),
             profile: verbatim_process::recording::start::Build::profile(),
@@ -456,5 +463,41 @@ fn sound_file(recording: &CoreRecording) -> Option<PathBuf> {
             std::process::id()
         ))),
         CoreRecording::On { .. } | CoreRecording::Off => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+    use std::num::NonZeroU32;
+    use std::path::Path;
+
+    use verbatim_live::Line as _;
+    use verbatim_recording::ids::LogId;
+
+    use super::Arguments;
+
+    /// Core's line that records names its log by Core's generation, and one
+    /// that does not has none.
+    #[test]
+    fn cores_recording_line_names_its_log_by_its_generation() {
+        let pid = NonZeroU32::new(7).unwrap();
+        let line = |text: &str| -> Vec<OsString> { text.split(' ').map(OsString::from).collect() };
+        let recording = Arguments::parse(line(
+            "--recording detailed --recording-folder runs --recording-generation 3",
+        ))
+        .unwrap();
+        assert_eq!(
+            recording.log(pid),
+            Some((
+                Path::new("runs"),
+                LogId::Core {
+                    pid,
+                    generation: NonZeroU32::new(3).unwrap()
+                }
+            ))
+        );
+        let plain = Arguments::parse(line("--extensions-off")).unwrap();
+        assert_eq!(plain.log(pid), None);
     }
 }

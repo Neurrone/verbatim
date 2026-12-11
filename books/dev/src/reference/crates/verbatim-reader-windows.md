@@ -148,7 +148,7 @@ each exit is told once, and a second wait on one run is logged as a defect.
 `shell` (the listener's `ListenerRoot`, an outpost's `OutpostRoot`, from
 their logic crates), and `shell::run_listener` serves one with the
 listener's hooks installed first, on the main thread at high priority,
-which holds no API that makes a counted call and is marked by `forbid_com`; each makes its root once the reader records. The turn
+which holds no API that makes a counted call and is marked by `forbid_com`; each makes its root with the recorder its binary's `main` was handed, so the root's calls are recorded. Each binary's `main` reads its line through `verbatim_live::Live::arguments` and starts its recorder through `Live::start`, whose `process` line holds the reader's `Start`. The turn
 that steps the root is the reader rules' `shell`, the neutral half the
 replay runs too: it makes the root's `start` effects, then for each wake
 steps the root once per input in order, decoding each of Core's frames by

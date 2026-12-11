@@ -49,13 +49,9 @@ use verbatim_win32::threads::Mta;
 use crate::events::{Hearing, Hooks, Registering, Registers, forbid_com};
 use crate::platform::Element;
 use crate::worker::{self, Done, Lease, ToWorker};
-use verbatim_live::Recording;
-use verbatim_process::recording::args::ChildRecording;
-use verbatim_process::recording::start::{Build, Starting};
-use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
-use verbatim_recording::line::{Apartment, Json};
+use verbatim_recording::ids::{Dir, PipeId, Places};
+use verbatim_recording::line::Json;
 use verbatim_recording::recorder::{Recorder, Stamped};
-use verbatim_recording::start::Start;
 
 /// A reader's own part of the shell, named by what it writes Core: what
 /// its callbacks hand the root, and how the process makes what only that
@@ -296,97 +292,42 @@ fn defect(what: &str) -> ! {
 /// Runs the root `make` makes on this thread over Core's pipes, `commands`
 /// read and `messages` written, both opened for overlapped I/O, until its
 /// clean end, which ends the process. Its workers run their steps as `runs`
-/// says. It installs no hooks: the outpost's. The root is made once the
-/// reader records, so that the calls it makes are recorded
+/// says. It installs no hooks: the outpost's. Its lines are written
+/// through `recorder`, which `verbatim_live::Live::start` handed out, and
+/// the root is made with it, so that the calls it makes are recorded
 /// (`docs/design/recording.md`, section 3.1).
 pub fn run<R: Root<Element, Sent: Served>>(
     make: impl FnOnce(&'static Recorder) -> R,
     pipes: (OwnedHandle, OwnedHandle),
-    log: &ReaderLog,
+    recorder: &'static Recorder,
     runs: Runs,
 ) -> ! {
-    let shell = start(pipes, log, runs);
+    let shell = start(pipes, recorder, runs);
     let root = make(shell.recorder);
     shell.serve(root, |_| Ok(None))
 }
 
 /// Runs the root `make` makes as [`run`] does, with the listener's hooks
-/// over the desktop installed on a hook thread before its start. The root
-/// is made once the reader records, so that what it reads of its command
-/// line is a recorded input (`docs/design/recording.md`, section 3.1).
+/// over the desktop installed on a hook thread before its start.
 pub fn run_listener<R: Root<Element, Sent = FromListener>>(
     make: impl FnOnce(&'static Recorder) -> R,
     pipes: (OwnedHandle, OwnedHandle),
-    log: &ReaderLog,
+    recorder: &'static Recorder,
     runs: Runs,
 ) -> ! {
-    let shell = start(pipes, log, runs);
+    let shell = start(pipes, recorder, runs);
     let root = make(shell.recorder);
     shell.serve(root, |hearing| Hooks::start(hearing).map(Some))
-}
-
-/// Whether a reader records, and as which role: its log's name is made of
-/// them with its process id (`docs/design/recording.md`, section 6.1).
-#[derive(Clone, Debug)]
-pub struct ReaderLog {
-    /// The reader's role.
-    pub role: ReaderRole,
-    /// Its recording, from its command line.
-    pub recording: ChildRecording,
-    /// What it parsed of its command line, which its log's `process` line
-    /// holds.
-    pub start: Start,
-}
-
-/// Starts the reader's recorder through `verbatim_live::Live::start`, on
-/// its main thread once it has joined the MTA and before any other thread
-/// starts (`recording.md` 3.10), and hands it out.
-fn start_recorder(log: &ReaderLog) -> &'static Recorder {
-    let recording = if let ChildRecording::On {
-        folder,
-        generation,
-        peer,
-    } = &log.recording
-    {
-        if let Some(pid) = std::num::NonZeroU32::new(std::process::id()) {
-            Recording::On {
-                folder,
-                id: LogId::Reader {
-                    role: log.role,
-                    pid,
-                    generation: *generation,
-                    peer: *peer,
-                },
-            }
-        } else {
-            tracing::error!(target: verbatim_model::DEFECT_TARGET, "this process's id reads as 0; it runs unrecorded");
-            Recording::Off
-        }
-    } else {
-        Recording::Off
-    };
-    verbatim_live::Live::start(
-        recording,
-        Build {
-            commit: env!("VERBATIM_COMMIT"),
-            profile: Build::profile(),
-        },
-        Starting {
-            role: "reader main",
-            apartment: Apartment::Mta,
-            start: log.start.clone(),
-        },
-    )
 }
 
 /// The main thread's shell, or the process's end when it cannot start.
 fn start<S: Served>(
     (commands, messages): (OwnedHandle, OwnedHandle),
-    log: &ReaderLog,
+    recorder: &'static Recorder,
     runs: Runs,
 ) -> Shell<S> {
     prioritize_role("main", ThreadPriority::Highest);
-    match Shell::new((commands, messages), log, runs) {
+    match Shell::new((commands, messages), recorder, runs) {
         Ok(shell) => shell,
         Err(error) => {
             tracing::error!(%error, "the reader could not start");
@@ -430,12 +371,11 @@ struct PipePlaces {
 impl<S: Served> Shell<S> {
     fn new(
         (commands, messages): (OwnedHandle, OwnedHandle),
-        log: &ReaderLog,
+        recorder: &'static Recorder,
         runs: Runs,
     ) -> std::io::Result<Self> {
         let mta = Mta::join().map_err(std::io::Error::other)?;
         forbid_com();
-        let recorder = start_recorder(log);
         let mut port = RootPort::new()?;
         let inbox = Posts(port.inbox(), recorder);
         let delivering = inbox.clone();

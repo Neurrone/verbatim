@@ -27,15 +27,18 @@
     )
 )]
 
+use verbatim_live::Live;
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
 use verbatim_process::arguments::OutpostOptions;
+use verbatim_process::arguments::Pipes;
 use verbatim_process::arguments::rewrite::OutpostLine;
+use verbatim_process::recording::start::{Build, Starting};
 use verbatim_process::report_error;
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_windows::platform::Element;
 use verbatim_reader_windows::shell;
 use verbatim_recording::api::Recorded;
-use verbatim_recording::ids::ReaderRole;
+use verbatim_recording::line::Apartment;
 use verbatim_recording::start::Start;
 
 fn main() {
@@ -45,7 +48,7 @@ fn main() {
         report_error!("the run's clock cannot be read: {error}");
         shell::start_failed();
     }
-    let (pipes, line) = match OutpostLine::parse(std::env::args_os().skip(1).collect()) {
+    let parsed = match Live::arguments::<(Pipes, OutpostLine)>() {
         Ok(parsed) => parsed,
         Err(refused) => {
             report_error!(
@@ -63,7 +66,8 @@ fn main() {
     // SAFETY: the values of the overlapped pipe ends this process
     // inherited and uses nowhere else; `inherited_pipe_handles` checks that
     // they are distinct open pipes, so a malformed command line fails here.
-    let pipes = unsafe { verbatim_process::inherited_pipe_handles(pipes.pipe_in, pipes.pipe_out) };
+    let pipes =
+        unsafe { verbatim_process::inherited_pipe_handles(parsed.0.pipe_in, parsed.0.pipe_out) };
     let pipes = match pipes {
         Ok(pipes) => pipes,
         Err(error) => {
@@ -77,14 +81,28 @@ fn main() {
         let api = Recorded::new(verbatim_live::System, recorder);
         OutpostRoot::<Element, _>::new(api)
     };
-    let log = shell::ReaderLog {
-        role: ReaderRole::Outpost,
-        recording: line.recording,
-        start: Start::Outpost {
-            remote_operations: line.options.remote_operations,
+    let recorder = Live::start(
+        &parsed,
+        Build {
+            commit: env!("VERBATIM_COMMIT"),
+            profile: Build::profile(),
         },
-    };
-    shell::run(make, pipes, &log, Runs::Outpost(reads_by(line.options)))
+        Starting {
+            role: "reader main",
+            // The main thread joins the apartment first thing in the
+            // shell's start, before any call.
+            apartment: Apartment::Mta,
+            start: Start::Outpost {
+                remote_operations: parsed.1.options.remote_operations,
+            },
+        },
+    );
+    shell::run(
+        make,
+        pipes,
+        recorder,
+        Runs::Outpost(reads_by(parsed.1.options)),
+    )
 }
 
 /// How the outpost's workers read ([`ReadsBy::chosen`]).

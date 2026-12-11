@@ -27,12 +27,15 @@
 )]
 
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
+use verbatim_live::Live;
+use verbatim_process::arguments::Pipes;
 use verbatim_process::arguments::rewrite::ListenerLine;
+use verbatim_process::recording::start::{Build, Starting};
 use verbatim_process::report_error;
 use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_reader_windows::platform::Element;
 use verbatim_reader_windows::shell;
-use verbatim_recording::ids::ReaderRole;
+use verbatim_recording::line::Apartment;
 use verbatim_recording::start::Start;
 
 fn main() {
@@ -42,7 +45,7 @@ fn main() {
         report_error!("the run's clock cannot be read: {error}");
         shell::start_failed();
     }
-    let (pipes, line) = match ListenerLine::parse(std::env::args_os().skip(1).collect()) {
+    let parsed = match Live::arguments::<(Pipes, ListenerLine)>() {
         Ok(parsed) => parsed,
         Err(refused) => {
             report_error!(
@@ -60,7 +63,8 @@ fn main() {
     // SAFETY: the values of the overlapped pipe ends this process
     // inherited and uses nowhere else; `inherited_pipe_handles` checks that
     // they are distinct open pipes, so a malformed command line fails here.
-    let pipes = unsafe { verbatim_process::inherited_pipe_handles(pipes.pipe_in, pipes.pipe_out) };
+    let pipes =
+        unsafe { verbatim_process::inherited_pipe_handles(parsed.0.pipe_in, parsed.0.pipe_out) };
     let pipes = match pipes {
         Ok(pipes) => pipes,
         Err(error) => {
@@ -69,19 +73,28 @@ fn main() {
         }
     };
     let start = Start::Listener {
-        ignored: line.ignored.iter().map(|pid| pid.0).collect(),
+        ignored: parsed.1.ignored.iter().map(|pid| pid.0).collect(),
     };
-    let ignored = line.ignored;
+    let ignored = parsed.1.ignored.clone();
     let make = move |_recorder| {
         // The processes Core ignores, from the command line, which the
         // listener's `Start` holds (`docs/design/recording.md`, "Inputs that
         // do not come through an API today").
         ListenerRoot::<Element>::new(ignored.into_iter().collect())
     };
-    let log = shell::ReaderLog {
-        role: ReaderRole::Listener,
-        recording: line.recording,
-        start,
-    };
-    shell::run_listener(make, pipes, &log, Runs::Listener)
+    let recorder = Live::start(
+        &parsed,
+        Build {
+            commit: env!("VERBATIM_COMMIT"),
+            profile: Build::profile(),
+        },
+        Starting {
+            role: "reader main",
+            // The main thread joins the apartment first thing in the
+            // shell's start, before any call.
+            apartment: Apartment::Mta,
+            start,
+        },
+    );
+    shell::run_listener(make, pipes, recorder, Runs::Listener)
 }

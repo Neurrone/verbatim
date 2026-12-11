@@ -16,19 +16,9 @@ use verbatim_reader_rules_rewrite::shell::{
     Ending, Item, Left, Root, ShellInput, Stop, Undecoded, Waits, exit_code, woken,
 };
 
-use super::{ReaderLog, Shell, Start};
+use super::Shell;
 use crate::platform::Element;
-
-/// A reader that does not record.
-fn unrecorded() -> ReaderLog {
-    ReaderLog {
-        role: verbatim_recording::ids::ReaderRole::Outpost,
-        recording: verbatim_process::recording::args::ChildRecording::Off,
-        start: Start::Outpost {
-            remote_operations: true,
-        },
-    }
-}
+use verbatim_recording::recorder::unrecorded;
 
 /// A root whose due has passed until it is stepped with `Due`, which takes
 /// only the frame `ok` and writes down each input's kind.
@@ -84,7 +74,7 @@ fn a_passed_due_is_stepped_before_queued_input() {
         let (_core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
         let mut shell =
-            Shell::<FromListener>::new((commands, messages), &unrecorded(), Runs::Listener)
+            Shell::<FromListener>::new((commands, messages), unrecorded(), Runs::Listener)
                 .expect("a shell");
         let run = ProcessRun {
             pid: Pid(4),
@@ -117,7 +107,7 @@ fn an_undecodable_frame_ends_the_reader() {
         let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
         let mut shell =
-            Shell::<FromListener>::new((commands, messages), &unrecorded(), Runs::Listener)
+            Shell::<FromListener>::new((commands, messages), unrecorded(), Runs::Listener)
                 .expect("a shell");
         let mut frame = Vec::new();
         for message in [&b"ok"[..], b"not a message"] {
