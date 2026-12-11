@@ -5,13 +5,16 @@
 //! the API's answers.
 
 use verbatim_protocol::api::program::{
-    CaretAnswer, ProgramAnswer, ProgramFailure, Shape, Shapes, StepAnswer, StepRead,
+    CaretAnswer, Ends, ProgramAnswer, ProgramFailure, Shape, Shapes, Spot, StepAnswer, StepRead,
 };
 use verbatim_protocol::api::uia::UiaPropertyId;
 use verbatim_protocol::ids::ObjectId;
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::batch::Done;
-use verbatim_protocol::peer::batch::{BatchStep, Caret, Missing, Op, Sealed, StepOutcome, Subject};
+use verbatim_protocol::peer::batch::{
+    BatchStep, Caret, ComparePoints, Missing, Op, Order, Point, ReadRange, Sealed, StepOutcome,
+    Subject,
+};
 use verbatim_protocol::utf16::Utf16;
 
 use super::calls_tests::{IN_EDIT, Reader, place};
@@ -129,5 +132,85 @@ fn a_window_whose_provider_runs_no_program_is_read_by_calls_from_then_on() {
             .iter()
             .any(|(_, level)| *level == tracing::Level::WARN),
         "no program was sent, so none fell back: {lines:?}"
+    );
+}
+
+/// The focus's text from its start to its end, read as one program.
+fn whole_text() -> Op {
+    Op::ReadRange(BatchStep::boxed(ReadRange {
+        subject: Subject::Focus(Sealed::fixture()),
+        start: Point::Start,
+        end: Point::End,
+        through: None,
+        trim: false,
+    }))
+}
+
+/// Whether the focus's start lies before its end, read as one program.
+fn start_than_end() -> Op {
+    Op::ComparePoints(BatchStep::boxed(ComparePoints {
+        subject: Subject::Focus(Sealed::fixture()),
+        point: Point::Start,
+        than: Point::End,
+    }))
+}
+
+fn one_step(shape: Shape) -> Shapes {
+    let mut shapes = Shapes::new();
+    shapes.push(shape).expect("a step of the text's ends");
+    shapes
+}
+
+fn answered(read: StepRead<ObjectId>) -> ProgramAnswer<ObjectId> {
+    ProgramAnswer {
+        text: Ok(true),
+        steps: vec![StepAnswer { ran: None, read }],
+    }
+}
+
+/// A range between the text's ends, and a comparison of them, are each a
+/// program over the text's own ends, with no point imported; their
+/// registers answer the text read and the order.
+#[test]
+fn a_range_and_a_comparison_of_the_texts_ends_run_as_programs() {
+    let ends = Ends {
+        start: Spot::Start,
+        end: Spot::End,
+        through: None,
+    };
+    let mut reader = Reader::running_programs();
+    let script = reader.script();
+    focuses_document(script, true);
+    script.ran(
+        (el("document"), Vec::new()),
+        &one_step(Shape::ReadRange(ends)),
+        &Ok(answered(StepRead::ReadRange(Ok(Some(Utf16::from(
+            "Hello",
+        )))))),
+    );
+    let outcomes = reader.ask(vec![whole_text()]);
+    let [StepOutcome::Done(Done::ReadRange(read))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!((read.text.as_str(), read.truncated), ("Hello", false));
+
+    let script = reader.script();
+    focuses_document(script, false);
+    let compare = Shape::ComparePoints {
+        point: Spot::Start,
+        than: Spot::End,
+    };
+    script.ran(
+        (el("document"), Vec::new()),
+        &one_step(compare),
+        &Ok(answered(StepRead::ComparePoints(Ok(-5)))),
+    );
+    let outcomes = reader.ask(vec![start_than_end()]);
+    assert!(
+        matches!(
+            outcomes.as_slice(),
+            [StepOutcome::Done(Done::ComparePoints(Order::Before))]
+        ),
+        "{outcomes:?}"
     );
 }
