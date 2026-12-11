@@ -2,12 +2,26 @@
 //! composition of the neutral half (`verbatim_core_shell_logic`) over
 //! Windows' own recorded answers.
 
+use verbatim_core_shell_logic::start::Ignored;
 pub use verbatim_core_shell_logic::{Composing, Windows};
-use verbatim_protocol::api::Recorded;
+use verbatim_protocol::api::{Objects, Recorded};
 use verbatim_recording::recorder::Recorder;
 
 /// Windows' own answers, recorded.
 pub type System = Composing<Recorded<verbatim_live::System>>;
+
+/// The processes Verbatim ignores, each held by its recorded open.
+pub type IgnoredProcesses = Ignored<<Recorded<verbatim_live::System> as Objects>::Process>;
+
+/// The processes `pids` names, held through Windows' own recorded process
+/// calls, as the replay holds them from the recording.
+#[must_use]
+pub fn hold_ignored(pids: &[verbatim_model::Pid], recorder: &'static Recorder) -> IgnoredProcesses {
+    match Ignored::hold(&mut Recorded::new(verbatim_live::System, recorder), pids) {
+        Ok(held) => held,
+        Err(never) => match never {},
+    }
+}
 
 /// Windows' own answers, recorded through `recorder`.
 #[must_use]

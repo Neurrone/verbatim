@@ -51,7 +51,8 @@ fn cores_first_lines_are_its_reads_then_the_reducers_start() {
     assert_eq!(names, first::VARIABLES);
     let (settings, unread) = first::settings(&read, folder.path());
     assert!(unread.is_none(), "{unread:?}");
-    let _ignored = first::ignored(&read).expect("no ignored processes");
+    let pids = verbatim_core_shell_logic::start::ignored_pids(&read).expect("no ignored processes");
+    let _ignored = verbatim_core_shell::windows::hold_ignored(&pids, memory.recorder);
     let ProcessRead::Running { created, .. } = read_process(std::process::id()) else {
         panic!("this process reads as running");
     };

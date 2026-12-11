@@ -4,7 +4,7 @@
 //! over the recording's answers (`docs/design/recording.md`, section 4).
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -16,10 +16,10 @@ use verbatim_core_rewrite::{
     Reducer, Reply, SpeechProgress, ToChild,
 };
 use verbatim_core_shell_logic::serve::{self, Shell, Steps, Taken};
-use verbatim_core_shell_logic::start;
-use verbatim_core_shell_logic::{Composing, RunOpened, Windows as _};
-use verbatim_model::pids::{IGNORE_PIDS_ENV, parse_pids};
+use verbatim_core_shell_logic::start::{self, Ignored};
+use verbatim_core_shell_logic::{Composing, Windows as _};
 use verbatim_model::{Message, Pid, ReaderSettings};
+use verbatim_protocol::ObjectId;
 use verbatim_protocol::api::{MenuApi, MenuAt, Replayed, ShellApi as _};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
@@ -139,8 +139,9 @@ struct Replaying {
     children: BTreeMap<PeerGeneration, LogId>,
     places: BTreeMap<PeerGeneration, NonZeroU32>,
     keys: Keys,
-    /// The processes Core ignores, which it never opens.
-    ignored: BTreeSet<Pid>,
+    /// The processes Core ignores, which it never opens, held from the
+    /// recording as its main thread held them.
+    ignored: Ignored<ObjectId>,
     /// The harness's ready event, which Core sets at readiness, and its
     /// shell's acts, each checked against Core's log where the shell makes
     /// it.
@@ -192,6 +193,7 @@ impl Core {
         world: Rc<RefCell<World>>,
         started: Started,
     ) -> Result<Self, verbatim_model::GestureParseError> {
+        let ignored = hold_ignored(&world, &started.ignored);
         world.borrow_mut().on_from_last(thread);
         let (replies, answered) = channel();
         Ok(Self {
@@ -207,7 +209,7 @@ impl Core {
                 children: BTreeMap::new(),
                 places: BTreeMap::new(),
                 keys: Keys::new(&started.settings)?,
-                ignored: started.ignored,
+                ignored,
                 outbox: Vec::new(),
                 spoken: Vec::new(),
                 decisions: Vec::new(),
@@ -706,11 +708,7 @@ impl Shell for Replaying {
                 self.tickets.insert(ticket.generation(), ticket);
             }
             Effect::Open(generation, run) => {
-                let opened = if self.ignored.contains(&run.pid) {
-                    RunOpened::Ignored
-                } else {
-                    self.windows.open_run(run)
-                };
+                let opened = self.ignored.open_run(&mut self.windows, run);
                 inline.push(opened.input(generation, run));
             }
             Effect::Check(windows) => {
@@ -790,14 +788,37 @@ pub fn without_trace_ids(value: serde_json::Value) -> serde_json::Value {
     }
 }
 
+/// The processes `pids` names, held through Core's recorded process calls
+/// in a turn of its main thread from its start, where Core's start held
+/// them, so that exactly those live held are held; after a miss, which the
+/// replay lists, none.
+fn hold_ignored(world: &Rc<RefCell<World>>, pids: &[Pid]) -> Ignored<ObjectId> {
+    let main = world
+        .borrow()
+        .process()
+        .threads
+        .iter()
+        .find(|(_, thread)| thread.name.as_deref() == Some("main"))
+        .map(|(number, _)| *number);
+    if let Some(main) = main {
+        world.borrow_mut().from_start(main);
+    }
+    match Ignored::hold(&mut Replayed::new(Turns(Rc::clone(world))), pids) {
+        Ok(held) => held,
+        // The replay listed the miss, which fails the scenario.
+        Err(_missed) => Ignored::none(),
+    }
+}
+
 /// What Core started with, from its log's `Start`, parsed as Core parsed
 /// it: its settings, and the processes it ignores.
 #[derive(Debug)]
 pub struct Started {
     /// Its settings.
     pub settings: Settings,
-    /// The processes it ignores, which it never opens.
-    pub ignored: BTreeSet<Pid>,
+    /// The processes the harness named for it to ignore, which its main
+    /// thread holds.
+    pub ignored: Vec<Pid>,
     /// The harness's ready event it sets at readiness, when one was named.
     pub ready: Option<Utf16>,
 }
@@ -819,10 +840,7 @@ pub fn started(process: &Process) -> Result<Started, String> {
         })
     })?;
     let settings = start::settings_of(&folder, read.read()).0;
-    let ignored = match start.variable(IGNORE_PIDS_ENV) {
-        Some(list) => parse_pids(&list.lossy()).map_err(|bad| bad.to_string())?,
-        None => Vec::new(),
-    };
+    let ignored = start::ignored_pids(start).map_err(|bad| bad.to_string())?;
     // As Core's start parses it: an empty name names none.
     let ready = start
         .variable(start::READY_EVENT)
@@ -830,7 +848,7 @@ pub fn started(process: &Process) -> Result<Started, String> {
         .cloned();
     Ok(Started {
         settings,
-        ignored: ignored.into_iter().collect(),
+        ignored,
         ready,
     })
 }

@@ -44,11 +44,9 @@ pub mod launch {
     pub use verbatim_process::{ChildEnds, ChildSpec, Kept, launch_kept};
 }
 
-/// A process's end and the waits on it, and the processes Verbatim
-/// ignores, held.
+/// A process's end and the waits on it.
 pub mod process {
     pub use verbatim_process::child::end_without_detach;
-    pub use verbatim_process::held::{BadPids, IGNORE_PIDS_ENV, IgnoredProcesses};
     pub use verbatim_win32::process::{ExitWait, Exiting, ProcessRead, read_process};
 }
 

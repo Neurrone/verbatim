@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use verbatim_config::{ConfigError, ConfigStore, Settings};
 use verbatim_core_shell_logic::start;
-use verbatim_live::core_shell::door::process::{BadPids, IGNORE_PIDS_ENV, IgnoredProcesses};
+use verbatim_model::pids::IGNORE_PIDS_ENV;
 use verbatim_recording::start::{CoreStart, FileRead, Variable};
 use verbatim_recording::utf16::Utf16;
 
@@ -75,14 +75,4 @@ pub fn variable<C>(start: &CoreStart<C>, name: &str) -> Option<OsString> {
     start
         .variable(name)
         .map(|value| OsString::from_wide(value.units()))
-}
-
-/// The processes Verbatim ignores, from their variable as `start` read it,
-/// held.
-///
-/// # Errors
-///
-/// As [`IgnoredProcesses::parse`].
-pub fn ignored<C>(start: &CoreStart<C>) -> Result<IgnoredProcesses, BadPids> {
-    IgnoredProcesses::parse(variable(start, IGNORE_PIDS_ENV))
 }

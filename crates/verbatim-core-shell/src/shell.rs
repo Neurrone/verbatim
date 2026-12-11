@@ -45,6 +45,7 @@ use verbatim_gui::MenuHandle;
 use verbatim_protocol::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted};
 
 use crate::menu::{Gui, GuiEnding};
+use crate::windows::IgnoredProcesses;
 use verbatim_input::FromHook;
 use verbatim_input_windows::{InputHook, KeyRecords, LastKey};
 use verbatim_live::core_shell::door::launch::Kept;
@@ -54,7 +55,6 @@ use verbatim_live::core_shell::door::link::{
     Arrived, Decode, Inbox, PipeWriter, ReadControl, ReadSet, RingTaker, RootPort, SleepTimer,
     Slept, Unposted, Unsent, Woke, decode, encode,
 };
-use verbatim_live::core_shell::door::process::IgnoredProcesses;
 use verbatim_live::core_shell::door::process::end_without_detach;
 use verbatim_live::core_shell::door::run::report_error;
 use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
@@ -1273,11 +1273,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     /// to be ignored: by the one rule for "ended" over Core's recorded
     /// process calls, then its integrity level read on the same process.
     fn open(&mut self, generation: PeerGeneration, run: ProcessRun) -> Input {
-        let opened = if self.ignored.contains(run.pid) {
-            RunOpened::Ignored
-        } else {
-            self.windows.open_run(run)
-        };
+        let opened = self.ignored.open_run(&mut self.windows, run);
         match opened {
             RunOpened::Ignored => {
                 tracing::debug!(?generation, ?run, "an ignored program is not opened");
@@ -1713,9 +1709,9 @@ mod tests {
         assert!(writer.settled(), "a failed writer holds no write");
     }
 
+    use crate::windows::IgnoredProcesses;
     use verbatim_core_rewrite::{InUse, Input};
     use verbatim_live::core_shell::door::launch::OutpostOptions;
-    use verbatim_live::core_shell::door::process::IgnoredProcesses;
     use verbatim_model::{Pid, WindowHandle};
     use verbatim_protocol::peer::RequestNumber;
     use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
@@ -1776,7 +1772,7 @@ mod tests {
         let pipe = super::test_pipe();
         CoreShell::start(
             launcher,
-            IgnoredProcesses::default(),
+            IgnoredProcesses::none(),
             NoWindows,
             (&pipe, ready),
             (super::Watched::unwatched().0, crate::harness::Fault::None),
@@ -1874,7 +1870,10 @@ mod tests {
     /// (`docs/design/protocol.md`, change 5).
     #[test]
     fn an_ignored_programs_open_is_unopened() {
-        let ignored = IgnoredProcesses::hold([Pid(std::process::id())]);
+        let ignored = crate::windows::hold_ignored(
+            &[Pid(std::process::id())],
+            verbatim_recording::recorder::unrecorded(),
+        );
         let unopened = opened(ignored);
         assert!(
             matches!(
@@ -1883,7 +1882,7 @@ mod tests {
             ),
             "{unopened:?}"
         );
-        let open = opened(IgnoredProcesses::default());
+        let open = opened(IgnoredProcesses::none());
         assert!(
             matches!(open, Input::Opened(GENERATION, run, _) if run.pid == Pid(std::process::id())),
             "{open:?}"

@@ -1,7 +1,8 @@
 //! What Core's shell starts from, shared by the live shell and the replay
 //! of its recordings, so that the two cannot differ: the settings parsed
 //! from the settings file's read, which Core's `Start` holds, and the
-//! keyboard hook's start from the settings.
+//! keyboard hook's start from the settings, and the processes to ignore,
+//! held.
 
 use std::io;
 use std::path::Path;
@@ -9,7 +10,13 @@ use std::path::Path;
 use verbatim_config::{ConfigError, ConfigStore, Settings};
 use verbatim_core_rewrite::features::gui::SHOW_GUI;
 use verbatim_input::{DecisionConfig, Tables};
-use verbatim_model::{GestureId, GestureParseError};
+use verbatim_model::pids::{BadPids, IGNORE_PIDS_ENV, parse_pids};
+use verbatim_model::{GestureId, GestureParseError, Pid};
+use verbatim_protocol::api::ProcessApi;
+use verbatim_protocol::peer::ProcessRun;
+
+use crate::{RunOpened, Windows};
+use verbatim_protocol::start::CoreStart;
 
 /// The manual-reset event the end-to-end harness made before the launch,
 /// which Core sets once it is ready: read by Core's start, and named in
@@ -60,5 +67,85 @@ impl KeysStart {
     #[must_use]
     pub fn into_parts(self) -> (DecisionConfig, Tables) {
         (self.config, self.tables)
+    }
+}
+
+/// The processes the end-to-end harness named for Verbatim to ignore
+/// entirely, each held open from Core's start, so that its pid names that
+/// process and no other for as long as Core runs: Windows never gives a
+/// process's id to another while a handle to it is open. The live shell
+/// and the replay both hold them through Core's recorded process calls, so
+/// the replay holds exactly the processes live held, and the set decides
+/// the reducer's input for a program's opening alike.
+#[derive(Debug)]
+pub struct Ignored<P> {
+    held: Vec<(Pid, P)>,
+}
+
+impl<P> Ignored<P> {
+    /// No process ignored.
+    #[must_use]
+    pub const fn none() -> Self {
+        Self { held: Vec::new() }
+    }
+
+    /// Holds each process `pids` names that runs now, through `api`; one
+    /// that cannot be opened, or that has exited, is left out, as it can
+    /// raise no event. A process whose exit cannot be read is held, and
+    /// judged at each read, as the one rule for "ended" holds it.
+    ///
+    /// # Errors
+    ///
+    /// The miss of a call the replay's recording does not answer.
+    pub fn hold<A: ProcessApi<Process = P>>(api: &mut A, pids: &[Pid]) -> Result<Self, A::Miss> {
+        let mut held: Vec<(Pid, P)> = Vec::new();
+        for pid in pids {
+            if held.iter().any(|(known, _)| known == pid) {
+                continue;
+            }
+            let Ok(process) = api.open(pid)? else {
+                continue;
+            };
+            // Signalled is exited; a wait that fails leaves it held.
+            if api.wait(&process, &0)? != Ok(true) {
+                held.push((*pid, process));
+            }
+        }
+        Ok(Self { held })
+    }
+
+    /// Whether `pid` names an ignored process.
+    #[must_use]
+    pub fn contains(&self, pid: Pid) -> bool {
+        self.held.iter().any(|(held, _)| *held == pid)
+    }
+
+    /// Opens the program `run` for its outpost over `windows`, unless it is
+    /// ignored, which is never opened.
+    pub fn open_run(&self, windows: &mut impl Windows, run: ProcessRun) -> RunOpened {
+        if self.contains(run.pid) {
+            RunOpened::Ignored
+        } else {
+            windows.open_run(run)
+        }
+    }
+
+    /// The ignored pids, in the order they were held.
+    #[must_use]
+    pub fn pids(&self) -> Vec<Pid> {
+        self.held.iter().map(|(pid, _)| *pid).collect()
+    }
+}
+
+/// The processes Core's `start` read the harness's variable as naming.
+///
+/// # Errors
+///
+/// A value that is not a list of pids, a harness's mistake, which refuses
+/// Core's start.
+pub fn ignored_pids<C>(start: &CoreStart<C>) -> Result<Vec<Pid>, BadPids> {
+    match start.variable(IGNORE_PIDS_ENV) {
+        Some(list) => parse_pids(&list.lossy()),
+        None => Ok(Vec::new()),
     }
 }

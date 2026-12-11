@@ -35,10 +35,10 @@ use verbatim_core_shell::harness::{Fault, ReadyEvent};
 use verbatim_core_shell::launch::Launcher;
 use verbatim_core_shell::shell::{CoreShell, Detached, Watched};
 use verbatim_core_shell::windows::Windows;
+use verbatim_core_shell::windows::{IgnoredProcesses, hold_ignored};
 use verbatim_core_shell::{Shell, Taken, Waits};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_process::arguments::OutpostOptions;
-use verbatim_process::held::IgnoredProcesses;
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::message::{
     Ask, FromListener, FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult, OutpostResult,
@@ -343,7 +343,7 @@ fn exited(shell: &mut CoreShell<Hung, Detached>, generation: PeerGeneration) -> 
 /// cleanly, told `Exited` with that end, their resources then released.
 #[test]
 fn a_launched_child_answers_its_ping_and_exits_at_its_pipes_close() {
-    let mut shell = shell(launcher(&readers()), IgnoredProcesses::default(), false);
+    let mut shell = shell(launcher(&readers()), IgnoredProcesses::none(), false);
     for (number, kind) in [(1, ChildKind::Listener), (2, ChildKind::Outpost)] {
         let child = generation(number);
         let (open, pid) = launch(&mut shell, child, kind);
@@ -372,7 +372,7 @@ fn a_launch_of_a_missing_executable_fails() {
         .parent()
         .expect("the test's folder")
         .join("no-such-folder");
-    let mut shell = shell(launcher(&missing), IgnoredProcesses::default(), false);
+    let mut shell = shell(launcher(&missing), IgnoredProcesses::none(), false);
     let child = generation(1);
     let ticket = LaunchTicket::fixture(child);
     assert!(apply(&mut shell, Effect::Launch(ticket, ChildKind::Listener)).is_empty());
@@ -408,7 +408,7 @@ fn a_launch_of_a_missing_executable_fails() {
 /// closed and its exit awaited.
 #[test]
 fn an_ended_child_exits_as_ended_by_core() {
-    let mut shell = shell(launcher(&readers()), IgnoredProcesses::default(), false);
+    let mut shell = shell(launcher(&readers()), IgnoredProcesses::none(), false);
     let child = generation(1);
     let (open, _) = launch(&mut shell, child, ChildKind::Listener);
     assert!(apply(&mut shell, Effect::EndChild(child)).is_empty());
@@ -423,7 +423,7 @@ fn an_ended_child_exits_as_ended_by_core() {
 #[test]
 fn an_open_pipe_dropped_undischarged_ends_its_child_as_a_defect() {
     use tracing_subscriber::layer::SubscriberExt;
-    let mut shell = shell(launcher(&readers()), IgnoredProcesses::default(), false);
+    let mut shell = shell(launcher(&readers()), IgnoredProcesses::none(), false);
     let child = generation(1);
     let (open, pid) = launch(&mut shell, child, ChildKind::Listener);
     let defects = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -457,7 +457,7 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Defects {
 /// the listener's first answer is the next request's.
 #[test]
 fn a_request_to_a_hung_window_is_refused_unwritten() {
-    let mut shell = shell(launcher(&readers()), IgnoredProcesses::default(), true);
+    let mut shell = shell(launcher(&readers()), IgnoredProcesses::none(), true);
     let child = generation(1);
     let (open, _) = launch(&mut shell, child, ChildKind::Listener);
     let ping = ping(ChildKind::Listener, 5);
@@ -500,7 +500,7 @@ fn a_program_is_opened_inline_only_while_its_run_runs() {
     let (mut ignored_child, ignored) = sort();
     let mut shell = shell(
         launcher(&readers()),
-        IgnoredProcesses::hold(vec![ignored.pid]),
+        hold_ignored(&[ignored.pid], verbatim_recording::recorder::unrecorded()),
         false,
     );
     let outpost = generation(1);

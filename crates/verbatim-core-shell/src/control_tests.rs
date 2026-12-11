@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use verbatim_protocol::api::{MenuAt, MenuEnded, MenuPosted};
 
+use crate::windows::IgnoredProcesses;
 use verbatim_control::client::Client;
 use verbatim_control::plane::ABANDONED;
 use verbatim_control::protocol::{
@@ -16,7 +17,6 @@ use verbatim_core_rewrite::{
     ControlInput, Effect, HarnessNumber, Idleness, Input, Leaving, Reducer, Wake,
 };
 use verbatim_live::core_shell::door::launch::OutpostOptions;
-use verbatim_live::core_shell::door::process::IgnoredProcesses;
 use verbatim_model::{Pid, ReaderSettings, WindowHandle};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::{ProcessRun, Time};
@@ -95,7 +95,7 @@ fn start_with<D: Devices>(
     let control = (pipe, ReadyEvent::Unnamed);
     CoreShell::start(
         launcher,
-        IgnoredProcesses::default(),
+        IgnoredProcesses::none(),
         NoWindows,
         control,
         (Watched::unwatched().0, Fault::None),

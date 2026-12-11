@@ -45,7 +45,7 @@ use verbatim_core_shell::keys::KeysStart;
 use verbatim_core_shell::launch::Launcher;
 use verbatim_core_shell::shell::{Item, Start, Unstarted, run_core};
 use verbatim_core_shell::speech::SpeechStart;
-use verbatim_core_shell::windows::system;
+use verbatim_core_shell::windows::{IgnoredProcesses, hold_ignored, system};
 use verbatim_core_shell::{Lost, core_exit};
 use verbatim_gui::LoopEnd;
 use verbatim_live::Live;
@@ -167,14 +167,7 @@ fn main() -> ExitCode {
         pid: Pid(std::process::id()),
         created,
     };
-    let ignored = match first::ignored(&read) {
-        Ok(ignored) => ignored,
-        Err(error) => {
-            tracing::error!(%error, "Core cannot start");
-            report_error!("Verbatim's Core cannot start: {error}");
-            end_without_detach(CoreEnd::StartFailed.code());
-        }
-    };
+    let ignored = ignored(&read, recorder);
     let options = OutpostOptions {
         remote_operations: settings.uia.remote_operations,
     };
@@ -284,6 +277,24 @@ fn language_and_speech(
     let locale = settings.locale.as_deref();
     verbatim_core_shell::locale::load(verbatim_i18n::loader(), &mut files, folder, locale);
     SpeechStart::new(settings, folder, audio, &mut files)
+}
+
+/// The processes the harness named for Core to ignore, as `read` read
+/// them, held through Core's recorded process calls; a list that does not
+/// parse ends the process, since Core cannot start.
+fn ignored(read: &CoreStart<Vec<u8>>, recorder: &'static Recorder) -> IgnoredProcesses {
+    match verbatim_core_shell_logic::start::ignored_pids(read) {
+        Ok(pids) => {
+            let ignored = hold_ignored(&pids, recorder);
+            tracing::info!(named = ?pids, held = ?ignored.pids(), "the processes to ignore, held");
+            ignored
+        }
+        Err(error) => {
+            tracing::error!(%error, "Core cannot start");
+            report_error!("Verbatim's Core cannot start: {error}");
+            end_without_detach(CoreEnd::StartFailed.code());
+        }
+    }
 }
 
 /// Ends the process for `run_core`'s end on Core's thread: it returns only

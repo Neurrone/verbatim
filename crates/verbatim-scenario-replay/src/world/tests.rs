@@ -8,6 +8,7 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use verbatim_core_rewrite::{FocusWindowRead, StartWindow};
+use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{Composing, ExitRead, Windows};
 use verbatim_model::{Pid, ThreadId, WindowHandle};
 use verbatim_protocol::api::{
@@ -25,6 +26,9 @@ use crate::recording::Process;
 
 /// The process [`Fake`] refuses to open.
 const REFUSED: Pid = Pid(9);
+
+/// The process [`Fake`] opens as exited.
+const EXITED: Pid = Pid(11);
 
 /// Processes whose image names their id, and which a second open finds
 /// created later, as a process id reused.
@@ -65,8 +69,8 @@ impl ProcessApi for Fake {
         Ok(Ok(Utf16::from(format!("{pid}.exe").as_str())))
     }
 
-    fn wait(&mut self, _: &u32, _: &u32) -> Result<Result<bool, i32>, Infallible> {
-        Ok(Ok(false))
+    fn wait(&mut self, process: &u32, _: &u32) -> Result<Result<bool, i32>, Infallible> {
+        Ok(Ok(*process == EXITED.0))
     }
 
     fn integrity(&mut self, _: &u32) -> Result<Option<u32>, Infallible> {
@@ -434,4 +438,22 @@ fn entering_at_a_place_the_thread_lacks_is_a_miss() {
         "{:?}",
         judge.borrow().misses
     );
+}
+
+/// The processes to ignore are held in the replay exactly as live held
+/// them, by the recorded opens: process 7 held, the one that refused its
+/// opening and the one that had exited left out, and a repeat held once.
+#[test]
+fn the_replay_holds_the_ignored_processes_live_held() {
+    let named = [Pid(7), REFUSED, EXITED, Pid(7)];
+    let mut live = None;
+    let (turns, judge) = replaying(|mut api| {
+        live = Some(Ignored::hold(&mut api, &named).unwrap().pids());
+    });
+    assert_eq!(live, Some(vec![Pid(7)]));
+    let replayed = Ignored::hold(&mut Replayed::new(turns), &named).unwrap();
+    assert_eq!(Some(replayed.pids()), live);
+    assert!(!replayed.contains(REFUSED));
+    let judge = judge.borrow();
+    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
 }
