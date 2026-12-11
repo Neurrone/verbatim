@@ -42,9 +42,9 @@ use verbatim_core_rewrite::{
     Reducer, SpeechProgress, ToChild, Wake, Work, WorkAnswered,
 };
 use verbatim_gui::MenuHandle;
-use verbatim_recording::api::{MenuApi, MenuAt, MenuEnded, MenuPosted};
+use verbatim_recording::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted};
 
-use crate::menu::Gui;
+use crate::menu::{Gui, GuiEnding};
 use verbatim_input::FromHook;
 use verbatim_input_windows::{InputHook, KeyRecords, LastKey};
 use verbatim_model::peer::end::{ChildEnd, ENDED_BY_CORE};
@@ -533,6 +533,9 @@ pub enum Heard {
 /// The keyboard hook and speech, as Core's shell holds them: [`Attached`]
 /// in Verbatim, and none in a test of the shell's other work.
 pub trait Devices {
+    /// An end asked of the GUI, which its wait takes.
+    type MenuEnding;
+
     /// Carries out one of Core's speech effects.
     fn speak(&self, effect: SpeechEffect);
 
@@ -557,12 +560,12 @@ pub trait Devices {
     /// Asks the GUI to pop Verbatim's menu, as `at` says.
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted;
 
-    /// Asks the GUI to end, its end waited for up to `within` by
-    /// [`Devices::menu_ended`].
-    fn end_menu(&mut self, within: Duration);
+    /// Asks the GUI to end, its end to be waited for up to `within` by
+    /// [`Devices::menu_ended`], which takes the end this gives.
+    fn end_menu(&mut self, within: Duration) -> Self::MenuEnding;
 
-    /// Waits for the GUI's end that [`Devices::end_menu`] asked for.
-    fn menu_ended(&mut self) -> MenuEnded;
+    /// Waits for the GUI's end `ending`, until its bound.
+    fn menu_ended(&mut self, ending: Self::MenuEnding) -> MenuEnded;
 }
 
 /// The GUI's menu calls, each recorded: a shell's devices hold one.
@@ -583,22 +586,28 @@ impl Menu {
         }
     }
 
-    fn end(&mut self, within: Duration) {
+    fn end(&mut self, within: Duration) -> MenuEnding {
         let result = self.0.end(&within);
         match result {
-            Ok(answer) => answer,
+            Ok(ending) => MenuEnding(ending),
             Err(never) => match never {},
         }
     }
 
-    fn ended(&mut self) -> MenuEnded {
-        let result = self.0.ended();
+    /// Waits for `ending`, which is let go once waited for.
+    fn ended(&mut self, ending: MenuEnding) -> MenuEnded {
+        let result = self.0.ended(&ending.0);
         match result {
             Ok(answer) => answer,
             Err(never) => match never {},
         }
     }
 }
+
+/// An end asked of the GUI through a shell's [`Menu`], recorded as an
+/// object of its own, which the wait takes.
+#[derive(Debug)]
+pub struct MenuEnding(Held<GuiEnding>);
 
 /// The keyboard hook and today's speech pipeline, started with Core's
 /// shell and held for the process's life.
@@ -707,6 +716,8 @@ impl Attached {
 }
 
 impl Devices for Attached {
+    type MenuEnding = MenuEnding;
+
     fn speak(&self, effect: SpeechEffect) {
         self.speech.apply(effect);
     }
@@ -749,12 +760,12 @@ impl Devices for Attached {
         self.menu.show(at)
     }
 
-    fn end_menu(&mut self, within: Duration) {
-        self.menu.end(within);
+    fn end_menu(&mut self, within: Duration) -> MenuEnding {
+        self.menu.end(within)
     }
 
-    fn menu_ended(&mut self) -> MenuEnded {
-        self.menu.ended()
+    fn menu_ended(&mut self, ending: MenuEnding) -> MenuEnded {
+        self.menu.ended(ending)
     }
 }
 
@@ -786,6 +797,8 @@ impl Detached {
 }
 
 impl Devices for Detached {
+    type MenuEnding = MenuEnding;
+
     fn speak(&self, effect: SpeechEffect) {
         tracing::debug!(?effect, "a shell with no speech drops a speech effect");
     }
@@ -813,12 +826,12 @@ impl Devices for Detached {
         self.menu.show(at)
     }
 
-    fn end_menu(&mut self, within: Duration) {
-        self.menu.end(within);
+    fn end_menu(&mut self, within: Duration) -> MenuEnding {
+        self.menu.end(within)
     }
 
-    fn menu_ended(&mut self) -> MenuEnded {
-        self.menu.ended()
+    fn menu_ended(&mut self, ending: MenuEnding) -> MenuEnded {
+        self.menu.ended(ending)
     }
 }
 
@@ -1062,7 +1075,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             reason = "a clock reading plus two seconds stays in the clock's range"
         )]
         let deadline = Instant::now() + EXIT_LIMIT;
-        self.devices.end_menu(EXIT_LIMIT);
+        let ending = self.devices.end_menu(EXIT_LIMIT);
         match leaving {
             Leaving::Quit => {
                 if self.devices.farewell(deadline) == Heard::NotHeard {
@@ -1071,13 +1084,10 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             }
             Leaving::Replaced => tracing::info!("Core is replaced, and plays no exit sound"),
         }
-        match self.devices.menu_ended() {
+        match self.devices.menu_ended(ending) {
             MenuEnded::Gone => {}
             MenuEnded::TimedOut => {
                 tracing::warn!(bound = ?EXIT_LIMIT, "the GUI did not end by its bound");
-            }
-            MenuEnded::Unasked => {
-                tracing::error!(target: DEFECT_TARGET, "the GUI's end was waited for unasked");
             }
         }
         self.await_exits(deadline);

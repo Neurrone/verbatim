@@ -37,6 +37,7 @@ impl Objects for Fake {
     type Walker = u32;
     type Condition = u32;
     type Pattern = u32;
+    type Ending = ();
     type Miss = Infallible;
 }
 
@@ -260,7 +261,7 @@ impl MenuApi for Fake {
         Ok(())
     }
 
-    fn ended(&mut self) -> Result<MenuEnded, Infallible> {
+    fn ended(&mut self, (): &()) -> Result<MenuEnded, Infallible> {
         Ok(MenuEnded::Gone)
     }
 }
@@ -269,8 +270,8 @@ impl MenuApi for Fake {
 /// GUI's end asked for and waited for.
 fn menu_session<A: MenuApi>(api: &mut A, at: MenuAt) -> Result<(MenuPosted, MenuEnded), A::Miss> {
     let posted = api.show(&at)?;
-    api.end(&std::time::Duration::from_secs(2))?;
-    Ok((posted, api.ended()?))
+    let ending = api.end(&std::time::Duration::from_secs(2))?;
+    Ok((posted, api.ended(&ending)?))
 }
 
 /// The GUI's menu calls replay where Core's shell made them, answered from

@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Missed, Objects, Only, P, Pr, Recorded, Replayed, Source};
+use super::{En, Missed, Objects, Only, P, Pr, Recorded, Replayed, Source};
 use crate::start::FileRead;
 use crate::utf16::Utf16;
 
@@ -144,11 +144,13 @@ api! {
     pub trait MenuApi, calls MenuCall, kinds MenuKind, in Menu, open {
         /// Asks the GUI to pop the menu, as `at` says.
         Show => fn show(at: P<MenuAt>) -> P<MenuPosted>;
-        /// Asks the GUI to end, its end waited for up to `within` from now
-        /// by [`MenuApi::ended`]. A GUI already gone ends at once.
-        End => fn end(within: P<std::time::Duration>) -> P<()>;
-        /// Waits for the end [`MenuApi::end`] asked for, until its bound.
-        Ended => fn ended() -> P<MenuEnded>;
+        /// Asks the GUI to end, its end to be waited for up to `within`
+        /// from now: the end asked for, which [`MenuApi::ended`] waits on,
+        /// so that no wait is made for an end not asked. A GUI already gone
+        /// ends at once.
+        End => fn end(within: P<std::time::Duration>) -> En;
+        /// Waits for `ending`, until its bound.
+        Ended => fn ended(ending: En) -> P<MenuEnded>;
     }
 }
 
@@ -181,6 +183,4 @@ pub enum MenuEnded {
     Gone,
     /// Its bound came first.
     TimedOut,
-    /// No end was asked for before the wait: a defect of the caller.
-    Unasked,
 }

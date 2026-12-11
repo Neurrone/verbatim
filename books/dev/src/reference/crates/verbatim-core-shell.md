@@ -450,8 +450,11 @@ GUI whose loop has gone, so every menu post is answered `Ended`.
 Core's thread makes its posts to the GUI through `MenuApi` over the GUI's
 handle (`menu::Gui`) wrapped in `Recorded`: the menu popped at the desktop's
 centre or the pointer, answered whether the GUI took it, the GUI's end
-asked for with its bound, and the wait for it, answered `Gone`, `TimedOut`,
-or `Unasked` for a wait with no end asked, a defect. So each is a typed
+asked for with its bound, answered with the end as an object of its own
+(`menu::GuiEnding`, recorded with an id), and the wait, which takes that
+end and is answered `Gone` or `TimedOut`, so no wait can be made for an
+end not asked. The shell's `Devices::end_menu` gives the end and
+`Devices::menu_ended` consumes it. So each is a typed
 line the replay checks where the shell makes it and answers from the log;
 the GUI's own drawing is not replayed.
 `shell`'s test fails Core's wait with the shell I/O thread's failed wait,

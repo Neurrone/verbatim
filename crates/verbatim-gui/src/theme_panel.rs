@@ -89,6 +89,7 @@ impl Objects for HostFiles<'_> {
     type Walker = Infallible;
     type Condition = Infallible;
     type Pattern = Infallible;
+    type Ending = Infallible;
     type Miss = Infallible;
 }
 

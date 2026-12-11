@@ -138,6 +138,7 @@ impl Objects for Fake {
     type Walker = String;
     type Condition = String;
     type Pattern = String;
+    type Ending = std::convert::Infallible;
     type Miss = std::convert::Infallible;
 }
 

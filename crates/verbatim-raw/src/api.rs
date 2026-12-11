@@ -107,6 +107,10 @@ pub trait Objects {
     type Condition: Clone + Debug;
     /// A UI Automation text pattern.
     type Pattern: Clone + Debug;
+    /// The GUI's end, asked for and not yet waited for: what
+    /// [`MenuApi::end`] answers and [`MenuApi::ended`] waits on, so that no
+    /// wait can be written without its end.
+    type Ending: Debug;
     /// What a call that cannot be answered gives: nothing a live call can
     /// ([`std::convert::Infallible`]), and the replay's [`Missed`].
     type Miss: Into<Missed> + Debug;
@@ -125,6 +129,7 @@ impl Objects for Ids {
     type Walker = ObjectId;
     type Condition = ObjectId;
     type Pattern = ObjectId;
+    type Ending = ObjectId;
     type Miss = Missed;
 }
 
@@ -206,6 +211,9 @@ pub enum Cd {}
 /// A UI Automation text pattern.
 pub enum Pt {}
 
+/// The GUI's end, asked for.
+pub enum En {}
+
 impl<T: Clone> Shape for P<T> {
     type At<O: Objects> = T;
 
@@ -275,6 +283,7 @@ object_shape!(Rq, Request);
 object_shape!(Wk, Walker);
 object_shape!(Cd, Condition);
 object_shape!(Pt, Pattern);
+object_shape!(En, Ending);
 
 impl<S: Shape> Shape for Option<S> {
     type At<O: Objects> = Option<S::At<O>>;
@@ -563,6 +572,7 @@ impl<A: Objects> Objects for Recorded<A> {
     type Walker = Held<A::Walker>;
     type Condition = Held<A::Condition>;
     type Pattern = Held<A::Pattern>;
+    type Ending = Held<A::Ending>;
     type Miss = A::Miss;
 }
 
@@ -629,6 +639,7 @@ impl<S> Objects for Replayed<S> {
     type Walker = ObjectId;
     type Condition = ObjectId;
     type Pattern = ObjectId;
+    type Ending = ObjectId;
     type Miss = Missed;
 }
 
@@ -1098,6 +1109,7 @@ impl<A: Objects, C> Objects for Gated<A, C> {
     type Walker = A::Walker;
     type Condition = A::Condition;
     type Pattern = A::Pattern;
+    type Ending = A::Ending;
     type Miss = A::Miss;
 }
 

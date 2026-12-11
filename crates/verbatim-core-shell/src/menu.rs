@@ -10,31 +10,25 @@ use std::time::{Duration, Instant};
 use verbatim_gui::{Ended, Ending, MenuHandle, Placement, Posted};
 use verbatim_recording::api::{MenuApi, MenuAt, MenuEnded, MenuPosted, Objects};
 
-/// The GUI's handle, with the end it was asked for.
+/// The GUI's handle.
 #[derive(Debug)]
 pub struct Gui {
     menu: MenuHandle,
-    shutdown: Shutdown,
-}
-
-/// Where the GUI's end stands.
-#[derive(Debug)]
-enum Shutdown {
-    /// No end has been asked for, or its wait has been made.
-    Unasked,
-    /// An end was asked for, to be waited for until `until`.
-    Asked { ending: Ending, until: Instant },
 }
 
 impl Gui {
-    /// The GUI behind `menu`, asked for no end.
+    /// The GUI behind `menu`.
     #[must_use]
     pub const fn new(menu: MenuHandle) -> Self {
-        Self {
-            menu,
-            shutdown: Shutdown::Unasked,
-        }
+        Self { menu }
     }
+}
+
+/// An end asked of the GUI, with the bound of its wait.
+#[derive(Debug)]
+pub struct GuiEnding {
+    ending: Ending,
+    until: Instant,
 }
 
 impl Objects for Gui {
@@ -46,6 +40,7 @@ impl Objects for Gui {
     type Walker = Infallible;
     type Condition = Infallible;
     type Pattern = Infallible;
+    type Ending = GuiEnding;
     type Miss = Infallible;
 }
 
@@ -66,29 +61,23 @@ impl MenuApi for Gui {
         Ok(posted(self.menu.show(at)))
     }
 
-    fn end(&mut self, within: &Duration) -> Result<(), Infallible> {
+    fn end(&mut self, within: &Duration) -> Result<GuiEnding, Infallible> {
         #[expect(
             clippy::arithmetic_side_effects,
             reason = "a clock reading plus the exit's bound of seconds stays in the clock's range"
         )]
         let until = Instant::now() + *within;
-        self.shutdown = Shutdown::Asked {
+        Ok(GuiEnding {
             ending: self.menu.end(),
             until,
-        };
-        Ok(())
+        })
     }
 
-    fn ended(&mut self) -> Result<MenuEnded, Infallible> {
-        Ok(
-            match std::mem::replace(&mut self.shutdown, Shutdown::Unasked) {
-                Shutdown::Unasked => MenuEnded::Unasked,
-                Shutdown::Asked { ending, until } => match ending.wait(until) {
-                    Ended::Gone => MenuEnded::Gone,
-                    Ended::TimedOut => MenuEnded::TimedOut,
-                },
-            },
-        )
+    fn ended(&mut self, ending: &GuiEnding) -> Result<MenuEnded, Infallible> {
+        Ok(match ending.ending.wait(ending.until) {
+            Ended::Gone => MenuEnded::Gone,
+            Ended::TimedOut => MenuEnded::TimedOut,
+        })
     }
 }
 
@@ -105,7 +94,7 @@ mod tests {
 
     /// Each of Core's posts to the GUI is written as a typed call with its
     /// answer, here over a GUI whose loop has gone: the menu's post is
-    /// refused, the end is at once, and a second wait has no end asked.
+    /// refused, and the end, an object of its own, is at once.
     #[test]
     fn the_guis_calls_are_written_with_their_answers() {
         let memory = Memory::start(LogId::Core {
@@ -118,9 +107,9 @@ mod tests {
         drop(gone);
         let mut gui = Recorded::new(Gui::new(menu), memory.recorder);
         assert_eq!(gui.show(&MenuAt::Pointer), Ok(MenuPosted::Ended));
-        assert_eq!(gui.end(&Duration::from_secs(2)), Ok(()));
-        assert_eq!(gui.ended(), Ok(MenuEnded::Gone));
-        assert_eq!(gui.ended(), Ok(MenuEnded::Unasked));
+        let Ok(ending) = gui.end(&Duration::from_secs(2));
+        assert_eq!(gui.ended(&ending), Ok(MenuEnded::Gone));
+        drop(ending);
         let written: Vec<String> = memory
             .written()
             .expect("the lines")
@@ -133,11 +122,10 @@ mod tests {
                 r#"typed {"menu":{"show":{"at":"pointer"}}}"#,
                 r#"returned {"call":3,"answer":"ended"}"#,
                 r#"typed {"menu":{"end":{"within":{"secs":2,"nanos":0}}}}"#,
-                r#"returned {"call":5,"answer":null}"#,
-                r#"typed {"menu":{"ended":{}}}"#,
+                r#"returned {"call":5,"answer":"o1.1"}"#,
+                r#"typed {"menu":{"ended":{"ending":"o1.1"}}}"#,
                 r#"returned {"call":7,"answer":"gone"}"#,
-                r#"typed {"menu":{"ended":{}}}"#,
-                r#"returned {"call":9,"answer":"unasked"}"#,
+                r#"release {"object":"o1.1"}"#,
             ]
         );
     }

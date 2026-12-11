@@ -336,6 +336,7 @@ mod tests {
         type Walker = std::convert::Infallible;
         type Condition = std::convert::Infallible;
         type Pattern = std::convert::Infallible;
+        type Ending = std::convert::Infallible;
         type Miss = verbatim_recording::api::Missed;
     }
 

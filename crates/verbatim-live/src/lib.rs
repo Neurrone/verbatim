@@ -191,6 +191,7 @@ impl Objects for Live {
     type Walker = Walker;
     type Condition = Condition;
     type Pattern = Pattern;
+    type Ending = std::convert::Infallible;
     type Miss = Infallible;
 }
 
@@ -758,6 +759,7 @@ impl Objects for System {
     type Walker = Infallible;
     type Condition = Infallible;
     type Pattern = Infallible;
+    type Ending = std::convert::Infallible;
     type Miss = Infallible;
 }
 

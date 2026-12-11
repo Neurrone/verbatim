@@ -328,6 +328,8 @@ impl Noting {
 }
 
 impl Devices for Noting {
+    type MenuEnding = ();
+
     fn speak(&self, _: crate::speech::SpeechEffect) {}
 
     fn keys(
@@ -363,7 +365,7 @@ impl Devices for Noting {
         self.note("end menu".to_owned());
     }
 
-    fn menu_ended(&mut self) -> MenuEnded {
+    fn menu_ended(&mut self, (): ()) -> MenuEnded {
         MenuEnded::Gone
     }
 }

@@ -207,14 +207,15 @@ pub enum Ended {
     TimedOut,
 }
 
-/// The answer to [`MenuHandle::end`], waited on once.
+/// The answer to [`MenuHandle::end`]: once the GUI is gone, every wait
+/// on it answers at once.
 #[derive(Debug)]
 #[must_use]
 pub struct Ending(Receiver<Infallible>);
 
 impl Ending {
     /// Waits until the GUI has carried out the shutdown, or `deadline`.
-    pub fn wait(self, deadline: Instant) -> Ended {
+    pub fn wait(&self, deadline: Instant) -> Ended {
         match self.0.recv_deadline(deadline) {
             Ok(never) => match never {},
             Err(RecvTimeoutError::Disconnected) => Ended::Gone,
