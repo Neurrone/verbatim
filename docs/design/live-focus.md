@@ -1541,7 +1541,7 @@ One build after the three of section 8.1, on its own branch, merged whole; its s
 - [ ] An MSAA item's place and level (section 13.4), the pending parity entry "The place and level of an MSAA item" (`docs/parity/focus-announcement.md`): `_get_positionInfo` (`IAccessible/__init__.py` 1782 to 1816), `sysListView32.ListItem._get_positionInfo` (`IAccessible/sysListView32.py` 463 to 466), `TreeViewItem._get_positionInfo` (`sysTreeView32.py` 189 to 214, with `_get_treeview_hItem` 50 to 61 and `_get_treeview_level` 63 to 64).
 - [ ] A dialog's text, with its cost measured (section 13.5): `Dialog` (`NVDAObjects/behaviors.py` 89 to 201, `getDialogText` 93 to 184), chosen for MSAA at `IAccessible/__init__.py` 2847 to 2849 and 2884 and for UI Automation at `UIA/__init__.py` 1407 to 1417. The shortcut's spelling, the pending parity entry "Keyboard shortcuts": `getKeyboardShortcutsSpeech` and the functions it calls (`speech/shortcutKeys.py` 25 to 151).
 - [ ] The narrower ancestor read (section 13.6): `_objectSpeech_calculateAllowedProps`' focus-entered rules (`speech/speech.py` 969 to 976).
-- [ ] Verbatim's menu said as "Verbatim menu" alone, its frame silenced as NVDA's is (section 13.7): `ContentGenericClient` (`NVDAObjects/IAccessible/__init__.py` 760 to 777, 2288 to 2291); `appModules/nvda.py` 204 to 207.
+- [x] Verbatim's menu said as "Verbatim menu" alone, its frame silenced as NVDA's is (section 13.7): `ContentGenericClient` (`NVDAObjects/IAccessible/__init__.py` 760 to 777, 2288 to 2291); `appModules/nvda.py` 204 to 207.
 - [ ] The harness's dumps and waits (section 13.8).
 - [ ] Core's startup tests asserting speech (section 13.9).
 - [ ] The window-switch measurement (section 13.10).

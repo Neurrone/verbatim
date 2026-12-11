@@ -7,7 +7,6 @@ say Text window
 say Text edit multi line
 
 step 2: press verbatim+v
-cut Verbatim
 say Verbatim menu
 
 step 3: press downarrow
