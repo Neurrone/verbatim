@@ -18,7 +18,7 @@ The audit this design answers lists 39 numbered traversal sites in NVDA, with th
 - **A UI Automation remote program can run it later.** The walk is a pure state machine over one state value. A remote program can run any stretch that stays in one provider, stopping at a window it cannot enter with that state as its resume point. The remote executor is not built here: the dialog walk measured only 3 to 22 ms of round trips out of 403 ms.
 - **What it costs.** For the dialog text, the per-node reads fall from about ten to NVDA's two for every node that gives no text (section 8). Size: about 1,250 lines replace about 950 (section 9).
 
-The decisions for Dickson are in section 12. There are three, and one parity question.
+Section 12 holds Dickson's answers of 2026-12-11, the one decision still his (the held `Paused` reference), and the parity differences pending.
 
 ## 1. Rulings and inputs
 
@@ -39,7 +39,7 @@ Each input and output of the three steps is listed by reading the types in `peer
 | `Ancestors.until: Vec<Known>`, `WalkEnd::Met(i)` | Core's focus line (`machinery/focus.rs` 852, 1342), the completion (`peer/plan.rs` 418) | `Line.until`, `Ended::Met(i)` |
 | `Ancestors.depth` and `WalkEnd::PlainFrom` at it | the focus line (`MAX_DEPTH`) | `Line.steps`, `Ended::Steps(window)`; the protocol's own cap is the `Budget` |
 | `Ancestors.include_subject` | `completion` (true), the rest (false) | `Line.start`: `Visited` or `Beyond` |
-| `Ancestors.verdicts`, `Windows::Cross { verdicts }`, filled as the request is sent (`peer/plan.rs` 233) | Core's provider verdicts | `Walk.verdicts`, filled the same way |
+| `Ancestors.verdicts`, `Windows::Cross { verdicts }`, filled as the request is sent (`peer/plan.rs` 233) | Core's provider verdicts | `Walk.verdicts`, and each `Continue`'s `verdicts`, filled the same way as each part is sent |
 | `Ancestry.probes`, `Descended.probes` | Core writes them as verdicts | `Walked`'s `probes` |
 | `WalkEnd::Top`, `ProcessBoundary`, `ParentFailed`, `Msaa` | the focus line, the completion | `Ended::Exhausted`, and `Ended::Edge`'s variants, unchanged in meaning |
 | `Crossing.stops_at_msaa`, the listener's stop | the listener's walk (ADR 0003, "A UI Automation focus read") | unchanged: the run's, read by the interpreter's crossing |
@@ -94,6 +94,10 @@ pub enum Walking {
         paused: IdRef<Paused>,
         /// What this part may spend.
         budget: Budget,
+        /// Core's standing verdicts as this part is sent, filled as
+        /// `Walk.verdicts` is (`peer/plan.rs` 233), since a verdict may have
+        /// ended or been written since the walk began.
+        verdicts: Vec<Verdict>,
     },
 }
 
@@ -150,6 +154,13 @@ pub enum Hop {
     /// UI Automation's `NormalizeElement`: the node or its nearest ancestor
     /// in a `View::Uia`.
     Normalize,
+    /// UI Automation's `FindFirst(TreeScope_Descendants, condition)`, one
+    /// call: the first descendant in the `View::Uia(Where)` condition.
+    FindFirst,
+    /// UI Automation's `FindAll(TreeScope_Descendants, condition)`, one
+    /// call: every descendant in the condition, in tree order. A list, as
+    /// `ControllerFor` is: the path's last hop alone, in an `At`.
+    FindAll,
 }
 
 /// The tree a walk sees.
@@ -233,9 +244,26 @@ pub struct Jump {
 
 /// Whether the start is the walk's first node, or only where it starts.
 pub enum Start {
+    /// The start is visited first. In a `View::Uia`, only if it is in the
+    /// view, by NVDA's `isUIAElementInWalker`: one `NormalizeElement` and a
+    /// comparison (`UIAHandler/utils.py` 70 to 79).
     Visited,
+    /// The first node visited is one relation step from the start.
     Beyond,
+    /// `Following` and `Preceding` in a `View::Uia` alone: the start
+    /// encloses the text position the walk goes from (site 34's
+    /// `goneNextOnce` and `gonePreviousOnce` false,
+    /// `UIAHandler/browseMode.py` 352 and 456). `Following` leaves out the
+    /// start's subtree. `Preceding` leaves out the start, and each ancestor
+    /// it climbs to before it has taken a previous sibling.
+    Enclosing,
 }
+
+// In a `View::Uia`, a `Line(Parent)` normalizes every node it reaches into
+// the view before visiting it, the start included, as site 34's "up" calls
+// `normalizeElement` before each item (`UIAHandler/browseMode.py` 267 to
+// 286). The UI Automation root element, or a node that normalizes to
+// none, ends the walk `Exhausted`.
 
 pub enum Steps {
     /// At most this many nodes.
@@ -265,6 +293,13 @@ pub enum Children {
     /// The first child, then each next sibling, in the walk's view.
     Walked,
 }
+
+// UI Automation's `FindAll` and `FindFirst` over descendants are hops
+// (`Hop::FindAll`, `Hop::FindFirst`), not a form of `Children`: each is one
+// call that answers a flat list or one node, with no level for a visit's
+// `Enter`, `Skip`, `Parent` or `Before` to act on. NVDA filters their
+// results by the call's condition alone (sites 34 and 36), which is the
+// view's.
 
 pub enum TreeOrder {
     Depth,
@@ -431,13 +466,25 @@ pub enum Edge {
 
 `Paused` is a new kind of `IdRef`, as `Anchor` and `Baseline` are. The reader keeps the walk's state under it, and drops that state when Core drops the reference or continues it.
 
+**Why a node reference or a token is not enough.** A paused walk is more than the node it stands on:
+
+- the stack of levels above it, each with its flag;
+- the records of the siblings its `Before` and `After` tests still read;
+- the rest of a `children` list already fetched;
+- a simple-view move half done;
+- the walk's own rules, counts and places.
+
+A node reference (`IdRef<Node>`) names one object, so a continuation from one would have Core send the walk again. The reader would then fetch the stack, the list and the sibling records again. That makes extra calls and double reads, and in a tree that changed in between, a different result from the walk run in one part. A token (`IdRef<Token>`) is the element of an event's tell, sealed to the read of that event, and also names one object. Reusing either kind for a walk would let a node step name a walk. The new kind costs one marker type, the arena's `Held::Paused` variant and the existing release path.
+
 ### 3.3 What the parse refuses
 
 `Batch::new` parses each walk once (`Malformed::Walk`), before any call:
 
 - a subject that names a list;
-- `ControllerFor` anywhere but the path's last hop, and in any shape but `At`;
-- `Children::List` outside `View::Raw`, and `Normalize` outside `View::Uia`;
+- `ControllerFor` or `FindAll` anywhere but the path's last hop, and in any shape but `At`;
+- `Children::List` outside `View::Raw`; `Normalize`, `FindFirst` and `FindAll` outside `View::Uia`, the last two outside `UiaView::Where`;
+- `Start::Enclosing` but for `Following` and `Preceding` in a `View::Uia`;
+- a `Tree` with `Children::Walked` and `depth` 1, which is a `Line(Sideways)` after the path's `FirstChild` (site 6's rule);
 - `Test::Flag` without a `FlagRule`, `Test::First` outside a `Line`, and `Whom::Parent` outside a `Tree`;
 - `All` or `Any` with fewer than two tests;
 - a `Then::Read` of a property in its visit's `reads`;
@@ -483,7 +530,7 @@ One value, `WalkState<N>`, generic over the node type: the reader's `Node<P>` by
 | --- | --- | --- |
 | `Routing` | the node reached, the hops left of the path | `Reaching` at the path's end; `Done(Missed)` when a hop finds nothing |
 | `Reaching` | the position (a line's last node; a tree's stack of levels, or a breadth queue) and the view's step in progress, with any nodes passed through | `Visiting` with a node; `Done` when there is none; `Paused` when the budget is spent |
-| `Visiting` | the node's record, the rule reached | `Reading` for a test's or a rule's read; `Reaching` after `Go`; `Answering`; `Done` after `Found`, `End` or `Abort` |
+| `Visiting` | the node's record, the rule reached; an `After` read here counts against the budget but never pauses | `Reading` for a test's or a rule's read; `Reaching` after `Go`; `Answering`; `Done` after `Found`, `End` or `Abort` |
 | `Answering` | the record, the answer set's properties not yet read | `Reaching`, or `Done` after `Found` |
 | `Paused` | the whole state, held in the worker's arena under `IdRef<Paused>` | `Reaching` when continued; dropped when released |
 
@@ -502,9 +549,87 @@ A node's record holds every property read of it in the walk. Each property is re
 - A node is reached, then `reads` is read (in UI Automation, from the hop's cache), then `until` is checked (lines only), then the rules run in order.
 - `Answer` reads the walk's `answer` set, less what the record holds, then adds the node to the answer with every property its record holds.
 - A path's hops in `View::Raw` read nothing. In `View::Simple`, the hops and the walk's moves read `Simple`'s matchers of each node they pass, as NVDA reads `presentationType` (site 14).
-- A pause falls only where the state is `Reaching` and the next relation step would pass the budget. So the paused state is the same whichever executor ran it.
+- A pause falls only at the points of section 4.4.
 - `Abort` drops every answer. Nodes already kept for the answer are released with it.
 - A `Line` checks `steps` before each relation step. At the bound, it ends `Steps(window)`, and Core goes on as NVDA does: site 1 jumps to the desktop.
+
+### 4.4 Where a pause falls
+
+The budget counts every node a relation step gives the walk:
+
+- a path's hop;
+- each node a move passes or lands on, the nodes a simple-view move passes through included;
+- a node taken from a `children` list, counted as the walk takes it, not when the list arrives;
+- a node read early as `After`.
+
+A node visited after being read as `After` is not counted again.
+
+A pause may fall at one point only: **just before a relation step taken in `Routing` or `Reaching`, when the count has reached `Budget.reached`, or the answers have reached `Budget.answers`.** That includes the steps inside a simple-view move, whose recursion is held as an explicit stack in the `Reaching` state, so a move through a long run of layout nodes can pause partway.
+
+A step inside `Visiting`, the `After` read, never pauses. It is counted, so a part reaches at most `Budget.reached` plus one node, and the next `Reaching` step pauses. A visit is therefore never split, and no test is held half evaluated.
+
+The check is one comparison at a point both executors share, and the state there is whole. So a walk run in one part and in several reaches the same nodes, in the same order, with the same answers. A remote program yields at the same points: there and nowhere else, for its budget or for its instruction allowance (section 10).
+
+### 4.5 The views' relations
+
+The interpreter builds each view's relations from `BaseHop`s.
+
+- **`View::Raw`.** The base hops themselves.
+- **`View::Uia`.** The walker's own calls (`GetParentElement`, `GetFirstChildElement`, `GetLastChildElement`, `GetNextSiblingElement`, `GetPreviousSiblingElement`, `NormalizeElement`) with the view's condition, one call each, as NVDA's walkers make them. `FindFirst` and `FindAll` are single calls with the same condition.
+- **`View::Simple`.** NVDA's own rules (`nvda/source/NVDAObjects/__init__.py` 982 to 1046), each node's type read as it is passed:
+  - Parent climbs raw parents until one is content.
+  - Next and previous follow `_findSimpleNext`:
+    - a content sibling is the answer;
+    - a layout sibling is entered, from its first or last child;
+    - an unavailable sibling is passed with its subtree;
+    - with no sibling left, it climbs parents that are not content and goes on with their siblings, stopping at a content parent.
+  - First and last child take the raw first or last child: content is the answer; layout is entered; unavailable is passed.
+- **`Following` in any view.** The view's first child; else its next sibling; else the view's parent, repeatedly, until one has a next sibling. That is site 16's `nextInFlow` and site 34's next. A climb that reaches `within` ends the walk `Exhausted` without visiting it.
+- **`Preceding` in any view.** The view's previous sibling, then its last child repeatedly, to the deepest; else the view's parent. That is site 16's `previousInFlow`. For site 34 it is NVDA's previous with its one-level quirk fixed, a pending parity difference (section 12). `within` ends it as for `Following`.
+
+### 4.6 What the simple view reads
+
+`presentationType` (`nvda/source/NVDAObjects/__init__.py` 909 to 980) reads, in order, the facts below. Each becomes a property the reader reads in its property table (`values.rs`), or a `Matcher` form, so that Core writes `Simple`'s two matchers with no read the walk cannot make:
+
+| NVDA's input | How the walk reads it |
+| --- | --- |
+| states (INVISIBLE gives unavailable), role | `States`, `Role` |
+| `landmark`; the `reportLandmarks`, `reportTables` and `reportTableCellCoords` settings | a `Landmark` property, added with the simple view; Core writes the settings into the matchers as constants |
+| `roleText` | a `RoleText` property, added with the simple view: a web object's role description, IA2's `roledescription` attribute (`nvda/source/NVDAObjects/IAccessible/ia2Web.py` 194), MSHTML's `aria-roledescription` (`MSHTML.py` 1128) or UI Automation's aria `roledescription` (`nvda/source/NVDAObjects/UIA/web.py` 410), and none elsewhere (`nvda/source/NVDAObjects/__init__.py` 503) |
+| a static text's whole text, `makeTextInfo(POSITION_ALL).text`, empty or white space | a `StoryBlank` property, which the reader computes by NVDA's `TextInfo` choice for the object (below) |
+| name and description, each counted as none when only white space (#15324) | a `Matcher::Blank(PropertyId)` form: absent, empty, or white space alone, Python's `not x or x.isspace()` |
+| `WindowRoot`'s override (`nvda/source/NVDAObjects/IAccessible/__init__.py` 2317 to 2323): unavailable when invisible, else layout unless the window has `WS_SYSMENU` | a `WindowRoot` property (MSAA, `OBJID_WINDOW` and child 0 with the window role, read as `Finder::is_window_object` reads it now), with the existing `SystemMenu`, read from Windows with no call into the application |
+| UI Automation's override (`nvda/source/NVDAObjects/UIA/__init__.py` 2121 to 2127): layout unless both content and control element | the existing `IsContent` |
+| the overrides of MSHTML, Mozilla, Office and NVDA's own windows | added by the item that ports each of those classes, as Core's matcher terms |
+
+`StoryBlank` follows NVDA's `TextInfo` choice, read by the reader with no call Core asks for separately:
+
+- an IA2 object with `IAccessibleText`: its whole text (`IA2TextTextInfo`, `nvda/source/NVDAObjects/IAccessible/__init__.py` 901 to 904);
+- a UI Automation element with a text pattern: its document range's text (`nvda/source/NVDAObjects/UIA/__init__.py` 1802 to 1814);
+- an edit window's overlay: the window's text, as the classic edit's text reads it;
+- otherwise NVDA's `NVDAObjectTextInfo`, whose text is `basicText` (`nvda/source/NVDAObjects/__init__.py` 54 to 70 and 1450 to 1458), from `Name`, `Value` and `Description`.
+
+One case is not exact: NVDA's display model, which UI Automation window elements with the window role use. Verbatim has no display model, so the reader reads `basicText` there. That is listed as a gap of sites 6, 12 and 14 to 17 until the display model is ported. Their exactness rests on these properties, which land with the roadmap item for the simple view (`toggleSimpleReviewMode`, site 14).
+
+### 4.7 The relations that land later
+
+Each is defined here, enough to build from without a new study. They land with the first roadmap item that uses them (section 12).
+
+- **`Container`** (site A7): NVDA's `WindowRoot._get_container` (`nvda/source/NVDAObjects/IAccessible/__init__.py` 2336 to 2341) and `findGroupboxObject` (`nvda/source/IAccessibleHandler/__init__.py` 1137 to 1164). The executor runs it as one `BaseHop` in `Finder`, beside `parent`, since it is a relation's definition, as API correction is:
+  1. Earlier sibling windows by `GW_HWNDPREV` until none or a self-loop, each window's class, `BS_GROUPBOX` style and visibility read by plain calls.
+  2. For a candidate alone, its client object's role and location.
+  3. The first candidate whose rectangle contains the subject's wins; else the parent.
+
+  The interpreter's walk logic stays out of it: before the hop, the interpreter reads the subject's `Rect` into its record (once per walk, shared with any test that reads it) and hands the value in the hop.
+- **`Child(i)`**: `accChild(i + 1)`, falling back to `children[i]` (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1423 to 1431); UI Automation's `children[i]`.
+- **`LabelledBy`**: IA2's `LABELLED_BY` relation, else `accNavigate(NAVRELATION_LABELLED_BY)` (1209 to 1227).
+- **`FlowsTo`, `FlowsFrom`**: the IA2 relation's first target (1999 to 2010).
+- **`ActiveChild`**: `accFocus` (1744).
+- **`NodeChildOf`, `Embeds`**: Mozilla's `NAVRELATION_NODE_CHILD_OF` and `NAVRELATION_EMBEDS` (`nvda/source/NVDAObjects/IAccessible/mozilla.py` 173 to 187, 211 to 232).
+- **`Jump`**: site 9's `_getNextSkipWindows` (`nvda/source/NVDAObjects/IAccessible/__init__.py` 2377 to 2387), the matchers testing `Role` of the parent and of its sibling.
+- **`TreeOrder::Breadth`**: a queue of levels in place of the stack; `Before` and `After` read siblings within one parent's children, as in depth-first order.
+- **`Steps::ChildCount`**: the subject's `ChildCount`, read once before the first step.
+- **`Normalize`, `FindFirst`, `FindAll`, `Start::Enclosing`, `View::Simple`, `Following`, `Preceding`**: sections 3.2, 4.5 and 4.6.
 
 ## 5. Core's side
 
@@ -516,7 +641,9 @@ A node's record holds every property read of it in the walk. Each property is re
 
 Each answer's parse refuses an end its shape cannot give, and an `under` in a line. So Core matches only its shape's ends.
 
-A `Paused` end parses into `Paused<S>`. That is a value that cannot be cloned, which a `continue_walk(paused, budget)` consumes. So a walk is continued at most once, and only after it paused.
+A `Paused` end parses into `Paused<S>`. That is a value that cannot be cloned, which a `continue_walk(paused, budget)` consumes. So a walk is continued at most once, and only after it paused. The `Continue` it sends carries Core's verdicts as they stand when it is sent, filled by `with_verdicts` as a new walk's are.
+
+`Paused<S>` also holds the nodes the walk's earlier parts answered. A later part's `Aborted` ends the whole walk with no answer, as NVDA's `None` does, so Core discards the earlier parts' nodes and drops their references, which releases them in the reader. Only a walk that ends otherwise gives Core its nodes, from every part in order.
 
 ## 6. Every audit site, mapped
 
@@ -532,15 +659,15 @@ Abbreviations in the table:
 | A6, `presentationType` | S8 | `View::Simple`, Core writing its two matchers with the configuration applied |
 | A7, `findGroupboxObject` | S7 | the `Container` relation (`Hop::Container`, `LineRelation::Container`) |
 | G0, single-hop property reads | S1 | `At`, path of one hop, answer the property |
-| 1, focus ancestry | S2 | `Line(Container, Beyond)`, until the old line, `steps: Most(100)`, reads and answer the entered set; `Steps` makes Core take the desktop |
+| 1, focus ancestry | S2 | `Line(Container, Beyond)`, until the old line, `steps: Most(99)`, reads and answer the entered set; `Steps` makes Core take the desktop. NVDA's `safetyCount` counts the focus itself (`nvda/source/api.py` 109 to 124), so it climbs 99 ancestors before the jump |
 | 2, focus-entered speech | S2 | site 1's walk; the per-class reads (an MSAA node's IA role, its ids, `WS_SYSMENU`; a status bar's value) are `Then::Read` rules on their conditions |
 | 3, IAccessible focus acceptance | S3 | `Line(Parent, Visited)`, reads `States`, `Found` on `HasState(Focused)`, else `Pass` |
-| 4, dialog text | S5, S6 | `Tree(List, Beyond, Depth)`, flag `top: true`, `children: Not(is a dialog)`; reads `States`, `Role`; rules in NVDA's order: invisible or unavailable, `Skip`; a container role, `Enter`; `Not(Flag)` and focused, `Abort`; not static text, label, link or read-only single-line edit, `Skip`; `Before(One)` a grouping, `Skip`; `Before(One)` a graphic and `Before(Two)` a grouping, `Skip`; a non-empty name, `After` of no listed role, and `Same(Name, This, After)`, `Skip`; otherwise `AnswerLeaf`; answer name, value, description. The whole-text read is a text operation after it |
+| 4, dialog text | S5, S6 | `Tree(List, Beyond, Depth)`, flag `top: true`, `children: Not(is a dialog)`; reads `States`, `Role`; rules in NVDA's order: invisible or unavailable, `Skip`; a container role, `Enter`; `Not(Flag)` and focused, `Abort`; not static text, label, link or read-only single-line edit, `Skip`; `Before(One)` a grouping, `Skip`; `Before(One)` a graphic and `Before(Two)` a grouping, `Skip`; a non-empty name, `After` of no listed role, and `Same(Name, This, After)`, `Skip`; otherwise `AnswerLeaf`; answer the name alone. The next step of the same batch reads each answered node's whole text, from `Subject::Result` of the walk, with NVDA's fallback to `basicText` when that text is empty, or white space for a `TextInfo` other than `NVDAObjectTextInfo` (`behaviors.py` 172 to 181). So value and description are read only where NVDA's `basicText` reads them. That needs the text operations' whole-text step to take a list subject, which the text design adds; until then Core reads `basicText` for every kept node, as `dialog.rs` does now |
 | 5, IAccessible alert | S6, S10, S11 | `At` reading `ChildCount`; membership in the focus line is Core's own line; then `Tree(List, Beyond, Depth)`, reads `States`; `Of(Start, a description)` and not focusable, `Enter`; focusable, `Answer`; heading, list or list item, `Answer`; static text with `Of(Parent, Role Paragraph)`, `Answer`; otherwise `Enter` |
 | 6, notification bar | S8 | `Line(Sideways Forward, Visited)` in `View::Simple` after the path `FirstChild`; `Answer` when not static text; `event_show` is an `At`, path `FirstChild`, reading the class |
 | 7, status bar | S3, S5 | from a hit-test's node, `Line(Parent, Visited)`, `Found` on the status bar role; its text is a `Tree(List, Beyond, Depth, depth 1)` answering name and value |
 | 8, mouse and screen explorer | S3 | `Line(Parent, Visited)`, `Answer` while transparent to the mouse (Core's matcher of role and class), `Found` at the first that is not, so the last skipped child is in the answer; Mozilla's hit-test, `Found` on not static text |
-| 9, group box description | S7 | `Line(Sideways Forward, Beyond)`, `jump: { parent: Role Window, sibling: Role Window }`; `First`, a graphic, and `Same(Name, This, Start)`, `Pass`; static text, `Exists(After)` and `Not(Same(Name, After, This))`, `Found`; otherwise `End`; answer name |
+| 9, group box description | S7 | `Line(Sideways Forward, Beyond)`, `jump: { parent: Role Window, sibling: Role Window }`; `First`, `Same(Name, This, Start)` and a graphic, `Pass`, the name read before the role as NVDA's `next.name == self.name and next.role == GRAPHIC` reads them (`nvda/source/NVDAObjects/IAccessible/__init__.py` 2389 to 2391); static text, `Exists(After)` and `Not(Same(Name, After, This))`, `Found`; otherwise `End`; answer name |
 | 10, review activate | S4 | not a traversal: Core, one action per round trip |
 | 11, move to parent tree interceptor | S3 | `Line(Parent, Beyond)`, `Pass` everything, `answers: 1`: Core judges each with its tree-interceptor table and continues, as NVDA's loop asks its own table |
 | 12, flat review position, screen position | S3 | `Line(Parent, Beyond)` in `View::Simple`, judged as site 11; `getScreenPosition` is `Line(Parent, Visited)`, `Found` on Core's matcher for a `Window` object |
@@ -559,15 +686,15 @@ Abbreviations in the table:
 | 25, Office symbol list | S7, S10 | `Line(Sideways Forward, Beyond)`, `Found` on static text with no keyboard shortcut, answer name; the toolbar's count is an `At` |
 | 26, Mozilla overlay choice | S3 | `At`, path `Parent`, for the row's table; for an outline item, `Line(Parent, Beyond)`, `Found` on the first not a Mozilla outline item; the explorer and logon cases are `At`s |
 | 27, math | S5 | `Tree(List, Beyond, Depth, depth 1)`, `AnswerLeaf` on the IA2 `tag`, else `Skip` |
-| 28, UI Automation ancestors by condition | S3, S8, S11 | `At`, path `Normalize` in `View::Uia(Where(...))`, one call as NVDA's; `isDescendantOf` takes the other node's runtime id in the view's condition |
+| 28, UI Automation ancestors by condition | S3, S8, S11 | `At`, path `Normalize` in `View::Uia(Where(...))`, one call as NVDA's; `isDescendantOf` takes the other node's runtime id in the view's condition; `hxmail`'s descendant search is `At`, path `FindFirst` |
 | 29, replaced content | S3, S8 | `At` `Normalize`, then `Line(Parent, Visited)` in the same view `until` the root, its aria reads `Then::Read` on a non-empty name; the range's text is a text operation after it |
 | 30, text ancestry fields | S13 | `Line(Parent, Visited)` until the document root, answering the control-field set; the clipping is a text operation |
 | 31, tree interceptor membership | S3, S11 | `Line(Parent or Container, Visited)` until the root: `Found` on an application role, or a non-edit node with `Of(After, Role ComboBox)`, or a toolbar; WebKit's two parents are `steps: Most(2)` |
 | 32, compound documents | S3, S12, S13 | content descendant, `Line(FirstChild, Beyond)`, `Found` on focusable; selection ends, `Line(FlowsTo or FlowsFrom, Beyond)`, `Answer` while selected, else `End`; text infos, `Line(FlowsTo)` until the end object; one move, `At` `FlowsTo`; fields and positions, `Line(Parent)` until the root; an embed, `At` `Child(i)` |
 | 33, input composition | S1 | `At`, `Parent` or `Parent, Parent`, reading the class |
-| 34, UI Automation quick navigation | S8, S9 | `View::Uia(Where(item or the root))`: with no position, `Tree(Walked, Beyond, Depth)`, `otherwise: Answer`; up, `Line(Parent, Beyond)` until the root; next and previous, `Line(Following or Preceding { within: root }, Beyond)`, `answers` as the caller wants, then `Continue` |
+| 34, UI Automation quick navigation | S8, S9 | `View::Uia(Where(item or the root))`. With no position: `At`, path `FindAll`, one call as NVDA's (`UIAHandler/browseMode.py` 254 to 265). Up: `Line(Parent, Visited)` from the element at the position's start, normalized before each item and ended at the document root or the UI Automation root (section 3.2, `Start`). Next and previous: first a text operation, in the same batch, finds the element at the position and whether it lies past it (NVDA's range zoom, 287 to 357 and 394 to 463, ported with the text operations); then one of two `Line(Following or Preceding { within: root })` steps, guarded by that answer, runs: `Start::Visited` when the element lies past the position, `Start::Enclosing` when it encloses it. `answers` as the caller wants, then `Continue` |
 | 35, web and Word documents | S9, S10 | site 34's walks; a list's count is `At`, path `FirstChild` in `View::Uia(Control)`, reading `SetSize` |
-| 36, status bar searches | S6 | LibreOffice, `Tree(List, Visited, Depth, depth 5)`, `Found` on the status bar, `Enter` on its five roles, else `Skip`; VS Code, `Tree(List, Visited, Breadth)`, `Found` on the status bar or an IA2 id holding "statusbar", else `Enter`; Explorer, Notepad and Calculator, `At` `FirstChild` in their `View::Uia(Where(...))`; the status bar texts are `Tree`s of depth 1 or 2 |
+| 36, status bar searches | S6 | LibreOffice, `Tree(List, Visited, Depth, depth 5)`, `Found` on the status bar, `Enter` on its five roles, else `Skip`; VS Code, `Tree(List, Visited, Breadth)`, `Found` on the status bar or an IA2 id holding "statusbar", else `Enter`; Explorer, Notepad and Calculator, `At` `FirstChild` in their `View::Uia(Where(...))`, one walker call each as NVDA's; `hxmail`'s `findFirst` is `At` `FindFirst`; the status bar texts are `Tree`s of depth 1 or 2 |
 | 37, ancestor searches | S3 | each a `Line(Parent)` with its rule: `Found` on a toolbar; while `Of(After, layout)` and the automation id; `steps: Most(4)` to a popup menu; Total Commander's two walks are two steps of one batch, the second from `Subject::Result` of the first; the drop-down anchor is an `At`, `Previous` |
 | 38, fixed relation paths | S1 | `At` with the path, up to `MAX_PATH` hops |
 | 39, children until a condition | S5, S7 | `Tree(List, Beyond, Depth, depth 1)`, `Found` on keyboard focus, else `Skip`; MMC and Word, depth 1 answers; Excel's drop-down, `Line(Sideways Back)` over plain windows, `Found` on its class and thread |
@@ -623,7 +750,14 @@ What else relied on the old steps, each with its test before the deletion:
 
 ## 8. Cost
 
-The dialog walk counts property reads by MSAA, where each is one call. In UI Automation, `reads` rides the hop's cache request at no extra call, and a conditional read is one call per `Then::Read`, or one per property a test reads, as NVDA's live reads are. NVDA's counts are from site 4's code, with its per-cycle property cache.
+The dialog walk counts property reads by MSAA, where each is one call. NVDA's counts are from site 4's code, with its per-cycle property cache.
+
+In UI Automation the count is of calls, and both sides carry a cache:
+
+- **NVDA.** Every element it fetches carries its base cache request (`nvda/source/UIAHandler/__init__.py` 61 to 74, 551 to 554), so name, control type (its role), class name, automation id, process, framework, provider description, the content and control flags, the localized control type, keyboard focus and the text pattern come with the fetch at no further call. `children` is one `BuildUpdatedCache` of the children with that request. States are not in it: NVDA reads the properties they come from live, one call each.
+- **This design.** `reads` (here `States` and `Role`, with every UI Automation property they come from) rides the hop's or the children list's cache request. A conditional read is one refresh call per `Then::Read`, and a test's read of a property not cached is one call, as NVDA's live reads are.
+
+So for a UI Automation dialog the design makes NVDA's one call per container and no call per child for role and states, where NVDA makes its live state reads. The name, which NVDA has cached and the design reads only for a text node past the sibling rules, costs the design one call per such node. Neither is a read NVDA does not make.
 
 | A child of the dialog | NVDA | Today | This design |
 | --- | --- | --- | --- |
@@ -631,7 +765,7 @@ The dialog walk counts property reads by MSAA, where each is one call. In UI Aut
 | a container | 2, and its `children` | 10, and its children | 2, and its `children` |
 | any other control that gives no text | 2 | 10 | 2 |
 | a text node skipped by a sibling rule | 2 to 4 (its name; the next sibling's name) | 10 | 2 to 4 |
-| a text node kept | 3 to 4, and its whole text (`basicText`: name, value, description) | 10 | 5 to 6 (value and description stand for the whole text) |
+| a text node kept | 3 to 4, and its whole text (for `NVDAObjectTextInfo`, `basicText`: value and description beside the name) | 10 | 3 to 4, and the batch's whole-text step, which reads value and description only where `basicText` does |
 
 For a dialog of 30 children, of which three are containers and five are kept text, that is about 75 reads for NVDA and for this design, against about 300 today, in one round trip each. It also stops at an abort where today's walk reads on to the end.
 
@@ -667,15 +801,13 @@ That is about 590 lines. The figure is for the report, not a gate. The interpret
 
 The design makes a remote program possible. It does not build one.
 
-- **The state.** A stretch's program takes the walk's `WalkState` with its nodes as elements, and the budget left. It returns:
-  - the records answered;
-  - the new state;
-  - why it stopped: done, paused, an element that is another window's root, a property its program cannot compute, or its instruction allowance.
-- **The stop at a window.** An element whose `NativeWindowHandle` differs from its window's is another window's root. The program stops there, unless the table of windows the reader has already decided in this walk says UI Automation. The reader decides that window's API by calls (hung, class, Core's verdict, a probe), as `Finder::in_window` does. Then:
-  - if the window is UI Automation's, the reader adds it to the table and runs the program again from the same state;
+- **The state across APIs.** `WalkState<N>` is generic over the reader's node, `Node<P>`, which is already one type over both APIs (`Object::Uia` or `Object::Msaa`). So a state by calls holds levels of either API, mixed. A program is handed a stretch: the frontier, the position and the levels above it back to the first level that is not a UI Automation element of the same provider. The reader keeps the levels above that. When the program would climb past the stretch's top level, or reach a node it was not handed, it stops and returns the stretch's levels, and the reader splices them back under the levels it kept. Elements cross into and out of a program as the program's element handles, and are converted to `Node<P>` at the hand-off, as a remote program's answers are today.
+- **What a program returns.** The records answered, the stretch's new levels, the count and answers spent, and why it stopped: done, paused, the stretch's edge, an element that is another window's root, a property its program cannot compute, or its instruction allowance.
+- **The stop at a window.** An element whose `NativeWindowHandle` differs from its window's is another window's root. The program stops there, unless the table of windows the reader has already decided in this walk says UI Automation. The program does not count that frontier element: the stop falls before the relation step that would take it, a pause point of section 4.4. The reader then takes the step itself, counting the element as the walk by calls does, and decides the window's API by calls (hung, class, Core's verdict, a probe), as `Finder::in_window` does. Then:
+  - if the window is UI Automation's, the reader adds it to the table and runs the program again from the state after that step;
   - otherwise, it runs the interpreter by calls until the state leaves that window, and hands the state back to a new program.
-- **Why the results are equal.** Both executors run the same transition rules over the same state type, and the budget counts the same nodes. So the nodes, their order and where a pause falls are the same. The proof is a test: each recorded walk replayed by calls and by the remote executor gives equal answers.
-- **The instruction limit.** The program checks its count before each node, and yields at a node boundary while under 10,000 executed instructions.
+- **Why the results are equal.** Both executors run the same transition rules over the same state, count the same nodes, and stop only at section 4.4's points. So the nodes, their order and where a pause falls are the same. The proof is a test: each recorded walk replayed by calls and by the remote executor gives equal answers.
+- **The instruction limit.** The program checks its count at each of section 4.4's points, and yields there while under 10,000 executed instructions.
 
 ## 11. Tests
 
@@ -689,15 +821,36 @@ From the rewrite's "Three kinds of test" (`docs/design/rewrite/design.md`):
 
 ## 12. Decisions for Dickson
 
-1. **The held `Paused` reference.** A walk that pauses keeps its state in the reader under a new kind of `IdRef`, as `Anchor` and `Baseline` are kept. The alternative is to send the whole state to Core and back. That copies reads a sibling rule still needs into Core, and lets a continuation be sent with a mismatched walk. Under "Who decides" item 4, a new kind of reply reference is his.
-2. **`Container` in the focus line.** NVDA climbs by `container`, which for a window root first searches for a group box (site A7). The rewrite climbs by `parent`. This design's request carries `Container`, and the `WindowRoot` roadmap item ports A7 and switches the focus line to it. Users would then hear a group box's label as an entered ancestor where NVDA says it. That is a parity gain, already in the roadmap's scope.
-3. **Which relations the first build carries.** The build carries the shapes, the rules, the budget and `Continue`, `View::Raw` and `View::Uia`, and the relations today's callers and site 4 use: `Parent`, `FirstChild`, `LastChild`, `Next`, `Previous`, `ControllerFor`, `FirstSelectedItem` and `Children::List`. Every other variant written above (`View::Simple`, `Following`, `Preceding`, `Normalize`, the IA2 and flow relations, `Container`, `Jump`, `TreeOrder::Breadth`, `Steps::ChildCount`) lands with the roadmap item that first ports a site using it. That way no variant exists untested.
+Dickson answered three questions on 2026-12-11; one remains.
+
+1. **The held `Paused` reference.** A walk that pauses keeps its state in the reader under a new kind of `IdRef`, as `Anchor` and `Baseline` are kept. Under "Who decides" item 4, a new kind of reply reference is his. He asked why an existing node reference or token is not enough. The answer is in section 3.2, after `Ended`: a paused walk is a stack of levels, sibling records, a children list and a half-done move, and continuing from one node would re-fetch and re-read them, and could give a different result from the walk run in one part. Still pending.
+2. **`Container` in the focus line: yes (Dickson, 2026-12-11).** NVDA climbs by `container`, which for a window root first searches for a group box (site A7). The `WindowRoot` roadmap item ports A7 (section 4.7) and switches the focus line from `parent` to it.
+3. **The first build carries only what today's callers and site 4 need: yes (Dickson, 2026-12-11), provided each deferred shape can be built from the roadmap and this design with no new study.** The first build carries:
+   - the three shapes, the rules, the budget and `Continue`;
+   - `View::Raw` and `View::Uia`;
+   - `Parent`, `FirstChild`, `LastChild`, `Next`, `Previous`, `ControllerFor`, `FirstSelectedItem` and `Children::List`.
+
+   The table below names each deferred variant, the sites that need it, the roadmap items that point at those sites, and this design's section that defines it. Each item was read for its walk's detail. The one item that did not point at its site, VS Code's application module (`docs/roadmap/browse.md`, "Application module `code`"), now does.
+4. **Site 34's one-level quirk is fixed: yes (Dickson, 2026-12-11)**, recorded as a pending parity difference below.
+
+| Deferred variant | Sites | Roadmap items | Defined in |
+| --- | --- | --- | --- |
+| `View::Simple`, with `Landmark`, `RoleText`, `StoryBlank`, `WindowRoot` and `Matcher::Blank` | 6, 12, 14 to 17, 19 | `docs/roadmap/product.md`: `toggleSimpleReviewMode`, `reviewMode_next`, the four `navigatorObject_` moves, the two in-flow moves; `docs/roadmap/extensions.md`: read the active window; `docs/roadmap/configurability.md`: `event_show` on `MSCandUI21` | 3.2, 4.5, 4.6 |
+| `Following`, `Preceding` | 16, 34 | the in-flow moves; `UIAWebTreeInterceptor` (`docs/roadmap/browse.md`) | 4.5 |
+| `Normalize`, `FindFirst`, `FindAll`, `Start::Enclosing`, a `Line(Parent)`'s normalizing in `View::Uia` | 28, 29, 34, 36 | `UIAWebTreeInterceptor`, `UIAWebTextInfo` (`docs/roadmap/browse.md`); the selection in a list the focus controls (`docs/roadmap/product.md`); the Mail module's `findFirst` (sites 28 and 36) has no roadmap item | 3.2, 4.5, section 6's rows |
+| `Container` | 1, 31 | `WindowRoot` (`docs/roadmap/product.md`); focus speech (`docs/roadmap/skeleton.md`); `event_gainFocus` on browse mode (`docs/roadmap/browse.md`) | 4.7 |
+| `Jump` | 9 | `Groupbox` (`docs/roadmap/product.md`) | 3.2, 4.7 |
+| `TreeOrder::Breadth` | 36 | VS Code's application module (`docs/roadmap/browse.md`) | 3.2, 4.7 |
+| `Steps::ChildCount` | 24 | Qt (`docs/roadmap/extensions.md`) | 3.2, 4.7 |
+| `FlowsTo`, `FlowsFrom`, `Child(i)` | 18, 32 | LibreOffice's document (`docs/roadmap/office.md`); `RowWithFakeNavigation` (`docs/roadmap/product.md`) | 4.7 |
+| `LabelledBy`, `ActiveChild`, `NodeChildOf`, `Embeds` | the relations of A2 and A5 | Mozilla (`docs/roadmap/browse.md`) and the items of the classes that read them | 4.7 |
 
 Parity, pending his approval:
 
-- **Site 34's previous.** NVDA's `getDeepestLastChildUIAElementInWalker` (`UIAHandler/utils.py` 82 to 95) returns inside its loop, so it descends one level. `Preceding` is true reverse document order, as site 16's `previousInFlow` is. This design proposes `Preceding` for both and records site 34's one-level descent as a difference. The alternative is a second relation that copies the quirk.
+- **Site 34's previous.** NVDA's `getDeepestLastChildUIAElementInWalker` (`UIAHandler/utils.py` 81 to 95) returns inside its loop, so it descends one level. `Preceding` descends to the deepest last child, as site 16's `previousInFlow` does, and as Dickson ruled (2026-12-11). The parity ledger records the difference as pending until he approves the entry.
 - **Site 5's parent.** NVDA reads `child.parent.role` for a static text, which is a hop. `Whom::Parent` is the node whose children are walked. They differ only where an MSAA object's `accParent` is not the object it was listed under.
 - **Site 36's seen set.** VS Code's breadth-first search skips an object it has seen. The walk does not compare nodes, and the budget bounds a tree that repeats one. The results differ only in a tree that lists an object twice.
+- **The display model.** NVDA's simple view reads the whole text of a UI Automation window element with the window role through its display model, which Verbatim does not have. The reader reads its basic text there (section 4.6).
 
 ## 13. The tables
 
@@ -709,7 +862,7 @@ Parity, pending his approval:
 | A node's record within a walk | the walk's state | the interpreter, once per property | the walk's tests and its answer |
 | The answer's places (`first`, `under`) | the walk's state, counted across parts | the interpreter | Core's parse |
 | The `Paused<S>` value | the Core job that asked | Core's parse | that job, which consumes it |
-| Core's verdicts and the walk's probes | Core, unchanged | Core; the reader reports probes | the walk, as today |
+| Core's verdicts and the walk's probes | Core, unchanged | Core; the reader reports probes | the walk, as today; a continued walk judges the verdicts its `Continue` carries, never those its first part was sent |
 
 No fact is held twice. A record lives only in the walk's state. Core holds only a reference to the paused state, never its contents. A grep of the design's types shows no record type outside `walk`.
 
@@ -744,6 +897,9 @@ None. `reads` in the hop's cache request is NVDA's own base cache request (`UIAH
 | `Budget` | none: private fields, `Budget::new` refuses 0 and more than `MAX_NODES` | |
 | `Back`, `Start`, `Direction`, `Steps` | none | |
 | `Walked` on the wire | an end its shape cannot give; `under` in a line | the wire type is shared, and Core's per-shape parse refuses both |
+| `Start` | `Enclosing` outside `Following` and `Preceding` in a `View::Uia` | one `Start` serves both shapes; the parse refuses it |
+| `Hop` | `FindAll` or `ControllerFor` before the path's end; `FindFirst`, `FindAll` or `Normalize` outside their view | as for `Walk`: the parse refuses them |
+| `Tree` | `Children::Walked` with `depth` 1, the same walk as a `Line(Sideways)` | the parse refuses it |
 
 ### Order
 
@@ -751,7 +907,7 @@ None. `reads` in the hop's cache request is NVDA's own base cache request (`UIAH
 | --- | --- |
 | A walk is continued only after it paused, at most once | `Paused<S>`: made only by the parse of a `Paused` end, not `Clone`, consumed by `continue_walk`. The reader also removes the state as it continues, so a stale reference is `NotThere` |
 | Each property of a node is read at most once per walk | every read goes through the node's record, which holds the read |
-| A pause falls only between relation steps | the interpreter pauses only in `Reaching` |
+| A pause falls only just before a relation step in `Routing` or `Reaching` (section 4.4), never inside a visit | the interpreter checks the budget at that one point; the `After` read in `Visiting` has no check |
 | `reads`, then `until`, then the rules in order | the `Visiting` state's sequence, in one function |
 | An aborted walk answers no node | `Walked::Aborted` holds no nodes |
 
@@ -795,5 +951,5 @@ No thread is added.
 No sequence's speech changes, except where noted:
 
 - **A dialog of more than 4,096 nodes.** Its description is now its whole text, where today it is cut, as NVDA has no cap.
-- **A focus line deeper than 64 ancestors.** NVDA climbs 100 before it jumps to the desktop; the rewrite stops at `MAX_DEPTH`, 64, and goes on by plain windows. `steps: Most(100)` gives NVDA's line, so such a focus says NVDA's ancestors from 65 to 100 where it said plain windows. No recording holds such a line.
+- **A focus line deeper than 64 ancestors.** NVDA climbs 99 ancestors, its count of 100 including the focus, before it jumps to the desktop; the rewrite stops at `MAX_DEPTH`, 64, and goes on by plain windows. `steps: Most(99)` gives NVDA's line, so such a focus says NVDA's ancestors from 65 to 99 where it said plain windows. No recording holds such a line.
 - **The focus line otherwise.** It is unchanged until the `WindowRoot` item switches it to `Container` (section 12).
