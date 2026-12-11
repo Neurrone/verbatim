@@ -31,9 +31,10 @@ use verbatim_core_rewrite::{
     Asked, Blocking, FocusWindowRead, InUse, Input, Integrity, Relation, Unopened, WindowRead,
     Work, WorkAnswer, WorkAnswered,
 };
-use verbatim_model::WindowHandle;
+use verbatim_model::peer::end::ChildEnd;
 use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{PeerGeneration, ProcessRun, RequestNumber};
+use verbatim_model::{Pid, WindowHandle};
 use verbatim_raw::api::{Missed, ProcessApi, WindowsApi};
 use verbatim_reader_rules_rewrite::answers::windows::{self as compose, Readability, RunState};
 use verbatim_reader_rules_rewrite::platform::{Ancestor, PlainRead, ThreadWindows, WindowFacts};
@@ -65,6 +66,12 @@ pub trait Windows {
     /// change 1, `Open`): by the one rule for "ended", then its integrity
     /// level read on the same process.
     fn open_run(&mut self, run: ProcessRun) -> RunOpened;
+
+    /// Reads the exit code of Core's child `pid`, whose exit Core's wait
+    /// saw and whose handle Core still holds, so that its id names no
+    /// other process: opened by its id, then its code read
+    /// (`docs/design/recording.md`, "The replay build's amendment").
+    fn exit_code(&mut self, pid: Pid) -> ExitRead;
 }
 
 /// The reads composed over Windows' raw answers, each made by `A`:
@@ -140,6 +147,22 @@ impl<A: WindowsApi + ProcessApi> Windows for Composing<A> {
             RunState::Ended => RunOpened::Gone,
             RunState::Refused => RunOpened::Refused,
             RunState::Failed(code) => RunOpened::Failed(code),
+        }
+    }
+
+    fn exit_code(&mut self, pid: Pid) -> ExitRead {
+        let read = match self.0.open(&pid.0) {
+            Ok(Ok(process)) => self.0.exit_code(&process),
+            Ok(Err(code)) => return ExitRead::Unopened(code),
+            Err(miss) => Err(miss),
+        };
+        match read {
+            Ok(Ok(code)) => ExitRead::Code(code),
+            Ok(Err(code)) => ExitRead::Unread(code),
+            Err(miss) => {
+                let Missed = miss.into();
+                ExitRead::Missed
+            }
         }
     }
 
@@ -297,6 +320,32 @@ impl RunOpened {
             Self::Gone => Input::Unopened(generation, Unopened::Gone),
             Self::Refused => Input::Unopened(generation, Unopened::Refused),
             Self::Failed(_) | Self::Missed => Input::Unopened(generation, Unopened::Failed),
+        }
+    }
+}
+
+/// What Core's shell read of a closing child's exit code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExitRead {
+    /// The code it exited with.
+    Code(u32),
+    /// Its process could not be opened, with the Win32 error code.
+    Unopened(i32),
+    /// Its code could not be read, with the Win32 error code.
+    Unread(i32),
+    /// A read the recording does not answer, which only the replay gives
+    /// and it lists: a code not read.
+    Missed,
+}
+
+impl ExitRead {
+    /// The child's end the read says: an end whose code was not read is
+    /// [`ChildEnd::Unread`].
+    #[must_use]
+    pub const fn end(self) -> ChildEnd {
+        match self {
+            Self::Code(code) => ChildEnd::parse(code),
+            Self::Unopened(_) | Self::Unread(_) | Self::Missed => ChildEnd::Unread,
         }
     }
 }

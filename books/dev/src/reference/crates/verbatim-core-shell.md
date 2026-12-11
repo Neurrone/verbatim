@@ -402,8 +402,11 @@ reaches Core's port, and the exit's post and that completion come by
 different paths in either order; the entry leaves when both have come. A
 write's completion finds its writer through `PipeWriter::owns`. An exit's
 post carries only its `Exit`, the generation its wait was started for: the
-shell reads the exit code on the
-handle it holds and parses it once (`ChildEnd::parse`); a code Windows
+shell reads the exit code through its recorded process calls,
+`Windows::exit_code` of `verbatim-core-shell-logic`, which opens the child
+by its id while the table's handle keeps that id from reuse and reads its
+code, so that the replay answers the read where the shell made it, and
+parses it once (`ExitRead::end`, `ChildEnd::parse`); a code Windows
 will not give is logged on the defect target and stepped as
 `ChildEnd::Unread`, so the reducer is never left to its own bound; and an end that is
 a defect of Verbatim's own (`Malformed`, `Defect`, `Panicked`, a crash or a
@@ -411,9 +414,13 @@ code no reader's end has) is written on the defect target; the reducer's
 `Decision::Exited` writes every end at info.
 
 A child's writing end that cannot join Core's port takes the pipe's-end
-path, as a read end does in `ReadSet`: its read end is dropped unread, and
-`Launched` then `PipeEnded` are stepped, so `LaunchFailed` keeps its one
-meaning, a child that never started.
+path, as a read end does in `ReadSet`: its read end is dropped unread,
+`Launched` is stepped, and Core's thread posts itself `Item::Unjoined`,
+whose take steps `PipeEnded`, so `LaunchFailed` keeps its one meaning, a
+child that never started. An exit whose wait cannot start likewise ends the
+child and posts `Item::Unwaited`, whose take steps the exit as
+`EndedByCore`. Each failure thus reaches the reducer as a stamped
+hand-off, which the replay takes as recorded.
 
 The table is generic over its writer, child and wait, so its rules are
 tested without processes.

@@ -36,7 +36,8 @@ Public API:
   job that does not kill on close, and returns a `Kept`: the `job`, the
   `process` handle and the `pid`, whose drop lets the child run.
   `terminate(code)` ends everything in the job with `code` without
-  waiting, and `exit_code()` reads the code once the process has exited.
+  waiting. Core's shell reads a child's exit code through its recorded
+  process calls, not on the `Kept`.
   Core's shell launches the rewrite's readers with it
   ([verbatim-core-shell](verbatim-core-shell.md)), ending a child by
   closing its pipe or by `terminate`.

@@ -64,6 +64,11 @@ impl Windows for NoWindows {
     ) -> verbatim_core_shell_logic::RunOpened {
         crate::windows::system(verbatim_recording::recorder::unrecorded()).open_run(run)
     }
+
+    /// The test's read of an exit is Windows' own, unrecorded.
+    fn exit_code(&mut self, pid: verbatim_model::Pid) -> verbatim_core_shell_logic::ExitRead {
+        crate::windows::system(verbatim_recording::recorder::unrecorded()).exit_code(pid)
+    }
 }
 
 fn start(pipe: &str) -> Result<CoreShell<NoWindows, Detached>, Unstarted> {
@@ -471,5 +476,29 @@ fn a_lost_gui_loop_ends_core_with_its_own_reason() {
     assert_eq!(
         lines,
         ["the GUI's loop ended without being asked; the process ends"]
+    );
+}
+
+/// The failures Core's thread posts to itself reach the reducer as their
+/// items are taken, stamped, as the replay takes them: a closing child
+/// whose exit could not be waited for is ended by Core, and a launched
+/// child whose pipe could not join Core's port has its pipe ended.
+#[test]
+fn a_self_posted_failure_is_stepped_as_it_is_taken() {
+    let (mut shell, _pipe) = shell();
+    let reducer = reducer(&mut shell);
+    let generation =
+        verbatim_model::peer::PeerGeneration(verbatim_model::peer::fixtures::request(3));
+    let mut inputs = Vec::new();
+    for item in [Item::Unwaited(generation), Item::Unjoined(generation)] {
+        shell.inbox.send(item).expect("Core's inbox takes it");
+        inputs.push(format!("{:?}", taken(&mut shell, &reducer)));
+    }
+    assert_eq!(
+        inputs,
+        [
+            format!("[Exited({generation:?}, EndedByCore)]"),
+            format!("[PipeEnded({generation:?})]"),
+        ]
     );
 }

@@ -351,19 +351,6 @@ impl Kept {
             .map_err(io::Error::other)
     }
 
-    /// The process's exit code, once it has exited.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error while it runs, or when its exit cannot be read.
-    pub fn exit_code(&self) -> io::Result<u32> {
-        match ExitRead::of(&self.process) {
-            ExitRead::Exited(code) => Ok(code),
-            ExitRead::Running => Err(io::Error::other("the process has not exited")),
-            ExitRead::Unread(error) | ExitRead::WaitFailed(error) => Err(error),
-        }
-    }
-
     /// The process's creation time, which with its id keys it in a
     /// recording (`docs/design/recording.md`, section 7.3).
     ///

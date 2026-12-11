@@ -1,13 +1,17 @@
 //! Every item of Windows' surroundings Core's shell names, each by name,
 //! so that its door to Windows is this one list (`docs/design/recording.md`,
 //! "What the shells take from `verbatim-process`, mapped"; the tier
-//! check's `DOORS`). None is a recorded call, each for its reason:
+//! check's `DOORS`). None is a recorded call, each for its reason, item by
+//! item in that design's table of the door's items: a read whose answer
+//! Core decides on, such as a reader's exit code, is a recorded call of
+//! `ProcessApi` instead, and is not here.
 //!
 //! - its link's ports, pipes and inboxes, and its launches, waits and
 //!   exits: what they read reaches Core's thread as stamped hand-off lines,
-//!   and what Core writes, launches or ends is the reducer's effects, which
-//!   the replay steps again, so a call line would write a fact twice
-//!   (Claude, 2026-12-11);
+//!   a failure to join the port or to start an exit's wait among them,
+//!   which Core's thread posts to itself, and what Core writes, launches or
+//!   ends is the reducer's effects, which the replay steps again, so a call
+//!   line would write a fact twice (Claude, 2026-12-11);
 //! - its guardian's page: Core only writes to it, the busy stamp each turn
 //!   and the exiting signal once, and reads nothing back, so the page holds
 //!   no input the replay reads (Dickson, 2026-12-11);

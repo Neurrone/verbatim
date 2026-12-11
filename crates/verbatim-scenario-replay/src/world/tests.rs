@@ -8,7 +8,9 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use verbatim_core_rewrite::{FocusWindowRead, Relation};
-use verbatim_core_shell_logic::{Composing, Windows as _};
+use verbatim_core_shell_logic::{Composing, ExitRead, Windows};
+use verbatim_model::Pid;
+use verbatim_model::peer::end::ChildEnd;
 use verbatim_recording::api::{
     LinkApi, MenuApi, MenuAt, MenuEnded, MenuPosted, Objects, ProcessApi, Recorded, Replayed,
     WindowsApi,
@@ -297,6 +299,45 @@ fn cores_menu_calls_replay_as_they_ran() {
         replayed.show(&MenuAt::CentreOfDesktop).is_err(),
         "the menu was never popped at the desktop's centre"
     );
+    assert_eq!(
+        judge.borrow().misses.len(),
+        1,
+        "{:?}",
+        judge.borrow().misses
+    );
+}
+
+/// A child's exit code is read through Core's process calls, as its shell
+/// reads it, so the replay answers it from the log: the code of child 7,
+/// and the failed open of a process that cannot be opened, with no miss.
+#[test]
+fn an_exit_code_replays_as_the_shell_read_it() {
+    let read = |windows: &mut dyn Windows| [windows.exit_code(Pid(7)), windows.exit_code(Pid(0))];
+    let mut recorded = None;
+    let (turns, judge) = replaying(|api| recorded = Some(read(&mut Composing::new(api))));
+    assert_eq!(
+        recorded,
+        Some([ExitRead::Code(259), ExitRead::Unopened(-1)])
+    );
+    assert_eq!(
+        Some(read(&mut Composing::new(Replayed::new(turns)))),
+        recorded
+    );
+    let judge = judge.borrow();
+    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
+    assert!(judge.departures.is_empty(), "{:?}", judge.departures);
+}
+
+/// An exit read the log lacks, of a child the shell never read, is a miss,
+/// listed, and the child's end is unread, never a code.
+#[test]
+fn an_exit_code_the_log_lacks_is_a_miss() {
+    let (turns, judge) = replaying(|api| {
+        Composing::new(api).exit_code(Pid(7));
+    });
+    let read = Composing::new(Replayed::new(turns)).exit_code(Pid(8));
+    assert_eq!(read, ExitRead::Missed);
+    assert_eq!(read.end(), ChildEnd::Unread);
     assert_eq!(
         judge.borrow().misses.len(),
         1,

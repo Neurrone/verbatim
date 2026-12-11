@@ -84,6 +84,12 @@ impl Windows for Hung {
         verbatim_core_shell::windows::system(verbatim_recording::recorder::unrecorded())
             .open_run(run)
     }
+
+    /// The test's read of an exit is Windows' own, unrecorded.
+    fn exit_code(&mut self, pid: verbatim_model::Pid) -> verbatim_core_shell_logic::ExitRead {
+        verbatim_core_shell::windows::system(verbatim_recording::recorder::unrecorded())
+            .exit_code(pid)
+    }
 }
 
 /// The folder above this test that holds the readers' executables.

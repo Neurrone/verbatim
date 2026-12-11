@@ -25,7 +25,7 @@ use verbatim_model::{Message, Pid, ReaderSettings};
 use verbatim_raw::api::{MenuApi, MenuAt, Replayed, ShellApi as _};
 use verbatim_raw::utf16::Utf16;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_recording::line::{Got, Kind, Take};
+use verbatim_recording::line::{Kind, Take};
 use verbatim_recording::start::{CoreStart, Start};
 
 use crate::keys::Keys;
@@ -61,6 +61,8 @@ enum Item {
     Launched(u64, (u32, ChildKind)),
     LaunchFailed(u64),
     Exited(u64),
+    Unwaited(u64),
+    Unjoined(u64),
     Strayed(serde::de::IgnoredAny),
     Spoke(SpeechProgress),
     Hooked,
@@ -499,6 +501,16 @@ impl Replaying {
                 None => Vec::new(),
             },
             Item::Exited(generation) => self.exited(generation),
+            Item::Unwaited(number) => self
+                .launched_generation(number)
+                .map(|generation| Input::Exited(generation, ChildEnd::EndedByCore))
+                .into_iter()
+                .collect(),
+            Item::Unjoined(number) => self
+                .launched_generation(number)
+                .map(Input::PipeEnded)
+                .into_iter()
+                .collect(),
             Item::Spoke(progress) => vec![Input::SpeechProgress(progress)],
             Item::Hooked => vec![Input::Hooked],
             Item::Control(control) => self.control(&control),
@@ -550,7 +562,24 @@ impl Replaying {
         vec![Input::Launched(ticket.launched(stray), Pid(pid))]
     }
 
-    /// A child's exit, with the code Core's `exit` line read of it.
+    /// The launched child of generation `number`; none, listed as a miss,
+    /// for one Core never launched.
+    fn launched_generation(&mut self, number: u64) -> Option<PeerGeneration> {
+        let found = self
+            .children
+            .keys()
+            .copied()
+            .find(|generation| generation.0.0.get() == number);
+        if found.is_none() {
+            self.miss(format_args!(
+                "an end of generation {number}, which Core never launched"
+            ));
+        }
+        found
+    }
+
+    /// A child's exit, its code read as Core's shell reads it, through its
+    /// process calls, answered from Core's log.
     fn exited(&mut self, number: u64) -> Vec<Input> {
         let found = self
             .children
@@ -563,22 +592,8 @@ impl Replaying {
             ));
             return Vec::new();
         };
-        let code = self.world.borrow().process().lines.iter().find_map(|line| {
-            let Kind::Exit(exit) = &line.kind else {
-                return None;
-            };
-            (exit.pid == pid).then_some(exit.code)
-        });
-        match code {
-            Some(Got::Read(code)) => vec![Input::Exited(generation, ChildEnd::parse(code))],
-            Some(Got::Failed { .. }) => vec![Input::Exited(generation, ChildEnd::Unread)],
-            None => {
-                self.miss(format_args!(
-                    "an exit of process {pid}, whose code Core's log lacks"
-                ));
-                Vec::new()
-            }
-        }
+        let read = self.windows.exit_code(Pid(pid.get()));
+        vec![Input::Exited(generation, read.end())]
     }
 
     /// The inputs of a control request, with a reply whose answer the

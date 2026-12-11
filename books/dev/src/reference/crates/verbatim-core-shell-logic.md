@@ -43,6 +43,10 @@ that Core's shell runs over Windows' (`docs/design/recording.md`, section
   for "ended" (`run_state`, in `verbatim-reader-rules-rewrite`'s
   `answers::windows`), live and in the replay alike, and the input it gives
   the reducer (`input`).
+- `ExitRead`, what reading a closing child's exit code came to, which
+  `Windows::exit_code` gives over the same recorded process calls, the
+  child opened by its id and its code read, live and in the replay alike,
+  and the child's end it says (`end`).
 
 ## Tests
 

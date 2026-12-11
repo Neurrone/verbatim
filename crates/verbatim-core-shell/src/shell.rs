@@ -25,7 +25,7 @@ use std::num::NonZeroU32;
 use std::os::windows::io::OwnedHandle;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use verbatim_core_shell_logic::RunOpened;
+use verbatim_core_shell_logic::{ExitRead, RunOpened};
 use verbatim_recording::api::{ClockApi, Recorded};
 use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
 use verbatim_recording::recorder::{Recorder, Stamped};
@@ -124,6 +124,14 @@ pub enum Item {
     LaunchFailed(LaunchTicket),
     /// A closing child's process exited, told by its wait.
     Exited(Exit),
+    /// A closing child whose exit could not be waited for, so Core's
+    /// thread ended it: posted by Core's thread to itself, so that the
+    /// failed start of the wait reaches the reducer as a stamped hand-off,
+    /// which the replay takes as recorded.
+    Unwaited(PeerGeneration),
+    /// A launched child whose pipe could not join Core's port: its pipe's
+    /// end, posted by Core's thread to itself, as at [`Item::Unwaited`].
+    Unjoined(PeerGeneration),
     /// A launched child's open pipe was dropped undischarged, a defect: the
     /// child is ended ([`verbatim_core_rewrite::Open`]).
     Strayed(PeerGeneration),
@@ -209,6 +217,8 @@ impl CoreInbox {
             item @ (Item::Launched(..)
             | Item::LaunchFailed(_)
             | Item::Exited(_)
+            | Item::Unwaited(_)
+            | Item::Unjoined(_)
             | Item::Strayed(_)
             | Item::Spoke(_)
             | Item::Hooked
@@ -1143,9 +1153,9 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
                     continue;
                 };
                 let read = self.table.exited(generation, |child| {
-                    let code = child.exit_code();
-                    record_exit(self.recorder, child, &code);
-                    code
+                    let read = self.windows.exit_code(Pid(child.pid));
+                    record_exit(self.recorder, child, read);
+                    read
                 });
                 // Core has stepped its last: the exit is logged, not stepped.
                 drop(exit_input(generation, read));
@@ -1196,8 +1206,9 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     }
 
     /// Closes a child's pipe, which its launch opened, stops reading it,
-    /// and waits for its exit.
-    fn close_pipe(&mut self, generation: PeerGeneration, inline: &mut Vec<Input>) {
+    /// and waits for its exit: a wait that cannot start ends the child, and
+    /// its exit comes as [`Item::Unwaited`].
+    fn close_pipe(&mut self, generation: PeerGeneration) {
         let inbox = self.inbox.clone();
         let closed = self.table.close(generation, |child| {
             let exit = Exit(generation);
@@ -1220,7 +1231,8 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         });
         match closed {
             Closed::Waiting => {}
-            Closed::Ended => inline.push(Input::Exited(generation, ChildEnd::EndedByCore)),
+            // Refused only as the process ends.
+            Closed::Ended => drop(self.inbox.send(Item::Unwaited(generation))),
             // Its `Open` was made as its entry was, and is taken here.
             Closed::NotOpen => {
                 tracing::error!(target: DEFECT_TARGET, ?generation,
@@ -1254,10 +1266,9 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     /// which holds the child no more, takes its exit as one of a
     /// generation it does not hold.
     fn strayed(&mut self, generation: PeerGeneration) -> Vec<Input> {
-        let mut inline = Vec::new();
-        self.close_pipe(generation, &mut inline);
+        self.close_pipe(generation);
         self.end_child(generation);
-        inline
+        Vec::new()
     }
 
     /// Opens a program for its outpost, inline, unless the harness names it
@@ -1310,7 +1321,9 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         self.table.insert(generation, writer, child);
         if !joined {
             drop::<OwnedHandle>(messages);
-            return vec![Input::Launched(open, pid), Input::PipeEnded(generation)];
+            // Refused only as the process ends.
+            drop(self.inbox.send(Item::Unjoined(generation)));
+            return vec![Input::Launched(open, pid)];
         }
         if self
             .io
@@ -1327,14 +1340,14 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         vec![Input::Launched(open, pid)]
     }
 
-    /// Takes a closing child's exit: its code read on the handle held, and
-    /// parsed once.
+    /// Takes a closing child's exit: its code read through Core's recorded
+    /// process calls while its handle is held, and parsed once.
     fn exited(&mut self, exit: &Exit) -> Vec<Input> {
         let Exit(generation) = *exit;
         let read = self.table.exited(generation, |child| {
-            let code = child.exit_code();
-            record_exit(self.recorder, child, &code);
-            code
+            let read = self.windows.exit_code(Pid(child.pid));
+            record_exit(self.recorder, child, read);
+            read
         });
         exit_input(generation, read)
     }
@@ -1360,17 +1373,19 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     }
 }
 
-/// Writes a reader's exit code, `code` as it was read, to Core's log,
-/// keyed by its id and creation time, since Core holds the readers'
-/// handles as the guardian holds Core's (`docs/design/recording.md`,
-/// section 7.3; Claude, 2026-12-11). A read that failed is written as
-/// such; nothing is read while Core does not record.
+/// Writes a reader's exit code, `read` as its recorded call read it, to
+/// Core's log as the `exit` line the finalizer keys by the reader's id and
+/// creation time, since Core holds the readers' handles as the guardian
+/// holds Core's (`docs/design/recording.md`, section 7.3; Claude,
+/// 2026-12-11). The line is an output: the replay answers the code from
+/// the call. A read that failed is written as such; nothing is read while
+/// Core does not record.
 fn record_exit(
     recorder: &Recorder,
     child: &verbatim_live::core_shell::door::launch::Kept,
-    code: &std::io::Result<u32>,
+    read: ExitRead,
 ) {
-    write_exit(recorder, (child.pid, || child.created()), code);
+    write_exit(recorder, (child.pid, || child.created()), read);
 }
 
 /// [`record_exit`] through `recorder`, of process `pid` whose creation
@@ -1378,7 +1393,7 @@ fn record_exit(
 fn write_exit(
     recorder: &verbatim_recording::recorder::Recorder,
     (pid, created): (u32, impl FnOnce() -> std::io::Result<u64>),
-    code: &std::io::Result<u32>,
+    read: ExitRead,
 ) {
     use verbatim_recording::line::{ExitLine, Got};
     use verbatim_recording::recorder::{Observed, Recorder};
@@ -1389,28 +1404,36 @@ fn write_exit(
         tracing::error!(target: DEFECT_TARGET, "a launched child has process id 0");
         return;
     };
+    let code = match read {
+        ExitRead::Code(code) => Got::Read(code),
+        ExitRead::Unopened(code) | ExitRead::Unread(code) => Got::Failed {
+            os_error: Some(code),
+        },
+        // Only the replay misses, and it records nothing.
+        ExitRead::Missed => Got::Failed { os_error: None },
+    };
     recorder.observe(|| {
         Observed::Exit(ExitLine {
             pid,
             created: Got::of(&created()),
-            code: Got::of(code),
+            code,
         })
     });
 }
 
 /// The input of a closing child's exit, given what was read of its code:
 /// `None` when no child of the generation awaited its exit.
-fn exit_input(generation: PeerGeneration, read: Option<std::io::Result<u32>>) -> Vec<Input> {
+fn exit_input(generation: PeerGeneration, read: Option<ExitRead>) -> Vec<Input> {
     match read {
-        Some(Ok(code)) => {
+        Some(ExitRead::Code(code)) => {
             let end = ChildEnd::parse(code);
             crate::log::child_end(generation, end);
             vec![Input::Exited(generation, end)]
         }
-        Some(Err(error)) => {
-            tracing::error!(target: DEFECT_TARGET, ?generation, %error,
+        Some(read @ (ExitRead::Unopened(_) | ExitRead::Unread(_) | ExitRead::Missed)) => {
+            tracing::error!(target: DEFECT_TARGET, ?generation, ?read,
                     "a child's exit code could not be read");
-            vec![Input::Exited(generation, ChildEnd::Unread)]
+            vec![Input::Exited(generation, read.end())]
         }
         None => {
             tracing::error!(target: DEFECT_TARGET, ?generation,
@@ -1438,7 +1461,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
                 let (generation, message, window) = sending.into_parts();
                 self.send(generation, &message, window, inline);
             }
-            Effect::ClosePipe(open) => self.close_pipe(open.close(), inline),
+            Effect::ClosePipe(open) => self.close_pipe(open.close()),
             Effect::Launch(ticket, kind) => {
                 self.launcher.launch(ticket, kind, self.inbox.clone());
             }
@@ -1506,6 +1529,10 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             Waking::Item(Item::Launched(ticket, resources)) => self.launched(ticket, resources),
             Waking::Item(Item::LaunchFailed(ticket)) => vec![Input::LaunchFailed(ticket)],
             Waking::Item(Item::Exited(exit)) => self.exited(&exit),
+            Waking::Item(Item::Unwaited(generation)) => {
+                vec![Input::Exited(generation, ChildEnd::EndedByCore)]
+            }
+            Waking::Item(Item::Unjoined(generation)) => vec![Input::PipeEnded(generation)],
             Waking::Item(Item::Strayed(generation)) => self.strayed(generation),
             Waking::Item(Item::Spoke(progress)) => vec![Input::SpeechProgress(progress)],
             Waking::Item(Item::Hooked) => vec![Input::Hooked],
@@ -1708,7 +1735,7 @@ mod tests {
         super::write_exit(
             &off,
             (7, || panic!("the creation time is read while unrecorded")),
-            &Ok(0),
+            super::ExitRead::Code(0),
         );
         let memory =
             verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
@@ -1719,9 +1746,9 @@ mod tests {
         super::write_exit(
             memory.recorder,
             (7, || Err(std::io::Error::from_raw_os_error(5))),
-            &Err(std::io::Error::from_raw_os_error(6)),
+            super::ExitRead::Unread(6),
         );
-        super::write_exit(memory.recorder, (8, || Ok(41)), &Ok(3));
+        super::write_exit(memory.recorder, (8, || Ok(41)), super::ExitRead::Code(3));
         assert_eq!(
             memory.written().expect("the log"),
             [
@@ -1743,7 +1770,7 @@ mod tests {
     #[test]
     fn an_unreadable_exit_code_is_an_end_naming_the_miss() {
         let generation = PeerGeneration(verbatim_model::peer::fixtures::request(1));
-        let read = Some(Err(std::io::Error::other("refused")));
+        let read = Some(super::ExitRead::Unopened(5));
         let inputs = super::exit_input(generation, read);
         assert_eq!(
             format!("{inputs:?}"),
@@ -1820,6 +1847,11 @@ mod tests {
             run: verbatim_model::peer::ProcessRun,
         ) -> verbatim_core_shell_logic::RunOpened {
             crate::windows::system(verbatim_recording::recorder::unrecorded()).open_run(run)
+        }
+
+        /// The test's read of an exit is Windows' own, unrecorded.
+        fn exit_code(&mut self, pid: verbatim_model::Pid) -> verbatim_core_shell_logic::ExitRead {
+            crate::windows::system(verbatim_recording::recorder::unrecorded()).exit_code(pid)
         }
     }
 
