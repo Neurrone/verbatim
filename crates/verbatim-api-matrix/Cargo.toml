@@ -16,6 +16,7 @@ runs = ["mockapp"]
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
+serde_json.workspace = true
 verbatim-model = { workspace = true, features = ["fixtures"] }
 verbatim-reader-rules-rewrite.workspace = true
 verbatim-reader-windows.workspace = true

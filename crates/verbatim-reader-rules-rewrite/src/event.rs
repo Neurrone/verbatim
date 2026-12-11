@@ -780,7 +780,7 @@ mod tests {
         let mut script = scripted();
         script
             .world()
-            .caches("sender", uia::NATIVE_WINDOW, Value::Absent);
+            .caches("sender", uia::NATIVE_WINDOW, &Value::Absent);
         let windowed = Condition::Not(Box::new(Condition::Property(30020, Value::I4(0))));
         let walk_to = (Walk::Normalize, &windowed, &[30020]);
         script

@@ -22,9 +22,9 @@ use crate::arena::Names;
 use crate::crew::WorkerId;
 use crate::event::{uia_cache, uia_heard};
 use crate::platform::Ancestor;
-use crate::platform::{CallError, Field, Value, WindowFacts};
+use crate::platform::{CallError, Field, ReadsBy, Value, WindowFacts};
 use crate::run::Run;
-use crate::scripted::{Apis, MayBlock, Script, el, logged, scripted};
+use crate::scripted::{Apis, MayBlock, Script, el, logged, scripted, scripted_reading};
 use crate::values::cache_for;
 use crate::worker::{Job, Outcome, Worker};
 use verbatim_recording::ids::ObjectId;
@@ -105,6 +105,19 @@ impl Reader {
     pub(super) fn new() -> Self {
         Self {
             worker: Worker::new(WorkerId::mint(1), scripted(), MayBlock),
+            asked: 0,
+        }
+    }
+
+    /// A reader whose runs of text steps are remote programs, as an
+    /// outpost's worker's are by default.
+    pub(super) fn running_programs() -> Self {
+        Self {
+            worker: Worker::new(
+                WorkerId::mint(1),
+                scripted_reading(ReadsBy::Programs),
+                MayBlock,
+            ),
             asked: 0,
         }
     }
@@ -448,7 +461,7 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
     let mut reader = Reader::new();
     let script = reader.script();
     script.focused(&[30020], Ok::<_, CallError>(el("document")));
-    script.caches("document", 30020, Value::I4(31));
+    script.caches("document", 30020, &Value::I4(31));
     place(script, IN_EDIT, true);
     let document = Ok::<_, CallError>(el("document"));
     script.refresh(el("document"), &[30020], document);
@@ -513,7 +526,7 @@ fn a_runtime_id_whose_call_failed_is_no_identity() {
         let mut reader = Reader::new();
         let script = reader.script();
         script.focused(&[30020], Ok::<_, CallError>(el("document")));
-        script.caches("document", 30020, Value::I4(31));
+        script.caches("document", 30020, &Value::I4(31));
         place(script, IN_EDIT, true);
         let document = Ok::<_, CallError>(el("document"));
         script.refresh(el("document"), &[30020], document);
@@ -531,7 +544,7 @@ fn a_runtime_id_whose_call_failed_is_no_identity() {
             el("document"),
             Err::<verbatim_model::peer::ElementKey, _>(error),
         );
-        script.caches("document", 30005, Value::Text("fruit".to_owned()));
+        script.caches("document", 30005, &Value::Text("fruit".to_owned()));
         let (outcomes, lines) = logged(|| reader.ask(vec![read(Subject::from(&document), set)]));
         let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
             panic!("{outcomes:?}");
@@ -582,10 +595,10 @@ fn no_event_kind_reads_its_sender_by_a_call() {
     for kind in uia.map(|entry| entry.kind) {
         let mut script = scripted();
         for property in uia_cache(kind, None) {
-            script.world().caches("sender", property, Value::Absent);
+            script.world().caches("sender", property, &Value::Absent);
         }
-        script.world().caches("sender", 30002, Value::I4(8120));
-        script.world().caches("sender", 30020, Value::I4(31));
+        script.world().caches("sender", 30002, &Value::I4(8120));
+        script.world().caches("sender", 30020, &Value::I4(31));
         let runtime_id = Ok::<_, CallError>(verbatim_model::peer::fixtures::element_key(&[42, 1]));
         script.world().runtime_id(el("sender"), runtime_id);
         script.world().program(Pid(8120), notepad());

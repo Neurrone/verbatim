@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::program::{Answered, ProgramFailure, Shapes};
 use super::{Cd, El, Ids, Named, P, Pt, Rn, Rq, Wk};
 use crate::raw::Raw;
 use crate::utf16::Utf16;
@@ -38,7 +39,7 @@ pub enum Endpoint {
 }
 
 /// A text unit (`TextUnit`), of those the readers move by.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TextUnit {
     /// `TextUnit_Character`.
@@ -170,5 +171,9 @@ crate::api! {
         LocaleName => fn locale_name(locale: P<u32>) -> P<Option<Utf16>>;
         /// The raw provider probe.
         ProviderProbe => fn provider_probe(window: P<isize>) -> P<Probe>;
+        /// A remote program of `shapes`, one text's steps, run on
+        /// `element`'s text with `ranges` imported: built from its steps,
+        /// run, and each of its registers read.
+        Run => fn run(element: El, ranges: Vec<Rn>, shapes: P<Shapes>) -> Result<Answered, P<ProgramFailure>>;
     }
 }

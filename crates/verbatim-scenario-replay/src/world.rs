@@ -432,7 +432,7 @@ fn key(args: &[Raw]) -> String {
 impl World {
     /// The recorded raw answer to an untyped call of `kind` made now with
     /// `args`; `None` for a miss, which it lists.
-    pub fn answer(&mut self, kind: &str, args: Vec<Raw>) -> Option<Raw> {
+    pub fn answer(&mut self, kind: &str, args: &[Raw]) -> Option<Raw> {
         let ahead = self.ahead();
         let found = ahead.into_iter().find(|(_, place)| {
             !self.used.contains(place)
@@ -444,7 +444,7 @@ impl World {
             self.reach(at);
             return self.answered(place, kind);
         }
-        let key = (kind.to_owned(), key(&args));
+        let key = (kind.to_owned(), key(args));
         let earliest = self.calls.get(&key).and_then(|places| {
             places
                 .iter()
@@ -607,10 +607,7 @@ impl Registrar for World {
         let Some(runtime_id) = self.runtime_ids.get(element).cloned() else {
             self.judge.borrow_mut().miss(
                 &self.process.id,
-                format_args!(
-                    "a follow of {}, whose runtime id the recording never read",
-                    element
-                ),
+                format_args!("a follow of {element}, whose runtime id the recording never read"),
             );
             return Err(CallError::Gone);
         };
@@ -620,10 +617,7 @@ impl Registrar for World {
         let Some((id, made)) = made else {
             self.judge.borrow_mut().miss(
                 &self.process.id,
-                format_args!(
-                    "a follow of {}, which the recording never registered",
-                    element
-                ),
+                format_args!("a follow of {element}, which the recording never registered"),
             );
             return Err(CallError::Gone);
         };

@@ -1,15 +1,16 @@
 //! `step ReadText` as a remote program: units from the caret, after a
 //! caret read in the same program, a span, and units after a movement;
-//! and the program's `call` and `answer` lines, as the recording writes
-//! them (`docs/design/recording.md`, section 3.1).
+//! and the program's typed call and its answer, as the recording writes
+//! them (`docs/design/recording.md`, "The replay build's amendment").
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
 
+use verbatim_recording::api::program::{AnswerIds, ProgramFailure};
+use verbatim_recording::api::{Call, Copies, UiaCall};
 use verbatim_recording::ids::{LogId, ObjectId, ReaderRole};
-use verbatim_recording::line::Kind;
+use verbatim_recording::line::{Kind, Returned, Typed};
 use verbatim_recording::memory::Memory;
-use verbatim_recording::raw::Raw as Recorded;
 
 use verbatim_model::peer::batch::{
     Caret, Done, Op, Point, PointOf, ReadText, StepOutcome, StepPlace, Subject,
@@ -36,10 +37,11 @@ fn read(subject: Subject, at: Point, (unit, count, whole): (TextUnit, u16, bool)
 /// The program reads, as the calls do: the lines from the caret a caret
 /// read before it in the same program found; two words as one span; and
 /// characters after a movement from the end of the first read's line. Its
-/// run is recorded: the program's answer holds its status, its extended
-/// error and each operand it gave back, each range named once, and every
+/// run is recorded as one typed call of its steps' shapes: its answer holds
+/// each register read, each range named once and released after, and every
 /// object the call names, the element it imports among them, is given by
-/// an answer before it and released after it.
+/// an answer before it, or cloned from one so given, and released after
+/// it.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn contract() {
@@ -95,44 +97,40 @@ fn contract() {
     recorded_program(&memory);
 }
 
-/// Every object a raw value names, in order.
-fn objects(raw: &Recorded, named: &mut Vec<ObjectId>) {
-    match raw {
-        Recorded::Object(object) => named.push(*object),
-        Recorded::List(items) => {
-            for item in items {
-                objects(item, named);
-            }
-        }
-        Recorded::Int(_)
-        | Recorded::Uint(_)
-        | Recorded::Float(_)
-        | Recorded::Bool(_)
-        | Recorded::Str(_)
-        | Recorded::Bytes(_)
-        | Recorded::Hresult(_)
-        | Recorded::Variant(_)
-        | Recorded::Operand(_)
-        | Recorded::Null
-        | Recorded::Mixed
-        | Recorded::NotSupported
-        | Recorded::Unrecognized => {}
-    }
-}
-
-/// Checks the remote program's `call` and `answer` lines in `memory`.
+/// Checks the remote program's typed `call` and its answer in `memory`.
 fn recorded_program(memory: &Memory) {
     let log = memory.log().expect("the loader takes the log");
     let lines = &log.lines;
-    let at = |n: NonZeroU64| lines.iter().position(|line| line.n == n).expect("a line");
+    // Each typed call's answer, by its call's line number.
+    let answers: BTreeMap<NonZeroU64, (usize, &Returned)> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(place, line)| {
+            if let Kind::Returned(returned) = &line.line.kind {
+                Some((returned.call, (place, returned)))
+            } else {
+                None
+            }
+        })
+        .collect();
+    // Each reference by the one it was cloned from.
+    let mut copies = Copies::default();
+    for line in lines {
+        if let Kind::Copy(copied) = &line.line.kind {
+            copies.add(copied.object, copied.of);
+        }
+    }
+    // An object an answer gave, itself or the reference it was cloned from.
     let given_before = |object: ObjectId, before: usize| {
+        let object = copies.origin(object);
         lines[..before].iter().any(|line| {
-            let Kind::Answer(answer) = &line.line.kind else {
+            let Kind::Typed(Typed(call)) = &line.line.kind else {
                 return false;
             };
-            let mut named = Vec::new();
-            objects(&answer.result, &mut named);
-            named.contains(&object)
+            answers.get(&line.n).is_some_and(|(_, returned)| {
+                call.answered(&returned.answer)
+                    .is_ok_and(|named| named.contains(&object))
+            })
         })
     };
     let released_after = |object: ObjectId, after: usize| {
@@ -142,68 +140,50 @@ fn recorded_program(memory: &Memory) {
     };
     let mut programs = 0;
     for (place, numbered) in lines.iter().enumerate() {
-        let Kind::Call(call) = &numbered.line.kind else {
+        let Kind::Typed(Typed(call)) = &numbered.line.kind else {
             continue;
         };
-        if call.kind != "uia remote program" {
-            continue;
-        }
-        programs += 1;
-        let Some(answered) = lines[place..].iter().find_map(|line| {
-            if let Kind::Answer(answer) = &line.line.kind
-                && answer.call == numbered.n
-            {
-                Some((line.n, answer))
-            } else {
-                None
-            }
-        }) else {
-            panic!("the program at line {} has no answer", numbered.n);
-        };
-        let (answer_n, answer) = answered;
-        let answer_at = at(answer_n);
-        // Its bytes, and its imports: the element first, by its id.
-        let [Recorded::Bytes(_), Recorded::List(imports)] = call.args.as_slice() else {
-            panic!("the program's arguments: {:?}", call.args);
-        };
-        let Some(Recorded::Object(element)) = imports.first() else {
-            panic!("the program imports no element first: {imports:?}");
-        };
-        assert!(
-            given_before(*element, place),
-            "the element {element} was given before"
-        );
-        assert!(
-            released_after(*element, place),
-            "the element {element} is released"
-        );
-        // Its status and extended error, both success, and the operands
-        // it gave back, each with its id.
-        let Recorded::List(parts) = &answer.result else {
-            panic!("the program's answer: {:?}", answer.result);
-        };
-        let [
-            Recorded::Int(0),
-            Recorded::Hresult(0),
-            Recorded::List(operands),
-        ] = parts.as_slice()
+        let Call::Uia(UiaCall::Run {
+            element,
+            ranges,
+            shapes,
+        }) = call
         else {
-            panic!("the program's answer: {parts:?}");
+            continue;
         };
-        assert!(!operands.is_empty(), "the operands given back");
-        for operand in operands {
+        programs += 1;
+        // Its steps' shapes, never its bytecode, and its imports by id: the
+        // element, and the ranges found by calls.
+        assert_eq!(shapes.len(), 4, "the program's steps: {shapes:?}");
+        for object in std::iter::once(element).chain(ranges) {
             assert!(
-                matches!(operand, Recorded::List(pair) if matches!(pair.as_slice(), [Recorded::Uint(_), _])),
-                "an operand by its id: {operand:?}"
+                given_before(*object, place),
+                "the object {object} was given before"
+            );
+            assert!(
+                released_after(*object, place),
+                "the object {object} is released"
             );
         }
-        // Each object the answer gives is named once, and released after.
-        let mut named = Vec::new();
-        objects(&answer.result, &mut named);
+        let Some((answer_at, returned)) = answers.get(&numbered.n) else {
+            panic!("the program at line {} has no answer", numbered.n);
+        };
+        // Its answer: every register read, the text found, and each range
+        // it gives named once and released after.
+        let answer: AnswerIds =
+            serde_json::from_str::<Result<AnswerIds, ProgramFailure>>(returned.answer.text())
+                .expect("a program's answer")
+                .unwrap_or_else(|failure| panic!("the program failed: {failure}"));
+        assert_eq!(answer.text, Ok(true), "the field has a text");
+        assert_eq!(answer.steps.len(), 4, "a read per step: {answer:?}");
+        let named = call
+            .answered(&returned.answer)
+            .expect("the answer's objects");
+        assert!(!named.is_empty(), "the ranges the program gave back");
         let once: BTreeSet<_> = named.iter().collect();
         assert_eq!(once.len(), named.len(), "each object named once: {named:?}");
         for object in named {
-            assert!(released_after(object, answer_at), "{object} is released");
+            assert!(released_after(object, *answer_at), "{object} is released");
         }
     }
     assert!(programs > 0, "a program was recorded");

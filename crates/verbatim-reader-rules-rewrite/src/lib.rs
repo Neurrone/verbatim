@@ -33,6 +33,7 @@ pub mod ids;
 mod node;
 pub mod outbox;
 pub mod platform;
+pub mod programs;
 pub mod reader;
 pub mod registration;
 #[cfg(feature = "rig")]

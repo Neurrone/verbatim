@@ -586,7 +586,7 @@ impl Core {
             Effect::Open(generation, run) => {
                 let answer = self.world.borrow_mut().answer(
                     "open run",
-                    vec![Raw::Uint(u64::from(run.pid.0)), Raw::Uint(run.created)],
+                    &[Raw::Uint(u64::from(run.pid.0)), Raw::Uint(run.created)],
                 );
                 // A miss is answered as a run that has gone, and listed.
                 let opened = answer

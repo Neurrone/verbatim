@@ -4,7 +4,7 @@ use verbatim_model::peer::MsaaIds;
 use verbatim_model::peer::{AppFailure, FailureCode, NAMED};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::answers::{Api, failure, new_value};
-use verbatim_reader_rules_rewrite::platform::{Ancestor, CallError, Runs, Value, Windows};
+use verbatim_reader_rules_rewrite::platform::{Ancestor, CallError, ReadsBy, Runs, Value, Windows};
 use verbatim_win32::calls;
 use verbatim_win32::threads::Mta;
 
@@ -26,7 +26,7 @@ fn desktop_client() -> MsaaIds {
 fn on_a_platform(test: impl FnOnce(&mut WinPlatform) + Send + 'static) {
     std::thread::spawn(move || {
         let mta = Mta::join().expect("the apartment");
-        let mut platform = worker(mta, Runs::Outpost).expect("a client");
+        let mut platform = worker(mta, Runs::Outpost(ReadsBy::Programs)).expect("a client");
         test(&mut platform);
         end(platform).leave();
     })
@@ -189,8 +189,8 @@ fn an_abort_is_a_refusal_only_from_a_dead_gate() {
     use windows::Win32::UI::Accessibility::{UIA_E_ELEMENTNOTAVAILABLE, UIA_E_TIMEOUT};
     // As `Platform` decodes a failed call's code, reading this thread's
     // gate as `Live` answers it.
-    let failure = |api: Api, code: i32| failure(api, code, calls::abandoned);
     const UIA: Api = Api::Uia;
+    let failure = |api: Api, code: i32| failure(api, code, calls::abandoned);
     let code = |code: windows::core::HRESULT| {
         let code = FailureCode::try_from(code.0).expect("a failure");
         CallError::Failed(AppFailure::Code(code))

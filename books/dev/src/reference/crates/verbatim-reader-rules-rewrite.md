@@ -294,6 +294,73 @@ itself.
 
 `Bench::result`'s check that a batch is answered once has no test.
 
+## Remote programs
+
+`Platform::run_segment` of an outpost's worker that reads by programs
+(`Runs::Outpost(ReadsBy::Programs)`) runs `programs::run_segment`: it asks
+`programs::next` what the segment does next, until it is answered: run the
+next step by calls (`Next::Calls`), or take what a program read
+(`Next::Program`, answered by `programs::answer`). Either gives
+`Err(Abandoned)` when a call was refused, which stops the segment. The
+choice is made here, over the API's answers, so the replay makes it as the
+live run did.
+
+- A program is a run of fusable steps on one UI Automation text, the kinds
+  of the emitter table, `programs/table.rs`: `Caret`, `ReadText`,
+  `ReadRange`, `Select`, `Visible`, `Move` and `ComparePoints`, each row with
+  its worst case in instructions executed. A step joins while its subject is
+  surely the program's (the same node, token, earlier result or item), it
+  has no condition, its points are found, and the steps' worst cases stay
+  within `table::LIMIT`, 10,000; a program ends after `Select`. A `Caret`
+  that adopts another element, and a unit or movement UI Automation has no
+  unit for, run by calls. Every other step runs by calls, in order.
+- Planning imports the subject once (`Segment::import`), and each point that
+  is not the text's start or end or an earlier step's of the same program by
+  calls (`Segment::import_point`). The steps are held as `Shapes`
+  (`verbatim_recording::api::program`), whose one way in, `Shapes::push`,
+  refuses a step taking a point of a step not before it, or one that step
+  does not read.
+- The program is one call, `UiaApi::run`, carrying the element, the imported
+  ranges and the `Shapes`, never bytecode. `verbatim-live` builds the program
+  from them with the emitters (`program/emit.rs`, each step's emitter the
+  program's form of the text adapter's methods, call for call), keeps it by
+  its `Shapes` for the worker's life so a run of the same shapes binds the
+  built program to its own imports, runs it, and answers each register raw
+  (`ProgramAnswer`), or the failure's kind with its code (`ProgramFailure`).
+  The emitter's `at_spot` looks a point up in the steps it emitted and the
+  ranges imported, built in the same order outside `Shapes`, so it keeps one
+  `unreachable!` for a miss (Claude, 2026-12-08).
+- `programs/read.rs` reads the registers into the same `Raw` the call
+  gatherer fills, which one assembly answers (`Segment::take_program_reads`):
+  a null string is empty, as a call's is, and a null range is no read. The
+  program reads every unit a `ReadText` asks, and the reader cuts them where
+  the calls' reading ahead stops.
+- A step whose points depend on an earlier step that found none (a `Caret`
+  with no selection) runs only when they were found; when one did not run,
+  or the element has no text pattern, it and the rest run by calls, which
+  answer as they answer for that, with nothing logged.
+- A program's reads that do not parse against its steps (`Misread`) are a
+  defect of its plan: no step is answered from them, the defect is logged to
+  `verbatim::defect`, and every step the program took runs by calls.
+- A program that fails, or whose registers are no read of a step, has its
+  unanswered steps run by calls, each such rerun logged to
+  `verbatim_model::REMOTE_FALLBACK_TARGET` so that a scenario meeting one
+  fails, except a run the call gate refused, whose calls are refused too. An
+  import refused, an instruction unsupported or remote operations missing
+  marks the subject's window, by handle with its owning thread, to be read by
+  calls until the worker ends (the platform's own record): a guess that costs
+  calls only, since both paths read alike. A program that failed after its
+  provider ran its `Select` has that selection made again by calls, accepted
+  as rare. A replayed program the recording does not answer is a miss, and
+  its steps run by calls.
+
+`verbatim-live`'s `program/tests.rs` builds each kind's costliest shapes and
+checks the table's worst cases against the programs' lengths, which bound
+what a program with no loop executes. The contract suite in
+[verbatim-api-matrix](verbatim-api-matrix.md) runs each kind against the real
+UI Automation core, its segments driven through `Worker::steps_by`, and
+compares the program's `Raw` with the calls'.
+
 ## Limits
 
 - The steps outside the prototype's slice answer `Refused(Unsupported)`, and

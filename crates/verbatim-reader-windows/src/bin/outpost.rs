@@ -36,7 +36,7 @@ use verbatim_process::link::{Undecoded, decode};
 use verbatim_process::report_error;
 use verbatim_process::transport::Parts;
 use verbatim_reader_rules_rewrite::answers::RunHold;
-use verbatim_reader_rules_rewrite::platform::Runs;
+use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_windows::events::FollowHeard;
 use verbatim_reader_windows::platform::{Element, WinPlatform};
@@ -200,30 +200,16 @@ fn main() {
         role: ReaderRole::Outpost,
         recording: line.recording,
     };
-    // TODO(port): the remote programs through `UiaCall::Run` (the replay
-    // build's amendment, "A remote program's call is typed") run the
-    // `Mode::Remote` workers' text steps as programs again.
-    let _ = Mode::of(line.options);
-    shell::run(root, pipes, &log, Runs::Outpost)
+    shell::run(root, pipes, &log, Runs::Outpost(reads_by(line.options)))
 }
 
-/// How the outpost's workers read: runs of text steps as remote programs,
-/// or every step by plain calls.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Mode {
-    Remote,
-    CallsOnly,
-}
-
-impl Mode {
-    /// The mode `uia.remote_operations` chooses, which Core's shell passes
-    /// as the absence or presence of `--classic-uia`.
-    const fn of(options: OutpostOptions) -> Self {
-        if options.remote_operations {
-            Self::Remote
-        } else {
-            Self::CallsOnly
-        }
+/// How the outpost's workers read, which `uia.remote_operations` chooses
+/// and Core's shell passes as the absence or presence of `--classic-uia`.
+const fn reads_by(options: OutpostOptions) -> ReadsBy {
+    if options.remote_operations {
+        ReadsBy::Programs
+    } else {
+        ReadsBy::Calls
     }
 }
 
@@ -243,9 +229,9 @@ mod tests {
                 .map(std::ffi::OsString::from)
                 .collect();
             let (_, line) = OutpostLine::parse(args).expect("a command line");
-            Mode::of(line.options)
+            reads_by(line.options)
         };
-        assert_eq!(mode(&[]), Mode::Remote);
-        assert_eq!(mode(&["--classic-uia"]), Mode::CallsOnly);
+        assert_eq!(mode(&[]), ReadsBy::Programs);
+        assert_eq!(mode(&["--classic-uia"]), ReadsBy::Calls);
     }
 }

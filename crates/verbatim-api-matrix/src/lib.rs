@@ -32,12 +32,8 @@
 
 #[cfg(test)]
 mod common;
-// TODO(port): the remote programs' typed call (`docs/design/recording.md`,
-// "The replay build's amendment", "A remote program's call is typed")
-// brings back the programs this suite compares with the calls, as it
-// brings back the outposts' choice of `--classic-uia`.
-// #[cfg(test)]
-// mod contract;
+#[cfg(test)]
+mod contract;
 #[cfg(test)]
 mod msaa;
 #[cfg(test)]

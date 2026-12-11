@@ -68,10 +68,10 @@ fn element(values: &[(i32, Value)]) -> Scripted {
         uia::IS_DATA_VALID,
         uia::VALUE_IS_READ_ONLY,
     ] {
-        script.world().caches("e", property, Value::Absent);
+        script.world().caches("e", property, &Value::Absent);
     }
     for (property, value) in values {
-        script.world().caches("e", *property, value.clone());
+        script.world().caches("e", *property, &value.clone());
     }
     script
 }
@@ -688,7 +688,7 @@ fn a_parent_automation_id_is_read_from_the_raw_parent() {
     );
     script
         .world()
-        .caches("p", uia::AUTOMATION_ID, text("Shell"));
+        .caches("p", uia::AUTOMATION_ID, &text("Shell"));
     assert_eq!(
         readings(&mut script, &[PropertyId::ParentAutomationId]),
         [Ok(Some(shown("Shell")))]
@@ -701,7 +701,7 @@ fn a_parent_automation_id_is_read_from_the_raw_parent() {
         &[uia::AUTOMATION_ID],
         Ok::<_, CallError>(Some(el("p"))),
     );
-    script.world().caches("p", uia::AUTOMATION_ID, text(""));
+    script.world().caches("p", uia::AUTOMATION_ID, &text(""));
     assert_eq!(
         readings(&mut script, &[PropertyId::ParentAutomationId]),
         [Ok(None)]
@@ -731,7 +731,9 @@ fn suggestion(parent: &str, control: i32) -> Vec<Result<Option<PropertyValue>, A
         &[uia::AUTOMATION_ID],
         Ok::<_, CallError>(Some(el("p"))),
     );
-    script.world().caches("p", uia::AUTOMATION_ID, text(parent));
+    script
+        .world()
+        .caches("p", uia::AUTOMATION_ID, &text(parent));
     let object = Object::Uia(el("e"));
     let set = [PropertyId::Role, PropertyId::States];
     let reads = read(&mut script, WINDOW, Source::Object(&object, &set)).expect("a read");

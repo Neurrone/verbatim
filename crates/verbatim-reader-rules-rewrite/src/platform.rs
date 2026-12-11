@@ -418,7 +418,7 @@ pub trait Windows {
 
 mod composed;
 
-pub use composed::{Apis, MsaaObject, Platform, ReplayMayBlock, Runs};
+pub use composed::{Apis, MsaaObject, Platform, ReadsBy, ReplayMayBlock, Runs};
 
 thread_local! {
     /// How many unopened elements were dropped on their way on this

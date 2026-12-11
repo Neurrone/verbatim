@@ -11,11 +11,12 @@ use windows::Win32::UI::Accessibility::{
 };
 
 use verbatim_model::{MAX_CHUNK_BYTES, MAX_RANGE_BYTES};
-use verbatim_reader_rules_rewrite::platform::{End, RangeUnit};
+use verbatim_reader_rules_rewrite::platform::End;
 use verbatim_reader_rules_rewrite::values::uia;
+use verbatim_recording::api::uia::TextUnit as RangeUnit;
 use verbatim_uia_rops::{Builder, Comparison, Reg, kind};
 
-use super::shape::{Ends, Movement, Of, Reading, Shape, Shapes, Spot};
+use verbatim_recording::api::program::{Ends, Movement, Of, Reading, Shape, Shapes, Spot};
 
 type Range = Reg<kind::TextRange>;
 type Flag = Reg<kind::Bool>;
@@ -211,7 +212,7 @@ pub fn program(
     // a text with none.
     let steps = b.if_(text, |b| {
         let mut done: Vec<Step> = Vec::new();
-        for shape in shapes.iter() {
+        for shape in shapes {
             let step = emit_step(b, cx, ranges, &done, shape);
             done.push(step);
         }

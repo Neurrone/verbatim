@@ -4,6 +4,8 @@
 #[cfg(test)]
 mod calls_tests;
 #[cfg(test)]
+mod programs_tests;
+#[cfg(test)]
 mod reads_tests;
 #[cfg(test)]
 mod steps_tests;

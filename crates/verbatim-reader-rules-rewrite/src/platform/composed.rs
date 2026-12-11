@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::fmt::{self, Debug};
 
 use verbatim_model::peer::{AppFailure, ElementKey, HeldIds, MsaaIds, Program, ProviderAnswer};
-use verbatim_model::peer::{AppName, ProcessKey, Time};
+use verbatim_model::peer::{AppName, ProcessKey, ThreadId, Time};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_recording::api::msaa::{IntegerMessage, Reached, Sent, TextField};
 use verbatim_recording::api::uia::{CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep};
@@ -115,8 +115,20 @@ pub enum Runs {
     /// "A new connection fails while another process's remote operation is
     /// queued").
     Listener,
-    /// An outpost's worker's: it connects to its own application.
-    Outpost,
+    /// An outpost's worker's: it connects to its own application, and
+    /// reads as `ReadsBy` says.
+    Outpost(ReadsBy),
+}
+
+/// How an outpost's workers read, which `uia.remote_operations` chooses and
+/// Core's shell passes as the absence or presence of `--classic-uia`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadsBy {
+    /// Runs of text steps as remote programs, where the window's provider
+    /// runs them, and every other step by calls.
+    Programs,
+    /// Every step by plain calls.
+    Calls,
 }
 
 /// The calls a reader makes, composed over its APIs. A worker owns one;
@@ -133,6 +145,10 @@ pub struct Platform<A: Apis> {
     /// The walkers of the raw and control views, made at their first use.
     raw: Option<A::Walker>,
     control: Option<A::Walker>,
+    /// The windows whose providers run no remote program, by handle with
+    /// their owning thread, so that a reused handle costs calls at most:
+    /// the worker's own, kept until it ends.
+    classic: BTreeMap<WindowHandle, ThreadId>,
 }
 
 impl<A: Apis + Debug> Debug for Platform<A> {
@@ -234,6 +250,7 @@ impl<A: Apis> Platform<A> {
             requests: BTreeMap::new(),
             raw: None,
             control: None,
+            classic: BTreeMap::new(),
         }
     }
 
@@ -297,7 +314,40 @@ impl<A: Apis> Platform<A> {
     ///
     /// [`super::Abandoned`] when a call was refused: the run stops.
     pub fn run_segment(&mut self, segment: Segment<'_, A>) -> Result<(), super::Abandoned> {
-        segment.by_calls(self)
+        match self.runs {
+            Runs::Outpost(ReadsBy::Programs) => crate::programs::run_segment(self, segment),
+            Runs::Outpost(ReadsBy::Calls) | Runs::Listener => segment.by_calls(self),
+        }
+    }
+
+    /// Whether `window`'s provider was found to run no remote program, and
+    /// the window is still the one it was then: its owning thread the same.
+    pub(crate) fn is_classic(&mut self, window: WindowHandle) -> bool {
+        let Some(kept) = self.classic.get(&window).copied() else {
+            return false;
+        };
+        self.window_thread(window) == Some(kept)
+    }
+
+    /// Keeps `window` as one whose provider runs no remote program. A
+    /// window gone already is not kept: its handle names no thread to tell
+    /// a reuse by.
+    pub(crate) fn keep_classic(&mut self, window: WindowHandle) {
+        if let Some(thread) = self.window_thread(window) {
+            self.classic.insert(window, thread);
+        }
+    }
+
+    /// The thread that owns `window`, none for no window. A miss answers
+    /// none.
+    fn window_thread(&mut self, window: WindowHandle) -> Option<ThreadId> {
+        facts::window_thread(&mut Reads(&mut self.api), window).unwrap_or_else(none)
+    }
+
+    /// Whether a failed UI Automation call's `code` is the gate's refusal,
+    /// by the shared rule.
+    pub(crate) fn refused(&mut self, code: i32) -> bool {
+        matches!(self.failure(Api::Uia, code), CallError::Refused)
     }
 
     /// The cache request of `ids`, made once.

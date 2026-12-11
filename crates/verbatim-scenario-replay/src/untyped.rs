@@ -44,7 +44,7 @@ impl ReplayRaw {
     fn read<T>(
         &self,
         kind: &str,
-        args: Vec<Raw>,
+        args: &[Raw],
         parse: impl FnOnce(&Raw) -> Option<T>,
     ) -> Option<T> {
         let raw = self.world.borrow_mut().answer(kind, args)?;
@@ -56,7 +56,7 @@ impl ReplayRaw {
     }
 
     /// A window handle's read; a listed miss reads as no window.
-    fn handle(&self, kind: &str, args: Vec<Raw>) -> isize {
+    fn handle(&self, kind: &str, args: &[Raw]) -> isize {
         self.read(kind, args, int_of::<isize>).unwrap_or(0)
     }
 }
@@ -197,14 +197,14 @@ impl RawWindows for ReplayRaw {
 
     fn exists(&mut self, handle: WindowHandle) -> Result<bool, Infallible> {
         Ok({
-            self.read("is window", vec![window_raw(handle)], bool_of)
+            self.read("is window", &[window_raw(handle)], bool_of)
                 .unwrap_or(false)
         })
     }
 
     fn class_name(&mut self, handle: WindowHandle) -> Result<String, Infallible> {
         Ok({
-            self.read("window class", vec![window_raw(handle)], text_of)
+            self.read("window class", &[window_raw(handle)], text_of)
                 .unwrap_or_default()
         })
     }
@@ -215,7 +215,7 @@ impl RawWindows for ReplayRaw {
                 [thread, process] => Some((uint_of(thread)?, uint_of(process)?)),
                 _ => None,
             };
-            self.read("window owner", vec![window_raw(handle)], parse)
+            self.read("window owner", &[window_raw(handle)], parse)
                 .unwrap_or((0, 0))
         })
     }
@@ -223,32 +223,32 @@ impl RawWindows for ReplayRaw {
     fn console_host(&mut self, client: u32) -> Result<Option<u32>, Infallible> {
         Ok({
             let parse = |raw: &Raw| nullable(raw, uint_of);
-            self.read("console host", vec![Raw::Uint(u64::from(client))], parse)
+            self.read("console host", &[Raw::Uint(u64::from(client))], parse)
                 .flatten()
         })
     }
 
     fn visible(&mut self, handle: WindowHandle) -> Result<bool, Infallible> {
         Ok({
-            self.read("is window visible", vec![window_raw(handle)], bool_of)
+            self.read("is window visible", &[window_raw(handle)], bool_of)
                 .unwrap_or(false)
         })
     }
 
     fn ex_style(&mut self, handle: WindowHandle) -> Result<u32, Infallible> {
         Ok({
-            self.read("window ex style", vec![window_raw(handle)], uint_of)
+            self.read("window ex style", &[window_raw(handle)], uint_of)
                 .unwrap_or(0)
         })
     }
 
     fn style(&mut self, handle: WindowHandle) -> Result<isize, Infallible> {
-        Ok({ self.handle("window style", vec![window_raw(handle)]) })
+        Ok({ self.handle("window style", &[window_raw(handle)]) })
     }
 
     fn text(&mut self, handle: WindowHandle) -> Result<String, Infallible> {
         Ok({
-            self.read("window text", vec![window_raw(handle)], text_of)
+            self.read("window text", &[window_raw(handle)], text_of)
                 .unwrap_or_default()
         })
     }
@@ -259,16 +259,16 @@ impl RawWindows for ReplayRaw {
                 window_raw(handle),
                 Raw::Str(Utf16::from(format!("{which:?}").as_str())),
             ];
-            self.handle("window ancestor", args)
+            self.handle("window ancestor", &args)
         })
     }
 
     fn desktop(&mut self) -> Result<isize, Infallible> {
-        Ok({ self.handle("desktop window", Vec::new()) })
+        Ok({ self.handle("desktop window", &[]) })
     }
 
     fn foreground(&mut self) -> Result<isize, Infallible> {
-        Ok({ self.handle("foreground window", Vec::new()) })
+        Ok({ self.handle("foreground window", &[]) })
     }
 
     fn gui_thread(&mut self, thread: u32) -> Result<Option<(isize, isize)>, Infallible> {
@@ -279,22 +279,22 @@ impl RawWindows for ReplayRaw {
                     _ => None,
                 })
             };
-            self.read("gui thread info", vec![Raw::Uint(u64::from(thread))], parse)
+            self.read("gui thread info", &[Raw::Uint(u64::from(thread))], parse)
                 .flatten()
         })
     }
 
     fn ghost_of(&mut self, handle: WindowHandle) -> Result<isize, Infallible> {
-        Ok({ self.handle("ghost of hung window", vec![window_raw(handle)]) })
+        Ok({ self.handle("ghost of hung window", &[window_raw(handle)]) })
     }
 
     fn hung_of_ghost(&mut self, handle: WindowHandle) -> Result<isize, Infallible> {
-        Ok({ self.handle("hung window of ghost", vec![window_raw(handle)]) })
+        Ok({ self.handle("hung window of ghost", &[window_raw(handle)]) })
     }
 
     fn hung_app(&mut self, handle: WindowHandle) -> Result<bool, Infallible> {
         Ok({
-            self.read("is hung app window", vec![window_raw(handle)], bool_of)
+            self.read("is hung app window", &[window_raw(handle)], bool_of)
                 .unwrap_or(false)
         })
     }
@@ -313,7 +313,7 @@ impl RawWindows for ReplayRaw {
                         _ => None,
                     },
                 };
-            self.read("open process", vec![Raw::Uint(u64::from(pid.0))], parse)
+            self.read("open process", &[Raw::Uint(u64::from(pid.0))], parse)
                 // A miss, listed, reads as a process that cannot be opened.
                 .unwrap_or(ProcessRaw::Unopened(compose::E_ACCESSDENIED))
         })
@@ -322,15 +322,15 @@ impl RawWindows for ReplayRaw {
 
 impl FilterReads for ReplayRaw {
     fn desktop(&mut self) -> isize {
-        self.handle("desktop window", Vec::new())
+        self.handle("desktop window", &[])
     }
 
     fn foreground(&mut self) -> isize {
-        self.handle("foreground window", Vec::new())
+        self.handle("foreground window", &[])
     }
 
     fn class(&mut self, window: isize) -> String {
-        self.read("window class", vec![Raw::handle(window)], text_of)
+        self.read("window class", &[Raw::handle(window)], text_of)
             .unwrap_or_default()
     }
 }

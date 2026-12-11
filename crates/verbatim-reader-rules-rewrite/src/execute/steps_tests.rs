@@ -45,7 +45,7 @@ fn focus() -> Op {
 /// answer to name Notepad, and the element's refresh for `cache`.
 fn focuses_document(script: &mut Script, first: bool, cache: &[i32]) {
     script.focused(&[30020], Ok::<_, CallError>(el("document")));
-    script.caches("document", 30020, Value::I4(31));
+    script.caches("document", 30020, &Value::I4(31));
     place(script, IN_EDIT, first);
     if !cache.is_empty() {
         script.refresh(el("document"), cache, Ok::<_, CallError>(el("document")));
@@ -109,7 +109,7 @@ fn a_walk_that_fails_at_its_first_parent_logs_the_failure_once() {
     let mut reader = Reader::new();
     let script = reader.script();
     script.focused(&[30020], Ok::<_, CallError>(el("notepad")));
-    script.caches("notepad", 30020, Value::I4(30));
+    script.caches("notepad", 30020, &Value::I4(30));
     place(script, (NOTEPAD_TOP, "Notepad", NOTEPAD), true);
     let notepad = Ok::<_, CallError>(el("notepad"));
     script.refresh(el("notepad"), &[30020], notepad);
@@ -144,10 +144,10 @@ fn a_focus_is_read_with_its_ancestors() {
     let script = reader.script();
     let cache: &[i32] = &[30003, 30005, 30012, 30020, 30086, 30174];
     focuses_document(script, true, cache);
-    script.caches("document", 30005, Value::Text("Text editor".to_owned()));
-    script.caches("document", 30012, Value::Text("RichEditD2DPT".to_owned()));
-    script.caches("document", 30174, Value::Absent);
-    script.caches("document", 30003, Value::I4(50030));
+    script.caches("document", 30005, &Value::Text("Text editor".to_owned()));
+    script.caches("document", 30012, &Value::Text("RichEditD2DPT".to_owned()));
+    script.caches("document", 30174, &Value::Absent);
+    script.caches("document", 30003, &Value::I4(50030));
     // The role's raw parent, for NVDA's suggestion list item rule.
     script.walk(
         el("document"),
@@ -156,7 +156,7 @@ fn a_focus_is_read_with_its_ancestors() {
         &[30011],
         Ok::<_, CallError>(Some(el("raw"))),
     );
-    script.caches("raw", 30011, Value::Absent);
+    script.caches("raw", 30011, &Value::Absent);
     let notepad = Ok::<_, CallError>(Some(el("notepad")));
     script.walk(
         el("document"),
@@ -165,7 +165,7 @@ fn a_focus_is_read_with_its_ancestors() {
         cache,
         notepad,
     );
-    script.caches("notepad", 30020, Value::I4(30));
+    script.caches("notepad", 30020, &Value::I4(30));
     script.desktop(Some(DESKTOP));
     script.hung(WindowHandle(30), false);
     script.window(WindowHandle(30), facts("Notepad", NOTEPAD));
@@ -181,12 +181,12 @@ fn a_focus_is_read_with_its_ancestors() {
     script.runtime_id(el("notepad"), Ok::<_, CallError>(runtime_id));
     let desktop = Ok::<_, CallError>(Some(el("desktop")));
     script.walk(el("notepad"), Walk::Parent, &Condition::Raw, cache, desktop);
-    script.caches("desktop", 30020, Value::I4(10));
+    script.caches("desktop", 30020, &Value::I4(10));
     script.desktop(Some(DESKTOP));
-    script.caches("notepad", 30005, Value::Text("fruit - Notepad".to_owned()));
-    script.caches("notepad", 30012, Value::Text("Notepad".to_owned()));
-    script.caches("notepad", 30174, Value::Absent);
-    script.caches("notepad", 30003, Value::I4(50032));
+    script.caches("notepad", 30005, &Value::Text("fruit - Notepad".to_owned()));
+    script.caches("notepad", 30012, &Value::Text("Notepad".to_owned()));
+    script.caches("notepad", 30174, &Value::Absent);
+    script.caches("notepad", 30003, &Value::I4(50032));
     script.walk(
         el("notepad"),
         Walk::Parent,
@@ -194,7 +194,7 @@ fn a_focus_is_read_with_its_ancestors() {
         &[30011],
         Ok::<_, CallError>(Some(el("desktop"))),
     );
-    script.caches("desktop", 30011, Value::Absent);
+    script.caches("desktop", 30011, &Value::Absent);
     let set = vec![PropertyId::Name, PropertyId::Role];
     let outcomes = reader.ask(vec![
         read(Subject::Focus(Sealed::fixture()), set.clone()),
@@ -252,7 +252,7 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
     assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
     let script = reader.script();
     focuses_document(script, true, &[30020, 30040]);
-    script.caches("document", 30040, Value::Bool(true));
+    script.caches("document", 30040, &Value::Bool(true));
     script.selection(
         el("document"),
         Ok::<_, CallError>(Some(Vec::<ObjectId>::new())),
@@ -287,7 +287,7 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
         Ok::<_, CallError>(units("one two\r")),
     );
     script.attribute(el("line"), 40004, Ok::<_, CallError>(Value::I4(2057)));
-    script.locale(2057, Some("en-GB".to_owned()));
+    script.locale(2057, Some("en-GB"));
     let summary = read(
         Subject::Focus(Sealed::fixture()),
         vec![PropertyId::TextSummary],
@@ -307,7 +307,7 @@ fn the_programs_focus_is_read_through_ui_automation_with_no_hung_check() {
     let mut reader = Reader::new();
     let script = reader.script();
     focuses_document(script, true, &[30005, 30020]);
-    script.caches("document", 30005, Value::Text("Text editor".to_owned()));
+    script.caches("document", 30005, &Value::Text("Text editor".to_owned()));
     let set = vec![PropertyId::Name, PropertyId::MsaaAddress];
     let outcomes = reader.ask(vec![read(Subject::Focus(Sealed::fixture()), set)]);
     let read = "PropertyReads([PropertyRead { id: Name, value: Ok(Some(Text(\"Text editor\"))) }, \
@@ -417,7 +417,7 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
         &[30020],
         Ok::<_, CallError>(Some(el("save"))),
     );
-    script.caches("save", 30020, Value::I4(0));
+    script.caches("save", 30020, &Value::I4(0));
     script.walk(
         el("save"),
         Walk::Normalize,
@@ -425,7 +425,7 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
         &[30020],
         Ok::<_, CallError>(Some(el("pane"))),
     );
-    script.caches("pane", 30020, Value::I4(34));
+    script.caches("pane", 30020, &Value::I4(34));
     place(script, pane, false);
     let first_child = Op::Related(BatchStep::boxed(Related {
         subject: Subject::Window {
@@ -476,7 +476,7 @@ fn a_ui_automation_child_that_is_another_windows_root_changes_api() {
         &[30020],
         Ok::<_, CallError>(Some(el("inner"))),
     );
-    script.caches("inner", 30020, Value::I4(35));
+    script.caches("inner", 30020, &Value::I4(35));
     script.desktop(Some(DESKTOP));
     script.hung(WindowHandle(35), false);
     script.window(WindowHandle(35), facts("Edit", NOTEPAD));
@@ -570,7 +570,7 @@ fn a_reference_to_what_is_not_kept_here_is_not_there_and_as_another_sort_a_defec
         Ok::<_, CallError>(units("one two\r")),
     );
     script.attribute(el("line"), 40004, Ok::<_, CallError>(Value::I4(2057)));
-    script.locale(2057, Some("en-GB".to_owned()));
+    script.locale(2057, Some("en-GB"));
     script.set_end(
         el("line"),
         End::Start,
@@ -612,7 +612,7 @@ fn an_element_with_anothers_runtime_id_is_another_object() {
     let old = reader.ask(vec![focus()]);
     let script = reader.script();
     script.focused(&[30020], Ok::<_, CallError>(el("later")));
-    script.caches("later", 30020, Value::I4(31));
+    script.caches("later", 30020, &Value::I4(31));
     place(script, IN_EDIT, true);
     script.refresh(el("later"), &[30020], Ok::<_, CallError>(el("later")));
     let new = reader.ask(vec![focus()]);
@@ -1293,7 +1293,7 @@ fn the_line_at_the_caret_is_read_from_the_lines_start() {
         40004,
         Ok::<_, CallError>(Value::I4(2057)),
     );
-    script.locale(2057, Some("en-GB".to_owned()));
+    script.locale(2057, Some("en-GB"));
     script.set_end(
         el("rdocument_0_8"),
         End::Start,
@@ -1324,6 +1324,10 @@ fn the_line_at_the_caret_is_read_from_the_lines_start() {
 /// is read (`nvda/source/globalCommands.py`, the review cursor's
 /// `script_review_nextWord`, and `nvda/source/textInfos/__init__.py`).
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one scripted call per line, each a call the step makes"
+)]
 fn a_review_key_reads_on_from_the_point_core_holds() {
     let mut reader = Reader::new();
     focuses_document(reader.script(), true, &[30020]);
@@ -1378,7 +1382,7 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
         40004,
         Ok::<_, CallError>(Value::I4(2057)),
     );
-    script.locale(2057, Some("en-GB".to_owned()));
+    script.locale(2057, Some("en-GB"));
     script.set_end(
         el("rdocument_0_8"),
         End::Start,
@@ -1491,7 +1495,7 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
         40004,
         Ok::<_, CallError>(Value::I4(2057)),
     );
-    script.locale(2057, Some("en-GB".to_owned()));
+    script.locale(2057, Some("en-GB"));
     script.set_end(
         el("rdocument_8_16"),
         End::Start,
@@ -1528,6 +1532,10 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
 /// and moves the caret to a line it read
 /// (`nvda/source/speech/sayAll.py`, `_TextReader`).
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one scripted call per line, each a call the step makes"
+)]
 fn say_all_reads_lines_ahead_and_moves_the_caret() {
     let mut reader = Reader::new();
     focuses_document(reader.script(), true, &[30020]);
@@ -1582,7 +1590,7 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
         40004,
         Ok::<_, CallError>(Value::I4(2057)),
     );
-    script.locale(2057, Some("en-GB".to_owned()));
+    script.locale(2057, Some("en-GB"));
     script.expand(
         el("rdocument_0_0"),
         RangeUnit::Line,
@@ -1635,7 +1643,7 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
         40004,
         Ok::<_, CallError>(Value::I4(2057)),
     );
-    script.locale(2057, Some("en-GB".to_owned()));
+    script.locale(2057, Some("en-GB"));
     script.expand(
         el("rdocument_8_8"),
         RangeUnit::Line,
@@ -1688,7 +1696,7 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
         40004,
         Ok::<_, CallError>(Value::I4(2057)),
     );
-    script.locale(2057, Some("en-GB".to_owned()));
+    script.locale(2057, Some("en-GB"));
     script.expand(
         el("rdocument_16_16"),
         RangeUnit::Line,
@@ -1762,6 +1770,10 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
 /// (`nvda/source/NVDAObjects/UIA/winConsoleUIA.py`, the visible ranges'
 /// text).
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one scripted call per line, each a call the step makes"
+)]
 fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     let facts = Some(WindowFacts {
         class: "CASCADIA_HOSTING_WINDOW_CLASS".to_owned(),
@@ -1804,7 +1816,7 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
         &[30020],
         Ok::<_, CallError>(Some(el("screen"))),
     );
-    script.caches("screen", 30020, Value::I4(0));
+    script.caches("screen", 30020, &Value::I4(0));
     script.walk(
         el("screen"),
         Walk::Normalize,
@@ -1812,7 +1824,7 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
         &[30020],
         Ok::<_, CallError>(Some(el("terminal"))),
     );
-    script.caches("terminal", 30020, Value::I4(40));
+    script.caches("terminal", 30020, &Value::I4(40));
     script.window(WindowHandle(40), facts);
     script.ancestor(WindowHandle(40), Ancestor::Root, Some(WindowHandle(40)));
     script.ancestor(
@@ -1890,7 +1902,7 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     );
     script.text(
         el("rscreen_0_24"),
-        most(1048577),
+        most(1_048_577),
         Ok::<_, CallError>(units("PS> dir   \r\nfruit     \r\n")),
     );
     let outcomes = reader.ask(vec![visible()]);
@@ -1942,7 +1954,7 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     );
     script.text(
         el("rscreen_0_36"),
-        most(1048577),
+        most(1_048_577),
         Ok::<_, CallError>(units("PS> dir   \r\nfruit     \r\nveg       \r\n")),
     );
     let outcomes = reader.ask(vec![visible()]);
@@ -2388,6 +2400,10 @@ fn a_pass_compares_with_the_held_selections_ends() {
 /// walk ends keeps them. One whose walk is refused, its worker abandoned,
 /// stops the run and releases them too.
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one scripted call per line, each a call the step makes"
+)]
 fn a_step_that_fails_partway_releases_what_it_had_kept() {
     let options = || {
         Op::Descendants(BatchStep::boxed(Descendants {
@@ -2445,7 +2461,7 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
         &[30020],
         Ok::<Option<ObjectId>, CallError>(None),
     );
-    script.caches("save", 30020, Value::I4(0));
+    script.caches("save", 30020, &Value::I4(0));
     script.walk(
         el("save"),
         Walk::Normalize,
@@ -2453,7 +2469,7 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
         &[30020],
         Ok::<_, CallError>(Some(el("pane"))),
     );
-    script.caches("pane", 30020, Value::I4(34));
+    script.caches("pane", 30020, &Value::I4(34));
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
     script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
     script.ancestor(
@@ -2462,7 +2478,7 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
         Some(WindowHandle(30)),
     );
     script.desktop(Some(WindowHandle(10)));
-    script.caches("wrap", 30020, Value::I4(0));
+    script.caches("wrap", 30020, &Value::I4(0));
     script.walk(
         el("wrap"),
         Walk::Normalize,
@@ -2470,7 +2486,7 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
         &[30020],
         Ok::<_, CallError>(Some(el("pane"))),
     );
-    script.caches("pane", 30020, Value::I4(34));
+    script.caches("pane", 30020, &Value::I4(34));
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
     script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
     script.ancestor(
@@ -2606,7 +2622,7 @@ fn a_walk_descends_only_below_the_nodes_its_matcher_holds_of() {
         &[30020],
         Ok::<Option<ObjectId>, CallError>(None),
     );
-    script.caches("save", 30020, Value::I4(0));
+    script.caches("save", 30020, &Value::I4(0));
     script.walk(
         el("save"),
         Walk::Normalize,
@@ -2614,7 +2630,7 @@ fn a_walk_descends_only_below_the_nodes_its_matcher_holds_of() {
         &[30020],
         Ok::<_, CallError>(Some(el("pane"))),
     );
-    script.caches("pane", 30020, Value::I4(34));
+    script.caches("pane", 30020, &Value::I4(34));
     script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
     script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
     script.ancestor(
@@ -2935,7 +2951,7 @@ fn msaa_related(child: i32, relation: Relation, steps: impl FnOnce(&mut Script))
         MsaaIds {
             window: WindowHandle(52),
             object: -4,
-            child: child,
+            child,
         },
         Ok::<_, CallError>(el("item")),
     );
@@ -3315,7 +3331,7 @@ fn a_walk_down_reads_a_child_element_in_its_own_windows_api() {
     );
     // Each child is read in its own window's API, as the verdicts say.
     let crosses = |script: &mut Script, element: &'static str, window: u64| {
-        script.caches(element, 30020, Value::I4(i32::try_from(window).unwrap()));
+        script.caches(element, 30020, &Value::I4(i32::try_from(window).unwrap()));
         script.desktop(Some(DESKTOP));
         script.hung(WindowHandle(window), false);
         script.window(WindowHandle(window), facts("Fruit", Pid(8120)));

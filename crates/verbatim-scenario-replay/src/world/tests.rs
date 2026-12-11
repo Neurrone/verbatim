@@ -2,8 +2,6 @@
 //! (`docs/design/recording.md`, section 5.1), over a log a recorded API
 //! wrote.
 
-#![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
-
 use std::cell::RefCell;
 use std::convert::Infallible;
 use std::num::NonZeroU32;

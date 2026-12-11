@@ -4,12 +4,12 @@
 //! step's share of it is measured for every shape that costs most.
 
 use verbatim_model::peer::batch::OpKind;
-use verbatim_reader_rules_rewrite::platform::RangeUnit;
+use verbatim_reader_rules_rewrite::programs::table::{self, LIMIT, TABLE};
+use verbatim_recording::api::program::{Ends, Movement, Of, Reading, Shape, Shapes, Spot};
+use verbatim_recording::api::uia::TextUnit as RangeUnit;
 use verbatim_uia_rops::{Builder, kind};
 
 use super::emit;
-use super::shape::{Ends, Movement, Of, Reading, Shape, Shapes, Spot};
-use super::table::{self, LIMIT, TABLE};
 
 /// The length of the program of `shapes`, its element and one imported
 /// range standing in registers that hold none.

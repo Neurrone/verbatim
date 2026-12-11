@@ -1,10 +1,15 @@
-//! Remote programs: an outpost's worker runs each run of fusable text
-//! steps on one UI Automation text as one program, and every other step by
-//! calls, in order. A step's program fills what the
-//! step reads ([`Raw`]) as its calls do, and one assembly answers it
-//! ([`Segment::take_program_reads`]); the contract suite proves the two reads alike
-//! against the real UI Automation core (`crates/verbatim-api-matrix`,
-//! `contract`).
+//! Remote programs: which of a segment's steps an outpost's worker runs as
+//! one program, and how their answer answers them (`docs/design/recording.md`,
+//! "The replay build's amendment", "A remote program's call is typed").
+//! Each run of fusable text steps on one UI Automation text is one program,
+//! and every other step runs by calls, in order. The program is one typed
+//! call, [`UiaApi::run`](verbatim_recording::api::UiaApi::run), carrying the
+//! steps' shapes; the live API builds and runs it and reads its registers,
+//! deciding nothing, and the choice here is made alike live and in the
+//! replay. A step's program fills what the step reads ([`Raw`]) as its
+//! calls do, and one assembly answers it ([`Segment::take_program_reads`]);
+//! the contract suite proves the two reads alike against the real UI
+//! Automation core (`crates/verbatim-api-matrix`, `contract`).
 //!
 //! A program ends after `Select`, and before a step whose worst case
 //! would take it past [`table::LIMIT`] instructions ([`table`]). A step
@@ -13,108 +18,63 @@
 //! by calls, its steps that answered kept, each rerun logged to
 //! [`verbatim_model::REMOTE_FALLBACK_TARGET`] so that a scenario meeting
 //! one fails; a window whose provider runs no program (an import refused,
-//! or an instruction unsupported) is read by calls from then on, until the
-//! worker ends ([`RemoteCache`]).
+//! an instruction unsupported, or no remote operations at all) is read by
+//! calls from then on, until the worker ends.
 
-mod emit;
 mod read;
-mod shape;
 pub mod table;
 
-use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
+use std::fmt;
 
-use windows::Win32::UI::Accessibility::IUIAutomationElement;
-
-use verbatim_model::peer::ThreadId;
-use verbatim_model::peer::batch::{self, Batch, Op, Point, Subject, When};
+use verbatim_model::peer::batch::{self, Op, Point, PointOf, Subject, When};
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
-use verbatim_reader_rules_rewrite::execute::text_range_unit;
-use verbatim_reader_rules_rewrite::execute::{Imported, Raw, Segment};
-use verbatim_reader_rules_rewrite::platform::{Abandoned, Platform as _, RangeUnit};
-use verbatim_reader_rules_rewrite::values::Object;
-use verbatim_recording::raw::{Bytes, Raw as RecordedRaw};
-use verbatim_uia_rops::{Error, Import, ProgramCache, Received};
+use verbatim_recording::api::program::{
+    Ends, Movement, Of, ProgramAnswer, ProgramFailure, Reading, Shape, Shapes, Spot,
+};
+use verbatim_recording::api::uia::TextUnit;
+use verbatim_recording::api::{Missed, UiaApi};
 
-use self::emit::Registers;
-use self::shape::{Ends, Movement, Of, Reading, Shape, Shapes, Spot};
-use crate::platform::{Programs, Range, Rid, WinPlatform};
+use crate::execute::{Imported, Raw, Segment, text_range_unit};
+use crate::platform::{Abandoned, Apis, Platform, RangeUnit};
+use crate::values::Object;
 
-/// An outpost's platform: runs of text steps as programs.
-#[derive(Debug)]
-pub struct Remote;
+pub use self::read::Unread;
 
-impl Programs for Remote {
-    type Cache = RemoteCache;
-
-    fn run_segment(
-        platform: &mut WinPlatform<Self>,
-        mut segment: Segment<'_, WinPlatform<Self>>,
-    ) -> Result<(), Abandoned> {
-        while let Some(next) = next(platform, &mut segment) {
-            match next {
-                Next::Calls(place) => segment.run_calls(platform, place)?,
-                Next::Program(ran) => answer(platform, &mut segment, *ran)?,
-            }
+/// Answers a segment's steps, each run of fusable text steps as one
+/// program and every other step by calls.
+///
+/// # Errors
+///
+/// [`Abandoned`] when a call was refused: the run stops.
+pub fn run_segment<A: Apis>(
+    platform: &mut Platform<A>,
+    mut segment: Segment<'_, A>,
+) -> Result<(), Abandoned> {
+    while let Some(next) = next(platform, &mut segment) {
+        match next {
+            Next::Calls(place) => segment.run_calls(platform, place)?,
+            Next::Program(ran) => answer(platform, &mut segment, *ran)?,
         }
-        Ok(())
     }
-
-    /// An outpost connects to its own application.
-    fn connects(_: WindowHandle) {}
-}
-
-/// What a worker that runs programs keeps for its life: the programs it
-/// built, by their shapes, a call cache that judges nothing; and the
-/// windows whose providers run no program, by handle with their owning
-/// thread, so that a reused handle costs calls at most.
-#[derive(Default)]
-pub struct RemoteCache {
-    programs: ProgramCache<Shapes, Registers>,
-    classic: HashMap<WindowHandle, ThreadId>,
-}
-
-impl std::fmt::Debug for RemoteCache {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("RemoteCache")
-            .field("classic", &self.classic)
-            .finish_non_exhaustive()
-    }
-}
-
-impl RemoteCache {
-    fn is_classic(&self, window: WindowHandle) -> bool {
-        owning_thread(window).is_some_and(|thread| self.classic.get(&window) == Some(&thread))
-    }
-}
-
-/// The thread that owns `window`, `None` for a window that does not exist:
-/// its raw read recorded, and composed by the shared rule
-/// (`docs/design/recording.md`, section 3.1).
-fn owning_thread(window: WindowHandle) -> Option<ThreadId> {
-    verbatim_reader_rules_rewrite::answers::windows::window_thread(
-        &mut verbatim_win32::system_windows::SystemRaw,
-        window,
-    )
+    Ok(())
 }
 
 /// What a segment does next ([`next`]).
 #[derive(Debug)]
-pub enum Next<M: Programs> {
+pub enum Next<A: Apis> {
     /// Runs its steps by calls up to and through this place in its batch.
     Calls(usize),
     /// Takes what a program read.
-    Program(Box<Ran<M>>),
+    Program(Box<Ran<A>>),
 }
 
 /// What a program read of steps from `first` through `last`, places in the
 /// batch: one read per step it answered, in order, and why it answered no
 /// more, when it did not answer through `last`.
 #[derive(Debug)]
-pub struct Ran<M: Programs> {
+pub struct Ran<A: Apis> {
     /// The text the program read.
-    pub of: Imported<WinPlatform<M>>,
+    pub of: Imported<A>,
     /// The first step's place.
     pub first: usize,
     /// The last step's place.
@@ -122,94 +82,39 @@ pub struct Ran<M: Programs> {
     /// The most instructions its steps declare they execute.
     pub worst: u32,
     /// The reads, from `first` on.
-    pub reads: Vec<Raw<Range>>,
+    pub reads: Vec<Raw<A::Range>>,
     /// Why the reads stop before `last`, if they do.
     pub stopped: Option<Stopped>,
 }
 
 /// Why a program's reads stop before its last step.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stopped {
     /// The text has no text pattern, or a step's point was not found by
     /// an earlier step: the calls answer as they answer for that.
     NotFound,
-    /// The program failed, or its answer could not be read.
-    Failed(Error),
+    /// The program failed, or a step's registers are no read of it.
+    Failed(Unread),
+    /// The replay's recording does not answer the program, a miss its
+    /// source listed: the steps run by calls.
+    Missed,
+}
+
+impl fmt::Display for Stopped {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotFound => f.write_str("a text or a point was not found"),
+            Self::Failed(unread) => unread.fmt(f),
+            Self::Missed => f.write_str("the recording does not answer the program"),
+        }
+    }
 }
 
 /// What `segment` does next: `None` once it is answered.
-pub fn next<M: Programs<Cache = RemoteCache>>(
-    platform: &mut WinPlatform<M>,
-    segment: &mut Segment<'_, WinPlatform<M>>,
-) -> Option<Next<M>> {
-    let mut cache = std::mem::take(platform.cache());
-    let next = plan_and_run(platform, &mut cache, segment);
-    *platform.cache() = cache;
-    next
-}
-
-/// Answers the steps `ran` read, its reads parsed once against the
-/// segment's steps, and runs the rest of its steps by calls, logging each
-/// that a program failed to read. Reads that do not parse, a defect of the
-/// program's plan, answer no step: the defect is logged and every step the
-/// program took runs by calls.
-///
-/// # Errors
-///
-/// [`Abandoned`] when a call was refused, which stops the run.
-pub fn answer<M: Programs>(
-    platform: &mut WinPlatform<M>,
-    segment: &mut Segment<'_, WinPlatform<M>>,
-    ran: Ran<M>,
-) -> Result<(), Abandoned> {
-    let Ran {
-        of,
-        first,
-        last,
-        reads,
-        stopped,
-        ..
-    } = ran;
-    let taken = segment.take_program_reads(&of, (first, last), reads, stopped.is_some());
-    if let Err(misread) = taken {
-        tracing::error!(target: DEFECT_TARGET, ?misread,
-            "a program's reads are not of its steps; its steps run by calls");
-    }
-    if let Some(Stopped::Failed(error)) = &stopped {
-        fell_back(of.window().handle, error);
-    }
-    // A `Select` the failed program ran is made again, accepted as rare
-    // (the crate guide's "Remote programs") (Claude, 2026-12-07).
-    segment.run_calls(platform, last)
-}
-
-/// Logs that a program failed and its steps run by calls, unless the call
-/// gate stopped it, which stops the calls as well: the gate's `E_ABORT`
-/// on a thread whose gate is dead, since an application may answer one
-/// itself (`books/dev/src/reference/crates/verbatim-reader-windows.md`, "The Windows `Platform`").
-fn fell_back(window: WindowHandle, error: &Error) {
-    if let Error::Execute(error) = error
-        && verbatim_win32::calls::is_abandoned(error)
-        && verbatim_win32::calls::abandoned()
-    {
-        return;
-    }
-    tracing::warn!(
-        target: verbatim_model::REMOTE_FALLBACK_TARGET,
-        window = window.0,
-        %error,
-        "a remote program failed; its steps run by calls"
-    );
-}
-
-fn plan_and_run<M: Programs>(
-    platform: &mut WinPlatform<M>,
-    cache: &mut RemoteCache,
-    segment: &mut Segment<'_, WinPlatform<M>>,
-) -> Option<Next<M>> {
+pub fn next<A: Apis>(platform: &mut Platform<A>, segment: &mut Segment<'_, A>) -> Option<Next<A>> {
     let first = segment.place();
     let count = segment.steps().count();
-    let batch: Arc<Batch> = segment.batch();
+    let batch = segment.batch();
     let steps = batch.steps().get(first..first.checked_add(count)?)?;
     let (step, _) = steps.split_first()?;
     let Some(subject) = fusable(step).map(|(fused, _)| fused.subject()) else {
@@ -221,9 +126,8 @@ fn plan_and_run<M: Programs>(
     let Object::Uia(element) = of.object() else {
         return Some(Next::Calls(first));
     };
-    let element = (platform.uia_element(element).clone(), element.raw());
-    let window = of.window().handle;
-    if cache.is_classic(window) {
+    let element = element.clone();
+    if platform.is_classic(of.window().handle) {
         return Some(Next::Calls(first));
     }
     let mut plan = Plan::new(first);
@@ -253,17 +157,68 @@ fn plan_and_run<M: Programs>(
     if matches!(step, Op::Select(_)) && !segment.may_act(platform) {
         return Some(Next::Calls(first));
     }
-    Some(Next::Program(Box::new(plan.run(
-        platform,
-        cache,
+    Some(Next::Program(Box::new(
+        plan.run(platform, last, of, &element),
+    )))
+}
+
+/// Answers the steps `ran` read, its reads parsed once against the
+/// segment's steps, and runs the rest of its steps by calls, logging each
+/// that a program failed to read. Reads that do not parse, a defect of the
+/// program's plan, answer no step: the defect is logged and every step the
+/// program took runs by calls.
+///
+/// # Errors
+///
+/// [`Abandoned`] when a call was refused, which stops the run.
+pub fn answer<A: Apis>(
+    platform: &mut Platform<A>,
+    segment: &mut Segment<'_, A>,
+    ran: Ran<A>,
+) -> Result<(), Abandoned> {
+    let Ran {
+        of,
+        first,
         last,
-        (of, &element),
-    ))))
+        reads,
+        stopped,
+        ..
+    } = ran;
+    let taken = segment.take_program_reads(&of, (first, last), reads, stopped.is_some());
+    if let Err(misread) = taken {
+        tracing::error!(target: DEFECT_TARGET, ?misread,
+            "a program's reads are not of its steps; its steps run by calls");
+    }
+    if let Some(Stopped::Failed(unread)) = stopped {
+        fell_back(platform, of.window().handle, unread);
+    }
+    // A `Select` the failed program ran is made again, accepted as rare
+    // (the crate guide's "Remote programs") (Claude, 2026-12-07).
+    segment.run_calls(platform, last)
+}
+
+/// Logs that a program failed and its steps run by calls, unless the call
+/// gate stopped it, which stops the calls as well: the gate's `E_ABORT`
+/// on a thread whose gate is dead, since an application may answer one
+/// itself (`books/dev/src/reference/crates/verbatim-reader-windows.md`,
+/// "The Windows `Platform`").
+fn fell_back<A: Apis>(platform: &mut Platform<A>, window: WindowHandle, unread: Unread) {
+    if let Unread::Failed(ProgramFailure::Execute(code)) = unread
+        && platform.refused(code)
+    {
+        return;
+    }
+    tracing::warn!(
+        target: verbatim_model::REMOTE_FALLBACK_TARGET,
+        window = window.0,
+        error = %unread,
+        "a remote program failed; its steps run by calls"
+    );
 }
 
 /// A step a program may run, its units parsed once into those a program
 /// reads and moves by.
-enum Fused<'a> {
+pub(crate) enum Fused<'a> {
     Caret(&'a batch::Caret),
     ReadText {
         read: &'a batch::ReadText,
@@ -297,7 +252,7 @@ impl<'a> Fused<'a> {
 
 /// The step a program may run, with its row of the table, if `step` is
 /// one.
-fn fusable(step: &Op) -> Option<(Fused<'_>, table::Row)> {
+pub(crate) fn fusable(step: &Op) -> Option<(Fused<'_>, table::Row)> {
     if !matches!(step.when(), When::Always) {
         return None;
     }
@@ -322,7 +277,7 @@ fn fusable(step: &Op) -> Option<(Fused<'_>, table::Row)> {
             reading: if read.whole {
                 Reading::Span(movable(read.unit)?)
             } else {
-                Reading::Units(text_range_unit(read.unit)?)
+                Reading::Units(uia_unit(text_range_unit(read.unit)?))
             },
         },
         Op::ReadRange(read) => Fused::ReadRange(read),
@@ -350,19 +305,38 @@ fn fusable(step: &Op) -> Option<(Fused<'_>, table::Row)> {
     Some((fused, row))
 }
 
+/// UI Automation's unit for a range unit.
+const fn uia_unit(unit: RangeUnit) -> TextUnit {
+    match unit {
+        RangeUnit::Character => TextUnit::Character,
+        RangeUnit::Word => TextUnit::Word,
+        RangeUnit::Line => TextUnit::Line,
+        RangeUnit::Paragraph => TextUnit::Paragraph,
+        RangeUnit::Page => TextUnit::Page,
+        RangeUnit::Document => TextUnit::Document,
+    }
+}
+
 /// The unit a program moves by for `unit`, if it can: one UI Automation
 /// has, or the document.
-fn movable(unit: verbatim_model::TextUnit) -> Option<RangeUnit> {
+pub(crate) fn movable(unit: verbatim_model::TextUnit) -> Option<TextUnit> {
     if unit == verbatim_model::TextUnit::Document {
-        Some(RangeUnit::Document)
+        Some(TextUnit::Document)
     } else {
-        text_range_unit(unit)
+        text_range_unit(unit).map(uia_unit)
     }
+}
+
+pub(crate) fn movement(movement: verbatim_model::TextMovement) -> Option<Movement> {
+    Some(Movement {
+        unit: movable(movement.unit)?,
+        count: movement.count,
+    })
 }
 
 /// Whether two steps' subjects are surely the same text, which the
 /// program then imports once.
-fn same(one: &Subject, other: &Subject) -> bool {
+pub(crate) fn same(one: &Subject, other: &Subject) -> bool {
     match (one, other) {
         (Subject::Node(one), Subject::Node(other)) => one.id() == other.id(),
         (Subject::Token(one, _), Subject::Token(other, _)) => one.id() == other.id(),
@@ -379,15 +353,29 @@ fn same(one: &Subject, other: &Subject) -> bool {
     }
 }
 
+/// Which point of an earlier step's read a point names.
+const fn of(point: PointOf) -> Of {
+    match point {
+        PointOf::Caret => Of::Caret,
+        PointOf::SelectionStart => Of::SelectionStart,
+        PointOf::SelectionEnd => Of::SelectionEnd,
+        PointOf::ChunkStart => Of::ChunkStart,
+        PointOf::ChunkEnd => Of::ChunkEnd,
+        PointOf::VisibleStart => Of::VisibleStart,
+        PointOf::VisibleEnd => Of::VisibleEnd,
+        PointOf::Moved => Of::Moved,
+    }
+}
+
 /// The steps a program takes, as it is planned.
-struct Plan {
+struct Plan<A: Apis> {
     first: usize,
     shapes: Shapes,
-    ranges: Vec<Range>,
+    ranges: Vec<A::Range>,
     cost: u32,
 }
 
-impl Plan {
+impl<A: Apis> Plan<A> {
     const fn new(first: usize) -> Self {
         Self {
             first,
@@ -399,11 +387,11 @@ impl Plan {
 
     /// Takes `step`, one of the program's text's, into the program, if its
     /// points are found and it keeps the program within the limit.
-    fn takes<M: Programs>(
+    fn takes(
         &mut self,
-        platform: &mut WinPlatform<M>,
-        segment: &mut Segment<'_, WinPlatform<M>>,
-        of: &Imported<WinPlatform<M>>,
+        platform: &mut Platform<A>,
+        segment: &mut Segment<'_, A>,
+        of: &Imported<A>,
         row: table::Row,
         fused: &Fused<'_>,
     ) -> bool {
@@ -425,11 +413,11 @@ impl Plan {
     }
 
     /// `fused`'s shape, its points found.
-    fn shape<M: Programs>(
+    fn shape(
         &mut self,
-        platform: &mut WinPlatform<M>,
-        segment: &mut Segment<'_, WinPlatform<M>>,
-        of: &Imported<WinPlatform<M>>,
+        platform: &mut Platform<A>,
+        segment: &mut Segment<'_, A>,
+        of: &Imported<A>,
         fused: &Fused<'_>,
     ) -> Option<Shape> {
         let mut spot = |plan: &mut Self, point: &Point| plan.spot(platform, segment, of, point);
@@ -471,11 +459,7 @@ impl Plan {
     fn ends(
         &mut self,
         spot: &mut impl FnMut(&mut Self, &Point) -> Option<Spot>,
-        (start, end, through): (
-            &Point,
-            &Point,
-            Option<&verbatim_model::peer::batch::Through>,
-        ),
+        (start, end, through): (&Point, &Point, Option<&batch::Through>),
     ) -> Option<Ends> {
         let start = spot(self, start)?;
         let end = spot(self, end)?;
@@ -493,11 +477,11 @@ impl Plan {
     /// Where `point` is for the program: the text's ends, a point an
     /// earlier step of the program reads, or else one found by calls and
     /// imported.
-    fn spot<M: Programs>(
+    fn spot(
         &mut self,
-        platform: &mut WinPlatform<M>,
-        segment: &mut Segment<'_, WinPlatform<M>>,
-        of: &Imported<WinPlatform<M>>,
+        platform: &mut Platform<A>,
+        segment: &mut Segment<'_, A>,
+        imported: &Imported<A>,
         point: &Point,
     ) -> Option<Spot> {
         match point {
@@ -507,12 +491,12 @@ impl Plan {
                 // A point of a step before the program's first is imported.
                 if let Some(index) = usize::from(place.0).checked_sub(self.first) {
                     // `Shapes::push` takes it only of a step that reads it.
-                    return Some(Spot::Step(index, Of::from(*point_of)));
+                    return Some(Spot::Step(index, of(*point_of)));
                 }
             }
             Point::Held { .. } | Point::Baseline { .. } => {}
         }
-        let range = segment.import_point(platform, of, point).ok()?;
+        let range = segment.import_point(platform, imported, point).ok()?;
         let index = self.ranges.len();
         self.ranges.push(range);
         Some(Spot::Imported(index))
@@ -520,39 +504,19 @@ impl Plan {
 
     /// Runs the program on `element`'s text, `last` the place of the last
     /// step it took, and reads what each step read.
-    fn run<M: Programs>(
+    fn run(
         self,
-        platform: &mut WinPlatform<M>,
-        cache: &mut RemoteCache,
+        platform: &mut Platform<A>,
         last: usize,
-        (of, (element, element_raw)): (
-            Imported<WinPlatform<M>>,
-            &(IUIAutomationElement, RecordedRaw),
-        ),
-    ) -> Ran<M> {
+        of: Imported<A>,
+        element: &A::Element,
+    ) -> Ran<A> {
         let Self {
             first,
             shapes,
             ranges,
             cost,
         } = self;
-        let imports = || {
-            let ranges = ranges
-                .iter()
-                .map(|range| Import::TextRange(range.com().clone()));
-            std::iter::once(Import::Element(element.clone()))
-                .chain(ranges)
-                .collect()
-        };
-        let build = |b: &mut verbatim_uia_rops::Builder| {
-            let element = b.import_element(element);
-            let ranges: Vec<_> = ranges
-                .iter()
-                .map(|range| b.import_text_range(range.com()))
-                .collect();
-            emit::program(b, element, &ranges, &shapes)
-        };
-        let (operation, registers) = cache.programs.operation(shapes.clone(), imports, build);
         let began = platform.now();
         let mut ran = Ran {
             of,
@@ -562,81 +526,53 @@ impl Plan {
             reads: Vec::new(),
             stopped: None,
         };
-        let mut named = BTreeMap::new();
-        let run = verbatim_recording::recorder::get().call(
-            "uia remote program",
-            || {
-                let imports = std::iter::once(element_raw.clone())
-                    .chain(ranges.iter().map(Range::raw))
-                    .collect();
-                vec![
-                    RecordedRaw::Bytes(Bytes(operation.bytecode().to_vec())),
-                    RecordedRaw::List(imports),
-                ]
-            },
-            || operation.execute(),
-            |run| {
-                operation.raw_answer(run, &mut |operand, received| match received {
-                    Received::TextRange(range) => {
-                        let range = Range::new(range);
-                        let raw = range.raw();
-                        named.insert(operand, range);
-                        raw
-                    }
-                    // Held only to be written: the reference and its id
-                    // are released together.
-                    Received::Element(element) => (element, Rid::mint()).1.raw(),
-                })
-            },
-        );
-        let outcome = match run {
-            Ok(outcome) => outcome,
-            Err(error) => {
+        let answer = match UiaApi::run(platform.api(), element, &ranges, &shapes) {
+            Ok(Ok(answer)) => answer,
+            Ok(Err(failure)) => {
                 if matches!(
-                    error,
-                    Error::Import(_) | Error::Unsupported(_) | Error::Unavailable(_)
+                    failure,
+                    ProgramFailure::Import(_)
+                        | ProgramFailure::Unsupported(_)
+                        | ProgramFailure::Unavailable(_)
                 ) {
-                    let window = ran.of.window().handle;
-                    // A window gone already is not kept: its handle names
-                    // no thread to tell a reuse by.
-                    if let Some(thread) = owning_thread(window) {
-                        cache.classic.insert(window, thread);
-                    }
+                    platform.keep_classic(ran.of.window().handle);
                 }
-                ran.stopped = Some(Stopped::Failed(error));
+                ran.stopped = Some(Stopped::Failed(Unread::Failed(failure)));
+                return ran;
+            }
+            Err(miss) => {
+                let Missed = miss.into();
+                ran.stopped = Some(Stopped::Missed);
                 return ran;
             }
         };
-        ran.stopped = match outcome.get(registers.text) {
+        let ProgramAnswer { text, steps } = answer;
+        ran.stopped = match text {
             Ok(true) => None,
             Ok(false) => Some(Stopped::NotFound),
-            Err(error) => Some(Stopped::Failed(error)),
+            Err(failure) => Some(Stopped::Failed(Unread::Failed(failure))),
         };
         if ran.stopped.is_some() {
             return ran;
         }
-        for step in &registers.steps {
-            let found = step.ran.map_or(Ok(true), |found| outcome.get(found));
+        for step in steps {
+            // A step that always runs has no register that says it ran.
+            let found = match step.ran {
+                Some(found) => found,
+                None => Ok(true),
+            };
             let raw = match found {
-                Ok(true) => read::raw(
-                    platform,
-                    &read::Answer {
-                        outcome: &outcome,
-                        named: &named,
-                    },
-                    &step.read,
-                    began,
-                ),
+                Ok(true) => read::raw(platform, step.read, began),
                 Ok(false) => {
                     ran.stopped = Some(Stopped::NotFound);
                     break;
                 }
-                Err(error) => Err(error),
+                Err(failure) => Err(Unread::Failed(failure)),
             };
             match raw {
                 Ok(raw) => ran.reads.push(raw),
-                Err(error) => {
-                    ran.stopped = Some(Stopped::Failed(error));
+                Err(unread) => {
+                    ran.stopped = Some(Stopped::Failed(unread));
                     break;
                 }
             }
@@ -644,16 +580,6 @@ impl Plan {
         ran
     }
 }
-
-fn movement(movement: verbatim_model::TextMovement) -> Option<Movement> {
-    Some(Movement {
-        unit: movable(movement.unit)?,
-        count: movement.count,
-    })
-}
-
-#[cfg(test)]
-mod tests;
 
 #[cfg(test)]
 mod fusing_tests;

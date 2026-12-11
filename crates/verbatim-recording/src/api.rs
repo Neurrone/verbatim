@@ -88,14 +88,36 @@ pub trait Shape {
     fn ids_mut(at: &mut Self::At<Ids>, change: &mut dyn FnMut(&mut ObjectId));
 }
 
-/// The shape of an argument: a plain value or one object, which the
-/// recorded call hands on to the live API as it is.
+/// The shape of an argument: a plain value, one object, or a list of
+/// objects, which the recorded call hands on to the live API.
 pub trait Arg: Shape {
-    /// The live argument inside a recorded one.
-    fn inner<A: Objects>(at: &Self::At<Recorded<A>>) -> &Self::At<A>;
+    /// The live argument inside a recorded one: itself for a plain value or
+    /// an object, and for a list, its objects' live references cloned, since
+    /// a list of held objects holds no list of live ones.
+    fn inner<A: Objects>(at: &Self::At<Recorded<A>>) -> Lent<'_, Self::At<A>>;
 
     /// A replayed argument in its line's form.
     fn replayed<S>(at: &Self::At<Replayed<S>>) -> Self::At<Ids>;
+}
+
+/// An argument as the live API is lent it ([`Arg::inner`]).
+#[derive(Debug)]
+pub enum Lent<'a, T> {
+    /// The recorded argument's own.
+    Borrowed(&'a T),
+    /// Made for the call.
+    Owned(T),
+}
+
+impl<T> std::ops::Deref for Lent<'_, T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        match self {
+            Self::Borrowed(at) => at,
+            Self::Owned(at) => at,
+        }
+    }
 }
 
 /// A plain value: the same type whatever the objects.
@@ -142,8 +164,8 @@ impl<T: Clone> Shape for P<T> {
 }
 
 impl<T: Clone> Arg for P<T> {
-    fn inner<A: Objects>(at: &T) -> &T {
-        at
+    fn inner<A: Objects>(at: &T) -> Lent<'_, T> {
+        Lent::Borrowed(at)
     }
 
     fn replayed<S>(at: &T) -> T {
@@ -175,8 +197,8 @@ macro_rules! object_shape {
         }
 
         impl Arg for $shape {
-            fn inner<A: Objects>(at: &Held<A::$kind>) -> &A::$kind {
-                &at.inner
+            fn inner<A: Objects>(at: &Held<A::$kind>) -> Lent<'_, A::$kind> {
+                Lent::Borrowed(&at.inner)
             }
 
             fn replayed<S>(at: &ObjectId) -> ObjectId {
@@ -245,6 +267,17 @@ impl<S: Shape> Shape for Vec<S> {
         for at in at {
             S::ids_mut(at, change);
         }
+    }
+}
+
+/// A list of ranges, as a remote program imports them.
+impl Arg for Vec<Rn> {
+    fn inner<A: Objects>(at: &Vec<Held<A::Range>>) -> Lent<'_, Vec<A::Range>> {
+        Lent::Owned(at.iter().map(|at| at.inner.clone()).collect())
+    }
+
+    fn replayed<S>(at: &Vec<ObjectId>) -> Vec<ObjectId> {
+        at.clone()
     }
 }
 
@@ -693,7 +726,7 @@ macro_rules! api {
                             }))
                         },
                         || {
-                            api.$method($(<$arg_shape as $crate::api::Arg>::inner::<A>($arg)),*)
+                            api.$method($(&*<$arg_shape as $crate::api::Arg>::inner::<A>($arg)),*)
                                 .map(|answer| {
                                     <$answer as $crate::api::Shape>::held::<A>(answer, recorder)
                                 })
@@ -747,17 +780,22 @@ impl<A> Recorded<A> {
         }
     }
 
-    /// The API it wraps, for a call no API declares yet.
-    // TODO(replay): the remote programs' `UiaCall::Run` (the amendment's
-    // "A remote program's call is typed") replaces this door.
+    /// The API it wraps, for a call no API declares yet: a callback's
+    /// sender made the API's element.
+    // TODO(replay): callbacks through typed sinks (the amendment's
+    // "Callbacks") deliver their objects through the API; this door goes
+    // with the hand-written `callback` lines.
     pub const fn live(&mut self) -> &mut A {
         &mut self.api
     }
 }
 
 impl<T> Held<T> {
-    /// The live object inside it, for a call no API declares yet.
-    // TODO(replay): goes with [`Recorded::live`].
+    /// The live object inside it, for a call no API declares yet: a
+    /// follow's registration on an element.
+    // TODO(replay): the registration calls through `UiaApi` (the
+    // amendment's "The registration plan and its routing") take the element
+    // as the API's object; this door goes with them.
     pub const fn inner(&self) -> &T {
         &self.inner
     }
@@ -809,6 +847,7 @@ crate::api! {
 
 pub mod msaa;
 pub mod others;
+pub mod program;
 pub mod uia;
 
 pub use msaa::{MsaaApi, MsaaCall};

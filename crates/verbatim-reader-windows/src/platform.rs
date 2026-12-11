@@ -21,8 +21,11 @@ pub type Element = Held<verbatim_live::Element>;
 /// A UI Automation text range as a reader holds it.
 pub type Range = Held<verbatim_live::Range>;
 
+/// The APIs a reader calls on Windows, each call recorded.
+pub type WinApis = Recorded<Live>;
+
 /// The calls a reader makes on Windows, each recorded.
-pub type WinPlatform = Platform<Recorded<Live>>;
+pub type WinPlatform = Platform<WinApis>;
 
 /// A worker's platform on this thread, which `mta` says is in the
 /// apartment, with a client of its own, running its steps as `runs` says.

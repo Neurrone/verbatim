@@ -1895,6 +1895,7 @@ dependencies = [
 name = "verbatim-api-matrix"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "verbatim-model",
  "verbatim-reader-rules-rewrite",
  "verbatim-reader-windows",
@@ -2279,6 +2280,7 @@ dependencies = [
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
  "verbatim-uia",
+ "verbatim-uia-rops",
  "verbatim-win32",
  "windows",
  "workspace-hack",
@@ -2414,7 +2416,6 @@ dependencies = [
  "verbatim-recording",
  "verbatim-test-temp",
  "verbatim-uia",
- "verbatim-uia-rops",
  "verbatim-win32",
  "windows",
  "workspace-hack",

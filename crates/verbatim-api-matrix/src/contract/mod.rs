@@ -1,7 +1,7 @@
 //! The remote-program contract suite (`docs/design/rewrite/design.md`,
 //! "Remote operations in the replay"): for each kind of program the
 //! outposts' emitter table allows
-//! (`crates/verbatim-reader-windows/src/programs/table.rs`), a case that
+//! (`crates/verbatim-reader-rules-rewrite/src/programs/table.rs`), a case that
 //! runs its steps as a program against the real UI Automation core and
 //! mockapp's provider, and reads each step again by calls at once, and
 //! fails unless the two reads are the same, the program ran without
@@ -19,20 +19,16 @@ mod step_visible;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use windows::Win32::UI::Accessibility::IUIAutomationTextRange;
-
-use crate::common::{Job, OnWorker, Outcome};
-use verbatim_model::WindowHandle;
+use crate::common::{Driver, Job, OnWorker, Outcome};
 use verbatim_model::peer::batch::{Done, Op, OpKind, StepOutcome, Subject};
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::ids::NamesIds;
 use verbatim_reader_rules_rewrite::execute::{Raw, Segment, Unit};
-use verbatim_reader_rules_rewrite::platform::Abandoned;
+use verbatim_reader_rules_rewrite::platform::{Abandoned, End};
+use verbatim_reader_rules_rewrite::programs::{self, Next, Ran};
 use verbatim_reader_rules_rewrite::run::Run;
 
-use verbatim_reader_windows::platform::{Programs, Range, WinPlatform};
-use verbatim_reader_windows::programs::{self, Next, Ran, RemoteCache};
-use verbatim_uia::text::{Endpoint, TextRangeExt};
+use verbatim_reader_windows::platform::{Range, WinApis, WinPlatform};
 
 use crate::common::{Child, MockApp, batch, reach};
 
@@ -50,17 +46,8 @@ pub struct Seen {
 
 /// Programs as an outpost's worker runs them, each step's read compared
 /// with the calls' read of it before it is answered from the calls'.
-#[derive(Debug)]
-struct Contract(Arc<Mutex<Seen>>);
-
-impl Programs for Contract {
-    type Cache = RemoteCache;
-
-    fn run_segment(
-        platform: &mut WinPlatform<Self>,
-        mut segment: Segment<'_, WinPlatform<Self>>,
-    ) -> Result<(), Abandoned> {
-        let seen = Arc::clone(&platform.programs().0);
+fn contract(seen: Arc<Mutex<Seen>>) -> Driver {
+    Box::new(move |platform, mut segment| {
         let mut seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
         while let Some(next) = programs::next(platform, &mut segment) {
             match next {
@@ -69,15 +56,13 @@ impl Programs for Contract {
             }
         }
         Ok(())
-    }
-
-    fn connects(_: WindowHandle) {}
+    })
 }
 
 fn compare(
-    platform: &mut WinPlatform<Contract>,
-    segment: &mut Segment<'_, WinPlatform<Contract>>,
-    ran: Ran<Contract>,
+    platform: &mut WinPlatform,
+    segment: &mut Segment<'_, WinApis>,
+    ran: Ran<WinApis>,
     seen: &mut Seen,
 ) -> Result<(), Abandoned> {
     let Ran {
@@ -99,7 +84,8 @@ fn compare(
     for (place, program) in (first..).zip(reads) {
         match segment.read_by_calls(platform) {
             Ok(calls) => {
-                seen.compared.push((kind(place), same(&program, &calls)));
+                seen.compared
+                    .push((kind(place), same(platform, &program, &calls)));
                 let taken = segment.take_program_reads(&of, (place, place), vec![calls], false);
                 assert_eq!(taken, Ok(()), "the calls' read answers its step");
             }
@@ -117,19 +103,21 @@ fn compare(
 }
 
 /// Whether two ranges span the same text.
-fn same_range(one: &IUIAutomationTextRange, other: &IUIAutomationTextRange) -> bool {
-    [Endpoint::Start, Endpoint::End].into_iter().all(|end| {
-        one.compare_endpoints(end, other, end)
+fn same_range(platform: &mut WinPlatform, one: &Range, other: &Range) -> bool {
+    [End::Start, End::Finish].into_iter().all(|end| {
+        platform
+            .compare(one, end, other, end)
             .is_ok_and(|past| past == 0)
     })
 }
 
 fn same_ranges(
+    platform: &mut WinPlatform,
     what: &str,
-    one: &IUIAutomationTextRange,
-    other: &IUIAutomationTextRange,
+    one: &Range,
+    other: &Range,
 ) -> Result<(), String> {
-    if same_range(one, other) {
+    if same_range(platform, one, other) {
         Ok(())
     } else {
         Err(format!("{what}: the program's range is not the calls'"))
@@ -150,11 +138,15 @@ fn same_values<T: PartialEq + std::fmt::Debug>(
     }
 }
 
-fn same_units(one: &[Unit<Range>], other: &[Unit<Range>]) -> Result<(), String> {
+fn same_units(
+    platform: &mut WinPlatform,
+    one: &[Unit<Range>],
+    other: &[Unit<Range>],
+) -> Result<(), String> {
     same_values("units", &one.len(), &other.len())?;
     for (one, other) in one.iter().zip(other) {
-        same_ranges("a unit's start", one.start.com(), other.start.com())?;
-        same_ranges("a unit", one.range.com(), other.range.com())?;
+        same_ranges(platform, "a unit's start", &one.start, &other.start)?;
+        same_ranges(platform, "a unit", &one.range, &other.range)?;
         same_values("a unit's text", &one.text, &other.text)?;
         same_values("a unit's offset", &one.offset, &other.offset)?;
         same_values("a unit's languages", &one.languages, &other.languages)?;
@@ -166,12 +158,16 @@ fn same_units(one: &[Unit<Range>], other: &[Unit<Range>]) -> Result<(), String> 
 
 /// Whether a program's read is the calls' read of the same step. Each
 /// `Select` made the selection, and when is not a read.
-fn same(program: &Raw<Range>, calls: &Raw<Range>) -> Result<(), String> {
+fn same(
+    platform: &mut WinPlatform,
+    program: &Raw<Range>,
+    calls: &Raw<Range>,
+) -> Result<(), String> {
     match (program, calls) {
         (Raw::Caret(None), Raw::Caret(None)) | (Raw::Select(_), Raw::Select(_)) => Ok(()),
         (Raw::Caret(Some(one)), Raw::Caret(Some(other))) => {
-            same_ranges("the selection", one.range.com(), other.range.com())?;
-            same_ranges("the caret", one.caret.com(), other.caret.com())?;
+            same_ranges(platform, "the selection", &one.range, &other.range)?;
+            same_ranges(platform, "the caret", &one.caret, &other.caret)?;
             same_values(
                 "the characters before the caret",
                 &one.char_offset,
@@ -180,7 +176,7 @@ fn same(program: &Raw<Range>, calls: &Raw<Range>) -> Result<(), String> {
             match (&one.ends, &other.ends) {
                 (None, None) => Ok(()),
                 (Some((one, one_top)), Some((other, other_top))) => {
-                    same_ranges("the selection's end", one.com(), other.com())?;
+                    same_ranges(platform, "the selection's end", one, other)?;
                     same_values("whether the caret is at the start", one_top, other_top)
                 }
                 (one, other) => Err(format!(
@@ -191,8 +187,8 @@ fn same(program: &Raw<Range>, calls: &Raw<Range>) -> Result<(), String> {
             }
         }
         (Raw::ReadText(one), Raw::ReadText(other)) => {
-            same_units(&one.units, &other.units)?;
-            same_ranges("the first unit's end", one.end.com(), other.end.com())?;
+            same_units(platform, &one.units, &other.units)?;
+            same_ranges(platform, "the first unit's end", &one.end, &other.end)?;
             same_values("the movement", &one.moved, &other.moved)?;
             same_values(
                 "the characters before",
@@ -211,8 +207,8 @@ fn same(program: &Raw<Range>, calls: &Raw<Range>) -> Result<(), String> {
             same_values("whether it was cut", truncated, other_truncated)
         }
         (Raw::Visible(one), Raw::Visible(other)) => {
-            same_ranges("the shown start", one.start.com(), other.start.com())?;
-            same_ranges("the shown end", one.end.com(), other.end.com())?;
+            same_ranges(platform, "the shown start", &one.start, &other.start)?;
+            same_ranges(platform, "the shown end", &one.end, &other.end)?;
             same_values(
                 "whether it is at the start",
                 &one.at_text_start,
@@ -221,8 +217,8 @@ fn same(program: &Raw<Range>, calls: &Raw<Range>) -> Result<(), String> {
             same_values("the shown text", &one.text, &other.text)
         }
         (Raw::Move(one), Raw::Move(other)) => {
-            same_ranges("where it moved from", one.from.com(), other.from.com())?;
-            same_ranges("where it moved to", one.to.com(), other.to.com())?;
+            same_ranges(platform, "where it moved from", &one.from, &other.from)?;
+            same_ranges(platform, "where it moved to", &one.to, &other.to)?;
             same_values("how far it moved", &one.moved, &other.moved)?;
             same_values(
                 "the characters before",
@@ -237,7 +233,8 @@ fn same(program: &Raw<Range>, calls: &Raw<Range>) -> Result<(), String> {
     }
 }
 
-/// A worker on a thread of its own that runs programs as [`Contract`].
+/// A worker on a thread of its own whose batches run as [`contract`]
+/// drives them.
 struct Reader {
     worker: OnWorker,
     seen: Arc<Mutex<Seen>>,
@@ -245,11 +242,9 @@ struct Reader {
 
 impl Reader {
     fn new() -> Self {
-        let seen = Arc::new(Mutex::new(Seen::default()));
-        let programs = Contract(Arc::clone(&seen));
         Self {
-            worker: OnWorker::start(programs),
-            seen,
+            worker: OnWorker::start(),
+            seen: Arc::new(Mutex::new(Seen::default())),
         }
     }
 
@@ -267,8 +262,11 @@ impl Reader {
     /// thread counting each program's instructions: the outcomes, and the
     /// counts in the order the programs ran.
     fn keep_counted(&mut self, steps: Vec<Op>) -> (Vec<StepOutcome>, Vec<Option<u32>>) {
-        let job = Job::Steps(Run::new(request(1), None, batch(steps)));
-        match self.worker.run_counted(job) {
+        let run = Run::new(request(1), None, batch(steps));
+        match self
+            .worker
+            .run_driven(run, contract(Arc::clone(&self.seen)))
+        {
             (Outcome::Ran(run), executed) => (run.finish(), executed),
             (outcome @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)), _) => {
                 panic!("a batch's job gave {outcome:?}")

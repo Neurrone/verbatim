@@ -9,7 +9,22 @@
 //! so another crate can hold, clone and drop one, never reach inside it. Its
 //! code is safe: every unsafe call is in the wrapper crates it calls.
 
+// Unit tests may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::unwrap_used
+    )
+)]
 #![forbid(unsafe_code)]
+
+mod program;
 
 use std::convert::Infallible;
 
@@ -25,6 +40,7 @@ use windows::core::Interface;
 use verbatim_ia2::{Accessible, Unanswered};
 use verbatim_reader_rules_rewrite::platform::{Apis, Opens};
 use verbatim_recording::api::msaa::{IntegerMessage, Reached, Sent, TextField};
+use verbatim_recording::api::program::{ProgramAnswer, ProgramFailure, Shapes};
 use verbatim_recording::api::uia::{
     CachedFailure, ElementsOr, Endpoint, Probe, TextUnit, TreeStep,
 };
@@ -43,6 +59,8 @@ use verbatim_win32::threads::{MayBlock, Mta};
 pub struct Live {
     mta: Mta,
     uia: Uia,
+    /// The remote programs this thread built.
+    programs: program::Programs,
 }
 
 impl std::fmt::Debug for Live {
@@ -66,8 +84,12 @@ impl Live {
     /// client `uia`, the process's shared one, so that no client is made
     /// per callback.
     #[must_use]
-    pub const fn with_client(mta: Mta, uia: Uia) -> Self {
-        Self { mta, uia }
+    pub fn with_client(mta: Mta, uia: Uia) -> Self {
+        Self {
+            mta,
+            uia,
+            programs: program::Programs::default(),
+        }
     }
 
     /// Ends it, giving back its thread's proof of the apartment.
@@ -83,14 +105,6 @@ impl Live {
         Element(InMta::new(&self.mta, element))
     }
 
-    /// An element's UI Automation object, for a remote program to import.
-    // Until the remote programs' typed `UiaCall::Run` (the amendment's "A
-    // remote program's call is typed") takes the element as an API object.
-    #[must_use]
-    pub fn uia_element<'a>(&'a self, element: &'a Element) -> &'a IUIAutomationElement {
-        self.opened(element).element()
-    }
-
     /// An element's UI Automation object on the registration thread, which
     /// `mta` says is in the apartment, for a follow's registration.
     // Until the registration calls go through `UiaApi` (the amendment's
@@ -98,27 +112,6 @@ impl Live {
     #[must_use]
     pub fn registered<'a>(mta: &'a Mta, element: &'a Element) -> &'a IUIAutomationElement {
         element.0.get(mta).element()
-    }
-
-    /// A range's UI Automation object, for a remote program to import.
-    // Until the remote programs' typed call, as `uia_element`.
-    #[must_use]
-    pub const fn uia_range(range: &Range) -> &IUIAutomationTextRange {
-        &range.0
-    }
-
-    /// A range of a remote program's answer, as the API's.
-    // Until the remote programs' typed call, as `uia_element`.
-    #[must_use]
-    pub const fn range(range: IUIAutomationTextRange) -> Range {
-        Range(range)
-    }
-
-    /// The client, for a remote program.
-    // Until the remote programs' typed call, as `uia_element`.
-    #[must_use]
-    pub const fn client(&self) -> &Uia {
-        &self.uia
     }
 
     fn opened<'a>(&'a self, element: &'a Element) -> &'a ById {
@@ -543,6 +536,18 @@ impl UiaApi for Live {
 
     fn provider_probe(&mut self, window: &isize) -> Result<Probe, Infallible> {
         Ok(verbatim_uia::raw_probe_parts(*window))
+    }
+
+    fn run(
+        &mut self,
+        element: &Element,
+        ranges: &Vec<Range>,
+        shapes: &Shapes,
+    ) -> Result<Result<ProgramAnswer<Range>, ProgramFailure>, Infallible> {
+        let ranges: Vec<IUIAutomationTextRange> =
+            ranges.iter().map(|range| range.0.clone()).collect();
+        let element = self.opened(element).element();
+        Ok(program::run(&self.programs, element, &ranges, shapes))
     }
 }
 

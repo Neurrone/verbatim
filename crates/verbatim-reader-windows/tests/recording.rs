@@ -9,8 +9,10 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::MsaaIds;
-use verbatim_reader_rules_rewrite::platform::{Runs, Windows as _};
+use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs, Windows as _};
 use verbatim_reader_windows::platform::{end, worker};
+use verbatim_recording::api::UiaApi as _;
+use verbatim_recording::api::program::{Shape, Shapes};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::memory::Memory;
 use verbatim_win32::threads::Mta;
@@ -29,11 +31,15 @@ fn a_call_writes_its_raw_answer_and_an_object_its_release() {
     .expect("the test's recorder");
     std::thread::spawn(|| {
         let mta = Mta::join().expect("the apartment");
-        let mut platform = worker(mta, Runs::Outpost).expect("a client");
+        let mut platform = worker(mta, Runs::Outpost(ReadsBy::Programs)).expect("a client");
         let desktop = platform.desktop().expect("the desktop's window");
         let element = platform
             .window_element(desktop, &[])
             .expect("the desktop's element");
+        let mut shapes = Shapes::new();
+        shapes.push(Shape::Visible).expect("a step with no point");
+        let ran = platform.api().run(&element, &Vec::new(), &shapes);
+        assert!(ran.is_ok(), "a live call has no miss: {ran:?}");
         drop(element);
         let failed = platform.object(MsaaIds {
             window: WindowHandle::from(NO_WINDOW),
@@ -62,6 +68,22 @@ fn a_call_writes_its_raw_answer_and_an_object_its_release() {
         .and_then(|rest| rest.split('}').next())
         .unwrap_or_else(|| panic!("an object's id: {answered}"));
     assert!(line("release", id) > asked, "{written:#?}");
+    // A remote program's call is its steps' shapes, never its bytecode, on
+    // the element by its id; its answer is written after it, here the
+    // failure's kind with its code: the desktop's element is a client-side
+    // proxy, which no program imports (`E_UNEXPECTED`).
+    let ran = line(
+        "typed",
+        &format!(
+            "{{\"uia\":{{\"run\":{{\"element\":{id},\"ranges\":[],\"shapes\":[\"visible\"]}}}}"
+        ),
+    );
+    let (kind, answered) = &written[ran + 1];
+    assert_eq!(*kind, "returned", "{written:#?}");
+    assert!(
+        answered.ends_with("\"answer\":{\"Err\":{\"import\":-2147418113}}}"),
+        "an import's failure: {answered}"
+    );
     // The failed call's answer is the code Windows gave, a number, where
     // the platform decodes it into a failure.
     let asked = line("typed", "{\"msaa\":{\"object_from_event\":");

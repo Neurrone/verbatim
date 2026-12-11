@@ -28,6 +28,7 @@ use verbatim_model::peer::{
 };
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_recording::api::msaa::{IntegerMessage, MsaaCall, Reached, Sent, TextField};
+use verbatim_recording::api::program::{ProgramAnswer, ProgramFailure, Shapes};
 use verbatim_recording::api::uia::{
     CachedFailure, ElementsOr, Endpoint, Probe, TextUnit, TreeStep, UiaCall,
 };
@@ -40,7 +41,8 @@ use verbatim_recording::utf16::Utf16;
 pub(crate) use crate::platform::ReplayMayBlock as MayBlock;
 use crate::platform::{
     Access, Ancestor, Call as Answer, CallError, Condition, End, Field, MsaaObject, PlainRead,
-    Platform, RangeUnit, Runs, Step, Stepped, TextLength, ThreadWindows, Value, Walk, WindowFacts,
+    Platform, RangeUnit, ReadsBy, Runs, Step, Stepped, TextLength, ThreadWindows, Value, Walk,
+    WindowFacts,
 };
 
 thread_local! {
@@ -101,9 +103,14 @@ pub(crate) type Apis = Replayed<Script>;
 /// A platform over a scripted world.
 pub(crate) type Scripted = Platform<Apis>;
 
-/// A platform over a world with nothing in it.
+/// A platform over a world with nothing in it, reading by plain calls.
 pub(crate) fn scripted() -> Scripted {
-    Platform::new(Replayed::new(Script::new()), Runs::Outpost)
+    scripted_reading(ReadsBy::Calls)
+}
+
+/// A platform over a world with nothing in it, reading as `reads` says.
+pub(crate) fn scripted_reading(reads: ReadsBy) -> Scripted {
+    Platform::new(Replayed::new(Script::new()), Runs::Outpost(reads))
 }
 
 impl Scripted {
@@ -167,6 +174,10 @@ impl Debug for Script {
 
 impl Drop for Script {
     /// The test's end: every fact a call must read was read.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test that already failed is not failed again: a second panic would abort every test"
+    )]
     fn drop(&mut self) {
         let unread = self.unread();
         assert!(
@@ -524,7 +535,7 @@ impl Script {
 
     /// The identity string scripted for `object`, or its name's.
     fn identity_of(&self, object: ObjectId) -> Vec<u8> {
-        let call = Call::Msaa(MsaaCall::IdentityString { object: object });
+        let call = Call::Msaa(MsaaCall::IdentityString { object });
         self.answers
             .get(&key(&call))
             .and_then(VecDeque::back)
@@ -677,7 +688,7 @@ impl Script {
         &mut self,
         element: &'static str,
         property: i32,
-        value: Value,
+        value: &Value,
     ) -> &mut Self {
         let fact = self.world_fact(format!("{element} caches {property}: {value:?}"));
         for ignore_default in [false, true] {
@@ -686,7 +697,7 @@ impl Script {
                 property,
                 ignore_default,
             });
-            self.put_soft(fact, &call, &Ok::<_, i32>(raw(&value)));
+            self.put_soft(fact, &call, &Ok::<_, i32>(raw(value)));
         }
         self
     }
@@ -751,10 +762,7 @@ impl Script {
         let fact = self.fact(format!("refresh({element:?}, {cache:?}): {answer:?}"));
         let request = self.request(cache);
         let answer = self.result(By::Uia, answer);
-        let call = Call::Uia(UiaCall::BuildUpdatedCache {
-            element: element,
-            request,
-        });
+        let call = Call::Uia(UiaCall::BuildUpdatedCache { element, request });
         self.put(fact, &call, &answer);
         self
     }
@@ -773,7 +781,7 @@ impl Script {
         ));
         let answer = self.result(By::Uia, answer.map(|value| raw(&value)));
         let call = Call::Uia(UiaCall::Current {
-            element: element,
+            element,
             property,
             ignore_default: access == Access::IgnoreDefault,
         });
@@ -791,10 +799,7 @@ impl Script {
         answer: Answer<Vec<ObjectId>>,
     ) -> &mut Self {
         let fact = self.fact(format!("elements({element:?}, {property}): {answer:?}"));
-        let call = Call::Uia(UiaCall::CurrentElements {
-            element: element,
-            property,
-        });
+        let call = Call::Uia(UiaCall::CurrentElements { element, property });
         match answer {
             Ok(named) if named.is_empty() => {
                 let none: Result<ElementsOr<ObjectId>, i32> =
@@ -830,7 +835,7 @@ impl Script {
     ) -> &mut Self {
         let fact = self.fact(format!("runtime_id({element:?}): {answer:?}"));
         let answer = self.result(By::Uia, answer.map(|key| key.runtime_id().0.clone()));
-        let call = Call::Uia(UiaCall::RuntimeId { element: element });
+        let call = Call::Uia(UiaCall::RuntimeId { element });
         self.put(fact, &call, &answer);
         self
     }
@@ -850,10 +855,10 @@ impl Script {
         ));
         let walker = self.walker(view);
         let request = self.request(cache);
-        let answer = self.result(By::Uia, answer.map(|found| found));
+        let answer = self.result(By::Uia, answer);
         let call = Call::Uia(UiaCall::Walk {
             walker,
-            from: from,
+            from,
             step: tree_step(to),
             request,
         });
@@ -871,7 +876,7 @@ impl Script {
         read: impl FnOnce(ObjectId) -> UiaCall,
     ) -> &mut Self {
         let fact = self.fact(format!("{what}({element:?}): {answer:?}"));
-        let call = Call::Uia(UiaCall::TextPattern { element: element });
+        let call = Call::Uia(UiaCall::TextPattern { element });
         match answer {
             Ok(None) => self.put(fact, &call, &Ok::<Option<ObjectId>, i32>(None)),
             Ok(Some(answer)) => {
@@ -894,7 +899,6 @@ impl Script {
         element: ObjectId,
         answer: Answer<Option<ObjectId>>,
     ) -> &mut Self {
-        let answer = answer.map(|range| range);
         self.pattern_read(element, "document", answer, |pattern| {
             UiaCall::DocumentRange { pattern }
         })
@@ -938,7 +942,7 @@ impl Script {
             TextLength::Whole => -1,
         };
         let answer = self.result(By::Uia, answer.map(Utf16::new));
-        let call = Call::Uia(UiaCall::Text { range: range, most });
+        let call = Call::Uia(UiaCall::Text { range, most });
         self.put(fact, &call, &answer);
         self
     }
@@ -960,9 +964,9 @@ impl Script {
             .map(|order| i32::try_from(order).unwrap_or_else(|_| panic!("an order of {order}")));
         let answer = self.result(By::Uia, answer);
         let call = Call::Uia(UiaCall::CompareEndpoints {
-            range: range,
+            range,
             end: endpoint(end),
-            other: other,
+            other,
             other_end: endpoint(other_end),
         });
         self.put(fact, &call, &answer);
@@ -979,7 +983,7 @@ impl Script {
     ) -> &mut Self {
         let fact = self.fact(format!("expand({range:?}, {to:?}): {answer:?}"));
         let call = Call::Uia(UiaCall::ExpandToEnclosingUnit {
-            range: range,
+            range,
             unit: unit(to),
         });
         let made = answer.as_ref().ok().copied();
@@ -999,7 +1003,7 @@ impl Script {
     ) -> &mut Self {
         let fact = self.fact(format!("move_by({range:?}, {by:?}, {count}): {answer:?}"));
         let call = Call::Uia(UiaCall::Move {
-            range: range,
+            range,
             unit: unit(by),
             count,
         });
@@ -1019,7 +1023,7 @@ impl Script {
     ) -> &mut Self {
         let fact = self.fact(format!("extend({range:?}, {characters}): {answer:?}"));
         let call = Call::Uia(UiaCall::MoveEndpointByUnit {
-            range: range,
+            range,
             end: Endpoint::End,
             unit: TextUnit::Character,
             count: characters,
@@ -1044,9 +1048,9 @@ impl Script {
             "set_end({range:?}, {end:?}, {other:?}, {other_end:?}): {answer:?}"
         ));
         let call = Call::Uia(UiaCall::MoveEndpointByRange {
-            range: range,
+            range,
             end: endpoint(end),
-            other: other,
+            other,
             other_end: endpoint(other_end),
         });
         let made = answer.as_ref().ok().copied();
@@ -1065,20 +1069,17 @@ impl Script {
     ) -> &mut Self {
         let fact = self.fact(format!("attribute({range:?}, {attribute}): {answer:?}"));
         let answer = self.result(By::Uia, answer.map(|value| raw(&value)));
-        let call = Call::Uia(UiaCall::AttributeValue {
-            range: range,
-            attribute,
-        });
+        let call = Call::Uia(UiaCall::AttributeValue { range, attribute });
         self.put(fact, &call, &answer);
         self
     }
 
     /// Locale `id`'s name.
     #[track_caller]
-    pub(crate) fn locale(&mut self, id: i32, answer: Option<String>) -> &mut Self {
+    pub(crate) fn locale(&mut self, id: i32, answer: Option<&str>) -> &mut Self {
         let fact = self.fact(format!("locale({id}): {answer:?}"));
         let locale = u32::try_from(id).unwrap_or_else(|_| panic!("a locale of {id}"));
-        let answer = answer.as_deref().map(Utf16::from);
+        let answer = answer.map(Utf16::from);
         self.put(fact, &Call::Uia(UiaCall::LocaleName { locale }), &answer);
         self
     }
@@ -1088,8 +1089,30 @@ impl Script {
     pub(crate) fn select(&mut self, range: ObjectId, answer: Answer<()>) -> &mut Self {
         let fact = self.fact(format!("select({range:?}): {answer:?}"));
         let answer = self.result(By::Uia, answer);
-        let call = Call::Uia(UiaCall::Select { range: range });
+        let call = Call::Uia(UiaCall::Select { range });
         self.put(fact, &call, &answer);
+        self
+    }
+
+    /// A remote program of `shapes` run on `element`'s text with `ranges`
+    /// imported, answered as `answer`: its registers, or its failure's
+    /// kind.
+    #[track_caller]
+    pub(crate) fn ran(
+        &mut self,
+        (element, ranges): (ObjectId, Vec<ObjectId>),
+        shapes: &Shapes,
+        answer: &Result<ProgramAnswer<ObjectId>, ProgramFailure>,
+    ) -> &mut Self {
+        let fact = self.fact(format!(
+            "run({element:?}, {ranges:?}, {shapes:?}): {answer:?}"
+        ));
+        let call = Call::Uia(UiaCall::Run {
+            element,
+            ranges,
+            shapes: shapes.clone(),
+        });
+        self.put(fact, &call, answer);
         self
     }
 
@@ -1251,7 +1274,7 @@ impl Script {
     ) -> &mut Self {
         let fact = self.fact(format!("object_window({object:?}): {answer:?}"));
         let answer = self.result(By::Msaa, answer.map(isize::from));
-        let call = Call::Msaa(MsaaCall::WindowOf { object: object });
+        let call = Call::Msaa(MsaaCall::WindowOf { object });
         self.put(fact, &call, &answer);
         self
     }
@@ -1264,7 +1287,7 @@ impl Script {
         answer: Option<Vec<u8>>,
     ) -> &mut Self {
         let fact = self.fact(format!("object_identity({object:?}): {answer:?}"));
-        let call = Call::Msaa(MsaaCall::IdentityString { object: object });
+        let call = Call::Msaa(MsaaCall::IdentityString { object });
         self.put(fact, &call, &Ok::<_, i32>(answer));
         self
     }
@@ -1342,12 +1365,16 @@ impl Script {
         answer: Answer<Value>,
     ) -> &mut Self {
         let fact = self.fact(format!("field({object:?}, {field:?}): {answer:?}"));
-        let object = object;
         let as_text = |value: Value| match value {
             Value::Text(text) => Utf16::from(text.as_str()),
             // A field the object gives no text for reads as empty.
             Value::Absent => Utf16::from(""),
-            other => panic!("a text field scripted as {other:?}"),
+            other @ (Value::Bool(_)
+            | Value::I4(_)
+            | Value::R8(_)
+            | Value::I4s(_)
+            | Value::R8s(_)
+            | Value::Mixed) => panic!("a text field scripted as {other:?}"),
         };
         let text = match field {
             Field::Name => Some(TextField::Name),
@@ -1381,7 +1408,13 @@ impl Script {
                         [left, top, width, height] => (*left, *top, *width, *height),
                         _ => panic!("a location of {edges:?}"),
                     },
-                    other => panic!("a location scripted as {other:?}"),
+                    other @ (Value::Absent
+                    | Value::Bool(_)
+                    | Value::I4(_)
+                    | Value::R8(_)
+                    | Value::Text(_)
+                    | Value::R8s(_)
+                    | Value::Mixed) => panic!("a location scripted as {other:?}"),
                 });
                 let answer = self.result(By::Msaa, answer);
                 self.put(fact, &Call::Msaa(MsaaCall::Location { object }), &answer);
@@ -1401,8 +1434,8 @@ impl Script {
         answer: Answer<Option<ObjectId>>,
     ) -> &mut Self {
         let fact = self.fact(format!("object_parent({object:?}): {answer:?}"));
-        let answer = self.result(By::Msaa, answer.map(|parent| parent));
-        let call = Call::Msaa(MsaaCall::Parent { object: object });
+        let answer = self.result(By::Msaa, answer);
+        let call = Call::Msaa(MsaaCall::Parent { object });
         self.put(fact, &call, &answer);
         self
     }
@@ -1422,7 +1455,7 @@ impl Script {
                 .collect::<Vec<_>>()
         });
         let answer = self.result(By::Msaa, answer);
-        let call = Call::Msaa(MsaaCall::Children { object: object });
+        let call = Call::Msaa(MsaaCall::Children { object });
         self.put(fact, &call, &answer);
         self
     }
@@ -1436,7 +1469,7 @@ impl Script {
     ) -> &mut Self {
         let fact = self.fact(format!("object_child_count({object:?}): {answer:?}"));
         let answer = self.result(By::Msaa, answer);
-        let call = Call::Msaa(MsaaCall::ChildCount { object: object });
+        let call = Call::Msaa(MsaaCall::ChildCount { object });
         self.put(fact, &call, &answer);
         self
     }
@@ -1470,10 +1503,7 @@ impl Script {
         answer: ObjectId,
     ) -> &mut Self {
         let fact = self.fact(format!("object_child({object:?}, {child}): {answer:?}"));
-        let call = Call::Msaa(MsaaCall::WithChild {
-            object: object,
-            child,
-        });
+        let call = Call::Msaa(MsaaCall::WithChild { object, child });
         self.put(fact, &call, &answer);
         self
     }
@@ -1493,7 +1523,6 @@ impl Script {
             Stepped::Object(reached) => Reached::Object(reached),
         });
         let answer = self.result(By::Msaa, answer);
-        let object = object;
         let call = match step {
             Step::Navigate(direction) => MsaaCall::Navigate {
                 object,

@@ -41,7 +41,7 @@ const CRATE: &str = "crates/verbatim-api-matrix/src";
 /// The faults a `live:` line names, from the workspace root.
 const BUGS: &str = "books/dev/src/reference/uia-bugs.md";
 /// The emitter table, from the workspace root.
-const TABLE: &str = "crates/verbatim-reader-windows/src/programs/table.rs";
+const TABLE: &str = "crates/verbatim-reader-rules-rewrite/src/programs/table.rs";
 /// The one test of a contract case.
 const CASE: &str = "contract";
 

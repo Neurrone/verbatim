@@ -161,7 +161,7 @@ impl<P: Apis> Worker<P> {
         names: Names<P::Element>,
     ) -> Outcome<P::Element, M> {
         let outcome = match job {
-            Job::Steps(run) => self.steps(run, &names),
+            Job::Steps(run) => self.steps(run, &names, Platform::run_segment),
             Job::Own(job) => M::run(self, job, &names),
             Job::Release(ids, elements) => {
                 self.arena.release(&ids);
@@ -171,6 +171,24 @@ impl<P: Apis> Worker<P> {
                 Outcome::Done
             }
         };
+        for lent in names.into_values() {
+            drop(lent.element.open(self.may_block()));
+        }
+        outcome
+    }
+
+    /// Runs a batch's next steps, as [`Self::run`] runs a [`Job::Steps`],
+    /// with each segment answered by `drive` in place of the platform's own
+    /// choice: for the remote-program contract suite, which reads each step
+    /// a program read again by calls and compares the two
+    /// (`crates/verbatim-api-matrix`, `contract`).
+    pub fn steps_by<M: Role<P::Element>>(
+        &mut self,
+        run: Run,
+        names: Names<P::Element>,
+        drive: impl FnOnce(&mut Platform<P>, Segment<'_, P>) -> Result<(), Abandoned>,
+    ) -> Outcome<P::Element, M> {
+        let outcome = self.steps(run, &names, drive);
         for lent in names.into_values() {
             drop(lent.element.open(self.may_block()));
         }
@@ -194,6 +212,7 @@ impl<P: Apis> Worker<P> {
         &mut self,
         mut run: Run,
         names: &Names<P::Element>,
+        drive: impl FnOnce(&mut Platform<P>, Segment<'_, P>) -> Result<(), Abandoned>,
     ) -> Outcome<P::Element, M> {
         if run.next().is_some() {
             let arena = &mut self.arena;
@@ -202,7 +221,7 @@ impl<P: Apis> Worker<P> {
                 arena,
                 names,
             };
-            if let Err(Abandoned) = self.platform.run_segment(segment) {
+            if let Err(Abandoned) = drive(&mut self.platform, segment) {
                 // No step runs after a refusal, so what no answer names is
                 // let go now, as at a run's end.
                 self.arena.release(&run.unnamed());

@@ -29,10 +29,9 @@ nothing.
   before `failure` decodes it. An element, a range, a text pattern and an
   MSAA object carry their reference's recording id (`Rid`), minted by the
   thread that received it, as its answer names it; each wrapper's drop
-  writes its `release` line. A remote program is one `call` with its bytes
-  and its imports by id; its `answer` holds the run's status and each
-  operand it asked back, read raw a second time from the same result
-  (`Operation::raw_answer`), each range under the id its typed read keeps.
+  writes its `release` line. A remote program is one typed call, `UiaCall::Run`, with its steps'
+  shapes and its imports by id, never its bytecode; its answer is each
+  register read raw, or the failure's kind with its code.
   `tests/recording.rs` reads them back from a recorder installed as its
   own.
 - A failed call is decoded once, by `platform::failure` given the API's
@@ -54,71 +53,18 @@ nothing.
   none, a timeout or a failed message, each its own `ProviderAnswer`; a
   window gone fails the call, and a probe the gate refused is refused.
 
-`Programs` is how a platform answers the steps a program may run as one,
-with `Cache`, what it keeps to run them, made on the platform's own thread.
-`CallsOnly`, the listener's and every callback's and reducer's, runs each by
-calls and its cache is `()`, so the listener cannot build a program. It logs
+The listener's platform, and every callback's and reducer's, runs each step
+by calls (`Runs::Listener`), so the listener cannot build a program. It logs
 a defect at each new connection (`window_element`), and still makes it,
 since only an application's outpost connects to it anew.
 
 ## Remote programs
 
-`programs::Remote` is an outpost's workers' `Programs`. Its `run_segment`
-asks `programs::next` what the segment does next, until it is answered: run
-the next step by calls (`Next::Calls`), or take what a program read
-(`Next::Program`, answered by `programs::answer`). Either gives
-`Err(Abandoned)` when a call was refused, which stops the segment.
-
-- A program is a run of fusable steps on one UI Automation text, the kinds
-  of the emitter table, `programs/table.rs`: `Caret`, `ReadText`,
-  `ReadRange`, `Select`, `Visible`, `Move` and `ComparePoints`, each row with
-  its worst case in instructions executed. A step joins while its subject is
-  surely the program's (the same node, token, earlier result or item), it
-  has no condition, its points are found, and the steps' worst cases stay
-  within `table::LIMIT`, 10,000; a program ends after `Select`. A `Caret`
-  that adopts another element, and a unit or movement UI Automation has no
-  unit for, run by calls. Every other step runs by calls, in order.
-- Planning imports the subject once (`Segment::import`), and each point that
-  is not the text's start or end or an earlier step's of the same program by
-  calls (`Segment::import_point`). The shapes of the steps, everything but
-  the imports, are the key of the worker's `ProgramCache`, so a run of the
-  same shape runs the built program with its own imports. They are held as
-  `Shapes`, whose one way in, `Shapes::push`, refuses a step taking a point
-  of a step not before it, or one that step does not read. The emitter's
-  `at_spot` still looks the point up in the steps it emitted and the ranges
-  imported, which are built in the same order outside `Shapes`, so it keeps
-  one `unreachable!` for a miss (Claude, 2026-12-08).
-- Each step's emitter (`programs/emit.rs`) is the program's form of the text
-  adapter's methods, call for call, and its answer is read into the same
-  `Raw` the call gatherer fills (`programs/read.rs`), which one assembly
-  answers (`Segment::take_program_reads`). The program reads every unit a `ReadText`
-  asks, and the reader cuts them where the calls' reading ahead stops.
-- A step whose points depend on an earlier step that found none (a `Caret`
-  with no selection) runs only when they were found; when one did not run,
-  or the element has no text pattern, it and the rest run by calls, which
-  answer as they answer for that, with nothing logged.
-- A program's reads that do not parse against its steps (`Misread`: not
-  starting at the segment's next step, more reads than steps, fewer without
-  the program stopping, or one of another kind than its step) are a defect of
-  its plan: no step is answered from them, the defect is logged to
-  `verbatim::defect`, and every step the program took runs by calls.
-- A program that fails, or whose answer cannot be read, has its unanswered
-  steps run by calls, each such rerun logged to
-  `verbatim_model::REMOTE_FALLBACK_TARGET` so that a scenario meeting one
-  fails, except a run the call gate refused, whose calls are refused too. An
-  import refused, an instruction unsupported or remote operations missing
-  marks the subject's window, by handle with its owning thread, to be read by
-  calls until the worker ends (`RemoteCache`): a guess that costs calls only,
-  since both paths read alike. A program that failed after its provider ran
-  its `Select` has that selection made again by calls: the same selection,
-  with a second selection event from a provider that raises one for each
-  call, accepted as rare.
-
-`programs/tests.rs` builds each kind's costliest shapes and checks the
-table's worst cases against the programs' lengths, which bound what a
-program with no loop executes. The contract suite in
-[verbatim-api-matrix](verbatim-api-matrix.md) runs each kind against the real
-UI Automation core and compares the program's `Raw` with the calls'.
+An outpost's workers read runs of text steps as remote programs unless
+`--classic-uia` was given (`Runs::Outpost(ReadsBy)`, chosen by
+`bin/outpost.rs`). Which steps run as one program, and what its answer
+means, are the logic tier's, [verbatim-reader-rules-rewrite](verbatim-reader-rules-rewrite.md)
+("Remote programs"); building and running a program is one call of `Live`'s.
 
 ## Callbacks and hooks
 

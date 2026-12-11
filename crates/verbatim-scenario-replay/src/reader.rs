@@ -178,7 +178,7 @@ where
                 "worker {number}'s job differs: replayed {replayed}, recorded {recorded}"
             ));
         }
-        let calls = self.world.borrow_mut().answer("counted calls", Vec::new());
+        let calls = self.world.borrow_mut().answer("counted calls", &[]);
         let calls = match calls {
             Some(Raw::Uint(calls)) => u32::try_from(calls).ok(),
             Some(_) | None => None,
@@ -264,7 +264,7 @@ impl Reader {
     ) -> (Self, Written) {
         world.borrow_mut().enter(thread, place);
         if listening {
-            let ignored = world.borrow_mut().answer("ignored processes", Vec::new());
+            let ignored = world.borrow_mut().answer("ignored processes", &[]);
             let ignored: BTreeSet<Pid> = match ignored {
                 Some(Raw::List(pids)) => pids
                     .iter()
@@ -519,7 +519,7 @@ fn win_event(world: &Rc<RefCell<World>>, args: &[Raw]) -> Option<Heard<Element>>
     let id_child = i32::try_from(*id_child).ok()?;
     let desktop_name = world
         .borrow_mut()
-        .answer("is desktop name hook", vec![Raw::Int(*hook)]);
+        .answer("is desktop name hook", &[Raw::Int(*hook)]);
     let desktop_name = matches!(desktop_name, Some(Raw::Bool(true)));
     let raw = RawWinEvent {
         event,
@@ -606,7 +606,7 @@ impl Outposting {
                         let run = assignment.program;
                         let answer = world.borrow_mut().answer(
                             "hold run",
-                            vec![Raw::Uint(u64::from(run.pid.0)), Raw::Uint(run.created)],
+                            &[Raw::Uint(u64::from(run.pid.0)), Raw::Uint(run.created)],
                         );
                         match answer.as_ref().and_then(RunHold::parse) {
                             Some(RunHold::Held) => Ok(()),

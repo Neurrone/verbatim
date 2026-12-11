@@ -30,7 +30,7 @@ use crate::arena::Names;
 use crate::crew::WorkerId;
 use crate::outbox::Outgoing;
 use crate::platform::UnopenedElement;
-use crate::platform::{Platform, ReplayMayBlock, Runs};
+use crate::platform::{Platform, ReadsBy, ReplayMayBlock, Runs};
 use crate::reader::Effect;
 use crate::registration::Following;
 use crate::rig::Shown;
@@ -89,7 +89,10 @@ pub trait Pair: Shown<Element> {
 impl Pair for FromOutpost {
     type To = ToAssignedOutpost;
     type Registration = Following<Element>;
-    const RUNS: Runs = Runs::Outpost;
+    // TODO(replay): the outpost's typed `Start` (the amendment's "The shells'
+    // neutral halves") gives how it read; the recordings are made with the
+    // settings' default, remote programs.
+    const RUNS: Runs = Runs::Outpost(ReadsBy::Programs);
 
     fn ask(bench: &mut Bench<Self, impl Source + Clone>, asks: OutpostAsks<Element>) -> Did<Self> {
         match asks {
