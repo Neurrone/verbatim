@@ -63,6 +63,10 @@ impl std::error::Error for BadName {}
 
 /// The number `part` of the name `text` holds: decimal digits only, since
 /// Rust's parse of a number also takes a leading `+`.
+///
+/// # Errors
+///
+/// [`BadName`] for a part that is not decimal digits or does not fit `T`.
 pub fn number<T>(text: &str, part: &str) -> Result<T, BadName>
 where
     T: FromStr,
@@ -76,6 +80,10 @@ where
 }
 
 /// Serializes `value` as its text.
+///
+/// # Errors
+///
+/// The serializer's own.
 pub fn as_text<T: fmt::Display, S: Serializer>(
     value: &T,
     serializer: S,
@@ -84,6 +92,10 @@ pub fn as_text<T: fmt::Display, S: Serializer>(
 }
 
 /// Deserializes a value from its text.
+///
+/// # Errors
+///
+/// The deserializer's own, or a text that is no name of `T`'s.
 pub fn from_text<'de, T, D>(deserializer: D) -> Result<T, D::Error>
 where
     T: FromStr<Err = BadName>,

@@ -124,10 +124,13 @@ pub struct Bytes(pub Vec<u8>);
 
 impl Serialize for Bytes {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut text = String::with_capacity(self.0.len().saturating_mul(2));
-        for byte in &self.0 {
-            text.push_str(&format!("{byte:02x}"));
-        }
+        const DIGITS: &[u8; 16] = b"0123456789abcdef";
+        let text: String = self
+            .0
+            .iter()
+            .flat_map(|byte| [byte >> 4, byte & 0xF])
+            .filter_map(|digit| DIGITS.get(usize::from(digit)).copied().map(char::from))
+            .collect();
         serializer.serialize_str(&text)
     }
 }
