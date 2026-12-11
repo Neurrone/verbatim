@@ -1371,16 +1371,16 @@ fn ranges_of(
 /// 798 to 801).
 fn identity(object: &Object) -> Option<Vec<u8>> {
     match &object.acquired {
-        Acquired::ByEvent(_) => read_identity(&object.accessible, &object.id),
+        Acquired::ByEvent(_) => read_identity(&object.accessible, vec![object.id.raw()]),
         Acquired::Reached(identity) => identity.clone(),
     }
 }
 
 /// The identity string `accessible` gives, read now.
-fn read_identity(accessible: &Accessible, id: &Rid) -> Option<Vec<u8>> {
+fn read_identity(accessible: &Accessible, args: Vec<Raw>) -> Option<Vec<u8>> {
     let read = verbatim_recording::recorder::get().call(
         "msaa identity string",
-        || vec![id.raw()],
+        || args,
         || accessible.identity_string(),
         |read| match read {
             Ok(Some(identity)) => Raw::Bytes(verbatim_recording::raw::Bytes(identity.clone())),
@@ -1400,12 +1400,14 @@ fn read_identity(accessible: &Accessible, id: &Rid) -> Option<Vec<u8>> {
 impl Object {
     /// `accessible`, reached from another object, its identity read once.
     fn reached(accessible: Accessible) -> Self {
-        let id = Rid::mint();
-        let identity = read_identity(&accessible, &id);
+        // Read inside the call that reached it, before its answer names
+        // it, so the read names no object: the replay takes it as the
+        // identity of the object that call gives.
+        let identity = read_identity(&accessible, Vec::new());
         Self {
             accessible,
             acquired: Acquired::Reached(identity),
-            id,
+            id: Rid::mint(),
         }
     }
 
