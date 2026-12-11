@@ -246,8 +246,8 @@ pub enum WinEventKind {
     /// `idChild` the cell, its column in the low word and its row in the
     /// high. The console host raises it on its cursor's blink timer, about
     /// every half second, when the cursor has moved since the last, and at
-    /// once for a selection's move (`books/dev/src/reference/crates/verbatim-outpost.md`,
-    /// "Terminals").
+    /// once for a selection's move (Microsoft's documentation of
+    /// `EVENT_CONSOLE_CARET`, "Event Constants").
     ConsoleCaret,
     /// `EVENT_SYSTEM_DESKTOPSWITCH`: the input desktop changed, to the
     /// secure desktop or back to the user's. The focus listener takes it
@@ -315,9 +315,9 @@ pub const SUBSCRIPTIONS: [(u32, WinEventKind); 27] = [
 
 /// The console host's outpost's subscription set, installed with the
 /// console host's process id: the console's update and caret events, which
-/// only the console host raises and its outpost keeps
-/// (`books/dev/src/reference/crates/verbatim-outpost.md`, "The console host's
-/// events"). No other outpost hooks a `WinEvent`.
+/// only the console host raises and its outpost keeps (Microsoft's
+/// documentation of the console events, "Event Constants"). No other
+/// outpost hooks a `WinEvent`.
 pub const CONSOLE_SUBSCRIPTIONS: &[WinEventKind] =
     &[WinEventKind::ConsoleUpdate, WinEventKind::ConsoleCaret];
 
@@ -368,9 +368,8 @@ pub const LISTENER_SUBSCRIPTIONS: &[WinEventKind] = &[
 /// Every hook that receives one event receives the same `kind`, address,
 /// `thread`, and `time`, so two hooks' copies of one event are told apart
 /// from other events by these alone, except from an identical event raised
-/// by the same thread within the same tick of the clock
-/// (`books/dev/src/reference/crates/verbatim-outpost.md`, "The hand-over of an application's MSAA
-/// events").
+/// by the same thread within the same tick of the clock (Microsoft's
+/// documentation of `WinEventProc`, whose parameters these are).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WinEvent {
     /// What it reports.
