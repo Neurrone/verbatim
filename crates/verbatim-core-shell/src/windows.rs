@@ -66,7 +66,7 @@ impl Windows for System {
     }
 
     fn acceptance(&self, window: WindowHandle) -> WindowRead {
-        let mut reads = verbatim_win32::system_windows::SystemWindows;
+        let mut reads = verbatim_win32::system_windows::system_windows();
         match verbatim_reader_rules_rewrite::event::acceptance(&mut reads, window) {
             Some(facts) => WindowRead::Found(facts),
             None => WindowRead::Gone,

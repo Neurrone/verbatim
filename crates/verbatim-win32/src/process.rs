@@ -9,7 +9,7 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use verbatim_model::peer::ProcessRun;
 use windows::Win32::Foundation::{
     CloseHandle, E_ACCESSDENIED, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, FILETIME,
-    HANDLE, STILL_ACTIVE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::System::Threading::{
     CloseThreadpoolWait, CreateThreadpoolWait, GetExitCodeProcess, GetProcessTimes, OpenProcess,
@@ -45,23 +45,10 @@ pub enum ProcessRead {
 /// (Claude, 2026-12-07). `None` for a process that has ended.
 #[must_use]
 pub fn program(pid: verbatim_model::Pid) -> Option<verbatim_model::peer::Program> {
-    use verbatim_model::peer::{AppName, ProcessKey, Program};
-    let unopenable = Program {
-        key: ProcessKey::Unopenable(pid),
-        name: AppName::NotRead,
-    };
-    match read_process(pid.0) {
-        ProcessRead::Running { created, image } => Some(Program {
-            key: ProcessKey::Run(ProcessRun { pid, created }),
-            name: AppName::of(&identity(&image)),
-        }),
-        ProcessRead::Refused => Some(unopenable),
-        ProcessRead::Failed(error) => {
-            tracing::warn!(pid = pid.0, %error, "a process could not be read");
-            Some(unopenable)
-        }
-        ProcessRead::Ended => None,
-    }
+    verbatim_reader_rules_rewrite::answers::windows::program(
+        &mut crate::system_windows::SystemRaw,
+        pid,
+    )
 }
 
 /// What opening a process came to.
@@ -98,35 +85,43 @@ fn open_failed(error: windows::core::Error) -> Open {
 /// What Windows says of process `pid`. Local calls.
 #[must_use]
 pub fn read_process(pid: u32) -> ProcessRead {
-    let handle = match open(pid, PROCESS_QUERY_LIMITED_INFORMATION) {
-        Open::Opened(handle) => handle,
-        Open::Refused => return ProcessRead::Refused,
-        Open::NoProcess => return ProcessRead::Ended,
-        Open::Failed(error) => return ProcessRead::Failed(error),
-    };
-    let read = read_open(handle);
-    // SAFETY: the handle opened above, closed once.
-    let _ = unsafe { CloseHandle(handle) };
-    read
+    use verbatim_reader_rules_rewrite::answers::windows::{ProcessState, process_state};
+    match process_state(process_raw(pid)) {
+        ProcessState::Running { created, image } => ProcessRead::Running { created, image },
+        ProcessState::Refused => ProcessRead::Refused,
+        ProcessState::Ended => ProcessRead::Ended,
+        ProcessState::Failed(code) => {
+            ProcessRead::Failed(windows::core::Error::from(windows::core::HRESULT(code)))
+        }
+    }
 }
 
-/// [`read_process`] of a process just opened.
-fn read_open(handle: HANDLE) -> ProcessRead {
+/// Process `pid` as Windows answers it, raw, deciding nothing: the open's
+/// failure code, or the exit code, creation time and image of the process
+/// opened, each read whatever the others answered
+/// (`docs/design/recording.md`, section 3.1).
+#[must_use]
+pub fn process_raw(pid: u32) -> verbatim_reader_rules_rewrite::answers::windows::ProcessRaw {
+    use verbatim_reader_rules_rewrite::answers::windows::ProcessRaw;
+    let handle = match open(pid, PROCESS_QUERY_LIMITED_INFORMATION) {
+        Open::Opened(handle) => handle,
+        Open::Refused => return ProcessRaw::Unopened(E_ACCESSDENIED.0),
+        Open::NoProcess => return ProcessRaw::Unopened(ERROR_INVALID_PARAMETER.to_hresult().0),
+        Open::Failed(error) => return ProcessRaw::Unopened(error.code().0),
+    };
     let mut code = 0u32;
     // SAFETY: an open handle with query access and a local out-parameter.
-    if let Err(error) = unsafe { GetExitCodeProcess(handle, &raw mut code) } {
-        return ProcessRead::Failed(error);
-    }
-    if code != STILL_ACTIVE.0.cast_unsigned() {
-        return ProcessRead::Ended;
-    }
-    let created = match created(handle) {
-        Ok(created) => created,
-        Err(error) => return ProcessRead::Failed(error),
-    };
-    match image(handle, MAX_PATH) {
-        Ok(image) => ProcessRead::Running { created, image },
-        Err(error) => ProcessRead::Failed(error),
+    let exit = unsafe { GetExitCodeProcess(handle, &raw mut code) }
+        .map(|()| code)
+        .map_err(|error| error.code().0);
+    let created = created(handle).map_err(|error| error.code().0);
+    let image = image(handle, MAX_PATH).map_err(|error| error.code().0);
+    // SAFETY: the handle opened above, closed once.
+    let _ = unsafe { CloseHandle(handle) };
+    ProcessRaw::Opened {
+        exit,
+        created,
+        image,
     }
 }
 
@@ -462,11 +457,7 @@ impl Drop for ExitWait {
 /// `Explorer.EXE`, as NVDA names an application's module.
 #[must_use]
 pub fn identity(image: &str) -> String {
-    let file = image.rsplit('\\').next().unwrap_or(image).to_lowercase();
-    match file.strip_suffix(".exe") {
-        Some(stem) => stem.to_owned(),
-        None => file,
-    }
+    verbatim_reader_rules_rewrite::answers::windows::identity(image)
 }
 
 #[cfg(test)]

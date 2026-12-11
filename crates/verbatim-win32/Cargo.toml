@@ -11,6 +11,7 @@ tracing.workspace = true
 verbatim-model.workspace = true
 verbatim-reader-rules.workspace = true
 verbatim-reader-rules-rewrite.workspace = true
+verbatim-recording.workspace = true
 windows.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 

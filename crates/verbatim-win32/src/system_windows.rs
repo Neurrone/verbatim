@@ -2,98 +2,222 @@
 //! shell, which reads the facts acceptance judges a window by: calls to
 //! Windows on window handles that send no application a message, so a
 //! process that may not block on an application can make them
-//! (`docs/design/live-focus.md`, section 6.1). Here, apart from any reader,
-//! so that Core's shell uses them without the readers' logic.
+//! (`docs/design/live-focus.md`, section 6.1). This is their raw half
+//! (`docs/design/recording.md`, section 3.1): each call is made and
+//! recorded raw, and `verbatim_reader_rules_rewrite::answers::windows`
+//! composes what they mean.
 
-use verbatim_model::peer::ThreadId;
-use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_reader_rules_rewrite::platform::{
-    Ancestor, PlainFacts, PlainRead, Style, ThreadWindows, WindowFacts, Windows,
-};
+use verbatim_reader_rules_rewrite::answers::windows::{Composed, ProcessRaw, RawWindows};
+use verbatim_reader_rules_rewrite::platform::Ancestor;
+use verbatim_recording::raw::Raw;
+use verbatim_recording::utf16::Utf16;
 
-use crate::window_facts::{ReadOnce, Serving, SystemReads, WindowReads as _};
-
-/// The reads of windows alone, made on any thread: Core's shell's for
-/// acceptance, and every platform's.
+/// Windows' raw reads, each recorded as a `call` line where it is made.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct SystemWindows;
+pub struct SystemRaw;
 
-/// `WS_VISIBLE`.
-const VISIBLE: isize = 0x1000_0000;
-/// `WS_DISABLED`.
-const DISABLED: isize = 0x0800_0000;
+/// The reads of windows alone, made on any thread: Core's shell's and
+/// every platform's.
+pub type SystemWindows = Composed<SystemRaw>;
 
-impl Windows for SystemWindows {
-    fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
-        let handle = isize::from(window);
-        if !crate::window::window_exists(handle) {
-            return None;
-        }
-        let reads = ReadOnce::new(&SystemReads);
-        // A window whose class Windows does not give has an unnamed class,
-        // the empty name `Class::of` reads as `Class::Unnamed`, as NVDA's
-        // `getClassName` gives an empty name; one with no owner thread is
-        // none.
-        let class = crate::window::class_name(handle).unwrap_or_default();
-        let owner = reads.owner(handle);
-        let thread = ThreadId::new(owner.thread())?;
-        let process = match owner.serving(&class, &reads, None) {
-            Serving::Process(pid) => ServingProcess::Process(pid),
-            Serving::UnreadConsole => ServingProcess::UnreadConsole,
-            Serving::NoWindow => return None,
-        };
-        Some(WindowFacts {
-            class,
-            process,
-            program: Pid(owner.process()),
-            thread,
-            visible: crate::window::window_is_visible(handle),
-            topmost: reads.topmost(handle),
-            style: Style::of(crate::window::style(handle)),
-        })
-    }
+/// The composed reads over Windows' own.
+#[must_use]
+pub const fn system_windows() -> SystemWindows {
+    Composed(SystemRaw)
+}
 
-    fn plain(&mut self, window: WindowHandle) -> PlainRead {
-        let handle = isize::from(window);
-        if !crate::window::window_exists(handle) {
-            return PlainRead::Gone;
-        }
-        let style = crate::window::style(handle);
-        PlainRead::Found(PlainFacts {
-            text: crate::window::window_text(handle).unwrap_or_default(),
-            visible: style & VISIBLE != 0,
-            disabled: style & DISABLED != 0,
-        })
-    }
+/// Makes `make`, recorded as a `call` of `kind` with `args` and its answer
+/// as `raw` writes it.
+fn record<T>(
+    kind: &str,
+    args: impl FnOnce() -> Vec<Raw>,
+    make: impl FnOnce() -> T,
+    raw: impl FnOnce(&T) -> Raw,
+) -> T {
+    verbatim_recording::recorder::get().call(kind, args, make, raw)
+}
 
-    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
-        let found = match which {
-            Ancestor::Parent => crate::window::parent(isize::from(window)),
-            Ancestor::Root => crate::window::top_level_of(isize::from(window)),
-            Ancestor::RootOwner => crate::window::root_owner_of(isize::from(window)),
-        };
-        found.map(WindowHandle::from)
-    }
+/// A window handle, raw.
+fn window(window: WindowHandle) -> Raw {
+    Raw::handle(isize::from(window))
+}
 
-    fn desktop(&mut self) -> Option<WindowHandle> {
-        handle(crate::window::desktop_window())
-    }
+/// A string, raw.
+fn text(text: &str) -> Raw {
+    Raw::Str(Utf16::from(text))
+}
 
-    fn foreground(&mut self) -> Option<WindowHandle> {
-        crate::window::foreground_window_handle().map(WindowHandle::from)
-    }
-
-    fn foreground_thread(&mut self) -> Option<ThreadWindows> {
-        let thread = crate::window::gui_thread(crate::window::GuiOf::Foreground)?;
-        Some(ThreadWindows {
-            active: thread.active.map(WindowHandle::from),
-            focus: thread.focus.map(WindowHandle::from),
-        })
+/// A result's error code, raw, or what `ok` writes of its value.
+fn result<T>(read: &Result<T, i32>, ok: impl FnOnce(&T) -> Raw) -> Raw {
+    match read {
+        Ok(value) => ok(value),
+        Err(code) => Raw::Hresult(*code),
     }
 }
 
-/// A window handle, `None` for Windows' 0.
-fn handle(window: isize) -> Option<WindowHandle> {
-    (window != 0).then_some(WindowHandle::from(window))
+impl RawWindows for SystemRaw {
+    fn exists(&mut self, handle: WindowHandle) -> bool {
+        record(
+            "is window",
+            || vec![window(handle)],
+            || crate::window::window_exists(isize::from(handle)),
+            |found| Raw::Bool(*found),
+        )
+    }
+
+    fn class_name(&mut self, handle: WindowHandle) -> String {
+        record(
+            "window class",
+            || vec![window(handle)],
+            || crate::window::class_name(isize::from(handle)).unwrap_or_default(),
+            |class| text(class),
+        )
+    }
+
+    fn owner(&mut self, handle: WindowHandle) -> (u32, u32) {
+        record(
+            "window owner",
+            || vec![window(handle)],
+            || crate::window::owner_raw(isize::from(handle)),
+            |(thread, process)| {
+                Raw::List(vec![
+                    Raw::Uint(u64::from(*thread)),
+                    Raw::Uint(u64::from(*process)),
+                ])
+            },
+        )
+    }
+
+    fn console_host(&mut self, client: u32) -> Option<u32> {
+        record(
+            "console host",
+            || vec![Raw::Uint(u64::from(client))],
+            || crate::provider::console_host_of(client),
+            |host| host.map_or(Raw::Null, |host| Raw::Uint(u64::from(host))),
+        )
+    }
+
+    fn visible(&mut self, handle: WindowHandle) -> bool {
+        record(
+            "is window visible",
+            || vec![window(handle)],
+            || crate::window::window_is_visible(isize::from(handle)),
+            |visible| Raw::Bool(*visible),
+        )
+    }
+
+    fn ex_style(&mut self, handle: WindowHandle) -> u32 {
+        record(
+            "window ex style",
+            || vec![window(handle)],
+            || crate::window::ex_style(isize::from(handle)),
+            |style| Raw::Uint(u64::from(*style)),
+        )
+    }
+
+    fn style(&mut self, handle: WindowHandle) -> isize {
+        record(
+            "window style",
+            || vec![window(handle)],
+            || crate::window::style(isize::from(handle)),
+            |style| Raw::handle(*style),
+        )
+    }
+
+    fn text(&mut self, handle: WindowHandle) -> String {
+        record(
+            "window text",
+            || vec![window(handle)],
+            || crate::window::text_raw(isize::from(handle)),
+            |read| text(read),
+        )
+    }
+
+    fn ancestor(&mut self, handle: WindowHandle, which: Ancestor) -> isize {
+        record(
+            "window ancestor",
+            || vec![window(handle), text(&format!("{which:?}"))],
+            || crate::window::ancestor_raw(isize::from(handle), which),
+            |found| Raw::handle(*found),
+        )
+    }
+
+    fn desktop(&mut self) -> isize {
+        record(
+            "desktop window",
+            Vec::new,
+            crate::window::desktop_window,
+            |found| Raw::handle(*found),
+        )
+    }
+
+    fn foreground(&mut self) -> isize {
+        record(
+            "foreground window",
+            Vec::new,
+            || crate::window::foreground_window_handle().unwrap_or(0),
+            |found| Raw::handle(*found),
+        )
+    }
+
+    fn gui_thread(&mut self, thread: u32) -> Option<(isize, isize)> {
+        record(
+            "gui thread info",
+            || vec![Raw::Uint(u64::from(thread))],
+            || crate::window::gui_thread_raw(thread),
+            |read| {
+                read.map_or(Raw::Null, |(active, focus)| {
+                    Raw::List(vec![Raw::handle(active), Raw::handle(focus)])
+                })
+            },
+        )
+    }
+
+    fn ghost_of(&mut self, handle: WindowHandle) -> isize {
+        record(
+            "ghost of hung window",
+            || vec![window(handle)],
+            || crate::window::ghost_of(isize::from(handle)).unwrap_or(0),
+            |ghost| Raw::handle(*ghost),
+        )
+    }
+
+    fn hung_of_ghost(&mut self, handle: WindowHandle) -> isize {
+        record(
+            "hung window of ghost",
+            || vec![window(handle)],
+            || crate::window::hung_window_from_ghost(isize::from(handle)).unwrap_or(0),
+            |hung| Raw::handle(*hung),
+        )
+    }
+
+    fn hung_app(&mut self, handle: WindowHandle) -> bool {
+        record(
+            "is hung app window",
+            || vec![window(handle)],
+            || crate::window::hung_app(isize::from(handle)),
+            |hung| Raw::Bool(*hung),
+        )
+    }
+
+    fn process(&mut self, pid: Pid) -> ProcessRaw {
+        record(
+            "open process",
+            || vec![Raw::Uint(u64::from(pid.0))],
+            || crate::process::process_raw(pid.0),
+            |read| match read {
+                ProcessRaw::Unopened(code) => Raw::Hresult(*code),
+                ProcessRaw::Opened {
+                    exit,
+                    created,
+                    image,
+                } => Raw::List(vec![
+                    result(exit, |code| Raw::Uint(u64::from(*code))),
+                    result(created, |created| Raw::Uint(*created)),
+                    result(image, |image| text(image)),
+                ]),
+            },
+        )
+    }
 }

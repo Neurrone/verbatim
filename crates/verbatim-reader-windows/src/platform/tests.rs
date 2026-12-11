@@ -7,7 +7,7 @@ use verbatim_reader_rules_rewrite::platform::{Ancestor, CallError, Platform, Val
 use verbatim_win32::calls;
 use verbatim_win32::threads::Mta;
 
-use super::{CallsOnly, UIA, WinPlatform, failure, value, window_facts_raw};
+use super::{CallsOnly, UIA, WinPlatform, failure, value};
 use crate::events::Hearing;
 use crate::worker::Lease;
 
@@ -378,35 +378,4 @@ fn a_reached_objects_identity_is_read_once_for_its_key_and_its_ids() {
         assert!(platform.object_ids(&parent).event.is_some());
         assert_eq!(calls::take().msaa, 0, "its key and its ids, from that read");
     });
-}
-
-/// A window's facts are written with its serving process and its thread
-/// as numbers, the process null for a console host that could not be
-/// read, never as text.
-#[test]
-fn window_facts_are_written_as_numbers() {
-    use verbatim_model::peer::ThreadId;
-    use verbatim_model::peer::window::ServingProcess;
-    use verbatim_reader_rules_rewrite::platform::WindowFacts;
-    use verbatim_recording::raw::Raw;
-    let facts = |process| WindowFacts {
-        class: "Edit".to_owned(),
-        process,
-        program: Pid(12),
-        thread: ThreadId::new(34).expect("a thread"),
-        visible: true,
-        topmost: false,
-        style: verbatim_reader_rules_rewrite::platform::Style(0x0008_0000),
-    };
-    let parts = |facts: &WindowFacts| {
-        let raw = window_facts_raw(facts);
-        let Raw::List(parts) = raw else {
-            panic!("the facts are a list: {raw:?}");
-        };
-        parts
-    };
-    let served = parts(&facts(ServingProcess::Process(Pid(56))));
-    assert_eq!(served[1..4], [Raw::Uint(56), Raw::Uint(12), Raw::Uint(34)]);
-    let console = parts(&facts(ServingProcess::UnreadConsole));
-    assert_eq!(console[1], Raw::Null);
 }

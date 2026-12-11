@@ -23,7 +23,6 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::{HRESULT, IUnknown, Interface};
 
-
 /// Whether a failed call on an element says the element itself is gone: UIA
 /// reports it no longer available, or the provider's process or proxy has
 /// disconnected or become unreachable. Any other failure, a timeout from a busy provider above

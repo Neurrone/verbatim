@@ -52,8 +52,7 @@
 //! ([`design-raw-probe.md` at commit e29c8f3a](https://github.com/Neurrone/verbatim/blob/e29c8f3a/experiments/uiahasserversideprovider-says-no-for-a-new-conhost-window-while-another-process-has-an-event-handler/design-raw-probe.md)).
 
 use windows::Win32::Foundation::{
-    ERROR_INVALID_WINDOW_HANDLE, ERROR_TIMEOUT, GetLastError, LPARAM, SetLastError, WIN32_ERROR,
-    WPARAM,
+    ERROR_TIMEOUT, GetLastError, LPARAM, SetLastError, WIN32_ERROR, WPARAM,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     SMTO_ABORTIFHUNG, SMTO_BLOCK, SMTO_ERRORONEXIT, SendMessageTimeoutW, WM_GETOBJECT,
@@ -66,12 +65,6 @@ use verbatim_model::request::ProviderAnswer;
 /// own probe gives a busy window comes after about as long, and a longer
 /// wait would hold a busy window's first reads longer than NVDA does.
 pub const UIA_RAW_PROBE_TIMEOUT_MS: u32 = 3000;
-
-/// The one answer that means a window has a server-side provider: what
-/// `UiaReturnRawElementProvider` returns for `UiaRootObjectId`. Other
-/// nonzero answers, such as File Explorer's child windows'
-/// `0xffffffff80040201`, are windows UIA itself says have none.
-const PROVIDER_ANSWER: isize = 0x1_0000;
 
 /// `UiaRootObjectId` (`UIAutomationCoreApi.h`) as the `LPARAM` of a
 /// `WM_GETOBJECT`, sign-extended as the system sends it; a test checks it
@@ -132,17 +125,15 @@ impl RawProbe {
 /// `last_error`, the thread's last error after a failure.
 #[must_use]
 pub fn raw_probe_verdict(sent: bool, answer: isize, last_error: u32) -> RawProbe {
-    if sent {
-        return if answer == PROVIDER_ANSWER {
-            RawProbe::Provider
-        } else {
-            RawProbe::Answered(answer)
-        };
-    }
-    match WIN32_ERROR(last_error) {
-        ERROR_TIMEOUT => RawProbe::TimedOut,
-        ERROR_INVALID_WINDOW_HANDLE => RawProbe::Gone,
-        _ => RawProbe::Failed(last_error),
+    use verbatim_reader_rules_rewrite::answers::windows::{Probed, probed};
+    match probed(sent, i64::try_from(answer).unwrap_or(i64::MAX), last_error) {
+        Probed::Provider => RawProbe::Provider,
+        Probed::Answered(answer) => {
+            RawProbe::Answered(isize::try_from(answer).unwrap_or(isize::MAX))
+        }
+        Probed::TimedOut => RawProbe::TimedOut,
+        Probed::Gone => RawProbe::Gone,
+        Probed::Failed(code) => RawProbe::Failed(code),
     }
 }
 
@@ -173,14 +164,41 @@ pub fn raw_probe_verdict(sent: bool, answer: isize, last_error: u32) -> RawProbe
 /// (the module's "The LRESULT").
 #[must_use]
 pub fn raw_probe(hwnd: isize) -> RawProbe {
+    use verbatim_reader_rules_rewrite::answers::windows::ProbeRaw;
+    let verdict = match raw_probe_parts(hwnd) {
+        ProbeRaw::Refused => RawProbe::Abandoned,
+        ProbeRaw::Sent {
+            sent,
+            answer,
+            last_error,
+        } => raw_probe_verdict(
+            sent,
+            isize::try_from(answer).unwrap_or(isize::MAX),
+            last_error,
+        ),
+    };
+    tracing::debug!(hwnd, ?verdict, "raw probe");
+    verdict
+}
+
+/// [`raw_probe`]'s message, raw, deciding nothing
+/// (`docs/design/recording.md`, section 3.1): refused by the worker's
+/// gate, or what `SendMessageTimeoutW` gave.
+#[must_use]
+pub fn raw_probe_parts(hwnd: isize) -> verbatim_reader_rules_rewrite::answers::windows::ProbeRaw {
+    use verbatim_reader_rules_rewrite::answers::windows::ProbeRaw;
     // UIA's first-time setup happens where it always has, though this
     // probe does not use UIA.
     let _ = crate::client::ensure_ready();
     if verbatim_win32::calls::count(CallKind::WindowMessage).is_err() {
-        return RawProbe::Abandoned;
+        return ProbeRaw::Refused;
     }
     if times_out(hwnd) {
-        return RawProbe::TimedOut;
+        return ProbeRaw::Sent {
+            sent: false,
+            answer: 0,
+            last_error: ERROR_TIMEOUT.0,
+        };
     }
     let mut answer = 0usize;
     // SAFETY: sets this thread's last error, so an error read after a
@@ -205,9 +223,11 @@ pub fn raw_probe(hwnd: isize) -> RawProbe {
     let last_error = if sent { 0 } else { unsafe { GetLastError() }.0 };
     // The answer is an LRESULT, which SendMessageTimeoutW hands back as
     // unsigned: its bits, read as signed.
-    let verdict = raw_probe_verdict(sent, answer.cast_signed(), last_error);
-    tracing::debug!(hwnd, ?verdict, "raw probe");
-    verdict
+    ProbeRaw::Sent {
+        sent,
+        answer: i64::try_from(answer.cast_signed()).unwrap_or(i64::MAX),
+        last_error,
+    }
 }
 
 /// Whether a test made the probe of `hwnd` get no answer in time
@@ -226,7 +246,7 @@ fn times_out(hwnd: isize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows::Win32::Foundation::ERROR_ACCESS_DENIED;
+    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE};
 
     #[test]
     fn the_root_object_id_is_uias() {

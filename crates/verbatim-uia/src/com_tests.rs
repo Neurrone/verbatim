@@ -203,7 +203,10 @@ fn a_variant_is_written_raw_and_parsed_back_by_the_shared_parse() {
     assert_eq!(raw_variant(&mixed()), raw(13, Raw::Mixed));
     let uia = crate::Uia::new().expect("a client");
     let object: IUnknown = uia.client().cast().expect("an object");
-    assert_eq!(raw_variant(&VARIANT::from(object.clone())), raw(13, Raw::Unrecognized));
+    assert_eq!(
+        raw_variant(&VARIANT::from(object.clone())),
+        raw(13, Raw::Unrecognized)
+    );
     assert_eq!(raw_variant(&VARIANT::default()), raw(0, Raw::Null));
     let cases = [
         (not_supported(), Ok(Value::Absent)),
@@ -211,10 +214,20 @@ fn a_variant_is_written_raw_and_parsed_back_by_the_shared_parse() {
         (text("Save"), Ok(Value::Text("Save".to_owned()))),
         (integers(&[42, 7]), Ok(Value::I4s(vec![42, 7]))),
         (doubles(&[1.5]), Ok(Value::R8s(vec![1.5]))),
-        (VARIANT::from(7u32), Err(verbatim_model::peer::AppFailure::Unreadable)),
-        (VARIANT::from(object), Err(verbatim_model::peer::AppFailure::Unreadable)),
+        (
+            VARIANT::from(7u32),
+            Err(verbatim_model::peer::AppFailure::Unreadable),
+        ),
+        (
+            VARIANT::from(object),
+            Err(verbatim_model::peer::AppFailure::Unreadable),
+        ),
     ];
     for (variant, expected) in cases {
-        assert_eq!(answers::new_value(&raw_variant(&variant)), expected, "{variant:?}");
+        assert_eq!(
+            answers::new_value(&raw_variant(&variant)),
+            expected,
+            "{variant:?}"
+        );
     }
 }

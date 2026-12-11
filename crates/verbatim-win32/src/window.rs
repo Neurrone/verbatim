@@ -226,6 +226,70 @@ fn ancestor(handle: isize, flags: GET_ANCESTOR_FLAGS) -> Option<isize> {
     (!above.0.is_null()).then(|| handle_value(above))
 }
 
+/// `GetAncestor` of `handle` by `which`, raw: 0 for none.
+#[must_use]
+pub fn ancestor_raw(
+    handle: isize,
+    which: verbatim_reader_rules_rewrite::platform::Ancestor,
+) -> isize {
+    use verbatim_reader_rules_rewrite::platform::Ancestor;
+    let flags = match which {
+        Ancestor::Parent => GA_PARENT,
+        Ancestor::Root => GA_ROOT,
+        Ancestor::RootOwner => GA_ROOTOWNER,
+    };
+    ancestor(handle, flags).unwrap_or(0)
+}
+
+/// `GetWindowThreadProcessId` of `handle`, raw: its thread and process,
+/// zeros for no window.
+#[must_use]
+pub fn owner_raw(handle: isize) -> (u32, u32) {
+    let owner = window_owner(handle);
+    (owner.thread(), owner.process())
+}
+
+/// `InternalGetWindowText` of `handle`, raw: what it wrote, empty for
+/// none.
+#[must_use]
+pub fn text_raw(handle: isize) -> String {
+    let mut buffer = [0u16; 512];
+    // SAFETY: the buffer outlives the call, which writes at most its length.
+    let length = unsafe { InternalGetWindowText(hwnd(handle), &mut buffer) };
+    let length = usize::try_from(length).unwrap_or(0).min(buffer.len());
+    buffer
+        .get(..length)
+        .map_or_else(String::new, String::from_utf16_lossy)
+}
+
+/// `GetWindowLongW(GWL_EXSTYLE)` of `handle`, raw.
+#[must_use]
+pub fn ex_style(handle: isize) -> u32 {
+    // SAFETY: GetWindowLongW reads a window's style word; an invalid
+    // handle yields 0.
+    unsafe { GetWindowLongW(hwnd(handle), GWL_EXSTYLE) }.cast_unsigned()
+}
+
+/// `IsHungAppWindow` of `handle`.
+#[must_use]
+pub fn hung_app(handle: isize) -> bool {
+    // SAFETY: IsHungAppWindow tolerates any handle.
+    unsafe { IsHungAppWindow(hwnd(handle)) }.as_bool()
+}
+
+/// `GetGUIThreadInfo` of `thread`, 0 being the foreground thread's, raw:
+/// its active and focus windows, 0 for none, `None` when the call failed.
+#[must_use]
+pub fn gui_thread_raw(thread: u32) -> Option<(isize, isize)> {
+    let mut info = GUITHREADINFO {
+        cbSize: u32::try_from(size_of::<GUITHREADINFO>()).unwrap_or(0),
+        ..Default::default()
+    };
+    // SAFETY: `info` has cbSize set before the call; the call fails safely.
+    unsafe { GetGUIThreadInfo(thread, &raw mut info) }.ok()?;
+    Some((handle_value(info.hwndActive), handle_value(info.hwndFocus)))
+}
+
 /// Whether `handle` is Core's hidden main frame: it carries the marker
 /// property (decision D9; see [`verbatim_model::HIDDEN_FRAME_WINDOW_PROP`])
 /// and belongs to Core's process. Any process can set the property on its

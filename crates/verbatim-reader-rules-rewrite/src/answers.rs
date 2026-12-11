@@ -253,5 +253,7 @@ fn floats(items: &[Raw]) -> Option<Vec<f64>> {
         .collect()
 }
 
+pub mod windows;
+
 #[cfg(test)]
 mod tests;

@@ -17,10 +17,10 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::Interface;
 
 use verbatim_ia2::{Accessible, IntegerMessage, Reached, TextField, Unanswered};
-use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{AppFailure, ElementKey, Program, Time};
 use verbatim_model::peer::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
+use verbatim_reader_rules_rewrite::answers::windows::ProbeRaw;
 use verbatim_reader_rules_rewrite::answers::{self, Api};
 use verbatim_reader_rules_rewrite::execute::Segment;
 use verbatim_reader_rules_rewrite::platform::{
@@ -33,6 +33,7 @@ use verbatim_recording::recorder::ObjectRef;
 use verbatim_recording::utf16::Utf16;
 use verbatim_uia::text::{Endpoint, TextPatternExt, TextRangeExt};
 use verbatim_uia::{ById, ByIdExt, CachedRead, CallFailure, IdRequest, InMta, Step, Uia, Variant};
+use verbatim_win32::system_windows::{SystemRaw, system_windows};
 use verbatim_win32::threads::{MayBlock, Mta};
 
 use crate::events::Hearing;
@@ -644,7 +645,10 @@ impl<M: Programs> Platform for WinPlatform<M> {
             "uia current elements",
             || vec![element.raw(), Raw::Int(i64::from(property))],
             || {
-                let read = self.open(element).element().current_value(property, false)?;
+                let read = self
+                    .open(element)
+                    .element()
+                    .current_value(property, false)?;
                 Ok(named_elements(&read))
             },
             |(raw, _)| raw.clone(),
@@ -929,55 +933,32 @@ impl<M: Programs> Platform for WinPlatform<M> {
     }
 
     fn program(&mut self, process: Pid) -> Option<Program> {
-        verbatim_recording::recorder::get().call(
-            "program",
-            || vec![Raw::Uint(u64::from(process.0))],
-            || verbatim_win32::process::program(process),
-            |program| text_raw(&format!("{program:?}")),
-        )
+        answers::windows::program(&mut SystemRaw, process)
     }
 
     fn provider(&mut self, window: WindowHandle) -> Call<ProviderAnswer> {
         let probe = verbatim_recording::recorder::get().call(
             "uia provider probe",
             || vec![window_raw(window)],
-            || verbatim_uia::raw_probe(isize::from(window)),
-            |probe| match probe {
-                verbatim_uia::RawProbe::Answered(answer) => Raw::handle(*answer),
-                verbatim_uia::RawProbe::Failed(code) => Raw::Uint(u64::from(*code)),
-                other @ (verbatim_uia::RawProbe::Provider
-                | verbatim_uia::RawProbe::TimedOut
-                | verbatim_uia::RawProbe::Gone
-                | verbatim_uia::RawProbe::Abandoned) => text_raw(&format!("{other:?}")),
+            || verbatim_uia::raw_probe_parts(isize::from(window)),
+            |probe| match *probe {
+                ProbeRaw::Refused => Raw::Null,
+                ProbeRaw::Sent {
+                    sent,
+                    answer,
+                    last_error,
+                } => Raw::List(vec![
+                    Raw::Bool(sent),
+                    Raw::Int(answer),
+                    Raw::Uint(u64::from(last_error)),
+                ]),
             },
         );
-        // A failed probe answers as NVDA's check judges it; its code, a
-        // Win32 error, is logged here, where it is taken, as an `HRESULT`
-        // (`books/dev/src/reference/crates/verbatim-reader-windows.md`, "The Windows `Platform`").
-        if let verbatim_uia::RawProbe::Failed(code) = probe {
-            let code = windows::Win32::Foundation::WIN32_ERROR(code).to_hresult();
-            let why = AppFailure::of_code(code.0);
-            tracing::debug!(
-                window = window.0,
-                ?why,
-                "the provider probe failed; it answers failed"
-            );
-        }
-        probe.answer().map_err(|unprobed| match unprobed {
-            verbatim_uia::Unprobed::Gone => CallError::Gone,
-            verbatim_uia::Unprobed::Abandoned => CallError::Refused,
-        })
+        answers::windows::provider(probe)
     }
 
     fn hung(&mut self, window: WindowHandle) -> bool {
-        verbatim_recording::recorder::get()
-            .call(
-                "hang state",
-                || vec![window_raw(window)],
-                || verbatim_win32::window::hang_state(isize::from(window)),
-                |state| text_raw(&format!("{state:?}")),
-            )
-            .is_hung()
+        answers::windows::hang_state(&mut SystemRaw, window).is_hung()
     }
 
     fn message(&mut self, window: WindowHandle, message: u32, w: u64, l: i64) -> Call<i64> {
@@ -1301,91 +1282,28 @@ impl<M: Programs> Platform for WinPlatform<M> {
 
 impl<M: Programs> Windows for WinPlatform<M> {
     fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
-        verbatim_recording::recorder::get().call(
-            "window facts",
-            || vec![window_raw(window)],
-            || verbatim_win32::system_windows::SystemWindows.window(window),
-            |facts| facts.as_ref().map_or(Raw::Null, window_facts_raw),
-        )
+        system_windows().window(window)
     }
 
     fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
-        verbatim_recording::recorder::get().call(
-            "window ancestor",
-            || vec![window_raw(window), text_raw(&format!("{which:?}"))],
-            || verbatim_win32::system_windows::SystemWindows.ancestor(window, which),
-            |found| found.map_or(Raw::Null, window_raw),
-        )
+        system_windows().ancestor(window, which)
     }
 
     fn desktop(&mut self) -> Option<WindowHandle> {
-        verbatim_recording::recorder::get().call(
-            "desktop window",
-            Vec::new,
-            || verbatim_win32::system_windows::SystemWindows.desktop(),
-            |found| found.map_or(Raw::Null, window_raw),
-        )
+        system_windows().desktop()
     }
 
     fn foreground(&mut self) -> Option<WindowHandle> {
-        verbatim_recording::recorder::get().call(
-            "foreground window",
-            Vec::new,
-            || verbatim_win32::system_windows::SystemWindows.foreground(),
-            |found| found.map_or(Raw::Null, window_raw),
-        )
+        system_windows().foreground()
     }
 
     fn foreground_thread(&mut self) -> Option<ThreadWindows> {
-        verbatim_recording::recorder::get().call(
-            "foreground thread's windows",
-            Vec::new,
-            || verbatim_win32::system_windows::SystemWindows.foreground_thread(),
-            |found| {
-                found.as_ref().map_or(Raw::Null, |thread| {
-                    Raw::List(vec![
-                        thread.active.map_or(Raw::Null, window_raw),
-                        thread.focus.map_or(Raw::Null, window_raw),
-                    ])
-                })
-            },
-        )
+        system_windows().foreground_thread()
     }
 
     fn plain(&mut self, window: WindowHandle) -> PlainRead {
-        verbatim_recording::recorder::get().call(
-            "plain window",
-            || vec![window_raw(window)],
-            || verbatim_win32::system_windows::SystemWindows.plain(window),
-            |read| match read {
-                PlainRead::Found(facts) => Raw::List(vec![
-                    text_raw(&facts.text),
-                    Raw::Bool(facts.visible),
-                    Raw::Bool(facts.disabled),
-                ]),
-                PlainRead::Gone => Raw::Null,
-            },
-        )
+        system_windows().plain(window)
     }
-}
-
-/// A window's facts as read, raw: its class, the process serving it (null
-/// for a console whose host could not be read), its program's process, its
-/// thread, its visible and topmost bits, and its style word.
-fn window_facts_raw(facts: &WindowFacts) -> Raw {
-    let process = match facts.process {
-        ServingProcess::Process(pid) => Raw::Uint(u64::from(pid.0)),
-        ServingProcess::UnreadConsole => Raw::Null,
-    };
-    Raw::List(vec![
-        text_raw(&facts.class),
-        process,
-        Raw::Uint(u64::from(facts.program.0)),
-        Raw::Uint(u64::from(facts.thread.get())),
-        Raw::Bool(facts.visible),
-        Raw::Bool(facts.topmost),
-        Raw::Uint(u64::from(facts.style.0)),
-    ])
 }
 
 /// The elements a property's value names, raw: an element array's
@@ -1398,7 +1316,10 @@ fn named_elements(read: &VARIANT) -> (Raw, Vec<(IUIAutomationElement, Rid)>) {
             if let Ok(array) = unknown.cast::<IUIAutomationElementArray>() {
                 Some(verbatim_uia::elements_of(&array))
             } else {
-                unknown.cast::<IUIAutomationElement>().ok().map(|element| vec![element])
+                unknown
+                    .cast::<IUIAutomationElement>()
+                    .ok()
+                    .map(|element| vec![element])
             }
         }
         Variant::Empty
@@ -1414,8 +1335,14 @@ fn named_elements(read: &VARIANT) -> (Raw, Vec<(IUIAutomationElement, Rid)>) {
     };
     match named {
         Some(named) => {
-            let named: Vec<_> = named.into_iter().map(|element| (element, Rid::mint())).collect();
-            (Raw::List(named.iter().map(|(_, id)| id.raw()).collect()), named)
+            let named: Vec<_> = named
+                .into_iter()
+                .map(|element| (element, Rid::mint()))
+                .collect();
+            (
+                Raw::List(named.iter().map(|(_, id)| id.raw()).collect()),
+                named,
+            )
         }
         None => (verbatim_uia::raw_variant(read), Vec::new()),
     }
