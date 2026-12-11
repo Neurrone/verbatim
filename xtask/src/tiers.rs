@@ -26,6 +26,11 @@
 //! behind a feature no member enables is checked too.
 //! - A role's crates ([`ROLES`]) reach no other role's, the rule of
 //!   one-way dependencies.
+//! - A door ([`DOORS`]), the readers' binaries or Core's shell, depends
+//!   directly on no Windows-tier crate and no Windows binding but
+//!   [`LIVE`] and those it names with a reason, and no other crate depends
+//!   on [`LIVE`] (`docs/design/recording.md`, "How the compiler enforces
+//!   it").
 //!
 //! It also derives the crates the determinism rule covers
 //! (`books/dev/src/reference/testing.md`, "The crates on a reducer's path"), from the graph with
@@ -168,6 +173,103 @@ pub const ROLES: &[&[&str]] = &[
     ],
     &["verbatim-supervisor"],
 ];
+
+/// The crate that is the readers' and Core's shell's only door to Windows
+/// (`docs/design/recording.md`, "How the compiler enforces it").
+pub const LIVE: &str = "verbatim-live";
+
+/// A crate whose calls into Windows go through [`LIVE`] alone: it depends
+/// directly on no Windows-tier crate and no Windows binding but [`LIVE`]
+/// and those named, each with why.
+#[derive(Clone, Copy, Debug)]
+pub struct Door {
+    /// The crate.
+    pub name: &'static str,
+    /// The Windows-tier crates and bindings it may still depend on, each
+    /// with its reason.
+    pub named: &'static [(&'static str, &'static str)],
+}
+
+/// Why a crate is named until its calls move behind an API trait: the
+/// replay build's moves still to come (`docs/design/recording.md`, "The
+/// replay build's amendment").
+const NOT_YET_MOVED: &str = "its calls move into verbatim-live with the replay build";
+
+/// Why a crate is named for good: outside the amendment, on the design's
+/// named list.
+const OUTSIDE: &str = "outside the amendment, not yet behind an API";
+
+/// The doors: the readers' binaries and Core's shell. Only they depend on
+/// [`LIVE`].
+pub const DOORS: &[Door] = &[
+    Door {
+        name: "verbatim-reader-windows",
+        named: &[
+            ("verbatim-ia2", NOT_YET_MOVED),
+            ("verbatim-process", NOT_YET_MOVED),
+            ("verbatim-uia", NOT_YET_MOVED),
+            ("verbatim-win32", NOT_YET_MOVED),
+            ("windows", NOT_YET_MOVED),
+        ],
+    },
+    Door {
+        name: "verbatim-core-shell",
+        named: &[
+            ("verbatim-audio-wasapi", OUTSIDE),
+            ("verbatim-control", OUTSIDE),
+            ("verbatim-gui", OUTSIDE),
+            ("verbatim-input-windows", OUTSIDE),
+            ("verbatim-synth-capture", OUTSIDE),
+            ("verbatim-synth-hosted", OUTSIDE),
+            ("verbatim-process", NOT_YET_MOVED),
+            ("verbatim-win32", NOT_YET_MOVED),
+        ],
+    },
+];
+
+/// Each offence against `doors` in `graph`'s direct edges: a door's
+/// dependency on a Windows-tier crate or a Windows binding that is neither
+/// [`LIVE`] nor named, and a dependency on [`LIVE`] of any crate but a
+/// door, `LIVE`'s own tests aside.
+#[must_use]
+pub fn door_offences(graph: &Graph, tiers: &[(Tier, &[&str])], doors: &[Door]) -> Vec<String> {
+    let mut offences = Vec::new();
+    for (id, (name, member)) in &graph.packages {
+        if !member {
+            continue;
+        }
+        let door = doors.iter().find(|door| door.name == name);
+        for dep in graph.edges.get(id).map_or(&[][..], Vec::as_slice) {
+            let dep_name = graph.name(dep);
+            if dep_name == LIVE {
+                if door.is_none() {
+                    offences.push(format!(
+                        "{name} depends on {LIVE}, which only {} may",
+                        doors
+                            .iter()
+                            .map(|door| door.name)
+                            .collect::<Vec<_>>()
+                            .join(" and ")
+                    ));
+                }
+                continue;
+            }
+            let Some(door) = door else {
+                continue;
+            };
+            let windows = (graph.is_member(dep) && tier_of(tiers, dep_name) == Some(Tier::Windows))
+                || WINDOWS_BINDINGS.contains(&dep_name)
+                || is_raw_windows_binding(dep_name);
+            if windows && !door.named.iter().any(|(named, _)| *named == dep_name) {
+                offences.push(format!(
+                    "{name} depends on {dep_name}: its calls into Windows go through {LIVE}"
+                ));
+            }
+        }
+    }
+    offences.sort();
+    offences
+}
 
 /// The crates through which Verbatim reaches the Windows API, which no
 /// vocabulary or logic crate may reach by any path.
@@ -562,6 +664,7 @@ pub fn check(metadata: &Value) -> Result<(BTreeSet<String>, Vec<String>), String
     let graph = Graph::from_metadata(metadata)?;
     let covered = covered(&graph, REDUCERS);
     let mut offences = offences(&graph, TIERS, ROLES);
+    offences.extend(door_offences(&graph, TIERS, DOORS));
     offences.extend(third_party_offences(
         &graph,
         &covered,
@@ -675,6 +778,54 @@ mod tests {
         assert_eq!(
             on("core", "dev", "sim"),
             ["core turns a test feature on by default"]
+        );
+    }
+
+    /// A door depends on Windows only through the live crate and what it
+    /// names, and no other crate depends on the live crate.
+    #[test]
+    fn a_door_reaches_windows_only_through_the_live_crate() {
+        const DOOR: &[Door] = &[Door {
+            name: "listener",
+            named: &[("outpost", "a reason")],
+        }];
+        let mut members = ALL.to_vec();
+        members.push(LIVE);
+        let tiers: &[(Tier, &[&str])] = &[
+            (Tier::PlatformNeutral, &["model", "core", WORKSPACE_HACK]),
+            (Tier::Logic, &["outpost-logic", "listener-logic"]),
+            (Tier::Windows, &["outpost", "listener", "win32", LIVE]),
+            (Tier::Tool, &["xtask"]),
+        ];
+        let kept = graph(
+            &members,
+            &["windows"],
+            &[
+                ("listener", LIVE),
+                ("listener", "outpost"),
+                ("listener", "model"),
+                (LIVE, "win32"),
+                (LIVE, "windows"),
+            ],
+        );
+        assert_eq!(door_offences(&kept, tiers, DOOR), Vec::<String>::new());
+        let broken = graph(
+            &members,
+            &["windows"],
+            &[
+                ("listener", LIVE),
+                ("listener", "win32"),
+                ("listener", "windows"),
+                ("outpost", LIVE),
+            ],
+        );
+        assert_eq!(
+            door_offences(&broken, tiers, DOOR),
+            [
+                "listener depends on win32: its calls into Windows go through verbatim-live",
+                "listener depends on windows: its calls into Windows go through verbatim-live",
+                "outpost depends on verbatim-live, which only listener may",
+            ]
         );
     }
 
