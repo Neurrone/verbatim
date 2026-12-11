@@ -116,7 +116,6 @@ One recorder in the readers, at two levels (the trace and run recording), replac
 - World: what Windows and the applications answered and raised in one of Verbatim's live runs, as its run recording holds it; the replay answers Verbatim's calls from it.
 - Trace: Verbatim's always-on record, kept by every process's reducer: its inputs and the answers to Verbatim's own calls, in a ring of the recent past, with no extra calls. A trace replays Verbatim's processes, not NVDA.
 - Run recording: the same recorder at its second level, enabled at Verbatim's start and in every scenario's live run, when every process also records what a replay of the run needs ("Run recording"). "The recorder" below means it.
-- World server: the one implementation that answers reads against a world at a simulated time.
 - Recording: a run recording made while a scenario runs Verbatim live, with live NVDA's speech and Verbatim's snapshot stored beside it.
 - Snapshot: Verbatim's own expected speech for a recording.
 - Decision log: the named decisions a run made, each with its subject, its outcome and a fingerprint.
@@ -599,8 +598,8 @@ The same shape in the listener, each outpost and the hosts:
 - A worker loops: it takes a job, runs it with the `Platform` trait, and posts `Completed { slot, gen, job, result }`. A completion whose `gen` is not the slot's current one is dropped and logged.
 - A hung call is a job that never completes. Only a transition ends it: abandonment on Core's `Cancel`, the process's exit, or the peer's own end.
 - The job runners are the step executor (`Read`, `Ancestors`, `Find` and the rest). They live in the GPL-tier logic crates, generic over `Platform`, so scenario replay runs the same executor code against the world. The Windows crates implement `Platform` over `verbatim-uia`, `verbatim-ia2` and `verbatim-win32`.
-- `Platform` is cut at the level of UI Automation's and MSAA's own calls: cached and current reads, plain and ignore-default, tree walkers by view, conditions, compare, focused element, element from handle, event registration, and the window functions. It also carries the edit control's messages (`EM_*`, `WM_GETTEXT`), the tree view's `TVM_*` messages and Uniscribe's `ScriptBreak` (Claude, 2026-11-28). The world server implements the same semantics through Rust and its C interface, and the conformance test holds both to it.
-- Remote operations: `verbatim-uia-rops` is Windows-specific, so `Platform` is cut above the programs, at the batch segment: the executor hands each run of fusable steps to `Platform::run_segment` (Claude, 2026-11-28). The Windows `Platform` runs it through `verbatim-uia-rops`' generator as programs, wherever a program can do the read; the replay's `Platform` runs the same segment by ordinary calls, all served at one simulated instant, as one program would read ("Remote operations in the replay"). There is no interpreter of the instructions in the world server (Dickson, 2026-11-28).
+- `Platform` is cut at the level of UI Automation's and MSAA's own calls: cached and current reads, plain and ignore-default, tree walkers by view, conditions, compare, focused element, element from handle, event registration, and the window functions. It also carries the edit control's messages (`EM_*`, `WM_GETTEXT`), the tree view's `TVM_*` messages and Uniscribe's `ScriptBreak` (Claude, 2026-11-28). The replay answers each call from the recording.
+- Remote operations: `verbatim-uia-rops` is Windows-specific, so `Platform` is cut above the programs, at the batch segment: the executor hands each run of fusable steps to `Platform::run_segment` (Claude, 2026-11-28). The Windows `Platform` runs it through `verbatim-uia-rops`' generator as programs, wherever a program can do the read; the replay answers a program with its recorded results ("Remote operations in the replay").
 - Callbacks: a UI Automation or WinEvent callback is an I/O source. It makes no decision and keeps no record. It posts the event with the element in an `UnopenedElement` box to the root, which forwards the box to the application's check worker, which takes it into its arena; an `UnopenedElement` cannot be released except by a worker. The cost is one more thread hop per event, about two more wakes (estimate). The listener's background-event backlog measurement (ADR 0003) is repeated first, and the callback posts straight to the check worker only if that measurement misses its budget (Dickson, 2026-11-28).
 
 ## Whole-run checks
@@ -642,7 +641,7 @@ Crashes, hangs and floods in real applications are steps of end-to-end scenarios
 - NVDA is not recorded: a scenario's recording is Verbatim's own, of its live run ("Run recording"), and NVDA's behaviour is ported from its pinned source.
 - A recording is the whole run, setup included. Speech is compared from the first step of the scenario's body, marked in the recording. A step ends on the application's state plus the screen reader's speech having settled, and the end is saved as a marker. Settling is judged from the reader's own report that it handled the step, with any settle time measured, never a guessed timer ([scenarios.md](scenarios.md), "How a step ends") (Claude, 2026-12-04). Common setups are named fixtures. Startup speech is asserted once, by a dedicated startup and exit scenario.
 - Each scenario stores Verbatim's own expected speech (its snapshot) beside live NVDA's speech. CI checks Verbatim's replay against its snapshot exactly. Each difference between the snapshot and NVDA's speech is explained by a parity ledger entry. NVDA's speech is a reference, never Verbatim's expectation.
-- A live run passes the honesty check (Dickson, 2026-12-04): the replay of the run's own captured world must equal the live speech exactly. The one exception is speech the testing standard's three owner-approved exceptions leave to Verbatim's own timing, compared under `live.txt`'s allowances ([scenarios.md](scenarios.md), "The speech files"). A difference is a defect in the world server, the reaction model or the capture, or a timing between Verbatim's processes the replay does not reproduce, investigated from the run's traces to its root cause and fixed before anything else; it is never rerun on chance (Claude, 2026-12-03).
+- A live run passes the honesty check (Dickson, 2026-12-04): the replay of the run's own captured world must equal the live speech exactly. The one exception is speech the testing standard's three owner-approved exceptions leave to Verbatim's own timing, compared under `live.txt`'s allowances ([scenarios.md](scenarios.md), "The speech files"). A difference is a defect in the replay or the recording, or a timing between Verbatim's processes the replay does not reproduce, investigated from the run's traces to its root cause and fixed before anything else; it is never rerun on chance (Claude, 2026-12-03).
 - When Verbatim's code asks something its recording does not hold, the replay misses, as "Run recording" says.
 - A run that failed in its setup (an application that did not start, a window that never appeared) is reported apart, as the harness's failure, and fixed there.
 - NVDA is a scaffold: an area's NVDA reference runs come down once Verbatim implements all of NVDA's functionality in that area, from the port list. No drift job.
@@ -657,7 +656,7 @@ The pipeline under them has five stages:
 
 1. NVDA runs live in the scenario, and its speech in each step is the reference.
 2. Verbatim runs live in the scenario, and its readers record the world.
-3. The world server serves that world to Verbatim's replay, in the replay's own loop ([verbatim-scenario-replay](../../../books/dev/src/reference/crates/verbatim-scenario-replay.md)).
+3. The replay answers Verbatim's calls from that recording, in the replay's own loop ([verbatim-scenario-replay](../../../books/dev/src/reference/crates/verbatim-scenario-replay.md)).
 4. Verbatim's speech is checked exactly against its snapshot; each difference between the snapshot and NVDA's speech cites a parity ledger entry.
 5. Every live run's honesty check keeps the replay honest.
 
@@ -684,44 +683,25 @@ One recorder, built into Verbatim's readers, with one format and two levels: the
 
 ### The replayed Windows
 
-- One world server, written once in Rust, platform-neutral, with a C interface. Scenario replay links it.
-  - The semantics are written once: plain and ignore-default reads, cached against current, views, conditions, and the window functions.
-  - A conformance test runs the same calls through Rust and through the C interface over a fixed world and requires equal answers.
-- Reactions to a reader's own actions. A run recording holds the reaction to an action only for the action taken at that time during the capture: Verbatim's own action (setting focus, invoking, moving the caret, selecting), or a scripted reader-action step.
-  - At replay, the reaction is released only when the reader is observed to make the same action: the same kind, on the same target, within the step and before the recorded reaction's first event in simulated time. A reader that does not act, acts on another target or kind, or acts outside that window fails the step.
-  - An action at another time or of another kind needs a re-recording. A stated model is allowed only for a reaction on the list below, each rule naming the recording that shows it.
-  - The model list has one entry: forcing the foreground after a popup, which Verbatim's port of NVDA's postPopup does (commit d6012933). Its rule: the foreground moves, then `EVENT_SYSTEM_FOREGROUND`, then the window's focus event.
-  - The features whose worlds need this: say-all (the caret moved line by line), moving the caret to the review position and the review following the caret, Activate, moving focus to the navigator, the shell list's click, and select-then-copy. Say-all's window depends on the speech duration model, so its worlds also pin that model.
+(Dickson, 2026-12-09 and 2026-12-11) The replay answers Verbatim's calls from Verbatim's own recording of its live run, call by call, by the API traits each call goes through ([the recording's design](../recording.md), sections 3 and 5, and the replay build's amendment). Nothing is modelled: no server of Windows' semantics, no reaction model and no real API runs in the replay.
 
-#### Coverage of the accessibility APIs
-
-(Dickson, 2026-11-28) The replay covers MSAA, IAccessible2, UI Automation both classic and through remote operations, and later the Java Access Bridge. Each is recorded once and served by the one world server.
-
-| API | Recorded as | Served to Verbatim's replay |
-|---|---|---|
-| MSAA | the `msaa` and `window` lines: per window class, text, style, control id, parent, process, thread, whether a UI Automation provider is present, and the window and client objects' role, name, value, description, state bits, shortcut, default action, location and children | through `Platform`'s MSAA calls |
-| IAccessible2 | per object: roles and states, the full attribute string, locale, text with embedded-object characters and attribute runs, hyperlinks, relations by type, table and cell extents and headers, actions; per window, handle, class and toolkit; events with the changed subtree and inserted live-region text | through `Platform`'s IAccessible2 calls |
-| UI Automation, classic | the `element`, `text` and `event` lines | through `Platform`'s calls |
-| UI Automation, remote operations | the same world: a program's result is computed against the replay, never recorded | the ordinary-call path at one simulated instant per program |
-| Java Access Bridge (later) | the accessible-context tree (each context's role, states, name, description, text and its attributes, table and relation data, key bindings and actions) and the bridge's events | through `Platform`'s Java calls |
+- A reaction to a reader's own action (setting focus, invoking, moving the caret, selecting) is what the recording holds after the action was made live. A replayed reader that acts otherwise, or at another time, makes calls the recording does not answer, which miss, and the scenario is recorded again.
+- MSAA, IAccessible2 and UI Automation, classic and through remote operations, are recorded the same way, each call with its raw answer; the Java Access Bridge will be too.
 
 #### Remote operations in the replay
 
-(Dickson, 2026-11-28) Verbatim uses remote operations wherever possible, so its programs are proven against the real thing, not a reimplementation. The world server has no instruction interpreter, and no real API is used anywhere in the replay.
-
-- The replay runs Verbatim's remote programs by the ordinary-call path, serving one program's reads at one simulated instant, so a program cannot read across a world change in the replay when it cannot in the product. These runs need no UI Automation core and run on the Linux job.
-- The contract suite, the real-API matrix's remote-program column, proves that path: every kind of program Verbatim's builder (`verbatim-uia-rops`) produces runs on a desktop against the real UI Automation core and real providers, in mockapp and real applications, and each result is checked against the same reads made by ordinary calls on the same element at once.
+- A program run is recorded as one call with its program and its raw results, and the replay re-runs the current cutting, building and decoding: a program built as recorded takes the recorded results, and one built otherwise misses, since the application ran the recorded one ([the recording's design](../recording.md), section 3.1).
+- The contract suite, the real-API matrix's remote-program column, proves each kind of program against ordinary calls: every kind Verbatim's builder (`verbatim-uia-rops`) produces runs on a desktop against the real UI Automation core and real providers, in mockapp and real applications, and each result is checked against the same reads made by ordinary calls on the same element at once.
 - A kind of program, defined from the builder (`crates/verbatim-uia-rops/src/batch/mod.rs` 9 to 28; `batch/program.rs`, `LIMIT` 10,000): each fusable step's emitter alone; each pair of emitters the builder can fuse in one program, in each order; each way a program ends (after an act such as `Select`, after a walk down the tree, and at a split where the emitters' declared worst cases would pass the 10,000-instruction limit, for every emitter whose worst case can reach it); and each case of the fallback rule that reruns steps by calls after a program.
-- A build check fails when the builder's emitter table allows a kind with no case in the suite, so a new kind of program cannot reach the product without its proof. The limit's worst case runs and is measured in the suite. A difference between a program and its ordinary calls becomes a fix to the ordinary-call path or the builder, or an entry in `books/dev/src/reference/uia-bugs.md` with the recorder taught to capture it.
-- Calibration: each real application is recorded both by classic calls and by remote programs. A disagreement becomes that application's recorded behaviour, stored as the property's `remote` value, or a known provider quirk in `books/dev/src/reference/uia-bugs.md`.
+- A build check fails when the builder's emitter table allows a kind with no case in the suite, so a new kind of program cannot reach the product without its proof. The limit's worst case runs and is measured in the suite. A difference between a program and its ordinary calls becomes a fix to the ordinary-call path or the builder, or an entry in `books/dev/src/reference/uia-bugs.md`.
 
 #### Math
 
 NVDA takes MathML from the object (Chromium's IA2 `math` attribute or `ISimpleDOMNode`'s data, Word over UI Automation's `word_mathml` property, classic Word through MathType's own DLL) and hands it to MathCAT, a native library whose output depends only on the MathML and its preferences. So the recorder captures the MathML, and for classic Word the MathType equation data or its converted MathML, and Verbatim's math replays from it (Dickson, 2026-11-28).
 
-### Verbatim over a world
+### Verbatim over a recording
 
-The same world, served through `Platform` to the listener's and the outposts' executors. Every process's reducer runs in one thread, in the replay's own loop, and Core's `Say` effects and decision log are collected. A reader's calls take 5 ms (Claude, 2026-12-05). Limit: a defect that exists only because Verbatim reads later than NVDA would is judged only by the invariants and the desktop suite, since the world holds one snapshot per sampling.
+The recording answers, through the API traits, the listener's and the outposts' executors. Every process's reducer runs in one thread, in the replay's own loop, and Core's `Say` effects and decision log are collected. A reader's calls take 5 ms (Claude, 2026-12-05). Limit: a defect that exists only because Verbatim reads later than NVDA would is judged only by the invariants and the desktop suite, since the recording holds only what was read when Verbatim read it.
 
 ### Comparison
 
@@ -768,7 +748,7 @@ The trace is the first level of the one recorder (Dickson, 2026-11-28):
 - The `!Send` rule: every record of Core carries the `NotSend` marker, the queue's future bound is `Send`, and a `compile_fail` doctest holds a fact across a wait and must fail to compile.
 - Only the running job and the reducer write Core's records, and each monitor's handler only its own: Core's records are reached out of turn only through the reducer's own fields and each listed monitor's handler, whose argument is that record alone ("Core's state").
 - Wait points: dumps print where every paused job waits.
-- Tiers (`xtask/src/tiers.rs`): the model crate and the world server platform-neutral; Core and the logic crates holding the executors and reader reducers GPL logic, with no Windows crate; the shells Windows GPL; the NVDA harness test tooling, outside the product. No `sim` or `fixtures` feature reaches the product binaries.
+- Tiers (`xtask/src/tiers.rs`): the model crate and the recording's crates platform-neutral; Core and the logic crates holding the executors and reader reducers GPL logic, with no Windows crate; the shells Windows GPL; the NVDA harness test tooling, outside the product. No `sim` or `fixtures` feature reaches the product binaries.
 - The existing checks stay: no sleeps in tests (`xtask/src/waits.rs`), the documentation check, Clippy pedantic, and the determinism `clippy.toml` extended to the logic crates.
 - Every check prints one line per failure, starting with the check's name and the file and line it found, so a grep of the output lists every failure (Claude, 2026-12-03).
 
@@ -951,13 +931,12 @@ Verification tooling, all estimates:
 |---|---|
 | Run recording in the readers: added lines, on top of the 3,134 reused from `verbatim-event-record` | 3,300 |
 | The trace in every process's reducer, its dumps and their replay across processes | 700 |
-| World format, server with text models, C interface | 2,700 |
 | The real-API matrix's tests for the slice, with the remote-program contract suite and its build check | 1,500 |
 | Run recording's hooks inside recorded applications: GDI, IMM and TSF | 800 |
 | Whole-run checks: the rig's scripted peers, the replay's leak and run-twice checks, the world-change check | 2,500 |
 | Comparison, fingerprints, snapshots and their checks, outcome rules and entries, snapshot rule | 1,300 |
 | xtask checks: sealing, `!Send`, stages, snapshots and coverage | 500 |
-| Total | about 13,300 |
+| Total | about 10,600 |
 
 ## Limits
 

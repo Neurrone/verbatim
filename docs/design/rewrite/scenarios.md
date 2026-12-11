@@ -177,7 +177,7 @@ The snapshot is exact (Claude, 2026-12-04): Verbatim's replay over the scenario'
 
 The script that regenerates the known-differences list reads the `differs` lines.
 
-A live run passes the honesty check (Dickson, 2026-12-04; the design's "Scenarios and recordings"): the replay of the run's own captured world must equal its live speech exactly, outside `live.txt`'s spans. A run whose replay differs from its live speech is a defect in the world server, the reaction model or the capture, investigated to its root cause.
+A live run passes the honesty check (Dickson, 2026-12-04; the design's "Scenarios and recordings"): the replay of the run's own captured world must equal its live speech exactly, outside `live.txt`'s spans. A run whose replay differs from its live speech is a defect in the replay or the recording, investigated to its root cause.
 
 An utterance that some live runs say and others do not is not an allowance: each live run is judged against the replay of its own world, and the snapshot against the replay of the committed world. `live.txt` (planned), only in a scenario that needs it, holds only the spans left to Verbatim's own timing, which the replay of the run's own world does not reproduce. Under each body step's heading:
 
@@ -212,7 +212,7 @@ The commands, all Windows-only except `replay` and `accept`:
 - `cargo xtask scenario nvda <name>...`: NVDA's reference run of each, serially, on the desktop, writing `nvda.txt`.
 - `cargo xtask scenario replay [<name>...]`: replays the world of each scenario named to Verbatim, with no desktop, or of every scenario with a recording. It compares what Verbatim says in each step with NVDA's in `nvda.txt`, and never reads `snapshot.txt`. It prints each step that differs, or that read what the recording does not hold, and fails if there is one (Claude, 2026-12-05).
 - `cargo xtask scenario accept <name>`: writes `snapshot.txt` from the replay, keeping its `differs` lines where their steps are unchanged; `live.txt` (planned) is edited by hand. Until it takes its speech from the replay it takes the speech of the scenario's last live run, `said.txt` in its artifacts (Claude, 2026-12-04). It then prints two diffs per step, which the author and the reviewer read: the snapshot against NVDA's speech in `nvda.txt`, each difference with the parity entry its `differs` line cites, and, once there is a `live.txt`, the snapshot against its spans, each with the utterances it loosens. The same comparisons run as checks in CI (below), so a drift fails even where no one reads the diff (Dickson, 2026-12-04).
-- `cargo xtask e2e <name>... --runs <n>`: live runs, as today; once Verbatim records its runs, `--keep-world` (planned) commits the run's recording as `recording.jsonl`.
+- `cargo xtask e2e <name>... --runs <n>`: live runs, as today; `--keep-recording` (planned, [the recording's design](../recording.md), section 7.1) commits the run's recording as the scenario's `recording.jsonl`.
 
 ## Converting today's scenarios
 
