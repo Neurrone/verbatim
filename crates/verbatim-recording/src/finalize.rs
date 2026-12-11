@@ -281,9 +281,12 @@ fn delete_parts(store: &Path, log: LogId) -> Result<(), FinalizeError> {
 /// Where the loader's rule ends `log`, read from its `segments` with its
 /// blobs from `store`: the segment, by its place among them, the bytes of
 /// it kept, and the blob not held whole; none when no line names such a
-/// blob, or the log does not load, which finalizing leaves to the rest of
-/// its work as before.
-fn unstored(
+/// blob, or the log holds no line.
+///
+/// # Errors
+///
+/// A segment cannot be read, or the log does not load.
+pub(crate) fn unstored(
     log: LogId,
     segments: &[(NonZeroU32, PathBuf)],
     store: &PathBuf,
@@ -300,9 +303,14 @@ fn unstored(
         .iter()
         .map(|(segment, read)| (*segment, read.as_slice()))
         .collect();
-    let Ok(loaded) = load_log(log, &views, store) else {
+    // A log whose recorder never started holds no line to load.
+    if views
+        .iter()
+        .all(|(_, bytes)| crate::load::content(bytes).is_some_and(<[u8]>::is_empty))
+    {
         return Ok(None);
-    };
+    }
+    let loaded = load_log(log, &views, store).map_err(FinalizeError::Load)?;
     let Ending::Unstored { place, hash, .. } = loaded.ending else {
         return Ok(None);
     };
@@ -310,8 +318,12 @@ fn unstored(
 }
 
 /// Cuts `log`'s `segments` before the line that names `hash`, which
-/// begins `keep` bytes into the segment at `index`: that segment is cut
-/// there, every later one deleted, and the finalizing lines written after.
+/// begins `keep` bytes into the segment at `index`: every later segment
+/// deleted, that segment cut there, and the finalizing lines written
+/// after. A crash at any step leaves a log that loads: the later segments
+/// go first, from the last back, so the rest stay numbered without a gap
+/// and still hold the line naming the blob, which a finalizing run again
+/// cuts; a cut with no end yet loads as a log not finalized.
 fn cut_unstored(
     log: LogId,
     segments: &[(NonZeroU32, PathBuf)],
@@ -328,20 +340,38 @@ fn cut_unstored(
     };
     let keep = u64::try_from(keep).map_err(|error| io(std::io::Error::other(error)))?;
     let text = finalizing_text(log, Some(Cut::Unstored(hash)), exit, now)?;
-    let file = OpenOptions::new().write(true).open(path).map_err(io)?;
-    file.set_len(keep).map_err(io)?;
-    let mut file = OpenOptions::new().append(true).open(path).map_err(io)?;
-    file.write_all(text.as_bytes()).map_err(io)?;
-    file.sync_all().map_err(io)?;
-    // Deleted once the end is written, so that a log is never left with
-    // its end neither written nor about to be.
-    for (_, later) in segments.iter().skip(index.saturating_add(1)) {
+    delete_after(segments, index)?;
+    cut_at(path, keep).map_err(io)?;
+    append_end(path, &text).map_err(io)?;
+    Ok(Finalized::Unstored(hash))
+}
+
+/// Deletes the segments after the one at `index`, from the last back.
+pub(crate) fn delete_after(
+    segments: &[(NonZeroU32, PathBuf)],
+    index: usize,
+) -> Result<(), FinalizeError> {
+    for (_, later) in segments.iter().skip(index.saturating_add(1)).rev() {
         fs::remove_file(later).map_err(|error| FinalizeError::Io {
             path: later.clone(),
             error,
         })?;
     }
-    Ok(Finalized::Unstored(hash))
+    Ok(())
+}
+
+/// Cuts the segment at `path` to its first `keep` bytes.
+pub(crate) fn cut_at(path: &Path, keep: u64) -> std::io::Result<()> {
+    let file = OpenOptions::new().write(true).open(path)?;
+    file.set_len(keep)?;
+    file.sync_all()
+}
+
+/// Appends the finalizing lines `text` to the segment at `path`.
+pub(crate) fn append_end(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut file = OpenOptions::new().append(true).open(path)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()
 }
 
 /// The finalizing lines of `log`: its `cut`, if any, then its `end`.

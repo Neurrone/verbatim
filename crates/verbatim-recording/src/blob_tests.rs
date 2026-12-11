@@ -234,3 +234,88 @@ fn finalizing_cuts_before_a_blob_not_held_and_deletes_its_part_files() {
         Finalized::Before
     );
 }
+
+/// An unstored log in `folder`: `memory`'s, naming the blob of `abc`,
+/// which the store lacks, in its first segment, and two later segments
+/// that hold nothing yet; each segment's number with its path.
+fn unstored_in(folder: &Path, files: &Path, id: LogId) -> Vec<(NonZeroU32, std::path::PathBuf)> {
+    let memory = Memory::start(id).unwrap();
+    let _read = read(&memory, files, "a.wav", b"abc");
+    write_folder(folder, &memory, id, &BTreeMap::new());
+    (1..=3)
+        .map(|number| {
+            let segment = NonZeroU32::new(number).unwrap();
+            let path = folder.join(SegmentName { log: id, segment }.file_name());
+            if number > 1 {
+                std::fs::write(&path, [0; 64]).unwrap();
+            }
+            (segment, path)
+        })
+        .collect()
+}
+
+/// A crash at each step of finalizing's cut leaves a log that loads: with
+/// one later segment deleted, with all, and cut with no end yet. Deleting
+/// the later segments in another order would leave a gap in their numbers,
+/// which never loads.
+#[test]
+fn a_crash_at_each_step_of_the_unstored_cut_leaves_a_log_that_loads() {
+    let files = TempFolder::new("blob-cut-files");
+    let id = core(6);
+    let gapped = TempFolder::new("blob-cut-gap");
+    let segments = unstored_in(gapped.path(), files.path(), id);
+    std::fs::remove_file(&segments[1].1).unwrap();
+    assert!(matches!(
+        load_folder(gapped.path()),
+        Err(LoadError::Segments(_))
+    ));
+
+    let folder = TempFolder::new("blob-cut");
+    let segments = unstored_in(folder.path(), files.path(), id);
+    let store = folder.path().join(BLOBS);
+    let (index, keep, _) = crate::finalize::unstored(id, &segments, &store)
+        .unwrap()
+        .unwrap();
+    assert_eq!(index, 0);
+    let unstored = |folder: &Path| {
+        matches!(
+            load_folder(folder).unwrap().logs[0].ending,
+            Ending::Unstored { .. }
+        )
+    };
+    crate::finalize::delete_after(&segments[1..], 0).unwrap();
+    assert!(unstored(folder.path()), "after the last segment's deletion");
+    crate::finalize::delete_after(&segments[..2], 0).unwrap();
+    assert!(
+        unstored(folder.path()),
+        "after every later segment's deletion"
+    );
+    crate::finalize::cut_at(&segments[0].1, u64::try_from(keep).unwrap()).unwrap();
+    assert!(matches!(
+        load_folder(folder.path()).unwrap().logs[0].ending,
+        Ending::Unfinalized { .. }
+    ));
+}
+
+/// A log that does not load is refused by finalizing with the loader's
+/// error, never taken for one with nothing to cut and given an end.
+#[test]
+fn finalizing_a_log_that_does_not_load_fails() {
+    let folder = TempFolder::new("blob-unloadable");
+    let files = TempFolder::new("blob-unloadable-files");
+    let id = core(7);
+    let memory = Memory::start(id).unwrap();
+    let _read = read(&memory, files.path(), "a.wav", b"abc");
+    let mut bytes = memory.bytes();
+    // Its lines again after them, the header among them.
+    bytes.extend_from_slice(&memory.bytes());
+    let name = SegmentName {
+        log: id,
+        segment: NonZeroU32::MIN,
+    };
+    std::fs::write(folder.path().join(name.file_name()), bytes).unwrap();
+    assert!(matches!(
+        finalize(folder.path(), id, Exit::Unknown, 9),
+        Err(crate::finalize::FinalizeError::Load(_))
+    ));
+}

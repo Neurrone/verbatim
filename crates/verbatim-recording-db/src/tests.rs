@@ -196,3 +196,22 @@ fn a_calls_arguments_follow_its_kind() {
     assert_eq!(args(r#"["uia focusedx",1]"#), None);
     assert_eq!(args(r#"["uia name",1]"#), None);
 }
+
+/// Each line takes its place in the merged order; an order that names a
+/// line no log has, or leaves one out, is a defect the seal refuses.
+#[test]
+fn an_order_that_misplaces_a_line_is_refused() {
+    use crate::write::places_of;
+    assert_eq!(
+        places_of(&[2, 1], &[(0, 0), (1, 0), (0, 1)]).unwrap(),
+        [vec![0, 2], vec![1]]
+    );
+    assert!(matches!(
+        places_of(&[2, 1], &[(0, 0), (1, 0), (0, 2)]),
+        Err(SealFolderError::Order)
+    ));
+    assert!(matches!(
+        places_of(&[2, 1], &[(0, 0), (1, 0)]),
+        Err(SealFolderError::Order)
+    ));
+}

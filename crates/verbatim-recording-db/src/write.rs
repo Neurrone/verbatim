@@ -46,6 +46,9 @@ pub enum SealFolderError {
         /// Its number.
         n: NonZeroU64,
     },
+    /// The merged order names a line the folder lacks, or leaves one out:
+    /// a defect of the seal's order.
+    Order,
     /// A number does not fit SQLite's integers.
     Range {
         /// What it numbers.
@@ -82,6 +85,9 @@ impl fmt::Display for SealFolderError {
                     "{log}, line {n}: a call that does not begin with its kind"
                 )
             }
+            Self::Order => f.write_str(
+                "the sealed order does not place each line of the folder once, a defect",
+            ),
             Self::Range { what } => write!(f, "{what} does not fit SQLite's integers"),
             Self::Io { path, error } => write!(f, "{}: {error}", path.display()),
         }
@@ -200,16 +206,8 @@ fn write(
         "INSERT INTO header (json) VALUES (?1)",
         params![header.trim_end()],
     )?;
-    let mut places: Vec<Vec<i64>> = folder
-        .logs
-        .iter()
-        .map(|log| vec![0; log.lines.len()])
-        .collect();
-    for (place, &(log, at)) in sealed.order.iter().enumerate() {
-        if let Some(slot) = places.get_mut(log).and_then(|lines| lines.get_mut(at)) {
-            *slot = index(place, "a line's place")?;
-        }
-    }
+    let lengths: Vec<usize> = folder.logs.iter().map(|log| log.lines.len()).collect();
+    let places = places_of(&lengths, &sealed.order)?;
     let mut distinct = Distinct::default();
     for ((number, log), places) in (1_i64..).zip(&folder.logs).zip(&places) {
         tx.execute(
@@ -357,6 +355,33 @@ pub(crate) fn args_of(content: &str, kind: &str) -> Result<Option<String>, serde
     } else {
         rest.strip_prefix(',').map(|args| format!("[{args}]"))
     })
+}
+
+/// Each line's place in the merged `order`, by log and by line, for logs
+/// of `lengths` lines each.
+///
+/// # Errors
+///
+/// [`SealFolderError::Order`] when the order names a line no log has, or
+/// leaves one out.
+pub(crate) fn places_of(
+    lengths: &[usize],
+    order: &[(usize, usize)],
+) -> Result<Vec<Vec<i64>>, SealFolderError> {
+    let mut placed: Vec<Vec<Option<i64>>> =
+        lengths.iter().map(|length| vec![None; *length]).collect();
+    for (place, &(log, at)) in order.iter().enumerate() {
+        let slot = placed
+            .get_mut(log)
+            .and_then(|lines| lines.get_mut(at))
+            .ok_or(SealFolderError::Order)?;
+        *slot = Some(index(place, "a line's place")?);
+    }
+    placed
+        .into_iter()
+        .map(|lines| lines.into_iter().collect::<Option<Vec<i64>>>())
+        .collect::<Option<_>>()
+        .ok_or(SealFolderError::Order)
 }
 
 /// Writes `log`'s lines, its calls and their answers.
