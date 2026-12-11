@@ -606,6 +606,18 @@ impl Platform for WorldPlatform {
         Ok(children.into_iter().map(reached).collect())
     }
 
+    /// The count of the children the world recorded of the object, as
+    /// `AccessibleChildren` read them.
+    fn object_child_count(&mut self, object: &Object) -> Call<i32> {
+        let id = object.id;
+        let children = self.read(|server, now| server.object_children(now, id))?;
+        i32::try_from(children.len()).map_err(|error| {
+            tracing::error!(target: DEFECT_TARGET, ?object, %error,
+                "a recorded object's children past `i32`");
+            CallError::Defect
+        })
+    }
+
     fn object_focus(&mut self, object: &Object) -> Call<Option<Object>> {
         let id = object.id;
         let focus = self.read(|server, now| server.object_focus(now, id))?;

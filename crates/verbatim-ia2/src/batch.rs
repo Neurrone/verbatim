@@ -286,7 +286,8 @@ pub(crate) fn window_property(
         | PropertyId::IsContent
         | PropertyId::SystemMenu
         | PropertyId::UiaProvider
-        | PropertyId::ListShortcut => None,
+        | PropertyId::ListShortcut
+        | PropertyId::ClientChildCount => None,
     }
 }
 
@@ -368,7 +369,8 @@ fn read(
                     | PropertyId::IsContent
                     | PropertyId::SystemMenu
                     | PropertyId::UiaProvider
-                    | PropertyId::ListShortcut => values
+                    | PropertyId::ListShortcut
+                    | PropertyId::ClientChildCount => values
                         .as_ref()
                         .and_then(|values| values.0.get(place))
                         .and_then(|answer| answer.value.clone()),
@@ -435,7 +437,8 @@ fn test(resolver: &dyn Resolve, node: NodeId, matcher: &Matcher) -> Result<Found
                 | PropertyId::IsContent
                 | PropertyId::SystemMenu
                 | PropertyId::UiaProvider
-                | PropertyId::ListShortcut => None,
+                | PropertyId::ListShortcut
+                | PropertyId::ClientChildCount => None,
             });
         }
         if snapshot.is_none() {
@@ -529,7 +532,8 @@ fn candidate_property(
         | PropertyId::IsContent
         | PropertyId::SystemMenu
         | PropertyId::UiaProvider
-        | PropertyId::ListShortcut) => candidate.property(id, resolver.registry()),
+        | PropertyId::ListShortcut
+        | PropertyId::ClientChildCount) => candidate.property(id, resolver.registry()),
     }
 }
 
@@ -932,7 +936,8 @@ pub fn test_focus(
             | PropertyId::IsContent
             | PropertyId::SystemMenu
             | PropertyId::UiaProvider
-            | PropertyId::ListShortcut) => values
+            | PropertyId::ListShortcut
+            | PropertyId::ClientChildCount) => values
                 .and_then(|values| values.answer(id))
                 .and_then(|answer| answer.value.clone()),
         })

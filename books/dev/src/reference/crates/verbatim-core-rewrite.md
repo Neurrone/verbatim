@@ -455,6 +455,12 @@ for an MSAA object, the ids its identity holds, made where they are chosen and
 never kept. The ids decide whether the object is its window's client object,
 the only object NVDA gives its window's classes, so that an `Edit` or rich
 edit window's client object is an edit field and its scroll bars are not.
+The focus's `ControlRead` also counts the children of a client object whose
+MSAA role is client, `ClientChildCount`, which the reader reads of no other
+object: with none, and no other behaviour chosen, the control is
+`Is::GenericClient`, NVDA's `ContentGenericClient`, whose role is unknown, so
+that Verbatim's hidden frame, invisible, is silenced by the own program's rule
+as NVDA's is (`docs/design/live-focus.md`, section 13.7).
 `Rules::apply` then applies
 each layer's `behaviours` rule, lowest first, removing then adding; and `needs`
 brings back what each remaining behaviour needs. The commit reads the focus

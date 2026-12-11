@@ -159,6 +159,7 @@ property_set! {
         text_pattern: props::HasTextPattern,
         class_name: props::ClassName,
         automation_id: props::AutomationId,
+        client_children: props::ClientChildCount,
     }
 }
 
@@ -236,6 +237,10 @@ macro_rules! kept {
 impl LineRead for ControlRead {
     fn split(&self, identity: Option<&Identity>) -> (FocusRead, Placed, behaviours::ClassRead) {
         let (kept, class) = kept!(self, identity);
+        // Only the focus's count is read: a generic client has no children,
+        // so it is never an entered ancestor (`docs/design/live-focus.md`,
+        // section 13.7).
+        let class = class.with_client_children(self.client_children().or_empty().copied());
         let placed = Placed(Place::Focus {
             keyboard_shortcut: self.keyboard_shortcut().map(<Option<&_>>::cloned),
             level: self.level().map(<Option<&_>>::copied),

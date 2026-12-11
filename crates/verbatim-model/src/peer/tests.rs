@@ -799,7 +799,8 @@ fn identity_read(runtime_id: &[i32], held: Option<HeldIds>) -> Option<Identity> 
             | PropertyId::IsContent
             | PropertyId::SystemMenu
             | PropertyId::UiaProvider
-            | PropertyId::ListShortcut => {}
+            | PropertyId::ListShortcut
+            | PropertyId::ClientChildCount => {}
         }
     }
     let ask = step::Read::<Named>::of(Subject::Focus(Sealed::fixture())).with_node();

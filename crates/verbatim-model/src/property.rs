@@ -134,6 +134,11 @@ pub enum PropertyId {
     /// (`speech/speech.py` 969 to 976), read without a call for any other
     /// role (`docs/design/live-focus.md`, section 13.6).
     ListShortcut,
+    /// The child count of a generic client: an MSAA client object at child
+    /// 0 whose MSAA role is client, which NVDA
+    /// classes by its child count (`docs/design/live-focus.md`, section
+    /// 13.7); absent for any other object, and for a UI Automation element.
+    ClientChildCount,
 }
 
 impl PropertyId {
@@ -176,6 +181,7 @@ impl PropertyId {
             Self::SystemMenu => &SYSTEM_MENU,
             Self::UiaProvider => &UIA_PROVIDER,
             Self::ListShortcut => &LIST_SHORTCUT,
+            Self::ClientChildCount => &CLIENT_CHILD_COUNT,
         }
     }
 
@@ -377,6 +383,9 @@ pub enum MsaaRead {
     /// `accKeyboardShortcut` of an object whose role is a list, its role
     /// read first; absent for any other.
     ListShortcut,
+    /// `accChildCount` of a generic client, its role read first; absent for
+    /// any other object.
+    ClientChildCount,
     /// `accLocation`.
     Location,
     /// A fact of the window the object is in, read from the window alone,
@@ -449,7 +458,7 @@ impl MsaaRead {
             }
             Self::OfWindow(WindowRead::Provider) => ValueKind::Probe,
             Self::TextSummary => ValueKind::TextSummary,
-            Self::TreeViewChildCount | Self::Place(_) => ValueKind::Count,
+            Self::TreeViewChildCount | Self::ClientChildCount | Self::Place(_) => ValueKind::Count,
             Self::Address => ValueKind::MsaaAddress,
         }
     }
@@ -1137,6 +1146,17 @@ const UIA_PROVIDER: PropertyEntry = PropertyEntry {
     detail: None,
 };
 
+const CLIENT_CHILD_COUNT: PropertyEntry = PropertyEntry {
+    id: PropertyId::ClientChildCount,
+    name: "client child count",
+    kind: ValueKind::Count,
+    uia: None,
+    msaa: Some(MsaaRead::ClientChildCount),
+    ia2: None,
+    cost: Cost::Cheap,
+    detail: None,
+};
+
 const LIST_SHORTCUT: PropertyEntry = PropertyEntry {
     id: PropertyId::ListShortcut,
     name: "list shortcut",
@@ -1188,6 +1208,7 @@ pub const PROPERTIES: &[PropertyEntry] = &[
     SYSTEM_MENU,
     UIA_PROVIDER,
     LIST_SHORTCUT,
+    CLIENT_CHILD_COUNT,
 ];
 
 pub use crate::peer::objects::RuntimeId;
@@ -1623,6 +1644,12 @@ pub mod props {
         String,
         Text
     );
+    marker!(
+        /// [`PropertyId::ClientChildCount`].
+        ClientChildCount,
+        u32,
+        Count
+    );
 }
 
 /// Declares a set of properties fixed at compile time: a struct with one
@@ -1767,7 +1794,7 @@ mod tests {
                 1
             );
         }
-        assert_eq!(PROPERTIES.len(), 35);
+        assert_eq!(PROPERTIES.len(), 36);
     }
 
     #[test]

@@ -1197,6 +1197,16 @@ impl<M: Programs> Platform for WinPlatform<M> {
         Ok(children.into_iter().flatten().collect())
     }
 
+    fn object_child_count(&mut self, object: &Object) -> Call<i32> {
+        let count = record(
+            "msaa child count",
+            || vec![object.id.raw()],
+            || object.accessible.child_count(),
+            |count| Raw::Int(i64::from(*count)),
+        );
+        count.map_err(|error| failure(MSAA, &error))
+    }
+
     fn object_focus(&mut self, object: &Object) -> Call<Option<Object>> {
         let focus = record(
             "msaa focus",

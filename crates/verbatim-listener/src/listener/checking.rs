@@ -231,7 +231,8 @@ pub fn cached_of(
                     | PropertyId::IsContent
                     | PropertyId::SystemMenu
                     | PropertyId::UiaProvider
-                    | PropertyId::ListShortcut => None,
+                    | PropertyId::ListShortcut
+                    | PropertyId::ClientChildCount => None,
                 },
             })
             .collect(),

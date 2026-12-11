@@ -599,7 +599,8 @@ fn uia_change(property: PropertyId, value: Option<&PropertyValue>) -> Option<Pro
         | PropertyId::IsContent
         | PropertyId::SystemMenu
         | PropertyId::UiaProvider
-        | PropertyId::ListShortcut => return None,
+        | PropertyId::ListShortcut
+        | PropertyId::ClientChildCount => return None,
     };
     changed.change(value)
 }
@@ -729,7 +730,8 @@ pub(crate) async fn uia_entry(mut cx: Cx<Entries>, change: UiaChange) {
         | PropertyId::IsContent
         | PropertyId::SystemMenu
         | PropertyId::UiaProvider
-        | PropertyId::ListShortcut => return uia(&mut cx, &change),
+        | PropertyId::ListShortcut
+        | PropertyId::ClientChildCount => return uia(&mut cx, &change),
     };
     if change.accepted.is_err() {
         return;

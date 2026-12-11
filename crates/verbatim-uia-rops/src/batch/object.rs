@@ -260,7 +260,8 @@ pub(super) fn read(
                     | PropertyId::IsContent
                     | PropertyId::SystemMenu
                     | PropertyId::UiaProvider
-                    | PropertyId::ListShortcut) => element
+                    | PropertyId::ListShortcut
+                    | PropertyId::ClientChildCount) => element
                         .as_ref()
                         .and_then(|element| resolver.value(element, id)),
                 },
@@ -397,7 +398,8 @@ pub(super) fn test(
                 | PropertyId::IsContent
                 | PropertyId::SystemMenu
                 | PropertyId::UiaProvider
-                | PropertyId::ListShortcut => None,
+                | PropertyId::ListShortcut
+                | PropertyId::ClientChildCount => None,
             }
         } else {
             if element.is_none() {

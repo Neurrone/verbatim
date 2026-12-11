@@ -1809,7 +1809,8 @@ mod tests {
                             | PropertyId::IsContent
                             | PropertyId::SystemMenu
                             | PropertyId::UiaProvider
-                            | PropertyId::ListShortcut => None,
+                            | PropertyId::ListShortcut
+                            | PropertyId::ClientChildCount => None,
                         },
                     })
                     .collect(),

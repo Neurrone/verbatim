@@ -272,7 +272,8 @@ pub fn read_plain<P: Platform>(
             | PropertyId::MsaaAddress
             | PropertyId::IsContent
             | PropertyId::UiaProvider
-            | PropertyId::ListShortcut => None,
+            | PropertyId::ListShortcut
+            | PropertyId::ClientChildCount => None,
         })
     });
     read.map_err(CallError::from)
@@ -1206,17 +1207,43 @@ impl<P: Platform> Msaa<'_, P> {
             "REComboBox20W",
             "RICHEDIT50W",
         ];
-        let ids = self.platform.object_ids(self.object);
-        let client = ids.held_child == 0
-            && ids
-                .event
-                .is_some_and(|event| event.object == crate::node::CLIENT && event.child == 0);
-        if !client {
+        if !self.is_client() {
             return Ok(false);
         }
         let facts = facts(self.platform, self.window)?;
         let class = verbatim_model::class::normalize(&facts.class);
         Ok(EDITS.contains(&class) && facts.style.multiline())
+    }
+
+    /// Whether this is its window's client object at child 0, as NVDA's
+    /// `event_objectID` and `event_childID` say. No call.
+    fn is_client(&mut self) -> bool {
+        let ids = self.platform.object_ids(self.object);
+        ids.held_child == 0
+            && ids
+                .event
+                .is_some_and(|event| event.object == crate::node::CLIENT && event.child == 0)
+    }
+
+    /// The child count of a generic client, which NVDA classes as content
+    /// of unknown role when it has none (`ContentGenericClient`,
+    /// `NVDAObjects/IAccessible/__init__.py` 760 to 777): read only of a
+    /// client object whose MSAA role is client, its role read first, and
+    /// none of any other, so no other object pays the call
+    /// (`docs/design/live-focus.md`, section 13.7).
+    // TODO(port): "not `IAccessible2`" (764), and the editable state that
+    // only `IAccessible2` gives an MSAA object (`IAccessibleHandler`
+    // `__init__.py` 246), once Verbatim reads any object through it.
+    fn client_children(&mut self) -> Call<Option<u32>> {
+        /// `ROLE_SYSTEM_CLIENT`.
+        const ROLE_CLIENT: i32 = 10;
+        // The role first: a read of the focus has read it already.
+        if self.role_field()? != Some(ROLE_CLIENT) || !self.is_client() {
+            return Ok(None);
+        }
+        let count = self.platform.object_child_count(self.object)?;
+        // NVDA's `max(accChildCount, 0)` (1191).
+        Ok(Some(count.max(0).unsigned_abs()))
     }
 
     fn read(&mut self, id: PropertyId) -> Call<Option<PropertyValue>> {
@@ -1265,6 +1292,7 @@ impl<P: Platform> Msaa<'_, P> {
                 | Value::Mixed => None,
             },
             MsaaRead::TreeViewChildCount => self.tree_children()?.map(PropertyValue::Count),
+            MsaaRead::ClientChildCount => self.client_children()?.map(PropertyValue::Count),
             MsaaRead::FocusedWithin => Some(PropertyValue::Flag(self.focused_within()?)),
             MsaaRead::Address => {
                 let ids = self.platform.object_ids(self.object);

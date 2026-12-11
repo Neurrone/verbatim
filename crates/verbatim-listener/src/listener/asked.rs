@@ -569,7 +569,8 @@ impl Read {
                         | PropertyId::WindowShown
                         | PropertyId::SystemMenu
                         | PropertyId::UiaProvider
-                        | PropertyId::ListShortcut => None,
+                        | PropertyId::ListShortcut
+                        | PropertyId::ClientChildCount => None,
                         PropertyId::IsContent => Some(PropertyValue::Flag(self.content)),
                     },
                 })

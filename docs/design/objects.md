@@ -176,7 +176,7 @@ Cost: one crossing; NVDA's calls (one relation call, the reads of the set) and o
 
 Core ports `presentationType` and `_findSimpleNext` as a pure function and a stack machine in `features/navigator/simple.rs`. Each candidate is read by one batch, `Related<Classified> { subject, relation }`, and Core classifies the answer before choosing the next question.
 
-`Classified` is the property set the classification reads: `Role`, `States`, `Name`, `Value`, `Description`, `HasTextPattern`, `WindowClass`, `ChildCount` and the identity's properties (so that the presentation classes below are chosen as the focus's behaviours are, by `behaviours::choose` from a `ClassRead`, `features.rs` 59 to 72), `IsContent`, and the new `SystemMenu`. `ChildCount` costs an `accChildCount` call for each MSAA object read, where NVDA asks it only of a client object no other class claimed; a figure to measure at the build.
+`Classified` is the property set the classification reads: `Role`, `States`, `Name`, `Value`, `Description`, `HasTextPattern`, `WindowClass`, `ClientChildCount` and the identity's properties (so that the presentation classes below are chosen as the focus's behaviours are, by `behaviours::choose` from a `ClassRead`, `features.rs` 59 to 72), `IsContent`, and the new `SystemMenu`. `ClientChildCount` is read only of a client object whose MSAA role is client, one `accChildCount` call for each, as NVDA asks it.
 
 The backends' presentation classes, which NVDA chooses before `presentationType` is asked and which override it, become behaviours. None exists today: `Is` has only `EditableText` and `TreeViewItem` (`features/behaviours.rs` 19 to 31), and `split` chooses nothing else. Each is added to `Is`, to `choose`, and to `ClassRead`, which gains `child_count`:
 
@@ -184,7 +184,7 @@ The backends' presentation classes, which NVDA chooses before `presentationType`
 |---|---|---|---|
 | `WindowRoot` | `IAccessible/__init__.py` 752 to 754, 2306 to 2323 | MSAA object at `OBJID_WINDOW`, child 0, MSAA role window | unavailable when invisible; layout when its window has no `WS_SYSMENU`; else content |
 | `Desktop` | `window/__init__.py` 126 to 127, 409 to 413 | window class `#32769` | the name "Desktop"; the presentation of its MSAA object |
-| `GenericClient` | `IAccessible/__init__.py` 760 to 777, 2288 to 2291 (`ContentGenericClient`) | MSAA client object (`is_client`, `behaviours.rs` 287) whose MSAA role is client, with no children and no other class chosen; an IAccessible2 object never, which joins with that backend | content; its role becomes `Unknown` |
+| `GenericClient` | `IAccessible/__init__.py` 760 to 777, 2288 to 2291 (`ContentGenericClient`) | MSAA client object (`is_client`, `behaviours.rs` 287) whose MSAA role is client, with no children and no other class chosen; an IAccessible2 object never, which joins with that backend | content; its role becomes `Unknown`. Built as `Is::GenericClient`, with its count read for the focus (Claude, 2026-12-11; `docs/design/live-focus.md`, section 13.7) |
 | `ListviewPane` | `IAccessible/__init__.py` 2800 to 2805, map 2913 | window class `listview`, MSAA role client | content; its role becomes `List` |
 | `Titlebar` | `IAccessible/__init__.py` 756 to 757, 2778 to 2785 | MSAA object at `OBJID_TITLEBAR`, child 0 | layout; its description becomes empty |
 
@@ -505,7 +505,7 @@ Each recorded as (Claude, 2026-12-09), for Dickson to reverse:
 - A simple walk is cut at 1,000 nodes.
 - `Related` takes Core's standing verdicts, and its probes are not kept between candidates until a measurement; two properties are added, `SystemMenu` and `DesktopRect`, with `NotApplicable` and `ReadFailed` misses; `Activate` acts on exactly its subject and Core walks the parents.
 - The navigator's record has `Unheld` for both no-navigator causes; the review row adds `FromReview` for a review position whose object is the navigator.
-- The five presentation classes become behaviours; `ClassRead` gains the child count.
+- The five presentation classes become behaviours; `ClassRead` gains the child count. `GenericClient` and the count are built (Claude, 2026-12-11).
 - Activate's click is a new `Blocking` kind on Core's shell worker, `Shell::click`, which judges the foreground when it runs.
 - `On::Navigator`, `Cx::focus_now` and `announcement::speak_object` carry a move's speech; `FocusNode::candidates` gives the focus's node to an `IsOneOf`.
 - To focus reads the caret, so that the review position is fixed there as NVDA's is.

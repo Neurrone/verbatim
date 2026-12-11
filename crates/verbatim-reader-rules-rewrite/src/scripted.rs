@@ -247,6 +247,9 @@ impl Platform for Scripted {
     fn object_children(&mut self, object: &Named) -> Call<Vec<Named>> {
         self.answer(&format!("object_children({object:?})"))
     }
+    fn object_child_count(&mut self, object: &Named) -> Call<i32> {
+        self.answer(&format!("object_child_count({object:?})"))
+    }
     fn object_focus(&mut self, object: &Named) -> Call<Option<Named>> {
         self.answer(&format!("object_focus({object:?})"))
     }

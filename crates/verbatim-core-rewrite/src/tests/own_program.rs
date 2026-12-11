@@ -3,12 +3,15 @@
 //! invisible control of unknown role in its windows says nothing at its
 //! focus, and its popup menu is named "Verbatim".
 
+use verbatim_model::WindowHandle;
 use verbatim_model::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
-use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy};
+use verbatim_model::peer::{
+    AppName, MsaaIds, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy,
+};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet};
 
-use super::{APP, Did, OWN, Rig, control_of, finds, focuses, has, identified};
+use super::{APP, Did, OWN, Rig, addressed, control_of, finds, focuses, has, identified};
 use crate::Peer;
 
 /// Control 1, focused in window 1 of process `run`, read as `role` with
@@ -18,7 +21,11 @@ fn in_process(run: ProcessRun, role: Role, states: StateSet) -> NodeRead {
         has(PropertyId::Role, PropertyValue::Role(role)),
         has(PropertyId::States, PropertyValue::States(states)),
     ];
-    let mut read = identified(1, 1, control_of(1, given));
+    served(run, identified(1, 1, control_of(1, given)))
+}
+
+/// `read`, served by process `run`.
+fn served(run: ProcessRun, mut read: NodeRead) -> NodeRead {
     let key = ProcessKey::Run(run);
     read.window.process = ServedBy::Process(key);
     read.window.program = ProgramOf::Owner(Program {
@@ -76,4 +83,51 @@ fn a_popup_menu_of_verbatims_own_program_is_named_verbatim() {
     assert_eq!(own, committed(&["say Verbatim Menu"]));
     let other = commits(in_process(super::run(50), Role::Menu, StateSet::new()));
     assert_eq!(other, committed(&["say c1 Menu"]));
+}
+
+/// Verbatim's hidden frame as the menu opens (`docs/design/live-focus.md`,
+/// section 13.7): the client object of a `wxWindowNR` window, of MSAA role
+/// client, invisible, with `children` children as the reader counts them.
+fn frame(run: ProcessRun, children: u32) -> NodeRead {
+    let given = [
+        has(PropertyId::Role, PropertyValue::Role(Role::Pane)),
+        has(
+            PropertyId::States,
+            PropertyValue::States(StateSet::new().with(State::Invisible)),
+        ),
+        has(
+            PropertyId::WindowClass,
+            PropertyValue::Text("wxWindowNR".to_owned()),
+        ),
+        has(PropertyId::ClientChildCount, PropertyValue::Count(children)),
+    ];
+    let client = MsaaIds {
+        window: WindowHandle(1),
+        object: -4,
+        child: 0,
+    };
+    served(
+        run,
+        addressed(identified(1, 1, control_of(1, given)), client),
+    )
+}
+
+/// NVDA's frame is a `ContentGenericClient` of unknown role, which its app
+/// module silences (`NVDAObjects/IAccessible/__init__.py` 760 to 777;
+/// `appModules/nvda.py` 204 to 207): Verbatim's childless frame says
+/// nothing as the menu opens, and a client with children, or another
+/// program's, is said.
+#[test]
+fn verbatims_childless_frame_is_a_generic_client_and_silent() {
+    // An MSAA focus has no watch to follow.
+    let committed = |said: &[&str]| {
+        let did = ["work FocusWindow(Foreground)", "stop all speech"];
+        did.iter()
+            .chain(said)
+            .map(|it| (*it).to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(commits(frame(OWN, 0)), committed(&[]));
+    assert_eq!(commits(frame(OWN, 2)), committed(&["say c1"]));
+    assert_eq!(commits(frame(super::run(50), 0)), committed(&["say c1"]));
 }

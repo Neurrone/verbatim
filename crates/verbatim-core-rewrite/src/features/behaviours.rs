@@ -27,17 +27,30 @@ pub enum Is {
     /// The desktop window, NVDA's `Desktop` (`NVDAObjects/window/__init__.py`
     /// 409 to 413).
     Desktop,
+    /// A generic client with no children, NVDA's `ContentGenericClient`
+    /// (`NVDAObjects/IAccessible/__init__.py` 760 to 777, 2288 to 2291):
+    /// its role is unknown. Its content presentation is not ported, since an
+    /// object with no children is never an entered ancestor, where alone
+    /// Verbatim judges a presentation.
+    // TODO(port): its display-model text (2289), once Verbatim has a
+    // display model.
+    GenericClient,
 }
 
 impl Is {
     /// Every behaviour.
-    pub const ALL: [Self; 3] = [Self::EditableText, Self::TreeViewItem, Self::Desktop];
+    pub const ALL: [Self; 4] = [
+        Self::EditableText,
+        Self::TreeViewItem,
+        Self::Desktop,
+        Self::GenericClient,
+    ];
 
     /// The behaviours this one brings, as an NVDA class brings its bases.
     #[must_use]
     pub const fn needs(self) -> &'static [Self] {
         match self {
-            Self::EditableText | Self::TreeViewItem | Self::Desktop => &[],
+            Self::EditableText | Self::TreeViewItem | Self::Desktop | Self::GenericClient => &[],
         }
     }
 
@@ -47,6 +60,7 @@ impl Is {
             Self::EditableText => 1,
             Self::TreeViewItem => 1 << 1,
             Self::Desktop => 1 << 2,
+            Self::GenericClient => 1 << 3,
         }
     }
 }
@@ -123,7 +137,7 @@ impl Composed {
     pub const fn has(&self, is: Is) -> bool {
         match is {
             Is::EditableText => self.edit.is_some(),
-            Is::TreeViewItem | Is::Desktop => self.plain.has(is),
+            Is::TreeViewItem | Is::Desktop | Is::GenericClient => self.plain.has(is),
         }
     }
 
@@ -149,6 +163,7 @@ pub struct ClassRead {
     window_class: Option<String>,
     text_pattern: Option<bool>,
     msaa: Option<MsaaIds>,
+    client_children: Option<u32>,
 }
 
 impl ClassRead {
@@ -169,7 +184,17 @@ impl ClassRead {
             window_class,
             text_pattern,
             msaa,
+            client_children: None,
         }
+    }
+
+    /// The same, of a generic client with `count` children, as the reader
+    /// reads [`props::ClientChildCount`](verbatim_model::property::props::ClientChildCount):
+    /// `None` for any other control, or one whose count was not read.
+    #[must_use]
+    pub const fn with_client_children(mut self, count: Option<u32>) -> Self {
+        self.client_children = count;
+        self
     }
 }
 
@@ -286,8 +311,85 @@ pub fn choose(read: &ClassRead) -> Behaviours {
         // 1113).
         chosen.add(Is::EditableText);
     }
+    if chosen == Behaviours::NONE && is_generic_client(read, window_class) {
+        chosen.add(Is::GenericClient);
+    }
     chosen
 }
+
+/// Whether NVDA makes the control a `ContentGenericClient`
+/// (`IAccessible/__init__.py` 760 to 777): a client object whose MSAA role
+/// is client, with no children, when no other class was chosen. The reader
+/// reads the count only of a client object of that role, so a count read
+/// is that test. A window class whose rules may give such a client another
+/// class, not yet ported, is not one: the static map's client entries
+/// (2836 to 2920), the special cases and extra classes by window class
+/// (621 to 735), and the window's classes (`window/__init__.py` 123 to
+/// 151), so that a client no port judges is never taken for a generic one.
+// TODO(port): each of these classes, in its phase; and the caret's
+// `UnidentifiedEdit` and `DisplayModelEditableText` (`window/__init__.py`
+// 140 to 148), which a client with a blinking caret takes.
+fn is_generic_client(read: &ClassRead, window_class: Option<&str>) -> bool {
+    /// The window classes the static map gives a client object a class.
+    const MAPPED: [&str; 25] = [
+        "ReBarWindow32",
+        "TRxRichEdit",
+        "TRichView",
+        "TRichViewEdit",
+        "TTntDrawGrid.UnicodeClass",
+        "TWizardForm",
+        "SysLink",
+        "TGroupBox",
+        "TFormOptions",
+        "TMessageForm",
+        "TTabSheet",
+        "MsiDialogCloseClass",
+        "AcrobatSDIWindow",
+        "SysMonthCal32",
+        "Scintilla",
+        "TScintilla",
+        "AkelEditW",
+        "AkelEditA",
+        "MSOUNISTAT",
+        "QWidget",
+        "Shell_TrayWnd",
+        "Shell DocObject View",
+        "listview",
+        "NUIDialog",
+        "_WwB",
+    ];
+    /// The window classes NVDA's special cases and the window's classes
+    /// may give a client object a class that `choose` does not port. A
+    /// `wxWindowNR` client is not among them: its one extra class,
+    /// `WxWebView` (`IAccessible/wx.py`), is a web view's, which has a child.
+    const SPECIAL: [&str; 12] = [
+        "Frame Notification Bar",
+        "Microsoft.IME.CandidateWindow.View",
+        "Microsoft.IME.UIManager.CandidateWindow.Host",
+        "_WwG",
+        "_WwN",
+        "_WwO",
+        "MsoCommandBar",
+        "AVL_AVView",
+        "FoxitDocWnd",
+        "WebViewWindowClass",
+        "ConsoleWindowClass",
+        "EXCEL7",
+    ];
+    /// The window class prefixes NVDA's extra classes are chosen by.
+    const PREFIXES: [&str; 4] = ["Mozilla", "Internet Explorer_", "Chrome_", "bosa_sdm"];
+    let Some(class) = window_class else {
+        return false;
+    };
+    // `mscandui` alone is matched in any case (`IAccessible/__init__.py`
+    // 650).
+    let claimed = MAPPED.contains(&class)
+        || SPECIAL.contains(&class)
+        || PREFIXES.iter().any(|prefix| class.starts_with(prefix))
+        || class.to_ascii_lowercase().starts_with("mscandui");
+    is_client(read.msaa) && read.client_children == Some(0) && !claimed
+}
+
 
 /// Whether the MSAA object at `msaa` is its window's client object, as
 /// NVDA's `event_objectID` is `OBJID_CLIENT` and its `event_childID` 0.
@@ -402,7 +504,16 @@ pub type Override = fn(&mut Presented);
 /// that has the behaviour, so a later entry wins: the more specific class is
 /// written lower, as it shadows the general one in NVDA's order
 /// (`NVDAObjects/__init__.py` 180 to 185).
-pub const PRESENT: &[(Is, Override)] = &[(Is::Desktop, desktop)];
+pub const PRESENT: &[(Is, Override)] = &[
+    (Is::Desktop, desktop),
+    (Is::GenericClient, generic_client),
+];
+
+/// NVDA's `ContentGenericClient.role` (`NVDAObjects/IAccessible/__init__.py`
+/// 2291).
+fn generic_client(presented: &mut Presented) {
+    presented.set_role(Some(Role::Unknown));
+}
 
 /// NVDA's `Desktop._get_name` (`NVDAObjects/window/__init__.py` 412 to
 /// 413), its translated "Desktop".
@@ -506,7 +617,7 @@ mod tests {
             match is {
                 Is::EditableText => &[Is::TreeViewItem],
                 Is::TreeViewItem => &[Is::EditableText],
-                Is::Desktop => &[],
+                Is::Desktop | Is::GenericClient => &[],
             }
         }
         let rule = [BehaviourRule::new(
@@ -682,5 +793,44 @@ mod tests {
         present_by(&mut presented, set(&[Is::Desktop]), super::PRESENT);
         let name = crate::features::announcement::Name::message(verbatim_model::Message::Desktop);
         assert_eq!(presented.name(), Some(&name));
+    }
+
+    /// NVDA's `ContentGenericClient` (`NVDAObjects/IAccessible/__init__.py`
+    /// 760 to 777): a client object whose role is client, as the reader's
+    /// count says, with no children and no other class.
+    #[test]
+    fn a_childless_generic_client_is_one_and_its_role_is_unknown() {
+        const CLIENT: i32 = -4;
+        let generic = |class: &str, object: i32, children: Option<u32>| {
+            msaa(Role::Pane, class, object, 0).with_client_children(children)
+        };
+        let frame = generic("wxWindowNR", CLIENT, Some(0));
+        assert_eq!(super::choose(&frame), set(&[Is::GenericClient]));
+        // With children, with no count read (another role, or an element),
+        // or not the client object, it is not one.
+        for other in [
+            generic("wxWindowNR", CLIENT, Some(2)),
+            generic("wxWindowNR", CLIENT, None),
+            generic("wxWindowNR", 0, Some(0)),
+            class(Role::Pane, "wxWindowNR", None).with_client_children(Some(0)),
+        ] {
+            assert_eq!(super::choose(&other), Behaviours::NONE, "{other:?}");
+        }
+        // Another class is chosen first: the edit classes; and a class whose
+        // rules NVDA has and Verbatim does not yet is never taken for a
+        // generic client.
+        let edit = generic("Edit", CLIENT, Some(0));
+        assert_eq!(super::choose(&edit), set(&[Is::EditableText]));
+        for claimed in [
+            "ConsoleWindowClass",
+            "Chrome_RenderWidgetHostHWND",
+            "SysLink",
+        ] {
+            let client = generic(claimed, CLIENT, Some(0));
+            assert_eq!(super::choose(&client), Behaviours::NONE, "{claimed}");
+        }
+        let mut presented = Presented::read(&read(Role::Pane), &Placed::TOLD);
+        present_by(&mut presented, set(&[Is::GenericClient]), super::PRESENT);
+        assert_eq!(presented.role(), Some(Role::Unknown));
     }
 }

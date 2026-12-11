@@ -389,7 +389,8 @@ pub fn test_focus(
             | verbatim_model::property::PropertyId::IsContent
             | verbatim_model::property::PropertyId::SystemMenu
             | verbatim_model::property::PropertyId::UiaProvider
-            | verbatim_model::property::PropertyId::ListShortcut) => focus
+            | verbatim_model::property::PropertyId::ListShortcut
+            | verbatim_model::property::PropertyId::ClientChildCount) => focus
                 .focus
                 .read
                 .values

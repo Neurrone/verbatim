@@ -163,7 +163,7 @@ Generated from the port list. Each item names NVDA's source, its disposition and
 
 - [ ] Class `IA2TextTextInfo`: text read through IAccessible2's text interface. `nvda/source/NVDAObjects/IAccessible/__init__.py:233`. Core: MSAA and IAccessible2 backend. Not in Verbatim yet.
 - [ ] Class `IAccessible`: the MSAA and IAccessible2 object: its properties, events and position. `nvda/source/NVDAObjects/IAccessible/__init__.py:513`. Core: MSAA and IAccessible2 backend. Verbatim has it: test-coverage "Focus announcement".
-- [ ] Class `ContentGenericClient`: a generic client area with content. `nvda/source/NVDAObjects/IAccessible/__init__.py:2288`. Core: MSAA and IAccessible2 backend. Not in Verbatim yet.
+- [ ] Class `ContentGenericClient`: a generic client area with content. `nvda/source/NVDAObjects/IAccessible/__init__.py:2288`. Core: MSAA and IAccessible2 backend. Verbatim has its choice and its unknown role, `Is::GenericClient`, built ahead of the objects row as a part of it (Claude, 2026-12-11; `docs/design/live-focus.md`, section 13.7); its display-model text waits for the display model.
 - [ ] Class `GenericWindow`: a generic window. `nvda/source/NVDAObjects/IAccessible/__init__.py:2301`. Core: MSAA and IAccessible2 backend. Not in Verbatim yet.
 - [ ] Class `WindowRoot`: the root of a top-level window. `nvda/source/NVDAObjects/IAccessible/__init__.py:2306`. Core: MSAA and IAccessible2 backend. Not in Verbatim yet.
 - [ ] Class `Groupbox`: a group box, its label read for its first control. `nvda/source/NVDAObjects/IAccessible/__init__.py:2376`. Chosen by 1 class map entries (`nvda/source/NVDAObjects/IAccessible/__init__.py`, lines 2850 to 2850). Core: MSAA and IAccessible2 backend. Verbatim has it: test-coverage "Native controls".

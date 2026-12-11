@@ -980,6 +980,7 @@ const fn changed(property: PropertyId) -> Becomes {
         | PropertyId::WindowShown
         | PropertyId::UiaProvider
         | PropertyId::ListShortcut
+        | PropertyId::ClientChildCount
         | PropertyId::IsContent
         | PropertyId::SystemMenu => Becomes::Nothing,
     }

@@ -564,6 +564,9 @@ pub trait Platform: Windows + Sized {
     fn object_parent(&mut self, object: &Self::Object) -> Call<Option<Self::Object>>;
     /// An object's children.
     fn object_children(&mut self, object: &Self::Object) -> Call<Vec<Self::Object>>;
+    /// `accChildCount`: how many children an object says it has, as its
+    /// server answers it.
+    fn object_child_count(&mut self, object: &Self::Object) -> Call<i32>;
     /// An object's focused object, itself when it has the focus.
     fn object_focus(&mut self, object: &Self::Object) -> Call<Option<Self::Object>>;
     /// What a step from an object reaches: `accNavigate` from its child id,

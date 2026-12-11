@@ -274,8 +274,12 @@ impl Accessible {
             .map(|parent| Self::new(parent, CHILDID_SELF)))
     }
 
-    /// `accChildCount`.
-    pub(crate) fn child_count(&self) -> windows::core::Result<i32> {
+    /// `accChildCount`. Cross-process.
+    ///
+    /// # Errors
+    ///
+    /// The call's error.
+    pub fn child_count(&self) -> windows::core::Result<i32> {
         count(CallKind::Msaa)?;
         // SAFETY: a live interface; the method takes no other arguments.
         unsafe { self.object.accChildCount() }

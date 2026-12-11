@@ -502,7 +502,12 @@ fn first_field(read: Option<MsaaRead>) -> Field {
         Some(MsaaRead::Description) => Field::Description,
         Some(MsaaRead::KeyboardShortcut) => Field::Shortcut,
         Some(MsaaRead::Location) => Field::Location,
-        Some(MsaaRead::Role | MsaaRead::Place(_) | MsaaRead::ListShortcut) => Field::Role,
+        Some(
+            MsaaRead::Role
+            | MsaaRead::Place(_)
+            | MsaaRead::ListShortcut
+            | MsaaRead::ClientChildCount,
+        ) => Field::Role,
         Some(MsaaRead::State | MsaaRead::FocusedWithin) => Field::State,
         other @ (None
         | Some(

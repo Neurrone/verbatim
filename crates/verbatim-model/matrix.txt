@@ -520,6 +520,15 @@ read ListShortcut
   java: planned java
   office: not applicable, not an object model property
 
+read ClientChildCount
+  uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
+  uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
+  msaa: planned product
+  messages: not applicable, read by MSAA, never by a window message
+  ia2: planned browse
+  java: planned java
+  office: not applicable, not an object model property
+
 event MsaaFocus
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
