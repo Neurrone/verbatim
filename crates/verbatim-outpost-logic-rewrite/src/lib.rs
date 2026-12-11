@@ -31,7 +31,7 @@ use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{
     Answer, Ask, Assignment, CancelReason, FromOutpost, HeldView, Id, Outcome as Ending,
     OutpostAsk, OutpostResult, RequestNumber, Spent, ToAssignedOutpost, ToUnassignedOutpost, Told,
-    Worked,
+    UiaNodeRef, Worked,
 };
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
@@ -83,9 +83,6 @@ enum Follow {
     /// Its registration is made, so its end owes an `Unregister`: even one
     /// that failed may have registered some of its elements.
     Registered,
-    /// It follows an MSAA object, whose events the listener hears: nothing
-    /// is registered.
-    Unheard,
 }
 
 /// Whether an outpost has its program, which decides the messages it takes
@@ -323,8 +320,6 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             return;
         };
         match opened {
-            // An MSAA object has none: the listener hears its events.
-            Ok(Opened { elements, .. }) if elements.is_empty() => *follow = Follow::Unheard,
             Ok(Opened { elements, group }) => {
                 *follow = Follow::Registering;
                 let following = Following {
@@ -400,7 +395,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                 ),
             ) => self.end_follow(number),
             // One answer per registration, given while it is made.
-            (Follow::Opening | Follow::Registered | Follow::Unheard, _) => {
+            (Follow::Opening | Follow::Registered, _) => {
                 let twice = "a registration's answer for no registration";
                 self.reader.effect(Effect::Defect(twice));
             }
@@ -433,7 +428,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
     fn heard(&mut self, follow: RequestNumber, window: TellWindow, heard: Heard<E>) {
         let Heard { about, object } = heard;
         let node = match self.requests.get(&follow) {
-            Some(Request::Following(node, _)) => self.reader.ids.reference(*node),
+            Some(Request::Following(node, _)) => self.reader.ids.reference::<UiaNodeRef>(*node),
             _ => None,
         };
         // Its program is named by the run read as it arrived.

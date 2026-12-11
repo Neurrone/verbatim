@@ -35,7 +35,6 @@ pub(super) fn reading(rig: &mut Rig) -> Did {
         let mut question = focus.plan();
         let caret = question.about(|subject| Caret {
             subject,
-            adopt: None,
             char_offset: false,
         });
         let mut got = cx.ask_focus(question).await?;
@@ -189,7 +188,6 @@ fn at_its_last_unit_say_all_finishes_while_its_utterances_are_unspoken() {
             let mut question = focus.plan();
             let caret = question.about(|subject| Caret {
                 subject,
-                adopt: None,
                 char_offset: false,
             });
             let mut got = cx.ask_focus(question).await?;
@@ -409,7 +407,6 @@ fn in_one_call_that_starts_say_all_and_speaks_the_stack_is_told_first() {
             let mut question = focus.plan();
             let caret = question.about(|subject| Caret {
                 subject,
-                adopt: None,
                 char_offset: false,
             });
             let mut got = cx.ask_focus(question).await?;

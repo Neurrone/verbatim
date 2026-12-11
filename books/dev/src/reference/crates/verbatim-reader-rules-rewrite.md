@@ -107,7 +107,12 @@ platform's ranges and the values read of them, and one assembly makes its
 answer from it, keeping its points in the arena. The arena holds objects
 (`HeldObject`) apart from text points and selections, and each of its reads
 asks one kind: an id it holds as another kind is `NotHeld::WrongKind`, a
-defect answered as one, apart from an id released. Calls fill the `Raw` on the
+defect answered as one, apart from an id released. A node's reference is
+sent under its object's API (`arena::reference`): an element a `Uia` node, an
+MSAA object an `Msaa` node, `Ia2` when it answered `IAccessible2`, a window's
+own object not yet fetched a plain `Msaa` one, and a plain window a `Window`
+node; a node named by a reference of another API (`Arena::node`) is
+`WrongKind`. Calls fill the `Raw` on the
 call path; a remote program fills the same `Raw` through the segment's seam:
 `import` finds by calls a subject the program names from outside, and
 `import_point` a point in its text; `run_calls` answers by calls the steps up
@@ -375,9 +380,8 @@ live run did.
   its worst case in instructions executed. A step joins while its subject is
   surely the program's (the same node, token, earlier result or item), it
   has no condition, its points are found, and the steps' worst cases stay
-  within `table::LIMIT`, 10,000; a program ends after `Select`. A `Caret`
-  that adopts another element, and a unit or movement UI Automation has no
-  unit for, run by calls. Every other step runs by calls, in order.
+  within `table::LIMIT`, 10,000; a program ends after `Select`. A unit or
+  movement UI Automation has no unit for runs by calls. Every other step runs by calls, in order.
 - Planning imports the subject once (`Segment::import`), and each point that
   is not the text's start or end or an earlier step's of the same program by
   calls (`Segment::import_point`). The steps are held as `Shapes`

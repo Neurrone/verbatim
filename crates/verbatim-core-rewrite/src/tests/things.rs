@@ -6,8 +6,8 @@ use verbatim_model::objects::MsaaIds;
 use verbatim_model::{HANDLING_DEADLINE, Pid, WindowHandle};
 use verbatim_protocol::peer::batch::Sealed;
 use verbatim_protocol::peer::{
-    FromListener, Id, IdRef, Keeper, Node, NodeWindow, PeerGeneration, ProcessKey, ProcessRun,
-    ProgramOf, ServedBy, Tell, Told, fixtures, step,
+    FromListener, Id, Keeper, NodeRef, NodeWindow, PeerGeneration, ProcessKey, ProcessRun,
+    ProgramOf, ServedBy, Tell, TokenRef, Told, fixtures, step,
 };
 
 use super::Did;
@@ -61,7 +61,7 @@ fn a_thing_says_which_reader_is_asked_and_in_which_window() {
     let element = |window| {
         let token = match window {
             Some(window) => fixtures::sent(1, window),
-            None => IdRef::sent(Id::mint(Keeper::Root, 1), None),
+            None => TokenRef::sent(Id::mint(Keeper::Root, 1), None),
         };
         let runtime_id = runtime_id();
         Thing::from(&event(listener, Told::Element { token, runtime_id }))
@@ -86,7 +86,7 @@ fn a_thing_says_which_reader_is_asked_and_in_which_window() {
     nowhere.window = Ok(None);
     let nowhere = Event::parse(nowhere).expect("an event of the desktop's follow");
     for (about, peer, window) in [
-        (Thing::from(&node), APP.peer(), Some(2)),
+        (Thing::from(&NodeRef::Uia(node)), APP.peer(), Some(2)),
         (element(Some(3)), APP.peer(), Some(3)),
         (element(None), OTHER.peer(), Some(7)),
         (Thing::from(&event(listener, msaa)), OTHER.peer(), Some(7)),
@@ -150,10 +150,7 @@ fn a_question_about_what_no_reader_has_is_never_sent() {
         process: ServedBy::Unreadable,
         ..fixtures::window(1)
     };
-    for about in [
-        Thing::from(&fixtures::sent::<Node>(1, 1)),
-        Thing::from(&unserved),
-    ] {
+    for about in [Thing::from(&fixtures::node(1, 1)), Thing::from(&unserved)] {
         assert_eq!(asks(&mut rig, about), ["say Err(NotThere)"]);
     }
     assert_eq!(

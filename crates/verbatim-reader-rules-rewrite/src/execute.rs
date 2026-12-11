@@ -31,9 +31,9 @@ use verbatim_protocol::peer::batch::{
     Ancestry, Batch, Descendant, Descended, Done, Holds, Missing, NodeRead, Op, Order, StepOutcome,
     StepPlace, StepRefusal, Subject, Tested, Verdict, View, Walk, WalkEnd, When, Windows,
 };
-use verbatim_protocol::peer::{Failure, Follow, Id, IdRef, NamesIds, PropertyReads};
+use verbatim_protocol::peer::{Failure, Follow, Id, NamesIds, NodeRef, PropertyReads};
 
-use crate::arena::{Arena, Held, HeldObject, Names, Node, NotHeld, WindowNode};
+use crate::arena::{self, Arena, Held, HeldObject, Names, Node, NotHeld, WindowNode};
 use crate::event::named_programs;
 use crate::node::{AnswerPrograms, Crossing, Finder, PlainNow, Reached};
 use crate::platform::Apis;
@@ -45,10 +45,10 @@ use crate::run::{FollowedElement, Found, Opened, Owners, Run};
 use crate::text::Miss;
 use crate::values::{self, Object, Source, WindowSet, cache_for};
 
-/// What a follow of `follow` finds to register on: its node, and the
-/// object followed with it, each that is a UI Automation element, with its
-/// nearest window. The listener hears the events of an MSAA object, and of
-/// a window's, which is not fetched.
+/// What a follow of `follow` finds to register on: its element, and the
+/// element followed with it, each with its nearest window. A follow names
+/// UI Automation elements alone; the listener hears the events of MSAA
+/// objects.
 ///
 /// # Errors
 ///
@@ -71,7 +71,7 @@ pub fn open<P: Apis>(
             arena,
             names,
         };
-        let held = finder.arena.object(followed.id(), names);
+        let held = finder.arena.node(&NodeRef::Uia(followed.clone()), names);
         if let Reached::Node(node) = reach(&mut finder, held)?
             && let (Object::Uia(element), window) = node.into_object()
         {
@@ -704,7 +704,7 @@ impl<P: Apis> Segment<'_, P> {
             // A node no longer kept, or a window's object gone, is none the
             // subject is; a fetch not made fails the step, which compared
             // nothing.
-            let known = match self.arena.object(name.id(), self.names) {
+            let known = match self.arena.node(name, self.names) {
                 Ok(HeldObject::Node(known)) => known,
                 Ok(HeldObject::Window(known)) => match self.finder(platform).client(&known) {
                     Ok(known) => known,
@@ -735,7 +735,7 @@ impl<P: Apis> Segment<'_, P> {
         step: &verbatim_protocol::peer::batch::IsOneOf,
     ) -> Answered<Option<u32>> {
         for (place, (name, _)) in (0..).zip(step.candidates.iter()) {
-            match self.arena.object(name.id(), self.names) {
+            match self.arena.node(name, self.names) {
                 Ok(HeldObject::Plain(known)) if known.handle == window => return Ok(Some(place)),
                 Ok(HeldObject::Plain(_) | HeldObject::Node(_) | HeldObject::Window(_))
                 | Err(NotHeld::Released) => {}
@@ -810,8 +810,14 @@ impl<P: Apis> Segment<'_, P> {
         subject: &Subject,
     ) -> Answered<Vec<Reached<P>>> {
         let found = match subject {
-            Subject::Node(name) => return Ok(vec![self.by_id(platform, name)?]),
-            Subject::Token(name, _) => return Ok(vec![self.by_id(platform, name)?]),
+            Subject::Node(name) => {
+                let held = self.arena.node(name, self.names);
+                return Ok(vec![reach(&mut self.finder(platform), held)?]);
+            }
+            Subject::Token(name, _) => {
+                let held = self.arena.object(name.id(), self.names);
+                return Ok(vec![reach(&mut self.finder(platform), held)?]);
+            }
             Subject::Result(of) => {
                 let nodes = self.earlier(*of)?.nodes.iter();
                 return nodes.map(|id| self.kept(*id)).collect();
@@ -840,24 +846,6 @@ impl<P: Apis> Segment<'_, P> {
                 .map(|(window, now)| Reached::Plain(window, now)),
         };
         Ok(vec![found?])
-    }
-
-    /// What a kept id names now, checked to still be there; a window's own
-    /// object is not fetched. A check that found it gone names nothing now;
-    /// one that failed or was refused learnt nothing, so the step fails.
-    fn by_id<K>(&mut self, platform: &mut Platform<P>, name: &IdRef<K>) -> Answered<Reached<P>> {
-        let held = self.arena.object(name.id(), self.names);
-        reach(&mut self.finder(platform), held)
-    }
-
-    /// The node a kept id names, a window's own object fetched.
-    pub(crate) fn node_by_id<K>(
-        &mut self,
-        platform: &mut Platform<P>,
-        name: &IdRef<K>,
-    ) -> Answered<Node<P>> {
-        let reached = self.by_id(platform, name)?;
-        self.fetch(platform, reached)
     }
 
     /// What an earlier step found.
@@ -961,14 +949,7 @@ impl<P: Apis> Segment<'_, P> {
         let source = Source::Object(node.object(), set);
         let values = values::read(platform, node.window.handle, source)?;
         let window = node.window.clone();
-        let id = self.keep(Held::Object(HeldObject::Node(node)));
-        found.nodes.push(id);
-        found.holds = true;
-        Ok(NodeRead {
-            node: IdRef::sent(id, Some(window.clone())),
-            window,
-            values,
-        })
+        Ok(self.answer_node(HeldObject::Node(node), window, values, found))
     }
 
     /// Keeps a plain window read, for the answer.
@@ -978,14 +959,7 @@ impl<P: Apis> Segment<'_, P> {
         values: PropertyReads,
         found: &mut Found,
     ) -> NodeRead {
-        let id = self.keep(Held::Object(HeldObject::Plain(window.clone())));
-        found.nodes.push(id);
-        found.holds = true;
-        NodeRead {
-            node: IdRef::sent(id, Some(window.clone())),
-            window,
-            values,
-        }
+        self.answer_node(HeldObject::Plain(window.clone()), window, values, found)
     }
 
     /// Keeps a window's own object read with no fetch, for the answer.
@@ -996,12 +970,25 @@ impl<P: Apis> Segment<'_, P> {
         found: &mut Found,
     ) -> NodeRead {
         let place = window.window.clone();
-        let id = self.keep(Held::Object(HeldObject::Window(window)));
+        self.answer_node(HeldObject::Window(window), place, values, found)
+    }
+
+    /// Keeps `held`, read in `window` with `values`, for the answer, under
+    /// a reference of its object's API.
+    fn answer_node(
+        &mut self,
+        held: HeldObject<P>,
+        window: NodeWindow,
+        values: PropertyReads,
+        found: &mut Found,
+    ) -> NodeRead {
+        let reference = arena::reference(&held);
+        let id = self.keep(Held::Object(held));
         found.nodes.push(id);
         found.holds = true;
         NodeRead {
-            node: IdRef::sent(id, Some(place.clone())),
-            window: place,
+            node: reference(id, Some(window.clone())),
+            window,
             values,
         }
     }

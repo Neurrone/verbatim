@@ -20,8 +20,10 @@ use verbatim_protocol::peer::batch::{
     Relation, Sealed, Select, StepHolds, StepOutcome, StepPlace, Subject, TextCondition, Verdict,
     Visible, WalkEnd,
 };
+use verbatim_protocol::peer::{
+    AnchorRef, Id, Keeper, MsaaNodeRef, NodeRef, NonEmpty, PlainMsaaNodeRef, Time, UiaNodeRef,
+};
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
-use verbatim_protocol::peer::{Id, IdRef, Keeper, NonEmpty, Time};
 
 use super::calls_tests::{
     DESKTOP, IN_EDIT, IN_TREE, NOTEPAD, NOTEPAD_TOP, Reader, facts, fruit, node, notepad, place,
@@ -69,16 +71,16 @@ fn notepad_window(window: u64) -> String {
 /// The worker's `number`th kept object, in Notepad's `window`, as text.
 fn kept(number: u64, window: u64) -> String {
     format!(
-        "Sent {{ id: Id {{ keeper: Worker(WorkerId(1)), number: {number} }}, window: Some({}) }}",
+        "Wire {{ id: Id {{ keeper: Worker(WorkerId(1)), number: {number} }}, window: Some({}) }}",
         notepad_window(window)
     )
 }
 
-/// A read with no properties of the worker's `number`th kept node, in
+/// A read with no properties of the worker's `number`th kept element, in
 /// Notepad's `window`, as text.
 fn read_of(number: u64, window: u64) -> String {
     format!(
-        "NodeRead {{ node: {}, window: {}, values: PropertyReads([]) }}",
+        "NodeRead {{ node: Uia({}), window: {}, values: PropertyReads([]) }}",
         kept(number, window),
         notepad_window(window)
     )
@@ -284,7 +286,6 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
     );
     let caret = Op::Caret(BatchStep::boxed(verbatim_protocol::peer::batch::Caret {
         subject: Subject::Focus(Sealed::fixture()),
-        adopt: None,
         char_offset: true,
     }));
     let outcomes = reader.ask(vec![caret]);
@@ -497,9 +498,12 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
     let [save] = reached.as_slice() else {
         panic!("{reached:?}");
     };
+    let NodeRef::Uia(save_node) = &save.node else {
+        panic!("an element is a UI Automation node: {save:?}");
+    };
     let opening = Opening::new(
         verbatim_protocol::peer::fixtures::request(20),
-        Follow::of(&save.node, FollowGroup::Base),
+        Follow::of(save_node, FollowGroup::Base),
     );
     let opened = reader.worker.open(&opening, &Names::new());
     assert!(reader.worker.platform.world().done());
@@ -577,9 +581,9 @@ fn a_ui_automation_child_that_is_another_windows_root_changes_api() {
 #[test]
 fn a_reference_to_what_is_not_kept_here_is_not_there_and_as_another_sort_a_defect() {
     let mut reader = Reader::new();
-    let elsewhere: IdRef = IdRef::sent(Id::mint(Keeper::Elsewhere, 0), None);
+    let elsewhere = NodeRef::Uia(UiaNodeRef::sent(Id::mint(Keeper::Elsewhere, 0), None));
     let place = Point::Held {
-        anchor: IdRef::sent(elsewhere.id(), None),
+        anchor: AnchorRef::sent(elsewhere.id(), None),
         offset: 0,
     };
     focuses_document(reader.script(), true, &[]);
@@ -645,16 +649,24 @@ fn a_reference_to_what_is_not_kept_here_is_not_there_and_as_another_sort_a_defec
         panic!("{line:?}");
     };
     let start = &line.chunks.first().start;
-    let place_as_node: IdRef = IdRef::sent(start.id(), None);
+    let place_as_node = NodeRef::Uia(UiaNodeRef::sent(start.id(), None));
     let node_as_place = Point::Held {
-        anchor: IdRef::sent(document.id(), None),
+        anchor: AnchorRef::sent(document.id(), None),
         offset: 0,
     };
+    let element_as_msaa = NodeRef::Msaa(MsaaNodeRef::Plain(PlainMsaaNodeRef::sent(
+        document.id(),
+        None,
+    )));
     let wrong = reader.ask(vec![
         read(Subject::from(&place_as_node), Vec::new()),
         read_text(Subject::from(&document), node_as_place),
+        read(Subject::from(&element_as_msaa), Vec::new()),
     ]);
-    assert_eq!(format!("{wrong:?}"), "[Failed(Defect), Failed(Defect)]");
+    assert_eq!(
+        format!("{wrong:?}"),
+        "[Failed(Defect), Failed(Defect), Failed(Defect)]"
+    );
     let release = Job::<_, FromOutpost>::Release(vec![document.id()], Vec::new());
     let Outcome::Done = reader.worker.run(release, Names::new()) else {
         panic!("a release tells nothing");
@@ -1266,7 +1278,6 @@ fn texts(chunks: &Chunks) -> Vec<&str> {
 fn caret(subject: Subject) -> Op {
     Op::Caret(BatchStep::boxed(Caret {
         subject,
-        adopt: None,
         char_offset: true,
     }))
 }
@@ -2236,7 +2247,6 @@ fn a_step_is_skipped_for_its_condition_alone() {
         let when = Some(TextCondition { test, negated });
         let step = Caret {
             subject: Subject::Focus(Sealed::fixture()),
-            adopt: None,
             char_offset: true,
         };
         Op::from(BatchStep { step, when })
@@ -3172,7 +3182,7 @@ fn a_plain_windows_steps_end_as_nvdas_plain_window() {
     script.desktop(Some(DESKTOP));
     script.plain(WindowHandle(50), PlainRead::Gone);
     let it = || Subject::Result(StepPlace(0));
-    let unknown = IdRef::sent(Id::mint(Keeper::Root, 77), None);
+    let unknown = NodeRef::Uia(UiaNodeRef::sent(Id::mint(Keeper::Root, 77), None));
     let steps = vec![
         read(Subject::Plain(window), set.clone()),
         Op::Related(BatchStep::boxed(Related {

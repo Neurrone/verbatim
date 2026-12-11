@@ -24,8 +24,8 @@ use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::plan::Prepared;
 use verbatim_protocol::peer::{
     Answer, Cancel, CancelReason, Counted, Follow, FromListener, FromOutpost, Handled, HeldView,
-    Id, IdRef, ListenerAsk, NoPlace, Node, NonEmpty, Outcome, PeerGeneration, ProcessKey,
-    ProcessRun, RequestNumber, Tell, Time, Unanswered, WINDOW,
+    Id, ListenerAsk, NoPlace, NodeRef, NonEmpty, Outcome, PeerGeneration, ProcessKey, ProcessRun,
+    RequestNumber, Tell, Time, Unanswered, WINDOW,
 };
 use verbatim_protocol::peer::{Backwards, NotRead, Object, Payload, ServedBy, Spent};
 
@@ -2769,23 +2769,28 @@ impl Shared {
     }
 
     /// Watches `node` for the events of `group`, each of which becomes the job
-    /// `each` gives. A plain window's node, which no program serves, has no
-    /// reader that tells its events, so its follow registers nothing and is
-    /// not sent; its ticket ends with its holder as any
-    /// (`docs/design/live-focus.md`, section 8.5).
-    pub(super) fn watch(&mut self, node: &IdRef<Node>, group: FollowGroup, each: Each) -> Ticket {
+    /// `each` gives. Only a UI Automation element is followed, since a
+    /// follow registers handlers on elements alone and the listener hears an
+    /// MSAA object's events; an MSAA object's watch, and a plain window's
+    /// node's, which no program serves, send no follow, and such a ticket
+    /// ends with its holder as any (`docs/design/live-focus.md`, section 8.5;
+    /// `docs/design/typed-protocol.md`, section 9).
+    pub(super) fn watch(&mut self, node: &NodeRef, group: FollowGroup, each: Each) -> Ticket {
         let number = self.core.mint();
-        let plain = node
-            .object()
-            .and_then(Object::window)
-            .is_some_and(|window| match window.process {
-                ServedBy::Plain => true,
-                ServedBy::Process(_) | ServedBy::Unreadable => false,
-            });
-        if !plain {
-            let about = Thing::from(node);
-            let posed = Posed::watch(Follow::of(node, group), about.window, number, each);
-            self.ask((about.reader, Traced::OutOfTurn), posed, None, Owner::Watch);
+        if let NodeRef::Uia(element) = node {
+            let plain =
+                element
+                    .object()
+                    .and_then(Object::window)
+                    .is_some_and(|window| match window.process {
+                        ServedBy::Plain => true,
+                        ServedBy::Process(_) | ServedBy::Unreadable => false,
+                    });
+            if !plain {
+                let about = Thing::from(node);
+                let posed = Posed::watch(Follow::of(element, group), about.window, number, each);
+                self.ask((about.reader, Traced::OutOfTurn), posed, None, Owner::Watch);
+            }
         }
         self.ticket(Awaited::Request(number))
     }

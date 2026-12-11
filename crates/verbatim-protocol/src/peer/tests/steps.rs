@@ -9,8 +9,10 @@ use super::super::batch::{
     Sealed, Select, StepHolds, StepPlace, Subject, TakeFocus, Test, TextCondition, Through, View,
     Visible, Walk, Windows,
 };
-use super::super::fixtures::sent;
-use super::super::{Anchor, Baseline, IdRef};
+use std::num::NonZeroU8;
+
+use super::super::fixtures::{node, sent};
+use super::super::{AnchorRef, BaselineRef};
 use verbatim_model::batch::Relation;
 use verbatim_model::matcher::Matcher;
 use verbatim_model::{TextDetails, TextMovement, TextUnit};
@@ -24,12 +26,12 @@ const MOVE: StepPlace = StepPlace(4);
 const BARRIER: StepPlace = StepPlace(5);
 
 /// The anchor the steps name.
-fn anchor() -> IdRef<Anchor> {
+fn anchor() -> AnchorRef {
     sent(7, 1)
 }
 
 /// The selection they name.
-fn baseline() -> IdRef<Baseline> {
+fn baseline() -> BaselineRef {
     sent(8, 1)
 }
 
@@ -62,7 +64,6 @@ const fn moved(subject: Subject, at: Point) -> Move {
 const fn caret(subject: Subject) -> Caret {
     Caret {
         subject,
-        adopt: None,
         char_offset: false,
     }
 }
@@ -82,6 +83,8 @@ const fn walk(depth: u32, limit: u32, nodes: u32) -> Walk {
 }
 
 fn find(subject: Subject, at: Point, read: u8, limit: u8, calls: u8) -> FindText {
+    let at_least_one = |count| NonZeroU8::new(count).expect("a count of one or more");
+    let (limit, calls) = (at_least_one(limit), at_least_one(calls));
     FindText {
         subject,
         at,
@@ -155,7 +158,7 @@ fn with_subject(of: StepPlace) -> Vec<Op> {
         .into(),
         IsOneOf {
             subject: subject(),
-            candidates: Candidates::Equal(sent(9, 1), Vec::new()),
+            candidates: Candidates::Equal(node(9, 1), Vec::new()),
         }
         .into(),
         Activate { subject: subject() }.into(),

@@ -8,7 +8,6 @@ use crate::common::{Api, MockApp};
 fn caret(subject: Subject) -> Op {
     Op::from(Caret {
         subject,
-        adopt: None,
         char_offset: true,
     })
 }

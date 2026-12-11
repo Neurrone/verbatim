@@ -60,10 +60,11 @@ use verbatim_protocol::peer::fixtures::{Of, Side};
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    Answer, Ask, Baseline, FromListener, FromOutpost, HeldView, Id, IdRef, ListenerAsk,
-    ListenerResult, NamesIds, Node, NodeWindow, NonEmpty, Outcome, OutpostAsk, OutpostResult,
-    PeerGeneration, Plan, ProcessKey, ProcessRun, ProgramOf, RequestNumber, ServedBy, Spent, Tell,
-    Time, ToAssignedOutpost, ToListener, ToUnassignedOutpost, fixtures, step,
+    Answer, Ask, BaselineRef, FromListener, FromOutpost, HeldView, Id, ListenerAsk, ListenerResult,
+    MsaaNodeRef, NamesIds, NodeRef, NodeWindow, NonEmpty, Outcome, OutpostAsk, OutpostResult,
+    PeerGeneration, PlainMsaaNodeRef, Plan, ProcessKey, ProcessRun, ProgramOf, RequestNumber,
+    ServedBy, Spent, Tell, Time, ToAssignedOutpost, ToListener, ToUnassignedOutpost, WindowNodeRef,
+    fixtures, step,
 };
 use verbatim_protocol::peer::{Checked, PropertyRead, PropertyReads, PropertySet, Told};
 
@@ -1369,7 +1370,7 @@ fn at(app: AppOutpost, handle: u64) -> NodeWindow {
 
 /// Watches `node`, of window 1, and commits it as the focus through the
 /// fixture writer, as the focus job would.
-fn commit(cx: &mut Cx, node: IdRef<Node>) {
+fn commit(cx: &mut Cx, node: NodeRef) {
     cx.watch(&node, FollowGroup::Base, probe::watched)
         .keep(move |core, watch| {
             core.commit_focus_fixture(Some((node, watch)), fixtures::window(1));
@@ -1608,9 +1609,13 @@ fn control(number: u64, window: u64) -> NodeRead {
     identified(number, window, control_of(number, []))
 }
 
-/// `read` as of the MSAA object `ids`: no runtime id, and its address,
-/// holding the child the event named.
+/// `read` as of the MSAA object `ids`: an MSAA node with no runtime id, and
+/// its address, holding the child the event named.
 fn addressed(mut read: NodeRead, ids: MsaaIds) -> NodeRead {
+    read.node = NodeRef::Msaa(MsaaNodeRef::Plain(PlainMsaaNodeRef::sent(
+        read.node.id(),
+        Some(read.window.clone()),
+    )));
     let held = HeldIds {
         event: Some(ids),
         held_child: ids.child,
@@ -1708,7 +1713,7 @@ fn hears(rig: &mut Rig, number: u64, window: u64, ancestors: &[u64], end: WalkEn
 #[track_caller]
 fn finds(rig: &mut Rig, number: u64, window: u64) -> Did {
     let mut read = identified(number, window, PropertyReads::default());
-    read.node = fixtures::sent(number + 100, window);
+    read.node = fixtures::node(number + 100, window);
     let steps = vec![StepOutcome::Done(Done::Read(read))];
     rig.answer(APP, answered(steps))
 }
@@ -1781,7 +1786,7 @@ fn plain(mut read: NodeRead) -> NodeRead {
     read.window.process = verbatim_protocol::peer::ServedBy::Plain;
     read.window.program = verbatim_protocol::peer::ProgramOf::Unreadable;
     let id = read.node.id();
-    read.node = IdRef::sent(id, Some(read.window.clone()));
+    read.node = NodeRef::Window(WindowNodeRef::sent(id, Some(read.window.clone())));
     read
 }
 
@@ -1792,9 +1797,7 @@ fn activated() -> Outcome<Results> {
 
 /// The ids of a reader's objects `numbers`.
 fn ids(numbers: &[u64]) -> Vec<Id> {
-    let sent = numbers
-        .iter()
-        .map(|number| fixtures::sent::<Node>(*number, 1));
+    let sent = numbers.iter().map(|number| fixtures::node(*number, 1));
     sent.map(|sent| sent.id()).collect()
 }
 
@@ -1816,14 +1819,13 @@ async fn ask(mut cx: Cx, app: AppOutpost, handle: u64) -> Result<(), GaveUp> {
 
 /// Has the application read where the caret of the focus is, which
 /// [`Rig::focus_app`] committed.
-async fn baseline(cx: &mut Cx) -> IdRef<Baseline> {
+async fn baseline(cx: &mut Cx) -> BaselineRef {
     let focus = cx
         .read(|core| core.focus().node())
         .expect("a focus is committed");
     let mut question = focus.plan();
     let caret = question.about(|subject| step::Caret {
         subject,
-        adopt: None,
         char_offset: false,
     });
     let mut found = cx.ask_focus(question).await.expect("answered");
@@ -1846,14 +1848,13 @@ fn caret_read() -> Outcome<Results> {
 const fn caret_step(subject: Subject) -> step::Caret {
     step::Caret {
         subject,
-        adopt: None,
         char_offset: false,
     }
 }
 
 /// Sends its key and asks one pass's read of the caret of the focus, and
 /// says how that ended; `_from` is the read before the key.
-async fn watch(cx: &mut Cx, _from: IdRef<Baseline>) {
+async fn watch(cx: &mut Cx, _from: BaselineRef) {
     let said = match cx.send_caret_key() {
         Ok(()) => {
             let focus = cx

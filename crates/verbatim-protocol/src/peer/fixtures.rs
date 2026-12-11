@@ -6,7 +6,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use super::batch::{NodeRead, Results, StepOutcome};
 use super::identity::Identity;
-use super::ids::{Id, IdRef, Keeper, NamesIds};
+use super::ids::{Id, Keeper, MsaaNodeRef, NamesIds, NodeRef, Sent};
 use super::message::{
     Answer, FromListener, FromOutpost, Handled, HeldView, ListenerResult, Outcome, OutpostResult,
     RequestNumber, Spent, Time, Worked,
@@ -83,8 +83,22 @@ pub fn element_key(ids: &[i32]) -> ElementKey {
 
 /// A reference a reader sends, to its object `number` in window `handle`.
 #[must_use]
-pub fn sent<K>(number: u64, handle: u64) -> IdRef<K> {
-    IdRef::sent(Id::mint(Keeper::Root, number), Some(window(handle)))
+pub fn sent<R: Sent>(number: u64, handle: u64) -> R {
+    R::sent(Id::mint(Keeper::Root, number), Some(window(handle)))
+}
+
+/// A reference a reader sends to its UI Automation element `number` in
+/// window `handle`.
+#[must_use]
+pub fn node(number: u64, handle: u64) -> NodeRef {
+    NodeRef::Uia(sent(number, handle))
+}
+
+/// A reference a reader sends to its plain MSAA object `number` in window
+/// `handle`.
+#[must_use]
+pub fn msaa_node(number: u64, handle: u64) -> NodeRef {
+    NodeRef::Msaa(MsaaNodeRef::Plain(sent(number, handle)))
 }
 
 /// The read of node `number` in window `handle`, which has no identity.
@@ -96,7 +110,7 @@ pub fn node_read(number: u64, handle: u64, mut values: PropertyReads) -> NodeRea
     };
     values.0.extend(Identity::PROPERTIES.map(none));
     NodeRead {
-        node: sent(number, handle),
+        node: node(number, handle),
         window: window(handle),
         values,
     }

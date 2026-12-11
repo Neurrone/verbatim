@@ -31,7 +31,7 @@ use verbatim_protocol::peer::plan::{Prepared, completion, focus_of, of_msaa_even
 use verbatim_protocol::peer::step::{Ancestors, Found, Line, Read as ReadStep, Step};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    Answers, Asks, Handle, IdRef, Identity, NoPlace, Node, NotRead, Plan, Unanswered,
+    Answers, Asks, Handle, Identity, NoPlace, NodeRef, NotRead, Plan, Unanswered,
 };
 use verbatim_protocol::peer::{Failure, StepFailed};
 use verbatim_protocol::peer::{NodeWindow, ProcessRun, ProgramOf, Told};
@@ -77,14 +77,14 @@ use crate::features::{
 /// reads until it stops, whatever is focused since.
 #[derive(Debug)]
 pub struct KeptNode {
-    node: IdRef<Node>,
+    node: NodeRef,
 }
 
 /// A question about the node a [`KeptNode`] keeps: a plan whose steps name
 /// the node through [`KeptPlan::about`]. Made only by [`KeptNode::plan`].
 #[derive(Debug)]
 pub struct KeptPlan {
-    node: IdRef<Node>,
+    node: NodeRef,
     plan: Plan,
 }
 
@@ -100,7 +100,7 @@ pub struct FocusPlan {
 #[derive(Debug)]
 enum NodeFound {
     /// Its node.
-    Node(IdRef<Node>),
+    Node(NodeRef),
     /// No node: its program reports another element focused, or the read
     /// failed.
     Unfound,
@@ -424,7 +424,7 @@ impl Shared {
 
     /// The focus a write commits, as the event control `handle`, found as
     /// `node`, watched.
-    fn reach(&mut self, handle: FocusHandle, node: IdRef<Node>) -> Reach {
+    fn reach(&mut self, handle: FocusHandle, node: NodeRef) -> Reach {
         let each: Each = Box::new(move |tell| {
             let event = Event::about(tell, On::Focus(handle.clone()));
             Some(events::Job::new(event).into())
@@ -444,7 +444,7 @@ impl Shared {
         &mut self,
         detached: &AsOf<Focus, NodeWindow>,
         identity: Option<Identity>,
-        node: IdRef<Node>,
+        node: NodeRef,
     ) {
         let Some(next) = self.core.focus.next_reattach(detached, identity.as_ref()) else {
             return;
@@ -514,11 +514,7 @@ impl crate::Core {
     /// Never: every property is answered.
     #[cfg(any(test, feature = "sim"))]
     #[expect(clippy::expect_used, reason = "every property is answered")]
-    pub fn commit_focus_fixture(
-        &mut self,
-        reach: Option<(IdRef<Node>, Ticket)>,
-        window: NodeWindow,
-    ) {
+    pub fn commit_focus_fixture(&mut self, reach: Option<(NodeRef, Ticket)>, window: NodeWindow) {
         let commit = fixture_commit(&self.focus, window);
         let reach = match reach {
             Some((node, watch)) => Reach::Watched {
@@ -709,7 +705,7 @@ enum Kind {
     /// as NVDA queues `gainFocus` on an object it built: its node, read
     /// with its ancestors at the job's turn (`docs/design/live-focus.md`,
     /// section 13.2).
-    Drawn(IdRef<Node>),
+    Drawn(NodeRef),
     Reattach(ProcessRun),
     Initial,
     Fake,
@@ -747,7 +743,7 @@ impl Job {
     /// `gainFocus` (`IAccessibleHandler/__init__.py` 782): read with its
     /// ancestors at its turn, as `doPreGainFocus` reads them
     /// (`eventHandler.py` 386).
-    pub(in crate::machinery) const fn drawn(node: IdRef<Node>) -> Self {
+    pub(in crate::machinery) const fn drawn(node: NodeRef) -> Self {
         Self(Kind::Drawn(node))
     }
 
@@ -974,7 +970,7 @@ pub(in crate::machinery) enum Tests {
 pub(super) enum Candidate {
     /// Valid, and to be queued as the focus: its node alone, its ancestors
     /// read at its job's turn.
-    Valid(IdRef<Node>, QueuedFocus),
+    Valid(NodeRef, QueuedFocus),
     /// Valid, the last queued focus again: nothing is queued.
     Repeat,
     /// Not valid, so.
@@ -1109,13 +1105,13 @@ pub(in crate::machinery) async fn window_api(
 /// The focus job of an object a path drew, NVDA's `gainFocus` on it: read
 /// with its ancestors and committed at its turn, under ADR 0003's narrow
 /// ordering rule.
-async fn gain_drawn(mut cx: Cx, node: IdRef<Node>) -> Result<(), GaveUp> {
+async fn gain_drawn(mut cx: Cx, node: NodeRef) -> Result<(), GaveUp> {
     read_and_commit(&mut cx, node, NarrowRule::Kept).await
 }
 
 /// Whether an ancestor of `node` is focused, its states read live up to the
 /// top, as `shouldAllowIAccessibleFocusEvent` walks its parents.
-async fn focused_above(cx: &mut Cx, node: &IdRef<Node>) -> Result<bool, GaveUp> {
+async fn focused_above(cx: &mut Cx, node: &NodeRef) -> Result<bool, GaveUp> {
     let walk = Ancestors::<StatesRead> {
         subject: Subject::from(node),
         until: Vec::new(),
@@ -1310,7 +1306,7 @@ impl Cx {
     /// Once it has committed, always [`Ended::Refocused`], so that `?` ends
     /// every event that ran it and no entry runs on a focus replaced; before,
     /// a read that failed, with the focus unchanged.
-    pub async fn focus_now(&mut self, node: IdRef<Node>) -> Result<Infallible, Ended> {
+    pub async fn focus_now(&mut self, node: NodeRef) -> Result<Infallible, Ended> {
         self.descend()?;
         let executed = read_and_commit(self, node, NarrowRule::Skipped).await;
         self.leave();
@@ -1333,7 +1329,7 @@ enum NarrowRule {
 /// NVDA's `doPreGainFocus` reads the focus's ancestors as the event runs
 /// (`eventHandler.py` 386, `api.py` 80 to 150): read again when another
 /// commit replaced that line during the read or the watch's pump.
-async fn read_and_commit(cx: &mut Cx, node: IdRef<Node>, narrow: NarrowRule) -> Result<(), GaveUp> {
+async fn read_and_commit(cx: &mut Cx, node: NodeRef, narrow: NarrowRule) -> Result<(), GaveUp> {
     // Whether this commit tried ran the committed focus's waiting watch
     // items: once per commit tried, as in `gain_element`.
     let mut pumped = false;
@@ -1401,7 +1397,7 @@ async fn read_and_commit(cx: &mut Cx, node: IdRef<Node>, narrow: NarrowRule) -> 
 async fn read_dialogs(
     cx: &mut Cx,
     commit: &mut Commit<Unnamed>,
-    focus: Option<&IdRef<Node>>,
+    focus: Option<&NodeRef>,
 ) -> Result<(), GaveUp> {
     let rules = Rules::loaded();
     let wants = |unnamed: &Unnamed| {
@@ -1409,7 +1405,7 @@ async fn read_dialogs(
         behaviours::of(&unnamed.class, &rules).has(Is::Dialog)
             && own.is_none_or(|own| own.trim().is_empty())
     };
-    let mut entries: Vec<(&mut Unnamed, Option<&IdRef<Node>>)> = Vec::new();
+    let mut entries: Vec<(&mut Unnamed, Option<&NodeRef>)> = Vec::new();
     if wants(&commit.focus) {
         entries.push((&mut commit.focus, focus));
     }

@@ -14,8 +14,8 @@ use verbatim_protocol::peer::batch::{
     Candidates, Done, MAX_NODES, Malformed, Relation, Results, Sealed, StepOutcome, Subject,
 };
 use verbatim_protocol::peer::{
-    Checked, Id, IdRef, Keeper, NoPlace, NotRead, Outcome, Plan, RequestNumber, ToAssignedOutpost,
-    Unanswered, WINDOW, fixtures, step,
+    Checked, Id, Keeper, NoPlace, NodeRef, NotRead, Outcome, Plan, RequestNumber,
+    ToAssignedOutpost, Unanswered, WINDOW, fixtures, step,
 };
 
 use super::Did;
@@ -44,19 +44,19 @@ pub(super) fn found(node: u64) -> Outcome<Results> {
 }
 
 /// Has the application's outpost read a node.
-async fn node(cx: &mut Cx) -> IdRef {
+async fn node(cx: &mut Cx) -> NodeRef {
     node_of(cx, APP).await
 }
 
 /// Has `app` read a node.
-async fn node_of(cx: &mut Cx, app: AppOutpost) -> IdRef {
+async fn node_of(cx: &mut Cx, app: AppOutpost) -> NodeRef {
     let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture())).with_node();
     let found = cx.ask(&at(app, 1), read).await;
     found.expect("read").node
 }
 
 /// The act on `node`.
-fn act(node: &IdRef) -> step::Activate {
+fn act(node: &NodeRef) -> step::Activate {
     step::Activate {
         subject: node.into(),
     }

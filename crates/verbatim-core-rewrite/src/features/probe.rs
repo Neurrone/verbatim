@@ -8,7 +8,7 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{
-    Answers, IdRef, Identity, NotRead, PropertySet, Time, Token, Unanswered,
+    Answers, Identity, NotRead, PropertySet, Time, TokenRef, Unanswered,
 };
 use verbatim_protocol::peer::{Payload, PropertyReads, SetMismatch};
 #[cfg(any(test, feature = "sim"))]
@@ -293,7 +293,7 @@ impl Happened {
 }
 
 /// An event's element, with its identity.
-pub type Element = (IdRef<Token>, Identity);
+pub type Element = (TokenRef, Identity);
 
 /// What the probe's focus reactions saw, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]

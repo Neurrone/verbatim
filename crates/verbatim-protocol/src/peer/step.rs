@@ -11,7 +11,7 @@ use super::batch::{
 };
 use super::failure::StepFailed;
 use super::identity::Identity;
-use super::ids::{IdRef, Node};
+use super::ids::NodeRef;
 use super::program::NodeWindow;
 use super::set::PropertySet;
 use verbatim_model::ActionName;
@@ -236,7 +236,7 @@ fn with_identity<S: PropertySet>() -> Vec<PropertyId> {
 
 /// A node a step found, with the set it read.
 #[derive(Debug)]
-pub struct Found<S, N = IdRef<Node>> {
+pub struct Found<S, N = NodeRef> {
     /// The node, `()` in what the listener read of an event's element.
     pub node: N,
     /// Its nearest window.
@@ -249,10 +249,11 @@ pub struct Found<S, N = IdRef<Node>> {
 
 impl<S: PropertySet> Found<S> {
     fn parse(mut read: NodeRead) -> Result<Self, Malformed> {
+        let identity = Identity::take(&read.node, &mut read.values)?;
         Ok(Self {
             node: read.node,
             window: read.window,
-            identity: Identity::take(&mut read.values)?,
+            identity,
             read: S::parse(read.values).map_err(|_mismatch| Malformed::Properties)?,
         })
     }
@@ -344,7 +345,7 @@ walks! {
 
 /// An [`Ancestors`]' answer.
 #[derive(Debug)]
-pub struct Line<S, N = IdRef<Node>> {
+pub struct Line<S, N = NodeRef> {
     /// The ancestors, nearest first.
     pub ancestors: Vec<Found<S, N>>,
     /// Where the walk ended.

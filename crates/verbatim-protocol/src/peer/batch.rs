@@ -7,13 +7,16 @@
 //! its answer cannot disagree.
 
 use std::fmt;
+use std::num::NonZeroU8;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
 use super::failure::{AppFailure, Failure, NoAnswer};
-use super::ids::{Anchor, Baseline, IdRef, NamesIds, Node, SeenRef, Token, names_no_ids};
+use super::ids::{
+    AnchorRef, BaselineRef, NamesIds, NodeRef, SeenRef, TokenRef, UiaNodeRef, names_no_ids,
+};
 use super::message::Time;
 use super::program::{NodeWindow, NonEmpty};
 use super::read::PropertyReads;
@@ -38,10 +41,10 @@ pub struct StepPlace(pub u8);
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub enum Subject {
     /// A node.
-    Node(IdRef<Node>),
+    Node(NodeRef),
     /// An element the reader kept for a tell. Only the read of an event's
     /// element writes one ([`of_event`](super::plan::of_event)).
-    Token(IdRef<Token>, #[serde(skip, default = "Sealed::new")] Sealed),
+    Token(TokenRef, #[serde(skip, default = "Sealed::new")] Sealed),
     /// An MSAA object, with or without NVDA's redirect of a focus event.
     Msaa {
         /// Its ids.
@@ -132,9 +135,9 @@ pub struct Verdict {
 /// A node is named by its reference:
 ///
 /// ```
-/// use verbatim_protocol::peer::{IdRef, Node, step::Read};
+/// use verbatim_protocol::peer::{NodeRef, step::Read};
 ///
-/// fn read(node: &IdRef<Node>) -> Read<()> {
+/// fn read(node: &NodeRef) -> Read<()> {
 ///     Read::of(node)
 /// }
 /// ```
@@ -158,21 +161,26 @@ impl Sealed {
 
 names_no_ids!(Sealed);
 
-impl From<&IdRef<Node>> for Subject {
-    fn from(node: &IdRef<Node>) -> Self {
+impl From<&NodeRef> for Subject {
+    fn from(node: &NodeRef) -> Self {
         Self::Node(node.clone())
+    }
+}
+
+impl From<&UiaNodeRef> for Subject {
+    fn from(element: &UiaNodeRef) -> Self {
+        Self::Node(NodeRef::Uia(element.clone()))
     }
 }
 
 /// An ancestor Core already knows, at which a walk up the tree stops.
 #[derive(Clone, Debug, Serialize, Deserialize, NamesIds)]
 pub enum Known {
-    /// An element, by its runtime id.
+    /// An element, by its runtime id, as the focus's line holds an entry
+    /// whose identity has one ([`Identity::known`](super::Identity::known)).
     Runtime(RuntimeId),
-    /// A window.
-    Window(WindowHandle),
     /// A node.
-    Node(IdRef<Node>),
+    Node(NodeRef),
 }
 
 /// Where a walk up the tree ended.
@@ -246,7 +254,7 @@ pub enum Point {
     /// A byte offset into the text of the chunk that began at an anchor.
     Held {
         /// The anchor.
-        anchor: IdRef<Anchor>,
+        anchor: AnchorRef,
         /// The offset.
         offset: u32,
     },
@@ -258,7 +266,7 @@ pub enum Point {
     /// 2026-12-10).
     Baseline {
         /// The baseline.
-        baseline: IdRef<Baseline>,
+        baseline: BaselineRef,
         /// Which end.
         end: SelectionEdge,
     },
@@ -287,7 +295,7 @@ pub struct Through {
 #[derive(Clone, Debug, Serialize, Deserialize, NamesIds)]
 pub enum Before {
     /// A baseline Core holds.
-    Baseline(IdRef<Baseline>),
+    Baseline(BaselineRef),
     /// The selection an earlier [`Caret`] read.
     SelectionOf(StepPlace),
 }
@@ -438,9 +446,6 @@ steps! {
     Caret [TextCondition] {
         /// The text subject.
         subject: Subject,
-        /// The element of a caret tell, adopted when the node's own has no
-        /// text.
-        adopt: Option<IdRef<Token>>,
         /// Whether the caret's character offset is answered.
         char_offset: bool,
     } => CaretAt,
@@ -512,7 +517,7 @@ steps! {
         /// The text subject.
         subject: Subject,
         /// The starting point.
-        from: IdRef<Anchor>,
+        from: AnchorRef,
         /// Forward, or else back.
         forward: bool,
         /// What it reads beyond the text.
@@ -549,10 +554,11 @@ steps! {
         unit_start: Option<TextUnit>,
         /// How many units of text each match answers.
         read: u8,
-        /// The most matches, at most [`MAX_FIND_MATCHES`].
-        limit: u8,
-        /// The most calls, at most [`MAX_FIND_CALLS`].
-        calls: u8,
+        /// The most matches, at least one and at most
+        /// [`MAX_FIND_MATCHES`].
+        limit: NonZeroU8,
+        /// The most calls, at least one and at most [`MAX_FIND_CALLS`].
+        calls: NonZeroU8,
     } => Vec<FoundText>,
     /// A terminal's colours, by its screen's rows.
     ReadColours [TextCondition] {
@@ -579,9 +585,9 @@ steps! {
 ///
 /// ```compile_fail,E0560
 /// use verbatim_protocol::peer::batch::{IsOneOf, Subject};
-/// use verbatim_protocol::peer::{IdRef, Node};
+/// use verbatim_protocol::peer::NodeRef;
 ///
-/// fn none(node: &IdRef<Node>) -> IsOneOf {
+/// fn none(node: &NodeRef) -> IsOneOf {
 ///     IsOneOf { subject: Subject::Node(node.clone()), equal: None, at_address: Vec::new() }
 /// }
 /// ```
@@ -589,15 +595,15 @@ steps! {
 pub enum Candidates {
     /// The node met by NVDA's equality, at place 0, then those met only at
     /// their addresses.
-    Equal(IdRef<Node>, Vec<IdRef<Node>>),
+    Equal(NodeRef, Vec<NodeRef>),
     /// Only nodes met at their addresses.
-    AtAddress(NonEmpty<IdRef<Node>>),
+    AtAddress(NonEmpty<NodeRef>),
 }
 
 impl Candidates {
     /// Each node in its place, with whether it is met only at its address.
-    pub fn iter(&self) -> impl Iterator<Item = (&IdRef<Node>, bool)> {
-        let (equal, at_address): (Option<&IdRef<Node>>, Vec<&IdRef<Node>>) = match self {
+    pub fn iter(&self) -> impl Iterator<Item = (&NodeRef, bool)> {
+        let (equal, at_address): (Option<&NodeRef>, Vec<&NodeRef>) = match self {
             Self::Equal(equal, at_address) => (Some(equal), at_address.iter().collect()),
             Self::AtAddress(at_address) => (None, at_address.iter().collect()),
         };
@@ -654,7 +660,7 @@ pub enum Windows {
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct NodeRead {
     /// The node.
-    pub node: IdRef<Node>,
+    pub node: NodeRef,
     /// Its nearest window.
     pub window: NodeWindow,
     /// The properties.
@@ -709,9 +715,9 @@ pub struct Descended {
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct HeldSelection {
     /// Its start.
-    pub start: IdRef<Anchor>,
+    pub start: AnchorRef,
     /// Its end.
-    pub end: IdRef<Anchor>,
+    pub end: AnchorRef,
     /// Whether its start is the text's.
     pub at_text_start: bool,
 }
@@ -720,11 +726,11 @@ pub struct HeldSelection {
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct CaretAt {
     /// The caret.
-    pub caret: IdRef<Anchor>,
+    pub caret: AnchorRef,
     /// The selection, when something is selected.
     pub selection: Option<HeldSelection>,
     /// The selection's range, the next baseline.
-    pub held: IdRef<Baseline>,
+    pub held: BaselineRef,
     /// The selection's character offsets, where the text counts by them.
     pub offsets: Option<EditSelection>,
     /// The caret's character offset, when asked.
@@ -741,7 +747,7 @@ pub struct Chunk {
     /// The text, at most [`MAX_CHUNK_BYTES`].
     pub text: String,
     /// Its start.
-    pub start: IdRef<Anchor>,
+    pub start: AnchorRef,
     /// The byte offset of the point the read was about.
     pub offset: u32,
     /// The languages of spans of it.
@@ -761,7 +767,7 @@ pub struct Chunk {
 struct ChunkFields {
     unit: TextUnit,
     text: String,
-    start: IdRef<Anchor>,
+    start: AnchorRef,
     offset: u32,
     languages: Vec<LanguageRun>,
     formats: Vec<FormatRun>,
@@ -835,16 +841,16 @@ pub struct SentenceMoved {
     /// The line the caret is on.
     pub line: Chunk,
     /// The next selection baseline.
-    pub baseline: IdRef<Baseline>,
+    pub baseline: BaselineRef,
 }
 
 /// A [`Visible`]'s answer.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct VisibleText {
     /// Its start.
-    pub start: IdRef<Anchor>,
+    pub start: AnchorRef,
     /// Its end.
-    pub end: IdRef<Anchor>,
+    pub end: AnchorRef,
     /// Whether it starts at the text's start.
     pub at_text_start: bool,
     /// Its text, each line without the spaces at its end.
@@ -859,9 +865,9 @@ pub struct Moved {
     /// How many units it went, signed as asked.
     pub moved: i32,
     /// Where it started.
-    pub from: IdRef<Anchor>,
+    pub from: AnchorRef,
     /// Where it landed.
-    pub to: IdRef<Anchor>,
+    pub to: AnchorRef,
     /// The landing's character offset, when asked.
     pub char_offset: Option<u32>,
 }
@@ -1011,9 +1017,9 @@ pub trait Conditioned: Sized {
 ///
 /// ```compile_fail,E0308
 /// use verbatim_protocol::peer::batch::{BatchStep, Holds, Point, Read, Subject, TextCondition};
-/// use verbatim_protocol::peer::{IdRef, Node};
+/// use verbatim_protocol::peer::NodeRef;
 ///
-/// fn read(node: &IdRef<Node>) -> BatchStep<Read> {
+/// fn read(node: &NodeRef) -> BatchStep<Read> {
 ///     let test = Holds::NotAfter { point: Point::Start, than: Point::End };
 ///     let when = TextCondition { test, negated: false };
 ///     let step = Read { subject: Subject::Node(node.clone()), set: Vec::new() };
@@ -1025,9 +1031,9 @@ pub trait Conditioned: Sized {
 ///
 /// ```
 /// use verbatim_protocol::peer::batch::{BatchStep, Holds, Point, Subject, TextCondition, Visible};
-/// use verbatim_protocol::peer::{IdRef, Node};
+/// use verbatim_protocol::peer::NodeRef;
 ///
-/// fn visible(node: &IdRef<Node>) -> BatchStep<Visible> {
+/// fn visible(node: &NodeRef) -> BatchStep<Visible> {
 ///     let test = Holds::NotAfter { point: Point::Start, than: Point::End };
 ///     let when = TextCondition { test, negated: false };
 ///     BatchStep { step: Visible { subject: Subject::Node(node.clone()) }, when: Some(when) }
@@ -1214,7 +1220,9 @@ impl Op {
                 (1..=most).contains(&step.count)
             }
             Self::FindText(step) => {
-                step.read >= 1 && step.limit <= MAX_FIND_MATCHES && step.calls <= MAX_FIND_CALLS
+                step.read >= 1
+                    && step.limit.get() <= MAX_FIND_MATCHES
+                    && step.calls.get() <= MAX_FIND_CALLS
             }
             Self::Read(_)
             | Self::Test(_)

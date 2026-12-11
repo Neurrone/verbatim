@@ -3,7 +3,7 @@
 
 use verbatim_protocol::peer::NoAnswer;
 use verbatim_protocol::peer::window::TellWindow;
-use verbatim_protocol::peer::{IdRef, Node, Object, PeerGeneration, Token};
+use verbatim_protocol::peer::{NodeRef, Object, PeerGeneration, TokenRef};
 use verbatim_protocol::peer::{NodeWindow, ProcessKey, ProgramOf, ServedBy};
 
 use super::event::{Event, EventElement, EventObject};
@@ -61,8 +61,8 @@ impl From<&NodeWindow> for Thing {
     }
 }
 
-impl From<&IdRef<Node>> for Thing {
-    fn from(node: &IdRef<Node>) -> Self {
+impl From<&NodeRef> for Thing {
+    fn from(node: &NodeRef) -> Self {
         Self::kept(node.object())
     }
 }
@@ -70,8 +70,8 @@ impl From<&IdRef<Node>> for Thing {
 /// Only a test or a replay asks about an event's element by itself: a
 /// feature reads it with `Cx::read_event`.
 #[cfg(any(test, feature = "sim"))]
-impl From<&IdRef<Token>> for Thing {
-    fn from(token: &IdRef<Token>) -> Self {
+impl From<&TokenRef> for Thing {
+    fn from(token: &TokenRef) -> Self {
         Self::element(token)
     }
 }
@@ -97,7 +97,7 @@ impl Thing {
 
     /// An event's element, which the reader that told the event keeps: the
     /// listener, or an outpost for a caret event.
-    pub(super) fn element(token: &IdRef<Token>) -> Self {
+    pub(super) fn element(token: &TokenRef) -> Self {
         Self::kept(token.object())
     }
 }

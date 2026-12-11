@@ -11,7 +11,7 @@ use std::iter;
 use verbatim_model::{Role, UtteranceId};
 use verbatim_protocol::peer::batch::{Known, Subject, WalkEnd};
 use verbatim_protocol::peer::{
-    AppFailure, IdRef, Identity, Node, NodeWindow, Object, PeerGeneration, ProcessKey, ProcessRun,
+    AppFailure, Identity, NodeRef, NodeWindow, Object, PeerGeneration, ProcessKey, ProcessRun,
     ServedBy, Unanswered,
 };
 
@@ -93,7 +93,7 @@ struct Line<N> {
 #[derive(Debug)]
 pub(super) enum Kept {
     /// The program's outpost keeps it as this node.
-    Node(IdRef<Node>),
+    Node(NodeRef),
     /// It was read by the listener, which keeps nothing for Core.
     Unkept,
 }
@@ -126,7 +126,7 @@ pub(super) struct LineEntry {
 pub(super) enum Reach {
     /// It was, and is watched; the review position in it is `review`.
     Watched {
-        node: IdRef<Node>,
+        node: NodeRef,
         watch: Ticket,
         review: Review,
     },
@@ -263,14 +263,14 @@ impl ReportedEntry {
 #[derive(Clone, Debug)]
 pub struct Handled {
     identity: Option<Identity>,
-    node: Option<IdRef<Node>>,
+    node: Option<NodeRef>,
 }
 
 /// The committed focus's identity and node. Judged by `is` and `still`.
 #[derive(Clone, Debug)]
 pub struct Located {
     identity: Option<Identity>,
-    node: IdRef<Node>,
+    node: NodeRef,
 }
 
 /// An entry's place in one commit's line: 0 for the focus, 1 for the
@@ -632,7 +632,7 @@ impl Focus {
     pub fn held_ids(
         &self,
     ) -> std::collections::BTreeSet<(PeerGeneration, verbatim_protocol::peer::Id)> {
-        fn of<K>(held: &IdRef<K>) -> Option<(PeerGeneration, verbatim_protocol::peer::Id)> {
+        fn of(held: &NodeRef) -> Option<(PeerGeneration, verbatim_protocol::peer::Id)> {
             Some((held.object()?.of(), held.id()))
         }
         let mut ids = std::collections::BTreeSet::new();
@@ -703,7 +703,7 @@ impl Focus {
         let Now::Live(live) = &self.now else {
             return false;
         };
-        let of = |node: &IdRef<Node>| node.object().map(Object::of) == Some(run);
+        let of = |node: &NodeRef| node.object().map(Object::of) == Some(run);
         let focus = match &live.reach {
             Reach::Watched { node, .. } => of(node),
             Reach::Unfound => false,
@@ -772,7 +772,7 @@ impl Focus {
     pub(super) fn held(&self) -> Walk {
         let mut until = Vec::new();
         let mut places = Vec::new();
-        let mut stop = |place: usize, entry: &LineEntry, node: Option<&IdRef<Node>>| {
+        let mut stop = |place: usize, entry: &LineEntry, node: Option<&NodeRef>| {
             let by_id = entry.identity.as_ref().and_then(Identity::known);
             if let Some(stop) = by_id.or_else(|| node.cloned().map(Known::Node)) {
                 until.push(stop);
@@ -1190,20 +1190,20 @@ impl AsOf<Focus, NodeWindow> {
 impl Next {
     /// The new focus as an event's control, `identity`, found as `node`:
     /// what its watch's events are about.
-    pub(super) fn handle(&self, identity: Option<Identity>, node: IdRef<Node>) -> FocusHandle {
+    pub(super) fn handle(&self, identity: Option<Identity>, node: NodeRef) -> FocusHandle {
         handle(&self.0, identity, node)
     }
 }
 
 impl Reattach {
     /// As [`Next::handle`].
-    pub(super) fn handle(&self, identity: Option<Identity>, node: IdRef<Node>) -> FocusHandle {
+    pub(super) fn handle(&self, identity: Option<Identity>, node: NodeRef) -> FocusHandle {
         handle(&self.at, identity, node)
     }
 }
 
 /// The focus a write stamped `at` makes, `identity`, found as `node`.
-fn handle(at: &AsOf<Focus, ()>, identity: Option<Identity>, node: IdRef<Node>) -> FocusHandle {
+fn handle(at: &AsOf<Focus, ()>, identity: Option<Identity>, node: NodeRef) -> FocusHandle {
     let node = Some(node);
     at.restamp(Handled { identity, node }, &SEAL)
 }
@@ -1211,7 +1211,7 @@ fn handle(at: &AsOf<Focus, ()>, identity: Option<Identity>, node: IdRef<Node>) -
 impl FocusNode {
     /// Its node, for a test that watches it beside the focus's own watch.
     #[cfg(test)]
-    pub(crate) fn test_node(&self) -> &IdRef<Node> {
+    pub(crate) fn test_node(&self) -> &NodeRef {
         &self.open(&SEAL).node
     }
 

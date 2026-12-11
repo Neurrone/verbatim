@@ -12,7 +12,7 @@ use verbatim_model::{Compared, TextDetails, TextUnit, had_effect};
 use verbatim_protocol::peer::batch::Order;
 use verbatim_protocol::peer::batch::{EffectTest, Point, PointOf, SelectionEdge};
 use verbatim_protocol::peer::step::{Caret, ComparePoints, ReadText};
-use verbatim_protocol::peer::{Baseline, IdRef, StepFailed, Unanswered};
+use verbatim_protocol::peer::{BaselineRef, StepFailed, Unanswered};
 
 use super::cx::Cx;
 use super::drain::Drain;
@@ -49,7 +49,7 @@ const CARET_EVENTS: [EventKind; 4] = [
 pub struct CaretStart {
     /// The selection before the key, held in the outpost as NVDA holds the
     /// caret's bookmark.
-    baseline: IdRef<Baseline>,
+    baseline: BaselineRef,
     /// The caret's line then.
     line: String,
     /// The caret's byte offset in that line.
@@ -62,12 +62,7 @@ impl CaretStart {
     /// The read before the key: the selection `baseline`, the caret's
     /// `line` and its byte `offset` in it, and the key's other `effect`.
     #[must_use]
-    pub const fn new(
-        baseline: IdRef<Baseline>,
-        line: String,
-        offset: u32,
-        effect: EffectTest,
-    ) -> Self {
+    pub const fn new(baseline: BaselineRef, line: String, offset: u32, effect: EffectTest) -> Self {
         Self {
             baseline,
             line,
@@ -80,7 +75,7 @@ impl CaretStart {
 /// Where a pass found the caret: its selection, held in the outpost, as
 /// NVDA's `newInfo`.
 #[derive(Debug)]
-pub struct CaretAt(IdRef<Baseline>);
+pub struct CaretAt(BaselineRef);
 
 impl CaretAt {
     /// The caret's point, the start of the selection.
@@ -322,7 +317,6 @@ pub async fn read_caret(cx: &mut Cx, on: &FocusNode) -> Result<Option<CaretAt>, 
 const fn caret_of(subject: verbatim_protocol::peer::batch::Subject) -> Caret {
     Caret {
         subject,
-        adopt: None,
         char_offset: false,
     }
 }

@@ -65,7 +65,7 @@ pub enum Navigator {
     /// is in the focus's node.
     Focus { review: Review },
     /// An object a command reached, which is not the committed focus.
-    Object { node: IdRef<Node>, review: Review },
+    Object { node: NodeRef, review: Review },
 }
 ```
 
@@ -80,7 +80,7 @@ The record's transitions, each a method, each made only in a job at the front of
 | Transition | NVDA | Who makes it |
 |---|---|---|
 | `followed()`: any variant becomes `Focus { review: Unset }` | `setFocusObject` with `followFocus` on (`api.py` 189 to 190), `setNavigatorObject` dropping the review (332 to 334) | `Core::commit` (`focus.rs` 1264), when `FollowFocus` is on |
-| `left(held: Option<IdRef<Node>>)`: `Focus { review }` becomes `Object { node, review }` with the old focus's node, or `Unheld` when the old focus had none; any other variant stays, `Unheld` included, so with `FollowFocus` off from the start the navigator stays `Unheld` until to focus | `followFocus` off: the navigator stays the old focus object, its review position untouched (189) | `Core::commit`, when `FollowFocus` is off, given the old focus's node before the commit replaces it |
+| `left(held: Option<NodeRef>)`: `Focus { review }` becomes `Object { node, review }` with the old focus's node, or `Unheld` when the old focus had none; any other variant stays, `Unheld` included, so with `FollowFocus` off from the start the navigator stays `Unheld` until to focus | `followFocus` off: the navigator stays the old focus object, its review position untouched (189) | `Core::commit`, when `FollowFocus` is off, given the old focus's node before the commit replaces it |
 | `moved(node, Reached)`, with `enum Reached { TheFocus, Other }` made from the `IsOneOf`'s answer: `Focus { review: Unset }` for `TheFocus`, else `Object { node, review: Unset }` | `setNavigatorObject(obj)` (317 to 334) | the navigator commands' jobs |
 | `to_focus(review)`: `Focus { review }` | `setNavigatorObject(focus)` then `setReviewPosition` at the caret (`globalCommands.py` 1669 to 1676) | to focus |
 | `ended(run)`: `Object` of the run becomes `Unheld`; `Focus` with a range of the run becomes `Focus { review: Unset }` | none: NVDA keeps a dead object, whose calls fail | the peers job (`machinery/peers.rs` 45), beside `focus.ended` |
@@ -211,7 +211,7 @@ The machine holds a stack of frames, each one of NVDA's calls of `_findSimpleNex
 
 ```rust
 /// One call of `_findSimpleNext` on `node`.
-struct Frame { node: IdRef<Node>, stage: Stage }
+struct Frame { node: NodeRef, stage: Stage }
 /// Where the call is. The first stage is chosen when the frame is pushed:
 /// `Child` for a call with `useChild`, else `Sibling`.
 enum Stage {
@@ -222,11 +222,11 @@ enum Stage {
     /// climbs when there is none (`useParent`).
     Sibling { then: Climb },
     /// Climbing: asking `at`'s presentation, then `at`'s siblings.
-    Climbing { at: IdRef<Node> },
+    Climbing { at: NodeRef },
 }
 enum Climb { Yes, No }
 /// What the machine wants next.
-enum Next { Ask { of: IdRef<Node>, relation: Relation }, Found(Candidate), Edge, Cut }
+enum Next { Ask { of: NodeRef, relation: Relation }, Found(Candidate), Edge, Cut }
 ```
 
 Each answer drives one rule: a content node is found; a layout node pushes a frame starting at `Child` (1004 to 1005, 1011 to 1012); an unavailable node pushes one starting at `Sibling { then: Climb::No }` (1006 to 1007, 1013 to 1014); no node, or a frame returning none, moves the frame to its next stage, `Child` to `Sibling { then: Climb::No }`, and `Sibling { then: Climb::Yes }` to `Climbing`, while `Sibling { then: Climb::No }` pops; climbing asks the parent's parent until a parent is content or there is none (1015 to 1018). `simpleFirstChild` and `simpleLastChild` start with the child's own presentation (1026 to 1046), `simpleParent` asks parents until one is content (982 to 986), and the flow commands compose these (4616 to 4675). NVDA computes `simpleFirstChild`, `simpleNext` and `simpleParent` twice in `nextInFlow` (4619 to 4627); Core computes each once, which changes no speech.
@@ -357,7 +357,7 @@ None. A simple move asks one candidate at a time, with no prefetching and no cac
 
 | Resource | Used on | Blocks on | Dropped on |
 |---|---|---|---|
-| `core.navigator` and its `IdRef<Node>` | Core's reducer thread (`Core` is `NotSend`) | nothing | Core's thread; the drop changes Core's held view |
+| `core.navigator` and its `NodeRef` | Core's reducer thread (`Core` is `NotSend`) | nothing | Core's thread; the drop changes Core's held view |
 | The COM object or element a navigator node names | the outpost worker that keeps it (`Keeper::Worker`, `peer/ids.rs` 40 to 48) | the application, in `accNavigate`, `AccessibleChildren`, the tree walker, `accDoDefaultAction` | that outpost, once `NodesHeld` leaves it out, on a thread that may block |
 | `GetWindow`, `GetWindowLong`, `IsChild`, `IsHungAppWindow`, `GhostWindowFromHungWindow` | the outpost worker running the step | nothing: none sends the application a message | |
 | The clipboard | Core's shell worker (`Cx::blocking`) | the clipboard's owner | the worker |

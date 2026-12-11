@@ -40,7 +40,6 @@ fn contract() {
             }),
             Op::from(Caret {
                 subject: node(),
-                adopt: None,
                 char_offset: false,
             }),
             Op::from(ComparePoints {
@@ -58,7 +57,6 @@ fn contract() {
     let caret = |subject| {
         Op::from(Caret {
             subject,
-            adopt: None,
             char_offset: false,
         })
     };

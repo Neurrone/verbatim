@@ -2,24 +2,23 @@
 //! imports once.
 
 use verbatim_model::{TextDetails, TextMovement, TextUnit};
+use verbatim_protocol::peer::TokenRef;
 use verbatim_protocol::peer::batch::{
     self, BatchStep, Holds, Op, OpKind, Point, Sealed, Subject, TextCondition,
 };
-use verbatim_protocol::peer::fixtures::sent;
-use verbatim_protocol::peer::{Node, Token};
+use verbatim_protocol::peer::fixtures::{self, sent};
 use verbatim_windows_calls::api::uia::TextUnit as RangeUnit;
 
 use super::{Fused, fusable, movable, movement, same};
 use verbatim_windows_calls::api::program::{Movement, Reading};
 
 fn node(number: u64) -> Subject {
-    Subject::Node(sent::<Node>(number, 1))
+    Subject::from(&fixtures::node(number, 1))
 }
 
-fn caret(adopt: bool) -> batch::Caret {
+fn caret() -> batch::Caret {
     batch::Caret {
         subject: node(7),
-        adopt: adopt.then(|| sent::<Token>(8, 1)),
         char_offset: false,
     }
 }
@@ -67,12 +66,11 @@ fn reads(step: &Op) -> Option<(Reading, Option<Movement>)> {
 }
 
 #[test]
-fn a_caret_runs_in_a_program_unless_it_adopts_or_has_a_condition() {
-    let plain = caret(false).into();
+fn a_caret_runs_in_a_program_unless_it_has_a_condition() {
+    let plain = caret().into();
     let fused = fusable(&plain).expect("a plain caret");
     assert!(matches!(fused.0, Fused::Caret(_)));
     assert_eq!(fused.1.kind, OpKind::Caret);
-    assert!(fusable(&caret(true).into()).is_none());
     let when = Some(TextCondition {
         test: Holds::NotAfter {
             point: Point::Start,
@@ -81,7 +79,7 @@ fn a_caret_runs_in_a_program_unless_it_adopts_or_has_a_condition() {
         negated: false,
     });
     let step = BatchStep {
-        step: caret(false),
+        step: caret(),
         when,
     };
     assert!(fusable(&step.into()).is_none());
@@ -166,7 +164,7 @@ fn a_program_moves_by_ui_automations_units_and_the_document() {
 fn subjects_are_the_same_text_only_when_surely_so() {
     assert!(same(&node(7), &node(7)));
     assert!(!same(&node(7), &node(8)));
-    let token = |number| Subject::Token(sent::<Token>(number, 1), Sealed::fixture());
+    let token = |number| Subject::Token(sent::<TokenRef>(number, 1), Sealed::fixture());
     assert!(same(&token(7), &token(7)));
     assert!(!same(&token(7), &token(8)));
     // A node and a token of one number are different objects.

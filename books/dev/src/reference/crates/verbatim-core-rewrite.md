@@ -559,7 +559,10 @@ press's stamp do. Its reading and speech are not built yet.
 Each message to a peer carries the ids of that peer's objects that Core has a
 reference to. A `Generation` keeps a weak pointer to the record of each object
 it brought, and the list is made from those that live as the message is sent. A
-job or a record keeps an `IdRef` like any other value.
+job or a record keeps a reference (a `NodeRef`, `TokenRef`, `AnchorRef` or
+`BaselineRef`) like any other value. A watch sends a `Follow` only for a UI
+Automation element; an MSAA object's or a plain window's watch is a ticket
+alone.
 
 As a question is asked, the records of the objects in its steps move into the
 request's `Out`, which keeps them while it is out. An object of another generation

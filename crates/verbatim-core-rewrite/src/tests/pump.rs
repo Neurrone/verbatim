@@ -83,7 +83,7 @@ const FAILS: EntryScript = |cx, on, data| Box::pin(fails(cx, on, data));
 #[track_caller]
 fn executes(rig: &mut Rig, number: u64, ancestors: &[u64], end: WalkEnd) -> Did {
     let mut read = control(number, 1);
-    read.node = fixtures::sent(number + 100, 1);
+    read.node = fixtures::node(number + 100, 1);
     let ancestry = super::walk(
         ancestors.iter().map(|each| control(*each, 1)).collect(),
         end,
@@ -476,7 +476,7 @@ fn an_executed_focus_whose_walk_read_no_line_commits_it_alone() {
     );
     assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
     let mut read = control(4, 1);
-    read.node = fixtures::sent(104, 1);
+    read.node = fixtures::node(104, 1);
     let missing = verbatim_protocol::peer::batch::Missing::Object;
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
@@ -499,15 +499,23 @@ fn an_executed_focus_whose_walk_read_no_line_commits_it_alone() {
 /// watch at its turn, as the UI Automation focus job does: a pumped item
 /// that executes another focus has its line read again, with no second
 /// pump, and the executed focus, NVDA's `executeEvent`, pumps nothing
-/// (`docs/design/live-focus.md`, section 13.2).
+/// (`docs/design/live-focus.md`, section 13.2). The watched focuses are UI
+/// Automation elements, since only an element's follow is sent and tells
+/// its items.
 #[test]
 fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_now() {
-    use super::msaa::{client, drawn, msaa_focus, object, takes};
+    use super::msaa::{client, drawn, msaa_focus, object, uia_tell};
     let mut rig = Rig::listening_with(&[APP]);
+    let rail = Ok(Some(fixtures::window_of_class(9, "RAIL_WINDOW")));
     assert_eq!(
-        takes(&mut rig, client(0), 20),
-        super::msaa::committed("c20")
+        uia_tell(&mut rig, 7, rail, Some(true)),
+        ["ask Listener Read Ancestors"]
     );
+    assert_eq!(
+        super::hears(&mut rig, 7, 9, &[], WalkEnd::Top),
+        ["ask 40 Read"]
+    );
+    assert_eq!(super::finds(&mut rig, 7, 9), super::msaa::committed("c7"));
     let watch = rig.last(APP);
     assert_eq!(msaa_focus(&mut rig, client(3), "Edit"), ["ask 40 Read"]);
     drawn(&mut rig, 21, client(3));
@@ -526,14 +534,16 @@ fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_
         rig.answer(APP, super::answered(steps)),
         ["ask 40 Read Ancestors"]
     );
+    let mut executed = control(22, 9);
+    executed.node = fixtures::node(122, 9);
     let executed = vec![
-        Done::Read(object(22, client(5), true)),
-        super::walk(Vec::new(), WalkEnd::Met(0)),
+        StepOutcome::Done(Done::Read(executed)),
+        StepOutcome::Done(super::walk(Vec::new(), WalkEnd::Met(0))),
     ];
     // The executed focus meets the line too, and commits with no pump; the
     // drawn focus's commit is stale, and it reads its line again.
     assert_eq!(
-        super::msaa::answers(&mut rig, executed),
+        rig.answer(APP, super::answered(executed)),
         [
             "ask 40 Follow",
             "say c22",
@@ -552,10 +562,11 @@ fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_
     let watch = asked.nth(1).expect("the watch was asked").1;
     item(&mut rig, watch, EventKind::NameChange).nothing();
     // Its line meets the executed focus, and it commits with no second pump,
-    // dropping the executed focus's watch and its waiting item.
+    // dropping the executed focus's watch and its waiting item; its own
+    // watch, of an MSAA object, sends no follow.
     assert_eq!(
         super::msaa::answers(&mut rig, met()),
-        ["ask 40 Follow", "say c21", "cancel 40 Withdrawn"]
+        ["say c21", "cancel 40 Withdrawn"]
     );
     assert_eq!(watched(&mut rig), [EventKind::ValueChange]);
     assert_eq!(rig.decided(), [""; 0]);

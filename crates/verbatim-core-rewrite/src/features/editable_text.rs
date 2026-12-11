@@ -207,7 +207,6 @@ pub async fn value_change(_cx: &mut Cx, _on: &On, _change: &ValueChange) -> Resu
 const fn caret_of(subject: Subject) -> Caret {
     Caret {
         subject,
-        adopt: None,
         char_offset: false,
     }
 }

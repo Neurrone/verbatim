@@ -418,7 +418,7 @@
 //!     let On::Focus(handle) = on else { return Ok(Verdict::Pass) };
 //!     let Some(node) = handle.node() else { return Ok(Verdict::Pass) };
 //!     let mut t = node.plan();
-//!     let caret = t.about(|subject| Caret { subject, adopt: None, char_offset: false });
+//!     let caret = t.about(|subject| Caret { subject, char_offset: false });
 //!     let at = t.point(&caret, PointOf::Caret)?;
 //!     let line = t.about(|subject| ReadText {
 //!         subject,
@@ -596,9 +596,9 @@
 //! ```
 //! use verbatim_core_rewrite::{Cx, GaveUp};
 //! use verbatim_protocol::peer::step::{Caret, ReadText};
-//! use verbatim_protocol::peer::{IdRef, Plan};
+//! use verbatim_protocol::peer::{Plan, NodeRef};
 //!
-//! async fn job(mut cx: Cx, node: IdRef, line: ReadText, caret: Caret) -> Result<(), GaveUp> {
+//! async fn job(mut cx: Cx, node: NodeRef, line: ReadText, caret: Caret) -> Result<(), GaveUp> {
 //!     let mut question = Plan::new();
 //!     let (line, caret) = (question.add(line), question.add(caret));
 //!     let mut got = cx.ask(&node, question).await?;
@@ -624,7 +624,7 @@
 //! use verbatim_model::{TextDetails, TextUnit};
 //!
 //! fn caret(subject: Subject) -> Caret {
-//!     Caret { subject, adopt: None, char_offset: false }
+//!     Caret { subject, char_offset: false }
 //! }
 //!
 //! fn read(subject: Subject, at: Point, unit: TextUnit) -> ReadText {
@@ -685,9 +685,9 @@
 //!
 //! ```compile_fail,E0308
 //! use verbatim_core_rewrite::{CaretStart, Cx, GaveUp, has_caret_moved};
-//! use verbatim_protocol::peer::{IdRef, Node};
+//! use verbatim_protocol::peer::{NodeRef};
 //!
-//! async fn job(mut cx: Cx, node: IdRef<Node>, start: CaretStart) -> Result<(), GaveUp> {
+//! async fn job(mut cx: Cx, node: NodeRef, start: CaretStart) -> Result<(), GaveUp> {
 //!     let _ = has_caret_moved(&mut cx, &node, &start, (1, true)).await;
 //!     Ok(())
 //! }

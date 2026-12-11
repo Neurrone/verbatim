@@ -193,7 +193,9 @@ fn a_walk_to_the_desktop_under_a_line_cut_at_a_process_boundary_is_deeper() {
         read.window.top_level = WindowHandle(1);
         read.window.root_owner = WindowHandle(1);
         let id = read.node.id();
-        read.node = verbatim_protocol::peer::IdRef::sent(id, Some(read.window.clone()));
+        read.node = verbatim_protocol::peer::NodeRef::Uia(
+            verbatim_protocol::peer::UiaNodeRef::sent(id, Some(read.window.clone())),
+        );
         read
     };
     let mut did = focuses(&mut rig, 1, 5);
@@ -228,7 +230,10 @@ fn a_walk_to_the_desktop_under_a_line_cut_at_a_process_boundary_is_deeper() {
 fn in_child_node(
     read: &verbatim_protocol::peer::batch::NodeRead,
     number: u64,
-) -> verbatim_protocol::peer::IdRef<verbatim_protocol::peer::Node> {
+) -> verbatim_protocol::peer::NodeRef {
     let id = verbatim_protocol::peer::Id::mint(verbatim_protocol::peer::Keeper::Root, number);
-    verbatim_protocol::peer::IdRef::sent(id, Some(read.window.clone()))
+    verbatim_protocol::peer::NodeRef::Uia(verbatim_protocol::peer::UiaNodeRef::sent(
+        id,
+        Some(read.window.clone()),
+    ))
 }

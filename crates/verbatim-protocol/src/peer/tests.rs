@@ -6,7 +6,7 @@ use super::batch::{
     self, Ancestry, BatchStep, Check, Condition, Done, Malformed, Point, PointOf, Redirect, Sealed,
     StepHolds, StepOutcome, StepPlace, StepRefusal, Subject, WalkEnd,
 };
-use super::fixtures::{ended, node_read, request, result, sent, tell, window};
+use super::fixtures::{ended, msaa_node, node, node_read, request, result, sent, tell, window};
 use super::plan::{Asks, Plan};
 use super::set::{PropertySet, property_set, props};
 use super::step::NodePlace;
@@ -74,7 +74,7 @@ fn each_message_core_sends_travels_and_returns_the_same() {
         ids: BTreeSet::from([Id::mint(Keeper::Root, 7)]),
     };
     let number = request(3);
-    let node = sent::<Node>(7, 1);
+    let node = node(7, 1);
     let steps = || step::Read::<Named>::of(&node).prepare().steps;
     let ask = |ask| Ask {
         number,
@@ -111,7 +111,7 @@ fn each_message_core_sends_travels_and_returns_the_same() {
             batch::Batch::new(steps()).unwrap(),
         ))),
         ToAssignedOutpost::Ask(asked(OutpostAsk::Follow(Follow::of(
-            &node,
+            &sent::<UiaNodeRef>(7, 1),
             FollowGroup::Base,
         )))),
         ToAssignedOutpost::Ask(asked(OutpostAsk::Ping)),
@@ -221,14 +221,14 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
             backend: verbatim_model::Backend::Msaa,
         }]
     };
-    let known = || vec![batch::Known::Node(sent(8, 1))];
+    let known = || vec![batch::Known::Node(node(8, 1))];
     let completion =
         plan::completion::<Named, Named>(WindowHandle(5), known(), 6).with_verdicts(verdicts);
     let object = plan::of_msaa_event::<Named>(msaa(0), Redirect::ListChild).with_verdicts(verdicts);
     // The set each reads, the node the walk ends at, and the walk's last
     // part: its depth, whether it includes its subject, and the verdicts.
     let set = r#""set":["Name","RuntimeId","MsaaAddress"]"#;
-    let until = r#""until":[{"Node":{"id":{"keeper":"Root","number":8},"window":{"handle":1,"top_level":1,"root_owner":1,"process":{"Process":{"Run":{"pid":40,"created":1}}},"program":{"Owner":{"key":{"Run":{"pid":40,"created":1}},"name":"NotRead"}},"thread":1}}}]"#;
+    let until = r#""until":[{"Node":{"Uia":{"id":{"keeper":"Root","number":8},"window":{"handle":1,"top_level":1,"root_owner":1,"process":{"Process":{"Run":{"pid":40,"created":1}}},"program":{"Owner":{"key":{"Run":{"pid":40,"created":1}},"name":"NotRead"}},"thread":1}}}}]"#;
     let walk = |include| {
         format!(
             r#""depth":6,"include_subject":{include},"verdicts":[{{"window":9,"backend":"Msaa"}}],{set}}}}}}}]}}"#
@@ -409,7 +409,7 @@ fn an_object_is_of_the_program_it_was_read_from() {
 #[test]
 fn each_kept_element_answers_for_itself_alone() {
     let held = |number, run| {
-        let mut element = sent::<Token>(number, 1);
+        let mut element = sent::<TokenRef>(number, 1);
         element.names_ids(&mut |each| drop(each.hold(PeerGeneration(request(run)), None)));
         element
     };
@@ -424,7 +424,7 @@ fn each_kept_element_answers_for_itself_alone() {
 
 #[test]
 fn a_lone_step_answers_its_own_type_or_its_miss() {
-    let node_7 = sent::<Node>(7, 1);
+    let node_7 = node(7, 1);
     let number = request(3);
     let ask = || step::Read::<Named>::of(&node_7);
     let found = answer_to(ask(), result(number, read()));
@@ -456,7 +456,7 @@ fn a_plan_keeps_every_other_answer_when_one_step_misses() {
     });
     let mut got = answer_to(plan, ended(number, results)).unwrap().unwrap();
     assert_eq!(got.get(parent).unwrap_err(), StepFailed::Failed(FAILED));
-    assert_eq!(got.get(first).unwrap().node.id(), sent::<Node>(7, 1).id());
+    assert_eq!(got.get(first).unwrap().node.id(), node(7, 1).id());
 }
 
 /// A read whose answer a later condition tests, and one that tests it, then
@@ -530,7 +530,7 @@ fn a_step_with_no_condition_is_never_taken_for_a_false_one() {
 #[test]
 fn a_step_past_the_last_place_names_nothing() {
     let mut plan = Plan::new();
-    let ask = || step::Read::<Named>::of(&sent::<Node>(7, 1));
+    let ask = || step::Read::<Named>::of(&node(7, 1));
     let handles: Vec<_> = (0..=256).map(|_| plan.add(ask())).collect();
     assert_eq!(plan.place(&handles[255]), Ok(StepPlace(255)));
     assert_eq!(plan.place(&handles[256]), Err(NoPlace::PastLast));
@@ -539,7 +539,7 @@ fn a_step_past_the_last_place_names_nothing() {
 #[test]
 fn a_handle_of_another_plan_names_and_reads_nothing() {
     let mut mine = Plan::new();
-    let ask = || step::Read::<Named>::of(&sent::<Node>(7, 1));
+    let ask = || step::Read::<Named>::of(&node(7, 1));
     let own = mine.add(ask());
     let other = Plan::new().add(ask());
     assert_eq!(mine.place(&own), Ok(StepPlace(0)));
@@ -754,15 +754,19 @@ fn identity_of(object: Told) -> Option<Identity> {
     told.identity()
 }
 
-/// The identity of a node a read answers with these two answers.
+/// The identity of a node a read answers with these two answers: an MSAA
+/// object's when it is held by ids, which answers no runtime id, and an
+/// element's otherwise.
 fn identity_read(runtime_id: &[i32], held: Option<HeldIds>) -> Option<Identity> {
     let mut node = node_read(7, 1, name("Save"));
+    if held.is_some() {
+        node.node = msaa_node(7, 1);
+    }
     for answer in &mut node.values.0 {
         match answer.id {
             PropertyId::RuntimeId => {
-                answer.value = Ok(Some(PropertyValue::RuntimeId(RuntimeId(
-                    runtime_id.to_vec(),
-                ))));
+                let id = PropertyValue::RuntimeId(RuntimeId(runtime_id.to_vec()));
+                answer.value = Ok(held.is_none().then_some(id));
             }
             PropertyId::MsaaAddress => answer.value = Ok(held.map(PropertyValue::MsaaAddress)),
             PropertyId::Name
@@ -862,6 +866,118 @@ fn a_node_read_has_the_identity_of_its_objects_events() {
     let read = identity_read(&[42, 1], None).unwrap();
     assert!(read.is(&element.unwrap()));
     assert!(!read.is(&event));
+}
+
+/// A node's identity is read from the property of its reference's API
+/// alone: an element's runtime id, an MSAA object's address, and neither of
+/// a plain window's. The other's answer is none, and one with a value is
+/// malformed, since no reader reads a property of another API.
+#[test]
+fn a_node_reads_its_identity_by_its_references_api() {
+    let ask = || step::Read::<Named>::of(Subject::Focus(Sealed::fixture())).with_node();
+    let parsed = |node: NodeRef, runtime_id: Option<&[i32]>, held: Option<HeldIds>| {
+        let mut read = node_read(7, 1, name("Save"));
+        read.node = node;
+        for answer in &mut read.values.0 {
+            if answer.id == PropertyId::RuntimeId {
+                let id = runtime_id.map(|id| PropertyValue::RuntimeId(RuntimeId(id.to_vec())));
+                answer.value = Ok(id);
+            } else if answer.id == PropertyId::MsaaAddress {
+                answer.value = Ok(held.map(PropertyValue::MsaaAddress));
+            }
+        }
+        let answer = result(request(3), StepOutcome::Done(Done::Read(read)));
+        answer_to(ask(), answer).map(|found| found.unwrap().identity)
+    };
+    let held = Some(HeldIds {
+        event: Some(msaa(3)),
+        held_child: 0,
+    });
+    let plain = || NodeRef::Window(sent(7, 1));
+    let element = parsed(node(7, 1), Some(&[42, 1]), None).unwrap().unwrap();
+    assert!(element.msaa_ids().is_none());
+    let object = parsed(msaa_node(7, 1), None, held).unwrap().unwrap();
+    assert_eq!(object.msaa_ids(), Some(msaa(3)));
+    assert!(parsed(plain(), None, None).unwrap().is_none());
+    for (node, runtime_id, held) in [
+        (node(7, 1), Some(&[42, 1][..]), held),
+        (node(7, 1), None, held),
+        (msaa_node(7, 1), Some(&[42, 1][..]), None),
+        (plain(), Some(&[42, 1][..]), None),
+        (plain(), None, held),
+    ] {
+        let malformed = parsed(node.clone(), runtime_id, held).err();
+        assert_eq!(malformed, Some(Malformed::Properties), "{node:?}");
+    }
+}
+
+/// On the wire a node is its id and window under its API's tag, so the
+/// reference itself says its API, and an `IAccessible2` object is an MSAA
+/// one.
+#[test]
+fn a_node_travels_under_its_apis_tag() {
+    let wire = |node: &NodeRef| serde_json::to_string(node).unwrap();
+    let id = |text: &str| {
+        let at = text.find("{\"id\"").unwrap();
+        text[..at].to_owned()
+    };
+    let ia2 = NodeRef::Msaa(MsaaNodeRef::Ia2(sent(7, 1)));
+    let nodes = [
+        node(7, 1),
+        msaa_node(7, 1),
+        ia2,
+        NodeRef::Window(sent(7, 1)),
+    ];
+    let tags: Vec<String> = nodes.iter().map(|node| id(&wire(node))).collect();
+    assert_eq!(
+        tags,
+        [
+            r#"{"Uia":"#,
+            r#"{"Msaa":{"Plain":"#,
+            r#"{"Msaa":{"Ia2":"#,
+            r#"{"Window":"#
+        ]
+    );
+    for node in nodes {
+        let back: NodeRef = serde_json::from_str(&wire(&node)).unwrap();
+        assert_eq!(wire(&back), wire(&node));
+    }
+}
+
+/// A narrower reference widens to a `NodeRef` of the same API and object:
+/// an action's node is a UI Automation or MSAA one, and an MSAA node keeps
+/// whether it is `IAccessible2`.
+#[test]
+fn a_narrower_reference_widens_to_its_own_api() {
+    let wire = |node: NodeRef| serde_json::to_string(&node).unwrap();
+    let ia2 = MsaaNodeRef::from(sent::<Ia2NodeRef>(7, 1));
+    let plain = MsaaNodeRef::from(sent::<PlainMsaaNodeRef>(8, 1));
+    assert_eq!(
+        (ia2.id(), plain.id()),
+        (sent::<Ia2NodeRef>(7, 1).id(), sent::<Ia2NodeRef>(8, 1).id())
+    );
+    let uia = || sent::<UiaNodeRef>(9, 1);
+    let widened = [
+        (
+            NodeRef::from(ActionNodeRef::from(uia())),
+            NodeRef::from(uia()),
+        ),
+        (
+            NodeRef::from(ActionNodeRef::from(ia2.clone())),
+            NodeRef::from(ia2),
+        ),
+        (
+            NodeRef::from(ActionNodeRef::from(plain.clone())),
+            NodeRef::from(plain),
+        ),
+        (
+            NodeRef::from(sent::<WindowNodeRef>(6, 1)),
+            NodeRef::Window(sent(6, 1)),
+        ),
+    ];
+    for (from, is) in widened {
+        assert_eq!(wire(from), wire(is));
+    }
 }
 
 /// Every reader answers both of an identity's properties, and each once.

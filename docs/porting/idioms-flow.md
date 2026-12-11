@@ -159,7 +159,7 @@ if cx.read(Core::command_waits) {
 
 ```rust
 /// browseMode.py 1777 to 1806: report the chosen element and move to it, 100 ms after the list closes
-enum ElementsList { Closed, Open { dialog: DialogId }, Moving { item: IdRef, due: Ticket } }
+enum ElementsList { Closed, Open { dialog: DialogId }, Moving { item: NodeRef, due: Ticket } }
 // the dialog's answer, in turn, takes Open to Moving { item, due }
 cx.due_in(Duration::from_millis(100), || Job::Move).keep(move |core, due| core.features.elements_list.moving(item, due));
 // Job::Move, at its turn, takes Moving to Closed, then reports the item and moves to it

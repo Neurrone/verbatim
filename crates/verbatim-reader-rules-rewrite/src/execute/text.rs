@@ -10,13 +10,13 @@ use verbatim_protocol::peer::batch::{
     CaretAt, Chunk, Chunks, Done, HeldSelection, Missing, Moved, Op, Order, Point, PointOf,
     RangeText, SelectionEdge, StepOutcome, StepRefusal, Through, VisibleText,
 };
-use verbatim_protocol::peer::{Id, IdRef, Time};
+use verbatim_protocol::peer::{Id, Sent, Time};
 use verbatim_protocol::peer::{NodeWindow, NonEmpty};
 
 use super::{Answered, Segment, UNSUPPORTED, Unanswered, missed};
 use crate::arena::{Held, Node};
 use crate::platform::Apis;
-use crate::platform::{CallError, Platform};
+use crate::platform::Platform;
 use crate::run::Found;
 use crate::text::{Text, Unit, small};
 use crate::values::Object;
@@ -36,21 +36,6 @@ pub(crate) fn text_of<'a, P: Apis>(
         Object::Uia(element) => Ok(Text { platform, element }),
         // TODO(port): an edit control's text (the product phase).
         Object::Msaa(_) => Err(NO_TEXT),
-    }
-}
-
-/// Whether an element's whole text was read, which a `Caret` that may
-/// adopt another node asks: one with no text pattern, gone, or whose read
-/// failed, has none, so the step adopts. A failure is taken here, so
-/// logged here; gone is a race, not logged.
-fn has_document<P: Apis>(platform: &mut Platform<P>, element: &P::Element) -> bool {
-    match platform.document(element) {
-        Ok(Some(_)) => true,
-        Ok(None) | Err(CallError::Gone) => false,
-        Err(error @ (CallError::Failed(_) | CallError::Refused | CallError::Defect)) => {
-            error.log_taken("a document read; the caret's step adopts");
-            false
-        }
     }
 }
 
@@ -193,13 +178,7 @@ impl<P: Apis> Segment<'_, P> {
     ) -> Answered<(Node<P>, Raw<P::Range>)> {
         Ok(match op {
             Op::Caret(step) => {
-                let mut node = self.one(platform, &step.subject)?;
-                if let Some(adopt) = &step.adopt
-                    && let Ok(text) = text_of(platform, &node)
-                    && !has_document(text.platform, text.element)
-                {
-                    node = self.node_by_id(platform, adopt)?;
-                }
+                let node = self.one(platform, &step.subject)?;
                 let read = Self::caret(platform, &node, step.char_offset)?;
                 (node, Raw::Caret(read))
             }
@@ -491,9 +470,9 @@ impl<P: Apis> Segment<'_, P> {
     }
 
     /// Keeps a place in the text of a node in `window` for the answer.
-    fn anchor<K>(&mut self, window: NodeWindow, held: Held<P>) -> (Id, IdRef<K>) {
+    fn anchor<R: Sent>(&mut self, window: NodeWindow, held: Held<P>) -> (Id, R) {
         let id = self.keep(held);
-        (id, IdRef::sent(id, Some(window)))
+        (id, R::sent(id, Some(window)))
     }
 
     pub(super) fn point(

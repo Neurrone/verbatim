@@ -157,7 +157,7 @@ self.core.commit(generation, commit, Reach::Watched { node, watch });   // the o
 ### Object reference held across events
 
 - NVDA: keeps an object (the focus at a popup, a status bar, a navigation origin) and reads it later. `gui/__init__.py:154` and 184 (`prevFocus`); `appModules/code.py:84`; `appModules/eclipse.py:143`; `globalCommands.py:2880` (`_annotationNav`).
-- Verbatim: a record that reads the object later keeps an `IdRef`, which the held view keeps, and a read of a gone object answers "not there". One that only compares it keeps an `Identity`, which the held view does not keep (Claude, 2026-12-03: whether a later read needs the object decides).
+- Verbatim: a record that reads the object later keeps a reference, a `NodeRef`, which the held view keeps, and a read of a gone object answers "not there". One that only compares it keeps an `Identity`, which the held view does not keep (Claude, 2026-12-03: whether a later read needs the object decides).
 - Trap: a copy of the object's values taken once and read later is stale; a handle held outside every record leaks the element.
 
 ### Changes applied at restart

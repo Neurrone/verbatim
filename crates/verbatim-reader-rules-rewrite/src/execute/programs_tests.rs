@@ -25,7 +25,6 @@ use crate::scripted::{Script, el, logged};
 fn caret() -> Op {
     Op::Caret(BatchStep::boxed(Caret {
         subject: Subject::Focus(Sealed::fixture()),
-        adopt: None,
         char_offset: true,
     }))
 }

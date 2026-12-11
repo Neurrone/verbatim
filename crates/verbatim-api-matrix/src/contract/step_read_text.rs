@@ -57,7 +57,6 @@ fn contract() {
     let outcomes = check(&app, |node| {
         let caret = Op::from(Caret {
             subject: node(),
-            adopt: None,
             char_offset: false,
         });
         let at_caret = Point::Of(StepPlace(0), PointOf::Caret);

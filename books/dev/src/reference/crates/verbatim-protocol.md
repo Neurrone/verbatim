@@ -26,10 +26,21 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
 "The protocol". Three things are worth knowing to read the code:
 
 - An object a reader keeps has an `Id` that the reader gives it and never uses
-  again. An `IdRef` is a reference to one. As it travels it is the id and the
-  nearest window; `Answer::parse` makes it Core's own, whose copies share one
-  record of the object. `Checked.kept` says which of the earlier elements has
-  the focus, and is read only through `Kept::of`.
+  again. A reference names one, and its type says what it names (`ids.rs`):
+  a node is a `NodeRef`, whose variant is its object's API, `Uia(UiaNodeRef)`,
+  `Msaa(MsaaNodeRef)`, which is `Plain(PlainMsaaNodeRef)` or
+  `Ia2(Ia2NodeRef)`, or `Window(WindowNodeRef)` for a plain window; an
+  event's element is a `TokenRef`, a place in a text an `AnchorRef`, a
+  caret's selection a `BaselineRef`. `ActionNodeRef` is a node an action may
+  name, and `TextNodeRef` an element whose text is read. Each leaf wraps one
+  private reference, and only a reader makes one, through `Sent::sent`
+  (Core's use is refused by `xtask/src/sealing.rs`); Core reads a node's API
+  off its variant and never asks. As it travels it is the id and the
+  nearest window under its API's tag; `Answer::parse` makes it Core's own,
+  whose copies share one record of the object. A node read's identity is
+  taken from its reference's API alone (`Identity::take`): an element's
+  runtime id, an MSAA object's address. `Checked.kept` says which of the
+  earlier elements has the focus, and is read only through `Kept::of`.
 - A batch is written as a `Plan` of typed steps. Adding a step gives a
   `Handle`, which reads that step's answer, of that step's type, once, and by
   which a later step names it (`Plan::place`, `result` and `point`), or
@@ -86,7 +97,9 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   `Answer`, whose `Outcome` is its result, `Refused`, `NotThere`,
   `NotResponding` or `Ended`. `Ping`, `Barrier` and an outpost's
   `Follow` are asks of their own, not steps: a follow is a standing ask, whose
-  events name it and whose one answer is its ending. A `ListenerBatch` is a
+  events name it and whose one answer is its ending. It names UI Automation
+  elements alone (`UiaNodeRef`), since the listener hears MSAA objects'
+  events. A `ListenerBatch` is a
   batch with no step only an outpost runs (`WaitForCaret`).
 - Every program is named by its key, `ProcessKey`: `Run(ProcessRun)`, its id
   and creation time, or `Unopenable(Pid)` for one Windows lets no one open,

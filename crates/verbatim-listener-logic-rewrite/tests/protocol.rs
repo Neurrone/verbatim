@@ -39,9 +39,9 @@ use verbatim_protocol::peer::fixtures::{self, request, text};
 use verbatim_protocol::peer::window::{Active, Facet, InFront, TellWindow, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
     Answer, AppFailure, AppName, Ask, Cancel, CancelReason, Checked, FromListener, Handled,
-    HeldView, Id, IdRef, Keeper, Kept, ListenerAsk, ListenerResult, NoAnswer, NodeWindow, Outcome,
-    Payload, Position, ProcessKey, ProcessRun, Program, ProgramOf, PropertyReads, ServedBy, Spent,
-    Tell, Time, ToListener, Token, Told, Worked, WorkerId,
+    HeldView, Id, Keeper, Kept, ListenerAsk, ListenerResult, NoAnswer, NodeRef, NodeWindow,
+    Outcome, Payload, Position, ProcessKey, ProcessRun, Program, ProgramOf, PropertyReads,
+    ServedBy, Spent, Tell, Time, ToListener, TokenRef, Told, UiaNodeRef, Worked, WorkerId,
 };
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::event::{
@@ -576,12 +576,12 @@ fn kept_by(worker: u64, n: u64) -> Id {
 }
 
 /// The element the root keeps `n`th, in `window`, as a message names it.
-fn token_in(n: u64, window: WindowHandle) -> IdRef<Token> {
-    IdRef::sent(root(n), Some(node_window(window)))
+fn token_in(n: u64, window: WindowHandle) -> TokenRef {
+    TokenRef::sent(root(n), Some(node_window(window)))
 }
 
 /// The same in Notepad's document.
-fn token(n: u64) -> IdRef<Token> {
+fn token(n: u64) -> TokenRef {
     token_in(n, EDIT)
 }
 
@@ -719,7 +719,7 @@ fn first_event(key: ProcessKey) -> [Did; 4] {
 }
 
 /// A read of `token`.
-fn read(token: &IdRef<Token>) -> Op {
+fn read(token: &TokenRef) -> Op {
     Op::Read(BatchStep::boxed(Read {
         subject: Subject::Token(token.clone(), Sealed::fixture()),
         set: Vec::new(),
@@ -730,7 +730,7 @@ fn read(token: &IdRef<Token>) -> Op {
 /// which reads no property.
 fn node_read(id: Id) -> Done {
     Done::Read(NodeRead {
-        node: IdRef::sent(id, Some(node_window(EDIT))),
+        node: NodeRef::Uia(UiaNodeRef::sent(id, Some(node_window(EDIT)))),
         window: node_window(EDIT),
         values: PropertyReads::default(),
     })
@@ -1442,7 +1442,7 @@ fn it_reads_only_what_it_heard() {
 #[test]
 fn what_another_reader_keeps_is_not_there_alone_or_beside_its_own() {
     let mut listening = focused();
-    let other = IdRef::sent(Id::mint(Keeper::Elsewhere, 0), None);
+    let other = TokenRef::sent(Id::mint(Keeper::Elsewhere, 0), None);
     listening.steps(2, vec![read(&other)]);
     assert_eq!(listening.did(), [ended(2, Outcome::NotThere)]);
     listening.steps(3, vec![read(&other), read(&token(0))]);

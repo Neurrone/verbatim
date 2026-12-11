@@ -18,7 +18,7 @@ Every fact's one owner, its writers and readers, in every process, and the decis
 - One owner and one representation per fact. Before adding a field, find the record that owns the fact; read it there or pass it in. A field that would copy a fact another record owns is not written. A new field is listed in its design's facts table, which review checks against `REVIEW.md`'s state tables.
 - A lifecycle is one enum whose variants carry the data valid in them, never flags, optional fields or stamps beside it. `Option<T>` stays only where `None` is a genuine value that is neither a lifecycle stage nor a miss; a `bool` stays only where it is orthogonal to every enum beside it, and even then a two-variant enum with names reads better.
 - No valid-looking value stands for "missing", "failed" or "not supported". A miss gets a named variant at the boundary where it is parsed.
-- A record keeps a reader's object as an `IdRef`, and the reader keeps the object while it does ([readers](readers.md#ids-in-answers)).
+- A record keeps a reader's object as a reference, such as a `NodeRef`, and the reader keeps the object while it does ([readers](readers.md#ids-in-answers)).
 - Records are sealed: private fields, data-carrying enums private to their module, named transitions, one `fixture` constructor per record module.
 - A fact a record owns and other code keeps, across a wait or in another record, leaves the record only as an `AsOf<Owner, T>` stamped by it, judged only by asking the owner when deciding, with `cx.is` or `cx.still` (Dickson, 2026-12-10); a value used within one step stays plain, read through `cx.read` so the world-change check judges it. An owner's fields, its `FactOwner` impl and its `Seal` live in one record module that holds no job, `machinery/focus/record.rs` for the focus, and `cargo xtask ci`'s sealing check keeps the `Seal` there and `Judging` in `machinery/cx.rs`.
 
@@ -55,10 +55,10 @@ enum Now {
 }
 struct Live { line: Line<Kept>, reach: Reach, late: BTreeMap<FocusSlot, Ticket> }
 struct Line<N> { focus: LineEntry, ancestors: Vec<(LineEntry, N)> }   // nearest first; the focus's node is Reach's alone
-enum Kept { Node(IdRef<Node>), Unkept }   // the outpost's node of an ancestor, by which a walk meets an MSAA one; Unkept: the listener read it
+enum Kept { Node(NodeRef), Unkept }   // the outpost's node of an ancestor, by which a walk meets an MSAA one; Unkept: the listener read it
 struct LineEntry { identity: Option<Identity>, window: NodeWindow, app: AppName, read: FocusRead, composed: Composed, reported: Reported }
-enum Reach { Watched { node: IdRef<Node>, watch: Ticket }, Unfound }
-enum LastAccepted { None, Element { token: IdRef<Token> }, Object { identity: Option<Identity> } }   // Object: an MSAA focus, by its identity as read
+enum Reach { Watched { node: NodeRef, watch: Ticket }, Unfound }
+enum LastAccepted { None, Element { token: TokenRef }, Object { identity: Option<Identity> } }   // Object: an MSAA focus, by its identity as read
 struct Composed { plain: Behaviours, edit: Option<EditFacts> /* .. one field per behaviour that keeps facts */ }
 ```
 
@@ -213,7 +213,7 @@ enum Waits { Nothing { chain: Option<Time> }, Answer { number: RequestNumber, be
 struct Paused { front: Front, resume: Resume, runs: Runs }   // a job that asked to run what's pending, its future held by the reducer
 enum Runs { Round, Of { of: Awaited, before: EntryId } }   // Of: the focus job's pump of its watch
 // planned: a menu slot, `enum MenuSlot { Empty, Held(Job) }`, and the last queued focus,
-// `enum LastQueuedFocus { None, Told { token: IdRef<Token>, place: Place, role: Role, since: Fence }, Object { identity: Option<Identity> } }`, NVDA's lastQueuedFocusObject, written at arrival
+// `enum LastQueuedFocus { None, Told { token: TokenRef, place: Place, role: Role, since: Fence }, Object { identity: Option<Identity> } }`, NVDA's lastQueuedFocusObject, written at arrival
 ```
 
 The pending facts are predicates over `waiting`, read as `Core::focus_waits` and `Core::command_waits`; the caps are planned as constants. "Run what's pending" pushes the running job on `paused` and begins a round; the round's entries run, and the paused job resumes before anything else once none waits ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). The planned last queued focus is the reducer's arrival bookkeeping, the one record it will write in `Queue` out of turn besides the line itself.

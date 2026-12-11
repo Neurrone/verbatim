@@ -15,8 +15,7 @@ use verbatim_protocol::peer::batch::{
 };
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{
-    AppFailure, AppName, FromOutpost, IdRef, Node as NodeKind, ProcessKey, ProcessRun, Program,
-    Time,
+    AppFailure, AppName, FromOutpost, MsaaNodeRef, NodeRef, ProcessKey, ProcessRun, Program, Time,
 };
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
@@ -166,7 +165,7 @@ impl Reader {
     }
 
     /// Keeps the tree's window, read with no property, and gives its name.
-    pub(super) fn keep_tree(&mut self) -> IdRef<NodeKind> {
+    pub(super) fn keep_tree(&mut self) -> NodeRef {
         self.script()
             .window(WindowHandle(33), facts("SysTreeView32", NOTEPAD));
         place(self.script(), IN_TREE, true);
@@ -194,7 +193,7 @@ impl Reader {
     }
 }
 
-pub(super) fn node(done: &Done) -> IdRef<NodeKind> {
+pub(super) fn node(done: &Done) -> NodeRef {
     let Done::Read(read) = done else {
         panic!("{done:?}");
     };
@@ -225,7 +224,7 @@ pub(super) fn read(subject: Subject, set: Vec<PropertyId>) -> Op {
     Op::Read(BatchStep::boxed(Read { subject, set }))
 }
 
-pub(super) fn is_one_of(subject: Subject, known: IdRef<NodeKind>) -> Op {
+pub(super) fn is_one_of(subject: Subject, known: NodeRef) -> Op {
     Op::IsOneOf(BatchStep::boxed(IsOneOf {
         subject,
         candidates: Candidates::Equal(known, Vec::new()),
@@ -272,6 +271,57 @@ fn a_kept_window_is_fetched_only_by_a_step_that_needs_its_object() {
     script.object_ids(el("folders"), CLIENT);
     let outcomes = reader.ask(vec![is_one_of(fruit(), tree)]);
     assert_eq!(format!("{outcomes:?}"), "[Done(IsOneOf(None))]");
+}
+
+/// Each node is sent under a reference of its object's API, read off the
+/// object the reader keeps, so Core never asks which: a kept window's own
+/// object, not fetched, is a plain MSAA node; an MSAA object that answers
+/// `IAccessible2` is an `IAccessible2` node; one at a simple child is a
+/// plain one.
+#[test]
+fn a_node_is_sent_under_its_objects_api() {
+    let mut reader = Reader::new();
+    let tree = reader.keep_tree();
+    assert!(
+        matches!(tree, NodeRef::Msaa(MsaaNodeRef::Plain(_))),
+        "{tree:?}"
+    );
+    reader.fetches_fruit(true);
+    let client = MsaaIds {
+        window: TREE,
+        object: -4,
+        child: 0,
+    };
+    let script = reader.script();
+    script
+        .object(client, Ok::<_, CallError>(el("folders")))
+        .ia2(el("folders"), Ok(Some(el("folders' ia2"))));
+    script.object_window(el("folders"), Ok::<_, CallError>(TREE));
+    place(script, IN_TREE, false);
+    let folders = Subject::Msaa {
+        ids: client,
+        redirect: Redirect::No,
+    };
+    let outcomes = reader.ask(vec![read(fruit(), Vec::new()), read(folders, Vec::new())]);
+    let nodes: Vec<NodeRef> = outcomes
+        .iter()
+        .map(|outcome| {
+            let StepOutcome::Done(done) = outcome else {
+                panic!("{outcome:?}");
+            };
+            node(done)
+        })
+        .collect();
+    assert!(
+        matches!(
+            nodes.as_slice(),
+            [
+                NodeRef::Msaa(MsaaNodeRef::Plain(_)),
+                NodeRef::Msaa(MsaaNodeRef::Ia2(_))
+            ]
+        ),
+        "{nodes:?}"
+    );
 }
 
 /// A kept window's client object that is gone is not the subject; one

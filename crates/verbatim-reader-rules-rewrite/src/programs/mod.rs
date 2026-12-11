@@ -256,14 +256,7 @@ pub(crate) fn fusable(step: &Op) -> Option<(Fused<'_>, table::Row)> {
     }
     let row = table::row(step.kind())?;
     let fused = match step {
-        // PERF(port): a caret read that adopts another element when its
-        // own has no text runs by calls.
-        Op::Caret(caret) => {
-            if caret.adopt.is_some() {
-                return None;
-            }
-            Fused::Caret(caret)
-        }
+        Op::Caret(caret) => Fused::Caret(caret),
         Op::ReadText(read) => Fused::ReadText {
             read,
             movement: match read.movement {

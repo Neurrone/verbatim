@@ -388,7 +388,9 @@ fn line_findings(path: &str, code: &[String]) -> Vec<String> {
                 "{path}:{line}: Core mints no id: it takes each from the message that brings it"
             ));
         }
-        if text.contains("IdRef::") && text.contains("::sent(") {
+        // Every reference type's one constructor, `Sent::sent`, however it
+        // is named.
+        if text.contains("::sent(") {
             found.push(format!(
                 "{path}:{line}: Core makes no reference: it takes each from the message that brings it"
             ));
@@ -661,13 +663,19 @@ mod tests {
             ),
             (
                 "enum Stage",
-                "fn of(id: Id) -> IdRef {\n    IdRef::sent(id, None)\n}\nenum Stage",
+                "fn of(id: Id) -> UiaNodeRef {\n    UiaNodeRef::sent(id, None)\n}\nenum Stage",
                 6,
                 "Core makes",
             ),
             (
                 "enum Stage",
-                "fn of(id: Id) {\n    IdRef::<Node>::sent(id, None);\n}\nenum Stage",
+                "fn of<R: Sent>(id: Id) {\n    <R as Sent>::sent(id, None);\n}\nenum Stage",
+                6,
+                "Core makes",
+            ),
+            (
+                "enum Stage",
+                "fn of(id: Id) {\n    TokenRef::sent(id, None);\n}\nenum Stage",
                 6,
                 "Core makes",
             ),
@@ -685,19 +693,19 @@ mod tests {
             ),
             (
                 "enum Stage",
-                "fn of(one: &IdRef<Node>, other: &IdRef<Node>) {\n    one.id() == other.id();\n}\nenum Stage",
+                "fn of(one: &NodeRef, other: &NodeRef) {\n    one.id() == other.id();\n}\nenum Stage",
                 6,
                 "compare objects with `Identity::is`",
             ),
             (
                 "enum Stage",
-                "fn of(token: IdRef<Token>) -> Subject {\n    Subject::Token(token, Sealed::fixture())\n}\nenum Stage",
+                "fn of(token: TokenRef) -> Subject {\n    Subject::Token(token, Sealed::fixture())\n}\nenum Stage",
                 6,
                 "name the focus through `FocusPlan::about`",
             ),
             (
                 "enum Stage",
-                "fn of(cx: &mut Cx, node: &IdRef<Node>) {\n    cx.watch(node, FollowGroup::Base, told);\n}\nenum Stage",
+                "fn of(cx: &mut Cx, node: &NodeRef) {\n    cx.watch(node, FollowGroup::Base, told);\n}\nenum Stage",
                 6,
                 "only Core watches",
             ),
@@ -731,7 +739,7 @@ enum Stage",
         let file = "crates/core/src/features/focus.rs";
         for (to, line, says) in [
             (
-                "fn of(node: IdRef<Node>) -> KeptNode {
+                "fn of(node: NodeRef) -> KeptNode {
     KeptNode { node }
 }
 enum Stage",
@@ -778,7 +786,7 @@ enum Stage",
         let found = found(&FOCUS.replace(
             "enum Stage",
             "pub struct KeptNode {
-    node: IdRef<Node>,
+    node: NodeRef,
 }
 impl FocusNode {
     pub fn keep(self) -> KeptNode {
@@ -888,7 +896,7 @@ enum Stage",
         let found = found(&FOCUS.replace(
             "enum Stage",
             "fn of(speech: &Speech) {
-    speech.sent_as(IdRef::id);
+    speech.sent_as(NodeRef::id);
     Speech::at_mark(1);
 }
 enum Stage",

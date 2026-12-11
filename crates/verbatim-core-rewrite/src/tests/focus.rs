@@ -9,7 +9,8 @@ use verbatim_protocol::peer::PropertyReads;
 use verbatim_protocol::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
 use verbatim_protocol::peer::{Checked, NoAnswer, Tell};
 use verbatim_protocol::peer::{
-    Id, IdRef, Keeper, NodeWindow, Outcome, ProcessKey, ProgramOf, ServedBy, Told, fixtures, step,
+    Id, Keeper, NodeRef, NodeWindow, Outcome, ProcessKey, ProgramOf, ServedBy, TokenRef, Told,
+    UiaNodeRef, fixtures, step,
 };
 
 use super::things::asks;
@@ -700,7 +701,10 @@ fn other_control(number: u64, found: bool) -> NodeRead {
         control(1, 5)
     };
     read.window = of_other(read.window);
-    read.node = IdRef::sent(Id::mint(Keeper::Root, number), Some(read.window.clone()));
+    read.node = NodeRef::Uia(UiaNodeRef::sent(
+        Id::mint(Keeper::Root, number),
+        Some(read.window.clone()),
+    ));
     read
 }
 
@@ -713,7 +717,7 @@ fn focuses_the_other(rig: &mut Rig) -> Did {
     let mut tell = fixtures::tell(EventKind::UiaFocus, 7);
     let window = of_other(fixtures::window(5));
     tell.object = Told::Element {
-        token: IdRef::sent(Id::mint(Keeper::Root, 7), Some(window)),
+        token: TokenRef::sent(Id::mint(Keeper::Root, 7), Some(window)),
         runtime_id: fixtures::element_key(&[42, 1]),
     };
     tell.process = ProcessKey::Run(OTHER.run());
@@ -1112,7 +1116,7 @@ fn a_focus_has_a_node_only_if_the_focused_element_is_its_own() {
             ["ask 40 Read"]
         );
         let mut read = focused.expect("a read");
-        read.node = fixtures::sent(101, 1);
+        read.node = fixtures::node(101, 1);
         let steps = vec![StepOutcome::Done(Done::Read(read))];
         let label = format!("{identified_read} {has_node}");
         // A focus with a node is watched.

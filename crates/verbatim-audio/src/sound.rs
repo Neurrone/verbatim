@@ -333,6 +333,7 @@ mod tests {
         type Element = std::convert::Infallible;
         type Range = std::convert::Infallible;
         type Object = std::convert::Infallible;
+        type Ia2 = std::convert::Infallible;
         type Process = std::convert::Infallible;
         type Request = std::convert::Infallible;
         type Walker = std::convert::Infallible;

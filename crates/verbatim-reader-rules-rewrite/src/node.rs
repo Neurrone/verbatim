@@ -81,7 +81,6 @@ pub(crate) enum PlainNow {
 /// One of a walk's `until`, resolved for the walk.
 enum Until<'k, P: Apis> {
     Runtime(&'k RuntimeId),
-    Window(WindowHandle),
     Node(Node<P>),
     /// A kept window's own object, fetched at its first comparison.
     Kept(WindowNode),
@@ -1218,8 +1217,7 @@ impl<P: Apis> Finder<'_, P> {
             .iter()
             .map(|known| match known {
                 Known::Runtime(id) => Ok(Until::Runtime(id)),
-                Known::Window(window) => Ok(Until::Window(*window)),
-                Known::Node(known) => match self.arena.object(known.id(), self.names) {
+                Known::Node(known) => match self.arena.node(known, self.names) {
                     Ok(HeldObject::Node(known)) => Ok(Until::Node(known)),
                     Ok(HeldObject::Window(known)) => Ok(Until::Kept(known)),
                     // A plain node is the end of a walk's chain by windows,
@@ -1238,14 +1236,9 @@ impl<P: Apis> Finder<'_, P> {
     /// whatever it compared before.
     fn met(&mut self, node: &Node<P>, until: &mut [Until<'_, P>]) -> Call<Option<u32>> {
         let runtime_id = self.runtime_id(node.object());
-        let own = match node.object() {
-            Object::Uia(element) => own_window(self.platform, element),
-            Object::Msaa(_) => None,
-        };
         for (place, known) in (0..).zip(until.iter_mut()) {
             let met = match known {
                 Until::Runtime(id) => runtime_id.as_ref().map(ElementKey::runtime_id) == Some(*id),
-                Until::Window(window) => own == Some(*window),
                 Until::Node(known) => self.same(node, known)?,
                 Until::Kept(window) => match self.client(window) {
                     Ok(fetched) => {

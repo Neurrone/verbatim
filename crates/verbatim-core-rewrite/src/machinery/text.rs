@@ -3,13 +3,13 @@
 //! node: the record that keeps it names its node beside it, so the node is
 //! not held twice.
 
-use verbatim_protocol::peer::{Anchor, IdRef};
+use verbatim_protocol::peer::AnchorRef;
 
 /// A position a reader holds: an anchor, and a byte offset into the text of
 /// the chunk that began at it.
 #[derive(Clone, Debug)]
 pub struct TextPos {
-    anchor: IdRef<Anchor>,
+    anchor: AnchorRef,
     offset: u32,
 }
 
@@ -17,13 +17,13 @@ impl TextPos {
     /// The position `offset` bytes into the chunk that began at `anchor`, as
     /// an answer resolves it.
     #[must_use]
-    pub const fn new(anchor: IdRef<Anchor>, offset: u32) -> Self {
+    pub const fn new(anchor: AnchorRef, offset: u32) -> Self {
         Self { anchor, offset }
     }
 
     /// Its anchor.
     #[must_use]
-    pub const fn anchor(&self) -> &IdRef<Anchor> {
+    pub const fn anchor(&self) -> &AnchorRef {
         &self.anchor
     }
 

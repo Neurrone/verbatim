@@ -65,9 +65,9 @@ use verbatim_windows_calls::api::uia::{
     UiaPropertyId,
 };
 use verbatim_windows_calls::api::{
-    Ancestor, ClockApi, GuiThreadOf, Handled, HookScope, Ia2Api, LinkApi, MsaaApi, Objects, ProcessApi,
-    Route, ThreadWindows, TreeScope, UiaApi, UiaCallback, UiaEventApi, UiaSink, WinEventApi,
-    WinEventSink, WindowOwner, WindowsApi,
+    Ancestor, ClockApi, GuiThreadOf, Handled, HookScope, Ia2Api, LinkApi, MsaaApi, Objects,
+    ProcessApi, Route, ThreadWindows, TreeScope, UiaApi, UiaCallback, UiaEventApi, UiaSink,
+    WinEventApi, WinEventSink, WindowOwner, WindowsApi,
 };
 
 /// Windows, as the readers call it, on a thread in the apartment, with its

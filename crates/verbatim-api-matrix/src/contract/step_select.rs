@@ -22,7 +22,6 @@ fn contract() {
             }),
             Op::from(Caret {
                 subject: node(),
-                adopt: None,
                 char_offset: true,
             }),
         ]

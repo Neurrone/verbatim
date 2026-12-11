@@ -138,7 +138,6 @@ fn a_ui_automation_window_has_its_programs_focus_read_and_committed() {
     assert_eq!(
         did,
         [
-            "ask 40 Follow",
             "work FocusWindow(Foreground)",
             "ready",
             "stop all speech",
@@ -167,7 +166,6 @@ fn the_recordings_announcement_is_said_after_the_first_focus_cancel_and_before_i
     assert_eq!(
         did,
         [
-            "ask 40 Follow",
             "work FocusWindow(Foreground)",
             "ready",
             "stop all speech",
@@ -239,7 +237,6 @@ fn an_msaa_window_has_its_client_objects_focus_chain_read() {
     assert_eq!(
         did,
         [
-            "ask 40 Follow",
             "work FocusWindow(Foreground)",
             "ready",
             "stop all speech",
@@ -308,7 +305,6 @@ fn the_desktops_item_at_startup_says_the_desktop_list_then_the_item_and_its_plac
     assert_eq!(
         super::msaa::answers(&mut rig, line),
         [
-            "ask 40 Follow",
             "work FocusWindow(Foreground)",
             "ready",
             "stop all speech",
@@ -445,7 +441,10 @@ fn the_return_reads_the_focus_200_ms_later() {
     assert_eq!(read, ["ask 40 Read"]);
     rig.read.take().expect("a read was asked");
     let ids = super::drain::ids(9, -4, 0);
-    assert_eq!(draws(&mut rig, 20, ids), super::msaa::committed("c20"));
+    assert_eq!(
+        draws(&mut rig, 20, ids),
+        super::msaa::object_committed("c20")
+    );
     assert!(rig.read(|core| core.queue.last_focus().is_set()));
 }
 
@@ -500,7 +499,10 @@ fn menu_ended() -> Rig {
     assert_eq!(rig.heard(tell), [super::drain::reads(&[9])]);
     assert_eq!(super::drain::accepts(&mut rig, &[9]), ["ask 40 Read"]);
     rig.read.take().expect("the focus was read");
-    assert_eq!(draws(&mut rig, 20, focus), super::msaa::committed("c20"));
+    assert_eq!(
+        draws(&mut rig, 20, focus),
+        super::msaa::object_committed("c20")
+    );
     let end = Tell {
         object: Told::Msaa(super::drain::ids(9, -4, 0)),
         window: Ok(Some(under_top(9))),
@@ -527,13 +529,7 @@ fn a_menu_end_with_no_valid_focus_reads_the_focus_50_ms_later() {
     let did = draws(&mut rig, 21, other);
     assert_eq!(
         did,
-        [
-            "ask 40 Follow",
-            "work FocusWindow(Foreground)",
-            "cancel 40 Withdrawn",
-            "stop all speech",
-            "say c21"
-        ]
+        ["work FocusWindow(Foreground)", "stop all speech", "say c21"]
     );
 }
 
@@ -556,7 +552,7 @@ fn the_fake_focus_of_the_focus_already_queued_is_a_repeat() {
 fn a_commit_within_the_50_ms_drops_the_fake_focus() {
     let mut rig = menu_ended();
     let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
-    assert_eq!(rig.change(commit), ["cancel 40 Withdrawn"]);
+    rig.change(commit).nothing();
     rig.pass(Duration::from_secs(1)).nothing();
 }
 
@@ -596,7 +592,6 @@ fn the_fake_focus_on_a_plain_object_runs_no_msaa_test() {
     );
     let said = [
         "work FocusWindow(Foreground)",
-        "cancel 40 Withdrawn",
         "stop all speech",
         "say Notepad (Not Responding) Window",
     ];

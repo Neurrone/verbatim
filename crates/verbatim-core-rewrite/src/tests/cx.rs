@@ -261,7 +261,7 @@ mod sim {
         let walked = super::super::hears(&mut rig, 4, 1, &[], WalkEnd::Met(1));
         assert_eq!(walked, ["ask 40 Read"]);
         let mut read = super::super::identified(4, 1, PropertyReads::default());
-        read.node = fixtures::sent(104, 1);
+        read.node = fixtures::node(104, 1);
         let steps = vec![StepOutcome::Done(Done::Read(read))];
         let answer = super::super::answered(steps);
         let answer = fixtures::outpost(fixtures::ended(rig.last(APP), answer));

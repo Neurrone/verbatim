@@ -22,7 +22,7 @@ use verbatim_protocol::peer::batch::{
     Redirect, Related, Relation, SelectionEdge, StepOutcome, StepPlace, Subject, WalkEnd,
 };
 use verbatim_protocol::peer::fixtures::request;
-use verbatim_protocol::peer::ids::{Baseline, IdRef, NamesIds, Node};
+use verbatim_protocol::peer::ids::{BaselineRef, NamesIds, NodeRef};
 use verbatim_protocol::peer::{FromOutpost, PropertyRead, RequestNumber};
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
@@ -927,7 +927,7 @@ pub fn again(subject: &Subject) -> Subject {
 /// One pass of a caret key's wait on `subject`'s text, as Core's caret job
 /// asks it: the caret, then where the selection's start and end lie against
 /// the selection `from` held before the key, then the caret's line.
-pub fn caret_pass(subject: &Subject, from: &IdRef<Baseline>) -> Vec<Op> {
+pub fn caret_pass(subject: &Subject, from: &BaselineRef) -> Vec<Op> {
     let caret_at = |of| Point::Of(StepPlace(0), of);
     let compared = |of, end| {
         Op::from(ComparePoints {
@@ -958,7 +958,7 @@ pub fn caret_pass(subject: &Subject, from: &IdRef<Baseline>) -> Vec<Op> {
 }
 
 /// The baseline a caret step's answer holds.
-pub fn baseline(outcome: &StepOutcome) -> IdRef<Baseline> {
+pub fn baseline(outcome: &StepOutcome) -> BaselineRef {
     let StepOutcome::Done(StepDone::Caret(at)) = outcome else {
         panic!("not a caret's answer: {outcome:?}");
     };
@@ -1011,7 +1011,6 @@ impl Taskbar {
 pub fn caret(subject: Subject) -> Op {
     Op::from(Caret {
         subject,
-        adopt: None,
         char_offset: true,
     })
 }
@@ -1128,7 +1127,7 @@ pub const FOLLOW: u64 = 5;
 pub fn node_of(
     run: &mut dyn FnMut(Vec<Op>) -> Vec<StepOutcome>,
     subject: &Subject,
-) -> (IdRef<Node>, Vec<StepOutcome>) {
+) -> (NodeRef, Vec<StepOutcome>) {
     if let Subject::Node(node) = subject {
         return (node.clone(), Vec::new());
     }
@@ -1140,10 +1139,13 @@ pub fn node_of(
     (node, outcomes)
 }
 
-/// The job that finds what a follow of `node` for the base group's events
-/// registers on.
-pub fn follow(node: &IdRef<Node>) -> Job {
-    let follow = Follow::of(node, FollowGroup::Base);
+/// The job that finds what a follow of `node`, an element, for the base
+/// group's events registers on.
+pub fn follow(node: &NodeRef) -> Job {
+    let NodeRef::Uia(element) = node else {
+        panic!("a follow names an element, not {node:?}");
+    };
+    let follow = Follow::of(element, FollowGroup::Base);
     Job::Own(OutpostJob::Open(Opening::new(request(FOLLOW), follow)))
 }
 

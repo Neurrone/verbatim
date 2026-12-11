@@ -466,7 +466,7 @@ The listener tells only the kinds Core's filters name (`crates/verbatim-listener
 // in `Queue`, beside the line: the reducer's bookkeeping, written as a focus joins
 pub(crate) struct LastQueuedFocus(Option<QueuedFocus>);       // None at start, and after the listener whose token it held ended
 pub(crate) enum QueuedFocus {                                 // what a focus that joins writes
-    Element { token: IdRef<Token>, root: RootWindow, caret: CaretTarget },   // a UI Automation focus, by the listener's token
+    Element { token: TokenRef, root: RootWindow, caret: CaretTarget },   // a UI Automation focus, by the listener's token
     Object { identity: Option<Identity>, root: RootWindow, role: Option<Role>, caret: CaretTarget },  // an MSAA focus or a foreground the drain queued, or the object with the focus: its event ids and the object's own child id, as its read gave them
 }
 pub(crate) enum RootWindow { Known(WindowHandle), Unknown }    // Unknown: the tell had no found window
@@ -798,7 +798,7 @@ The existing rewrite code that keeps a fact:
 | `Focus::generation` for the rig (649 to 654) | returns the number | returns `Option<&Generation<Focus>>`, for dumps by `Debug` |
 | `LastAccepted` | | removed by this build (section 4) |
 | The links' `Generation` (`machinery/links.rs` 912 onward) | the record of one `PeerGeneration`, with everything out to it: the owner's own state, not a stamp | not converted; renamed `GenerationRecord`, so that `Generation<O>` and it are not two types of one name |
-| `PeerGeneration` in `IdRef`, `Unsorted::Heard`, `Kinds::Listener`, `Focus::ended` (`machinery/peers.rs` 45) | a peer run's identity, a field of the protocol | not converted: it names a run rather than versioning a Core fact; each record keyed by it is dropped at that run's end in the same step (state plan, "Invariants no type holds"), and an ask of an ended run is answered `ReaderEnded`. Its type is the protocol's, Dickson's |
+| `PeerGeneration` in a reference, `Unsorted::Heard`, `Kinds::Listener`, `Focus::ended` (`machinery/peers.rs` 45) | a peer run's identity, a field of the protocol | not converted: it names a run rather than versioning a Core fact; each record keyed by it is dropped at that run's end in the same step (state plan, "Invariants no type holds"), and an ask of an ended run is answered `ReaderEnded`. Its type is the protocol's, Dickson's |
 | `ProcessRun` and window handles | Windows' identities | not converted: values of the system |
 | A waiting entry's `of` against a ticket (`machinery/queue.rs` 107, 605) | the queue's own ticket id | not converted: judged by its owner |
 | `latest_key` stamps (`KeySeq`) | an order fence sent to the speech process | not converted: judged as newer or older, not as the same version, and a field of the speech messages |
@@ -1198,7 +1198,7 @@ So every object, served or not, is a node a reader makes from what it reads, and
 
 Core decides when a plain window is read, at the start, the desktop return and the fake focus, from its shell's read of the window in front, as today. The focus listener, the reader that serves no one program, only answers: it reads the window as NVDA's plain `Window` in a slot of its own and makes the node's reference. Weighed:
 
-- A peer with no pipe (ADR 0003's "Core's plain reader", design.md 332): Core would hold a copy of facts Windows owns, read once (the old one's `PlainObject`, `crates/verbatim-core/src/focus/plain.rs` 84 to 101), which needed its `Destroyed` state and a destruction hook to say "window invisible" as NVDA's live read does (70 to 76, 220 to 233); an arm in each of the 160 uses of `Peer::` variants in Core; and Core minting references, which only a reader may (`IdRef::sent`, `xtask/src/sealing.rs` 381). Rejected: a second holder of a fact, and a lifecycle NVDA lacks.
+- A peer with no pipe (ADR 0003's "Core's plain reader", design.md 332): Core would hold a copy of facts Windows owns, read once (the old one's `PlainObject`, `crates/verbatim-core/src/focus/plain.rs` 84 to 101), which needed its `Destroyed` state and a destruction hook to say "window invisible" as NVDA's live read does (70 to 76, 220 to 233); an arm in each of the 160 uses of `Peer::` variants in Core; and Core minting references, which only a reader may (`Sent::sent`, `xtask/src/sealing.rs` 393). Rejected: a second holder of a fact, and a lifecycle NVDA lacks.
 - A focus whose object is a window value: `Reach` and every ask about the focus would match a second shape of "the focus's object", and a command on it would still need something to answer it. Rejected: two representations of one fact.
 - The listener: it already runs the shared reader rules for Core's batches (`ListenerAsk::Steps`, `crates/verbatim-listener-logic-rewrite/src/lib.rs` 322 to 325) and a window's object kept unfetched is already a node kind (`Held::Window`, `crates/verbatim-reader-rules-rewrite/src/arena.rs` 146 to 163). A plain read calls into no application, so neither a hung window nor the desktop window manager's ghost can hold it. Chosen.
 
@@ -1592,10 +1592,10 @@ property_set! {
     pub struct CandidateRead, CandidateReadFields { role: props::Role, states: props::States, class_name: props::ClassName,
         automation_id: props::AutomationId, text_pattern: props::HasTextPattern, window_class: props::WindowClass }
 }
-pub(super) enum Candidate { Valid(IdRef<Node>, QueuedFocus), Repeat, Refused(Refusal) }   // Valid carries the node alone
-enum Kind { Gain(Box<Event<EventElement>>), Drawn(IdRef<Node>), Reattach(ProcessRun), Initial, Fake }
+pub(super) enum Candidate { Valid(NodeRef, QueuedFocus), Repeat, Refused(Refusal) }   // Valid carries the node alone
+enum Kind { Gain(Box<Event<EventElement>>), Drawn(NodeRef), Reattach(ProcessRun), Initial, Fake }
 enum NarrowRule { Kept, Skipped }   // a drawn focus keeps ADR 0003's narrow ordering rule; Cx::focus_now, NVDA's executeEvent, skips it
-async fn read_and_commit(cx: &mut Cx, node: IdRef<Node>, narrow: NarrowRule) -> Result<(), GaveUp>
+async fn read_and_commit(cx: &mut Cx, node: NodeRef, narrow: NarrowRule) -> Result<(), GaveUp>
 ```
 
 - `candidate`: the window's API as today; one ask of the object with its node and `CandidateRead`, with the redirect its kind gives and no walk; for `Tests::Focus`, `unforced(cx, &object)`: the repeat, then the object's states, then, when it is not focused, `focused_above`'s live walk of the states to the top; for `Tests::MenuStart`, the role; then `Valid(node, queued)`. The drain hands `Drained::Focus` with `focus::Job::drawn(node)` as today, so the last queued focus is written as soon as the object is identified.
@@ -1620,7 +1620,7 @@ Cost, per MSAA focus, foreground, menu start or focus with object: one round tri
 
 | Fact | Owner | Writers | Readers |
 |---|---|---|---|
-| A drawn focus's node, from the candidate's read to its job's end | the focus job's `Kind::Drawn`, an `IdRef<Node>` | the drain or the job with an object, once, at the join | `read_and_commit` at the job's turn |
+| A drawn focus's node, from the candidate's read to its job's end | the focus job's `Kind::Drawn`, an `NodeRef` | the drain or the job with an object, once, at the join | `read_and_commit` at the job's turn |
 | The candidate's role and states | a local `Found<CandidateRead>` of the step that judges it | the candidate's ask | `unforced` and the menu start's test in that step; the `QueuedFocus` fields copied once into the last queued focus at the join, as today |
 | The last queued focus | unchanged (section 9) | unchanged; now written before the line is read | unchanged |
 | The line held, for a drawn focus's walk | the focus record | the commit | `read_and_commit`, inside its loop |
@@ -1640,7 +1640,7 @@ None. The change adds a round trip, the price of NVDA's order.
 
 | Type | Invalid values it can hold | Why a type cannot remove them |
 |---|---|---|
-| `Kind::Drawn(IdRef<Node>)` | a node of a reader that ended before the job's turn | the reader is another process; the turn's ask answers `ReaderEnded`, and the job ends logged as `GaveUp` |
+| `Kind::Drawn(NodeRef)` | a node of a reader that ended before the job's turn | the reader is another process; the turn's ask answers `ReaderEnded`, and the job ends logged as `GaveUp` |
 | `Candidate::Valid` | none: it carries only the node and the queued focus | |
 | `NarrowRule` | none | |
 | `CandidateRead` | a failed role or states read | each is `Result<Option<T>, AppFailure>`: a failed role is no menu, as today; failed states are not focused, so the live walk decides |
@@ -1662,7 +1662,7 @@ No new thread or resource. The candidate's read and the turn's read are Core's a
 
 | Resource | Owner | Until |
 |---|---|---|
-| The drawn node in the outpost's arena | the `IdRef<Node>` in the waiting focus job | the job's end, or its drop when replaced or never run; the reader then releases it, as for today's `Drawn` (`crates/verbatim-protocol/src/peer/ids.rs` 232 to 237) |
+| The drawn node in the outpost's arena | the `NodeRef` in the waiting focus job | the job's end, or its drop when replaced or never run; the reader then releases it, as for today's `Drawn` (`crates/verbatim-protocol/src/peer/ids.rs` 232 to 237) |
 
 #### Failures
 

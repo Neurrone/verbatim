@@ -28,7 +28,7 @@ Part of [the porting guide](readme.md). How a ported behaviour asks the listener
 
 ## Ids in answers
 
-- An answer gives a reference, `IdRef`, for each object it names. A job or a record keeps one like any other value and can copy it. The reader keeps the object while any copy lives.
+- An answer gives a reference for each object it names, typed by what it names: a `NodeRef`, whose variant is the object's API, a `TokenRef`, an `AnchorRef` or a `BaselineRef`. A job or a record keeps one like any other value and can copy it. The reader keeps the object while any copy lives.
 - References cannot be compared, since each read of an object gives a new one. Compare objects by `Identity`, with `is`, or by NVDA's equality, with `step::IsOneOf`.
 - A question about an object of an ended reader, the thing asked about, is answered "not there" by Core without sending. One that only mentions such an object is sent, and the object matches nothing.
 

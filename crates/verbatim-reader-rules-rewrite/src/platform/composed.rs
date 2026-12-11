@@ -27,8 +27,8 @@ use verbatim_windows_calls::api::uia::{
     CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep, UiaAttributeId, UiaPropertyId,
 };
 use verbatim_windows_calls::api::{
-    ClockApi, Count, Counted, Gated, Held, Ia2Api, LinkApi, Missed, MsaaApi, Objects, ProcessApi, Recorded,
-    Replayed, Source, UiaApi, Unmade, WindowsApi,
+    ClockApi, Count, Counted, Gated, Held, Ia2Api, LinkApi, Missed, MsaaApi, Objects, ProcessApi,
+    Recorded, Replayed, Source, UiaApi, Unmade, WindowsApi,
 };
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
@@ -327,7 +327,6 @@ impl<A: Objects> MsaaObject<A> {
     }
 
     /// Whether it is an `IAccessible2` object.
-    #[cfg(test)]
     pub(crate) const fn is_ia2(&self) -> bool {
         matches!(self.kind, MsaaKind::Ia2 { .. })
     }
@@ -975,7 +974,12 @@ impl<A: Apis> Platform<A> {
     /// child is never asked (#2558). A failed, refused or missed ask, or a
     /// null answer, is no `IAccessible2`, as NVDA's bare `except` takes
     /// any failure (340 to 346).
-    fn msaa_object(&mut self, object: A::Object, child: ChildId, acquired: Acquired) -> MsaaObject<A> {
+    fn msaa_object(
+        &mut self,
+        object: A::Object,
+        child: ChildId,
+        acquired: Acquired,
+    ) -> MsaaObject<A> {
         let kind = match child {
             ChildId::Child(_) => MsaaKind::Plain { object, child },
             ChildId::Own => match self.ia2_of(&object) {
@@ -992,7 +996,8 @@ impl<A: Apis> Platform<A> {
         match self.api.ia2_of(object) {
             Ok(Ok(ia2)) => ia2,
             Ok(Err(code)) => {
-                answers::failure(Api::Msaa, code).log_taken("a failed IAccessible2 ask is no IAccessible2");
+                answers::failure(Api::Msaa, code)
+                    .log_taken("a failed IAccessible2 ask is no IAccessible2");
                 None
             }
             Err(Unmade::Refused) => {

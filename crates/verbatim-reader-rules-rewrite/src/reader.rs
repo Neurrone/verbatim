@@ -5,7 +5,7 @@ use std::fmt::Debug;
 
 use verbatim_protocol::peer::batch::{Results, Vitals};
 use verbatim_protocol::peer::{
-    CancelReason, HeldView, Id, IdRef, NamesIds, Outcome as Ending, RequestNumber, Spent, Token,
+    CancelReason, HeldView, Id, NamesIds, Outcome as Ending, RequestNumber, Spent, TokenRef,
 };
 
 use crate::arena::Names;
@@ -91,7 +91,7 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
     }
 
     /// Sends the message that tells `kept`, made from its reference.
-    pub fn send_kept(&mut self, kept: Kept<E>, message: impl FnOnce(IdRef<Token>) -> M) {
+    pub fn send_kept(&mut self, kept: Kept<E>, message: impl FnOnce(TokenRef) -> M) {
         let token = self.ids.hold(kept);
         self.send(message(token));
     }
@@ -177,7 +177,7 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
 #[cfg(test)]
 mod tests {
     use verbatim_protocol::peer::batch::{Batch, Subject, Visible};
-    use verbatim_protocol::peer::fixtures::{request, sent, text};
+    use verbatim_protocol::peer::fixtures::{node, request, text};
     use verbatim_protocol::peer::{CancelReason, FromOutpost};
 
     use super::{Effect, Reader};
@@ -191,7 +191,7 @@ mod tests {
         let mut reader = Reader::default();
         let slot = reader.crew.open();
         for number in [1, 2] {
-            let subject = Subject::Node(sent(1, 1));
+            let subject = Subject::Node(node(1, 1));
             let steps = vec![Visible { subject }.into()];
             let batch = Batch::new(steps).expect("a batch");
             let run = Run::new(request(number), None, batch);

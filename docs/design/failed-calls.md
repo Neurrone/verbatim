@@ -255,7 +255,7 @@ and the shell's inputs to Core's reducer (`crates/verbatim-core-rewrite/src/mach
 | `world.rs` 383 | a recorded value of the wrong kind for elements fails | `Failed(Unreadable)`; a recorded failure through `value`, as above |
 | `verbatim-reader-windows/src/platform.rs` 227 | the raw walker, just stored, read back | removed by construction |
 | `platform.rs` 234 | the control walker, the same | removed by construction |
-| `platform.rs` 264 | an element with no text pattern is a failed read | a miss: `document`, `selection` and `visible` answer `Call<Option<_>>`; the text step's taker answers `Refused(StepRefusal::NoText)`, as an MSAA object's already is (`execute/text.rs` 30); the adopt test (`execute/text.rs` 144) adopts unless the document was read, as today |
+| `platform.rs` 264 | an element with no text pattern is a failed read | a miss: `document`, `selection` and `visible` answer `Call<Option<_>>`; the text step's taker answers `Refused(StepRefusal::NoText)`, as an MSAA object's already is (`execute/text.rs` 30) |
 | `platform.rs` 367 | a value that is neither element nor array fails | `Failed(Unreadable)` |
 | `platform.rs` 377 | a value of another type for elements fails | `Failed(Unreadable)` |
 | `platform.rs` 624 | a message not of integers fails | `Defect` (below) |

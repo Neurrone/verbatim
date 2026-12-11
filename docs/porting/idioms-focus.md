@@ -313,7 +313,7 @@ kind = "speech-text-stage"   # module.toml
 - Trap: minting a reader id per synthetic child makes the reader keep elements that do not exist.
 
 ```rust
-// the reference names the parent as a IdRef and an index: shape undecided
+// the reference names the parent as a `NodeRef` and an index: shape undecided
 ```
 
 ### Object model with an event sink, and the registration dance

@@ -9,9 +9,7 @@ use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::NoAnswer;
 use verbatim_protocol::peer::batch::Malformed;
 use verbatim_protocol::peer::window::TellWindow;
-use verbatim_protocol::peer::{
-    IdRef, Identity, Payload, ProcessKey, PropertyReads, Tell, Token, Told,
-};
+use verbatim_protocol::peer::{Identity, Payload, ProcessKey, PropertyReads, Tell, TokenRef, Told};
 
 /// An event as told, about its object `O`.
 #[derive(Debug)]
@@ -51,13 +49,13 @@ pub enum EventObject {
 /// [`Cx::read_event`](crate::Cx::read_event) reads it.
 #[derive(Debug)]
 pub struct EventElement {
-    token: IdRef<Token>,
+    token: TokenRef,
     identity: Option<Identity>,
 }
 
 impl EventElement {
     /// The element the reader keeps as `token`, told by `identity`.
-    pub(crate) const fn new(token: IdRef<Token>, identity: Option<Identity>) -> Self {
+    pub(crate) const fn new(token: TokenRef, identity: Option<Identity>) -> Self {
         Self { token, identity }
     }
 
@@ -68,7 +66,7 @@ impl EventElement {
     }
 
     /// The reader's reference to it.
-    pub(crate) const fn token(&self) -> &IdRef<Token> {
+    pub(crate) const fn token(&self) -> &TokenRef {
         &self.token
     }
 }

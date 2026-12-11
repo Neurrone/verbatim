@@ -23,8 +23,9 @@ use verbatim_protocol::peer::fixtures::{RUN, ended, outpost, program, request, t
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
     Answer, Ask, Assignment, Cancel, CancelReason, Follow, FromOutpost, Handled, HeldView, Id,
-    IdRef, Keeper, Node, NonEmpty, Outcome as Ending, OutpostAsk, OutpostResult, Payload, Position,
-    PropertyReads, Spent, Time, ToAssignedOutpost, ToUnassignedOutpost, Told, Worked, WorkerId,
+    Keeper, NodeRef, NonEmpty, Outcome as Ending, OutpostAsk, OutpostResult, Payload, Position,
+    PropertyReads, Sent, Spent, Time, ToAssignedOutpost, ToUnassignedOutpost, Told, UiaNodeRef,
+    Worked, WorkerId,
 };
 
 use verbatim_model::{Pid, TextUnit};
@@ -64,8 +65,8 @@ pub fn kept_by_root(number: u64) -> Id {
 }
 
 /// A reference to `id`, as one read in the nodes' window names it.
-pub fn reference<K>(id: Id) -> IdRef<K> {
-    IdRef::sent(id, Some(window(NODE_WINDOW)))
+pub fn reference<R: Sent>(id: Id) -> R {
+    R::sent(id, Some(window(NODE_WINDOW)))
 }
 
 /// Reads the focus for a reference to it alone.
@@ -106,7 +107,7 @@ impl Step {
 /// The read of the node `id`, in the nodes' window.
 pub fn node_read(id: Id) -> NodeRead {
     NodeRead {
-        node: reference(id),
+        node: NodeRef::Uia(reference(id)),
         window: window(NODE_WINDOW),
         values: PropertyReads::default(),
     }
@@ -376,7 +377,7 @@ impl Served {
     }
 
     /// Asks for the follow `number` of `node`.
-    pub fn follow(&mut self, number: u64, node: &IdRef<Node>) {
+    pub fn follow(&mut self, number: u64, node: &UiaNodeRef) {
         let follow = Follow::of(node, FollowGroup::Base);
         self.ask_for(number, OutpostAsk::Follow(follow));
     }
@@ -565,7 +566,7 @@ impl Served {
     /// Reads the focus as request `number`, which the reading worker finds
     /// as its object `id`, and gives a reference to it.
     #[track_caller]
-    pub fn focused(&mut self, number: u64, id: Id) -> IdRef<Node> {
+    pub fn focused(&mut self, number: u64, id: Id) -> UiaNodeRef {
         self.send(number, vec![focus()]);
         assert_eq!(self.did(), [gave(READING, Given::Steps(number))]);
         self.steps(number, vec![found(id)]);
@@ -577,7 +578,7 @@ impl Served {
     /// Follows the node `node` as request `number`, through its opening on
     /// its element "document" in the nodes' window, and its registration.
     #[track_caller]
-    pub fn followed(&mut self, number: u64, node: &IdRef<Node>) {
+    pub fn followed(&mut self, number: u64, node: &UiaNodeRef) {
         self.follow(number, node);
         assert_eq!(self.did(), [gave(READING, Given::Open(number))]);
         self.open(number, Ok(vec![("document", NODE_WINDOW)]));

@@ -166,7 +166,7 @@ mod tests {
     use verbatim_model::event_kind::EventKind;
     use verbatim_protocol::peer::fixtures::{ended, outpost, request, tell, text, window};
     use verbatim_protocol::peer::{
-        FromOutpost, Handled, HeldView, IdRef, Outcome, Position, Spent, Token, Told, WINDOW,
+        FromOutpost, Handled, HeldView, Outcome, Position, Spent, TokenRef, Told, WINDOW,
     };
 
     use crate::arena::{Lent, Names};
@@ -190,7 +190,7 @@ mod tests {
     }
 
     /// A name change of the element with runtime id 42, 1, kept as `token`.
-    fn name_change(token: &IdRef<Token>) -> FromOutpost {
+    fn name_change(token: &TokenRef) -> FromOutpost {
         let mut told = tell(EventKind::NameChange, 1);
         told.object = Told::Element {
             token: token.clone(),
@@ -300,8 +300,8 @@ mod tests {
             Effect::Job(Posted::at(WorkerId::mint(0)), release, Names::new()),
         ];
         assert_eq!(text(&reader.finish()), text(&effects));
-        assert!(reader.ids.reference::<Token>(older.id()).is_none());
-        assert!(reader.ids.reference::<Token>(newer.id()).is_some());
+        assert!(reader.ids.reference::<TokenRef>(older.id()).is_none());
+        assert!(reader.ids.reference::<TokenRef>(newer.id()).is_some());
     }
 
     /// An event of a follow is never merged across an answer, which says

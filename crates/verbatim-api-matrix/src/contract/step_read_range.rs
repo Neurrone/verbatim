@@ -20,7 +20,6 @@ fn contract() {
         vec![
             Op::from(Caret {
                 subject: node(),
-                adopt: None,
                 char_offset: false,
             }),
             Op::from(ReadRange {

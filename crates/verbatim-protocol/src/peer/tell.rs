@@ -6,7 +6,7 @@ use verbatim_names_ids::NamesIds;
 
 use super::failure::NoAnswer;
 use super::identity::Identity;
-use super::ids::{IdRef, Node, Token, names_no_ids};
+use super::ids::{TokenRef, UiaNodeRef, names_no_ids};
 use super::message::{Time, Worked};
 use super::program::ProcessKey;
 use super::read::{PropertyReads, Reading};
@@ -44,7 +44,7 @@ pub enum Told {
     /// An element the reader keeps.
     Element {
         /// It.
-        token: IdRef<Token>,
+        token: TokenRef,
         /// Its runtime id.
         runtime_id: ElementKey,
     },
@@ -54,7 +54,7 @@ pub enum Told {
         runtime_id: ElementKey,
     },
     /// The node a follow follows.
-    Node(IdRef<Node>),
+    Node(UiaNodeRef),
     /// An MSAA object.
     Msaa(MsaaIds),
 }
@@ -163,20 +163,20 @@ pub struct Checked {
 /// still has the keyboard focus. Some came with other events than a focus, and
 /// a runtime id can be used again, so each answers for itself alone.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub struct Kept(Vec<(IdRef<Token>, Result<bool, NoAnswer>)>);
+pub struct Kept(Vec<(TokenRef, Result<bool, NoAnswer>)>);
 
 impl Kept {
     /// Whether `element` still has the keyboard focus, or why its read has
     /// no answer; `None` for one not among them.
     #[must_use]
-    pub fn of(&self, element: &IdRef<Token>) -> Option<Result<bool, NoAnswer>> {
+    pub fn of(&self, element: &TokenRef) -> Option<Result<bool, NoAnswer>> {
         let mut kept = self.0.iter();
         kept.find_map(|(each, focused)| each.is(element).then_some(*focused))
     }
 }
 
-impl FromIterator<(IdRef<Token>, Result<bool, NoAnswer>)> for Kept {
-    fn from_iter<T: IntoIterator<Item = (IdRef<Token>, Result<bool, NoAnswer>)>>(kept: T) -> Self {
+impl FromIterator<(TokenRef, Result<bool, NoAnswer>)> for Kept {
+    fn from_iter<T: IntoIterator<Item = (TokenRef, Result<bool, NoAnswer>)>>(kept: T) -> Self {
         Self(kept.into_iter().collect())
     }
 }
@@ -212,8 +212,8 @@ pub enum Payload {
         /// Its percentage.
         percent: Percent,
         /// The centre of its rectangle, by which its last percentage is
-        /// kept; (0, 0) when it reports none.
-        place: (i32, i32),
+        /// kept; `None` when it reports none.
+        place: Option<(i32, i32)>,
     },
     /// The input desktop changed.
     DesktopSwitch {

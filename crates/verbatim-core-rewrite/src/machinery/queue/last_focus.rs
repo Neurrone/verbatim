@@ -7,7 +7,7 @@
 
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Role, WindowHandle};
-use verbatim_protocol::peer::{IdRef, Identity, Kept, PeerGeneration, Token};
+use verbatim_protocol::peer::{Identity, Kept, PeerGeneration, TokenRef};
 
 use crate::features::CaretRead;
 use crate::machinery::failure::OrEmpty as _;
@@ -24,7 +24,7 @@ pub(crate) struct LastQueuedFocus(Option<(QueuedFocus, FocusCommit)>);
 pub(crate) enum QueuedFocus {
     /// A UI Automation focus, by the listener's token.
     Element {
-        token: IdRef<Token>,
+        token: TokenRef,
         root: RootWindow,
         caret: CaretTarget,
     },
@@ -224,7 +224,7 @@ impl LastQueuedFocus {
     /// The listener's token it holds, which joins the held view, for the
     /// replay's leak check.
     #[cfg(feature = "sim")]
-    pub(crate) fn token(&self) -> Option<&IdRef<Token>> {
+    pub(crate) fn token(&self) -> Option<&TokenRef> {
         match self.focus() {
             Some(QueuedFocus::Element { token, .. }) => Some(token),
             None | Some(QueuedFocus::Object { .. }) => None,

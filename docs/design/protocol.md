@@ -186,7 +186,7 @@ enum ToAssignedOutpost { Ask(Ask<OutpostAsk>), Cancel(Cancel), HeldView(HeldView
 enum OutpostAsk { Steps(Batch<OutpostStep>), Follow(Follow), Ping, Barrier }
 enum OutpostResult { Steps(Results<OutpostDone>), Pong(Vitals), Idle }
 enum FromOutpost { Answer(Answer<OutpostResult>), Event { follow: RequestNumber, tell: Box<Tell> } }
-struct Follow { node: IdRef<Node>, group: FollowGroup, extra: Option<IdRef<Node>> }
+struct Follow { node: UiaNodeRef, group: FollowGroup, extra: Option<UiaNodeRef> }
 ```
 
 - An outpost writes `FromOutpost` in both its states, so a `Ping`'s answer written while unassigned and read after Core wrote `Assign` decodes in Core's `Assigned` state too.
@@ -265,7 +265,7 @@ Narrowed so it cannot be written:
 | `Ping`, `Barrier` or `Follow` in a batch with other steps or with a condition | `Batch::new` allows one `Follow` alone; a condition on a root step is refused (`run.rs` 174 to 176) | asks of their own (change 3) |
 | `Holds::NotAfter` on a step with no text: `Read`, `Test`, `Related`, `Ancestors`, `Descendants`, `IsOneOf`, `TakeFocus`, or a root step | a root step's refused `Unsupported` (`run.rs` 176); on any other step with a subject the executor compared the points of whatever text the subject had (`execute.rs` 333 to 337), which no Core job asked (no `add_if` outside tests) | `Condition { test: StepHolds { on, check }, negated }` for those steps; a text step's `TextCondition { test: Holds, negated }` holds both; `BatchStep<C>` takes the step's own |
 | `WindowOf::ClassPath` | refused always (`node.rs` 313 to 314, "TODO(port) ... the shell phase") | the peer's own `WindowOf`, without `ClassPath` until the shell phase; the old `crate::batch::WindowOf` stays for the old crates (`verbatim-core/src/outside.rs`) until they are deleted |
-| `IsOneOf` with no `equal` and no `at_address` | answers `None` whatever the object | `candidates: Candidates { Equal(IdRef<Node>, Vec<IdRef<Node>>), AtAddress(NonEmpty<IdRef<Node>>) }` |
+| `IsOneOf` with no `equal` and no `at_address` | answers `None` whatever the object | `candidates: Candidates { Equal(NodeRef, Vec<NodeRef>), AtAddress(NonEmpty<NodeRef>) }` |
 
 Already unwritable, kept as they are: `Batch::new` and decoding refuse a batch whose `Subject::Result` or `Subject::Item` names a step that gives no nodes, whose `Point::Of` or `Holds::Step` names a step of the wrong kind, whose `ReadColours` or `CompareSelection` names wrong steps, or whose count, depth or time is out of bounds (`within_bounds`, `names_earlier`); `Subject::Token` and `Subject::Focus` are sealed to the model's own reads. A bound on a number checked at the one constructor costs one check; a type per bound would add five types and save no state.
 

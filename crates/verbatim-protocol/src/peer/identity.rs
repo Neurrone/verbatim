@@ -2,7 +2,8 @@
 
 use super::batch::{Known, Malformed};
 use super::failure::AppFailure;
-use super::read::PropertyReads;
+use super::ids::NodeRef;
+use super::read::{PropertyReads, Reading};
 use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 
@@ -60,40 +61,62 @@ impl Identity {
         })
     }
 
-    /// Takes a node's identity out of the values read of it.
+    /// Takes `node`'s identity out of the values read of it: which of its
+    /// properties gives it follows from the API its reference names, so
+    /// that an identity's kind is the reference's, never held beside it. A
+    /// UI Automation element is told by its runtime id, an MSAA object by
+    /// its address, and a plain window by neither.
     ///
     /// # Errors
     ///
     /// [`Malformed::Properties`] unless `values` answer both of its
-    /// properties.
-    pub(super) fn take(values: &mut PropertyReads) -> Result<Option<Self>, Malformed> {
+    /// properties, or the one of another API answers a value.
+    pub(super) fn take(
+        node: &NodeRef,
+        values: &mut PropertyReads,
+    ) -> Result<Option<Self>, Malformed> {
         let [runtime_id, held] = Self::PROPERTIES.map(|id| {
             let place = values.0.iter().position(|answer| answer.id == id);
             place.map(|place| values.0.remove(place).value)
         });
-        // A failed read gives no identity, as none does: a node whose
-        // runtime id could not be read is told from no other, as a value
-        // read as empty is.
-        let element = match runtime_id {
-            Some(Ok(Some(PropertyValue::RuntimeId(id)))) => ElementKey::of(id).map(Self::element),
-            Some(
-                Ok(None) | Err(AppFailure::TimedOut | AppFailure::Unreadable | AppFailure::Code(_)),
-            ) => None,
-            _ => return Err(Malformed::Properties),
+        let (runtime_id, held) = match node {
+            NodeRef::Uia(_) => (Self::read(runtime_id)?, Self::none(held)?),
+            NodeRef::Msaa(_) => (Self::none(runtime_id)?, Self::read(held)?),
+            NodeRef::Window(_) => (Self::none(runtime_id)?, Self::none(held)?),
         };
-        let object = match held {
-            Some(Ok(Some(PropertyValue::MsaaAddress(HeldIds { event, held_child })))) => {
+        Ok(match (runtime_id, held) {
+            (Some(PropertyValue::RuntimeId(id)), None) => ElementKey::of(id).map(Self::element),
+            (None, Some(PropertyValue::MsaaAddress(HeldIds { event, held_child }))) => {
                 event.map(|ids| {
                     let held_child = Some(held_child);
                     Self(Which::Object { ids, held_child })
                 })
             }
-            Some(
-                Ok(None) | Err(AppFailure::TimedOut | AppFailure::Unreadable | AppFailure::Code(_)),
-            ) => None,
-            _ => return Err(Malformed::Properties),
-        };
-        Ok(element.or(object))
+            (None, None) => None,
+            (Some(_) | None, Some(_)) | (Some(_), None) => return Err(Malformed::Properties),
+        })
+    }
+
+    /// The value an identity's property read gives. A failed read gives
+    /// none, as none does: a node whose identity could not be read is told
+    /// from no other, as a value read as empty is.
+    fn read(answered: Option<Reading>) -> Result<Option<PropertyValue>, Malformed> {
+        match answered {
+            Some(Ok(value)) => Ok(value),
+            Some(Err(AppFailure::TimedOut | AppFailure::Unreadable | AppFailure::Code(_))) => {
+                Ok(None)
+            }
+            None => Err(Malformed::Properties),
+        }
+    }
+
+    /// The read of the identity property of an API the node is not of,
+    /// which answers none.
+    fn none(answered: Option<Reading>) -> Result<Option<PropertyValue>, Malformed> {
+        match Self::read(answered)? {
+            None => Ok(None),
+            Some(_) => Err(Malformed::Properties),
+        }
     }
 
     /// Whether both are the same object, as NVDA compares them

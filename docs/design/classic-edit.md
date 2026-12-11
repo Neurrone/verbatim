@@ -146,7 +146,7 @@ Every step that reads text also reads the object's states once, as below.
 The worker's arena (`arena.rs` 159 to 171) gains two variants:
 
 - `Held::EditPoint { at: u32, text: String }`: the UTF-16 offset where a chunk starts, and that chunk's text, as `Held::Point { at, text }` holds a UI Automation range and its text.
-- `Held::EditSelection(EditSelection)`: the selection pair a `Caret` read, as the model's existing `EditSelection { start: u32, end: u32 }` (`crates/verbatim-model/src/text.rs` 707 to 715). It is what `CaretAt.held: IdRef<Baseline>` names (`crates/verbatim-protocol/src/peer/batch.rs` 724) for an edit, as `Held::Selection(P::Range)` is for UI Automation (`execute/text.rs` 373).
+- `Held::EditSelection(EditSelection)`: the selection pair a `Caret` read, as the model's existing `EditSelection { start: u32, end: u32 }` (`crates/verbatim-model/src/text.rs` 707 to 715). It is what `CaretAt.held: BaselineRef` names (`crates/verbatim-protocol/src/peer/batch.rs` 724) for an edit, as `Held::Selection(P::Range)` is for UI Automation (`execute/text.rs` 373).
 
 Core's `TextPos { anchor, offset }` is unchanged: an anchor, and a byte offset into the anchor's chunk. The reader resolves a point by adding the UTF-16 length of the chunk's text before that byte offset to `at`.
 
@@ -403,7 +403,7 @@ None. Reading the text once per step is the step's one answer, as NVDA's propert
 
 ## 9. Checks against the rules
 
-- **AsOf** (`docs/roadmap/skeleton.md` 76). The design keeps no fact of an owner in another record. The anchors' offsets and the baseline are the reader's own facts in its arena, named by an `IdRef`; Core holds only references. Nothing here adds a kept fact that needs `AsOf`.
+- **AsOf** (`docs/roadmap/skeleton.md` 76). The design keeps no fact of an owner in another record. The anchors' offsets and the baseline are the reader's own facts in its arena, named by an `AnchorRef` or a `BaselineRef`; Core holds only references. Nothing here adds a kept fact that needs `AsOf`.
 - **Reshapes in doc comments** (`docs/porting/map.md` 64; `docs/porting/dont-translate.md` 3). Each reshape's doc comment cites NVDA's lines and says what differs and why:
   - the whole text read once per step, where NVDA's property cache reads it once per core pass (`EditText::text`);
   - the states read once per step through `accState`, where NVDA caches `states` per core pass (`EditText::protected`);

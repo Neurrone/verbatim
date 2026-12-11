@@ -28,8 +28,9 @@ pub use failure::{
 };
 pub use identity::Identity;
 pub use ids::{
-    Anchor, Baseline, Id, IdRef, Keeper, NamesIds, Node, Object, PeerGeneration, Reference,
-    SeenRef, Token, WorkerId,
+    ActionNodeRef, AnchorRef, BaselineRef, Ia2NodeRef, Id, Keeper, MsaaNodeRef, NamesIds, NodeRef,
+    Object, PeerGeneration, PlainMsaaNodeRef, Reference, SeenRef, Sent, TextNodeRef, TokenRef,
+    UiaNodeRef, WindowNodeRef, WorkerId,
 };
 pub use message::{
     Answer, Ask, Assignment, Backwards, Cancel, CancelReason, Follow, FromListener, FromOutpost,

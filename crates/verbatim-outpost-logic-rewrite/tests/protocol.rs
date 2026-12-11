@@ -31,8 +31,8 @@ use verbatim_outpost_logic_rewrite::Input;
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome, StepRefusal};
 use verbatim_protocol::peer::fixtures::{request, text, window_of_class};
 use verbatim_protocol::peer::{
-    Answer, AppFailure, CancelReason, Failure, FromOutpost, IdRef, Node, Outcome, OutpostAsk,
-    OutpostResult,
+    Answer, AppFailure, CancelReason, Failure, FromOutpost, Outcome, OutpostAsk, OutpostResult,
+    UiaNodeRef,
 };
 use verbatim_reader_rules_rewrite::execute::Unanswered;
 use verbatim_reader_rules_rewrite::platform::CallError;
@@ -40,7 +40,7 @@ use verbatim_reader_rules_rewrite::rig::Element;
 
 /// The focus, read by request 1 as the reading worker's first object,
 /// followed as request 20.
-fn following() -> (Served, IdRef<Node>) {
+fn following() -> (Served, UiaNodeRef) {
     let mut served = Served::new(0);
     let node = served.focused(1, kept_by(READING, 0));
     served.followed(20, &node);
@@ -422,23 +422,6 @@ fn a_dropped_follow_sends_nothing_at_any_stage() {
             assert_eq!(served.did(), [], "{reason:?} {stage:?}");
         }
     }
-}
-
-/// A follow of an MSAA object registers nothing, since the listener hears
-/// its events, so its cancel owes no `Unregister`.
-#[test]
-fn a_cancelled_follow_of_an_msaa_object_unregisters_nothing() {
-    let mut served = Served::new(0);
-    let node = served.focused(1, kept_by(READING, 0));
-    served.follow(20, &node);
-    assert_eq!(served.did(), [gave(READING, Given::Open(20))]);
-    served.open(20, Ok(vec![]));
-    // Open: it was sent no ending, and a barrier waits for nothing.
-    assert_eq!(served.did(), []);
-    served.ask_for(2, OutpostAsk::Barrier);
-    assert_eq!(served.did(), [idle(2)]);
-    served.cancel(20, CancelReason::Withdrawn);
-    assert_eq!(served.did(), []);
 }
 
 /// A registration's answer is given once, while it is made: a second, for

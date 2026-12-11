@@ -8,12 +8,13 @@
 //! and a question's back as it is sent ([`Reference::release`]).
 
 use std::fmt;
-use std::marker::PhantomData;
 use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
 
 use super::message::RequestNumber;
+use verbatim_names_ids::NamesIds;
+
 use super::program::{NodeWindow, ProcessKey};
 
 /// A reader's worker, never numbered twice in the reader's life. Only the
@@ -76,23 +77,6 @@ impl Id {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct PeerGeneration(pub RequestNumber);
 
-/// Of a node.
-#[derive(Debug)]
-pub enum Node {}
-
-/// Of a position in a node's text.
-#[derive(Debug)]
-pub enum Anchor {}
-
-/// Of an element kept for an event.
-#[derive(Debug)]
-pub enum Token {}
-
-/// Of a kept selection, which a comparison of selections, or a watch for a
-/// caret key, can start from.
-#[derive(Debug)]
-pub enum Baseline {}
-
 /// An object as Core knows it: the record its references share. A reader
 /// keeps the object while one lives.
 #[derive(Debug)]
@@ -131,7 +115,7 @@ impl Object {
 
 /// A reference as it travels.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct Sent {
+struct Wire {
     id: Id,
     /// None in a question, whose reader knows it.
     window: Option<Box<NodeWindow>>,
@@ -139,22 +123,22 @@ struct Sent {
 
 #[derive(Clone)]
 enum Form {
-    Sent(Sent),
+    Sent(Wire),
     Held(Arc<Object>),
 }
 
 /// A reference to an object of any sort.
 #[derive(Clone, Serialize, Deserialize)]
-#[serde(from = "Sent", into = "Sent")]
+#[serde(from = "Wire", into = "Wire")]
 pub struct Reference(Form);
 
-impl From<Sent> for Reference {
-    fn from(sent: Sent) -> Self {
+impl From<Wire> for Reference {
+    fn from(sent: Wire) -> Self {
         Self(Form::Sent(sent))
     }
 }
 
-impl From<Reference> for Sent {
+impl From<Reference> for Wire {
     fn from(reference: Reference) -> Self {
         Self {
             id: reference.id(),
@@ -164,6 +148,28 @@ impl From<Reference> for Sent {
 }
 
 impl Reference {
+    /// A reference as a reader sends it, with its object's nearest window.
+    fn sent(id: Id, window: Option<NodeWindow>) -> Self {
+        Self(Form::Sent(Wire {
+            id,
+            window: window.map(Box::new),
+        }))
+    }
+
+    /// The record of its object; `None` unless it is Core's own.
+    fn object(&self) -> Option<&Object> {
+        match &self.0 {
+            Form::Sent(_) => None,
+            Form::Held(object) => Some(object),
+        }
+    }
+
+    /// Whether `other` came of the same keeping of the same object.
+    fn is(&self, other: &Self) -> bool {
+        let which = |each: &Self| (each.object().map(Object::of), each.id());
+        which(self) == which(other)
+    }
+
     /// Its object's id.
     #[must_use]
     pub fn id(&self) -> Id {
@@ -203,13 +209,13 @@ impl Reference {
             keeper: Keeper::Elsewhere,
             number: 0,
         };
-        self.0 = Form::Sent(Sent { id, window: None });
+        self.0 = Form::Sent(Wire { id, window: None });
     }
 
     /// Makes it travel, in a question, and gives up the object that Core
     /// held by it; `None` when it was not Core's own.
     pub fn release(&mut self) -> Option<Arc<Object>> {
-        let sent = Sent {
+        let sent = Wire {
             id: self.id(),
             window: None,
         };
@@ -229,65 +235,249 @@ impl fmt::Debug for Reference {
     }
 }
 
-/// A reference to a reader's object of the sort `K`. Its copies share one
-/// record, and the reader keeps the object while Core has any of them. It
-/// cannot be compared, since each read of an object gives a new id.
-#[derive(Serialize, Deserialize)]
-#[serde(transparent, bound = "")]
-pub struct IdRef<K = Node> {
-    reference: Reference,
-    #[serde(skip)]
-    kind: PhantomData<fn() -> K>,
+/// Declares the reference types: each a newtype over the untyped
+/// [`Reference`], so that the newtype alone says what its id names. Its
+/// field is private, so only [`sent`](UiaNodeRef::sent), a reader's, and a
+/// message's decoding make one, and no reference of one kind is rewrapped
+/// as another:
+///
+/// ```compile_fail,E0423
+/// use verbatim_protocol::peer::{Ia2NodeRef, UiaNodeRef};
+///
+/// fn rewrap(node: UiaNodeRef) -> Ia2NodeRef {
+///     Ia2NodeRef(node.0)
+/// }
+/// ```
+///
+/// Nor is one passed as another:
+///
+/// ```compile_fail,E0308
+/// use verbatim_protocol::peer::{AnchorRef, UiaNodeRef};
+///
+/// fn anchor(node: UiaNodeRef) -> AnchorRef {
+///     node
+/// }
+/// ```
+macro_rules! references {
+    ($( $(#[$doc:meta])* $name:ident; )+) => {
+        $(
+            $(#[$doc])*
+            ///
+            /// Its copies share one record, and the reader keeps the object
+            /// while Core has any of them. It cannot be compared, since each
+            /// read of an object gives a new id. On the wire it is its id,
+            /// with the object's nearest window as a reader sends it.
+            #[derive(Clone, Serialize, Deserialize)]
+            #[serde(transparent)]
+            pub struct $name(Reference);
+
+            impl $name {
+                /// A reference as a reader sends it, with its object's
+                /// nearest window. Only a reader makes one
+                /// (`xtask/src/sealing.rs`).
+                #[must_use]
+                pub fn sent(id: Id, window: Option<NodeWindow>) -> Self {
+                    Self(Reference::sent(id, window))
+                }
+
+                /// Its object's id.
+                #[must_use]
+                pub fn id(&self) -> Id {
+                    self.0.id()
+                }
+
+                /// The record of its object; `None` unless it is Core's own.
+                #[must_use]
+                pub fn object(&self) -> Option<&Object> {
+                    self.0.object()
+                }
+
+            }
+
+            impl Sent for $name {
+                fn sent(id: Id, window: Option<NodeWindow>) -> Self {
+                    Self::sent(id, window)
+                }
+            }
+
+            impl fmt::Debug for $name {
+                fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                    self.0.fmt(formatter)
+                }
+            }
+
+            impl NamesIds for $name {
+                fn names_ids(&mut self, seen: &mut SeenRef<'_>) {
+                    seen(&mut self.0);
+                }
+            }
+        )+
+    };
 }
 
-impl<K> IdRef<K> {
-    /// A reference as a reader sends it, with its object's nearest window.
-    /// Only a reader makes one (`xtask/src/sealing.rs`).
-    #[must_use]
-    pub fn sent(id: Id, window: Option<NodeWindow>) -> Self {
-        Self {
-            reference: Reference(Form::Sent(Sent {
-                id,
-                window: window.map(Box::new),
-            })),
-            kind: PhantomData,
-        }
-    }
+/// A reference type a reader sends, so that a reader's registry of ids
+/// gives one of the type its caller names. Only a reader makes one
+/// (`xtask/src/sealing.rs`).
+pub trait Sent: Sized {
+    /// A reference to `id`, with its object's nearest window.
+    fn sent(id: Id, window: Option<NodeWindow>) -> Self;
+}
 
+references! {
+    /// A UI Automation element.
+    UiaNodeRef;
+    /// A plain MSAA object, at its own child id or a simple child.
+    PlainMsaaNodeRef;
+    /// An `IAccessible2` object, which is an MSAA object at its own child
+    /// id with an `IAccessible2`.
+    Ia2NodeRef;
+    /// A window as NVDA's plain `Window`, read by calls to Windows alone.
+    WindowNodeRef;
+    /// An element a reader kept for an event.
+    TokenRef;
+    /// A position in a node's text.
+    AnchorRef;
+    /// A kept selection, which a comparison of selections, or a watch for a
+    /// caret key, can start from.
+    BaselineRef;
+}
+
+/// An MSAA node: plain, or `IAccessible2`, which is a kind of MSAA node, as
+/// NVDA's `IAccessible2` objects are its `IAccessible` class with an
+/// `IAccessible2` (`NVDAObjects/IAccessible/__init__.py` 1210, 1990, 2000),
+/// so that whatever takes an MSAA node takes an `IAccessible2` one.
+#[derive(Clone, Debug, Serialize, Deserialize, NamesIds)]
+pub enum MsaaNodeRef {
+    /// A plain MSAA object.
+    Plain(PlainMsaaNodeRef),
+    /// An `IAccessible2` object.
+    Ia2(Ia2NodeRef),
+}
+
+/// A node Core holds a reference to, by its API, which the reader that
+/// answered it chose from its object: Core reads the API off the reference
+/// and never asks. On the wire the variant's tag carries the API.
+#[derive(Clone, Debug, Serialize, Deserialize, NamesIds)]
+pub enum NodeRef {
+    /// A UI Automation element.
+    Uia(UiaNodeRef),
+    /// An MSAA object.
+    Msaa(MsaaNodeRef),
+    /// NVDA's plain `Window`: a window read by calls to Windows alone.
+    Window(WindowNodeRef),
+}
+
+/// A node with actions and a focus to take: a UI Automation or MSAA one,
+/// never a plain window.
+#[derive(Clone, Debug, Serialize, Deserialize, NamesIds)]
+pub enum ActionNodeRef {
+    /// A UI Automation element.
+    Uia(UiaNodeRef),
+    /// An MSAA object.
+    Msaa(MsaaNodeRef),
+}
+
+/// A node with a text: a UI Automation element, until the `IAccessible2`
+/// text item makes it an enum with [`Ia2NodeRef`].
+pub type TextNodeRef = UiaNodeRef;
+
+impl MsaaNodeRef {
     /// Its object's id.
     #[must_use]
     pub fn id(&self) -> Id {
-        self.reference.id()
+        match self {
+            Self::Plain(node) => node.id(),
+            Self::Ia2(node) => node.id(),
+        }
     }
 
     /// The record of its object; `None` unless it is Core's own.
     #[must_use]
     pub fn object(&self) -> Option<&Object> {
-        match &self.reference.0 {
-            Form::Sent(_) => None,
-            Form::Held(object) => Some(object),
+        match self {
+            Self::Plain(node) => node.object(),
+            Self::Ia2(node) => node.object(),
+        }
+    }
+}
+
+impl NodeRef {
+    /// Its object's id.
+    #[must_use]
+    pub fn id(&self) -> Id {
+        match self {
+            Self::Uia(node) => node.id(),
+            Self::Msaa(node) => node.id(),
+            Self::Window(node) => node.id(),
         }
     }
 
-    /// Whether `other` came of the same keeping of the same object.
+    /// The record of its object; `None` unless it is Core's own.
+    #[must_use]
+    pub fn object(&self) -> Option<&Object> {
+        match self {
+            Self::Uia(node) => node.object(),
+            Self::Msaa(node) => node.object(),
+            Self::Window(node) => node.object(),
+        }
+    }
+}
+
+impl TokenRef {
+    /// Whether `other` came of the same keeping of the same element.
     pub(super) fn is(&self, other: &Self) -> bool {
-        let which = |each: &Self| (each.object().map(Object::of), each.id());
-        which(self) == which(other)
+        self.0.is(&other.0)
     }
 }
 
-impl<K> Clone for IdRef<K> {
-    fn clone(&self) -> Self {
-        Self {
-            reference: self.reference.clone(),
-            kind: PhantomData,
+impl From<Ia2NodeRef> for MsaaNodeRef {
+    fn from(node: Ia2NodeRef) -> Self {
+        Self::Ia2(node)
+    }
+}
+
+impl From<PlainMsaaNodeRef> for MsaaNodeRef {
+    fn from(node: PlainMsaaNodeRef) -> Self {
+        Self::Plain(node)
+    }
+}
+
+impl From<MsaaNodeRef> for NodeRef {
+    fn from(node: MsaaNodeRef) -> Self {
+        Self::Msaa(node)
+    }
+}
+
+impl From<UiaNodeRef> for NodeRef {
+    fn from(node: UiaNodeRef) -> Self {
+        Self::Uia(node)
+    }
+}
+
+impl From<WindowNodeRef> for NodeRef {
+    fn from(node: WindowNodeRef) -> Self {
+        Self::Window(node)
+    }
+}
+
+impl From<UiaNodeRef> for ActionNodeRef {
+    fn from(node: UiaNodeRef) -> Self {
+        Self::Uia(node)
+    }
+}
+
+impl From<MsaaNodeRef> for ActionNodeRef {
+    fn from(node: MsaaNodeRef) -> Self {
+        Self::Msaa(node)
+    }
+}
+
+impl From<ActionNodeRef> for NodeRef {
+    fn from(node: ActionNodeRef) -> Self {
+        match node {
+            ActionNodeRef::Uia(node) => Self::Uia(node),
+            ActionNodeRef::Msaa(node) => Self::Msaa(node),
         }
-    }
-}
-
-impl<K> fmt::Debug for IdRef<K> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.reference.fmt(formatter)
     }
 }
 
@@ -300,12 +490,6 @@ pub type SeenRef<'a> = dyn FnMut(&mut Reference) + 'a;
 pub trait NamesIds {
     /// Calls `seen` for each reference this value holds, in order.
     fn names_ids(&mut self, seen: &mut SeenRef<'_>);
-}
-
-impl<K> NamesIds for IdRef<K> {
-    fn names_ids(&mut self, seen: &mut SeenRef<'_>) {
-        seen(&mut self.reference);
-    }
 }
 
 impl<T: NamesIds> NamesIds for Option<T> {
@@ -365,6 +549,7 @@ names_no_ids!(
     u16,
     u32,
     std::num::NonZeroU32,
+    std::num::NonZeroU8,
     i32,
     String,
     RequestNumber,

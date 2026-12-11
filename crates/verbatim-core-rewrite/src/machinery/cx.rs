@@ -18,7 +18,7 @@ use verbatim_protocol::peer::plan::{Prepared, of_event};
 use verbatim_protocol::peer::step::Heard;
 use verbatim_protocol::peer::{Answers, Asks, NotRead, PropertySet, Time, Unanswered};
 #[cfg(any(test, feature = "sim"))]
-use verbatim_protocol::peer::{IdRef, Node, Tell};
+use verbatim_protocol::peer::{NodeRef, Tell};
 
 use super::as_of::{AsOf, JudgesIs, JudgesStill};
 use super::commands::{Chord, Emulated};
@@ -564,7 +564,7 @@ impl Cx {
     #[cfg(any(test, feature = "sim"))]
     pub fn watch<J: Into<Job>>(
         &mut self,
-        node: &IdRef<Node>,
+        node: &NodeRef,
         group: FollowGroup,
         each: impl Fn(Tell) -> J + Send + 'static,
     ) -> Unkept<'_> {

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
 use super::batch::{Batch, ListenerBatch, Results, Vitals};
-use super::ids::{Id, IdRef, NamesIds, Node, Object, PeerGeneration, SeenRef, names_no_ids};
+use super::ids::{Id, NamesIds, Object, PeerGeneration, SeenRef, UiaNodeRef, names_no_ids};
 use super::position::Position;
 use super::program::{ProcessKey, ProcessRun};
 use super::tell::Tell;
@@ -355,23 +355,34 @@ pub enum FromOutpost {
     },
 }
 
-/// A node to follow, as the reader keeps it, so that the follow's events and
-/// a caret watch name one node by one reference.
+/// A UI Automation element to follow, as the reader keeps it, so that the
+/// follow's events and a caret watch name one node by one reference. Only
+/// an element registers anything: an MSAA object's events are the
+/// listener's, so a follow cannot name one:
+///
+/// ```compile_fail,E0308
+/// use verbatim_model::objects::FollowGroup;
+/// use verbatim_protocol::peer::{Follow, MsaaNodeRef};
+///
+/// fn follow(node: &MsaaNodeRef) -> Follow {
+///     Follow::of(node, FollowGroup::Base)
+/// }
+/// ```
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct Follow {
-    /// The node.
-    pub node: IdRef<Node>,
+    /// The element.
+    pub node: UiaNodeRef,
     /// Its event group.
     pub group: FollowGroup,
-    /// Another object whose value changes are followed with it: the parent
+    /// Another element whose value changes are followed with it: the parent
     /// of a slider's thumb.
-    pub extra: Option<IdRef<Node>>,
+    pub extra: Option<UiaNodeRef>,
 }
 
 impl Follow {
     /// The follow of `node`'s events of `group`.
     #[must_use]
-    pub fn of(node: &IdRef<Node>, group: FollowGroup) -> Self {
+    pub fn of(node: &UiaNodeRef, group: FollowGroup) -> Self {
         Self {
             node: node.clone(),
             group,

@@ -233,11 +233,11 @@ fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
     );
     // The application finds the object, reading nothing more of it.
     let mut found = addressed(identified(1, 1, PropertyReads::default()), object, child);
-    found.node = fixtures::sent(101, 1);
+    found.node = fixtures::msaa_node(101, 1);
     let steps = vec![StepOutcome::Done(Done::Read(found))];
     assert_eq!(
         rig.answer(APP, super::answered(steps)),
-        super::msaa::committed(&format!("c1 {role:?}"))
+        super::msaa::object_committed(&format!("c1 {role:?}"))
     );
     rig
 }

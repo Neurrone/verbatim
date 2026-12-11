@@ -5,7 +5,9 @@
 use std::collections::BTreeMap;
 
 use verbatim_protocol::peer::NodeWindow;
-use verbatim_protocol::peer::{Id, Keeper};
+use verbatim_protocol::peer::{
+    Ia2NodeRef, Id, Keeper, MsaaNodeRef, NodeRef, PlainMsaaNodeRef, UiaNodeRef, WindowNodeRef,
+};
 
 use crate::crew::WorkerId;
 use crate::ids::KeptNode;
@@ -280,6 +282,21 @@ impl<P: Apis> Arena<P> {
         }
     }
 
+    /// The object `node` names, of the API its reference names: a reference
+    /// of another kind is [`NotHeld::WrongKind`], which only a defect asks.
+    pub(crate) fn node(
+        &self,
+        node: &NodeRef,
+        names: &Names<P::Element>,
+    ) -> Result<HeldObject<P>, NotHeld> {
+        let held = self.object(node.id(), names)?;
+        if same_api(&reference(&held)(node.id(), None), node) {
+            Ok(held)
+        } else {
+            Err(wrong_kind(node.id(), "a node of its reference's API"))
+        }
+    }
+
     /// The selection an id names.
     pub(crate) fn selection(&self, id: Id) -> Result<P::Range, NotHeld> {
         match self.held.get(&id) {
@@ -316,6 +333,47 @@ impl<P: Apis> Arena<P> {
     pub fn is_empty(&self) -> bool {
         self.held.is_empty()
     }
+}
+
+/// How the reference Core is sent for `held` is made, from its id and
+/// window: its variant is the object's API, so Core reads the API off the
+/// reference and never asks. A window's own MSAA object, not fetched, is a
+/// plain MSAA node: whether it is `IAccessible2` is asked only as it is
+/// fetched.
+pub(crate) fn reference<P: Apis>(held: &HeldObject<P>) -> fn(Id, Option<NodeWindow>) -> NodeRef {
+    match held {
+        HeldObject::Node(node) => match node.object() {
+            Object::Uia(_) => |id, window| NodeRef::Uia(UiaNodeRef::sent(id, window)),
+            Object::Msaa(object) if object.is_ia2() => {
+                |id, window| NodeRef::Msaa(MsaaNodeRef::Ia2(Ia2NodeRef::sent(id, window)))
+            }
+            Object::Msaa(_) => plain_msaa,
+        },
+        HeldObject::Window(_) => plain_msaa,
+        HeldObject::Plain(_) => |id, window| NodeRef::Window(WindowNodeRef::sent(id, window)),
+    }
+}
+
+/// A plain MSAA node's reference.
+fn plain_msaa(id: Id, window: Option<NodeWindow>) -> NodeRef {
+    NodeRef::Msaa(MsaaNodeRef::Plain(PlainMsaaNodeRef::sent(id, window)))
+}
+
+/// Whether two references name nodes of one API.
+const fn same_api(one: &NodeRef, other: &NodeRef) -> bool {
+    matches!(
+        (one, other),
+        (NodeRef::Uia(_), NodeRef::Uia(_))
+            | (
+                NodeRef::Msaa(MsaaNodeRef::Plain(_)),
+                NodeRef::Msaa(MsaaNodeRef::Plain(_))
+            )
+            | (
+                NodeRef::Msaa(MsaaNodeRef::Ia2(_)),
+                NodeRef::Msaa(MsaaNodeRef::Ia2(_))
+            )
+            | (NodeRef::Window(_), NodeRef::Window(_))
+    )
 }
 
 /// Logs an id named as a kind it does not hold, a defect of Core's or the

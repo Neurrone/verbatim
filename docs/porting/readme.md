@@ -49,7 +49,7 @@ The code sketches use only names the design defines, each where [the design](../
 - Batches, in "Parsing at the boundary" and "Properties": steps as `step::<Name>` types named after the `Op` variants in `crates/verbatim-protocol/src/peer/batch.rs`, a batch being a `Plan` of them, or one lone step, with each step's answer read through its handle as `Result<_, StepFailed>`, and per-read types declared with `property_set!`.
 - `features.rs`, in "The features list": the `Job` enum, the `Features` record and the `COMMANDS` registration, written by hand.
 - The text interface's `TextInfo`, its operations over a `Plan`, and `HeldRange` ([its design](../design/rewrite/text-interface.md)).
-- `Due`, `Ticket`, `IdRef`, `#[derive(NamesIds)]`, `msg!`, and the records of [the state plan](state.md).
+- `Due`, `Ticket`, the references (`NodeRef` and the others), `#[derive(NamesIds)]`, `msg!`, and the records of [the state plan](state.md).
 
 Where a sketch needs an operation the design has not named, it writes a stand-in or describes the gap, listed under "Undecided" until the design names it.
 

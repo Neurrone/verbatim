@@ -7,7 +7,7 @@
 
 use std::pin::Pin;
 
-use verbatim_protocol::peer::{IdRef, Node};
+use verbatim_protocol::peer::NodeRef;
 
 use super::cx::Cx;
 use super::event::Event;
@@ -335,7 +335,7 @@ pub(crate) enum HookAnswer {
         test,
         expect(dead_code, reason = "only the extension host, not built yet, makes it")
     )]
-    HandOnFocus(IdRef<Node>),
+    HandOnFocus(NodeRef),
 }
 
 /// An event a hook hands on: its kind and control.

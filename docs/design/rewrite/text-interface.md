@@ -17,9 +17,9 @@ NVDA is cited at the pinned commit `732d1ce2f`; a path is under `nvda/source/`.
 In Core's `machinery/text/`, GPL tier:
 
 ```rust
-pub struct TextInfo { obj: IdRef, start: Endpoint, end: Endpoint }                   // a job's range
+pub struct TextInfo { obj: TextNodeRef, start: Endpoint, end: Endpoint }                   // a job's range
 pub enum Endpoint { Held(TextPos), Planned(StepRef, PointOf) }
-pub struct TextPos { anchor: IdRef<Anchor>, offset: u32 }                            // an anchor, and an offset in its chunk
+pub struct TextPos { anchor: AnchorRef, offset: u32 }                            // an anchor, and an offset in its chunk
 pub enum Position { Caret, Selection, First, Last, All }                            // NVDA's POSITION_* constants
 pub enum Which { StartToStart, StartToEnd, EndToStart, EndToEnd }                    // compareEndPoints' and setEndPoint's `which`
 pub enum Order { Before, Same, After }                                               // a comparison's answer
@@ -37,7 +37,7 @@ pub struct Rebuild { route: Route, chars: u32 }                                 
 
 ### How a job holds anchors
 
-`IdRef` is the one handle kind, for an anchor as for a node. It can be copied, and the reader keeps the anchor while any copy lives (design.md, "References and held views").
+A reference is the one handle kind, typed by what it names: `AnchorRef` for an anchor, `TextNodeRef` for an element read for its text. It can be copied, and the reader keeps the anchor while any copy lives (design.md, "References and held views").
 
 - `copy()` copies a range's references and makes no call, as NVDA's copies make none.
 - A job that asks in a loop, as NVDA's `getTextInChunks` does (`textInfos/__init__.py` 642 to 660), keeps its position and drops the answer before it, so that it holds at most two answers' anchors at any time.

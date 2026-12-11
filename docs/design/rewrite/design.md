@@ -260,7 +260,7 @@ Each process turns a message into a sealed record once, in its intake.
 
 (Dickson, 2026-11-28) ADR 0006's "Nodes are released by message position" stands. References are (Claude, 2026-12-04).
 
-**A reference (`IdRef`) is Core's hold on an object in a reader.** The reader keeps the object while Core has any copy of it. A record or a job stores one like any other value, copies it, and drops it.
+**A reference (`NodeRef`, `TokenRef`, `AnchorRef`, `BaselineRef`) is Core's hold on an object in a reader.** The reader keeps the object while Core has any copy of it. A record or a job stores one like any other value, copies it, and drops it.
 
 - As it travels, a reference is the object's id and nearest window. As Core holds it, it points to one shared record of the object: its id, its window, and the run of the reader that keeps it. `Answer::parse` turns one into the other before any feature sees the message. So a damaged message can name only its own reader's objects.
 - An id says who keeps the object, a worker or the reader's reducer, with that keeper's count. Every read gives a new id, and no id is used again in its reader's life. So references cannot be compared with `==`: Core compares the objects, by `Identity` or by NVDA's equality, which it asks with `IsOneOf`.

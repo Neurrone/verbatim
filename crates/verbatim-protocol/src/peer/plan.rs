@@ -12,7 +12,7 @@ use super::batch::{
     StepPlace, Subject, Verdict, Windows,
 };
 use super::failure::{Failure, NotRead, StepFailed, Unanswered};
-use super::ids::{IdRef, Token};
+use super::ids::TokenRef;
 use super::set::PropertySet;
 use super::step::sealed::Sealed as Closed;
 use super::step::{Ancestors, Found, Heard, If, Line, Read, Step};
@@ -365,7 +365,7 @@ impl Asks for Plan {
 /// the walk's failure is its own.
 #[must_use]
 pub fn of_event<S: PropertySet, A: PropertySet>(
-    token: &IdRef<Token>,
+    token: &TokenRef,
     until: Vec<Known>,
     depth: u32,
 ) -> Prepared<Heard<S, A>, NotRead> {

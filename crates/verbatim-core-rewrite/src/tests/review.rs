@@ -34,7 +34,6 @@ fn stores_a_range(rig: &mut Rig, focus: FocusNode) -> Did {
         let mut question = focus.plan();
         let caret = question.about(|subject| Caret {
             subject,
-            adopt: None,
             char_offset: false,
         });
         let mut got = cx.ask_focus(question).await?;
