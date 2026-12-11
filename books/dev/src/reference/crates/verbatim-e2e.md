@@ -709,7 +709,8 @@ recording (`docs/design/recording.md`, section 7.5): `level` reads
 `RECORD_ENV` (`VERBATIM_E2E_RECORD`: unset or `video`, `detailed`, `off`;
 any other value fails), and a `RunFolder` gives the launch's `--record`
 and `--record-folder`, empties the folder first, waits for its
-`recorder.jsonl` within `FINISH_TIMEOUT` (255 s), and at the end copies
+`recorder.jsonl` within `finish_timeout` of the run's length (a twentieth
+of it, the join's measured rate, plus 120 s), and at the end copies
 the folder into the artifacts and checks the account (read as
 `verbatim_recording::account::Account`, with its `problems`), the sealed
 recording and the joined video. `Scenario` waits for it before it judges

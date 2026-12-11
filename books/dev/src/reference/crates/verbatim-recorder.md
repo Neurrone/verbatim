@@ -24,15 +24,14 @@ the start of `main`.
   end; then, in one path for every end, stops the video, finalizes the
   logs within 5 s of the processes' ends, seals the folder, joins the
   video, and writes its account into the token and renames it
-  `recorder.jsonl` through the handle held since the start. Its bound,
-  from the guardian's end, is 250 s at `video` and 105 s at `detailed`;
-  a join that would start past it is not started.
+  `recorder.jsonl` through the handle held since the start. Its
+  finishing has no bound: the video's stop, sealing and the join each
+  run to their end, however long they take (Dickson, 2026-12-11).
 - `finish`: each log read on its own, so that one that cannot be read is
   named in the account as refused and leaves the others to be finalized,
   and one that holds nothing is deleted; each log's process parsed from
   its `process` line as ended, running or unknown, by an open of its id
-  and its creation time; the running waited for until the deadline, and
-  sealing skipped once the bound has passed; each ended log finalized
+  and its creation time; the running waited for until the deadline; each ended log finalized
   (`verbatim_recording::finalize`) with its exit code, the guardian's
   from its handle and every other from the `exit` lines of the guardian's
   log and of Core's, which writes its readers' (an `exit` line whose code

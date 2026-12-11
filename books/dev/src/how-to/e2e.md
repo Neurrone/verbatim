@@ -1001,7 +1001,8 @@ screen into ffmpeg, and starts Core only once it is ready, so the harness
 waits up to 65 seconds for Verbatim's start. Core says the level after
 its start sound ("Recording with screen and audio capture enabled"),
 which every scenario's start speech expects. After the guardian exits,
-the harness waits up to 255 seconds for the folder's `recorder.jsonl`,
+the harness waits for the folder's `recorder.jsonl`, up to a twentieth of
+the run's length plus 120 seconds,
 the recording process's account of its finishing, before it waits for the
 launch's job to empty, since the recording process is in that job. At
 cleanup a guardian still running is ended alone first, so the recording

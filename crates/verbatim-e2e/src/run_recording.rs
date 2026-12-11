@@ -10,7 +10,7 @@
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use verbatim_recording::account::Account;
 use verbatim_recording::load::load_sealed;
@@ -19,10 +19,22 @@ use verbatim_recording::video::{VideoEnd, load_video};
 use crate::agent_client::AgentClient;
 use crate::recording::RECORD_ENV;
 
-/// The recording process's bound on its finishing at `video`, 250 s, and
-/// 5 s for its exit: how long the harness waits for `recorder.jsonl` once
-/// the guardian has ended.
-pub const FINISH_TIMEOUT: Duration = Duration::from_secs(255);
+/// The recording process's finishing has no bound of its own (Dickson,
+/// 2026-12-11), so the harness's wait for `recorder.jsonl` is derived from
+/// the run's length: the join ran at 23.8 to 32.8 times real time over the
+/// five recorded scenarios (their `video-join.log`'s `speed=`), so a
+/// twentieth of the run, plus this margin for the video's stop, the
+/// processes' end, finalizing and sealing.
+const FINISH_MARGIN: Duration = Duration::from_secs(120);
+
+/// The join's time for each second of the run, as a divisor: a twentieth.
+const JOIN_RATE: u32 = 20;
+
+/// How long the harness waits for `recorder.jsonl` after a run of `run`.
+#[must_use]
+pub fn finish_timeout(run: Duration) -> Duration {
+    (run / JOIN_RATE).saturating_add(FINISH_MARGIN)
+}
 
 /// The run's recording level, from [`RECORD_ENV`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,6 +117,8 @@ pub struct RunFolder {
     pub path: String,
     /// Its level.
     level: Recorded,
+    /// When the launch that records into it was made: the run's start.
+    launched: Instant,
 }
 
 impl RunFolder {
@@ -115,6 +129,7 @@ impl RunFolder {
         level.recorded().map(|level| Self {
             path: format!(r"{run_dir}\{name}"),
             level,
+            launched: Instant::now(),
         })
     }
 
@@ -140,18 +155,19 @@ impl RunFolder {
     }
 
     /// Waits for `recorder.jsonl`, the recording process's last act, within
-    /// [`FINISH_TIMEOUT`].
+    /// [`finish_timeout`] of the run so far.
     ///
     /// # Errors
     ///
     /// The wait failed, or the file did not appear in time.
     pub fn await_finished(&self, agent: &mut AgentClient) -> io::Result<()> {
         let done = format!(r"{}\recorder.jsonl", self.path);
-        if agent.wait_for_file(&done, FINISH_TIMEOUT)? {
+        let limit = finish_timeout(self.launched.elapsed());
+        if agent.wait_for_file(&done, limit)? {
             Ok(())
         } else {
             Err(io::Error::other(format!(
-                "the recording process did not write {done} within {FINISH_TIMEOUT:?}"
+                "the recording process did not write {done} within {limit:?}"
             )))
         }
     }
@@ -296,6 +312,19 @@ fn guardian_last(logs: &[verbatim_recording::load::Log]) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_wait_for_the_recorder_grows_with_the_run() {
+        assert_eq!(finish_timeout(Duration::ZERO), Duration::from_secs(120));
+        assert_eq!(
+            finish_timeout(Duration::from_secs(600)),
+            Duration::from_secs(150)
+        );
+        assert_eq!(
+            finish_timeout(Duration::from_secs(3600)),
+            Duration::from_secs(300)
+        );
+    }
 
     #[test]
     fn the_level_is_video_detailed_or_off() {

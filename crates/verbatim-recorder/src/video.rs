@@ -19,7 +19,7 @@ use verbatim_process::guardian::page::Signal;
 use verbatim_recording::video::{VideoEnd, VideoLine, line_text};
 use verbatim_win32::duplication::Duplication;
 
-use crate::ffmpeg::{Ffmpeg, Waited};
+use crate::ffmpeg::Ffmpeg;
 
 /// Frames a second.
 const RATE: u32 = 15;
@@ -36,15 +36,6 @@ const RATE_DIVISOR: std::num::NonZeroU64 = std::num::NonZeroU64::new(RATE as u64
 fn after(wait: Duration) -> Instant {
     Instant::now() + wait
 }
-
-/// ffmpeg's bound to exit once its input closes, then its bound once
-/// ended (section 7.5).
-const FFMPEG_CLOSE: Duration = Duration::from_secs(12);
-const FFMPEG_KILLED: Duration = Duration::from_secs(8);
-
-/// The stop's wait for the frame thread's end: ffmpeg's two bounds and
-/// 5 s of margin, the 25 s the recording process's bound allows it.
-const STOP_LIMIT: Duration = Duration::from_secs(25);
 
 /// How the video's start went, told once.
 #[derive(Debug)]
@@ -76,22 +67,16 @@ impl Capture {
         }
     }
 
-    /// Stops the video and waits for its end, within ffmpeg's two bounds
-    /// and a margin: how it ended, as `video.jsonl` holds it.
+    /// Stops the video and waits for its end, however long ffmpeg takes to
+    /// exit (Dickson, 2026-12-11): how it ended, as `video.jsonl` holds it.
     pub fn stop(self) -> Result<VideoEnd, String> {
         let _ = self.stop.send(());
         if let Some(alarm) = &self.alarm {
             alarm.wake();
         }
-        match self.ended.recv_timeout(STOP_LIMIT) {
-            Ok(end) => Ok(end),
-            Err(RecvTimeoutError::Timeout) => {
-                Err("the frame thread did not end in time".to_owned())
-            }
-            Err(RecvTimeoutError::Disconnected) => {
-                Err("the frame thread ended with no end".to_owned())
-            }
-        }
+        self.ended
+            .recv()
+            .map_err(|_| "the frame thread ended with no end".to_owned())
     }
 }
 
@@ -303,8 +288,8 @@ fn capture(
     Ok(close(encoder, written, None, running))
 }
 
-/// Resets `video_running`, closes ffmpeg's input, waits for its exit
-/// within its bound and ends it past that: how the video ended.
+/// Resets `video_running`, closes ffmpeg's input and waits for its exit,
+/// however long it takes: how the video ended.
 fn close(
     mut encoder: Encoder,
     frames: u64,
@@ -315,19 +300,11 @@ fn close(
         tracing::warn!(%error, "video_running could not be reset");
     }
     drop(encoder.input.take());
-    let exited = match encoder.ffmpeg.wait(FFMPEG_CLOSE, FFMPEG_KILLED) {
-        Ok(Waited::Exited(_)) => true,
-        Ok(Waited::Ended) => false,
-        Err(why) => {
-            tracing::warn!(why, "ffmpeg was ended");
-            false
-        }
-    };
-    let how = match (exited, failed) {
-        (true, Some(why)) => VideoEnd::Failed(why),
-        (true, None) => VideoEnd::Closed,
-        (false, Some(why)) => VideoEnd::Failed(format!("{why}; ffmpeg was ended")),
-        (false, None) => VideoEnd::Killed,
+    let how = match (encoder.ffmpeg.wait(), failed) {
+        (Ok(_), Some(why)) => VideoEnd::Failed(why),
+        (Ok(_), None) => VideoEnd::Closed,
+        (Err(error), Some(why)) => VideoEnd::Failed(format!("{why}; {error}")),
+        (Err(error), None) => VideoEnd::Failed(error),
     };
     (how, frames)
 }

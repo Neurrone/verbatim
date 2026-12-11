@@ -11,7 +11,7 @@ use verbatim_process::recording::link::RecorderStart;
 use verbatim_recording::account::{Account, By, Join, Logs};
 use verbatim_win32::token::Token;
 
-use crate::finish::{Bound, GuardianExit, Running, finalize_logs, left, write_account};
+use crate::finish::{GuardianExit, Running, finalize_logs, left, write_account};
 use crate::video::{self, Started};
 
 /// How long the video has to start before `ready` is set without it: with
@@ -25,16 +25,6 @@ const ENCODER_MARGIN: Duration = Duration::from_secs(5);
 /// The processes' end after the guardian's: `TERMINATED_BOUND` (2 s) and
 /// 3 s.
 const PROCESSES_LIMIT: Duration = Duration::from_secs(5);
-
-/// The recording process's own bound on its finishing, from the guardian's
-/// end: the video's stop, the processes' end, finalizing, sealing and the
-/// join, with 10 s of margin, at `video`; without the video at `detailed`.
-fn bound(level: Level) -> Duration {
-    match level {
-        Level::Video => Duration::from_secs(250),
-        Level::Detailed => Duration::from_secs(105),
-    }
-}
 
 /// Records the run: returns once `recorder.jsonl` is written.
 pub fn run(start: RecorderStart) -> Result<(), String> {
@@ -95,23 +85,19 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
         }
     }
     let ended = Instant::now();
-    let finish_by = left(ended, bound(level));
     tracing::info!("the guardian has ended; the recording is finished");
     let video_end = capture.map(crate::video::Capture::stop);
     let logs = finalize_logs(
         &folder,
         &GuardianExit::Held(&guardian),
         Running::WaitUntil(left(ended, PROCESSES_LIMIT)),
-        Bound::Until(finish_by),
     )
     .unwrap_or_else(Logs::Failed);
-    let time_left = finish_by.saturating_duration_since(Instant::now());
+    // Finishing has no bound: the video is stopped, the logs finalized and
+    // sealed and the video joined, however long each takes (Dickson,
+    // 2026-12-11).
     let join = match level {
-        Level::Video if !time_left.is_zero() => crate::join::join(&folder, time_left),
-        Level::Video => Join::Failed {
-            why: "the recording process's bound passed before the join".to_owned(),
-            skipped: Vec::new(),
-        },
+        Level::Video => crate::join::join(&folder),
         Level::Detailed => Join::NotAtThisLevel,
     };
     let account = Account {

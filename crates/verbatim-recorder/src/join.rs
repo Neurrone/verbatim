@@ -7,17 +7,12 @@ use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::Duration;
 
 use verbatim_recording::account::{Join, Skipped};
 use verbatim_recording::load::Entry;
 use verbatim_recording::video::load_video;
 
-use crate::ffmpeg::{Ffmpeg, Waited};
-
-/// The join's own bound; the recording process gives it less when its
-/// bound has less left.
-pub const JOIN_LIMIT: Duration = Duration::from_secs(120);
+use crate::ffmpeg::Ffmpeg;
 
 /// The sound file's header: `RIFF`, `WAVE`, `fmt ` of 16 bytes, `vbst` of
 /// 8 and `data`.
@@ -68,7 +63,7 @@ fn sound(path: &Path, bytes: &[u8]) -> Result<Sound, String> {
 
 /// Joins the folder's video with its sound files, unless `video.mp4`
 /// exists: the outcome, as `recorder.jsonl` holds it.
-pub fn join(folder: &Path, limit: Duration) -> Join {
+pub fn join(folder: &Path) -> Join {
     let done = folder.join("video.mp4");
     if done.exists() {
         return Join::JoinedBefore;
@@ -141,7 +136,7 @@ pub fn join(folder: &Path, limit: Duration) -> Join {
     }
     sounds.sort_by_key(|sound| sound.start);
     let part = folder.join("video.mp4.part");
-    let outcome = run_join(folder, start, &sounds, &part, limit);
+    let outcome = run_join(folder, start, &sounds, &part);
     match outcome {
         Ok(()) => {
             if let Err(error) = std::fs::rename(&part, &done) {
@@ -166,28 +161,24 @@ pub fn join(folder: &Path, limit: Duration) -> Join {
     }
 }
 
-/// Runs ffmpeg's join into `part` within its bound.
+/// Runs ffmpeg's join into `part`, however long it takes.
 fn run_join(
     folder: &Path,
     video_start: u64,
     sounds: &[Sound],
     part: &Path,
-    limit: Duration,
 ) -> Result<(), String> {
     let args = join_arguments(&folder.join("video-capture.mp4"), video_start, sounds, part);
-    let limit = limit.min(JOIN_LIMIT);
     let mut ffmpeg = Ffmpeg::start(args, &folder.join("video-join.log"), Stdio::null())?;
-    match ffmpeg.wait(limit, JOIN_KILLED)? {
-        Waited::Exited(status) if status.success() => Ok(()),
-        Waited::Exited(status) => Err(format!(
+    let status = ffmpeg.wait()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!(
             "ffmpeg's join exited with {status}; video-join.log holds why"
-        )),
-        Waited::Ended => Err(format!("the join passed its bound of {limit:?}")),
+        ))
     }
 }
-
-/// How long an ended join has to exit.
-const JOIN_KILLED: Duration = Duration::from_secs(5);
 
 /// ffmpeg's arguments for the join of the video `capture`, which started
 /// at `video_start`, with `sounds`, each delayed to its start, mixed when

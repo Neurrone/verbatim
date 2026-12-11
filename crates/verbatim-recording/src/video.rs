@@ -45,10 +45,8 @@ pub enum VideoLine {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VideoEnd {
-    /// Its input was closed and ffmpeg exited within its bound.
+    /// Its input was closed and ffmpeg exited.
     Closed,
-    /// ffmpeg did not exit within 15 s of its input closing, and was ended.
-    Killed,
     /// It failed while running, with the error.
     Failed(String),
     /// It never started, with why.
@@ -157,7 +155,7 @@ pub fn load_video(bytes: &[u8]) -> Result<Video, VideoError> {
                 return Err(bad("a video that started ends as never started".to_owned()));
             }
             VideoLine::VideoEnd {
-                how: VideoEnd::Closed | VideoEnd::Killed | VideoEnd::Failed(_),
+                how: VideoEnd::Closed | VideoEnd::Failed(_),
                 ..
             } if !started => {
                 return Err(bad("a video that never started ends as run".to_owned()));
