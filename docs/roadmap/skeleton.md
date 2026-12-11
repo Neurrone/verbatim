@@ -31,6 +31,7 @@ Decided:
 Decisions waiting for Dickson:
 
 - Every new batch step (design.md, "What Core may ask").
+  - The generic traversal request, designed in `docs/design/traversal.md` (planned) (Dickson, 2026-12-11).
 - The outcome-rule form for points where NVDA's outcomes depend on thread order, revisited with worked examples during the build.
 - The real-use loop, an option not decided.
 

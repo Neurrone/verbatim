@@ -357,6 +357,7 @@ NVDA's behaviours follow, by area.
 - [ ] **`TopLevelClient` in `itunes`**: a kind of NVDAObjects.IAccessible.IAccessible. `nvda/source/appModules/itunes.py:41`, `nvda/source/appModules/itunes.py:116`. Built-in extension: app module over a WebKit document; needs browse mode. Verbatim: not yet.
 - [ ] **Application module `bookshelf`**: for the executables bookshelf. `nvda/source/appModules/bookshelf.py:43`, `nvda/source/appModules/bookshelf.py:1`. Built-in extension: app module over a web document; needs browse mode. Verbatim: not yet.
 - [ ] **Application module `code`**: for the executables code, azuredatastudio, azuredatastudio-insiders, code - insiders. `nvda/source/appModules/code.py:31`, `nvda/source/appModules/code.py:1`. Built-in extension: app module over a Chromium document; needs browse mode. Verbatim: not yet.
+- [ ] Visual Studio Code's status bar found breadth-first by role or IAccessible2 id, and its text read (`nvda/source/appModules/code.py:37` to 101) (Dickson, 2026-12-11).
 - [ ] **Application module `itunes`**: for the executables itunes. `nvda/source/appModules/itunes.py:23`, `nvda/source/appModules/itunes.py:1`. Built-in extension: app module over a WebKit document; needs browse mode. Verbatim: not yet.
 - [ ] **Application module `thunderbird`**: for the executables thunderbird. `nvda/source/appModules/thunderbird.py:18`, `nvda/source/appModules/thunderbird.py:1`. Built-in extension: app module over Gecko; needs browse mode. Verbatim: not yet.
 - [ ] **Application module `whatsapp_root`**: for the executables whatsapp_root. `nvda/source/appModules/whatsapp_root.py:12`, `nvda/source/appModules/whatsapp_root.py:1`. Built-in extension: browse mode off by default; a manifest declaration. Verbatim: not yet.
@@ -393,7 +394,7 @@ Every item above checked or ruled; real browsing works day to day in Firefox, Ch
 
 ## Progress
 
-Parity: 0 of 275 NVDA items in scope done, with 4 more ruled not applicable.
+Parity: 0 of 276 NVDA items in scope done, with 4 more ruled not applicable.
 
 Absorbed roadmap items: 0 of 15. Document corrections: 0 of 6.
 

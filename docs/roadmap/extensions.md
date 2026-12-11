@@ -180,6 +180,7 @@ The module `explorer` (`nvda/source/appModules/explorer.py:1`), class choice at 
 - [ ] Snap layout results notifications accepted (`nvda/source/appModules/explorer.py:537`). Built-in: an event `accept` rule.
 - [ ] A window open in the input panel's process re-sent to its own module (`nvda/source/appModules/explorer.py:484`). Built-in with the emoji panel below. Gap: a verdict handing an event to another application's module.
 - [ ] Good UI Automation shell roots, and the module's own application version (`nvda/source/appModules/explorer.py:214`). Built-in: `backend` rules.
+- [ ] File Explorer's status bar found by its UI Automation walker and read from its children and grandchildren (`nvda/source/appModules/explorer.py:315` to 389) (Dickson, 2026-12-11).
 
 #### The input panel
 
@@ -301,6 +302,6 @@ Global modules for NVDA's overlays on the Delphi, Qt and DevExpress toolkits, ch
 
 ## Progress
 
-Parity: 0 of 93 NVDA items in scope done.
+Parity: 0 of 94 NVDA items in scope done.
 
 Out of scope: 104 rows (AkelPad, 8 rows, by Dickson's ruling of 2026-12-03; application modules for discontinued applications: AIM, Azardi, Instantbird, LoudTalks, Miranda IM, MSN Messenger, Lotus Symphony, Tween, Windows Live Mail, Outlook Express and the Windows 7 Calculator; and the add-on store).
