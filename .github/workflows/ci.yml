@@ -220,7 +220,7 @@ jobs:
   # `cargo xtask ci` on Linux: the dependency check, the scans and the
   # documentation check, then clippy and unit tests for the crates in
   # LINUX_CRATES (xtask/src/main.rs), the vocabulary tier and xtask,
-  # the tests instrumented: X
+  # the tests instrumented: the vocabulary and logic crates' line
   # coverage must reach 90% (the coverage gate, books/dev/src/how-to/coverage.md).
   # Nothing names a target, so it builds for the runner's own architecture.
   # No submodule, wxWidgets, cargo-hakari or speech warm-up: none of them is
