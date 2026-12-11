@@ -7,7 +7,6 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use super::MsaaIds;
 use super::batch::{
     Batch, Guard, Known, Malformed, Op, Point, PointOf, Redirect, Results, Sealed, StepOutcome,
     StepPlace, Subject, Verdict, WindowOf, Windows,
@@ -17,7 +16,8 @@ use super::ids::{IdRef, Token};
 use super::set::PropertySet;
 use super::step::sealed::Sealed as Closed;
 use super::step::{Ancestors, Found, Heard, If, Line, Read, Step};
-use crate::{Backend, WindowHandle};
+use verbatim_model::objects::MsaaIds;
+use verbatim_model::{Backend, WindowHandle};
 
 /// A step's answer, of its own type, or why it has none.
 type Parsed = Result<Box<dyn Any + Send>, StepFailed>;
@@ -184,7 +184,7 @@ pub type Parse<A, F> = Box<dyn FnOnce(Results, Misread) -> Result<Result<A, F>, 
 /// cannot take the focus's subject out of [`focus_of`] and ask it by hand.
 ///
 /// ```compile_fail,E0451
-/// use verbatim_model::peer::plan::{Prepared, focus_of};
+/// use verbatim_protocol::peer::plan::{Prepared, focus_of};
 ///
 /// let Prepared { steps, .. } = focus_of::<()>();
 /// ```
@@ -285,14 +285,14 @@ impl<A, F> fmt::Debug for Prepared<A, F> {
 /// with [`Step`]:
 ///
 /// ```compile_fail
-/// use verbatim_model::peer::Asks;
-/// use verbatim_model::peer::plan::Prepared;
+/// use verbatim_protocol::peer::Asks;
+/// use verbatim_protocol::peer::plan::Prepared;
 ///
 /// struct Mine(Prepared<()>);
 ///
 /// impl Asks for Mine {
 ///     type Answer = ();
-///     type Failure = verbatim_model::peer::Unanswered;
+///     type Failure = crate::peer::Unanswered;
 ///
 ///     fn prepare(self) -> Prepared<()> {
 ///         self.0

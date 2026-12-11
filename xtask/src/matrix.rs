@@ -3,7 +3,7 @@
 //!
 //! - Each `supported <module>` cell names a module of the matrix crate
 //!   holding a test for each outcome its row's kind requires
-//!   (`verbatim_model::matrix::Row::outcomes`). A read that cannot miss
+//!   (`verbatim_protocol::matrix::Row::outcomes`). A read that cannot miss
 //!   through the cell's API has no `missing`. A read whose `gone` is its
 //!   column's `step Read`'s (`Row::gone_is_step_reads`) has no `gone`, and
 //!   that row's cell in its column must be supported, since its module's
@@ -27,15 +27,15 @@
 //!   module `contract::step_<kind>` of the matrix crate.
 //!
 //! The rows themselves, against the lists they mirror and the phase files,
-//! are `verbatim-model`'s unit test's.
+//! are `verbatim-protocol`'s unit test's.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use verbatim_model::matrix::{Row, RowKind, Status, parse};
+use verbatim_protocol::matrix::{Row, RowKind, Status, parse};
 
 /// The matrix's file, from the workspace root.
-const FILE: &str = "crates/verbatim-model/matrix.txt";
+const FILE: &str = "crates/verbatim-protocol/matrix.txt";
 /// The matrix crate's sources, from the workspace root.
 const CRATE: &str = "crates/verbatim-api-matrix/src";
 /// The faults a `live:` line names, from the workspace root.
@@ -221,9 +221,9 @@ fn scan(
     let mut problems = Vec::new();
     // The outcomes each named module must hold, from every cell naming it.
     let mut named: BTreeMap<String, Vec<&'static str>> = BTreeMap::new();
-    let contract_column = verbatim_model::matrix::COLUMNS
+    let contract_column = verbatim_protocol::matrix::COLUMNS
         .iter()
-        .position(|&column| column == verbatim_model::matrix::CONTRACT_COLUMN);
+        .position(|&column| column == verbatim_protocol::matrix::CONTRACT_COLUMN);
     for kind in kinds {
         let row = rows
             .iter()

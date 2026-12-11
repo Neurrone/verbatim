@@ -5,11 +5,12 @@
 //! decides ends it.
 
 use verbatim_model::Pid;
+use verbatim_model::class::Class;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::Payload;
-use verbatim_model::peer::Relation;
-use verbatim_model::peer::window::{Class, ServingProcess, Topmost, WindowFacts};
+use verbatim_model::objects::Relation;
 use verbatim_model::property::PropertyId;
+use verbatim_protocol::peer::Payload;
+use verbatim_protocol::peer::window::{ServingProcess, Topmost, WindowFacts};
 
 use super::work::WindowRead;
 
@@ -344,14 +345,15 @@ pub(crate) fn accept_read(
 
 #[cfg(test)]
 mod tests {
+    use verbatim_model::class::Class;
     use verbatim_model::event_kind::EventKind;
-    use verbatim_model::peer::Payload;
-    use verbatim_model::peer::Relation;
-    use verbatim_model::peer::window::{
-        Active, Class, Facet, InFront, ServingProcess, Topmost, WindowFacts,
-    };
+    use verbatim_model::objects::Relation;
     use verbatim_model::property::PropertyId;
     use verbatim_model::{Pid, WindowHandle};
+    use verbatim_protocol::peer::Payload;
+    use verbatim_protocol::peer::window::{
+        Active, Facet, InFront, ServingProcess, Topmost, WindowFacts,
+    };
 
     use super::super::work::WindowRead;
     use super::{
@@ -366,7 +368,7 @@ mod tests {
             handle: WindowHandle(handle),
             class: Class::of(class),
             process: ServingProcess::Process(PROCESS),
-            thread: verbatim_model::peer::ThreadId::new(41).unwrap(),
+            thread: verbatim_model::ThreadId::new(41).unwrap(),
         }
     }
 

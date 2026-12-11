@@ -8,11 +8,11 @@
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::Order;
-use verbatim_model::peer::batch::{EffectTest, Point, PointOf, SelectionEdge};
-use verbatim_model::peer::step::{Caret, ComparePoints, ReadText};
-use verbatim_model::peer::{Baseline, IdRef, StepFailed, Unanswered};
 use verbatim_model::{Compared, TextDetails, TextUnit, had_effect};
+use verbatim_protocol::peer::batch::Order;
+use verbatim_protocol::peer::batch::{EffectTest, Point, PointOf, SelectionEdge};
+use verbatim_protocol::peer::step::{Caret, ComparePoints, ReadText};
+use verbatim_protocol::peer::{Baseline, IdRef, StepFailed, Unanswered};
 
 use super::cx::Cx;
 use super::drain::Drain;
@@ -319,7 +319,7 @@ pub async fn read_caret(cx: &mut Cx, on: &FocusNode) -> Result<Option<CaretAt>, 
 }
 
 /// The caret of `subject`.
-const fn caret_of(subject: verbatim_model::peer::batch::Subject) -> Caret {
+const fn caret_of(subject: verbatim_protocol::peer::batch::Subject) -> Caret {
     Caret {
         subject,
         adopt: None,
@@ -329,7 +329,7 @@ const fn caret_of(subject: verbatim_model::peer::batch::Subject) -> Caret {
 
 /// One `unit` of `subject`'s text from `at`.
 const fn read(
-    subject: verbatim_model::peer::batch::Subject,
+    subject: verbatim_protocol::peer::batch::Subject,
     at: Point,
     unit: TextUnit,
 ) -> ReadText {

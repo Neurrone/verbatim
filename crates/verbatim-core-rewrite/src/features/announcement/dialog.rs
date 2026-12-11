@@ -8,11 +8,11 @@
 use std::marker::PhantomData;
 
 use verbatim_model::matcher::Matcher;
-use verbatim_model::peer::batch::{MAX_DEPTH, MAX_NODES, Subject, View, Walk, Windows};
-use verbatim_model::peer::step::{Branch, Descendants, NodePlace, Tree};
-use verbatim_model::peer::{property_set, props};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet};
+use verbatim_protocol::peer::batch::{MAX_DEPTH, MAX_NODES, Subject, View, Walk, Windows};
+use verbatim_protocol::peer::step::{Branch, Descendants, NodePlace, Tree};
+use verbatim_protocol::peer::{property_set, props};
 
 use crate::machinery::failure::OrEmpty as _;
 

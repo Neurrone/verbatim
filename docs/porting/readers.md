@@ -4,7 +4,7 @@ Part of [the porting guide](readme.md). How a ported behaviour asks the listener
 
 ## One way to ask
 
-- Every question goes through the generic batch of steps, `Op` in `crates/verbatim-model/src/peer/batch.rs`, with a typed answer per step.
+- Every question goes through the generic batch of steps, `Op` in `crates/verbatim-protocol/src/peer/batch.rs`, with a typed answer per step.
 - Use a step that exists. A new step, or a new field on one, is Dickson's: write `TODO(port): needs a step that <does what>`, port the rest, and report it. Never add a message for one feature's question.
 - A named request is the exception, only for what cannot be a step, and each is available to extensions too; it is Dickson's as a step is.
 - `cx.ask` asks the program's reader about a node, an event or a window. `cx.read_event` reads an event's element, the one call that takes it. The focus is asked about through the `FocusNode` the committed focus lends: `cx.ask_focus` with a `FocusPlan`, `cx.call_focus` for a late result, and `cx.send_key_then_ask` with a `FocusAfterKey`.

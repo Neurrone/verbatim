@@ -3,7 +3,7 @@
 //! own is `AccessibleChildren`'s first (`docs/design/live-focus.md`,
 //! section 13.3).
 
-use verbatim_model::peer::batch::{Missing, Relation, StepOutcome};
+use verbatim_protocol::peer::batch::{Missing, Relation, StepOutcome};
 
 use crate::common::{
     Api, Child, MockApp, after_gone, answer, answer_alone, hung, msaa_child, related,

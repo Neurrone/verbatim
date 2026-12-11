@@ -4,13 +4,13 @@
 
 use std::cmp::Ordering;
 
-use verbatim_model::peer::batch::{
+use verbatim_model::{TerminalText, TextUnit};
+use verbatim_protocol::peer::batch::{
     CaretAt, Chunk, Chunks, Done, HeldSelection, Missing, Moved, Op, Order, Point, PointOf,
     RangeText, SelectionEdge, StepOutcome, StepRefusal, Through, VisibleText,
 };
-use verbatim_model::peer::{Id, IdRef, Time};
-use verbatim_model::peer::{NodeWindow, NonEmpty};
-use verbatim_model::{TerminalText, TextUnit};
+use verbatim_protocol::peer::{Id, IdRef, Time};
+use verbatim_protocol::peer::{NodeWindow, NonEmpty};
 
 use super::{Answered, Segment, UNSUPPORTED, Unanswered, missed};
 use crate::arena::{Held, Node};
@@ -20,7 +20,7 @@ use crate::run::Found;
 use crate::text::{Text, Unit, small};
 use crate::values::Object;
 use verbatim_model::DEFECT_TARGET;
-use verbatim_model::peer::Failure;
+use verbatim_protocol::peer::Failure;
 
 /// A text step's subject has no text: an MSAA object, or an element with
 /// no text pattern.

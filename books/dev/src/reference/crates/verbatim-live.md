@@ -215,7 +215,7 @@ cancelled; and the process ended without detach code, which releases nothing
 the reducer holds. A panic on one of its own threads ends the process
 through `install_panic_hook`, before any unwinding.
 
-Every end's exit code is a `ReaderEnd`'s (`verbatim_model::peer::end`), the
+Every end's exit code is a `ReaderEnd`'s (`verbatim_protocol::peer::end`), the
 reader's one end report, which Core parses once into a `ChildEnd`
 ([the protocol's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/protocol.md), change 6): `PipeClosed`, 0, at the end of
 Core's pipe between frames; `PipeBroke` at a failed read or write;

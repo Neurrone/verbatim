@@ -5,8 +5,10 @@
 
 use std::time::Duration;
 
-use verbatim_model::peer::{FromListener, NodeWindow, ProcessKey, ProcessRun, ServedBy, fixtures};
 use verbatim_model::{Pid, TypingEcho};
+use verbatim_protocol::peer::{
+    FromListener, NodeWindow, ProcessKey, ProcessRun, ServedBy, fixtures,
+};
 
 use super::peers::{first, opening, starts};
 use super::settings::{NOTEPAD, commit, committed, with_programs, words};

@@ -116,8 +116,8 @@ fn speech_is_reported_to_the_plane() {
 fn cores_speech_frame_carries_its_keys_time() {
     use std::num::NonZeroU64;
     use verbatim_core_rewrite::Unsaid;
-    use verbatim_model::cause::{Began, Cause, TraceNumber};
-    use verbatim_model::peer::Time;
+    use verbatim_protocol::cause::{Began, Cause, TraceNumber};
+    use verbatim_protocol::peer::Time;
 
     let events = told();
     let number = TraceNumber::fixture(NonZeroU64::new(17).expect("a trace"));

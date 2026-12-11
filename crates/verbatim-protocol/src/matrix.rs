@@ -18,10 +18,10 @@
 //!
 //! A line starting with `#` is a comment; blank lines are ignored.
 
-use crate::act::Act;
-use crate::event_kind::EVENT_KINDS;
 use crate::peer::batch::OpKind;
-use crate::property::PROPERTIES;
+use verbatim_model::act::Act;
+use verbatim_model::event_kind::EVENT_KINDS;
+use verbatim_model::property::PROPERTIES;
 
 /// The columns, in their order in each row.
 pub const COLUMNS: [&str; 7] = [
@@ -130,8 +130,8 @@ impl Row {
     /// The outcomes the test module of its cell in column `column`, an
     /// index into [`COLUMNS`], holds one test of each: its kind's, but for
     /// a read. A read that cannot miss through that column's API has no
-    /// `missing` ([`crate::property::UiaConversion::can_miss`],
-    /// [`crate::property::MsaaRead::can_miss`]), and one whose `gone` is
+    /// `missing` ([`verbatim_model::property::UiaConversion::can_miss`],
+    /// [`verbatim_model::property::MsaaRead::can_miss`]), and one whose `gone` is
     /// its column's `step Read`'s has no `gone` ([`Row::gone_is_step_reads`]).
     #[must_use]
     pub fn outcomes(&self, column: usize) -> &'static [&'static str] {
@@ -151,7 +151,7 @@ impl Row {
     /// Automation every read of an element first fills its cache in one
     /// call, whatever property it names, and through MSAA a read that is a
     /// call to the object fails as every such call does
-    /// ([`crate::property::MsaaRead::calls_the_object`]). How each failure
+    /// ([`verbatim_model::property::MsaaRead::calls_the_object`]). How each failure
     /// becomes the step's outcome is `verbatim-reader-rules-rewrite`'s unit
     /// test `a_read_of_any_one_property_of_a_node_gone_is_not_there`.
     #[must_use]
@@ -169,7 +169,7 @@ impl Row {
             Some(&"uia") => entry.uia.is_some(),
             Some(&"msaa") => entry
                 .msaa
-                .is_some_and(crate::property::MsaaRead::calls_the_object),
+                .is_some_and(verbatim_model::property::MsaaRead::calls_the_object),
             _ => false,
         }
     }
@@ -187,7 +187,9 @@ impl Row {
             Some(&("uia" | "uia-remote")) => {
                 entry.uia.is_none_or(|read| read.conversion.can_miss())
             }
-            Some(&"msaa") => entry.msaa.is_none_or(crate::property::MsaaRead::can_miss),
+            Some(&"msaa") => entry
+                .msaa
+                .is_none_or(verbatim_model::property::MsaaRead::can_miss),
             _ => true,
         }
     }

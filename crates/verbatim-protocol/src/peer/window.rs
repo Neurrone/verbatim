@@ -5,10 +5,11 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::Relation;
 use super::failure::NoAnswer;
-use super::program::ThreadId;
-use crate::{Pid, WindowHandle};
+use verbatim_model::ThreadId;
+use verbatim_model::class::Class;
+use verbatim_model::objects::Relation;
+use verbatim_model::{Pid, WindowHandle};
 
 /// The facts about the window a tell is judged by, gathered by the reader
 /// with calls that cannot hang as it places the tell. No relation is held
@@ -90,73 +91,6 @@ pub enum Same {
     No,
     /// One or both could not be read, so it is not known.
     Unknown,
-}
-
-/// A window's class, parsed at the reader: Windows' empty name, or a read
-/// that failed, is `Unnamed`, never an empty string.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Class {
-    /// The class of this name.
-    Named(NonEmptyString),
-    /// Windows gave no name.
-    Unnamed,
-}
-
-impl Class {
-    /// The class Windows names `name`, `Unnamed` when it is empty.
-    #[must_use]
-    pub fn of(name: impl Into<String>) -> Self {
-        NonEmptyString::new(name.into()).map_or(Self::Unnamed, Self::Named)
-    }
-
-    /// Its name, `None` when it has none.
-    #[must_use]
-    pub fn name(&self) -> Option<&str> {
-        match self {
-            Self::Named(name) => Some(name.as_str()),
-            Self::Unnamed => None,
-        }
-    }
-
-    /// Whether its name is `name`.
-    #[must_use]
-    pub fn is(&self, name: &str) -> bool {
-        self.name() == Some(name)
-    }
-}
-
-/// A string that is never empty; on the wire a string, whose empty form
-/// does not decode.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct NonEmptyString(String);
-
-impl NonEmptyString {
-    /// `text`, `None` when it is empty.
-    #[must_use]
-    pub fn new(text: String) -> Option<Self> {
-        (!text.is_empty()).then_some(Self(text))
-    }
-
-    /// The text.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl TryFrom<String> for NonEmptyString {
-    type Error = &'static str;
-
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        Self::new(text).ok_or("an empty string where one is required")
-    }
-}
-
-impl From<NonEmptyString> for String {
-    fn from(text: NonEmptyString) -> Self {
-        text.0
-    }
 }
 
 /// Which of a window and its top-level window are topmost.

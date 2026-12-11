@@ -5,7 +5,6 @@
 
 use std::marker::PhantomData;
 
-use super::Probe;
 use super::batch::{
     self, Ancestry, BatchStep, CaretAt, Chunks, Conditioned, Descended, Done, Guard, Malformed,
     Moved, NodeRead, Op, Order, SentenceMoved, Tested, VisibleText, Walk, WalkEnd,
@@ -15,8 +14,9 @@ use super::identity::Identity;
 use super::ids::{IdRef, Node};
 use super::program::NodeWindow;
 use super::set::PropertySet;
-use crate::ActionName;
-use crate::property::PropertyId;
+use verbatim_model::ActionName;
+use verbatim_model::objects::Probe;
+use verbatim_model::property::PropertyId;
 
 pub use super::batch::{
     Activate, Caret, ComparePoints, CompareSelection, FindText, IsOneOf, Locate, Move,
@@ -35,14 +35,14 @@ pub(super) mod sealed {
 /// opens the desktop's watch:
 ///
 /// ```compile_fail
-/// use verbatim_model::peer::batch::{Done, Malformed, Op};
-/// use verbatim_model::peer::step::Step;
+/// use verbatim_protocol::peer::batch::{Done, Malformed, Op};
+/// use verbatim_protocol::peer::step::Step;
 ///
 /// struct Mine(Op);
 ///
 /// impl Step for Mine {
 ///     type Answer = ();
-///     type Condition = verbatim_model::peer::batch::Condition;
+///     type Condition = crate::peer::batch::Condition;
 ///
 ///     fn op(self, _when: Option<Self::Condition>) -> Op {
 ///         self.0
@@ -134,14 +134,14 @@ plain! {
     Caret => CaretAt,
     ReadText => Chunks,
     ReadRange => batch::RangeText,
-    CompareSelection => crate::SelectionDifference,
+    CompareSelection => verbatim_model::SelectionDifference,
     Select => super::message::Time,
     Locate => batch::Located,
     MoveBySentence => SentenceMoved,
     Visible => VisibleText,
     Move => Moved,
     FindText => Vec<batch::FoundText>,
-    ReadColours => Vec<Vec<crate::TerminalColourRun>>,
+    ReadColours => Vec<Vec<verbatim_model::TerminalColourRun>>,
     ComparePoints => Order,
 }
 

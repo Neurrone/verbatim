@@ -120,7 +120,7 @@ fn alert(object: i32) -> Event {
         checked: Some(Checked {
             probe: Some(Probe {
                 window: alert_window(),
-                thread: verbatim_model::peer::ThreadId::new(41).unwrap(),
+                thread: verbatim_model::ThreadId::new(41).unwrap(),
                 answer: ProviderAnswer::NoProvider,
                 began_us: 0,
             }),

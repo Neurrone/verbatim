@@ -6,11 +6,11 @@ use crate::commands::{Chord, Emulated, Pressed, Refused, Resolved};
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::Payload;
-use verbatim_model::peer::batch::{Sealed, Subject};
-use verbatim_model::peer::{Time, fixtures, step};
 use verbatim_model::stroke::{HeldStroke, Stroke};
 use verbatim_model::{GestureId, KeySeq};
+use verbatim_protocol::peer::Payload;
+use verbatim_protocol::peer::batch::{Sealed, Subject};
+use verbatim_protocol::peer::{Time, fixtures, step};
 
 use super::Did;
 use super::{APP, OTHER, Rig, activated, ask, at, says};

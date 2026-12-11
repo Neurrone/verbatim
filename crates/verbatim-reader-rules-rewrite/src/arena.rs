@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_model::peer::NodeWindow;
-use verbatim_model::peer::{Id, Keeper};
+use verbatim_protocol::peer::NodeWindow;
+use verbatim_protocol::peer::{Id, Keeper};
 
 use crate::crew::WorkerId;
 use crate::ids::KeptNode;
@@ -24,7 +24,7 @@ use crate::values::Object;
 /// ```compile_fail
 /// use verbatim_reader_rules_rewrite::arena::Lent;
 /// use verbatim_reader_rules_rewrite::platform::UnopenedElement;
-/// use verbatim_model::peer::NodeWindow;
+/// use verbatim_protocol::peer::NodeWindow;
 ///
 /// fn pair<E>(element: UnopenedElement<E>, window: NodeWindow) -> Lent<E> {
 ///     Lent { element, window }

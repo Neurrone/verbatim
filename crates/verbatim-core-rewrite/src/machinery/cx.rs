@@ -10,15 +10,15 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use verbatim_model::cause::Cause;
 #[cfg(any(test, feature = "sim"))]
-use verbatim_model::peer::FollowGroup;
-use verbatim_model::peer::batch::Known;
-use verbatim_model::peer::plan::{Prepared, of_event};
-use verbatim_model::peer::step::Heard;
-use verbatim_model::peer::{Answers, Asks, NotRead, PropertySet, Time, Unanswered};
+use verbatim_model::objects::FollowGroup;
+use verbatim_protocol::cause::Cause;
+use verbatim_protocol::peer::batch::Known;
+use verbatim_protocol::peer::plan::{Prepared, of_event};
+use verbatim_protocol::peer::step::Heard;
+use verbatim_protocol::peer::{Answers, Asks, NotRead, PropertySet, Time, Unanswered};
 #[cfg(any(test, feature = "sim"))]
-use verbatim_model::peer::{IdRef, Node, Tell};
+use verbatim_protocol::peer::{IdRef, Node, Tell};
 
 use super::as_of::{AsOf, JudgesIs, JudgesStill};
 use super::commands::{Chord, Emulated};

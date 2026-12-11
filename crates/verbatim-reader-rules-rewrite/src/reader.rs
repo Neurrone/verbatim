@@ -3,8 +3,8 @@
 
 use std::fmt::Debug;
 
-use verbatim_model::peer::batch::{Results, Vitals};
-use verbatim_model::peer::{
+use verbatim_protocol::peer::batch::{Results, Vitals};
+use verbatim_protocol::peer::{
     CancelReason, HeldView, Id, IdRef, NamesIds, Outcome as Ending, RequestNumber, Spent, Token,
 };
 
@@ -176,9 +176,9 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_model::peer::batch::{Batch, Subject, Visible};
-    use verbatim_model::peer::fixtures::{request, sent, text};
-    use verbatim_model::peer::{CancelReason, FromOutpost};
+    use verbatim_protocol::peer::batch::{Batch, Subject, Visible};
+    use verbatim_protocol::peer::fixtures::{request, sent, text};
+    use verbatim_protocol::peer::{CancelReason, FromOutpost};
 
     use super::{Effect, Reader};
     use crate::crew::WorkerId;

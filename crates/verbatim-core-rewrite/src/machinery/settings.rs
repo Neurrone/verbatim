@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
-pub(crate) use verbatim_model::peer::{AppName, Executable};
 use verbatim_model::{ReaderSettings, SayAllUnit, TerminalLines, TypingEcho};
+pub(crate) use verbatim_protocol::peer::{AppName, Executable};
 
 use super::commands::{Pressed, SayAllAtPress, SkimReading, say_all_reads};
 use super::cx::Cx;

@@ -5,18 +5,20 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use verbatim_model::class::Class;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::Relation;
-use verbatim_model::peer::window::{
-    Active, Class, Facet, InFront, ServingProcess, TellWindow, Topmost, WindowFacts,
-};
-use verbatim_model::peer::{
-    AppFailure, ElementKey, Id, MergeKey, Merged, NoAnswer, NodeWindow, Payload, ProcessKey,
-    Program, ProgramOf, PropertyRead, PropertyReads, Reading, ServedBy, Tell, Time, Told,
-};
-use verbatim_model::peer::{MsaaIds, Probe, probe_stands};
+use verbatim_model::objects::ElementKey;
+use verbatim_model::objects::Relation;
+use verbatim_model::objects::{MsaaIds, Probe, probe_stands};
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{Pid, Role, WindowHandle};
+use verbatim_protocol::peer::window::{
+    Active, Facet, InFront, ServingProcess, TellWindow, Topmost, WindowFacts,
+};
+use verbatim_protocol::peer::{
+    AppFailure, Id, MergeKey, Merged, NoAnswer, NodeWindow, Payload, ProcessKey, Program,
+    ProgramOf, PropertyRead, PropertyReads, Reading, ServedBy, Tell, Time, Told,
+};
 
 use crate::arena::{Lent, Names};
 use crate::node::{AnswerPrograms, backend_by_class, nearest_window, place, probe, top};
@@ -541,7 +543,7 @@ impl<E> EventCheck<E> {
     /// What a newer event replaces it by.
     pub(crate) fn merge_key(&self) -> Option<MergeKey> {
         let element = Merged::element(self.runtime_id.clone());
-        self.about.kind.merge_key(&self.about.payload, element)
+        MergeKey::of(self.about.kind, &self.about.payload, element)
     }
 }
 
@@ -795,7 +797,7 @@ mod tests {
     use tracing::Level;
     use verbatim_model::Pid;
     use verbatim_model::event_kind::EventKind;
-    use verbatim_model::peer::{AppFailure, NoAnswer, Payload, PropertyReads, Time};
+    use verbatim_protocol::peer::{AppFailure, NoAnswer, Payload, PropertyReads, Time};
 
     use super::{About, CheckedEvent, EventCheck, has_focus};
     use crate::arena::Names;
@@ -847,7 +849,7 @@ mod tests {
                 payload,
             },
             element: UnopenedElement::of::<Apis>(el("sender")),
-            runtime_id: verbatim_model::peer::fixtures::element_key(&[42, 1]),
+            runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
             probes: BTreeMap::new(),
         };
         let found = check.run(&mut script, &Names::new(), &MayBlock);

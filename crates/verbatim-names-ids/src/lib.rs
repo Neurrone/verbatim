@@ -1,5 +1,5 @@
 //! `#[derive(NamesIds)]`: the one implementation of
-//! `verbatim_model::peer::NamesIds`, which visits every reference a message
+//! `verbatim_protocol::peer::NamesIds`, which visits every reference a message
 //! holds.
 //!
 //! The derive visits every field, so each field's type must itself say what
@@ -81,8 +81,8 @@ fn implement(input: TokenStream) -> Result<String, String> {
     let value = if arms.is_empty() { "*self" } else { "self" };
     Ok(format!(
         "#[automatically_derived]\n\
-         impl ::verbatim_model::peer::NamesIds for {name} {{\n\
-             fn names_ids(&mut self, seen: &mut ::verbatim_model::peer::SeenRef<'_>) {{\n\
+         impl ::verbatim_protocol::peer::NamesIds for {name} {{\n\
+             fn names_ids(&mut self, seen: &mut ::verbatim_protocol::peer::SeenRef<'_>) {{\n\
                  let _ = &seen;\n\
                  match {value} {{ {} }}\n\
              }}\n\
@@ -126,7 +126,7 @@ fn arm(path: &str, fields: Option<&Group>) -> Result<String, String> {
         let _ = write!(pattern, "{binding}, ");
         let _ = write!(
             visits,
-            "::verbatim_model::peer::NamesIds::names_ids({binding}, seen); "
+            "::verbatim_protocol::peer::NamesIds::names_ids({binding}, seen); "
         );
     }
     let (open, close) = if named { ("{", "}") } else { ("(", ")") };

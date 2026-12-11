@@ -1766,7 +1766,7 @@ fn send_probed(number: u64, verdict: WindowVerdict) -> Effect {
 fn probe(provider: bool, began_us: u64) -> verbatim_model::request::Probe {
     verbatim_model::request::Probe {
         window: PROBED.handle,
-        thread: verbatim_model::peer::ThreadId::new(PROBED.thread).unwrap(),
+        thread: verbatim_model::ThreadId::new(PROBED.thread).unwrap(),
         answer: if provider {
             verbatim_model::request::ProviderAnswer::Provider
         } else {
@@ -1846,7 +1846,7 @@ fn a_probe_of_the_requests_window_naming_another_owner_thread_decides_it() {
         [send_probed(1, WindowVerdict::ProbeFirst)]
     );
     let client_thread = verbatim_model::request::Probe {
-        thread: verbatim_model::peer::ThreadId::new(PROBED.thread + 1).unwrap(),
+        thread: verbatim_model::ThreadId::new(PROBED.thread + 1).unwrap(),
         ..probe(true, 1_100)
     };
     assert_eq!(

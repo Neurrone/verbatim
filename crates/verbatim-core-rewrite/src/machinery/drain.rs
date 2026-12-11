@@ -6,13 +6,13 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
-use verbatim_model::cause::Cause;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::MsaaIds;
-use verbatim_model::peer::batch::Redirect;
-use verbatim_model::peer::window::WindowFacts;
-use verbatim_model::peer::{NotRead, Payload, Time, Unanswered};
+use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Backend, HANDLING_DEADLINE, WindowHandle};
+use verbatim_protocol::cause::Cause;
+use verbatim_protocol::peer::batch::Redirect;
+use verbatim_protocol::peer::window::WindowFacts;
+use verbatim_protocol::peer::{NotRead, Payload, Time, Unanswered};
 
 use super::acceptance::{Acceptance, Background, Named, Requested, WhyNot, accept_read};
 use super::cx::Cx;
@@ -432,9 +432,9 @@ async fn focus_event(
 ) -> Candidate {
     let ids = heard.ids;
     if let Some(facts) = facts_of(reads, ids) {
-        let sdm = |class: Option<&verbatim_model::peer::window::Class>| {
+        let sdm = |class: Option<&verbatim_model::class::Class>| {
             class
-                .and_then(verbatim_model::peer::window::Class::name)
+                .and_then(verbatim_model::class::Class::name)
                 .is_some_and(|name| name.starts_with("bosa_sdm"))
         };
         if ids.child == 0 && !sdm(Some(&facts.window.class)) && sdm(facts.parent_class.as_ref()) {

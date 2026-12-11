@@ -12,10 +12,10 @@ use verbatim_recording::ids::{LogId, ObjectId, ReaderRole};
 use verbatim_recording::line::{Kind, Returned, Typed};
 use verbatim_recording::memory::Memory;
 
-use verbatim_model::peer::batch::{
+use verbatim_model::{TextDetails, TextMovement, TextUnit};
+use verbatim_protocol::peer::batch::{
     Caret, Done, Op, Point, PointOf, ReadText, StepOutcome, StepPlace, Subject,
 };
-use verbatim_model::{TextDetails, TextMovement, TextUnit};
 
 use super::check;
 use crate::common::{Api, MockApp};

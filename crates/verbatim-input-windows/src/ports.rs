@@ -23,12 +23,12 @@ use verbatim_input::{
     Decision, EmittedGesture, FromHook, HookedKey, KeyEvent, KeySource, KeySpeechEffect,
     ScriptAction, Tables,
 };
-use verbatim_model::peer::Time;
 use verbatim_model::request::{Press, PressAction, QueueInput};
 use verbatim_model::stroke::HeldStroke;
 use verbatim_model::{Arrival, CaretKey, CaretMotion, Input, KeySeq, Script, TraceId};
 use verbatim_process::link::{RingPoster, RingRefused, RingSent};
 use verbatim_process::port_queue::Poster;
+use verbatim_protocol::peer::Time;
 use verbatim_recording::recorder::Stamped;
 use verbatim_speech::QueueItem;
 

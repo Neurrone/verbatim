@@ -5,11 +5,11 @@
 use std::any::Any;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::WalkEnd;
-use verbatim_model::peer::{AppFailure, Payload, PropertyRead, PropertyReads};
-use verbatim_model::peer::{NoPlace, RequestNumber, Unanswered, fixtures, step};
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{State, StateSet};
+use verbatim_protocol::peer::batch::WalkEnd;
+use verbatim_protocol::peer::{AppFailure, Payload, PropertyRead, PropertyReads};
+use verbatim_protocol::peer::{NoPlace, RequestNumber, Unanswered, fixtures, step};
 
 use super::Did;
 use super::hears;

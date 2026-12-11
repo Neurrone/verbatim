@@ -7,7 +7,7 @@
 
 use std::pin::Pin;
 
-use verbatim_model::peer::{IdRef, Node};
+use verbatim_protocol::peer::{IdRef, Node};
 
 use super::cx::Cx;
 use super::event::Event;

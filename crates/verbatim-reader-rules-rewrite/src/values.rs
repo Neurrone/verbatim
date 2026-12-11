@@ -3,14 +3,14 @@
 //! roles and states.
 
 use verbatim_model::DEFECT_TARGET;
-use verbatim_model::peer::HeldIds;
-use verbatim_model::peer::RuntimeId;
-use verbatim_model::peer::window::ServingProcess;
-use verbatim_model::peer::{AppFailure, PropertyRead, PropertyReads};
+use verbatim_model::objects::HeldIds;
+use verbatim_model::objects::RuntimeId;
 use verbatim_model::property::{
     MsaaRead, Number, PlacePart, PropertyId, PropertyValue, UiaConversion, WindowRead,
 };
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
+use verbatim_protocol::peer::window::ServingProcess;
+use verbatim_protocol::peer::{AppFailure, PropertyRead, PropertyReads};
 
 use crate::platform::{
     Access, Call, CallError, Field, PlainFacts, Platform, Value, WindowFacts, Windows,

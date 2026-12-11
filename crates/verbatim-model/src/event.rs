@@ -6,6 +6,8 @@
 //! window shown among them. Speech a key caused carries the key's number
 //! ([`KeySeq`]).
 
+use std::num::NonZeroU32;
+
 use serde::{Deserialize, Serialize};
 
 use crate::settings::ReaderSettings;
@@ -36,6 +38,50 @@ impl Pid {
 impl std::fmt::Display for Pid {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.0)
+    }
+}
+
+/// A thread Windows names, never 0, which Windows gives for none: a window
+/// whose owner thread it does not name is a window not found
+/// (`docs/design/protocol.md`, change 16).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct ThreadId(NonZeroU32);
+
+impl ThreadId {
+    /// The thread `id` names, `None` for 0.
+    #[must_use]
+    pub const fn new(id: u32) -> Option<Self> {
+        match NonZeroU32::new(id) {
+            Some(id) => Some(Self(id)),
+            None => None,
+        }
+    }
+
+    /// Its id.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0.get()
+    }
+}
+
+impl TryFrom<u32> for ThreadId {
+    type Error = &'static str;
+
+    fn try_from(id: u32) -> Result<Self, Self::Error> {
+        Self::new(id).ok_or("a thread is never 0")
+    }
+}
+
+impl From<NonZeroU32> for ThreadId {
+    fn from(id: NonZeroU32) -> Self {
+        Self(id)
+    }
+}
+
+impl From<ThreadId> for u32 {
+    fn from(thread: ThreadId) -> Self {
+        thread.get()
     }
 }
 

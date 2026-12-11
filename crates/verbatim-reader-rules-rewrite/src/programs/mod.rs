@@ -26,8 +26,8 @@ pub mod table;
 
 use std::fmt;
 
-use verbatim_model::peer::batch::{self, Op, Point, PointOf, Subject, When};
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
+use verbatim_protocol::peer::batch::{self, Op, Point, PointOf, Subject, When};
 use verbatim_raw::api::program::{
     Ends, Movement, Of, ProgramAnswer, ProgramFailure, Reading, Shape, Shapes, Spot,
 };

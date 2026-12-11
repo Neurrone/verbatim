@@ -1258,7 +1258,7 @@ The SDK keeps one typed builder per operation, so a Rust guest gets the Rust typ
 
 ## 19. The whole Core-to-reader protocol after the change
 
-Every message and every type a message carries, by direction, as it stands after both parts. Each item says whether it is new, changed or unchanged against today's `crates/verbatim-model/src/peer/`. A type with a private field shows it as it travels. The walk kinds' parameter types are section 4.2's, written out again here so the protocol reads whole; vocabularies of unit variants (`PropertyId`, `Role`, `State` and the styles) are listed by name.
+Every message and every type a message carries, by direction, as it stands after both parts. Each item says whether it is new, changed or unchanged against `crates/verbatim-protocol/src/peer/` before this design's part 2. A type with a private field shows it as it travels. The walk kinds' parameter types are section 4.2's, written out again here so the protocol reads whole; vocabularies of unit variants (`PropertyId`, `Role`, `State` and the styles) are listed by name.
 
 ### 19.1 Core to the listener
 

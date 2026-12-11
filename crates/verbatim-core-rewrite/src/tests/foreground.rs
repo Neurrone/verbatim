@@ -5,8 +5,8 @@
 //! speech kept as current.
 
 use verbatim_model::WindowHandle;
-use verbatim_model::peer::batch::{Done, StepOutcome, WalkEnd};
-use verbatim_model::peer::{NoAnswer, ProcessKey, PropertyReads, fixtures};
+use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::{NoAnswer, ProcessKey, PropertyReads, fixtures};
 
 use super::{APP, Did, Rig, finds, focuses, gains, hears, identified};
 use crate::Peer;
@@ -189,11 +189,11 @@ fn a_walk_to_the_desktop_under_a_line_cut_at_a_process_boundary_is_deeper() {
     let mut rig = Rig::listening_with(&[APP]);
     // Control 1 in window 5, a child of the top-level window 1, its walk
     // stopped at a process boundary.
-    let in_child = |mut read: verbatim_model::peer::batch::NodeRead| {
+    let in_child = |mut read: verbatim_protocol::peer::batch::NodeRead| {
         read.window.top_level = WindowHandle(1);
         read.window.root_owner = WindowHandle(1);
         let id = read.node.id();
-        read.node = verbatim_model::peer::IdRef::sent(id, Some(read.window.clone()));
+        read.node = verbatim_protocol::peer::IdRef::sent(id, Some(read.window.clone()));
         read
     };
     let mut did = focuses(&mut rig, 1, 5);
@@ -226,9 +226,9 @@ fn a_walk_to_the_desktop_under_a_line_cut_at_a_process_boundary_is_deeper() {
 
 /// The node `number` of the outpost, in `read`'s window.
 fn in_child_node(
-    read: &verbatim_model::peer::batch::NodeRead,
+    read: &verbatim_protocol::peer::batch::NodeRead,
     number: u64,
-) -> verbatim_model::peer::IdRef<verbatim_model::peer::Node> {
-    let id = verbatim_model::peer::Id::mint(verbatim_model::peer::Keeper::Root, number);
-    verbatim_model::peer::IdRef::sent(id, Some(read.window.clone()))
+) -> verbatim_protocol::peer::IdRef<verbatim_protocol::peer::Node> {
+    let id = verbatim_protocol::peer::Id::mint(verbatim_protocol::peer::Keeper::Root, number);
+    verbatim_protocol::peer::IdRef::sent(id, Some(read.window.clone()))
 }

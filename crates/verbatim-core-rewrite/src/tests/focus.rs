@@ -3,14 +3,14 @@
 //! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "The focus").
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::PropertyReads;
-use verbatim_model::peer::RuntimeId;
-use verbatim_model::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
-use verbatim_model::peer::{Checked, NoAnswer, Tell};
-use verbatim_model::peer::{
+use verbatim_model::objects::RuntimeId;
+use verbatim_model::property::PropertyId;
+use verbatim_protocol::peer::PropertyReads;
+use verbatim_protocol::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::{Checked, NoAnswer, Tell};
+use verbatim_protocol::peer::{
     Id, IdRef, Keeper, NodeWindow, Outcome, ProcessKey, ProgramOf, ServedBy, Told, fixtures, step,
 };
-use verbatim_model::property::PropertyId;
 
 use super::things::asks;
 use super::{
@@ -22,7 +22,7 @@ use crate::features::FocusSlot;
 use crate::machinery::focus::EntryFields;
 use crate::probe::{self, Focused};
 use crate::{Decision, Input, NotKept, Peer, Thing};
-use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 
 /// The record, whole, as a test compares it: each field of the commit held,
 /// every field of each line entry, and the last queued focus's element.
@@ -157,7 +157,7 @@ pub(super) fn gained(number: u64, found: bool) -> Focused {
 /// The walk stops at these controls' runtime ids, in order.
 pub(super) fn stops_at(numbers: &[u64]) -> String {
     let known = numbers.iter().map(|number| {
-        verbatim_model::peer::batch::Known::Runtime(RuntimeId(vec![42, runtime(*number)]))
+        verbatim_protocol::peer::batch::Known::Runtime(RuntimeId(vec![42, runtime(*number)]))
     });
     format!("{:?}", known.collect::<Vec<_>>())
 }
@@ -312,7 +312,7 @@ fn a_focus_whose_find_ends_unanswered_leaves_the_record_as_it_was() {
 /// the focus: it is read as any other, whatever why.
 #[test]
 fn a_focus_whose_keyboard_focus_read_failed_is_read() {
-    use verbatim_model::peer::{AppFailure, NoAnswer};
+    use verbatim_protocol::peer::{AppFailure, NoAnswer};
     let whys = [
         NoAnswer::Gone,
         NoAnswer::Failed(AppFailure::Unreadable),
@@ -336,7 +336,7 @@ fn a_focus_whose_keyboard_focus_read_failed_is_read() {
 /// empties the failure, which the reader logged as it took it.
 #[test]
 fn a_focus_whose_name_read_failed_is_said_unnamed() {
-    use verbatim_model::peer::AppFailure;
+    use verbatim_protocol::peer::AppFailure;
     let mut reported = Vec::new();
     for name in [Ok(None), Err(AppFailure::TimedOut)] {
         let mut rig = Rig::listening_with(&[APP]);
@@ -720,7 +720,8 @@ fn focuses_the_other(rig: &mut Rig) -> Did {
     tell.window = Ok(Some(fixtures::window_of_class(5, "RAIL_WINDOW")));
     if let Ok(Some(facts)) = &mut tell.window {
         for facet in [&mut facts.window, &mut facts.root, &mut facts.root_owner] {
-            facet.process = verbatim_model::peer::window::ServingProcess::Process(OTHER.run().pid);
+            facet.process =
+                verbatim_protocol::peer::window::ServingProcess::Process(OTHER.run().pid);
         }
     }
     rig.heard(tell).nothing();
@@ -870,8 +871,8 @@ fn keeps_a_call(rig: &mut Rig) {
     );
 }
 
-fn ended() -> verbatim_model::peer::NotRead {
-    verbatim_model::peer::NotRead::Unanswered(verbatim_model::peer::Unanswered::ReaderEnded)
+fn ended() -> verbatim_protocol::peer::NotRead {
+    verbatim_protocol::peer::NotRead::Unanswered(verbatim_protocol::peer::Unanswered::ReaderEnded)
 }
 
 #[test]
@@ -991,9 +992,9 @@ fn an_item_of_the_focuss_watch_is_its_features_job() {
         watched.collect::<Vec<_>>()
     });
     let item = (
-        verbatim_model::peer::Time(0),
+        verbatim_protocol::peer::Time(0),
         EventKind::ValueChange,
-        verbatim_model::peer::Payload::None,
+        verbatim_protocol::peer::Payload::None,
     );
     assert_eq!(watched, [item]);
 }
@@ -1225,8 +1226,8 @@ pub(super) fn reads_no_line(rig: &mut Rig, failed: StepOutcome) -> Did {
 /// broken rule ends it logged.
 #[test]
 fn a_walk_that_read_no_line_commits_by_its_failure() {
-    use verbatim_model::peer::Failure;
-    use verbatim_model::peer::batch::Missing;
+    use verbatim_protocol::peer::Failure;
+    use verbatim_protocol::peer::batch::Missing;
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
@@ -1282,7 +1283,7 @@ fn checked_with(
 
 /// The tell's window, with another top-level window in front and active.
 fn behind(mut tell: Tell) -> Tell {
-    use verbatim_model::peer::Relation;
+    use verbatim_model::objects::Relation;
     if let Ok(Some(facts)) = &mut tell.window {
         if let Some(front) = facts.foreground.as_mut() {
             front.window_is = Relation::Outside;
@@ -1335,7 +1336,7 @@ fn the_arrival_chains_checks_run_in_order() {
 /// nothing (`UIAHandler/__init__.py` 902 to 922): the focus is read.
 #[test]
 fn a_repeat_check_with_no_answer_drops_nothing() {
-    use verbatim_model::peer::AppFailure;
+    use verbatim_protocol::peer::AppFailure;
     for kept in [
         Err(NoAnswer::Gone),
         Err(NoAnswer::Failed(AppFailure::TimedOut)),

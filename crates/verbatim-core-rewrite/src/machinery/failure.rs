@@ -5,7 +5,7 @@
 //! request's and the step's own types are the model's. [`OrEmpty`] is the
 //! one way a property read that failed in its application is used.
 
-use verbatim_model::peer::{AppFailure, Backwards, NoPlace, NotRead, StepFailed, Unanswered};
+use verbatim_protocol::peer::{AppFailure, Backwards, NoPlace, NotRead, StepFailed, Unanswered};
 
 /// A property's read as the reader sent it: its value, none, or why its
 /// call failed in the application, read as empty where it is used.

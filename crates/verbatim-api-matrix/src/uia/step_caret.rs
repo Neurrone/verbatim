@@ -1,7 +1,7 @@
 //! `step Caret` through UI Automation: the text of a node of mockapp's
 //! fixture.
 
-use verbatim_model::peer::batch::{Done, StepOutcome, StepRefusal};
+use verbatim_protocol::peer::batch::{Done, StepOutcome, StepRefusal};
 
 use crate::common::{Api, Child, MockApp, after_gone, answer, caret, hung};
 

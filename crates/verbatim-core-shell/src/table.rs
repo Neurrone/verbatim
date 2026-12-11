@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_model::peer::PeerGeneration;
+use verbatim_protocol::peer::PeerGeneration;
 
 /// A writer as the table judges it.
 pub trait Settles {
@@ -200,7 +200,7 @@ impl<W: Settles, C, X> Table<W, C, X> {
 #[cfg(test)]
 mod tests {
     use super::{Closed, Settles, Table};
-    use verbatim_model::peer::PeerGeneration;
+    use verbatim_protocol::peer::PeerGeneration;
 
     /// A writer whose state the test sets: in flight until it is told its
     /// write completed.
@@ -230,7 +230,7 @@ mod tests {
     }
 
     fn generation(number: u64) -> PeerGeneration {
-        PeerGeneration(verbatim_model::peer::fixtures::request(number))
+        PeerGeneration(verbatim_protocol::peer::fixtures::request(number))
     }
 
     type Test = Table<Writer, &'static str, ()>;

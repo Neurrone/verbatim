@@ -10,10 +10,10 @@
 use std::any::Any;
 use std::cell::RefCell;
 
-use verbatim_model::peer::MsaaIds;
-use verbatim_model::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
+use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, UtteranceId, WindowHandle};
+use verbatim_protocol::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
 
 use super::Did;
 use super::{APP, Rig, control_of, has};

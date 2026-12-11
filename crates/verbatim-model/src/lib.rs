@@ -28,13 +28,9 @@
     )
 )]
 
-// The derive of `peer::NamesIds` names this crate by its own name.
-extern crate self as verbatim_model;
-
 pub mod act;
 pub mod batch;
 mod calls;
-pub mod cause;
 pub mod class;
 mod event;
 pub mod event_kind;
@@ -43,8 +39,7 @@ pub mod hung;
 mod key_seq;
 mod limits;
 pub mod matcher;
-pub mod matrix;
-pub mod peer;
+pub mod objects;
 pub mod pids;
 pub mod property;
 pub mod protocol;
@@ -64,7 +59,8 @@ pub use calls::{CallCounts, CallKind};
 pub use event::{
     ActionName, Arrival, Earcon, EarlierElement, Effect, FocusTextKind, GuiRequest, HookForeground,
     Input, LockKey, NormalizedEvent, NotificationKind, NotificationProcessing, Observed, Percent,
-    Pid, PropertyChange, QueryKind, ReviewCommand, Script, ToastId, WindowFacts, WindowHandle,
+    Pid, PropertyChange, QueryKind, ReviewCommand, Script, ThreadId, ToastId, WindowFacts,
+    WindowHandle,
 };
 pub use gesture::{GestureId, GestureParseError, KeyPart};
 pub use key_seq::KeySeq;

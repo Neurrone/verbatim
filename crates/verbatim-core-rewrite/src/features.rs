@@ -15,8 +15,8 @@ pub mod say_all;
 pub mod tree_view;
 
 use verbatim_model::FocusTextKind;
-use verbatim_model::peer::batch::Filters;
-use verbatim_model::peer::{AppFailure, Identity, property_set, props};
+use verbatim_protocol::peer::batch::Filters;
+use verbatim_protocol::peer::{AppFailure, Identity, property_set, props};
 
 use crate::core::Core;
 use crate::machinery::commands::{self, Command};
@@ -130,7 +130,7 @@ impl Placed {
 
 /// A read a control of the focus line is made from: [`ControlRead`] for the
 /// focus, [`EnteredRead`] for an ancestor.
-pub trait LineRead: verbatim_model::peer::PropertySet {
+pub trait LineRead: verbatim_protocol::peer::PropertySet {
     /// What is kept of it, by its place, and what its behaviours are chosen
     /// from, with the `identity` it was read with.
     fn split(&self, identity: Option<&Identity>) -> (FocusRead, Placed, behaviours::ClassRead);

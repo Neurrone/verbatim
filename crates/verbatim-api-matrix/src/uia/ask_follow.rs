@@ -6,9 +6,9 @@
 use std::sync::{Arc, mpsc};
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::Payload;
-use verbatim_model::peer::fixtures::request;
 use verbatim_model::property::PropertyId;
+use verbatim_protocol::peer::Payload;
+use verbatim_protocol::peer::fixtures::request;
 use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
 

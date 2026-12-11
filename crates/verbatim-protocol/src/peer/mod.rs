@@ -11,7 +11,6 @@ pub mod fixtures;
 mod identity;
 pub mod ids;
 pub mod message;
-pub mod objects;
 pub mod plan;
 pub mod position;
 mod program;
@@ -38,16 +37,11 @@ pub use message::{
     RequestNumber, Spent, Time, ToAssignedOutpost, ToListener, ToUnassignedOutpost, Worked,
     WorkedOverflows,
 };
-pub use objects::{
-    FollowGroup, HeldIds, MsaaIds, PROBE_LIFE_US, Probe, ProviderAnswer, Relation, RuntimeId,
-    probe_stands,
-};
 pub use plan::{Answers, Asks, Handle, Misread, NoPlace, Plan};
 pub use position::{Counted, Position, WINDOW};
 pub use program::{
-    AppName, Executable, NodeWindow, NonEmpty, ProcessKey, ProcessRun, Program, ProgramOf,
-    ServedBy, ThreadId,
+    AppName, Executable, NodeWindow, NonEmpty, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy,
 };
 pub use read::{PropertyRead, PropertyReads, Reading, SetMismatch};
 pub use set::{PropertySet, property_set, props};
-pub use tell::{Checked, ElementKey, Kept, MergeKey, Merged, Payload, Tell, Told};
+pub use tell::{Checked, Kept, MergeKey, Merged, Payload, Tell, Told};

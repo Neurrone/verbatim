@@ -17,9 +17,9 @@ use verbatim_core_rewrite::{
 };
 use verbatim_live::core_shell::door::launch::OutpostOptions;
 use verbatim_live::core_shell::door::process::IgnoredProcesses;
-use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_model::peer::{ProcessRun, Time};
 use verbatim_model::{Pid, ReaderSettings, WindowHandle};
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::{ProcessRun, Time};
 
 use crate::control::MENU_ENDED;
 use crate::harness::{Fault, ReadyEvent};
@@ -60,7 +60,7 @@ impl Windows for NoWindows {
     /// The test's opening is Windows' own, unrecorded.
     fn open_run(
         &mut self,
-        run: verbatim_model::peer::ProcessRun,
+        run: verbatim_protocol::peer::ProcessRun,
     ) -> verbatim_core_shell_logic::RunOpened {
         crate::windows::system(verbatim_recording::recorder::unrecorded()).open_run(run)
     }
@@ -470,7 +470,7 @@ fn a_lost_gui_loop_ends_core_with_its_own_reason() {
     let lines = crate::tests::defect_lines(|| {
         assert_eq!(
             crate::shell::why_ended(ended),
-            verbatim_model::peer::end::CoreEnd::Panicked
+            verbatim_protocol::peer::end::CoreEnd::Panicked
         );
     });
     assert_eq!(
@@ -488,7 +488,7 @@ fn a_self_posted_failure_is_stepped_as_it_is_taken() {
     let (mut shell, _pipe) = shell();
     let reducer = reducer(&mut shell);
     let generation =
-        verbatim_model::peer::PeerGeneration(verbatim_model::peer::fixtures::request(3));
+        verbatim_protocol::peer::PeerGeneration(verbatim_protocol::peer::fixtures::request(3));
     let mut inputs = Vec::new();
     for item in [Item::Unwaited(generation), Item::Unjoined(generation)] {
         shell.inbox.send(item).expect("Core's inbox takes it");

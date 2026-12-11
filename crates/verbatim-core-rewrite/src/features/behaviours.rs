@@ -9,7 +9,7 @@
 
 use verbatim_model::Role;
 use verbatim_model::class;
-use verbatim_model::peer::MsaaIds;
+use verbatim_model::objects::MsaaIds;
 
 use super::announcement::{Presented, Rewrite};
 
@@ -572,7 +572,7 @@ pub(crate) fn present_by(
 
 #[cfg(test)]
 mod tests {
-    use verbatim_model::peer::MsaaIds;
+    use verbatim_model::objects::MsaaIds;
     use verbatim_model::{Role, WindowHandle};
 
     use super::{

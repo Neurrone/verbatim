@@ -7,8 +7,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
-use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::{Pid, UtteranceEnding, UtteranceId};
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 
 use super::*;
 use crate::protocol::{PROTOCOL_VERSION, Program, read_message, write_message};

@@ -13,7 +13,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::batch::{Batch, Malformed, Placement, StepOutcome};
-pub use crate::peer::objects::{
+pub use crate::objects::{
     FollowGroup, HeldIds, MsaaIds, PROBE_LIFE_US, Probe, ProviderAnswer, probe_stands,
 };
 use crate::property::{PropertyId, PropertyValue, PropertyValues, RuntimeId};

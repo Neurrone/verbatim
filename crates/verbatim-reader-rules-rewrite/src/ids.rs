@@ -3,9 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_model::peer::ElementKey;
-use verbatim_model::peer::NodeWindow;
-use verbatim_model::peer::{HeldView, Id, IdRef, Keeper, Position, Token};
+use verbatim_model::objects::ElementKey;
+use verbatim_protocol::peer::NodeWindow;
+use verbatim_protocol::peer::{HeldView, Id, IdRef, Keeper, Position, Token};
 
 use crate::arena::{Lent, Names};
 use crate::crew::{Slot, WorkerId};

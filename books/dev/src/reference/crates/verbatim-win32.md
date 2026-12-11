@@ -185,7 +185,7 @@ Public API:
   `Same::{Yes, No, Unknown}`, so that two misses never compare equal, and
   `Serving::old_process` flattens it to `Option<Pid>` for the old crates'
   facts alone. The rewrite's window facts carry it as
-  `verbatim_model::peer::window::ServingProcess`. Every reader, the
+  `verbatim_protocol::peer::window::ServingProcess`. Every reader, the
   shell and the tools call it: the listener's tells and its route of
   Core's MSAA reads, its foreground report, the facets and `node_window`,
   the outposts' node reads, the shell's ghost and desktop fronts, the
@@ -248,7 +248,7 @@ Public API:
   so nothing is told after the drop returns (`docs/design/protocol.md`,
   change 17). The readers tell a
   process whose read failed as one they cannot open
-  (`verbatim_model::peer::ProcessKey::Unopenable`), whose exit is never told.
+  (`verbatim_protocol::peer::ProcessKey::Unopenable`), whose exit is never told.
 
 Tests: the window queries against message-only windows this test
 process makes, on one thread and on two, and the console tests against a

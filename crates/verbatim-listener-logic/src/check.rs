@@ -448,7 +448,7 @@ mod tests {
             match self.answer(Call::Probe(window)) {
                 Answer::Provider(provider) => Some(Probe {
                     window: WindowHandle::from(window),
-                    thread: verbatim_model::peer::ThreadId::new(7).unwrap(),
+                    thread: verbatim_model::ThreadId::new(7).unwrap(),
                     answer: if provider {
                         ProviderAnswer::Provider
                     } else {
@@ -585,7 +585,7 @@ mod tests {
             Checked {
                 probe: Some(Probe {
                     window: WindowHandle(5),
-                    thread: verbatim_model::peer::ThreadId::new(7).unwrap(),
+                    thread: verbatim_model::ThreadId::new(7).unwrap(),
                     answer: ProviderAnswer::Provider,
                     began_us: 1_000,
                 }),
@@ -764,7 +764,7 @@ mod tests {
             Checked {
                 probe: Some(Probe {
                     window: WindowHandle(5),
-                    thread: verbatim_model::peer::ThreadId::new(7).unwrap(),
+                    thread: verbatim_model::ThreadId::new(7).unwrap(),
                     answer: ProviderAnswer::NoProvider,
                     began_us: 1_000,
                 }),
@@ -789,7 +789,7 @@ mod tests {
             Checked {
                 probe: Some(Probe {
                     window: WindowHandle(5),
-                    thread: verbatim_model::peer::ThreadId::new(7).unwrap(),
+                    thread: verbatim_model::ThreadId::new(7).unwrap(),
                     answer: ProviderAnswer::NoProvider,
                     began_us: 1_000,
                 }),
@@ -807,7 +807,7 @@ mod tests {
         let mut record = ProbeRecord::default();
         let recorded = Probe {
             window: WindowHandle(5),
-            thread: verbatim_model::peer::ThreadId::new(7).unwrap(),
+            thread: verbatim_model::ThreadId::new(7).unwrap(),
             answer: ProviderAnswer::Provider,
             began_us: 1_000,
         };
@@ -874,7 +874,7 @@ mod tests {
                 checked.probe,
                 Some(Probe {
                     window: WindowHandle(5),
-                    thread: verbatim_model::peer::ThreadId::new(7).unwrap(),
+                    thread: verbatim_model::ThreadId::new(7).unwrap(),
                     answer: if counted {
                         ProviderAnswer::Provider
                     } else {

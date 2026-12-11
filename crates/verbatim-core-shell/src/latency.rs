@@ -19,9 +19,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use verbatim_core_rewrite::Path;
 use verbatim_input_windows::{LastKey, SeenKey};
 use verbatim_live::core_shell::door::run::Unplaced;
-use verbatim_model::cause::{Began, Check, TraceNumber};
-use verbatim_model::peer::{Backwards, Time};
 use verbatim_model::{DEFECT_TARGET, UtteranceId};
+use verbatim_protocol::cause::{Began, Check, TraceNumber};
+use verbatim_protocol::peer::{Backwards, Time};
 use verbatim_speech::SynthTiming;
 
 /// The target of the latency line.

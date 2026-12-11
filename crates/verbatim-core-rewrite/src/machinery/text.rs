@@ -3,7 +3,7 @@
 //! node: the record that keeps it names its node beside it, so the node is
 //! not held twice.
 
-use verbatim_model::peer::{Anchor, IdRef};
+use verbatim_protocol::peer::{Anchor, IdRef};
 
 /// A position a reader holds: an anchor, and a byte offset into the text of
 /// the chunk that began at it.

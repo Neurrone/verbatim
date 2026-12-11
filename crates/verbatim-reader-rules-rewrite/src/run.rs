@@ -6,9 +6,9 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::peer::FollowGroup;
-use verbatim_model::peer::batch::{Batch, Op, PointOf, StepOutcome, StepPlace, Subject};
-use verbatim_model::peer::{Failure, Id, NamesIds, RequestNumber, Time};
+use verbatim_model::objects::FollowGroup;
+use verbatim_protocol::peer::batch::{Batch, Op, PointOf, StepOutcome, StepPlace, Subject};
+use verbatim_protocol::peer::{Failure, Id, NamesIds, RequestNumber, Time};
 
 use crate::event::Programs;
 use crate::node::AnswerPrograms;
@@ -210,7 +210,7 @@ impl Run {
     #[cfg(feature = "rig")]
     pub fn read_owner(
         &mut self,
-        key: verbatim_model::peer::ProcessKey,
+        key: verbatim_protocol::peer::ProcessKey,
     ) -> Result<(), ReadsNoOwners> {
         match &mut self.owners {
             Owners::Read(programs) => {
@@ -305,8 +305,8 @@ pub(crate) struct Unreached;
 
 #[cfg(test)]
 mod tests {
-    use verbatim_model::peer::batch::{Done, Missing, StepOutcome};
-    use verbatim_model::peer::{AppFailure, Failure};
+    use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome};
+    use verbatim_protocol::peer::{AppFailure, Failure};
 
     use super::{holds, lets_run};
 
@@ -340,9 +340,9 @@ mod tests {
     #[test]
     fn an_owner_is_noted_only_for_a_run_that_reads_owners() {
         use verbatim_model::Pid;
-        use verbatim_model::peer::batch::{Batch, BatchStep, Op, Read, Sealed, Subject};
-        use verbatim_model::peer::fixtures::request;
-        use verbatim_model::peer::{ProcessKey, ProcessRun};
+        use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, Sealed, Subject};
+        use verbatim_protocol::peer::fixtures::request;
+        use verbatim_protocol::peer::{ProcessKey, ProcessRun};
 
         use super::{ReadsNoOwners, Run};
 

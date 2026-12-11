@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
-use verbatim_model::peer::ThreadId;
+use verbatim_model::ThreadId;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use windows::Win32::Foundation::{LPARAM, WPARAM};

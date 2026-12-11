@@ -5,10 +5,11 @@
 
 use std::fmt::Debug;
 
-use verbatim_model::peer::ElementKey;
-use verbatim_model::peer::window::ServingProcess;
-use verbatim_model::peer::{AppFailure, NoAnswer, ThreadId};
+use verbatim_model::ThreadId;
+use verbatim_model::objects::ElementKey;
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
+use verbatim_protocol::peer::window::ServingProcess;
+use verbatim_protocol::peer::{AppFailure, NoAnswer};
 
 /// Why a call has no answer, inside a reader: never sent as it is
 /// ([`CallError::sendable`]).
@@ -90,7 +91,7 @@ pub(crate) fn or_none<T>(call: Call<T>, taken: &'static str) -> Option<T> {
 ///
 /// [`AppFailure::Unreadable`] for an empty id.
 pub fn element_key(answered: Vec<i32>) -> Call<ElementKey> {
-    ElementKey::of(verbatim_model::peer::RuntimeId(answered))
+    ElementKey::of(verbatim_model::objects::RuntimeId(answered))
         .ok_or(CallError::Failed(AppFailure::Unreadable))
 }
 
@@ -235,7 +236,7 @@ pub struct WindowFacts {
     /// host.
     pub process: ServingProcess,
     /// The process Windows names as its owner, a console window's being
-    /// its client (`verbatim_model::peer::NodeWindow::program`).
+    /// its client (`verbatim_protocol::peer::NodeWindow::program`).
     pub program: Pid,
     /// The thread that owns it.
     pub thread: ThreadId,
@@ -543,7 +544,7 @@ mod unopened_tests {
 
 #[cfg(test)]
 mod element_key_tests {
-    use verbatim_model::peer::AppFailure;
+    use verbatim_protocol::peer::AppFailure;
 
     use super::{CallError, element_key};
 

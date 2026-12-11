@@ -10,6 +10,7 @@ license.workspace = true
 clap.workspace = true
 verbatim-control.workspace = true
 verbatim-model.workspace = true
+verbatim-protocol.workspace = true
 windows.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 

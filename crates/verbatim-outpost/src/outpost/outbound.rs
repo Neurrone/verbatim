@@ -475,7 +475,7 @@ mod tests {
     fn an_ended_answer_too_large_for_its_probes_is_sent_without_them() {
         let probe = verbatim_model::request::Probe {
             window: verbatim_model::WindowHandle(0x0001_0203),
-            thread: verbatim_model::peer::ThreadId::new(4_096).unwrap(),
+            thread: verbatim_model::ThreadId::new(4_096).unwrap(),
             answer: ProviderAnswer::Provider,
             began_us: 1_000_000_000,
         };

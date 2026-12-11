@@ -1,10 +1,10 @@
 //! What a question is about, which says which reader is asked, and in which
 //! window (`docs/design/rewrite/design.md`, "Core").
 
-use verbatim_model::peer::NoAnswer;
-use verbatim_model::peer::window::TellWindow;
-use verbatim_model::peer::{IdRef, Node, Object, PeerGeneration, Token};
-use verbatim_model::peer::{NodeWindow, ProcessKey, ProgramOf, ServedBy};
+use verbatim_protocol::peer::NoAnswer;
+use verbatim_protocol::peer::window::TellWindow;
+use verbatim_protocol::peer::{IdRef, Node, Object, PeerGeneration, Token};
+use verbatim_protocol::peer::{NodeWindow, ProcessKey, ProgramOf, ServedBy};
 
 use super::event::{Event, EventElement, EventObject};
 
@@ -128,7 +128,7 @@ impl<O: KeptElement> From<&Event<O>> for Thing {
 impl Thing {
     /// An MSAA object a tell names, which no reader keeps: asked of its
     /// program in its tell's window.
-    pub(super) fn told(tell: &verbatim_model::peer::Tell) -> Self {
+    pub(super) fn told(tell: &verbatim_protocol::peer::Tell) -> Self {
         Self {
             reader: Reader::Program(tell.program()),
             window: window_of(&tell.window, tell.program()),
@@ -179,7 +179,7 @@ fn window_of(window: &TellWindow, program: ProcessKey) -> Option<NodeWindow> {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_model::peer::{ProcessKey, ServedBy, fixtures};
+    use verbatim_protocol::peer::{ProcessKey, ServedBy, fixtures};
 
     use super::window_of;
 

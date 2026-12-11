@@ -4,9 +4,9 @@
 
 use std::time::Duration;
 
-use verbatim_model::peer::ProcessRun;
-use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_model::peer::fixtures;
+use verbatim_protocol::peer::ProcessRun;
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::fixtures;
 
 use super::{APP, CHILD, OTHER, OWN, Rig, ask, vitals};
 use crate::OutpostState::{Ready, Restarting, Starting};

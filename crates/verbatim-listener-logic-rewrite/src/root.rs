@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 use std::fmt::Debug;
 
 use verbatim_model::Pid;
-use verbatim_model::peer::end::ReaderEnd;
-use verbatim_model::peer::{FromListener, Time, ToListener};
+use verbatim_protocol::peer::end::ReaderEnd;
+use verbatim_protocol::peer::{FromListener, Time, ToListener};
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
 use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop, decode};

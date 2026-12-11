@@ -74,7 +74,7 @@ pub struct WindowFacet {
     pub thread: u32,
 }
 
-pub use crate::peer::objects::Relation;
+pub use crate::objects::Relation;
 
 /// The facts about the window a tell is judged by, which the acceptance
 /// test reads, gathered by the listener with calls that cannot hang as it
@@ -341,7 +341,7 @@ mod tests {
             checked: Some(Checked {
                 probe: Some(Probe {
                     window: WindowHandle(5),
-                    thread: crate::peer::ThreadId::new(41).unwrap(),
+                    thread: crate::ThreadId::new(41).unwrap(),
                     answer: ProviderAnswer::Provider,
                     began_us: 900,
                 }),

@@ -27,7 +27,7 @@ pub struct ShellItem {
     pub name: String,
     /// The item's UIA runtime id, which identifies its element for as long
     /// as the element exists; `None` when the shell gave none.
-    pub runtime_id: Option<crate::peer::ElementKey>,
+    pub runtime_id: Option<crate::objects::ElementKey>,
 }
 
 /// One button a click's position query found that may be the item chosen:

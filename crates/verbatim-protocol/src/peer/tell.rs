@@ -11,11 +11,10 @@ use super::message::{Time, Worked};
 use super::program::ProcessKey;
 use super::read::{PropertyReads, Reading};
 use super::window::TellWindow;
-use crate::event_kind::{EventKind, Merge};
-use crate::peer::RuntimeId;
-use crate::peer::{MsaaIds, Probe};
-use crate::property::PropertyId;
-use crate::{NotificationKind, NotificationProcessing, Percent, WindowHandle};
+use verbatim_model::event_kind::{EventKind, Merge};
+use verbatim_model::objects::{ElementKey, MsaaIds, Probe};
+use verbatim_model::property::PropertyId;
+use verbatim_model::{NotificationKind, NotificationProcessing, Percent, WindowHandle};
 
 /// An event a reader heard.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
@@ -82,42 +81,6 @@ pub enum Merged {
     Window(WindowHandle),
 }
 
-/// An element's runtime id, never empty: an element with an empty one is
-/// told from no other, so it has no identity and its events are never
-/// merged. The one parse of the rule, made where the id is read, and again
-/// where a peer's message is read.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "RuntimeId", into = "RuntimeId")]
-pub struct ElementKey(RuntimeId);
-
-impl TryFrom<RuntimeId> for ElementKey {
-    type Error = &'static str;
-
-    fn try_from(runtime_id: RuntimeId) -> Result<Self, Self::Error> {
-        Self::of(runtime_id).ok_or("an empty runtime id is no element's key")
-    }
-}
-
-impl From<ElementKey> for RuntimeId {
-    fn from(key: ElementKey) -> Self {
-        key.0
-    }
-}
-
-impl ElementKey {
-    /// The key of `runtime_id`, `None` for an empty one.
-    #[must_use]
-    pub fn of(runtime_id: RuntimeId) -> Option<Self> {
-        (!runtime_id.0.is_empty()).then_some(Self(runtime_id))
-    }
-
-    /// Its runtime id.
-    #[must_use]
-    pub const fn runtime_id(&self) -> &RuntimeId {
-        &self.0
-    }
-}
-
 impl Merged {
     /// The element with `runtime_id`.
     #[must_use]
@@ -126,11 +89,11 @@ impl Merged {
     }
 }
 
-impl EventKind {
-    /// The key of an event of this kind, `None` for one never merged.
+impl MergeKey {
+    /// The key of an event of kind `kind`, `None` for one never merged.
     #[must_use]
-    pub fn merge_key(self, payload: &Payload, of: Merged) -> Option<MergeKey> {
-        let of = match (self.entry().merge, of) {
+    pub fn of(kind: EventKind, payload: &Payload, of: Merged) -> Option<Self> {
+        let of = match (kind.entry().merge, of) {
             (Merge::Never, _) => return None,
             (Merge::Window, Merged::Object(ids)) => Merged::Window(ids.window),
             (Merge::Object | Merge::Window, of) => of,
@@ -142,11 +105,7 @@ impl EventKind {
             | Payload::Progress { .. }
             | Payload::DesktopSwitch { .. } => None,
         };
-        Some(MergeKey {
-            kind: self,
-            property,
-            of,
-        })
+        Some(Self { kind, property, of })
     }
 }
 
@@ -180,7 +139,7 @@ impl Tell {
             Told::Msaa(ids) => Merged::Object(*ids),
             Told::Node(_) => Merged::Node,
         };
-        self.kind.merge_key(&self.payload, of)
+        MergeKey::of(self.kind, &self.payload, of)
     }
 }
 

@@ -22,11 +22,10 @@ use std::num::NonZeroU32;
 
 use serde::Serialize;
 
-use verbatim_model::peer::window::ServingProcess;
-use verbatim_model::peer::{
-    AppFailure, AppName, ElementKey, HeldIds, MsaaIds, ProcessKey, Program, ProviderAnswer, Time,
-};
+use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
+use verbatim_protocol::peer::window::ServingProcess;
+use verbatim_protocol::peer::{AppFailure, AppName, ProcessKey, Program, Time};
 use verbatim_raw::api::msaa::{IntegerMessage, MsaaCall, Reached, Sent, TextField};
 use verbatim_raw::api::program::{ProgramAnswer, ProgramFailure, Shapes};
 use verbatim_raw::api::uia::{

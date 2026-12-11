@@ -1211,7 +1211,7 @@ pub const PROPERTIES: &[PropertyEntry] = &[
     CLIENT_CHILD_COUNT,
 ];
 
-pub use crate::peer::objects::RuntimeId;
+pub use crate::objects::RuntimeId;
 
 /// A number a property reads as a double, such as a range value. Two
 /// numbers are equal when their bits are, so that a value compares with

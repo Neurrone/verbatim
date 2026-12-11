@@ -11,9 +11,9 @@ use super::super::batch::{
 };
 use super::super::fixtures::sent;
 use super::super::{Anchor, Baseline, IdRef};
-use crate::batch::Relation;
-use crate::matcher::Matcher;
-use crate::{TextDetails, TextMovement, TextUnit};
+use verbatim_model::batch::Relation;
+use verbatim_model::matcher::Matcher;
+use verbatim_model::{TextDetails, TextMovement, TextUnit};
 
 // The places of the steps [`earlier`] gives.
 const READ: StepPlace = StepPlace(0);

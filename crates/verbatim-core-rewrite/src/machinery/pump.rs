@@ -9,10 +9,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::cause::Cause;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::MsaaIds;
-use verbatim_model::peer::{PeerGeneration, Tell};
+use verbatim_model::objects::MsaaIds;
+use verbatim_protocol::cause::Cause;
+use verbatim_protocol::peer::{PeerGeneration, Tell};
 
 use super::failure::WorkFailed;
 use super::tickets::Due;
@@ -217,7 +217,7 @@ struct Key {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Owner {
     /// The owner thread of its window, this one.
-    Thread(verbatim_model::peer::ThreadId),
+    Thread(verbatim_model::ThreadId),
     /// Its window was not read, so its thread is not known.
     Unread,
 }
@@ -229,9 +229,9 @@ impl Key {
             Ok(Some(facts)) => Owner::Thread(facts.window.thread),
             Ok(None)
             | Err(
-                verbatim_model::peer::NoAnswer::Gone
-                | verbatim_model::peer::NoAnswer::Failed(_)
-                | verbatim_model::peer::NoAnswer::Defect,
+                verbatim_protocol::peer::NoAnswer::Gone
+                | verbatim_protocol::peer::NoAnswer::Failed(_)
+                | verbatim_protocol::peer::NoAnswer::Defect,
             ) => Owner::Unread,
         };
         Self { event, ids, thread }

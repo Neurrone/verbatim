@@ -6,8 +6,8 @@
 
 use verbatim_core_rewrite::{Decision, Traced};
 use verbatim_model::DEFECT_TARGET;
-use verbatim_model::peer::PeerGeneration;
-use verbatim_model::peer::end::ChildEnd;
+use verbatim_protocol::peer::PeerGeneration;
+use verbatim_protocol::peer::end::ChildEnd;
 
 /// How loud a decision is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,12 +100,12 @@ pub fn child_end(generation: PeerGeneration, end: ChildEnd) {
 mod tests {
     use super::{Level, end_is_defect, level};
     use verbatim_core_rewrite::{Decision, Defect};
-    use verbatim_model::peer::PeerGeneration;
-    use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
+    use verbatim_protocol::peer::PeerGeneration;
+    use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 
     #[test]
     fn decisions_and_ends_take_their_levels() {
-        let generation = PeerGeneration(verbatim_model::peer::fixtures::request(1));
+        let generation = PeerGeneration(verbatim_protocol::peer::fixtures::request(1));
         assert_eq!(level(&Decision::Defect(Defect::StrayWait)), Level::Defect);
         assert_eq!(level(&Decision::Malformed(generation, None)), Level::Defect);
         assert_eq!(level(&Decision::ManyHeld(generation, 9)), Level::Warn);

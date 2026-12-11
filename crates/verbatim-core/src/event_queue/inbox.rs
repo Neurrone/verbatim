@@ -315,7 +315,7 @@ impl<L: Logic> Core<L> {
                         if probe.window == ended.window.handle {
                             // The old request's window holds a bare thread,
                             // 0 for none named: the probe's own then stands.
-                            let thread = verbatim_model::peer::ThreadId::new(ended.window.thread)
+                            let thread = verbatim_model::ThreadId::new(ended.window.thread)
                                 .unwrap_or(probe.thread);
                             backend.record(&Probe { thread, ..*probe });
                         } else {

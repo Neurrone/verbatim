@@ -11,8 +11,8 @@
 use std::time::Duration;
 
 use verbatim_model::GestureId;
-use verbatim_model::peer::Time;
 use verbatim_model::stroke::Modifier;
+use verbatim_protocol::peer::Time;
 
 use super::cx::Cx;
 use super::drain::MayFlush;

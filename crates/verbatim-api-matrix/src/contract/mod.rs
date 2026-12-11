@@ -20,9 +20,9 @@ mod step_visible;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::common::{Driver, Job, OnWorker, Outcome};
-use verbatim_model::peer::batch::{Done, Op, OpKind, StepOutcome, Subject};
-use verbatim_model::peer::fixtures::request;
-use verbatim_model::peer::ids::NamesIds;
+use verbatim_protocol::peer::batch::{Done, Op, OpKind, StepOutcome, Subject};
+use verbatim_protocol::peer::fixtures::request;
+use verbatim_protocol::peer::ids::NamesIds;
 use verbatim_reader_rules_rewrite::execute::{Raw, Segment, Unit};
 use verbatim_reader_rules_rewrite::platform::{Abandoned, End};
 use verbatim_reader_rules_rewrite::programs::{self, Next, Ran};

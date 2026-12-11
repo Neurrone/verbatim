@@ -1,12 +1,12 @@
 //! Which steps a program may run, by what units, and which subjects it
 //! imports once.
 
-use verbatim_model::peer::batch::{
+use verbatim_model::{TextDetails, TextMovement, TextUnit};
+use verbatim_protocol::peer::batch::{
     self, BatchStep, Holds, Op, OpKind, Point, Sealed, Subject, TextCondition,
 };
-use verbatim_model::peer::fixtures::sent;
-use verbatim_model::peer::{Node, Token};
-use verbatim_model::{TextDetails, TextMovement, TextUnit};
+use verbatim_protocol::peer::fixtures::sent;
+use verbatim_protocol::peer::{Node, Token};
 use verbatim_raw::api::uia::TextUnit as RangeUnit;
 
 use super::{Fused, fusable, movable, movement, same};

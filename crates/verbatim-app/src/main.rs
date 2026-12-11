@@ -69,8 +69,6 @@ use verbatim_core::{ReducerRecorder, SrState, reduce};
 use verbatim_gui::{GuiCommand, GuiEvent, GuiHandle, Placement, ShellItemKind, run_gui};
 use verbatim_input::DecisionConfig;
 use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts};
-use verbatim_model::peer::ProcessRun;
-use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::protocol::{CoreToListener, ListenerToCore};
 use verbatim_model::protocol::{CoreToOutpost, EventTiming, OutpostToCore};
 use verbatim_model::request::{
@@ -83,6 +81,8 @@ use verbatim_model::{
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::clock::now_us;
 use verbatim_process::port_queue::{PortQueue, Poster, Received, port_queue};
+use verbatim_protocol::peer::ProcessRun;
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_speech::hosting::synth_ids;
 use verbatim_speech::{
     QueueItem, SpeakToken, SpeechInbox, SpeechInboxTaker, SpeechManager, SpeechManagerConfig,

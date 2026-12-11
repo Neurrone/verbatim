@@ -13,12 +13,12 @@ use std::io::{self, BufRead, Write};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use verbatim_model::peer::end::ChildEnd;
-use verbatim_model::peer::{Id, ProcessRun};
 use verbatim_model::{
     Backend, NodeDetails, NodeSnapshot, NormalizedEvent, Pid, Role, StateSet, TraceId, TreeNode,
     UtteranceEnding, UtteranceId, WindowFacts,
 };
+use verbatim_protocol::peer::end::ChildEnd;
+use verbatim_protocol::peer::{Id, ProcessRun};
 
 /// The protocol version this vocabulary defines. Version 1 added
 /// [`LatencyRecord::stages`].
@@ -44,7 +44,7 @@ pub const PROTOCOL_VERSION: u32 = 7;
 /// application's call failed, so that a failed read shows apart from an
 /// empty one (Dickson, 2026-12-10). Speech empties a failed read by NVDA's
 /// rule; a report never does.
-pub type FieldRead<T> = Result<Option<T>, verbatim_model::peer::AppFailure>;
+pub type FieldRead<T> = Result<Option<T>, verbatim_protocol::peer::AppFailure>;
 
 /// The pipe name clients connect to.
 pub const PIPE_NAME: &str = r"\\.\pipe\verbatim-control";
@@ -847,7 +847,7 @@ mod tests {
             (
                 Frame::OutpostEnded {
                     program,
-                    end: ChildEnd::Deliberate(verbatim_model::peer::end::ReaderEnd::ProgramGone),
+                    end: ChildEnd::Deliberate(verbatim_protocol::peer::end::ReaderEnd::ProgramGone),
                 },
                 r#"{"OutpostEnded":{"program":{"pid":40,"created_ms":1700000000000},"end":{"Deliberate":"ProgramGone"}}}"#,
             ),
@@ -889,9 +889,9 @@ mod tests {
     #[test]
     fn a_failed_read_crosses_the_wire_apart_from_an_empty_one() {
         let node = DumpedNode {
-            role: Err(verbatim_model::peer::AppFailure::TimedOut),
+            role: Err(verbatim_protocol::peer::AppFailure::TimedOut),
             name: Ok(None),
-            value: Err(verbatim_model::peer::AppFailure::Unreadable),
+            value: Err(verbatim_protocol::peer::AppFailure::Unreadable),
             states: Ok(Some(StateSet::default())),
             details: NodeDetails::default(),
             children: Vec::new(),

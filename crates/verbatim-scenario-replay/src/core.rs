@@ -18,10 +18,10 @@ use verbatim_core_rewrite::{
 use verbatim_core_shell_logic::serve::{self, Shell, Steps, Taken};
 use verbatim_core_shell_logic::start;
 use verbatim_core_shell_logic::{Composing, RunOpened, Windows as _};
-use verbatim_model::peer::end::ChildEnd;
-use verbatim_model::peer::{PeerGeneration, ProcessRun, Time};
 use verbatim_model::pids::{IGNORE_PIDS_ENV, parse_pids};
 use verbatim_model::{Message, Pid, ReaderSettings};
+use verbatim_protocol::peer::end::ChildEnd;
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
 use verbatim_raw::api::{MenuApi, MenuAt, Replayed, ShellApi as _};
 use verbatim_raw::utf16::Utf16;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};

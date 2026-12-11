@@ -36,15 +36,15 @@ use verbatim_core_shell::launch::Launcher;
 use verbatim_core_shell::shell::{CoreShell, Detached, Watched};
 use verbatim_core_shell::windows::Windows;
 use verbatim_core_shell::{Shell, Taken, Waits};
-use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_model::peer::message::{
-    Ask, FromListener, FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult, OutpostResult,
-    ToListener, ToUnassignedOutpost,
-};
-use verbatim_model::peer::{Answer, Outcome, PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::held::IgnoredProcesses;
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::message::{
+    Ask, FromListener, FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult, OutpostResult,
+    ToListener, ToUnassignedOutpost,
+};
+use verbatim_protocol::peer::{Answer, Outcome, PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_win32::process::{ProcessRead, read_process};
 
 /// How long a test waits for what it is owed before it fails.
@@ -79,7 +79,7 @@ impl Windows for Hung {
     /// The test's opening is Windows' own, unrecorded.
     fn open_run(
         &mut self,
-        run: verbatim_model::peer::ProcessRun,
+        run: verbatim_protocol::peer::ProcessRun,
     ) -> verbatim_core_shell_logic::RunOpened {
         verbatim_core_shell::windows::system(verbatim_recording::recorder::unrecorded())
             .open_run(run)

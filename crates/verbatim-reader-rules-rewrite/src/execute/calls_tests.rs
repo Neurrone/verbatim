@@ -3,20 +3,21 @@
 //! fails the test, as does one scripted and never made. Each test asserts
 //! its steps' outcomes whole.
 
+use verbatim_model::ThreadId;
 use verbatim_model::event_kind::{EVENT_KINDS, Source as KindSource};
-use verbatim_model::peer::batch::{
+use verbatim_model::objects::{HeldIds, MsaaIds, ProviderAnswer};
+use verbatim_model::property::{MsaaRead, PROPERTIES, PropertyId};
+use verbatim_model::{Backend, Pid, WindowHandle};
+use verbatim_protocol::peer::batch::{
     Ancestors, Batch, BatchStep, Candidates, Done, IsOneOf, Known, Op, Read, Redirect, Related,
     Relation, Sealed, StepOutcome, StepPlace, Subject, WindowOf,
 };
-use verbatim_model::peer::fixtures::request;
-use verbatim_model::peer::window::ServingProcess;
-use verbatim_model::peer::{
+use verbatim_protocol::peer::fixtures::request;
+use verbatim_protocol::peer::window::ServingProcess;
+use verbatim_protocol::peer::{
     AppFailure, AppName, FromOutpost, IdRef, Node as NodeKind, ProcessKey, ProcessRun, Program,
-    ThreadId, Time,
+    Time,
 };
-use verbatim_model::peer::{HeldIds, MsaaIds, ProviderAnswer};
-use verbatim_model::property::{MsaaRead, PROPERTIES, PropertyId};
-use verbatim_model::{Backend, Pid, WindowHandle};
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
@@ -460,7 +461,7 @@ pub(super) fn values(outcomes: &[StepOutcome]) -> String {
 /// that calls the object fails (`MsaaRead::calls_the_object`). This is the
 /// mapping of a node gone to the step's outcome that each read cell of the
 /// real-API matrix would repeat, which the matrix leaves to `step_read`'s
-/// `gone` (`verbatim_model::matrix::Row::gone_is_step_reads`).
+/// `gone` (`verbatim_protocol::matrix::Row::gone_is_step_reads`).
 #[test]
 fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
     let mut reader = Reader::new();
@@ -547,7 +548,7 @@ fn a_runtime_id_whose_call_failed_is_no_identity() {
         script.refresh(el("document"), &cache, refreshed);
         script.runtime_id(
             el("document"),
-            Err::<verbatim_model::peer::ElementKey, _>(error),
+            Err::<verbatim_model::objects::ElementKey, _>(error),
         );
         script.caches("document", 30005, &Value::Text("fruit".to_owned()));
         let (outcomes, lines) = logged(|| reader.ask(vec![read(Subject::from(&document), set)]));
@@ -604,7 +605,8 @@ fn no_event_kind_reads_its_sender_by_a_call() {
         }
         script.world().caches("sender", 30002, &Value::I4(8120));
         script.world().caches("sender", 30020, &Value::I4(31));
-        let runtime_id = Ok::<_, CallError>(verbatim_model::peer::fixtures::element_key(&[42, 1]));
+        let runtime_id =
+            Ok::<_, CallError>(verbatim_protocol::peer::fixtures::element_key(&[42, 1]));
         script.world().runtime_id(el("sender"), runtime_id);
         script.world().program(Pid(8120), notepad());
         script.world().hung(WindowHandle(31), false);

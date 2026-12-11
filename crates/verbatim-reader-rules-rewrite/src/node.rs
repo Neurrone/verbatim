@@ -1,19 +1,18 @@
 //! Objects: finding the one a step names, its nearest window, and the steps
 //! around it.
 
-use verbatim_model::peer::ProviderAnswer;
+use verbatim_model::objects::ProviderAnswer;
 
 use std::collections::BTreeMap;
-use verbatim_model::peer::batch::{Known, Redirect, Relation, Verdict, WalkEnd, WindowOf};
+use verbatim_protocol::peer::batch::{Known, Redirect, Relation, Verdict, WalkEnd, WindowOf};
 
-use verbatim_model::peer::RuntimeId;
-use verbatim_model::peer::window::Same;
-use verbatim_model::peer::window::ServingProcess;
-use verbatim_model::peer::{
-    AppFailure, ElementKey, NoAnswer, NodeWindow, Program, ProgramOf, ServedBy,
-};
-use verbatim_model::peer::{HeldIds, MsaaIds, Probe};
+use verbatim_model::objects::ElementKey;
+use verbatim_model::objects::RuntimeId;
+use verbatim_model::objects::{HeldIds, MsaaIds, Probe};
 use verbatim_model::{Backend, Pid, WindowHandle};
+use verbatim_protocol::peer::window::Same;
+use verbatim_protocol::peer::window::ServingProcess;
+use verbatim_protocol::peer::{AppFailure, NoAnswer, NodeWindow, Program, ProgramOf, ServedBy};
 
 use crate::arena::{Arena, HeldObject, Names, Node, NotHeld, Still, WindowNode};
 use crate::platform::{
@@ -1287,7 +1286,7 @@ fn events_agree(ids: HeldIds, others: HeldIds) -> bool {
 #[cfg(test)]
 mod tests {
     use verbatim_model::WindowHandle;
-    use verbatim_model::peer::{HeldIds, MsaaIds};
+    use verbatim_model::objects::{HeldIds, MsaaIds};
 
     use super::events_agree;
 
@@ -1314,10 +1313,10 @@ mod tests {
 /// The decisions a walk and a focus event's read make, fed their facts.
 #[cfg(test)]
 mod decision_tests {
-    use verbatim_model::peer::batch::{Verdict, WalkEnd};
-    use verbatim_model::peer::{AppFailure, NoAnswer, ProcessKey, ProcessRun, ServedBy};
-    use verbatim_model::peer::{MsaaIds, ProviderAnswer};
+    use verbatim_model::objects::{MsaaIds, ProviderAnswer};
     use verbatim_model::{Backend, Pid, WindowHandle};
+    use verbatim_protocol::peer::batch::{Verdict, WalkEnd};
+    use verbatim_protocol::peer::{AppFailure, NoAnswer, ProcessKey, ProcessRun, ServedBy};
 
     use super::{
         Above, Api, ApiChoice, Focused, Into, WalkStep, after_failed_parent, api_of, depth_reached,

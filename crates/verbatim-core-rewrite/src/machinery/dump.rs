@@ -7,13 +7,13 @@
 
 use std::marker::PhantomData;
 
-use verbatim_model::peer::batch::{
+use verbatim_model::{Backend, HANDLING_DEADLINE, NodeDetails, Role, StateSet};
+use verbatim_protocol::peer::batch::{
     MAX_DEPTH, MAX_NODES, Malformed, Subject, View, Walk, WindowOf, Windows,
 };
-use verbatim_model::peer::props::Cell as TableCell;
-use verbatim_model::peer::step::{Descendants, NodePlace, Tree};
-use verbatim_model::peer::{AppFailure, Asks, NodeWindow, NotRead, property_set, props};
-use verbatim_model::{Backend, HANDLING_DEADLINE, NodeDetails, Role, StateSet};
+use verbatim_protocol::peer::props::Cell as TableCell;
+use verbatim_protocol::peer::step::{Descendants, NodePlace, Tree};
+use verbatim_protocol::peer::{AppFailure, Asks, NodeWindow, NotRead, property_set, props};
 
 use super::failure::OrEmpty as _;
 use super::harness::{Answer, Reply};
@@ -159,7 +159,7 @@ property_set! {
 }
 
 /// What a dump reads of a node, with its location or without.
-trait AsDumped: verbatim_model::peer::PropertySet + Send + 'static {
+trait AsDumped: verbatim_protocol::peer::PropertySet + Send + 'static {
     fn node(self) -> DumpedNode;
 }
 

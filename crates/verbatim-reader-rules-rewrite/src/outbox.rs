@@ -3,8 +3,8 @@
 
 use std::collections::VecDeque;
 
-use verbatim_model::peer::batch::Results;
-use verbatim_model::peer::{
+use verbatim_protocol::peer::batch::Results;
+use verbatim_protocol::peer::{
     Answer, Counted, FromListener, FromOutpost, Handled, ListenerResult, MergeKey, NamesIds,
     Outcome, OutpostResult, RequestNumber, Spent, WINDOW,
 };
@@ -104,7 +104,7 @@ impl<M> Default for Outbox<M> {
 }
 
 /// Calls `each` for each object `message` names.
-fn ids(message: &mut impl NamesIds, mut each: impl FnMut(verbatim_model::peer::Id)) {
+fn ids(message: &mut impl NamesIds, mut each: impl FnMut(verbatim_protocol::peer::Id)) {
     message.names_ids(&mut |named| each(named.id()));
 }
 
@@ -164,8 +164,8 @@ mod tests {
     use std::num::NonZeroU64;
 
     use verbatim_model::event_kind::EventKind;
-    use verbatim_model::peer::fixtures::{ended, outpost, request, tell, text, window};
-    use verbatim_model::peer::{
+    use verbatim_protocol::peer::fixtures::{ended, outpost, request, tell, text, window};
+    use verbatim_protocol::peer::{
         FromOutpost, Handled, HeldView, IdRef, Outcome, Position, Spent, Token, Told, WINDOW,
     };
 
@@ -194,7 +194,7 @@ mod tests {
         let mut told = tell(EventKind::NameChange, 1);
         told.object = Told::Element {
             token: token.clone(),
-            runtime_id: verbatim_model::peer::fixtures::element_key(&[42, 1]),
+            runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
         };
         FromOutpost::Event {
             follow: request(1),
@@ -265,7 +265,7 @@ mod tests {
         let kept = reader.ids.keep(
             slot,
             Lent::new(element, window(1)),
-            verbatim_model::peer::fixtures::element_key(&[42, 1]),
+            verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
         );
         drop(kept);
         assert_eq!(STRAYED.with(Cell::get), 1);
@@ -285,7 +285,7 @@ mod tests {
                 let kept = reader.ids.keep(
                     slot,
                     lent,
-                    verbatim_model::peer::fixtures::element_key(&[42, 1]),
+                    verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
                 );
                 reader.ids.hold(kept)
             }
@@ -316,7 +316,7 @@ mod tests {
             let kept = reader.ids.keep(
                 slot,
                 lent("first"),
-                verbatim_model::peer::fixtures::element_key(&[42, 1]),
+                verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
             );
             reader.ids.hold(kept)
         };
@@ -324,7 +324,7 @@ mod tests {
             let kept = reader.ids.keep(
                 slot,
                 lent("second"),
-                verbatim_model::peer::fixtures::element_key(&[42, 1]),
+                verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
             );
             reader.ids.hold(kept)
         };
@@ -332,7 +332,7 @@ mod tests {
             let kept = reader.ids.keep(
                 slot,
                 lent("third"),
-                verbatim_model::peer::fixtures::element_key(&[42, 1]),
+                verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
             );
             reader.ids.hold(kept)
         };

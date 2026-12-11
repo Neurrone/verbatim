@@ -1,9 +1,9 @@
 //! `step Read` through UI Automation: a read of a node of mockapp's fixture,
 //! and of the shell's taskbar, a real application's window.
 
-use verbatim_model::peer::batch::{Missing, StepOutcome};
 use verbatim_model::property::PropertyId;
 use verbatim_model::{Role, WindowHandle};
+use verbatim_protocol::peer::batch::{Missing, StepOutcome};
 use verbatim_reader_rules_rewrite::platform::{Access, CallError, Value};
 use verbatim_reader_rules_rewrite::values::uia;
 

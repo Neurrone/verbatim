@@ -14,8 +14,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
-use verbatim_model::peer::{ListenerAsk, OutpostAsk, PeerGeneration, RequestNumber};
 use verbatim_model::{HANDLING_DEADLINE, Pid};
+use verbatim_protocol::peer::{ListenerAsk, OutpostAsk, PeerGeneration, RequestNumber};
 
 use super::dump::DumpAnswer;
 use super::links::{Owner, Pair, Paired};

@@ -4,7 +4,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
 
-use super::Relation;
 use super::batch::{NodeRead, Results, StepOutcome};
 use super::identity::Identity;
 use super::ids::{Id, IdRef, Keeper, NamesIds};
@@ -13,14 +12,15 @@ use super::message::{
     RequestNumber, Spent, Time, Worked,
 };
 use super::position::{Counted, Position, WINDOW};
-use super::program::{
-    AppName, NodeWindow, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy, ThreadId,
-};
+use super::program::{AppName, NodeWindow, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy};
 use super::read::{PropertyRead, PropertyReads};
-use super::window::{Active, Class, Facet, InFront, ServingProcess, Topmost, WindowFacts};
+use super::window::{Active, Facet, InFront, ServingProcess, Topmost, WindowFacts};
 use super::{Payload, Tell, Told};
-use crate::event_kind::EventKind;
-use crate::{Pid, WindowHandle};
+use verbatim_model::ThreadId;
+use verbatim_model::class::Class;
+use verbatim_model::event_kind::EventKind;
+use verbatim_model::objects::{ElementKey, Relation};
+use verbatim_model::{Pid, WindowHandle};
 
 /// A message as text, which tests compare: references cannot be compared.
 #[must_use]
@@ -76,8 +76,8 @@ pub fn thread(id: u64) -> ThreadId {
 /// When `ids` is empty.
 #[must_use]
 #[expect(clippy::expect_used, reason = "a test names a non-empty runtime id")]
-pub fn element_key(ids: &[i32]) -> super::ElementKey {
-    super::ElementKey::of(super::RuntimeId(ids.to_vec())).expect("a runtime id")
+pub fn element_key(ids: &[i32]) -> ElementKey {
+    ElementKey::of(verbatim_model::objects::RuntimeId(ids.to_vec())).expect("a runtime id")
 }
 
 /// A reference a reader sends, to its object `number` in window `handle`.

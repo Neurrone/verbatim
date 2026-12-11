@@ -15,6 +15,7 @@ verbatim-core-shell-logic.workspace = true
 verbatim-input.workspace = true
 verbatim-listener-logic-rewrite.workspace = true
 verbatim-model.workspace = true
+verbatim-protocol.workspace = true
 verbatim-outpost-logic-rewrite.workspace = true
 verbatim-raw.workspace = true
 verbatim-reader-rules-rewrite = { workspace = true, features = ["replay"] }

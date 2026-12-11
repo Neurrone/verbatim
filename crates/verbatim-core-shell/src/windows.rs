@@ -18,8 +18,9 @@ pub fn system(recorder: &'static Recorder) -> System {
 #[cfg(test)]
 mod tests {
     use verbatim_core_rewrite::WindowRead;
-    use verbatim_model::peer::window::{Class, Topmost};
+    use verbatim_model::class::Class;
     use verbatim_model::{Pid, WindowHandle};
+    use verbatim_protocol::peer::window::Topmost;
     use verbatim_test_console::Console;
 
     use super::{Windows, system};
@@ -45,7 +46,7 @@ mod tests {
         assert_eq!(facts.window.handle, window);
         assert_eq!(facts.window.class, Class::of("ConsoleWindowClass"));
         assert!(
-            matches!(facts.window.process, verbatim_model::peer::window::ServingProcess::Process(pid) if pid == Pid(host))
+            matches!(facts.window.process, verbatim_protocol::peer::window::ServingProcess::Process(pid) if pid == Pid(host))
         );
         // A top-level window's parent, as `GA_PARENT` gives it, is the desktop.
         assert_eq!(facts.parent_class, Some(Class::of("#32769")));

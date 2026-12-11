@@ -13,15 +13,15 @@ use std::num::NonZeroU64;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::ElementKey;
-use verbatim_model::peer::FollowGroup;
-use verbatim_model::peer::batch::{
+use verbatim_model::objects::ElementKey;
+use verbatim_model::objects::FollowGroup;
+use verbatim_protocol::peer::batch::{
     Batch, BatchStep, Chunk, Chunks, Done, NodeRead, Op, Read, Results, Sealed, StepOutcome,
     Subject, Vitals,
 };
-use verbatim_model::peer::fixtures::{RUN, ended, outpost, program, request, tell, window};
-use verbatim_model::peer::window::WindowFacts;
-use verbatim_model::peer::{
+use verbatim_protocol::peer::fixtures::{RUN, ended, outpost, program, request, tell, window};
+use verbatim_protocol::peer::window::WindowFacts;
+use verbatim_protocol::peer::{
     Answer, Ask, Assignment, Cancel, CancelReason, Follow, FromOutpost, Handled, HeldView, Id,
     IdRef, Keeper, Node, NonEmpty, Outcome as Ending, OutpostAsk, OutpostResult, Payload, Position,
     PropertyReads, Spent, Time, ToAssignedOutpost, ToUnassignedOutpost, Told, Worked, WorkerId,
@@ -50,7 +50,7 @@ pub const NODE_WINDOW: u64 = 31;
 
 /// The runtime id of the element every event here names.
 pub fn runtime_id() -> ElementKey {
-    verbatim_model::peer::fixtures::element_key(&[42, 31])
+    verbatim_protocol::peer::fixtures::element_key(&[42, 31])
 }
 
 /// Object `number` that worker `worker` read.
@@ -155,7 +155,7 @@ pub fn chunks(start: Id) -> Chunks {
 }
 
 /// A step whose subject is not there.
-pub const fn missing(missing: verbatim_model::peer::batch::Missing) -> Step {
+pub const fn missing(missing: verbatim_protocol::peer::batch::Missing) -> Step {
     Step {
         outcome: StepOutcome::NotThere(missing),
         kept: Vec::new(),
@@ -164,7 +164,7 @@ pub const fn missing(missing: verbatim_model::peer::batch::Missing) -> Step {
 }
 
 /// A step whose call failed, for `why`.
-pub const fn failed(why: verbatim_model::peer::Failure) -> Step {
+pub const fn failed(why: verbatim_protocol::peer::Failure) -> Step {
     Step {
         outcome: StepOutcome::Failed(why),
         kept: Vec::new(),
@@ -197,7 +197,7 @@ pub fn ending_worked(number: u64, outcome: Ending<Results>) -> Did<FromOutpost> 
 /// Every worker job's figures, as the tests' workers give them.
 #[must_use]
 pub fn job_worked() -> Worked {
-    verbatim_model::peer::fixtures::worked(1, 2, 3)
+    verbatim_protocol::peer::fixtures::worked(1, 2, 3)
 }
 
 /// The answer to request `number`, `outcome`, which no worker job gave.
@@ -227,11 +227,11 @@ pub const fn gave(worker: u64, job: Given) -> Did<FromOutpost> {
 
 /// The event of follow `follow`, `kind`, heard at `at`, naming `object`.
 pub fn told(follow: u64, kind: EventKind, at: u64, object: Told) -> Did<FromOutpost> {
-    let tell = verbatim_model::peer::Tell {
+    let tell = verbatim_protocol::peer::Tell {
         at: Time(at),
         object,
         // The events these tests hear carry no cached value.
-        cached: verbatim_model::peer::PropertyReads::default(),
+        cached: verbatim_protocol::peer::PropertyReads::default(),
         ..tell(kind, 0)
     };
     Did::Sent(FromOutpost::Event {
@@ -258,9 +258,9 @@ pub fn element(number: u64) -> Told {
 /// The report of follow `follow` that its event's window, `facts`, is hung
 /// at `at`.
 pub fn hang(follow: u64, at: u64, facts: &WindowFacts) -> Did<FromOutpost> {
-    let tell = verbatim_model::peer::Tell {
+    let tell = verbatim_protocol::peer::Tell {
         at: Time(at),
-        object: Told::Msaa(verbatim_model::peer::MsaaIds {
+        object: Told::Msaa(verbatim_model::objects::MsaaIds {
             window: facts.window.handle,
             object: 0,
             child: 0,

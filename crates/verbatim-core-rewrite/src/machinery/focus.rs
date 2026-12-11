@@ -19,24 +19,24 @@ use std::marker::PhantomData;
 
 use verbatim_model::class::by_classes;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::NoAnswer;
-use verbatim_model::peer::PropertySet;
-use verbatim_model::peer::Tell;
-use verbatim_model::peer::batch::{MAX_DEPTH, Redirect, Subject, WalkEnd, WindowOf};
-use verbatim_model::peer::batch::{Point, PointOf, StepPlace};
-use verbatim_model::peer::plan::{Prepared, completion, focus_of, of_msaa_event};
-use verbatim_model::peer::step::{Ancestors, Found, Line, Read as ReadStep, Step};
-use verbatim_model::peer::window::WindowFacts;
-use verbatim_model::peer::{
-    Answers, Asks, Handle, IdRef, Identity, NoPlace, Node, NotRead, Plan, Unanswered,
-};
-use verbatim_model::peer::{Failure, StepFailed};
-use verbatim_model::peer::{FollowGroup, MsaaIds};
-use verbatim_model::peer::{NodeWindow, ProcessRun, ProgramOf, Told};
-use verbatim_model::peer::{PropertyRead, PropertyReads, SetMismatch};
-use verbatim_model::peer::{property_set, props};
+use verbatim_model::objects::{FollowGroup, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Backend, Role, State, UtteranceId};
+use verbatim_protocol::peer::NoAnswer;
+use verbatim_protocol::peer::PropertySet;
+use verbatim_protocol::peer::Tell;
+use verbatim_protocol::peer::batch::{MAX_DEPTH, Redirect, Subject, WalkEnd, WindowOf};
+use verbatim_protocol::peer::batch::{Point, PointOf, StepPlace};
+use verbatim_protocol::peer::plan::{Prepared, completion, focus_of, of_msaa_event};
+use verbatim_protocol::peer::step::{Ancestors, Found, Line, Read as ReadStep, Step};
+use verbatim_protocol::peer::window::WindowFacts;
+use verbatim_protocol::peer::{
+    Answers, Asks, Handle, IdRef, Identity, NoPlace, Node, NotRead, Plan, Unanswered,
+};
+use verbatim_protocol::peer::{Failure, StepFailed};
+use verbatim_protocol::peer::{NodeWindow, ProcessRun, ProgramOf, Told};
+use verbatim_protocol::peer::{PropertyRead, PropertyReads, SetMismatch};
+use verbatim_protocol::peer::{property_set, props};
 
 #[cfg(test)]
 pub(crate) use record::EntryFields;

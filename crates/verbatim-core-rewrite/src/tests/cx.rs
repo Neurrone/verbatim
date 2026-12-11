@@ -4,7 +4,7 @@ use crate::Drain;
 use crate::commands::Pressed;
 use std::sync::mpsc::{Sender, channel};
 
-use verbatim_model::peer::Time;
+use verbatim_protocol::peer::Time;
 
 use super::{APP, Rig, activated, ask, at, plan, says};
 use crate::{Core, Cx, Defect};
@@ -118,8 +118,8 @@ mod sim {
     use std::time::Duration;
 
     use verbatim_model::event_kind::EventKind;
-    use verbatim_model::peer::batch::{Done, StepOutcome, WalkEnd};
-    use verbatim_model::peer::{PropertyReads, fixtures};
+    use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
+    use verbatim_protocol::peer::{PropertyReads, fixtures};
 
     use super::*;
     use crate::machinery::what;

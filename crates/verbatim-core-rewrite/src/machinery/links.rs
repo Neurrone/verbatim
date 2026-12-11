@@ -8,11 +8,11 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use verbatim_model::peer::batch::{
+use verbatim_protocol::peer::batch::{
     Batch, Filters, ListenerBatch, MAX_NODES, Malformed, Results, Vitals,
 };
-use verbatim_model::peer::plan::Prepared;
-use verbatim_model::peer::{
+use verbatim_protocol::peer::plan::Prepared;
+use verbatim_protocol::peer::{
     Ask, Assignment, Cancel, CancelReason, Counted, Follow, Handled, HeldView, Id, ListenerAsk,
     ListenerResult, NamesIds, NodeWindow, Object, OutpostAsk, OutpostResult, PeerGeneration,
     ProcessKey, ProcessRun, RequestNumber, SeenRef, Tell, Time, ToAssignedOutpost, ToListener,
@@ -92,8 +92,8 @@ impl AppOutpost {
         reducer: &super::reducer::Reducer,
         follow: RequestNumber,
         tell: Tell,
-    ) -> Option<(PeerGeneration, verbatim_model::peer::FromOutpost)> {
-        let event = verbatim_model::peer::FromOutpost::Event {
+    ) -> Option<(PeerGeneration, verbatim_protocol::peer::FromOutpost)> {
+        let event = verbatim_protocol::peer::FromOutpost::Event {
             follow,
             tell: Box::new(tell),
         };
@@ -203,8 +203,8 @@ impl Open {
     /// ```
     /// # use std::num::NonZeroU64;
     /// # use verbatim_core_rewrite::{Effect, LaunchTicket, ToChild};
-    /// # use verbatim_model::peer::message::{Handled, ToUnassignedOutpost};
-    /// # use verbatim_model::peer::{PeerGeneration, RequestNumber};
+    /// # use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
+    /// # use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
     /// # let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
     /// # let number = RequestNumber(NonZeroU64::MIN);
     /// # let handled = Handled::NoneYet;
@@ -221,8 +221,8 @@ impl Open {
     /// ```compile_fail,E0382
     /// # use std::num::NonZeroU64;
     /// # use verbatim_core_rewrite::{Effect, LaunchTicket, ToChild};
-    /// # use verbatim_model::peer::message::{Handled, ToUnassignedOutpost};
-    /// # use verbatim_model::peer::{PeerGeneration, RequestNumber};
+    /// # use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
+    /// # use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
     /// # let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
     /// # let number = RequestNumber(NonZeroU64::MIN);
     /// # let handled = Handled::NoneYet;
@@ -239,8 +239,8 @@ impl Open {
     /// ```compile_fail,E0507
     /// # use std::num::NonZeroU64;
     /// # use verbatim_core_rewrite::{Effect, LaunchTicket, ToChild};
-    /// # use verbatim_model::peer::message::{Handled, ToUnassignedOutpost};
-    /// # use verbatim_model::peer::{PeerGeneration, RequestNumber};
+    /// # use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
+    /// # use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
     /// # let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
     /// # let number = RequestNumber(NonZeroU64::MIN);
     /// # let handled = Handled::NoneYet;
@@ -262,8 +262,8 @@ impl Open {
     /// ```compile_fail,E0451
     /// # use std::num::NonZeroU64;
     /// # use verbatim_core_rewrite::{Effect, Sending, ToChild};
-    /// # use verbatim_model::peer::message::{Handled, ToUnassignedOutpost};
-    /// # use verbatim_model::peer::{PeerGeneration, RequestNumber};
+    /// # use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
+    /// # use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
     /// # let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
     /// # let number = RequestNumber(NonZeroU64::MIN);
     /// # let handled = Handled::NoneYet;
@@ -1548,7 +1548,7 @@ impl Peers {
 mod pair_tests {
     use std::collections::BTreeSet;
 
-    use verbatim_model::peer::{
+    use verbatim_protocol::peer::{
         Cancel, CancelReason, Handled, HeldView, ListenerAsk, OutpostAsk, ToUnassignedOutpost,
     };
 
@@ -1568,7 +1568,7 @@ mod pair_tests {
     fn an_unassigned_outpost_is_sent_no_cancel_and_its_held_view_as_handled() {
         let cancel = || Cancel {
             cancelled: vec![(
-                verbatim_model::peer::fixtures::request(1),
+                verbatim_protocol::peer::fixtures::request(1),
                 CancelReason::Withdrawn,
             )],
             held: held(),

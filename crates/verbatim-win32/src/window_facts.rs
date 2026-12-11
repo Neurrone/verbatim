@@ -10,10 +10,10 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
-use verbatim_model::peer::window::{Same, ServingProcess};
 use verbatim_model::request::{NodeWindow, ProgramOf};
 use verbatim_model::tell::{AcceptanceFacts, Hung, Relation, WindowFacet};
 use verbatim_model::{Pid, WindowHandle};
+use verbatim_protocol::peer::window::{Same, ServingProcess};
 use verbatim_reader_rules::CONSOLE_WINDOW_CLASS;
 
 use crate::window::window_class_name;

@@ -9,12 +9,12 @@ use std::sync::Weak;
 use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
-use super::FollowGroup;
 use super::batch::{Batch, Filters, ListenerBatch, Results, Vitals};
 use super::ids::{Id, IdRef, NamesIds, Node, Object, PeerGeneration, SeenRef, names_no_ids};
 use super::position::Position;
 use super::program::{NonEmpty, ProcessKey, ProcessRun};
 use super::tell::Tell;
+use verbatim_model::objects::FollowGroup;
 
 /// A time on the run's shared clock, in microseconds.
 #[derive(

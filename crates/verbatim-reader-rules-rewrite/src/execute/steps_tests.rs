@@ -3,19 +3,20 @@
 //! `calls_tests` does: reads of the focus, of text and of MSAA objects,
 //! acts, conditions, follows and references.
 
-use verbatim_model::peer::Follow;
-use verbatim_model::peer::batch::{
+use verbatim_model::ThreadId;
+use verbatim_model::objects::{FollowGroup, HeldIds, MsaaIds};
+use verbatim_model::property::PropertyId;
+use verbatim_model::{Backend, Pid, TextMovement, TextUnit, WindowHandle};
+use verbatim_protocol::peer::Follow;
+use verbatim_protocol::peer::batch::{
     Ancestors, Ancestry, BatchStep, Candidates, Caret, Check, Chunks, Condition as When, Descended,
     Done, Holds, IsOneOf, Missing, Move, NodeRead, Op, Point, PointOf, Read, Redirect, Related,
     Relation, Sealed, Select, StepHolds, StepOutcome, StepPlace, Subject, TextCondition, Verdict,
     Visible, WalkEnd, WindowOf,
 };
-use verbatim_model::peer::window::ServingProcess;
-use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program, ThreadId};
-use verbatim_model::peer::{FollowGroup, HeldIds, MsaaIds};
-use verbatim_model::peer::{Id, IdRef, Keeper, NonEmpty, Time};
-use verbatim_model::property::PropertyId;
-use verbatim_model::{Backend, Pid, TextMovement, TextUnit, WindowHandle};
+use verbatim_protocol::peer::window::ServingProcess;
+use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
+use verbatim_protocol::peer::{Id, IdRef, Keeper, NonEmpty, Time};
 
 use super::calls_tests::{
     DESKTOP, IN_EDIT, IN_TREE, NOTEPAD, NOTEPAD_TOP, Reader, facts, fruit, node, notepad, place,
@@ -29,12 +30,12 @@ use crate::platform::{
 };
 use crate::scripted::{Script, el, logged, most};
 use crate::worker::{Job, Opening, Outcome};
-use verbatim_model::peer::batch::{
+use verbatim_protocol::peer::batch::{
     ComparePoints, Descendants, SelectionEdge, View, Walk as DescendantWalk, Windows,
 };
 use verbatim_raw::ids::ObjectId;
 
-use verbatim_model::peer::{AppFailure, FailureCode, FromOutpost};
+use verbatim_protocol::peer::{AppFailure, FailureCode, FromOutpost};
 
 /// The focus read with nothing asked of it.
 fn focus() -> Op {
@@ -172,12 +173,12 @@ fn a_focus_is_read_with_its_ancestors() {
     script.ancestor(WindowHandle(30), Ancestor::Root, Some(NOTEPAD_TOP));
     script.window(WindowHandle(30), facts("Notepad", NOTEPAD));
     script.now(Time(0));
-    let provider = verbatim_model::peer::ProviderAnswer::Provider;
+    let provider = verbatim_model::objects::ProviderAnswer::Provider;
     script.provider(WindowHandle(30), Ok::<_, CallError>(provider));
     script.window(WindowHandle(30), facts("Notepad", NOTEPAD));
     script.window(WindowHandle(30), facts("Notepad", NOTEPAD));
     place(script, (NOTEPAD_TOP, "Notepad", NOTEPAD), false);
-    let runtime_id = verbatim_model::peer::fixtures::element_key(&[42, 30]);
+    let runtime_id = verbatim_protocol::peer::fixtures::element_key(&[42, 30]);
     script.runtime_id(el("notepad"), Ok::<_, CallError>(runtime_id));
     let desktop = Ok::<_, CallError>(Some(el("desktop")));
     script.walk(el("notepad"), Walk::Parent, &Condition::Raw, cache, desktop);
@@ -243,7 +244,7 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
         el("document"),
         Ok::<_, CallError>(Some(Vec::<ObjectId>::new())),
     );
-    let caret = Op::Caret(BatchStep::boxed(verbatim_model::peer::batch::Caret {
+    let caret = Op::Caret(BatchStep::boxed(verbatim_protocol::peer::batch::Caret {
         subject: Subject::Focus(Sealed::fixture()),
         adopt: None,
         char_offset: true,
@@ -444,7 +445,7 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
         panic!("{reached:?}");
     };
     let opening = Opening::new(
-        verbatim_model::peer::fixtures::request(20),
+        verbatim_protocol::peer::fixtures::request(20),
         Follow::of(&save.node, FollowGroup::Base),
     );
     let opened = reader.worker.open(&opening, &Names::new());
@@ -921,7 +922,7 @@ fn walks_from_box(script: &mut Script, probes: bool) {
     script.window(WindowHandle(50), facts(FORM.1, NOTEPAD));
     if probes {
         script.now(Time(0));
-        let none = verbatim_model::peer::ProviderAnswer::NoProvider;
+        let none = verbatim_model::objects::ProviderAnswer::NoProvider;
         script.provider(WindowHandle(50), Ok::<_, CallError>(none));
         script.window(WindowHandle(50), facts(FORM.1, NOTEPAD));
     }
@@ -2388,7 +2389,7 @@ fn a_pass_compares_with_the_held_selections_ends() {
     assert_eq!(format!("{outcomes:?}"), "[Done(ComparePoints(Same))]");
     assert!(reader.worker.platform.world().done());
     let gone = Point::Baseline {
-        baseline: verbatim_model::peer::fixtures::sent(99, 1),
+        baseline: verbatim_protocol::peer::fixtures::sent(99, 1),
         end: SelectionEdge::Start,
     };
     let outcomes = reader.ask(vec![compared(gone, end(SelectionEdge::End))]);
@@ -2671,8 +2672,8 @@ fn a_walk_descends_only_below_the_nodes_its_matcher_holds_of() {
 }
 
 fn read_text(subject: Subject, at: Point) -> Op {
-    use verbatim_model::peer::batch::ReadText;
     use verbatim_model::{TextDetails, TextUnit};
+    use verbatim_protocol::peer::batch::ReadText;
     Op::ReadText(BatchStep::boxed(ReadText {
         subject,
         at,
@@ -2972,7 +2973,7 @@ fn msaa_related(child: i32, relation: Relation, steps: impl FnOnce(&mut Script))
     };
     let held = |read: &NodeRead| match read.values.0.as_slice() {
         [
-            verbatim_model::peer::PropertyRead {
+            verbatim_protocol::peer::PropertyRead {
                 value: Ok(Some(verbatim_model::property::PropertyValue::MsaaAddress(ids))),
                 ..
             },
@@ -3259,7 +3260,7 @@ fn a_walk_down_answers_the_probe_it_made_crossing() {
     script.ancestor(WindowHandle(51), Ancestor::Root, Some(FORM.0));
     script.window(WindowHandle(50), facts(FORM.1, NOTEPAD));
     script.now(Time(0));
-    let none = verbatim_model::peer::ProviderAnswer::NoProvider;
+    let none = verbatim_model::objects::ProviderAnswer::NoProvider;
     script.provider(WindowHandle(51), Ok::<_, CallError>(none));
     script.window(WindowHandle(51), facts(PANEL.1, NOTEPAD));
     script.object(

@@ -7,11 +7,11 @@ use std::time::Duration;
 
 use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::FollowGroup;
-use verbatim_model::peer::PropertyReads;
-use verbatim_model::peer::batch::{Sealed, Subject};
-use verbatim_model::peer::step::Found;
-use verbatim_model::peer::{
+use verbatim_model::objects::FollowGroup;
+use verbatim_protocol::peer::PropertyReads;
+use verbatim_protocol::peer::batch::{Sealed, Subject};
+use verbatim_protocol::peer::step::Found;
+use verbatim_protocol::peer::{
     FromListener, NotRead, Outcome, Plan, ProcessKey, RequestNumber, Tell, Told, Unanswered,
     fixtures, step,
 };
@@ -59,9 +59,9 @@ fn focus_of(rig: &mut Rig, app: AppOutpost, window: u64) -> Did {
     });
     assert_eq!(asked, [format!("ask {} Read", run.pid.0)]);
     let read = fixtures::node_read(1, window, PropertyReads::default());
-    let done = verbatim_model::peer::batch::Done::Read(read);
-    let step = verbatim_model::peer::batch::StepOutcome::Done(done);
-    let steps = verbatim_model::peer::batch::Results { steps: vec![step] };
+    let done = verbatim_protocol::peer::batch::Done::Read(read);
+    let step = verbatim_protocol::peer::batch::StepOutcome::Done(done);
+    let steps = verbatim_protocol::peer::batch::Results { steps: vec![step] };
     rig.answer(app, Outcome::Result(steps))
 }
 

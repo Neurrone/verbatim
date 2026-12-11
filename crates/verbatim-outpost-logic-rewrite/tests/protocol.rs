@@ -26,14 +26,14 @@ use served::{
 };
 use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::FollowGroup;
-use verbatim_model::peer::batch::{Done, Missing, StepOutcome, StepRefusal};
-use verbatim_model::peer::fixtures::{request, text, window_of_class};
-use verbatim_model::peer::{
+use verbatim_model::objects::FollowGroup;
+use verbatim_outpost_logic_rewrite::Input;
+use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome, StepRefusal};
+use verbatim_protocol::peer::fixtures::{request, text, window_of_class};
+use verbatim_protocol::peer::{
     Answer, AppFailure, CancelReason, Failure, FromOutpost, IdRef, Node, Outcome, OutpostAsk,
     OutpostResult,
 };
-use verbatim_outpost_logic_rewrite::Input;
 use verbatim_reader_rules_rewrite::execute::Unanswered;
 use verbatim_reader_rules_rewrite::platform::CallError;
 use verbatim_reader_rules_rewrite::rig::Element;
@@ -682,9 +682,9 @@ fn an_ask_never_taken_fails_the_test() {
 #[test]
 fn an_unassigned_outpost_answers_more_pings_than_its_window_holds() {
     use std::num::NonZeroU64;
-    use verbatim_model::peer::batch::Vitals;
-    use verbatim_model::peer::{Handled, Position, ToUnassignedOutpost};
     use verbatim_outpost_logic_rewrite::Outpost;
+    use verbatim_protocol::peer::batch::Vitals;
+    use verbatim_protocol::peer::{Handled, Position, ToUnassignedOutpost};
     use verbatim_reader_rules_rewrite::reader::Effect;
 
     let mut outpost = Outpost::<Element>::default();
@@ -704,7 +704,7 @@ fn an_unassigned_outpost_answers_more_pings_than_its_window_holds() {
                 stalled: false,
                 abandoned: 0,
             })),
-            spent: verbatim_model::peer::Spent::NoWorker,
+            spent: verbatim_protocol::peer::Spent::NoWorker,
         });
         let sent = [Effect::<Element, FromOutpost>::Send(answer)];
         let effects = effects.expect("it takes a ping");
@@ -720,12 +720,12 @@ fn an_unassigned_outpost_answers_more_pings_than_its_window_holds() {
 /// requests, cancels and held views.
 #[test]
 fn an_outpost_takes_only_what_its_state_can() {
-    use verbatim_model::peer::batch::Vitals;
-    use verbatim_model::peer::fixtures::RUN;
-    use verbatim_model::peer::{
+    use verbatim_outpost_logic_rewrite::{Outpost, Refused, Stage, Untaken, hold_nothing};
+    use verbatim_protocol::peer::batch::Vitals;
+    use verbatim_protocol::peer::fixtures::RUN;
+    use verbatim_protocol::peer::{
         Ask, Assignment, Handled, HeldView, ToAssignedOutpost, ToUnassignedOutpost,
     };
-    use verbatim_outpost_logic_rewrite::{Outpost, Refused, Stage, Untaken, hold_nothing};
     use verbatim_reader_rules_rewrite::reader::Effect;
 
     let mut outpost = Outpost::<Element>::default();
@@ -740,7 +740,7 @@ fn an_outpost_takes_only_what_its_state_can() {
         let answer = FromOutpost::Answer(Answer {
             number: request(number),
             outcome,
-            spent: verbatim_model::peer::Spent::NoWorker,
+            spent: verbatim_protocol::peer::Spent::NoWorker,
         });
         text(&[Effect::<Element, FromOutpost>::Send(answer)])
     };

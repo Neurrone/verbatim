@@ -8,7 +8,8 @@ use std::rc::Rc;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{FollowGroup, RequestNumber};
+use verbatim_model::objects::FollowGroup;
+use verbatim_protocol::peer::RequestNumber;
 use verbatim_raw::api::uia::UiaCall;
 use verbatim_raw::api::{
     Call, Handled, Registration, Replayed, ReplayedSink, Route, Source, TreeScope, WinEventSink,

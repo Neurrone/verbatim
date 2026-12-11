@@ -25,14 +25,14 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use verbatim_model::DEFECT_TARGET;
-use verbatim_model::peer::end::ReaderEnd;
-use verbatim_model::peer::{FromListener, FromOutpost};
-use verbatim_model::peer::{ProcessRun, Time};
 use verbatim_process::child::end_without_detach;
 use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unposted, Woke as PortWoke, encode};
 use verbatim_process::log;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::transport::{PortReader, Reading as PortReading};
+use verbatim_protocol::peer::end::ReaderEnd;
+use verbatim_protocol::peer::{FromListener, FromOutpost};
+use verbatim_protocol::peer::{ProcessRun, Time};
 use verbatim_reader_rules_rewrite::answers::windows::RunState;
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;

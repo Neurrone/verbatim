@@ -24,7 +24,8 @@ path = "src/bin/outpost.rs"
 
 [dev-dependencies]
 serde.workspace = true
-verbatim-model = { workspace = true, features = ["fixtures"] }
+verbatim-model.workspace = true
+verbatim-protocol = { workspace = true, features = ["fixtures"] }
 verbatim-process.workspace = true
 verbatim-test-temp.workspace = true
 verbatim-win32.workspace = true

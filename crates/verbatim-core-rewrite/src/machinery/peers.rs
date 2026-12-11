@@ -2,7 +2,7 @@
 //! with its program. A peer's end has two halves, each queued at its own
 //! time (`docs/design/protocol.md`, change 1).
 
-use verbatim_model::peer::{PeerGeneration, ProcessRun, Time};
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
 
 use super::cx::Cx;
 use super::links::Peer;

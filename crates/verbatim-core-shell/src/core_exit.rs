@@ -22,7 +22,7 @@ use verbatim_live::core_shell::door::guardian::{self as crash, Claim, Snapshot};
 use verbatim_live::core_shell::door::process::end_without_detach;
 use verbatim_live::core_shell::door::run::report_error;
 use verbatim_model::DEFECT_TARGET;
-use verbatim_model::peer::end::CoreEnd;
+use verbatim_protocol::peer::end::CoreEnd;
 
 use crate::shell::{CoreInbox, Item};
 use crate::{Lost, ThreadName};

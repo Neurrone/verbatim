@@ -353,7 +353,7 @@
 //!
 //! ```compile_fail
 //! use verbatim_core_rewrite::{Cx, probe};
-//! use verbatim_model::peer::{NodeWindow, Plan};
+//! use verbatim_protocol::peer::{NodeWindow, Plan};
 //!
 //! fn job(cx: &mut Cx, window: &NodeWindow, other: Cx) {
 //!     cx.call(window, Plan::new(), move |outcome| {
@@ -367,7 +367,7 @@
 //!
 //! ```
 //! use verbatim_core_rewrite::{Cx, probe};
-//! use verbatim_model::peer::{NodeWindow, Plan};
+//! use verbatim_protocol::peer::{NodeWindow, Plan};
 //!
 //! fn job(cx: &mut Cx, window: &NodeWindow, other: u64) {
 //!     cx.call(window, Plan::new(), move |outcome| {
@@ -383,7 +383,7 @@
 //!
 //! ```compile_fail,E0277
 //! use verbatim_core_rewrite::{Cx, Peer};
-//! use verbatim_model::peer::Plan;
+//! use verbatim_protocol::peer::Plan;
 //!
 //! async fn job(mut cx: Cx) {
 //!     let _ = cx.ask(Peer::Listener, Plan::new()).await;
@@ -401,8 +401,8 @@
 //!
 //! ```
 //! use verbatim_core_rewrite::{Cx, Ended, Entered, Gained, On, Verdict};
-//! use verbatim_model::peer::batch::PointOf;
-//! use verbatim_model::peer::step::{Caret, ReadText};
+//! use verbatim_protocol::peer::batch::PointOf;
+//! use verbatim_protocol::peer::step::{Caret, ReadText};
 //! use verbatim_model::{TextDetails, TextUnit};
 //!
 //! async fn focus_entered(cx: &mut Cx, _on: &On, ancestor: &Entered) -> Result<Verdict, Ended> {
@@ -539,7 +539,7 @@
 //!
 //! ```compile_fail,E0277
 //! use verbatim_core_rewrite::{Cx, GaveUp};
-//! use verbatim_model::peer::{Plan, Tell};
+//! use verbatim_protocol::peer::{Plan, Tell};
 //!
 //! async fn told(mut cx: Cx, tell: Tell, plan: Plan) -> Result<(), GaveUp> {
 //!     cx.ask(&tell, plan).await?;
@@ -552,7 +552,7 @@
 //!
 //! ```compile_fail,E0277
 //! use verbatim_core_rewrite::{Cx, On, probe};
-//! use verbatim_model::peer::Plan;
+//! use verbatim_protocol::peer::Plan;
 //!
 //! fn job(cx: &mut Cx, on: &On, plan: Plan) {
 //!     let _ = cx.call(on, plan, probe::answered);
@@ -565,7 +565,7 @@
 //!
 //! ```compile_fail,E0277
 //! use verbatim_core_rewrite::FocusNode;
-//! use verbatim_model::peer::{Plan, step::Activate};
+//! use verbatim_protocol::peer::{Plan, step::Activate};
 //!
 //! fn act(plan: &mut Plan, focus: &FocusNode) {
 //!     plan.add(Activate { subject: focus.into() });
@@ -580,7 +580,7 @@
 //! # mod example {
 //! use verbatim_core_rewrite::features::FocusSlot;
 //! use verbatim_core_rewrite::{Cx, FocusNode, probe};
-//! use verbatim_model::peer::step::Activate;
+//! use verbatim_protocol::peer::step::Activate;
 //!
 //! fn act(cx: &mut Cx, focus: &FocusNode) {
 //!     let mut asked = focus.plan();
@@ -595,8 +595,8 @@
 //!
 //! ```
 //! use verbatim_core_rewrite::{Cx, GaveUp};
-//! use verbatim_model::peer::step::{Caret, ReadText};
-//! use verbatim_model::peer::{IdRef, Plan};
+//! use verbatim_protocol::peer::step::{Caret, ReadText};
+//! use verbatim_protocol::peer::{IdRef, Plan};
 //!
 //! async fn job(mut cx: Cx, node: IdRef, line: ReadText, caret: Caret) -> Result<(), GaveUp> {
 //!     let mut question = Plan::new();
@@ -619,8 +619,8 @@
 //! ```
 //! use verbatim_core_rewrite::{CaretStart, Cx, FocusNode, GaveUp, Silent, Span};
 //! use verbatim_core_rewrite::{has_caret_moved, read_caret};
-//! use verbatim_model::peer::batch::{EffectTest, Point, PointOf, Subject};
-//! use verbatim_model::peer::step::{Caret, ReadText};
+//! use verbatim_protocol::peer::batch::{EffectTest, Point, PointOf, Subject};
+//! use verbatim_protocol::peer::step::{Caret, ReadText};
 //! use verbatim_model::{TextDetails, TextUnit};
 //!
 //! fn caret(subject: Subject) -> Caret {
@@ -685,7 +685,7 @@
 //!
 //! ```compile_fail,E0308
 //! use verbatim_core_rewrite::{CaretStart, Cx, GaveUp, has_caret_moved};
-//! use verbatim_model::peer::{IdRef, Node};
+//! use verbatim_protocol::peer::{IdRef, Node};
 //!
 //! async fn job(mut cx: Cx, node: IdRef<Node>, start: CaretStart) -> Result<(), GaveUp> {
 //!     let _ = has_caret_moved(&mut cx, &node, &start, (1, true)).await;
@@ -709,7 +709,7 @@
 //!
 //! ```compile_fail,E0308
 //! use verbatim_core_rewrite::{AppOutpost, Peer, Reducer};
-//! use verbatim_model::peer::{RequestNumber, Tell};
+//! use verbatim_protocol::peer::{RequestNumber, Tell};
 //!
 //! fn followed(reducer: &Reducer, follow: RequestNumber, tell: Tell) {
 //!     let _ = AppOutpost::follow_event(Peer::Listener, reducer, follow, tell);
@@ -718,7 +718,7 @@
 //!
 //! ```
 //! use verbatim_core_rewrite::{AppOutpost, Reducer};
-//! use verbatim_model::peer::{ProcessRun, RequestNumber, Tell};
+//! use verbatim_protocol::peer::{ProcessRun, RequestNumber, Tell};
 //!
 //! fn followed(reducer: &Reducer, run: ProcessRun, follow: RequestNumber, tell: Tell) {
 //!     let _ = AppOutpost::follow_event(AppOutpost::of(run), reducer, follow, tell);

@@ -4,9 +4,9 @@
 //! on, chosen alike live and in the replay, since both run this logic over
 //! the API's answers.
 
-use verbatim_model::peer::Time;
-use verbatim_model::peer::batch::Done;
-use verbatim_model::peer::batch::{BatchStep, Caret, Missing, Op, Sealed, StepOutcome, Subject};
+use verbatim_protocol::peer::Time;
+use verbatim_protocol::peer::batch::Done;
+use verbatim_protocol::peer::batch::{BatchStep, Caret, Missing, Op, Sealed, StepOutcome, Subject};
 use verbatim_raw::api::program::{
     CaretAnswer, ProgramAnswer, ProgramFailure, Shape, Shapes, StepAnswer, StepRead,
 };

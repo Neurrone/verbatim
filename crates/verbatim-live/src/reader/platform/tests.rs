@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use crate::{Charge, Lease};
-use verbatim_model::peer::MsaaIds;
-use verbatim_model::peer::{AppFailure, FailureCode, NAMED};
+use verbatim_model::objects::MsaaIds;
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
+use verbatim_protocol::peer::{AppFailure, FailureCode, NAMED};
 use verbatim_reader_rules_rewrite::answers::{Api, failure, new_value};
 use verbatim_reader_rules_rewrite::platform::{Ancestor, CallError, ReadsBy, Runs, Value, Windows};
 use verbatim_win32::threads::Mta;
@@ -90,9 +90,9 @@ fn a_running_process_is_told_by_its_executable() {
             .expect("a name")
             .to_string_lossy()
             .to_lowercase();
-        let Some(verbatim_model::peer::Program {
-            key: verbatim_model::peer::ProcessKey::Run(run),
-            name: verbatim_model::peer::AppName::Read(read),
+        let Some(verbatim_protocol::peer::Program {
+            key: verbatim_protocol::peer::ProcessKey::Run(run),
+            name: verbatim_protocol::peer::AppName::Read(read),
         }) = program
         else {
             panic!("{program:?}");
@@ -338,7 +338,8 @@ fn measure_a_followed_events_local_calls() {
             .expect("a window in front");
         let window = WindowHandle::from(front);
         let facts = platform.window(window).expect("a window in front");
-        let verbatim_model::peer::window::ServingProcess::Process(process) = facts.process else {
+        let verbatim_protocol::peer::window::ServingProcess::Process(process) = facts.process
+        else {
             panic!("its process is read: {:?}", facts.process);
         };
         assert_ne!(

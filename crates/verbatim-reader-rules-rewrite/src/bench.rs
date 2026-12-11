@@ -15,10 +15,10 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
-use verbatim_model::peer::batch::Results;
-use verbatim_model::peer::batch::{Batch, Done, ListenerBatch, Op, StepOutcome};
-use verbatim_model::peer::fixtures::request;
-use verbatim_model::peer::{
+use verbatim_protocol::peer::batch::Results;
+use verbatim_protocol::peer::batch::{Batch, Done, ListenerBatch, Op, StepOutcome};
+use verbatim_protocol::peer::fixtures::request;
+use verbatim_protocol::peer::{
     Answer, Ask, Cancel, CancelReason, FromListener, FromOutpost, Handled, HeldView, Id,
     ListenerAsk, ListenerResult, Outcome as Ending, OutpostAsk, OutpostResult, Position,
     RequestNumber, Spent, ToAssignedOutpost, ToListener,

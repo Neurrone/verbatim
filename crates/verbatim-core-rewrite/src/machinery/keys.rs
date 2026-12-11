@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use verbatim_input::state::VK_MASK;
 use verbatim_input::{Act, HookedKey, KeySpeechEffect, Verdict};
-use verbatim_model::peer::Time;
 use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
 use verbatim_model::{GestureId, KeySeq};
+use verbatim_protocol::peer::Time;
 
 use super::commands::{self, Refused, Resolved, SayAllAtPress, SayAllMode};
 use super::reducer::Input;
@@ -388,8 +388,8 @@ pub fn hooked(
 mod tests {
     use std::sync::mpsc::channel;
 
-    use verbatim_model::peer::Time;
     use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
+    use verbatim_protocol::peer::Time;
 
     use super::*;
     use crate::machinery::tickets::{Timed, Timers};

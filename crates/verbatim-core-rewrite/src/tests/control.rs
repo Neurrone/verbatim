@@ -6,11 +6,13 @@
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use verbatim_model::peer::batch::{Descendant, Descended, Done, Results, StepOutcome, StepRefusal};
-use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_model::peer::{NodeWindow, Outcome, RequestNumber, ServedBy, fixtures};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{HANDLING_DEADLINE, Role, UtteranceId, WindowHandle};
+use verbatim_protocol::peer::batch::{
+    Descendant, Descended, Done, Results, StepOutcome, StepRefusal,
+};
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::{NodeWindow, Outcome, RequestNumber, ServedBy, fixtures};
 
 use super::{APP, CHILD, OTHER, Reply as Said, Rig, answers, ask, has, identified, says};
 use crate::machinery::dump::DumpRead;
@@ -320,7 +322,7 @@ fn the_focus_report_reads_the_committed_focus() {
     assert_eq!(report.pending(), []);
     assert_eq!(report.asked(), None);
     let commit = |core: &mut crate::Core| {
-        core.commit_focus_fixture(None, verbatim_model::peer::fixtures::window(1));
+        core.commit_focus_fixture(None, verbatim_protocol::peer::fixtures::window(1));
     };
     rig.change(commit).nothing();
     let report = rig.reducer.focus_report();
@@ -330,7 +332,7 @@ fn the_focus_report_reads_the_committed_focus() {
     };
     assert_eq!(
         format!("{:?}", line.focus().window()),
-        format!("{:?}", verbatim_model::peer::fixtures::window(1))
+        format!("{:?}", verbatim_protocol::peer::fixtures::window(1))
     );
     assert!(line.ancestors().is_empty());
 }
@@ -591,7 +593,7 @@ fn a_tree_dump_walks_the_focus_top_level_window_through_its_programs_outpost() {
 /// (Dickson, 2026-12-10).
 #[test]
 fn a_dumped_node_keeps_a_failed_read_apart_from_an_empty_one() {
-    use verbatim_model::peer::{AppFailure, PropertyRead};
+    use verbatim_protocol::peer::{AppFailure, PropertyRead};
     let mut rig = Rig::listening_with(&[APP]);
     let mut window = fixtures::window(3);
     window.top_level = WindowHandle(2);

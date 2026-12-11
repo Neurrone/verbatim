@@ -4,9 +4,9 @@
 
 use std::cmp::Ordering;
 
-use verbatim_model::peer::batch::WindowOf;
-use verbatim_model::peer::batch::{BatchStep, ComparePoints, Op, Point, Subject, Visible};
 use verbatim_model::{Backend, WindowHandle};
+use verbatim_protocol::peer::batch::WindowOf;
+use verbatim_protocol::peer::batch::{BatchStep, ComparePoints, Op, Point, Subject, Visible};
 
 use super::{Misread, ProgramReads, Raw, VisibleRead};
 

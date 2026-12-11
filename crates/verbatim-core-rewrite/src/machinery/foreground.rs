@@ -4,7 +4,7 @@
 //! section 6.4). This is the one module that reaches its fields: it is
 //! judged by [`Foreground::is`] and hands out no value, so no job keeps it.
 
-use verbatim_model::peer::{Identity, NodeWindow};
+use verbatim_protocol::peer::{Identity, NodeWindow};
 
 use crate::core::NotSend;
 

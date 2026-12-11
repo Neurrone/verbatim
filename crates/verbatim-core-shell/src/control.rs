@@ -15,7 +15,7 @@ use verbatim_core_rewrite::{
     Outstanding, Reply, ReportedEntry, ReportedLine, Status,
 };
 use verbatim_model::Pid;
-use verbatim_model::peer::{AppName, ProcessKey};
+use verbatim_protocol::peer::{AppName, ProcessKey};
 use verbatim_recording::api::MenuPosted;
 
 /// A request the plane forwarded, as Core's thread takes it; its reply
@@ -262,17 +262,17 @@ fn entry_reply(entry: &ReportedEntry) -> FocusEntry {
 }
 
 /// The program serving a window, as the control protocol reports it.
-fn served_by(process: verbatim_model::peer::ServedBy) -> ServedBy {
+fn served_by(process: verbatim_protocol::peer::ServedBy) -> ServedBy {
     match process {
-        verbatim_model::peer::ServedBy::Process(ProcessKey::Run(run)) => {
+        verbatim_protocol::peer::ServedBy::Process(ProcessKey::Run(run)) => {
             let Program { pid, created_ms } = Program::of(run);
             ServedBy::Process { pid, created_ms }
         }
-        verbatim_model::peer::ServedBy::Process(ProcessKey::Unopenable(pid)) => {
+        verbatim_protocol::peer::ServedBy::Process(ProcessKey::Unopenable(pid)) => {
             ServedBy::Unopenable(pid)
         }
-        verbatim_model::peer::ServedBy::Unreadable => ServedBy::Unreadable,
-        verbatim_model::peer::ServedBy::Plain => ServedBy::Plain,
+        verbatim_protocol::peer::ServedBy::Unreadable => ServedBy::Unreadable,
+        verbatim_protocol::peer::ServedBy::Plain => ServedBy::Plain,
     }
 }
 
@@ -299,13 +299,13 @@ mod tests {
     /// unreadable (Dickson, 2026-12-10).
     #[test]
     fn a_plain_window_is_reported_plain() {
-        use verbatim_model::peer::ServedBy as Core;
+        use verbatim_protocol::peer::ServedBy as Core;
         assert_eq!(served_by(Core::Plain), protocol::ServedBy::Plain);
         assert_eq!(served_by(Core::Unreadable), protocol::ServedBy::Unreadable);
         assert_eq!(
-            served_by(Core::Process(verbatim_model::peer::ProcessKey::Unopenable(
-                Pid(5)
-            ))),
+            served_by(Core::Process(
+                verbatim_protocol::peer::ProcessKey::Unopenable(Pid(5))
+            )),
             protocol::ServedBy::Unopenable(Pid(5))
         );
     }

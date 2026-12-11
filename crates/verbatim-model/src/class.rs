@@ -2,8 +2,9 @@
 //! decide whether a window is read through UI Automation or MSAA before any
 //! probe, written once from NVDA's lists (`docs/nvda/uia.md`, "The per-window UIA decision") for Core and both readers.
 
+use serde::{Deserialize, Serialize};
+
 use crate::Backend;
-use crate::peer::window::Class;
 
 /// NVDA's class map, each name with the name it is normalized to.
 pub const CLASS_MAP: &[(&str, &str)] = &[
@@ -156,6 +157,73 @@ pub fn by_classes(class: &Class, root_class: &Class) -> Option<Backend> {
     class
         .is_some_and(|class| BAD.contains(&class))
         .then_some(Backend::Msaa)
+}
+
+/// A window's class, parsed at the reader: Windows' empty name, or a read
+/// that failed, is `Unnamed`, never an empty string.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Class {
+    /// The class of this name.
+    Named(NonEmptyString),
+    /// Windows gave no name.
+    Unnamed,
+}
+
+impl Class {
+    /// The class Windows names `name`, `Unnamed` when it is empty.
+    #[must_use]
+    pub fn of(name: impl Into<String>) -> Self {
+        NonEmptyString::new(name.into()).map_or(Self::Unnamed, Self::Named)
+    }
+
+    /// Its name, `None` when it has none.
+    #[must_use]
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Self::Named(name) => Some(name.as_str()),
+            Self::Unnamed => None,
+        }
+    }
+
+    /// Whether its name is `name`.
+    #[must_use]
+    pub fn is(&self, name: &str) -> bool {
+        self.name() == Some(name)
+    }
+}
+
+/// A string that is never empty; on the wire a string, whose empty form
+/// does not decode.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct NonEmptyString(String);
+
+impl NonEmptyString {
+    /// `text`, `None` when it is empty.
+    #[must_use]
+    pub fn new(text: String) -> Option<Self> {
+        (!text.is_empty()).then_some(Self(text))
+    }
+
+    /// The text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for NonEmptyString {
+    type Error = &'static str;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        Self::new(text).ok_or("an empty string where one is required")
+    }
+}
+
+impl From<NonEmptyString> for String {
+    fn from(text: NonEmptyString) -> Self {
+        text.0
+    }
 }
 
 #[cfg(test)]

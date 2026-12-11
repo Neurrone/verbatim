@@ -4,8 +4,8 @@
 //! caret job asks each pass (`docs/design/jobs-and-pump.md`, "The caret
 //! wait, ported").
 
-use verbatim_model::peer::batch::{Done, Order, StepOutcome, StepRefusal};
-use verbatim_model::peer::fixtures::request;
+use verbatim_protocol::peer::batch::{Done, Order, StepOutcome, StepRefusal};
+use verbatim_protocol::peer::fixtures::request;
 use verbatim_reader_rules_rewrite::run::Run;
 
 use crate::common::{

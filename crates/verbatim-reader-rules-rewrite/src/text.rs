@@ -5,11 +5,11 @@
 use std::cmp::Ordering;
 
 use verbatim_model::DEFECT_TARGET;
-use verbatim_model::peer::AppFailure;
 use verbatim_model::property::TextSummary;
 use verbatim_model::{
     LanguageRun, MAX_CHUNK_BYTES, MAX_RANGE_BYTES, MAX_READ_AHEAD_TEXT, TextMovement, TextUnit,
 };
+use verbatim_protocol::peer::AppFailure;
 
 use crate::platform::Apis;
 use crate::platform::{Call, CallError, End, Platform, RangeUnit, TextLength, Value};

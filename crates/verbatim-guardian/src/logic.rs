@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use verbatim_model::peer::end::{CoreEnd, CoreExit, TERMINATED_BOUND};
+use verbatim_protocol::peer::end::{CoreEnd, CoreExit, TERMINATED_BOUND};
 
 /// Core's step limit: a turn of Core's thread longer than it is a defect
 /// (`docs/design/guardian.md`, section 6).

@@ -9,8 +9,8 @@ use verbatim_core_rewrite::Unsaid;
 use verbatim_input_windows::LastKey;
 use verbatim_live::core_shell::door::run::Unplaced;
 use verbatim_model::UtteranceId;
-use verbatim_model::cause::{Began, Cause, TraceNumber};
-use verbatim_model::peer::Time;
+use verbatim_protocol::cause::{Began, Cause, TraceNumber};
+use verbatim_protocol::peer::Time;
 
 use super::{CAPACITY, Ledger, Record};
 

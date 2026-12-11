@@ -6,12 +6,12 @@
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::MsaaIds;
-use verbatim_model::peer::Relation;
-use verbatim_model::peer::batch::{Done, StepOutcome, WalkEnd};
-use verbatim_model::peer::window::WindowFacts;
-use verbatim_model::peer::{Payload, Tell, Told, fixtures};
+use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::Relation;
 use verbatim_model::{Role, WindowHandle};
+use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::window::WindowFacts;
+use verbatim_protocol::peer::{Payload, Tell, Told, fixtures};
 
 use super::msaa::{answers, candidate, client, committed, object, replacing};
 use super::{APP, Did, Rig, activated, ask, says};
@@ -593,7 +593,7 @@ fn a_held_menu_end_is_logged_when_the_read_after_a_run_fails() {
 fn the_drain_judges_a_window_by_its_own_read_not_the_tells() {
     let mut rig = Rig::listening_with(&[APP]);
     let mut facts = under_top(9);
-    facts.window.class = verbatim_model::peer::window::Class::of("RAIL_WINDOW");
+    facts.window.class = verbatim_model::class::Class::of("RAIL_WINDOW");
     let tell = Tell {
         object: Told::Msaa(client(0)),
         window: Ok(Some(facts)),
@@ -616,7 +616,7 @@ fn a_candidate_whose_ask_fails_leaves_the_older_tried() {
     assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
     assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     rig.read = None;
-    let failed = verbatim_model::peer::Outcome::NotThere;
+    let failed = verbatim_protocol::peer::Outcome::NotThere;
     assert_eq!(rig.answer(APP, failed), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 20, client(0)), committed("c20"));
     assert_eq!(rig.decided(), ["refused Unread(Unanswered(NotThere))"]);
@@ -688,7 +688,7 @@ fn a_drained_focus_whose_walk_read_no_line_commits_it_alone() {
     );
     assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     assert_eq!(candidate_of(&mut rig, 20, client(0)), [READ]);
-    let missing = verbatim_model::peer::batch::Missing::Object;
+    let missing = verbatim_protocol::peer::batch::Missing::Object;
     let steps = vec![
         StepOutcome::Done(Done::Read(object(20, client(0), true))),
         StepOutcome::NotThere(missing),
@@ -928,8 +928,8 @@ fn a_generic_event_in_an_undecided_window_probes_it() {
     rig.heard(tell).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
     let mut unknown = under_top(9);
-    unknown.window.class = verbatim_model::peer::window::Class::of("Unknown");
-    unknown.root.class = verbatim_model::peer::window::Class::of("Unknown");
+    unknown.window.class = verbatim_model::class::Class::of("Unknown");
+    unknown.root.class = verbatim_model::class::Class::of("Unknown");
     assert_eq!(rig.accepts([unknown]), ["ask 40 Read"]);
 }
 

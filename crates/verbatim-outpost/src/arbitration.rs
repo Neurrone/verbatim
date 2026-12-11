@@ -67,7 +67,7 @@ pub(crate) struct Probed {
     /// The thread that owned the window as the probe began, which keys
     /// the verdict with the window in Core; `None` when the window was
     /// already gone.
-    pub(crate) thread: Option<verbatim_model::peer::ThreadId>,
+    pub(crate) thread: Option<verbatim_model::ThreadId>,
 }
 
 /// What one request's probes found, by window: kept for that request

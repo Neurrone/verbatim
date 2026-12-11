@@ -32,8 +32,8 @@ use verbatim_reader_rules::class::WindowClasses;
 
 use crate::provider::{served_by, serving};
 use crate::window_facts::{Owner, SystemReads};
-use verbatim_model::peer::ThreadId;
-use verbatim_model::peer::window::Same;
+use verbatim_model::ThreadId;
+use verbatim_protocol::peer::window::Same;
 
 /// The `HWND` for a handle value, the form this crate's callers pass
 /// windows in.
@@ -938,7 +938,7 @@ pub mod old {
     /// [`super::window_thread`], 0 for none.
     #[must_use]
     pub fn window_thread(handle: isize) -> u32 {
-        super::window_thread(handle).map_or(0, verbatim_model::peer::ThreadId::get)
+        super::window_thread(handle).map_or(0, verbatim_model::ThreadId::get)
     }
 
     /// [`super::parent`], 0 for none.
@@ -969,7 +969,7 @@ pub mod old {
     /// for 0, as Windows reads it.
     #[must_use]
     pub fn thread_focus_window(thread: u32) -> Option<isize> {
-        let of = match verbatim_model::peer::ThreadId::new(thread) {
+        let of = match verbatim_model::ThreadId::new(thread) {
             Some(thread) => GuiOf::Thread(thread),
             None => GuiOf::Foreground,
         };

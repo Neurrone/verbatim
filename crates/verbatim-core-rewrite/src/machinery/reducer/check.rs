@@ -4,9 +4,10 @@
 //! job waits for, and which calls are in the way of a newer one
 //! (`docs/design/rewrite/design.md`, "The front window").
 
-use verbatim_model::peer::{CancelReason, RequestNumber, Time, Unanswered};
-use verbatim_model::peer::{NodeWindow, ThreadId};
+use verbatim_model::ThreadId;
 use verbatim_model::{HANDLING_DEADLINE, WindowHandle};
+use verbatim_protocol::peer::NodeWindow;
+use verbatim_protocol::peer::{CancelReason, RequestNumber, Time, Unanswered};
 
 use super::{CHECK, Decision, Effect, Shared};
 use crate::machinery::failure::WorkFailed;
@@ -181,9 +182,9 @@ impl Shared {
 
 #[cfg(test)]
 mod tests {
+    use verbatim_model::ThreadId;
     use verbatim_model::WindowHandle;
-    use verbatim_model::peer::ThreadId;
-    use verbatim_model::peer::fixtures::window;
+    use verbatim_protocol::peer::fixtures::window;
 
     use super::InUse;
 

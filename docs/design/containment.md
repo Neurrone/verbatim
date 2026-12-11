@@ -29,7 +29,7 @@ Terms used here, besides the rewrite's design's "Terms" (reducer, worker, worker
 - **In a process that holds no connection to an application** (the extension and synthesizer hosts), a worker's panic in a job answers that job, and a panic anywhere else ends the process at once with `ReaderEnd::Panicked`'s code (Claude, 2026-12-04). Reason: none of its threads is inside a UI Automation call, so ending at once risks no application.
 - **In the guardian**, each pass of its loop is caught, and a caught panic is logged and the loop goes on ([the guardian](guardian.md), section 13.5).
 - Panics unwind, the default `panic = "unwind"`, since aborting would make catching impossible.
-- **A panicked job is answered plain `Outcome::Ended`**, with no reason, and the panic is written to the reader's log as a defect (Dickson, 2026-12-07). `Outcome::Ended` is the answer already made for a follow that ended (`crates/verbatim-model/src/peer/message.rs`).
+- **A panicked job is answered plain `Outcome::Ended`**, with no reason, and the panic is written to the reader's log as a defect (Dickson, 2026-12-07). `Outcome::Ended` is the answer already made for a follow that ended (`crates/verbatim-protocol/src/peer/message.rs`).
 
 ### 1.2 Mechanisms
 
@@ -136,7 +136,7 @@ Windows removes a low-level keyboard hook whose procedure runs past its timeout,
 No thread of a reader carries a busy stamp, and the answer to `Ping` reports no stall (Dickson, 2026-12-08). Each thread is judged by what already exists, or cannot stall on an application by its type:
 
 - **The main thread** runs the reducer and all I/O with Core, so a stalled main thread sends nothing, and Core's liveness rule ends it ([the rewrite's design](rewrite/design.md), "Liveness").
-- **The workers**: a request's due, the abandonment at a foreground stop and the abandonment limit, which the answer to `Ping` reports as `Vitals { abandoned }` (`crates/verbatim-model/src/peer/batch.rs`).
+- **The workers**: a request's due, the abandonment at a foreground stop and the abandonment limit, which the answer to `Ping` reports as `Vitals { abandoned }` (`crates/verbatim-protocol/src/peer/batch.rs`).
 - **The registration thread** absorbs an application's slow registration by design ([the protocol's design](protocol.md), change 10).
 - **The callbacks**, UI Automation's handlers and the WinEvent procedure, hold a platform that can read only caches and windows, by type (Claude, 2026-12-08):
   - **The trait.** `Platform` (`crates/verbatim-reader-rules-rewrite/src/platform.rs`) splits in two. `CacheReads` holds the `Element` type, `stray`, `now`, the cached read, the runtime id read from the cache, and `window`, `program`, `ancestor`, `desktop`, `foreground`, `foreground_thread` and `hung`. `Platform: CacheReads` adds everything else, among it the live reads, the walks, the element arrays, the text calls, the programs, `GetRuntimeId`, `provider`, `message` and `locale`. `uia_heard`, `win_heard`, `stamped` and `acceptance` take a `CacheReads`.

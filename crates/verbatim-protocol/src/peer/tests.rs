@@ -2,7 +2,6 @@
 
 mod steps;
 
-use super::ProviderAnswer;
 use super::batch::{
     self, Ancestry, BatchStep, Check, Condition, Done, Malformed, Point, PointOf, Redirect, Sealed,
     StepHolds, StepOutcome, StepPlace, StepRefusal, Subject, WalkEnd,
@@ -12,13 +11,14 @@ use super::plan::{Asks, Plan};
 use super::set::{PropertySet, property_set, props};
 use super::step::NodePlace;
 use super::*;
-use crate::batch::Relation;
-use crate::event_kind::EventKind;
-use crate::peer::RuntimeId;
-use crate::peer::{FollowGroup, HeldIds, MsaaIds};
-use crate::property::{PropertyId, PropertyValue};
-use crate::{Pid, WindowHandle};
 use std::collections::BTreeSet;
+use verbatim_model::batch::Relation;
+use verbatim_model::event_kind::EventKind;
+use verbatim_model::objects::{
+    ElementKey, FollowGroup, HeldIds, MsaaIds, Probe, ProviderAnswer, RuntimeId,
+};
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{Pid, WindowHandle};
 
 property_set! {
     /// What the tests read.
@@ -219,7 +219,7 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
     let verdicts = || {
         vec![batch::Verdict {
             window: WindowHandle(9),
-            backend: crate::Backend::Msaa,
+            backend: verbatim_model::Backend::Msaa,
         }]
     };
     let known = || vec![batch::Known::Node(sent(8, 1))];
@@ -254,9 +254,9 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
         assert_eq!(encoded(&back), text);
     }
 
-    let probe = super::Probe {
+    let probe = Probe {
         window: WindowHandle(9),
-        thread: crate::peer::ThreadId::new(2).unwrap(),
+        thread: verbatim_model::ThreadId::new(2).unwrap(),
         answer: ProviderAnswer::NoProvider,
         began_us: 4,
     };
@@ -1077,7 +1077,7 @@ fn a_walk_down_parses_only_with_each_parent_earlier_under_its_start() {
 #[test]
 fn an_unread_console_host_is_no_process_the_same_as_another() {
     use window::{Same, ServingProcess};
-    let process = |pid| ServingProcess::Process(crate::Pid(pid));
+    let process = |pid| ServingProcess::Process(verbatim_model::Pid(pid));
     assert_eq!(process(4).same_process(process(4)), Same::Yes);
     assert_eq!(process(4).same_process(process(8)), Same::No);
     for (one, other) in [
@@ -1097,7 +1097,7 @@ fn a_walk_down_across_windows_is_sent_the_standing_verdicts() {
     let verdicts = || {
         vec![batch::Verdict {
             window: WindowHandle(9),
-            backend: crate::Backend::Msaa,
+            backend: verbatim_model::Backend::Msaa,
         }]
     };
     let walk = |windows: batch::Windows| {

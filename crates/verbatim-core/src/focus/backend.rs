@@ -100,7 +100,7 @@ impl BackendCache {
     pub(crate) fn unanswered(&mut self, key: WindowKey, sent_us: u64) {
         // The old pipeline's key holds a bare thread; one of 0 names no
         // window a request was sent for, so has no verdict to count.
-        let Some(thread) = verbatim_model::peer::ThreadId::new(key.thread) else {
+        let Some(thread) = verbatim_model::ThreadId::new(key.thread) else {
             return;
         };
         self.record(&Probe {
@@ -178,7 +178,7 @@ mod tests {
     fn probe(provider: bool, began_us: u64) -> Probe {
         Probe {
             window: WindowHandle(KEY.handle),
-            thread: verbatim_model::peer::ThreadId::new(KEY.thread).unwrap(),
+            thread: verbatim_model::ThreadId::new(KEY.thread).unwrap(),
             answer: if provider {
                 ProviderAnswer::Provider
             } else {

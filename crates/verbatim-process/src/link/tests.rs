@@ -4,7 +4,7 @@ use std::thread;
 use verbatim_recording::recorder::{Recorder, Stamped};
 
 use serde::Deserialize;
-use verbatim_model::peer::RequestNumber;
+use verbatim_protocol::peer::RequestNumber;
 
 use super::*;
 use crate::overlapped::{End, Flow, pipe};

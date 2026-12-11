@@ -33,7 +33,7 @@ use verbatim_recording::recorder::{Recorder, Stamped};
 use verbatim_live::core_shell::door::guardian::{
     ExitingSignal, GuardianLink, StampReader, StampWriter, Started, Stops,
 };
-use verbatim_model::peer::end::CoreEnd;
+use verbatim_protocol::peer::end::CoreEnd;
 
 use verbatim_control::plane::{Broadcast, ControlPlane, CoreSink, Finished, PlaneInbox};
 use verbatim_control::protocol::Program;
@@ -58,9 +58,9 @@ use verbatim_live::core_shell::door::process::IgnoredProcesses;
 use verbatim_live::core_shell::door::process::end_without_detach;
 use verbatim_live::core_shell::door::run::report_error;
 use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
-use verbatim_model::peer::end::{ChildEnd, ENDED_BY_CORE};
-use verbatim_model::peer::{FromListener, FromOutpost, PeerGeneration, ProcessRun, Time};
 use verbatim_model::{DEFECT_TARGET, Earcon, Pid, ReaderSettings};
+use verbatim_protocol::peer::end::{ChildEnd, ENDED_BY_CORE};
+use verbatim_protocol::peer::{FromListener, FromOutpost, PeerGeneration, ProcessRun, Time};
 
 use verbatim_live::core_shell::door::process::{ExitWait, Exiting};
 
@@ -1678,7 +1678,7 @@ mod tests {
     /// names the miss, not left to the reducer's bound.
     #[test]
     fn an_unreadable_exit_code_is_an_end_naming_the_miss() {
-        let generation = PeerGeneration(verbatim_model::peer::fixtures::request(1));
+        let generation = PeerGeneration(verbatim_protocol::peer::fixtures::request(1));
         let read = Some(super::ExitRead::Unopened(5));
         let inputs = super::exit_input(generation, read);
         assert_eq!(
@@ -1698,7 +1698,7 @@ mod tests {
         let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let mut writer = Writer::Pipe(PipeWriter::new(port.associate(ours).expect("joined")), None);
         drop(theirs);
-        let generation = PeerGeneration(verbatim_model::peer::fixtures::request(1));
+        let generation = PeerGeneration(verbatim_protocol::peer::fixtures::request(1));
         let defects = crate::tests::defects_logged(|| {
             for _ in 0..2 {
                 super::write(
@@ -1716,9 +1716,9 @@ mod tests {
     use verbatim_core_rewrite::{InUse, Input};
     use verbatim_live::core_shell::door::launch::OutpostOptions;
     use verbatim_live::core_shell::door::process::IgnoredProcesses;
-    use verbatim_model::peer::RequestNumber;
-    use verbatim_model::peer::{PeerGeneration, ProcessRun};
     use verbatim_model::{Pid, WindowHandle};
+    use verbatim_protocol::peer::RequestNumber;
+    use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 
     use super::{CoreShell, Detached, PipeWriter, RootPort, Settles, ToCore, Writer};
     use crate::launch::Launcher;
@@ -1753,7 +1753,7 @@ mod tests {
         /// The test's opening is Windows' own, unrecorded.
         fn open_run(
             &mut self,
-            run: verbatim_model::peer::ProcessRun,
+            run: verbatim_protocol::peer::ProcessRun,
         ) -> verbatim_core_shell_logic::RunOpened {
             crate::windows::system(verbatim_recording::recorder::unrecorded()).open_run(run)
         }

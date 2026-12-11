@@ -7,7 +7,7 @@
 //! element or an MSAA object is gone, each API by its own codes
 //! (`docs/design/failed-calls.md`, "The codes").
 
-use verbatim_model::peer::AppFailure;
+use verbatim_protocol::peer::AppFailure;
 use verbatim_raw::raw::{Raw, RawAnswer};
 
 use crate::platform::{CallError, Value};
@@ -273,11 +273,11 @@ impl Unheld {
     /// run just before and it may still run (`docs/design/protocol.md`,
     /// change 6).
     #[must_use]
-    pub const fn end(self) -> verbatim_model::peer::end::ReaderEnd {
+    pub const fn end(self) -> verbatim_protocol::peer::end::ReaderEnd {
         match self {
-            Self::Gone => verbatim_model::peer::end::ReaderEnd::ProgramGone,
+            Self::Gone => verbatim_protocol::peer::end::ReaderEnd::ProgramGone,
             Self::Refused | Self::Failed(_) | Self::Missed => {
-                verbatim_model::peer::end::ReaderEnd::StartFailed
+                verbatim_protocol::peer::end::ReaderEnd::StartFailed
             }
         }
     }
@@ -292,7 +292,7 @@ impl Unheld {
 /// Why it is not held.
 pub fn hold_run<A: verbatim_raw::api::ProcessApi>(
     api: &mut A,
-    run: verbatim_model::peer::ProcessRun,
+    run: verbatim_protocol::peer::ProcessRun,
 ) -> Result<A::Process, Unheld> {
     match windows::run_state(api, run) {
         Ok(windows::RunState::Runs(process)) => Ok(process),

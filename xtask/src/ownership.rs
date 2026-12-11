@@ -262,7 +262,7 @@ const AUDIO_FORBIDDEN: [&str; 26] = [
 ];
 
 /// What the hook thread's modules may `use`.
-const HOOK_ALLOWED: [&str; 17] = [
+const HOOK_ALLOWED: [&str; 18] = [
     "std::cell",
     "std::collections",
     "std::sync::Arc",
@@ -271,6 +271,8 @@ const HOOK_ALLOWED: [&str; 17] = [
     "windows::Win32",
     "verbatim_input",
     "verbatim_model",
+    // The time a key's cause carries, which moved with the messages.
+    "verbatim_protocol::peer::Time",
     "verbatim_process::clock",
     "verbatim_process::port_queue::Poster",
     // Core's ring, whose push is wait-free, for the rewrite's Core.

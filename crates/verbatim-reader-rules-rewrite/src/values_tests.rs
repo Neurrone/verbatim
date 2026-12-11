@@ -3,12 +3,13 @@
 //! platform: each conversion as the table describes it
 //! (`verbatim_model::property::UiaConversion`), each answer asserted whole.
 
-use verbatim_model::peer::RuntimeId;
-use verbatim_model::peer::window::ServingProcess;
-use verbatim_model::peer::{AppFailure, PropertyRead, PropertyReads, ThreadId};
-use verbatim_model::peer::{HeldIds, MsaaIds};
+use verbatim_model::ThreadId;
+use verbatim_model::objects::RuntimeId;
+use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
+use verbatim_protocol::peer::window::ServingProcess;
+use verbatim_protocol::peer::{AppFailure, PropertyRead, PropertyReads};
 
 use super::{
     Nearest, Object, Source, Unread, WindowSet, cache_for, own_window, read, read_element, uia,
@@ -610,7 +611,7 @@ fn a_call_made_on_what_is_gone_or_refused_fails_the_whole_read() {
 
 #[test]
 fn a_runtime_id_is_read_live_and_one_that_failed_is_no_identity() {
-    let runtime = |answer: Result<verbatim_model::peer::ElementKey, CallError>| {
+    let runtime = |answer: Result<verbatim_model::objects::ElementKey, CallError>| {
         let mut script = element(&[]);
         script.world().runtime_id(el("e"), answer);
         read_element(
@@ -627,7 +628,7 @@ fn a_runtime_id_is_read_live_and_one_that_failed_is_no_identity() {
         }]))
     };
     assert_eq!(
-        runtime(Ok(verbatim_model::peer::fixtures::element_key(&[42, 7]))),
+        runtime(Ok(verbatim_protocol::peer::fixtures::element_key(&[42, 7]))),
         value(Some(PropertyValue::RuntimeId(RuntimeId(vec![42, 7]))))
     );
     assert_eq!(runtime(Err(CallError::Gone)), value(None));

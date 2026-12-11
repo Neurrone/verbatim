@@ -10,7 +10,7 @@ use std::rc::Rc;
 use verbatim_core_rewrite::{FocusWindowRead, Relation};
 use verbatim_core_shell_logic::{Composing, ExitRead, Windows};
 use verbatim_model::Pid;
-use verbatim_model::peer::end::ChildEnd;
+use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_recording::api::{
     LinkApi, MenuApi, MenuAt, MenuEnded, MenuPosted, Objects, ProcessApi, Recorded, Replayed,
     WindowsApi,

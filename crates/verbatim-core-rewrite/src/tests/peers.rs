@@ -6,13 +6,13 @@ use std::time::Duration;
 
 use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::FollowGroup;
-use verbatim_model::peer::batch::{
+use verbatim_model::objects::FollowGroup;
+use verbatim_protocol::peer::batch::{
     Filters, MOST_ABANDONED, Malformed, Missing, Results, Sealed, StepOutcome, Subject,
 };
-use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_model::peer::step::Found;
-use verbatim_model::peer::{
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::step::Found;
+use verbatim_protocol::peer::{
     FromListener, Id, Keeper, Outcome, PeerGeneration, ProcessKey, ProcessRun, fixtures, step,
 };
 
@@ -257,7 +257,7 @@ fn a_new_generation_starts_afresh() {
         ["ask Listener Activate"]
     );
     let new = rig.generation(Peer::Listener);
-    let held = verbatim_model::peer::HeldView {
+    let held = verbatim_protocol::peer::HeldView {
         handled: through_its_probe(),
         ids: std::collections::BTreeSet::new(),
     };
@@ -360,7 +360,7 @@ fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
             rig.probe(|mut cx| async move {
                 let token = cx.read(|core| core.features.probe.elements().to_vec());
                 let token = token[0].0.clone();
-                let activate = verbatim_model::peer::step::Activate {
+                let activate = verbatim_protocol::peer::step::Activate {
                     subject: Subject::Token(token, Sealed::fixture()),
                 };
                 let got = cx
@@ -965,8 +965,11 @@ fn a_starting_listeners_process_is_taken_and_counted() {
     assert_eq!(rig.tells(told), ["watch Listener 60 created 1"]);
     rig.answer(Peer::Listener, vitals(false, 0)).nothing();
     let held = &rig.peers[&listener].held;
-    let second = verbatim_model::peer::Position(std::num::NonZeroU64::new(2).expect("2"));
-    assert_eq!(held.handled, verbatim_model::peer::Handled::Through(second));
+    let second = verbatim_protocol::peer::Position(std::num::NonZeroU64::new(2).expect("2"));
+    assert_eq!(
+        held.handled,
+        verbatim_protocol::peer::Handled::Through(second)
+    );
 }
 
 /// An event whose payload is not the one its kind brings is a broken
@@ -991,24 +994,24 @@ fn an_event_whose_payload_disagrees_with_its_kind_is_refused() {
 /// an MSAA focus naming an element.
 #[test]
 fn a_focus_naming_an_object_of_another_api_is_refused() {
-    let msaa = verbatim_model::peer::MsaaIds {
+    let msaa = verbatim_model::objects::MsaaIds {
         window: verbatim_model::WindowHandle(9),
         object: -4,
         child: 0,
     };
-    let element = verbatim_model::peer::Told::Element {
+    let element = verbatim_protocol::peer::Told::Element {
         token: fixtures::sent(7, 1),
         runtime_id: fixtures::element_key(&[42, 7]),
     };
     let tells = [
         (
             EventKind::UiaFocus,
-            verbatim_model::peer::Told::Msaa(msaa),
+            verbatim_protocol::peer::Told::Msaa(msaa),
             "Edit",
         ),
         (
             EventKind::UiaFocus,
-            verbatim_model::peer::Told::Msaa(msaa),
+            verbatim_protocol::peer::Told::Msaa(msaa),
             "RAIL_WINDOW",
         ),
         (EventKind::MsaaFocus, element, "Edit"),
@@ -1016,7 +1019,7 @@ fn a_focus_naming_an_object_of_another_api_is_refused() {
     for (kind, object, class) in tells {
         let mut rig = Rig::listening_with(&[APP]);
         let listener = rig.generation(Peer::Listener);
-        let tell = verbatim_model::peer::Tell {
+        let tell = verbatim_protocol::peer::Tell {
             object,
             window: Ok(Some(fixtures::window_of_class(9, class))),
             ..fixtures::tell(kind, 7)
@@ -1032,9 +1035,9 @@ fn a_focus_naming_an_object_of_another_api_is_refused() {
 
 /// How far Core has handled a new generation's messages once it is up: its
 /// first `Ping`'s answer, its only message so far.
-fn through_its_probe() -> verbatim_model::peer::Handled {
-    let first = verbatim_model::peer::Position(std::num::NonZeroU64::MIN);
-    verbatim_model::peer::Handled::Through(first)
+fn through_its_probe() -> verbatim_protocol::peer::Handled {
+    let first = verbatim_protocol::peer::Position(std::num::NonZeroU64::MIN);
+    verbatim_protocol::peer::Handled::Through(first)
 }
 
 /// A peer's end has two halves: its pipe's end answers its requests at
@@ -1226,10 +1229,10 @@ fn a_watch_of_a_plain_windows_node_is_never_sent() {
     let read = super::plain(fixtures::node_read(
         9,
         1,
-        verbatim_model::peer::PropertyReads::default(),
+        verbatim_protocol::peer::PropertyReads::default(),
     ));
     let read = super::answered(vec![StepOutcome::Done(
-        verbatim_model::peer::batch::Done::Read(read),
+        verbatim_protocol::peer::batch::Done::Read(read),
     )]);
     rig.answer(Peer::Listener, read).nothing();
     assert_eq!(rig.decided(), [""; 0]);
@@ -1260,10 +1263,10 @@ fn the_listener_ending_under_a_plain_focus_retakes_nothing() {
     let read = super::plain(fixtures::node_read(
         9,
         1,
-        verbatim_model::peer::PropertyReads::default(),
+        verbatim_protocol::peer::PropertyReads::default(),
     ));
     let read = super::answered(vec![StepOutcome::Done(
-        verbatim_model::peer::batch::Done::Read(read),
+        verbatim_protocol::peer::batch::Done::Read(read),
     )]);
     rig.answer(Peer::Listener, read).nothing();
     assert_eq!(

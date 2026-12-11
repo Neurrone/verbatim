@@ -14,10 +14,13 @@
 use std::collections::BTreeMap;
 use std::fmt::{self, Debug};
 
-use verbatim_model::peer::{AppFailure, ElementKey, HeldIds, MsaaIds, Program, ProviderAnswer};
-use verbatim_model::peer::{AppName, ProcessKey, ThreadId, Time};
+use verbatim_protocol::peer::{AppFailure, Program};
+
+use verbatim_model::ThreadId;
+use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{CallCounts, CallKind};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
+use verbatim_protocol::peer::{AppName, ProcessKey, Time};
 use verbatim_raw::api::msaa::{IntegerMessage, Reached, Sent, TextField};
 use verbatim_raw::api::uia::{CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep};
 use verbatim_raw::api::{

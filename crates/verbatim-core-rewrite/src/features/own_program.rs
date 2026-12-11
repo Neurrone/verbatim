@@ -5,8 +5,8 @@
 // TODO(port): the extensions phase's program-rule layer (`Rules::loaded`)
 // takes this file as its first module.
 
-use verbatim_model::peer::{NodeWindow, ProcessKey, ProcessRun};
 use verbatim_model::{Role, State};
+use verbatim_protocol::peer::{NodeWindow, ProcessKey, ProcessRun};
 
 use super::FocusRead;
 use crate::machinery::cx::Cx;

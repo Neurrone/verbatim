@@ -30,7 +30,7 @@ use windows::Win32::System::Threading::{CreateEventW, ResetEvent, SetEvent, Wait
 
 use super::raw;
 use crate::overlapped::win32_error;
-use verbatim_model::peer::ThreadId;
+use verbatim_model::ThreadId;
 
 /// The Core page's layout: each field has one writer
 /// (`docs/design/guardian.md`, section 4). Zeroed memory, as a new section

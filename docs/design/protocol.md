@@ -7,7 +7,7 @@ One design for one build. It maps the old protocol between Core, the supervisor,
 Terms used below:
 
 - Old protocol: `crates/verbatim-model/src/protocol/mod.rs`, `request.rs`, `tell.rs`, the launch lines in `crates/verbatim-process/src/arguments.rs`, the environment the old processes read, and the old supervisor's in-process interface (`OutpostMessage`, `crates/verbatim-supervisor/src/lib.rs`).
-- Rewrite protocol: `crates/verbatim-model/src/peer/` and the rewrite's binaries (`crates/verbatim-reader-windows/src/bin/outpost.rs`, `listener.rs`).
+- Rewrite protocol: `crates/verbatim-protocol/src/peer/` and the rewrite's binaries (`crates/verbatim-reader-windows/src/bin/outpost.rs`, `listener.rs`).
 - Pair: two processes that exchange messages, Core with the listener, Core with an outpost, Core with an extension host.
 - Typestate: a value whose type is its state, so that only the messages valid in that state can be written through it, and a change of state consumes the old value.
 - Launcher: the code in Core's process that creates a child's pipes and job and starts it.
@@ -522,7 +522,7 @@ None. An unassigned outpost given a program skips its process start, which ADR 0
 - Added: Core's outpost typestate `Unassigned | Assigned` beside the listener, which has none, replacing `Peer::role`; the outpost reducer's decoder state `Unassigned | Assigned`, replacing `OutpostTarget`; the listener's waiting batch `Unrun | Ran`; the outpost's `Follow::Registering`, its elements with the registration thread, which keeps a `Barrier` waiting as for any work left (change 10).
 - Removed: `Peer::Supervisor`, `Peer::Speech` and their links; the listener's desktop follow and its `Desktop` record (`listener-logic-rewrite/src/lib.rs` 299 to 305); the speech link's `Listen`; the registering worker slot in each reader; the outpost's hook thread; `InFront::App.integrity`.
 - Removed with the end queued at the exit: the owed `Replacement` and its `Next`.
-- Timers: `Starting.deadline` (armed at `Launch`), `Ending.deadline` and its second deadline; the guardian's clean wait, `SHUTDOWN_LIMIT` (21 seconds in the skeleton, 1 second from the product phase), and its 2-second bound after `TerminateJobObject`, both constants in `verbatim_model::peer` that Core and the guardian read; the guardian's `io_beat` deadline goes.
+- Timers: `Starting.deadline` (armed at `Launch`), `Ending.deadline` and its second deadline; the guardian's clean wait, `SHUTDOWN_LIMIT` (21 seconds in the skeleton, 1 second from the product phase), and its 2-second bound after `TerminateJobObject`, both constants in `verbatim_protocol::peer` that Core and the guardian read; the guardian's `io_beat` deadline goes.
 
 ### Sequences
 

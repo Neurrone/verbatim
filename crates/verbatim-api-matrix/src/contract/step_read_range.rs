@@ -1,7 +1,7 @@
 //! `step ReadRange` as a remote program: the selection a caret read in
 //! the same program found, and a range through the character at its end.
 
-use verbatim_model::peer::batch::{
+use verbatim_protocol::peer::batch::{
     Caret, Done, Op, Point, PointOf, ReadRange, StepOutcome, StepPlace, Through,
 };
 

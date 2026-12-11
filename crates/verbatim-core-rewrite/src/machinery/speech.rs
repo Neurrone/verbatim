@@ -2,11 +2,11 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use verbatim_model::peer::Identity;
 use verbatim_model::{
     CallerUtteranceId, Message, Phrase, Role, SegmentContent, SpeechMark, State, UtteranceId,
     UtteranceSegment,
 };
+use verbatim_protocol::peer::Identity;
 
 use super::as_of::AsOf;
 use super::focus::Focus;

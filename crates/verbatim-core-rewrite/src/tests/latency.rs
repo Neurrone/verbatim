@@ -5,9 +5,11 @@
 use std::time::Duration;
 
 use verbatim_model::UtteranceId;
-use verbatim_model::cause::{Began, Check};
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{Backwards, Checked, FromListener, ProcessKey, Spent, Time, fixtures};
+use verbatim_protocol::cause::{Began, Check};
+use verbatim_protocol::peer::{
+    Backwards, Checked, FromListener, ProcessKey, Spent, Time, fixtures,
+};
 
 use super::keys::held;
 use super::{APP, Did, Rig, activated, ask};

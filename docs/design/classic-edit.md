@@ -146,7 +146,7 @@ Every step that reads text also reads the object's states once, as below.
 The worker's arena (`arena.rs` 159 to 171) gains two variants:
 
 - `Held::EditPoint { at: u32, text: String }`: the UTF-16 offset where a chunk starts, and that chunk's text, as `Held::Point { at, text }` holds a UI Automation range and its text.
-- `Held::EditSelection(EditSelection)`: the selection pair a `Caret` read, as the model's existing `EditSelection { start: u32, end: u32 }` (`crates/verbatim-model/src/text.rs` 707 to 715). It is what `CaretAt.held: IdRef<Baseline>` names (`crates/verbatim-model/src/peer/batch.rs` 724) for an edit, as `Held::Selection(P::Range)` is for UI Automation (`execute/text.rs` 373).
+- `Held::EditSelection(EditSelection)`: the selection pair a `Caret` read, as the model's existing `EditSelection { start: u32, end: u32 }` (`crates/verbatim-model/src/text.rs` 707 to 715). It is what `CaretAt.held: IdRef<Baseline>` names (`crates/verbatim-protocol/src/peer/batch.rs` 724) for an edit, as `Held::Selection(P::Range)` is for UI Automation (`execute/text.rs` 373).
 
 Core's `TextPos { anchor, offset }` is unchanged: an anchor, and a byte offset into the anchor's chunk. The reader resolves a point by adding the UTF-16 length of the chunk's text before that byte offset to `at`.
 
@@ -278,7 +278,7 @@ Each scripted answer is taken from an API matrix test's answers on the real text
 
 ### 6.2 The real-API matrix (`crates/verbatim-api-matrix`)
 
-These rows of `crates/verbatim-model/matrix.txt` change:
+These rows of `crates/verbatim-protocol/matrix.txt` change:
 
 - In the messages column, `Caret`, `ReadText` and `ReadRange` become `supported messages::step_*`; `Move` and `Select` stay unsupported until the review commands' build.
 - `ComparePoints` becomes "not applicable, compared from offsets the reader holds, no call".

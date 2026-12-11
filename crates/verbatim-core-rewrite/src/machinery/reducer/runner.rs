@@ -8,8 +8,8 @@ use std::sync::mpsc::Sender;
 use std::task::{Context, Poll, Waker};
 
 use verbatim_model::HANDLING_DEADLINE;
-use verbatim_model::peer::plan::Prepared;
-use verbatim_model::peer::{Answers, CancelReason, RequestNumber, Time, Unanswered};
+use verbatim_protocol::peer::plan::Prepared;
+use verbatim_protocol::peer::{Answers, CancelReason, RequestNumber, Time, Unanswered};
 
 use super::{Decision, Defect, Effect, PlanFault, Reducer, Shared, Traced};
 use crate::features::Job;

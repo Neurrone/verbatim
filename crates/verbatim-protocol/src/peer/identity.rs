@@ -3,16 +3,15 @@
 use super::batch::{Known, Malformed};
 use super::failure::AppFailure;
 use super::read::PropertyReads;
-use super::tell::ElementKey;
-use crate::peer::{HeldIds, MsaaIds};
-use crate::property::{PropertyId, PropertyValue};
+use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds};
+use verbatim_model::property::{PropertyId, PropertyValue};
 
 /// Which object an event or a read is about. An object that nothing tells
 /// from another has none, and two identities are compared only with
 /// [`Identity::is`], so that two such objects are never taken for one:
 ///
 /// ```
-/// use verbatim_model::peer::step::Found;
+/// use verbatim_protocol::peer::step::Found;
 ///
 /// fn same<S>(one: &Found<S>, other: &Found<S>) -> bool {
 ///     match (&one.identity, &other.identity) {
@@ -23,7 +22,7 @@ use crate::property::{PropertyId, PropertyValue};
 /// ```
 ///
 /// ```compile_fail
-/// use verbatim_model::peer::step::Found;
+/// use verbatim_protocol::peer::step::Found;
 ///
 /// fn same<S>(one: &Found<S>, other: &Found<S>) -> bool {
 ///     one.identity == other.identity

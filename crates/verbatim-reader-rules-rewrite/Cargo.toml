@@ -10,19 +10,20 @@ license.workspace = true
 # The platform over a recording of Verbatim's own run, for the replay.
 replay = ["rig"]
 # A test's side of a reader's root, for reducer tests.
-rig = ["verbatim-model/fixtures"]
+rig = ["verbatim-protocol/fixtures"]
 
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 verbatim-model.workspace = true
+verbatim-protocol.workspace = true
 verbatim-raw.workspace = true
 verbatim-text.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
-verbatim-model = { workspace = true, features = ["fixtures"] }
+verbatim-protocol = { workspace = true, features = ["fixtures"] }
 serde_json.workspace = true
 
 [lints]

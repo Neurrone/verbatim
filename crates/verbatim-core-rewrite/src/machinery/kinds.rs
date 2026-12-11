@@ -3,7 +3,7 @@
 //! rule 7). The reducer gives a job its kind by how it arrived.
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{MergeKey, PeerGeneration, RequestNumber, Tell};
+use verbatim_protocol::peer::{MergeKey, PeerGeneration, RequestNumber, Tell};
 
 /// Who told an event: the listener, of the desktop, or a watch's follow
 /// (`docs/design/protocol.md`, changes 3 and 4). Only events of one teller

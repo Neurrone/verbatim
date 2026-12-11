@@ -6,12 +6,12 @@
 use std::pin::Pin;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::NoAnswer;
-use verbatim_model::peer::step::Read;
-use verbatim_model::peer::window::TellWindow;
-use verbatim_model::peer::{AppFailure, Payload, PropertyRead, PropertyReads, Unanswered};
 use verbatim_model::property::{Property, PropertyId, props};
 use verbatim_model::{NotificationKind, NotificationProcessing, StateSet};
+use verbatim_protocol::peer::NoAnswer;
+use verbatim_protocol::peer::step::Read;
+use verbatim_protocol::peer::window::TellWindow;
+use verbatim_protocol::peer::{AppFailure, Payload, PropertyRead, PropertyReads, Unanswered};
 
 use super::as_of::AsOf;
 use super::cx::Cx;

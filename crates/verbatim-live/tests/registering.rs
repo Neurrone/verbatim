@@ -19,7 +19,8 @@ use std::sync::mpsc;
 
 use verbatim_live::reader::events::{Hearing, Registering};
 use verbatim_live::reader::platform::{Element, WinApis, end, worker};
-use verbatim_model::peer::{FollowGroup, FromOutpost};
+use verbatim_model::objects::FollowGroup;
+use verbatim_protocol::peer::FromOutpost;
 use verbatim_reader_rules_rewrite::platform::{Apis, ReadsBy, Runs, UnopenedElement, Windows as _};
 use verbatim_reader_rules_rewrite::registration::{FollowHeard, Following};
 use verbatim_reader_rules_rewrite::run::FollowedElement;
@@ -104,7 +105,7 @@ fn an_element_dropped_on_its_way_is_released_off_the_dropping_thread() {
 fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_thread() {
     let memory = memory();
     let recorder = memory.recorder;
-    let number = verbatim_model::peer::fixtures::request(1);
+    let number = verbatim_protocol::peer::fixtures::request(1);
     let (root, answered, strayed) = std::thread::spawn(move || {
         let mta = Mta::join().expect("the apartment");
         let hearing = Hearing::<FollowHeard<Element>>::new(&mta, Arc::new(|_| {}), recorder)

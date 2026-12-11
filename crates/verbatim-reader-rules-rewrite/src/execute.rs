@@ -19,15 +19,15 @@ use std::sync::Arc;
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::WindowHandle;
 use verbatim_model::matcher::Matcher;
-use verbatim_model::peer::AppFailure;
-use verbatim_model::peer::NodeWindow;
-use verbatim_model::peer::batch::Point;
-use verbatim_model::peer::batch::{
+use verbatim_model::property::PropertyId;
+use verbatim_protocol::peer::AppFailure;
+use verbatim_protocol::peer::NodeWindow;
+use verbatim_protocol::peer::batch::Point;
+use verbatim_protocol::peer::batch::{
     Ancestry, Batch, Descendant, Descended, Done, Holds, Missing, NodeRead, Op, Order, StepOutcome,
     StepPlace, StepRefusal, Subject, Tested, Verdict, View, Walk, WalkEnd, When, Windows,
 };
-use verbatim_model::peer::{Failure, Follow, Id, IdRef, NamesIds, PropertyReads};
-use verbatim_model::property::PropertyId;
+use verbatim_protocol::peer::{Failure, Follow, Id, IdRef, NamesIds, PropertyReads};
 
 use crate::arena::{Arena, Held, HeldObject, Names, Node, NotHeld, WindowNode};
 use crate::event::named_programs;
@@ -692,7 +692,7 @@ impl<P: Apis> Segment<'_, P> {
         &mut self,
         platform: &mut Platform<P>,
         node: &Node<P>,
-        step: &verbatim_model::peer::batch::IsOneOf,
+        step: &verbatim_protocol::peer::batch::IsOneOf,
     ) -> Answered<Option<u32>> {
         for (place, (name, at_address)) in (0..).zip(step.candidates.iter()) {
             // A node no longer kept, or a window's object gone, is none the
@@ -726,7 +726,7 @@ impl<P: Apis> Segment<'_, P> {
     fn plain_one_of(
         &self,
         window: WindowHandle,
-        step: &verbatim_model::peer::batch::IsOneOf,
+        step: &verbatim_protocol::peer::batch::IsOneOf,
     ) -> Answered<Option<u32>> {
         for (place, (name, _)) in (0..).zip(step.candidates.iter()) {
             match self.arena.object(name.id(), self.names) {
@@ -902,7 +902,7 @@ impl<P: Apis> Segment<'_, P> {
     fn ancestors(
         &mut self,
         platform: &mut Platform<P>,
-        step: &verbatim_model::peer::batch::Ancestors,
+        step: &verbatim_protocol::peer::batch::Ancestors,
         found: &mut Found,
     ) -> Answered<Done> {
         let node = match self.one_reached(platform, &step.subject)? {

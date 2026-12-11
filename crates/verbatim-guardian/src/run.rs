@@ -11,7 +11,6 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use verbatim_model::DEFECT_TARGET;
-use verbatim_model::peer::end::{CoreEnd, CoreExit, ENDED_BY_GUARDIAN, SHUTDOWN_LIMIT};
 use verbatim_process::ExitRead;
 use verbatim_process::child::end_without_detach;
 use verbatim_process::guardian::job::{
@@ -24,6 +23,7 @@ use verbatim_process::guardian::window::{
     GuardianWindow, SessionMessage, Waitable, Woken, set_screen_reader_flag, unbiased_now,
 };
 use verbatim_process::scheduling::ThreadPriority;
+use verbatim_protocol::peer::end::{CoreEnd, CoreExit, ENDED_BY_GUARDIAN, SHUTDOWN_LIMIT};
 use verbatim_recording::line::{Apartment, GenerationLine};
 use verbatim_recording::recorder::{Observed, Recorder};
 use verbatim_win32::threads::MayBlock;

@@ -64,6 +64,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
         Tier::Vocabulary,
         &[
             "verbatim-model",
+            "verbatim-protocol",
             "verbatim-speech",
             "verbatim-config",
             "verbatim-i18n",
@@ -74,7 +75,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-raw",
             // Original code, so an extension need not be GPL.
             "verbatim-ext-api",
-            // The model's derive.
+            // The protocol's derive.
             "verbatim-names-ids",
             // Every crate depends on it; its `windows-sys` is covered by
             // the exception for it.

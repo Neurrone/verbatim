@@ -2,9 +2,9 @@
 //! the key, wait for the caret to move and speak the unit it moved by
 //! (`editableText.py` 165 to 192 and 267 to 276, its gestures 388 to 403).
 
-use verbatim_model::peer::batch::{EffectTest, Point, PointOf, Subject};
-use verbatim_model::peer::step::{Caret, ReadText};
 use verbatim_model::{Message, TextDetails, TextUnit};
+use verbatim_protocol::peer::batch::{EffectTest, Point, PointOf, Subject};
+use verbatim_protocol::peer::step::{Caret, ReadText};
 
 use super::CommandName;
 use super::behaviours::Is;

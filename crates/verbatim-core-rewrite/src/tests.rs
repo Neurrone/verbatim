@@ -44,28 +44,28 @@ use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::FollowGroup;
-use verbatim_model::peer::RuntimeId;
-use verbatim_model::peer::batch::{
+use verbatim_model::objects::FollowGroup;
+use verbatim_model::objects::RuntimeId;
+use verbatim_model::objects::{HeldIds, MsaaIds};
+use verbatim_model::objects::{Probe, ProviderAnswer};
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::stroke::SentTransition;
+use verbatim_model::{KeySeq, Pid, ReaderSettings, SegmentContent, UtteranceId, WindowHandle};
+use verbatim_protocol::peer::batch::{
     Activate, Ancestry, CaretAt, Done, NodeRead, Op, Results, Sealed, StepOutcome, Subject, Vitals,
     WalkEnd,
 };
-use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_model::peer::fixtures::{Of, Side};
-use verbatim_model::peer::step::Found;
-use verbatim_model::peer::window::WindowFacts;
-use verbatim_model::peer::{
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::fixtures::{Of, Side};
+use verbatim_protocol::peer::step::Found;
+use verbatim_protocol::peer::window::WindowFacts;
+use verbatim_protocol::peer::{
     Answer, Ask, Baseline, FromListener, FromOutpost, HeldView, Id, IdRef, ListenerAsk,
     ListenerResult, NamesIds, Node, NodeWindow, NonEmpty, Outcome, OutpostAsk, OutpostResult,
     PeerGeneration, Plan, ProcessKey, ProcessRun, ProgramOf, RequestNumber, ServedBy, Spent, Tell,
     Time, ToAssignedOutpost, ToListener, ToUnassignedOutpost, fixtures, step,
 };
-use verbatim_model::peer::{Checked, PropertyRead, PropertyReads, PropertySet, Told};
-use verbatim_model::peer::{HeldIds, MsaaIds};
-use verbatim_model::peer::{Probe, ProviderAnswer};
-use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::stroke::SentTransition;
-use verbatim_model::{KeySeq, Pid, ReaderSettings, SegmentContent, UtteranceId, WindowHandle};
+use verbatim_protocol::peer::{Checked, PropertyRead, PropertyReads, PropertySet, Told};
 
 use crate::features::{ControlRead, EnteredRead};
 use crate::machinery::pump::PUMP_MAX_DELAY;
@@ -1372,7 +1372,7 @@ fn commit(cx: &mut Cx, node: IdRef<Node>) {
 }
 
 /// A batch of one step.
-fn plan() -> (Plan, verbatim_model::peer::Handle<Activate>) {
+fn plan() -> (Plan, verbatim_protocol::peer::Handle<Activate>) {
     let mut plan = Plan::new();
     let activate = plan.add(Activate {
         subject: Subject::Focus(Sealed::fixture()),
@@ -1517,8 +1517,8 @@ impl fmt::Display for Asked {
     }
 }
 /// A failed call's failure, as a reader answers a timed-out call.
-const TIMED_OUT: verbatim_model::peer::Failure =
-    verbatim_model::peer::Failure::Call(verbatim_model::peer::AppFailure::TimedOut);
+const TIMED_OUT: verbatim_protocol::peer::Failure =
+    verbatim_protocol::peer::Failure::Call(verbatim_protocol::peer::AppFailure::TimedOut);
 
 /// A reader's answer of `steps`, in order.
 fn answered(steps: impl IntoIterator<Item = StepOutcome>) -> Outcome<Results> {
@@ -1657,7 +1657,7 @@ fn element(number: u64, window: u64) -> Told {
 fn probe(window: u64, answer: ProviderAnswer, began_us: u64) -> Probe {
     Probe {
         window: WindowHandle(window),
-        thread: verbatim_model::peer::ThreadId::new(41).unwrap(),
+        thread: verbatim_model::ThreadId::new(41).unwrap(),
         answer,
         began_us,
     }
@@ -1779,8 +1779,8 @@ fn node_found(number: u64) -> Outcome<Results> {
 /// `read` as a plain window's, as the focus listener's plain worker
 /// reads it: served by no program, in its node's window too.
 fn plain(mut read: NodeRead) -> NodeRead {
-    read.window.process = verbatim_model::peer::ServedBy::Plain;
-    read.window.program = verbatim_model::peer::ProgramOf::Unreadable;
+    read.window.process = verbatim_protocol::peer::ServedBy::Plain;
+    read.window.program = verbatim_protocol::peer::ProgramOf::Unreadable;
     let id = read.node.id();
     read.node = IdRef::sent(id, Some(read.window.clone()));
     read
@@ -1909,7 +1909,7 @@ const fn changed() -> Reply {
 }
 
 /// Why each request a cancel names was cancelled.
-fn reasons(cancel: &verbatim_model::peer::Cancel) -> String {
+fn reasons(cancel: &verbatim_protocol::peer::Cancel) -> String {
     let reasons = cancel.cancelled.iter().map(|(_, reason)| reason);
     let reasons: Vec<_> = reasons.map(|it| format!("{it:?}")).collect();
     reasons.join(" ")

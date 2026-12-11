@@ -13,17 +13,17 @@ use verbatim_live::reader::events::{self, Hearing, Registering};
 use verbatim_live::reader::platform::{Element, WinApis, WinPlatform, end, worker};
 use verbatim_live::reader::worker::{Done, Lease, ToWorker, spawn};
 use verbatim_model::WindowHandle;
-use verbatim_model::peer::Follow;
-use verbatim_model::peer::batch::{
-    Ancestors, Batch, Caret, ComparePoints, Done as StepDone, Op, Point, PointOf, Read, ReadText,
-    Redirect, Related, Relation, SelectionEdge, StepOutcome, StepPlace, Subject, WalkEnd, WindowOf,
-};
-use verbatim_model::peer::fixtures::request;
-use verbatim_model::peer::ids::{Baseline, IdRef, NamesIds, Node};
-use verbatim_model::peer::{FromOutpost, PropertyRead, RequestNumber};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::{Backend, Role, State, StateSet, TextDetails, TextUnit};
+use verbatim_protocol::peer::Follow;
+use verbatim_protocol::peer::batch::{
+    Ancestors, Batch, Caret, ComparePoints, Done as StepDone, Op, Point, PointOf, Read, ReadText,
+    Redirect, Related, Relation, SelectionEdge, StepOutcome, StepPlace, Subject, WalkEnd, WindowOf,
+};
+use verbatim_protocol::peer::fixtures::request;
+use verbatim_protocol::peer::ids::{Baseline, IdRef, NamesIds, Node};
+use verbatim_protocol::peer::{FromOutpost, PropertyRead, RequestNumber};
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::execute::Segment;

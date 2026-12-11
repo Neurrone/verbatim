@@ -1,6 +1,6 @@
 //! `step Visible` as a remote program.
 
-use verbatim_model::peer::batch::{Done, Op, StepOutcome, Visible};
+use verbatim_protocol::peer::batch::{Done, Op, StepOutcome, Visible};
 
 use super::check;
 use crate::common::{Api, MockApp};

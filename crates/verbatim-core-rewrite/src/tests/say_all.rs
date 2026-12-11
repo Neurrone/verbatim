@@ -5,9 +5,9 @@
 
 use std::time::Duration;
 
-use verbatim_model::peer::batch::WalkEnd;
-use verbatim_model::peer::step::{Activate, Caret};
 use verbatim_model::{KeySeq, UtteranceId};
+use verbatim_protocol::peer::batch::WalkEnd;
+use verbatim_protocol::peer::step::{Activate, Caret};
 
 use super::Did;
 use super::{APP, Rig, caret_read, says};

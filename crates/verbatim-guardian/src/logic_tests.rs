@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use verbatim_model::peer::end::{CoreEnd, CoreExit, SHUTDOWN_LIMIT, TERMINATED_BOUND};
+use verbatim_protocol::peer::end::{CoreEnd, CoreExit, SHUTDOWN_LIMIT, TERMINATED_BOUND};
 
 use super::{
     After, Asked, Breaker, Confirm, Extensions, Generation, GenerationEvent, GenerationWait,

@@ -29,12 +29,12 @@ use std::time::Duration;
 
 use std::num::{NonZeroU32, NonZeroU64};
 use verbatim_model::Pid;
-use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_model::peer::message::{
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::message::{
     Answer, Ask, FromListener, FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult,
     OutpostAsk, OutpostResult, ToAssignedOutpost, ToListener, ToUnassignedOutpost,
 };
-use verbatim_model::peer::{NonEmpty, Outcome, ProcessRun, RequestNumber, Spent};
+use verbatim_protocol::peer::{NonEmpty, Outcome, ProcessRun, RequestNumber, Spent};
 
 use verbatim_process::arguments::Pipes;
 use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
@@ -306,7 +306,7 @@ fn own_run() -> ProcessRun {
 
 /// The assignment of `program` to an outpost.
 fn assign(program: ProcessRun) -> ToUnassignedOutpost {
-    ToUnassignedOutpost::Assign(verbatim_model::peer::Assignment { program })
+    ToUnassignedOutpost::Assign(verbatim_protocol::peer::Assignment { program })
 }
 
 /// A request written to an outpost before its program, which its state

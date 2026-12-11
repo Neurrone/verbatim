@@ -17,8 +17,8 @@ use std::cell::Cell;
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt::Debug;
 
-use verbatim_model::peer::fixtures::text;
-use verbatim_model::peer::{FromListener, FromOutpost, Id, ProcessRun};
+use verbatim_protocol::peer::fixtures::text;
+use verbatim_protocol::peer::{FromListener, FromOutpost, Id, ProcessRun};
 
 use crate::arena::Names;
 use crate::crew::WorkerId;

@@ -4,7 +4,7 @@
 
 use std::fmt::Debug;
 
-use verbatim_model::peer::{Follow, Id, NamesIds, RequestNumber};
+use verbatim_protocol::peer::{Follow, Id, NamesIds, RequestNumber};
 
 use crate::arena::{Arena, Names};
 use crate::crew::WorkerId;

@@ -562,7 +562,7 @@ impl Seam {
                 let probes = (ask.verdict == WindowVerdict::ProbeFirst)
                     .then(|| Probe {
                         window: ask.window,
-                        thread: verbatim_model::peer::ThreadId::new(41).unwrap(),
+                        thread: verbatim_model::ThreadId::new(41).unwrap(),
                         answer: if self.kind == Kind::Notepad {
                             verbatim_model::request::ProviderAnswer::Provider
                         } else {
@@ -1059,7 +1059,7 @@ fn uia_focus(at: Us) -> Event {
         checked: Some(Checked {
             probe: Some(Probe {
                 window: WindowHandle(5),
-                thread: verbatim_model::peer::ThreadId::new(41).unwrap(),
+                thread: verbatim_model::ThreadId::new(41).unwrap(),
                 answer: ProviderAnswer::Provider,
                 began_us: at,
             }),

@@ -5,8 +5,8 @@
 //! "The focus").
 
 use verbatim_model::TextUnit;
-use verbatim_model::peer::batch::WalkEnd;
-use verbatim_model::peer::step::Caret;
+use verbatim_protocol::peer::batch::WalkEnd;
+use verbatim_protocol::peer::step::Caret;
 
 use super::Did;
 use super::settings::{caret, line};

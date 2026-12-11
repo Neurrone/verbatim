@@ -6,11 +6,13 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use verbatim_model::peer::batch::{CaretAt, Chunk, Chunks, Done, NodeRead, StepOutcome, WalkEnd};
-use verbatim_model::peer::{
+use verbatim_model::{Pid, ReaderSettings, TextUnit, TypingEcho};
+use verbatim_protocol::peer::batch::{
+    CaretAt, Chunk, Chunks, Done, NodeRead, StepOutcome, WalkEnd,
+};
+use verbatim_protocol::peer::{
     FromListener, NonEmpty, ProcessKey, Program, ProgramOf, ServedBy, fixtures,
 };
-use verbatim_model::{Pid, ReaderSettings, TextUnit, TypingEcho};
 
 use super::Did;
 use super::{APP, Rig};
@@ -502,10 +504,10 @@ fn a_fixture_commit_names_no_program() {
         ]
     );
     // A window of WordPad's, whose name its reader read.
-    let wordpad = verbatim_model::peer::NodeWindow {
+    let wordpad = verbatim_protocol::peer::NodeWindow {
         process: ServedBy::Process(program(WORDPAD).key),
         program: ProgramOf::Owner(program(WORDPAD)),
-        ..verbatim_model::peer::fixtures::window(2)
+        ..verbatim_protocol::peer::fixtures::window(2)
     };
     assert_eq!(
         rig.change(move |core| core.commit_focus_fixture(None, wordpad)),

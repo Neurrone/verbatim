@@ -7,7 +7,7 @@
 
 use std::fmt::Debug;
 
-use verbatim_model::peer::{FromListener, FromOutpost, ProcessRun, RequestNumber};
+use verbatim_protocol::peer::{FromListener, FromOutpost, ProcessRun, RequestNumber};
 
 use crate::arena::Names;
 use crate::event::{CheckedEvent, EventCheck, Heard};

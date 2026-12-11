@@ -7,7 +7,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use super::failure::AppFailure;
-use crate::property::{PropertyId, PropertyValue, ValueKind};
+use verbatim_model::property::{PropertyId, PropertyValue, ValueKind};
 
 /// A property's read: its value, `Ok(None)` when the object has none, or
 /// why the call that read it failed.

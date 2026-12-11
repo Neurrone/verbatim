@@ -448,7 +448,7 @@ pub(crate) fn focus_tell(app: App, number: u64, at_us: u64) -> Event {
         checked: Some(Checked {
             probe: Some(verbatim_model::request::Probe {
                 window: app.window(),
-                thread: verbatim_model::peer::ThreadId::new(41).unwrap(),
+                thread: verbatim_model::ThreadId::new(41).unwrap(),
                 answer: ProviderAnswer::Provider,
                 began_us: at_us,
             }),

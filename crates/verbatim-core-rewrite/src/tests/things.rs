@@ -2,13 +2,13 @@
 
 use std::time::Duration;
 
-use verbatim_model::peer::MsaaIds;
-use verbatim_model::peer::batch::Sealed;
-use verbatim_model::peer::{
+use verbatim_model::objects::MsaaIds;
+use verbatim_model::{HANDLING_DEADLINE, Pid, WindowHandle};
+use verbatim_protocol::peer::batch::Sealed;
+use verbatim_protocol::peer::{
     FromListener, Id, IdRef, Keeper, Node, NodeWindow, PeerGeneration, ProcessKey, ProcessRun,
     ProgramOf, ServedBy, Tell, Told, fixtures, step,
 };
-use verbatim_model::{HANDLING_DEADLINE, Pid, WindowHandle};
 
 use super::Did;
 use super::{APP, OTHER, Rig, activated, ask, at, just_under, plan};
@@ -16,7 +16,7 @@ use crate::machinery::event::Event;
 use crate::machinery::reducer::CHECK;
 use crate::probe::Nothing;
 use crate::{Cx, Decision, Input, Peer, Thing};
-use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 
 const RUNS_APP: [&str; 2] = ["open 40", "launch Outpost"];
 
@@ -133,7 +133,7 @@ fn an_events_window_is_the_one_it_was_found_in() {
         })),
         // A tell's window facts name no program.
         program: ProgramOf::NotRead,
-        thread: verbatim_model::peer::fixtures::thread(41),
+        thread: verbatim_protocol::peer::fixtures::thread(41),
     };
     let about = format!("{:?}", Thing::from(&tell));
     let reader = "Program(Run(ProcessRun { pid: Pid(50), created: 1 }))";
@@ -186,7 +186,7 @@ fn a_question_about_a_window_that_hangs_ends() {
     let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
-            let subject = verbatim_model::peer::batch::Subject::Focus(Sealed::fixture());
+            let subject = verbatim_protocol::peer::batch::Subject::Focus(Sealed::fixture());
             let read = step::Read::<Nothing>::of(subject);
             let got = cx.ask(&at(APP, 1), read).await;
             cx.say(format!("{:?}", got.map(|_read| ())));

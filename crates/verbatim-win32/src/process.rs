@@ -1,6 +1,6 @@
 //! What Windows says of a process by its id, read with local calls: whether
 //! it runs, when it was created and its executable, as the readers tell
-//! Core of a process they meet (`verbatim_model::peer::Running`); and a
+//! Core of a process they meet (`verbatim_protocol::peer::Running`); and a
 //! wait for a process's exit on Windows' thread pool ([`run_state`],
 //! [`ExitWait`]; `docs/design/protocol.md`, change 17). Whether a run has
 //! ended is the one neutral rule, `run_state`, over [`Live`]'s calls.
@@ -9,7 +9,7 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
 use std::convert::Infallible;
 
-use verbatim_model::peer::ProcessRun;
+use verbatim_protocol::peer::ProcessRun;
 pub use verbatim_reader_rules_rewrite::answers::windows::{Exit, Opening, RunState};
 use verbatim_recording::api::{Objects, ProcessApi};
 use verbatim_recording::utf16::Utf16;
@@ -49,7 +49,7 @@ pub enum ProcessRead {
 /// failed, is told as one whose facts are not read, never as ended
 /// (Claude, 2026-12-07). `None` for a process that has ended.
 #[must_use]
-pub fn program(pid: verbatim_model::Pid) -> Option<verbatim_model::peer::Program> {
+pub fn program(pid: verbatim_model::Pid) -> Option<verbatim_protocol::peer::Program> {
     let read = verbatim_reader_rules_rewrite::answers::windows::program(&mut Live, pid);
     match read {
         Ok(program) => program,
@@ -457,8 +457,8 @@ mod tests {
     use std::time::Duration;
 
     /// The run of process `pid` created at `created`.
-    fn run(pid: u32, created: u64) -> verbatim_model::peer::ProcessRun {
-        verbatim_model::peer::ProcessRun {
+    fn run(pid: u32, created: u64) -> verbatim_protocol::peer::ProcessRun {
+        verbatim_protocol::peer::ProcessRun {
             pid: verbatim_model::Pid(pid),
             created,
         }

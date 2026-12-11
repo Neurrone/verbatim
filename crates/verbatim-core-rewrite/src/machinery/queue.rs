@@ -11,9 +11,9 @@ use std::sync::mpsc::Sender;
 use std::task::{Context, Poll};
 
 use verbatim_model::KeySeq;
-use verbatim_model::cause::{Began, Cause, TraceNumber};
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{Backwards, PeerGeneration, RequestNumber, Spent, Time};
+use verbatim_protocol::cause::{Began, Cause, TraceNumber};
+use verbatim_protocol::peer::{Backwards, PeerGeneration, RequestNumber, Spent, Time};
 
 use super::cx::{Cx, Worked};
 use super::failure::GaveUp;
@@ -1334,8 +1334,8 @@ impl Queue {
 mod tests {
     use std::num::NonZeroU64;
 
-    use verbatim_model::cause::{Began, TraceNumber};
-    use verbatim_model::peer::Time;
+    use verbatim_protocol::cause::{Began, TraceNumber};
+    use verbatim_protocol::peer::Time;
 
     use super::{Queue, TRACE_BOUND};
 

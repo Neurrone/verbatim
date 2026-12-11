@@ -116,9 +116,9 @@ mod tests {
     fn item(name: &str, runtime_id: &[i32]) -> ShellItem {
         ShellItem {
             name: name.into(),
-            runtime_id: verbatim_model::peer::ElementKey::of(verbatim_model::property::RuntimeId(
-                runtime_id.to_vec(),
-            )),
+            runtime_id: verbatim_model::objects::ElementKey::of(
+                verbatim_model::property::RuntimeId(runtime_id.to_vec()),
+            ),
         }
     }
 

@@ -12,6 +12,7 @@ serde_json.workspace = true
 tracing.workspace = true
 verbatim-ia2.workspace = true
 verbatim-model.workspace = true
+verbatim-protocol.workspace = true
 verbatim-process.workspace = true
 verbatim-reader-rules-rewrite.workspace = true
 verbatim-recording.workspace = true
@@ -22,7 +23,7 @@ windows.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
-verbatim-model = { workspace = true, features = ["fixtures"] }
+verbatim-protocol = { workspace = true, features = ["fixtures"] }
 verbatim-test-temp.workspace = true
 
 [lints]

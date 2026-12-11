@@ -1,6 +1,6 @@
 //! `step Caret` as a remote program: a selection, and a caret with none.
 
-use verbatim_model::peer::batch::{Caret, Done, Op, StepOutcome, Subject};
+use verbatim_protocol::peer::batch::{Caret, Done, Op, StepOutcome, Subject};
 
 use super::check;
 use crate::common::{Api, MockApp};

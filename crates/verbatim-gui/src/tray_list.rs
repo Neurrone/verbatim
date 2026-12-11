@@ -247,7 +247,7 @@ mod tests {
             candidates: vec![ShellCandidate {
                 item: ShellItem {
                     name: "Clock".into(),
-                    runtime_id: verbatim_model::peer::ElementKey::of(
+                    runtime_id: verbatim_model::objects::ElementKey::of(
                         verbatim_model::property::RuntimeId(vec![42, 1]),
                     ),
                 },
@@ -261,9 +261,9 @@ mod tests {
     fn chosen() -> ShellItem {
         ShellItem {
             name: "Clock".into(),
-            runtime_id: verbatim_model::peer::ElementKey::of(verbatim_model::property::RuntimeId(
-                vec![42, 1],
-            )),
+            runtime_id: verbatim_model::objects::ElementKey::of(
+                verbatim_model::property::RuntimeId(vec![42, 1]),
+            ),
         }
     }
 
@@ -307,9 +307,9 @@ mod tests {
     fn a_name_is_unique_only_when_one_item_has_it() {
         let item = |name: &str, id: i32| ShellItem {
             name: name.into(),
-            runtime_id: verbatim_model::peer::ElementKey::of(verbatim_model::property::RuntimeId(
-                vec![42, id],
-            )),
+            runtime_id: verbatim_model::objects::ElementKey::of(
+                verbatim_model::property::RuntimeId(vec![42, id]),
+            ),
         };
         let items = [item("Volume", 1), item("Clock", 2), item("Volume", 3)];
         assert!(name_unique(&items, "Clock"));

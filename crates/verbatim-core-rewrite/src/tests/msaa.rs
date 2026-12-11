@@ -4,18 +4,18 @@
 //! the MSAA focus (`docs/parity/backends.md`, "When a focus's window is
 //! judged", and ADR 0003, "A UI Automation focus read").
 
-use verbatim_model::peer::ProviderAnswer;
+use verbatim_model::objects::ProviderAnswer;
 
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::MsaaIds;
-use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, StepOutcome, WalkEnd};
-use verbatim_model::peer::window::{TellWindow, WindowFacts};
-use verbatim_model::peer::{AppFailure, NoAnswer, PropertyRead, PropertyReads};
-use verbatim_model::peer::{FromListener, ProcessKey, Tell, Told, fixtures};
+use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{State, StateSet, WindowHandle};
+use verbatim_protocol::peer::batch::{Ancestry, Done, NodeRead, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
+use verbatim_protocol::peer::{AppFailure, NoAnswer, PropertyRead, PropertyReads};
+use verbatim_protocol::peer::{FromListener, ProcessKey, Tell, Told, fixtures};
 
 use super::Did;
 use super::focus::{entered, gained, held};
@@ -798,7 +798,7 @@ fn an_msaa_focus_is_taken_only_if_it_or_an_ancestor_read_up_to_the_top_is_focuse
             let line = vec![states_of(1, false), states_of(2, focused)];
             answers(&mut rig, vec![super::walk(line, WalkEnd::Top)])
         } else {
-            let failed = StepOutcome::NotThere(verbatim_model::peer::batch::Missing::Object);
+            let failed = StepOutcome::NotThere(verbatim_protocol::peer::batch::Missing::Object);
             rig.answer(APP, super::answered([failed]))
         };
         let (taken, logged): (&[&str], &[&str]) = if above == Some(true) {
@@ -1045,8 +1045,8 @@ fn a_walks_probe_is_written_though_its_job_ends_before_reading_it() {
     use super::pump::found_104;
     use crate::probe::Nothing;
     use crate::{Cx, Ended};
-    use verbatim_model::peer::batch::{Missing, Sealed, Subject};
-    use verbatim_model::peer::step;
+    use verbatim_protocol::peer::batch::{Missing, Sealed, Subject};
+    use verbatim_protocol::peer::step;
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {

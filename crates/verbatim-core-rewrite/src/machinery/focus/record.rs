@@ -8,12 +8,12 @@
 use std::collections::BTreeMap;
 use std::iter;
 
-use verbatim_model::peer::batch::{Known, Subject, WalkEnd};
-use verbatim_model::peer::{
+use verbatim_model::{Role, UtteranceId};
+use verbatim_protocol::peer::batch::{Known, Subject, WalkEnd};
+use verbatim_protocol::peer::{
     AppFailure, IdRef, Identity, Node, NodeWindow, Object, PeerGeneration, ProcessKey, ProcessRun,
     ServedBy, Unanswered,
 };
-use verbatim_model::{Role, UtteranceId};
 
 use super::{Commit, KeptNode, Lent, Level, Unnamed, WatchPump};
 use crate::core::{Core, NotSend};
@@ -613,7 +613,7 @@ impl Focus {
     /// The reference each ancestor of a live line holds, nearest first, by
     /// its id: `None` for one the listener read.
     #[cfg(test)]
-    pub(crate) fn kept_ids(&self) -> Vec<Option<verbatim_model::peer::Id>> {
+    pub(crate) fn kept_ids(&self) -> Vec<Option<verbatim_protocol::peer::Id>> {
         let Now::Live(live) = &self.now else {
             return Vec::new();
         };
@@ -631,8 +631,8 @@ impl Focus {
     #[must_use]
     pub fn held_ids(
         &self,
-    ) -> std::collections::BTreeSet<(PeerGeneration, verbatim_model::peer::Id)> {
-        fn of<K>(held: &IdRef<K>) -> Option<(PeerGeneration, verbatim_model::peer::Id)> {
+    ) -> std::collections::BTreeSet<(PeerGeneration, verbatim_protocol::peer::Id)> {
+        fn of<K>(held: &IdRef<K>) -> Option<(PeerGeneration, verbatim_protocol::peer::Id)> {
             Some((held.object()?.of(), held.id()))
         }
         let mut ids = std::collections::BTreeSet::new();
@@ -1371,7 +1371,7 @@ pub(crate) struct EntryFields {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_model::peer::fixtures;
+    use verbatim_protocol::peer::fixtures;
 
     use super::super::fixture_commit;
     use super::{Focus, Reach};

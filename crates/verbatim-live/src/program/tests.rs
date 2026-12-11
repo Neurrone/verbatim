@@ -3,7 +3,7 @@
 //! instructions at most once: its length bounds what it executes, and each
 //! step's share of it is measured for every shape that costs most.
 
-use verbatim_model::peer::batch::OpKind;
+use verbatim_protocol::peer::batch::OpKind;
 use verbatim_reader_rules_rewrite::programs::table::{self, LIMIT, TABLE};
 use verbatim_recording::api::program::{Ends, Movement, Of, Reading, Shape, Shapes, Spot};
 use verbatim_recording::api::uia::TextUnit as RangeUnit;

@@ -5,10 +5,10 @@
 use std::io::Write as _;
 
 use verbatim_model::Pid;
-use verbatim_model::peer::end::ReaderEnd;
-use verbatim_model::peer::{FromListener, ProcessRun, Time};
 use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::transport::{BlockingWriter, put_frame};
+use verbatim_protocol::peer::end::ReaderEnd;
+use verbatim_protocol::peer::{FromListener, ProcessRun, Time};
 use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;

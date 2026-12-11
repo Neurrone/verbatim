@@ -6,7 +6,7 @@
 use std::sync::mpsc::Receiver;
 use std::thread::JoinHandle;
 
-use verbatim_model::peer::{Time, Worked};
+use verbatim_protocol::peer::{Time, Worked};
 
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;

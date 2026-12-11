@@ -19,16 +19,15 @@ use super::ids::{Anchor, Baseline, IdRef, NamesIds, Node, SeenRef, Token, names_
 use super::message::Time;
 use super::program::{NodeWindow, NonEmpty};
 use super::read::PropertyReads;
-pub use crate::batch::{
+pub use verbatim_model::batch::{
     Check, EffectTest, FoundText, Located, MAX_DEPTH, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_NODES,
     MAX_STEPS, MAX_UNITS, MAX_WHOLE_UNITS, RangeText, Relation, StepRefusal, View,
 };
-use crate::event_kind::EventKind;
-use crate::matcher::Matcher;
-use crate::peer::RuntimeId;
-use crate::peer::{MsaaIds, Probe};
-use crate::property::{PropertyId, PropertyValue};
-use crate::{
+use verbatim_model::event_kind::EventKind;
+use verbatim_model::matcher::Matcher;
+use verbatim_model::objects::{MsaaIds, Probe, RuntimeId};
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{
     ActionName, Backend, EditSelection, FormatRun, LanguageRun, MAX_CHUNK_BYTES,
     SelectionDifference, TerminalColourRun, TextDetails, TextMovement, TextUnit, WindowHandle,
 };
@@ -84,7 +83,7 @@ pub enum Subject {
 /// classes comes with the shell phase (`docs/design/protocol.md`, change 7).
 ///
 /// ```compile_fail,E0599
-/// use verbatim_model::peer::batch::WindowOf;
+/// use verbatim_protocol::peer::batch::WindowOf;
 ///
 /// let _ = WindowOf::ClassPath(Vec::new());
 /// ```
@@ -135,20 +134,20 @@ pub struct Verdict {
 /// event's element for Core alone. Nothing else makes one:
 ///
 /// ```compile_fail
-/// use verbatim_model::peer::batch::{Sealed, Subject};
+/// use verbatim_protocol::peer::batch::{Sealed, Subject};
 ///
 /// let _ = Subject::Focus(Sealed(()));
 /// ```
 ///
 /// ```compile_fail
-/// use verbatim_model::peer::batch::Subject;
-/// use verbatim_model::peer::step::Read;
+/// use verbatim_protocol::peer::batch::Subject;
+/// use verbatim_protocol::peer::step::Read;
 ///
 /// let _ = Read::<()>::of(Subject::Focus);
 /// ```
 ///
 /// ```compile_fail
-/// use verbatim_model::peer::batch::Sealed;
+/// use verbatim_protocol::peer::batch::Sealed;
 ///
 /// let _: Sealed = Default::default();
 /// ```
@@ -156,7 +155,7 @@ pub struct Verdict {
 /// A node is named by its reference:
 ///
 /// ```
-/// use verbatim_model::peer::{IdRef, Node, step::Read};
+/// use verbatim_protocol::peer::{IdRef, Node, step::Read};
 ///
 /// fn read(node: &IdRef<Node>) -> Read<()> {
 ///     Read::of(node)
@@ -609,8 +608,8 @@ steps! {
 /// none (`docs/design/protocol.md`, change 7):
 ///
 /// ```compile_fail,E0560
-/// use verbatim_model::peer::batch::{IsOneOf, Subject};
-/// use verbatim_model::peer::{IdRef, Node};
+/// use verbatim_protocol::peer::batch::{IsOneOf, Subject};
+/// use verbatim_protocol::peer::{IdRef, Node};
 ///
 /// fn none(node: &IdRef<Node>) -> IsOneOf {
 ///     IsOneOf { subject: Subject::Node(node.clone()), equal: None, at_address: Vec::new() }
@@ -1041,8 +1040,8 @@ pub trait Conditioned: Sized {
 /// with no text compares no points,
 ///
 /// ```compile_fail,E0308
-/// use verbatim_model::peer::batch::{BatchStep, Holds, Point, Read, Subject, TextCondition};
-/// use verbatim_model::peer::{IdRef, Node};
+/// use verbatim_protocol::peer::batch::{BatchStep, Holds, Point, Read, Subject, TextCondition};
+/// use verbatim_protocol::peer::{IdRef, Node};
 ///
 /// fn read(node: &IdRef<Node>) -> BatchStep<Read> {
 ///     let test = Holds::NotAfter { point: Point::Start, than: Point::End };
@@ -1055,8 +1054,8 @@ pub trait Conditioned: Sized {
 /// A text step compares points:
 ///
 /// ```
-/// use verbatim_model::peer::batch::{BatchStep, Holds, Point, Subject, TextCondition, Visible};
-/// use verbatim_model::peer::{IdRef, Node};
+/// use verbatim_protocol::peer::batch::{BatchStep, Holds, Point, Subject, TextCondition, Visible};
+/// use verbatim_protocol::peer::{IdRef, Node};
 ///
 /// fn visible(node: &IdRef<Node>) -> BatchStep<Visible> {
 ///     let test = Holds::NotAfter { point: Point::Start, than: Point::End };

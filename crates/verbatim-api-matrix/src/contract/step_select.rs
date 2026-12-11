@@ -1,6 +1,6 @@
 //! `step Select` as a remote program, which ends its program.
 
-use verbatim_model::peer::batch::{Caret, Done, Op, Point, Select, StepOutcome};
+use verbatim_protocol::peer::batch::{Caret, Done, Op, Point, Select, StepOutcome};
 
 use super::check;
 use crate::common::{Api, MockApp};

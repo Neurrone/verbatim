@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Debug;
 
-use verbatim_model::peer::batch::MOST_ABANDONED;
-use verbatim_model::peer::{CancelReason, Failure, FromListener, RequestNumber};
+use verbatim_protocol::peer::batch::MOST_ABANDONED;
+use verbatim_protocol::peer::{CancelReason, Failure, FromListener, RequestNumber};
 
 use crate::arena::Names;
 use crate::event::EventCheck;
@@ -19,7 +19,7 @@ use crate::worker::{Completed, Job, Outcome};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Slot(u64);
 
-pub use verbatim_model::peer::WorkerId;
+pub use verbatim_protocol::peer::WorkerId;
 
 /// A worker the crew gives a job: one at a post, never one it has
 /// abandoned, which it has taken from its post. Only the crew makes one, as
@@ -347,9 +347,9 @@ impl<E: Debug> Crew<E, FromListener> {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_model::peer::batch::{Batch, BatchStep, Op, Read, Sealed, Subject};
-    use verbatim_model::peer::fixtures::{request, text};
-    use verbatim_model::peer::{CancelReason, FromOutpost};
+    use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, Sealed, Subject};
+    use verbatim_protocol::peer::fixtures::{request, text};
+    use verbatim_protocol::peer::{CancelReason, FromOutpost};
 
     use super::{Crew, Posted, Slot, WorkerId};
     use crate::arena::Names;

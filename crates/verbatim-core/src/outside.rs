@@ -310,7 +310,7 @@ fn item(node: &NodeRead) -> Option<ShellItem> {
         name,
         runtime_id: runtime_id(node)
             .cloned()
-            .and_then(verbatim_model::peer::ElementKey::of),
+            .and_then(verbatim_model::objects::ElementKey::of),
     })
 }
 

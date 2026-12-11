@@ -40,6 +40,7 @@
   - [verbatim-test-temp](reference/crates/verbatim-test-temp.md)
   - [verbatim-names-ids](reference/crates/verbatim-names-ids.md)
   - [verbatim-model](reference/crates/verbatim-model.md)
+  - [verbatim-protocol](reference/crates/verbatim-protocol.md)
   - [verbatim-i18n](reference/crates/verbatim-i18n.md)
   - [verbatim-config](reference/crates/verbatim-config.md)
   - [verbatim-input](reference/crates/verbatim-input.md)

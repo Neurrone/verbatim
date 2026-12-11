@@ -5,15 +5,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::Filters;
-use verbatim_model::peer::step::Found;
-use verbatim_model::peer::{
+use verbatim_model::property::PropertyId;
+use verbatim_protocol::peer::batch::Filters;
+use verbatim_protocol::peer::step::Found;
+use verbatim_protocol::peer::{
     Answers, IdRef, Identity, NotRead, PropertySet, Time, Token, Unanswered,
 };
-use verbatim_model::peer::{Payload, PropertyReads, SetMismatch};
+use verbatim_protocol::peer::{Payload, PropertyReads, SetMismatch};
 #[cfg(any(test, feature = "sim"))]
-use verbatim_model::peer::{Tell, Told};
-use verbatim_model::property::PropertyId;
+use verbatim_protocol::peer::{Tell, Told};
 
 use crate::core::NotSend;
 use crate::machinery::commands::Pressed;

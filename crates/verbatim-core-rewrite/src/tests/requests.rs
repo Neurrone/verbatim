@@ -7,16 +7,16 @@ use std::marker::PhantomData;
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::FollowGroup;
-use verbatim_model::peer::PropertyReads;
-use verbatim_model::peer::batch::{
+use verbatim_model::objects::FollowGroup;
+use verbatim_model::{HANDLING_DEADLINE, UtteranceId};
+use verbatim_protocol::peer::PropertyReads;
+use verbatim_protocol::peer::batch::{
     Candidates, Done, MAX_NODES, Malformed, Relation, Results, Sealed, StepOutcome, Subject,
 };
-use verbatim_model::peer::{
+use verbatim_protocol::peer::{
     Checked, Id, IdRef, Keeper, NoPlace, NotRead, Outcome, Plan, RequestNumber, ToAssignedOutpost,
     Unanswered, WINDOW, fixtures, step,
 };
-use verbatim_model::{HANDLING_DEADLINE, UtteranceId};
 
 use super::Did;
 use super::{
@@ -29,7 +29,7 @@ use crate::{
     AppOutpost, Clipboard, Cx, Decision, Defect, Effect, GaveUp, Input, Peer, PlanFault, Speech,
     SpeechProgress, ToChild, WatchEnd, WorkDone,
 };
-use verbatim_model::peer::fixtures::Of;
+use verbatim_protocol::peer::fixtures::Of;
 
 /// The read of `node`.
 fn read(node: u64) -> StepOutcome {

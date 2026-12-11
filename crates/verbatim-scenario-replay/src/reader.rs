@@ -12,8 +12,8 @@ use std::rc::Rc;
 use verbatim_core_rewrite::{Input as CoreInput, ToChild};
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_model::Pid;
-use verbatim_model::peer::{FromListener, FromOutpost, Id, PeerGeneration, ProcessRun, Worked};
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
+use verbatim_protocol::peer::{FromListener, FromOutpost, Id, PeerGeneration, ProcessRun, Worked};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::{Heard, hooked_heard};
@@ -297,8 +297,8 @@ where
         // Its calls are those its platform's gate let through, counted as
         // the live worker counts them.
         let Ok(worked) = Worked::between(
-            verbatim_model::peer::Time(began),
-            verbatim_model::peer::Time(ended),
+            verbatim_protocol::peer::Time(began),
+            verbatim_protocol::peer::Time(ended),
             counts.total(),
         ) else {
             self.world.borrow().miss("a job that ended before it began");

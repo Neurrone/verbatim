@@ -3,17 +3,18 @@
 //! on a control with that behaviour
 //! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "Behaviours").
 
+use verbatim_model::class::Class;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::MsaaIds;
-use verbatim_model::peer::Probe;
-use verbatim_model::peer::RequestNumber;
-use verbatim_model::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
-use verbatim_model::peer::fixtures;
-use verbatim_model::peer::window::WindowFacts;
-use verbatim_model::peer::window::{Class, Facet};
-use verbatim_model::peer::{AppFailure, NoAnswer, PropertyRead, PropertyReads};
+use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::Probe;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{FocusTextKind, Pid, Role, State, WindowHandle};
+use verbatim_protocol::peer::RequestNumber;
+use verbatim_protocol::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::fixtures;
+use verbatim_protocol::peer::window::Facet;
+use verbatim_protocol::peer::window::WindowFacts;
+use verbatim_protocol::peer::{AppFailure, NoAnswer, PropertyRead, PropertyReads};
 
 use super::Did;
 use super::events::states_now;
@@ -257,8 +258,8 @@ fn window(class: &str) -> Box<WindowFacts> {
     facts.window = Facet {
         handle: WindowHandle(9),
         class: Class::of(class),
-        process: verbatim_model::peer::window::ServingProcess::Process(Pid(40)),
-        thread: verbatim_model::peer::ThreadId::new(41).unwrap(),
+        process: verbatim_protocol::peer::window::ServingProcess::Process(Pid(40)),
+        thread: verbatim_model::ThreadId::new(41).unwrap(),
     };
     facts
 }
@@ -480,7 +481,7 @@ fn an_entered_dialogs_text_is_read_in_the_focus_job_as_its_description() {
 /// from element `root` with `probes`: the rig, what Core did, the dialog's
 /// read in the line, and the decisions logged.
 fn dialog_walked(root: u64, probes: Vec<Probe>) -> (Rig, Did, String, Vec<String>) {
-    use verbatim_model::peer::batch::{Descendant, Descended};
+    use verbatim_protocol::peer::batch::{Descendant, Descended};
     let text = |text: &str| PropertyValue::Text(text.to_owned());
     let (mut rig, _) = commits(control(1, Role::Pane, "Pane", None), "c1");
     let focus = control_of(
@@ -531,7 +532,7 @@ fn dialog_walked(root: u64, probes: Vec<Probe>) -> (Rig, Did, String, Vec<String
 /// (`docs/design/live-focus.md`, section 13.5).
 #[test]
 fn a_dialog_walks_probe_is_written_as_its_answer_arrives() {
-    let probe = super::probe(9, verbatim_model::peer::ProviderAnswer::NoProvider, 0);
+    let probe = super::probe(9, verbatim_model::objects::ProviderAnswer::NoProvider, 0);
     let (mut rig, did, _, _) = dialog_walked(4, vec![probe]);
     let asked = [
         "ask Listener Read Ancestors",

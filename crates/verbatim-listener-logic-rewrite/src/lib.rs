@@ -27,18 +27,19 @@ pub mod root;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 
+use verbatim_model::class::Class;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::ElementKey;
-use verbatim_model::peer::NoAnswer;
-use verbatim_model::peer::batch::Filters;
-use verbatim_model::peer::window::{Class, ServingProcess, TellWindow};
-use verbatim_model::peer::{
+use verbatim_model::objects::ElementKey;
+use verbatim_model::objects::{Probe, probe_stands};
+use verbatim_model::{Pid, WindowHandle};
+use verbatim_protocol::peer::NoAnswer;
+use verbatim_protocol::peer::batch::Filters;
+use verbatim_protocol::peer::window::{ServingProcess, TellWindow};
+use verbatim_protocol::peer::{
     Answer, Ask, CancelReason, Checked, FromListener, ListenerAsk, ListenerResult,
     Outcome as Ending, ProcessKey, ProcessRun, RequestNumber, Spent, Tell, Time, ToListener, Told,
     Worked,
 };
-use verbatim_model::peer::{Probe, probe_stands};
-use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{
     About, CheckedElement, CheckedEvent, EventCheck, Heard, Msaa, Object, Programs,
@@ -117,7 +118,7 @@ struct ListenedApp {
 
 /// How a batch ends that names no element a worker keeps: the listener
 /// reads what it heard, and nothing else.
-fn unreachable(run: &Run) -> Ending<verbatim_model::peer::batch::Results> {
+fn unreachable(run: &Run) -> Ending<verbatim_protocol::peer::batch::Results> {
     if run.ids().is_empty() {
         Ending::Refused
     } else {

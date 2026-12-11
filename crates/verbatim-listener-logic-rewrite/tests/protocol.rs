@@ -25,25 +25,24 @@ use std::collections::{BTreeSet, VecDeque};
 use std::num::NonZeroU64;
 
 use verbatim_listener_logic_rewrite::{Input, Listener, StartFailed};
+use verbatim_model::class::Class;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::ElementKey;
-use verbatim_model::peer::Relation;
-use verbatim_model::peer::batch::{
+use verbatim_model::objects::ElementKey;
+use verbatim_model::objects::Relation;
+use verbatim_model::objects::{MsaaIds, Probe, ProviderAnswer};
+use verbatim_model::{Pid, WindowHandle};
+use verbatim_protocol::peer::batch::{
     Batch, BatchStep, Done, Filters, ListenerBatch, Missing, NodeRead, Op, Read, Results, Sealed,
     StepOutcome, Subject, Vitals,
 };
-use verbatim_model::peer::fixtures::{self, request, text};
-use verbatim_model::peer::window::{
-    Active, Class, Facet, InFront, TellWindow, Topmost, WindowFacts,
-};
-use verbatim_model::peer::{
+use verbatim_protocol::peer::fixtures::{self, request, text};
+use verbatim_protocol::peer::window::{Active, Facet, InFront, TellWindow, Topmost, WindowFacts};
+use verbatim_protocol::peer::{
     Answer, AppFailure, AppName, Ask, Cancel, CancelReason, Checked, FromListener, Handled,
     HeldView, Id, IdRef, Keeper, Kept, ListenerAsk, ListenerResult, NoAnswer, NodeWindow, NonEmpty,
     Outcome, Payload, Position, ProcessKey, ProcessRun, Program, ProgramOf, PropertyReads,
     ServedBy, Spent, Tell, Time, ToListener, Token, Told, Worked, WorkerId,
 };
-use verbatim_model::peer::{MsaaIds, Probe, ProviderAnswer};
-use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::event::{
     About, CheckedElement, CheckedEvent, EventCheck, Foreground, Front, Heard, Msaa, Object,
@@ -87,7 +86,7 @@ const HOST: ProcessKey = ProcessKey::Run(ProcessRun {
 /// The runtime id of the elements the tests' events name, unless one says
 /// otherwise.
 fn runtime_id() -> ElementKey {
-    verbatim_model::peer::fixtures::element_key(&[42, 31])
+    verbatim_protocol::peer::fixtures::element_key(&[42, 31])
 }
 
 /// The kinds the tests send.
@@ -119,7 +118,7 @@ fn front_of(window: WindowHandle) -> Front {
         foreground: Some(Foreground {
             handle: window,
             class: Class::of("Window"),
-            process: verbatim_model::peer::window::ServingProcess::Process(PROCESS),
+            process: verbatim_protocol::peer::window::ServingProcess::Process(PROCESS),
             root_owner: Some(window),
         }),
         active: Some(window),
@@ -529,8 +528,8 @@ fn facts(
     let facet = |handle: WindowHandle, process| Facet {
         handle,
         class: Class::of("Window"),
-        process: verbatim_model::peer::window::ServingProcess::Process(process),
-        thread: verbatim_model::peer::ThreadId::new(8124).unwrap(),
+        process: verbatim_protocol::peer::window::ServingProcess::Process(process),
+        thread: verbatim_model::ThreadId::new(8124).unwrap(),
     };
     let [to_front, owner_to_front, to_active] = stands;
     Box::new(WindowFacts {
@@ -592,7 +591,7 @@ fn node_window(handle: WindowHandle) -> NodeWindow {
 const fn probe(window: WindowHandle, began_us: u64) -> Probe {
     Probe {
         window,
-        thread: verbatim_model::peer::ThreadId::new(8124).unwrap(),
+        thread: verbatim_model::ThreadId::new(8124).unwrap(),
         answer: ProviderAnswer::Provider,
         began_us,
     }
@@ -1094,7 +1093,7 @@ fn a_focus_event_is_told_with_its_element_and_what_nvdas_handler_reads() {
 #[test]
 fn each_windows_probe_is_kept_for_the_next_checks_within_its_life() {
     const PANE: WindowHandle = WindowHandle(34);
-    let pane_id = verbatim_model::peer::fixtures::element_key(&[42, 34]);
+    let pane_id = verbatim_protocol::peer::fixtures::element_key(&[42, 34]);
     let mut listening = Listening::started(&[]);
     let about = listening.about(EventKind::UiaFocus);
     listening.uia_with(about.clone(), "pane", pane_id.clone());
@@ -1242,7 +1241,7 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
     };
     assert_eq!(listening.did(), [event(told)]);
 
-    let other_id = verbatim_model::peer::fixtures::element_key(&[42, 99]);
+    let other_id = verbatim_protocol::peer::fixtures::element_key(&[42, 99]);
     let about = listening.about(EventKind::UiaFocus);
     listening.uia_with(about.clone(), "other", other_id.clone());
     assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Check)]);

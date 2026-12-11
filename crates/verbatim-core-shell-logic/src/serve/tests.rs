@@ -13,10 +13,10 @@ use verbatim_core_rewrite::{
 };
 use verbatim_input::HookedKey;
 use verbatim_model::Pid;
-use verbatim_model::peer::fixtures::request;
-use verbatim_model::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
-use verbatim_model::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_model::{ReaderSettings, WindowHandle};
+use verbatim_protocol::peer::fixtures::request;
+use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 
 use super::{Ended, Shell, Steps, Taken, Waits, serve, serve_to_end, steps};
 

@@ -216,11 +216,11 @@ fn a_variant_is_written_raw_and_parsed_back_by_the_shared_parse() {
         (doubles(&[1.5]), Ok(Value::R8s(vec![1.5]))),
         (
             VARIANT::from(7u32),
-            Err(verbatim_model::peer::AppFailure::Unreadable),
+            Err(verbatim_protocol::peer::AppFailure::Unreadable),
         ),
         (
             VARIANT::from(object),
-            Err(verbatim_model::peer::AppFailure::Unreadable),
+            Err(verbatim_protocol::peer::AppFailure::Unreadable),
         ),
     ];
     for (variant, expected) in cases {

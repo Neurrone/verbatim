@@ -1,8 +1,8 @@
 //! `step Move` as a remote program: by a line, then to the end from where
 //! the first move landed, in the same program.
 
-use verbatim_model::peer::batch::{Done, Move, Op, Point, PointOf, StepOutcome, StepPlace};
 use verbatim_model::{TextMovement, TextUnit};
+use verbatim_protocol::peer::batch::{Done, Move, Op, Point, PointOf, StepOutcome, StepPlace};
 
 use super::check;
 use crate::common::{Api, MockApp};

@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use verbatim_model::peer::{NonEmpty, ProcessKey, ProcessRun};
+use verbatim_protocol::peer::{NonEmpty, ProcessKey, ProcessRun};
 
 use super::cx::Cx;
 use super::queue::{Entry, Running};

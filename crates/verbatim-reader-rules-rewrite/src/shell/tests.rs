@@ -3,8 +3,8 @@
 //! and each ending's code.
 
 use verbatim_model::Pid;
-use verbatim_model::peer::end::ReaderEnd;
-use verbatim_model::peer::{FromListener, ProcessRun, Time};
+use verbatim_protocol::peer::end::ReaderEnd;
+use verbatim_protocol::peer::{FromListener, ProcessRun, Time};
 use verbatim_raw::api::ClockApi;
 
 use super::{

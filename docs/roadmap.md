@@ -162,7 +162,7 @@ Each shared file has one owner. A change to one lands first as its own small com
 
 - The `Platform` trait, `crates/verbatim-reader-rules-rewrite/src/platform.rs`: Core's; the Windows lane implements it.
 - The reader reducers, `reader.rs`, `crew.rs`, `worker.rs`, `run.rs`, `arena.rs` and `outbox.rs` beside it: Core's.
-- The step list, `crates/verbatim-model/src/peer/` (`step.rs`, `batch.rs`, `plan.rs`, `message.rs`): Core's, each new step Dickson's.
+- The step list, `crates/verbatim-protocol/src/peer/` (`step.rs`, `batch.rs`, `plan.rs`, `message.rs`): Core's, each new step Dickson's.
 - `crates/verbatim-scenario-replay`: Tooling's; a Core change that breaks it fixes it.
 - The root `Cargo.toml`, `crates/workspace-hack` and `xtask/src/tiers.rs`: edited by the lane adding a crate.
 

@@ -167,12 +167,12 @@ Every kind crosses, in five places, each a field's type in an existing message: 
 
 ## 4. The sweep of the protocol's types
 
-The rewrite's protocol is `verbatim_model::peer` with the model types its messages carry. Found by:
+The rewrite's protocol is `verbatim_protocol::peer` with the model types its messages carry. Found by:
 
 ```
-grep -n "pub enum\|pub struct\|Option<\|Failed\|NotRead\|Unreadable\|NotThere\|Missing\|Gone\|Result<\|: bool" crates/verbatim-model/src/peer/*.rs
+grep -n "pub enum\|pub struct\|Option<\|Failed\|NotRead\|Unreadable\|NotThere\|Missing\|Gone\|Result<\|: bool" crates/verbatim-protocol/src/peer/*.rs
 grep -n "pub enum\|pub struct\|Option<\|Failed" crates/verbatim-model/src/tell.rs crates/verbatim-model/src/property.rs crates/verbatim-model/src/request.rs
-grep -rn "crate::tell::\|crate::property::\|crate::request::" crates/verbatim-model/src/peer
+grep -rn "crate::tell::\|crate::property::\|crate::request::" crates/verbatim-protocol/src/peer
 ```
 
 and the shell's inputs to Core's reducer (`crates/verbatim-core-rewrite/src/machinery/reducer.rs` 60 to 140). The old protocol (`verbatim_model::protocol`, `tell::Event`, `tell::AcceptanceFacts`, `tell::TellWindow`, `tell::Checked`) is not the rewrite's (`grep -rln "verbatim_model::protocol" crates/verbatim-*-rewrite crates/verbatim-reader-windows` finds none) and goes with the old crates.
@@ -340,7 +340,7 @@ Every failure made for Verbatim's own logic bug, in one list. Each is logged on 
 - Core keeps the read as it came: the focus line's `FocusRead` holds `Result` fields, so a later rule could tell a failure from none. A carried value in `what.rs` `Carries::update` replaces the read's whatever it held.
 - The recording: a run's recording keeps the raw call below the parse, so a failure's code is kept as `Raw::Hresult` in its call's `answer` line (`crates/verbatim-raw/src/raw.rs` 36), and `failure`'s gate reading as its own `gate` call, once the recording's writers land (`docs/design/recording.md`, section 3.1); this build adds no test of it. The messages Core receives carry the decoded kind.
 
-Core's readers of a property value, found by `grep -rnE "\.(name|role|value|states|description|window_class|text_pattern|child_count|keyboard_shortcut|position_in_set|set_size|level|class_name|cell|table_counts|rect|provider)\(\)" crates/verbatim-core-rewrite/src` filtered to the property sets (`FocusRead`, `ControlRead`, `ChildCount`, `DumpRead`, `DumpReadAt`, `ProviderRead`, `StatesRead`), and `grep -rn "\.answer(\|answer\.value\|PropertyAnswer" crates/verbatim-core-rewrite/src crates/verbatim-model/src/peer`:
+Core's readers of a property value, found by `grep -rnE "\.(name|role|value|states|description|window_class|text_pattern|child_count|keyboard_shortcut|position_in_set|set_size|level|class_name|cell|table_counts|rect|provider)\(\)" crates/verbatim-core-rewrite/src` filtered to the property sets (`FocusRead`, `ControlRead`, `ChildCount`, `DumpRead`, `DumpReadAt`, `ProviderRead`, `StatesRead`), and `grep -rn "\.answer(\|answer\.value\|PropertyAnswer" crates/verbatim-core-rewrite/src crates/verbatim-protocol/src/peer`:
 
 | Site | Reads | Treats a failure as |
 |---|---|---|
@@ -412,7 +412,7 @@ The API matrix (`crates/verbatim-api-matrix`): a real UI Automation read of an e
 The rewrite's own types: after the build,
 
 ```
-rg -lUP "PropertyAnswer|(?<!Subscription::)\bPropertyValues\b|(crate|verbatim_model)::tell::\{[^}]*\b(Payload|Read)\b|(crate|verbatim_model)::tell::(Payload|Read)\b|property::\{[^}]*\b(SetMismatch|answers_in_order)\b|property::(SetMismatch|answers_in_order)\b" crates/verbatim-core-rewrite crates/verbatim-reader-rules-rewrite crates/verbatim-outpost-logic-rewrite crates/verbatim-listener-logic-rewrite crates/verbatim-reader-windows crates/verbatim-model/src/peer
+rg -lUP "PropertyAnswer|(?<!Subscription::)\bPropertyValues\b|(crate|verbatim_model)::tell::\{[^}]*\b(Payload|Read)\b|(crate|verbatim_model)::tell::(Payload|Read)\b|property::\{[^}]*\b(SetMismatch|answers_in_order)\b|property::(SetMismatch|answers_in_order)\b" crates/verbatim-core-rewrite crates/verbatim-reader-rules-rewrite crates/verbatim-outpost-logic-rewrite crates/verbatim-listener-logic-rewrite crates/verbatim-reader-windows crates/verbatim-protocol/src/peer
 ```
 
 finds no file. Today it finds 29, which shows it fails; `Subscription::PropertyValues` (`verbatim-reader-windows/src/events.rs` 368) is a variant of `verbatim-uia`'s and is excluded.
@@ -514,7 +514,7 @@ No resource is added. A failure is a `Copy` value that lives in its message.
 
 ### The rewrite's own types
 
-The rewrite's messages get their own `PropertyRead`, `PropertyReads`, `Payload`, `answers_in_order` and `SetMismatch` in `verbatim_model::peer`, and the check's result `Result<bool, NoAnswer>` in place of `tell::Read`. The shared types stay for the old code until it is deleted: `verbatim-core`, `verbatim-outpost`, `verbatim-listener`, `verbatim-outpost-logic`, `verbatim-listener-logic`, `verbatim-app`, `verbatim-event-record`, `mockapp`, and the old-only modules `verbatim-uia-rops/src/batch/*`, `verbatim-ia2/src/batch.rs` and `verbatim-ia2/src/acquire.rs` 1812 to 1830. Of the 104 files that name the shared types, 29 are the rewrite's (the check in section 8).
+The rewrite's messages get their own `PropertyRead`, `PropertyReads`, `Payload`, `answers_in_order` and `SetMismatch` in `verbatim_protocol::peer`, and the check's result `Result<bool, NoAnswer>` in place of `tell::Read`. The shared types stay for the old code until it is deleted: `verbatim-core`, `verbatim-outpost`, `verbatim-listener`, `verbatim-outpost-logic`, `verbatim-listener-logic`, `verbatim-app`, `verbatim-event-record`, `mockapp`, and the old-only modules `verbatim-uia-rops/src/batch/*`, `verbatim-ia2/src/batch.rs` and `verbatim-ia2/src/acquire.rs` 1812 to 1830. Of the 104 files that name the shared types, 29 are the rewrite's (the check in section 8).
 
 ### What relies on the replaced code
 

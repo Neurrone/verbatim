@@ -1,10 +1,10 @@
 //! An item of a Win32 tree view: NVDA's `TreeViewItem`
 //! (`NVDAObjects/IAccessible/sysTreeView32.py` 46 to 226).
 
-use verbatim_model::peer::property_set;
-use verbatim_model::peer::props;
-use verbatim_model::peer::step::Read;
 use verbatim_model::{Phrase, State};
+use verbatim_protocol::peer::property_set;
+use verbatim_protocol::peer::props;
+use verbatim_protocol::peer::step::Read;
 
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{Ended, Verdict};

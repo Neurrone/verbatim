@@ -12,12 +12,13 @@ verbatim-config.workspace = true
 verbatim-core-rewrite.workspace = true
 verbatim-input.workspace = true
 verbatim-model.workspace = true
+verbatim-protocol.workspace = true
 verbatim-raw.workspace = true
 verbatim-reader-rules-rewrite.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
-verbatim-model = { workspace = true, features = ["fixtures"] }
+verbatim-protocol = { workspace = true, features = ["fixtures"] }
 # A test of the loop launches by itself, with a ticket only the `sim`
 # feature makes.
 verbatim-core-rewrite = { workspace = true, features = ["sim"] }

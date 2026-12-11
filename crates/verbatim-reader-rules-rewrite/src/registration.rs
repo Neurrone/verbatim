@@ -19,10 +19,11 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
 use verbatim_model::event_kind::{EventKind, Source as KindSource, Teller};
-use verbatim_model::peer::window::TellWindow;
-use verbatim_model::peer::{AppFailure, FollowGroup, RequestNumber};
+use verbatim_model::objects::FollowGroup;
 use verbatim_model::property::PropertyId;
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
+use verbatim_protocol::peer::window::TellWindow;
+use verbatim_protocol::peer::{AppFailure, RequestNumber};
 use verbatim_raw::api::{Handled, Missed, Route, TreeScope, UiaCallback, UiaEventApi};
 
 use crate::answers::{self, Api};

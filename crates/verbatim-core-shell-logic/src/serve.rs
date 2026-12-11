@@ -12,7 +12,7 @@ use std::panic::AssertUnwindSafe;
 use verbatim_core_rewrite::commands;
 use verbatim_core_rewrite::{Effect, FocusReport, Input, Reducer, Status, Wake};
 use verbatim_input::HookedKey;
-use verbatim_model::peer::Time;
+use verbatim_protocol::peer::Time;
 
 /// What steps Core: its reducer.
 pub trait Steps {

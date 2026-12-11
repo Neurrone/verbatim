@@ -98,6 +98,7 @@ verbatim-listener-logic = { path = "crates/verbatim-listener-logic" }
 verbatim-listener-logic-rewrite = { path = "crates/verbatim-listener-logic-rewrite" }
 verbatim-names-ids = { path = "crates/verbatim-names-ids" }
 verbatim-model = { path = "crates/verbatim-model" }
+verbatim-protocol = { path = "crates/verbatim-protocol" }
 verbatim-text = { path = "crates/verbatim-text" }
 verbatim-term-sim = { path = "crates/verbatim-term-sim" }
 verbatim-test-console = { path = "crates/verbatim-test-console" }

@@ -514,7 +514,7 @@ mod tests {
     /// A failed read prints apart from an empty one (Dickson, 2026-12-10).
     #[test]
     fn a_failed_read_prints_apart_from_an_empty_one() {
-        use verbatim_model::peer::AppFailure;
+        use verbatim_protocol::peer::AppFailure;
         assert_eq!(summary(Ok(None), &Ok(None)), "(no role) (no name)");
         assert_eq!(
             summary(Err(AppFailure::TimedOut), &Err(AppFailure::Unreadable)),

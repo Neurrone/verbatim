@@ -25,11 +25,11 @@ use served::{
     kept_by_root, line, node_read, told,
 };
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{
+use verbatim_model::{TextDetails, TextUnit};
+use verbatim_protocol::peer::batch::{
     BatchStep, Done, Op, Point, ReadText, StepOutcome, StepPlace, Subject,
 };
-use verbatim_model::peer::{CancelReason, IdRef, Node};
-use verbatim_model::{TextDetails, TextUnit};
+use verbatim_protocol::peer::{CancelReason, IdRef, Node};
 
 /// The focus, read by request 1 as the reading worker's first object,
 /// followed as request 20, and 63 events of it told, which with the read's

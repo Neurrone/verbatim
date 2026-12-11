@@ -3,8 +3,8 @@
 
 use std::time::Duration;
 
-use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_model::peer::{PeerGeneration, fixtures};
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::{PeerGeneration, fixtures};
 
 use super::{APP, Rig, ask};
 use crate::{AppOutpost, Input, Peer};

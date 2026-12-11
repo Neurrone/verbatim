@@ -1061,6 +1061,7 @@ dependencies = [
  "verbatim-model",
  "verbatim-outpost",
  "verbatim-process",
+ "verbatim-protocol",
  "verbatim-reader-rules",
  "verbatim-uia",
  "verbatim-uia-rops",
@@ -1898,6 +1899,7 @@ dependencies = [
  "serde_json",
  "verbatim-live",
  "verbatim-model",
+ "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
  "verbatim-uia",
@@ -1926,6 +1928,7 @@ dependencies = [
  "verbatim-input-windows",
  "verbatim-model",
  "verbatim-process",
+ "verbatim-protocol",
  "verbatim-recording",
  "verbatim-speech",
  "verbatim-supervisor",
@@ -1990,6 +1993,7 @@ dependencies = [
  "verbatim-input",
  "verbatim-model",
  "verbatim-process",
+ "verbatim-protocol",
  "windows",
  "workspace-hack",
 ]
@@ -2001,6 +2005,7 @@ dependencies = [
  "serde",
  "serde_json",
  "verbatim-model",
+ "verbatim-protocol",
  "verbatim-term-sim",
  "verbatim-text",
  "workspace-hack",
@@ -2014,6 +2019,7 @@ dependencies = [
  "verbatim-core-rewrite",
  "verbatim-input",
  "verbatim-model",
+ "verbatim-protocol",
  "verbatim-text",
  "workspace-hack",
 ]
@@ -2039,6 +2045,7 @@ dependencies = [
  "verbatim-live",
  "verbatim-model",
  "verbatim-process",
+ "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
  "verbatim-speech",
@@ -2059,6 +2066,7 @@ dependencies = [
  "verbatim-core-rewrite",
  "verbatim-input",
  "verbatim-model",
+ "verbatim-protocol",
  "verbatim-raw",
  "verbatim-reader-rules-rewrite",
  "workspace-hack",
@@ -2133,6 +2141,7 @@ dependencies = [
  "verbatim-i18n",
  "verbatim-model",
  "verbatim-process",
+ "verbatim-protocol",
  "verbatim-recording",
  "verbatim-win32",
  "windows",
@@ -2155,6 +2164,7 @@ dependencies = [
  "verbatim-i18n",
  "verbatim-input-windows",
  "verbatim-model",
+ "verbatim-protocol",
  "verbatim-speech",
  "verbatim-test-temp",
  "windows",
@@ -2184,6 +2194,7 @@ dependencies = [
  "verbatim-faults",
  "verbatim-model",
  "verbatim-process",
+ "verbatim-protocol",
  "verbatim-reader-rules",
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
@@ -2216,6 +2227,7 @@ dependencies = [
  "verbatim-input",
  "verbatim-model",
  "verbatim-process",
+ "verbatim-protocol",
  "verbatim-recording",
  "verbatim-speech",
  "windows",
@@ -2229,6 +2241,7 @@ dependencies = [
  "clap",
  "verbatim-control",
  "verbatim-model",
+ "verbatim-protocol",
  "windows",
  "workspace-hack",
 ]
@@ -2260,6 +2273,7 @@ dependencies = [
  "proptest",
  "tracing",
  "verbatim-model",
+ "verbatim-protocol",
  "verbatim-reader-rules",
  "workspace-hack",
 ]
@@ -2269,6 +2283,7 @@ name = "verbatim-listener-logic-rewrite"
 version = "0.1.0"
 dependencies = [
  "verbatim-model",
+ "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
  "workspace-hack",
 ]
@@ -2283,6 +2298,7 @@ dependencies = [
  "verbatim-ia2",
  "verbatim-model",
  "verbatim-process",
+ "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
  "verbatim-test-temp",
@@ -2299,7 +2315,6 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "verbatim-names-ids",
  "workspace-hack",
 ]
 
@@ -2324,6 +2339,7 @@ dependencies = [
  "verbatim-model",
  "verbatim-outpost-logic",
  "verbatim-process",
+ "verbatim-protocol",
  "verbatim-reader-rules",
  "verbatim-term-sim",
  "verbatim-test-console",
@@ -2342,6 +2358,7 @@ dependencies = [
  "proptest",
  "verbatim-core",
  "verbatim-model",
+ "verbatim-protocol",
  "verbatim-reader-rules",
  "workspace-hack",
 ]
@@ -2352,6 +2369,7 @@ version = "0.1.0"
 dependencies = [
  "tracing",
  "verbatim-model",
+ "verbatim-protocol",
  "verbatim-raw",
  "verbatim-reader-rules-rewrite",
  "workspace-hack",
@@ -2368,10 +2386,22 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "verbatim-model",
+ "verbatim-protocol",
  "verbatim-recording",
  "verbatim-test-temp",
  "verbatim-win32",
  "windows",
+ "workspace-hack",
+]
+
+[[package]]
+name = "verbatim-protocol"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "verbatim-model",
+ "verbatim-names-ids",
  "workspace-hack",
 ]
 
@@ -2402,6 +2432,7 @@ dependencies = [
  "serde_json",
  "tracing",
  "verbatim-model",
+ "verbatim-protocol",
  "verbatim-raw",
  "verbatim-text",
  "workspace-hack",
@@ -2417,6 +2448,7 @@ dependencies = [
  "verbatim-model",
  "verbatim-outpost-logic-rewrite",
  "verbatim-process",
+ "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
  "verbatim-test-temp",
@@ -2485,6 +2517,7 @@ dependencies = [
  "verbatim-listener-logic-rewrite",
  "verbatim-model",
  "verbatim-outpost-logic-rewrite",
+ "verbatim-protocol",
  "verbatim-raw",
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
@@ -2656,6 +2689,7 @@ dependencies = [
  "tracing",
  "verbatim-faults",
  "verbatim-model",
+ "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
  "verbatim-text",
@@ -2672,6 +2706,7 @@ dependencies = [
  "tracing",
  "verbatim-faults",
  "verbatim-model",
+ "verbatim-protocol",
  "verbatim-reader-rules",
  "verbatim-recording",
  "verbatim-uia",
@@ -2688,6 +2723,7 @@ version = "0.1.0"
 dependencies = [
  "tracing",
  "verbatim-model",
+ "verbatim-protocol",
  "verbatim-reader-rules",
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
@@ -2945,6 +2981,7 @@ dependencies = [
  "verbatim-e2e",
  "verbatim-model",
  "verbatim-outpost",
+ "verbatim-protocol",
  "verbatim-scenario",
  "verbatim-term-sim",
  "verbatim-test-temp",

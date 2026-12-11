@@ -248,7 +248,7 @@ let found = cx.ask(node, step::Descendants { .. }).await?;
 - NVDA: prefetches many properties or text attributes in one cache request. `NVDAObjects/UIA/__init__.py:1186`; `UIAHandler/utils.py:259`.
 - Verbatim: one batch step whose answer is the feature's per-read type, generated from the property table.
 - Trap: a request per property costs a crossing each.
-- Example: the set is declared as in `crates/verbatim-model/src/peer/set.rs`, and `cx.ask(&node, step::Read::<Button>::of(&node)).await?` answers it.
+- Example: the set is declared as in `crates/verbatim-protocol/src/peer/set.rs`, and `cx.ask(&node, step::Read::<Button>::of(&node)).await?` answers it.
 
 ### Remote program that resumes after the instruction limit
 

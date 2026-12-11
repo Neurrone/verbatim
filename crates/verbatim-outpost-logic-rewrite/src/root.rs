@@ -5,8 +5,10 @@
 
 use std::fmt::Debug;
 
-use verbatim_model::peer::end::ReaderEnd;
-use verbatim_model::peer::{Assignment, FromOutpost, Time, ToAssignedOutpost, ToUnassignedOutpost};
+use verbatim_protocol::peer::end::ReaderEnd;
+use verbatim_protocol::peer::{
+    Assignment, FromOutpost, Time, ToAssignedOutpost, ToUnassignedOutpost,
+};
 use verbatim_raw::api::ProcessApi;
 use verbatim_reader_rules_rewrite::answers::{Unheld, hold_run};
 use verbatim_reader_rules_rewrite::reader::Effect;

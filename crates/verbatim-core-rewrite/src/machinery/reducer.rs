@@ -11,23 +11,23 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use super::acceptance::WhyNot;
-use verbatim_model::cause::{Began, Cause, Check, TraceNumber};
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{MOST_ABANDONED, Malformed};
-use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_model::peer::plan::Prepared;
-use verbatim_model::peer::{
-    Answer, Cancel, CancelReason, Counted, Follow, FromListener, FromOutpost, Handled, HeldView,
-    Id, IdRef, ListenerAsk, NoPlace, Node, NonEmpty, Outcome, PeerGeneration, ProcessKey,
-    ProcessRun, RequestNumber, Tell, Time, ToListener, Unanswered, WINDOW,
-};
-use verbatim_model::peer::{Backwards, NotRead, Object, Payload, ServedBy, Spent};
-use verbatim_model::peer::{FollowGroup, Probe};
+use verbatim_model::objects::{FollowGroup, Probe};
 use verbatim_model::property::PropertyId;
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::{
     CallerUtteranceId, HANDLING_DEADLINE, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle,
 };
+use verbatim_protocol::cause::{Began, Cause, Check, TraceNumber};
+use verbatim_protocol::peer::batch::{MOST_ABANDONED, Malformed};
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::plan::Prepared;
+use verbatim_protocol::peer::{
+    Answer, Cancel, CancelReason, Counted, Follow, FromListener, FromOutpost, Handled, HeldView,
+    Id, IdRef, ListenerAsk, NoPlace, Node, NonEmpty, Outcome, PeerGeneration, ProcessKey,
+    ProcessRun, RequestNumber, Tell, Time, ToListener, Unanswered, WINDOW,
+};
+use verbatim_protocol::peer::{Backwards, NotRead, Object, Payload, ServedBy, Spent};
 
 use super::acceptance::{Background, Requested};
 use super::applications;
@@ -78,7 +78,7 @@ pub(crate) const SILENT_FOR: Duration = Duration::from_secs(3);
 /// How long a probed peer may stay silent before it is judged dead.
 pub(crate) const PROBED_FOR: Duration = Duration::from_secs(6);
 
-pub(crate) use verbatim_model::peer::end::{SHUTDOWN_LIMIT, TERMINATED_BOUND};
+pub(crate) use verbatim_protocol::peer::end::{SHUTDOWN_LIMIT, TERMINATED_BOUND};
 
 /// How often the check is made, and how long a wait lasts before it is ended
 /// or frees its reader.
@@ -953,7 +953,7 @@ impl Reducer {
         generation: PeerGeneration,
     ) -> Option<(
         crate::ToChild,
-        std::collections::BTreeSet<verbatim_model::peer::Id>,
+        std::collections::BTreeSet<verbatim_protocol::peer::Id>,
     )> {
         let mut shared = self.shared.borrow_mut();
         let pair = shared.core.links.pair(generation)?;

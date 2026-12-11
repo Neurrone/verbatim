@@ -4,9 +4,9 @@
 use std::marker::PhantomData;
 use std::num::NonZeroU64;
 
-use verbatim_model::peer::batch::Verdict;
-use verbatim_model::peer::{ProcessRun, RequestNumber, Time};
 use verbatim_model::{Backend, ReaderSettings, WindowHandle};
+use verbatim_protocol::peer::batch::Verdict;
+use verbatim_protocol::peer::{ProcessRun, RequestNumber, Time};
 
 use crate::features::Features;
 use crate::machinery::applications::Applications;
@@ -116,8 +116,8 @@ impl Core {
     pub fn queued_focus_id(
         &self,
     ) -> Option<(
-        verbatim_model::peer::PeerGeneration,
-        verbatim_model::peer::Id,
+        verbatim_protocol::peer::PeerGeneration,
+        verbatim_protocol::peer::Id,
     )> {
         let token = self.queue.last_focus().token()?;
         Some((token.object()?.of(), token.id()))

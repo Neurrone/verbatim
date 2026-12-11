@@ -7,12 +7,12 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use verbatim_model::DEFECT_TARGET;
-use verbatim_model::peer::end::{ENDED_BY_GUARDIAN, TERMINATED_BOUND};
 use verbatim_process::guardian::job::{Access, ProcessHandle, system_time};
 use verbatim_process::guardian::pipe::{
     self, Client, Created, InstancePipe, InstanceWait, Opened, Reply,
 };
 use verbatim_process::guardian::window::show_message;
+use verbatim_protocol::peer::end::{ENDED_BY_GUARDIAN, TERMINATED_BOUND};
 
 /// A launch's request: replace the running Verbatim.
 pub const REPLACE: u8 = 1;

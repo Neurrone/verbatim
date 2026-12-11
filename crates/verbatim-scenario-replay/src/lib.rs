@@ -39,7 +39,7 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use verbatim_core_rewrite::{Input, ToChild};
-use verbatim_model::peer::{PeerGeneration, RequestNumber};
+use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ThreadNo};
 use verbatim_recording::line::{Kind, StopWhy};
 use verbatim_recording::load::BlobSource;

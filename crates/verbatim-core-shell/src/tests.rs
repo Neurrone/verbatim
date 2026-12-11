@@ -12,8 +12,8 @@ use verbatim_input::{
 };
 use verbatim_model::Pid;
 use verbatim_model::ReaderSettings;
-use verbatim_model::peer::{ProcessRun, Time};
 use verbatim_model::{GestureId, KeySeq};
+use verbatim_protocol::peer::{ProcessRun, Time};
 
 use crate::Steps;
 

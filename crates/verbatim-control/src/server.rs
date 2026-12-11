@@ -49,8 +49,8 @@ use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 use tracing::warn;
 use verbatim_model::{
     Backend, NormalizedEvent, Pid, TraceId, UtteranceEnding, UtteranceId, WindowFacts,
-    peer::end::ChildEnd,
 };
+use verbatim_protocol::peer::end::ChildEnd;
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL,
     LocalFree, WAIT_EVENT, WAIT_OBJECT_0,

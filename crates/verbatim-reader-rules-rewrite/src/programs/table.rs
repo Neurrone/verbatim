@@ -4,7 +4,7 @@
 //! (`crates/verbatim-api-matrix/src/contract/`), and `cargo xtask ci` fails
 //! for a row with none.
 
-use verbatim_model::peer::batch::OpKind;
+use verbatim_protocol::peer::batch::OpKind;
 
 /// The most instructions one program may execute: the platform's limit,
 /// with room.

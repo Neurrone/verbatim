@@ -5,8 +5,8 @@
 use std::marker::PhantomData;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::peer::window::WindowFacts;
-use verbatim_model::peer::{ProcessKey, RequestNumber, Time};
+use verbatim_protocol::peer::window::WindowFacts;
+use verbatim_protocol::peer::{ProcessKey, RequestNumber, Time};
 
 /// Work a job waits for with [`Cx::blocking`](crate::Cx::blocking).
 pub trait Blocking: Send + 'static {

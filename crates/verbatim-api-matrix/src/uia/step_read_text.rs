@@ -2,7 +2,7 @@
 //! fixture.
 
 use verbatim_model::TextUnit;
-use verbatim_model::peer::batch::{Done, StepOutcome, StepRefusal};
+use verbatim_protocol::peer::batch::{Done, StepOutcome, StepRefusal};
 
 use crate::common::{Api, Child, MockApp, after_gone, answer, hung, lines};
 

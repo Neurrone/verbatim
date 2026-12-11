@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use verbatim_model::Pid;
-use verbatim_model::peer::ProcessRun;
+use verbatim_protocol::peer::ProcessRun;
 
 use super::links::{ChildState, Launch, Links, Peers};
 

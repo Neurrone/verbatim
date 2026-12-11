@@ -5,9 +5,9 @@
 //! reader judges it through a method here, made at the moment of deciding,
 //! and none hands the value out, so none can keep it across a wait.
 
-use verbatim_model::peer::MsaaIds;
-use verbatim_model::peer::{IdRef, Identity, Kept, PeerGeneration, Token};
+use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Role, WindowHandle};
+use verbatim_protocol::peer::{IdRef, Identity, Kept, PeerGeneration, Token};
 
 use crate::features::CaretRead;
 use crate::machinery::failure::OrEmpty as _;
@@ -233,7 +233,7 @@ impl LastQueuedFocus {
 
     /// Its element's id, for a test.
     #[cfg(test)]
-    pub(crate) fn element_id(&self) -> Option<verbatim_model::peer::Id> {
+    pub(crate) fn element_id(&self) -> Option<verbatim_protocol::peer::Id> {
         match self.focus() {
             Some(QueuedFocus::Element { token, .. }) => Some(token.id()),
             None | Some(QueuedFocus::Object { .. }) => None,

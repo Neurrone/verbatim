@@ -4,12 +4,11 @@
 //! focus, and its popup menu is named "Verbatim".
 
 use verbatim_model::WindowHandle;
-use verbatim_model::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
-use verbatim_model::peer::{
-    AppName, MsaaIds, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy,
-};
+use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet};
+use verbatim_protocol::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy};
 
 use super::{APP, Did, OWN, Rig, addressed, control_of, finds, focuses, has, identified};
 use crate::Peer;

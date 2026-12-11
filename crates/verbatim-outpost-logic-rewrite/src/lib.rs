@@ -27,8 +27,8 @@ use std::collections::BTreeMap;
 use std::fmt::Debug;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::window::TellWindow;
-use verbatim_model::peer::{
+use verbatim_protocol::peer::window::TellWindow;
+use verbatim_protocol::peer::{
     Answer, Ask, Assignment, CancelReason, FromOutpost, HeldView, Id, Outcome as Ending,
     OutpostAsk, OutpostResult, RequestNumber, Spent, ToAssignedOutpost, ToUnassignedOutpost, Told,
     Worked,

@@ -493,7 +493,7 @@ Dickson's ruling (2026-12-09): A command that joins while a caret pass's ask is 
 
 | The watch's | Under the port |
 |---|---|
-| `CaretWait.from`, the starting selection (`crates/verbatim-model/src/peer/batch.rs` 634 to 636) | The baseline held in the outpost from the starting read, compared by each pass's `ComparePoints` |
+| `CaretWait.from`, the starting selection (`crates/verbatim-protocol/src/peer/batch.rs` 634 to 636) | The baseline held in the outpost from the starting read, compared by each pass's `ComparePoints` |
 | `line` and `offset`, the starting line and the caret in it | Kept for the approved rule that Backspace and Delete count a change of the caret's line (`docs/parity/text.md` 33, Dickson, 2026-10-26): each pass's read carries the line for those keys |
 | `word` | NVDA's `origWord`, for the delete scripts only (340), read once the elapsed time reaches 30 ms (`_hasCaretMoved_minWordTimeoutSec`, `editableText.py` 54) |
 | `effect.unit`, `effect.line` (`batch.rs` 263 to 268), and `had_effect`'s selection and neighbouring-character evidence (`crates/verbatim-model/src/text.rs` 501 to 507; `docs/parity/text.md` 33, **Pending**) | Kept (Dickson, 2026-12-09), beside NVDA's evidence (the caret's bookmark, the word for the delete scripts, the events within 60 ms): each pass's request also compares the selection's far end with the baseline's and reads the caret's line, so a key that changes only the selection or the characters beside the caret is said at the change. The parity note's "Pending" becomes approved at the build |

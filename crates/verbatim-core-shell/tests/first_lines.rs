@@ -19,7 +19,7 @@ use std::num::NonZeroU32;
 use verbatim_core_shell::first;
 use verbatim_core_shell::shell::Reducing;
 use verbatim_model::Pid;
-use verbatim_model::peer::ProcessRun;
+use verbatim_protocol::peer::ProcessRun;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Origin};
 use verbatim_recording::memory::Memory;

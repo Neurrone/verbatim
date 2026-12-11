@@ -34,7 +34,7 @@ fn a_terminals_change_is_told_as_its_followed_node() {
     served.now = 2_000_000;
     served.heard(20, terminal);
     let release = gave(READING, Given::Release(0, 1));
-    let node = verbatim_model::peer::Told::Node(node);
+    let node = verbatim_protocol::peer::Told::Node(node);
     assert_eq!(served.did(), [told(20, terminal, 2_000_000, node), release]);
     assert_eq!(served.release(), (vec![], vec!["document"]));
 }

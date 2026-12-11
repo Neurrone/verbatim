@@ -239,7 +239,7 @@ The converter lists a scenario for an agent to finish, naming the log line, when
 
 ### The file
 
-`crates/verbatim-model/matrix.txt`, beside the lists its rows mirror, in the same line-based form. A row per batch step, read, event and act, each a block: a heading line naming its kind and its name as the model names it, then one line per column, in a fixed order:
+`crates/verbatim-protocol/matrix.txt`, beside the lists its rows mirror, in the same line-based form. A row per batch step, read, event and act, each a block: a heading line naming its kind and its name as the model names it, then one line per column, in a fixed order:
 
 ```text
 read Name

@@ -4,11 +4,11 @@
 //! to 435; `docs/design/live-focus.md`, section 6.9). Each reads the object
 //! alone; its ancestors are read at its job's turn (section 13.2).
 
-use verbatim_model::peer::MsaaIds;
-use verbatim_model::peer::batch::Redirect;
-use verbatim_model::peer::plan::{focus_of, of_msaa_event, of_plain};
-use verbatim_model::peer::step::Found;
+use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Backend, WindowHandle};
+use verbatim_protocol::peer::batch::Redirect;
+use verbatim_protocol::peer::plan::{focus_of, of_msaa_event, of_plain};
+use verbatim_protocol::peer::step::Found;
 
 use super::{CandidateRead, Job, Thing, Unforced, unforced, window_api};
 use crate::machinery::cx::Cx;

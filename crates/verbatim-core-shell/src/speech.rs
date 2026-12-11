@@ -23,7 +23,7 @@ use verbatim_config::{ConfigStore, ConfigValue, Settings, SpeechConfig};
 use verbatim_control::plane::{Broadcast, PlaneInbox, SynthName};
 use verbatim_core_rewrite::{IdleAnswer, SpeechProgress};
 use verbatim_live::core_shell::door::run as clock;
-use verbatim_model::peer::Time;
+use verbatim_protocol::peer::Time;
 use verbatim_recording::api::FilesApi;
 use verbatim_recording::line::Recorded;
 use verbatim_recording::recorder::{Observed, Recorder};

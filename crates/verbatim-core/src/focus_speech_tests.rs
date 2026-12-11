@@ -2309,7 +2309,7 @@ fn a_focus_whose_verdict_lapses_before_the_listener_read_probes_again_at_the_com
             outcome: crate::readers::outcome(&batch, &read),
             probes: vec![Probe {
                 window: ONE.window(),
-                thread: verbatim_model::peer::ThreadId::new(41).unwrap(),
+                thread: verbatim_model::ThreadId::new(41).unwrap(),
                 answer: ProviderAnswer::Provider,
                 began_us: desk.at_us + 500,
             }],

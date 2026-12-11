@@ -4,8 +4,10 @@
 //! decide what the answers mean, for the readers' `Platform` and Core's
 //! shell alike, live and in the replay.
 
-use verbatim_model::peer::window::ServingProcess;
-use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program, ProviderAnswer, ThreadId};
+use verbatim_model::ThreadId;
+use verbatim_model::objects::ProviderAnswer;
+use verbatim_protocol::peer::window::ServingProcess;
+use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
 use verbatim_raw::api::{ProcessApi, WindowsApi};
 
 use verbatim_model::{Pid, WindowHandle};

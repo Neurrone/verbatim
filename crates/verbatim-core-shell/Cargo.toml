@@ -29,6 +29,7 @@ verbatim-i18n.workspace = true
 verbatim-input.workspace = true
 verbatim-input-windows.workspace = true
 verbatim-model.workspace = true
+verbatim-protocol.workspace = true
 verbatim-recording.workspace = true
 verbatim-reader-rules-rewrite.workspace = true
 verbatim-speech.workspace = true
@@ -43,7 +44,7 @@ verbatim-win32.workspace = true
 tracing-subscriber.workspace = true
 verbatim-test-console.workspace = true
 verbatim-test-temp.workspace = true
-verbatim-model = { workspace = true, features = ["fixtures"] }
+verbatim-protocol = { workspace = true, features = ["fixtures"] }
 verbatim-input = { workspace = true, features = ["fixtures"] }
 # A test of the shell launches by itself, with a ticket only the `sim`
 # feature makes.

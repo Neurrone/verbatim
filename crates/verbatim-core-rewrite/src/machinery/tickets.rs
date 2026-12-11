@@ -7,8 +7,8 @@ use std::fmt;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use verbatim_model::peer::{PeerGeneration, RequestNumber, Time};
 use verbatim_model::{KeySeq, UtteranceId};
+use verbatim_protocol::peer::{PeerGeneration, RequestNumber, Time};
 
 use crate::core::NotSend;
 use crate::features::Job;

@@ -23,7 +23,7 @@ use crate::Charge;
 use crate::Live;
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{FromListener, FromOutpost, RequestNumber};
+use verbatim_protocol::peer::{FromListener, FromOutpost, RequestNumber};
 use verbatim_reader_rules_rewrite::event::{Heard, hooked_heard};
 use verbatim_reader_rules_rewrite::platform::UnopenedElement;
 use verbatim_reader_rules_rewrite::registration::{

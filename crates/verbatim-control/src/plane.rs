@@ -32,8 +32,8 @@ use crate::server::{
     OUTBOUND_QUEUE_DEPTH, STARTUP_HISTORY_LIMIT, SecurityDescriptor,
     build_owner_only_security_descriptor, negotiate_protocol_version, pipe_handle,
 };
-use verbatim_model::peer::end::ChildEnd;
 use verbatim_model::{Pid, TraceId, UtteranceEnding, UtteranceId};
+use verbatim_protocol::peer::end::ChildEnd;
 
 /// How many bytes one read of a connection asks for.
 const READ_SIZE: usize = 4096;

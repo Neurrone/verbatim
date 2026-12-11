@@ -27,7 +27,7 @@ use verbatim_recording::recorder::{Recorder, Stamped};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use verbatim_model::peer::PeerGeneration;
+use verbatim_protocol::peer::PeerGeneration;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Threading::{
     CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CloseThreadpoolWait, CreateThreadpoolWait,

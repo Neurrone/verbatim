@@ -4,7 +4,7 @@
 
 pub use super::read::{PropertyRead, PropertyReads, SetMismatch, answers_in_order};
 pub use crate::peer_property_set as property_set;
-pub use crate::property::{PropertyId, props};
+pub use verbatim_model::property::{PropertyId, props};
 
 /// A set of properties, declared with [`property_set!`].
 pub trait PropertySet: Sized + Send + 'static {
@@ -35,7 +35,7 @@ impl PropertySet for () {
 /// value, `Ok(None)` when the object has none, or why its read failed.
 ///
 /// ```
-/// use verbatim_model::peer::set::{property_set, props};
+/// use verbatim_protocol::peer::set::{property_set, props};
 ///
 /// property_set! {
 ///     /// What a test reads of a button.
@@ -50,7 +50,7 @@ impl PropertySet for () {
 /// A property the set does not name cannot be read:
 ///
 /// ```compile_fail
-/// use verbatim_model::peer::set::{property_set, props};
+/// use verbatim_protocol::peer::set::{property_set, props};
 ///
 /// property_set! {
 ///     /// What a test reads of a button.
@@ -78,7 +78,7 @@ macro_rules! peer_property_set {
                     "`, `Ok(None)` when the object has none, or why its read failed."
                 )]
                 pub $field: ::core::result::Result<
-                    ::core::option::Option<<$property as $crate::property::Property>::Value>,
+                    ::core::option::Option<<$property as $crate::model::property::Property>::Value>,
                     $crate::peer::AppFailure,
                 >,
             )+
@@ -114,7 +114,7 @@ macro_rules! peer_property_set {
                 $vis const fn $field(
                     &self,
                 ) -> ::core::result::Result<
-                    ::core::option::Option<&<$property as $crate::property::Property>::Value>,
+                    ::core::option::Option<&<$property as $crate::model::property::Property>::Value>,
                     $crate::peer::AppFailure,
                 > {
                     match &self.fields.$field {
@@ -128,8 +128,8 @@ macro_rules! peer_property_set {
         }
 
         impl $crate::peer::set::PropertySet for $set {
-            const PROPERTIES: &'static [$crate::property::PropertyId] = &[
-                $( <$property as $crate::property::Property>::ID ),+
+            const PROPERTIES: &'static [$crate::model::property::PropertyId] = &[
+                $( <$property as $crate::model::property::Property>::ID ),+
             ];
 
             fn parse(
@@ -151,7 +151,7 @@ macro_rules! peer_property_set {
 /// # Errors
 ///
 /// [`SetMismatch`] when there is none, or it is of another type.
-pub fn take<P: crate::property::Property>(
+pub fn take<P: verbatim_model::property::Property>(
     answer: Option<super::read::Reading>,
 ) -> Result<Result<Option<P::Value>, super::AppFailure>, SetMismatch> {
     let value = match answer.ok_or(SetMismatch::Missing(P::ID))? {

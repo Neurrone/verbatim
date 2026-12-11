@@ -8,10 +8,10 @@ use crate::commands::Pressed;
 use std::any::Any;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::PropertyReads;
-use verbatim_model::peer::batch::{Done, StepOutcome, WalkEnd};
-use verbatim_model::peer::batch::{Sealed, Subject};
-use verbatim_model::peer::{RequestNumber, fixtures, step};
+use verbatim_protocol::peer::PropertyReads;
+use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::batch::{Sealed, Subject};
+use verbatim_protocol::peer::{RequestNumber, fixtures, step};
 
 use super::Did;
 use super::focus::{Held, entered, gained, held, live_said};
@@ -183,7 +183,7 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
         ["open 40", "launch Outpost"]
     );
     // Then the focus's gain list, which has no `rules` entry.
-    let ended = verbatim_model::peer::Unanswered::ReaderEnded;
+    let ended = verbatim_protocol::peer::Unanswered::ReaderEnded;
     let pass = || Ran::Verdict(Verdict::Pass);
     let gain = [
         "own_program::gain_focus",
@@ -477,7 +477,7 @@ fn an_executed_focus_whose_walk_read_no_line_commits_it_alone() {
     assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
     let mut read = control(4, 1);
     read.node = fixtures::sent(104, 1);
-    let missing = verbatim_model::peer::batch::Missing::Object;
+    let missing = verbatim_protocol::peer::batch::Missing::Object;
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
         StepOutcome::NotThere(missing),

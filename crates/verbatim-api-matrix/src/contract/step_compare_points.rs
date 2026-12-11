@@ -1,6 +1,6 @@
 //! `step ComparePoints` as a remote program.
 
-use verbatim_model::peer::batch::{
+use verbatim_protocol::peer::batch::{
     Caret, ComparePoints, Done, Op, Order, Point, PointOf, StepOutcome, StepPlace,
 };
 

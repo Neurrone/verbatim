@@ -61,7 +61,7 @@ mod tests {
     use std::num::NonZeroU64;
 
     use verbatim_model::act::Act;
-    use verbatim_model::peer::{RequestNumber, Time};
+    use verbatim_protocol::peer::{RequestNumber, Time};
 
     use super::super::commands::Chord;
     use super::super::reducer::Effect;

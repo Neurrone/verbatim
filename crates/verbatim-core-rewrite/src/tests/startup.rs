@@ -5,10 +5,10 @@
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Done, Results, StepOutcome, WalkEnd};
-use verbatim_model::peer::{Outcome, Payload, ProcessKey, PropertyRead, Tell, Told, fixtures};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
+use verbatim_protocol::peer::batch::{Done, Results, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::{Outcome, Payload, ProcessKey, PropertyRead, Tell, Told, fixtures};
 
 use super::drain::{SWITCHED, answers_object, under_top};
 use super::{APP, Did, Rig};
@@ -26,7 +26,7 @@ const FOCUS_READ: [&str; 4] = ["open 40", "assign 40", "ask 40 Read", "launch Ou
 /// the object of `ids`, focused, as node `number`: its job then reads that
 /// node and its line, answered with no ancestors walked: what Core did then.
 #[track_caller]
-fn draws(rig: &mut Rig, number: u64, ids: verbatim_model::peer::MsaaIds) -> Did {
+fn draws(rig: &mut Rig, number: u64, ids: verbatim_model::objects::MsaaIds) -> Did {
     let candidate = vec![Done::Read(super::msaa::candidate(number, ids, true))];
     assert_eq!(
         super::msaa::answers(rig, candidate),
@@ -72,7 +72,7 @@ fn a_console_whose_host_is_unread_gives_no_object() {
 /// application's run.
 fn program(class: &str) -> FocusWindowRead {
     let mut facts = under_top(9);
-    facts.window.class = verbatim_model::peer::window::Class::of(class);
+    facts.window.class = verbatim_model::class::Class::of(class);
     FocusWindowRead::Program {
         facts,
         program: ProcessKey::Run(fixtures::RUN),
@@ -254,8 +254,9 @@ fn an_msaa_window_has_its_client_objects_focus_chain_read() {
 /// Bin 3 of 5" (`speech/speech.py` 2180 to 2192 for the place).
 #[test]
 fn the_desktops_item_at_startup_says_the_desktop_list_then_the_item_and_its_place() {
-    use verbatim_model::peer::{PropertyReads, ProviderAnswer};
+    use verbatim_model::objects::ProviderAnswer;
     use verbatim_model::{State, StateSet};
+    use verbatim_protocol::peer::PropertyReads;
 
     use crate::features::ControlRead;
     let (mut rig, did) = started();

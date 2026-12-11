@@ -218,6 +218,7 @@ mod trace;
 /// must build on Linux, which GitHub's `ci-linux` job proves.
 const LINUX_CRATES: &[&str] = &[
     "verbatim-model",
+    "verbatim-protocol",
     "verbatim-names-ids",
     "verbatim-core",
     "verbatim-core-rewrite",

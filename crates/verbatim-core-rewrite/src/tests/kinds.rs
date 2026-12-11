@@ -3,9 +3,9 @@
 use crate::Drain;
 use crate::commands::Pressed;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::Payload;
-use verbatim_model::peer::{PeerGeneration, Tell, fixtures, step};
 use verbatim_model::property::PropertyId;
+use verbatim_protocol::peer::Payload;
+use verbatim_protocol::peer::{PeerGeneration, Tell, fixtures, step};
 
 use super::Did;
 use super::{
