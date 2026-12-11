@@ -172,6 +172,10 @@ captures and troubleshooting.
     reducer's handing on, stopping, resumption and endings, feeding the
     audio thread without waiting, synthesizer hosts, one path to change a
     speech setting, and what the audio side tells it.
+  - [traversal.md](design/traversal.md) — the reader protocol's traversal
+    request, `Traverse`, replacing `Related`, `Ancestors` and
+    `Descendants`: its three shapes, visit rules, resumable budget, and
+    every NVDA traversal site mapped to it.
   - [terminal-rebuild.md](design/terminal-rebuild.md) — the study for the
     product phase's terminal reader rebuilt on NVDA's loop, with Dickson's
     rulings on which terminal features it keeps.
