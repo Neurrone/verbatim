@@ -31,7 +31,6 @@ Decided:
 Decisions waiting for Dickson:
 
 - Every new batch step (design.md, "What Core may ask").
-  - The generic traversal request, designed in `docs/design/traversal.md` (planned) (Dickson, 2026-12-11).
 - The outcome-rule form for points where NVDA's outcomes depend on thread order, revisited with worked examples during the build.
 - The real-use loop, an option not decided.
 
@@ -61,6 +60,7 @@ Of the protocol's unbuilt changes: change 18 is built with the guardian, and cha
 - [x] The tests' rework, before live focus builds on it: the reader rules' decisions as pure functions, the reducers tested by their messages, the hand-written worlds deleted, Core's rig and the readers' rigs failing on anything unchecked, and the kept crates' audit's parts on live focus's path. Built: 414836f9d, d36d5c0a0 and the commits before them; ticked in 708060cf4 and e70a41cf7. Its parts moved elsewhere are in the replay item below and in "The tests' rework's second part".
 - [x] The control plane's requests into the new Core, on a thread of its own, control protocol version 6 (`AwaitIdle`, `SendKeys`, `Quit`, `Status` from Core's records, `DumpFocus`), with the new shell's control server ([`verbatim-control`'s guide](../../books/dev/src/reference/crates/verbatim-control.md)). Built: 82b9b6464 and fd40307dd; version 6's shapes approved in 2be87c550.
 - [x] `DumpTree` served by the new Core, owned by the control plane's answer (`Owner::Control`). Built: fd40307dd.
+- [ ] The generic traversal request replacing `Related`, `Ancestors` and `Descendants`, designed in `docs/design/traversal.md` (planned), covering every read-only traversal shape of NVDA's (the audit's sites 1 to 39), resumable at its cap, with no read NVDA does not make (Dickson, 2026-12-11).
 - [ ] The protocol split out of `verbatim-model` into `verbatim-protocol` (Core's, the readers', the guardian's and the shell's messages, `peer/` and `cause.rs`), so a message change no longer rebuilds speech, audio, config or the GUI (the crate layout's analysis, approved by Dickson, 2026-12-10). With it: the control protocol carrying the protocol crate's types, its serialized form pinned by a test (Dickson, 2026-12-10); a reference only Core holds, parsed from the wire's form once (the miss audit's A6 and C13, with a short design first); a `Tell` holding its process once; and the same-name types renamed to say what they are (the duplicate-types audit; Claude, 2026-12-10). The control protocol's focus report gives the focus's full entry and each ancestor an entry with no value, `verbatim-inspect` reading an ancestor's value through `DumpTree`, so a window switch reads no ancestor's value (Dickson, 2026-12-11).
 - [ ] The control plane's event stream (`Subscribe` and `Frame::Event`) served by the new Core, which the measurement scenarios time events by, so they move off the old app (Dickson, 2026-12-10).
 - [x] The test harness's environment variables in the new shell: `VERBATIM_READY_EVENT`, `VERBATIM_TEST_AUDIO` and `VERBATIM_RECORD_AUDIO`, parsed once in `crates/verbatim-core-shell/src/harness.rs`, the ready event set by Core's shell at readiness. Built: 82b9b6464.
