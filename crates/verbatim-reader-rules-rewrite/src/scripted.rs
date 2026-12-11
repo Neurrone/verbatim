@@ -603,6 +603,10 @@ impl Source for Script {
                 // An object with no identity scripted has no interface.
                 return Json::of(&Ok::<bool, i32>(false)).ok();
             }
+            if let Call::Msaa(MsaaCall::Ia2Of { .. }) = call {
+                // An object not scripted as `IAccessible2` is plain.
+                return Json::of(&Ok::<Option<ObjectId>, i32>(None)).ok();
+            }
             panic!("a call the test did not script: {found}");
         };
         // The front answers this call; it stays to answer the ones after it
@@ -1271,6 +1275,17 @@ impl Script {
                 self.hold(made, held.held_child, fact);
             }
         }
+        self
+    }
+
+    /// `object`'s `IAccessible2`: none for a plain object, which is what
+    /// an object not so scripted answers.
+    #[track_caller]
+    pub(crate) fn ia2(&mut self, object: ObjectId, answer: Answer<Option<ObjectId>>) -> &mut Self {
+        let fact = self.fact(format!("ia2({object:?}): {answer:?}"));
+        let answer = Self::result(By::Msaa, answer);
+        let call = Call::Msaa(MsaaCall::Ia2Of { object });
+        self.put(fact, &call, &answer);
         self
     }
 

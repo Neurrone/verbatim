@@ -13,6 +13,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Debug};
+use std::num::NonZeroI32;
 
 use verbatim_protocol::peer::{AppFailure, Program};
 
@@ -26,7 +27,7 @@ use verbatim_windows_calls::api::uia::{
     CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep, UiaAttributeId, UiaPropertyId,
 };
 use verbatim_windows_calls::api::{
-    ClockApi, Count, Counted, Gated, Held, LinkApi, Missed, MsaaApi, Objects, ProcessApi, Recorded,
+    ClockApi, Count, Counted, Gated, Held, Ia2Api, LinkApi, Missed, MsaaApi, Objects, ProcessApi, Recorded,
     Replayed, Source, UiaApi, Unmade, WindowsApi,
 };
 use verbatim_windows_calls::object::ObjectId;
@@ -49,7 +50,14 @@ const CHILDID_SELF: i32 = 0;
 /// Every API a reader calls, with what a reader's threads need of its
 /// objects.
 pub trait Apis:
-    UiaApi + MsaaApi + WindowsApi + ProcessApi + ClockApi + LinkApi + Objects<Element: Send + 'static>
+    UiaApi
+    + MsaaApi
+    + Ia2Api
+    + WindowsApi
+    + ProcessApi
+    + ClockApi
+    + LinkApi
+    + Objects<Element: Send + 'static>
 {
     /// Proof that the thread may block, which opening an element takes
     /// ([`super::UnopenedElement::open`]): only a thread whose work may wait
@@ -197,25 +205,177 @@ impl Count for Tally {
     }
 }
 
-/// An MSAA object, with its child id and how it was acquired.
+/// An MSAA object, plain or `IAccessible2`, with how it was acquired. Only
+/// [`Platform::msaa_object`] makes one from a call's answer, which asks for
+/// `IAccessible2` once, of an object at its own child id.
 pub struct MsaaObject<A: Objects> {
-    object: A::Object,
-    child: i32,
+    kind: MsaaKind<A>,
     acquired: Acquired,
+}
+
+/// What an MSAA object is: a plain one at a child id, or an `IAccessible2`
+/// one, which is always the object itself, as NVDA asks for `IAccessible2`
+/// only at `CHILDID_SELF` (#2558, `normalizeIAccessible`,
+/// `nvda/source/IAccessibleHandler/__init__.py` 335 to 337). A plain object
+/// is written at any child id:
+///
+/// ```
+/// use std::num::NonZeroI32;
+/// use verbatim_reader_rules_rewrite::platform::{ChildId, MsaaKind};
+/// use verbatim_windows_calls::api::Replayed;
+/// use verbatim_windows_calls::object::ObjectId;
+///
+/// fn at_child(object: ObjectId, child: NonZeroI32) -> MsaaKind<Replayed<()>> {
+///     MsaaKind::Plain { object, child: ChildId::Child(child) }
+/// }
+/// ```
+///
+/// An `IAccessible2` object at a simple child cannot be:
+///
+/// ```compile_fail,E0559
+/// use std::num::NonZeroI32;
+/// use verbatim_reader_rules_rewrite::platform::{ChildId, MsaaKind};
+/// use verbatim_windows_calls::api::Replayed;
+/// use verbatim_windows_calls::object::ObjectId;
+///
+/// fn at_child(object: ObjectId, ia2: ObjectId, child: NonZeroI32) -> MsaaKind<Replayed<()>> {
+///     MsaaKind::Ia2 { object, ia2, child: ChildId::Child(child) }
+/// }
+/// ```
+pub enum MsaaKind<A: Objects> {
+    /// A plain MSAA object, at a child id.
+    Plain {
+        /// Its `IAccessible`.
+        object: A::Object,
+        /// The child id its reads address.
+        child: ChildId,
+    },
+    /// An `IAccessible2` object, at its own child id.
+    Ia2 {
+        /// Its `IAccessible`, which every MSAA call takes.
+        object: A::Object,
+        /// Its `IAccessible2`, which only an `IAccessible2` call takes.
+        ia2: A::Ia2,
+    },
+}
+
+/// The child id an MSAA object's reads address. MSAA's `CHILDID_SELF`, 0,
+/// is its own variant, so that no 0 stands for a child:
+///
+/// ```compile_fail,E0308
+/// use verbatim_reader_rules_rewrite::platform::ChildId;
+///
+/// let _ = ChildId::Child(0);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChildId {
+    /// `CHILDID_SELF`: the object itself.
+    Own,
+    /// A simple child, by its id.
+    Child(NonZeroI32),
+}
+
+impl ChildId {
+    /// The child id Windows' calls take.
+    #[must_use]
+    pub const fn get(self) -> i32 {
+        match self {
+            Self::Own => CHILDID_SELF,
+            Self::Child(child) => child.get(),
+        }
+    }
+}
+
+impl From<i32> for ChildId {
+    fn from(child: i32) -> Self {
+        NonZeroI32::new(child).map_or(Self::Own, Self::Child)
+    }
 }
 
 #[cfg(test)]
 impl<A: Objects> MsaaObject<A> {
     /// An object as a test holds it: by an event's ids, or reached with no
-    /// identity, at its held child id.
+    /// identity, at its held child id, plain.
     pub(crate) fn held(object: A::Object, held: HeldIds) -> Self {
         let acquired = held
             .event
             .map_or(Acquired::Reached(None), Acquired::ByEvent);
         Self {
-            object,
-            child: held.held_child,
+            kind: MsaaKind::Plain {
+                object,
+                child: ChildId::from(held.held_child),
+            },
             acquired,
+        }
+    }
+}
+
+impl<A: Objects> MsaaObject<A> {
+    /// Its `IAccessible`, which every MSAA call takes.
+    const fn object(&self) -> &A::Object {
+        match &self.kind {
+            MsaaKind::Plain { object, .. } | MsaaKind::Ia2 { object, .. } => object,
+        }
+    }
+
+    /// The child id its reads address.
+    pub(crate) const fn child(&self) -> ChildId {
+        match &self.kind {
+            MsaaKind::Plain { child, .. } => *child,
+            MsaaKind::Ia2 { .. } => ChildId::Own,
+        }
+    }
+
+    /// Whether it is an `IAccessible2` object.
+    #[cfg(test)]
+    pub(crate) const fn is_ia2(&self) -> bool {
+        matches!(self.kind, MsaaKind::Ia2 { .. })
+    }
+
+    /// The same `IAccessible`, made at `child` with no call: a plain object
+    /// at a simple child, or this object itself at its own.
+    fn at(&self, child: ChildId) -> MsaaKind<A> {
+        let object = self.object().clone();
+        match (child, &self.kind) {
+            (ChildId::Own, MsaaKind::Ia2 { ia2, .. }) => MsaaKind::Ia2 {
+                object,
+                ia2: ia2.clone(),
+            },
+            (ChildId::Own | ChildId::Child(_), MsaaKind::Plain { .. } | MsaaKind::Ia2 { .. }) => {
+                MsaaKind::Plain { object, child }
+            }
+        }
+    }
+}
+
+impl<A: Objects> Clone for MsaaKind<A> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Plain { object, child } => Self::Plain {
+                object: object.clone(),
+                child: *child,
+            },
+            Self::Ia2 { object, ia2 } => Self::Ia2 {
+                object: object.clone(),
+                ia2: ia2.clone(),
+            },
+        }
+    }
+}
+
+impl<A: Objects> Debug for MsaaKind<A> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Plain { object, child } => formatter
+                .debug_struct("Plain")
+                .field("object", object)
+                .field("child", child)
+                .finish(),
+            Self::Ia2 { object, ia2 } => formatter
+                .debug_struct("Ia2")
+                .field("object", object)
+                .field("ia2", ia2)
+                .finish(),
         }
     }
 }
@@ -223,8 +383,7 @@ impl<A: Objects> MsaaObject<A> {
 impl<A: Objects> Clone for MsaaObject<A> {
     fn clone(&self) -> Self {
         Self {
-            object: self.object.clone(),
-            child: self.child,
+            kind: self.kind.clone(),
             acquired: self.acquired.clone(),
         }
     }
@@ -234,8 +393,7 @@ impl<A: Objects> Debug for MsaaObject<A> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("MsaaObject")
-            .field("object", &self.object)
-            .field("child", &self.child)
+            .field("kind", &self.kind)
             .field("acquired", &self.acquired)
             .finish()
     }
@@ -248,7 +406,7 @@ where
     A::Object: serde::Serialize,
 {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.object.serialize(serializer)
+        self.object().serialize(serializer)
     }
 }
 
@@ -736,7 +894,7 @@ impl<A: Apis> Platform<A> {
 
     /// Moves the focus to `object`, by `accSelect`.
     pub fn take_focus(&mut self, object: &MsaaObject<A>) -> Call<()> {
-        let read = self.api.take_focus(&object.object);
+        let read = self.api.take_focus(object.object());
         Self::msaa(read)
     }
 
@@ -807,16 +965,50 @@ impl<A: Apis> Platform<A> {
             .api
             .object_from_event(&ids.window, &ids.object, &ids.child);
         let (object, child) = Self::msaa(read)?;
-        Ok(MsaaObject {
-            object,
-            child,
-            acquired: Acquired::ByEvent(ids),
-        })
+        Ok(self.msaa_object(object, ChildId::from(child), Acquired::ByEvent(ids)))
+    }
+
+    /// The one constructor of an MSAA object from a call's answer: `object`
+    /// at `child`, acquired as `acquired`. An object at its own child id is
+    /// asked for its `IAccessible2`, as NVDA's `normalizeIAccessible` asks
+    /// (`nvda/source/IAccessibleHandler/__init__.py` 326 to 348); a simple
+    /// child is never asked (#2558). A failed, refused or missed ask, or a
+    /// null answer, is no `IAccessible2`, as NVDA's bare `except` takes
+    /// any failure (340 to 346).
+    fn msaa_object(&mut self, object: A::Object, child: ChildId, acquired: Acquired) -> MsaaObject<A> {
+        let kind = match child {
+            ChildId::Child(_) => MsaaKind::Plain { object, child },
+            ChildId::Own => match self.ia2_of(&object) {
+                Some(ia2) => MsaaKind::Ia2 { object, ia2 },
+                None => MsaaKind::Plain { object, child },
+            },
+        };
+        MsaaObject { kind, acquired }
+    }
+
+    /// `object`'s `IAccessible2`, none for none or for an ask that failed,
+    /// which is logged here, its taker.
+    fn ia2_of(&mut self, object: &A::Object) -> Option<A::Ia2> {
+        match self.api.ia2_of(object) {
+            Ok(Ok(ia2)) => ia2,
+            Ok(Err(code)) => {
+                answers::failure(Api::Msaa, code).log_taken("a failed IAccessible2 ask is no IAccessible2");
+                None
+            }
+            Err(Unmade::Refused) => {
+                CallError::Refused.log_taken("a refused IAccessible2 ask is no IAccessible2");
+                None
+            }
+            Err(Unmade::Missed(miss)) => {
+                let Missed = miss.into();
+                None
+            }
+        }
     }
 
     /// The window an MSAA object is in.
     pub fn object_window(&mut self, object: &MsaaObject<A>) -> Call<WindowHandle> {
-        let read = self.api.window_of(&object.object);
+        let read = self.api.window_of(object.object());
         // An object that names no window is one no reader can place.
         Self::msaa(read)?.ok_or(CallError::Failed(AppFailure::Unreadable))
     }
@@ -829,7 +1021,7 @@ impl<A: Apis> Platform<A> {
         };
         HeldIds {
             event,
-            held_child: object.child,
+            held_child: object.child().get(),
         }
     }
 
@@ -837,7 +1029,7 @@ impl<A: Apis> Platform<A> {
     /// read failed.
     pub fn object_identity(&mut self, object: &MsaaObject<A>) -> Option<Vec<u8>> {
         match &object.acquired {
-            Acquired::ByEvent(_) => self.read_identity(&object.object),
+            Acquired::ByEvent(_) => self.read_identity(object.object()),
             Acquired::Reached(identity) => identity.clone(),
         }
     }
@@ -911,7 +1103,7 @@ impl<A: Apis> Platform<A> {
     /// Whether two MSAA objects are the same, by their canonical
     /// `IUnknown`. A miss answers that they are not.
     pub fn same_object(&mut self, one: &MsaaObject<A>, other: &MsaaObject<A>) -> bool {
-        let mut canonical = |object: &MsaaObject<A>| match self.api.canonical(&object.object) {
+        let mut canonical = |object: &MsaaObject<A>| match self.api.canonical(object.object()) {
             Ok(address) => address,
             Err(miss) => {
                 let Missed = miss.into();
@@ -927,7 +1119,7 @@ impl<A: Apis> Platform<A> {
     /// An MSAA object's field.
     pub fn field(&mut self, object: &MsaaObject<A>, field: Field) -> Call<Value> {
         let text = |platform: &mut Self, field| {
-            let read = platform.api.text_field(&object.object, &field);
+            let read = platform.api.text_field(object.object(), &field);
             Ok(Value::Text(Self::msaa(read)?.lossy()))
         };
         match field {
@@ -936,39 +1128,32 @@ impl<A: Apis> Platform<A> {
             Field::Description => text(self, TextField::Description),
             Field::Shortcut => text(self, TextField::Shortcut),
             Field::Role => {
-                let read = self.api.role(&object.object);
+                let read = self.api.role(object.object());
                 answers::value(&Self::msaa(read)?)
             }
             Field::State => {
-                let read = self.api.state(&object.object);
+                let read = self.api.state(object.object());
                 answers::value(&Self::msaa(read)?)
             }
             Field::Location => {
-                let read = self.api.location(&object.object);
+                let read = self.api.location(object.object());
                 let (left, top, width, height) = Self::msaa(read)?;
                 Ok(Value::I4s(vec![left, top, width, height]))
             }
         }
     }
 
-    /// `object`, reached from another object, its identity read once.
-    fn reached(&mut self, object: A::Object) -> MsaaObject<A> {
+    /// `object` at `child`, reached from another object, its identity read
+    /// once.
+    fn reached(&mut self, object: A::Object, child: ChildId) -> MsaaObject<A> {
         let identity = self.read_identity(&object);
-        MsaaObject {
-            object,
-            child: CHILDID_SELF,
-            acquired: Acquired::Reached(identity),
-        }
+        self.msaa_object(object, child, Acquired::Reached(identity))
     }
 
     /// The child `child` of `object`, reached from it.
     fn reached_child(&mut self, object: &MsaaObject<A>, child: i32) -> MsaaObject<A> {
-        match self.api.with_child(&object.object, &child) {
-            Ok(made) => {
-                let mut reached = self.reached(made);
-                reached.child = child;
-                reached
-            }
+        match self.api.with_child(object.object(), &child) {
+            Ok(made) => self.reached(made, ChildId::from(child)),
             Err(miss) => miss_as_child(object, child, miss),
         }
     }
@@ -982,14 +1167,14 @@ impl<A: Apis> Platform<A> {
         match reached {
             Reached::Nothing | Reached::Other => None,
             Reached::Child(child) => Some(self.reached_child(object, child)),
-            Reached::Object(reached) => Some(self.reached(reached)),
+            Reached::Object(reached) => Some(self.reached(reached, ChildId::Own)),
         }
     }
 
     /// An MSAA object's parent.
     pub fn object_parent(&mut self, object: &MsaaObject<A>) -> Call<Option<MsaaObject<A>>> {
-        let read = self.api.parent(&object.object);
-        Ok(Self::msaa(read)?.map(|parent| self.reached(parent)))
+        let read = self.api.parent(object.object());
+        Ok(Self::msaa(read)?.map(|parent| self.reached(parent, ChildId::Own)))
     }
 
     /// An MSAA object's children: `accChildCount`, then, for a count above
@@ -1005,7 +1190,7 @@ impl<A: Apis> Platform<A> {
         else {
             return Ok(Vec::new());
         };
-        let read = self.api.children(&object.object, &0, &count);
+        let read = self.api.children(object.object(), &0, &count);
         let children = Self::msaa(read)?;
         Ok(children
             .into_iter()
@@ -1017,7 +1202,7 @@ impl<A: Apis> Platform<A> {
     /// that failed in the application is none, as NVDA's `COMError` gives
     /// 0, but one refused or missed is no fact about it.
     fn child_count_or_none(&mut self, object: &MsaaObject<A>) -> Call<i32> {
-        match self.api.child_count(&object.object) {
+        match self.api.child_count(object.object()) {
             Ok(Ok(count)) => Ok(count),
             Ok(Err(code)) => {
                 answers::failure(Api::Msaa, code)
@@ -1030,13 +1215,13 @@ impl<A: Apis> Platform<A> {
 
     /// How many children an MSAA object has.
     pub fn object_child_count(&mut self, object: &MsaaObject<A>) -> Call<i32> {
-        let read = self.api.child_count(&object.object);
+        let read = self.api.child_count(object.object());
         Self::msaa(read)
     }
 
     /// The object with the focus inside an MSAA object.
     pub fn object_focus(&mut self, object: &MsaaObject<A>) -> Call<Option<MsaaObject<A>>> {
-        let read = self.api.focus(&object.object);
+        let read = self.api.focus(object.object());
         Ok(match Self::msaa(read)? {
             // The object itself has the focus.
             Reached::Child(CHILDID_SELF) => Some(object.clone()),
@@ -1055,7 +1240,7 @@ impl<A: Apis> Platform<A> {
     ) -> Call<Stepped<MsaaObject<A>>> {
         let reached = match step {
             Step::Navigate(direction) => {
-                let read = self.api.navigate(&object.object, &direction);
+                let read = self.api.navigate(object.object(), &direction);
                 Self::msaa(read)?
             }
             // NVDA's `accessibleChildren(obj, 0, 1)`.
@@ -1073,14 +1258,14 @@ impl<A: Apis> Platform<A> {
         Ok(match reached {
             Reached::Nothing | Reached::Other => Stepped::Nothing,
             Reached::Child(child) => Stepped::Child(child),
-            Reached::Object(reached) => Stepped::Object(self.reached(reached)),
+            Reached::Object(reached) => Stepped::Object(self.reached(reached, ChildId::Own)),
         })
     }
 
     /// The one child `AccessibleChildren` gives from place `start`, nothing
     /// for none.
     fn only_child(&mut self, object: &MsaaObject<A>, start: i32) -> Call<Reached<A::Object>> {
-        let read = self.api.children(&object.object, &start, &1);
+        let read = self.api.children(object.object(), &start, &1);
         Ok(match Self::msaa(read)?.into_iter().next() {
             Some(child) => child,
             // No child at that place, as NVDA's empty list.
@@ -1092,21 +1277,16 @@ impl<A: Apis> Platform<A> {
     /// as NVDA makes an object of another's `IAccessible` and a child id:
     /// no call into the application.
     pub fn object_child(&mut self, object: &MsaaObject<A>, child: i32) -> MsaaObject<A> {
-        let made = match self.api.with_child(&object.object, &child) {
+        let made = match self.api.with_child(object.object(), &child) {
             Ok(made) => made,
             Err(miss) => return miss_as_child(object, child, miss),
         };
         match &object.acquired {
-            Acquired::ByEvent(ids) => MsaaObject {
-                object: made,
-                child,
-                acquired: Acquired::ByEvent(MsaaIds { child, ..*ids }),
-            },
-            Acquired::Reached(_) => {
-                let mut reached = self.reached(made);
-                reached.child = child;
-                reached
+            Acquired::ByEvent(ids) => {
+                let acquired = Acquired::ByEvent(MsaaIds { child, ..*ids });
+                self.msaa_object(made, ChildId::from(child), acquired)
             }
+            Acquired::Reached(_) => self.reached(made, ChildId::from(child)),
         }
     }
 }
@@ -1116,8 +1296,8 @@ impl<A: Apis> Platform<A> {
 fn miss_as_child<A: Apis>(object: &MsaaObject<A>, child: i32, miss: A::Miss) -> MsaaObject<A> {
     let Missed = miss.into();
     MsaaObject {
-        child,
-        ..object.clone()
+        kind: object.at(ChildId::from(child)),
+        acquired: object.acquired.clone(),
     }
 }
 

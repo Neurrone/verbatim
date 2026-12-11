@@ -792,6 +792,59 @@ fn an_identity_read_counts_its_query_and_its_string() {
     assert_eq!(platform.take_counts().msaa, 1);
 }
 
+/// An MSAA object an event names at its own child id is asked for its
+/// `IAccessible2`, one call into the application, as NVDA's
+/// `normalizeIAccessible` asks at child 0, and is `IAccessible2` when it
+/// has one; one at a simple child is never asked (#2558,
+/// `nvda/source/IAccessibleHandler/__init__.py` 335 to 337).
+#[test]
+fn only_an_object_at_its_own_child_id_is_asked_for_ia2() {
+    let ids = |child| MsaaIds {
+        window: WindowHandle(1),
+        object: -4,
+        child,
+    };
+    let mut platform = scripted();
+    platform
+        .world()
+        .object(ids(0), Ok(el("document")))
+        .ia2(el("document"), Ok(Some(el("document's ia2"))))
+        .object(ids(3), Ok(el("item")));
+    let document = platform.object(ids(0)).expect("the document");
+    assert!(document.is_ia2(), "{document:?}");
+    assert_eq!(platform.take_counts().msaa, 2);
+    let item = platform.object(ids(3)).expect("the item");
+    assert!(!item.is_ia2(), "{item:?}");
+    assert_eq!(item.child().get(), 3);
+    assert_eq!(platform.take_counts().msaa, 1);
+}
+
+/// An `IAccessible2` ask that fails, or answers a null pointer, makes a
+/// plain object, as NVDA takes any failure of its `QueryService`, and a
+/// null answer, as no `IAccessible2`
+/// (`nvda/source/IAccessibleHandler/__init__.py` 340 to 346); the failure
+/// is logged where it is taken.
+#[test]
+fn a_failed_or_null_ia2_ask_is_a_plain_object() {
+    let ids = |object| MsaaIds {
+        window: WindowHandle(1),
+        object,
+        child: 0,
+    };
+    let mut platform = scripted();
+    platform
+        .world()
+        .object(ids(-4), Ok(el("failed")))
+        .ia2(el("failed"), Err(CallError::Failed(AppFailure::TimedOut)))
+        .object(ids(-5), Ok(el("null")))
+        .ia2(el("null"), Ok(None));
+    let (failed, lines) = logged(|| platform.object(ids(-4)).expect("the object"));
+    assert!(!failed.is_ia2(), "{failed:?}");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let null = platform.object(ids(-5)).expect("the object");
+    assert!(!null.is_ia2(), "{null:?}");
+}
+
 /// Each of an MSAA object's reads of its children counts every call into
 /// the application it makes, as NVDA's reads make them
 /// (`nvda/source/IAccessibleHandler/__init__.py`, `accessibleChildren`;

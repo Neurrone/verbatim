@@ -323,13 +323,15 @@ fn a_reached_objects_identity_is_read_once_for_its_key_and_its_ids() {
         let parent = platform.object_parent(child).expect("its parent");
         let parent = parent.expect("a top-level window has a parent");
         // `accParent`, then the query for `IAccIdentity`, which crosses into
-        // the application, then its string: one call each. The query for
-        // `IAccessible` on the parent `accParent` answered is local
+        // the application, then its string, then the ask for its
+        // `IAccessible2`, as NVDA's `normalizeIAccessible` asks of an object
+        // at child 0: one call each. The query for `IAccessible` on the
+        // parent `accParent` answered is local
         // (`books/dev/src/reference/performance.md`, "What counts as a
         // call").
         assert_eq!(
             platform.take_counts().msaa,
-            3,
+            4,
             "the parent read with its identity"
         );
         assert!(platform.object_identity(&parent).is_some(), "an identity");

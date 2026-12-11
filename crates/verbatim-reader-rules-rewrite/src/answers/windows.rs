@@ -531,6 +531,7 @@ mod tests {
         type Element = Infallible;
         type Range = Infallible;
         type Object = Infallible;
+        type Ia2 = Infallible;
         type Process = ();
         type Request = Infallible;
         type Walker = Infallible;

@@ -65,7 +65,7 @@ use verbatim_windows_calls::api::uia::{
     UiaPropertyId,
 };
 use verbatim_windows_calls::api::{
-    Ancestor, ClockApi, GuiThreadOf, Handled, HookScope, LinkApi, MsaaApi, Objects, ProcessApi,
+    Ancestor, ClockApi, GuiThreadOf, Handled, HookScope, Ia2Api, LinkApi, MsaaApi, Objects, ProcessApi,
     Route, ThreadWindows, TreeScope, UiaApi, UiaCallback, UiaEventApi, UiaSink, WinEventApi,
     WinEventSink, WindowOwner, WindowsApi,
 };
@@ -154,6 +154,12 @@ pub struct Range(IUIAutomationTextRange);
 #[derive(Clone, Debug)]
 pub struct Object(Accessible);
 
+/// An object's `IAccessible2`.
+#[derive(Clone, Debug)]
+pub struct Ia2(
+    #[expect(dead_code, reason = "no IAccessible2 call is ported yet")] verbatim_ia2::Ia2,
+);
+
 /// A process opened for query, closed when dropped.
 #[derive(Debug)]
 pub struct Process(QueryHandle);
@@ -186,6 +192,7 @@ impl Objects for Live {
     type Element = Element;
     type Range = Range;
     type Object = Object;
+    type Ia2 = Ia2;
     type Process = Process;
     type Request = Request;
     type Walker = Walker;
@@ -550,6 +557,8 @@ const fn message(message: IntegerMessage) -> verbatim_ia2::IntegerMessage {
     }
 }
 
+impl Ia2Api for Live {}
+
 impl MsaaApi for Live {
     fn object_from_event(
         &mut self,
@@ -578,6 +587,10 @@ impl MsaaApi for Live {
                 .window_read()
                 .map(|window| window.and_then(WindowHandle::new)),
         )
+    }
+
+    fn ia2_of(&mut self, object: &Object) -> Result<Result<Option<Ia2>, i32>, Infallible> {
+        code(object.0.ia2().map(|ia2| ia2.map(Ia2)))
     }
 
     fn query_identity(&mut self, object: &Object) -> Result<Result<bool, i32>, Infallible> {
@@ -712,6 +725,7 @@ impl Objects for System {
     type Element = Infallible;
     type Range = Infallible;
     type Object = Infallible;
+    type Ia2 = Infallible;
     type Process = Process;
     type Request = Infallible;
     type Walker = Infallible;

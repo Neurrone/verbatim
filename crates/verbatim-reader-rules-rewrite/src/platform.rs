@@ -335,7 +335,7 @@ pub use verbatim_windows_calls::api::{Ancestor, ThreadWindows};
 mod composed;
 mod reads;
 
-pub use composed::{Apis, MsaaObject, Platform, ReadsBy, ReplayMayBlock, Runs};
+pub use composed::{Apis, ChildId, MsaaKind, MsaaObject, Platform, ReadsBy, ReplayMayBlock, Runs};
 pub use reads::WindowReads;
 
 /// A proof that the thread may block, which opens an element of `E`: its

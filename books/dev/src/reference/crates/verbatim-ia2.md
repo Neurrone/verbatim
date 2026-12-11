@@ -1,9 +1,13 @@
 # verbatim-ia2
 
 The MSAA client: `WinEvent` hooks, acquisition and reads of MSAA objects,
-and the standard edit, list-view and tree-view controls' messages. It
-reads no IAccessible2 yet (`verbatim_model::property::Ia2Read` is empty
-until the browse phase).
+and the standard edit, list-view and tree-view controls' messages. Of
+IAccessible2 it asks only whether an object has it: `Accessible::ia2`, a
+`QueryInterface` for `IServiceProvider` and its `QueryService` for
+`IAccessible2`, each counted, gives an `Ia2`, which holds the interface as
+the `IUnknown` the service handed over, no IAccessible2 method being bound
+yet; it reads no IAccessible2 property (`verbatim_model::property::Ia2Read`
+is empty until the browse phase).
 
 Public API:
 

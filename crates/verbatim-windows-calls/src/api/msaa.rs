@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use verbatim_model::WindowHandle;
 
-use super::{Ob, P, Reach};
+use super::{I2, Ob, Objects, P, Reach};
 use crate::raw::Raw;
 use crate::utf16::Utf16;
 
@@ -122,6 +122,16 @@ api! {
         /// (`books/dev/src/reference/performance.md`, "What counts as a
         /// call").
         Children => fn children(object: Ob, start: P<i32>, count: P<usize>) -> Result<Vec<Reach>, P<i32>>, counts Msaa;
+        /// The object's `IAccessible2`, as NVDA asks for it as it makes an
+        /// MSAA object at `CHILDID_SELF` (`normalizeIAccessible`,
+        /// `nvda/source/IAccessibleHandler/__init__.py` 326 to 348): a
+        /// `QueryInterface` for `IServiceProvider`, then its
+        /// `QueryService` for `IAccessible2` under `IAccessible`'s service.
+        /// None when the object has no service provider or the service
+        /// answers a null pointer, as NVDA treats a null; the error of a
+        /// query or service that failed otherwise. It crosses into the
+        /// application as [`MsaaApi::query_identity`] does, so it counts.
+        Ia2Of => fn ia2_of(object: Ob) -> Result<Option<I2>, P<i32>>, counts Msaa;
         /// `get_accChildCount`.
         ChildCount => fn child_count(object: Ob) -> Result<P<i32>, P<i32>>, counts Msaa;
         /// `get_accFocus`.
@@ -136,3 +146,17 @@ api! {
         SendMessage => fn send_message(window: P<WindowHandle>, message: P<IntegerMessage>, w: P<usize>, l: P<isize>) -> Result<P<isize>, P<i32>>, counts WindowMessage;
     }
 }
+
+/// `IAccessible2`'s calls. Each takes an [`I2`], which only
+/// [`MsaaApi::ia2_of`] gives, so that none is made on a plain MSAA object
+/// or a UI Automation element; a call `IAccessible2` inherits from
+/// `IAccessible` is [`MsaaApi`]'s, on the `IAccessible` the reader holds
+/// beside it. It declares no call yet: each is added by `api!` with the
+/// first port that makes it, since no call NVDA never makes is declared.
+pub trait Ia2Api: Objects {}
+
+impl<A: Ia2Api + super::Live> Ia2Api for super::Recorded<A> {}
+
+impl<S: super::Source> Ia2Api for super::Replayed<S> {}
+
+impl<A: Ia2Api, C> Ia2Api for super::Gated<A, C> {}

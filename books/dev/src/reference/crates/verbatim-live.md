@@ -95,7 +95,8 @@ nothing.
   are `accChildCount` and then `AccessibleChildren` for that count, each
   its own method, and the first and last child are one child of
   `AccessibleChildren` at a place the `Platform` chooses, as NVDA reads
-  them.
+  them. `ia2_of` is `verbatim_ia2::Accessible::ia2`, its `Ia2` the
+  object's `IAccessible2`.
 - A text range is changed on a copy, since the trait's range is one that no
   call changes.
 - `message` takes only an `IntegerMessage`, a message whose parameters are

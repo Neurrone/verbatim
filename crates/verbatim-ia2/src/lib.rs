@@ -93,7 +93,7 @@ pub mod text;
 pub mod uniscribe;
 mod window;
 
-pub use accessible::{Accessible, Reached, TextField, address_of, is_gone};
+pub use accessible::{Accessible, Ia2, Reached, TextField, address_of, is_gone};
 pub use com::CHILDID_SELF;
 pub use hook::{
     CONSOLE_SUBSCRIPTIONS, LISTENER_SUBSCRIPTIONS, WinEvent, WinEventCallback, WinEventHook,

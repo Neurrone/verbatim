@@ -20,6 +20,7 @@ impl Objects for Fake {
     type Element = String;
     type Range = String;
     type Object = String;
+    type Ia2 = String;
     type Process = String;
     type Request = String;
     type Walker = String;

@@ -108,6 +108,9 @@ pub trait Objects {
     type Range: Clone + Debug;
     /// An MSAA object.
     type Object: Clone + Debug;
+    /// An `IAccessible2` object, which only [`MsaaApi::ia2_of`] gives, so
+    /// that no `IAccessible2` call can be made on a plain MSAA object.
+    type Ia2: Clone + Debug;
     /// An open process.
     type Process: Debug;
     /// A UI Automation cache request.
@@ -138,6 +141,7 @@ impl Objects for Ids {
     type Element = ObjectId;
     type Range = ObjectId;
     type Object = ObjectId;
+    type Ia2 = ObjectId;
     type Process = ObjectId;
     type Request = ObjectId;
     type Walker = ObjectId;
@@ -230,6 +234,9 @@ pub enum Rn {}
 
 /// An MSAA object.
 pub enum Ob {}
+
+/// An `IAccessible2` object.
+pub enum I2 {}
 
 /// An open process.
 pub enum Pr {}
@@ -328,6 +335,7 @@ macro_rules! object_shape {
 object_shape!(El, Element);
 object_shape!(Rn, Range);
 object_shape!(Ob, Object);
+object_shape!(I2, Ia2);
 object_shape!(Pr, Process);
 object_shape!(Rq, Request);
 object_shape!(Wk, Walker);
@@ -730,6 +738,7 @@ impl<A: Objects> Objects for Recorded<A> {
     type Element = Held<A::Element>;
     type Range = Held<A::Range>;
     type Object = Held<A::Object>;
+    type Ia2 = Held<A::Ia2>;
     type Process = Held<A::Process>;
     type Request = Held<A::Request>;
     type Walker = Held<A::Walker>;
@@ -802,6 +811,7 @@ impl<S> Objects for Replayed<S> {
     type Element = ObjectId;
     type Range = ObjectId;
     type Object = ObjectId;
+    type Ia2 = ObjectId;
     type Process = ObjectId;
     type Request = ObjectId;
     type Walker = ObjectId;
@@ -1417,6 +1427,7 @@ impl<A: Objects, C> Objects for Gated<A, C> {
     type Element = A::Element;
     type Range = A::Range;
     type Object = A::Object;
+    type Ia2 = A::Ia2;
     type Process = A::Process;
     type Request = A::Request;
     type Walker = A::Walker;
@@ -1437,7 +1448,7 @@ pub use callback::{
     Callback, Handled, HookScope, MsaaCallback, Registration, ReplayedSink, Route, TreeScope,
     UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink,
 };
-pub use msaa::{MsaaApi, MsaaCall, MsaaKind};
+pub use msaa::{Ia2Api, MsaaApi, MsaaCall, MsaaKind};
 pub use others::{
     ClockApi, EntryKind, FilesApi, FilesCall, FolderEntry, FolderRead, LinkApi, MenuApi, MenuAt,
     MenuCall, MenuEnded, MenuKind, MenuPosted, ProcessApi, ProcessCall, ShellApi, ShellCall,

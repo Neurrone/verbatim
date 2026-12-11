@@ -156,6 +156,15 @@ is not fetched until a step needs it (`Reached::Window`, kept as
   `IsOneOf` and at a walk's end a gone one is "not that one", as a
   released node is. A walk fetches its `until` once, before it starts.
 
+An MSAA object (`platform::MsaaObject`) is plain, at a child id
+(`ChildId`, `Own` or a non-zero `Child`), or IAccessible2, which is always
+the object itself (`MsaaKind`). `Platform::msaa_object` is its one
+constructor from a call's answer: it asks `ia2_of` only of an object at its
+own child id, as NVDA's `normalizeIAccessible` does (#2558), and takes a
+failed, refused or missed ask, or a null answer, as a plain object. NVDA
+asks the same of every object it makes, so the reader's added call is one
+per MSAA object made at its own child id.
+
 `Finder::parent` is every parent step, NVDA's `parent` with
 `correctAPIForRelation`: from an element, the API changes only where the
 parent is its own window's root and that window is not the element's; from

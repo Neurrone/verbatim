@@ -20,7 +20,7 @@ use std::ffi::c_void;
 
 use windows::Win32::Foundation::{E_FAIL, E_NOINTERFACE, HWND};
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IDispatch,
+    CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IDispatch, IServiceProvider,
 };
 use windows::Win32::System::Variant::{VARIANT, VT_DISPATCH, VT_EMPTY, VT_I4};
 use windows::Win32::UI::Accessibility::{
@@ -28,7 +28,7 @@ use windows::Win32::UI::Accessibility::{
     CLSID_AccPropServices, IAccIdentity, IAccPropServices, IAccessible, WindowFromAccessibleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::OBJID_CLIENT;
-use windows::core::{AgileReference, IUnknown, Interface};
+use windows::core::{AgileReference, GUID, IUnknown, Interface};
 
 use verbatim_model::{CallKind, Rect};
 
@@ -39,6 +39,21 @@ use verbatim_win32::window::handle_value;
 /// The most children [`Accessible::children`] asks for in one call, far
 /// more than any real container presents at once.
 pub(crate) const MAX_CHILDREN: usize = 10_000;
+
+/// `IID_IAccessible2` (`nvda/include/ia2/api/Accessible2.idl` 383).
+const IID_IACCESSIBLE2: GUID = GUID::from_u128(0xE89F_726E_C4F4_4C19_BB19_B647_D7FA_8478);
+
+/// An object's `IAccessible2`, which only [`Accessible::ia2`] gives. It is
+/// held as the `IUnknown` the service handed over for `IAccessible2`'s
+/// interface id: no `IAccessible2` call is ported yet, so its methods are
+/// not bound, and the object is held only so that it lives as long as the
+/// reader's object, as NVDA holds it.
+#[derive(Clone, Debug)]
+pub struct Ia2 {
+    /// The interface, an `IAccessible2` pointer.
+    #[expect(dead_code, reason = "no IAccessible2 call is ported yet")]
+    object: IUnknown,
+}
 
 /// An `IAccessible` and the child id it is read at: `CHILDID_SELF` for the
 /// object itself, or a simple child addressed by id on it.
@@ -352,6 +367,47 @@ impl Accessible {
         // success.
         unsafe { WindowFromAccessibleObject(&self.object, Some(&raw mut hwnd)) }.ok()?;
         (!hwnd.0.is_null()).then_some(handle_value(hwnd))
+    }
+
+    /// The object's `IAccessible2`, as NVDA's `normalizeIAccessible` asks
+    /// for it (`nvda/source/IAccessibleHandler/__init__.py` 326 to 348): a
+    /// `QueryInterface` for `IServiceProvider`, then its `QueryService` for
+    /// `IAccessible2` under `IAccessible`'s service, each counted as a
+    /// cross-process call. `Ok(None)` when the object has no
+    /// `IServiceProvider`, or the service answers success with a null
+    /// pointer, which NVDA treats as no `IAccessible2`. The object's child
+    /// id is not asked: only an object at `CHILDID_SELF` is asked, which
+    /// the reader keeps to (#2558).
+    ///
+    /// # Errors
+    ///
+    /// The error of a query or service that failed otherwise, or of the
+    /// gate's count.
+    pub fn ia2(&self) -> windows::core::Result<Option<Ia2>> {
+        let Some(provider) = cast_remote::<IServiceProvider>(&self.object).answer()? else {
+            return Ok(None);
+        };
+        count(CallKind::Msaa)?;
+        let mut answer: *mut c_void = std::ptr::null_mut();
+        // SAFETY: a live interface, two GUIDs that outlive the call, and a
+        // local out-parameter, which a success fills with an owned
+        // reference or leaves null.
+        unsafe {
+            (Interface::vtable(&provider).QueryService)(
+                Interface::as_raw(&provider),
+                &IAccessible::IID,
+                &IID_IACCESSIBLE2,
+                &raw mut answer,
+            )
+        }
+        .ok()?;
+        if answer.is_null() {
+            return Ok(None);
+        }
+        // SAFETY: a non-null `IAccessible2` the service handed over, an
+        // `IUnknown` like every interface, whose one reference this takes.
+        let object = unsafe { IUnknown::from_raw(answer) };
+        Ok(Some(Ia2 { object }))
     }
 
     /// Whether the object has an `IAccIdentity` interface: the

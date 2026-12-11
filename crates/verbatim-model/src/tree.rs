@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The value of Core's verdict on the API a window is read through: UI
-/// Automation or MSAA, never IAccessible2, which is a fact of each object,
+/// Automation or MSAA, never `IAccessible2`, which is a fact of each object,
 /// not of a window (ADR 0001, `books/dev/src/reference/adr/0001-focus.md`;
 /// `books/dev/src/explanation/architecture.md`, decision D1). Core branches
 /// on it: a window subject is read through the API its verdict names, and a
@@ -13,7 +13,7 @@ pub enum Backend {
     /// UI Automation.
     Uia,
     /// MSAA (`IAccessible`); whether an object in such a window is
-    /// IAccessible2 is the object's own fact.
+    /// `IAccessible2` is the object's own fact.
     Msaa,
 }
 

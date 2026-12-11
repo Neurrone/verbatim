@@ -41,6 +41,7 @@ impl Objects for Fake {
     type Element = u32;
     type Range = u32;
     type Object = u32;
+    type Ia2 = u32;
     type Process = u32;
     type Request = u32;
     type Walker = u32;
