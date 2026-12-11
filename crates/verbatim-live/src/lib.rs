@@ -711,7 +711,24 @@ impl MsaaApi for Live {
     }
 }
 
-impl WindowsApi for Live {
+/// Windows' reads of windows and processes alone, on any thread, with no
+/// apartment and no UI Automation client: Core's shell's, and [`Live`]'s.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct System;
+
+impl Objects for System {
+    type Element = Infallible;
+    type Range = Infallible;
+    type Object = Infallible;
+    type Process = Process;
+    type Request = Infallible;
+    type Walker = Infallible;
+    type Condition = Infallible;
+    type Pattern = Infallible;
+    type Miss = Infallible;
+}
+
+impl WindowsApi for System {
     fn is_window(&mut self, window: &isize) -> Result<bool, Infallible> {
         Ok(verbatim_win32::window::window_exists(*window))
     }
@@ -780,23 +797,62 @@ impl WindowsApi for Live {
     }
 }
 
-impl ProcessApi for Live {
+impl ProcessApi for System {
     fn open(&mut self, pid: &u32) -> Result<Result<Process, i32>, Infallible> {
-        Ok(QueryHandle::open(*pid).map(Process))
+        Ok(verbatim_win32::process::Live.open(pid)?.map(Process))
     }
 
     fn exit_code(&mut self, process: &Process) -> Result<Result<u32, i32>, Infallible> {
-        Ok(process.0.exit_code())
+        verbatim_win32::process::Live.exit_code(&process.0)
     }
 
     fn created(&mut self, process: &Process) -> Result<Result<u64, i32>, Infallible> {
-        Ok(process.0.created())
+        verbatim_win32::process::Live.created(&process.0)
     }
 
     fn image(&mut self, process: &Process) -> Result<Result<Utf16, i32>, Infallible> {
-        Ok(process.0.image().map(|image| Utf16::from(image.as_str())))
+        verbatim_win32::process::Live.image(&process.0)
     }
 }
+
+/// Live's reads of windows and processes are [`System`]'s.
+macro_rules! forward {
+    ($api:ident { $(fn $method:ident(&mut self $(, $arg:ident: $ty:ty)*) -> $answer:ty;)* }) => {
+        impl $api for Live {
+            $(
+                fn $method(&mut self $(, $arg: $ty)*) -> $answer {
+                    $api::$method(&mut System $(, $arg)*)
+                }
+            )*
+        }
+    };
+}
+
+forward!(WindowsApi {
+    fn is_window(&mut self, window: &isize) -> Result<bool, Infallible>;
+    fn class_name(&mut self, window: &isize) -> Result<Utf16, Infallible>;
+    fn owner(&mut self, window: &isize) -> Result<(u32, u32), Infallible>;
+    fn console_host(&mut self, client: &u32) -> Result<Option<u32>, Infallible>;
+    fn visible(&mut self, window: &isize) -> Result<bool, Infallible>;
+    fn ex_style(&mut self, window: &isize) -> Result<u32, Infallible>;
+    fn style(&mut self, window: &isize) -> Result<isize, Infallible>;
+    fn text(&mut self, window: &isize) -> Result<Utf16, Infallible>;
+    fn ancestor(&mut self, window: &isize, which: &u32) -> Result<isize, Infallible>;
+    fn desktop(&mut self) -> Result<isize, Infallible>;
+    fn foreground(&mut self) -> Result<isize, Infallible>;
+    fn gui_thread(&mut self, thread: &u32) -> Result<Option<(isize, isize)>, Infallible>;
+    fn ghost_of(&mut self, window: &isize) -> Result<isize, Infallible>;
+    fn hung_of_ghost(&mut self, window: &isize) -> Result<isize, Infallible>;
+    fn hung_app(&mut self, window: &isize) -> Result<bool, Infallible>;
+    fn input_desktop_opens(&mut self) -> Result<bool, Infallible>;
+});
+
+forward!(ProcessApi {
+    fn open(&mut self, pid: &u32) -> Result<Result<Process, i32>, Infallible>;
+    fn exit_code(&mut self, process: &Process) -> Result<Result<u32, i32>, Infallible>;
+    fn created(&mut self, process: &Process) -> Result<Result<u64, i32>, Infallible>;
+    fn image(&mut self, process: &Process) -> Result<Result<Utf16, i32>, Infallible>;
+});
 
 impl ClockApi for Live {
     fn now(&mut self) -> u64 {

@@ -32,26 +32,26 @@ const BOUND: Duration = Duration::from_secs(10);
 struct NoWindows;
 
 impl Windows for NoWindows {
-    fn hung(&self, _: WindowHandle) -> bool {
+    fn hung(&mut self, _: WindowHandle) -> bool {
         false
     }
 
-    fn in_use(&self) -> Option<verbatim_core_rewrite::InUse> {
+    fn in_use(&mut self) -> Option<verbatim_core_rewrite::InUse> {
         None
     }
 
-    fn acceptance(&self, _: WindowHandle) -> verbatim_core_rewrite::WindowRead {
+    fn acceptance(&mut self, _: WindowHandle) -> verbatim_core_rewrite::WindowRead {
         verbatim_core_rewrite::WindowRead::Gone
     }
 
     fn focus_window(
-        &self,
+        &mut self,
         _: verbatim_core_rewrite::Relation,
     ) -> verbatim_core_rewrite::FocusWindowRead {
         verbatim_core_rewrite::FocusWindowRead::Gone
     }
 
-    fn foreground_window(&self) -> Option<WindowHandle> {
+    fn foreground_window(&mut self) -> Option<WindowHandle> {
         None
     }
 }

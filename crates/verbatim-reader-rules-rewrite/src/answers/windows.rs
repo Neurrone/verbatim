@@ -1,17 +1,17 @@
 //! The facts of windows and processes, composed from Windows' raw answers
-//! (`docs/design/recording.md`, section 3.1): the raw half makes each call
-//! of [`RawWindows`] and decides nothing, and these functions decide what
-//! the answers mean, for the readers' [`Windows`] and Core's shell alike,
-//! live and in the replay.
+//! (`docs/design/recording.md`, section 3.1): [`WindowsApi`] and
+//! [`ProcessApi`] make each call and decide nothing, and these functions
+//! decide what the answers mean, for the readers' `Platform` and Core's
+//! shell alike, live and in the replay.
 
 use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program, ProviderAnswer, ThreadId};
-use verbatim_raw::api::Missed;
+use verbatim_raw::api::{ProcessApi, WindowsApi};
 
 use verbatim_model::{Pid, WindowHandle};
 
 use crate::platform::{
-    Ancestor, CallError, PlainFacts, PlainRead, Style, ThreadWindows, WindowFacts, Windows,
+    Ancestor, CallError, PlainFacts, PlainRead, Style, ThreadWindows, WindowFacts,
 };
 
 /// The class of a console window, whose provider is its console host.
@@ -40,74 +40,7 @@ const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400;
 /// probe's `WM_GETOBJECT`.
 const PROVIDER_ANSWER: i64 = 0x1_0000;
 
-/// Windows' reads of windows and processes, each one call that sends no
-/// application a message, answered raw: the raw half makes each and
-/// decides nothing, and a recording holds each.
-#[expect(
-    clippy::missing_errors_doc,
-    reason = "every read misses alike, as `Miss` says"
-)]
-pub trait RawWindows {
-    /// What a read that cannot be answered gives: nothing a live read can,
-    /// and the replay's miss.
-    type Miss;
-
-    /// `IsWindow`.
-    fn exists(&mut self, window: WindowHandle) -> Result<bool, Self::Miss>;
-    /// `GetClassNameW`'s text, empty when it gives none.
-    fn class_name(&mut self, window: WindowHandle) -> Result<String, Self::Miss>;
-    /// `GetWindowThreadProcessId`: the owning thread and process, zeros for
-    /// no window.
-    fn owner(&mut self, window: WindowHandle) -> Result<(u32, u32), Self::Miss>;
-    /// The console host serving console client `client`, `None` when it
-    /// cannot be read.
-    fn console_host(&mut self, client: u32) -> Result<Option<u32>, Self::Miss>;
-    /// `IsWindowVisible`.
-    fn visible(&mut self, window: WindowHandle) -> Result<bool, Self::Miss>;
-    /// `GetWindowLongW(GWL_EXSTYLE)`.
-    fn ex_style(&mut self, window: WindowHandle) -> Result<u32, Self::Miss>;
-    /// `GetWindowLongPtrW(GWL_STYLE)`.
-    fn style(&mut self, window: WindowHandle) -> Result<isize, Self::Miss>;
-    /// `InternalGetWindowText`'s text.
-    fn text(&mut self, window: WindowHandle) -> Result<String, Self::Miss>;
-    /// `GetAncestor`, 0 for none.
-    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Result<isize, Self::Miss>;
-    /// `GetDesktopWindow`.
-    fn desktop(&mut self) -> Result<isize, Self::Miss>;
-    /// `GetForegroundWindow`, 0 for none.
-    fn foreground(&mut self) -> Result<isize, Self::Miss>;
-    /// `GetGUIThreadInfo` of thread `thread`, 0 being the foreground
-    /// thread: its active and focus windows, 0 for none, or `None` when the
-    /// call failed.
-    fn gui_thread(&mut self, thread: u32) -> Result<Option<(isize, isize)>, Self::Miss>;
-    /// `GhostWindowFromHungWindow`, 0 for none.
-    fn ghost_of(&mut self, window: WindowHandle) -> Result<isize, Self::Miss>;
-    /// `HungWindowFromGhostWindow`, 0 for none.
-    fn hung_of_ghost(&mut self, window: WindowHandle) -> Result<isize, Self::Miss>;
-    /// `IsHungAppWindow`.
-    fn hung_app(&mut self, window: WindowHandle) -> Result<bool, Self::Miss>;
-    /// Process `pid` as Windows answers it, opened for limited query.
-    fn process(&mut self, pid: Pid) -> Result<ProcessRaw, Self::Miss>;
-}
-
-/// What Windows answered of a process: the open's failure code, or, once
-/// open, its exit code, creation time and image, each read or its code.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ProcessRaw {
-    /// `OpenProcess` failed with this `HRESULT`.
-    Unopened(i32),
-    /// It opened.
-    Opened {
-        /// `GetExitCodeProcess`'s code, or its failure.
-        exit: Result<u32, i32>,
-        /// `GetProcessTimes`'s creation time, in 100 ns, or its failure.
-        created: Result<u64, i32>,
-        /// `QueryFullProcessImageNameW`'s path, or its failure.
-        image: Result<String, i32>,
-    },
-}
-
-/// A process as read: the one rule of what a raw read says.
+/// A process as read: the one rule of what its reads say.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProcessState {
     /// It runs.
@@ -125,29 +58,36 @@ pub enum ProcessState {
     Failed(i32),
 }
 
-/// What `raw` says of a process.
-#[must_use]
-pub fn process_state(raw: ProcessRaw) -> ProcessState {
-    match raw {
-        ProcessRaw::Unopened(E_ACCESSDENIED) => ProcessState::Refused,
-        ProcessRaw::Unopened(INVALID_PARAMETER) => ProcessState::Ended,
-        ProcessRaw::Unopened(code) => ProcessState::Failed(code),
-        ProcessRaw::Opened {
-            exit,
-            created,
-            image,
-        } => match exit {
+/// What process `pid` is, read through `api`: opened, its exit code,
+/// creation time and image read, and closed as its object drops.
+///
+/// # Errors
+///
+/// A read's miss.
+pub fn process_state<A: ProcessApi>(api: &mut A, pid: Pid) -> Result<ProcessState, A::Miss> {
+    let process = match api.open(&pid.0)? {
+        Ok(process) => process,
+        Err(E_ACCESSDENIED) => return Ok(ProcessState::Refused),
+        Err(INVALID_PARAMETER) => return Ok(ProcessState::Ended),
+        Err(code) => return Ok(ProcessState::Failed(code)),
+    };
+    let exit = api.exit_code(&process)?;
+    let created = api.created(&process)?;
+    let image = api.image(&process)?;
+    Ok(match exit {
+        Err(code) => ProcessState::Failed(code),
+        Ok(exit) if exit != STILL_ACTIVE => ProcessState::Ended,
+        Ok(_) => match created {
             Err(code) => ProcessState::Failed(code),
-            Ok(exit) if exit != STILL_ACTIVE => ProcessState::Ended,
-            Ok(_) => match created {
-                Err(code) => ProcessState::Failed(code),
-                Ok(created) => match image {
-                    Ok(image) => ProcessState::Running { created, image },
-                    Err(code) => ProcessState::Failed(code),
+            Ok(created) => match image {
+                Ok(image) => ProcessState::Running {
+                    created,
+                    image: image.lossy(),
                 },
+                Err(code) => ProcessState::Failed(code),
             },
         },
-    }
+    })
 }
 
 /// The name an executable's path gives its program: the file's name,
@@ -169,12 +109,12 @@ pub fn identity(image: &str) -> String {
 /// # Errors
 ///
 /// A read's miss.
-pub fn program<R: RawWindows>(reads: &mut R, pid: Pid) -> Result<Option<Program>, R::Miss> {
+pub fn program<A: ProcessApi>(api: &mut A, pid: Pid) -> Result<Option<Program>, A::Miss> {
     let unopenable = Program {
         key: ProcessKey::Unopenable(pid),
         name: AppName::NotRead,
     };
-    Ok(match process_state(reads.process(pid)?) {
+    Ok(match process_state(api, pid)? {
         ProcessState::Running { created, image } => Some(Program {
             key: ProcessKey::Run(ProcessRun { pid, created }),
             name: AppName::of(&identity(&image)),
@@ -254,16 +194,16 @@ pub fn provider(raw: ProbeRaw) -> Result<ProviderAnswer, CallError> {
 /// provider its console host, read from the client; a console window whose
 /// host cannot be read is [`ServingProcess::UnreadConsole`], never the
 /// client.
-fn serving<R: RawWindows>(
-    reads: &mut R,
+fn serving<A: WindowsApi>(
+    api: &mut A,
     class: &str,
     process: u32,
-) -> Result<ServingProcess, R::Miss> {
+) -> Result<ServingProcess, A::Miss> {
     if class != CONSOLE_WINDOW_CLASS {
         return Ok(ServingProcess::Process(Pid(process)));
     }
-    Ok(reads
-        .console_host(process)?
+    Ok(api
+        .console_host(&process)?
         .map_or(ServingProcess::UnreadConsole, |host| {
             ServingProcess::Process(Pid(host))
         }))
@@ -274,14 +214,14 @@ fn serving<R: RawWindows>(
 /// # Errors
 ///
 /// A read's miss.
-pub fn window_thread<R: RawWindows>(
-    reads: &mut R,
+pub fn window_thread<A: WindowsApi>(
+    api: &mut A,
     window: WindowHandle,
-) -> Result<Option<ThreadId>, R::Miss> {
+) -> Result<Option<ThreadId>, A::Miss> {
     if window.0 == 0 {
         return Ok(None);
     }
-    Ok(ThreadId::new(reads.owner(window)?.0))
+    Ok(ThreadId::new(api.owner(&isize::from(window))?.0))
 }
 
 /// The window with the keyboard focus on `thread`'s thread, the
@@ -291,11 +231,11 @@ pub fn window_thread<R: RawWindows>(
 /// # Errors
 ///
 /// A read's miss.
-pub fn thread_focus<R: RawWindows>(
-    reads: &mut R,
+pub fn thread_focus<A: WindowsApi>(
+    api: &mut A,
     thread: Option<ThreadId>,
-) -> Result<Option<WindowHandle>, R::Miss> {
-    let read = reads.gui_thread(thread.map_or(0, ThreadId::get))?;
+) -> Result<Option<WindowHandle>, A::Miss> {
+    let read = api.gui_thread(&thread.map_or(0, ThreadId::get))?;
     Ok(read.and_then(|(_, focus)| handle(focus)))
 }
 
@@ -305,11 +245,11 @@ pub fn thread_focus<R: RawWindows>(
 /// # Errors
 ///
 /// A read's miss.
-pub fn hung_of_ghost<R: RawWindows>(
-    reads: &mut R,
+pub fn hung_of_ghost<A: WindowsApi>(
+    api: &mut A,
     window: WindowHandle,
-) -> Result<Option<WindowHandle>, R::Miss> {
-    Ok(handle(reads.hung_of_ghost(window)?))
+) -> Result<Option<WindowHandle>, A::Miss> {
+    Ok(handle(api.hung_of_ghost(&isize::from(window))?))
 }
 
 /// Whether a window can be read, by the system's judgement.
@@ -343,14 +283,14 @@ impl Readability {
 /// # Errors
 ///
 /// A read's miss.
-pub fn readability<R: RawWindows>(
-    reads: &mut R,
+pub fn readability<A: WindowsApi>(
+    api: &mut A,
     window: WindowHandle,
-) -> Result<Readability, R::Miss> {
-    if window.0 == 0 || !reads.exists(window)? {
+) -> Result<Readability, A::Miss> {
+    if window.0 == 0 || !api.is_window(&isize::from(window))? {
         return Ok(Readability::Gone);
     }
-    hang_state(reads, window)
+    hang_state(api, window)
 }
 
 /// [`readability`] of a window just found to exist.
@@ -358,66 +298,17 @@ pub fn readability<R: RawWindows>(
 /// # Errors
 ///
 /// A read's miss.
-pub fn hang_state<R: RawWindows>(
-    reads: &mut R,
+pub fn hang_state<A: WindowsApi>(
+    api: &mut A,
     window: WindowHandle,
-) -> Result<Readability, R::Miss> {
-    if reads.ghost_of(window)? != 0 {
+) -> Result<Readability, A::Miss> {
+    if api.ghost_of(&isize::from(window))? != 0 {
         return Ok(Readability::Ghosted);
     }
-    if reads.hung_app(window)? {
+    if api.hung_app(&isize::from(window))? {
         return Ok(Readability::Hung);
     }
     Ok(Readability::Readable)
-}
-
-/// The readers' and the shell's [`Windows`] over raw reads: Windows' own,
-/// which cannot miss, or the replay's untyped ones, whose misses the replay
-/// lists. A miss is answered here, the one composing layer, as `Platform`
-/// answers a typed one (`docs/design/recording.md`, "The replay build's
-/// amendment"): as no window, or a window gone.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Composed<R>(pub R);
-
-impl<R: RawWindows<Miss: Into<Missed>>> Windows for Composed<R> {
-    /// A miss answers no window.
-    fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
-        window_facts(&mut self.0, window).unwrap_or_else(none)
-    }
-
-    /// A miss answers a window gone.
-    fn plain(&mut self, window: WindowHandle) -> PlainRead {
-        plain(&mut self.0, window).unwrap_or_else(|miss| {
-            let Missed = miss.into();
-            PlainRead::Gone
-        })
-    }
-
-    /// A miss answers no ancestor.
-    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
-        ancestor(&mut self.0, window, which).unwrap_or_else(none)
-    }
-
-    /// A miss answers none.
-    fn desktop(&mut self) -> Option<WindowHandle> {
-        self.0.desktop().map_or_else(none, handle)
-    }
-
-    /// A miss answers none.
-    fn foreground(&mut self) -> Option<WindowHandle> {
-        self.0.foreground().map_or_else(none, handle)
-    }
-
-    /// A miss answers none.
-    fn foreground_thread(&mut self) -> Option<ThreadWindows> {
-        foreground_thread(&mut self.0).unwrap_or_else(none)
-    }
-}
-
-/// A miss's answer: none.
-fn none<T>(miss: impl Into<Missed>) -> Option<T> {
-    let Missed = miss.into();
-    None
 }
 
 /// A window's facts, `None` for one that does not exist.
@@ -425,32 +316,32 @@ fn none<T>(miss: impl Into<Missed>) -> Option<T> {
 /// # Errors
 ///
 /// A read's miss.
-pub fn window_facts<R: RawWindows>(
-    reads: &mut R,
+pub fn window_facts<A: WindowsApi>(
+    api: &mut A,
     window: WindowHandle,
-) -> Result<Option<WindowFacts>, R::Miss> {
-    if !reads.exists(window)? {
+) -> Result<Option<WindowFacts>, A::Miss> {
+    if !api.is_window(&isize::from(window))? {
         return Ok(None);
     }
     // A window whose class Windows does not give has an unnamed class,
     // the empty name `Class::of` reads as `Class::Unnamed`, as NVDA's
     // `getClassName` gives an empty name; one with no owner thread is
     // none.
-    let class = reads.class_name(window)?;
-    let (thread, process) = reads.owner(window)?;
+    let class = api.class_name(&isize::from(window))?.lossy();
+    let (thread, process) = api.owner(&isize::from(window))?;
     let Some(thread) = ThreadId::new(thread) else {
         return Ok(None);
     };
     let program = Pid(process);
-    let process = serving(reads, &class, process)?;
+    let process = serving(api, &class, process)?;
     Ok(Some(WindowFacts {
         class,
         process,
         program,
         thread,
-        visible: reads.visible(window)?,
-        topmost: window.0 != 0 && reads.ex_style(window)? & TOPMOST != 0,
-        style: Style::of(reads.style(window)?),
+        visible: api.visible(&isize::from(window))?,
+        topmost: window.0 != 0 && api.ex_style(&isize::from(window))? & TOPMOST != 0,
+        style: Style::of(api.style(&isize::from(window))?),
     }))
 }
 
@@ -459,12 +350,12 @@ pub fn window_facts<R: RawWindows>(
 /// # Errors
 ///
 /// A read's miss.
-pub fn plain<R: RawWindows>(reads: &mut R, window: WindowHandle) -> Result<PlainRead, R::Miss> {
-    if !reads.exists(window)? {
+pub fn plain<A: WindowsApi>(api: &mut A, window: WindowHandle) -> Result<PlainRead, A::Miss> {
+    if !api.is_window(&isize::from(window))? {
         return Ok(PlainRead::Gone);
     }
-    let style = reads.style(window)?;
-    let text = reads.text(window)?;
+    let style = api.style(&isize::from(window))?;
+    let text = api.text(&isize::from(window))?.lossy();
     Ok(PlainRead::Found(PlainFacts {
         text: if text.trim().is_empty() {
             String::new()
@@ -481,15 +372,21 @@ pub fn plain<R: RawWindows>(reads: &mut R, window: WindowHandle) -> Result<Plain
 /// # Errors
 ///
 /// A read's miss.
-pub fn ancestor<R: RawWindows>(
-    reads: &mut R,
+pub fn ancestor<A: WindowsApi>(
+    api: &mut A,
     window: WindowHandle,
     which: Ancestor,
-) -> Result<Option<WindowHandle>, R::Miss> {
+) -> Result<Option<WindowHandle>, A::Miss> {
     if window.0 == 0 {
         return Ok(None);
     }
-    Ok(handle(reads.ancestor(window, which)?))
+    // `GetAncestor`'s `GA_` flags.
+    let which: u32 = match which {
+        Ancestor::Parent => 1,
+        Ancestor::Root => 2,
+        Ancestor::RootOwner => 3,
+    };
+    Ok(handle(api.ancestor(&isize::from(window), &which)?))
 }
 
 /// A window handle Windows answered, `None` for its 0.
@@ -504,8 +401,8 @@ pub fn handle(window: isize) -> Option<WindowHandle> {
 /// # Errors
 ///
 /// A read's miss.
-pub fn foreground_thread<R: RawWindows>(reads: &mut R) -> Result<Option<ThreadWindows>, R::Miss> {
-    Ok(reads.gui_thread(0)?.map(|(active, focus)| ThreadWindows {
+pub fn foreground_thread<A: WindowsApi>(api: &mut A) -> Result<Option<ThreadWindows>, A::Miss> {
+    Ok(api.gui_thread(&0)?.map(|(active, focus)| ThreadWindows {
         active: handle(active),
         focus: handle(focus),
     }))
@@ -513,38 +410,89 @@ pub fn foreground_thread<R: RawWindows>(reads: &mut R) -> Result<Option<ThreadWi
 
 #[cfg(test)]
 mod tests {
+    use std::convert::Infallible;
+
+    use verbatim_raw::api::Objects;
+    use verbatim_raw::utf16::Utf16;
+
     use super::*;
+
+    /// A process API scripted with one process's answers.
+    #[derive(Debug)]
+    struct OneProcess {
+        open: Result<(), i32>,
+        exit: Result<u32, i32>,
+        created: Result<u64, i32>,
+        image: Result<&'static str, i32>,
+    }
+
+    impl Objects for OneProcess {
+        type Element = Infallible;
+        type Range = Infallible;
+        type Object = Infallible;
+        type Process = ();
+        type Request = Infallible;
+        type Walker = Infallible;
+        type Condition = Infallible;
+        type Pattern = Infallible;
+        type Miss = Infallible;
+    }
+
+    impl ProcessApi for OneProcess {
+        fn open(&mut self, _: &u32) -> Result<Result<(), i32>, Infallible> {
+            Ok(self.open)
+        }
+
+        fn exit_code(&mut self, (): &()) -> Result<Result<u32, i32>, Infallible> {
+            Ok(self.exit)
+        }
+
+        fn created(&mut self, (): &()) -> Result<Result<u64, i32>, Infallible> {
+            Ok(self.created)
+        }
+
+        fn image(&mut self, (): &()) -> Result<Result<Utf16, i32>, Infallible> {
+            Ok(self.image.map(Utf16::from))
+        }
+    }
+
+    fn state(api: OneProcess) -> ProcessState {
+        match process_state(&mut { api }, Pid(4)) {
+            Ok(state) => state,
+            Err(never) => match never {},
+        }
+    }
 
     #[test]
     fn a_process_read_says_what_its_calls_answered() {
-        let opened = |exit, created, image| ProcessRaw::Opened {
+        let opened = |exit, created, image| OneProcess {
+            open: Ok(()),
             exit,
             created,
             image,
         };
-        let running = opened(Ok(STILL_ACTIVE), Ok(7), Ok("C:\\x.exe".to_owned()));
+        let unopened = |code| OneProcess {
+            open: Err(code),
+            ..opened(Ok(STILL_ACTIVE), Ok(7), Ok(""))
+        };
         assert_eq!(
-            process_state(running),
+            state(opened(Ok(STILL_ACTIVE), Ok(7), Ok("C:\\x.exe"))),
             ProcessState::Running {
                 created: 7,
                 image: "C:\\x.exe".to_owned()
             }
         );
+        assert_eq!(state(unopened(E_ACCESSDENIED)), ProcessState::Refused);
+        assert_eq!(state(unopened(INVALID_PARAMETER)), ProcessState::Ended);
+        assert_eq!(state(unopened(-9)), ProcessState::Failed(-9));
+        assert_eq!(state(opened(Ok(0), Ok(7), Ok(""))), ProcessState::Ended);
         assert_eq!(
-            process_state(ProcessRaw::Unopened(E_ACCESSDENIED)),
-            ProcessState::Refused
-        );
-        assert_eq!(
-            process_state(ProcessRaw::Unopened(INVALID_PARAMETER)),
-            ProcessState::Ended
-        );
-        assert_eq!(
-            process_state(opened(Ok(0), Ok(7), Ok(String::new()))),
-            ProcessState::Ended
-        );
-        assert_eq!(
-            process_state(opened(Ok(STILL_ACTIVE), Err(-5), Ok(String::new()))),
+            state(opened(Ok(STILL_ACTIVE), Err(-5), Ok(""))),
             ProcessState::Failed(-5)
+        );
+        assert_eq!(
+            state(opened(Ok(STILL_ACTIVE), Ok(7), Err(-6))),
+            ProcessState::Failed(-6)
         );
         assert_eq!(identity("C:\\Windows\\Notepad.EXE"), "notepad");
     }

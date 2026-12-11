@@ -7,7 +7,9 @@ use std::convert::Infallible;
 use std::num::NonZeroU32;
 use std::rc::Rc;
 
-use verbatim_recording::api::{Objects, ProcessApi, Recorded, Replayed};
+use verbatim_core_rewrite::{FocusWindowRead, Relation};
+use verbatim_core_shell_logic::{Composing, Windows as _};
+use verbatim_recording::api::{Objects, ProcessApi, Recorded, Replayed, WindowsApi};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::utf16::Utf16;
@@ -54,6 +56,74 @@ impl ProcessApi for Fake {
     }
 }
 
+/// The desktop, 1, and one window in front, 10, of thread 5 in process 7,
+/// its own root and root owner.
+impl WindowsApi for Fake {
+    fn is_window(&mut self, window: &isize) -> Result<bool, Infallible> {
+        Ok(matches!(window, 1 | 10))
+    }
+
+    fn class_name(&mut self, window: &isize) -> Result<Utf16, Infallible> {
+        Ok(Utf16::from(if *window == 1 { "#32769" } else { "Notepad" }))
+    }
+
+    fn owner(&mut self, _: &isize) -> Result<(u32, u32), Infallible> {
+        Ok((5, 7))
+    }
+
+    fn console_host(&mut self, _: &u32) -> Result<Option<u32>, Infallible> {
+        Ok(None)
+    }
+
+    fn visible(&mut self, _: &isize) -> Result<bool, Infallible> {
+        Ok(true)
+    }
+
+    fn ex_style(&mut self, _: &isize) -> Result<u32, Infallible> {
+        Ok(0)
+    }
+
+    fn style(&mut self, _: &isize) -> Result<isize, Infallible> {
+        Ok(0x1000_0000)
+    }
+
+    fn text(&mut self, _: &isize) -> Result<Utf16, Infallible> {
+        Ok(Utf16::from("Untitled"))
+    }
+
+    fn ancestor(&mut self, window: &isize, which: &u32) -> Result<isize, Infallible> {
+        Ok(if *which == 1 { 1 } else { *window })
+    }
+
+    fn desktop(&mut self) -> Result<isize, Infallible> {
+        Ok(1)
+    }
+
+    fn foreground(&mut self) -> Result<isize, Infallible> {
+        Ok(10)
+    }
+
+    fn gui_thread(&mut self, _: &u32) -> Result<Option<(isize, isize)>, Infallible> {
+        Ok(Some((10, 10)))
+    }
+
+    fn ghost_of(&mut self, _: &isize) -> Result<isize, Infallible> {
+        Ok(0)
+    }
+
+    fn hung_of_ghost(&mut self, _: &isize) -> Result<isize, Infallible> {
+        Ok(0)
+    }
+
+    fn hung_app(&mut self, _: &isize) -> Result<bool, Infallible> {
+        Ok(false)
+    }
+
+    fn input_desktop_opens(&mut self) -> Result<bool, Infallible> {
+        Ok(true)
+    }
+}
+
 /// What a session reads: process 7 opened twice, each with its creation
 /// time, and a process that cannot be opened.
 fn session<A: ProcessApi>(api: &mut A) -> Result<(u64, u64, i32), A::Miss> {
@@ -68,13 +138,13 @@ fn session<A: ProcessApi>(api: &mut A) -> Result<(u64, u64, i32), A::Miss> {
 
 /// The world over what `record` wrote through a recorded API, with its
 /// judge, in a turn of the writing thread that holds every line.
-fn replaying(record: impl FnOnce(&mut Recorded<Fake>)) -> (Turns, Rc<RefCell<Judge>>) {
+fn replaying(record: impl FnOnce(Recorded<Fake>)) -> (Turns, Rc<RefCell<Judge>>) {
     let memory = Memory::start(LogId::Core {
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
     })
     .unwrap();
-    record(&mut Recorded::new(Fake::default(), memory.recorder));
+    record(Recorded::new(Fake::default(), memory.recorder));
     let process = Process::of(memory.log().unwrap());
     let thread = *process.threads.keys().next().unwrap();
     let judge = Rc::new(RefCell::new(Judge::default()));
@@ -89,7 +159,7 @@ fn replaying(record: impl FnOnce(&mut Recorded<Fake>)) -> (Turns, Rc<RefCell<Jud
 #[test]
 fn each_call_takes_the_next_unused_equal_call() {
     let mut recorded = None;
-    let (turns, judge) = replaying(|api| recorded = Some(session(api).unwrap()));
+    let (turns, judge) = replaying(|mut api| recorded = Some(session(&mut api).unwrap()));
     let replayed = session(&mut Replayed::new(turns)).unwrap();
     assert_eq!(Some(replayed), recorded);
     assert_eq!(replayed.0 + 1, replayed.1, "the second open's own answer");
@@ -102,7 +172,7 @@ fn each_call_takes_the_next_unused_equal_call() {
 /// listed, never a default.
 #[test]
 fn a_call_past_the_recorded_ones_is_a_miss() {
-    let (turns, judge) = replaying(|api| {
+    let (turns, judge) = replaying(|mut api| {
         api.open(&7).unwrap().unwrap();
     });
     let mut replayed = Replayed::new(turns);
@@ -118,4 +188,27 @@ fn a_call_past_the_recorded_ones_is_a_miss() {
         "{:?}",
         judge.borrow().misses
     );
+}
+
+/// Core's window reads replay through the typed calls as they ran: the
+/// window in front, read for the focus, is process 7's program, with no
+/// miss and no departure.
+#[test]
+fn cores_window_reads_replay_as_they_ran() {
+    let read = |windows: &mut dyn FnMut() -> FocusWindowRead| format!("{:?}", windows());
+    let mut recorded = None;
+    let (turns, judge) = replaying(|api| {
+        let mut windows = Composing::new(api);
+        recorded = Some(read(&mut || windows.focus_window(Relation::Focus)));
+    });
+    let recorded = recorded.unwrap();
+    assert!(recorded.starts_with("Program"), "{recorded}");
+    let mut windows = Composing::new(Replayed::new(turns));
+    assert_eq!(
+        read(&mut || windows.focus_window(Relation::Focus)),
+        recorded
+    );
+    let judge = judge.borrow();
+    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
+    assert!(judge.departures.is_empty(), "{:?}", judge.departures);
 }

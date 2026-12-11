@@ -1316,7 +1316,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             Effect::Open(generation, run) => inline.push(self.open(generation, run)),
             Effect::EndChild(generation) => self.end_child(generation),
             Effect::Check(windows) => {
-                inline.push(verbatim_core_shell_logic::check(&self.windows, windows));
+                inline.push(verbatim_core_shell_logic::check(&mut self.windows, windows));
             }
             Effect::Log(traced, decision) => crate::log::decision(traced, &decision),
             Effect::Ready => {
@@ -1484,8 +1484,8 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
 impl<W: Windows, D: Devices> CoreShell<W, D> {
     /// Does `work` inline, as a check's reads are, by the shell's neutral
     /// half.
-    fn work(&self, work: Work) -> WorkAnswered {
-        verbatim_core_shell_logic::work(&self.windows, work, |work| {
+    fn work(&mut self, work: Work) -> WorkAnswered {
+        verbatim_core_shell_logic::work(&mut self.windows, work, |work| {
             tracing::error!(target: DEFECT_TARGET, work, "Core's shell does no such blocking work yet");
         })
     }
@@ -1665,26 +1665,26 @@ mod tests {
     struct NoWindows;
 
     impl Windows for NoWindows {
-        fn hung(&self, _: WindowHandle) -> bool {
+        fn hung(&mut self, _: WindowHandle) -> bool {
             false
         }
 
-        fn in_use(&self) -> Option<InUse> {
+        fn in_use(&mut self) -> Option<InUse> {
             None
         }
 
-        fn acceptance(&self, _: WindowHandle) -> verbatim_core_rewrite::WindowRead {
+        fn acceptance(&mut self, _: WindowHandle) -> verbatim_core_rewrite::WindowRead {
             verbatim_core_rewrite::WindowRead::Gone
         }
 
         fn focus_window(
-            &self,
+            &mut self,
             _: verbatim_core_rewrite::Relation,
         ) -> verbatim_core_rewrite::FocusWindowRead {
             verbatim_core_rewrite::FocusWindowRead::Gone
         }
 
-        fn foreground_window(&self) -> Option<WindowHandle> {
+        fn foreground_window(&mut self) -> Option<WindowHandle> {
             None
         }
     }

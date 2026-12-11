@@ -54,25 +54,25 @@ const BOUND_US: u64 = 20_000_000;
 struct Hung(bool);
 
 impl Windows for Hung {
-    fn hung(&self, _: WindowHandle) -> bool {
+    fn hung(&mut self, _: WindowHandle) -> bool {
         self.0
     }
 
-    fn in_use(&self) -> Option<InUse> {
+    fn in_use(&mut self) -> Option<InUse> {
         None
     }
 
-    fn acceptance(&self, _: WindowHandle) -> verbatim_core_rewrite::WindowRead {
+    fn acceptance(&mut self, _: WindowHandle) -> verbatim_core_rewrite::WindowRead {
         verbatim_core_rewrite::WindowRead::Gone
     }
 
     fn focus_window(
-        &self,
+        &mut self,
         _: verbatim_core_rewrite::Relation,
     ) -> verbatim_core_rewrite::FocusWindowRead {
         verbatim_core_rewrite::FocusWindowRead::Gone
     }
-    fn foreground_window(&self) -> Option<WindowHandle> {
+    fn foreground_window(&mut self) -> Option<WindowHandle> {
         None
     }
 }

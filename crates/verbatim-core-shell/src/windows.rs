@@ -3,15 +3,18 @@
 //! Windows' own recorded answers.
 
 pub use verbatim_core_shell_logic::{Composing, Windows};
-use verbatim_win32::system_windows::SystemRaw;
+use verbatim_recording::api::Recorded;
 
-/// Windows' own answers.
-pub type System = Composing<SystemRaw>;
+/// Windows' own answers, recorded.
+pub type System = Composing<Recorded<verbatim_live::System>>;
 
 /// Windows' own answers, recorded.
 #[must_use]
-pub const fn system() -> System {
-    Composing::new(SystemRaw)
+pub fn system() -> System {
+    Composing::new(Recorded::new(
+        verbatim_live::System,
+        verbatim_recording::recorder::get(),
+    ))
 }
 
 #[cfg(test)]

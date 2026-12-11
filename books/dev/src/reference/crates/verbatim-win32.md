@@ -187,7 +187,6 @@ Public API:
   process is private to this crate and `window_owner` is crate-private,
   so no other crate can take a window's owning process for the one that
   serves it; a window's thread is `window::window_thread`.
-- `system_windows` — `SystemWindows`, the rewrite's reads of windows alone, `verbatim_reader_rules_rewrite::platform::Windows` made by Windows' own calls on window handles: a window's facts, its parent, root and root owner, the desktop, the foreground and the foreground thread's active and focus windows. The rewrite's platform delegates to it, and Core's shell reads a window's acceptance facts through it, so that Core's shell needs no reader's logic.
 - `window_facts` — the window facts a reader's tell carries for Core's
   acceptance, and a node's window, gathered with calls to Windows only:
   `WindowReads`, the reads (class, owner as an `Owner`, a console
@@ -213,7 +212,9 @@ Public API:
 - `integrity` — `process_integrity(pid)` and `own_integrity()`, a
   process's mandatory integrity level, which the listener reads for each
   application and Core for itself.
-- `process` — `read_process(pid)`: whether a process runs, with its
+- `process` — `Live`, kernel32's process calls as `ProcessApi`, each one
+  call deciding nothing, with a `QueryHandle` as its process;
+  `read_process(pid)`, composed over it: whether a process runs, with its
   creation time and executable, refuses this one, or has ended, or
   `Failed` with the error of a call that says nothing of whether it runs;
   `program(pid)`, the one read of the program a process runs as Core and

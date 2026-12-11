@@ -19,108 +19,96 @@ use verbatim_core_rewrite::{
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{PeerGeneration, ProcessRun, RequestNumber};
-use verbatim_raw::api::Missed;
+use verbatim_raw::api::{Missed, ProcessApi, WindowsApi};
 use verbatim_raw::raw::Raw;
 use verbatim_raw::utf16::Utf16;
-use verbatim_reader_rules_rewrite::answers::windows::{
-    self as compose, Composed, RawWindows, Readability,
-};
-use verbatim_reader_rules_rewrite::platform::{Ancestor, Windows as _};
+use verbatim_reader_rules_rewrite::answers::windows::{self as compose, Readability};
+use verbatim_reader_rules_rewrite::platform::{Ancestor, PlainRead, ThreadWindows, WindowFacts};
 
 /// The reads.
 pub trait Windows {
     /// Whether Windows reports `window` hung, a ghost taken as the window it
     /// stands for; a window that is gone is never hung.
-    fn hung(&self, window: WindowHandle) -> bool;
+    fn hung(&mut self, window: WindowHandle) -> bool;
 
     /// What is in use: the root owner of the window in front, a ghost taken
     /// as the hung window it stands for, and the thread with the keyboard
     /// focus, or that window's own when no window has it; `None` with no
     /// window in front.
-    fn in_use(&self) -> Option<InUse>;
+    fn in_use(&mut self) -> Option<InUse>;
 
     /// The facts acceptance judges `window` by, with how it stands to the
     /// window in front and the active window, or that it has gone.
-    fn acceptance(&self, window: WindowHandle) -> WindowRead;
+    fn acceptance(&mut self, window: WindowHandle) -> WindowRead;
 
     /// The window NVDA's `objectWithFocus` starts from, and what it is.
-    fn focus_window(&self, relation: Relation) -> FocusWindowRead;
+    fn focus_window(&mut self, relation: Relation) -> FocusWindowRead;
 
     /// The foreground window, `GetForegroundWindow`'s, or none when no
     /// window is in front.
-    fn foreground_window(&self) -> Option<WindowHandle>;
+    fn foreground_window(&mut self) -> Option<WindowHandle>;
 }
 
-/// The reads composed over Windows' raw answers, each made by `R`: Windows'
-/// own, recorded, live, and a recording's in the replay
-/// (`docs/design/recording.md`, section 3.1).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Composing<R>(R);
+/// The reads composed over Windows' raw answers, each made by `A`:
+/// Windows' own, recorded, live, and a recording's in the replay
+/// (`docs/design/recording.md`, "The replay build's amendment").
+#[derive(Debug)]
+pub struct Composing<A>(A);
 
-impl<R> Composing<R> {
-    /// The reads composed over `raw`.
+impl<A> Composing<A> {
+    /// The reads composed over `api`.
     #[must_use]
-    pub const fn new(raw: R) -> Self {
-        Self(raw)
+    pub const fn new(api: A) -> Self {
+        Self(api)
     }
 }
 
-impl<R: RawWindows<Miss: Into<Missed>> + Clone> Composing<R> {
-    /// The raw reads, for one composed read.
-    fn reads(&self) -> R {
-        self.0.clone()
-    }
-
+impl<A: WindowsApi> Composing<A> {
     /// `window`, or the hung window it stands for when it is a ghost.
-    fn judged(reads: &mut R, window: WindowHandle) -> WindowHandle {
-        found(compose::hung_of_ghost(reads, window)).unwrap_or(window)
+    fn judged(&mut self, window: WindowHandle) -> WindowHandle {
+        found(compose::hung_of_ghost(&mut self.0, window)).unwrap_or(window)
     }
 }
 
-/// A miss of the raw reads, which only the replay's untyped reads give and
-/// it lists, is answered as `Platform` answers a typed one
-/// (`docs/design/recording.md`, "The replay build's amendment"): as no
-/// window, a window gone, or one not hung.
-impl<R: RawWindows<Miss: Into<Missed>> + Clone> Windows for Composing<R> {
-    fn hung(&self, window: WindowHandle) -> bool {
-        let reads = &mut self.reads();
-        let judged = Self::judged(reads, window);
-        compose::readability(reads, judged).is_ok_and(Readability::is_hung)
+/// A miss, which only the replay gives and it lists, is answered as
+/// `Platform` answers one (`docs/design/recording.md`, "The replay build's
+/// amendment"): as no window, a window gone, or one not hung.
+impl<A: WindowsApi + ProcessApi> Windows for Composing<A> {
+    fn hung(&mut self, window: WindowHandle) -> bool {
+        let judged = self.judged(window);
+        compose::readability(&mut self.0, judged).is_ok_and(Readability::is_hung)
     }
 
-    fn in_use(&self) -> Option<InUse> {
-        let mut composed = Composed(self.reads());
-        let front = composed.foreground()?;
-        let front = Self::judged(&mut composed.0, front);
+    fn in_use(&mut self) -> Option<InUse> {
+        let front = self.foreground_window()?;
+        let front = self.judged(front);
         // A window gone between the reads leaves nothing in front.
-        let root_owner = composed.ancestor(front, Ancestor::RootOwner)?;
-        let own = found(compose::window_thread(&mut composed.0, front))?;
+        let root_owner = found(compose::ancestor(&mut self.0, front, Ancestor::RootOwner))?;
+        let own = found(compose::window_thread(&mut self.0, front))?;
         // The thread of the window with the keyboard focus, else, with no
         // focus window or one gone, the window in front's own.
-        let focus = found(compose::thread_focus(&mut composed.0, Some(own)))
-            .and_then(|focus| found(compose::window_thread(&mut composed.0, focus)));
+        let focus = found(compose::thread_focus(&mut self.0, Some(own)))
+            .and_then(|focus| found(compose::window_thread(&mut self.0, focus)));
         Some(InUse::new(root_owner, focus.unwrap_or(own)))
     }
 
-    fn acceptance(&self, window: WindowHandle) -> WindowRead {
-        let mut reads = Composed(self.reads());
-        match verbatim_reader_rules_rewrite::event::acceptance(&mut reads, window) {
+    fn acceptance(&mut self, window: WindowHandle) -> WindowRead {
+        match verbatim_reader_rules_rewrite::event::acceptance(self, window) {
             Some(facts) => WindowRead::Found(facts),
             None => WindowRead::Gone,
         }
     }
 
-    fn foreground_window(&self) -> Option<WindowHandle> {
-        Composed(self.reads()).foreground()
+    fn foreground_window(&mut self) -> Option<WindowHandle> {
+        self.0.foreground().map_or_else(none, compose::handle)
     }
 
     /// NVDA's `kwargsFromSuper` for the focus (`NVDAObjects/window/__init__.py`
     /// 165 to 173), then its plain arms (84 to 98): the desktop window, a
     /// window a ghost stands in for, and a hung window. A ghost in front is
     /// ADR 0003's plain window ("A frozen window").
-    fn focus_window(&self, relation: Relation) -> FocusWindowRead {
-        let mut composed = Composed(self.reads());
-        let desktop = match composed.0.desktop() {
+    fn focus_window(&mut self, relation: Relation) -> FocusWindowRead {
+        let desktop = match self.0.desktop() {
             Ok(desktop) => desktop,
             Err(miss) => {
                 let Missed = miss.into();
@@ -128,33 +116,33 @@ impl<R: RawWindows<Miss: Into<Missed>> + Clone> Windows for Composing<R> {
             }
         };
         let desktop = WindowHandle::from(desktop);
-        let front = composed.foreground().unwrap_or(desktop);
+        let front = self.foreground_window().unwrap_or(desktop);
         let focus = match relation {
             // NVDA reads the focus of the front window's thread, whose id is
             // 0 for a window gone since, which Windows reads as the
             // foreground thread's.
             Relation::Focus => {
-                let thread = match compose::window_thread(&mut composed.0, front) {
+                let thread = match compose::window_thread(&mut self.0, front) {
                     Ok(thread) => thread,
                     Err(miss) => {
                         let Missed = miss.into();
                         return FocusWindowRead::Gone;
                     }
                 };
-                found(compose::thread_focus(&mut composed.0, thread)).unwrap_or(front)
+                found(compose::thread_focus(&mut self.0, thread)).unwrap_or(front)
             }
             Relation::Foreground => front,
         };
         if focus == desktop {
             return FocusWindowRead::Desktop(focus);
         }
-        if let Some(hung) = found(compose::hung_of_ghost(&mut composed.0, focus)) {
+        if let Some(hung) = found(compose::hung_of_ghost(&mut self.0, focus)) {
             return FocusWindowRead::Ghost {
                 window: focus,
                 stands_for: hung,
             };
         }
-        match compose::readability(&mut composed.0, focus) {
+        match compose::readability(&mut self.0, focus) {
             Err(miss) => {
                 let Missed = miss.into();
                 return FocusWindowRead::Gone;
@@ -170,7 +158,7 @@ impl<R: RawWindows<Miss: Into<Missed>> + Clone> Windows for Composing<R> {
             ServingProcess::Process(pid) => pid,
             ServingProcess::UnreadConsole => return FocusWindowRead::ConsoleHostUnread(focus),
         };
-        let Some(program) = found(compose::program(&mut composed.0, pid)) else {
+        let Some(program) = found(compose::program(&mut self.0, pid)) else {
             return FocusWindowRead::Gone;
         };
         FocusWindowRead::Program {
@@ -180,8 +168,50 @@ impl<R: RawWindows<Miss: Into<Missed>> + Clone> Windows for Composing<R> {
     }
 }
 
-/// What a read found; none for a miss, which only the replay's untyped
-/// reads give and it lists.
+/// The readers' window facts over the same reads, for acceptance's rule.
+impl<A: WindowsApi> verbatim_reader_rules_rewrite::platform::Windows for Composing<A> {
+    /// A miss answers no window.
+    fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
+        compose::window_facts(&mut self.0, window).unwrap_or_else(none)
+    }
+
+    /// A miss answers a window gone.
+    fn plain(&mut self, window: WindowHandle) -> PlainRead {
+        compose::plain(&mut self.0, window).unwrap_or_else(|miss| {
+            let Missed = miss.into();
+            PlainRead::Gone
+        })
+    }
+
+    /// A miss answers no ancestor.
+    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
+        found(compose::ancestor(&mut self.0, window, which))
+    }
+
+    /// A miss answers none.
+    fn desktop(&mut self) -> Option<WindowHandle> {
+        self.0.desktop().map_or_else(none, compose::handle)
+    }
+
+    /// A miss answers none.
+    fn foreground(&mut self) -> Option<WindowHandle> {
+        self.0.foreground().map_or_else(none, compose::handle)
+    }
+
+    /// A miss answers none.
+    fn foreground_thread(&mut self) -> Option<ThreadWindows> {
+        found(compose::foreground_thread(&mut self.0))
+    }
+}
+
+/// A read with no failure answers none on a miss.
+fn none<T>(miss: impl Into<Missed>) -> Option<T> {
+    let Missed = miss.into();
+    None
+}
+
+/// What a read found; none for a miss, which only the replay gives and it
+/// lists.
 fn found<T>(read: Result<Option<T>, impl Into<Missed>>) -> Option<T> {
     read.unwrap_or_else(|miss| {
         let Missed = miss.into();
@@ -286,7 +316,7 @@ impl RunOpened {
 /// so that a new kind fails to compile until the shell answers it; a kind
 /// the shell does not do yet is answered so, after `unbuilt` is told it.
 pub fn work<W: Windows>(
-    windows: &W,
+    windows: &mut W,
     work: Work,
     unbuilt: impl FnOnce(&'static str),
 ) -> WorkAnswered {
@@ -318,7 +348,7 @@ fn not_built<B: Blocking>(
 
 /// A check's answer: which of `asked`'s windows are hung, and what is in
 /// use.
-pub fn check<W: Windows>(windows: &W, asked: Vec<(RequestNumber, WindowHandle)>) -> Input {
+pub fn check<W: Windows>(windows: &mut W, asked: Vec<(RequestNumber, WindowHandle)>) -> Input {
     let hung = asked.into_iter();
     let hung = hung.filter(|(_, window)| windows.hung(*window));
     let hung = hung.map(|(number, _)| number).collect();

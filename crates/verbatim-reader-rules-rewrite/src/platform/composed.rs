@@ -31,7 +31,7 @@ use super::{
     Access, Ancestor, Call, CallError, Condition, End, Field, Opens, PlainRead, RangeUnit, Step,
     Stepped, TextLength, ThreadWindows, Value, Walk, WindowFacts, Windows, element_key,
 };
-use crate::answers::windows::{self as facts, ProcessRaw, RawWindows};
+use crate::answers::windows as facts;
 use crate::answers::{self, Api};
 use crate::execute::Segment;
 
@@ -342,7 +342,7 @@ impl<A: Apis> Platform<A> {
     /// The thread that owns `window`, none for no window. A miss answers
     /// none.
     fn window_thread(&mut self, window: WindowHandle) -> Option<ThreadId> {
-        facts::window_thread(&mut Reads(&mut self.api), window).unwrap_or_else(none)
+        facts::window_thread(&mut self.api, window).unwrap_or_else(none)
     }
 
     /// Whether a failed UI Automation call's `code` is the gate's refusal,
@@ -686,7 +686,7 @@ impl<A: Apis> Platform<A> {
     /// A miss answers one whose facts are not read, as a process that
     /// cannot be opened is told.
     pub fn program(&mut self, process: Pid) -> Option<Program> {
-        facts::program(&mut Reads(&mut self.api), process).unwrap_or_else(|miss| {
+        facts::program(&mut self.api, process).unwrap_or_else(|miss| {
             let Missed = miss.into();
             Some(Program {
                 key: ProcessKey::Unopenable(process),
@@ -705,7 +705,7 @@ impl<A: Apis> Platform<A> {
 
     /// Whether a window counts as hung. A miss answers that it does not.
     pub fn hung(&mut self, window: WindowHandle) -> bool {
-        facts::hang_state(&mut Reads(&mut self.api), window).map_or_else(
+        facts::hang_state(&mut self.api, window).map_or_else(
             |miss| {
                 let Missed = miss.into();
                 false
@@ -1003,36 +1003,32 @@ fn miss_as_child<A: Apis>(object: &MsaaObject<A>, child: i32, miss: A::Miss) -> 
 impl<A: Apis> Windows for Platform<A> {
     /// A miss answers no window.
     fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
-        facts::window_facts(&mut Reads(&mut self.api), window).unwrap_or_else(none)
+        facts::window_facts(&mut self.api, window).unwrap_or_else(none)
     }
 
     /// A miss answers no ancestor.
     fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
-        facts::ancestor(&mut Reads(&mut self.api), window, which).unwrap_or_else(none)
+        facts::ancestor(&mut self.api, window, which).unwrap_or_else(none)
     }
 
     /// A miss answers none.
     fn desktop(&mut self) -> Option<WindowHandle> {
-        Reads(&mut self.api)
-            .desktop()
-            .map_or_else(none, facts::handle)
+        WindowsApi::desktop(&mut self.api).map_or_else(none, facts::handle)
     }
 
     /// A miss answers none.
     fn foreground(&mut self) -> Option<WindowHandle> {
-        Reads(&mut self.api)
-            .foreground()
-            .map_or_else(none, facts::handle)
+        WindowsApi::foreground(&mut self.api).map_or_else(none, facts::handle)
     }
 
     /// A miss answers none.
     fn foreground_thread(&mut self) -> Option<ThreadWindows> {
-        facts::foreground_thread(&mut Reads(&mut self.api)).unwrap_or_else(none)
+        facts::foreground_thread(&mut self.api).unwrap_or_else(none)
     }
 
     /// A miss answers a window gone.
     fn plain(&mut self, window: WindowHandle) -> PlainRead {
-        facts::plain(&mut Reads(&mut self.api), window).unwrap_or_else(|miss| {
+        facts::plain(&mut self.api, window).unwrap_or_else(|miss| {
             let Missed = miss.into();
             PlainRead::Gone
         })
@@ -1043,95 +1039,6 @@ impl<A: Apis> Windows for Platform<A> {
 fn none<T>(miss: impl Into<Missed>) -> Option<T> {
     let Missed = miss.into();
     None
-}
-
-/// The windows' raw reads over the APIs, for the shared compositions.
-struct Reads<'a, A>(&'a mut A);
-
-impl<A: Apis> RawWindows for Reads<'_, A> {
-    type Miss = A::Miss;
-
-    fn exists(&mut self, window: WindowHandle) -> Result<bool, A::Miss> {
-        self.0.is_window(&isize::from(window))
-    }
-
-    fn class_name(&mut self, window: WindowHandle) -> Result<String, A::Miss> {
-        Ok(self.0.class_name(&isize::from(window))?.lossy())
-    }
-
-    fn owner(&mut self, window: WindowHandle) -> Result<(u32, u32), A::Miss> {
-        self.0.owner(&isize::from(window))
-    }
-
-    fn console_host(&mut self, client: u32) -> Result<Option<u32>, A::Miss> {
-        self.0.console_host(&client)
-    }
-
-    fn visible(&mut self, window: WindowHandle) -> Result<bool, A::Miss> {
-        self.0.visible(&isize::from(window))
-    }
-
-    fn ex_style(&mut self, window: WindowHandle) -> Result<u32, A::Miss> {
-        self.0.ex_style(&isize::from(window))
-    }
-
-    fn style(&mut self, window: WindowHandle) -> Result<isize, A::Miss> {
-        self.0.style(&isize::from(window))
-    }
-
-    fn text(&mut self, window: WindowHandle) -> Result<String, A::Miss> {
-        Ok(WindowsApi::text(self.0, &isize::from(window))?.lossy())
-    }
-
-    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Result<isize, A::Miss> {
-        // `GetAncestor`'s `GA_` flags.
-        let which: u32 = match which {
-            Ancestor::Parent => 1,
-            Ancestor::Root => 2,
-            Ancestor::RootOwner => 3,
-        };
-        WindowsApi::ancestor(self.0, &isize::from(window), &which)
-    }
-
-    fn desktop(&mut self) -> Result<isize, A::Miss> {
-        WindowsApi::desktop(self.0)
-    }
-
-    fn foreground(&mut self) -> Result<isize, A::Miss> {
-        WindowsApi::foreground(self.0)
-    }
-
-    fn gui_thread(&mut self, thread: u32) -> Result<Option<(isize, isize)>, A::Miss> {
-        self.0.gui_thread(&thread)
-    }
-
-    fn ghost_of(&mut self, window: WindowHandle) -> Result<isize, A::Miss> {
-        self.0.ghost_of(&isize::from(window))
-    }
-
-    fn hung_of_ghost(&mut self, window: WindowHandle) -> Result<isize, A::Miss> {
-        self.0.hung_of_ghost(&isize::from(window))
-    }
-
-    fn hung_app(&mut self, window: WindowHandle) -> Result<bool, A::Miss> {
-        self.0.hung_app(&isize::from(window))
-    }
-
-    /// The process opened, its reads made, and closed as its object drops.
-    fn process(&mut self, pid: Pid) -> Result<ProcessRaw, A::Miss> {
-        let process = match self.0.open(&pid.0)? {
-            Ok(process) => process,
-            Err(code) => return Ok(ProcessRaw::Unopened(code)),
-        };
-        let exit = self.0.exit_code(&process)?;
-        let created = self.0.created(&process)?;
-        let image = self.0.image(&process)?.map(|image| image.lossy());
-        Ok(ProcessRaw::Opened {
-            exit,
-            created,
-            image,
-        })
-    }
 }
 
 /// A condition's value as UI Automation takes it, as its `VARIANT`.

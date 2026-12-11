@@ -21,14 +21,14 @@ use verbatim_core_shell_logic::{Composing, RunOpened, Windows as _};
 use verbatim_model::peer::end::ChildEnd;
 use verbatim_model::peer::{PeerGeneration, ProcessRun, Time};
 use verbatim_model::{Message, Pid, ReaderSettings};
+use verbatim_raw::api::Replayed;
 use verbatim_raw::raw::Raw;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Got, Kind, Take};
 
 use crate::keys::Keys;
 use crate::recording::Process;
-use crate::untyped::ReplayRaw;
-use crate::world::World;
+use crate::world::{Turns, World};
 
 /// What Core's reducer starts from, read back from its `send` line.
 #[derive(Debug, serde::Deserialize)]
@@ -115,7 +115,7 @@ pub struct Core {
     thread: ThreadNo,
     log: LogId,
     world: Rc<RefCell<World>>,
-    windows: Composing<ReplayRaw>,
+    windows: Composing<Replayed<Turns>>,
     state: State,
     tickets: BTreeMap<PeerGeneration, LaunchTicket>,
     children: BTreeMap<PeerGeneration, LogId>,
@@ -163,7 +163,7 @@ impl Core {
         Ok(Self {
             thread,
             log,
-            windows: Composing::new(ReplayRaw::new(Rc::clone(&world))),
+            windows: Composing::new(Replayed::new(Turns(Rc::clone(&world)))),
             world,
             state: State::Unstarted,
             tickets: BTreeMap::new(),
@@ -596,10 +596,10 @@ impl Core {
                 inline.push(opened.input(generation, run));
             }
             Effect::Check(windows) => {
-                inline.push(verbatim_core_shell_logic::check(&self.windows, windows));
+                inline.push(verbatim_core_shell_logic::check(&mut self.windows, windows));
             }
             Effect::Work(work) => inline.push(Input::Worked(verbatim_core_shell_logic::work(
-                &self.windows,
+                &mut self.windows,
                 work,
                 |_| {},
             ))),

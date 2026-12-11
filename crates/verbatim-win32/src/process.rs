@@ -6,7 +6,11 @@
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
+use std::convert::Infallible;
+
 use verbatim_model::peer::ProcessRun;
+use verbatim_recording::api::{Objects, ProcessApi};
+use verbatim_recording::utf16::Utf16;
 use windows::Win32::Foundation::{
     CloseHandle, E_ACCESSDENIED, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, FILETIME,
     HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
@@ -45,10 +49,7 @@ pub enum ProcessRead {
 /// (Claude, 2026-12-07). `None` for a process that has ended.
 #[must_use]
 pub fn program(pid: verbatim_model::Pid) -> Option<verbatim_model::peer::Program> {
-    let read = verbatim_reader_rules_rewrite::answers::windows::program(
-        &mut crate::system_windows::SystemRaw,
-        pid,
-    );
+    let read = verbatim_reader_rules_rewrite::answers::windows::program(&mut Live, pid);
     match read {
         Ok(program) => program,
         Err(never) => match never {},
@@ -146,7 +147,11 @@ impl QueryHandle {
 #[must_use]
 pub fn read_process(pid: u32) -> ProcessRead {
     use verbatim_reader_rules_rewrite::answers::windows::{ProcessState, process_state};
-    match process_state(process_raw(pid)) {
+    let state = match process_state(&mut Live, verbatim_model::Pid(pid)) {
+        Ok(state) => state,
+        Err(never) => match never {},
+    };
+    match state {
         ProcessState::Running { created, image } => ProcessRead::Running { created, image },
         ProcessState::Refused => ProcessRead::Refused,
         ProcessState::Ended => ProcessRead::Ended,
@@ -156,32 +161,39 @@ pub fn read_process(pid: u32) -> ProcessRead {
     }
 }
 
-/// Process `pid` as Windows answers it, raw, deciding nothing: the open's
-/// failure code, or the exit code, creation time and image of the process
-/// opened, each read whatever the others answered
-/// (`docs/design/recording.md`, section 3.1).
-#[must_use]
-pub fn process_raw(pid: u32) -> verbatim_reader_rules_rewrite::answers::windows::ProcessRaw {
-    use verbatim_reader_rules_rewrite::answers::windows::ProcessRaw;
-    let handle = match open(pid, PROCESS_QUERY_LIMITED_INFORMATION) {
-        Open::Opened(handle) => handle,
-        Open::Refused => return ProcessRaw::Unopened(E_ACCESSDENIED.0),
-        Open::NoProcess => return ProcessRaw::Unopened(ERROR_INVALID_PARAMETER.to_hresult().0),
-        Open::Failed(error) => return ProcessRaw::Unopened(error.code().0),
-    };
-    let mut code = 0u32;
-    // SAFETY: an open handle with query access and a local out-parameter.
-    let exit = unsafe { GetExitCodeProcess(handle, &raw mut code) }
-        .map(|()| code)
-        .map_err(|error| error.code().0);
-    let created = created(handle).map_err(|error| error.code().0);
-    let image = image(handle, MAX_PATH).map_err(|error| error.code().0);
-    // SAFETY: the handle opened above, closed once.
-    let _ = unsafe { CloseHandle(handle) };
-    ProcessRaw::Opened {
-        exit,
-        created,
-        image,
+/// kernel32's process calls, each one call, deciding nothing
+/// (`verbatim_recording::api::ProcessApi`): the process opened for limited
+/// query and closed as its handle drops.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Live;
+
+impl Objects for Live {
+    type Element = Infallible;
+    type Range = Infallible;
+    type Object = Infallible;
+    type Process = QueryHandle;
+    type Request = Infallible;
+    type Walker = Infallible;
+    type Condition = Infallible;
+    type Pattern = Infallible;
+    type Miss = Infallible;
+}
+
+impl ProcessApi for Live {
+    fn open(&mut self, pid: &u32) -> Result<Result<QueryHandle, i32>, Infallible> {
+        Ok(QueryHandle::open(*pid))
+    }
+
+    fn exit_code(&mut self, process: &QueryHandle) -> Result<Result<u32, i32>, Infallible> {
+        Ok(process.exit_code())
+    }
+
+    fn created(&mut self, process: &QueryHandle) -> Result<Result<u64, i32>, Infallible> {
+        Ok(process.created())
+    }
+
+    fn image(&mut self, process: &QueryHandle) -> Result<Result<Utf16, i32>, Infallible> {
+        Ok(process.image().map(|image| Utf16::from(image.as_str())))
     }
 }
 

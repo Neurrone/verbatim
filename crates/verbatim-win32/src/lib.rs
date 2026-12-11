@@ -53,7 +53,6 @@ pub mod machine;
 pub mod process;
 pub mod provider;
 pub mod segment;
-pub mod system_windows;
 pub mod threads;
 pub mod token;
 pub mod window;

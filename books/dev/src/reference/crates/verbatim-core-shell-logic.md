@@ -12,11 +12,12 @@ that Core's shell runs over Windows' (`docs/design/recording.md`, section
   facts acceptance judges a window by, the window NVDA's `objectWithFocus`
   starts from, and the foreground window. Every read is a local call that
   sends no application a message.
-- `Composing<R>`, those reads composed over raw ones (`RawWindows`, from
-  `verbatim-reader-rules-rewrite`'s `answers::windows`): Core's shell gives
-  it `verbatim-win32`'s `SystemRaw`, which makes and records each call; the
-  replay gives it `ReplayRaw`, which answers each from the recording. A
-  ghost window is judged as the hung window it stands for.
+- `Composing<A>`, those reads composed, by `verbatim-reader-rules-rewrite`'s
+  `answers::windows`, over the raw calls of the `WindowsApi` and
+  `ProcessApi` traits: Core's shell gives it `Recorded<verbatim_live::System>`,
+  which makes and records each call; the replay gives it `Replayed`, which
+  answers each from the recording. A ghost window is judged as the hung
+  window it stands for.
 - `work`, which does a `Work` inline as a check's reads are, each kind named
   so that a new kind fails to compile until the shell answers it; a kind not
   built yet is answered so, after its `unbuilt` callback is told.
