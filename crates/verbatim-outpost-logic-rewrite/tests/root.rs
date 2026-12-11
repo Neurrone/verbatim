@@ -1,0 +1,191 @@
+//! The outpost's root as its shell steps it: each frame decoded by the
+//! outpost's stage, its program's run held at its assignment through the
+//! process calls, and the end it gives when the run cannot be held.
+
+// Test code may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+
+use std::collections::BTreeSet;
+use std::convert::Infallible;
+
+use serde::Serialize;
+
+use verbatim_model::Pid;
+use verbatim_outpost_logic_rewrite::Stage;
+use verbatim_outpost_logic_rewrite::root::OutpostRoot;
+use verbatim_protocol::api::{Objects, ProcessApi};
+use verbatim_protocol::peer::batch::Vitals;
+use verbatim_protocol::peer::end::ReaderEnd;
+use verbatim_protocol::peer::fixtures::{RUN, request, text};
+use verbatim_protocol::peer::{
+    Answer, Ask, Assignment, FromOutpost, Handled, HeldView, Outcome, OutpostAsk, OutpostResult,
+    Spent, Time, ToAssignedOutpost, ToUnassignedOutpost,
+};
+use verbatim_protocol::utf16::Utf16;
+use verbatim_reader_rules_rewrite::reader::Effect;
+use verbatim_reader_rules_rewrite::rig::Element;
+use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop};
+
+/// `E_ACCESSDENIED`.
+const ACCESS_DENIED: i32 = 0x8007_0005_u32.cast_signed();
+
+/// The program's process as Windows answers its opening: its creation
+/// time and whether it has exited, or the opening's failure.
+#[derive(Debug)]
+struct Program {
+    opened: Result<(), i32>,
+    created: u64,
+    exited: bool,
+}
+
+/// The program [`RUN`] names, running.
+const RUNNING: Program = Program {
+    opened: Ok(()),
+    created: RUN.created,
+    exited: false,
+};
+
+impl Objects for Program {
+    type Element = Infallible;
+    type Range = Infallible;
+    type Object = Infallible;
+    type Process = Pid;
+    type Request = Infallible;
+    type Walker = Infallible;
+    type Condition = Infallible;
+    type Pattern = Infallible;
+    type Ending = Infallible;
+    type Blob = Vec<u8>;
+    type Miss = Infallible;
+}
+
+impl ProcessApi for Program {
+    fn open(&mut self, pid: &Pid) -> Result<Result<Pid, i32>, Infallible> {
+        assert_eq!(*pid, RUN.pid, "the outpost opens its program's process");
+        Ok(self.opened.map(|()| *pid))
+    }
+
+    fn exit_code(&mut self, _: &Pid) -> Result<Result<u32, i32>, Infallible> {
+        panic!("an outpost reads no exit code")
+    }
+
+    fn created(&mut self, _: &Pid) -> Result<Result<u64, i32>, Infallible> {
+        Ok(Ok(self.created))
+    }
+
+    fn image(&mut self, _: &Pid) -> Result<Result<Utf16, i32>, Infallible> {
+        panic!("an outpost reads no image")
+    }
+
+    fn wait(&mut self, _: &Pid, _: &u32) -> Result<Result<bool, i32>, Infallible> {
+        Ok(Ok(self.exited))
+    }
+
+    fn integrity(&mut self, _: &Pid) -> Result<Option<u32>, Infallible> {
+        panic!("an outpost reads no integrity level")
+    }
+}
+
+type Outpost = OutpostRoot<Element, Program>;
+
+/// A frame's body: the message as JSON, as Core writes it.
+fn frame<M: Serialize>(message: &M) -> Vec<u8> {
+    serde_json::to_vec(message).unwrap()
+}
+
+fn ping(number: u64) -> Vec<u8> {
+    frame(&ToUnassignedOutpost::Ping {
+        number: request(number),
+        deadline: None,
+        handled: Handled::NoneYet,
+    })
+}
+
+fn assign() -> Vec<u8> {
+    frame(&ToUnassignedOutpost::Assign(Assignment { program: RUN }))
+}
+
+fn asked(number: u64) -> Vec<u8> {
+    frame(&ToAssignedOutpost::Ask(Ask {
+        number: request(number),
+        deadline: None,
+        held: HeldView {
+            handled: Handled::NoneYet,
+            ids: BTreeSet::new(),
+        },
+        ask: OutpostAsk::Ping,
+    }))
+}
+
+/// A `Ping`'s answer, `number`.
+fn pong(number: u64) -> String {
+    let answer = FromOutpost::Answer(Answer {
+        number: request(number),
+        outcome: Outcome::Result(OutpostResult::Pong(Vitals {
+            stalled: false,
+            abandoned: 0,
+        })),
+        spent: Spent::NoWorker,
+    });
+    text(&[Effect::<Element, FromOutpost>::Send(answer)])
+}
+
+const NOW: Time = Time(1_000);
+
+/// Before its program the outpost decodes only what an unassigned outpost
+/// takes, and after its assignment, which holds the program's run, only
+/// what an assigned one takes.
+#[test]
+fn each_frame_is_decoded_by_the_outposts_stage() {
+    let mut outpost = Outpost::new(RUNNING);
+    assert_eq!(text(&outpost.start()), "[Start(WorkerId(0))]");
+    assert_eq!(outpost.next_due(), None);
+    let early = outpost.message(&asked(1), NOW);
+    assert!(matches!(early, Err(Stop::Undecoded(_))), "{early:?}");
+    assert_eq!(text(&outpost.message(&ping(2), NOW).unwrap()), pong(2));
+    assert_eq!(text(&outpost.message(&assign(), NOW).unwrap()), "[]");
+    assert_eq!(outpost.outpost().stage(), Stage::Assigned);
+    let again = outpost.message(&assign(), NOW);
+    assert!(matches!(again, Err(Stop::Undecoded(_))), "{again:?}");
+    assert_eq!(text(&outpost.message(&asked(3), NOW).unwrap()), pong(3));
+}
+
+/// An assignment whose run has ended ends the outpost as its program
+/// gone; one Windows will not open ends it as a start that failed.
+#[test]
+fn an_assignment_whose_run_cannot_be_held_ends_the_outpost() {
+    let end = |program: Program| {
+        let mut outpost = Outpost::new(program);
+        outpost.start();
+        match outpost.message(&assign(), NOW) {
+            Err(Stop::Ends(end)) => end,
+            other => panic!("{other:?}"),
+        }
+    };
+    let exited = Program {
+        exited: true,
+        ..RUNNING
+    };
+    assert_eq!(end(exited), ReaderEnd::ProgramGone);
+    let reused = Program {
+        created: RUN.created + 1,
+        ..RUNNING
+    };
+    assert_eq!(end(reused), ReaderEnd::ProgramGone);
+    let refused = Program {
+        opened: Err(ACCESS_DENIED),
+        ..RUNNING
+    };
+    assert_eq!(end(refused), ReaderEnd::StartFailed);
+}
+
+/// The outpost asks for no due, so a due its shell steps is the shell's
+/// defect.
+#[test]
+fn a_due_is_the_shells_defect() {
+    let mut outpost = Outpost::new(RUNNING);
+    outpost.start();
+    let due = outpost.step(ShellInput::Due, NOW);
+    assert_eq!(due.map(|effects| text(&effects)), Err(ReaderEnd::Defect));
+}
