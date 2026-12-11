@@ -602,3 +602,107 @@ fn acceptance_reads_a_windows_facts_or_its_end() {
     let gone = windows.acceptance(GONE);
     assert!(matches!(gone, WindowRead::Gone), "{gone:?}");
 }
+
+/// The processes to ignore are each held once, from Core's start: one
+/// that cannot be opened, or has exited, is left out, as it can raise no
+/// event.
+#[test]
+fn the_ignored_processes_held_are_those_that_run() {
+    use crate::start::Ignored;
+    let mut desk = Desk::new()
+        .running(Pid(7), runs(70))
+        .running(
+            Pid(8),
+            Process {
+                exited: true,
+                ..runs(80)
+            },
+        )
+        .running(
+            Pid(9),
+            Process {
+                refused: Some(ACCESS_DENIED),
+                ..runs(90)
+            },
+        )
+        .running(Pid(10), runs(100));
+    let Ok(ignored) = Ignored::hold(&mut desk, &[Pid(10), Pid(7), Pid(8), Pid(9), Pid(10)]);
+    assert_eq!(ignored.pids(), [Pid(10), Pid(7)]);
+    assert_eq!(
+        [7, 8, 9, 10, 11].map(|pid| ignored.contains(Pid(pid))),
+        [true, false, false, true, false]
+    );
+    // An ignored program is never opened; another is.
+    let mut windows = Composing::new(desk);
+    assert_eq!(ignored.open_run(&mut windows, run(70)), RunOpened::Ignored);
+    let other = ProcessRun {
+        pid: Pid(8),
+        created: 80,
+    };
+    assert_eq!(ignored.open_run(&mut windows, other), RunOpened::Gone);
+    assert_eq!(Ignored::<Pid>::none().pids(), []);
+}
+
+/// The harness's variable names the processes to ignore; none without it,
+/// and a value that is no list of pids refuses the start.
+#[test]
+fn the_ignored_pids_are_read_from_the_harnesss_variable() {
+    use crate::start::ignored_pids;
+    use verbatim_model::pids::IGNORE_PIDS_ENV;
+    use verbatim_protocol::start::{CoreStart, FileRead, Variable};
+    let start = |value: Option<&str>| CoreStart::<Vec<u8>> {
+        arguments: Vec::new(),
+        folder: Utf16::from("C:\\Verbatim"),
+        settings: FileRead::Code(2),
+        variables: vec![Variable {
+            name: IGNORE_PIDS_ENV.to_owned(),
+            value: value.map(Utf16::from),
+        }],
+    };
+    assert_eq!(
+        ignored_pids(&start(Some("12,34"))),
+        Ok(vec![Pid(12), Pid(34)])
+    );
+    assert_eq!(ignored_pids(&start(None)), Ok(Vec::new()));
+    assert!(ignored_pids(&start(Some("twelve"))).is_err());
+}
+
+/// The settings are the file's; a file not there is the defaults, and one
+/// that does not parse is the defaults with its error.
+#[test]
+fn the_settings_are_the_files_or_the_defaults_with_why() {
+    use crate::start::settings_of;
+    use std::path::Path;
+    use verbatim_config::Settings;
+    let root = Path::new("C:\\Verbatim");
+    let (read, error) = settings_of(
+        root,
+        Ok(b"[keyboard]\nspeech_interrupt_for_enter = false\n".to_vec()),
+    );
+    assert!(error.is_none(), "{error:?}");
+    assert!(!read.keyboard.speech_interrupt_for_enter);
+    let (missing, error) = settings_of(root, Err(std::io::ErrorKind::NotFound.into()));
+    assert_eq!((missing, error.is_none()), (Settings::default(), true));
+    let (broken, error) = settings_of(root, Ok(b"[keyboard".to_vec()));
+    assert_eq!(broken, Settings::default());
+    assert!(error.is_some());
+}
+
+/// The keyboard hook starts with the settings' Verbatim keys and NVDA's
+/// two speech interrupt settings.
+#[test]
+fn the_hook_starts_with_the_settings_keys_and_interrupts() {
+    use crate::start::KeysStart;
+    let mut settings = verbatim_config::Settings::default();
+    settings.keyboard.speech_interrupt_for_enter = false;
+    settings.keyboard.speech_interrupt_for_characters = true;
+    let (config, _tables) = KeysStart::new(&settings).unwrap().into_parts();
+    assert_eq!(
+        (
+            config.keys,
+            config.interrupt_for_characters,
+            config.interrupt_for_enter
+        ),
+        (settings.verbatim_keys, true, false)
+    );
+}
