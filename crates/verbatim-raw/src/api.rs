@@ -1331,7 +1331,8 @@ pub use callback::{
 pub use msaa::{MsaaApi, MsaaCall, MsaaKind};
 pub use others::{
     ClockApi, EntryKind, FilesApi, FilesCall, FolderEntry, FolderRead, LinkApi, MenuApi, MenuAt,
-    MenuCall, MenuEnded, MenuKind, MenuPosted, ProcessApi, ProcessCall,
+    MenuCall, MenuEnded, MenuKind, MenuPosted, ProcessApi, ProcessCall, Signalled, ShellApi,
+    ShellCall, ShellKind, TestFault,
 };
 pub use uia::{UiaApi, UiaCall, UiaKind};
 
@@ -1351,6 +1352,8 @@ pub enum Call {
     Files(FilesCall),
     /// A call of [`MenuApi`].
     Menu(MenuCall),
+    /// A call of [`ShellApi`].
+    Shell(ShellCall),
     /// A registration, which takes a sink for its callbacks.
     Registration(Registration),
     /// A call of the test API.
@@ -1369,6 +1372,7 @@ impl Call {
             Self::Process(call) => call.objects(),
             Self::Files(call) => call.objects(),
             Self::Menu(call) => call.objects(),
+            Self::Shell(call) => call.objects(),
             Self::Registration(registration) => registration.objects(),
             #[cfg(test)]
             Self::Test(call) => call.objects(),
@@ -1394,6 +1398,7 @@ impl Call {
             Self::Process(call) => call.objects_mut(change),
             Self::Files(call) => call.objects_mut(change),
             Self::Menu(call) => call.objects_mut(change),
+            Self::Shell(call) => call.objects_mut(change),
             Self::Registration(registration) => registration.objects_mut(change),
             #[cfg(test)]
             Self::Test(call) => call.objects_mut(change),
@@ -1413,6 +1418,7 @@ impl Call {
             Self::Process(call) => call.answered(answer),
             Self::Files(call) => call.answered(answer),
             Self::Menu(call) => call.answered(answer),
+            Self::Shell(call) => call.answered(answer),
             Self::Registration(registration) => registration.answered(answer),
             #[cfg(test)]
             Self::Test(call) => call.answered(answer),
@@ -1433,6 +1439,7 @@ impl Call {
             Self::Process(call) => call.answered_blobs(answer),
             Self::Files(call) => call.answered_blobs(answer),
             Self::Menu(call) => call.answered_blobs(answer),
+            Self::Shell(call) => call.answered_blobs(answer),
             Self::Registration(_) => Ok(Vec::new()),
             #[cfg(test)]
             Self::Test(call) => call.answered_blobs(answer),

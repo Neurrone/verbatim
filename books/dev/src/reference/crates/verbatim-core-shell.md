@@ -457,6 +457,14 @@ end not asked. The shell's `Devices::end_menu` gives the end and
 `Devices::menu_ended` consumes it. So each is a typed
 line the replay checks where the shell makes it and answers from the log;
 the GUI's own drawing is not replayed.
+Its acts on its process and its harness that no hand-off line holds go
+through `ShellApi` over `verbatim_live::core_shell::Shell` wrapped in
+`Recorded` (`harness::Acts`): the harness's ready event set, answered
+`Set` or Windows' code, which the replay makes where the shell does; and a
+test's fault, whose `call` line is written before the act, which may end
+the process. The guardian's busy stamp is written each turn and recorded
+nowhere, and its exiting signal is set unrecorded: the page holds no input
+the replay reads.
 `shell`'s test fails Core's wait with the shell I/O thread's failed wait,
 which then ends the process as Core's own failed wait does.
 `shell`'s control tests (`src/control_tests.rs`) run a shell with a real

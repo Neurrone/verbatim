@@ -22,7 +22,8 @@ use verbatim_model::peer::end::ChildEnd;
 use verbatim_model::peer::{PeerGeneration, ProcessRun, Time};
 use verbatim_model::pids::{IGNORE_PIDS_ENV, parse_pids};
 use verbatim_model::{Message, Pid, ReaderSettings};
-use verbatim_raw::api::{MenuApi, MenuAt, Replayed};
+use verbatim_raw::api::{MenuApi, MenuAt, Replayed, ShellApi as _};
+use verbatim_raw::utf16::Utf16;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Got, Kind, Take};
 use verbatim_recording::start::{CoreStart, Start};
@@ -138,6 +139,10 @@ struct Replaying {
     keys: Keys,
     /// The processes Core ignores, which it never opens.
     ignored: BTreeSet<Pid>,
+    /// The harness's ready event, which Core sets at readiness, and its
+    /// shell's acts, each checked against Core's log where the shell makes
+    /// it.
+    ready: (Option<Utf16>, Replayed<Turns>),
     /// The messages Core wrote to its children, each at its place, for
     /// the scheduler to deliver.
     outbox: Vec<(PipePlace, ToChild)>,
@@ -194,6 +199,7 @@ impl Core {
                 log,
                 windows: Composing::new(Replayed::new(Turns(Rc::clone(&world)))),
                 menu: Replayed::new(Turns(Rc::clone(&world))),
+                ready: (started.ready, Replayed::new(Turns(Rc::clone(&world)))),
                 world,
                 tickets: BTreeMap::new(),
                 children: BTreeMap::new(),
@@ -721,8 +727,14 @@ impl Shell for Replaying {
             Effect::EndChild(_)
             | Effect::Profiles(_)
             | Effect::AbandonWork(_)
-            | Effect::Ready
             | Effect::OutpostEnded(..) => {}
+            // As the shell sets it; a miss is the world's to list.
+            Effect::Ready => {
+                let (name, acts) = &mut self.ready;
+                if let Some(name) = name {
+                    let _ = acts.ready(name);
+                }
+            }
             // As the shell pops it; a miss is the world's to list, and the
             // answer only the shell's log.
             Effect::ShowMenu => {
@@ -771,6 +783,8 @@ pub struct Started {
     pub settings: Settings,
     /// The processes it ignores, which it never opens.
     pub ignored: BTreeSet<Pid>,
+    /// The harness's ready event it sets at readiness, when one was named.
+    pub ready: Option<Utf16>,
 }
 
 /// What Core started with ([`Started`]).
@@ -794,9 +808,15 @@ pub fn started(process: &Process) -> Result<Started, String> {
         Some(list) => parse_pids(&list.lossy()).map_err(|bad| bad.to_string())?,
         None => Vec::new(),
     };
+    // As Core's start parses it: an empty name names none.
+    let ready = start
+        .variable(start::READY_EVENT)
+        .filter(|name| !name.units().is_empty())
+        .cloned();
     Ok(Started {
         settings,
         ignored: ignored.into_iter().collect(),
+        ready,
     })
 }
 

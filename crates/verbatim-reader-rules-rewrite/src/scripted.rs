@@ -631,6 +631,7 @@ impl Source for Script {
             Call::Registration(_) => panic!("the test scripted no hook"),
             Call::Files(_) => panic!("a reader reads no file while it runs"),
             Call::Menu(_) => panic!("a reader pops no menu"),
+            Call::Shell(_) => panic!("a reader makes no call of Core's shell"),
         }
         let found = key(&self.canonical(call));
         let Some(queue) = self

@@ -31,6 +31,7 @@
 // (`reader::begin`), carries its own `expect`.
 #![deny(unsafe_code)]
 
+pub mod core_shell;
 mod program;
 pub mod reader;
 mod start;

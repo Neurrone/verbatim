@@ -64,7 +64,7 @@ use verbatim_process::{Kept, report_error};
 use verbatim_win32::process::{ExitWait, Exiting};
 
 use crate::control::{Control, answer_open_menu, dump_reply, idle_reply};
-use crate::harness::{Fault, ReadyEvent};
+use crate::harness::{Acts, Fault, ReadyEvent};
 use crate::keys::{KeysStart, RING_KEYS};
 use crate::latency::Ledger;
 use crate::launch::{Launcher, Resources};
@@ -864,6 +864,8 @@ pub struct CoreShell<W, D> {
     /// A test's fault, injected at the first wait, then none, unless it
     /// waits for the exit.
     fault: Fault,
+    /// The shell's recorded acts on its process and its harness.
+    acts: Acts,
     /// The run's clock, each read recorded.
     clock: Recorded<verbatim_live::System>,
     /// The process's recorder.
@@ -906,7 +908,7 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         fault,
         recorder,
     } = start;
-    fault.hold_start();
+    fault.hold_start(&mut Acts::new(verbatim_live::core_shell::Shell, recorder));
     let (stamp, started, exiting, stops) = link.into_parts();
     let watched = Watched::by_guardian(stamp, exiting);
     let control = (pipe.as_str(), ready);
@@ -1043,6 +1045,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             ready,
             watched,
             fault,
+            acts: Acts::new(verbatim_live::core_shell::Shell, recorder),
             clock: Recorded::new(verbatim_live::System, recorder),
             recorder,
         })
@@ -1072,7 +1075,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         {
             tracing::error!(target: DEFECT_TARGET, %error, "Core could not tell its guardian it is exiting");
         }
-        self.fault.at_exit();
+        self.fault.at_exit(&mut self.acts);
         #[expect(
             clippy::arithmetic_side_effects,
             reason = "a clock reading plus two seconds stays in the clock's range"
@@ -1442,7 +1445,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             Effect::Log(traced, decision) => crate::log::decision(traced, &decision),
             Effect::Ready => {
                 tracing::info!("Core is ready");
-                self.ready.set();
+                self.ready.set(&mut self.acts);
             }
             // `Decision::Exited` has logged the exit at info.
             Effect::OutpostEnded(program, end) => {
@@ -1569,7 +1572,7 @@ impl<W: Windows, D: Devices> crate::Waits for CoreShell<W, D> {
         // starts from idle, as the stamp sees it.
         // A fault at the exit is kept for it.
         if !self.fault.waits_for_exit() {
-            std::mem::replace(&mut self.fault, Fault::None).inject();
+            std::mem::replace(&mut self.fault, Fault::None).inject(&mut self.acts);
         }
         let Some(woke) = woke? else {
             return Ok(vec![Woken(Waking::Slept)]);

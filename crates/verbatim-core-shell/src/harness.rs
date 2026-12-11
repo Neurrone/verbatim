@@ -4,9 +4,14 @@
 
 use std::ffi::OsString;
 
-/// The manual-reset event the harness made before the launch, which Core
-/// sets once it is ready.
-pub const READY_EVENT: &str = "VERBATIM_READY_EVENT";
+use verbatim_live::core_shell::Shell;
+use verbatim_recording::api::{Recorded, ShellApi as _, Signalled, TestFault};
+use verbatim_recording::utf16::Utf16;
+
+/// Core's shell's recorded acts on its process and its harness.
+pub type Acts = Recorded<Shell>;
+
+pub use verbatim_core_shell_logic::start::READY_EVENT;
 
 /// `null` plays speech through a silent device, in real time, with the
 /// capture synthesizer registered.
@@ -46,14 +51,20 @@ impl ReadyEvent {
         }
     }
 
-    /// Sets the event, logging a failure.
-    pub fn set(&self) {
+    /// Sets the event, through `acts`, logging a failure.
+    pub fn set(&self, acts: &mut Acts) {
         let Self::Named(name) = self else {
             return;
         };
-        match verbatim_process::event::set_named(name) {
-            Ok(()) => tracing::info!(event = name, "the ready event is set"),
-            Err(error) => tracing::error!(event = name, %error, "the ready event could not be set"),
+        let Ok(set) = acts.ready(&Utf16::from(name.as_str()));
+        match set {
+            Signalled::Set => tracing::info!(event = name, "the ready event is set"),
+            Signalled::Code(code) => {
+                tracing::error!(event = name, code, "the ready event could not be set");
+            }
+            Signalled::Text(error) => {
+                tracing::error!(event = name, error = %error.lossy(), "the ready event could not be set");
+            }
         }
     }
 }
@@ -172,11 +183,11 @@ impl Fault {
         })
     }
 
-    /// At `hang-start`, parks Core's thread for good before it reports its
-    /// start; any other fault passes.
-    pub fn hold_start(self) {
+    /// At `hang-start`, parks Core's thread for good, through `acts`,
+    /// before it reports its start; any other fault passes.
+    pub fn hold_start(self, acts: &mut Acts) {
         if self == Self::HangStart {
-            verbatim_process::guardian::page::crash::park_forever();
+            act(acts, TestFault::Hang);
         }
     }
 
@@ -195,12 +206,13 @@ impl Fault {
         }
     }
 
-    /// At `crash-at-exit`, raises an access violation on Core's thread as it
-    /// exits, and at `fast-fail-at-exit` fails fast; any other fault passes.
-    pub fn at_exit(self) {
+    /// At `crash-at-exit`, raises an access violation on Core's thread, as
+    /// it exits, through `acts`, and at `fast-fail-at-exit` fails fast; any
+    /// other fault passes.
+    pub fn at_exit(self, acts: &mut Acts) {
         match self {
-            Self::CrashAtExit => verbatim_process::guardian::page::crash::raise_access_violation(),
-            Self::FastFailAtExit => std::process::abort(),
+            Self::CrashAtExit => act(acts, TestFault::Crash),
+            Self::FastFailAtExit => act(acts, TestFault::FastFail),
             Self::None
             | Self::PanicCore
             | Self::PanicThread
@@ -211,29 +223,27 @@ impl Fault {
         }
     }
 
-    /// Injects the fault, on Core's thread.
+    /// Injects the fault, on Core's thread, through `acts`.
     ///
     /// # Panics
     ///
     /// At `panic-core`, the fault itself.
-    #[expect(clippy::panic, reason = "the injected panic is the fault itself")]
-    pub fn inject(self) {
-        match self {
-            Self::None | Self::HangStart | Self::CrashAtExit | Self::FastFailAtExit => {}
-            Self::PanicCore => panic!("the injected fault panic-core"),
-            Self::PanicThread => {
-                let spawned = std::thread::Builder::new()
-                    .name("verbatim-fault".to_owned())
-                    .spawn(|| panic!("the injected fault panic-thread"));
-                if let Err(error) = spawned {
-                    tracing::error!(%error, "the faulting thread could not start");
-                }
-            }
-            Self::Crash => verbatim_process::guardian::page::crash::raise_access_violation(),
-            Self::FastFail => std::process::abort(),
-            Self::Hang => verbatim_process::guardian::page::crash::park_forever(),
-        }
+    pub fn inject(self, acts: &mut Acts) {
+        let fault = match self {
+            Self::None | Self::HangStart | Self::CrashAtExit | Self::FastFailAtExit => return,
+            Self::PanicCore => TestFault::PanicCore,
+            Self::PanicThread => TestFault::PanicThread,
+            Self::Crash => TestFault::Crash,
+            Self::FastFail => TestFault::FastFail,
+            Self::Hang => TestFault::Hang,
+        };
+        act(acts, fault);
     }
+}
+
+/// Acts `fault` through `acts`, its `call` line written first.
+fn act(acts: &mut Acts, fault: TestFault) {
+    let Ok(()) = acts.fault(&fault);
 }
 
 #[cfg(test)]

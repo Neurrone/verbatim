@@ -11,6 +11,12 @@ use verbatim_core_rewrite::features::gui::SHOW_GUI;
 use verbatim_input::{DecisionConfig, Tables};
 use verbatim_model::{GestureId, GestureParseError};
 
+/// The manual-reset event the end-to-end harness made before the launch,
+/// which Core sets once it is ready: read by Core's start, and named in
+/// Core's recorded `ready` call, which the replay makes where the shell
+/// does.
+pub const READY_EVENT: &str = "VERBATIM_READY_EVENT";
+
 /// The settings `read` from the folder `root` holds: the defaults with the
 /// error for a file that could not be read or parsed.
 #[must_use]

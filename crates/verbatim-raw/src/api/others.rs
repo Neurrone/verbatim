@@ -202,6 +202,56 @@ api! {
     }
 }
 
+api! {
+    /// Core's shell's acts on its own process and on its harness that no
+    /// hand-off line holds, each recorded where it is made
+    /// (`docs/design/recording.md`, "What the shells take from
+    /// `verbatim-process`, mapped"). What Core's link reads and launches
+    /// reaches Core's thread as stamped hand-off lines, so it is no call
+    /// here, and no fact is written twice.
+    pub trait ShellApi, calls ShellCall, kinds ShellKind, in Shell, open {
+        /// Sets the harness's ready event named `name`.
+        Ready => fn ready(name: P<Utf16>) -> P<Signalled>;
+        /// Acts a test's fault on the calling thread: its `call` line is
+        /// written before the act, which may end the process, so the log
+        /// names why it ended.
+        Fault => fn fault(fault: P<TestFault>) -> P<()>;
+    }
+}
+
+/// How the set of a named event ended.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Signalled {
+    /// It was set.
+    Set,
+    /// The Win32 error code Windows gave.
+    Code(i32),
+    /// The error's text, for an error with no code.
+    Text(Utf16),
+}
+
+/// A fault a debug build's Core acts for the guardian's tests of each way
+/// Core ends (`docs/design/guardian.md`, section 11), as its start's
+/// `VERBATIM_TEST_FAULT` named it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TestFault {
+    /// A panic on Core's thread: `panic-core`.
+    PanicCore,
+    /// A panic on another thread of Core's: `panic-thread`.
+    PanicThread,
+    /// An access violation on Core's thread: `crash`, and `crash-at-exit`
+    /// as Core exits.
+    Crash,
+    /// A fast fail, as a double panic's abort: `fast-fail`, and
+    /// `fast-fail-at-exit` as Core exits.
+    FastFail,
+    /// The calling thread parked for good: `hang`, and `hang-start` before
+    /// Core reports its start.
+    Hang,
+}
+
 /// Where the menu pops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
