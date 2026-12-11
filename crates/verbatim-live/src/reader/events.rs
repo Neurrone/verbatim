@@ -17,7 +17,6 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 
 use crate::Charge;
@@ -258,9 +257,6 @@ thread_local! {
     static SERVED: RefCell<BTreeMap<u64, Served>> = const { RefCell::new(BTreeMap::new()) };
 }
 
-/// The id the next registrations are given.
-static NEXT_ID: AtomicU64 = AtomicU64::new(1);
-
 impl<S: Registers> Registering<S> {
     /// Has the registration thread make its client, and waits until it is
     /// made, so that the root's first registration waits for no start
@@ -275,7 +271,6 @@ impl<S: Registers> Registering<S> {
         answer: impl Fn(S::Answer) + Send + Sync + 'static,
     ) -> std::io::Result<Self> {
         let recorder = hearing.recorder();
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let (ready, started) = mpsc::channel();
         verbatim_uia::Registration::run_queued(Box::new(move |_: &MayBlock| {
             let made = Mta::join().and_then(|mta| Live::new(mta, Charge::Unleased));
@@ -284,12 +279,20 @@ impl<S: Registers> Registering<S> {
                     registrar: Registrar::default(),
                     api: Recorded::new(live, recorder),
                 };
-                SERVED.with_borrow_mut(|registrars| registrars.insert(id, served));
+                // The thread's table mints the id, one past its last, so
+                // that no live registrations share one.
+                SERVED.with_borrow_mut(|registrars| {
+                    let id = registrars
+                        .last_key_value()
+                        .map_or(1, |(last, _)| last.wrapping_add(1));
+                    registrars.insert(id, served);
+                    id
+                })
             }));
         }))
         .map_err(std::io::Error::other)?;
         match started.recv() {
-            Ok(Ok(())) => Ok(Self {
+            Ok(Ok(id)) => Ok(Self {
                 id,
                 hearing: hearing.clone(),
                 answer: Arc::new(answer),

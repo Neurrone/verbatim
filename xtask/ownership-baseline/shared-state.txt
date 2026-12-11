@@ -118,8 +118,11 @@ crates/verbatim-reader-rules/src/text/mod.rs 3
 # reason: the process's shared UI Automation client, which each callback
 # holds again (an AddRef) under the lock for its call; the lock hands the
 # client to UI Automation's callback threads and copies no fact (shells
-# design 3.4).
-crates/verbatim-live/src/reader/events.rs 1
+# design 3.4). The table of registrars on verbatim-uia's registering
+# thread, a thread-local that thread alone reads, holds each reader's
+# registrar between the work items queued to it, which are boxed closures
+# that cannot carry it from one to the next; it copies no fact.
+crates/verbatim-live/src/reader/events.rs 2
 # reason: the run recording's one lock per process, which every recording
 # thread appends its lines through and which holds only the log's bytes
 # written and its sink (the recording's design, section 8.1); each

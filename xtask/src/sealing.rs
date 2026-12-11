@@ -968,10 +968,7 @@ enum Stage",
         let test = "#[cfg(test)]\nmod tests {\n    const W: WorkerId = WorkerId::mint(1);\n}\n";
         let sources = BTreeMap::from([
             (super::CREW.to_owned(), mint.clone()),
-            (
-                "crates/verbatim-live/src/reader/shell.rs".to_owned(),
-                mint,
-            ),
+            ("crates/verbatim-live/src/reader/shell.rs".to_owned(), mint),
             (
                 "crates/verbatim-live/src/reader/worker.rs".to_owned(),
                 test.to_owned(),
