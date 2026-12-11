@@ -187,6 +187,13 @@ These are `.local_only` in the registry, each with its reason; the `e2e` job lea
   - Cause: not yet named. UI Automation's focus stayed on the switcher host's empty `InputSite` pane (class `XamlExplorerHostIslandWindow`) and never reached an element whose parent is `SwitchItemListControl` (`switcher_items`, `crates/verbatim-agent/src/focus.rs`). Verbatim is not involved, since the check is the agent's own read. The failure now lists the switcher window's raw-view elements.
   - Fix: one run parked and one with Remote Desktop connected, then, from the raw view, either the agent reads the items from the list found by its automation id, or the scenario is recorded as unable to run on a parked desktop.
 
+## `alt_tab_switcher`'s setup on GitHub's runner
+
+- `alt_tab_switcher` on GitHub's runner (one failure, run 48842168399's first attempt, 2026-12-11; its rerun passed).
+  - How: the setup stopped before the switcher opened: its test window "did not handle its restore within 5000 ms" and never reached the foreground.
+  - Cause: not yet named; the failing commit changed only documents, comments and xtask's tier names.
+  - Fix: none yet; a second occurrence is investigated from its kept log and video before any rerun.
+
 ## `table_cells`'s first focus
 
 - `table_cells` locally (one failure in 10 runs, 2026-11-09, after the fix below; 2 of 16 before it)
