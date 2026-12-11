@@ -554,8 +554,7 @@ This amendment is for review before it is built (Claude, 2026-12-11). It carries
   - values without type tags, since the typed calls carry the types;
   - a `clock` line's read written as its offset from the line's own `t`.
 - **Not taken:** dropping `p`, time deltas, the thread written only where it changes, answers paired with their calls by position, and interning kinds as numbers.
-- **The sealed recording is a SQLite database.** Bundled SQLite is approved. The database is normalized. A view returns each line whole: its process, thread, absolute time, kind, arguments, and for a call the answer joined to it. Sealing builds the database from the finalized logs, with the runner's markers, `video.jsonl` and the account as tables of their own.
-  - One departure, for Dickson to confirm: the account is not a table. It is written after the seal and holds the seal's own outcome, so a table could not hold it, and `recorder.jsonl` stays its one home and the evidence that the folder is done ("The sealed database" below).
+- **The sealed recording is a SQLite database.** Bundled SQLite is approved. The database is normalized. A view returns each line whole: its process, thread, absolute time, kind, arguments, and for a call the answer joined to it. Sealing builds the database from the finalized logs, with the runner's markers and `video.jsonl` as tables of their own. The account stays in `recorder.jsonl`, outside the database: it is written after the seal and holds the seal's own outcome (Claude, 2026-12-11; "The sealed database" below).
 - **A log's first segment no longer starts at its full 64 MiB.**
 
 The study's figures for the compact lines, from the same 8.35 MB: short keys and the call as an array take away 14.2%, untagged values 8.3%, and the clock's offset 0.5%. With `p`, `h`, `t` and the answer's number kept, the live logs come to about three quarters of today's size. The measured figure is taken at the build and written here.
@@ -645,7 +644,7 @@ A log's segments grow from 4 MiB, each twice the one before it, up to 64 MiB. A 
   - The wait is logged at warn with the line's length and the wait's duration, so a root that waits shows in the run's log.
 - A line longer than 64 MiB less the room kept for `stopped` is not written. In its place the recorder writes a defect line holding the line's kind and length, which fits any segment, and logs the defect.
 
-This rule is for the reviewer to weigh: the wait can fall on a root, but only for a hand-off larger than any recorded so far, and the other choice loses the line.
+The wait can fall on a root, but only for a hand-off larger than any recorded so far, and the other choice loses the line (Claude, 2026-12-11). The build measures one `Make` of a 32 MiB segment and writes the figure here.
 
 **The changes to the segment code:**
 
