@@ -14,6 +14,7 @@
 //! files the log's process left in the store, which a writer that died
 //! mid-write leaves.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
@@ -22,10 +23,12 @@ use std::path::{Path, PathBuf};
 
 use crate::blob::Hash;
 use crate::ids::LogId;
-use crate::line::{Cut, End, Exit, Kind, Line, Origin};
+use crate::ids::ObjectId;
+use crate::line::{Cut, End, Exit, ExitLine, Got, Kind, Line, Origin, Release, Returned, Typed};
 use crate::load::{
-    BLOBS, Ending, LoadError, TypedLines, content, line_start, load_log, segment_files, split,
+    BLOBS, Ending, LoadError, Log, content, line_start, load_log, segment_files, split,
 };
+use verbatim_protocol::api::{Call, ProcessCall};
 
 /// What finalizing found at the log's end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,7 +84,7 @@ impl fmt::Display for FinalizeError {
 impl std::error::Error for FinalizeError {}
 
 /// Finalizes `log`'s log in `folder`, whose process ended with `exit`, at
-/// `now` on the run's clock, its typed lines read by `typed`.
+/// `now` on the run's clock.
 ///
 /// # Errors
 ///
@@ -92,7 +95,6 @@ pub fn finalize(
     log: LogId,
     exit: Exit,
     now: u64,
-    typed: &dyn TypedLines,
 ) -> Result<Finalized, FinalizeError> {
     let mut logs = segment_files(folder).map_err(FinalizeError::Load)?;
     let mut segments = logs.remove(&log).ok_or(FinalizeError::NoLog(log))?;
@@ -102,7 +104,7 @@ pub fn finalize(
     };
     let store = folder.join(BLOBS);
     delete_parts(&store, log)?;
-    if let Some(cut) = unstored(log, &segments, &store, typed)? {
+    if let Some(cut) = unstored(log, &segments, &store)? {
         return cut_unstored(log, &segments, cut, exit, now);
     }
     // The trailing segments that hold no content, from the last back, then
@@ -130,6 +132,119 @@ pub fn finalize(
         fs::remove_file(&path).map_err(|error| io(&path, error))?;
     }
     Ok(outcome)
+}
+
+/// The exit codes `logs` hold, by process id and creation time, so that a
+/// reused id is never taken for another process: the guardian's `exit`
+/// lines for Core and the processes left at a generation's end, and Core's
+/// own reads of its readers' exits, each the `open` of a process by its id
+/// followed by the `created` and `exit_code` calls on the process it
+/// opened (`docs/design/recording.md`, section 7.3). A code or creation
+/// time whose read failed is no code: that process's end stays unknown.
+#[must_use]
+pub fn exit_codes<'a>(logs: impl Iterator<Item = &'a Log>) -> BTreeMap<(NonZeroU32, u64), u32> {
+    let mut codes = BTreeMap::new();
+    for log in logs {
+        match log.id {
+            LogId::Guardian => guardian_exits(log, &mut codes),
+            LogId::Core { .. } => core_exits(log, &mut codes),
+            LogId::Reader { .. } => {}
+        }
+    }
+    codes
+}
+
+/// The guardian's `exit` lines whose id, creation time and code were read.
+fn guardian_exits(log: &Log, codes: &mut BTreeMap<(NonZeroU32, u64), u32>) {
+    for numbered in &log.lines {
+        if let Kind::Exit(ExitLine {
+            pid,
+            created: Got::Read(created),
+            code: Got::Read(code),
+        }) = numbered.line.kind
+        {
+            codes.insert((pid, created), code);
+        }
+    }
+}
+
+/// Core's process calls, followed by the process each `open` answered:
+/// its id from the `open`, its creation time and its exit code from the
+/// calls made on it, each answer found by its call's line number.
+fn core_exits(log: &Log, codes: &mut BTreeMap<(NonZeroU32, u64), u32>) {
+    let mut calls: BTreeMap<NonZeroU64, &ProcessCall> = BTreeMap::new();
+    // Each opened process: its id, and its creation time once read.
+    let mut opened: BTreeMap<ObjectId, (NonZeroU32, Option<u64>)> = BTreeMap::new();
+    for numbered in &log.lines {
+        match &numbered.line.kind {
+            Kind::Typed(Typed(Call::Process(call))) => {
+                calls.insert(numbered.n, call);
+            }
+            Kind::Returned(Returned { call, answer }) => {
+                let Some(call) = calls.remove(call) else {
+                    continue;
+                };
+                let text = answer.text();
+                match call {
+                    ProcessCall::Open { pid } => {
+                        if let (Some(pid), Ok(Ok(process))) = (
+                            NonZeroU32::new(*pid),
+                            serde_json::from_str::<Result<ObjectId, i32>>(text),
+                        ) {
+                            opened.insert(process, (pid, None));
+                        }
+                    }
+                    ProcessCall::Created { process } => {
+                        if let (Some((_, created)), Ok(Ok(at))) = (
+                            opened.get_mut(process),
+                            serde_json::from_str::<Result<u64, i32>>(text),
+                        ) {
+                            *created = Some(at);
+                        }
+                    }
+                    ProcessCall::ExitCode { process } => {
+                        if let (Some(&(pid, Some(created))), Ok(Ok(code))) = (
+                            opened.get(process),
+                            serde_json::from_str::<Result<u32, i32>>(text),
+                        ) {
+                            codes.insert((pid, created), code);
+                        }
+                    }
+                    ProcessCall::Image { .. }
+                    | ProcessCall::Wait { .. }
+                    | ProcessCall::Integrity { .. } => {}
+                }
+            }
+            Kind::Release(Release { object }) => {
+                opened.remove(object);
+            }
+            Kind::Typed(_)
+            | Kind::Process(_)
+            | Kind::Thread(_)
+            | Kind::Call(_)
+            | Kind::Answer(_)
+            | Kind::Send(_)
+            | Kind::Take(_)
+            | Kind::Receive(_)
+            | Kind::Clock(_)
+            | Kind::Due(_)
+            | Kind::Panic(_)
+            | Kind::Gap(_)
+            | Kind::Stopped(_)
+            | Kind::Cut(_)
+            | Kind::End(_)
+            | Kind::Key(_)
+            | Kind::Speech(_)
+            | Kind::Synth(_)
+            | Kind::Device(_)
+            | Kind::Pass(_)
+            | Kind::Generation(_)
+            | Kind::Exit(_)
+            | Kind::Copy(_)
+            | Kind::Delivered(_)
+            | Kind::Refused(_) => {}
+        }
+    }
 }
 
 /// Deletes the part files `log`'s process left in the blob store `store`,
@@ -172,7 +287,6 @@ fn unstored(
     log: LogId,
     segments: &[(NonZeroU32, PathBuf)],
     store: &PathBuf,
-    typed: &dyn TypedLines,
 ) -> Result<Option<(usize, usize, Hash)>, FinalizeError> {
     let mut bytes = Vec::with_capacity(segments.len());
     for (segment, path) in segments {
@@ -186,7 +300,7 @@ fn unstored(
         .iter()
         .map(|(segment, read)| (*segment, read.as_slice()))
         .collect();
-    let Ok(loaded) = load_log(log, &views, store, typed) else {
+    let Ok(loaded) = load_log(log, &views, store) else {
         return Ok(None);
     };
     let Ending::Unstored { place, hash, .. } = loaded.ending else {

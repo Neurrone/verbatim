@@ -13,9 +13,9 @@ use verbatim_protocol::api::uia::UiaCall;
 use verbatim_protocol::api::{
     Call, Handled, Registration, Replayed, ReplayedSink, Route, Source, TreeScope, WinEventSink,
 };
+use verbatim_protocol::ids::{ObjectId, ThreadNo};
+use verbatim_protocol::line::Json;
 use verbatim_protocol::peer::RequestNumber;
-use verbatim_recording::ids::{ObjectId, ThreadNo};
-use verbatim_recording::line::Json;
 
 use super::{Following, Registrar, desktop_parts, follow_parts};
 use crate::platform::{CallError, ReplayMayBlock, UnopenedElement};
@@ -129,7 +129,7 @@ impl Source for Plan {
     fn blob(
         &mut self,
         call: &Call,
-        hash: verbatim_recording::blob::Hash,
+        hash: verbatim_protocol::blob::Hash,
     ) -> Option<std::sync::Arc<[u8]>> {
         panic!("{call:?}: a registration's answer names no blob, yet named {hash}");
     }

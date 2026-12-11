@@ -725,7 +725,7 @@ mod tests {
             self.records.lock().unwrap().drain();
             let keys = self
                 .memory
-                .written(&verbatim_recording::load::Untyped)
+                .written()
                 .unwrap()
                 .iter()
                 .filter(|(kind, _)| *kind == "key")
@@ -767,8 +767,7 @@ mod tests {
                 pid: std::num::NonZeroU32::MIN,
                 generation: std::num::NonZeroU32::MIN,
             })
-            .unwrap()
-            .0,
+            .unwrap(),
         ));
         let (ring, records) = crate::records::ends(memory.recorder).unwrap();
         let seen = Arc::new(Mutex::new(Vec::new()));

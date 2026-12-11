@@ -241,12 +241,11 @@ fn a_saved_number_out_of_range_is_left_out() {
 /// is written as one (`docs/design/recording.md`, section 3.6).
 #[test]
 fn an_utterances_progress_is_written_as_speech_lines() {
-    let (memory, _) =
-        verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
-            pid: std::num::NonZeroU32::MIN,
-            generation: std::num::NonZeroU32::MIN,
-        })
-        .expect("a recorder");
+    let memory = verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
+        pid: std::num::NonZeroU32::MIN,
+        generation: std::num::NonZeroU32::MIN,
+    })
+    .expect("a recorder");
     let mut events = told();
     events.recorder = memory.recorder;
     let now = Instant::now();
@@ -257,7 +256,7 @@ fn an_utterances_progress_is_written_as_speech_lines() {
     events.utterance_ended(CORES, TraceId::mint(), &UtteranceEnding::Completed, now);
     events.utterance_ended(next, TraceId::mint(), &UtteranceEnding::Cancelled, now);
     let written: Vec<(&str, serde_json::Value)> = memory
-        .written(&verbatim_protocol::api::Lines)
+        .written()
         .expect("a log")
         .into_iter()
         .map(|(kind, content)| {

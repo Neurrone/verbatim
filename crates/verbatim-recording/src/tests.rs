@@ -15,7 +15,7 @@ use crate::line::{
     Origin, ProcessStart, Profile, Receive, Release, Sent, StopWhy, Stopped, Take, ThreadRole,
     ThreadStart, VERSION, VideoStart, Windows, header_text,
 };
-use crate::load::{Ending, Folder, LoadError, Log, Untyped, load_folder, load_log, load_sealed};
+use crate::load::{Ending, Folder, LoadError, Log, load_folder, load_log, load_sealed};
 use crate::memory::MemoryStore;
 use crate::raw::Raw;
 use crate::recorder::{Appended, ObjectRef, Recorder, Registered, Sink, Stamp};
@@ -140,7 +140,7 @@ fn recorder(log: LogId, script: Vec<Step>, from: u64) -> Recorded {
         abandoned: Arc::default(),
     };
     let clock = Arc::new(AtomicU64::new(from));
-    let (recorder, _) = Recorder::start(
+    let recorder = Recorder::start(
         Box::new(sink),
         Box::new(MemoryStore::default()),
         log,
@@ -169,7 +169,7 @@ fn opened(rest: Vec<Appended>) -> Vec<Step> {
 
 fn load(log: LogId, bytes: &Arc<Mutex<Vec<u8>>>) -> Result<Log, LoadError> {
     let bytes = bytes.lock().unwrap().clone();
-    load_log(log, &[(NonZeroU32::MIN, &bytes)], &empty(), &Untyped)
+    load_log(log, &[(NonZeroU32::MIN, &bytes)], &empty())
 }
 
 /// A blob store that holds nothing, for a log that names no blob.
@@ -670,7 +670,6 @@ fn refused(log: LogId, lines: &[Line]) -> String {
         log,
         &[(NonZeroU32::MIN, log_text(lines).as_bytes())],
         &empty(),
-        &Untyped,
     ) {
         Err(LoadError::Rule { why, .. }) => why,
         other => panic!("not refused by a rule: {other:?}"),
@@ -699,13 +698,7 @@ fn a_take_of_a_stamp_no_line_holds_is_refused() {
         .filter(|line| !line.contains("\"send\""))
         .flat_map(|line| [line, "\n"])
         .collect();
-    let error = load_log(
-        core,
-        &[(NonZeroU32::MIN, broken.as_bytes())],
-        &empty(),
-        &Untyped,
-    )
-    .unwrap_err();
+    let error = load_log(core, &[(NonZeroU32::MIN, broken.as_bytes())], &empty()).unwrap_err();
     assert!(
         matches!(&error, LoadError::Rule { why, .. } if why.contains("no send or receive line")),
         "{error}"
@@ -779,7 +772,6 @@ fn the_loader_refuses_threads_out_of_their_order() {
         core,
         &[(NonZeroU32::MIN, log_text(&next).as_bytes())],
         &empty(),
-        &Untyped,
     )
     .unwrap();
     let beyond = opened_with(core, vec![thread_line(core, 2), stop(4)]);
@@ -858,8 +850,7 @@ fn the_loader_refuses_segments_out_of_their_order_and_other_versions() {
         load_log(
             core,
             &[(NonZeroU32::MIN, text.as_bytes()), (third, b"")],
-            &empty(),
-            &Untyped,
+            &empty()
         ),
         Err(LoadError::Segments(_))
     ));
@@ -870,7 +861,7 @@ fn the_loader_refuses_segments_out_of_their_order_and_other_versions() {
     };
     let text = log_text_with(&later, &opening(core));
     assert!(matches!(
-        load_log(core, &[(NonZeroU32::MIN, text.as_bytes())], &empty(), &Untyped),
+        load_log(core, &[(NonZeroU32::MIN, text.as_bytes())], &empty()),
         Err(LoadError::Header { why }) if why.contains("its version is 5")
     ));
 }
@@ -882,7 +873,7 @@ fn a_torn_last_line_is_the_cut_and_a_torn_line_elsewhere_is_refused() {
     let mut last = whole.clone().into_bytes();
     last.extend_from_slice(b"{\"p\":\"core-16-1\",\"th\":1");
     last.extend_from_slice(&[0; 64]);
-    let log = load_log(core, &[(NonZeroU32::MIN, &last)], &empty(), &Untyped).unwrap();
+    let log = load_log(core, &[(NonZeroU32::MIN, &last)], &empty()).unwrap();
     assert_eq!(
         log.ending,
         Ending::Unfinalized {
@@ -899,7 +890,6 @@ fn a_torn_last_line_is_the_cut_and_a_torn_line_elsewhere_is_refused() {
         core,
         &[(NonZeroU32::MIN, &last), (second, &[0; 32]), (third, b"")],
         &empty(),
-        &Untyped,
     )
     .unwrap();
     assert_eq!(
@@ -915,7 +905,6 @@ fn a_torn_last_line_is_the_cut_and_a_torn_line_elsewhere_is_refused() {
         core,
         &[(NonZeroU32::MIN, &last), (second, next.as_bytes())],
         &empty(),
-        &Untyped,
     )
     .unwrap_err();
     assert!(
@@ -932,7 +921,6 @@ fn a_torn_last_line_is_the_cut_and_a_torn_line_elsewhere_is_refused() {
             (third, next.as_bytes()),
         ],
         &empty(),
-        &Untyped,
     )
     .unwrap_err();
     assert!(
@@ -942,7 +930,7 @@ fn a_torn_last_line_is_the_cut_and_a_torn_line_elsewhere_is_refused() {
 
     let mut stray = whole.into_bytes();
     stray.extend_from_slice(&[0, 0, b'x']);
-    let error = load_log(core, &[(NonZeroU32::MIN, &stray)], &empty(), &Untyped).unwrap_err();
+    let error = load_log(core, &[(NonZeroU32::MIN, &stray)], &empty()).unwrap_err();
     assert!(matches!(error, LoadError::Torn { .. }), "{error}");
 }
 
@@ -959,7 +947,7 @@ fn finalizing_cuts_a_torn_line_deletes_unwritten_segments_and_runs_twice() {
     std::fs::write(folder.path().join("core-17-1-2.jsonl"), &second).unwrap();
     std::fs::write(folder.path().join("core-17-1-3.jsonl"), [0; 64]).unwrap();
 
-    let unfinalized = load_folder(folder.path(), &Untyped).unwrap();
+    let unfinalized = load_folder(folder.path()).unwrap();
     assert_eq!(
         unfinalized.logs[0].ending,
         Ending::Unfinalized {
@@ -968,11 +956,11 @@ fn finalizing_cuts_a_torn_line_deletes_unwritten_segments_and_runs_twice() {
     );
 
     assert_eq!(
-        finalize(folder.path(), core, Exit::Code(0xC000_0005), 9, &Untyped).unwrap(),
+        finalize(folder.path(), core, Exit::Code(0xC000_0005), 9).unwrap(),
         Finalized::Cut(NonZeroU64::new(12).unwrap())
     );
     assert!(!folder.path().join("core-17-1-3.jsonl").exists());
-    let finalized = load_folder(folder.path(), &Untyped).unwrap();
+    let finalized = load_folder(folder.path()).unwrap();
     let log = &finalized.logs[0];
     assert_eq!(
         log.ending,
@@ -996,11 +984,11 @@ fn finalizing_cuts_a_torn_line_deletes_unwritten_segments_and_runs_twice() {
     // is left as it is, and an unwritten segment left behind is deleted.
     std::fs::write(folder.path().join("core-17-1-3.jsonl"), [0; 64]).unwrap();
     assert_eq!(
-        finalize(folder.path(), core, Exit::Unknown, 10, &Untyped).unwrap(),
+        finalize(folder.path(), core, Exit::Unknown, 10).unwrap(),
         Finalized::Before
     );
     assert!(!folder.path().join("core-17-1-3.jsonl").exists());
-    assert_eq!(load_folder(folder.path(), &Untyped).unwrap(), finalized);
+    assert_eq!(load_folder(folder.path()).unwrap(), finalized);
 }
 
 #[test]
@@ -1013,10 +1001,10 @@ fn finalizing_writes_an_unknown_exit() {
     )
     .unwrap();
     assert_eq!(
-        finalize(folder.path(), core, Exit::Unknown, 9, &Untyped).unwrap(),
+        finalize(folder.path(), core, Exit::Unknown, 9).unwrap(),
         Finalized::Whole
     );
-    let log = &load_folder(folder.path(), &Untyped).unwrap().logs[0];
+    let log = &load_folder(folder.path()).unwrap().logs[0];
     assert_eq!(
         log.ending,
         Ending::Finalized {
@@ -1035,7 +1023,7 @@ fn a_folder_entry_that_is_no_part_of_a_recording_is_refused() {
     let folder = verbatim_test_temp::TempFolder::new("recording-stray");
     std::fs::write(folder.path().join("speech-core-1-1.wav"), b"").unwrap();
     std::fs::write(folder.path().join("video.jsonl"), b"").unwrap();
-    assert_eq!(load_folder(folder.path(), &Untyped).unwrap().logs, []);
+    assert_eq!(load_folder(folder.path()).unwrap().logs, []);
     for stray in [
         "notes.txt",
         "speech-outpost-1-1.wav",
@@ -1044,10 +1032,7 @@ fn a_folder_entry_that_is_no_part_of_a_recording_is_refused() {
     ] {
         std::fs::write(folder.path().join(stray), b"").unwrap();
         assert!(
-            matches!(
-                load_folder(folder.path(), &Untyped),
-                Err(LoadError::Stray(_))
-            ),
+            matches!(load_folder(folder.path()), Err(LoadError::Stray(_))),
             "{stray}"
         );
         std::fs::remove_file(folder.path().join(stray)).unwrap();
@@ -1107,7 +1092,6 @@ fn folder_of(logs: &[(LogId, &[Line])]) -> Folder {
                     *id,
                     &[(NonZeroU32::MIN, log_text(lines).as_bytes())],
                     &empty(),
-                    &Untyped,
                 )
                 .unwrap()
             })
@@ -1148,7 +1132,7 @@ fn sealing_orders_by_the_pipes_before_the_clock() {
     );
     assert_eq!(sealed.unfinalized.len(), 2);
     // The sealed file loads back to the same logs.
-    let loaded = load_sealed(sealed.text.as_bytes(), &empty(), &Untyped).unwrap();
+    let loaded = load_sealed(sealed.text.as_bytes(), &empty()).unwrap();
     let original = exchange(100, 90);
     for (back, log) in loaded.logs.iter().zip(&original.logs) {
         assert_eq!(back.lines, log.lines);
@@ -1275,13 +1259,7 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
     let folder = Folder {
         logs: vec![
             folder_of(&[(core, &core_lines)]).logs.remove(0),
-            load_log(
-                outpost,
-                &[(NonZeroU32::MIN, text.as_bytes())],
-                &empty(),
-                &Untyped,
-            )
-            .unwrap(),
+            load_log(outpost, &[(NonZeroU32::MIN, text.as_bytes())], &empty()).unwrap(),
         ],
     };
     assert!(
@@ -1310,24 +1288,21 @@ fn a_finalized_folder_is_sealed_and_its_segments_deleted() {
         log_text(&outpost_lines),
     )
     .unwrap();
-    finalize(folder.path(), core, Exit::Code(0), 300, &Untyped).unwrap();
+    finalize(folder.path(), core, Exit::Code(0), 300).unwrap();
 
     // One log is not finalized: nothing is sealed or deleted.
     assert!(matches!(
-        seal_folder(folder.path(), &Untyped),
+        seal_folder(folder.path()),
         Err(SealFolderError::Unfinalized(logs)) if logs == [outpost]
     ));
     assert!(folder.path().join("core-30-1-1.jsonl").exists());
     assert!(!folder.path().join("recording.jsonl").exists());
 
-    finalize(folder.path(), outpost, Exit::Code(0), 300, &Untyped).unwrap();
-    let expected = seal(
-        &load_folder(folder.path(), &Untyped).unwrap(),
-        VideoStart::None,
-    )
-    .unwrap()
-    .text;
-    let sealed = seal_folder(folder.path(), &Untyped).unwrap();
+    finalize(folder.path(), outpost, Exit::Code(0), 300).unwrap();
+    let expected = seal(&load_folder(folder.path()).unwrap(), VideoStart::None)
+        .unwrap()
+        .text;
+    let sealed = seal_folder(folder.path()).unwrap();
     assert_eq!(std::fs::read_to_string(&sealed).unwrap(), expected);
     assert!(!folder.path().join("core-30-1-1.jsonl").exists());
     assert!(!folder.path().join("outpost-31-1-1-1.jsonl").exists());
@@ -1335,7 +1310,7 @@ fn a_finalized_folder_is_sealed_and_its_segments_deleted() {
     // A segment a run that ended mid-way left behind is deleted, and the
     // sealed file kept.
     std::fs::write(folder.path().join("core-30-1-1.jsonl"), b"left").unwrap();
-    assert_eq!(seal_folder(folder.path(), &Untyped).unwrap(), sealed);
+    assert_eq!(seal_folder(folder.path()).unwrap(), sealed);
     assert!(!folder.path().join("core-30-1-1.jsonl").exists());
     assert_eq!(std::fs::read_to_string(&sealed).unwrap(), expected);
 }
@@ -1388,20 +1363,20 @@ fn finalizing_deletes_a_log_that_holds_nothing() {
     std::fs::write(&path, [0; 64]).unwrap();
     let files = crate::load::segment_files(folder.path()).unwrap();
     assert!(crate::load::holds_nothing(&files[&core]).unwrap());
-    assert!(load_folder(folder.path(), &Untyped).is_err());
+    assert!(load_folder(folder.path()).is_err());
     assert_eq!(
-        finalize(folder.path(), core, Exit::Unknown, 9, &Untyped).unwrap(),
+        finalize(folder.path(), core, Exit::Unknown, 9).unwrap(),
         Finalized::Empty
     );
     assert!(!path.exists());
-    assert_eq!(load_folder(folder.path(), &Untyped).unwrap().logs, []);
+    assert_eq!(load_folder(folder.path()).unwrap().logs, []);
 }
 
 /// A reducer's clock read is given as read and written as a `clock` line;
 /// a call writes its arguments before it and its answer after.
 #[test]
 fn a_clock_read_and_a_call_are_written() {
-    let (memory, _) = crate::memory::Memory::start(LogId::Core {
+    let memory = crate::memory::Memory::start(LogId::Core {
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
     })
@@ -1414,7 +1389,7 @@ fn a_clock_read_and_a_call_are_written() {
         |dead| crate::raw::Raw::Bool(*dead),
     );
     assert!(dead);
-    let written = memory.written(&Untyped).unwrap();
+    let written = memory.written().unwrap();
     assert_eq!(written[0], ("clock", r#"{"us":42}"#.to_owned()));
     assert_eq!(
         written[1..]
@@ -1442,17 +1417,17 @@ fn an_exit_line_loads_only_in_the_guardians_log() {
             code: crate::line::Got::Read(0),
         })
     };
-    let (guardian, _) = crate::memory::Memory::start(LogId::Guardian).unwrap();
+    let guardian = crate::memory::Memory::start(LogId::Guardian).unwrap();
     guardian.recorder.observe(exit);
-    assert!(guardian.log(&Untyped).is_ok());
-    let (core, _) = crate::memory::Memory::start(LogId::Core {
+    assert!(guardian.log().is_ok());
+    let core = crate::memory::Memory::start(LogId::Core {
         pid: one,
         generation: one,
     })
     .unwrap();
     core.recorder.observe(exit);
-    assert!(core.log(&Untyped).is_err());
-    let (reader, _) = crate::memory::Memory::start(LogId::Reader {
+    assert!(core.log().is_err());
+    let reader = crate::memory::Memory::start(LogId::Reader {
         role: ReaderRole::Outpost,
         pid: one,
         generation: one,
@@ -1460,7 +1435,7 @@ fn an_exit_line_loads_only_in_the_guardians_log() {
     })
     .unwrap();
     reader.recorder.observe(exit);
-    assert!(reader.log(&Untyped).is_err());
+    assert!(reader.log().is_err());
 }
 
 /// A folder holds segments, Core's sound files and its named files; a

@@ -14,7 +14,6 @@ path = "src/main.rs"
 serde_json.workspace = true
 tracing.workspace = true
 verbatim-process.workspace = true
-verbatim-protocol.workspace = true
 verbatim-recording.workspace = true
 verbatim-win32.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }

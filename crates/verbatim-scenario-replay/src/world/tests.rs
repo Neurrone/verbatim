@@ -181,16 +181,13 @@ fn session<A: ProcessApi>(api: &mut A) -> Result<(u64, u64, i32), A::Miss> {
 /// The world over what `record` wrote through a recorded API, with its
 /// judge, in a turn of the writing thread that holds every line.
 fn replaying(record: impl FnOnce(Recorded<Fake>)) -> (Turns, Rc<RefCell<Judge>>) {
-    let (memory, lines) = Memory::start(LogId::Core {
+    let memory = Memory::start(LogId::Core {
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
     })
     .unwrap();
-    record(Recorded::new(
-        Fake::default(),
-        Box::leak(Box::new(verbatim_protocol::api::InputWriter::new(lines))),
-    ));
-    let process = Process::of(memory.log(&verbatim_protocol::api::Lines).unwrap());
+    record(Recorded::new(Fake::default(), memory.recorder));
+    let process = Process::of(memory.log().unwrap());
     let thread = *process.threads.keys().next().unwrap();
     let judge = Rc::new(RefCell::new(Judge::default()));
     let mut world = World::new(Rc::new(process), Rc::clone(&judge));

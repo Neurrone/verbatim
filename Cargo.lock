@@ -2088,7 +2088,6 @@ dependencies = [
  "verbatim-core",
  "verbatim-model",
  "verbatim-process",
- "verbatim-protocol",
  "verbatim-recording",
  "verbatim-replay",
  "verbatim-scenario",
@@ -2403,8 +2402,6 @@ dependencies = [
  "serde_json",
  "verbatim-model",
  "verbatim-names-ids",
- "verbatim-recording",
- "verbatim-test-temp",
  "workspace-hack",
 ]
 
@@ -2427,7 +2424,6 @@ dependencies = [
  "tracing",
  "verbatim-model",
  "verbatim-protocol",
- "verbatim-recording",
  "verbatim-text",
  "workspace-hack",
 ]
@@ -2457,7 +2453,6 @@ dependencies = [
  "serde_json",
  "tracing",
  "verbatim-process",
- "verbatim-protocol",
  "verbatim-recording",
  "verbatim-test-temp",
  "verbatim-win32",
@@ -2471,6 +2466,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "verbatim-protocol",
  "verbatim-test-temp",
  "workspace-hack",
 ]
@@ -2483,7 +2479,6 @@ dependencies = [
  "verbatim-audio",
  "verbatim-core",
  "verbatim-model",
- "verbatim-protocol",
  "verbatim-recording",
  "verbatim-speech",
  "workspace-hack",
@@ -2531,7 +2526,6 @@ dependencies = [
  "verbatim-audio",
  "verbatim-i18n",
  "verbatim-model",
- "verbatim-protocol",
  "verbatim-recording",
  "verbatim-synth-capture",
  "verbatim-test-temp",

@@ -30,7 +30,7 @@ use verbatim_win32::process::{ProcessRead, read_process};
 
 #[test]
 fn cores_first_lines_are_its_reads_then_the_reducers_start() {
-    let (memory, _) = Memory::start(LogId::Core {
+    let memory = Memory::start(LogId::Core {
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
     })
@@ -67,9 +67,7 @@ fn cores_first_lines_are_its_reads_then_the_reducers_start() {
     .join()
     .expect("Core's thread");
 
-    let log = memory
-        .log(&verbatim_protocol::api::Lines)
-        .expect("the loader takes the log");
+    let log = memory.log().expect("the loader takes the log");
     let lines: Vec<_> = log
         .lines
         .iter()

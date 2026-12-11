@@ -34,7 +34,7 @@ mod program;
 pub mod reader;
 mod start;
 
-pub use start::{Line, Logged, Recording};
+pub use start::{Line, Logged};
 
 use std::convert::Infallible;
 

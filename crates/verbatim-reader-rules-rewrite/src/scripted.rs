@@ -30,12 +30,12 @@ use verbatim_protocol::api::uia::{
     CachedFailure, ElementsOr, Endpoint, Probe, TextUnit, TreeStep, UiaCall,
 };
 use verbatim_protocol::api::{Call, ProcessCall, Replayed, Source, WindowsCall};
+use verbatim_protocol::ids::{ObjectId, ThreadNo};
+use verbatim_protocol::line::Json;
 use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{AppFailure, AppName, ProcessKey, Program, Time};
-use verbatim_recording::ids::{ObjectId, ThreadNo};
-use verbatim_recording::line::Json;
-use verbatim_recording::raw::{F64Bits, Raw, RawAnswer};
-use verbatim_recording::utf16::Utf16;
+use verbatim_protocol::raw::{F64Bits, Raw, RawAnswer};
+use verbatim_protocol::utf16::Utf16;
 
 pub(crate) use crate::platform::ReplayMayBlock as MayBlock;
 use crate::platform::{
@@ -596,7 +596,7 @@ impl Source for Script {
     fn blob(
         &mut self,
         call: &Call,
-        hash: verbatim_recording::blob::Hash,
+        hash: verbatim_protocol::blob::Hash,
     ) -> Option<std::sync::Arc<[u8]>> {
         panic!("{call:?}: a reader reads no file, yet named the blob {hash}");
     }

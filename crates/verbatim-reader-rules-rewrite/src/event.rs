@@ -804,7 +804,7 @@ mod tests {
     use crate::platform::{Access, CallError, Condition, UnopenedElement, Value, Walk};
     use crate::scripted::{Apis, MayBlock, el, logged, scripted};
     use crate::values::uia;
-    use verbatim_recording::ids::ObjectId;
+    use verbatim_protocol::ids::ObjectId;
 
     /// The check of a focus on "sender", which is no window, whose walk up
     /// to its nearest window answers `walk`; of a notification when

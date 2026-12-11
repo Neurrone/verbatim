@@ -539,7 +539,7 @@ mod tests {
     use std::convert::Infallible;
 
     use verbatim_protocol::api::Objects;
-    use verbatim_recording::utf16::Utf16;
+    use verbatim_protocol::utf16::Utf16;
 
     use super::*;
 

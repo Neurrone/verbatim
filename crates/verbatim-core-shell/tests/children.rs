@@ -81,12 +81,14 @@ impl Windows for Hung {
         &mut self,
         run: verbatim_protocol::peer::ProcessRun,
     ) -> verbatim_core_shell_logic::RunOpened {
-        verbatim_core_shell::windows::system(&verbatim_protocol::api::UNRECORDED).open_run(run)
+        verbatim_core_shell::windows::system(verbatim_recording::recorder::unrecorded())
+            .open_run(run)
     }
 
     /// The test's read of an exit is Windows' own, unrecorded.
     fn exit_code(&mut self, pid: verbatim_model::Pid) -> verbatim_core_shell_logic::ExitRead {
-        verbatim_core_shell::windows::system(&verbatim_protocol::api::UNRECORDED).exit_code(pid)
+        verbatim_core_shell::windows::system(verbatim_recording::recorder::unrecorded())
+            .exit_code(pid)
     }
 }
 
@@ -151,10 +153,7 @@ fn shell(launcher: Launcher, ignored: IgnoredProcesses, hung: bool) -> CoreShell
         Hung(hung),
         control,
         watched,
-        (
-            verbatim_recording::recorder::unrecorded(),
-            &verbatim_protocol::api::UNRECORDED,
-        ),
+        verbatim_recording::recorder::unrecorded(),
         Detached::attach,
     )
     .expect("the shell starts")

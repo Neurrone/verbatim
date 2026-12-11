@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use crate::blob::Hash;
 use crate::ids::{Dir, LogId, PipePlace};
 use crate::line::{Header, Kind, Sent, StopWhy, VideoStart, header_text};
-use crate::load::{BLOBS, Ending, Folder, LoadError, Log, TypedLines, load_folder, segment_files};
+use crate::load::{BLOBS, Ending, Folder, LoadError, Log, load_folder, segment_files};
 use crate::video::{VideoError, load_video};
 
 /// Why a recording could not be sealed.
@@ -297,11 +297,10 @@ impl std::error::Error for SealFolderError {}
 ///
 /// # Errors
 ///
-/// The folder cannot be loaded, its typed lines read by `typed`, a log is
-/// not finalized, the logs cannot be
+/// The folder cannot be loaded, a log is not finalized, the logs cannot be
 /// sealed, or a file cannot be written, renamed or deleted. Until the
 /// rename, every log is kept as it was.
-pub fn seal_folder(folder: &Path, typed: &dyn TypedLines) -> Result<PathBuf, SealFolderError> {
+pub fn seal_folder(folder: &Path) -> Result<PathBuf, SealFolderError> {
     let io = |path: &Path, error| SealFolderError::Io {
         path: path.to_owned(),
         error,
@@ -309,7 +308,7 @@ pub fn seal_folder(folder: &Path, typed: &dyn TypedLines) -> Result<PathBuf, Sea
     let path = folder.join("recording.jsonl");
     let sealed_before = fs::exists(&path).map_err(|error| io(&path, error))?;
     if !sealed_before {
-        let loaded = load_folder(folder, typed).map_err(SealFolderError::Load)?;
+        let loaded = load_folder(folder).map_err(SealFolderError::Load)?;
         let video_path = folder.join("video.jsonl");
         let video = match fs::read(&video_path) {
             Ok(bytes) => match load_video(&bytes).map_err(SealFolderError::Video)?.start() {

@@ -2,10 +2,14 @@
 //! (`books/dev/src/reference/crates/verbatim-protocol.md`): Core's with its
 //! readers, the steps a batch is made of and the references they name
 //! ([`peer`]), a cause's provenance ([`cause`]), and the API matrix's list
-//! of what each step and event covers ([`matrix`]). Split out of
-//! `verbatim-model` so that a message change does not rebuild what speaks,
-//! sounds, configures or draws (`docs/roadmap/skeleton.md`, the protocol
-//! split).
+//! of what each step and event covers ([`matrix`]); and the API traits at
+//! Verbatim's boundary with Windows and applications, recorded and replayed
+//! by construction ([`api`]), with what a recording of them holds: raw
+//! values ([`raw`]), strings from outside ([`utf16`]), ids ([`ids`],
+//! [`object`]), blobs ([`blob`]), lines ([`line`]) and a process's start
+//! ([`start`]). Split out of `verbatim-model` so that a message change does
+//! not rebuild what depends on the model alone (`docs/roadmap/skeleton.md`,
+//! the protocol split).
 
 #![forbid(unsafe_code)]
 #![cfg_attr(
@@ -31,14 +35,18 @@
 extern crate self as verbatim_protocol;
 
 pub mod api;
+pub mod blob;
 pub mod cause;
-pub mod disk;
+pub mod ids;
+pub mod line;
 pub mod matrix;
+pub mod object;
 pub mod peer;
+pub mod raw;
+pub mod start;
+pub mod utf16;
 
-/// The recording's format, for the paths `api!` writes.
-#[doc(hidden)]
-pub use verbatim_recording as recording;
+pub use object::ObjectId;
 
 /// The model, for the paths `property_set!` writes in other crates.
 #[doc(hidden)]

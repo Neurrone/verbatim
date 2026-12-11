@@ -30,10 +30,10 @@ use crate::platform::{
 };
 use crate::scripted::{Script, el, logged, most};
 use crate::worker::{Job, Opening, Outcome};
+use verbatim_protocol::ids::ObjectId;
 use verbatim_protocol::peer::batch::{
     ComparePoints, Descendants, SelectionEdge, View, Walk as DescendantWalk, Windows,
 };
-use verbatim_recording::ids::ObjectId;
 
 use verbatim_protocol::peer::{AppFailure, FailureCode, FromOutpost};
 

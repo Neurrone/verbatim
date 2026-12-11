@@ -1,7 +1,7 @@
 //! An API declared by `api!`, recorded through [`Recorded`] into a writer
 //! that keeps its lines, and answered again through [`Replayed`] from them.
-//! The recorder's own lines and their loader are tested in
-//! `recorded_tests`.
+//! The recorder's own lines and their loader are tested in the recording
+//! crate.
 
 use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroU64};
@@ -12,12 +12,10 @@ use super::{
     MsaaCallback, ObjectRef, Objects, Only, P, Recorded, Replayed, ReplayedSink, Route, Source,
     TreeScope, UiaCallback, UiaEventApi, UiaSink, Unmade, WinEventApi, WinEventSink, Writes,
 };
-use verbatim_recording::blob::{BlobRef, Hash};
-use verbatim_recording::ids::{ObjectId, ThreadNo};
-use verbatim_recording::line::{
-    Clock, Copied, Delivered, Json, Kind, Refused, Release, Returned, Typed,
-};
-use verbatim_recording::start::FileRead;
+use crate::blob::{BlobRef, Hash};
+use crate::ids::{ObjectId, ThreadNo};
+use crate::line::{Clock, Copied, Delivered, Json, Kind, Refused, Release, Returned, Typed};
+use crate::start::FileRead;
 
 api! {
     /// An API of windows that each hold one element, for these tests.
@@ -60,11 +58,6 @@ struct Written {
     store_fails: std::sync::atomic::AtomicBool,
 }
 
-/// The call a `typed` line's text holds.
-fn call_of(call: &Json) -> Call {
-    serde_json::from_str(call.text()).unwrap()
-}
-
 impl Written {
     fn new() -> &'static Self {
         Box::leak(Box::default())
@@ -86,7 +79,7 @@ impl Written {
 
 impl Writes for Written {
     fn typed(&self, call: &mut dyn FnMut() -> Option<Call>, _: Only) -> Option<NonZeroU64> {
-        Some(self.push(Kind::Typed(Typed(Json::of(&call()?).unwrap()))))
+        Some(self.push(Kind::Typed(Typed(call()?))))
     }
 
     fn returned(&self, call: NonZeroU64, answer: Result<Json, serde_json::Error>, _: Only) {
@@ -130,7 +123,7 @@ impl Writes for Written {
         if let ObjectRef::Id(to) = to {
             self.push(Kind::Delivered(Delivered {
                 to,
-                callback: Json::of(&callback()).unwrap(),
+                callback: callback(),
             }));
         }
     }
@@ -253,7 +246,7 @@ impl Lines {
             if let Kind::Refused(Refused {}) = &kind {
                 refusals.push(n);
             } else if let Kind::Typed(Typed(call)) = &kind {
-                calls.push((n, call_of(call).by_origin(&copies)));
+                calls.push((n, call.by_origin(&copies)));
             } else if let Kind::Copy(copied) = &kind {
                 copies.add(copied.object, copied.of);
             } else if let Kind::Returned(Returned { call: of, answer }) = &kind {
@@ -411,10 +404,7 @@ fn a_blob_is_stored_once_and_replayed_from_the_store() {
     let Kind::Returned(returned) = &lines[1] else {
         panic!("its answer");
     };
-    assert_eq!(
-        call_of(call).answered_blobs(&returned.answer).unwrap(),
-        [hash]
-    );
+    assert_eq!(call.answered_blobs(&returned.answer).unwrap(), [hash]);
 
     let mut replayed = Replayed::new(Lines::of(written));
     let Ok(FileRead::Blob(bytes)) = replayed.file_of(&7) else {
@@ -763,7 +753,7 @@ fn a_recorded_handler_writes_its_registration_and_each_invocation() {
     let property = UiaCallback::Property {
         sender: "button".to_owned(),
         property: 30005,
-        value: verbatim_recording::raw::Raw::Bool(true),
+        value: crate::raw::Raw::Bool(true),
     };
     UIA_SINKS.with(|sinks| sinks.borrow()[0].deliver(property));
     assert_eq!(
@@ -779,7 +769,7 @@ fn a_recorded_handler_writes_its_registration_and_each_invocation() {
             UiaCallback::Property {
                 sender: (),
                 property: 30005,
-                value: verbatim_recording::raw::Raw::Bool(true),
+                value: crate::raw::Raw::Bool(true),
             },
             sender,
         )]

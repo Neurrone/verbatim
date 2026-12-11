@@ -93,9 +93,7 @@ pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
         }
         return GuardianRecording::Off;
     }
-    // The guardian makes no typed call, so its input lines' capability is
-    // dropped and none of its lines is a typed one.
-    let (log, _no_typed_calls) = start_over(
+    let log = start_over(
         first,
         SegmentNames {
             folder: folder.clone(),

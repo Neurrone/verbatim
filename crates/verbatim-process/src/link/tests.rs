@@ -434,7 +434,7 @@ fn each_frame_read_is_received_at_its_place() {
     use verbatim_recording::memory::Memory;
     use verbatim_recording::recorder::Stamp;
     let one = NonZeroU32::MIN;
-    let (memory, _) = Memory::start(LogId::Core {
+    let memory = Memory::start(LogId::Core {
         pid: one,
         generation: one,
     })
@@ -475,7 +475,7 @@ fn each_frame_read_is_received_at_its_place() {
         })
         .collect();
     let received: Vec<_> = memory
-        .log(&verbatim_recording::load::Untyped)
+        .log()
         .expect("loads")
         .lines
         .iter()
@@ -485,9 +485,7 @@ fn each_frame_read_is_received_at_its_place() {
     assert_eq!(stamps, [received[0], received[2]]);
     let pipe = r#"{"child":"outpost-1-1-1","dir":"to_core"}"#;
     assert_eq!(
-        memory
-            .written(&verbatim_recording::load::Untyped)
-            .expect("read back"),
+        memory.written().expect("read back"),
         [
             (
                 "receive",

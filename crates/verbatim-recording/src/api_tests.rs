@@ -4,12 +4,11 @@
 
 use std::num::NonZeroU32;
 
-use verbatim_recording::ids::LogId;
-use verbatim_recording::memory::Memory;
-use verbatim_recording::utf16::Utf16;
-
-use crate::api::{
-    InputWriter, Lines, MsaaCallback, Objects, ProcessApi, Recorded, WinEventApi, WinEventSink,
+use crate::ids::LogId;
+use crate::memory::Memory;
+use crate::utf16::Utf16;
+use verbatim_protocol::api::{
+    MsaaCallback, Objects, ProcessApi, Recorded, WinEventApi, WinEventSink,
 };
 
 /// A live process API whose processes are their names.
@@ -59,30 +58,27 @@ impl ProcessApi for Fake {
     }
 }
 
-/// A recorder into memory, with the writer its input lines' capability
-/// makes.
-fn memory() -> (Memory, &'static InputWriter) {
-    let (memory, lines) = Memory::start(LogId::Core {
+fn memory() -> Memory {
+    Memory::start(LogId::Core {
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
     })
-    .unwrap();
-    (memory, Box::leak(Box::new(InputWriter::new(lines))))
+    .unwrap()
 }
 
 /// The recorder writes each call's `typed` line before it and its
 /// `returned` line after, a clone's `copy` and each reference's `release`.
 #[test]
 fn the_recorder_writes_a_recorded_apis_lines() {
-    let (memory, writer) = memory();
-    let mut recorded = Recorded::new(Fake, writer);
+    let memory = memory();
+    let mut recorded = Recorded::new(Fake, memory.recorder);
     let process = recorded.open(&1).unwrap().unwrap();
     let copy = process.clone();
     assert_eq!(recorded.created(&copy).unwrap(), Ok(7));
     drop(copy);
     drop(process);
     assert_eq!(recorded.open(&2).unwrap().unwrap_err(), -1);
-    let written = memory.written(&Lines).unwrap();
+    let written = memory.written().unwrap();
     let kinds: Vec<&str> = written.iter().map(|(kind, _)| *kind).collect();
     assert_eq!(
         kinds,
@@ -103,19 +99,19 @@ fn the_recorder_writes_a_recorded_apis_lines() {
 /// loader, and a call on an object no line gave.
 #[test]
 fn the_loader_reads_each_answer_as_its_calls_type() {
-    let (memory, writer) = memory();
-    let mut recorded = Recorded::new(Fake, writer);
+    let memory = memory();
+    let mut recorded = Recorded::new(Fake, memory.recorder);
     recorded.open(&1).unwrap().unwrap();
     let text = |memory: &Memory| String::from_utf8(memory.bytes()).unwrap();
     let good = text(&memory);
-    assert!(memory.log(&Lines).is_ok());
+    assert!(memory.log().is_ok());
     let wrong = good.replace(r#""answer":{"Ok":"o1.1"}"#, r#""answer":{"Ok":5}"#);
     assert_ne!(wrong, good);
-    let error = format!("{:?}", memory.load_text(&wrong, &Lines).unwrap_err());
+    let error = format!("{:?}", memory.load_text(&wrong).unwrap_err());
     assert!(error.contains("answer type does not read"), "{error}");
     let unknown = good.replace(r#"{"open":{"pid":1}}"#, r#"{"image":{"process":"o1.9"}}"#);
     assert_ne!(unknown, good);
-    let error = format!("{:?}", memory.load_text(&unknown, &Lines).unwrap_err());
+    let error = format!("{:?}", memory.load_text(&unknown).unwrap_err());
     assert!(error.contains("no answer or callback gave"), "{error}");
 }
 
@@ -126,8 +122,8 @@ fn the_loader_reads_each_answer_as_its_calls_type() {
 /// section 7.3).
 #[test]
 fn exit_codes_are_read_from_cores_calls_and_the_guardians_lines() {
-    let (core, writer) = memory();
-    let mut recorded = Recorded::new(Fake, writer);
+    let core = memory();
+    let mut recorded = Recorded::new(Fake, core.recorder);
     let process = recorded.open(&1).unwrap().unwrap();
     recorded.created(&process).unwrap().unwrap();
     assert_eq!(recorded.exit_code(&process).unwrap(), Ok(259));
@@ -136,17 +132,17 @@ fn exit_codes_are_read_from_cores_calls_and_the_guardians_lines() {
     let process = recorded.open(&1).unwrap().unwrap();
     recorded.exit_code(&process).unwrap().unwrap();
     drop(process);
-    let (guardian, _) = Memory::start(LogId::Guardian).unwrap();
+    let guardian = Memory::start(LogId::Guardian).unwrap();
     guardian.recorder.observe(|| {
-        verbatim_recording::recorder::Observed::Exit(verbatim_recording::line::ExitLine {
+        crate::recorder::Observed::Exit(crate::line::ExitLine {
             pid: NonZeroU32::new(9).unwrap(),
-            created: verbatim_recording::line::Got::Read(3),
-            code: verbatim_recording::line::Got::Read(1),
+            created: crate::line::Got::Read(3),
+            code: crate::line::Got::Read(1),
         })
     });
-    let logs = [core.log(&Lines).unwrap(), guardian.log(&Lines).unwrap()];
+    let logs = [core.log().unwrap(), guardian.log().unwrap()];
     assert_eq!(
-        crate::api::exits::exit_codes(logs.iter()),
+        crate::finalize::exit_codes(logs.iter()),
         [
             ((NonZeroU32::new(1).unwrap(), 7), 259),
             ((NonZeroU32::new(9).unwrap(), 3), 1)
@@ -180,8 +176,8 @@ impl WinEventApi for Fake {
 /// naming an id no line gave.
 #[test]
 fn the_loader_takes_a_delivery_only_to_a_registration_made() {
-    let (memory, writer) = memory();
-    let mut recorded = Recorded::new(Fake, writer);
+    let memory = memory();
+    let mut recorded = Recorded::new(Fake, memory.recorder);
     let hook = recorded
         .set_win_event_hook(0x8005, 0, WinEventSink::new(|_| {}))
         .unwrap()
@@ -196,7 +192,7 @@ fn the_loader_takes_a_delivery_only_to_a_registration_made() {
     };
     SINK.with(|slot| slot.borrow().as_ref().unwrap().deliver(event));
     drop(hook);
-    let written = memory.written(&Lines).unwrap();
+    let written = memory.written().unwrap();
     let kinds: Vec<&str> = written.iter().map(|(kind, _)| *kind).collect();
     assert_eq!(kinds, ["typed", "returned", "delivered", "release"]);
     assert_eq!(
@@ -205,10 +201,10 @@ fn the_loader_takes_a_delivery_only_to_a_registration_made() {
     );
     let text = |memory: &Memory| String::from_utf8(memory.bytes()).unwrap();
     let good = text(&memory);
-    assert!(memory.log(&Lines).is_ok());
+    assert!(memory.log().is_ok());
     let unknown = good.replace(r#"{"to":"o1.1""#, r#"{"to":"o1.9""#);
     assert_ne!(unknown, good);
-    let error = format!("{:?}", memory.load_text(&unknown, &Lines).unwrap_err());
+    let error = format!("{:?}", memory.load_text(&unknown).unwrap_err());
     assert!(error.contains("no answer or callback gave"), "{error}");
 }
 
@@ -217,8 +213,8 @@ fn the_loader_takes_a_delivery_only_to_a_registration_made() {
 /// one on an object no line gave is refused still.
 #[test]
 fn a_delivered_line_gives_its_callbacks_sender() {
-    let (memory, writer) = memory();
-    let mut recorded = Recorded::new(Fake, writer);
+    let memory = memory();
+    let mut recorded = Recorded::new(Fake, memory.recorder);
     let hook = recorded
         .set_win_event_hook(0x8005, 0, WinEventSink::new(|_| {}))
         .unwrap()
@@ -243,10 +239,10 @@ fn a_delivered_line_gives_its_callbacks_sender() {
         )
         .replace(r#""object":"o1.1""#, r#""object":"o1.5""#);
     assert_eq!(delivered.matches("o1.5").count(), 2, "{delivered}");
-    let loaded = memory.load_text(&delivered, &Lines);
+    let loaded = memory.load_text(&delivered);
     assert!(loaded.is_ok(), "{loaded:?}");
     let unknown = delivered.replace(r#""object":"o1.5""#, r#""object":"o1.6""#);
-    let error = format!("{:?}", memory.load_text(&unknown, &Lines).unwrap_err());
+    let error = format!("{:?}", memory.load_text(&unknown).unwrap_err());
     assert!(error.contains("no answer or callback gave"), "{error}");
 }
 
@@ -255,8 +251,8 @@ fn a_delivered_line_gives_its_callbacks_sender() {
 /// registration's answer, and refuses one whose id no line ever gave.
 #[test]
 fn the_loader_takes_a_delivery_before_its_registrations_answer() {
-    let (memory, writer) = memory();
-    let mut recorded = Recorded::new(Fake, writer);
+    let memory = memory();
+    let mut recorded = Recorded::new(Fake, memory.recorder);
     let hook = recorded
         .set_win_event_hook(0x8005, 0, WinEventSink::new(|_| {}))
         .unwrap()
@@ -284,10 +280,10 @@ fn the_loader_takes_a_delivery_before_its_registrations_answer() {
     assert_eq!(delivered, returned + 1);
     lines.swap(returned, delivered);
     let early = lines.join("\n") + "\n";
-    let loaded = memory.load_text(&early, &Lines);
+    let loaded = memory.load_text(&early);
     assert!(loaded.is_ok(), "{loaded:?}");
     let unknown = early.replace(r#"{"to":"o1.1""#, r#"{"to":"o1.9""#);
     assert_ne!(unknown, early);
-    let error = format!("{:?}", memory.load_text(&unknown, &Lines).unwrap_err());
+    let error = format!("{:?}", memory.load_text(&unknown).unwrap_err());
     assert!(error.contains("a delivery to o1.9"), "{error}");
 }

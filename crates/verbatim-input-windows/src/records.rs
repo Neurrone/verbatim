@@ -188,7 +188,7 @@ mod tests {
     /// ends, before the log's next line.
     #[test]
     fn each_key_pushed_is_written_when_drained() {
-        let (memory, _) = Memory::start(LogId::Core {
+        let memory = Memory::start(LogId::Core {
             pid: NonZeroU32::MIN,
             generation: NonZeroU32::MIN,
         })
@@ -215,7 +215,7 @@ mod tests {
             .recorder
             .observe(|| Observed::Key(record(raw(0x42), Decided::PassedOn).unwrap()));
         assert_eq!(
-            memory.written(&verbatim_recording::load::Untyped).unwrap(),
+            memory.written().unwrap(),
             [
                 (
                     "key",

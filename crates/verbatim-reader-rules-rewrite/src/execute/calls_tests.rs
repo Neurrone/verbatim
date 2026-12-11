@@ -28,7 +28,7 @@ use crate::run::Run;
 use crate::scripted::{Apis, MayBlock, Script, el, logged, scripted, scripted_reading};
 use crate::values::cache_for;
 use crate::worker::{Job, Outcome, Worker};
-use verbatim_recording::ids::ObjectId;
+use verbatim_protocol::ids::ObjectId;
 
 /// A `SysTreeView32` window of Notepad's, read through MSAA.
 pub(super) const TREE: WindowHandle = WindowHandle(33);

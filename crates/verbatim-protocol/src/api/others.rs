@@ -9,10 +9,10 @@ use std::sync::Arc;
 use super::{
     Bl, En, Live, Missed, Objects, Only, P, Pr, Recorded, Replayed, Shape, Source, Writes,
 };
-use verbatim_recording::blob::Hash;
-use verbatim_recording::ids::ObjectId;
-use verbatim_recording::start::FileRead;
-use verbatim_recording::utf16::Utf16;
+use crate::blob::Hash;
+use crate::ids::ObjectId;
+use crate::start::FileRead;
+use crate::utf16::Utf16;
 
 api! {
     /// kernel32's process calls. A process opened is closed when its

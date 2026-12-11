@@ -6,10 +6,9 @@
 use std::convert::Infallible;
 use std::path::PathBuf;
 
-use verbatim_recording::start::FileRead;
-use verbatim_recording::utf16::Utf16;
-
-use crate::api::{EntryKind, FilesApi, FolderEntry, FolderRead, Objects};
+use crate::start::FileRead;
+use crate::utf16::Utf16;
+use verbatim_protocol::api::{EntryKind, FilesApi, FolderEntry, FolderRead, Objects};
 
 /// The process's disk.
 #[derive(Clone, Copy, Debug, Default)]

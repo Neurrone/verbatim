@@ -73,12 +73,9 @@ fn a_passed_due_is_stepped_before_queued_input() {
     let stepped = std::thread::spawn(|| {
         let (_core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = Shell::<FromListener>::new(
-            (commands, messages),
-            (unrecorded(), &verbatim_protocol::api::UNRECORDED),
-            Runs::Listener,
-        )
-        .expect("a shell");
+        let mut shell =
+            Shell::<FromListener>::new((commands, messages), unrecorded(), Runs::Listener)
+                .expect("a shell");
         let run = ProcessRun {
             pid: Pid(4),
             created: 1,
@@ -109,12 +106,9 @@ fn an_undecodable_frame_ends_the_reader() {
     let (ending, stepped) = std::thread::spawn(|| {
         let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = Shell::<FromListener>::new(
-            (commands, messages),
-            (unrecorded(), &verbatim_protocol::api::UNRECORDED),
-            Runs::Listener,
-        )
-        .expect("a shell");
+        let mut shell =
+            Shell::<FromListener>::new((commands, messages), unrecorded(), Runs::Listener)
+                .expect("a shell");
         let mut frame = Vec::new();
         for message in [&b"ok"[..], b"not a message"] {
             put_frame(&mut frame, |body| {

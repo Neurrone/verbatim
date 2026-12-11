@@ -811,10 +811,10 @@ mod hooks_tests {
     use std::num::NonZeroU32;
     use std::rc::Rc;
 
+    use verbatim_protocol::ObjectId;
     use verbatim_protocol::api::{Call, Registration, Replayed, Source, WindowsCall};
-    use verbatim_recording::ObjectId;
-    use verbatim_recording::ids::ThreadNo;
-    use verbatim_recording::line::Json;
+    use verbatim_protocol::ids::ThreadNo;
+    use verbatim_protocol::line::Json;
 
     use super::*;
 
@@ -864,7 +864,7 @@ mod hooks_tests {
         fn blob(
             &mut self,
             call: &Call,
-            hash: verbatim_recording::blob::Hash,
+            hash: verbatim_protocol::blob::Hash,
         ) -> Option<std::sync::Arc<[u8]>> {
             panic!("{call:?}: a hook's filter reads no blob, yet named {hash}");
         }

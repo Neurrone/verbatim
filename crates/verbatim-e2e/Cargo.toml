@@ -13,7 +13,6 @@ license.workspace = true
 runs = ["mockapp", "verbatim", "verbatim-agent", "verbatim-core-rewrite", "verbatim-event-record", "verbatim-guardian", "verbatim-listener", "verbatim-listener-rewrite", "verbatim-outpost", "verbatim-outpost-rewrite", "verbatim-recorder", "verbatim-synth-host"]
 
 [dependencies]
-verbatim-protocol.workspace = true
 verbatim-test-temp.workspace = true
 base64.workspace = true
 # The NVDA transcript add-on's replies (nvda.rs).

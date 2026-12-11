@@ -43,9 +43,10 @@ use std::sync::Arc;
 use crate::blob::Hash;
 use crate::ids::{LogId, ObjectId, ThreadNo};
 use crate::line::{
-    Exit, Header, HeaderLine, Json, Kind, Line, Origin, Returned, Sent, Take, Typed, VERSION,
+    Exit, Header, HeaderLine, Kind, Line, Origin, Returned, Sent, Take, Typed, VERSION,
 };
 use crate::raw::Raw;
+use verbatim_protocol::api::Call;
 
 /// One process's log, loaded.
 #[derive(Clone, Debug, PartialEq)]
@@ -422,7 +423,6 @@ pub fn load_log(
     id: LogId,
     segments: &[(NonZeroU32, &[u8])],
     store: &dyn BlobSource,
-    typed: &dyn TypedLines,
 ) -> Result<Log, LoadError> {
     let numbered = segments
         .iter()
@@ -450,7 +450,7 @@ pub fn load_log(
             why: format!("{id}'s torn line is longer than a log can be: {error}"),
         })?,
     );
-    check(id, header, lines, torn, store, Cuts::Unfinalized, typed)
+    check(id, header, lines, torn, store, Cuts::Unfinalized)
 }
 
 /// A recording's folder, loaded: every log, in the order of their ids.
@@ -504,12 +504,12 @@ pub fn segment_files(
 ///
 /// An entry is no part of a recording, the store holds a name that is no
 /// blob's, a file cannot be read, or a log cannot be loaded ([`load_log`]).
-pub fn load_folder(folder: &Path, typed: &dyn TypedLines) -> Result<Folder, LoadError> {
+pub fn load_folder(folder: &Path) -> Result<Folder, LoadError> {
     let store = folder.join(BLOBS);
     store_names(&store)?;
     let mut logs = Vec::new();
     for (id, files) in segment_files(folder)? {
-        logs.push(load_files(id, &files, &store, typed)?);
+        logs.push(load_files(id, &files, &store)?);
     }
     Ok(Folder { logs })
 }
@@ -574,7 +574,6 @@ pub fn load_files(
     id: LogId,
     files: &[(NonZeroU32, PathBuf)],
     store: &dyn BlobSource,
-    typed: &dyn TypedLines,
 ) -> Result<Log, LoadError> {
     let mut bytes = Vec::with_capacity(files.len());
     for (segment, path) in files {
@@ -588,7 +587,7 @@ pub fn load_files(
         .iter()
         .map(|(segment, read)| (*segment, read.as_slice()))
         .collect();
-    load_log(id, &segments, store, typed)
+    load_log(id, &segments, store)
 }
 
 /// Loads a sealed recording: its header, then every process's lines in
@@ -600,11 +599,7 @@ pub fn load_files(
 /// It does not begin with a header, a line is not a recording's line or
 /// breaks one of the format's rules, a line names a blob the store does
 /// not hold whole, or a blob cannot be read.
-pub fn load_sealed(
-    bytes: &[u8],
-    store: &dyn BlobSource,
-    typed: &dyn TypedLines,
-) -> Result<Folder, LoadError> {
+pub fn load_sealed(bytes: &[u8], store: &dyn BlobSource) -> Result<Folder, LoadError> {
     let mut texts = bytes
         .split(|&byte| byte == b'\n')
         .filter(|line| !line.is_empty());
@@ -622,68 +617,9 @@ pub fn load_sealed(
     }
     let logs = by_log
         .into_iter()
-        .map(|(id, lines)| check(id, header.clone(), lines, None, store, Cuts::Refused, typed))
+        .map(|(id, lines)| check(id, header.clone(), lines, None, store, Cuts::Refused))
         .collect::<Result<_, _>>()?;
     Ok(Folder { logs })
-}
-
-/// What the loader asks of the typed lines, whose types are the
-/// protocol's (`verbatim_protocol::api::Lines`): a `typed` line's call
-/// parsed, and the objects a `delivered` line's callback gives. Handed to
-/// every load, so that this crate names no call type and a change to one
-/// does not rebuild it.
-pub trait TypedLines: Sync {
-    /// The call a `typed` line holds.
-    ///
-    /// # Errors
-    ///
-    /// The text is no call.
-    fn call(&self, call: &Json) -> Result<Box<dyn TypedCall>, serde_json::Error>;
-
-    /// The objects the callback a `delivered` line holds gives.
-    ///
-    /// # Errors
-    ///
-    /// The text is no callback.
-    fn callback_objects(&self, callback: &Json) -> Result<Vec<ObjectId>, serde_json::Error>;
-}
-
-/// The typed lines of a log whose process makes no typed call, such as a
-/// tool's, a test's of this crate, or one of speech or sound: every
-/// `typed` and `delivered` line is refused.
-#[derive(Clone, Copy, Debug)]
-pub struct Untyped;
-
-impl TypedLines for Untyped {
-    fn call(&self, _: &Json) -> Result<Box<dyn TypedCall>, serde_json::Error> {
-        Err(serde::de::Error::custom("this log holds no typed calls"))
-    }
-
-    fn callback_objects(&self, _: &Json) -> Result<Vec<ObjectId>, serde_json::Error> {
-        Err(serde::de::Error::custom(
-            "this log holds no typed callbacks",
-        ))
-    }
-}
-
-/// A `typed` line's call, parsed, for the loader's checks.
-pub trait TypedCall: fmt::Debug {
-    /// The objects its arguments name.
-    fn objects(&self) -> Vec<ObjectId>;
-
-    /// The objects `answer`, read as its answer type, gives.
-    ///
-    /// # Errors
-    ///
-    /// Its answer type does not read `answer`.
-    fn answered(&self, answer: &Json) -> Result<Vec<ObjectId>, serde_json::Error>;
-
-    /// The blobs `answer`, read as its answer type, names.
-    ///
-    /// # Errors
-    ///
-    /// Its answer type does not read `answer`.
-    fn answered_blobs(&self, answer: &Json) -> Result<Vec<Hash>, serde_json::Error>;
 }
 
 /// What one thread has said so far, for the checks.
@@ -767,7 +703,6 @@ fn check(
     torn: Option<NonZeroU64>,
     store: &dyn BlobSource,
     cuts: Cuts,
-    typed_lines: &dyn TypedLines,
 ) -> Result<Log, LoadError> {
     let mut numbered = Vec::with_capacity(lines.len());
     let mut threads = Threads::default();
@@ -775,7 +710,7 @@ fn check(
     let mut lost: Vec<(NonZeroU64, NonZeroU64)> = Vec::new();
     let mut given: BTreeSet<ObjectId> = BTreeSet::new();
     let mut early = BTreeMap::new();
-    let mut typed: BTreeMap<NonZeroU64, Box<dyn TypedCall>> = BTreeMap::new();
+    let mut typed: BTreeMap<NonZeroU64, Call> = BTreeMap::new();
     let mut ended: Option<Exit> = None;
     let mut stopped = false;
     let mut next = NonZeroU64::MIN;
@@ -863,12 +798,9 @@ fn check(
                 give_objects(&answer.result, &mut given);
             }
             Kind::Typed(Typed(call)) => {
-                let call = typed_lines
-                    .call(call)
-                    .map_err(|error| rule(format!("a typed line that is no call: {error}")))?;
                 refuse_unknown_ids(&call.objects(), &given, gapped).map_err(rule)?;
                 threads.writer(thread, gapped).map_err(rule)?.open.insert(n);
-                typed.insert(n, call);
+                typed.insert(n, call.clone());
             }
             Kind::Returned(returned) => {
                 let open = &mut threads.writer(thread, gapped).map_err(rule)?.open;
@@ -877,8 +809,7 @@ fn check(
             }
             Kind::Copy(_) | Kind::Delivered(_) | Kind::Release(_) => {
                 threads.writer(thread, gapped).map_err(rule)?;
-                object_line(&line.kind, n, &mut given, &mut early, gapped, typed_lines)
-                    .map_err(rule)?;
+                object_line(&line.kind, n, &mut given, &mut early, gapped).map_err(rule)?;
             }
 
             Kind::Send(Sent::Hand(_)) | Kind::Receive(_) => {
@@ -988,7 +919,7 @@ impl Blobs<'_> {
     fn first_bad(
         &mut self,
         kind: &Kind,
-        typed: &BTreeMap<NonZeroU64, Box<dyn TypedCall>>,
+        typed: &BTreeMap<NonZeroU64, Call>,
         rule: &dyn Fn(String) -> LoadError,
     ) -> Result<Option<Hash>, LoadError> {
         let named = match kind {
@@ -1102,7 +1033,7 @@ fn is_process_line(kind: &Kind, n: NonZeroU64, thread: ThreadNo) -> Result<bool,
 /// not of its call's answer type.
 fn typed_answer(
     returned: &Returned,
-    typed: &mut BTreeMap<NonZeroU64, Box<dyn TypedCall>>,
+    typed: &mut BTreeMap<NonZeroU64, Call>,
     open: &mut BTreeSet<NonZeroU64>,
     lost: bool,
 ) -> Result<Vec<ObjectId>, String> {
@@ -1149,7 +1080,6 @@ fn object_line(
     given: &mut BTreeSet<ObjectId>,
     early: &mut BTreeMap<ObjectId, NonZeroU64>,
     gapped: bool,
-    typed_lines: &dyn TypedLines,
 ) -> Result<(), String> {
     if let Kind::Copy(copied) = kind {
         refuse_unknown_ids(&[copied.of], given, gapped)?;
@@ -1159,10 +1089,7 @@ fn object_line(
         if !gapped && !given.contains(&delivered.to) {
             early.entry(delivered.to).or_insert(n);
         }
-        let objects = typed_lines
-            .callback_objects(&delivered.callback)
-            .map_err(|error| format!("a delivered line that is no callback: {error}"))?;
-        given.extend(objects);
+        given.extend(delivered.callback.objects());
         Ok(())
     } else if let Kind::Release(release) = kind {
         if gapped || given.contains(&release.object) {

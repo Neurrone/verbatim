@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use super::program::{Answered, ProgramFailure, Shapes};
 use super::{Cd, El, Ids, Named, P, Pt, Rn, Rq, Wk};
-use verbatim_recording::raw::Raw;
-use verbatim_recording::utf16::Utf16;
+use crate::raw::Raw;
+use crate::utf16::Utf16;
 
 /// A tree walker's step (`IUIAutomationTreeWalker`'s methods).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

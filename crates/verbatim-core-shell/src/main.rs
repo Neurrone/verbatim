@@ -49,7 +49,6 @@ use verbatim_core_shell::windows::system;
 use verbatim_core_shell::{Lost, core_exit};
 use verbatim_gui::LoopEnd;
 use verbatim_live::Live;
-use verbatim_live::Recording;
 use verbatim_live::core_shell::door::guardian::{self as crash, park_forever};
 use verbatim_live::core_shell::door::guardian::{GuardianLink, LinkMiss};
 use verbatim_live::core_shell::door::launch::OutpostOptions;
@@ -59,11 +58,11 @@ use verbatim_live::core_shell::door::process::{ProcessRead, read_process};
 use verbatim_live::core_shell::door::run::report_error;
 use verbatim_live::core_shell::door::run::{self as log, LogFolder};
 use verbatim_model::{DEFECT_TARGET, Pid, TraceId};
-use verbatim_protocol::api::InputWriter;
 use verbatim_protocol::api::Recorded;
-use verbatim_protocol::disk::Disk;
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_protocol::peer::end::CoreEnd;
+use verbatim_recording::files::Disk;
+use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::{CoreStart, Start as Read};
 
 /// The guardian's executable, which a user runs (`docs/design/guardian.md`,
@@ -148,7 +147,7 @@ fn main() -> ExitCode {
             end_without_detach(CoreEnd::StartFailed.code());
         }
     };
-    let (filter, recording) = start_log(logs, chosen, &arguments, &read);
+    let (filter, recorder) = start_log(logs, chosen, &arguments, &read);
     // Core's trace numbers stay below 2^32, the speech pipeline's own ids
     // above it, so the two never meet in a speech frame.
     TraceId::namespace(std::process::id());
@@ -224,13 +223,13 @@ fn main() -> ExitCode {
     };
     let record = sound_file(&arguments.recording);
     let ready = ReadyEvent::parse(first::variable(&read, harness::READY_EVENT));
-    let speech = language_and_speech(&settings, &folder, (audio, record), recording.writer);
+    let speech = language_and_speech(&settings, &folder, (audio, record), recorder);
     // Both ends of the GUI's channel are made before Core's thread, which
     // uses the handle, so a command it posts before the GUI runs is taken
     // as the GUI starts.
     let (menu, menu_loop) = verbatim_gui::menu();
     let start = Start::new(
-        recording,
+        recorder,
         settings.reader,
         launcher,
         ignored,
@@ -241,9 +240,8 @@ fn main() -> ExitCode {
     let core = std::thread::Builder::new()
         .name(core_exit::CORE_THREAD.to_owned())
         .spawn(move || {
-            let ran = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                run_core(start, system(recording.writer))
-            }));
+            let ran =
+                std::panic::catch_unwind(AssertUnwindSafe(|| run_core(start, system(recorder))));
             core_unstarted(ran, &pipe)
         });
     if let Err(error) = core {
@@ -280,9 +278,9 @@ fn language_and_speech(
     settings: &verbatim_config::Settings,
     folder: &Path,
     audio: (Audio, Option<PathBuf>),
-    writer: &'static InputWriter,
+    recorder: &'static Recorder,
 ) -> SpeechStart {
-    let mut files = Recorded::new(Disk, writer);
+    let mut files = Recorded::new(Disk, recorder);
     let locale = settings.locale.as_deref();
     verbatim_core_shell::locale::load(verbatim_i18n::loader(), &mut files, folder, locale);
     SpeechStart::new(settings, folder, audio, &mut files)
@@ -412,13 +410,13 @@ impl Arguments {
 }
 
 /// Starts Core's log, then its recorder, whose `process` line holds `read`:
-/// the log's filter, as text, and the recorder with its writer.
+/// the log's filter, as text, and the recorder.
 fn start_log(
     logs: LogFolder,
     chosen: log::Chosen,
     arguments: &Arguments,
     read: &CoreStart<Vec<u8>>,
-) -> (String, Recording) {
+) -> (String, &'static Recorder) {
     let filter = chosen.text().to_owned();
     let unmade = matches!(logs, LogFolder::Unmade);
     if let Err(error) = log::start(Some(logs), chosen) {
@@ -435,9 +433,9 @@ fn start_log(
 
 /// Starts Core's recorder through `verbatim_live::Live::start`, after its
 /// log's writer and before any other thread (`docs/design/recording.md`,
-/// section 3.10), and hands it out with the one writer of its input lines:
-/// `Recorder::Off` when the generation does not record.
-fn start_recorder(arguments: &Arguments, read: &CoreStart<Vec<u8>>) -> Recording {
+/// section 3.10), and hands it out: `Recorder::Off` when the generation
+/// does not record.
+fn start_recorder(arguments: &Arguments, read: &CoreStart<Vec<u8>>) -> &'static Recorder {
     Live::start(
         arguments,
         verbatim_live::core_shell::door::launch::Build {

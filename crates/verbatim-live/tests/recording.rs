@@ -21,20 +21,19 @@ const NO_WINDOW: isize = 0x7FFF_FFF1;
 
 #[test]
 fn a_call_writes_its_raw_answer_and_an_object_its_release() {
-    let (memory, lines) = Memory::install(LogId::Reader {
+    let memory = Memory::install(LogId::Reader {
         role: ReaderRole::Outpost,
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
         peer: NonZeroU64::MIN,
     })
     .expect("the test's recorder");
-    let writer: &'static verbatim_protocol::api::InputWriter =
-        Box::leak(Box::new(verbatim_protocol::api::InputWriter::new(lines)));
+    let recorder = memory.recorder;
     std::thread::spawn(move || {
         let mta = Mta::join().expect("the apartment");
         let (lease, leased) = verbatim_live::Lease::new();
         let mut platform =
-            worker(mta, Runs::Outpost(ReadsBy::Programs), leased, writer).expect("a client");
+            worker(mta, Runs::Outpost(ReadsBy::Programs), leased, recorder).expect("a client");
         let desktop = platform.desktop().expect("the desktop's window");
         let element = platform
             .window_element(desktop, &[])
@@ -55,9 +54,7 @@ fn a_call_writes_its_raw_answer_and_an_object_its_release() {
     })
     .join()
     .expect("the platform's thread");
-    let written = memory
-        .written(&verbatim_protocol::api::Lines)
-        .expect("the log");
+    let written = memory.written().expect("the log");
     let line = |kind: &str, holding: &str| {
         written
             .iter()

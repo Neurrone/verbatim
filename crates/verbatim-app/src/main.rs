@@ -686,7 +686,7 @@ fn load_locales(exe_dir: &std::path::Path, config: &ConfigStore) {
         return;
     };
     match verbatim_i18n::load_locale_dir(
-        &mut verbatim_protocol::disk::Disk,
+        &mut verbatim_recording::files::Disk,
         &exe_dir.join("locale"),
         &[requested],
     ) {

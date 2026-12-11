@@ -26,10 +26,10 @@ use verbatim_protocol::api::{
     ClockApi, Count, Counted, Gated, Held, LinkApi, Missed, MsaaApi, Objects, ProcessApi, Recorded,
     Replayed, Source, UiaApi, Unmade, WindowsApi,
 };
+use verbatim_protocol::ids::ObjectId;
 use verbatim_protocol::peer::{AppName, ProcessKey, Time};
-use verbatim_recording::ids::ObjectId;
-use verbatim_recording::raw::{F64Bits, Raw, RawAnswer};
-use verbatim_recording::utf16::Utf16;
+use verbatim_protocol::raw::{F64Bits, Raw, RawAnswer};
+use verbatim_protocol::utf16::Utf16;
 
 use super::{
     Access, Ancestor, Call, CallError, Condition, End, Field, Opens, PlainRead, RangeUnit, Step,

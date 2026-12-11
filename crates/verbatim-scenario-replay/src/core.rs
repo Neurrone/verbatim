@@ -23,10 +23,10 @@ use verbatim_model::{Message, Pid, ReaderSettings};
 use verbatim_protocol::api::{MenuApi, MenuAt, Replayed, ShellApi as _};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
+use verbatim_protocol::utf16::Utf16;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Kind, Take};
 use verbatim_recording::start::{CoreStart, Start};
-use verbatim_recording::utf16::Utf16;
 
 use crate::keys::Keys;
 use crate::recording::Process;

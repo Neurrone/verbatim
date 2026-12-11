@@ -18,7 +18,6 @@ serde_json.workspace = true
 tracing.workspace = true
 verbatim-model.workspace = true
 verbatim-protocol.workspace = true
-verbatim-recording.workspace = true
 verbatim-text.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 

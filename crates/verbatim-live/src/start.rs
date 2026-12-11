@@ -3,10 +3,8 @@
 //! start"): the line is parsed once, by [`Live::arguments`], and the
 //! recorder is started and installed once, by [`Live::start`], before any
 //! thread but its log's writer and its segment thread, its `process` line
-//! holding the process's `Start`, then given to the shells' neutral halves,
-//! so that no writer reads a process-wide recorder. Its input lines'
-//! capability is moved into the one [`InputWriter`] the recorded platform and
-//! every other `Recorded` API is made with, and nowhere else.
+//! holding the process's `Start`, then given to `Recorded` and the shells'
+//! neutral halves, so that no writer reads a process-wide recorder.
 
 use std::ffi::OsString;
 use std::num::NonZeroU32;
@@ -16,9 +14,8 @@ use verbatim_process::InheritedPipes;
 use verbatim_process::arguments::rewrite::{LineRefused, ListenerLine, OutpostLine};
 use verbatim_process::recording::args::ChildRecording;
 use verbatim_process::recording::start::{Build, Starting};
-use verbatim_protocol::api::InputWriter;
 use verbatim_recording::ids::{LogId, ReaderRole};
-use verbatim_recording::recorder::{self, InputLines, Recorder};
+use verbatim_recording::recorder::{self, Recorder};
 
 use crate::Live;
 
@@ -109,24 +106,11 @@ impl Live {
 
     /// Starts the process's recorder as `line` says, its `process` line
     /// holding `starting`'s `Start`, `Recorder::Off` when it does not
-    /// record or its recorder cannot start, and hands it out with the
-    /// writer of its input lines. Called once, on the process's main
-    /// thread, before any other thread but its log's writer.
+    /// record or its recorder cannot start, and hands it out. Called once,
+    /// on the process's main thread, before any other thread but its log's
+    /// writer.
     #[must_use]
-    pub fn start(line: &impl Logged, build: Build, starting: Starting) -> Recording {
-        let (recorder, lines) = Self::recorder(line, build, starting);
-        Recording {
-            recorder,
-            writer: Box::leak(Box::new(InputWriter::new(lines))),
-        }
-    }
-
-    /// The recorder as `line` says, with its input lines' capability.
-    fn recorder(
-        line: &impl Logged,
-        build: Build,
-        starting: Starting,
-    ) -> (&'static Recorder, InputLines) {
+    pub fn start(line: &impl Logged, build: Build, starting: Starting) -> &'static Recorder {
         let Some(pid) = NonZeroU32::new(std::process::id()) else {
             tracing::error!(target: verbatim_model::DEFECT_TARGET,
                 "this process's id reads as 0; it runs unrecorded");
@@ -141,19 +125,9 @@ impl Live {
     }
 }
 
-/// A started process's recorder, and the one writer of its input lines,
-/// which every `Recorded` API of the process is made with.
-#[derive(Clone, Copy, Debug)]
-pub struct Recording {
-    /// The recorder, for the shells' neutral halves.
-    pub recorder: &'static Recorder,
-    /// The writer of its input lines.
-    pub writer: &'static InputWriter,
-}
-
 /// Installs and hands out the recorder of a process that does not record.
-fn off() -> (&'static Recorder, InputLines) {
-    let recorder = match recorder::install(Recorder::off()) {
+fn off() -> &'static Recorder {
+    match recorder::install(Recorder::off()) {
         Ok(recorder) => recorder,
         Err((first, _refused)) => {
             tracing::error!(
@@ -162,8 +136,7 @@ fn off() -> (&'static Recorder, InputLines) {
             );
             first
         }
-    };
-    (recorder, InputLines::off())
+    }
 }
 
 #[cfg(test)]

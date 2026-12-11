@@ -53,7 +53,7 @@ pub fn load<F: FilesApi<Blob: AsRef<[u8]>>>(
 mod tests {
     use std::fs;
 
-    use verbatim_protocol::disk::Disk;
+    use verbatim_recording::files::Disk;
 
     use super::{Locale, load};
 

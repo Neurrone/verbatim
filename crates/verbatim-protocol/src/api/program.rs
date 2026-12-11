@@ -15,9 +15,9 @@ use serde::{Deserialize, Serialize};
 use super::Writes;
 use super::uia::TextUnit;
 use super::{Live, Objects, Recorded, Replayed, Shape as ApiShape};
-use verbatim_recording::blob::Hash;
-use verbatim_recording::ids::ObjectId;
-use verbatim_recording::utf16::Utf16;
+use crate::blob::Hash;
+use crate::ids::ObjectId;
+use crate::utf16::Utf16;
 
 /// Where a step's point is, for its program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

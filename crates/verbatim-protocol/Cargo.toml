@@ -12,16 +12,13 @@ fixtures = []
 
 [dependencies]
 serde.workspace = true
-# `raw_value`, so that a typed call's answer is kept as the JSON text it
-# was written as (`verbatim_recording::line::Json`).
+# `raw_value`, so that a string from outside is written as the UTF-16 code
+# units it is, an unpaired surrogate as its own escape, which a Rust string
+# cannot hold.
 serde_json = { workspace = true, features = ["raw_value"] }
 verbatim-model.workspace = true
 verbatim-names-ids.workspace = true
-verbatim-recording.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
-
-[dev-dependencies]
-verbatim-test-temp.workspace = true
 
 [lints]
 workspace = true

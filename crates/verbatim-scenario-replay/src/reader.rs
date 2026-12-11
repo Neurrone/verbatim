@@ -13,7 +13,7 @@ use verbatim_core_rewrite::{Input as CoreInput, ToChild};
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_model::Pid;
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
-use verbatim_protocol::api::{Callback, MsaaCallback, Replayed, UiaCallback, WinEventSink};
+use verbatim_protocol::api::{Callback, Replayed, WinEventSink};
 use verbatim_protocol::peer::{FromListener, FromOutpost, Id, PeerGeneration, ProcessRun, Worked};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
@@ -24,8 +24,8 @@ use verbatim_reader_rules_rewrite::role::{Hears, ListenerAnswer, Role};
 use verbatim_reader_rules_rewrite::shell::{self, Ending, Item, Left, Root, Woke};
 use verbatim_reader_rules_rewrite::win_event::{Hooked, LISTENER_KINDS, set_hooks};
 use verbatim_reader_rules_rewrite::worker::Outcome;
-use verbatim_recording::ids::{ObjectId, ThreadNo};
-use verbatim_recording::line::Kind;
+use verbatim_recording::ids::ThreadNo;
+use verbatim_recording::line::{Delivered, Kind};
 use verbatim_recording::start::Start;
 
 use crate::core::without_trace_ids;
@@ -247,17 +247,19 @@ where
     /// delivered into the sink the registration thread added it with,
     /// whose platform answers from the line's turn; what it heard is handed
     /// to the root, each matched to the thread's recorded `send`.
-    fn handled(
-        &mut self,
-        (thread, place): (ThreadNo, usize),
-        to: ObjectId,
-        callback: UiaCallback<ObjectId>,
-    ) {
+    fn handled(&mut self, (thread, place): (ThreadNo, usize), delivered: &Delivered) {
+        let Callback::Uia(callback) = delivered.callback.clone() else {
+            self.world
+                .borrow()
+                .miss("a WinEvent delivered to a UI Automation handler");
+            return;
+        };
         self.world.borrow_mut().enter(thread, place);
-        let sink = self.world.borrow().handler_sink(to);
+        let sink = self.world.borrow().handler_sink(delivered.to);
         let Some(sink) = sink else {
             self.world.borrow().miss(format_args!(
-                "a callback of handler {to}, which the reader never added"
+                "a callback of handler {}, which the reader never added",
+                delivered.to
             ));
             return;
         };
@@ -485,44 +487,34 @@ impl Reader {
         let Some(Kind::Delivered(delivered)) = line else {
             return;
         };
-        let callback = match Callback::of_line(&delivered) {
-            Ok(callback) => callback,
-            Err(error) => {
-                world.borrow().miss(format_args!(
-                    "a delivered line that holds no callback: {error}"
-                ));
-                return;
-            }
-        };
-        let to = delivered.to;
-        match (self, callback) {
-            (Self::Listener(reading, hooks), Callback::Msaa(callback)) => {
-                delivered_to_hooks(reading, hooks, (thread, place), (to, callback));
+        match (self, &delivered.callback) {
+            (Self::Listener(reading, hooks), Callback::Msaa(_)) => {
+                delivered_to_hooks(reading, hooks, (thread, place), &delivered);
             }
             (Self::Outpost(_), Callback::Msaa(_)) => {
                 world
                     .borrow()
                     .miss("a WinEvent delivered to an outpost, which sets no hook");
             }
-            (Self::Listener(reading, _), Callback::Uia(callback)) => {
-                reading.handled((thread, place), to, callback);
+            (Self::Listener(reading, _), Callback::Uia(_)) => {
+                reading.handled((thread, place), &delivered);
             }
-            (Self::Outpost(reading), Callback::Uia(callback)) => {
-                reading.handled((thread, place), to, callback);
+            (Self::Outpost(reading), Callback::Uia(_)) => {
+                reading.handled((thread, place), &delivered);
             }
         }
     }
 }
 
-/// Delivers the recorded callback `callback`, the hook thread's line at
-/// `place`, into the sink of the hook `to`, setting the listener's
+/// Delivers the recorded callback `delivered`, the hook thread's line at
+/// `place`, into the sink of the hook it names, setting the listener's
 /// hooks over the recording first, as the hook thread did at its start,
 /// and hands the root what the sink heard.
 fn delivered_to_hooks(
     reading: &mut Reading<ListenerRoot<Element>>,
     hooks: &mut Hooks,
     (thread, place): (ThreadNo, usize),
-    (to, callback): (ObjectId, MsaaCallback),
+    delivered: &Delivered,
 ) {
     if matches!(hooks, Hooks::Unset) {
         *hooks = set_listener_hooks(&reading.world, thread);
@@ -532,11 +524,15 @@ fn delivered_to_hooks(
     };
     let heard = Rc::clone(heard);
     reading.world.borrow_mut().enter(thread, place);
-    let sink = reading.world.borrow().hook_sink(to);
+    let sink = reading.world.borrow().hook_sink(delivered.to);
     let Some(sink) = sink else {
         reading.world.borrow().miss(format_args!(
-            "a callback of hook {to}, which the listener never set"
+            "a callback of hook {}, which the listener never set",
+            delivered.to
         ));
+        return;
+    };
+    let Callback::Msaa(callback) = delivered.callback else {
         return;
     };
     sink.deliver(callback);

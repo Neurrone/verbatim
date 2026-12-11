@@ -98,7 +98,7 @@ mod tests {
     /// refused, and the end, an object of its own, is at once.
     #[test]
     fn the_guis_calls_are_written_with_their_answers() {
-        let (memory, lines) = Memory::start(LogId::Core {
+        let memory = Memory::start(LogId::Core {
             pid: NonZeroU32::MIN,
             generation: NonZeroU32::MIN,
         })
@@ -106,16 +106,13 @@ mod tests {
         let (menu, gone) = verbatim_gui::menu();
         // The loop is dropped unrun, so the handle's posts are refused.
         drop(gone);
-        let mut gui = Recorded::new(
-            Gui::new(menu),
-            Box::leak(Box::new(verbatim_protocol::api::InputWriter::new(lines))),
-        );
+        let mut gui = Recorded::new(Gui::new(menu), memory.recorder);
         assert_eq!(gui.show(&MenuAt::Pointer), Ok(MenuPosted::Ended));
         let Ok(ending) = gui.end(&Duration::from_secs(2));
         assert_eq!(gui.ended(&ending), Ok(MenuEnded::Gone));
         drop(ending);
         let written: Vec<String> = memory
-            .written(&verbatim_protocol::api::Lines)
+            .written()
             .expect("the lines")
             .into_iter()
             .map(|(kind, text)| format!("{kind} {text}"))

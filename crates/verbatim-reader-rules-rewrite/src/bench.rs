@@ -35,7 +35,7 @@ use crate::rig::Shown;
 use verbatim_model::event_kind::EventKind;
 use verbatim_protocol::api::ReplayedSink;
 use verbatim_protocol::api::{ClockApi, Replayed, Source};
-use verbatim_recording::ids::ObjectId;
+use verbatim_protocol::ids::ObjectId;
 
 /// An element as the replay holds it: its recording id.
 pub type Element = ObjectId;

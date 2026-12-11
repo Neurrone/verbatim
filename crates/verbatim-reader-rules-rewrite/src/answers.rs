@@ -8,7 +8,7 @@
 //! (`docs/design/failed-calls.md`, "The codes").
 
 use verbatim_protocol::peer::AppFailure;
-use verbatim_recording::raw::{Raw, RawAnswer};
+use verbatim_protocol::raw::{Raw, RawAnswer};
 
 use crate::platform::{CallError, Value};
 

@@ -12,14 +12,15 @@
 use verbatim_live::System;
 use verbatim_live::reader::{self, platform::Element, shell};
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
-use verbatim_protocol::api::{InputWriter, Recorded};
+use verbatim_protocol::api::Recorded;
+use verbatim_recording::recorder::Recorder;
 
 fn main() {
     let (runs, started) = reader::outpost(env!("VERBATIM_COMMIT"));
     // The root and the callbacks make plain calls whatever the mode. The
     // root holds its program's run through the recorded process calls.
-    let make = |writer: &'static InputWriter| {
-        OutpostRoot::<Element, _>::new(Recorded::new(System, writer))
+    let make = |recorder: &'static Recorder| {
+        OutpostRoot::<Element, _>::new(Recorded::new(System, recorder))
     };
     shell::run(make, started, runs)
 }

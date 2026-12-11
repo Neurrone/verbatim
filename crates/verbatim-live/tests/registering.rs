@@ -20,7 +20,6 @@ use std::sync::mpsc;
 use verbatim_live::reader::events::{Hearing, Registering};
 use verbatim_live::reader::platform::{Element, WinApis, end, worker};
 use verbatim_model::objects::FollowGroup;
-use verbatim_protocol::api::InputWriter;
 use verbatim_protocol::peer::FromOutpost;
 use verbatim_reader_rules_rewrite::platform::{Apis, ReadsBy, Runs, UnopenedElement, Windows as _};
 use verbatim_reader_rules_rewrite::registration::{FollowHeard, Following};
@@ -32,24 +31,21 @@ use verbatim_win32::threads::Mta;
 
 /// A recorder of an outpost's log, in memory, kept for the test binary's
 /// life, so that the test's threads read it.
-fn memory() -> (&'static Memory, &'static InputWriter) {
-    let (memory, lines) = Memory::start(LogId::Reader {
+fn memory() -> &'static Memory {
+    let memory = Memory::start(LogId::Reader {
         role: ReaderRole::Outpost,
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
         peer: NonZeroU64::MIN,
     })
     .expect("the test's recorder");
-    (
-        Box::leak(Box::new(memory)),
-        Box::leak(Box::new(InputWriter::new(lines))),
-    )
+    Box::leak(Box::new(memory))
 }
 
 /// The lines written so far.
 fn lines(memory: &Memory) -> Vec<Line> {
     memory
-        .log(&verbatim_protocol::api::Lines)
+        .log()
         .expect("the log")
         .lines
         .into_iter()
@@ -74,12 +70,13 @@ fn blocked() {
 
 #[test]
 fn an_element_dropped_on_its_way_is_released_off_the_dropping_thread() {
-    let (memory, writer) = memory();
+    let memory = memory();
+    let recorder = memory.recorder;
     let (dropper, released) = std::thread::spawn(move || {
         let mta = Mta::join().expect("the apartment");
         let (lease, leased) = verbatim_live::Lease::new();
         let mut platform =
-            worker(mta, Runs::Outpost(ReadsBy::Calls), leased, writer).expect("a client");
+            worker(mta, Runs::Outpost(ReadsBy::Calls), leased, recorder).expect("a client");
         let desktop = platform.desktop().expect("the desktop's window");
         let element = platform
             .window_element(desktop, &[])
@@ -106,14 +103,13 @@ fn an_element_dropped_on_its_way_is_released_off_the_dropping_thread() {
 
 #[test]
 fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_thread() {
-    let (memory, writer) = memory();
+    let memory = memory();
     let recorder = memory.recorder;
     let number = verbatim_protocol::peer::fixtures::request(1);
     let (root, answered, strayed) = std::thread::spawn(move || {
         let mta = Mta::join().expect("the apartment");
-        let hearing =
-            Hearing::<FollowHeard<Element>>::new(&mta, Arc::new(|_| {}), (recorder, writer))
-                .expect("the shared client");
+        let hearing = Hearing::<FollowHeard<Element>>::new(&mta, Arc::new(|_| {}), recorder)
+            .expect("the shared client");
         let (answer, answers) = mpsc::channel();
         let registering = Registering::<FromOutpost>::start(&hearing, move |made| {
             let _ = answer.send(made);
@@ -124,7 +120,7 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
             Mta::join().expect("the apartment"),
             Runs::Outpost(ReadsBy::Calls),
             leased,
-            writer,
+            recorder,
         )
         .expect("a client");
         let desktop = platform.desktop().expect("the desktop's window");

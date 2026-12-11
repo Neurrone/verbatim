@@ -28,7 +28,7 @@ use verbatim_model::{
     SpeechPriority, TextFormat, Theme, ThemeOptions, TraceId, Utterance, UtteranceEnding,
     UtteranceId, UtteranceSegment,
 };
-use verbatim_protocol::disk::Disk;
+use verbatim_recording::files::Disk;
 use verbatim_speech::{
     ActiveTheme, IndexMark, SettingId, SettingValue, SpeakToken, SpeechEvents, SpeechItem,
     SpeechManager, SpeechManagerConfig, SpeechSettingsStore, SynthDriver, SynthId, SynthRegistry,

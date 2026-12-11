@@ -14,14 +14,13 @@ use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
 use verbatim_process::recording::start::{Build, Starting};
 use verbatim_process::report_error;
-use verbatim_protocol::api::InputWriter;
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_recording::line::Apartment;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::Start;
 
 use super::shell::{install_panic_hook, start_failed, start_log};
-use crate::{Line, Live, Logged, Recording};
+use crate::{Line, Live, Logged};
 
 /// A started reader's link to Core: the pipes it inherited, opened for
 /// overlapped I/O, and the recorder its start handed out, which the shell
@@ -33,9 +32,6 @@ pub struct Started {
     pub(crate) pipes: (OwnedHandle, OwnedHandle),
     /// The process's recorder.
     pub(crate) recorder: &'static Recorder,
-    /// The one writer of its input lines, which its roots' platforms are
-    /// made with.
-    pub(crate) writer: &'static InputWriter,
 }
 
 /// Starts an outpost built from `commit`, answering how its workers read,
@@ -123,7 +119,7 @@ where
             start_failed();
         }
     };
-    let Recording { recorder, writer } = Live::start(
+    let recorder = Live::start(
         &line,
         Build {
             commit,
@@ -137,14 +133,7 @@ where
             start: start(&line),
         },
     );
-    (
-        line,
-        Started {
-            pipes,
-            recorder,
-            writer,
-        },
-    )
+    (line, Started { pipes, recorder })
 }
 
 #[cfg(test)]

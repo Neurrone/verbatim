@@ -23,7 +23,6 @@ use crate::Charge;
 use crate::Live;
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::event_kind::EventKind;
-use verbatim_protocol::api::InputWriter;
 use verbatim_protocol::api::{Recorded, UiaSink, WinEventSink};
 use verbatim_protocol::peer::{FromListener, FromOutpost, RequestNumber};
 use verbatim_reader_rules_rewrite::event::{Heard, hooked_heard};
@@ -51,10 +50,8 @@ pub struct Hearing<D> {
     /// The shared client, locked only to take another hold on it.
     shared: Arc<CheckedLock<InMta<Uia>>>,
     deliver: Deliver<D>,
-    /// The process's recorder.
+    /// The process's recorder, which each callback's platform records to.
     recorder: &'static Recorder,
-    /// The writer each callback's platform records its calls through.
-    writer: &'static InputWriter,
 }
 
 impl<D> Clone for Hearing<D> {
@@ -63,7 +60,6 @@ impl<D> Clone for Hearing<D> {
             shared: Arc::clone(&self.shared),
             deliver: Arc::clone(&self.deliver),
             recorder: self.recorder,
-            writer: self.writer,
         }
     }
 }
@@ -77,7 +73,7 @@ impl<D> std::fmt::Debug for Hearing<D> {
 impl<D> Hearing<D> {
     /// The process's shared client, made on this thread of the apartment,
     /// with callbacks handing what they hear to `deliver`, their calls
-    /// recorded through `writer`, `recorder` the process's.
+    /// recorded to `recorder`.
     ///
     /// # Errors
     ///
@@ -85,25 +81,19 @@ impl<D> Hearing<D> {
     pub fn new(
         mta: &Mta,
         deliver: Deliver<D>,
-        (recorder, writer): (&'static Recorder, &'static InputWriter),
+        recorder: &'static Recorder,
     ) -> windows::core::Result<Self> {
         let shared = InMta::new(mta, Uia::new()?);
         Ok(Self {
             shared: Arc::new(CheckedLock::new(shared)),
             deliver,
             recorder,
-            writer,
         })
     }
 
     /// The process's recorder.
     pub(crate) const fn recorder(&self) -> &'static Recorder {
         self.recorder
-    }
-
-    /// The writer the process's recorded calls are written through.
-    pub(crate) const fn writer(&self) -> &'static InputWriter {
-        self.writer
     }
 
     /// Another hold on the shared client, for this thread of the apartment.
@@ -202,7 +192,7 @@ where
         };
         let uia = hearing.client(&mta);
         let mut platform =
-            crate::reader::platform::shared(mta, uia, Charge::Unleased, hearing.writer());
+            crate::reader::platform::shared(mta, uia, Charge::Unleased, hearing.recorder());
         let delivered = registration::heard(&mut platform, of, kind, callback);
         crate::reader::platform::end(platform).leave();
         if let Some(delivered) = delivered {
@@ -280,14 +270,14 @@ impl<S: Registers> Registering<S> {
         hearing: &Hearing<S::Delivered>,
         answer: impl Fn(S::Answer) + Send + Sync + 'static,
     ) -> std::io::Result<Self> {
-        let (recorder, writer) = (hearing.recorder(), hearing.writer());
+        let recorder = hearing.recorder();
         let (ready, started) = mpsc::channel();
         verbatim_uia::Registration::run_queued(Box::new(move |_: &MayBlock| {
             let made = Mta::join().and_then(|mta| Live::new(mta, Charge::Unleased));
             let _ = ready.send(made.map(|live| {
                 let served = Served {
                     registrar: Registrar::default(),
-                    api: Recorded::new(live, writer),
+                    api: Recorded::new(live, recorder),
                 };
                 // The thread's table mints the id, one past its last, so
                 // that no live registrations share one.
@@ -450,7 +440,7 @@ impl Hooks {
                 mta,
                 uia,
                 Charge::Refusing,
-                hearing.writer(),
+                hearing.recorder(),
             )));
             forbid_com();
             let sink = |hooked: Hooked| {
@@ -505,7 +495,7 @@ mod tests {
                 mta,
                 uia,
                 crate::Charge::Unleased,
-                &verbatim_protocol::api::UNRECORDED,
+                verbatim_recording::recorder::unrecorded(),
             );
             let api = platform.api();
             let request = api.cache_request(&Vec::new()).unwrap().unwrap();

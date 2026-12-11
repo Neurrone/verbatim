@@ -55,10 +55,7 @@ fn ran(
         leased,
         jobs,
         send,
-        (
-            verbatim_recording::recorder::unrecorded(),
-            &verbatim_protocol::api::UNRECORDED,
-        ),
+        verbatim_recording::recorder::unrecorded(),
     )
     .expect("a thread");
     let lease = held.then_some(lease);
