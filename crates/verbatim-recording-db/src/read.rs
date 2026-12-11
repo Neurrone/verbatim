@@ -132,11 +132,13 @@ pub fn load(path: &Path) -> Result<Folder, LoadDbError> {
     let mut logs = Vec::with_capacity(named.len());
     let mut query = db.prepare(ROWS)?;
     for (number, name) in named {
-        let id: LogId = name.parse().map_err(|error: verbatim_recording::ids::BadName| LoadDbError::Row {
-            table: "log",
-            row: name.clone(),
-            why: error.to_string(),
-        })?;
+        let id: LogId = name
+            .parse()
+            .map_err(|error: verbatim_recording::ids::BadName| LoadDbError::Row {
+                table: "log",
+                row: name.clone(),
+                why: error.to_string(),
+            })?;
         let rows: Vec<Row> = query
             .query_map([number], |row| {
                 let call = match (row.get(6)?, row.get(7)?) {
@@ -199,7 +201,8 @@ fn line_of(id: LogId, row: &Row) -> Result<Line, LoadDbError> {
                 .ok_or_else(|| refuse(format!("{thread} is no thread's number")))?,
         )),
     };
-    let t = u64::try_from(row.t).map_err(|error| refuse(format!("{} is no time: {error}", row.t)))?;
+    let t =
+        u64::try_from(row.t).map_err(|error| refuse(format!("{} is no time: {error}", row.t)))?;
     let key = key_of(&row.kind).ok_or_else(|| refuse(format!("{:?} is no kind", row.kind)))?;
     let content = match (&row.body, &row.inputs, &row.call, &row.answers) {
         (Some(body), None, None, None) => body.clone(),
