@@ -7,12 +7,9 @@ use std::fmt::Debug;
 
 use verbatim_model::peer::ElementKey;
 use verbatim_model::peer::window::ServingProcess;
-use verbatim_model::peer::{AppFailure, NoAnswer, ThreadId, Time};
-use verbatim_model::peer::{HeldIds, MsaaIds, ProviderAnswer};
+use verbatim_model::peer::{AppFailure, NoAnswer, ThreadId};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 
-use crate::execute::Segment;
-use verbatim_model::peer::Program;
 
 /// Why a call has no answer, inside a reader: never sent as it is
 /// ([`CallError::sendable`]).
@@ -420,171 +417,12 @@ pub trait Windows {
     fn plain(&mut self, window: WindowHandle) -> PlainRead;
 }
 
-/// The calls a reader makes. A worker owns one; every answer is read when
-/// its call is made.
-// TODO(port): Uniscribe's `ScriptBreak`, the window messages with buffers
-// that an edit control's text needs, and the default action (the editable
-// text and commands phases).
-#[expect(
-    clippy::missing_errors_doc,
-    reason = "every call fails alike, as `CallError` says"
-)]
-pub trait Platform: Windows + Sized {
-    /// A UI Automation element, with what is cached of it.
-    type Element: Clone + Debug;
-    /// A UI Automation text range, which no call changes.
-    type Range: Clone + Debug;
-    /// An MSAA object.
-    type Object: Clone + Debug;
-    /// Proof that the thread may block, which opening an element takes
-    /// ([`UnopenedElement::open`]): only a thread whose work may wait on an
-    /// application has one, a worker's or the registration thread's.
-    type MayBlock: Opens<Self::Element> + Clone + Debug;
+mod composed;
 
-    /// Takes an element dropped unopened rather than opened
-    /// ([`UnopenedElement`]): a defect, which it reports, and it releases the
-    /// element on a thread that may block, never the dropping one.
-    fn stray(element: Self::Element);
-
-    /// The time now.
-    fn now(&mut self) -> Time;
-
-    /// Answers steps that a remote program may run as one.
-    ///
-    /// # Errors
-    ///
-    /// [`Abandoned`] when a call was refused: the run stops.
-    fn run_segment(&mut self, segment: Segment<'_, Self>) -> Result<(), Abandoned> {
-        segment.by_calls(self)
-    }
-
-    /// The focused element, with `cache` cached.
-    fn focused(&mut self, cache: &[i32]) -> Call<Self::Element>;
-    /// A window's element.
-    fn window_element(&mut self, window: WindowHandle, cache: &[i32]) -> Call<Self::Element>;
-    /// The element with `cache` cached now.
-    fn refresh(&mut self, element: &Self::Element, cache: &[i32]) -> Call<Self::Element>;
-    /// A property as it is cached.
-    fn cached(&mut self, element: &Self::Element, property: i32, access: Access) -> Call<Value>;
-    /// A property now.
-    fn current(&mut self, element: &Self::Element, property: i32, access: Access) -> Call<Value>;
-    /// The elements a property names.
-    fn elements(&mut self, element: &Self::Element, property: i32) -> Call<Vec<Self::Element>>;
-    /// An element's runtime id; an empty one is an unreadable answer, since
-    /// every element UI Automation serves has one.
-    fn runtime_id(&mut self, element: &Self::Element) -> Call<ElementKey>;
-    /// Whether two elements are the same one.
-    fn same(&mut self, one: &Self::Element, other: &Self::Element) -> Call<bool>;
-    /// A tree walker's step, `None` at an edge.
-    fn walk(
-        &mut self,
-        from: &Self::Element,
-        to: Walk,
-        view: &Condition,
-        cache: &[i32],
-    ) -> Call<Option<Self::Element>>;
-
-    /// The whole text, `None` for an element with no text pattern.
-    fn document(&mut self, element: &Self::Element) -> Call<Option<Self::Range>>;
-    /// The selected ranges, `None` for an element with no text pattern.
-    fn selection(&mut self, element: &Self::Element) -> Call<Option<Vec<Self::Range>>>;
-    /// The visible ranges, `None` for an element with no text pattern.
-    fn visible(&mut self, element: &Self::Element) -> Call<Option<Vec<Self::Range>>>;
-    /// A range's text, cut to `length`.
-    fn text(&mut self, range: &Self::Range, length: TextLength) -> Call<Vec<u16>>;
-    /// How far `end` of a range is past `other_end` of another, negative
-    /// when before it.
-    fn compare(
-        &mut self,
-        range: &Self::Range,
-        end: End,
-        other: &Self::Range,
-        other_end: End,
-    ) -> Call<i64>;
-    /// The unit a range starts in.
-    fn expand(&mut self, range: &Self::Range, unit: RangeUnit) -> Call<Self::Range>;
-    /// A range moved by units, with how many it went.
-    fn move_by(
-        &mut self,
-        range: &Self::Range,
-        unit: RangeUnit,
-        count: i32,
-    ) -> Call<(Self::Range, i32)>;
-    /// A range with its later end moved by characters.
-    fn extend(&mut self, range: &Self::Range, characters: i32) -> Call<Self::Range>;
-    /// A range with `end` moved to another range's.
-    fn set_end(
-        &mut self,
-        range: &Self::Range,
-        end: End,
-        other: &Self::Range,
-        other_end: End,
-    ) -> Call<Self::Range>;
-    /// An attribute over a range.
-    fn attribute(&mut self, range: &Self::Range, attribute: i32) -> Call<Value>;
-    /// The language tag of a Windows locale id, `None` for none.
-    fn locale(&mut self, id: i32) -> Option<String>;
-    /// Selects a range.
-    fn select(&mut self, range: &Self::Range) -> Call<()>;
-    /// Gives an element the keyboard focus, UI Automation's `SetFocus`.
-    fn set_focus(&mut self, element: &Self::Element) -> Call<()>;
-    /// Gives an MSAA object the keyboard focus, `accSelect` with
-    /// `SELFLAG_TAKEFOCUS`.
-    fn take_focus(&mut self, object: &Self::Object) -> Call<()>;
-
-    /// A process as a message names it, its key and name read together;
-    /// `None` once it has ended. One Windows lets no one open, or whose read
-    /// failed while it may run, is `Unopenable`, never ended.
-    fn program(&mut self, process: Pid) -> Option<Program>;
-    /// What a window answers a probe for a UI Automation provider.
-    fn provider(&mut self, window: WindowHandle) -> Call<ProviderAnswer>;
-    /// Whether Windows calls a window's application hung (`IsHungAppWindow`),
-    /// so that only plain calls may read it.
-    fn hung(&mut self, window: WindowHandle) -> bool;
-    /// Whether this process can open the input desktop now
-    /// (`OpenInputDesktop`), NVDA's test after a desktop switch
-    /// (`processDesktopSwitchWinEvent`): it can on the user's desktop and
-    /// cannot on the secure desktop.
-    fn input_desktop_opens(&mut self) -> bool;
-    /// A message's answer, for one that names no memory.
-    fn message(&mut self, window: WindowHandle, message: u32, w: u64, l: i64) -> Call<i64>;
-
-    /// The MSAA object an event names.
-    fn object(&mut self, ids: MsaaIds) -> Call<Self::Object>;
-    /// The window an object is in.
-    fn object_window(&mut self, object: &Self::Object) -> Call<WindowHandle>;
-    /// The ids an object is held by.
-    fn object_ids(&mut self, object: &Self::Object) -> HeldIds;
-    /// An object's identity string, `None` for one with none.
-    fn object_identity(&mut self, object: &Self::Object) -> Option<Vec<u8>>;
-    /// The window, object and child ids its identity string gives, as
-    /// NVDA's `getIAccIdentity` reads them; `None` for an object whose
-    /// server gives none.
-    fn object_address(&mut self, object: &Self::Object) -> Option<MsaaIds>;
-    /// Whether two are one COM object.
-    fn same_object(&mut self, one: &Self::Object, other: &Self::Object) -> bool;
-    /// A field of an object.
-    fn field(&mut self, object: &Self::Object, field: Field) -> Call<Value>;
-    /// An object's parent.
-    fn object_parent(&mut self, object: &Self::Object) -> Call<Option<Self::Object>>;
-    /// An object's children.
-    fn object_children(&mut self, object: &Self::Object) -> Call<Vec<Self::Object>>;
-    /// `accChildCount`: how many children an object says it has, as its
-    /// server answers it.
-    fn object_child_count(&mut self, object: &Self::Object) -> Call<i32>;
-    /// An object's focused object, itself when it has the focus.
-    fn object_focus(&mut self, object: &Self::Object) -> Call<Option<Self::Object>>;
-    /// What a step from an object reaches: `accNavigate` from its child id,
-    /// or `AccessibleChildren`'s first or last child.
-    fn object_step(&mut self, object: &Self::Object, step: Step) -> Call<Stepped<Self::Object>>;
-    /// The same COM object as its child `child`, with the event ids it was
-    /// made by but that child, as NVDA makes an object of another's
-    /// `IAccessible` and a child id: no call.
-    fn object_child(&mut self, object: &Self::Object, child: i32) -> Self::Object;
-}
+pub use composed::{Apis, MsaaObject, Platform, Runs};
 
 /// A proof that the thread may block, which opens an element of `E`: its
-/// platform's [`Platform::MayBlock`].
+/// platform's [`Apis::MayBlock`].
 pub trait Opens<E> {}
 
 /// An element on its way from one of a reader's threads to the thread that
@@ -596,7 +434,7 @@ pub trait Opens<E> {}
 /// and the registration thread's release, which opens it there. A drop
 /// anywhere else would release the element on the dropping thread, which
 /// may be one that must not block: it is a defect, which the drop hands to
-/// its platform's [`Platform::stray`], which reports it and releases the
+/// its platform's [`Apis::stray`], which reports it and releases the
 /// element on a thread that may block.
 #[derive(serde::Serialize)]
 pub struct UnopenedElement<E> {
@@ -610,7 +448,7 @@ pub struct UnopenedElement<E> {
 
 impl<E> UnopenedElement<E> {
     /// Puts an element of platform `P` on its way.
-    pub const fn of<P: Platform<Element = E>>(element: E) -> Self {
+    pub const fn of<P: Apis<Element = E>>(element: E) -> Self {
         Self {
             element: Some(element),
             stray: P::stray,

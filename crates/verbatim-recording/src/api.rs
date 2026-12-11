@@ -422,6 +422,14 @@ impl<T> Drop for Held<T> {
     }
 }
 
+/// A held object is written in a hand-off's content as its recording id
+/// (section 3.3).
+impl<T> Serialize for Held<T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.id().serialize(serializer)
+    }
+}
+
 impl<T: Debug> Debug for Held<T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -471,6 +479,10 @@ pub trait Source {
     /// A recorded answer to `call` that its answer's type does not read: a
     /// miss, which the source lists.
     fn unparsed(&mut self, call: &Call, error: &serde_json::Error);
+
+    /// The time a read of the clock now answers: the recording's `clock`
+    /// line at this place, or the turn's own time.
+    fn now(&mut self) -> u64;
 }
 
 /// An API answered from a recording.
@@ -490,6 +502,11 @@ impl<S> Replayed<S> {
     #[must_use]
     pub const fn source(&self) -> &S {
         &self.source
+    }
+
+    /// Its source, to change.
+    pub const fn source_mut(&mut self) -> &mut S {
+        &mut self.source
     }
 }
 
@@ -759,7 +776,7 @@ pub mod others;
 pub mod uia;
 
 pub use msaa::{MsaaApi, MsaaCall};
-pub use others::{ClockApi, ClockCall, LinkApi, LinkCall, ProcessApi, ProcessCall};
+pub use others::{ClockApi, LinkApi, LinkCall, ProcessApi, ProcessCall};
 pub use uia::{UiaApi, UiaCall};
 
 /// A call of any API, as its `call` line holds it.
@@ -774,8 +791,6 @@ pub enum Call {
     Msaa(MsaaCall),
     /// A call of [`ProcessApi`].
     Process(ProcessCall),
-    /// A call of [`ClockApi`].
-    Clock(ClockCall),
     /// A call of [`LinkApi`].
     Link(LinkCall),
     /// A call of the test API.
@@ -792,7 +807,6 @@ impl Call {
             Self::Uia(call) => call.objects(),
             Self::Msaa(call) => call.objects(),
             Self::Process(call) => call.objects(),
-            Self::Clock(call) => call.objects(),
             Self::Link(call) => call.objects(),
             #[cfg(test)]
             Self::Test(call) => call.objects(),
@@ -816,7 +830,6 @@ impl Call {
             Self::Uia(call) => call.objects_mut(change),
             Self::Msaa(call) => call.objects_mut(change),
             Self::Process(call) => call.objects_mut(change),
-            Self::Clock(call) => call.objects_mut(change),
             Self::Link(call) => call.objects_mut(change),
             #[cfg(test)]
             Self::Test(call) => call.objects_mut(change),
@@ -834,7 +847,6 @@ impl Call {
             Self::Uia(call) => call.answered(answer),
             Self::Msaa(call) => call.answered(answer),
             Self::Process(call) => call.answered(answer),
-            Self::Clock(call) => call.answered(answer),
             Self::Link(call) => call.answered(answer),
             #[cfg(test)]
             Self::Test(call) => call.answered(answer),

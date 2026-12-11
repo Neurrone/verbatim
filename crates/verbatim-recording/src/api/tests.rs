@@ -131,6 +131,10 @@ impl Source for Lines {
     fn unparsed(&mut self, call: &Call, error: &serde_json::Error) {
         self.misses.push(format!("{call:?}: {error}"));
     }
+
+    fn now(&mut self) -> u64 {
+        0
+    }
 }
 
 /// Every call writes a `typed` line before it and a `returned` line after,

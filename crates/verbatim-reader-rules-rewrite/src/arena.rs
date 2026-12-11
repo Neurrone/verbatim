@@ -7,9 +7,10 @@ use std::collections::BTreeMap;
 use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::{Id, Keeper};
 
+use crate::platform::Apis;
 use crate::crew::WorkerId;
 use crate::ids::KeptNode;
-use crate::platform::{Platform, UnopenedElement};
+use crate::platform::UnopenedElement;
 use crate::values::Object;
 
 /// An element its root keeps, as it lends it to a worker. A root opens and
@@ -86,7 +87,7 @@ pub fn names_as_pairs<E: serde::Serialize, S: serde::Serializer>(
 /// object and what tells its window from a later one are written only
 /// together, so that each kind of object has its own kind of check.
 #[derive(Debug)]
-pub(crate) struct Node<P: Platform> {
+pub(crate) struct Node<P: Apis> {
     object: Object<P>,
     pub(crate) window: NodeWindow,
     /// What tells the window it was read in from a later one at its handle.
@@ -105,7 +106,7 @@ pub(crate) enum Still {
     Element,
 }
 
-impl<P: Platform> Node<P> {
+impl<P: Apis> Node<P> {
     /// `object`, read in `window`, whose class is `class`: what tells the
     /// window from a later one follows from the kind of object.
     pub(crate) fn read(object: Object<P>, window: NodeWindow, class: String) -> Self {
@@ -171,7 +172,7 @@ pub(crate) struct WindowNode {
 
 /// What a worker keeps.
 #[derive(Debug)]
-pub(crate) enum Held<P: Platform> {
+pub(crate) enum Held<P: Apis> {
     /// An object a step may stand on.
     Object(HeldObject<P>),
     /// The start of a text that was read.
@@ -182,7 +183,7 @@ pub(crate) enum Held<P: Platform> {
 
 /// An object a worker keeps.
 #[derive(Debug)]
-pub(crate) enum HeldObject<P: Platform> {
+pub(crate) enum HeldObject<P: Apis> {
     Node(Node<P>),
     /// A window's own MSAA object, not fetched.
     Window(WindowNode),
@@ -204,7 +205,7 @@ pub(crate) enum NotHeld {
 }
 
 // Derived, these would ask a platform to be cloned.
-impl<P: Platform> Clone for Node<P> {
+impl<P: Apis> Clone for Node<P> {
     fn clone(&self) -> Self {
         Self {
             object: self.object.clone(),
@@ -214,7 +215,7 @@ impl<P: Platform> Clone for Node<P> {
     }
 }
 
-impl<P: Platform> Clone for HeldObject<P> {
+impl<P: Apis> Clone for HeldObject<P> {
     fn clone(&self) -> Self {
         match self {
             Self::Node(node) => Self::Node(node.clone()),
@@ -226,7 +227,7 @@ impl<P: Platform> Clone for HeldObject<P> {
 
 /// A worker's objects.
 #[derive(Debug)]
-pub struct Arena<P: Platform> {
+pub struct Arena<P: Apis> {
     worker: WorkerId,
     /// The worker's thread's proof that it may block, which opens what it
     /// is lent.
@@ -235,7 +236,7 @@ pub struct Arena<P: Platform> {
     next: u64,
 }
 
-impl<P: Platform> Arena<P> {
+impl<P: Apis> Arena<P> {
     /// A worker's arena, with nothing in it.
     #[must_use]
     pub const fn new(worker: WorkerId, may_block: P::MayBlock) -> Self {

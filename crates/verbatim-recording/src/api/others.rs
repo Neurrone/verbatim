@@ -2,7 +2,7 @@
 //! application's: its processes, its clock and its worker's charge
 //! (`docs/design/recording.md`, "The replay build's amendment").
 
-use super::{P, Pr};
+use super::{P, Pr, Recorded, Replayed, Source};
 use crate::utf16::Utf16;
 
 crate::api! {
@@ -20,11 +20,24 @@ crate::api! {
     }
 }
 
-crate::api! {
-    /// The clock.
-    pub trait ClockApi, calls ClockCall, in Clock {
-        /// The time, in microseconds on the run's clock.
-        Now => fn now() -> P<u64>;
+/// The clock: a read written as the `clock` line every read of the time
+/// writes (section 3.5), which the replay answers from the turn it replays
+/// and so never misses.
+pub trait ClockApi {
+    /// The time, in microseconds on the run's clock.
+    fn now(&mut self) -> u64;
+}
+
+impl<A: ClockApi> ClockApi for Recorded<A> {
+    fn now(&mut self) -> u64 {
+        let (api, recorder) = self.parts();
+        recorder.now(|| api.now())
+    }
+}
+
+impl<S: Source> ClockApi for Replayed<S> {
+    fn now(&mut self) -> u64 {
+        self.source_mut().now()
     }
 }
 

@@ -2376,6 +2376,7 @@ dependencies = [
  "tracing",
  "verbatim-model",
  "verbatim-raw",
+ "verbatim-recording",
  "verbatim-text",
  "workspace-hack",
 ]

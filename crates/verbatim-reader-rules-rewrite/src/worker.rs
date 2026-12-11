@@ -6,6 +6,7 @@ use std::fmt::Debug;
 
 use verbatim_model::peer::{Follow, Id, NamesIds, RequestNumber};
 
+use crate::platform::Apis;
 use crate::arena::{Arena, Names};
 use crate::crew::WorkerId;
 use crate::execute::{self, Segment, Unanswered};
@@ -115,16 +116,16 @@ pub struct OpenedFollow<E> {
 
 /// A worker.
 #[derive(Debug)]
-pub struct Worker<P: Platform> {
+pub struct Worker<P: Apis> {
     /// Its platform.
-    pub platform: P,
+    pub platform: Platform<P>,
     arena: Arena<P>,
 }
 
-impl<P: Platform> Worker<P> {
+impl<P: Apis> Worker<P> {
     /// A worker that keeps nothing yet, on a thread that may block.
     #[must_use]
-    pub const fn new(id: WorkerId, platform: P, may_block: P::MayBlock) -> Self {
+    pub const fn new(id: WorkerId, platform: Platform<P>, may_block: P::MayBlock) -> Self {
         Self {
             platform,
             arena: Arena::new(id, may_block),
@@ -138,7 +139,7 @@ impl<P: Platform> Worker<P> {
 
     /// Ends the worker: lets go of every object it keeps, here, and gives
     /// back its platform, so the thread leaves its apartment only after.
-    pub fn end(self) -> P {
+    pub fn end(self) -> Platform<P> {
         let Self { platform, arena } = self;
         drop(arena);
         platform

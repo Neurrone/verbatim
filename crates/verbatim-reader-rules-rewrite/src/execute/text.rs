@@ -13,6 +13,7 @@ use verbatim_model::peer::{NodeWindow, NonEmpty};
 use verbatim_model::{TerminalText, TextUnit};
 
 use super::{Answered, Segment, UNSUPPORTED, Unanswered, missed};
+use crate::platform::Apis;
 use crate::arena::{Held, Node};
 use crate::platform::{CallError, End, Platform};
 use crate::run::Found;
@@ -26,8 +27,8 @@ use verbatim_model::peer::Failure;
 const NO_TEXT: Unanswered = Unanswered::Refused(StepRefusal::NoText);
 
 /// A node's text.
-pub(crate) fn text_of<'a, P: Platform>(
-    platform: &'a mut P,
+pub(crate) fn text_of<'a, P: Apis>(
+    platform: &'a mut Platform<P>,
     node: &'a Node<P>,
 ) -> Answered<Text<'a, P>> {
     match node.object() {
@@ -41,7 +42,7 @@ pub(crate) fn text_of<'a, P: Platform>(
 /// adopt another node asks: one with no text pattern, gone, or whose read
 /// failed, has none, so the step adopts. A failure is taken here, so
 /// logged here; gone is a race, not logged.
-fn has_document<P: Platform>(platform: &mut P, element: &P::Element) -> bool {
+fn has_document<P: Apis>(platform: &mut Platform<P>, element: &P::Element) -> bool {
     match platform.document(element) {
         Ok(Some(_)) => true,
         Ok(None) | Err(CallError::Gone) => false,
@@ -53,7 +54,7 @@ fn has_document<P: Platform>(platform: &mut P, element: &P::Element) -> bool {
 }
 
 /// A place in a text, the start of no chunk.
-const fn place<P: Platform>(at: P::Range) -> Held<P> {
+const fn place<P: Apis>(at: P::Range) -> Held<P> {
     Held::Point {
         at,
         text: String::new(),
@@ -171,10 +172,10 @@ impl From<Unassembled> for Unanswered {
     }
 }
 
-impl<P: Platform> Segment<'_, P> {
+impl<P: Apis> Segment<'_, P> {
     pub(super) fn text_step(
         &mut self,
-        platform: &mut P,
+        platform: &mut Platform<P>,
         op: &Op,
         found: &mut Found,
     ) -> Answered<Done> {
@@ -186,7 +187,7 @@ impl<P: Platform> Segment<'_, P> {
     /// reads.
     pub(super) fn gather(
         &mut self,
-        platform: &mut P,
+        platform: &mut Platform<P>,
         op: &Op,
     ) -> Answered<(Node<P>, Raw<P::Range>)> {
         Ok(match op {
@@ -380,7 +381,7 @@ impl<P: Platform> Segment<'_, P> {
 
     /// Reads where the caret and the selection are.
     fn caret(
-        platform: &mut P,
+        platform: &mut Platform<P>,
         node: &Node<P>,
         char_offset: bool,
     ) -> Answered<Option<CaretRead<P::Range>>> {
@@ -442,7 +443,7 @@ impl<P: Platform> Segment<'_, P> {
     }
 
     /// Reads what is shown of a text.
-    fn visible(platform: &mut P, node: &Node<P>) -> Answered<VisibleRead<P::Range>> {
+    fn visible(platform: &mut Platform<P>, node: &Node<P>) -> Answered<VisibleRead<P::Range>> {
         let mut text = text_of(platform, node)?;
         let shown = text.platform.visible(text.element)?.ok_or(NO_TEXT)?;
         let range = match (shown.first(), shown.last()) {
@@ -490,7 +491,7 @@ impl<P: Platform> Segment<'_, P> {
 
     pub(super) fn point(
         &mut self,
-        platform: &mut P,
+        platform: &mut Platform<P>,
         node: &Node<P>,
         point: &Point,
     ) -> Answered<P::Range> {
@@ -533,7 +534,7 @@ impl<P: Platform> Segment<'_, P> {
     /// when `through` gives the points past the characters.
     fn range(
         &mut self,
-        platform: &mut P,
+        platform: &mut Platform<P>,
         node: &Node<P>,
         (start, end, through): (&Point, &Point, Option<&Through>),
     ) -> Answered<P::Range> {
@@ -553,7 +554,7 @@ impl<P: Platform> Segment<'_, P> {
 
     pub(super) fn order(
         &mut self,
-        platform: &mut P,
+        platform: &mut Platform<P>,
         node: &Node<P>,
         points: (&Point, &Point),
     ) -> Answered<Order> {
@@ -563,7 +564,7 @@ impl<P: Platform> Segment<'_, P> {
     /// Where a point lies by another in a node's text.
     fn compare(
         &mut self,
-        platform: &mut P,
+        platform: &mut Platform<P>,
         node: &Node<P>,
         (point, than): (&Point, &Point),
     ) -> Answered<Ordering> {

@@ -6,6 +6,8 @@
 
 use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program, ProviderAnswer, ThreadId};
+use std::convert::Infallible;
+
 use verbatim_model::{Pid, WindowHandle};
 
 use crate::platform::{
@@ -41,43 +43,51 @@ const PROVIDER_ANSWER: i64 = 0x1_0000;
 /// Windows' reads of windows and processes, each one call that sends no
 /// application a message, answered raw: the raw half makes each and
 /// decides nothing, and a recording holds each.
+#[expect(
+    clippy::missing_errors_doc,
+    reason = "every read misses alike, as `Miss` says"
+)]
 pub trait RawWindows {
+    /// What a read that cannot be answered gives: nothing a live read can,
+    /// and the replay's miss.
+    type Miss;
+
     /// `IsWindow`.
-    fn exists(&mut self, window: WindowHandle) -> bool;
+    fn exists(&mut self, window: WindowHandle) -> Result<bool, Self::Miss>;
     /// `GetClassNameW`'s text, empty when it gives none.
-    fn class_name(&mut self, window: WindowHandle) -> String;
+    fn class_name(&mut self, window: WindowHandle) -> Result<String, Self::Miss>;
     /// `GetWindowThreadProcessId`: the owning thread and process, zeros for
     /// no window.
-    fn owner(&mut self, window: WindowHandle) -> (u32, u32);
+    fn owner(&mut self, window: WindowHandle) -> Result<(u32, u32), Self::Miss>;
     /// The console host serving console client `client`, `None` when it
     /// cannot be read.
-    fn console_host(&mut self, client: u32) -> Option<u32>;
+    fn console_host(&mut self, client: u32) -> Result<Option<u32>, Self::Miss>;
     /// `IsWindowVisible`.
-    fn visible(&mut self, window: WindowHandle) -> bool;
+    fn visible(&mut self, window: WindowHandle) -> Result<bool, Self::Miss>;
     /// `GetWindowLongW(GWL_EXSTYLE)`.
-    fn ex_style(&mut self, window: WindowHandle) -> u32;
+    fn ex_style(&mut self, window: WindowHandle) -> Result<u32, Self::Miss>;
     /// `GetWindowLongPtrW(GWL_STYLE)`.
-    fn style(&mut self, window: WindowHandle) -> isize;
+    fn style(&mut self, window: WindowHandle) -> Result<isize, Self::Miss>;
     /// `InternalGetWindowText`'s text.
-    fn text(&mut self, window: WindowHandle) -> String;
+    fn text(&mut self, window: WindowHandle) -> Result<String, Self::Miss>;
     /// `GetAncestor`, 0 for none.
-    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> isize;
+    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Result<isize, Self::Miss>;
     /// `GetDesktopWindow`.
-    fn desktop(&mut self) -> isize;
+    fn desktop(&mut self) -> Result<isize, Self::Miss>;
     /// `GetForegroundWindow`, 0 for none.
-    fn foreground(&mut self) -> isize;
+    fn foreground(&mut self) -> Result<isize, Self::Miss>;
     /// `GetGUIThreadInfo` of thread `thread`, 0 being the foreground
     /// thread: its active and focus windows, 0 for none, or `None` when the
     /// call failed.
-    fn gui_thread(&mut self, thread: u32) -> Option<(isize, isize)>;
+    fn gui_thread(&mut self, thread: u32) -> Result<Option<(isize, isize)>, Self::Miss>;
     /// `GhostWindowFromHungWindow`, 0 for none.
-    fn ghost_of(&mut self, window: WindowHandle) -> isize;
+    fn ghost_of(&mut self, window: WindowHandle) -> Result<isize, Self::Miss>;
     /// `HungWindowFromGhostWindow`, 0 for none.
-    fn hung_of_ghost(&mut self, window: WindowHandle) -> isize;
+    fn hung_of_ghost(&mut self, window: WindowHandle) -> Result<isize, Self::Miss>;
     /// `IsHungAppWindow`.
-    fn hung_app(&mut self, window: WindowHandle) -> bool;
+    fn hung_app(&mut self, window: WindowHandle) -> Result<bool, Self::Miss>;
     /// Process `pid` as Windows answers it, opened for limited query.
-    fn process(&mut self, pid: Pid) -> ProcessRaw;
+    fn process(&mut self, pid: Pid) -> Result<ProcessRaw, Self::Miss>;
 }
 
 /// What Windows answered of a process: the open's failure code, or, once
@@ -155,12 +165,16 @@ pub fn identity(image: &str) -> String {
 /// run and name; one Windows will not let this process open, or whose read
 /// failed, is told as one whose facts are not read, never as ended
 /// (Claude, 2026-12-07). `None` for a process that has ended.
-pub fn program(reads: &mut impl RawWindows, pid: Pid) -> Option<Program> {
+///
+/// # Errors
+///
+/// A read's miss.
+pub fn program<R: RawWindows>(reads: &mut R, pid: Pid) -> Result<Option<Program>, R::Miss> {
     let unopenable = Program {
         key: ProcessKey::Unopenable(pid),
         name: AppName::NotRead,
     };
-    match process_state(reads.process(pid)) {
+    Ok(match process_state(reads.process(pid)?) {
         ProcessState::Running { created, image } => Some(Program {
             key: ProcessKey::Run(ProcessRun { pid, created }),
             name: AppName::of(&identity(&image)),
@@ -171,25 +185,10 @@ pub fn program(reads: &mut impl RawWindows, pid: Pid) -> Option<Program> {
             Some(unopenable)
         }
         ProcessState::Ended => None,
-    }
+    })
 }
 
-/// What the raw provider probe got from `SendMessageTimeoutW`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ProbeRaw {
-    /// The worker's gate refused it, so nothing was sent.
-    Refused,
-    /// It was sent: whether it returned nonzero, the window's answer, and
-    /// the thread's last error after a failure.
-    Sent {
-        /// Whether it returned nonzero.
-        sent: bool,
-        /// The window's answer.
-        answer: i64,
-        /// The thread's last error, 0 after a success.
-        last_error: u32,
-    },
-}
+pub use verbatim_recording::api::uia::Probe as ProbeRaw;
 
 /// What a raw probe found, the one rule over its raw answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -250,47 +249,67 @@ pub fn provider(raw: ProbeRaw) -> Result<ProviderAnswer, CallError> {
     })
 }
 
-/// A window handle, `None` for Windows' 0.
-fn handle(window: isize) -> Option<WindowHandle> {
-    (window != 0).then_some(WindowHandle::from(window))
-}
-
 /// The process serving a window of class `class` owned by `process`: the
 /// owner, but a console window's, whose owner is its client and whose
 /// provider its console host, read from the client; a console window whose
 /// host cannot be read is [`ServingProcess::UnreadConsole`], never the
 /// client.
-fn serving(reads: &mut impl RawWindows, class: &str, process: u32) -> ServingProcess {
+fn serving<R: RawWindows>(
+    reads: &mut R,
+    class: &str,
+    process: u32,
+) -> Result<ServingProcess, R::Miss> {
     if class != CONSOLE_WINDOW_CLASS {
-        return ServingProcess::Process(Pid(process));
+        return Ok(ServingProcess::Process(Pid(process)));
     }
-    reads
-        .console_host(process)
+    Ok(reads
+        .console_host(process)?
         .map_or(ServingProcess::UnreadConsole, |host| {
             ServingProcess::Process(Pid(host))
-        })
+        }))
 }
 
 /// The thread that owns `window`, `None` for no window.
-pub fn window_thread(reads: &mut impl RawWindows, window: WindowHandle) -> Option<ThreadId> {
+///
+/// # Errors
+///
+/// A read's miss.
+pub fn window_thread<R: RawWindows>(
+    reads: &mut R,
+    window: WindowHandle,
+) -> Result<Option<ThreadId>, R::Miss> {
     if window.0 == 0 {
-        return None;
+        return Ok(None);
     }
-    ThreadId::new(reads.owner(window).0)
+    Ok(ThreadId::new(reads.owner(window)?.0))
 }
 
 /// The window with the keyboard focus on `thread`'s thread, the
 /// foreground thread's for `None`, `None` when it has none or the thread
 /// cannot be read.
-pub fn thread_focus(reads: &mut impl RawWindows, thread: Option<ThreadId>) -> Option<WindowHandle> {
-    let (_, focus) = reads.gui_thread(thread.map_or(0, ThreadId::get))?;
-    handle(focus)
+///
+/// # Errors
+///
+/// A read's miss.
+pub fn thread_focus<R: RawWindows>(
+    reads: &mut R,
+    thread: Option<ThreadId>,
+) -> Result<Option<WindowHandle>, R::Miss> {
+    let read = reads.gui_thread(thread.map_or(0, ThreadId::get))?;
+    Ok(read.and_then(|(_, focus)| handle(focus)))
 }
 
 /// The hung window a ghost window stands for, `None` for a window that is
 /// no ghost.
-pub fn hung_of_ghost(reads: &mut impl RawWindows, window: WindowHandle) -> Option<WindowHandle> {
-    handle(reads.hung_of_ghost(window))
+///
+/// # Errors
+///
+/// A read's miss.
+pub fn hung_of_ghost<R: RawWindows>(
+    reads: &mut R,
+    window: WindowHandle,
+) -> Result<Option<WindowHandle>, R::Miss> {
+    Ok(handle(reads.hung_of_ghost(window)?))
 }
 
 /// Whether a window can be read, by the system's judgement.
@@ -320,94 +339,164 @@ impl Readability {
 /// Whether `window` can be read: no window, or no longer one; a ghost
 /// window stands in for it; or the system reports its application hung,
 /// tested in that order.
-pub fn readability(reads: &mut impl RawWindows, window: WindowHandle) -> Readability {
-    if window.0 == 0 || !reads.exists(window) {
-        return Readability::Gone;
+///
+/// # Errors
+///
+/// A read's miss.
+pub fn readability<R: RawWindows>(
+    reads: &mut R,
+    window: WindowHandle,
+) -> Result<Readability, R::Miss> {
+    if window.0 == 0 || !reads.exists(window)? {
+        return Ok(Readability::Gone);
     }
     hang_state(reads, window)
 }
 
 /// [`readability`] of a window just found to exist.
-pub fn hang_state(reads: &mut impl RawWindows, window: WindowHandle) -> Readability {
-    if reads.ghost_of(window) != 0 {
-        return Readability::Ghosted;
+///
+/// # Errors
+///
+/// A read's miss.
+pub fn hang_state<R: RawWindows>(
+    reads: &mut R,
+    window: WindowHandle,
+) -> Result<Readability, R::Miss> {
+    if reads.ghost_of(window)? != 0 {
+        return Ok(Readability::Ghosted);
     }
-    if reads.hung_app(window) {
-        return Readability::Hung;
+    if reads.hung_app(window)? {
+        return Ok(Readability::Hung);
     }
-    Readability::Readable
+    Ok(Readability::Readable)
 }
 
-/// The readers' and the shell's [`Windows`] over raw reads.
+/// The readers' and the shell's [`Windows`] over raw reads that cannot
+/// miss, Windows' own.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Composed<R>(pub R);
 
-impl<R: RawWindows> Windows for Composed<R> {
+impl<R: RawWindows<Miss = Infallible>> Windows for Composed<R> {
     fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
-        let reads = &mut self.0;
-        if !reads.exists(window) {
-            return None;
-        }
-        // A window whose class Windows does not give has an unnamed class,
-        // the empty name `Class::of` reads as `Class::Unnamed`, as NVDA's
-        // `getClassName` gives an empty name; one with no owner thread is
-        // none.
-        let class = reads.class_name(window);
-        let (thread, process) = reads.owner(window);
-        let thread = ThreadId::new(thread)?;
-        let program = Pid(process);
-        let process = serving(reads, &class, process);
-        Some(WindowFacts {
-            class,
-            process,
-            program,
-            thread,
-            visible: reads.visible(window),
-            topmost: window.0 != 0 && reads.ex_style(window) & TOPMOST != 0,
-            style: Style::of(reads.style(window)),
-        })
+        let Ok(facts) = window_facts(&mut self.0, window);
+        facts
     }
 
     fn plain(&mut self, window: WindowHandle) -> PlainRead {
-        let reads = &mut self.0;
-        if !reads.exists(window) {
-            return PlainRead::Gone;
-        }
-        let style = reads.style(window);
-        let text = reads.text(window);
-        PlainRead::Found(PlainFacts {
-            text: if text.trim().is_empty() {
-                String::new()
-            } else {
-                text
-            },
-            visible: style & VISIBLE != 0,
-            disabled: style & DISABLED != 0,
-        })
+        let Ok(read) = plain(&mut self.0, window);
+        read
     }
 
     fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
-        if window.0 == 0 {
-            return None;
-        }
-        handle(self.0.ancestor(window, which))
+        let Ok(ancestor) = ancestor(&mut self.0, window, which);
+        ancestor
     }
 
     fn desktop(&mut self) -> Option<WindowHandle> {
-        handle(self.0.desktop())
+        let Ok(desktop) = self.0.desktop();
+        handle(desktop)
     }
 
     fn foreground(&mut self) -> Option<WindowHandle> {
-        handle(self.0.foreground())
+        let Ok(foreground) = self.0.foreground();
+        handle(foreground)
     }
 
     fn foreground_thread(&mut self) -> Option<ThreadWindows> {
-        let (active, focus) = self.0.gui_thread(0)?;
-        Some(ThreadWindows {
-            active: handle(active),
-            focus: handle(focus),
-        })
+        let Ok(windows) = foreground_thread(&mut self.0);
+        windows
     }
+}
+
+/// A window's facts, `None` for one that does not exist.
+///
+/// # Errors
+///
+/// A read's miss.
+pub fn window_facts<R: RawWindows>(
+    reads: &mut R,
+    window: WindowHandle,
+) -> Result<Option<WindowFacts>, R::Miss> {
+    if !reads.exists(window)? {
+        return Ok(None);
+    }
+    // A window whose class Windows does not give has an unnamed class,
+    // the empty name `Class::of` reads as `Class::Unnamed`, as NVDA's
+    // `getClassName` gives an empty name; one with no owner thread is
+    // none.
+    let class = reads.class_name(window)?;
+    let (thread, process) = reads.owner(window)?;
+    let Some(thread) = ThreadId::new(thread) else {
+        return Ok(None);
+    };
+    let program = Pid(process);
+    let process = serving(reads, &class, process)?;
+    Ok(Some(WindowFacts {
+        class,
+        process,
+        program,
+        thread,
+        visible: reads.visible(window)?,
+        topmost: window.0 != 0 && reads.ex_style(window)? & TOPMOST != 0,
+        style: Style::of(reads.style(window)?),
+    }))
+}
+
+/// A window's plain facts.
+///
+/// # Errors
+///
+/// A read's miss.
+pub fn plain<R: RawWindows>(reads: &mut R, window: WindowHandle) -> Result<PlainRead, R::Miss> {
+    if !reads.exists(window)? {
+        return Ok(PlainRead::Gone);
+    }
+    let style = reads.style(window)?;
+    let text = reads.text(window)?;
+    Ok(PlainRead::Found(PlainFacts {
+        text: if text.trim().is_empty() {
+            String::new()
+        } else {
+            text
+        },
+        visible: style & VISIBLE != 0,
+        disabled: style & DISABLED != 0,
+    }))
+}
+
+/// A window's ancestor, `None` for none.
+///
+/// # Errors
+///
+/// A read's miss.
+pub fn ancestor<R: RawWindows>(
+    reads: &mut R,
+    window: WindowHandle,
+    which: Ancestor,
+) -> Result<Option<WindowHandle>, R::Miss> {
+    if window.0 == 0 {
+        return Ok(None);
+    }
+    Ok(handle(reads.ancestor(window, which)?))
+}
+
+/// A window handle Windows answered, `None` for its 0.
+#[must_use]
+pub fn handle(window: isize) -> Option<WindowHandle> {
+    (window != 0).then_some(WindowHandle::from(window))
+}
+
+/// The foreground thread's active and focus windows, `None` when they
+/// cannot be read.
+///
+/// # Errors
+///
+/// A read's miss.
+pub fn foreground_thread<R: RawWindows>(reads: &mut R) -> Result<Option<ThreadWindows>, R::Miss> {
+    Ok(reads.gui_thread(0)?.map(|(active, focus)| ThreadWindows {
+        active: handle(active),
+        focus: handle(focus),
+    }))
 }
 
 #[cfg(test)]

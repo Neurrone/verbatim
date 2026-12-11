@@ -9,11 +9,12 @@ use std::fmt::Debug;
 
 use verbatim_model::peer::{FromListener, FromOutpost, ProcessRun, RequestNumber};
 
+use crate::platform::Apis;
 use crate::arena::Names;
 use crate::event::{CheckedEvent, EventCheck};
 use crate::ids::Ids;
 use crate::outbox::Outgoing;
-use crate::platform::{Call, Opens, Platform};
+use crate::platform::{Call, Opens};
 use crate::registration::Following;
 use crate::run::Run;
 use crate::worker::{OpenedFollow, Outcome, OutpostJob, Worker};
@@ -43,7 +44,7 @@ pub trait Role<E: Debug>: Outgoing + Sized {
     fn taken_back(job: Self::Job) -> Option<Run>;
 
     /// Runs a job of its own on `worker`, which is lent `names`.
-    fn run<P: Platform<Element = E>>(
+    fn run<P: Apis<Element = E>>(
         worker: &mut Worker<P>,
         job: Self::Job,
         names: &Names<E>,
@@ -120,7 +121,7 @@ impl<E: Debug> Role<E> for FromListener {
         None
     }
 
-    fn run<P: Platform<Element = E>>(
+    fn run<P: Apis<Element = E>>(
         worker: &mut Worker<P>,
         check: Self::Job,
         names: &Names<E>,
@@ -165,7 +166,7 @@ impl<E: Debug> Role<E> for FromOutpost {
         }
     }
 
-    fn run<P: Platform<Element = E>>(
+    fn run<P: Apis<Element = E>>(
         worker: &mut Worker<P>,
         job: Self::Job,
         names: &Names<E>,

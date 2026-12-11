@@ -12,6 +12,7 @@ use verbatim_model::property::{
 };
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
 
+use crate::platform::{Apis, MsaaObject};
 use crate::platform::{
     Access, Call, CallError, Field, PlainFacts, Platform, Value, WindowFacts, Windows,
 };
@@ -55,14 +56,14 @@ pub mod uia {
 
 /// An object, in the interface it is read through.
 #[derive(Debug)]
-pub enum Object<P: Platform> {
+pub enum Object<P: Apis> {
     /// A UI Automation element.
     Uia(P::Element),
     /// An MSAA object.
-    Msaa(P::Object),
+    Msaa(MsaaObject<P>),
 }
 
-impl<P: Platform> Clone for Object<P> {
+impl<P: Apis> Clone for Object<P> {
     fn clone(&self) -> Self {
         match self {
             Self::Uia(element) => Self::Uia(element.clone()),
@@ -149,7 +150,7 @@ pub fn cache_for(set: &[PropertyId]) -> Vec<i32> {
 }
 
 /// What a read reads from: an object, or a window alone.
-pub enum Source<'a, P: Platform> {
+pub enum Source<'a, P: Apis> {
     /// `set` of an object, a UI Automation one's from its cache
     /// ([`cache_for`]).
     Object(&'a Object<P>, &'a [PropertyId]),
@@ -157,13 +158,13 @@ pub enum Source<'a, P: Platform> {
     Window(&'a WindowSet),
 }
 
-impl<P: Platform> Clone for Source<'_, P> {
+impl<P: Apis> Clone for Source<'_, P> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<P: Platform> Copy for Source<'_, P> {}
+impl<P: Apis> Copy for Source<'_, P> {}
 
 /// The properties of `source` in `window`. A property whose read fails
 /// carries its failure.
@@ -171,8 +172,8 @@ impl<P: Platform> Copy for Source<'_, P> {}
 /// # Errors
 ///
 /// [`CallError::Gone`] when the object or window is no longer there.
-pub fn read<P: Platform>(
-    platform: &mut P,
+pub fn read<P: Apis>(
+    platform: &mut Platform<P>,
     window: WindowHandle,
     source: Source<'_, P>,
 ) -> Call<PropertyReads> {
@@ -221,8 +222,8 @@ pub fn read<P: Platform>(
 /// # Errors
 ///
 /// [`CallError`] when a read of its window's facts was refused.
-pub fn read_plain<P: Platform>(
-    platform: &mut P,
+pub fn read_plain<P: Apis>(
+    platform: &mut Platform<P>,
     window: WindowHandle,
     facts: &PlainFacts,
     set: &[PropertyId],
@@ -290,8 +291,8 @@ pub fn read_plain<P: Platform>(
 ///
 /// [`Unread`] when the element or a window read is no longer there, or a
 /// call was refused.
-pub fn read_element<P: Platform>(
-    platform: &mut P,
+pub fn read_element<P: Apis>(
+    platform: &mut Platform<P>,
     element: &P::Element,
     nearest: Nearest,
     set: &[PropertyId],
@@ -419,8 +420,8 @@ impl WindowSet {
     }
 }
 
-struct Uia<'a, P: Platform> {
-    platform: &'a mut P,
+struct Uia<'a, P: Apis> {
+    platform: &'a mut Platform<P>,
     element: &'a P::Element,
     /// Its nearest window, as the reader knows it.
     nearest: Nearest,
@@ -445,7 +446,7 @@ enum Calls {
     CacheOnly,
 }
 
-impl<P: Platform> Uia<'_, P> {
+impl<P: Apis> Uia<'_, P> {
     /// What Windows says of the element's nearest window.
     ///
     /// # Errors
@@ -898,7 +899,7 @@ fn window_of(handle: i32) -> Option<WindowHandle> {
 
 /// The window an element is, from its cache, as an event's callback reads
 /// its sender: `None` when it is none, or its read failed, which is logged.
-pub fn own_window<P: Platform>(platform: &mut P, element: &P::Element) -> Option<WindowHandle> {
+pub fn own_window<P: Apis>(platform: &mut Platform<P>, element: &P::Element) -> Option<WindowHandle> {
     match own_window_read(platform, element) {
         Ok(window) => window,
         // Logged on the defect target where it was read.
@@ -911,8 +912,8 @@ pub fn own_window<P: Platform>(platform: &mut P, element: &P::Element) -> Option
 }
 
 /// The one read of the window an element is, from its cache.
-fn own_window_read<P: Platform>(
-    platform: &mut P,
+fn own_window_read<P: Apis>(
+    platform: &mut Platform<P>,
     element: &P::Element,
 ) -> Call<Option<WindowHandle>> {
     Ok(match cached(platform, element, uia::NATIVE_WINDOW)? {
@@ -931,7 +932,7 @@ fn own_window_read<P: Platform>(
 /// read, with no call into the application, that fails only for a
 /// property the request did not hold, which is the reader asking what it
 /// did not request, a defect logged here.
-fn cached<P: Platform>(platform: &mut P, element: &P::Element, property: i32) -> Call<Value> {
+fn cached<P: Apis>(platform: &mut Platform<P>, element: &P::Element, property: i32) -> Call<Value> {
     platform
         .cached(element, property, Access::IgnoreDefault)
         .map_err(|error| cache_failed(property, error))
@@ -950,8 +951,8 @@ pub(crate) fn cache_failed(property: i32, error: CallError) -> CallError {
 /// # Errors
 ///
 /// When a call fails.
-pub fn parent_automation_id<P: Platform>(
-    platform: &mut P,
+pub fn parent_automation_id<P: Apis>(
+    platform: &mut Platform<P>,
     element: &P::Element,
 ) -> Call<Option<String>> {
     use crate::platform::{Condition, Walk};
@@ -974,9 +975,9 @@ pub fn parent_automation_id<P: Platform>(
     )
 }
 
-struct Msaa<'a, P: Platform> {
-    platform: &'a mut P,
-    object: &'a P::Object,
+struct Msaa<'a, P: Apis> {
+    platform: &'a mut Platform<P>,
+    object: &'a MsaaObject<P>,
     window: WindowHandle,
     /// `accRole` as this read of the object made it, once: the role and
     /// the states are each judged beside the other.
@@ -1007,8 +1008,8 @@ fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Call<WindowFacts
 }
 
 /// `fact` of `window`, read from the window alone.
-fn read_window<P: Platform>(
-    platform: &mut P,
+fn read_window<P: Apis>(
+    platform: &mut Platform<P>,
     window: WindowHandle,
     fact: WindowRead,
 ) -> Call<Option<PropertyValue>> {
@@ -1032,7 +1033,7 @@ fn read_window<P: Platform>(
     })
 }
 
-impl<P: Platform> Msaa<'_, P> {
+impl<P: Apis> Msaa<'_, P> {
     fn text(&mut self, field: Field) -> Call<Option<PropertyValue>> {
         Ok(match self.platform.field(self.object, field)? {
             Value::Text(text) if !text.is_empty() => Some(PropertyValue::Text(text)),
@@ -1132,7 +1133,7 @@ impl<P: Platform> Msaa<'_, P> {
     }
 
     /// `object` in `window`, read by the same platform.
-    fn other<'b>(&'b mut self, object: &'b P::Object, window: WindowHandle) -> Msaa<'b, P> {
+    fn other<'b>(&'b mut self, object: &'b MsaaObject<P>, window: WindowHandle) -> Msaa<'b, P> {
         Msaa {
             platform: self.platform,
             object,
@@ -1495,11 +1496,11 @@ const ROLE_MENU_ITEM: i32 = 12;
 /// parent window's client, else `accParent`, or the parent window's client
 /// when that gives none (`NVDAObjects/IAccessible/__init__.py` 1229 to
 /// 1261). None at the top.
-fn msaa_parent<P: Platform>(
-    platform: &mut P,
-    object: &P::Object,
+fn msaa_parent<P: Apis>(
+    platform: &mut Platform<P>,
+    object: &MsaaObject<P>,
     window: WindowHandle,
-) -> Call<Option<(P::Object, WindowHandle)>> {
+) -> Call<Option<(MsaaObject<P>, WindowHandle)>> {
     if platform.object_ids(object).held_child > 0 {
         return Ok(Some((platform.object_child(object, 0), window)));
     }

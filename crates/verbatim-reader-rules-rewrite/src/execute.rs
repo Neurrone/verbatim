@@ -27,11 +27,12 @@ use verbatim_model::peer::batch::{
 use verbatim_model::peer::{Failure, Follow, Id, IdRef, NamesIds, PropertyReads};
 use verbatim_model::property::PropertyId;
 
+use crate::platform::Apis;
 use crate::arena::{Arena, Held, HeldObject, Names, Node, NotHeld, WindowNode};
 use crate::event::named_programs;
 use crate::node::{AnswerPrograms, Crossing, Finder, PlainNow, Reached};
 use crate::platform::{
-    self, Abandoned, CallError, PlainFacts, PlainRead, Platform, UnopenedElement,
+    self, Abandoned, CallError, PlainFacts, PlainRead, Platform, UnopenedElement, Windows as _,
 };
 use crate::run::{FollowedElement, Found, Opened, Owners, Run};
 
@@ -46,8 +47,8 @@ use crate::values::{self, Object, Source, WindowSet, cache_for};
 /// # Errors
 ///
 /// What it names is gone, or a check of it failed.
-pub fn open<P: Platform>(
-    platform: &mut P,
+pub fn open<P: Apis>(
+    platform: &mut Platform<P>,
     arena: &Arena<P>,
     names: &Names<P::Element>,
     follow: &Follow,
@@ -89,7 +90,7 @@ pub fn open<P: Platform>(
 /// window's own object is not fetched. A check that found it gone names
 /// nothing now; one that failed or was refused learnt nothing, so the step
 /// fails.
-fn reach<P: Platform>(
+fn reach<P: Apis>(
     finder: &mut Finder<'_, P>,
     held: Result<HeldObject<P>, NotHeld>,
 ) -> Answered<Reached<P>> {
@@ -126,7 +127,7 @@ const fn acts(op: &Op) -> bool {
 /// Steps one after another that one job runs, which a platform may answer
 /// in one call.
 #[derive(Debug)]
-pub struct Segment<'a, P: Platform> {
+pub struct Segment<'a, P: Apis> {
     pub(crate) run: &'a mut Run,
     pub(crate) arena: &'a mut Arena<P>,
     /// What its batch is lent.
@@ -136,9 +137,9 @@ pub struct Segment<'a, P: Platform> {
 /// A node a run names outside the steps a remote program runs, found by
 /// calls ([`Segment::import`]).
 #[derive(Debug)]
-pub struct Imported<P: Platform>(Node<P>);
+pub struct Imported<P: Apis>(Node<P>);
 
-impl<P: Platform> Imported<P> {
+impl<P: Apis> Imported<P> {
     /// Its object.
     #[must_use]
     pub const fn object(&self) -> &Object<P> {
@@ -351,7 +352,7 @@ const fn missed(miss: NotHeld) -> Unanswered {
 
 const UNSUPPORTED: Unanswered = Unanswered::Refused(StepRefusal::Unsupported);
 
-impl<P: Platform> Segment<'_, P> {
+impl<P: Apis> Segment<'_, P> {
     /// The steps it runs.
     pub fn steps(&self) -> impl Iterator<Item = &Op> {
         let steps = self.run.batch.steps().iter().skip(self.run.place());
@@ -375,7 +376,7 @@ impl<P: Platform> Segment<'_, P> {
 
     /// Whether an act may still run: its request's due has not passed.
     /// The calls fail an act once it has, and every step after it.
-    pub fn may_act(&self, platform: &mut P) -> bool {
+    pub fn may_act(&self, platform: &mut Platform<P>) -> bool {
         !matches!(self.run.deadline, Some(due) if platform.now() > due)
     }
 
@@ -385,7 +386,7 @@ impl<P: Platform> Segment<'_, P> {
     ///
     /// [`Abandoned`] when a call was refused, since its worker was
     /// abandoned: the run stops at that step.
-    pub fn by_calls(mut self, platform: &mut P) -> Result<(), Abandoned> {
+    pub fn by_calls(mut self, platform: &mut Platform<P>) -> Result<(), Abandoned> {
         let count = self.steps().count();
         self.calls(platform, count)
     }
@@ -396,7 +397,7 @@ impl<P: Platform> Segment<'_, P> {
     /// # Errors
     ///
     /// [`Abandoned`] when a call was refused: the run stops at that step.
-    pub fn run_calls(&mut self, platform: &mut P, through: usize) -> Result<(), Abandoned> {
+    pub fn run_calls(&mut self, platform: &mut Platform<P>, through: usize) -> Result<(), Abandoned> {
         let to_go = through.saturating_add(1).saturating_sub(self.run.place());
         let count = self.steps().count().min(to_go);
         self.calls(platform, count)
@@ -405,7 +406,7 @@ impl<P: Platform> Segment<'_, P> {
     /// Answers its next `count` steps by calls. A step that acts once its
     /// request's due has passed fails it and every step after it; a
     /// refused call stops the run.
-    fn calls(&mut self, platform: &mut P, count: usize) -> Result<(), Abandoned> {
+    fn calls(&mut self, platform: &mut Platform<P>, count: usize) -> Result<(), Abandoned> {
         let batch = Arc::clone(&self.run.batch);
         let steps = batch.steps().iter().skip(self.run.place());
         for step in steps.take(count) {
@@ -452,7 +453,7 @@ impl<P: Platform> Segment<'_, P> {
     /// # Errors
     ///
     /// [`Unfound`] when the subject cannot be found.
-    pub fn import(&mut self, platform: &mut P, subject: &Subject) -> Result<Imported<P>, Unfound> {
+    pub fn import(&mut self, platform: &mut Platform<P>, subject: &Subject) -> Result<Imported<P>, Unfound> {
         self.one(platform, subject).map(Imported).map_err(Unfound)
     }
 
@@ -464,7 +465,7 @@ impl<P: Platform> Segment<'_, P> {
     /// [`Unfound`] when the point cannot be found.
     pub fn import_point(
         &mut self,
-        platform: &mut P,
+        platform: &mut Platform<P>,
         of: &Imported<P>,
         point: &Point,
     ) -> Result<P::Range, Unfound> {
@@ -511,7 +512,7 @@ impl<P: Platform> Segment<'_, P> {
     /// # Errors
     ///
     /// [`Unfound`] when the step cannot be read: its outcome by calls.
-    pub fn read_by_calls(&mut self, platform: &mut P) -> Result<Raw<P::Range>, Unfound> {
+    pub fn read_by_calls(&mut self, platform: &mut Platform<P>) -> Result<Raw<P::Range>, Unfound> {
         let batch = Arc::clone(&self.run.batch);
         let step = batch.steps().get(self.run.place());
         let step = step.ok_or(Unfound(Unanswered::Skipped))?;
@@ -529,7 +530,7 @@ impl<P: Platform> Segment<'_, P> {
         }
     }
 
-    fn finder<'b>(&'b mut self, platform: &'b mut P) -> Finder<'b, P> {
+    fn finder<'b>(&'b mut self, platform: &'b mut Platform<P>) -> Finder<'b, P> {
         Finder {
             platform,
             reads: &mut self.run.reads,
@@ -539,7 +540,7 @@ impl<P: Platform> Segment<'_, P> {
     }
 
     /// Whether a step's condition lets it run.
-    fn runs(&mut self, platform: &mut P, op: &Op) -> Answered<bool> {
+    fn runs(&mut self, platform: &mut Platform<P>, op: &Op) -> Answered<bool> {
         let (holds, negated) = match op.when() {
             When::Always => return Ok(true),
             When::Step(when) => (self.run.holds(when.test.on)?, when.negated),
@@ -560,7 +561,7 @@ impl<P: Platform> Segment<'_, P> {
     }
 
     /// Gives `subject` the keyboard focus, by its own API's call.
-    fn take_focus(&mut self, platform: &mut P, subject: &Subject) -> Answered<()> {
+    fn take_focus(&mut self, platform: &mut Platform<P>, subject: &Subject) -> Answered<()> {
         let node = self.one(platform, subject)?;
         match node.object() {
             Object::Uia(element) => platform.set_focus(element)?,
@@ -569,7 +570,7 @@ impl<P: Platform> Segment<'_, P> {
         Ok(())
     }
 
-    fn step(&mut self, platform: &mut P, op: &Op, found: &mut Found) -> Answered<Done> {
+    fn step(&mut self, platform: &mut Platform<P>, op: &Op, found: &mut Found) -> Answered<Done> {
         if !self.runs(platform, op)? {
             return Err(Unanswered::Skipped);
         }
@@ -679,7 +680,7 @@ impl<P: Platform> Segment<'_, P> {
     /// Which of the nodes Core names the subject is.
     fn is_one_of(
         &mut self,
-        platform: &mut P,
+        platform: &mut Platform<P>,
         node: &Node<P>,
         step: &verbatim_model::peer::batch::IsOneOf,
     ) -> Answered<Option<u32>> {
@@ -746,19 +747,19 @@ impl<P: Platform> Segment<'_, P> {
         }
     }
 
-    fn one(&mut self, platform: &mut P, subject: &Subject) -> Answered<Node<P>> {
+    fn one(&mut self, platform: &mut Platform<P>, subject: &Subject) -> Answered<Node<P>> {
         let first = self.subjects(platform, subject)?.into_iter().next();
         first.ok_or(Unanswered::NotThere(Missing::Object))
     }
 
     /// What a subject names first, a window's object not fetched.
-    fn one_reached(&mut self, platform: &mut P, subject: &Subject) -> Answered<Reached<P>> {
+    fn one_reached(&mut self, platform: &mut Platform<P>, subject: &Subject) -> Answered<Reached<P>> {
         let first = self.reached(platform, subject)?.into_iter().next();
         first.ok_or(Unanswered::NotThere(Missing::Object))
     }
 
     /// The objects a subject names, a window's own fetched.
-    fn subjects(&mut self, platform: &mut P, subject: &Subject) -> Answered<Vec<Node<P>>> {
+    fn subjects(&mut self, platform: &mut Platform<P>, subject: &Subject) -> Answered<Vec<Node<P>>> {
         let reached = self.reached(platform, subject)?;
         reached
             .into_iter()
@@ -770,7 +771,7 @@ impl<P: Platform> Segment<'_, P> {
     /// failure is the call's. A plain window has no object, so a step that
     /// needs one is refused, as NVDA's `doAction` raises on a plain window
     /// (`NVDAObjects/__init__.py` 612 to 616).
-    fn fetch(&mut self, platform: &mut P, reached: Reached<P>) -> Answered<Node<P>> {
+    fn fetch(&mut self, platform: &mut Platform<P>, reached: Reached<P>) -> Answered<Node<P>> {
         match reached {
             Reached::Node(node) => Ok(node),
             Reached::Window(window) => Ok(self.finder(platform).client(&window)?),
@@ -779,7 +780,7 @@ impl<P: Platform> Segment<'_, P> {
     }
 
     /// What a subject names, a window's own object not fetched.
-    fn reached(&mut self, platform: &mut P, subject: &Subject) -> Answered<Vec<Reached<P>>> {
+    fn reached(&mut self, platform: &mut Platform<P>, subject: &Subject) -> Answered<Vec<Reached<P>>> {
         let found = match subject {
             Subject::Node(name) => return Ok(vec![self.by_id(platform, name)?]),
             Subject::Token(name, _) => return Ok(vec![self.by_id(platform, name)?]),
@@ -816,13 +817,13 @@ impl<P: Platform> Segment<'_, P> {
     /// What a kept id names now, checked to still be there; a window's own
     /// object is not fetched. A check that found it gone names nothing now;
     /// one that failed or was refused learnt nothing, so the step fails.
-    fn by_id<K>(&mut self, platform: &mut P, name: &IdRef<K>) -> Answered<Reached<P>> {
+    fn by_id<K>(&mut self, platform: &mut Platform<P>, name: &IdRef<K>) -> Answered<Reached<P>> {
         let held = self.arena.object(name.id(), self.names);
         reach(&mut self.finder(platform), held)
     }
 
     /// The node a kept id names, a window's own object fetched.
-    pub(crate) fn node_by_id<K>(&mut self, platform: &mut P, name: &IdRef<K>) -> Answered<Node<P>> {
+    pub(crate) fn node_by_id<K>(&mut self, platform: &mut Platform<P>, name: &IdRef<K>) -> Answered<Node<P>> {
         let reached = self.by_id(platform, name)?;
         self.fetch(platform, reached)
     }
@@ -839,7 +840,7 @@ impl<P: Platform> Segment<'_, P> {
     /// it, not for the window's facts alone, nor for an empty set.
     fn read(
         &mut self,
-        platform: &mut P,
+        platform: &mut Platform<P>,
         reached: Reached<P>,
         set: &[PropertyId],
         found: &mut Found,
@@ -874,7 +875,7 @@ impl<P: Platform> Segment<'_, P> {
     /// A walk up from its subject, with the probes it made.
     fn ancestors(
         &mut self,
-        platform: &mut P,
+        platform: &mut Platform<P>,
         step: &verbatim_model::peer::batch::Ancestors,
         found: &mut Found,
     ) -> Answered<Done> {
@@ -907,7 +908,7 @@ impl<P: Platform> Segment<'_, P> {
 
     fn read_all(
         &mut self,
-        platform: &mut P,
+        platform: &mut Platform<P>,
         nodes: Vec<Node<P>>,
         set: &[PropertyId],
         found: &mut Found,
@@ -920,7 +921,7 @@ impl<P: Platform> Segment<'_, P> {
 
     fn read_cached(
         &mut self,
-        platform: &mut P,
+        platform: &mut Platform<P>,
         node: Node<P>,
         set: &[PropertyId],
         found: &mut Found,
@@ -976,7 +977,7 @@ impl<P: Platform> Segment<'_, P> {
     /// Visits a node and what is under it.
     fn descend(
         &mut self,
-        platform: &mut P,
+        platform: &mut Platform<P>,
         down: &mut Down<'_>,
         mut node: Node<P>,
         at: At,
@@ -1048,7 +1049,7 @@ impl<P: Platform> Segment<'_, P> {
     /// window gone as it is crossed left out with it.
     fn children(
         &mut self,
-        platform: &mut P,
+        platform: &mut Platform<P>,
         node: &Node<P>,
         view: View,
         cache: &[i32],

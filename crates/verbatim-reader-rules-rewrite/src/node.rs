@@ -15,6 +15,7 @@ use verbatim_model::peer::{
 use verbatim_model::peer::{HeldIds, MsaaIds, Probe};
 use verbatim_model::{Backend, Pid, WindowHandle};
 
+use crate::platform::{Apis, MsaaObject};
 use crate::arena::{Arena, HeldObject, Names, Node, NotHeld, Still, WindowNode};
 use crate::platform::{
     Ancestor, Call, CallError, Condition, Direction, Field, PlainRead, Platform, Step, Stepped,
@@ -62,7 +63,7 @@ pub(crate) struct Crossing<'a> {
 /// fetched, which a step that needs the object fetches
 /// ([`Finder::client`]).
 #[derive(Debug)]
-pub(crate) enum Reached<P: Platform> {
+pub(crate) enum Reached<P: Apis> {
     Node(Node<P>),
     Window(WindowNode),
     /// A window as NVDA's plain `Window`, kept with no check that it still
@@ -81,7 +82,7 @@ pub(crate) enum PlainNow {
 }
 
 /// One of a walk's `until`, resolved for the walk.
-enum Until<'k, P: Platform> {
+enum Until<'k, P: Apis> {
     Runtime(&'k RuntimeId),
     Window(WindowHandle),
     Node(Node<P>),
@@ -93,7 +94,7 @@ enum Until<'k, P: Platform> {
 
 /// The object one step above another, by the API of its window.
 #[derive(Debug)]
-pub(crate) enum Parent<P: Platform> {
+pub(crate) enum Parent<P: Apis> {
     /// It.
     Node(Node<P>),
     /// None: the top.
@@ -371,7 +372,7 @@ impl AnswerPrograms {
 
     /// Process `process`'s program, read from `platform` unless this answer
     /// has read it.
-    fn program<P: Platform>(&mut self, platform: &mut P, process: Pid) -> Option<Program> {
+    fn program<P: Apis>(&mut self, platform: &mut Platform<P>, process: Pid) -> Option<Program> {
         let read = self.0.entry(process);
         read.or_insert_with(|| platform.program(process)).clone()
     }
@@ -384,8 +385,8 @@ impl AnswerPrograms {
 /// # Errors
 ///
 /// [`CallError::Gone`] when it does not exist.
-pub fn place<P: Platform>(
-    platform: &mut P,
+pub fn place<P: Apis>(
+    platform: &mut Platform<P>,
     reads: &mut AnswerPrograms,
     handle: WindowHandle,
 ) -> Call<(NodeWindow, String)> {
@@ -415,8 +416,8 @@ pub fn place<P: Platform>(
 
 /// The process `process` names as a message names it: unreadable when
 /// Windows named none or it had ended.
-pub(crate) fn served<P: Platform>(
-    platform: &mut P,
+pub(crate) fn served<P: Apis>(
+    platform: &mut Platform<P>,
     reads: &mut AnswerPrograms,
     process: ServingProcess,
 ) -> ServedBy {
@@ -435,8 +436,8 @@ pub(crate) fn served<P: Platform>(
 /// # Errors
 ///
 /// When a call fails.
-pub fn nearest_window<P: Platform>(
-    platform: &mut P,
+pub fn nearest_window<P: Apis>(
+    platform: &mut Platform<P>,
     element: &P::Element,
 ) -> Call<Option<WindowHandle>> {
     if let Some(own) = own_window(platform, element) {
@@ -449,7 +450,7 @@ pub fn nearest_window<P: Platform>(
 
 /// Which interface a window is read through, `None` when its class does not
 /// say and its provider must be asked for.
-pub fn backend_by_class<P: Platform>(platform: &mut P, window: WindowHandle) -> Option<Backend> {
+pub fn backend_by_class<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Option<Backend> {
     let class = platform.window(window)?.class;
     let root = platform.ancestor(window, Ancestor::Root)?;
     let root = platform.window(root)?.class;
@@ -458,7 +459,7 @@ pub fn backend_by_class<P: Platform>(platform: &mut P, window: WindowHandle) -> 
 
 /// Whether a window's provider is one NVDA uses ([`provider_used`]), by
 /// the window's class.
-fn usable<P: Platform>(platform: &mut P, window: WindowHandle) -> bool {
+fn usable<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> bool {
     platform
         .window(window)
         .is_some_and(|facts| provider_used(&facts.class))
@@ -471,7 +472,7 @@ fn usable<P: Platform>(platform: &mut P, window: WindowHandle) -> bool {
 /// # Errors
 ///
 /// When the window has gone, or the call is refused.
-pub fn probe<P: Platform>(platform: &mut P, window: WindowHandle) -> Call<Probe> {
+pub fn probe<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Call<Probe> {
     let began_us = platform.now().0;
     let answer = match platform.provider(window)? {
         ProviderAnswer::Provider if !usable(platform, window) => ProviderAnswer::NoProvider,
@@ -489,15 +490,15 @@ pub fn probe<P: Platform>(platform: &mut P, window: WindowHandle) -> Call<Probe>
 }
 
 /// Finds the objects steps name.
-pub(crate) struct Finder<'a, P: Platform> {
-    pub(crate) platform: &'a mut P,
+pub(crate) struct Finder<'a, P: Apis> {
+    pub(crate) platform: &'a mut Platform<P>,
     /// The programs its answer has read.
     pub(crate) reads: &'a mut AnswerPrograms,
     pub(crate) arena: &'a Arena<P>,
     pub(crate) names: &'a Names<P::Element>,
 }
 
-impl<P: Platform> Finder<'_, P> {
+impl<P: Apis> Finder<'_, P> {
     /// An object in its nearest window.
     pub(crate) fn node(&mut self, object: Object<P>) -> Call<Node<P>> {
         let window = match &object {
@@ -576,7 +577,7 @@ impl<P: Platform> Finder<'_, P> {
     /// object with the same child id. One already taken earlier also ends
     /// it, where NVDA's loop, comparing only with the last, would not end.
     /// A failed read ends the chain, as NVDA's `accFocus` answers nothing.
-    fn focus_chain(&mut self, mut object: P::Object) -> P::Object {
+    fn focus_chain(&mut self, mut object: MsaaObject<P>) -> MsaaObject<P> {
         let mut taken = vec![object.clone()];
         loop {
             let focus = or_none(self.platform.object_focus(&object), "an accFocus read").flatten();
@@ -593,7 +594,7 @@ impl<P: Platform> Finder<'_, P> {
 
     /// Whether two objects are one `(IAccessible, childID)` pair, as
     /// comtypes compares NVDA's: one COM object, held by one child id.
-    fn is_pair(&mut self, one: &P::Object, other: &P::Object) -> bool {
+    fn is_pair(&mut self, one: &MsaaObject<P>, other: &MsaaObject<P>) -> bool {
         self.platform.same_object(one, other)
             && self.platform.object_ids(one).held_child
                 == self.platform.object_ids(other).held_child
@@ -602,7 +603,7 @@ impl<P: Platform> Finder<'_, P> {
     /// The focused child a focus event on a list is taken to be about
     /// ([`names_a_list`], [`redirected`]). A failed read is no role, and a
     /// failed focus read redirects nothing.
-    fn list_child(&mut self, ids: MsaaIds, object: &P::Object) -> Option<i32> {
+    fn list_child(&mut self, ids: MsaaIds, object: &MsaaObject<P>) -> Option<i32> {
         let role = list_role_read(ids)
             .then(|| {
                 or_none(
@@ -796,7 +797,7 @@ impl<P: Platform> Finder<'_, P> {
     fn msaa_related(
         &mut self,
         node: &Node<P>,
-        object: &P::Object,
+        object: &MsaaObject<P>,
         relation: Relation,
         crossing: &mut Crossing<'_>,
         cache: &[i32],
@@ -1000,7 +1001,7 @@ impl<P: Platform> Finder<'_, P> {
     /// Whether an MSAA object is a window's own object, NVDA's `WindowRoot`:
     /// the window role at the window's object id and child 0
     /// (`NVDAObjects/IAccessible/__init__.py` 752 to 754).
-    fn is_window_object(&mut self, object: &P::Object) -> bool {
+    fn is_window_object(&mut self, object: &MsaaObject<P>) -> bool {
         let at_window = self
             .platform
             .object_address(object)
@@ -1242,7 +1243,7 @@ impl<P: Platform> Finder<'_, P> {
     ///
     /// A window read's: NVDA's window handle is fixed as its object is made
     /// and never fails, so two failed reads are never one window.
-    fn equal(&mut self, one: &P::Object, other: &P::Object) -> Call<bool> {
+    fn equal(&mut self, one: &MsaaObject<P>, other: &MsaaObject<P>) -> Call<bool> {
         let (ids, others) = (
             self.platform.object_ids(one),
             self.platform.object_ids(other),

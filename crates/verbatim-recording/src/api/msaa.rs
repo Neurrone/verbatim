@@ -52,6 +52,32 @@ pub enum Sent {
     Abandoned,
 }
 
+/// A window message whose parameters and answer are integers, the only
+/// messages the readers send.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IntegerMessage {
+    /// `TVM_MAPACCIDTOHTREEITEM`: a tree view item for an MSAA child id.
+    TreeViewItemOfChild,
+    /// `TVM_GETNEXTITEM`: a tree view item related to another.
+    TreeViewNextItem,
+    /// `LVM_GETITEMCOUNT`: how many items a list view holds.
+    ListViewItemCount,
+}
+
+impl IntegerMessage {
+    /// The message of number `message`, none for one not offered.
+    #[must_use]
+    pub const fn of(message: u32) -> Option<Self> {
+        match message {
+            0x112a => Some(Self::TreeViewItemOfChild),
+            0x110a => Some(Self::TreeViewNextItem),
+            0x1004 => Some(Self::ListViewItemCount),
+            _ => None,
+        }
+    }
+}
+
 crate::api! {
     /// MSAA's calls.
     pub trait MsaaApi, calls MsaaCall, in Msaa {
@@ -97,6 +123,6 @@ crate::api! {
         TakeFocus => fn take_focus(object: Ob) -> Result<P<()>, P<i32>>;
         /// `SendMessageTimeoutW` of a message whose parameters and answer
         /// are integers.
-        SendMessage => fn send_message(window: P<isize>, message: P<u32>, w: P<usize>, l: P<isize>) -> P<Sent>;
+        SendMessage => fn send_message(window: P<isize>, message: P<IntegerMessage>, w: P<usize>, l: P<isize>) -> P<Sent>;
     }
 }

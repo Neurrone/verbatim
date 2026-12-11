@@ -11,6 +11,7 @@ use verbatim_model::{
     LanguageRun, MAX_CHUNK_BYTES, MAX_RANGE_BYTES, MAX_READ_AHEAD_TEXT, TextMovement, TextUnit,
 };
 
+use crate::platform::Apis;
 use crate::platform::{Call, CallError, End, Platform, RangeUnit, TextLength, Value};
 use crate::values::uia;
 
@@ -33,9 +34,9 @@ impl From<CallError> for Miss {
 
 /// A text subject.
 #[derive(Debug)]
-pub struct Text<'a, P: Platform> {
+pub struct Text<'a, P: Apis> {
     /// The platform.
-    pub platform: &'a mut P,
+    pub platform: &'a mut Platform<P>,
     /// The element.
     pub element: &'a P::Element,
 }
@@ -167,7 +168,7 @@ impl<R> Unit<R> {
     }
 }
 
-impl<P: Platform> Text<'_, P> {
+impl<P: Apis> Text<'_, P> {
     /// `range` collapsed at `end`.
     ///
     /// # Errors
@@ -380,8 +381,8 @@ impl<P: Platform> Text<'_, P> {
 /// What an element's text says of it, as NVDA's object speech reads it: its
 /// selected text, or else the line at its caret, or its first with no caret
 /// (`getObjectSpeech`, `speech/speech.py` 914).
-pub(crate) fn summary<P: Platform>(
-    platform: &mut P,
+pub(crate) fn summary<P: Apis>(
+    platform: &mut Platform<P>,
     element: &P::Element,
 ) -> Call<Option<TextSummary>> {
     match read_summary(&mut Text { platform, element }) {
@@ -392,7 +393,7 @@ pub(crate) fn summary<P: Platform>(
     }
 }
 
-fn read_summary<P: Platform>(text: &mut Text<'_, P>) -> Result<TextSummary, Miss> {
+fn read_summary<P: Apis>(text: &mut Text<'_, P>) -> Result<TextSummary, Miss> {
     let at = match text.selected()? {
         Some(selected) if selected.empty => selected.caret,
         Some(selected) => {

@@ -18,6 +18,7 @@ use verbatim_model::peer::{MsaaIds, Probe, probe_stands};
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{Pid, Role, WindowHandle};
 
+use crate::platform::Apis;
 use crate::arena::{Lent, Names};
 use crate::node::{AnswerPrograms, backend_by_class, nearest_window, place, probe, top};
 use crate::platform::{
@@ -254,8 +255,8 @@ pub fn uia_cache(kind: EventKind, changed: Option<PropertyId>) -> Vec<i32> {
 /// # Errors
 ///
 /// [`NotHeard`] for an event that is not told to Core.
-pub fn uia_heard<P: Platform>(
-    platform: &mut P,
+pub fn uia_heard<P: Apis>(
+    platform: &mut Platform<P>,
     kind: EventKind,
     (sender, nearest): (P::Element, Option<WindowHandle>),
     change: Option<(PropertyId, Result<Value, AppFailure>)>,
@@ -338,8 +339,8 @@ const fn not_heard(unread: Unread) -> NotHeard {
 /// [`NotHeard`] when the states read from the sender's cache could not be
 /// read, as the event's own read of that cache drops it: a window read with
 /// it gone (`Gone`), a refusal or a defect.
-fn property_changed<P: Platform>(
-    platform: &mut P,
+fn property_changed<P: Apis>(
+    platform: &mut Platform<P>,
     (sender, nearest): (&P::Element, Nearest),
     (property, value): (PropertyId, Result<Value, AppFailure>),
 ) -> Result<Payload, NotHeard> {
@@ -370,8 +371,8 @@ fn property_changed<P: Platform>(
 /// What the listener's `WinEvent` callback hands the root of `event`, the
 /// filter's kept event, if anything: nothing for a kind it tells nothing of
 /// ([`crate::win_event::tell_kind`]).
-pub fn heard_win<P: Platform>(
-    platform: &mut P,
+pub fn heard_win<P: Apis>(
+    platform: &mut Platform<P>,
     event: &crate::win_event::WinEvent,
 ) -> Option<Heard<P::Element>> {
     let kind = crate::win_event::tell_kind(event)?;
@@ -388,8 +389,8 @@ pub fn heard_win<P: Platform>(
 /// is taken to name ([`named_window`]), with its facts, what is in front,
 /// and the stamps every event takes ([`stamped`]). `None` for an event with
 /// no window, or whose process Windows does not name.
-pub fn win_heard<P: Platform>(
-    platform: &mut P,
+pub fn win_heard<P: Apis>(
+    platform: &mut Platform<P>,
     kind: EventKind,
     ids: MsaaIds,
 ) -> Option<Heard<P::Element>> {
@@ -417,8 +418,8 @@ pub fn win_heard<P: Platform>(
 /// `None` for an event whose process Windows does not name, as for a window
 /// that has gone: nothing tells Core of an event of a process it was not
 /// told of.
-fn stamped<P: Platform>(
-    platform: &mut P,
+fn stamped<P: Apis>(
+    platform: &mut Platform<P>,
     kind: EventKind,
     (process, window): (Option<Pid>, Option<WindowHandle>),
     cached: PropertyReads,
@@ -515,9 +516,9 @@ impl<E: Clone> EventCheck<E> {
     /// the order of NVDA's handler for the event
     /// (`UIAHandler/__init__.py` 874 to 960 for a focus, 819 to 832 for the
     /// others, and 1114 to 1119 for a notification).
-    pub(crate) fn run<P: Platform<Element = E>>(
+    pub(crate) fn run<P: Apis<Element = E>>(
         self,
-        platform: &mut P,
+        platform: &mut Platform<P>,
         kept: &Names<E>,
         may_block: &impl Opens<E>,
     ) -> CheckedEvent<E> {
@@ -583,9 +584,9 @@ impl<E: Clone> EventCheck<E> {
 
 /// The reads NVDA's focus handler makes once it has accepted the window:
 /// what chooses the element's class, then its own keyboard focus.
-fn focus_reads<P: Platform>(
+fn focus_reads<P: Apis>(
     about: &About,
-    platform: &mut P,
+    platform: &mut Platform<P>,
     element: &P::Element,
     found: &mut CheckedEvent<P::Element>,
 ) {
@@ -627,9 +628,9 @@ fn focus_reads<P: Platform>(
 /// The probe of a window its class does not decide: one of `probes` begun
 /// in the last half second stands, as NVDA's `isUIAWindow` keeps its
 /// answers.
-fn standing_probe<P: Platform>(
+fn standing_probe<P: Apis>(
     probes: &BTreeMap<WindowHandle, Probe>,
-    platform: &mut P,
+    platform: &mut Platform<P>,
     window: WindowHandle,
 ) -> Option<Probe> {
     if backend_by_class(platform, window).is_some() {
@@ -668,7 +669,7 @@ fn parent_reading(parent: Call<Option<String>>) -> Reading {
     }
 }
 
-fn has_focus<P: Platform>(platform: &mut P, element: &P::Element) -> Result<bool, NoAnswer> {
+fn has_focus<P: Apis>(platform: &mut Platform<P>, element: &P::Element) -> Result<bool, NoAnswer> {
     match platform.current(element, uia::HAS_KEYBOARD_FOCUS, Access::Plain) {
         Ok(Value::Bool(focused)) => Ok(focused),
         Ok(other) => {
@@ -693,8 +694,8 @@ fn facet<P: Windows>(platform: &mut P, handle: WindowHandle) -> Option<Facet> {
 /// The window an MSAA event is taken to name, with its facts: the desktop for
 /// none, and for one that has gone with the menu, the popup or the switcher
 /// that ended (`IAccessibleHandler/internalWinEventHandler.py` 112 to 136).
-pub fn named_window<P: Platform>(
-    platform: &mut P,
+pub fn named_window<P: Apis>(
+    platform: &mut Platform<P>,
     kind: EventKind,
     window: Option<WindowHandle>,
 ) -> Option<(WindowHandle, TellWindow)> {
