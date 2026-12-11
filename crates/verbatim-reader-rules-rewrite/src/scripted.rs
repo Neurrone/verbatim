@@ -629,9 +629,9 @@ impl Source for Script {
             .get_mut(&found)
             .filter(|queue| !queue.is_empty())
         else {
-            if let Call::Msaa(MsaaCall::IdentityString { .. }) = call {
-                // An object with no identity scripted has none.
-                return Json::of(&Ok::<Option<Vec<u8>>, i32>(None)).ok();
+            if let Call::Msaa(MsaaCall::QueryIdentity { .. }) = call {
+                // An object with no identity scripted has no interface.
+                return Json::of(&Ok::<bool, i32>(false)).ok();
             }
             panic!("a call the test did not script: {found}");
         };
@@ -1324,6 +1324,8 @@ impl Script {
         answer: Option<Vec<u8>>,
     ) -> &mut Self {
         let fact = self.fact(format!("object_identity({object:?}): {answer:?}"));
+        let query = Call::Msaa(MsaaCall::QueryIdentity { object });
+        self.put(fact, &query, &Ok::<_, i32>(true));
         let call = Call::Msaa(MsaaCall::IdentityString { object });
         self.put(fact, &call, &Ok::<_, i32>(answer));
         self
@@ -1352,11 +1354,13 @@ impl Script {
     #[track_caller]
     fn address(&mut self, fact: usize, object: ObjectId, answer: Option<MsaaIds>, soft: bool) {
         let identity = self.identity_of(object);
+        let query = Call::Msaa(MsaaCall::QueryIdentity { object });
         let call = Call::Msaa(MsaaCall::IdentityString { object });
         let address = answer.map(|ids| (isize::from(ids.window), ids.object, ids.child));
         let named = Call::Msaa(MsaaCall::AddressOf {
             identity: identity.clone(),
         });
+        self.enter(fact, &query, &Ok::<_, i32>(true), soft);
         self.enter(fact, &call, &Ok::<_, i32>(Some(identity)), soft);
         self.enter(fact, &named, &Ok::<_, i32>(address), soft);
     }

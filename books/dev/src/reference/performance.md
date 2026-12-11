@@ -57,7 +57,14 @@ kinds, counted separately (`verbatim_model::CallKind`):
   string, the acquisitions `AccessibleObjectFromEvent`,
   `AccessibleObjectFromWindow`, `AccessibleChildren` and
   `WindowFromAccessibleObject`, and a `QueryInterface` for any interface
-  but `IUnknown` on an object from the application.
+  but `IUnknown` on an object from the application, which crosses into
+  it the first time the object's proxy is asked, as the query for
+  `IAccIdentity` does. The query for `IAccessible` on an object an MSAA
+  call answered (`accParent`, `accFocus`, `AccessibleChildren`) is
+  answered in Verbatim's process, since the call brings the interface
+  with it, and is not counted: measured over mockapp's objects, it took
+  no longer than a local call, where the query for `IAccIdentity` took as
+  long as `accChildCount` and waited while mockapp's thread was held.
 - A window message answered by the application's window procedure: the
   arbitration probe (one `WM_GETOBJECT` with wParam 0), a list view's or
   tree view's `LVM_` and `TVM_` messages, and an edit control's `EM_`

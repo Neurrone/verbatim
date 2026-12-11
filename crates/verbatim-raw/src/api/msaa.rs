@@ -89,7 +89,15 @@ api! {
         WithChild => fn with_child(object: Ob, child: P<i32>) -> Ob, counts nothing;
         /// `WindowFromAccessibleObject`, 0 for none.
         WindowOf => fn window_of(object: Ob) -> Result<P<isize>, P<i32>>, counts Msaa;
+        /// `QueryInterface` for `IAccIdentity`: whether the object has one.
+        /// It crosses into the application the first time an object's proxy
+        /// is asked, as a measurement over mockapp's objects showed (about
+        /// as long as `accChildCount`, and waiting while the application's
+        /// thread is held), so it counts.
+        QueryIdentity => fn query_identity(object: Ob) -> Result<P<bool>, P<i32>>, counts Msaa;
         /// `IAccIdentity::GetIdentityString`, none for an object with none.
+        /// Its own query for the interface, after [`MsaaApi::query_identity`]
+        /// answered, is the proxy's, in the process.
         IdentityString => fn identity_string(object: Ob) -> Result<P<Option<Vec<u8>>>, P<i32>>, counts Msaa;
         /// `IAccPropServices::DecomposeHwndIdentityString`: the window,
         /// object and child ids, none for an identity that names none.

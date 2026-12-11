@@ -354,6 +354,22 @@ impl Accessible {
         (!hwnd.0.is_null()).then_some(handle_value(hwnd))
     }
 
+    /// Whether the object has an `IAccIdentity` interface: the
+    /// `QueryInterface` alone, which crosses into the object's process the
+    /// first time its proxy is asked, as `GetIdentityString` does, and is
+    /// answered by the proxy after that
+    /// (`books/dev/src/reference/performance.md`, "What counts as a call").
+    ///
+    /// # Errors
+    ///
+    /// The error of the query for another reason than the interface's
+    /// absence, the gate's count included.
+    pub fn has_identity(&self) -> windows::core::Result<bool> {
+        cast_remote::<IAccIdentity>(&self.object)
+            .answer()
+            .map(|identity| identity.is_some())
+    }
+
     /// The object's MSAA identity string for this child id
     /// (`IAccIdentity::GetIdentityString`), `Ok(None)` when it offers none:
     /// it has no `IAccIdentity` interface, or the call gives no data. Two

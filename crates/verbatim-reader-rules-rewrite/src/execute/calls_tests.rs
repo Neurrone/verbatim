@@ -753,3 +753,30 @@ fn a_read_gone_refused_or_broken_fails_whole() {
     assert!(matches!(outcome, Outcome::Abandoned(_)), "{outcome:?}");
     assert_eq!(lines, []);
 }
+
+/// An MSAA object's identity read is two calls into the application, as
+/// NVDA's is (`nvda/source/IAccessibleHandler/__init__.py` 1110 to 1112):
+/// the query for `IAccIdentity`, which crosses the first time its proxy is
+/// asked, and the string; an object with no interface is the query alone.
+#[test]
+fn an_identity_read_counts_its_query_and_its_string() {
+    let event = Some(MsaaIds {
+        window: WindowHandle(1),
+        object: -4,
+        child: 0,
+    });
+    let held = HeldIds {
+        event,
+        held_child: 0,
+    };
+    let mut platform = scripted();
+    platform
+        .world()
+        .object_identity(el("named"), Some(b"named".to_vec()));
+    let named = crate::platform::MsaaObject::held(el("named"), held);
+    assert_eq!(platform.object_identity(&named), Some(b"named".to_vec()));
+    assert_eq!(platform.take_counts().msaa, 2);
+    let none = crate::platform::MsaaObject::held(el("none"), held);
+    assert_eq!(platform.object_identity(&none), None);
+    assert_eq!(platform.take_counts().msaa, 1);
+}

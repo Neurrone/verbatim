@@ -590,7 +590,8 @@ by Core on entering the window: one acquisition) (per-hop `accParent` walks, out
     (`WindowFromAccessibleObject`), and
     `identity_string` (a counted `QueryInterface` for `IAccIdentity`, whose
     `E_NOINTERFACE` is no identity and any other failure an error, then
-    `GetIdentityString`).
+    `GetIdentityString`), and `has_identity`, that query alone, which the
+    rewrite's readers make as a call of its own before the string.
   - `canonical` (the `IUnknown` identity) and `agile` (an agile reference
     for the registry) are local and not counted.
 

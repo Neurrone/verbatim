@@ -840,11 +840,31 @@ impl<A: Apis> Platform<A> {
         }
     }
 
-    /// The identity string `object` gives, read now; a failure is logged
-    /// here, its taker, and is none, as NVDA's identity read takes a
-    /// failure as none (`nvda/source/NVDAObjects/IAccessible/__init__.py`
-    /// 798 to 801). A miss answers none.
+    /// The identity string `object` gives, read now: its query for
+    /// `IAccIdentity`, then, when it has one, the string, each a call into
+    /// the application, as NVDA's are
+    /// (`nvda/source/IAccessibleHandler/__init__.py` 1110 to 1112). A
+    /// failure is logged here, its taker, and is none, as NVDA's identity
+    /// read takes a failure as none
+    /// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 798 to 801). A
+    /// miss answers none.
     fn read_identity(&mut self, object: &A::Object) -> Option<Vec<u8>> {
+        match self.api.query_identity(object) {
+            Ok(Ok(true)) => {}
+            Ok(Ok(false)) => return None,
+            Ok(Err(code)) => {
+                answers::failure(Api::Msaa, code).log_taken("an MSAA identity read is no identity");
+                return None;
+            }
+            Err(Unmade::Refused) => {
+                CallError::Refused.log_taken("an MSAA identity read is no identity");
+                return None;
+            }
+            Err(Unmade::Missed(miss)) => {
+                let Missed = miss.into();
+                return None;
+            }
+        }
         match self.api.identity_string(object) {
             Ok(Ok(identity)) => identity,
             Ok(Err(code)) => {

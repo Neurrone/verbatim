@@ -621,6 +621,10 @@ impl MsaaApi for Live {
         code(object.0.window_read().map(|window| window.unwrap_or(0)))
     }
 
+    fn query_identity(&mut self, object: &Object) -> Result<Result<bool, i32>, Infallible> {
+        code(object.0.has_identity())
+    }
+
     fn identity_string(
         &mut self,
         object: &Object,
