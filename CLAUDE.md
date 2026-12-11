@@ -26,6 +26,8 @@ For every change:
    - Measurements are made where a change could pass a performance budget, and at a phase's end.
 6. **Steps 6 and 7,** a batch's review and finishing it, are the main session's ([main session](.claude/skills/orchestrate/references/main-session.md)). A significant bug is one a user could notice, or a fact that is out of date, held twice, or decided by a process that cannot see it.
 
+At each phase's end, a separate agent reviews the architecture of the whole rewrite, not one diff: its layers, every process's boundaries and inputs, and rules or mechanisms written twice across crates, because the recording's per-call design was found only by such an audit when Dickson asked (Dickson, 2026-12-11).
+
 When to stop: a fix is a change to a mechanism's rules or states made because a review or a test found them wrong, counted once per finding across review rounds and builds; a fix to tooling or tests does not count. At a mechanism's second fix the question is whether it should exist, not how to patch it (Dickson, 2026-12-04), and a build stops and reports when its mechanism needs a third (Dickson, 2026-12-07), when a review's must-fix contradicts a ruling of Dickson's, or when one of his decisions ("Who decides") comes up. It never stops for a budget, a missing capture or a count of review rounds.
 
 Agents:
