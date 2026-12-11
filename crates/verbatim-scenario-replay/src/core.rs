@@ -806,7 +806,7 @@ fn hold_ignored(world: &Rc<RefCell<World>>, pids: &[Pid]) -> Ignored<ObjectId> {
     match Ignored::hold(&mut Replayed::new(Turns(Rc::clone(world))), pids) {
         Ok(held) => held,
         // The replay listed the miss, which fails the scenario.
-        Err(_missed) => Ignored::none(),
+        Err(verbatim_protocol::api::Missed) => Ignored::none(),
     }
 }
 
