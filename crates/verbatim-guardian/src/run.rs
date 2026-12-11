@@ -25,7 +25,7 @@ use verbatim_process::guardian::window::{
 };
 use verbatim_process::scheduling::ThreadPriority;
 use verbatim_recording::line::{Apartment, GenerationLine};
-use verbatim_recording::recorder::{self, Observed};
+use verbatim_recording::recorder::{Observed, Recorder};
 use verbatim_win32::threads::MayBlock;
 
 use crate::recording::{GuardianRecording, write_exit};
@@ -273,7 +273,7 @@ enum Wake {
 }
 
 /// The generation's job as the generation wait reaches it.
-struct JobView<'a>(&'a GenerationJob);
+struct JobView<'a>(&'a GenerationJob, &'a Recorder);
 
 impl Generation for JobView<'_> {
     type Process = Process;
@@ -317,7 +317,7 @@ impl Generation for JobView<'_> {
             ExitRead::Exited(code) => {
                 tracing::info!(pid, image = ?process.handle.image().ok(), code, "a process of the old generation exited");
                 if let Some(pid) = NonZeroU32::new(pid) {
-                    write_exit(pid, &process.handle, code);
+                    write_exit(self.1, pid, &process.handle, code);
                 }
             }
             exit @ (ExitRead::Running | ExitRead::WaitFailed(_)) => {
@@ -424,7 +424,10 @@ fn send_dump(sender: &Sender<Dump>, dump: Dump) {
 /// or an event that failed, or a thread that could not start.
 pub fn run(pipe: InstancePipe, options: Options) -> io::Result<()> {
     let guardian = MayBlock::spawn("verbatim-guardian", move |_| {
-        let _ = recorder::get().thread("verbatim-guardian", "guardian", Apartment::None);
+        let _ = options
+            .recording
+            .log()
+            .thread("verbatim-guardian", "guardian", Apartment::None);
         let window = GuardianWindow::create(session_ended)?;
         let mut guardian = Guardian {
             pipe: &pipe,
@@ -800,7 +803,7 @@ impl Guardian<'_> {
         let exit = match core.process.exit() {
             ExitRead::Exited(exit_code) => {
                 if let Some(pid) = NonZeroU32::new(core.pid) {
-                    write_exit(pid, &core.process, exit_code);
+                    write_exit(self.options.recording.log(), pid, &core.process, exit_code);
                 }
                 CoreExit::parse(exit_code)
             }
@@ -824,7 +827,7 @@ impl Guardian<'_> {
         }
         self.tripped(counted, then);
         let why = format!("{exit:?}, then {then:?}");
-        recorder::get().observe(|| {
+        self.options.recording.log().observe(|| {
             Observed::Generation(GenerationLine::End {
                 n: core.generation,
                 why,
@@ -838,7 +841,11 @@ impl Guardian<'_> {
             Crash::Clear => None,
             Crash::Snapshotted { dump, .. } => dump,
         };
-        match GenerationWait::after_exit(&JobView(&job), now, SHUTDOWN_LIMIT) {
+        match GenerationWait::after_exit(
+            &JobView(&job, self.options.recording.log()),
+            now,
+            SHUTDOWN_LIMIT,
+        ) {
             Progress::Gone(gone) => self.generation_gone(gone, then, dump, instance, now),
             Progress::Waiting(wait) => Next::Go(Phase::Ending {
                 generation: DeadGeneration { job, wait, dump },
@@ -929,7 +936,7 @@ impl Guardian<'_> {
             End::Hung(reason) => format!("hung at {reason}, then {then:?}"),
             End::Replaced => format!("replaced as it started, then {then:?}"),
         };
-        recorder::get().observe(|| {
+        self.options.recording.log().observe(|| {
             Observed::Generation(GenerationLine::End {
                 n: generation,
                 why: ended,
@@ -952,7 +959,12 @@ impl Guardian<'_> {
         now: Duration,
     ) -> Next {
         let DeadGeneration { job, wait, dump } = generation;
-        match wait.step(&JobView(&job), event, now, SHUTDOWN_LIMIT) {
+        match wait.step(
+            &JobView(&job, self.options.recording.log()),
+            event,
+            now,
+            SHUTDOWN_LIMIT,
+        ) {
             Progress::Waiting(wait) => Next::Go(Phase::Ending {
                 generation: DeadGeneration { job, wait, dump },
                 then,
@@ -1046,7 +1058,7 @@ impl Guardian<'_> {
                     "Core is starting"
                 );
                 match (NonZeroU32::new(core.pid), core.process.created()) {
-                    (Some(pid), Ok(created)) => recorder::get().observe(|| {
+                    (Some(pid), Ok(created)) => self.options.recording.log().observe(|| {
                         Observed::Generation(GenerationLine::Start {
                             n: generation,
                             pid,

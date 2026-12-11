@@ -153,7 +153,10 @@ Public API:
   hook's thread cancels speech through it on every key;
   `channel_inbox()` makes a crossbeam pair, for this crate's tests and
   any pipeline no hook posts to, whose post takes the channel's waker
-  lock. `SpeechInbox::is_open()`, which every inbox implements, says
+  lock. Each inbox holds the process's recorder, handed to it at its
+  making (`SpeechInbox::recorder()`; `channel_inbox(recorder)`), which
+  writes each post's `send` line and the queue thread's `take`.
+  `SpeechInbox::is_open()`, which every inbox implements, says
   whether a post given back was refused for now or the queue has gone;
   the channel inbox's is always true, as it cannot see its taker go;
   `QueueItem::cancel_through(key)` and `QueueItem::toggle_pause()` make

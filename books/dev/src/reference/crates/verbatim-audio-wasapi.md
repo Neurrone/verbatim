@@ -5,9 +5,10 @@ The WASAPI implementation of [verbatim-audio](verbatim-audio.md)'s
 is a separate crate so that the mixer, and everything coded against it,
 carries no Windows dependency.
 
-Public API: `mixer()`, a `MixerBuilder` on the WASAPI device;
+Public API: `mixer(recorder)`, a `MixerBuilder` on the WASAPI device,
+whose device notices write their `device` lines to `recorder`;
 `WasapiEvents`, the device's `DeviceEvents` (its wake event); and `WasapiDevice`,
-constructed with `new(&events)`, which opens nothing. The mixer's audio
+constructed with `new(&events, recorder)`, which opens nothing. The mixer's audio
 thread makes the device and calls `open`, so COM, the MMCSS registration
 and the stream live on that thread, and the device is dropped there. The
 device is not `Send`, so one made on another thread does not compile as

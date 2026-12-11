@@ -13,7 +13,7 @@ use verbatim_input::FromHook;
 use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts, KeyRecords, LastKey};
 use verbatim_process::link::RingPoster;
 use verbatim_process::port_queue::Poster;
-use verbatim_recording::recorder::Stamped;
+use verbatim_recording::recorder::{Recorder, Stamped};
 use verbatim_speech::QueueItem;
 
 /// How many keys Core's ring holds before the hook keeps the rest on its
@@ -35,6 +35,7 @@ pub fn start(
     core: RingPoster<Stamped<FromHook>>,
     speech: Poster<QueueItem>,
     last_key: Arc<LastKey>,
+    recorder: &'static Recorder,
 ) -> std::io::Result<(InputHook, Option<KeyRecords>)> {
     let (config, tables) = start.into_parts();
     InputHook::start_recorded(
@@ -44,6 +45,6 @@ pub fn start(
             KeyPorts::to_core(core, speech, last_key),
             Arc::new(ForegroundView::new()),
         ),
-        verbatim_recording::recorder::get(),
+        recorder,
     )
 }

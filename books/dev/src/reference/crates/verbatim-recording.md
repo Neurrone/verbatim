@@ -4,7 +4,7 @@ Verbatim's recording of its own runs, the run recording: the format of its lines
 
 ## Who writes
 
-Every process of a recorded run writes its own log through its one recorder, `recorder::get()`, installed at its start (`recorder::install`). The Windows side's memory-mapped segments are `verbatim_process::recording`'s `Sink`; the recording process, `verbatim-recorder.exe`, finalizes and seals every log at the end and makes the video. The writers, each where its fact is made:
+Every process of a recorded run writes its own log through its one recorder, which its start installs (`recorder::install`, called by `verbatim_live::Live::start` in Core and the readers, and by the guardian's own start) and hands to every writer as a `&'static Recorder`; no writer reads a process-wide recorder, and only `recorder::quit`, at a deliberate end, reads the installed one. What does not record, an old crate, a tool or a test, is handed `recorder::unrecorded()`, which writes nothing. The Windows side's memory-mapped segments are `verbatim_process::recording`'s `Sink`; the recording process, `verbatim-recorder.exe`, finalizes and seals every log at the end and makes the video. The writers, each where its fact is made:
 
 - Core's shell: the pipes' `send` lines and its I/O thread's `receive` lines, the `take` of each child message, its clock reads, the keyboard hook's `key` records drained from the hook's ring, each child's exit code, and the speech side's `speech` lines.
 - The speech side: the synthesizer link's `synth` lines (an audio chunk by its length and `hash::fnv1a`, never its samples), and the mixer's `device` and `pass` lines, drained from the audio thread's ring by the delivery thread.

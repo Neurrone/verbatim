@@ -48,6 +48,7 @@ use verbatim_core_shell::speech::SpeechStart;
 use verbatim_core_shell::windows::system;
 use verbatim_core_shell::{Lost, core_exit};
 use verbatim_gui::LoopEnd;
+use verbatim_live::Recording;
 use verbatim_model::peer::ProcessRun;
 use verbatim_model::peer::end::CoreEnd;
 use verbatim_model::{DEFECT_TARGET, Pid, TraceId};
@@ -60,7 +61,7 @@ use verbatim_process::recording::args::{CoreRecording, Refused};
 use verbatim_process::report_error;
 use verbatim_recording::api::Recorded;
 use verbatim_recording::files::Disk;
-use verbatim_recording::recorder;
+use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::{CoreStart, Start as Read};
 use verbatim_win32::process::{ProcessRead, read_process};
 
@@ -147,7 +148,7 @@ fn main() -> ExitCode {
             end_without_detach(CoreEnd::StartFailed.code());
         }
     };
-    let filter = start_log(logs, chosen, &arguments.recording, &read);
+    let (filter, recorder) = start_log(logs, chosen, &arguments.recording, &read);
     // Core's trace numbers stay below 2^32, the speech pipeline's own ids
     // above it, so the two never meet in a speech frame.
     TraceId::namespace(std::process::id());
@@ -223,12 +224,13 @@ fn main() -> ExitCode {
     };
     let record = sound_file(&arguments.recording);
     let ready = ReadyEvent::parse(first::variable(&read, harness::READY_EVENT));
-    let speech = language_and_speech(&settings, &folder, (audio, record));
+    let speech = language_and_speech(&settings, &folder, (audio, record), recorder);
     // Both ends of the GUI's channel are made before Core's thread, which
     // uses the handle, so a command it posts before the GUI runs is taken
     // as the GUI starts.
     let (menu, menu_loop) = verbatim_gui::menu();
     let start = Start::new(
+        recorder,
         settings.reader,
         launcher,
         ignored,
@@ -239,7 +241,8 @@ fn main() -> ExitCode {
     let core = std::thread::Builder::new()
         .name(core_exit::CORE_THREAD.to_owned())
         .spawn(move || {
-            let ran = std::panic::catch_unwind(AssertUnwindSafe(|| run_core(start, system())));
+            let ran =
+                std::panic::catch_unwind(AssertUnwindSafe(|| run_core(start, system(recorder))));
             core_unstarted(ran, &pipe)
         });
     if let Err(error) = core {
@@ -252,7 +255,7 @@ fn main() -> ExitCode {
     let inbox = core_exit::inbox();
     let quit = Box::new(move || {
         // Refused only as the process ends.
-        let _ = inbox.send(Item::Quit.into());
+        let _ = inbox.send(Item::Quit);
     });
     match menu_loop.run(quit) {
         // Core's thread is ending the process in its exit.
@@ -276,8 +279,9 @@ fn language_and_speech(
     settings: &verbatim_config::Settings,
     folder: &Path,
     audio: (Audio, Option<PathBuf>),
+    recorder: &'static Recorder,
 ) -> SpeechStart {
-    let mut files = Recorded::new(Disk, recorder::get());
+    let mut files = Recorded::new(Disk, recorder);
     let locale = settings.locale.as_deref();
     verbatim_core_shell::locale::load(verbatim_i18n::loader(), &mut files, folder, locale);
     SpeechStart::new(settings, folder, audio, &mut files)
@@ -378,13 +382,13 @@ impl Arguments {
 }
 
 /// Starts Core's log, then its recorder, whose `process` line holds `read`:
-/// the log's filter, as text.
+/// the log's filter, as text, and the recorder.
 fn start_log(
     logs: LogFolder,
     chosen: log::Chosen,
     recording: &CoreRecording,
     read: &CoreStart,
-) -> String {
+) -> (String, &'static Recorder) {
     let filter = chosen.text().to_owned();
     let unmade = matches!(logs, LogFolder::Unmade);
     if let Err(error) = log::start(Some(logs), chosen) {
@@ -396,31 +400,35 @@ fn start_log(
             "the guardian could not make this launch's log folder, so no reader or synthesizer host writes a log file"
         );
     }
-    start_recorder(recording, read);
-    filter
+    (filter, start_recorder(recording, read))
 }
 
-/// Starts Core's recorder when its generation records, after its log's
-/// writer and before any other thread (`docs/design/recording.md`, section
-/// 3.10).
-fn start_recorder(recording: &CoreRecording, read: &CoreStart) {
-    let CoreRecording::On {
-        folder, generation, ..
-    } = recording
-    else {
-        return;
+/// Starts Core's recorder through `verbatim_live::Live::start`, after its
+/// log's writer and before any other thread (`docs/design/recording.md`,
+/// section 3.10), and hands it out: `Recorder::Off` when the generation
+/// does not record.
+fn start_recorder(recording: &CoreRecording, read: &CoreStart) -> &'static Recorder {
+    let chosen = match recording {
+        CoreRecording::On {
+            folder, generation, ..
+        } => {
+            if let Some(pid) = std::num::NonZeroU32::new(std::process::id()) {
+                Recording::On {
+                    folder,
+                    id: verbatim_recording::ids::LogId::Core {
+                        pid,
+                        generation: *generation,
+                    },
+                }
+            } else {
+                tracing::error!(target: verbatim_model::DEFECT_TARGET, "Core's process id reads as 0; it runs unrecorded");
+                Recording::Off
+            }
+        }
+        CoreRecording::Off => Recording::Off,
     };
-    let Some(pid) = std::num::NonZeroU32::new(std::process::id()) else {
-        tracing::error!(target: verbatim_model::DEFECT_TARGET, "Core's process id reads as 0; it runs unrecorded");
-        return;
-    };
-    // Handed to Core's writers once its shell takes it from here.
-    let _installed = verbatim_process::recording::start::start(
-        folder,
-        verbatim_recording::ids::LogId::Core {
-            pid,
-            generation: *generation,
-        },
+    verbatim_live::Live::start(
+        chosen,
         verbatim_process::recording::start::Build {
             commit: env!("VERBATIM_COMMIT"),
             profile: verbatim_process::recording::start::Build::profile(),
@@ -430,7 +438,7 @@ fn start_recorder(recording: &CoreRecording, read: &CoreStart) {
             apartment: verbatim_recording::line::Apartment::None,
             start: Read::Core(read.clone()),
         },
-    );
+    )
 }
 
 /// The sound file the speech side's tap writes when the generation

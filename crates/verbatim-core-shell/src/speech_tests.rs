@@ -44,7 +44,7 @@ fn told() -> ToCoreEvents<Heard> {
     ToCoreEvents {
         sink: Heard::default(),
         ledger: std::sync::Arc::new(crate::latency::Ledger::new(last_key)),
-        recorder: verbatim_recording::recorder::get(),
+        recorder: verbatim_recording::recorder::unrecorded(),
     }
 }
 

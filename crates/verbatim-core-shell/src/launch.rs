@@ -14,13 +14,12 @@ use verbatim_core_rewrite::{ChildKind, LaunchTicket};
 use verbatim_model::Pid;
 use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
 use verbatim_process::arguments::{OutpostOptions, Pipes};
-use verbatim_process::link::Inbox;
 use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::recording::args::{ChildRecording, CoreRecording};
 use verbatim_process::transport::EVENT_PIPE_BUFFER;
 use verbatim_process::{ChildEnds, ChildSpec, Kept, launch_kept};
 
-use crate::shell::{Item, ToCore};
+use crate::shell::{CoreInbox, Item};
 
 /// Each child's memory cap: past it a leaking reader's allocations fail and
 /// it ends.
@@ -125,7 +124,7 @@ impl Launcher {
 
     /// Launches a child of `kind` on a thread of its own, which answers
     /// on `inbox` with `ticket`.
-    pub fn launch(&self, ticket: LaunchTicket, kind: ChildKind, inbox: Inbox<ToCore>) {
+    pub fn launch(&self, ticket: LaunchTicket, kind: ChildKind, inbox: CoreInbox) {
         let generation = ticket.generation();
         let reply = Reply {
             answer: Some((inbox, ticket)),
@@ -204,7 +203,7 @@ fn start(
 struct Reply {
     /// Where it answers, and the launch's ticket it hands back: taken by
     /// the answer, so that the drop answers only an unanswered reply.
-    answer: Option<(Inbox<ToCore>, LaunchTicket)>,
+    answer: Option<(CoreInbox, LaunchTicket)>,
 }
 
 impl Reply {
@@ -212,7 +211,7 @@ impl Reply {
     fn launched(mut self, resources: Resources) {
         if let Some((inbox, ticket)) = self.answer.take() {
             // Core's thread has gone only as the process ends.
-            let _ = inbox.send(Item::Launched(ticket, resources).into());
+            let _ = inbox.send(Item::Launched(ticket, resources));
         }
     }
 }
@@ -220,7 +219,7 @@ impl Reply {
 impl Drop for Reply {
     fn drop(&mut self) {
         if let Some((inbox, ticket)) = self.answer.take() {
-            let _ = inbox.send(Item::LaunchFailed(ticket).into());
+            let _ = inbox.send(Item::LaunchFailed(ticket));
         }
     }
 }

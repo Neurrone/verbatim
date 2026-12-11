@@ -1,5 +1,5 @@
-//! Core's start and first lines, over a recorder installed as this test
-//! binary's own (`docs/design/recording.md`, "Inputs that do not come
+//! Core's start and first lines, over a recorder handed to what writes
+//! them (`docs/design/recording.md`, "Inputs that do not come
 //! through an API today", and section 3.5): its reads at its start are one
 //! `Start`, which its `process` line holds, so its first line after its
 //! threads' is the reducer's start, sent by the main thread and taken by
@@ -24,7 +24,6 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Origin};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::raw::Bytes;
-use verbatim_recording::recorder;
 use verbatim_recording::start::FileRead;
 use verbatim_recording::utf16::Utf16;
 use verbatim_test_temp::TempFolder;
@@ -32,7 +31,7 @@ use verbatim_win32::process::{ProcessRead, read_process};
 
 #[test]
 fn cores_first_lines_are_its_reads_then_the_reducers_start() {
-    let memory = Memory::install(LogId::Core {
+    let memory = Memory::start(LogId::Core {
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
     })
@@ -61,9 +60,10 @@ fn cores_first_lines_are_its_reads_then_the_reducers_start() {
         pid: Pid(std::process::id()),
         created,
     };
-    let sent = Reducing::send(settings.reader, own, None);
+    let recorder = memory.recorder;
+    let sent = Reducing::send(recorder, settings.reader, own, None);
     std::thread::spawn(move || {
-        let _reducing = recorder::get().take(sent);
+        let _reducing = recorder.take(sent);
     })
     .join()
     .expect("Core's thread");

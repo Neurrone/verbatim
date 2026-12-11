@@ -15,7 +15,7 @@ use verbatim_process::recording::segments::SegmentNames;
 use verbatim_process::recording::start::{Build, Starting, start_over};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Apartment, ExitLine, Got};
-use verbatim_recording::recorder::{self, Observed};
+use verbatim_recording::recorder::{self, Observed, Recorder};
 use verbatim_win32::segment::{self, NewSegment};
 
 /// The recording process's executable, beside the guardian's.
@@ -45,6 +45,8 @@ pub enum GuardianRecording {
         level: Level,
         /// The recording process.
         recorder: RecorderProcess,
+        /// The guardian's own recorder, as its start handed it.
+        log: &'static Recorder,
     },
 }
 
@@ -80,8 +82,7 @@ pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
             return GuardianRecording::Off;
         }
     };
-    // Handed to the guardian's writers once they take it from here.
-    let _installed = start_over(
+    let log = start_over(
         first,
         SegmentNames {
             folder: folder.clone(),
@@ -123,6 +124,7 @@ pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
         folder,
         level,
         recorder,
+        log,
     }
 }
 
@@ -162,6 +164,15 @@ fn take(folder: &Path) -> Result<NewSegment, String> {
 }
 
 impl GuardianRecording {
+    /// The guardian's recorder: the one its start handed out, or the
+    /// recorder of what does not record when it is off.
+    pub fn log(&self) -> &'static Recorder {
+        match self {
+            Self::On { log, .. } => log,
+            Self::Off => recorder::unrecorded(),
+        }
+    }
+
     /// Whether it waits for the recording process before Core's first
     /// generation, and how long.
     pub fn awaits(&self) -> Option<std::time::Duration> {
@@ -196,6 +207,7 @@ impl GuardianRecording {
             folder,
             level,
             recorder,
+            ..
         } = self
         else {
             return CoreRecording::Off;
@@ -220,7 +232,7 @@ impl GuardianRecording {
     /// Writes the recording process's exit, the first time its handle is
     /// read signalled.
     pub fn read_exit(&mut self) {
-        let Self::On { recorder, .. } = self else {
+        let Self::On { recorder, log, .. } = self else {
             return;
         };
         let RecorderProcess::Started { process, pid, .. } = recorder else {
@@ -230,7 +242,7 @@ impl GuardianRecording {
             ExitRead::Running => {}
             ExitRead::Exited(code) => {
                 tracing::warn!(pid = *pid, code, "the recording process has exited");
-                write_exit(*pid, process, code);
+                write_exit(log, *pid, process, code);
                 *recorder = RecorderProcess::Exited;
             }
             ExitRead::Unread(error) => {
@@ -248,8 +260,8 @@ impl GuardianRecording {
 /// Writes a process's exit code to the guardian's log, keyed by its id
 /// and creation time, read only while the guardian records; a creation
 /// time that cannot be read is written as such.
-pub fn write_exit(pid: NonZeroU32, process: &ProcessHandle, code: u32) {
-    recorder::get().observe(|| {
+pub fn write_exit(log: &Recorder, pid: NonZeroU32, process: &ProcessHandle, code: u32) {
+    log.observe(|| {
         Observed::Exit(ExitLine {
             pid,
             created: Got::of(&process.created()),

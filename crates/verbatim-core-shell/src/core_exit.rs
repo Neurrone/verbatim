@@ -22,10 +22,9 @@ use verbatim_model::peer::end::CoreEnd;
 use verbatim_process::child::end_without_detach;
 use verbatim_process::guardian::page::CrashReason;
 use verbatim_process::guardian::page::crash::{self, Claim, Snapshot};
-use verbatim_process::link::Inbox;
 use verbatim_process::report_error;
 
-use crate::shell::{Item, ToCore};
+use crate::shell::{CoreInbox, Item};
 use crate::{Lost, ThreadName};
 
 /// The name of Core's thread, the one that runs the reducer.
@@ -36,17 +35,17 @@ pub const HOOK_THREAD: &str = "verbatim-input-hook";
 
 /// Core's inbox, set once its shell has started, where another thread's
 /// panic posts `ReleaseHeldKeys`, and the GUI's quit posts.
-static INBOX: OnceLock<Inbox<ToCore>> = OnceLock::new();
+static INBOX: OnceLock<CoreInbox> = OnceLock::new();
 
 /// Core's inbox, waiting until Core's shell has started and connected it.
 /// When Core's thread fails before it connects, it ends the process, and
 /// this wait with it.
-pub fn inbox() -> Inbox<ToCore> {
+pub fn inbox() -> CoreInbox {
     INBOX.wait().clone()
 }
 
 /// Connects the panic path to Core's inbox, once its shell has started.
-pub fn connect(inbox: Inbox<ToCore>) {
+pub fn connect(inbox: CoreInbox) {
     if INBOX.set(inbox).is_err() {
         tracing::error!(target: DEFECT_TARGET, "Core's panic path was connected twice");
     }
@@ -100,7 +99,7 @@ pub fn restart(lost: Lost) -> ! {
     match INBOX.get() {
         Some(inbox) => {
             // Refused only as the process ends.
-            let _ = inbox.send(Item::ReleaseHeldKeys(lost).into());
+            let _ = inbox.send(Item::ReleaseHeldKeys(lost));
             crash::park_forever()
         }
         None => end_without_detach(CoreEnd::Panicked.code()),

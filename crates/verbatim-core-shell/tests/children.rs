@@ -81,7 +81,8 @@ impl Windows for Hung {
         &mut self,
         run: verbatim_model::peer::ProcessRun,
     ) -> verbatim_core_shell_logic::RunOpened {
-        verbatim_core_shell::windows::system().open_run(run)
+        verbatim_core_shell::windows::system(verbatim_recording::recorder::unrecorded())
+            .open_run(run)
     }
 }
 
@@ -146,6 +147,7 @@ fn shell(launcher: Launcher, ignored: IgnoredProcesses, hung: bool) -> CoreShell
         Hung(hung),
         control,
         watched,
+        verbatim_recording::recorder::unrecorded(),
         Detached::attach,
     )
     .expect("the shell starts")

@@ -793,8 +793,12 @@ static NOT_INSTALLED: Recorder = Recorder::Off;
 /// the process's start (`verbatim_live::Live::start`) installs it before
 /// any thread but its log writer and its segment thread, and passes it to
 /// every writer, `Recorded` and the shells' neutral halves (section 3.10;
-/// "The replay build's amendment"). Only [`quit`] and a panic's line read
-/// it without being handed it.
+/// "The replay build's amendment"). Only [`quit`], at the process's
+/// deliberate end, reads it without being handed it; no other crate can:
+///
+/// ```compile_fail
+/// let _ = verbatim_recording::recorder::get();
+/// ```
 ///
 /// # Errors
 ///
@@ -815,10 +819,10 @@ pub fn unrecorded() -> &'static Recorder {
 }
 
 /// The process's recorder: the one installed, or [`Recorder::Off`] in a
-/// process that installed none. Public only until Core's shell, the
-/// guardian and the API matrix are handed theirs; then `pub(crate)`.
+/// process that installed none. Private to this crate, so that every
+/// writer is handed its recorder.
 #[must_use]
-pub fn get() -> &'static Recorder {
+pub(crate) fn get() -> &'static Recorder {
     INSTALLED.get().unwrap_or(&NOT_INSTALLED)
 }
 

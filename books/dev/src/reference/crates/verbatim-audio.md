@@ -476,4 +476,5 @@ source's cancel and pause and a hash of what it wrote, and each device
 open, into a ring of its own (`mixer/passes.rs`), taking no lock; the
 delivery thread drains it into lines each loop and at its end. A record
 that finds the ring full is counted in the next that fits
-(`dropped_before`). The device notices write their own `device` lines.
+(`dropped_before`). The device notices write their own `device` lines,
+to the recorder they are made with (`DeviceNotices::new(waker, recorder)`).

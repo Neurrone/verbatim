@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 use verbatim_core_shell_logic::RunOpened;
 use verbatim_recording::api::{ClockApi, Recorded};
 use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
-use verbatim_recording::recorder::Stamped;
+use verbatim_recording::recorder::{Recorder, Stamped};
 
 use verbatim_model::peer::end::CoreEnd;
 use verbatim_process::guardian::page::{
@@ -51,7 +51,7 @@ use verbatim_process::child::end_without_detach;
 use verbatim_process::held::IgnoredProcesses;
 use verbatim_process::link::{
     Arrived, Decode, Inbox, PipeWriter, ReadControl, ReadSet, RingTaker, RootPort, SleepTimer,
-    Slept, Unsent, Woke, decode, encode,
+    Slept, Unposted, Unsent, Woke, decode, encode,
 };
 use verbatim_process::overlapped::Completion;
 use verbatim_process::port_queue::port_queue;
@@ -176,12 +176,32 @@ pub enum ToCore {
     PlaneFailed(std::io::Error),
 }
 
-impl From<Item> for ToCore {
-    /// The item, written in a `send` line on the sending thread and
-    /// stamped by it.
-    fn from(item: Item) -> Self {
-        match item {
-            Item::Arrived(arrived) => Self::Arrived(arrived),
+/// Core's inbox with the process's recorder, which writes each item's
+/// `send` line on the sending thread and stamps it, so that no item is
+/// posted unrecorded and no sender reads a process-wide recorder
+/// (`docs/design/recording.md`, "How the compiler enforces it").
+#[derive(Clone, Debug)]
+pub struct CoreInbox {
+    inbox: Inbox<ToCore>,
+    recorder: &'static Recorder,
+}
+
+impl CoreInbox {
+    /// Posts to `inbox`, writing through `recorder`.
+    #[must_use]
+    pub fn new(inbox: Inbox<ToCore>, recorder: &'static Recorder) -> Self {
+        Self { inbox, recorder }
+    }
+
+    /// Sends `item`, written in a `send` line on this thread and stamped
+    /// by it; an arrival is stamped already, by its `receive` line.
+    ///
+    /// # Errors
+    ///
+    /// As [`Inbox::send`].
+    pub fn send(&self, item: Item) -> Result<(), Unposted<ToCore>> {
+        self.inbox.send(match item {
+            Item::Arrived(arrived) => ToCore::Arrived(arrived),
             item @ (Item::Launched(..)
             | Item::LaunchFailed(_)
             | Item::Exited(_)
@@ -192,8 +212,21 @@ impl From<Item> for ToCore {
             | Item::Stop(_)
             | Item::ReleaseHeldKeys(_)
             | Item::Quit
-            | Item::ErrorLogged) => Self::Item(verbatim_recording::recorder::get().send(item)),
-        }
+            | Item::ErrorLogged) => ToCore::Item(self.recorder.send(item)),
+        })
+    }
+
+    /// The inbox itself, for what is not an item: an arrival's reader and
+    /// a failed wait.
+    #[must_use]
+    pub fn inbox(&self) -> &Inbox<ToCore> {
+        &self.inbox
+    }
+
+    /// The process's recorder.
+    #[must_use]
+    pub fn recorder(&self) -> &'static Recorder {
+        self.recorder
     }
 }
 
@@ -255,8 +288,13 @@ impl Settles for Writer {
 /// The places of each direction of the pipe of the child of `generation`,
 /// a `kind` with process `pid`, Core's own then the child's, while Core
 /// records (`docs/design/recording.md`, section 3.12).
-fn pipe_places(kind: ChildKind, pid: u32, generation: PeerGeneration) -> Option<(Places, Places)> {
-    let core = verbatim_recording::recorder::get().id()?.generation()?;
+fn pipe_places(
+    recorder: &Recorder,
+    kind: ChildKind,
+    pid: u32,
+    generation: PeerGeneration,
+) -> Option<(Places, Places)> {
+    let core = recorder.id()?.generation()?;
     let Some(pid) = NonZeroU32::new(pid) else {
         tracing::error!(target: DEFECT_TARGET, ?generation, "a launched child has process id 0");
         return None;
@@ -277,12 +315,12 @@ fn pipe_places(kind: ChildKind, pid: u32, generation: PeerGeneration) -> Option<
 /// Writes `frame` to a child's writer. A write that fails leaves it
 /// `Broken`, so that no message is given to a failed writer, which would
 /// take it for a defect of Core's.
-fn write(writer: &mut Writer, generation: PeerGeneration, frame: Vec<u8>) {
+fn write(recorder: &Recorder, writer: &mut Writer, generation: PeerGeneration, frame: Vec<u8>) {
     let Writer::Pipe(pipe, places) = writer else {
         return;
     };
     if let Some(places) = places {
-        verbatim_recording::recorder::get().pipe_send(places.next_place());
+        recorder.pipe_send(places.next_place());
     }
     match pipe.send(frame) {
         // `Ended` is logged as a defect by the writer: the table gives no
@@ -318,11 +356,12 @@ impl Reducing {
     /// `announcement`, given to Core's thread through a `send` line.
     #[must_use]
     pub fn send(
+        recorder: &Recorder,
         settings: ReaderSettings,
         own: ProcessRun,
         announcement: Option<verbatim_model::Message>,
     ) -> Stamped<Self> {
-        verbatim_recording::recorder::get().send(Self {
+        recorder.send(Self {
             settings,
             own,
             announcement,
@@ -353,6 +392,8 @@ pub struct Start {
     pipe: String,
     /// A test's fault, injected at the first wait.
     fault: Fault,
+    /// The process's recorder, as `verbatim_live::Live::start` handed it.
+    recorder: &'static Recorder,
 }
 
 impl Start {
@@ -360,10 +401,12 @@ impl Start {
     /// given, the processes Verbatim ignores, Core's own process, what the
     /// keyboard hook and speech start with, the event set at readiness, the
     /// handle on the GUI, Core's side of its guardian's link, the control
-    /// pipe it serves and a test's fault. The reducer's part is written in
-    /// a `send` line here, on the thread that builds it.
+    /// pipe it serves, a test's fault and the process's recorder. The
+    /// reducer's part is written in a `send` line here, on the thread that
+    /// builds it.
     #[must_use]
     pub fn new(
+        recorder: &'static Recorder,
         settings: ReaderSettings,
         launcher: Launcher,
         ignored: IgnoredProcesses,
@@ -371,7 +414,7 @@ impl Start {
         (keys, speech, ready, menu): (KeysStart, SpeechStart, ReadyEvent, MenuHandle),
         (link, pipe, fault): (GuardianLink, String, Fault),
     ) -> Self {
-        let reducing = Reducing::send(settings, own, launcher.announcement());
+        let reducing = Reducing::send(recorder, settings, own, launcher.announcement());
         Self {
             reducing,
             launcher,
@@ -383,6 +426,7 @@ impl Start {
             link,
             pipe,
             fault,
+            recorder,
         }
     }
 }
@@ -524,6 +568,8 @@ pub struct Attached {
     speech: Speech,
     /// The GUI, which the main thread runs.
     menu: MenuHandle,
+    /// The process's recorder, which writes each key's `take`.
+    recorder: &'static Recorder,
 }
 
 /// The keyboard hook, installed until a quit stops it.
@@ -586,7 +632,7 @@ impl Attached {
     pub fn start(
         (keys, speech, menu): (KeysStart, SpeechStart, MenuHandle),
         port: &mut RootPort<ToCore>,
-        (core, plane): (&Inbox<ToCore>, &PlaneInbox),
+        (core, plane): (&CoreInbox, &PlaneInbox),
     ) -> std::io::Result<Self> {
         let (cuts, queue) = port_queue()?;
         let last_key = Arc::new(LastKey::new());
@@ -596,12 +642,11 @@ impl Attached {
             (cuts.clone(), queue),
             (core.clone(), plane.clone()),
             ledger,
-            verbatim_recording::recorder::get(),
         )?;
         let (ring, taker) = port.ring(RING_KEYS)?;
-        let (hook, records) = crate::keys::start(keys, ring, cuts, last_key)?;
+        let (hook, records) = crate::keys::start(keys, ring, cuts, last_key, core.recorder())?;
         // Taken at Core's first wait, after its first `Time`.
-        core.send(Item::Hooked.into()).map_err(|unposted| {
+        core.send(Item::Hooked).map_err(|unposted| {
             std::io::Error::other(format!(
                 "Core could not be told its hook is installed: {unposted:?}"
             ))
@@ -614,6 +659,7 @@ impl Attached {
             },
             speech,
             menu,
+            recorder: core.recorder(),
         })
     }
 }
@@ -633,8 +679,12 @@ impl Devices for Attached {
         // line comes before the post's `take`.
         let taken = self.keys.take();
         self.hook.drain();
-        let recorder = verbatim_recording::recorder::get();
-        Some(taken.into_iter().map(|told| recorder.take(told)).collect())
+        Some(
+            taken
+                .into_iter()
+                .map(|told| self.recorder.take(told))
+                .collect(),
+        )
     }
 
     fn after_speech(&self, answer: IdleAnswer) {
@@ -677,10 +727,7 @@ impl Detached {
     /// # Errors
     ///
     /// None: the shape's.
-    pub fn attach(
-        _: &mut RootPort<ToCore>,
-        _: (&Inbox<ToCore>, &PlaneInbox),
-    ) -> std::io::Result<Self> {
+    pub fn attach(_: &mut RootPort<ToCore>, _: (&CoreInbox, &PlaneInbox)) -> std::io::Result<Self> {
         // The loop is dropped unrun, so the handle's posts are refused.
         let (menu, _gone) = verbatim_gui::menu();
         Ok(Self { menu })
@@ -727,7 +774,7 @@ pub struct CoreShell<W, D> {
     /// wait only (`docs/design/jobs-and-pump.md`, "The timer's
     /// resolution").
     sleep: SleepTimer,
-    inbox: Inbox<ToCore>,
+    inbox: CoreInbox,
     /// The I/O thread's inbox.
     io: Inbox<ReadControl<FromChild>>,
     table: Table<Writer, Kept, ExitWait>,
@@ -748,6 +795,8 @@ pub struct CoreShell<W, D> {
     fault: Fault,
     /// The run's clock, each read recorded.
     clock: Recorded<verbatim_live::System>,
+    /// The process's recorder.
+    recorder: &'static Recorder,
 }
 
 impl<W, D> std::fmt::Debug for CoreShell<W, D> {
@@ -784,6 +833,7 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         link,
         pipe,
         fault,
+        recorder,
     } = start;
     fault.hold_start();
     let (stamp, started, exiting, stops) = link.into_parts();
@@ -795,13 +845,14 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         windows,
         control,
         (watched, fault),
+        recorder,
         |port, core| Attached::start((keys, speech, menu), port, core),
     )?;
     crate::core_exit::connect(shell.inbox.clone());
     let errors = shell.inbox.clone();
     verbatim_process::log::on_error(move || {
         // Refused only as the process ends.
-        let _ = errors.send(Item::ErrorLogged.into());
+        let _ = errors.send(Item::ErrorLogged);
     });
     let _stops = watch_stops(stops, &shell.inbox)?;
     // The start sound, before anything else Core plays or says, as NVDA
@@ -813,7 +864,7 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         settings,
         own,
         announcement,
-    } = verbatim_recording::recorder::get().take(reducing);
+    } = recorder.take(reducing);
     let mut reducer = Reducer::new(crate::Shell::now(&mut shell), &settings, own);
     if let Some(said) = announcement {
         reducer.announce_recording(said);
@@ -828,13 +879,13 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
 /// Waits on the guardian's two stop events on Windows' pool, each wait's
 /// callback posting its stop to Core's inbox and nothing else, as an exit
 /// wait's does. The waits are held for the process's life.
-fn watch_stops(stops: Stops, inbox: &Inbox<ToCore>) -> std::io::Result<[ExitWait; 2]> {
+fn watch_stops(stops: Stops, inbox: &CoreInbox) -> std::io::Result<[ExitWait; 2]> {
     let Stops { quit, replaced } = stops;
     let wait = |event: OwnedHandle, stop: Stop| {
         let inbox = inbox.clone();
         ExitWait::start(Exiting::event(event), move || {
             // Refused only as the process ends.
-            let _ = inbox.send(Item::Stop(stop).into());
+            let _ = inbox.send(Item::Stop(stop));
         })
     };
     Ok([wait(quit, Stop::Quit)?, wait(replaced, Stop::Replaced)?])
@@ -883,6 +934,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     /// the pipe `control`'s name, setting its event at readiness, and its
     /// devices made by `attach` on its port, its inbox and the plane's:
     /// the plane first, so that speech's first frame is in its history.
+    /// Its lines are written through `recorder`.
     ///
     /// # Errors
     ///
@@ -894,10 +946,11 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         windows: W,
         (pipe, ready): (&str, ReadyEvent),
         (watched, fault): (Watched, Fault),
-        attach: impl FnOnce(&mut RootPort<ToCore>, (&Inbox<ToCore>, &PlaneInbox)) -> std::io::Result<D>,
+        recorder: &'static Recorder,
+        attach: impl FnOnce(&mut RootPort<ToCore>, (&CoreInbox, &PlaneInbox)) -> std::io::Result<D>,
     ) -> Result<Self, Unstarted> {
         let mut port = RootPort::<ToCore>::new()?;
-        let inbox = port.inbox();
+        let inbox = CoreInbox::new(port.inbox(), recorder);
         let io = start_io(inbox.clone())?;
         let plane = ControlPlane::start_on(pipe, forward_to(inbox.clone()))
             .map_err(Unstarted::ControlPipe)?;
@@ -919,7 +972,8 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             ready,
             watched,
             fault,
-            clock: Recorded::new(verbatim_live::System, verbatim_recording::recorder::get()),
+            clock: Recorded::new(verbatim_live::System, recorder),
+            recorder,
         })
     }
 
@@ -1007,13 +1061,12 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
                 };
                 // Taken, so that the recording shows what Core's inbox gave
                 // it after its last step.
-                let Item::Exited(Exit(generation)) = verbatim_recording::recorder::get().take(item)
-                else {
+                let Item::Exited(Exit(generation)) = self.recorder.take(item) else {
                     continue;
                 };
                 let read = self.table.exited(generation, |child| {
                     let code = child.exit_code();
-                    record_exit(child, &code);
+                    record_exit(self.recorder, child, &code);
                     code
                 });
                 // Core has stepped its last: the exit is logged, not stepped.
@@ -1056,7 +1109,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             }
         };
         match self.table.writer(generation) {
-            Some(writer) => write(writer, generation, frame),
+            Some(writer) => write(self.recorder, writer, generation, frame),
             None => {
                 tracing::error!(target: DEFECT_TARGET, ?generation,
                     "a message for a child with no open pipe");
@@ -1072,7 +1125,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             let exit = Exit(generation);
             let waited = child.process.try_clone().and_then(|process| {
                 ExitWait::start(Exiting::from(process), move || {
-                    let _ = inbox.send(Item::Exited(exit.clone()).into());
+                    let _ = inbox.send(Item::Exited(exit.clone()));
                 })
             });
             match waited {
@@ -1162,12 +1215,12 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             tracing::error!(target: DEFECT_TARGET, ?generation,
                 "a launched child's open pipe was dropped undischarged; the child is ended");
             // Core's thread has gone only as the process ends.
-            let _ = inbox.send(Item::Strayed(generation).into());
+            let _ = inbox.send(Item::Strayed(generation));
         });
         let generation = open.generation();
         let (commands, messages, child, kind) = resources.into_parts();
         let pid = Pid(child.pid);
-        let (to_child, to_core) = pipe_places(kind, child.pid, generation).unzip();
+        let (to_child, to_core) = pipe_places(self.recorder, kind, child.pid, generation).unzip();
         let writer = match self.port.associate(commands) {
             Ok(file) => Writer::Pipe(PipeWriter::new(file), to_child),
             Err(error) => {
@@ -1202,7 +1255,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         let Exit(generation) = *exit;
         let read = self.table.exited(generation, |child| {
             let code = child.exit_code();
-            record_exit(child, &code);
+            record_exit(self.recorder, child, &code);
             code
         });
         exit_input(generation, read)
@@ -1234,12 +1287,8 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
 /// handles as the guardian holds Core's (`docs/design/recording.md`,
 /// section 7.3; Claude, 2026-12-11). A read that failed is written as
 /// such; nothing is read while Core does not record.
-fn record_exit(child: &verbatim_process::Kept, code: &std::io::Result<u32>) {
-    write_exit(
-        verbatim_recording::recorder::get(),
-        (child.pid, || child.created()),
-        code,
-    );
+fn record_exit(recorder: &Recorder, child: &verbatim_process::Kept, code: &std::io::Result<u32>) {
+    write_exit(recorder, (child.pid, || child.created()), code);
 }
 
 /// [`record_exit`] through `recorder`, of process `pid` whose creation
@@ -1298,7 +1347,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
     }
 
     fn due(&mut self) {
-        verbatim_recording::recorder::get().due();
+        self.recorder.due();
     }
 
     fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) -> Result<(), Infallible> {
@@ -1363,20 +1412,14 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
     fn take<S: crate::Steps>(&mut self, woken: Woken, reducer: &S) -> Taken {
         Taken::Inputs(match woken.0 {
             Waking::Item(Item::Arrived(Arrived::Message(generation, message))) => {
-                vec![
-                    verbatim_recording::recorder::get()
-                        .take(message)
-                        .input(generation),
-                ]
+                vec![self.recorder.take(message).input(generation)]
             }
             Waking::Item(Item::Arrived(Arrived::Undecoded(frame))) => {
-                let frame = verbatim_recording::recorder::get().take(frame);
+                let frame = self.recorder.take(frame);
                 vec![Input::Undecoded(frame.generation)]
             }
             Waking::Item(Item::Arrived(Arrived::Ended(generation))) => {
-                vec![Input::PipeEnded(
-                    verbatim_recording::recorder::get().take(generation),
-                )]
+                vec![Input::PipeEnded(self.recorder.take(generation))]
             }
             Waking::Item(Item::Launched(ticket, resources)) => self.launched(ticket, resources),
             Waking::Item(Item::LaunchFailed(ticket)) => vec![Input::LaunchFailed(ticket)],
@@ -1461,9 +1504,7 @@ impl<W: Windows, D: Devices> crate::Waits for CoreShell<W, D> {
             Woke::Inbox(items) => items
                 .into_iter()
                 .map(|item| match item {
-                    ToCore::Item(item) => Ok(Woken(Waking::Item(
-                        verbatim_recording::recorder::get().take(item),
-                    ))),
+                    ToCore::Item(item) => Ok(Woken(Waking::Item(self.recorder.take(item)))),
                     ToCore::Arrived(arrived) => Ok(Woken(Waking::Item(Item::Arrived(arrived)))),
                     ToCore::IoFailed(error) | ToCore::PlaneFailed(error) => Err(error),
                 })
@@ -1532,19 +1573,18 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
 /// The plane's sink: each request it forwards posted to Core's inbox, and
 /// its failure as the end of Core's wait. A request Core's inbox refuses,
 /// as the process ends, is dropped, and its token's drop answers it.
-fn forward_to(core: Inbox<ToCore>) -> CoreSink {
+fn forward_to(core: CoreInbox) -> CoreSink {
     Box::new(move |forwarded| {
-        let item = match Control::of(forwarded) {
-            Ok(control) => Item::Control(control).into(),
-            Err(error) => ToCore::PlaneFailed(error),
+        let _ = match Control::of(forwarded) {
+            Ok(control) => core.send(Item::Control(control)),
+            Err(error) => core.inbox().send(ToCore::PlaneFailed(error)),
         };
-        let _ = core.send(item);
     })
 }
 
 /// Starts the shell I/O thread, which reads every child's message pipe and
 /// hands what it reads to `core`, and returns its inbox.
-fn start_io(core: Inbox<ToCore>) -> std::io::Result<Inbox<ReadControl<FromChild>>> {
+fn start_io(core: CoreInbox) -> std::io::Result<Inbox<ReadControl<FromChild>>> {
     let (made, port) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("verbatim-core-io".to_owned())
@@ -1560,11 +1600,11 @@ fn start_io(core: Inbox<ToCore>) -> std::io::Result<Inbox<ReadControl<FromChild>
             if made.send(Ok(io.inbox())).is_err() {
                 return;
             }
-            let read = ReadSet::<FromChild, ToCore>::new(core.clone(), verbatim_recording::recorder::get());
+            let read = ReadSet::<FromChild, ToCore>::new(core.inbox().clone(), core.recorder());
             if let Err(error) = read.serve(&mut io) {
                 tracing::error!(target: DEFECT_TARGET, %error, "the shell I/O thread's wait failed");
                 // Core gone too means the process is already ending.
-                let _ = core.send(ToCore::IoFailed(error));
+                let _ = core.inbox().send(ToCore::IoFailed(error));
             }
         })?;
     port.recv()
@@ -1643,7 +1683,12 @@ mod tests {
         let generation = PeerGeneration(verbatim_model::peer::fixtures::request(1));
         let defects = crate::tests::defects_logged(|| {
             for _ in 0..2 {
-                super::write(&mut writer, generation, vec![0; 8]);
+                super::write(
+                    verbatim_recording::recorder::unrecorded(),
+                    &mut writer,
+                    generation,
+                    vec![0; 8],
+                );
             }
         });
         assert_eq!(defects, 0);
@@ -1692,7 +1737,7 @@ mod tests {
             &mut self,
             run: verbatim_model::peer::ProcessRun,
         ) -> verbatim_core_shell_logic::RunOpened {
-            crate::windows::system().open_run(run)
+            crate::windows::system(verbatim_recording::recorder::unrecorded()).open_run(run)
         }
     }
 
@@ -1712,6 +1757,7 @@ mod tests {
             NoWindows,
             (&pipe, ready),
             (super::Watched::unwatched().0, crate::harness::Fault::None),
+            verbatim_recording::recorder::unrecorded(),
             Detached::attach,
         )
         .expect("the shell starts")
@@ -1732,6 +1778,7 @@ mod tests {
             let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
             shell
                 .inbox
+                .inbox()
                 .send(failure(std::io::Error::other(message)))
                 .expect("Core's inbox takes it");
             let error = crate::Waits::wait(&mut shell, None).expect_err("Core's wait fails");
@@ -1781,6 +1828,7 @@ mod tests {
             NoWindows,
             control,
             watched,
+            verbatim_recording::recorder::unrecorded(),
             Detached::attach,
         )
         .expect("the shell starts");

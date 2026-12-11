@@ -4,17 +4,15 @@
 
 pub use verbatim_core_shell_logic::{Composing, Windows};
 use verbatim_recording::api::Recorded;
+use verbatim_recording::recorder::Recorder;
 
 /// Windows' own answers, recorded.
 pub type System = Composing<Recorded<verbatim_live::System>>;
 
-/// Windows' own answers, recorded.
+/// Windows' own answers, recorded through `recorder`.
 #[must_use]
-pub fn system() -> System {
-    Composing::new(Recorded::new(
-        verbatim_live::System,
-        verbatim_recording::recorder::get(),
-    ))
+pub fn system(recorder: &'static Recorder) -> System {
+    Composing::new(Recorded::new(verbatim_live::System, recorder))
 }
 
 #[cfg(test)]
@@ -35,7 +33,11 @@ mod tests {
     fn a_windows_acceptance_facts_are_read_and_a_missing_one_is_gone() {
         let (window, host, read) = Console::with(|console| {
             let window = WindowHandle::from(console.window);
-            (window, console.host, system().acceptance(window))
+            (
+                window,
+                console.host,
+                system(verbatim_recording::recorder::unrecorded()).acceptance(window),
+            )
         });
         let WindowRead::Found(facts) = read else {
             panic!("the console's window is gone: {read:?}");
@@ -52,12 +54,14 @@ mod tests {
         assert_eq!(facts.topmost, Topmost::Neither);
         assert!(!facts.desktop);
         assert!(matches!(
-            system().acceptance(WindowHandle(0)),
+            system(verbatim_recording::recorder::unrecorded()).acceptance(WindowHandle(0)),
             WindowRead::Gone
         ));
 
         let desktop = WindowHandle::from(verbatim_win32::window::desktop_window());
-        let WindowRead::Found(facts) = system().acceptance(desktop) else {
+        let WindowRead::Found(facts) =
+            system(verbatim_recording::recorder::unrecorded()).acceptance(desktop)
+        else {
             panic!("the desktop is gone");
         };
         assert!(facts.desktop);

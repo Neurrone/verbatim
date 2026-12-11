@@ -32,7 +32,6 @@ use verbatim_model::{
     CallerUtteranceId, DEFECT_TARGET, Earcon, Indication, KeySeq, TraceId, UtteranceEnding,
     UtteranceId,
 };
-use verbatim_process::link::Inbox;
 use verbatim_process::port_queue::{PortQueue, Poster};
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_speech::hosting::synth_ids;
@@ -45,7 +44,7 @@ use verbatim_synth_capture::CaptureSynth;
 
 use crate::harness::Audio;
 use crate::latency::Ledger;
-use crate::shell::{Heard, Item, ToCore};
+use crate::shell::{CoreInbox, Heard, Item};
 
 /// The synthesizer host beside Core's executable, which runs every native
 /// synthesizer (decision D18).
@@ -150,10 +149,10 @@ impl Speech {
     pub fn start(
         start: SpeechStart,
         queue: (Poster<QueueItem>, PortQueue<QueueItem>),
-        (core, plane): (Inbox<ToCore>, PlaneInbox),
+        (core, plane): (CoreInbox, PlaneInbox),
         ledger: Arc<Ledger>,
-        recorder: &'static Recorder,
     ) -> std::io::Result<Self> {
+        let recorder = core.recorder();
         let SpeechStart {
             section,
             theme,
@@ -387,14 +386,14 @@ trait Sink: Send + Sync + 'static {
 
 /// Core's inbox and the control plane's.
 struct Shell {
-    core: Inbox<ToCore>,
+    core: CoreInbox,
     plane: PlaneInbox,
 }
 
 impl Sink for Shell {
     /// Core gone means the process is ending.
     fn tell(&self, progress: SpeechProgress) {
-        let _ = self.core.send(Item::Spoke(progress).into());
+        let _ = self.core.send(Item::Spoke(progress));
     }
 
     /// A plane gone means the process is ending, and the plane logs a

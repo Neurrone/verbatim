@@ -60,7 +60,7 @@ impl Windows for NoWindows {
         &mut self,
         run: verbatim_model::peer::ProcessRun,
     ) -> verbatim_core_shell_logic::RunOpened {
-        crate::windows::system().open_run(run)
+        crate::windows::system(verbatim_recording::recorder::unrecorded()).open_run(run)
     }
 }
 
@@ -74,7 +74,7 @@ fn start_with<D: Devices>(
     attach: impl FnOnce(
         &mut verbatim_process::link::RootPort<crate::shell::ToCore>,
         (
-            &verbatim_process::link::Inbox<crate::shell::ToCore>,
+            &crate::shell::CoreInbox,
             &verbatim_control::plane::PlaneInbox,
         ),
     ) -> std::io::Result<D>,
@@ -92,6 +92,7 @@ fn start_with<D: Devices>(
         NoWindows,
         control,
         (Watched::unwatched().0, Fault::None),
+        verbatim_recording::recorder::unrecorded(),
         attach,
     )
 }
@@ -252,10 +253,7 @@ fn each_quit_source_stops_the_hook_and_steps_how_core_leaves() {
         Item::Stop(Stop::Quit),
         Item::Stop(Stop::Replaced),
     ] {
-        shell
-            .inbox
-            .send(item.into())
-            .expect("Core's inbox takes it");
+        shell.inbox.send(item).expect("Core's inbox takes it");
         taken_by.push(taken(&mut shell, &reducer));
     }
     let leaving = |inputs: &[Input]| match inputs {
@@ -384,7 +382,7 @@ fn an_error_logged_plays_the_error_sound_on_cores_thread() {
     let reducer = reducer(&mut shell);
     shell
         .inbox
-        .send(Item::ErrorLogged.into())
+        .send(Item::ErrorLogged)
         .expect("Core's inbox takes it");
     assert!(taken(&mut shell, &reducer).is_empty());
     assert_eq!(*noted.lock().expect("noted"), ["play Error"]);
@@ -448,7 +446,7 @@ fn a_lost_gui_loop_ends_core_with_its_own_reason() {
     let reducer = reducer(&mut shell);
     shell
         .inbox
-        .send(Item::ReleaseHeldKeys(crate::Lost::GuiLoopEnded).into())
+        .send(Item::ReleaseHeldKeys(crate::Lost::GuiLoopEnded))
         .expect("Core's inbox takes it");
     let due = Time(shell.now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
     let woken = shell.wait(Some(Wake::Timer(due))).expect("the wait");

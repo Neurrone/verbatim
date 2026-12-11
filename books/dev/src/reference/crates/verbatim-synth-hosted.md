@@ -15,7 +15,7 @@ starts a new one.
 
 Public API:
 
-- `HostedSynth::start(exe, synth)` — launches a host from the executable
+- `HostedSynth::start(exe, synth, recorder)` — launches a host from the executable
   at `exe` for the synthesizer named by `synth` and waits for it to
   describe the synthesizer. Returns `SynthError::Unavailable` when the
   host cannot be launched, sends `Unavailable`, begins with any other
@@ -27,8 +27,9 @@ Public API:
   answer from the
   description the first host sent, with no round trip; `set_setting` and
   `speak` go to the host.
-- `factory(exe, synth)` — a `SynthFactory` that calls `start`, which is
-  how `verbatim-app` registers eSpeak NG and OneCore.
+- `factory(exe, synth, recorder)` — a `SynthFactory` that calls `start`,
+  which is how Core's shell registers eSpeak NG and OneCore. `recorder` is
+  the process's recorder, which the link writes its `synth` lines to.
 - `HANG_TIMEOUT` — ten seconds: how long a host may send nothing while
   it owes the driver a message (its `Ready`, a request's answer, or a cancelled
   utterance's end) before it is judged hung. A synthesizer produces audio
