@@ -1406,3 +1406,34 @@ fn a_folders_entries_are_segments_sounds_and_named_files() {
     assert_eq!(Entry::parse("speech-guardian.wav"), None);
     assert_eq!(Entry::parse("notes.txt"), None);
 }
+
+/// A reducer's timer step is written as a `due` line; lines lost before
+/// they reached the recorder are counted in a `gap` before the next line;
+/// an observation that cannot be written as JSON stops recording, and
+/// nothing is written after.
+#[test]
+fn a_due_a_counted_loss_and_an_unwritable_observation_are_written() {
+    let memory = crate::memory::Memory::start(LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    })
+    .unwrap();
+    memory.recorder.due();
+    memory.recorder.lost(NonZeroU64::new(3).unwrap());
+    memory.recorder.clock(7);
+    let unwritable = serde_json::from_str::<u8>("not json").unwrap_err();
+    memory.recorder.observe_json(|| Err(unwritable));
+    memory.recorder.clock(8);
+    let written = memory.written().unwrap();
+    let kinds: Vec<&str> = written.iter().map(|(kind, _)| *kind).collect();
+    assert_eq!(kinds, ["due", "gap", "clock", "stopped"], "{written:?}");
+    assert_eq!(written[1].1, r#"{"lost":3}"#);
+    assert!(
+        written[3].1.contains("an observation cannot be written as JSON"),
+        "{written:?}"
+    );
+    assert!(matches!(
+        memory.recorder.stopped(),
+        Some(StopWhy::Failed(_))
+    ));
+}
