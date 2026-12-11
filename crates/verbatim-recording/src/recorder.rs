@@ -47,6 +47,7 @@ use crate::line::{
 };
 pub use verbatim_raw::api::ObjectRef;
 use verbatim_raw::api::{Call as ApiCall, Callback as ApiCallback, Only, Writes};
+use verbatim_raw::blob::{BlobRef, Hash};
 
 /// The bytes a [`Sink`] keeps free, after any failure, for the log's last
 /// lines: a `gap` line and the `stopped` line, whose failure text is cut
@@ -72,6 +73,36 @@ pub trait Sink: Send {
     /// not start: its drop deletes it, so that no log is left without its
     /// first lines.
     fn abandon(&mut self);
+}
+
+/// Where a log's blobs go (section 6.6): the recording's `blobs` folder,
+/// or a test's map. It is called on the writing thread with no lock held,
+/// so a store blocks no other thread.
+pub trait Store: Send + Sync {
+    /// Keeps `bytes` under `hash`, unless the store holds that name
+    /// already, written first under `part`, a name no other writer uses,
+    /// so that the name `hash` appears only over whole bytes.
+    ///
+    /// # Errors
+    ///
+    /// Why the bytes could not be kept: a full disk, or access denied.
+    fn put(&self, hash: Hash, part: &str, bytes: &[u8]) -> Result<(), String>;
+}
+
+/// The hash a blob is stored under: SHA-256, which a collision is not
+/// considered for, by accident or by design.
+#[must_use]
+pub fn hash_of(bytes: &[u8]) -> Hash {
+    use sha2::Digest as _;
+    Hash::new(sha2::Sha256::digest(bytes).into())
+}
+
+/// Stores `bytes` of `log`'s in `store`, its `n`th store, and gives its
+/// hash.
+fn put(store: &dyn Store, log: LogId, n: u64, bytes: &[u8]) -> Result<Hash, String> {
+    let hash = hash_of(bytes);
+    store.put(hash, &format!("{hash}.{log}.{n}.part"), bytes)?;
+    Ok(hash)
 }
 
 /// What became of a line given to a [`Sink`].
@@ -249,6 +280,13 @@ impl Writes for Recorder {
             log.write(&Kind::Refused(Refused {}));
         }
     }
+
+    fn store(&self, bytes: &[u8], _: Only) -> BlobRef {
+        match self {
+            Self::Off => BlobRef::Off,
+            Self::On(log) => log.store(bytes),
+        }
+    }
 }
 
 /// A recording process's log.
@@ -260,6 +298,8 @@ pub struct Log {
     id: LogId,
     /// The run's shared clock.
     clock: ClockFn,
+    /// Where its blobs go, outside the lock.
+    store: Box<dyn Store>,
     /// The log's state, under its lock.
     state: Mutex<State>,
 }
@@ -282,6 +322,9 @@ struct Writing {
     lost: u64,
     /// Threads numbered.
     threads: u32,
+    /// The next store's number, which names its part file; the start's
+    /// one blob, Core's settings, is stored as 0.
+    stores: u64,
 }
 
 /// A thread's numbering for one log.
@@ -366,38 +409,53 @@ impl Recorder {
         }
     }
 
-    /// A recorder writing `id`'s log into `sink`, with `header`, the
-    /// `process` line and the starting thread's line, `starting`, written
-    /// before it returns, its times read from `clock`. The calling thread
-    /// is the process's first.
+    /// A recorder writing `id`'s log into `sink` and its blobs into
+    /// `store`, with `header`, the `process` line and the starting thread's
+    /// line, `starting`, written before it returns, its times read from
+    /// `clock`. The calling thread is the process's first. The blobs
+    /// `process` holds, the settings file's bytes, are stored before its
+    /// line is encoded, so that the line names only what the store holds.
     ///
     /// # Errors
     ///
     /// The header or a first line could not be written: the sink's failure
-    /// or its loss of the line, the header's encoding, or the calling
-    /// thread's thread-local values being destroyed.
+    /// or its loss of the line, the header's encoding, a blob the store
+    /// could not keep, or the calling thread's thread-local values being
+    /// destroyed.
     pub fn start(
         mut sink: Box<dyn Sink>,
+        store: Box<dyn Store>,
         id: LogId,
         header: &Header,
-        process: ProcessStart,
+        process: ProcessStart<Vec<u8>>,
         starting: ThreadStart,
         clock: ClockFn,
     ) -> Result<Self, String> {
+        let ProcessStart {
+            pid,
+            image,
+            created,
+            start,
+        } = process;
+        let stored = start.try_map(|bytes| put(&*store, id, 0, &bytes));
         // Every line is encoded before the sink is written, so that only
         // the sink's own failure or the thread's end can stop the start
         // once it has written.
-        let encoded = header_text(header)
-            .map_err(|error| error.to_string())
-            .and_then(|header| {
-                let process = Kind::Process(process)
-                    .content()
-                    .map_err(|error| error.to_string())?;
-                let thread = Kind::Thread(starting)
-                    .content()
-                    .map_err(|error| error.to_string())?;
-                Ok((header, process, thread))
-            });
+        let encoded = stored.and_then(|start| {
+            let header = header_text(header).map_err(|error| error.to_string())?;
+            let process = Kind::Process(ProcessStart {
+                pid,
+                image,
+                created,
+                start,
+            })
+            .content()
+            .map_err(|error| error.to_string())?;
+            let thread = Kind::Thread(starting)
+                .content()
+                .map_err(|error| error.to_string())?;
+            Ok((header, process, thread))
+        });
         let (header, process, thread) = match encoded {
             Ok(encoded) => encoded,
             Err(why) => {
@@ -420,11 +478,13 @@ impl Recorder {
             serial: SERIALS.fetch_add(1, Ordering::Relaxed),
             id,
             clock,
+            store,
             state: Mutex::new(State::Recording(Writing {
                 sink,
                 next: NonZeroU64::MIN,
                 lost: 0,
                 threads: 0,
+                stores: 1,
             })),
         };
         match log.first_lines(&process, &thread) {
@@ -1033,6 +1093,30 @@ impl Log {
 
     /// Stops recording for `why`, writing the `stopped` line. Stopped is
     /// never left.
+    /// Stores `bytes` (section 6.6), with no lock held but the brief one
+    /// that reads whether the log still records: [`BlobRef::Off`] once it
+    /// stopped, or when the store fails, which stops it.
+    fn store(&self, bytes: &[u8]) -> BlobRef {
+        // Numbered under the lock, which is let go before the store.
+        let n = match &mut *self.lock() {
+            State::Recording(writing) => {
+                let n = writing.stores;
+                writing.stores = n.saturating_add(1);
+                n
+            }
+            State::Stopped(_) => return BlobRef::Off,
+        };
+        match put(&*self.store, self.id, n, bytes) {
+            Ok(hash) => BlobRef::Stored(hash),
+            Err(why) => {
+                self.stop(StopWhy::Failed(format!(
+                    "a blob could not be stored: {why}"
+                )));
+                BlobRef::Off
+            }
+        }
+    }
+
     fn stop(&self, why: StopWhy) {
         let mut state = self.lock();
         self.halt(&mut state, why);
@@ -1166,6 +1250,7 @@ mod tests {
             next: NonZeroU64::MIN,
             lost: 0,
             threads: 0,
+            stores: 1,
         }
     }
 
@@ -1177,6 +1262,7 @@ mod tests {
                 generation: NonZeroU32::MIN,
             },
             clock: Box::new(|| 0),
+            store: Box::new(crate::memory::MemoryStore::default()),
             state: Mutex::new(State::Stopped(StopWhy::Quit)),
         }
     }

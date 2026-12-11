@@ -20,6 +20,7 @@
 )]
 
 pub mod api;
+pub mod blob;
 pub mod ids;
 pub mod line;
 pub mod object;

@@ -135,7 +135,9 @@ crates/verbatim-live/src/reader/events.rs 2
 # reason: a recorder over a log in memory for writers' unit tests; the
 # test reads back the bytes its recorder's sink wrote, so the sink and the
 # test share the buffer, and the leaked recorder is the 'static the writers take.
-crates/verbatim-recording/src/memory.rs 2
+# The in-memory blob store's map is shared the same way: a test reads back
+# what its recorder stored.
+crates/verbatim-recording/src/memory.rs 3
 crates/verbatim-recording/src/recorder.rs 4
 # reason: an Open dropped inside Core's step calls its drop hook, a plain
 # function with no reference to the replay; the thread's count is the

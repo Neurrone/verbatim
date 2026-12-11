@@ -860,6 +860,14 @@ mod hooks_tests {
         fn refused(&mut self) -> bool {
             panic!("a hook's filter makes no counted call; the gate is never asked");
         }
+
+        fn blob(
+            &mut self,
+            call: &Call,
+            hash: verbatim_raw::blob::Hash,
+        ) -> Option<std::sync::Arc<[u8]>> {
+            panic!("{call:?}: a hook's filter reads no blob, yet named {hash}");
+        }
     }
 
     fn id(n: u32) -> ObjectId {

@@ -12,6 +12,8 @@ serde.workspace = true
 # units it is, an unpaired surrogate as its own escape, which a Rust string
 # cannot hold.
 serde_json = { workspace = true, features = ["raw_value"] }
+# The blob store's hash, SHA-256 (`docs/design/recording.md`, section 6.6).
+sha2 = "0.11"
 verbatim-raw.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 

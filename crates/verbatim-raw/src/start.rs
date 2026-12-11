@@ -4,18 +4,22 @@
 //! that do not come through an API today"). Core's is its reads, raw, which
 //! the live process and the replay parse alike; a reader's is what it
 //! parsed of its command line, which holds handles only it can take.
+//!
+//! A file's bytes in it are a blob (section 6.6), of the type `C`: the
+//! bytes in the live process, their hash in the line, and the bytes the
+//! store gave back in a replay.
 
 use serde::{Deserialize, Serialize};
 
-use crate::raw::Bytes;
+use crate::blob::Hash;
 use crate::utf16::Utf16;
 
-/// What a process read at its start.
+/// What a process read at its start, its files' bytes as `C`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub enum Start {
+pub enum Start<C = Hash> {
     /// Core's.
-    Core(CoreStart),
+    Core(CoreStart<C>),
     /// The listener's, parsed from its command line.
     Listener {
         /// The processes Core ignores, by id.
@@ -31,10 +35,47 @@ pub enum Start {
     Unreplayed,
 }
 
-/// What Core read at its start.
+impl<C> Start<C> {
+    /// The start with each file's bytes made by `blob`, or `blob`'s error.
+    ///
+    /// # Errors
+    ///
+    /// `blob`'s error.
+    pub fn try_map<D, E>(self, blob: impl FnOnce(C) -> Result<D, E>) -> Result<Start<D>, E> {
+        Ok(match self {
+            Self::Core(core) => Start::Core(CoreStart {
+                arguments: core.arguments,
+                folder: core.folder,
+                settings: core.settings.try_map(blob)?,
+                variables: core.variables,
+            }),
+            Self::Listener { ignored } => Start::Listener { ignored },
+            Self::Outpost { remote_operations } => Start::Outpost { remote_operations },
+            Self::Unreplayed => Start::Unreplayed,
+        })
+    }
+}
+
+impl Start {
+    /// The blobs it names.
+    #[must_use]
+    pub fn blobs(&self) -> Vec<Hash> {
+        match self {
+            Self::Core(CoreStart {
+                settings: FileRead::Blob(hash),
+                ..
+            }) => vec![*hash],
+            Self::Core(_) | Self::Listener { .. } | Self::Outpost { .. } | Self::Unreplayed => {
+                Vec::new()
+            }
+        }
+    }
+}
+
+/// What Core read at its start, the settings file's bytes as `C`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct CoreStart {
+pub struct CoreStart<C = Hash> {
     /// Its command line, after its executable, each argument as its UTF-16
     /// code units.
     pub arguments: Vec<Utf16>,
@@ -42,13 +83,13 @@ pub struct CoreStart {
     /// settings file are.
     pub folder: Utf16,
     /// The settings file's read.
-    pub settings: FileRead,
+    pub settings: FileRead<C>,
     /// Each environment variable it reads, in the order read, with its value
     /// or none when it is not set.
     pub variables: Vec<Variable>,
 }
 
-impl CoreStart {
+impl<C> CoreStart<C> {
     /// The value of the variable `name`, as read: none when it is not set or
     /// was not read.
     #[must_use]
@@ -68,39 +109,56 @@ pub struct Variable {
     pub value: Option<Utf16>,
 }
 
-/// A file's read: its bytes, or the read's error.
+/// A file's read: its bytes, a blob of the type `C`, or the read's error.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub enum FileRead {
+pub enum FileRead<C = Hash> {
     /// Its bytes.
-    Bytes(Bytes),
+    Blob(C),
     /// The Win32 error code Windows gave.
     Code(i32),
     /// The error's text, for an error with no code.
     Text(Utf16),
 }
 
-impl FileRead {
+impl FileRead<Vec<u8>> {
     /// The read `read` gave.
     #[must_use]
-    pub fn of(read: &std::io::Result<Vec<u8>>) -> Self {
+    pub fn of(read: std::io::Result<Vec<u8>>) -> Self {
         match read {
-            Ok(bytes) => Self::Bytes(Bytes(bytes.clone())),
+            Ok(bytes) => Self::Blob(bytes),
             Err(error) => match error.raw_os_error() {
                 Some(code) => Self::Code(code),
                 None => Self::Text(Utf16::from(error.to_string().as_str())),
             },
         }
     }
+}
 
-    /// The read as `std` gives it, [`of`](Self::of)'s inverse.
+impl<C> FileRead<C> {
+    /// The read with its bytes made by `blob`, or `blob`'s error.
+    ///
+    /// # Errors
+    ///
+    /// `blob`'s error.
+    pub fn try_map<D, E>(self, blob: impl FnOnce(C) -> Result<D, E>) -> Result<FileRead<D>, E> {
+        Ok(match self {
+            Self::Blob(bytes) => FileRead::Blob(blob(bytes)?),
+            Self::Code(code) => FileRead::Code(code),
+            Self::Text(text) => FileRead::Text(text),
+        })
+    }
+}
+
+impl<C: AsRef<[u8]>> FileRead<C> {
+    /// The read as `std` gives it, [`of`](FileRead::of)'s inverse.
     ///
     /// # Errors
     ///
     /// The read's error, as it was.
     pub fn read(&self) -> std::io::Result<Vec<u8>> {
         match self {
-            Self::Bytes(Bytes(bytes)) => Ok(bytes.clone()),
+            Self::Blob(bytes) => Ok(bytes.as_ref().to_vec()),
             Self::Code(code) => Err(std::io::Error::from_raw_os_error(*code)),
             Self::Text(text) => Err(std::io::Error::other(text.lossy())),
         }
@@ -115,19 +173,19 @@ mod tests {
     #[test]
     fn a_file_read_reads_back_as_it_was() {
         let bytes: std::io::Result<Vec<u8>> = Ok(vec![1, 2]);
-        assert_eq!(FileRead::of(&bytes).read().expect("bytes"), vec![1, 2]);
+        assert_eq!(FileRead::of(bytes).read().expect("bytes"), vec![1, 2]);
         let missing = std::io::Error::from_raw_os_error(2);
-        let read = FileRead::of(&Err(missing));
+        let read = FileRead::of(Err(missing));
         assert_eq!(read, FileRead::Code(2));
         assert_eq!(read.read().expect_err("an error").raw_os_error(), Some(2));
-        let text = FileRead::of(&Err(std::io::Error::other("odd")));
+        let text = FileRead::of(Err(std::io::Error::other("odd")));
         assert_eq!(text.read().expect_err("an error").to_string(), "odd");
     }
 
     /// A variable not set reads as none, and one set as its value.
     #[test]
     fn a_variable_reads_as_it_was_read() {
-        let start = CoreStart {
+        let start: CoreStart = CoreStart {
             arguments: Vec::new(),
             folder: Utf16::from("C:\\v"),
             settings: FileRead::Code(2),

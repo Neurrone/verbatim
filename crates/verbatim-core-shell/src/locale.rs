@@ -24,7 +24,7 @@ pub enum Locale {
 /// Loads into `loader` the strings of `locale`, the `locale` setting, from
 /// the `locale` folder in `folder`, beside the executable; the embedded
 /// English stays the fallback. The folder is read through `files`.
-pub fn load<F: FilesApi>(
+pub fn load<F: FilesApi<Blob: AsRef<[u8]>>>(
     loader: &FluentLanguageLoader,
     files: &mut F,
     folder: &Path,

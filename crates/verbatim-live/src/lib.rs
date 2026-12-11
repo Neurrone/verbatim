@@ -192,6 +192,7 @@ impl Objects for Live {
     type Condition = Condition;
     type Pattern = Pattern;
     type Ending = std::convert::Infallible;
+    type Blob = Vec<u8>;
     type Miss = Infallible;
 }
 
@@ -760,6 +761,7 @@ impl Objects for System {
     type Condition = Infallible;
     type Pattern = Infallible;
     type Ending = std::convert::Infallible;
+    type Blob = Vec<u8>;
     type Miss = Infallible;
 }
 

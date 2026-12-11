@@ -7,6 +7,7 @@ use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::blob::Hash;
 use crate::finalize::{Finalized, finalize};
 use crate::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use crate::line::{
@@ -15,6 +16,7 @@ use crate::line::{
     ThreadStart, VERSION, VideoStart, Windows, header_text,
 };
 use crate::load::{Ending, Folder, LoadError, Log, load_folder, load_log, load_sealed};
+use crate::memory::MemoryStore;
 use crate::raw::Raw;
 use crate::recorder::{Appended, ObjectRef, Recorder, Registered, Sink, Stamp};
 use crate::seal::{SealError, SealFolderError, seal, seal_folder};
@@ -110,7 +112,7 @@ fn main_thread() -> ThreadStart {
     }
 }
 
-fn process_start() -> ProcessStart {
+fn process_start<C>() -> ProcessStart<C> {
     ProcessStart {
         pid: NonZeroU32::MIN,
         image: Utf16::from("core.exe"),
@@ -140,6 +142,7 @@ fn recorder(log: LogId, script: Vec<Step>, from: u64) -> Recorded {
     let clock = Arc::new(AtomicU64::new(from));
     let recorder = Recorder::start(
         Box::new(sink),
+        Box::new(MemoryStore::default()),
         log,
         &header(),
         process_start(),
@@ -166,7 +169,12 @@ fn opened(rest: Vec<Appended>) -> Vec<Step> {
 
 fn load(log: LogId, bytes: &Arc<Mutex<Vec<u8>>>) -> Result<Log, LoadError> {
     let bytes = bytes.lock().unwrap().clone();
-    load_log(log, &[(NonZeroU32::MIN, &bytes)])
+    load_log(log, &[(NonZeroU32::MIN, &bytes)], &empty())
+}
+
+/// A blob store that holds nothing, for a log that names no blob.
+fn empty() -> BTreeMap<Hash, Vec<u8>> {
+    BTreeMap::new()
 }
 
 fn kinds(log: &Log) -> Vec<(u64, &'static str)> {
@@ -658,7 +666,11 @@ fn clock_line(p: LogId, th: u32) -> Line {
 
 /// Loads `lines` as `log`'s one segment, and returns the rule it broke.
 fn refused(log: LogId, lines: &[Line]) -> String {
-    match load_log(log, &[(NonZeroU32::MIN, log_text(lines).as_bytes())]) {
+    match load_log(
+        log,
+        &[(NonZeroU32::MIN, log_text(lines).as_bytes())],
+        &empty(),
+    ) {
         Err(LoadError::Rule { why, .. }) => why,
         other => panic!("not refused by a rule: {other:?}"),
     }
@@ -686,7 +698,7 @@ fn a_take_of_a_stamp_no_line_holds_is_refused() {
         .filter(|line| !line.contains("\"send\""))
         .flat_map(|line| [line, "\n"])
         .collect();
-    let error = load_log(core, &[(NonZeroU32::MIN, broken.as_bytes())]).unwrap_err();
+    let error = load_log(core, &[(NonZeroU32::MIN, broken.as_bytes())], &empty()).unwrap_err();
     assert!(
         matches!(&error, LoadError::Rule { why, .. } if why.contains("no send or receive line")),
         "{error}"
@@ -756,7 +768,12 @@ fn the_loader_refuses_threads_out_of_their_order() {
     // line the failure kept from being written, and from no other.
     let stop = |th| line(core, th, 2, Kind::Stopped(Stopped { why: StopWhy::Quit }));
     let next = opened_with(core, vec![thread_line(core, 2), stop(3)]);
-    load_log(core, &[(NonZeroU32::MIN, log_text(&next).as_bytes())]).unwrap();
+    load_log(
+        core,
+        &[(NonZeroU32::MIN, log_text(&next).as_bytes())],
+        &empty(),
+    )
+    .unwrap();
     let beyond = opened_with(core, vec![thread_line(core, 2), stop(4)]);
     assert!(refused(core, &beyond).contains("thread 4 writes a stopped line"));
 }
@@ -806,14 +823,7 @@ fn the_loader_refuses_lines_out_of_their_place() {
 
     let thread_cut = opened_with(
         core,
-        vec![line(
-            core,
-            1,
-            1,
-            Kind::Cut(Cut {
-                torn: NonZeroU64::MIN,
-            }),
-        )],
+        vec![line(core, 1, 1, Kind::Cut(Cut::Torn(NonZeroU64::MIN)))],
     );
     assert!(refused(core, &thread_cut).contains("a thread wrote a cut line"));
 
@@ -837,7 +847,11 @@ fn the_loader_refuses_segments_out_of_their_order_and_other_versions() {
     let text = log_text(&opening(core));
     let third = NonZeroU32::new(3).unwrap();
     assert!(matches!(
-        load_log(core, &[(NonZeroU32::MIN, text.as_bytes()), (third, b"")]),
+        load_log(
+            core,
+            &[(NonZeroU32::MIN, text.as_bytes()), (third, b"")],
+            &empty()
+        ),
         Err(LoadError::Segments(_))
     ));
 
@@ -847,8 +861,8 @@ fn the_loader_refuses_segments_out_of_their_order_and_other_versions() {
     };
     let text = log_text_with(&later, &opening(core));
     assert!(matches!(
-        load_log(core, &[(NonZeroU32::MIN, text.as_bytes())]),
-        Err(LoadError::Header { why }) if why.contains("its version is 4")
+        load_log(core, &[(NonZeroU32::MIN, text.as_bytes())], &empty()),
+        Err(LoadError::Header { why }) if why.contains("its version is 5")
     ));
 }
 
@@ -859,7 +873,7 @@ fn a_torn_last_line_is_the_cut_and_a_torn_line_elsewhere_is_refused() {
     let mut last = whole.clone().into_bytes();
     last.extend_from_slice(b"{\"p\":\"core-16-1\",\"th\":1");
     last.extend_from_slice(&[0; 64]);
-    let log = load_log(core, &[(NonZeroU32::MIN, &last)]).unwrap();
+    let log = load_log(core, &[(NonZeroU32::MIN, &last)], &empty()).unwrap();
     assert_eq!(
         log.ending,
         Ending::Unfinalized {
@@ -875,6 +889,7 @@ fn a_torn_last_line_is_the_cut_and_a_torn_line_elsewhere_is_refused() {
     let log = load_log(
         core,
         &[(NonZeroU32::MIN, &last), (second, &[0; 32]), (third, b"")],
+        &empty(),
     )
     .unwrap();
     assert_eq!(
@@ -886,7 +901,12 @@ fn a_torn_last_line_is_the_cut_and_a_torn_line_elsewhere_is_refused() {
 
     // A torn line before a segment that holds lines is refused.
     let next = clock_line(core, 1).text().unwrap();
-    let error = load_log(core, &[(NonZeroU32::MIN, &last), (second, next.as_bytes())]).unwrap_err();
+    let error = load_log(
+        core,
+        &[(NonZeroU32::MIN, &last), (second, next.as_bytes())],
+        &empty(),
+    )
+    .unwrap_err();
     assert!(
         matches!(error, LoadError::Torn { segment, .. } if segment == NonZeroU32::MIN),
         "{error}"
@@ -900,6 +920,7 @@ fn a_torn_last_line_is_the_cut_and_a_torn_line_elsewhere_is_refused() {
             (second, &[0; 8]),
             (third, next.as_bytes()),
         ],
+        &empty(),
     )
     .unwrap_err();
     assert!(
@@ -909,7 +930,7 @@ fn a_torn_last_line_is_the_cut_and_a_torn_line_elsewhere_is_refused() {
 
     let mut stray = whole.into_bytes();
     stray.extend_from_slice(&[0, 0, b'x']);
-    let error = load_log(core, &[(NonZeroU32::MIN, &stray)]).unwrap_err();
+    let error = load_log(core, &[(NonZeroU32::MIN, &stray)], &empty()).unwrap_err();
     assert!(matches!(error, LoadError::Torn { .. }), "{error}");
 }
 
@@ -1067,7 +1088,12 @@ fn folder_of(logs: &[(LogId, &[Line])]) -> Folder {
         logs: logs
             .iter()
             .map(|(id, lines)| {
-                load_log(*id, &[(NonZeroU32::MIN, log_text(lines).as_bytes())]).unwrap()
+                load_log(
+                    *id,
+                    &[(NonZeroU32::MIN, log_text(lines).as_bytes())],
+                    &empty(),
+                )
+                .unwrap()
             })
             .collect(),
     }
@@ -1106,7 +1132,7 @@ fn sealing_orders_by_the_pipes_before_the_clock() {
     );
     assert_eq!(sealed.unfinalized.len(), 2);
     // The sealed file loads back to the same logs.
-    let loaded = load_sealed(sealed.text.as_bytes()).unwrap();
+    let loaded = load_sealed(sealed.text.as_bytes(), &empty()).unwrap();
     let original = exchange(100, 90);
     for (back, log) in loaded.logs.iter().zip(&original.logs) {
         assert_eq!(back.lines, log.lines);
@@ -1233,7 +1259,7 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
     let folder = Folder {
         logs: vec![
             folder_of(&[(core, &core_lines)]).logs.remove(0),
-            load_log(outpost, &[(NonZeroU32::MIN, text.as_bytes())]).unwrap(),
+            load_log(outpost, &[(NonZeroU32::MIN, text.as_bytes())], &empty()).unwrap(),
         ],
     };
     assert!(
@@ -1314,6 +1340,7 @@ fn a_start_that_fails_after_writing_abandons_its_sink() {
         };
         let started = Recorder::start(
             Box::new(sink),
+            Box::new(MemoryStore::default()),
             core_id(13),
             &header(),
             process_start(),

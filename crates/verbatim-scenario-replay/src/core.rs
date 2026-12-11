@@ -782,7 +782,14 @@ pub struct Started {
 pub fn started(process: &Process) -> Result<Started, String> {
     let start = core_start(process)?;
     let folder = std::path::PathBuf::from(start.folder.lossy());
-    let settings = start::settings_of(&folder, start.settings.read()).0;
+    // The loader read each blob the log names, so the settings' bytes are
+    // there whenever the log loaded.
+    let read = start.settings.clone().try_map(|hash| {
+        process.blobs.get(&hash).cloned().ok_or_else(|| {
+            format!("Core's settings name the blob {hash}, which the recording does not hold")
+        })
+    })?;
+    let settings = start::settings_of(&folder, read.read()).0;
     let ignored = match start.variable(IGNORE_PIDS_ENV) {
         Some(list) => parse_pids(&list.lossy()).map_err(|bad| bad.to_string())?,
         None => Vec::new(),

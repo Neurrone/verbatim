@@ -48,7 +48,7 @@ fn wide(value: &std::ffi::OsStr) -> Utf16 {
 /// executable and its own `folder`: the settings file there, read once and
 /// never written, and each of [`VARIABLES`].
 #[must_use]
-pub fn read_start(arguments: &[OsString], folder: &Path) -> CoreStart {
+pub fn read_start(arguments: &[OsString], folder: &Path) -> CoreStart<Vec<u8>> {
     let read = std::fs::read(folder.join(ConfigStore::SETTINGS_FILE));
     let variables = VARIABLES.iter().map(|name| Variable {
         name: (*name).to_owned(),
@@ -57,7 +57,7 @@ pub fn read_start(arguments: &[OsString], folder: &Path) -> CoreStart {
     CoreStart {
         arguments: arguments.iter().map(|argument| wide(argument)).collect(),
         folder: wide(folder.as_os_str()),
-        settings: FileRead::of(&read),
+        settings: FileRead::of(read),
         variables: variables.collect(),
     }
 }
@@ -65,13 +65,13 @@ pub fn read_start(arguments: &[OsString], folder: &Path) -> CoreStart {
 /// The settings `start` read: the defaults with the error for a file that
 /// could not be read or parsed.
 #[must_use]
-pub fn settings(start: &CoreStart, folder: &Path) -> (Settings, Option<ConfigError>) {
+pub fn settings(start: &CoreStart<Vec<u8>>, folder: &Path) -> (Settings, Option<ConfigError>) {
     start::settings_of(folder, start.settings.read())
 }
 
 /// The variable `name` as `start` read it, as `std` gives it.
 #[must_use]
-pub fn variable(start: &CoreStart, name: &str) -> Option<OsString> {
+pub fn variable<C>(start: &CoreStart<C>, name: &str) -> Option<OsString> {
     start
         .variable(name)
         .map(|value| OsString::from_wide(value.units()))
@@ -83,6 +83,6 @@ pub fn variable(start: &CoreStart, name: &str) -> Option<OsString> {
 /// # Errors
 ///
 /// As [`IgnoredProcesses::parse`].
-pub fn ignored(start: &CoreStart) -> Result<IgnoredProcesses, BadPids> {
+pub fn ignored<C>(start: &CoreStart<C>) -> Result<IgnoredProcesses, BadPids> {
     IgnoredProcesses::parse(variable(start, IGNORE_PIDS_ENV))
 }

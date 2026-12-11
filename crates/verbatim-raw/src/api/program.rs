@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 
 use super::Writes;
 use super::uia::TextUnit;
-use super::{Objects, Recorded, Shape as ApiShape};
+use super::{Live, Objects, Recorded, Replayed, Shape as ApiShape};
+use crate::blob::Hash;
 use crate::ids::ObjectId;
 use crate::utf16::Utf16;
 
@@ -605,7 +606,7 @@ impl ApiShape for Answered {
 
     /// Each range minted its own id: a clone of the live reference, whose
     /// original is let go with the answer.
-    fn held<A: Objects>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
+    fn held<A: Live>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
         let Ok(held) = at.through(&mut |range: &A::Range| {
             Ok::<_, Infallible>(super::Held::minted(range.clone(), recorder))
         });
@@ -631,6 +632,15 @@ impl ApiShape for Answered {
             Ok::<_, Infallible>(id)
         });
         *at = changed;
+    }
+
+    fn blobs(_: &ProgramAnswer<ObjectId>, _: &mut Vec<Hash>) {}
+
+    fn resolved<R>(
+        at: ProgramAnswer<ObjectId>,
+        _: &mut dyn FnMut(Hash) -> Option<std::sync::Arc<[u8]>>,
+    ) -> Option<Self::At<Replayed<R>>> {
+        Some(at)
     }
 }
 

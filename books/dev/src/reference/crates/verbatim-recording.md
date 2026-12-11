@@ -101,7 +101,11 @@ An item crossing between threads is a `Stamped<T>`, which only this crate makes:
 
 ## Loading
 
-`load::load_log` reads one log from its segments' bytes, `load::load_folder` every log of a folder, and `load::load_sealed` a sealed file, into `load::Log`s whose lines are numbered as their processes numbered them.
+`load::load_log` reads one log from its segments' bytes, `load::load_folder` every log of a folder, and `load::load_sealed` a sealed file, into `load::Log`s whose lines are numbered as their processes numbered them. Each takes the blob store its lines name (a `BlobSource`: the `blobs` folder, or a map in tests), and each `Log` holds the bytes of every blob its lines name, by hash.
+
+The loader owns the rule for a store file (`docs/design/recording.md`, section 6.6): it is good when it exists and its bytes hash to its name. An unfinalized log ends before its first line naming a blob whose file is not good (`Ending::Unstored`), as at a torn line; in a finalized or sealed log such a line is refused. Finalizing cuts the log there with a `cut` line naming the hash (`line::Cut::Unstored`) and deletes the part files its process left; sealing deletes the store files no line names.
+
+`recorder::Store` is the recorder's blob store, given to `Recorder::start`: `Writes::store` hashes a `Bl` value's bytes (SHA-256, `recorder::hash_of`) and puts them under a part name of the log's own, and a store that fails stops recording with why and answers `BlobRef::Off`, which no line can name. `Recorder::start` stores the `process` line's blobs, Core's settings, before it encodes the line. `memory::MemoryStore` is the tests' store.
 
 The loader owns the rule for a log that ended mid-line. A segment's content ends at its first zero byte, with every byte after it zero, and no line spans two segments. A torn line is accepted only as the last line before the trailing segments that hold no content, which the process prepared ahead and never wrote; that is the log's cut. A torn line anywhere else is refused, and so is an empty segment before one with content. A log whose last line is `end` is finalized; any other is reported unfinalized, with the bytes of a torn line it cut.
 

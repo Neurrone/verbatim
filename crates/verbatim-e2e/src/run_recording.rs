@@ -13,7 +13,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use verbatim_recording::account::Account;
-use verbatim_recording::load::load_sealed;
+use verbatim_recording::load::{BLOBS, load_sealed};
 use verbatim_recording::video::{VideoEnd, load_video};
 
 use crate::agent_client::AgentClient;
@@ -199,6 +199,26 @@ impl RunFolder {
             }
             Err(error) => problems.push(format!("could not list {}: {error}", self.path)),
         }
+        // The blob store beside `recording.jsonl`, which names its files
+        // (`docs/design/recording.md`, section 6.6).
+        let store = format!(r"{}\{BLOBS}", self.path);
+        if let Err(error) = fs::create_dir_all(to.join(BLOBS)) {
+            problems.push(format!(
+                "could not create {}: {error}",
+                to.join(BLOBS).display()
+            ));
+        }
+        match agent.list_files(&store) {
+            Ok(names) => {
+                for name in names {
+                    let from = format!(r"{store}\{name}");
+                    if let Err(error) = agent.copy_file(&from, &to.join(BLOBS).join(&name)) {
+                        problems.push(format!("could not copy {from}: {error}"));
+                    }
+                }
+            }
+            Err(error) => problems.push(format!("could not list {store}: {error}")),
+        }
         problems.extend(self.check(to, body_end));
         problems
     }
@@ -216,7 +236,7 @@ impl RunFolder {
             Err(error) => problems.push(format!("recorder.jsonl could not be read: {error}")),
         }
         let header = match fs::read(to.join("recording.jsonl")) {
-            Ok(bytes) => match load_sealed(&bytes) {
+            Ok(bytes) => match load_sealed(&bytes, &to.join(BLOBS)) {
                 Ok(folder) => folder
                     .logs
                     .first()

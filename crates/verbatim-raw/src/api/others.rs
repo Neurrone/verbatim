@@ -4,7 +4,13 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{En, Missed, Objects, Only, P, Pr, Recorded, Replayed, Source};
+use std::sync::Arc;
+
+use super::{
+    Bl, En, Live, Missed, Objects, Only, P, Pr, Recorded, Replayed, Shape, Source, Writes,
+};
+use crate::blob::Hash;
+use crate::ids::ObjectId;
 use crate::start::FileRead;
 use crate::utf16::Utf16;
 
@@ -95,10 +101,52 @@ api! {
     /// The files a process reads while it runs, beside those its start
     /// reads (`Start`): a file's bytes and a folder's list.
     pub trait FilesApi, calls FilesCall, kinds FilesKind, in Files, open {
-        /// Reads the file at `path`, whole.
-        Read => fn read(path: P<Utf16>) -> P<FileRead>;
+        /// Reads the file at `path`, whole: its bytes a blob (section 6.6).
+        Read => fn read(path: P<Utf16>) -> Rd;
         /// Lists the folder at `folder`.
         List => fn list(folder: P<Utf16>) -> P<FolderRead>;
+    }
+}
+
+/// A file's read as a shape: its bytes are a blob ([`Bl`]).
+pub enum Rd {}
+
+impl Shape for Rd {
+    type At<O: Objects> = FileRead<O::Blob>;
+
+    fn held<A: Live>(
+        at: FileRead<Vec<u8>>,
+        recorder: &'static dyn Writes,
+    ) -> Self::At<Recorded<A>> {
+        let Ok(held) =
+            at.try_map(|bytes| Ok::<_, std::convert::Infallible>(Bl::held::<A>(bytes, recorder)));
+        held
+    }
+
+    fn wire<A: Objects>(at: &Self::At<Recorded<A>>) -> Option<FileRead> {
+        Some(match at {
+            FileRead::Blob(kept) => FileRead::Blob(Bl::wire::<A>(kept)?),
+            FileRead::Code(code) => FileRead::Code(*code),
+            FileRead::Text(text) => FileRead::Text(text.clone()),
+        })
+    }
+
+    fn ids(_: &FileRead, _: &mut Vec<ObjectId>) {}
+
+    fn ids_mut(_: &mut FileRead, _: &mut dyn FnMut(&mut ObjectId)) {}
+
+    fn blobs(at: &FileRead, out: &mut Vec<Hash>) {
+        if let FileRead::Blob(hash) = at {
+            Bl::blobs(hash, out);
+        }
+    }
+
+    fn resolved<R>(
+        at: FileRead,
+        blob: &mut dyn FnMut(Hash) -> Option<Arc<[u8]>>,
+    ) -> Option<FileRead<Arc<[u8]>>> {
+        at.try_map(|hash| Bl::resolved::<R>(hash, blob).ok_or(()))
+            .ok()
     }
 }
 

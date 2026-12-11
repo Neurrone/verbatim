@@ -96,7 +96,11 @@ Public API:
   segments, with the segment thread `verbatim-segments` that makes the
   next segment at half use and retires a full one. `start`: a process's
   recorder made and installed, its first segment created new, its header
-  and `process` line written, or a warning and no recording. `link`: the
+  and `process` line written, or a warning and no recording. `store`:
+  `BlobFolder`, the recorder's blob store in the recording's `blobs`
+  folder (`docs/design/recording.md`, section 6.6), which writes each
+  content once under a part file's name and renames it to its hash
+  without replacing, on the calling thread with no lock. `link`: the
   guardian's end of the recording process, its three inherited handles
   (the guardian's process, `ready`, `video_running`) and that process's
   command line, `RecorderCommand`.

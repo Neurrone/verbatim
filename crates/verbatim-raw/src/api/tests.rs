@@ -5,15 +5,17 @@
 
 use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroU64};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::{
     Call, Callback, Copies, Count, Counted, El, Gate, Gated, Handled, LinkApi, Missed,
     MsaaCallback, ObjectRef, Objects, Only, P, Recorded, Replayed, ReplayedSink, Route, Source,
     TreeScope, UiaCallback, UiaEventApi, UiaSink, Unmade, WinEventApi, WinEventSink, Writes,
 };
+use crate::blob::{BlobRef, Hash};
 use crate::ids::{ObjectId, ThreadNo};
 use crate::line::{Clock, Copied, Delivered, Json, Kind, Refused, Release, Returned, Typed};
+use crate::start::FileRead;
 
 api! {
     /// An API of windows that each hold one element, for these tests.
@@ -24,6 +26,8 @@ api! {
         NameOf => fn name_of(element: El) -> Result<P<String>, P<i32>>, counts Uia;
         /// An element's children.
         Kids => fn kids(element: El) -> Vec<El>, counts nothing;
+        /// A window's file: its bytes, a blob, or an error.
+        FileOf => fn file_of(window: P<isize>) -> super::others::Rd, counts nothing;
     }
 }
 
@@ -48,6 +52,10 @@ impl Count for Tally {
 struct Written {
     lines: Mutex<Vec<Kind>>,
     minted: Mutex<u32>,
+    /// The blob store: each stored content once, by its hash.
+    blobs: Mutex<Vec<(Hash, Arc<[u8]>)>>,
+    /// Whether the store fails, as a full disk makes it.
+    store_fails: std::sync::atomic::AtomicBool,
 }
 
 impl Written {
@@ -123,6 +131,26 @@ impl Writes for Written {
     fn refused(&self, _: Only) {
         self.push(Kind::Refused(Refused {}));
     }
+
+    /// Stores `bytes` under a test hash, their length and first bytes,
+    /// since this crate computes no SHA-256; the recording crate's store
+    /// is tested with the real hash.
+    fn store(&self, bytes: &[u8], _: Only) -> BlobRef {
+        if self.store_fails.load(std::sync::atomic::Ordering::Relaxed) {
+            return BlobRef::Off;
+        }
+        let mut digest = [0_u8; 32];
+        digest[0] = u8::try_from(bytes.len()).expect("a test's blob is short");
+        for (to, from) in digest[1..].iter_mut().zip(bytes) {
+            *to = *from;
+        }
+        let hash = Hash::new(digest);
+        let mut blobs = self.blobs.lock().unwrap_or_else(PoisonError::into_inner);
+        if !blobs.iter().any(|(stored, _)| *stored == hash) {
+            blobs.push((hash, Arc::from(bytes)));
+        }
+        BlobRef::Stored(hash)
+    }
 }
 
 /// A live API whose elements are their names.
@@ -139,6 +167,7 @@ impl Objects for Fake {
     type Condition = String;
     type Pattern = String;
     type Ending = std::convert::Infallible;
+    type Blob = Vec<u8>;
     type Miss = std::convert::Infallible;
 }
 
@@ -156,6 +185,13 @@ impl TestApi for Fake {
 
     fn kids(&mut self, element: &String) -> Result<Vec<String>, Self::Miss> {
         Ok(vec![format!("{element}.0"), format!("{element}.1")])
+    }
+
+    fn file_of(&mut self, window: &isize) -> Result<FileRead<Vec<u8>>, Self::Miss> {
+        Ok(match window {
+            0 => FileRead::Code(2),
+            _ => FileRead::Blob(format!("file {window}").into_bytes()),
+        })
     }
 }
 
@@ -195,6 +231,8 @@ struct Lines {
     /// The sinks of the UI Automation handlers replayed, by the handler's
     /// id.
     handlers: Vec<(ObjectId, ReplayedSink)>,
+    /// The blob store the writer kept.
+    blobs: Vec<(Hash, Arc<[u8]>)>,
 }
 
 impl Lines {
@@ -222,6 +260,11 @@ impl Lines {
             answers,
             used: BTreeSet::new(),
             misses: Vec::new(),
+            blobs: written
+                .blobs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
             hooks: Vec::new(),
             handlers: Vec::new(),
         }
@@ -280,6 +323,116 @@ impl Source for Lines {
         }
         refusal.is_some()
     }
+
+    fn blob(&mut self, call: &Call, hash: Hash) -> Option<Arc<[u8]>> {
+        let found = self.blobs.iter().find(|(stored, _)| *stored == hash);
+        if found.is_none() {
+            self.misses.push(format!("{call:?}: no blob {hash}"));
+        }
+        found.map(|(_, bytes)| Arc::clone(bytes))
+    }
+}
+
+/// A file's bytes are stored once, by their hash, and the answer's line
+/// names the hash, never the bytes; a second read of the same bytes stores
+/// nothing more. The replay answers the read with the bytes the store
+/// gave back, and a read whose blob the store lacks is a miss, never a
+/// file of no bytes.
+#[test]
+fn a_blob_is_stored_once_and_replayed_from_the_store() {
+    assert_eq!(TestKind::FileOf.counted(), None);
+    let written = Written::new();
+    let mut recorded = Recorded::new(Fake, written);
+    let Ok(FileRead::Blob(kept)) = recorded.file_of(&7) else {
+        panic!("a blob");
+    };
+    assert_eq!(kept.bytes(), b"file 7");
+    let Ok(FileRead::Blob(again)) = recorded.file_of(&7) else {
+        panic!("a blob");
+    };
+    assert_eq!(again.stored(), kept.stored());
+    assert_eq!(recorded.file_of(&0), Ok(FileRead::Code(2)));
+    let BlobRef::Stored(hash) = kept.stored() else {
+        panic!("stored");
+    };
+    assert_eq!(written.blobs.lock().unwrap().len(), 1);
+    let answers: Vec<String> = written
+        .lines()
+        .iter()
+        .filter_map(|kind| match kind {
+            Kind::Returned(returned) => Some(returned.answer.text().to_owned()),
+            Kind::Process(_)
+            | Kind::Thread(_)
+            | Kind::Call(_)
+            | Kind::Answer(_)
+            | Kind::Release(_)
+            | Kind::Send(_)
+            | Kind::Take(_)
+            | Kind::Receive(_)
+            | Kind::Clock(_)
+            | Kind::Due(_)
+            | Kind::Panic(_)
+            | Kind::Gap(_)
+            | Kind::Stopped(_)
+            | Kind::Cut(_)
+            | Kind::End(_)
+            | Kind::Key(_)
+            | Kind::Speech(_)
+            | Kind::Synth(_)
+            | Kind::Device(_)
+            | Kind::Pass(_)
+            | Kind::Generation(_)
+            | Kind::Exit(_)
+            | Kind::Typed(_)
+            | Kind::Copy(_)
+            | Kind::Delivered(_)
+            | Kind::Refused(_) => None,
+        })
+        .collect();
+    assert_eq!(
+        answers,
+        [
+            format!("{{\"blob\":\"{hash}\"}}"),
+            format!("{{\"blob\":\"{hash}\"}}"),
+            "{\"code\":2}".to_owned()
+        ]
+    );
+    let lines = written.lines();
+    let Kind::Typed(Typed(call)) = &lines[0] else {
+        panic!("a typed line");
+    };
+    let Kind::Returned(returned) = &lines[1] else {
+        panic!("its answer");
+    };
+    assert_eq!(call.answered_blobs(&returned.answer).unwrap(), [hash]);
+
+    let mut replayed = Replayed::new(Lines::of(written));
+    let Ok(FileRead::Blob(bytes)) = replayed.file_of(&7) else {
+        panic!("the bytes");
+    };
+    assert_eq!(&*bytes, b"file 7");
+    replayed.source_mut().blobs.clear();
+    assert_eq!(replayed.file_of(&7), Err(Missed));
+    assert_eq!(replayed.source_mut().misses.len(), 1);
+}
+
+/// A blob the store could not keep is never named: its call's answer is
+/// not written, as an object with no id is not, while the live run reads
+/// its bytes unchanged.
+#[test]
+fn a_blob_not_stored_writes_no_answer() {
+    let written = Written::new();
+    written
+        .store_fails
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let mut recorded = Recorded::new(Fake, written);
+    let Ok(FileRead::Blob(kept)) = recorded.file_of(&7) else {
+        panic!("a blob");
+    };
+    assert_eq!(kept.bytes(), b"file 7");
+    assert_eq!(kept.stored(), BlobRef::Off);
+    let kinds: Vec<&str> = written.lines().iter().map(Kind::name).collect();
+    assert_eq!(kinds, ["typed"]);
 }
 
 /// The gate asks before each counted call and counts it as its kind says;

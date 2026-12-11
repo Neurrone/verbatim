@@ -103,7 +103,7 @@ pub fn new_loader() -> FluentLanguageLoader {
 /// Returns an error when the folder cannot be listed, a negotiated
 /// language's resources fail to load or parse, or a replay's recording
 /// lacks one of the reads.
-pub fn load_locale_dir<F: FilesApi>(
+pub fn load_locale_dir<F: FilesApi<Blob: AsRef<[u8]>>>(
     files: &mut F,
     locale_dir: &Path,
     requested: &[LanguageIdentifier],
@@ -116,7 +116,7 @@ pub fn load_locale_dir<F: FilesApi>(
 /// # Errors
 ///
 /// Same conditions as [`load_locale_dir`].
-pub fn load_locale_dir_into<F: FilesApi>(
+pub fn load_locale_dir_into<F: FilesApi<Blob: AsRef<[u8]>>>(
     loader: &FluentLanguageLoader,
     files: &mut F,
     locale_dir: &Path,
@@ -210,7 +210,10 @@ struct LocaleDirAssets {
 }
 
 impl LocaleDirAssets {
-    fn read<F: FilesApi>(files: &mut F, base_dir: &Path) -> Result<Self, LocaleError> {
+    fn read<F: FilesApi<Blob: AsRef<[u8]>>>(
+        files: &mut F,
+        base_dir: &Path,
+    ) -> Result<Self, LocaleError> {
         let missed = |path: &Path| LocaleError::Missed(path.to_path_buf());
         let units =
             Utf16::of_path(base_dir).ok_or_else(|| LocaleError::NotText(base_dir.to_path_buf()))?;

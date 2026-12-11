@@ -23,6 +23,7 @@ impl Objects for Fake {
     type Condition = String;
     type Pattern = String;
     type Ending = std::convert::Infallible;
+    type Blob = Vec<u8>;
     type Miss = std::convert::Infallible;
 }
 

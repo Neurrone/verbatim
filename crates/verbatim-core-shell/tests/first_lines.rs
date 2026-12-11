@@ -23,7 +23,6 @@ use verbatim_model::peer::ProcessRun;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Origin};
 use verbatim_recording::memory::Memory;
-use verbatim_recording::raw::Bytes;
 use verbatim_recording::start::FileRead;
 use verbatim_recording::utf16::Utf16;
 use verbatim_test_temp::TempFolder;
@@ -42,7 +41,7 @@ fn cores_first_lines_are_its_reads_then_the_reducers_start() {
     // As Core's main: every read at its start, then the reducer's start.
     let arguments = vec![std::ffi::OsString::from("--extensions-off")];
     let read = first::read_start(&arguments, folder.path());
-    assert_eq!(read.settings, FileRead::Bytes(Bytes(bytes)));
+    assert_eq!(read.settings, FileRead::Blob(bytes));
     assert_eq!(read.arguments, [Utf16::from("--extensions-off")]);
     let names: Vec<_> = read
         .variables

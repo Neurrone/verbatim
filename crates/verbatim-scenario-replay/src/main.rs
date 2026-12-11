@@ -103,8 +103,11 @@ fn main() -> ExitCode {
 /// said with no miss, and the two must do the same (the run-twice check).
 fn replay_twice(path: &Path) -> Result<Vec<String>, String> {
     let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let first = replay(&bytes).map_err(|error| error.to_string())?;
-    let second = replay(&bytes).map_err(|error| error.to_string())?;
+    // The blob store beside the sealed recording (`docs/design/recording.md`,
+    // section 6.6).
+    let store = path.with_file_name(verbatim_recording::load::BLOBS);
+    let first = replay(&bytes, &store).map_err(|error| error.to_string())?;
+    let second = replay(&bytes, &store).map_err(|error| error.to_string())?;
     if let Verdict::Differs(text) = verdict(&first) {
         return Err(text);
     }

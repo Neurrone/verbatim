@@ -14,6 +14,11 @@ use verbatim_scenario_replay::replay;
 use verbatim_scenario_replay::report::{Verdict, verdict};
 
 /// mockapp's UI Automation dialog, recorded on the rewrite.
+/// A blob store that holds nothing: these recordings name no blob.
+fn no_blobs() -> std::collections::BTreeMap<verbatim_recording::blob::Hash, Vec<u8>> {
+    std::collections::BTreeMap::new()
+}
+
 const RECORDING: &str = include_str!(
     "../../verbatim-core-rewrite/src/features/focus/scenarios/mockapp_dialog/recording.jsonl"
 );
@@ -41,7 +46,7 @@ fn broken(change: impl Fn(usize, &str) -> Option<String>) -> String {
 /// departure.
 #[test]
 fn the_recording_as_made_replays_exactly() {
-    let replayed = replay(RECORDING.as_bytes()).expect("it loads");
+    let replayed = replay(RECORDING.as_bytes(), &no_blobs()).expect("it loads");
     assert_eq!(verdict(&replayed), Verdict::Same);
     assert_eq!(replayed.judge.departures, Vec::<String>::new());
 }
@@ -54,7 +59,7 @@ fn a_changed_answer_fails_on_speech() {
         line.contains(r#""str":"Cancel""#)
             .then(|| line.replace(r#""str":"Cancel""#, r#""str":"Abort""#))
     });
-    let replayed = replay(text.as_bytes()).expect("it loads");
+    let replayed = replay(text.as_bytes(), &no_blobs()).expect("it loads");
     let Verdict::Differs(differs) = verdict(&replayed) else {
         panic!("a changed answer replays the same");
     };
@@ -68,7 +73,7 @@ fn a_call_the_recording_lacks_is_a_miss() {
         (line.contains(r#""call":{"kind":"window class""#) && line.contains(r#""p":"core"#))
             .then(|| line.replace(r#""kind":"window class""#, r#""kind":"window klass""#))
     });
-    let replayed = replay(text.as_bytes()).expect("it loads");
+    let replayed = replay(text.as_bytes(), &no_blobs()).expect("it loads");
     assert!(
         replayed
             .judge
@@ -95,7 +100,7 @@ fn a_dropped_line_fails_to_load() {
         .filter(|(at, _)| *at != dropped)
         .map(|(_, line)| line)
         .collect();
-    assert!(replay(text.join("\n").as_bytes()).is_err());
+    assert!(replay(text.join("\n").as_bytes(), &no_blobs()).is_err());
 }
 
 /// Two items Core took swapped, out of the order it took them, depart from
@@ -119,7 +124,7 @@ fn items_out_of_order_depart() {
             None
         }
     });
-    let replayed = replay(text.as_bytes()).expect("it loads");
+    let replayed = replay(text.as_bytes(), &no_blobs()).expect("it loads");
     assert_ne!(replayed.judge.departures, Vec::<String>::new());
 }
 
@@ -148,7 +153,7 @@ fn the_hook_decides_by_the_recorded_settings() {
         "the recording's settings set the Verbatim keys"
     );
     let text = MENU.replacen(&on, &off, 1);
-    let replayed = replay(text.as_bytes()).expect("it loads");
+    let replayed = replay(text.as_bytes(), &no_blobs()).expect("it loads");
     assert!(
         replayed
             .judge
@@ -173,7 +178,7 @@ fn a_window_read_the_gate_does_not_make_is_a_miss() {
             )
         })
     });
-    let replayed = replay(text.as_bytes()).expect("it loads");
+    let replayed = replay(text.as_bytes(), &no_blobs()).expect("it loads");
     assert!(
         replayed
             .judge

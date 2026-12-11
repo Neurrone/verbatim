@@ -7,6 +7,12 @@
 //! it needs no lock and no wait, and it may run again over a log it
 //! finalized, which it then leaves as it is but for any empty segment
 //! still there.
+//!
+//! It applies the loader's rule for a blob's store file too (section 6.6):
+//! a log whose line names a blob the store does not hold whole is cut
+//! before that line, with a `cut` line naming the blob. It deletes the part
+//! files the log's process left in the store, which a writer that died
+//! mid-write leaves.
 
 use std::fmt;
 use std::fs::{self, OpenOptions};
@@ -14,9 +20,10 @@ use std::io::Write as _;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
 
+use crate::blob::Hash;
 use crate::ids::LogId;
 use crate::line::{Cut, End, Exit, Kind, Line, Origin};
-use crate::load::{LoadError, content, segment_files, split};
+use crate::load::{BLOBS, Ending, LoadError, content, line_start, load_log, segment_files, split};
 
 /// What finalizing found at the log's end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +33,9 @@ pub enum Finalized {
     /// A torn line of this many bytes was cut off, and a `cut` line
     /// written.
     Cut(NonZeroU64),
+    /// A line named this blob, whose store file is missing or not whole:
+    /// the log was cut before it, and a `cut` line written.
+    Unstored(Hash),
     /// The log was finalized before, by an earlier run.
     Before,
     /// No segment held a line, not even the header: its process ended
@@ -87,6 +97,11 @@ pub fn finalize(
         path: path.to_owned(),
         error,
     };
+    let store = folder.join(BLOBS);
+    delete_parts(&store, log)?;
+    if let Some(cut) = unstored(log, &segments, &store)? {
+        return cut_unstored(log, &segments, cut, exit, now);
+    }
     // The trailing segments that hold no content, from the last back, then
     // the one before them, which holds the log's end.
     let mut empty: Vec<PathBuf> = Vec::new();
@@ -112,6 +127,128 @@ pub fn finalize(
         fs::remove_file(&path).map_err(|error| io(&path, error))?;
     }
     Ok(outcome)
+}
+
+/// Deletes the part files `log`'s process left in the blob store `store`,
+/// each named `<hash>.<log>.<n>.part`.
+fn delete_parts(store: &Path, log: LogId) -> Result<(), FinalizeError> {
+    let entries = match fs::read_dir(store) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            return Err(FinalizeError::Io {
+                path: store.to_owned(),
+                error,
+            });
+        }
+    };
+    let infix = format!(".{log}.");
+    for entry in entries {
+        let entry = entry.map_err(|error| FinalizeError::Io {
+            path: store.to_owned(),
+            error,
+        })?;
+        let name = entry.file_name();
+        let ours = name
+            .to_str()
+            .is_some_and(|name| name.contains(&infix) && is_part(Path::new(name)));
+        if ours {
+            let path = entry.path();
+            fs::remove_file(&path).map_err(|error| FinalizeError::Io { path, error })?;
+        }
+    }
+    Ok(())
+}
+
+/// Where the loader's rule ends `log`, read from its `segments` with its
+/// blobs from `store`: the segment, by its place among them, the bytes of
+/// it kept, and the blob not held whole; none when no line names such a
+/// blob, or the log does not load, which finalizing leaves to the rest of
+/// its work as before.
+fn unstored(
+    log: LogId,
+    segments: &[(NonZeroU32, PathBuf)],
+    store: &PathBuf,
+) -> Result<Option<(usize, usize, Hash)>, FinalizeError> {
+    let mut bytes = Vec::with_capacity(segments.len());
+    for (segment, path) in segments {
+        let read = fs::read(path).map_err(|error| FinalizeError::Io {
+            path: path.clone(),
+            error,
+        })?;
+        bytes.push((*segment, read));
+    }
+    let views: Vec<(NonZeroU32, &[u8])> = bytes
+        .iter()
+        .map(|(segment, read)| (*segment, read.as_slice()))
+        .collect();
+    let Ok(loaded) = load_log(log, &views, store) else {
+        return Ok(None);
+    };
+    let Ending::Unstored { place, hash, .. } = loaded.ending else {
+        return Ok(None);
+    };
+    Ok(line_start(&views, place).map(|(index, keep)| (index, keep, hash)))
+}
+
+/// Cuts `log`'s `segments` before the line that names `hash`, which
+/// begins `keep` bytes into the segment at `index`: that segment is cut
+/// there, every later one deleted, and the finalizing lines written after.
+fn cut_unstored(
+    log: LogId,
+    segments: &[(NonZeroU32, PathBuf)],
+    (index, keep, hash): (usize, usize, Hash),
+    exit: Exit,
+    now: u64,
+) -> Result<Finalized, FinalizeError> {
+    let Some((_, path)) = segments.get(index) else {
+        return Err(FinalizeError::NoLog(log));
+    };
+    let io = |error| FinalizeError::Io {
+        path: path.clone(),
+        error,
+    };
+    let keep = u64::try_from(keep).map_err(|error| io(std::io::Error::other(error)))?;
+    let text = finalizing_text(log, Some(Cut::Unstored(hash)), exit, now)?;
+    let file = OpenOptions::new().write(true).open(path).map_err(io)?;
+    file.set_len(keep).map_err(io)?;
+    let mut file = OpenOptions::new().append(true).open(path).map_err(io)?;
+    file.write_all(text.as_bytes()).map_err(io)?;
+    file.sync_all().map_err(io)?;
+    // Deleted once the end is written, so that a log is never left with
+    // its end neither written nor about to be.
+    for (_, later) in segments.iter().skip(index.saturating_add(1)) {
+        fs::remove_file(later).map_err(|error| FinalizeError::Io {
+            path: later.clone(),
+            error,
+        })?;
+    }
+    Ok(Finalized::Unstored(hash))
+}
+
+/// The finalizing lines of `log`: its `cut`, if any, then its `end`.
+fn finalizing_text(
+    log: LogId,
+    cut: Option<Cut>,
+    exit: Exit,
+    now: u64,
+) -> Result<String, FinalizeError> {
+    let mut text = String::new();
+    let mut add = |kind: Kind| -> Result<(), FinalizeError> {
+        let line = Line {
+            p: log,
+            th: Origin::Finalizer,
+            t: now,
+            kind,
+        };
+        text.push_str(&line.text().map_err(FinalizeError::Encode)?);
+        Ok(())
+    };
+    if let Some(cut) = cut {
+        add(Kind::Cut(cut))?;
+    }
+    add(Kind::End(End { exit }))?;
+    Ok(text)
 }
 
 /// Cuts `path`, the segment `segment` holding `log`'s end, to its last
@@ -152,25 +289,17 @@ fn finalize_segment(
     let torn = NonZeroU64::new(
         u64::try_from(torn.len()).map_err(|error| io(std::io::Error::other(error)))?,
     );
-    let mut text = String::new();
-    let mut add = |kind: Kind| -> Result<(), FinalizeError> {
-        let line = Line {
-            p: log,
-            th: Origin::Finalizer,
-            t: now,
-            kind,
-        };
-        text.push_str(&line.text().map_err(FinalizeError::Encode)?);
-        Ok(())
-    };
-    if let Some(torn) = torn {
-        add(Kind::Cut(Cut { torn }))?;
-    }
-    add(Kind::End(End { exit }))?;
+    let text = finalizing_text(log, torn.map(Cut::Torn), exit, now)?;
     let file = OpenOptions::new().write(true).open(path).map_err(io)?;
     file.set_len(whole).map_err(io)?;
     let mut file = OpenOptions::new().append(true).open(path).map_err(io)?;
     file.write_all(text.as_bytes()).map_err(io)?;
     file.sync_all().map_err(io)?;
     Ok(torn.map_or(Finalized::Whole, Finalized::Cut))
+}
+
+/// Whether `name` is a part file's, which a store writes before its rename.
+fn is_part(name: &Path) -> bool {
+    name.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("part"))
 }

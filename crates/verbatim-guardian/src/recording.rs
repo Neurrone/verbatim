@@ -68,9 +68,10 @@ pub enum RecorderProcess {
     NotStarted,
 }
 
-/// Takes `record`'s folder and starts the guardian's recorder and the
-/// recording process; a folder that cannot be taken leaves recording off,
-/// logged, with nothing of it left behind.
+/// Takes `record`'s folder, makes its blob store, and starts the guardian's
+/// recorder and the recording process; a folder that cannot be taken, or
+/// whose store cannot be made, leaves recording off, logged, with its
+/// first segment deleted.
 pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
     let Record::On { level, folder } = record else {
         return GuardianRecording::Off;
@@ -82,6 +83,16 @@ pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
             return GuardianRecording::Off;
         }
     };
+    // The blob store's one creator, before any process that stores starts
+    // (`docs/design/recording.md`, section 6.6).
+    let store = folder.join(verbatim_recording::load::BLOBS);
+    if let Err(error) = std::fs::create_dir(&store) {
+        tracing::warn!(store = %store.display(), %error, "the recording's blob store was not made; Verbatim runs unrecorded");
+        if let Err(error) = first.delete() {
+            tracing::warn!(%error, "the recording's first segment could not be deleted");
+        }
+        return GuardianRecording::Off;
+    }
     let log = start_over(
         first,
         SegmentNames {

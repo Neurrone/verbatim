@@ -33,6 +33,7 @@
 
 pub mod account;
 pub use verbatim_raw::api;
+pub use verbatim_raw::blob;
 pub mod files;
 pub mod finalize;
 pub mod hash;
@@ -49,5 +50,7 @@ pub mod video;
 
 #[cfg(test)]
 mod api_tests;
+#[cfg(test)]
+mod blob_tests;
 #[cfg(test)]
 mod tests;

@@ -413,7 +413,7 @@ fn start_log(
     logs: LogFolder,
     chosen: log::Chosen,
     arguments: &Arguments,
-    read: &CoreStart,
+    read: &CoreStart<Vec<u8>>,
 ) -> (String, &'static Recorder) {
     let filter = chosen.text().to_owned();
     let unmade = matches!(logs, LogFolder::Unmade);
@@ -433,7 +433,7 @@ fn start_log(
 /// log's writer and before any other thread (`docs/design/recording.md`,
 /// section 3.10), and hands it out: `Recorder::Off` when the generation
 /// does not record.
-fn start_recorder(arguments: &Arguments, read: &CoreStart) -> &'static Recorder {
+fn start_recorder(arguments: &Arguments, read: &CoreStart<Vec<u8>>) -> &'static Recorder {
     Live::start(
         arguments,
         verbatim_process::recording::start::Build {

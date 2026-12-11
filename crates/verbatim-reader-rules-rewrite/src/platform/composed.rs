@@ -99,7 +99,7 @@ impl<S: Source> Apis for Replayed<S> {
     }
 }
 
-impl<A: Apis> Apis for Recorded<A> {
+impl<A: Apis + verbatim_raw::api::Live> Apis for Recorded<A> {
     type MayBlock = A::MayBlock;
 
     fn blocking(release: Box<dyn FnOnce() + Send>) {

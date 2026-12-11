@@ -25,7 +25,9 @@ Public API:
   section 8.2): `create_new(path)` makes a 64 MiB file, refusing one that
   exists, and `NewSegment::map` maps it and touches every page before
   handing it over, so no writer makes a page's first touch; `Mapped`
-  takes a line's bytes, says the room left, and unmaps at its drop.
+  takes a line's bytes, says the room left, and unmaps at its drop;
+  `rename_new(from, to)` renames a file, refusing a name that exists
+  (`AlreadyExists`), for the blob store.
 - `machine` — `windows_facts()`, the build, revision and display version
   from the registry and the UI Automation core's file version, for a
   recording's header.

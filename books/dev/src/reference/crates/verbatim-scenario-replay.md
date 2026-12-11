@@ -11,7 +11,9 @@ of its own.
 
 ## A replay
 
-`Recording::load` (`src/recording.rs`) loads the sealed file and indexes each
+`Recording::load` (`src/recording.rs`) loads the sealed file, its blobs read
+from the `blobs` folder beside it (`docs/design/recording.md`, section 6.6),
+which answer each replayed file read, and indexes each
 process's log: its lines by place, each thread's lines, each call's answer,
 and each thread's role, read from its name: Core's thread, a reader's main
 thread (its root), a worker (`verbatim-worker-N`), the registration thread,

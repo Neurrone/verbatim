@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 
 use unic_langid::LanguageIdentifier;
 use verbatim_recording::api::{EntryKind, FilesApi, FolderEntry, FolderRead, Missed, Objects};
-use verbatim_recording::raw::Bytes;
 use verbatim_recording::start::FileRead;
 use verbatim_recording::utf16::Utf16;
 
@@ -20,7 +19,7 @@ use crate::{LocaleError, load_locale_dir_into, new_loader};
 #[derive(Default)]
 pub(crate) struct Folders {
     lists: BTreeMap<PathBuf, FolderRead>,
-    reads: BTreeMap<PathBuf, FileRead>,
+    reads: BTreeMap<PathBuf, FileRead<Vec<u8>>>,
 }
 
 impl Folders {
@@ -32,7 +31,7 @@ impl Folders {
             .folder(&base.join(language), &[("verbatim.ftl", EntryKind::File)])
             .file(
                 &base.join(language).join("verbatim.ftl"),
-                FileRead::Bytes(Bytes(ftl.as_bytes().to_vec())),
+                FileRead::Blob(ftl.as_bytes().to_vec()),
             )
     }
 
@@ -49,7 +48,7 @@ impl Folders {
         self
     }
 
-    pub(crate) fn file(mut self, path: &Path, read: FileRead) -> Self {
+    pub(crate) fn file(mut self, path: &Path, read: FileRead<Vec<u8>>) -> Self {
         self.reads.insert(path.to_path_buf(), read);
         self
     }
@@ -65,11 +64,12 @@ impl Objects for Folders {
     type Condition = Infallible;
     type Pattern = Infallible;
     type Ending = Infallible;
+    type Blob = Vec<u8>;
     type Miss = Missed;
 }
 
 impl FilesApi for Folders {
-    fn read(&mut self, path: &Utf16) -> Result<FileRead, Missed> {
+    fn read(&mut self, path: &Utf16) -> Result<FileRead<Vec<u8>>, Missed> {
         self.reads
             .get(&path.path().ok_or(Missed)?)
             .cloned()
@@ -97,9 +97,7 @@ fn german(base: &Path) -> Folders {
         .folder(&base.join("de"), &[("verbatim.ftl", EntryKind::File)])
         .file(
             &base.join("de").join("verbatim.ftl"),
-            FileRead::Bytes(Bytes(
-                b"message-no-caret = Keine Einf\xc3\xbcgemarke\n".to_vec(),
-            )),
+            FileRead::Blob(b"message-no-caret = Keine Einf\xc3\xbcgemarke\n".to_vec()),
         )
 }
 

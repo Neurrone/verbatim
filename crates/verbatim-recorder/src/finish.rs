@@ -15,7 +15,7 @@ use verbatim_recording::account::{Account, By, LogOutcome, Logs, Outcome, Seal};
 use verbatim_recording::finalize::finalize;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Exit, ExitLine, Got, Kind};
-use verbatim_recording::load::{Log, holds_nothing, load_files, segment_files};
+use verbatim_recording::load::{BLOBS, Log, holds_nothing, load_files, segment_files};
 use verbatim_recording::seal::seal_folder;
 use verbatim_win32::token::Token;
 
@@ -71,7 +71,7 @@ pub enum Running {
 /// be read leaves the others to be finalized.
 enum Read {
     /// Loaded.
-    Loaded(Log),
+    Loaded(Box<Log>),
     /// No segment held a byte: its process ended after making its first
     /// segment and before its recorder wrote the header.
     Empty,
@@ -83,11 +83,12 @@ enum Read {
 fn read_logs(folder: &Path) -> Result<Vec<(LogId, Read)>, String> {
     let logs = segment_files(folder)
         .map_err(|error| format!("the folder's segments could not be listed: {error}"))?;
+    let store = folder.join(BLOBS);
     Ok(logs
         .into_iter()
         .map(|(id, files)| {
-            let read = match load_files(id, &files) {
-                Ok(log) => Read::Loaded(log),
+            let read = match load_files(id, &files, &store) {
+                Ok(log) => Read::Loaded(Box::new(log)),
                 Err(error) => match holds_nothing(&files) {
                     Ok(true) => Read::Empty,
                     Ok(false) => Read::Refused(error.to_string()),
@@ -170,7 +171,7 @@ pub fn finalize_logs(
 ) -> Result<Logs, String> {
     let read = read_logs(folder)?;
     let codes = exits(read.iter().filter_map(|(_, read)| match read {
-        Read::Loaded(log) => Some(log),
+        Read::Loaded(log) => Some(&**log),
         Read::Empty | Read::Refused(_) => None,
     }));
     let mut logs = Vec::new();
@@ -375,6 +376,7 @@ mod tests {
         };
         let recorder = Recorder::start(
             Box::new(sink),
+            Box::new(verbatim_recording::memory::MemoryStore::default()),
             names.id,
             &header,
             ProcessStart {

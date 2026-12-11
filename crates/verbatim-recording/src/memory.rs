@@ -3,17 +3,19 @@
 //! one's, and the test reads back what it wrote through the loader, as a
 //! recording's reader would.
 
+use std::collections::BTreeMap;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use crate::blob::Hash;
 use crate::ids::LogId;
 use crate::line::{
     Apartment, Header, Kind, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION, VideoStart,
     Windows,
 };
 use crate::load::{LoadError, Log, load_log};
-use crate::recorder::{Appended, Recorder, Sink};
+use crate::recorder::{Appended, Recorder, Sink, Store};
 use crate::utf16::Utf16;
 
 /// A recorder whose log is kept in memory, its clock counting one
@@ -24,6 +26,49 @@ pub struct Memory {
     pub recorder: &'static Recorder,
     id: LogId,
     bytes: Arc<Mutex<Vec<u8>>>,
+    store: MemoryStore,
+}
+
+/// A blob store in memory: each content once, by its hash. One made
+/// [`failing`](Self::failing) refuses every store, as a full disk does.
+#[derive(Clone, Debug, Default)]
+pub struct MemoryStore {
+    blobs: Arc<Mutex<BTreeMap<Hash, Vec<u8>>>>,
+    fails: bool,
+}
+
+impl MemoryStore {
+    /// A store that refuses every store.
+    #[must_use]
+    pub fn failing() -> Self {
+        Self {
+            blobs: Arc::default(),
+            fails: true,
+        }
+    }
+
+    /// What it holds.
+    #[must_use]
+    pub fn blobs(&self) -> BTreeMap<Hash, Vec<u8>> {
+        self.blobs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl Store for MemoryStore {
+    fn put(&self, hash: Hash, _: &str, bytes: &[u8]) -> Result<(), String> {
+        if self.fails {
+            return Err("the test's store refuses every store".to_owned());
+        }
+        self.blobs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(hash)
+            .or_insert_with(|| bytes.to_vec());
+        Ok(())
+    }
 }
 
 /// The buffer a memory recorder appends to.
@@ -55,11 +100,22 @@ impl Memory {
     ///
     /// The recorder could not start ([`Recorder::start`]).
     pub fn start(id: LogId) -> Result<Self, String> {
-        let (recorder, bytes) = Self::recorder(id)?;
+        Self::start_storing_into(id, MemoryStore::default())
+    }
+
+    /// A recorder of `id`'s log, started on the calling thread, storing its
+    /// blobs into `store`.
+    ///
+    /// # Errors
+    ///
+    /// The recorder could not start ([`Recorder::start`]).
+    pub fn start_storing_into(id: LogId, store: MemoryStore) -> Result<Self, String> {
+        let (recorder, bytes, store) = Self::recorder(id, store)?;
         Ok(Self {
             recorder: Box::leak(Box::new(recorder)),
             id,
             bytes,
+            store,
         })
     }
 
@@ -72,7 +128,7 @@ impl Memory {
     ///
     /// The recorder could not start, or the process has one installed.
     pub fn install(id: LogId) -> Result<Self, String> {
-        let (recorder, bytes) = Self::recorder(id)?;
+        let (recorder, bytes, store) = Self::recorder(id, MemoryStore::default())?;
         let recorder = crate::recorder::install(recorder).map_err(|(_, refused)| {
             drop(refused);
             "the process has a recorder installed".to_owned()
@@ -81,11 +137,12 @@ impl Memory {
             recorder,
             id,
             bytes,
+            store,
         })
     }
 
-    /// The recorder and the buffer it appends to.
-    fn recorder(id: LogId) -> Result<(Recorder, Bytes), String> {
+    /// The recorder, the buffer it appends to and its blob store.
+    fn recorder(id: LogId, store: MemoryStore) -> Result<(Recorder, Bytes, MemoryStore), String> {
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let clock = AtomicU64::new(1);
         let header = Header {
@@ -104,6 +161,7 @@ impl Memory {
         };
         let recorder = Recorder::start(
             Box::new(Buffer(Arc::clone(&bytes))),
+            Box::new(store.clone()),
             id,
             &header,
             ProcessStart {
@@ -119,7 +177,7 @@ impl Memory {
             },
             Box::new(move || clock.fetch_add(1, Ordering::Relaxed)),
         )?;
-        Ok((recorder, bytes))
+        Ok((recorder, bytes, store))
     }
 
     /// The log written so far, read by the loader.
@@ -133,7 +191,13 @@ impl Memory {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        load_log(self.id, &[(NonZeroU32::MIN, &bytes)])
+        load_log(self.id, &[(NonZeroU32::MIN, &bytes)], &self.store.blobs())
+    }
+
+    /// Its blob store.
+    #[must_use]
+    pub const fn store(&self) -> &MemoryStore {
+        &self.store
     }
 
     /// The bytes written so far.
@@ -152,7 +216,11 @@ impl Memory {
     ///
     /// The loader refused it.
     pub fn load_text(&self, text: &str) -> Result<Log, LoadError> {
-        load_log(self.id, &[(NonZeroU32::MIN, text.as_bytes())])
+        load_log(
+            self.id,
+            &[(NonZeroU32::MIN, text.as_bytes())],
+            &self.store.blobs(),
+        )
     }
 
     /// The kinds of the log's lines after its process and thread lines,

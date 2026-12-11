@@ -124,6 +124,14 @@ impl Source for Plan {
     fn refused(&mut self) -> bool {
         panic!("a registration is no counted call; the gate is never asked");
     }
+
+    fn blob(
+        &mut self,
+        call: &Call,
+        hash: verbatim_raw::blob::Hash,
+    ) -> Option<std::sync::Arc<[u8]>> {
+        panic!("{call:?}: a registration's answer names no blob, yet named {hash}");
+    }
 }
 
 /// A sink for the tests, which no invocation reaches.

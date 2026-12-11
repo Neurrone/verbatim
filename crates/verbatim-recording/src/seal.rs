@@ -12,7 +12,10 @@
 //!
 //! [`seal_folder`] is the finalizing's last step: once every log of a
 //! folder is finalized, it writes the folder's `recording.jsonl` and
-//! deletes the logs' segments; a folder it cannot seal keeps them.
+//! deletes the logs' segments; a folder it cannot seal keeps them. The
+//! folder's blob store stays beside `recording.jsonl`, which names its
+//! files by hash (section 6.6), less the files no line names, which a
+//! process that died between its store and its line leaves.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -20,9 +23,10 @@ use std::fs;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
+use crate::blob::Hash;
 use crate::ids::{Dir, LogId, PipePlace};
 use crate::line::{Header, Kind, Sent, StopWhy, VideoStart, header_text};
-use crate::load::{Ending, Folder, LoadError, Log, load_folder, segment_files};
+use crate::load::{BLOBS, Ending, Folder, LoadError, Log, load_folder, segment_files};
 use crate::video::{VideoError, load_video};
 
 /// Why a recording could not be sealed.
@@ -232,7 +236,12 @@ pub fn seal(folder: &Folder, video: VideoStart) -> Result<Sealed, SealError> {
     let unfinalized = folder
         .logs
         .iter()
-        .filter(|log: &&Log| matches!(log.ending, Ending::Unfinalized { .. }))
+        .filter(|log: &&Log| {
+            matches!(
+                log.ending,
+                Ending::Unfinalized { .. } | Ending::Unstored { .. }
+            )
+        })
         .map(|log| log.id)
         .collect();
     Ok(Sealed { text, unfinalized })
@@ -280,7 +289,8 @@ impl std::error::Error for SealFolderError {}
 
 /// Seals `folder`, whose logs are all finalized, into its
 /// `recording.jsonl`, written whole under a `.part` name and renamed, then
-/// deletes every log's segments; the path of the file written. A folder
+/// deletes the blobs no line names and every log's segments; the path of
+/// the file written. A folder
 /// whose `recording.jsonl` was written before, by a run that ended before
 /// it deleted every segment, has the segments left deleted, since the file
 /// holds them.
@@ -315,6 +325,12 @@ pub fn seal_folder(folder: &Path) -> Result<PathBuf, SealFolderError> {
         let part = folder.join("recording.jsonl.part");
         fs::write(&part, &sealed.text).map_err(|error| io(&part, error))?;
         fs::rename(&part, &path).map_err(|error| io(&path, error))?;
+        let named: BTreeSet<Hash> = loaded
+            .logs
+            .iter()
+            .flat_map(|log| log.blobs.keys().copied())
+            .collect();
+        delete_unnamed(&folder.join(BLOBS), &named)?;
     }
     let logs = segment_files(folder).map_err(SealFolderError::Load)?;
     for segments in logs.into_values() {
@@ -323,4 +339,27 @@ pub fn seal_folder(folder: &Path) -> Result<PathBuf, SealFolderError> {
         }
     }
     Ok(path)
+}
+
+/// Deletes each file of the blob store `store` that `named` does not hold:
+/// one no line names. A folder with no store stored nothing.
+fn delete_unnamed(store: &Path, named: &BTreeSet<Hash>) -> Result<(), SealFolderError> {
+    let io = |path: &Path, error| SealFolderError::Io {
+        path: path.to_owned(),
+        error,
+    };
+    let entries = match fs::read_dir(store) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(io(store, error)),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|error| io(store, error))?;
+        let hash = entry.file_name().to_str().and_then(Hash::parse);
+        if !hash.is_some_and(|hash| named.contains(&hash)) {
+            let path = entry.path();
+            fs::remove_file(&path).map_err(|error| io(&path, error))?;
+        }
+    }
+    Ok(())
 }

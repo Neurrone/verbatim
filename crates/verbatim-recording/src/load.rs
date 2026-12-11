@@ -26,14 +26,22 @@
 //! gave, and the lines of a thread whose `thread` line was lost. A `gap` or
 //! `stopped` line may be written by a thread before its `thread` line,
 //! since it is written by whichever thread writes next.
+//!
+//! It owns the rule for a blob's store file too (section 6.6): a store file
+//! is good when it exists and its bytes hash to its name. An unfinalized log
+//! is read up to, not including, the first line that names a blob whose file
+//! is not good, and ends there, as at a torn line; finalizing cuts it there.
+//! In a finalized or sealed log such a line is a malformed recording.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::api::Call;
+use crate::blob::Hash;
 use crate::ids::{LogId, ObjectId, ThreadNo};
 use crate::line::{
     Exit, Header, HeaderLine, Kind, Line, Origin, Returned, Sent, Take, Typed, VERSION,
@@ -51,6 +59,9 @@ pub struct Log {
     pub lines: Vec<Numbered>,
     /// How it ended.
     pub ending: Ending,
+    /// The blobs its lines name, each read from its store once and found
+    /// good, by hash.
+    pub blobs: BTreeMap<Hash, Arc<[u8]>>,
 }
 
 /// A line with its number in its process's log.
@@ -77,6 +88,63 @@ pub enum Ending {
         /// The bytes of a torn last line, cut off by this load.
         torn: Option<NonZeroU64>,
     },
+    /// Not finalized, and read up to line `n`, not included, which names a
+    /// blob whose store file is missing or not whole: a process that died
+    /// between a store and its line never leaves one, so only a machine's
+    /// crash or a disk's fault does.
+    Unstored {
+        /// The first line not read.
+        n: NonZeroU64,
+        /// Its place in its log's files, from 1, the header's included,
+        /// where finalizing cuts.
+        place: usize,
+        /// The blob.
+        hash: Hash,
+    },
+}
+
+/// The name of a recording's blob store, the folder beside its logs
+/// (section 6.6).
+pub const BLOBS: &str = "blobs";
+
+/// Where the loader reads a recording's blobs: its `blobs` folder, or a
+/// test's map.
+pub trait BlobSource {
+    /// The bytes of the store file named `hash`; none when there is none.
+    ///
+    /// # Errors
+    ///
+    /// The file exists and cannot be read.
+    fn bytes(&self, hash: Hash) -> Result<Option<Vec<u8>>, LoadError>;
+}
+
+/// A `blobs` folder.
+impl BlobSource for PathBuf {
+    fn bytes(&self, hash: Hash) -> Result<Option<Vec<u8>>, LoadError> {
+        let path = self.join(hash.to_string());
+        match fs::read(&path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(LoadError::Io { path, error }),
+        }
+    }
+}
+
+/// A test's store.
+impl BlobSource for BTreeMap<Hash, Vec<u8>> {
+    fn bytes(&self, hash: Hash) -> Result<Option<Vec<u8>>, LoadError> {
+        Ok(self.get(&hash).cloned())
+    }
+}
+
+/// Whether a log may end at a line that names a blob its store does not
+/// hold whole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cuts {
+    /// It may, unless finalizing ended it: a log read from its segments.
+    Unfinalized,
+    /// It may not: a sealed recording's.
+    Refused,
 }
 
 /// A segment file's name parsed: its log and its place among the log's
@@ -138,6 +206,8 @@ pub enum Entry {
     Segment(SegmentName),
     /// A Core generation's sound file, `speech-core-<pid>-<generation>.wav`.
     Sound(LogId),
+    /// The blob store, the folder [`BLOBS`].
+    Store,
     /// One of the folder's named files.
     Named,
 }
@@ -149,6 +219,9 @@ impl Entry {
     pub fn parse(name: &str) -> Option<Self> {
         if NAMED_ENTRIES.contains(&name) {
             return Some(Self::Named);
+        }
+        if name == BLOBS {
+            return Some(Self::Store);
         }
         if let Some(log) = name
             .strip_prefix("speech-")
@@ -301,6 +374,31 @@ pub(crate) fn split<'a>(
     Ok((lines, torn))
 }
 
+/// Where the whole line at `place` begins, counting from 1, the header's
+/// included, as [`split`] gives a log's lines: the segment, by its index in
+/// `segments`, and the bytes before it there; none past the last line.
+pub(crate) fn line_start(segments: &[(NonZeroU32, &[u8])], place: usize) -> Option<(usize, usize)> {
+    let mut seen = 0_usize;
+    for (index, &(_, bytes)) in segments.iter().enumerate() {
+        let body = content(bytes)?;
+        let mut offset = 0_usize;
+        for line in body.split_inclusive(|&byte| byte == b'\n') {
+            if !line.ends_with(b"\n") {
+                break;
+            }
+            // `split` skips an empty line, as it does here.
+            if line.len() > 1 {
+                seen = seen.checked_add(1)?;
+            }
+            if seen == place {
+                return Some((index, offset));
+            }
+            offset = offset.checked_add(line.len())?;
+        }
+    }
+    None
+}
+
 /// Reads a header line.
 fn header_of(text: &[u8]) -> Result<Header, LoadError> {
     let line: HeaderLine = serde_json::from_slice(text).map_err(|error| LoadError::Header {
@@ -314,13 +412,18 @@ fn header_of(text: &[u8]) -> Result<Header, LoadError> {
     Ok(line.header)
 }
 
-/// Loads one log from its segments' bytes, in order of their numbers.
+/// Loads one log from its segments' bytes, in order of their numbers, its
+/// blobs read from `store`.
 ///
 /// # Errors
 ///
-/// A segment is malformed, or a line is not a recording's line or breaks
-/// one of the format's rules.
-pub fn load_log(id: LogId, segments: &[(NonZeroU32, &[u8])]) -> Result<Log, LoadError> {
+/// A segment is malformed, a line is not a recording's line or breaks one
+/// of the format's rules, or a blob cannot be read.
+pub fn load_log(
+    id: LogId,
+    segments: &[(NonZeroU32, &[u8])],
+    store: &dyn BlobSource,
+) -> Result<Log, LoadError> {
     let numbered = segments
         .iter()
         .zip(1_u32..)
@@ -347,7 +450,7 @@ pub fn load_log(id: LogId, segments: &[(NonZeroU32, &[u8])]) -> Result<Log, Load
             why: format!("{id}'s torn line is longer than a log can be: {error}"),
         })?,
     );
-    check(id, header, lines, torn)
+    check(id, header, lines, torn, store, Cuts::Unfinalized)
 }
 
 /// A recording's folder, loaded: every log, in the order of their ids.
@@ -381,7 +484,7 @@ pub fn segment_files(
             .ok_or_else(|| LoadError::Stray(path.clone()))?;
         let segment = match Entry::parse(name) {
             Some(Entry::Segment(segment)) => segment,
-            Some(Entry::Sound(_) | Entry::Named) => continue,
+            Some(Entry::Sound(_) | Entry::Named | Entry::Store) => continue,
             None => return Err(LoadError::Stray(path)),
         };
         logs.entry(segment.log)
@@ -394,18 +497,52 @@ pub fn segment_files(
     Ok(logs)
 }
 
-/// Loads every log in a recording's `folder`.
+/// Loads every log in a recording's `folder`, their blobs read from its
+/// `blobs` folder.
 ///
 /// # Errors
 ///
-/// An entry is no part of a recording, a file cannot be read, or a log
-/// cannot be loaded ([`load_log`]).
+/// An entry is no part of a recording, the store holds a name that is no
+/// blob's, a file cannot be read, or a log cannot be loaded ([`load_log`]).
 pub fn load_folder(folder: &Path) -> Result<Folder, LoadError> {
+    let store = folder.join(BLOBS);
+    store_names(&store)?;
     let mut logs = Vec::new();
     for (id, files) in segment_files(folder)? {
-        logs.push(load_files(id, &files)?);
+        logs.push(load_files(id, &files, &store)?);
     }
     Ok(Folder { logs })
+}
+
+/// Refuses a name in the `blobs` folder `store` that is no blob's: a part
+/// file, which finalizing deletes, or any other. A folder with no store is
+/// one whose processes stored nothing.
+///
+/// # Errors
+///
+/// The stray name, or the folder cannot be listed.
+pub fn store_names(store: &Path) -> Result<(), LoadError> {
+    let entries = match fs::read_dir(store) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            return Err(LoadError::Io {
+                path: store.to_owned(),
+                error,
+            });
+        }
+    };
+    for entry in entries {
+        let entry = entry.map_err(|error| LoadError::Io {
+            path: store.to_owned(),
+            error,
+        })?;
+        let named = entry.file_name().to_str().and_then(Hash::parse);
+        if named.is_none() {
+            return Err(LoadError::Stray(entry.path()));
+        }
+    }
+    Ok(())
 }
 
 /// Whether no segment of `files` holds a byte of content: a log whose
@@ -428,12 +565,16 @@ pub fn holds_nothing(files: &[(NonZeroU32, PathBuf)]) -> Result<bool, LoadError>
 }
 
 /// Loads `id`'s log from its segments' `files`, as [`segment_files`]
-/// lists them.
+/// lists them, its blobs read from `store`.
 ///
 /// # Errors
 ///
 /// A file cannot be read, or the log cannot be loaded ([`load_log`]).
-pub fn load_files(id: LogId, files: &[(NonZeroU32, PathBuf)]) -> Result<Log, LoadError> {
+pub fn load_files(
+    id: LogId,
+    files: &[(NonZeroU32, PathBuf)],
+    store: &dyn BlobSource,
+) -> Result<Log, LoadError> {
     let mut bytes = Vec::with_capacity(files.len());
     for (segment, path) in files {
         let read = fs::read(path).map_err(|error| LoadError::Io {
@@ -446,17 +587,19 @@ pub fn load_files(id: LogId, files: &[(NonZeroU32, PathBuf)]) -> Result<Log, Loa
         .iter()
         .map(|(segment, read)| (*segment, read.as_slice()))
         .collect();
-    load_log(id, &segments)
+    load_log(id, &segments, store)
 }
 
 /// Loads a sealed recording: its header, then every process's lines in
-/// the sealed order, which keeps each process's own order.
+/// the sealed order, which keeps each process's own order, their blobs
+/// read from `store`, the `blobs` folder beside it.
 ///
 /// # Errors
 ///
-/// It does not begin with a header, or a line is not a recording's line
-/// or breaks one of the format's rules.
-pub fn load_sealed(bytes: &[u8]) -> Result<Folder, LoadError> {
+/// It does not begin with a header, a line is not a recording's line or
+/// breaks one of the format's rules, a line names a blob the store does
+/// not hold whole, or a blob cannot be read.
+pub fn load_sealed(bytes: &[u8], store: &dyn BlobSource) -> Result<Folder, LoadError> {
     let mut texts = bytes
         .split(|&byte| byte == b'\n')
         .filter(|line| !line.is_empty());
@@ -474,7 +617,7 @@ pub fn load_sealed(bytes: &[u8]) -> Result<Folder, LoadError> {
     }
     let logs = by_log
         .into_iter()
-        .map(|(id, lines)| check(id, header.clone(), lines, None))
+        .map(|(id, lines)| check(id, header.clone(), lines, None, store, Cuts::Refused))
         .collect::<Result<_, _>>()?;
     Ok(Folder { logs })
 }
@@ -558,6 +701,8 @@ fn check(
     header: Header,
     lines: Vec<Line>,
     torn: Option<NonZeroU64>,
+    store: &dyn BlobSource,
+    cuts: Cuts,
 ) -> Result<Log, LoadError> {
     let mut numbered = Vec::with_capacity(lines.len());
     let mut threads = Threads::default();
@@ -569,7 +714,13 @@ fn check(
     let mut ended: Option<Exit> = None;
     let mut stopped = false;
     let mut next = NonZeroU64::MIN;
-    for line in lines {
+    let mut blobs = Blobs {
+        store,
+        good: BTreeMap::new(),
+    };
+    let mut unstored = None;
+    let mut lines = lines.into_iter().zip(2_usize..);
+    while let Some((line, place)) = lines.next() {
         let past = |at: NonZeroU64| LoadError::Rule {
             log: id,
             n: at,
@@ -591,6 +742,10 @@ fn check(
         }
         if ended.is_some() {
             return Err(rule("a line after the log's end".to_owned()));
+        }
+        if let Some(hash) = blobs.first_bad(&line.kind, &typed)? {
+            unstored = Some(cut_at(hash, cuts, (n, place), &mut lines).map_err(rule)?);
+            break;
         }
         let thread = match line.th {
             Origin::Thread(thread) => thread,
@@ -713,16 +868,114 @@ fn check(
         numbered.push(Numbered { n, line });
     }
     refuse_early(id, early, &given)?;
-    let ending = match ended {
-        Some(exit) => Ending::Finalized { exit },
-        None => Ending::Unfinalized { torn },
+    let ending = match (ended, unstored) {
+        (Some(exit), _) => Ending::Finalized { exit },
+        (None, Some(unstored)) => unstored,
+        (None, None) => Ending::Unfinalized { torn },
     };
     Ok(Log {
         id,
         header,
         lines: numbered,
         ending,
+        blobs: blobs.good,
     })
+}
+
+/// A log's blobs as the check reads them: each named blob read from its
+/// store once, by the loader's rule.
+struct Blobs<'a> {
+    /// Where they are read.
+    store: &'a dyn BlobSource,
+    /// Those found good.
+    good: BTreeMap<Hash, Arc<[u8]>>,
+}
+
+/// Where a log whose line `n`, at `place`, names the blob `hash` that its
+/// store does not hold whole ends: there, while it is unfinalized and
+/// `rest`, its lines after it, holds no finalizing line; otherwise why it
+/// is refused.
+fn cut_at(
+    hash: Hash,
+    cuts: Cuts,
+    (n, place): (NonZeroU64, usize),
+    rest: &mut impl Iterator<Item = (Line, usize)>,
+) -> Result<Ending, String> {
+    let finalized = match cuts {
+        Cuts::Refused => true,
+        Cuts::Unfinalized => rest.any(|(later, _)| matches!(later.th, Origin::Finalizer)),
+    };
+    if finalized {
+        Err(format!(
+            "the line names the blob {hash}, which its store does not hold whole"
+        ))
+    } else {
+        Ok(Ending::Unstored { n, place, hash })
+    }
+}
+
+impl Blobs<'_> {
+    /// The first blob `kind` names whose store file is not good, reading
+    /// each it names that was not read before; a `returned` line's are
+    /// read as its call's answer type, which `typed` holds while the call
+    /// awaits it.
+    fn first_bad(
+        &mut self,
+        kind: &Kind,
+        typed: &BTreeMap<NonZeroU64, Call>,
+    ) -> Result<Option<Hash>, LoadError> {
+        let named = match kind {
+            Kind::Process(process) => process.start.blobs(),
+            Kind::Returned(returned) => match typed.get(&returned.call) {
+                Some(call) => match call.answered_blobs(&returned.answer) {
+                    Ok(named) => named,
+                    // An answer its type does not parse: `typed_answer`, next,
+                    // refuses the line with why.
+                    Err(_unparsed) => return Ok(None),
+                },
+                // A call lost in a gap: its answer's type is unknown, and
+                // no replayed call is matched to it.
+                None => return Ok(None),
+            },
+            Kind::Thread(_)
+            | Kind::Call(_)
+            | Kind::Answer(_)
+            | Kind::Release(_)
+            | Kind::Send(_)
+            | Kind::Take(_)
+            | Kind::Receive(_)
+            | Kind::Clock(_)
+            | Kind::Due(_)
+            | Kind::Refused(_)
+            | Kind::Panic(_)
+            | Kind::Gap(_)
+            | Kind::Stopped(_)
+            | Kind::Cut(_)
+            | Kind::End(_)
+            | Kind::Key(_)
+            | Kind::Speech(_)
+            | Kind::Synth(_)
+            | Kind::Device(_)
+            | Kind::Pass(_)
+            | Kind::Generation(_)
+            | Kind::Exit(_)
+            | Kind::Typed(_)
+            | Kind::Copy(_)
+            | Kind::Delivered(_) => return Ok(None),
+        };
+        for hash in named {
+            if self.good.contains_key(&hash) {
+                continue;
+            }
+            match self.store.bytes(hash)? {
+                Some(bytes) if crate::recorder::hash_of(&bytes) == hash => {
+                    self.good.insert(hash, Arc::from(bytes));
+                }
+                Some(_) | None => return Ok(Some(hash)),
+            }
+        }
+        Ok(None)
+    }
 }
 
 /// A line the finalizing wrote: `cut`, or `end` with its exit; any other
@@ -911,7 +1164,6 @@ fn give_objects(raw: &Raw, given: &mut BTreeSet<ObjectId>) {
         | Raw::Float(_)
         | Raw::Bool(_)
         | Raw::Str(_)
-        | Raw::Bytes(_)
         | Raw::Hresult(_)
         | Raw::Null
         | Raw::NotSupported

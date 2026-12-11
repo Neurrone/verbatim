@@ -3,10 +3,12 @@
 //! steps its reducers at (`docs/design/recording.md`, section 4.1).
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
+use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{Dir, LogId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Kind, Line, Origin, Sent, Take};
-use verbatim_recording::load::{Folder, LoadError, load_sealed};
+use verbatim_recording::load::{BlobSource, Folder, LoadError, load_sealed};
 
 /// What one thread of a process is to the replay: one of the threads it
 /// runs again, or one whose hand-offs it takes from the recording.
@@ -55,6 +57,9 @@ pub struct Process {
     pub threads: BTreeMap<ThreadNo, Thread>,
     /// Each call's answer's place, by the call's place.
     answers: HashMap<usize, usize>,
+    /// The blobs its lines name, by hash, as the loader read them from the
+    /// recording's blob store.
+    pub blobs: BTreeMap<Hash, Arc<[u8]>>,
 }
 
 impl Process {
@@ -73,7 +78,9 @@ impl Process {
     /// The loaded log `log`, indexed.
     #[must_use]
     pub fn of(log: verbatim_recording::load::Log) -> Self {
-        index(log.id, log.lines.into_iter().map(|n| (n.n.get(), n.line)))
+        let mut process = index(log.id, log.lines.into_iter().map(|n| (n.n.get(), n.line)));
+        process.blobs = log.blobs;
+        process
     }
 
     /// The place of the line numbered `number`.
@@ -151,13 +158,13 @@ impl std::fmt::Display for Unloaded {
 }
 
 impl Recording {
-    /// The sealed recording `bytes`, indexed.
+    /// The sealed recording `bytes`, indexed, its blobs read from `store`.
     ///
     /// # Errors
     ///
     /// When it does not load, or holds no Core.
-    pub fn load(bytes: &[u8]) -> Result<Self, Unloaded> {
-        let Folder { logs } = load_sealed(bytes).map_err(Unloaded::Load)?;
+    pub fn load(bytes: &[u8], store: &dyn BlobSource) -> Result<Self, Unloaded> {
+        let Folder { logs } = load_sealed(bytes, store).map_err(Unloaded::Load)?;
         let processes: Vec<Process> = logs.into_iter().map(Process::of).collect();
         if !processes
             .iter()
@@ -219,6 +226,7 @@ fn index(id: LogId, numbered: impl Iterator<Item = (u64, Line)>) -> Process {
         by_number,
         threads: BTreeMap::new(),
         answers: HashMap::new(),
+        blobs: BTreeMap::new(),
     };
     for (place, line) in lines.iter().enumerate() {
         let answered = if let Kind::Answer(answer) = &line.kind {

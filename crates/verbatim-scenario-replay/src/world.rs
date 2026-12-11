@@ -6,10 +6,12 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use verbatim_raw::ObjectId;
 use verbatim_raw::raw::Raw;
 use verbatim_recording::api::{Call as Typed, Copies, ReplayedSink, Source, WinEventSink};
+use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::{Json, Kind};
 
@@ -543,6 +545,17 @@ impl Source for Turns {
     }
     fn refused(&mut self) -> bool {
         self.0.borrow_mut().refused()
+    }
+
+    fn blob(&mut self, call: &Typed, hash: Hash) -> Option<Arc<[u8]>> {
+        let world = self.0.borrow();
+        let found = world.process.blobs.get(&hash).map(Arc::clone);
+        if found.is_none() {
+            world.miss(format_args!(
+                "{call:?}: its answer's blob {hash} is not in the recording"
+            ));
+        }
+        found
     }
 }
 

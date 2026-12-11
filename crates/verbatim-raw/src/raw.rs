@@ -4,8 +4,7 @@
 //! it came as, so the parse a replay runs sees what the live run's parse
 //! saw.
 
-use serde::de::{self, Deserializer};
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 
 use crate::ObjectId;
 use crate::utf16::Utf16;
@@ -26,8 +25,6 @@ pub enum Raw {
     Bool(bool),
     /// A string from outside, as its UTF-16 code units.
     Str(Utf16),
-    /// Bytes, written as lowercase hexadecimal.
-    Bytes(Bytes),
     /// An object, by its recording id.
     Object(ObjectId),
     /// An `HRESULT`, as the number it is.
@@ -118,47 +115,6 @@ impl F64Bits {
     }
 }
 
-/// Bytes, written as lowercase hexadecimal, two digits a byte.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Bytes(pub Vec<u8>);
-
-impl Serialize for Bytes {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        const DIGITS: &[u8; 16] = b"0123456789abcdef";
-        let text: String = self
-            .0
-            .iter()
-            .flat_map(|byte| [byte >> 4, byte & 0xF])
-            .filter_map(|digit| DIGITS.get(usize::from(digit)).copied().map(char::from))
-            .collect();
-        serializer.serialize_str(&text)
-    }
-}
-
-impl<'de> Deserialize<'de> for Bytes {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let text = String::deserialize(deserializer)?;
-        let bad = || de::Error::custom(format!("{text:?} is not bytes in lowercase hexadecimal"));
-        if text.len() % 2 != 0
-            || !text
-                .bytes()
-                .all(|digit| digit.is_ascii_digit() || (b'a'..=b'f').contains(&digit))
-        {
-            return Err(bad());
-        }
-        text.as_bytes()
-            .chunks(2)
-            .map(|pair| {
-                std::str::from_utf8(pair)
-                    .ok()
-                    .and_then(|pair| u8::from_str_radix(pair, 16).ok())
-                    .ok_or_else(bad)
-            })
-            .collect::<Result<Vec<u8>, D::Error>>()
-            .map(Self)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,17 +162,5 @@ mod tests {
             text,
             "VT_EMPTY is written apart"
         );
-    }
-
-    #[test]
-    fn bytes_are_hexadecimal() {
-        let value = Raw::Bytes(Bytes(vec![0, 1, 2, 255]));
-        let text = serde_json::to_string(&value).unwrap();
-        assert_eq!(text, r#"{"bytes":"000102ff"}"#);
-        assert_eq!(serde_json::from_str::<Raw>(&text).unwrap(), value);
-        for bad in ["!", "0", "0G", "FF", "+1"] {
-            let text = format!(r#"{{"bytes":"{bad}"}}"#);
-            assert!(serde_json::from_str::<Raw>(&text).is_err(), "{bad}");
-        }
     }
 }

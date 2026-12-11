@@ -10,11 +10,13 @@ use std::io;
 use std::os::windows::io::AsRawHandle as _;
 use std::path::{Path, PathBuf};
 
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, WIN32_ERROR};
+use windows::Win32::Storage::FileSystem::{MOVE_FILE_FLAGS, MoveFileExW};
 use windows::Win32::System::Memory::{
     CreateFileMappingW, FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, PAGE_READWRITE,
     UnmapViewOfFile,
 };
+use windows::core::HSTRING;
 
 /// A segment's size: 64 MiB.
 pub const SEGMENT_BYTES: usize = 64 << 20;
@@ -22,6 +24,30 @@ pub const SEGMENT_BYTES: usize = 64 << 20;
 /// The stride at which a new segment's pages are touched: no Windows page
 /// is smaller.
 const PAGE: usize = 4096;
+
+/// Renames the file `from` to `to`, refusing a name that exists, so that a
+/// name appears only over whole bytes and is never replaced: a recording's
+/// blob store's rename (`docs/design/recording.md`, section 6.6). `std`'s
+/// rename replaces an existing file on Windows.
+///
+/// # Errors
+///
+/// [`io::ErrorKind::AlreadyExists`] when `to` exists, or why the rename
+/// failed.
+pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    let from = HSTRING::from(from.as_os_str());
+    let to = HSTRING::from(to.as_os_str());
+    // SAFETY: both names are null-terminated strings that live across the
+    // call, and no flag lets it replace or copy across volumes.
+    unsafe { MoveFileExW(&from, &to, MOVE_FILE_FLAGS(0)) }.map_err(|error| {
+        // A Win32 error is given back as its own code, so that its kind,
+        // such as `AlreadyExists`, is `std`'s.
+        match WIN32_ERROR::from_error(&error) {
+            Some(code) => io::Error::from_raw_os_error(code.0.cast_signed()),
+            None => io::Error::from(error),
+        }
+    })
+}
 
 /// A segment file just created with `CREATE_NEW`, not yet mapped: for the
 /// guardian's first, the folder's take, checked before anything is mapped.
@@ -258,6 +284,25 @@ mod tests {
         let declined = create_new(&dir.join("guardian-1.jsonl")).unwrap();
         declined.delete().unwrap();
         assert!(!dir.join("guardian-1.jsonl").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A rename to a free name moves the file; one to a name that exists
+    /// is refused as existing, and both files are left as they were, which
+    /// `std`'s rename, replacing, would not do.
+    #[test]
+    fn a_rename_never_replaces_a_name_that_exists() {
+        let dir = folder("rename");
+        let (part, name) = (dir.join("a.part"), dir.join("a"));
+        std::fs::write(&part, b"one").unwrap();
+        rename_new(&part, &name).unwrap();
+        assert!(!part.exists());
+        assert_eq!(std::fs::read(&name).unwrap(), b"one");
+        std::fs::write(&part, b"two").unwrap();
+        let refused = rename_new(&part, &name).unwrap_err();
+        assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists, "{refused}");
+        assert_eq!(std::fs::read(&name).unwrap(), b"one");
+        assert_eq!(std::fs::read(&part).unwrap(), b"two");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

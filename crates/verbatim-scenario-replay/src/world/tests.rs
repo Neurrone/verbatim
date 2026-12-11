@@ -38,6 +38,7 @@ impl Objects for Fake {
     type Condition = u32;
     type Pattern = u32;
     type Ending = ();
+    type Blob = Vec<u8>;
     type Miss = Infallible;
 }
 

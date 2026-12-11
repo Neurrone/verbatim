@@ -31,7 +31,7 @@ use crate::utf16::Utf16;
 
 /// The format's version, which the header carries. A change to any line
 /// kind changes it and ships a one-way converter (section 6.4).
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -221,10 +221,10 @@ pub struct Copied {
     pub of: ObjectId,
 }
 
-/// A process's start.
+/// A process's start, its files' bytes as `C`: their hash in its line.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ProcessStart {
+pub struct ProcessStart<C = crate::blob::Hash> {
     /// Its process id, which the guardian's log's name does not hold.
     pub pid: NonZeroU32,
     /// Its image's path.
@@ -235,7 +235,7 @@ pub struct ProcessStart {
     /// Windows reuses a process id (section 7.3).
     pub created: u64,
     /// What it read of its surroundings at its start.
-    pub start: crate::start::Start,
+    pub start: crate::start::Start<C>,
 }
 
 /// The COM apartment a thread is in.
@@ -471,12 +471,15 @@ pub enum StopWhy {
     Failed(String),
 }
 
-/// Where a log ended mid-line.
+/// Where finalizing cut a log short.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Cut {
-    /// The bytes of the torn line, cut off.
-    pub torn: NonZeroU64,
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Cut {
+    /// It ended mid-line: the bytes of the torn line, cut off.
+    Torn(NonZeroU64),
+    /// A line named a blob whose store file is missing or not whole
+    /// (section 6.6): that line and every one after it, cut off.
+    Unstored(crate::blob::Hash),
 }
 
 /// The process's end, written by finalizing.
@@ -1036,9 +1039,8 @@ mod tests {
                 lost: NonZeroU64::new(2).unwrap(),
             }),
             Kind::Stopped(Stopped { why: StopWhy::Quit }),
-            Kind::Cut(Cut {
-                torn: NonZeroU64::new(5).unwrap(),
-            }),
+            Kind::Cut(Cut::Torn(NonZeroU64::new(5).unwrap())),
+            Kind::Cut(Cut::Unstored(crate::blob::Hash::new([7; 32]))),
             Kind::End(End {
                 exit: Exit::Code(0xC000_0005),
             }),

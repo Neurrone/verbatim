@@ -165,6 +165,7 @@ fn a_failed_recorder_start_abandons_its_segment() {
     };
     let started = Recorder::start(
         Box::new(sink),
+        Box::new(verbatim_recording::memory::MemoryStore::default()),
         LogId::Guardian,
         &header,
         ProcessStart {
@@ -278,6 +279,7 @@ fn per_line_cost() {
     };
     let recorder = Recorder::start(
         Box::new(sink),
+        Box::new(verbatim_recording::memory::MemoryStore::default()),
         LogId::Guardian,
         &header,
         ProcessStart {

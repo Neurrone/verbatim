@@ -41,6 +41,7 @@ impl Objects for Gui {
     type Condition = Infallible;
     type Pattern = Infallible;
     type Ending = GuiEnding;
+    type Blob = Vec<u8>;
     type Miss = Infallible;
 }
 

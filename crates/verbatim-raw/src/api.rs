@@ -31,9 +31,11 @@
 use std::fmt::{self, Debug};
 use std::marker::PhantomData;
 use std::num::NonZeroU64;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::blob::{BlobRef, Hash, Kept};
 use crate::ids::ObjectId;
 use crate::line::Json;
 use crate::utf16::Utf16;
@@ -72,6 +74,12 @@ pub trait Writes: Debug + Sync {
     /// Writes a `refused` line: the gate refused a counted call, since its
     /// worker was abandoned.
     fn refused(&self, only: Only);
+
+    /// Stores `bytes` once in the recording's blob store, on the calling
+    /// thread, and gives what it made of them: [`BlobRef::Off`] when
+    /// nothing is recorded or the store failed, which stops recording, so
+    /// that no line names a blob not stored (section 6.6).
+    fn store(&self, bytes: &[u8], only: Only) -> BlobRef;
 }
 
 /// The proof that a [`Writes`] method is called from this module: its field
@@ -111,6 +119,9 @@ pub trait Objects {
     /// [`MenuApi::end`] answers and [`MenuApi::ended`] waits on, so that no
     /// wait can be written without its end.
     type Ending: Debug;
+    /// A blob: a large value the recording keeps once, by its hash, in its
+    /// blob store (section 6.6), such as a file's bytes.
+    type Blob: Debug;
     /// What a call that cannot be answered gives: nothing a live call can
     /// ([`std::convert::Infallible`]), and the replay's [`Missed`].
     type Miss: Into<Missed> + Debug;
@@ -130,19 +141,29 @@ impl Objects for Ids {
     type Condition = ObjectId;
     type Pattern = ObjectId;
     type Ending = ObjectId;
+    type Blob = Hash;
     type Miss = Missed;
 }
+
+/// A live API's objects: its blobs are their bytes. Only a live API is
+/// recorded, so only its blobs are stored.
+pub trait Live: Objects<Blob = Vec<u8>> {}
+
+impl<T: Objects<Blob = Vec<u8>>> Live for T {}
 
 /// The type of an argument or answer, for each set of [`Objects`].
 pub trait Shape {
     /// The type with `O`'s objects.
     type At<O: Objects>;
 
-    /// A live answer, each object in it given its recording id.
-    fn held<A: Objects>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>>;
+    /// A live answer, each object in it given its recording id and each
+    /// blob stored.
+    fn held<A: Live>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>>;
 
-    /// Its form in a line: each object as its id; none when an object has
-    /// no id, which happens only once its thread's recording stopped.
+    /// Its form in a line: each object as its id and each blob as its
+    /// hash; none when an object has no id or a blob was not stored, which
+    /// happens only once its thread's recording stopped, so that no line
+    /// names a blob the store does not hold.
     fn wire<A: Objects>(at: &Self::At<Recorded<A>>) -> Option<Self::At<Ids>>;
 
     /// Adds the objects it names to `out`.
@@ -150,6 +171,17 @@ pub trait Shape {
 
     /// Changes each object it names by `change`.
     fn ids_mut(at: &mut Self::At<Ids>, change: &mut dyn FnMut(&mut ObjectId));
+
+    /// Adds the blobs it names to `out`: the loader's enumerator, which
+    /// finds each store file a line needs (section 6.6).
+    fn blobs(at: &Self::At<Ids>, out: &mut Vec<Hash>);
+
+    /// Its form in a replay, each blob given its bytes by `blob`; none when
+    /// `blob` finds one not, a miss its source lists.
+    fn resolved<S>(
+        at: Self::At<Ids>,
+        blob: &mut dyn FnMut(Hash) -> Option<Arc<[u8]>>,
+    ) -> Option<Self::At<Replayed<S>>>;
 }
 
 /// The shape of an argument: a plain value, one object, or a list of
@@ -217,7 +249,7 @@ pub enum En {}
 impl<T: Clone> Shape for P<T> {
     type At<O: Objects> = T;
 
-    fn held<A: Objects>(at: T, _: &'static dyn Writes) -> T {
+    fn held<A: Live>(at: T, _: &'static dyn Writes) -> T {
         at
     }
 
@@ -228,6 +260,12 @@ impl<T: Clone> Shape for P<T> {
     fn ids(_: &T, _: &mut Vec<ObjectId>) {}
 
     fn ids_mut(_: &mut T, _: &mut dyn FnMut(&mut ObjectId)) {}
+
+    fn blobs(_: &T, _: &mut Vec<Hash>) {}
+
+    fn resolved<S>(at: T, _: &mut dyn FnMut(Hash) -> Option<Arc<[u8]>>) -> Option<T> {
+        Some(at)
+    }
 }
 
 impl<T: Clone> Arg for P<T> {
@@ -246,7 +284,7 @@ macro_rules! object_shape {
         impl Shape for $shape {
             type At<O: Objects> = O::$kind;
 
-            fn held<A: Objects>(at: A::$kind, recorder: &'static dyn Writes) -> Held<A::$kind> {
+            fn held<A: Live>(at: A::$kind, recorder: &'static dyn Writes) -> Held<A::$kind> {
                 Held::minted(at, recorder)
             }
 
@@ -260,6 +298,15 @@ macro_rules! object_shape {
 
             fn ids_mut(at: &mut ObjectId, change: &mut dyn FnMut(&mut ObjectId)) {
                 change(at);
+            }
+
+            fn blobs(_: &ObjectId, _: &mut Vec<Hash>) {}
+
+            fn resolved<S>(
+                at: ObjectId,
+                _: &mut dyn FnMut(Hash) -> Option<Arc<[u8]>>,
+            ) -> Option<ObjectId> {
+                Some(at)
             }
         }
 
@@ -288,7 +335,7 @@ object_shape!(En, Ending);
 impl<S: Shape> Shape for Option<S> {
     type At<O: Objects> = Option<S::At<O>>;
 
-    fn held<A: Objects>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
+    fn held<A: Live>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
         at.map(|at| S::held::<A>(at, recorder))
     }
 
@@ -310,12 +357,28 @@ impl<S: Shape> Shape for Option<S> {
             S::ids_mut(at, change);
         }
     }
+
+    fn blobs(at: &Self::At<Ids>, out: &mut Vec<Hash>) {
+        if let Some(at) = at {
+            S::blobs(at, out);
+        }
+    }
+
+    fn resolved<R>(
+        at: Self::At<Ids>,
+        blob: &mut dyn FnMut(Hash) -> Option<Arc<[u8]>>,
+    ) -> Option<Self::At<Replayed<R>>> {
+        match at {
+            Some(at) => S::resolved::<R>(at, blob).map(Some),
+            None => Some(None),
+        }
+    }
 }
 
 impl<S: Shape> Shape for Vec<S> {
     type At<O: Objects> = Vec<S::At<O>>;
 
-    fn held<A: Objects>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
+    fn held<A: Live>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
         at.into_iter()
             .map(|at| S::held::<A>(at, recorder))
             .collect()
@@ -336,6 +399,21 @@ impl<S: Shape> Shape for Vec<S> {
             S::ids_mut(at, change);
         }
     }
+
+    fn blobs(at: &Self::At<Ids>, out: &mut Vec<Hash>) {
+        for at in at {
+            S::blobs(at, out);
+        }
+    }
+
+    fn resolved<R>(
+        at: Self::At<Ids>,
+        blob: &mut dyn FnMut(Hash) -> Option<Arc<[u8]>>,
+    ) -> Option<Self::At<Replayed<R>>> {
+        at.into_iter()
+            .map(|at| S::resolved::<R>(at, blob))
+            .collect()
+    }
 }
 
 /// A list of ranges, as a remote program imports them.
@@ -352,7 +430,7 @@ impl Arg for Vec<Rn> {
 impl<S: Shape, E: Shape> Shape for Result<S, E> {
     type At<O: Objects> = Result<S::At<O>, E::At<O>>;
 
-    fn held<A: Objects>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
+    fn held<A: Live>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
         at.map(|at| S::held::<A>(at, recorder))
             .map_err(|at| E::held::<A>(at, recorder))
     }
@@ -377,12 +455,29 @@ impl<S: Shape, E: Shape> Shape for Result<S, E> {
             Err(at) => E::ids_mut(at, change),
         }
     }
+
+    fn blobs(at: &Self::At<Ids>, out: &mut Vec<Hash>) {
+        match at {
+            Ok(at) => S::blobs(at, out),
+            Err(at) => E::blobs(at, out),
+        }
+    }
+
+    fn resolved<R>(
+        at: Self::At<Ids>,
+        blob: &mut dyn FnMut(Hash) -> Option<Arc<[u8]>>,
+    ) -> Option<Self::At<Replayed<R>>> {
+        match at {
+            Ok(at) => S::resolved::<R>(at, blob).map(Ok),
+            Err(at) => E::resolved::<R>(at, blob).map(Err),
+        }
+    }
 }
 
 impl<S: Shape, T: Shape> Shape for (S, T) {
     type At<O: Objects> = (S::At<O>, T::At<O>);
 
-    fn held<A: Objects>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
+    fn held<A: Live>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
         (S::held::<A>(at.0, recorder), T::held::<A>(at.1, recorder))
     }
 
@@ -399,6 +494,18 @@ impl<S: Shape, T: Shape> Shape for (S, T) {
         S::ids_mut(&mut at.0, change);
         T::ids_mut(&mut at.1, change);
     }
+
+    fn blobs(at: &Self::At<Ids>, out: &mut Vec<Hash>) {
+        S::blobs(&at.0, out);
+        T::blobs(&at.1, out);
+    }
+
+    fn resolved<R>(
+        at: Self::At<Ids>,
+        blob: &mut dyn FnMut(Hash) -> Option<Arc<[u8]>>,
+    ) -> Option<Self::At<Replayed<R>>> {
+        Some((S::resolved::<R>(at.0, blob)?, T::resolved::<R>(at.1, blob)?))
+    }
 }
 
 /// The elements a property's value names, or another value
@@ -408,7 +515,7 @@ pub enum Named {}
 impl Shape for Named {
     type At<O: Objects> = uia::ElementsOr<O::Element>;
 
-    fn held<A: Objects>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
+    fn held<A: Live>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
         match at {
             uia::ElementsOr::Elements(elements) => {
                 uia::ElementsOr::Elements(<Vec<El>>::held::<A>(elements, recorder))
@@ -437,6 +544,15 @@ impl Shape for Named {
             elements.iter_mut().for_each(change);
         }
     }
+
+    fn blobs(_: &uia::NamedIds, _: &mut Vec<Hash>) {}
+
+    fn resolved<R>(
+        at: uia::NamedIds,
+        _: &mut dyn FnMut(Hash) -> Option<Arc<[u8]>>,
+    ) -> Option<uia::NamedIds> {
+        Some(at)
+    }
 }
 
 /// An MSAA object reached from another ([`msaa::Reached`]).
@@ -445,7 +561,7 @@ pub enum Reach {}
 impl Shape for Reach {
     type At<O: Objects> = msaa::Reached<O::Object>;
 
-    fn held<A: Objects>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
+    fn held<A: Live>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
         match at {
             msaa::Reached::Nothing => msaa::Reached::Nothing,
             msaa::Reached::Child(child) => msaa::Reached::Child(child),
@@ -473,6 +589,50 @@ impl Shape for Reach {
         if let msaa::Reached::Object(object) = at {
             change(object);
         }
+    }
+
+    fn blobs(_: &msaa::Reached<ObjectId>, _: &mut Vec<Hash>) {}
+
+    fn resolved<R>(
+        at: msaa::Reached<ObjectId>,
+        _: &mut dyn FnMut(Hash) -> Option<Arc<[u8]>>,
+    ) -> Option<msaa::Reached<ObjectId>> {
+        Some(at)
+    }
+}
+
+/// A blob (section 6.6): its bytes in a live API, the bytes with what the
+/// recorder made of them in a recorded one, its hash in a line, and the
+/// bytes the store gave back in a replay. It is an answer's shape only: no
+/// call sends a blob out today.
+pub enum Bl {}
+
+impl Shape for Bl {
+    type At<O: Objects> = O::Blob;
+
+    /// Stored through the recorder, as an object is given its id.
+    fn held<A: Live>(at: Vec<u8>, recorder: &'static dyn Writes) -> Kept {
+        let stored = recorder.store(&at, Only(()));
+        Kept::new(at, stored)
+    }
+
+    fn wire<A: Objects>(at: &Kept) -> Option<Hash> {
+        match at.stored() {
+            BlobRef::Stored(hash) => Some(hash),
+            BlobRef::Off => None,
+        }
+    }
+
+    fn ids(_: &Hash, _: &mut Vec<ObjectId>) {}
+
+    fn ids_mut(_: &mut Hash, _: &mut dyn FnMut(&mut ObjectId)) {}
+
+    fn blobs(at: &Hash, out: &mut Vec<Hash>) {
+        out.push(*at);
+    }
+
+    fn resolved<R>(at: Hash, blob: &mut dyn FnMut(Hash) -> Option<Arc<[u8]>>) -> Option<Arc<[u8]>> {
+        blob(at)
     }
 }
 
@@ -573,6 +733,7 @@ impl<A: Objects> Objects for Recorded<A> {
     type Condition = Held<A::Condition>;
     type Pattern = Held<A::Pattern>;
     type Ending = Held<A::Ending>;
+    type Blob = Kept;
     type Miss = A::Miss;
 }
 
@@ -603,6 +764,10 @@ pub trait Source {
     /// Whether the gate refuses now: true exactly where the turn holds a
     /// `refused` line before its next call, which it then uses.
     fn refused(&mut self) -> bool;
+
+    /// The bytes of the blob `hash`, which the answer to `call` names, from
+    /// the recording's blob store; none for a miss, which the source lists.
+    fn blob(&mut self, call: &Call, hash: Hash) -> Option<Arc<[u8]>>;
 }
 
 /// An API answered from a recording.
@@ -640,6 +805,7 @@ impl<S> Objects for Replayed<S> {
     type Condition = ObjectId;
     type Pattern = ObjectId;
     type Ending = ObjectId;
+    type Blob = Arc<[u8]>;
     type Miss = Missed;
 }
 
@@ -690,6 +856,22 @@ impl<S: Source> Replayed<S> {
             self.source.unparsed(call, &error);
             Missed
         })
+    }
+
+    /// The answer to `call`, read as its shape `T` and each blob in it
+    /// given its bytes from the source's store.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] as [`answer`](Self::answer) gives it, or when a blob the
+    /// answer names is not in the store.
+    pub fn answer_shaped<T: Shape>(&mut self, call: &Call) -> Result<T::At<Self>, Missed>
+    where
+        T::At<Ids>: for<'de> Deserialize<'de>,
+    {
+        let at: T::At<Ids> = self.answer(call)?;
+        let source = &mut self.source;
+        T::resolved::<S>(at, &mut |hash| source.blob(call, hash)).ok_or(Missed)
     }
 }
 
@@ -892,9 +1074,31 @@ macro_rules! api {
                 }
                 Ok(out)
             }
+
+            /// The blobs `answer`, its recorded answer, names.
+            ///
+            /// # Errors
+            ///
+            /// The answer is not of the call's answer type.
+            pub fn answered_blobs(
+                &self,
+                answer: &$crate::line::Json,
+            ) -> Result<Vec<$crate::blob::Hash>, serde_json::Error> {
+                let mut out = Vec::new();
+                match self {
+                    $(
+                        Self::$variant { .. } => {
+                            let answer: <$answer as $crate::api::Shape>::At<$crate::api::Ids> =
+                                serde_json::from_str(answer.text())?;
+                            <$answer as $crate::api::Shape>::blobs(&answer, &mut out);
+                        }
+                    )*
+                }
+                Ok(out)
+            }
         }
 
-        impl<A: $api> $api for $crate::api::Recorded<A> {
+        impl<A: $api + $crate::api::Live> $api for $crate::api::Recorded<A> {
             $(
                 fn $method(
                     &mut self,
@@ -937,7 +1141,7 @@ macro_rules! api {
                     let call = $crate::api::Call::$wrap($calls::$variant {
                         $($arg: <$arg_shape as $crate::api::Arg>::replayed::<S>($arg)),*
                     });
-                    self.answer(&call)
+                    self.answer_shaped::<$answer>(&call)
                 }
             )*
         }
@@ -1110,6 +1314,7 @@ impl<A: Objects, C> Objects for Gated<A, C> {
     type Condition = A::Condition;
     type Pattern = A::Pattern;
     type Ending = A::Ending;
+    type Blob = A::Blob;
     type Miss = A::Miss;
 }
 
@@ -1211,6 +1416,26 @@ impl Call {
             Self::Registration(registration) => registration.answered(answer),
             #[cfg(test)]
             Self::Test(call) => call.answered(answer),
+        }
+    }
+
+    /// The blobs `answer`, its recorded answer, names: the loader's
+    /// enumerator (section 6.6). A registration's answer names none.
+    ///
+    /// # Errors
+    ///
+    /// The answer is not of the call's answer type.
+    pub fn answered_blobs(&self, answer: &Json) -> Result<Vec<Hash>, serde_json::Error> {
+        match self {
+            Self::Windows(call) => call.answered_blobs(answer),
+            Self::Uia(call) => call.answered_blobs(answer),
+            Self::Msaa(call) => call.answered_blobs(answer),
+            Self::Process(call) => call.answered_blobs(answer),
+            Self::Files(call) => call.answered_blobs(answer),
+            Self::Menu(call) => call.answered_blobs(answer),
+            Self::Registration(_) => Ok(Vec::new()),
+            #[cfg(test)]
+            Self::Test(call) => call.answered_blobs(answer),
         }
     }
 }

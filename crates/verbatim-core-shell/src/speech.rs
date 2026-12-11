@@ -83,7 +83,7 @@ impl SpeechStart {
     /// file. It plays on `audio`, and records to `record` at a recording's
     /// `video` level. The theme's sound files are read through `files`.
     #[must_use]
-    pub fn new<F: FilesApi>(
+    pub fn new<F: FilesApi<Blob: AsRef<[u8]>>>(
         settings: &Settings,
         folder: &Path,
         (audio, record): (Audio, Option<PathBuf>),

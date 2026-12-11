@@ -19,6 +19,7 @@ use verbatim_win32::process::{ProcessRead, read_process};
 use verbatim_win32::segment::{self, NewSegment};
 
 use super::segments::{SegmentNames, Segments};
+use super::store::BlobFolder;
 
 /// The build a header names, given by the executable, whose build script
 /// knows its commit.
@@ -50,8 +51,9 @@ pub struct Starting {
     pub role: &'static str,
     /// Its apartment.
     pub apartment: Apartment,
-    /// What the process read of its surroundings at its start.
-    pub start: Start,
+    /// What the process read of its surroundings at its start, its files'
+    /// bytes stored as the recorder starts.
+    pub start: Start<Vec<u8>>,
 }
 
 /// Creates the first segment of `id`'s log in `folder`, then starts and
@@ -96,6 +98,7 @@ pub fn start_over(
     starting: Starting,
 ) -> &'static Recorder {
     let id = names.id;
+    let store = BlobFolder::new(names.folder.join(verbatim_recording::load::BLOBS));
     let Starting {
         role,
         apartment,
@@ -118,6 +121,7 @@ pub fn start_over(
         .and_then(|sink| {
             Recorder::start(
                 Box::new(sink),
+                Box::new(store),
                 id,
                 &header,
                 process,
@@ -185,7 +189,7 @@ fn header(build: Build) -> Result<Header, String> {
 
 /// The `process` line: this process's id, image and creation time, and
 /// what it read at its start, `start`.
-fn process_start(start: Start) -> Result<ProcessStart, String> {
+fn process_start(start: Start<Vec<u8>>) -> Result<ProcessStart<Vec<u8>>, String> {
     let pid = std::num::NonZeroU32::new(std::process::id())
         .ok_or_else(|| "this process's id reads as 0".to_owned())?;
     let created = match read_process(pid.get()) {

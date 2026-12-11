@@ -112,7 +112,7 @@ pub fn join(folder: &Path) -> Join {
         let Some(name) = name.to_str() else { continue };
         match Entry::parse(name) {
             Some(Entry::Sound(_)) => {}
-            Some(Entry::Segment(_) | Entry::Named) | None => continue,
+            Some(Entry::Segment(_) | Entry::Named | Entry::Store) | None => continue,
         }
         match std::fs::read(&path)
             .map_err(|error| error.to_string())

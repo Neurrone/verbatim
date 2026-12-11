@@ -594,6 +594,14 @@ impl Script {
 }
 
 impl Source for Script {
+    fn blob(
+        &mut self,
+        call: &Call,
+        hash: verbatim_raw::blob::Hash,
+    ) -> Option<std::sync::Arc<[u8]>> {
+        panic!("{call:?}: a reader reads no file, yet named the blob {hash}");
+    }
+
     #[track_caller]
     fn answer(&mut self, call: &Call) -> Option<Json> {
         let made = |id: ObjectId| Json::of(&Ok::<_, i32>(id)).ok();

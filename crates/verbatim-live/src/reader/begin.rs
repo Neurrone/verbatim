@@ -84,7 +84,11 @@ const fn runs(options: OutpostOptions) -> Runs {
 
 /// The start both readers make: `usage`, with `{refused}` replaced by the
 /// reason, is reported for a line it cannot read.
-fn begin<L>(usage: &str, commit: &'static str, start: impl FnOnce(&L) -> Start) -> (L, Started)
+fn begin<L>(
+    usage: &str,
+    commit: &'static str,
+    start: impl FnOnce(&L) -> Start<Vec<u8>>,
+) -> (L, Started)
 where
     L: Line<Refused = verbatim_process::arguments::rewrite::LineRefused> + Piped,
 {

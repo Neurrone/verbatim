@@ -24,12 +24,13 @@ impl Objects for Disk {
     type Condition = Infallible;
     type Pattern = Infallible;
     type Ending = Infallible;
+    type Blob = Vec<u8>;
     type Miss = Infallible;
 }
 
 impl FilesApi for Disk {
-    fn read(&mut self, path: &Utf16) -> Result<FileRead, Infallible> {
-        Ok(FileRead::of(&path_of(path).and_then(std::fs::read)))
+    fn read(&mut self, path: &Utf16) -> Result<FileRead<Vec<u8>>, Infallible> {
+        Ok(FileRead::of(path_of(path).and_then(std::fs::read)))
     }
 
     fn list(&mut self, folder: &Utf16) -> Result<FolderRead, Infallible> {
