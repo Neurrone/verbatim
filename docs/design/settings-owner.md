@@ -1,8 +1,8 @@
 # Who owns and writes `settings.toml` in the rewrite: design
 
-Status: revised to Dickson's ruling of 2026-12-12 that Core owns every setting, reviewed once; the saver thread approved (Dickson, 2026-12-10); the speech messages approved (Dickson, 2026-12-12).
+Status: reviewed once; the saver thread and the speech messages approved.
 
-Split by phase (Dickson, 2026-12-12): the skeleton builds the saver and Core as the one owner saving the whole file, the speech section passed through unchanged (`docs/roadmap/skeleton.md`, "Who owns the settings and writes `settings.toml` in the rewrite"); the apply step with the speech side, the ring's and dialog's answers and the theme's apply are built with the speech reducer in the product phase (`docs/roadmap/product.md`, "The speech reducer"). Each section below says which half it belongs to.
+Split by phase: the skeleton builds the saver and Core as the one owner saving the whole file, the speech section passed through unchanged (`docs/roadmap/skeleton.md`, "Who owns the settings and writes `settings.toml` in the rewrite"); the apply step with the speech side, the ring's and dialog's answers and the theme's apply are built with the speech reducer in the product phase (`docs/roadmap/product.md`, "The speech reducer"). Each section below says which half it belongs to.
 
 Terms used here:
 
@@ -13,9 +13,9 @@ Terms used here:
 
 Rules applied:
 
-- The ruling (Dickson, 2026-12-12): Core owns every setting, the speech, theme and keyboard settings included, because Core decides which profiles are active and its process holds the saver. When a setting an applier puts to use changes, on a user's change or a profile switch, Core asks the applier to apply it, and only once it has does Core take it as in effect and save it. Reason: one owner per setting, and a value that could not be applied is never saved. Rare overlaps (a synthesizer replaced while a request is out, the profile changing again before an answer) get no machinery: they are logged and can cost at most a stale value until the next change (Dickson, 2026-12-12).
+- Core owns every setting, the speech, theme and keyboard settings included, because Core decides which profiles are active and its process holds the saver. When a setting an applier puts to use changes, on a user's change or a profile switch, Core asks the applier to apply it, and only once it has does Core take it as in effect and save it. Reason: one owner per setting, and a value that could not be applied is never saved. Rare overlaps (a synthesizer replaced while a request is out, the profile changing again before an answer) get no machinery: they are logged and can cost at most a stale value until the next change.
 - The guardian (`docs/design/guardian.md`) relies on two things of this design only: loading and applying the file never panics, and the saver is a thread of Core's process whose panic restarts Core. Its sentence that "the built Core writes no settings ... so nothing is lost" (line 42) becomes false once the saver writes, and the build changes it to the loss sequence 6 accepts. Section 6 gives Core's 1-second step limit and the 15-second exiting limit; line 174 what Core does before `started`.
-- The protocol (`docs/design/protocol.md`, change 11): Core's shell posts the speech reducer `Say`, `Profiles`, `StopAllSpeech` and `DropStaleSpeech`; the speech reducer posts Core `SpeechProgress`. The speech reducer's design (`docs/design/speech-reducer.md`, section 7) gives it the saved speech values (`wanted`), a `Commit` that saves them and the speech section's writer; this ruling moves those to Core.
+- The protocol (`docs/design/protocol.md`, change 11): Core's shell posts the speech reducer `Say`, `ApplySpeech`, `StopAllSpeech` and `DropStaleSpeech`; the speech reducer posts Core `SpeechProgress` and `SpeechApplied`. The speech reducer's design (`docs/design/speech-reducer.md`, section 7) still gives it the saved speech values (`wanted`), a `Commit` and the speech section's writer, which this design gives to Core.
 - The state plan (`docs/porting/state.md` 103 to 104, 274) and the configurability phase (`docs/roadmap/configurability.md`: the format for profiles is decided when that phase starts, Dickson, 2026-12-03); the file is a public contract (CLAUDE.md, "Who decides", 1).
 
 ## Decision
@@ -25,7 +25,7 @@ Rules applied:
 - **The start's file work** (the bad file's backup, the defaults written for a missing file, the `themes` folder) is the saver's first act, so it is the file's one writer from Core's start and the work stays off Core's way to `started`.
 - **Apply, then take and save.** A change to a setting an applier uses is sent to it as a request; the applier's answer, naming what it applied, is the input that makes those values in effect and saved. Core holds no waiting state: the answer carries everything Core needs, and a later answer supersedes an earlier one. A setting no applier refuses (the reader settings, which Core applies itself) is in effect and saved in the step that changes it.
 
-`Effect::Save` is an effect of Core's driver to its own shell, not a message of Core's protocol with its children (Claude, 2026-12-07). `ApplySpeech` replacing `Profiles(Stack)`, and the reply `SpeechApplied` to Core's reducer, are approved ("Who decides", 4; Dickson, 2026-12-12); they are built in the product phase.
+`Effect::Save` is an effect of Core's driver to its own shell, not a message of Core's protocol with its children (Claude, 2026-12-07). `ApplySpeech` and its reply `SpeechApplied` are messages of Core's protocol ("Who decides", 4), approved and built in the product phase.
 
 ## Scope
 
@@ -39,7 +39,7 @@ The product half is the apply step, built with its appliers: the speech side's a
 
 Requests, from Core's shell to the speech reducer's inbox, each carrying one `Responder<Applied>` (`crates/verbatim-model/src/protocol/responder.rs`), made by Core's shell from the effect, whose answer or drop posts `Input::SpeechApplied` to Core's inbox:
 
-- `ApplySpeech { values: SpeechValues, asked: Asked }`, from `Effect::ApplySpeech`, which replaces `Effect::Profiles` and `tell_stack`'s push (`crates/verbatim-core-rewrite/src/machinery/reducer.rs` 720 to 727). `values` is the stack's whole speech section: the synthesizer and every synthesizer's values, so that a fallback has its own. `asked` is `Start`, `Stack` (the stack changed) or `Choice` (the user chose a synthesizer, the dialog's `Switch`).
+- `ApplySpeech { values: SpeechValues, asked: Asked }`, from `Effect::ApplySpeech`, pushed by `tell_stack` (`crates/verbatim-core-rewrite/src/machinery/reducer.rs` 720 to 727). `values` is the stack's whole speech section: the synthesizer and every synthesizer's values, so that a fallback has its own. `asked` is `Start`, `Stack` (the stack changed) or `Choice` (the user chose a synthesizer, the dialog's `Switch`).
 - `ChangeSpeechSetting { setting, change, from }`, kept from the speech reducer's design for the ring's keys and the dialog's controls (a step or a value, clamped to the running host's descriptor), now always sent by Core's shell, the GUI's change going through Core (protocol change 14's rewiring).
 
 Core's shell builds the responder's closure from the effect, so that its answer or its drop posts `Input::SpeechApplied { layer: Layer, kind: Kind, asked: SpeechValues, answer: Option<Applied> }`: the layer the request writes (the stack's top at the step, or the base), `Kind::Apply(Asked)` or `Kind::Change`, and the values asked (for a step, none). These are data of the request, carried by it, not a record Core keeps.
@@ -97,7 +97,7 @@ Listed by grep of `ConfigStore`, `settings_of`, `read_settings`, `SpeechStart`, 
 ### API changes
 
 - `verbatim-config`: `enum Loaded { File(Settings), Missing, Unreadable(LoadError) }`, `enum LoadError { Io(PathBuf, io::Error), Parse(PathBuf, toml::de::Error) }`, a not-found read giving `Missing` in one function; `ensure_files_exist` goes. The file seam `trait Disk` (create, write, flush, rename, remove, create_dir_all), `RealDisk`, and the two functions written over it: `write_atomic` (create, write, flush, drop, rename) and `first_act(disk, root, Loaded) -> Settings`. The test tool `ScriptedDisk`, behind a `fixtures` feature.
-- `verbatim-core-rewrite` depends on `verbatim-config` (platform-neutral, so the tier rule holds) for `Settings` (Claude, 2026-12-12). `Core::new` takes the whole `Settings`; `Settings::file()` returns the base's.
+- `verbatim-core-rewrite` depends on `verbatim-config` (platform-neutral, so the tier rule holds) for `Settings`. `Core::new` takes the whole `Settings`; `Settings::file()` returns the base's.
 - `Effect::Save(Settings)` (skeleton); `Effect::ApplySpeech(SpeechValues, Asked)` (product), `Input::SpeechApplied { layer, kind, asked, answer: Option<Applied> }`, `SpeechLayer` in each layer and `Effect::Profiles` going (product); `Effect::Exit` going, `Stepped` and `Shell::exit(Exit) -> !`.
 - The state plan's `Unreadable(ParseError)` widens to `Unreadable(LoadError)`, `File(Config)` is `File(Settings)`, and the speech reducer's `wanted` goes (`docs/porting/state.md` 103, 274).
 
@@ -114,7 +114,7 @@ Rows naming the speech reducer, the hook, the theme, `ApplySpeech`, `SpeechAppli
 | Fact | Owner | Writers | Readers |
 |---|---|---|---|
 | Every setting in effect: the base (the whole file), the profiles, triggers, choice and hold | Core, `core.settings` | jobs in turn: `Cx::set_setting`, and the job of each `SpeechApplied` and theme `Worked` | `Core::setting`, `Core::stack`; `Settings::file` for `Effect::Save` |
-| The speech values last asked | Core's reducer, `told_stack` in place of the stack | `tell_stack`, and the job of each `SpeechApplied` for the values it wrote | `tell_stack`, to ask once per change; never judged against what runs |
+| The speech values last asked | Core's reducer, `told_stack` | `tell_stack`, and the job of each `SpeechApplied` for the values it wrote | `tell_stack`, to ask once per change; never judged against what runs |
 | What the running host applied, with its descriptors | the speech reducer, `Running.settings` | the host's `SettingApplied` answers | the speech reducer: the ring, a restarted host |
 | The keyboard settings the hook decides with | the hook thread | at start; later Core's post | the hook |
 | The persisted value, the whole file | the saver | `first_act`, then each `Save` | the saver, to serialize |
