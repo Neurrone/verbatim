@@ -293,7 +293,12 @@ fixed, `EXIT_LIMIT`, 2 seconds from now; the GUI is asked to end; for
 `Leaving::Quit` the exit sound is played and waited for until the
 deadline (`Devices::farewell`, a warning when it is not heard), and for
 `Leaving::Replaced`, nothing is played; the GUI's end is
-waited for until the same deadline, a warning when it does not come; the
+waited for until the same deadline, a warning when it does not come;
+the exits of the readers whose pipes the quit closed are waited for until
+the same deadline (`await_exits`, while the resource table still awaits
+one), each read and recorded as an `exit` line and none stepped, and
+anything else the inbox brings is taken and dropped, so that a recording
+holds every reader's exit code; the
 control plane finishes within `PLANE_FINISH`, writing the `sound: exit`
 frame among the rest; the log's writer drains; and the process ends with
 `Stopped`'s code.

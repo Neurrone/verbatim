@@ -668,8 +668,9 @@ pub(super) enum Lifetime {
 
 impl Shared {
     /// Quits, once: every child's pipe is closed, and Core exits at the
-    /// end of the step, without waiting for its children's exits, which
-    /// its guardian waits out (`docs/design/guardian.md`, section 7); a
+    /// end of the step, stepping none of its children's exits: its shell
+    /// waits for them within its exit's bound, to record them, and its
+    /// guardian waits out the rest (`docs/design/guardian.md`, section 7); a
     /// child still launching ends as its pipe to Core closes with Core's
     /// process.
     fn quit(&mut self, leaving: Leaving) {

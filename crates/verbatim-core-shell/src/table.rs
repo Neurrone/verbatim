@@ -176,6 +176,20 @@ impl<W: Settles, C, X> Table<W, C, X> {
         }
     }
 
+    /// Whether a closing child's exit is still awaited.
+    #[must_use]
+    pub fn awaiting(&self) -> bool {
+        self.entries.values().any(|entry| {
+            matches!(
+                entry,
+                Entry::Closing {
+                    ending: Ending::Waiting(_),
+                    ..
+                }
+            )
+        })
+    }
+
     /// Whether the generation is held.
     #[must_use]
     pub fn holds(&self, generation: PeerGeneration) -> bool {
@@ -244,6 +258,20 @@ mod tests {
         writer.complete();
         table.settle(owner);
         assert!(!table.holds(generation(1)));
+    }
+
+    /// Core's exit waits while a closing child's exit is awaited: not for a
+    /// child still running unclosed, nor once the exit has come, though
+    /// the entry stays for its write.
+    #[test]
+    fn only_a_closed_child_whose_exit_has_not_come_is_awaited() {
+        let mut table = launched(true);
+        assert!(!table.awaiting(), "a launched child is not closing");
+        assert_eq!(table.close(generation(1), |_| Some(())), Closed::Waiting);
+        assert!(table.awaiting());
+        assert_eq!(table.exited(generation(1), |child| *child), Some("child"));
+        assert!(table.holds(generation(1)), "the write is still in flight");
+        assert!(!table.awaiting());
     }
 
     /// The same, the write's completion first.

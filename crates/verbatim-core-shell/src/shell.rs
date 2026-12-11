@@ -960,6 +960,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         if ending.wait(deadline) == GuiEnded::TimedOut {
             tracing::warn!(bound = ?EXIT_LIMIT, "the GUI did not end by its bound");
         }
+        self.await_exits(deadline);
         match self.plane.finish(PLANE_FINISH) {
             Finished::Done => {}
             Finished::TimedOut => {
@@ -970,6 +971,50 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         tracing::info!("Core has quit; the process ends");
         verbatim_process::log::finish(verbatim_recording::recorder::quit());
         end_without_detach(CoreEnd::Stopped.code())
+    }
+
+    /// Waits, until `deadline`, for the exits of the readers whose pipes
+    /// Core's quit closed, and records each as it comes, so that a
+    /// recording holds every reader's exit code (Dickson, 2026-12-11).
+    /// Anything else Core's inbox brings now is too late to step, and is
+    /// taken and dropped; a reader still running at the deadline is left to its
+    /// guardian, as before (`docs/design/guardian.md`, section 7).
+    fn await_exits(&mut self, deadline: Instant) {
+        while self.table.awaiting() {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                tracing::warn!(bound = ?EXIT_LIMIT, "a reader had not exited by Core's exit bound");
+                return;
+            }
+            let woke = match self.port.wait(Some(left)) {
+                Ok(woke) => woke,
+                Err(error) => {
+                    tracing::warn!(%error, "Core's wait for its readers' exits failed");
+                    return;
+                }
+            };
+            let Woke::Inbox(items) = woke else {
+                continue;
+            };
+            for item in items {
+                let ToCore::Item(item) = item else {
+                    continue;
+                };
+                // Taken, so that the recording shows what Core's inbox gave
+                // it after its last step.
+                let Item::Exited(Exit(generation)) = verbatim_recording::recorder::get().take(item)
+                else {
+                    continue;
+                };
+                let read = self.table.exited(generation, |child| {
+                    let code = child.exit_code();
+                    record_exit(child, &code);
+                    code
+                });
+                // Core has stepped its last: the exit is logged, not stepped.
+                drop(exit_input(generation, read));
+            }
+        }
     }
 
     /// Whether it holds resources of `generation`.
