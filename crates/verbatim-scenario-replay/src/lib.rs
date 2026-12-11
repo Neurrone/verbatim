@@ -130,19 +130,7 @@ impl Replay {
             Some((at, process.id, thread))
         });
         let (at, log, thread) = found.ok_or(Unloaded::NoCore)?;
-        // A log that stopped short lacks what came after: the recording is
-        // incomplete, whatever the replay of the rest says.
-        for process in &processes {
-            for line in &process.lines {
-                if let Kind::Stopped(stopped) = &line.kind
-                    && let StopWhy::Failed(why) = &stopped.why
-                {
-                    judge
-                        .borrow_mut()
-                        .miss(&process.id, format_args!("its log stopped short: {why}"));
-                }
-            }
-        }
+        lost(&processes, &mut judge.borrow_mut());
         let world = worlds.get(at).map(Rc::clone).ok_or(Unloaded::NoCore)?;
         let started = processes
             .get(at)
@@ -492,3 +480,28 @@ fn words(processes: &[Rc<Process>]) -> BTreeMap<u64, String> {
     }
     words
 }
+
+/// Lists as a miss each place a log lost lines: a `gap`, and a log that
+/// stopped short. The recording then lacks what the lost lines held, so the
+/// scenario fails whatever the replay of the rest says, and the replay goes
+/// on with what it holds (`docs/design/recording.md`, section 5.2).
+fn lost(processes: &[Rc<Process>], judge: &mut Judge) {
+    for process in processes {
+        for line in &process.lines {
+            if let Kind::Gap(gap) = &line.kind {
+                judge.miss(
+                    &process.id,
+                    format_args!("its log lost {} lines at {}", gap.lost, line.t),
+                );
+            }
+            if let Kind::Stopped(stopped) = &line.kind
+                && let StopWhy::Failed(why) = &stopped.why
+            {
+                judge.miss(&process.id, format_args!("its log stopped short: {why}"));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

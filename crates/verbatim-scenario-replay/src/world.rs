@@ -111,9 +111,15 @@ impl World {
             .get(&thread)
             .map(|thread| &thread.lines)
         else {
+            self.lost(format_args!(
+                "thread {thread:?} has no lines to enter at {place}"
+            ));
             return;
         };
         let Some(mut at) = lines.iter().position(|each| *each == place) else {
+            self.lost(format_args!(
+                "thread {thread:?} has no line at {place} to enter"
+            ));
             return;
         };
         let batched = |world: &Self, at: usize| {
@@ -138,6 +144,14 @@ impl World {
             limit,
             time,
         });
+    }
+
+    /// Ends the current turn at a place the replay cannot enter, listed as
+    /// a miss, so that no later call takes an answer from a turn gone
+    /// stale.
+    fn lost(&mut self, what: impl std::fmt::Display) {
+        self.turn = None;
+        self.judge.borrow_mut().miss(&self.process.id, what);
     }
 
     /// Whether `thread`'s current turn has gone past its line at `place`.
@@ -462,44 +476,26 @@ impl World {
     }
 
     /// The recorded answer to the typed `call` made now: the turn's next
-    /// unused recorded call equal to it; failing that, the earliest unused
-    /// one, listed as a departure; failing that, none, listed as a miss
-    /// (`docs/design/recording.md`, section 5.1).
+    /// unused recorded call equal to it; failing that, none, listed as a
+    /// miss, since a call is never answered across a world input's arrival
+    /// (`docs/design/recording.md`, sections 5.1 and 5.2).
     pub fn typed(&mut self, call: &Typed) -> Option<Json> {
-        let equal = |world: &Self, place: usize| {
-            !world.used.contains(&place)
-                && world
+        let found = self.ahead().into_iter().find(|(_, place)| {
+            !self.used.contains(place)
+                && self
                     .typed
-                    .binary_search_by_key(&place, |(each, _)| *each)
+                    .binary_search_by_key(place, |(each, _)| *each)
                     .ok()
-                    .and_then(|at| world.typed.get(at))
+                    .and_then(|at| self.typed.get(at))
                     .is_some_and(|(_, recorded)| recorded == call)
+        });
+        let Some((at, place)) = found else {
+            self.judge
+                .borrow_mut()
+                .miss(&self.process.id, format_args!("{call:?}: none in its turn"));
+            return None;
         };
-        let found = self
-            .ahead()
-            .into_iter()
-            .find(|(_, place)| equal(self, *place));
-        let place = if let Some((at, place)) = found {
-            self.reach(at);
-            place
-        } else {
-            let earliest = self
-                .typed
-                .iter()
-                .map(|(place, _)| *place)
-                .find(|place| equal(self, *place));
-            let Some(place) = earliest else {
-                self.judge
-                    .borrow_mut()
-                    .miss(&self.process.id, format_args!("{call:?}"));
-                return None;
-            };
-            self.judge.borrow_mut().departure(
-                &self.process.id,
-                format_args!("{call:?} was answered outside its turn"),
-            );
-            place
-        };
+        self.reach(at);
         self.used.insert(place);
         let answer = self.process.answer_of(place);
         if let Some(Kind::Returned(returned)) = answer

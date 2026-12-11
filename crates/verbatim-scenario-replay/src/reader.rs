@@ -224,6 +224,9 @@ where
     /// the root, matched to its recorded `send`.
     fn register(&mut self, thread: ThreadNo, place: usize) {
         let Some(recorded) = self.recorded_send(place) else {
+            self.world
+                .borrow()
+                .miss(format_args!("the take at {place} names no send that reads"));
             return;
         };
         self.world.borrow_mut().enter(thread, place);
@@ -273,6 +276,9 @@ where
     /// root's `send` of it, and hands its root what it gave.
     fn work(&mut self, thread: ThreadNo, place: usize, number: u64) {
         let Some(recorded) = self.recorded_send(place) else {
+            self.world
+                .borrow()
+                .miss(format_args!("the take at {place} names no send that reads"));
             return;
         };
         if recorded.get("End").is_some() {
@@ -288,11 +294,18 @@ where
             return;
         };
         let ended = self.world.borrow_mut().now();
-        let replayed: serde_json::Value = serde_json::from_str(&content).unwrap_or_default();
-        if without_trace_ids(replayed.clone()) != without_trace_ids(recorded.clone()) {
-            self.world.borrow().departure(format_args!(
-                "worker {number}'s job differs: replayed {replayed}, recorded {recorded}"
-            ));
+        match serde_json::from_str::<serde_json::Value>(&content) {
+            Ok(replayed) => {
+                if without_trace_ids(replayed.clone()) != without_trace_ids(recorded.clone()) {
+                    self.world.borrow().departure(format_args!(
+                        "worker {number}'s job differs: replayed {replayed}, recorded {recorded}"
+                    ));
+                }
+            }
+            Err(error) => self
+                .world
+                .borrow()
+                .miss(format_args!("worker {number}'s job does not read: {error}")),
         }
         // Its calls are those its platform's gate let through, counted as
         // the live worker counts them.

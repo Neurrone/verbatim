@@ -375,3 +375,63 @@ fn an_exit_code_the_log_lacks_is_a_miss() {
         judge.borrow().misses
     );
 }
+
+/// A call recorded in an earlier turn is never answered from it: entered
+/// after the first of two opens' answers, the turn holds only the second,
+/// so a third open is a miss, though the first is unused.
+#[test]
+fn a_call_from_another_turn_is_a_miss() {
+    let (turns, judge) = replaying(|mut api| {
+        api.open(&Pid(7)).unwrap().unwrap();
+        api.open(&Pid(7)).unwrap().unwrap();
+    });
+    let (thread, first_answer) = {
+        let world = turns.0.borrow();
+        let process = world.process();
+        let (thread, lines) = process.threads.iter().next().unwrap();
+        let first_call = lines
+            .lines
+            .iter()
+            .copied()
+            .find(|place| process.answer_of(*place).is_some())
+            .unwrap();
+        (*thread, process.answer_of(first_call).unwrap())
+    };
+    turns.0.borrow_mut().enter(thread, first_answer);
+    let mut replayed = Replayed::new(turns);
+    assert!(replayed.open(&Pid(7)).unwrap().is_ok(), "the second open");
+    assert!(
+        replayed.open(&Pid(7)).is_err(),
+        "the first open is in an earlier turn"
+    );
+    let judge = judge.borrow();
+    assert_eq!(judge.misses.len(), 1, "{:?}", judge.misses);
+    assert!(judge.departures.is_empty(), "{:?}", judge.departures);
+}
+
+/// A turn entered at a place its thread has no line at is a miss, and
+/// ends the turn, so a call after it takes no answer from the turn before.
+#[test]
+fn entering_at_a_place_the_thread_lacks_is_a_miss() {
+    let (turns, judge) = replaying(|mut api| {
+        api.open(&Pid(7)).unwrap().unwrap();
+    });
+    let thread = *turns.0.borrow().process().threads.keys().next().unwrap();
+    turns.0.borrow_mut().enter(thread, usize::MAX);
+    assert_eq!(
+        judge.borrow().misses.len(),
+        1,
+        "{:?}",
+        judge.borrow().misses
+    );
+    assert!(
+        Replayed::new(turns).open(&Pid(7)).is_err(),
+        "no turn to answer from"
+    );
+    assert_eq!(
+        judge.borrow().misses.len(),
+        2,
+        "{:?}",
+        judge.borrow().misses
+    );
+}
