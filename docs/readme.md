@@ -172,6 +172,10 @@ captures and troubleshooting.
     reducer's handing on, stopping, resumption and endings, feeding the
     audio thread without waiting, synthesizer hosts, one path to change a
     speech setting, and what the audio side tells it.
+  - [typed-protocol.md](design/typed-protocol.md) — the skeleton phase: the
+    walk kinds replacing `Related`, `Ancestors` and `Descendants`, node
+    references and tells typed by API and source, the listener's `WinEvent`
+    handling ported from NVDA, and one type per concept across the rewrite.
   - [terminal-rebuild.md](design/terminal-rebuild.md) — the study for the
     product phase's terminal reader rebuilt on NVDA's loop, with Dickson's
     rulings on which terminal features it keeps.
