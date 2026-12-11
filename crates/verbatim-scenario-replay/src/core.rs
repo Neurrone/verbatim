@@ -155,6 +155,7 @@ impl Core {
         world: Rc<RefCell<World>>,
     ) -> Result<Self, verbatim_model::GestureParseError> {
         let answers: verbatim_reader_rules_rewrite::replay::Shared = world.clone();
+        world.borrow_mut().on_from_last(thread);
         let (replies, answered) = channel();
         Ok(Self {
             thread,
@@ -224,8 +225,17 @@ impl Core {
                     }
                 }
                 Some(Kind::Take(take)) => {
-                    if matches!(self.state, State::Running(_)) {
-                        self.due();
+                    // The loop checks its timer before each input; for a
+                    // message, before its `take` is written, so the check
+                    // was made where a clock read comes just before it.
+                    let checked = match &take {
+                        Take::Line(number) => {
+                            !self.received(number.get()) || self.world.borrow().clock_before(*place)
+                        }
+                        Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } => true,
+                    };
+                    if checked && matches!(self.state, State::Running(_)) {
+                        let _ = self.due();
                     }
                     let inputs = self.taken(&take, received);
                     self.steps(inputs);
@@ -235,21 +245,42 @@ impl Core {
         }
     }
 
-    /// A wake of Core's own timer between its recorded inputs, at `time`.
-    pub fn wake(&mut self, time: u64) {
-        self.world.borrow_mut().resume(self.thread, time);
-        self.due();
+    /// The step of Core's own timer its `due` line at `place` records,
+    /// unless the check before an input already made it.
+    pub fn due_line(&mut self, place: usize) {
+        if self.world.borrow().consumed(self.thread, place) {
+            return;
+        }
+        self.world.borrow_mut().enter(self.thread, place);
+        let stepped = self.due();
+        if !stepped {
+            self.world
+                .borrow()
+                .departure("a step of Core's timer the replayed Core found not due");
+        }
+    }
+
+    /// Whether the take of line `number` is of a message from a reader.
+    fn received(&self, number: u64) -> bool {
+        let world = self.world.borrow();
+        let process = world.process();
+        process
+            .place(number)
+            .and_then(|place| process.lines.get(place))
+            .is_some_and(|line| matches!(line.kind, Kind::Receive(_)))
     }
 
     /// Steps `Time` when Core's due has passed, reading the clock only
     /// when Core has a due, as Core's loop does.
-    fn due(&mut self) {
+    fn due(&mut self) -> bool {
         let Some(due) = self.next_due() else {
-            return;
+            return false;
         };
-        if due <= self.world.borrow_mut().now() {
+        let passed = due <= self.world.borrow_mut().now();
+        if passed {
             self.steps(vec![Input::Time]);
         }
+        passed
     }
 
     /// The inputs a `take` of Core's thread gives its reducer.

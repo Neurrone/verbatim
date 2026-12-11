@@ -41,7 +41,7 @@ use std::rc::Rc;
 use verbatim_core_rewrite::{Input, ToChild};
 use verbatim_model::peer::{PeerGeneration, RequestNumber};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_recording::line::Kind;
+use verbatim_recording::line::{Kind, StopWhy};
 
 use crate::core::{Core, Spoken, without_trace_ids};
 use crate::judge::Judge;
@@ -128,6 +128,19 @@ impl Replay {
             Some((at, process.id, thread))
         });
         let (at, log, thread) = found.ok_or(Unloaded::NoCore)?;
+        // A log that stopped short lacks what came after: the recording is
+        // incomplete, whatever the replay of the rest says.
+        for process in &processes {
+            for line in &process.lines {
+                if let Kind::Stopped(stopped) = &line.kind
+                    && let StopWhy::Failed(why) = &stopped.why
+                {
+                    judge
+                        .borrow_mut()
+                        .miss(&process.id, format_args!("its log stopped short: {why}"));
+                }
+            }
+        }
         let world = worlds.get(at).map(Rc::clone).ok_or(Unloaded::NoCore)?;
         let core = Core::new(log, thread, world).map_err(Unloaded::Gestures)?;
         Ok(Self {
@@ -143,7 +156,6 @@ impl Replay {
 
     fn run(mut self) -> Replayed {
         for turn in turns(&self.processes) {
-            self.wakes(turn.time);
             self.turn(turn);
             self.deliver_core();
         }
@@ -161,19 +173,6 @@ impl Replay {
         }
     }
 
-    /// Core's own timer's wakes due before `time`, each stepped once.
-    fn wakes(&mut self, time: u64) {
-        while let Some(due) = self.core.next_due()
-            && due < time
-        {
-            self.core.wake(due);
-            self.deliver_core();
-            if self.core.next_due() == Some(due) {
-                break;
-            }
-        }
-    }
-
     /// Runs one turn.
     fn turn(&mut self, turn: Turn) {
         let Some(process) = self.processes.get(turn.process).map(Rc::clone) else {
@@ -186,32 +185,34 @@ impl Replay {
             return;
         };
         match thread.role {
+            Role::Core if matches!(line.kind, Kind::Due(_)) => self.core.due_line(turn.place),
             Role::Core => {
                 let batch = batch(&process, &thread.lines, turn.place);
                 if !batch.is_empty() {
                     self.core.woken(&batch, &mut self.to_core);
                 }
             }
-            Role::Root => {
+            Role::Root if matches!(line.kind, Kind::Thread(_)) => self.start(turn),
+            Role::Root | Role::Worker(_) | Role::Registration | Role::Callbacks => {
                 if let Kind::Receive(receive) = &line.kind {
                     self.receive(turn, receive);
-                } else if let Kind::Take(_) = &line.kind {
-                    if let Some(reader) = self.readers.get_mut(&turn.process) {
+                    return;
+                }
+                let Some(reader) = self.readers.get_mut(&turn.process) else {
+                    self.world(turn.process)
+                        .miss("a turn of a reader the replay never started");
+                    return;
+                };
+                match thread.role {
+                    Role::Root => {
                         let written = reader.take((turn.thread, turn.place));
                         self.written(turn.process, written);
                     }
-                } else if let Kind::Thread(_) = &line.kind {
-                    self.start(turn);
-                }
-            }
-            Role::Worker(worker) => {
-                if let Some(reader) = self.readers.get_mut(&turn.process) {
-                    reader.work((turn.thread, turn.place), worker);
-                }
-            }
-            Role::Registration | Role::Callbacks => {
-                if let Some(reader) = self.readers.get_mut(&turn.process) {
-                    reader.callback((turn.thread, turn.place));
+                    Role::Worker(worker) => reader.work((turn.thread, turn.place), worker),
+                    Role::Registration | Role::Callbacks => {
+                        reader.callback((turn.thread, turn.place));
+                    }
+                    Role::Core | Role::World => {}
                 }
             }
             Role::World => {}
@@ -245,10 +246,13 @@ impl Replay {
                 at.place
             ));
         }
-        if let Some(reader) = self.readers.get_mut(&turn.process) {
-            let written = reader.message((turn.thread, turn.place), message);
-            self.written(turn.process, written);
-        }
+        let Some(reader) = self.readers.get_mut(&turn.process) else {
+            self.world(turn.process)
+                .miss("a message to a reader the replay never started");
+            return;
+        };
+        let written = reader.message((turn.thread, turn.place), message);
+        self.written(turn.process, written);
     }
 
     /// Starts the reader whose main thread's first line the turn is.
@@ -323,7 +327,7 @@ impl Replay {
 }
 
 /// Every turn of every thread the replay runs, in recorded order: a
-/// reader's start at its main thread's first line, then each line that
+/// reader's start at its main thread's `thread` line, then each line that
 /// begins a turn.
 fn turns(processes: &[Rc<Process>]) -> Vec<Turn> {
     let mut turns = Vec::new();
@@ -332,12 +336,15 @@ fn turns(processes: &[Rc<Process>]) -> Vec<Turn> {
             if thread.role == Role::World {
                 continue;
             }
-            for (index, place) in thread.lines.iter().enumerate() {
+            for place in &thread.lines {
                 let Some(line) = process.lines.get(*place) else {
                     continue;
                 };
-                let first = index == 0 && thread.role == Role::Root;
-                if first || begins_turn(&line.kind) {
+                let start = thread.role == Role::Root && matches!(line.kind, Kind::Thread(_));
+                // A step of Core's own timer, which its loop took between or
+                // before the inputs it was woken with.
+                let due = thread.role == Role::Core && matches!(line.kind, Kind::Due(_));
+                if start || due || begins_turn(&line.kind) {
                     turns.push(Turn {
                         time: line.t,
                         process: at,

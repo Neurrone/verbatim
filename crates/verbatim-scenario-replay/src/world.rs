@@ -66,6 +66,11 @@ pub struct World {
     /// The registrations made, by recorded id.
     routes: BTreeMap<u64, Route>,
     judge: Rc<RefCell<Judge>>,
+    /// The thread whose turns run on from where its last one stopped: Core's,
+    /// which reads its clock for its timer's check before the `take` of a
+    /// message it was woken with (`serve` in `verbatim-core-shell`), so its
+    /// lines are used in order across the turns' bounds.
+    on_from_last: Option<ThreadNo>,
 }
 
 impl World {
@@ -100,6 +105,7 @@ impl World {
             runtime_ids,
             routes: BTreeMap::new(),
             judge,
+            on_from_last: None,
         }
     }
 
@@ -134,12 +140,64 @@ impl World {
         }
         let limit = self.limit(lines, at);
         let time = self.line(lines, at).map_or(0, |line| line.t);
+        let at = match self.turn {
+            Some(last) if self.on_from_last == Some(thread) && last.thread == thread => {
+                last.at.min(at)
+            }
+            Some(_) | None => at,
+        };
         self.turn = Some(Turn {
             thread,
             at,
             limit,
             time,
         });
+    }
+
+    /// Whether `thread`'s current turn has gone past its line at `place`.
+    #[must_use]
+    pub fn consumed(&self, thread: ThreadNo, place: usize) -> bool {
+        let Some(turn) = self.turn.filter(|turn| turn.thread == thread) else {
+            return false;
+        };
+        let at = self
+            .process
+            .threads
+            .get(&thread)
+            .and_then(|thread| thread.lines.iter().position(|each| *each == place));
+        at.is_some_and(|at| at <= turn.at)
+    }
+
+    /// Whether the line before `place` on the current turn's thread is a
+    /// clock read not yet used.
+    #[must_use]
+    pub fn clock_before(&self, place: usize) -> bool {
+        let Some(turn) = self.turn else {
+            return false;
+        };
+        let Some(lines) = self
+            .process
+            .threads
+            .get(&turn.thread)
+            .map(|thread| &thread.lines)
+        else {
+            return false;
+        };
+        let Some(at) = lines.iter().position(|each| *each == place) else {
+            return false;
+        };
+        let Some(before) = at.checked_sub(1) else {
+            return false;
+        };
+        before > turn.at
+            && self
+                .line(lines, before)
+                .is_some_and(|line| matches!(line.kind, Kind::Clock(_)))
+    }
+
+    /// Makes `thread`'s turns run on from where its last one stopped.
+    pub fn on_from_last(&mut self, thread: ThreadNo) {
+        self.on_from_last = Some(thread);
     }
 
     /// Goes on with `thread`'s current turn, as a wake of Core's own timer

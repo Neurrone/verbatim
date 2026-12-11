@@ -415,7 +415,8 @@ impl<M: Pair> Bench<M> {
         unstrayed(|| {
             let place = self.jobs.iter().position(|(worker, ..)| *worker == id)?;
             let (_, job, names) = self.jobs.remove(place)?;
-            let content = serde_json::to_string(&serde_json::json!({ "Job": [&job, &names] }))
+            let lent: Vec<_> = names.iter().collect();
+            let content = serde_json::to_string(&serde_json::json!({ "Job": [&job, lent] }))
                 .expect("a job serializes");
             let worker = self.workers.get_mut(&id)?;
             Some((content, worker.run(job, names)))

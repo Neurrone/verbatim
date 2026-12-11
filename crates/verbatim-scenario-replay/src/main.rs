@@ -51,17 +51,34 @@ fn watchdog() {
 
 fn main() -> ExitCode {
     thread::spawn(watchdog);
-    let names: Vec<String> = std::env::args().skip(1).collect();
+    let mut names: Vec<String> = std::env::args().skip(1).collect();
+    // The completeness check's: a departure fails too (`docs/design/recording.md`,
+    // section 4.3).
+    let exact = names.iter().any(|name| name == "--exact");
+    names.retain(|name| name != "--exact");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let found = files::walk(&root).map_err(|problems| problems.join("\n"));
     match found.and_then(|found| chosen(&found, &names)) {
         Ok(chosen) => {
             let mut passed = true;
             for (name, path) in chosen {
-                let ran = replay_twice(&path);
+                let ran = replay_twice(&path).and_then(|departures| {
+                    if exact && !departures.is_empty() {
+                        return Err(departures.join("\n"));
+                    }
+                    Ok(departures)
+                });
                 passed &= ran.is_ok();
                 match ran {
-                    Ok(()) => println!("{name}: same speech, no miss"),
+                    Ok(departures) => {
+                        println!(
+                            "{name}: same speech, no miss, {} departures",
+                            departures.len()
+                        );
+                        for departure in departures {
+                            println!("  {departure}");
+                        }
+                    }
                     Err(text) => {
                         println!("FAILED {name}:\n{text}");
                         println!("record it again with: cargo xtask e2e {name} --keep-recording");
@@ -83,14 +100,15 @@ fn main() -> ExitCode {
 
 /// Replays the recording at `path` twice: each must say what the recording
 /// said with no miss, and the two must do the same (the run-twice check).
-fn replay_twice(path: &Path) -> Result<(), String> {
+fn replay_twice(path: &Path) -> Result<Vec<String>, String> {
     let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let first = replay(&bytes).map_err(|error| error.to_string())?;
     let second = replay(&bytes).map_err(|error| error.to_string())?;
     if let Verdict::Differs(text) = verdict(&first) {
         return Err(text);
     }
-    twice(&first, &second)
+    twice(&first, &second)?;
+    Ok(first.judge.departures)
 }
 
 /// The run-twice check: two replays of one recording said and departed

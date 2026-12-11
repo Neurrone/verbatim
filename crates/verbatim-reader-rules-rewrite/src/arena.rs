@@ -68,6 +68,20 @@ impl<E> Lent<E> {
 /// The elements a batch names that its root lends.
 pub type Names<E> = BTreeMap<Id, Lent<E>>;
 
+/// Writes `names` as a list of id and element pairs: an id is no string, so
+/// JSON holds the map no other way, and a recorded hand-off of a job with
+/// lent elements could not be written.
+///
+/// # Errors
+///
+/// What the serializer gives.
+pub fn names_as_pairs<E: serde::Serialize, S: serde::Serializer>(
+    names: &Names<E>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(names.iter())
+}
+
 /// A node, with its nearest window as it was when the node was read. Its
 /// object and what tells its window from a later one are written only
 /// together, so that each kind of object has its own kind of check.

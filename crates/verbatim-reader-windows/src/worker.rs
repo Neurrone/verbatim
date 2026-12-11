@@ -67,7 +67,11 @@ pub enum Done<R: Served> {
 #[serde(bound = "")]
 pub enum ToWorker<R: Served> {
     /// A job, with the elements lent for it.
-    Job(Job<Element, R>, Names<Element>),
+    Job(
+        Job<Element, R>,
+        #[serde(serialize_with = "verbatim_reader_rules_rewrite::arena::names_as_pairs")]
+        Names<Element>,
+    ),
     /// The end, with the outcome the root lets go of here.
     End(Outcome<Element, R>),
 }
