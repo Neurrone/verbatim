@@ -142,7 +142,7 @@ impl TraceId {
         Self(raw)
     }
 
-    /// The trace ID as an integer, for a platform-neutral crate that
+    /// The trace ID as an integer, for a vocabulary crate that
     /// carries it without knowing it ([`TraceId::from_raw`] gives it back).
     #[must_use]
     pub const fn get(self) -> u64 {

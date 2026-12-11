@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 /// that arrives after it.
 ///
 /// Only the hook thread mints numbers ([`KeySeq::after`]); that is a review
-/// rule, since this type lives in a platform-neutral crate. Tests construct
+/// rule, since this type lives in a vocabulary crate. Tests construct
 /// numbers freely ([`KeySeq::new`]).
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,

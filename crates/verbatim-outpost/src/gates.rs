@@ -3,7 +3,7 @@
 //! node details a request's property set names ([`NodeDetailSet`]): one
 //! function per gated shape. A detail the request does not name is not
 //! fetched, so the provider is not asked for it. This is the one link the
-//! types cannot make, since the property table is in a platform-neutral
+//! types cannot make, since the property table is in a vocabulary
 //! crate that knows nothing of UI Automation's shapes, so each gated field
 //! has a unit test.
 

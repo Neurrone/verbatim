@@ -14,10 +14,9 @@
 //! - Every workspace member is classed in exactly one of [`TIERS`]'
 //!   lists, and every crate a list names is a member, because the old
 //!   check's hole was a crate it did not know.
-//! - A platform-neutral crate reaches only platform-neutral workspace
-//!   crates, since that tier may depend on no GPL-tier crate.
-//! - A logic crate reaches only platform-neutral and logic workspace
-//!   crates.
+//! - A vocabulary crate reaches only vocabulary workspace crates, so the
+//!   vocabulary every process speaks carries no process's behaviour.
+//! - A logic crate reaches only vocabulary and logic workspace crates.
 //! - Neither reaches [`WINDOWS_BINDINGS`] by any path, nor a raw Windows
 //!   binding ([`is_raw_windows_binding`]) directly from a workspace crate
 //!   other than [`WORKSPACE_HACK`]: third-party crates with target-gated
@@ -42,12 +41,13 @@ use serde_json::Value;
 /// A workspace member's tier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
-    /// Original code only, which may depend on no GPL-tier crate and not
-    /// on the Windows bindings (`CLAUDE.md`, "NVDA provenance").
-    PlatformNeutral,
-    /// GPL tier, may hold ported behaviour, and has no Windows dependency.
+    /// The vocabulary every process speaks, which reaches only vocabulary
+    /// crates and not the Windows bindings (`CLAUDE.md`, "NVDA provenance").
+    Vocabulary,
+    /// Core and the readers' reducers, which reach only vocabulary and
+    /// logic crates and not the Windows bindings, so the replay runs them.
     Logic,
-    /// GPL tier, Windows-specific.
+    /// Windows-specific.
     Windows,
     /// The workspace's tools and test tools, which no rule constrains.
     Tool,
@@ -56,7 +56,7 @@ pub enum Tier {
 /// Every workspace member, by tier. Adding a crate means classing it here.
 pub const TIERS: &[(Tier, &[&str])] = &[
     (
-        Tier::PlatformNeutral,
+        Tier::Vocabulary,
         &[
             "verbatim-model",
             "verbatim-speech",
@@ -67,8 +67,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-text",
             "verbatim-recording",
             "verbatim-raw",
-            // An extension's SDK never carries the GPL tier (Dickson,
-            // 2026-10-31).
+            // Original code, so an extension need not be GPL.
             "verbatim-ext-api",
             // The model's derive.
             "verbatim-names-ids",
@@ -80,8 +79,6 @@ pub const TIERS: &[(Tier, &[&str])] = &[
     (
         Tier::Logic,
         &[
-            // GPL so that NVDA-core behaviour may be ported into it
-            // (Dickson, 2026-11-28).
             "verbatim-core",
             "verbatim-core-rewrite",
             "verbatim-core-shell-logic",
@@ -170,11 +167,11 @@ pub const ROLES: &[&[&str]] = &[
 ];
 
 /// The crates through which Verbatim reaches the Windows API, which no
-/// platform-neutral or logic crate may reach by any path.
+/// vocabulary or logic crate may reach by any path.
 pub const WINDOWS_BINDINGS: &[&str] = &["windows", "windows-core"];
 
 /// Whether `name` is a raw Windows binding, which no workspace crate a
-/// platform-neutral or logic crate reaches may depend on directly:
+/// vocabulary or logic crate reaches may depend on directly:
 /// `winapi`, or any `windows-` or `windows_` crate but
 /// [`WINDOWS_BINDINGS`], which no path may reach at all. Named by prefix,
 /// since each of them (`windows-sys`, `windows-link`, `windows-targets`
@@ -383,17 +380,15 @@ pub fn offences(graph: &Graph, tiers: &[(Tier, &[&str])], roles: &[&[&str]]) -> 
     for (name, id) in &members {
         let tier = tier_of(tiers, name);
         let reached = graph.reached(id);
-        if matches!(tier, Some(Tier::PlatformNeutral | Tier::Logic)) {
+        if matches!(tier, Some(Tier::Vocabulary | Tier::Logic)) {
             for (to, path) in &reached {
                 let to_name = graph.name(to);
                 if graph.is_member(to) {
                     let allowed = match tier {
-                        Some(Tier::PlatformNeutral) => {
-                            tier_of(tiers, to_name) == Some(Tier::PlatformNeutral)
-                        }
+                        Some(Tier::Vocabulary) => tier_of(tiers, to_name) == Some(Tier::Vocabulary),
                         _ => matches!(
                             tier_of(tiers, to_name),
-                            Some(Tier::PlatformNeutral | Tier::Logic)
+                            Some(Tier::Vocabulary | Tier::Logic)
                         ),
                     };
                     if !allowed {
@@ -522,7 +517,7 @@ pub fn third_party_offences(
 
 fn tier_name(tier: Option<Tier>) -> &'static str {
     match tier {
-        Some(Tier::PlatformNeutral) => "platform-neutral",
+        Some(Tier::Vocabulary) => "vocabulary",
         Some(Tier::Logic) => "logic",
         Some(Tier::Windows) => "Windows",
         Some(Tier::Tool) => "tool",
@@ -635,7 +630,7 @@ mod tests {
     }
 
     const TEST_TIERS: &[(Tier, &[&str])] = &[
-        (Tier::PlatformNeutral, &["model", "core", WORKSPACE_HACK]),
+        (Tier::Vocabulary, &["model", "core", WORKSPACE_HACK]),
         (Tier::Logic, &["outpost-logic", "listener-logic"]),
         (Tier::Windows, &["outpost", "listener", "win32"]),
         (Tier::Tool, &["xtask"]),
@@ -691,13 +686,13 @@ mod tests {
     }
 
     #[test]
-    fn a_platform_neutral_crate_may_reach_no_logic_crate() {
+    fn a_vocabulary_crate_may_reach_no_logic_crate() {
         let graph = graph(ALL, &[], &[("core", "model"), ("model", "outpost-logic")]);
         assert_eq!(
             offences(&graph, TEST_TIERS, TEST_ROLES),
             [
-                "core, a platform-neutral crate, reaches outpost-logic: core -> model -> outpost-logic",
-                "model, a platform-neutral crate, reaches outpost-logic: model -> outpost-logic",
+                "core, a vocabulary crate, reaches outpost-logic: core -> model -> outpost-logic",
+                "model, a vocabulary crate, reaches outpost-logic: model -> outpost-logic",
             ]
         );
     }
@@ -716,7 +711,7 @@ mod tests {
     }
 
     #[test]
-    fn no_logic_or_platform_neutral_crate_reaches_the_windows_bindings_by_any_path() {
+    fn no_logic_or_vocabulary_crate_reaches_the_windows_bindings_by_any_path() {
         let graph = graph(
             ALL,
             &["chrono", "windows-core", "windows-sys", "anstream"],
@@ -733,7 +728,7 @@ mod tests {
             offences(&graph, TEST_TIERS, TEST_ROLES),
             [
                 "listener-logic, a logic crate, reaches windows-sys through listener-logic, a workspace crate: listener-logic -> windows-sys",
-                "model, a platform-neutral crate, reaches windows-core: model -> chrono -> windows-core",
+                "model, a vocabulary crate, reaches windows-core: model -> chrono -> windows-core",
             ]
         );
     }
@@ -753,8 +748,8 @@ mod tests {
         assert_eq!(
             offences(&graph, TEST_TIERS, TEST_ROLES),
             [
-                "core, a platform-neutral crate, reaches winapi through core, a workspace crate: core -> winapi",
-                "model, a platform-neutral crate, reaches windows-link through model, a workspace crate: model -> windows-link",
+                "core, a vocabulary crate, reaches winapi through core, a workspace crate: core -> winapi",
+                "model, a vocabulary crate, reaches windows-link through model, a workspace crate: model -> windows-link",
                 "outpost-logic, a logic crate, reaches windows-targets through outpost-logic, a workspace crate: outpost-logic -> windows-targets",
             ]
         );

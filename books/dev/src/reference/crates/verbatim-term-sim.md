@@ -1,6 +1,6 @@
 # verbatim-term-sim
 
-A simulated terminal for Verbatim's tests (`books/dev/src/explanation/design/terminal-model.md`, "Testing"): a VT emulator whose rows carry identities, answering the questions Verbatim's read program asks of a terminal's UI Automation provider as the console host or Windows Terminal answers them. Its answers are checked against the real terminals by the conformance expectations in its `conformance` folder. It is used by tests only, and it depends on no Windows bindings, so the platform-neutral crates' tests can use it; `cargo xtask ci`'s check of the platform-neutral crates does not cover it, since it is no product code. Its API is in its rustdoc (`cargo doc -p
+A simulated terminal for Verbatim's tests (`books/dev/src/explanation/design/terminal-model.md`, "Testing"): a VT emulator whose rows carry identities, answering the questions Verbatim's read program asks of a terminal's UI Automation provider as the console host or Windows Terminal answers them. Its answers are checked against the real terminals by the conformance expectations in its `conformance` folder. It is used by tests only, and it depends on no Windows bindings, so the vocabulary crates' tests can use it; `cargo xtask ci`'s check of the vocabulary crates does not cover it, since it is no product code. Its API is in its rustdoc (`cargo doc -p
 verbatim-term-sim --no-deps --open`).
 
 ## The simulated terminal

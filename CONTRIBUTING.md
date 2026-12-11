@@ -1,14 +1,11 @@
 # Contributing to Verbatim
 
-Contributions are welcome. Three things to read before the first one:
+Contributions are welcome, under Verbatim's licence, GPL version 3 or
+later (`LICENSE`). Two things to read before the first one:
 
-- `CLA.md`, the contributor licence agreement. Every commit you submit
-  carries a `Signed-off-by` line as your acceptance of it, and your first
-  pull request adds your name to `CONTRIBUTORS`.
-- The "NVDA provenance" section of `CLAUDE.md`. The platform-neutral
-  crates listed there must stay original work; code ported from NVDA
-  belongs only in the GPL-tier crates, the logic crates and the
-  Windows-specific crates, with its source named.
+- The "NVDA provenance" section of `CLAUDE.md`: code ported from NVDA
+  keeps NVDA's copyright and licence notice and names its source, and
+  some crates may not depend on Windows.
 - The Development guide, `books/dev/`, starting with
   `books/dev/src/explanation/architecture.md` for the decisions of record.
 
@@ -20,7 +17,7 @@ CMake; the `nvda` submodule is optional reference material.
 
 Before opening a pull request, run `cargo xtask ci`. It is exactly what
 continuous integration runs, and it includes the check that the
-platform-neutral crates pull in no Windows bindings.
+vocabulary and logic crates pull in no Windows bindings.
 
 All documentation, comments, and commit messages must read well with a
 screen reader in both rendered and source form: no ASCII-art diagrams, box

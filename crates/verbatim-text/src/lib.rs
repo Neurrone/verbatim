@@ -1,7 +1,7 @@
 //! Text segmentation for Verbatim's text model (milestone M4;
 //! `books/dev/src/reference/crates/verbatim-text.md`).
 //!
-//! Platform-neutral and original: the rules are Unicode's (UAX 29 for
+//! A vocabulary crate of original code: the rules are Unicode's (UAX 29 for
 //! characters, words, and sentences; UAX 11 for terminal cell widths), as
 //! ICU4X implements them, and the behaviors chosen on top follow the
 //! prose in `docs/nvda/text-infos.md` rather than NVDA's source.

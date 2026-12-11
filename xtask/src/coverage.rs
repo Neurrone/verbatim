@@ -22,7 +22,7 @@
 //! `coverage gate` is the unit level's coverage gate, which `cargo xtask
 //! ci` runs on a host other than Windows (GitHub's `ci-linux` job) in place
 //! of a plain test run: it runs the unit tests of [`LINUX_CRATES`]
-//! instrumented, prints each platform-neutral and logic crate's line
+//! instrumented, prints each vocabulary and logic crate's line
 //! coverage with test code left out, and fails when their total is below
 //! [`GATE_PERCENT`].
 //!
@@ -286,17 +286,17 @@ fn report(name: &str, profiles: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The unit level's floor: the platform-neutral and logic crates' line
+/// The unit level's floor: the vocabulary and logic crates' line
 /// coverage, test code left out, over their total, in percent (Dickson,
 /// 2026-11-04).
 pub const GATE_PERCENT: u64 = 90;
 
-/// The crates the gate measures: the platform-neutral and logic tiers
+/// The crates the gate measures: the vocabulary and logic tiers
 /// (`xtask/src/tiers.rs`), but the workspace-hack crate, which has no code.
 pub fn gate_crates() -> Vec<&'static str> {
     TIERS
         .iter()
-        .filter(|(tier, _)| matches!(tier, Tier::PlatformNeutral | Tier::Logic))
+        .filter(|(tier, _)| matches!(tier, Tier::Vocabulary | Tier::Logic))
         .flat_map(|(_, crates)| crates.iter().copied())
         .filter(|name| *name != WORKSPACE_HACK)
         .collect()
@@ -333,7 +333,7 @@ fn gate() -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "the platform-neutral and logic crates' unit-test line coverage is below {GATE_PERCENT}%"
+            "the vocabulary and logic crates' unit-test line coverage is below {GATE_PERCENT}%"
         ))
     }
 }

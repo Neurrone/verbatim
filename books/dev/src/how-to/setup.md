@@ -59,7 +59,7 @@ own fix, `resolver.feature-unification = "workspace"`, is still unstable.
 `cargo-hakari`, it depends on every third-party crate with the union of the
 features the workspace uses, and every package depends on it, so every
 command builds each dependency the same way. The `windows-rs` crates are
-left out of it (`.config/hakari.toml`), because the platform-neutral crates
+left out of it (`.config/hakari.toml`), because the vocabulary crates
 depend on it too and must never pull in the Windows bindings; the root
 `Cargo.toml` asks for `windows-core` and `windows-future` exactly as
 `windows` does, so they cannot split either. Every crate, the workspace's
@@ -216,9 +216,9 @@ host's frozen host).
 The tier check (`xtask/src/tiers.rs`) reads `cargo metadata` once, with no
 platform filter, over normal and build edges, so a dependency gated on
 `cfg(windows)` counts on Linux too. Every workspace member must be classed
-in one of its tiers, platform-neutral, logic, Windows or tool, so a new
+in one of its tiers, vocabulary, logic, Windows or tool, so a new
 crate is classed when it is added. It fails naming every offence and its
-path: a platform-neutral crate that reaches a workspace crate of another
+path: a vocabulary crate that reaches a workspace crate of another
 tier, a logic crate that reaches a Windows or tool crate, either that
 reaches the `windows` or `windows-core` bindings by any path or reaches
 `windows-sys` or `winapi` through a workspace crate that names it

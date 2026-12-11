@@ -134,7 +134,7 @@ One recorder in the readers, at two levels (the trace and run recording), replac
 
 ### Messages
 
-All in the platform-neutral model crate. Request numbers are minted by Core only. Each pair has its own message set, and an outpost one per state, so that only the messages valid in a state can be written: `ToListener` and `FromListener`; `ToUnassignedOutpost`, `ToAssignedOutpost` and `FromOutpost`; and from the extensions phase `ToHost` and `FromHost`. The sets are [the protocol's design](../protocol.md)'s, change 3; what they share is:
+All in the model crate, of the vocabulary tier. Request numbers are minted by Core only. Each pair has its own message set, and an outpost one per state, so that only the messages valid in a state can be written: `ToListener` and `FromListener`; `ToUnassignedOutpost`, `ToAssignedOutpost` and `FromOutpost`; and from the extensions phase `ToHost` and `FromHost`. The sets are [the protocol's design](../protocol.md)'s, change 3; what they share is:
 
 ```rust
 pub struct RequestNumber(NonZeroU64);
@@ -748,7 +748,7 @@ The trace is the first level of the one recorder (Dickson, 2026-11-28):
 - The `!Send` rule: every record of Core carries the `NotSend` marker, the queue's future bound is `Send`, and a `compile_fail` doctest holds a fact across a wait and must fail to compile.
 - Only the running job and the reducer write Core's records, and each monitor's handler only its own: Core's records are reached out of turn only through the reducer's own fields and each listed monitor's handler, whose argument is that record alone ("Core's state").
 - Wait points: dumps print where every paused job waits.
-- Tiers (`xtask/src/tiers.rs`): the model crate and the recording's crates platform-neutral; Core and the logic crates holding the executors and reader reducers GPL logic, with no Windows crate; the shells Windows GPL; the NVDA harness test tooling, outside the product. No `sim` or `fixtures` feature reaches the product binaries.
+- Tiers (`xtask/src/tiers.rs`): the model crate and the recording's crates vocabulary; Core and the logic crates holding the executors and reader reducers GPL logic, with no Windows crate; the shells Windows GPL; the NVDA harness test tooling, outside the product. No `sim` or `fixtures` feature reaches the product binaries.
 - The existing checks stay: no sleeps in tests (`xtask/src/waits.rs`), the documentation check, Clippy pedantic, and the determinism `clippy.toml` extended to the logic crates.
 - Every check prints one line per failure, starting with the check's name and the file and line it found, so a grep of the output lists every failure (Claude, 2026-12-03).
 

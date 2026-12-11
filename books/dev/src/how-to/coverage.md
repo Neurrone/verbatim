@@ -75,7 +75,7 @@ them there.
 `cargo xtask ci` on Linux, which GitHub runs as the `ci-linux` job, runs
 the unit tests of `LINUX_CRATES` instrumented, as `cargo xtask coverage
 gate`, rather than through a plain `cargo test`, and fails when the line
-coverage of the platform-neutral and logic crates
+coverage of the vocabulary and logic crates
 (`xtask/src/tiers.rs`) over their total is below 90% (Dickson,
 2026-11-04). It prints each crate's figure and the total, and also fails
 when any of those crates that defines a function has no lines measured,

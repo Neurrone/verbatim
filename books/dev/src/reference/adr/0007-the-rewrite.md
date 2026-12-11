@@ -284,7 +284,7 @@ Scenarios:
 How the port is run, from a study of large rewrites:
 
 - The port list is generated mechanically from NVDA's source as a superset: every script, event handler, app module, overlay class, gesture binding, setting, dialog and menu item. Each item is then ported, placed in an extension, or ruled out with a reason. Parity is tracked as one number per phase.
-- GPL-tier feature code matches NVDA's structure (names, order and control flow), so it can be reviewed side by side.
+- Feature code ported from NVDA matches NVDA's structure (names, order and control flow), so it can be reviewed side by side.
 - Porters flag rather than guess. `TODO(port)` and `PERF(port)` markers are counted in CI, and the translation guide lists the NVDA mechanisms that are replaced rather than ported.
 - Only one machine runs NVDA, so a batch's NVDA runs come first, serially, and work that needs no desktop runs concurrently.
 - Recorded facts nobody used are reported.

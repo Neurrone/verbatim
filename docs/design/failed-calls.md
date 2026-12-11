@@ -117,7 +117,6 @@ impl CallError {
 - `FailureCode` can hold `UIA_E_TIMEOUT`, which `TimedOut` names: only `AppFailure::of_code` makes an `AppFailure`, and the readers' decode calls only it (section 9, "States").
 - `Failure` is the step's own type because a step fails for reasons that are not a call: an act past its due, a read with no unit, a defect. One small type per question, as `peer/failure.rs` 1 to 3 already says of its types.
 - `Defect` replaces each `CallError::Failed` made for Verbatim's own logic bug (section 5, "Defects"): until now such a bug read as an application's failure.
-- Comments in `verbatim-model` cite `docs/` or nothing, never NVDA's source (`xtask/src/tiers.rs` 61 classes the model as platform-neutral).
 
 ### The codes
 
@@ -562,7 +561,7 @@ About 610 production lines and 400 test lines, against about 90 lines of NVDA fo
 | Verbatim's refusal stays off the wire: a refused run stops inside the reader, and a refusal on a callback thread is a defect | Claude, 2026-12-10 (ruling) | a refusal is no fact about the application, and its answer is already dropped |
 | `Recorded::Failed(code)` decodes wherever the world meets it; recorded elements where a value is read are `Unreadable` | Claude, 2026-12-10 (ruling) | the world answers as the Windows platform does |
 | The probe's and the identity read's codes reach the one boundary, which logs them | Claude, 2026-12-10 (ruling) | no second decode, and no failure unlogged |
-| `or_empty` lives in `verbatim-core-rewrite`; the model's comments cite no NVDA source | Claude, 2026-12-10 (ruling) | the model's tier is platform-neutral |
+| `or_empty` lives in `verbatim-core-rewrite` | Claude, 2026-12-10 (ruling) | its builder states the reason |
 | The rewrite's messages get their own `PropertyRead`, `PropertyReads`, `Payload`, `answers_in_order` and `SetMismatch`; the old code keeps the shared types until it is deleted, held by the check in section 8 | Claude, 2026-12-10 (ruling) | changing the shared types edits code being deleted; the two protocols already coexist, so no fact gains a second representation within either |
 | The gate is asked by a query that logs nothing | Claude, 2026-12-10 (ruling) | the refusing gate logs in `is_dead` |
 | "Logged once" is tested with a counting subscriber | Claude, 2026-12-10 (ruling) | review alone cannot hold it |

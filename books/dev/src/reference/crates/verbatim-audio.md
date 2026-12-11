@@ -109,7 +109,7 @@ Public API:
   for room: an observation point a producer passes as it begins each wait
   on the room event, never on the audio thread, for a test that checks a
   producer stays blocked once it waits. The feature has no dependency,
-  since the crate is platform-neutral and `verbatim-faults` is not, and
+  since the crate is a vocabulary crate and `verbatim-faults` is not, and
   only `cargo xtask faults` turns it on, so release and end-to-end builds
   have no point.
 - `SpeechLane` — the synth thread's lane to its source. `register(utterance,

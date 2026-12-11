@@ -172,7 +172,7 @@ One trace id from the input's first process, the plan of a coming build (Dickson
 ### 4.1 The trace and its cause (part A)
 
 ```rust
-// verbatim-model, platform-neutral
+// verbatim-model, vocabulary tier
 pub struct TraceNumber(NonZeroU64);                      // numbered by Core's reducer, per Core run (Dickson, 2026-12-07)
 
 pub enum Began {

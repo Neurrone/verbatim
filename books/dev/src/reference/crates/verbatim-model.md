@@ -103,7 +103,7 @@ carry.
 - `KeySeq`: the number of a user input, ordered by press, which fences
   speech (`books/dev/src/explanation/design/ownership.md`). Only the keyboard hook's
   thread mints one (`KeySeq::after`), a review rule since the type is in
-  this platform-neutral crate; tests construct them with `KeySeq::new`.
+  this vocabulary crate; tests construct them with `KeySeq::new`.
   Every press carries it as `key_seq`.
   `KeySeq::NONE_YET` (zero) is the hook's start.
 - `Input` and `Effect`: the reducer's contract. `Input::trace_id` is the

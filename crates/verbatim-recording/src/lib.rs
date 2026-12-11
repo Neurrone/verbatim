@@ -7,7 +7,7 @@
 //! ended ([`finalize`]), sealing a recording's logs into one file
 //! ([`seal`]), and the video's own file ([`video`]).
 //!
-//! It is platform-neutral and of original code: the memory-mapped
+//! It is a vocabulary crate of original code: the memory-mapped
 //! segments a process's log is written into are a [`recorder::Sink`] of
 //! the Windows side.
 

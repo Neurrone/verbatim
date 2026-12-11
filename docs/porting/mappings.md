@@ -1,6 +1,6 @@
 # Mappings
 
-Part of [the porting guide](readme.md). The mechanical mappings from NVDA's names to Verbatim's, as tables, so a porter looks a name up rather than working it out (Claude, 2026-12-03). A name with no row has no Verbatim counterpart yet: a new role, state or event kind is a change to the model crate's table, a shared declaration, and a missing step is Dickson's ([Asking the readers](readers.md)); write `TODO(port)` and port the rest. The model crate is platform-neutral, so its code names none of NVDA's names; these tables are the porter's, not the code's.
+Part of [the porting guide](readme.md). The mechanical mappings from NVDA's names to Verbatim's, as tables, so a porter looks a name up rather than working it out (Claude, 2026-12-03). A name with no row has no Verbatim counterpart yet: a new role, state or event kind is a change to the model crate's table, a shared declaration, and a missing step is Dickson's ([Asking the readers](readers.md)); write `TODO(port)` and port the rest. These tables are the porter's; the code uses Verbatim's names.
 
 ## Roles
 

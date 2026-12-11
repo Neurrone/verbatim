@@ -1,6 +1,6 @@
 # verbatim-recording
 
-Verbatim's recording of its own runs, the run recording: the format of its lines, the stamps hand-offs carry, the recorder a process appends through, the loader, finalizing a log once its process ended, and sealing a recording's logs into one file. It is platform-neutral and of original code, and builds on every host. What it records and why is [the recording's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/recording.md); this guide says how the crate does its part.
+Verbatim's recording of its own runs, the run recording: the format of its lines, the stamps hand-offs carry, the recorder a process appends through, the loader, finalizing a log once its process ended, and sealing a recording's logs into one file. It is a vocabulary crate of original code, and builds on every host. What it records and why is [the recording's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/recording.md); this guide says how the crate does its part.
 
 ## Who writes
 

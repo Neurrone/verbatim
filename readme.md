@@ -26,4 +26,4 @@ Verbatim is free software: you can redistribute it and modify it under the
 terms of the GNU General Public License as published by the Free Software
 Foundation, either version 3 of the License, or (at your option) any later
 version. The full text is in `LICENSE`. Contributions are accepted under
-the contributor licence agreement in `CLA.md`.
+the same licence.
