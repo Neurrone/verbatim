@@ -4,13 +4,12 @@
 //! the hooks and handlers the replay set, by their recorded ids.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use verbatim_protocol::ObjectId;
 use verbatim_protocol::api::{Call as Typed, Copies, ReplayedSink, Source, WinEventSink};
-use verbatim_protocol::raw::Raw;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::{Json, Kind};
@@ -38,12 +37,6 @@ pub struct World {
     turn: Option<Turn>,
     /// The call lines answered, and the hand-offs matched, by place.
     used: BTreeSet<usize>,
-    /// Each untyped call's place, by its kind and arguments, in log order.
-    // TODO(replay): the untyped lines go as the hook's filter, the
-    // registrations, Core's windows and the shells' starts move behind the
-    // API traits (the amendment's "Callbacks" and "The shells' neutral
-    // halves").
-    calls: HashMap<(String, String), Vec<usize>>,
     /// Each typed call, with its objects named by the reference each was
     /// first received as, by place in log order.
     typed: Vec<(usize, Typed)>,
@@ -64,7 +57,6 @@ impl World {
     /// The world of `process`, whose misses and departures `judge` lists.
     #[must_use]
     pub fn new(process: Rc<Process>, judge: Rc<RefCell<Judge>>) -> Self {
-        let mut calls: HashMap<(String, String), Vec<usize>> = HashMap::new();
         let mut typed = Vec::new();
         let mut copies = Copies::default();
         for (place, line) in process.lines.iter().enumerate() {
@@ -74,19 +66,11 @@ impl World {
             if let Kind::Typed(verbatim_recording::line::Typed(call)) = &line.kind {
                 typed.push((place, call.by_origin(&copies)));
             }
-            let Kind::Call(call) = &line.kind else {
-                continue;
-            };
-            calls
-                .entry((call.kind.clone(), key(&call.args)))
-                .or_default()
-                .push(place);
         }
         Self {
             process,
             turn: None,
             used: BTreeSet::new(),
-            calls,
             typed,
             hooks: BTreeMap::new(),
             handlers: BTreeMap::new(),
@@ -311,24 +295,6 @@ impl World {
         }
     }
 
-    /// The recorded answer of the call at `place`, or a miss when it never
-    /// returned.
-    fn answered(&mut self, place: usize, kind: &str) -> Option<Raw> {
-        self.used.insert(place);
-        let answer = self.process.answer_of(place);
-        if let Some(Kind::Answer(answer)) = answer
-            .and_then(|answer| self.process.lines.get(answer))
-            .map(|line| &line.kind)
-        {
-            return Some(answer.result.clone());
-        }
-        self.judge.borrow_mut().miss(
-            &self.process.id,
-            format_args!("{kind}: its recorded call never returned"),
-        );
-        None
-    }
-
     /// Matches a hand-off `content` that `thread` gave to the first of its
     /// recorded `send` lines with the same content not yet matched; failing
     /// that, to its first not yet matched, listed as a departure. Says the
@@ -379,46 +345,7 @@ impl World {
     }
 }
 
-/// Arguments as the key of the calls made with them.
-fn key(args: &[Raw]) -> String {
-    format!("{args:?}")
-}
-
 impl World {
-    /// The recorded raw answer to an untyped call of `kind` made now with
-    /// `args`; `None` for a miss, which it lists.
-    pub fn answer(&mut self, kind: &str, args: &[Raw]) -> Option<Raw> {
-        let ahead = self.ahead();
-        let found = ahead.into_iter().find(|(_, place)| {
-            !self.used.contains(place)
-                && self.process.lines.get(*place).is_some_and(|line| {
-                    matches!(&line.kind, Kind::Call(call) if call.kind == kind && call.args == args)
-                })
-        });
-        if let Some((at, place)) = found {
-            self.reach(at);
-            return self.answered(place, kind);
-        }
-        let key = (kind.to_owned(), key(args));
-        let earliest = self.calls.get(&key).and_then(|places| {
-            places
-                .iter()
-                .copied()
-                .find(|place| !self.used.contains(place))
-        });
-        if let Some(place) = earliest {
-            self.judge.borrow_mut().departure(
-                &self.process.id,
-                format_args!("{kind} {} was answered outside its turn", key.1),
-            );
-            return self.answered(place, kind);
-        }
-        self.judge
-            .borrow_mut()
-            .miss(&self.process.id, format_args!("{kind} {}", key.1));
-        None
-    }
-
     /// Whether the gate refuses now: true exactly where the turn holds a
     /// `refused` line before its next typed call, which it then uses
     /// (`docs/design/recording.md`, "The call gate and the call counts").
@@ -465,14 +392,6 @@ impl World {
             format_args!("a clock read its turn has no clock line for, at {time}"),
         );
         time
-    }
-
-    /// Lists a recorded answer of `kind` whose shape no parse takes.
-    pub fn unparsed(&mut self, kind: &str, answer: &Raw) {
-        self.judge.borrow_mut().miss(
-            &self.process.id,
-            format_args!("{kind}: no parse takes its answer {answer:?}"),
-        );
     }
 
     /// The recorded answer to the typed `call` made now: the turn's next

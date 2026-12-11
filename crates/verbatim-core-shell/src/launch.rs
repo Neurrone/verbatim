@@ -47,6 +47,23 @@ impl serde::Serialize for Resources {
 }
 
 impl Resources {
+    /// A launched child's resources, from its parts, for a test that
+    /// launches its own child.
+    #[cfg(test)]
+    pub(crate) const fn of_parts(
+        commands: OwnedHandle,
+        messages: OwnedHandle,
+        child: Kept,
+        kind: ChildKind,
+    ) -> Self {
+        Self {
+            commands,
+            messages,
+            child,
+            kind,
+        }
+    }
+
     /// Its parts, taken by Core's thread: the commands' end, the messages'
     /// end, the child and its kind.
     #[must_use]

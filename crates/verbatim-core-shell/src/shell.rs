@@ -526,9 +526,12 @@ impl Watched {
 /// posted to it.
 const PLANE_FINISH: Duration = Duration::from_secs(1);
 
-/// How long Core waits at its exit for the exit sound and the GUI's end,
-/// both until one deadline: the old app's bound for the exit sound, inside
-/// the guardian's 15-second exiting limit.
+/// How long Core waits at its exit, from the exit's start: for the exit
+/// sound and its readers' exits, until the one deadline the exit computes,
+/// and for the GUI's end, which the GUI bounds by this limit from its own
+/// asking, made at the exit's start, since the bound is a recorded call's
+/// argument. The old app's bound for the exit sound, inside the guardian's
+/// 15-second exiting limit.
 pub const EXIT_LIMIT: Duration = Duration::from_secs(2);
 
 /// Whether the exit sound was heard to its end by the exit's deadline.
@@ -1075,8 +1078,8 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     /// Carries out Core's exit, in order: the guardian is told Core is
     /// exiting, so that it judges only its exiting limit; the GUI is asked
     /// to end; the exit sound is played and waited for, unless Core is
-    /// replaced, and then the GUI's end, both until one deadline,
-    /// [`EXIT_LIMIT`] from the exit's start; the control plane writes what
+    /// replaced, and then the GUI's end, each bounded by [`EXIT_LIMIT`] from
+    /// the exit's start ([`EXIT_LIMIT`] says how); the control plane writes what
     /// was posted to it, the `sound: exit` frame among it, up to its bound;
     /// the log's writer drains; and the process ends with Core's code for a
     /// quit. Nothing is applied after it.
@@ -1824,6 +1827,124 @@ mod tests {
         );
         assert!(inline.is_empty(), "{inline:?}");
         assert!(event.is_set());
+    }
+
+    /// A child pinging for a second, launched in a job of its own as a
+    /// reader is, over pipes whose ends Core keeps: its commands' end, its
+    /// messages' end and the child.
+    fn pinging() -> (
+        std::os::windows::io::OwnedHandle,
+        std::os::windows::io::OwnedHandle,
+        verbatim_live::core_shell::door::launch::Kept,
+    ) {
+        use verbatim_live::core_shell::door::launch::{
+            ChildEnds, ChildSpec, EVENT_PIPE_BUFFER, End, Flow, launch_kept, pipe,
+        };
+        let (commands, theirs_in) =
+            pipe(Flow::Outbound, EVENT_PIPE_BUFFER, End::Overlapped).expect("a pipe");
+        let (messages, theirs_out) =
+            pipe(Flow::Inbound, EVENT_PIPE_BUFFER, End::Overlapped).expect("a pipe");
+        let arguments = |_: usize, _: usize| std::ffi::OsString::from("-n 2 127.0.0.1");
+        let spec = ChildSpec {
+            exe: std::path::Path::new(r"C:\Windows\System32\ping.exe"),
+            arguments: &arguments,
+            log_stem: "verbatim-core-shell-ping",
+            memory_cap: None,
+        };
+        let ends = ChildEnds {
+            commands: theirs_in,
+            messages: theirs_out,
+        };
+        let child = launch_kept(&spec, ends).expect("ping starts");
+        (commands, messages, child)
+    }
+
+    /// A launched child whose commands' end cannot join Core's port, here
+    /// because it is already joined to another, is told launched and then
+    /// that its pipe ended, posted by Core's thread to itself as
+    /// `Item::Unjoined`, so the end reaches the reducer stamped.
+    #[test]
+    fn a_pipe_that_cannot_join_cores_port_ends() {
+        let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
+        let (commands, messages, child) = pinging();
+        let mut other = RootPort::<ToCore>::new().expect("another port");
+        let _joined = other
+            .associate(commands.try_clone().expect("a second handle"))
+            .expect("the pipe joins the other port");
+        let resources = crate::launch::Resources::of_parts(
+            commands,
+            messages,
+            child,
+            verbatim_core_rewrite::ChildKind::Listener,
+        );
+        let launched = shell.launched(
+            verbatim_core_rewrite::LaunchTicket::fixture(GENERATION),
+            resources,
+        );
+        let [Input::Launched(open, _)] = <[Input; 1]>::try_from(launched).expect("one input")
+        else {
+            panic!("the child is told launched");
+        };
+        // The post is made before `launched` returns, so the wait's bound
+        // passes only when none was made.
+        let bound = verbatim_protocol::peer::Time(crate::Shell::now(&mut shell).0 + 20_000_000);
+        let woken = crate::Waits::wait(&mut shell, Some(verbatim_core_rewrite::Wake::Timer(bound)))
+            .expect("Core's wait");
+        let inputs: Vec<Input> = woken
+            .into_iter()
+            .flat_map(
+                |woken| match crate::Shell::take(&mut shell, woken, &NoSteps) {
+                    verbatim_core_shell_logic::serve::Taken::Inputs(inputs) => inputs,
+                    taken @ verbatim_core_shell_logic::serve::Taken::Release(_) => {
+                        panic!("{taken:?}")
+                    }
+                },
+            )
+            .collect();
+        assert!(
+            matches!(inputs.as_slice(), [Input::PipeEnded(generation)] if *generation == GENERATION),
+            "{inputs:?}"
+        );
+        let mut inline = Vec::new();
+        let Ok(()) = crate::Shell::apply(
+            &mut shell,
+            verbatim_core_rewrite::Effect::EndChild(GENERATION),
+            &mut inline,
+        );
+        let Ok(()) = crate::Shell::apply(
+            &mut shell,
+            verbatim_core_rewrite::Effect::ClosePipe(open),
+            &mut inline,
+        );
+    }
+
+    /// The reducer the shell's takes are given in a test that steps none.
+    struct NoSteps;
+
+    impl crate::Steps for NoSteps {
+        fn step(
+            &mut self,
+            input: Input,
+            _: verbatim_protocol::peer::Time,
+        ) -> Vec<verbatim_core_rewrite::Effect> {
+            panic!("this test steps no reducer: {input:?}")
+        }
+
+        fn next_due(&self) -> Option<verbatim_core_rewrite::Wake> {
+            None
+        }
+
+        fn key(&self, hooked: &verbatim_input::HookedKey) -> Vec<Input> {
+            panic!("a detached shell takes no key: {hooked:?}")
+        }
+
+        fn status(&self) -> verbatim_core_rewrite::Status {
+            panic!("this test forwards no request")
+        }
+
+        fn focus_report(&self) -> verbatim_core_rewrite::FocusReport {
+            panic!("this test forwards no request")
+        }
     }
 
     /// The generation the tests open for.
