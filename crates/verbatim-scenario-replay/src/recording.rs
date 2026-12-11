@@ -272,7 +272,7 @@ fn role(reader: bool, name: Option<&str>, calls_back: bool) -> Role {
     }
     match name {
         Some("main") => Role::Root,
-        Some("verbatim-registrations") => Role::Registration,
+        Some("verbatim-uia-registrations") => Role::Registration,
         Some(name) => match name
             .strip_prefix("verbatim-worker-")
             .and_then(|id| id.parse().ok())

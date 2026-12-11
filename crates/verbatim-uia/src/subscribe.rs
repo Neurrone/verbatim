@@ -962,12 +962,31 @@ impl Registration {
     /// a release can call into a slow application, and the registering
     /// thread may block. When the thread does not run and cannot be
     /// started, they are kept unreleased.
-    pub fn release_queued(release: Release) {
-        if let Err((error, command)) = send_to_registrar(Command::Release(release)) {
+    pub fn release_queued(release: Work) {
+        if let Err(error) = Self::run_queued(release) {
             tracing::warn!(%error,
                 "objects to release were not sent to the UIA registering thread; they are kept");
-            std::mem::forget(command);
         }
+    }
+
+    /// Has the registering thread run `work` after everything asked of it
+    /// before, without waiting: a rewrite reader's registrations, which
+    /// share this one thread with the releases above and this crate's own
+    /// registrations, so that every handler is added and removed on one
+    /// thread, as UI Automation asks.
+    ///
+    /// # Errors
+    ///
+    /// The thread does not run and cannot be started: `work` is then kept
+    /// unrun, never dropped, since it may hold objects of the apartment
+    /// that must not be released on the calling thread.
+    pub fn run_queued(work: Work) -> windows::core::Result<()> {
+        send_to_registrar(Command::Run(work))
+            .map(drop)
+            .map_err(|(error, command)| {
+                std::mem::forget(command);
+                error
+            })
     }
 }
 
@@ -1047,8 +1066,9 @@ enum Command {
         key: Option<u64>,
         done: Option<mpsc::Sender<()>>,
     },
-    /// Release these objects on this thread.
-    Release(Release),
+    /// Run this on this thread, which may block: a release of objects, or a
+    /// reader's registrations ([`Registration::run_queued`]).
+    Run(Work),
     /// End the thread ([`end_registering_thread`]).
     End,
 }
@@ -1061,7 +1081,7 @@ impl Command {
             | Self::Retarget { id, .. }
             | Self::Settle { id, .. }
             | Self::Close { id, .. } => Some(*id),
-            Self::Open { .. } | Self::CloseKeyed { .. } | Self::Release(_) | Self::End => None,
+            Self::Open { .. } | Self::CloseKeyed { .. } | Self::Run(_) | Self::End => None,
         }
     }
 }
@@ -1080,7 +1100,7 @@ fn superseded<'a>(queued: impl IntoIterator<Item = &'a Command>, id: u64) -> Opt
                 | Command::Close { .. }
                 | Command::Open { .. }
                 | Command::CloseKeyed { .. }
-                | Command::Release(_)
+                | Command::Run(_)
                 | Command::End => None,
             };
         }
@@ -1423,7 +1443,7 @@ fn serve(
                         held,
                     ));
                 }
-                Command::Release(release) => release(may_block),
+                Command::Run(work) => work(may_block),
                 Command::CloseKeyed { key, done } => {
                     let ids: Vec<u64> = match key {
                         Some(key) => keys.remove(&key).unwrap_or_default(),
@@ -1579,8 +1599,9 @@ fn joined() -> windows::core::Result<(Client, Mta)> {
 /// What a keyed open registers, made on the registering thread.
 type Prepare = Box<dyn FnOnce(&Mta, &MayBlock) -> windows::core::Result<Vec<Keyed>> + Send>;
 
-/// What releases objects on the registering thread, which may block.
-pub type Release = Box<dyn FnOnce(&MayBlock) + Send>;
+/// What runs on the registering thread, which may block: a release of
+/// objects, or a reader's registrations.
+pub type Work = Box<dyn FnOnce(&MayBlock) + Send>;
 
 /// Opens each registration `prepare` gives, run here, under the caller's
 /// `key`, until one fails.

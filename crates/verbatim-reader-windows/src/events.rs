@@ -14,10 +14,11 @@
 //! drops the event.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::thread::JoinHandle;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
 
 use verbatim_live::Charge;
 use verbatim_live::Live;
@@ -32,7 +33,7 @@ use verbatim_reader_rules_rewrite::registration::{
 use verbatim_reader_rules_rewrite::role::{FollowRegistered, Hears, ListenerAnswer};
 use verbatim_reader_rules_rewrite::win_event::{Hooked, set_hooks};
 use verbatim_recording::api::{Recorded, UiaSink, WinEventSink};
-use verbatim_recording::recorder::{Recorder, Stamped};
+use verbatim_recording::recorder::Recorder;
 use verbatim_uia::{InMta, Uia};
 use verbatim_win32::calls;
 use verbatim_win32::held_locks::CheckedLock;
@@ -213,14 +214,23 @@ enum Asked<S: Registers> {
     Release(Vec<UnopenedElement<Element>>),
 }
 
-/// The process's registration thread: it makes each registration the root
-/// asks for through the recorded API, in the order asked, with the plan
-/// (`registration::Registrar`), and removes them at its end. It waits on
-/// each call, so that no worker waits for a registration
-/// (`docs/design/protocol.md`, change 10).
+/// The registrations of the process, made on its one registration thread,
+/// `verbatim_uia`'s registering thread, which also releases what a thread
+/// that must stay responsive dropped (`Apis::blocking`): each ask the root
+/// makes runs there as work of that thread's, after everything asked of it
+/// before, through the recorded API with the plan
+/// (`registration::Registrar`), so that every handler is added and removed
+/// on one thread and no worker waits for a registration
+/// (`docs/design/protocol.md`, change 10). The registrar and its API live
+/// in that thread's [`SERVED`], under the registrations' id, from the
+/// start's work to the end's: a reader has one, a test process several.
 pub struct Registering<S: Registers> {
-    asks: Sender<Stamped<Asked<S>>>,
-    join: JoinHandle<()>,
+    /// Its registrar's key on the registration thread.
+    id: u64,
+    /// Each callback's way to the root.
+    hearing: Hearing<S::Delivered>,
+    /// Where each registration's answer goes, from the registration thread.
+    answer: Arc<dyn Fn(S::Answer) + Send + Sync>,
     /// The process's recorder, which each ask is written to.
     recorder: &'static Recorder,
 }
@@ -233,9 +243,26 @@ impl<S: Registers> std::fmt::Debug for Registering<S> {
     }
 }
 
+/// A reader's registrar on the registration thread and the recorded API
+/// it registers through, kept there between its works.
+struct Served {
+    registrar: Registrar<WinApis>,
+    api: WinApis,
+}
+
+thread_local! {
+    /// The registrars the registration thread serves, by their
+    /// registrations' id, each put by its start's work and taken by its
+    /// end's, run on that thread.
+    static SERVED: RefCell<BTreeMap<u64, Served>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// The id the next registrations are given.
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
 impl<S: Registers> Registering<S> {
-    /// Starts the thread, and waits until its client is made, so that the
-    /// root's first registration waits for no start
+    /// Has the registration thread make its client, and waits until it is
+    /// made, so that the root's first registration waits for no start
     /// (`docs/design/protocol.md`, change 10); each answer goes to
     /// `answer`, from the thread.
     ///
@@ -244,31 +271,27 @@ impl<S: Registers> Registering<S> {
     /// The thread could not start, or could not make its client.
     pub fn start(
         hearing: &Hearing<S::Delivered>,
-        answer: impl Fn(S::Answer) + Send + 'static,
+        answer: impl Fn(S::Answer) + Send + Sync + 'static,
     ) -> std::io::Result<Self> {
-        let (asks, taken) = mpsc::channel();
-        let (ready, started) = mpsc::channel();
-        let hearing = hearing.clone();
         let recorder = hearing.recorder();
-        let join = MayBlock::spawn("verbatim-registrations", move |may_block| {
-            let api = Mta::join().and_then(|mta| Live::new(mta, Charge::Unleased));
-            let mut api = match api {
-                Ok(live) => {
-                    let _ = ready.send(Ok(()));
-                    Recorded::new(live, recorder)
-                }
-                Err(error) => {
-                    let _ = ready.send(Err(error));
-                    return;
-                }
-            };
-            serve::<S>(&mut api, may_block, &hearing, &taken, &answer, recorder);
-            crate::platform::end_api(api).leave();
-        })?;
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let (ready, started) = mpsc::channel();
+        verbatim_uia::Registration::run_queued(Box::new(move |_: &MayBlock| {
+            let made = Mta::join().and_then(|mta| Live::new(mta, Charge::Unleased));
+            let _ = ready.send(made.map(|live| {
+                let served = Served {
+                    registrar: Registrar::default(),
+                    api: Recorded::new(live, recorder),
+                };
+                SERVED.with_borrow_mut(|registrars| registrars.insert(id, served));
+            }));
+        }))
+        .map_err(std::io::Error::other)?;
         match started.recv() {
             Ok(Ok(())) => Ok(Self {
-                asks,
-                join,
+                id,
+                hearing: hearing.clone(),
+                answer: Arc::new(answer),
                 recorder,
             }),
             Ok(Err(error)) => Err(std::io::Error::other(error)),
@@ -295,54 +318,85 @@ impl<S: Registers> Registering<S> {
         self.ask(Asked::Release(elements));
     }
 
+    /// Writes `asked` in a `send` line, and has the thread take and make it,
+    /// after everything asked of the thread before. Work the thread cannot
+    /// take is kept, with its elements, never released on this thread.
     fn ask(&self, asked: Asked<S>) {
         let stamped = self.recorder.send(asked);
-        if self.asks.send(stamped).is_err() {
-            // The thread ends only at the end, which takes this value.
-            tracing::error!(target: DEFECT_TARGET,
-                "the registration thread ended before the reader's end");
+        let hearing = self.hearing.clone();
+        let answer = Arc::clone(&self.answer);
+        let (id, recorder) = (self.id, self.recorder);
+        let work = move |may_block: &MayBlock| {
+            SERVED.with_borrow_mut(|registrars| {
+                let Some(Served { registrar, api }) = registrars.get_mut(&id) else {
+                    tracing::error!(target: DEFECT_TARGET,
+                        "a reader's ask reached the registration thread outside its registrations' life; it is kept");
+                    std::mem::forget(stamped);
+                    return;
+                };
+                take::<S>(registrar, api, may_block, &hearing, &*answer, recorder.take(stamped));
+            });
+        };
+        if let Err(error) = verbatim_uia::Registration::run_queued(Box::new(work)) {
+            // The thread ends only at the process's end.
+            tracing::error!(target: DEFECT_TARGET, %error,
+                "the registration thread ended before the reader's end; the ask is kept");
         }
     }
 
-    /// Ends the thread after everything asked before: every registration
+    /// Ends the registrations after everything asked before: every one
     /// removed, which waits for running callbacks, and waits for it.
     pub fn end(self) {
-        let Self { asks, join, .. } = self;
-        drop(asks);
-        let _ = join.join();
+        let (ended, waited) = mpsc::channel();
+        let id = self.id;
+        let work = move |_: &MayBlock| {
+            if let Some(Served { registrar, mut api }) =
+                SERVED.with_borrow_mut(|registrars| registrars.remove(&id))
+            {
+                registrar.end(&mut api);
+                crate::platform::end_api(api).leave();
+            } else {
+                tracing::error!(target: DEFECT_TARGET,
+                    "a reader's registrations were ended twice on the registration thread");
+            }
+            let _ = ended.send(());
+        };
+        match verbatim_uia::Registration::run_queued(Box::new(work)) {
+            Ok(()) => {
+                let _ = waited.recv();
+            }
+            Err(error) => tracing::error!(target: DEFECT_TARGET, %error,
+                "the registration thread ended before the reader's end"),
+        }
     }
 }
 
-/// The registration thread's loop, until the root's end drops its sender.
-fn serve<S: Registers>(
+/// Makes `asked` on the registration thread.
+fn take<S: Registers>(
+    registrar: &mut Registrar<WinApis>,
     api: &mut WinApis,
     may_block: &MayBlock,
     hearing: &Hearing<S::Delivered>,
-    taken: &Receiver<Stamped<Asked<S>>>,
-    answer: &impl Fn(S::Answer),
-    recorder: &'static Recorder,
+    answer: &dyn Fn(S::Answer),
+    asked: Asked<S>,
 ) {
-    let mut registrar = Registrar::default();
-    while let Ok(stamped) = taken.recv() {
-        match recorder.take(stamped) {
-            Asked::Register(registration) => {
-                answer(S::register(
-                    &mut registrar,
-                    api,
-                    may_block,
-                    hearing,
-                    registration,
-                ));
-            }
-            Asked::Unregister(number) => registrar.unfollow(api, number),
-            Asked::Release(elements) => {
-                for element in elements {
-                    drop(element.open(may_block));
-                }
+    match asked {
+        Asked::Register(registration) => {
+            answer(S::register(
+                registrar,
+                api,
+                may_block,
+                hearing,
+                registration,
+            ));
+        }
+        Asked::Unregister(number) => registrar.unfollow(api, number),
+        Asked::Release(elements) => {
+            for element in elements {
+                drop(element.open(may_block));
             }
         }
     }
-    registrar.end(api);
 }
 
 pub use verbatim_reader_rules_rewrite::win_event::LISTENER_KINDS;

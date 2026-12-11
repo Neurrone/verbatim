@@ -443,15 +443,16 @@ impl<S: Served> Shell<S> {
             let _ = delivering.send(Item::Delivered(delivered));
         });
         let hearing = Hearing::new(&mta, deliver, recorder).map_err(std::io::Error::other)?;
-        // Running before the root, so that its first registration waits
-        // for no start (`docs/design/protocol.md`, change 10).
+        // The one registration thread, which makes the reader's
+        // registrations and releases what a thread that must stay
+        // responsive dropped (`Apis::blocking`), running with its client
+        // made before the root, so that its first registration waits for no
+        // start (`docs/design/protocol.md`, change 10).
+        verbatim_uia::start_registering_thread().map_err(std::io::Error::other)?;
         let answering = inbox.clone();
         let registering = Registering::start(&hearing, move |answer| {
             let _ = answering.send(Item::Answered(answer));
         })?;
-        // The thread that releases what a thread that must stay responsive
-        // dropped (`Apis::blocking`).
-        verbatim_uia::start_registering_thread().map_err(std::io::Error::other)?;
         let reader = PortReader::new(port.associate(commands)?);
         // The first read starts as a posted wake of the reader's key.
         port.port().post(reader.key())?;

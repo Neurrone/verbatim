@@ -417,13 +417,17 @@ id (`Arrival`), and a panic in it is caught and logged (`guarded`).
   `EventCallback`, `NotificationCallback`, `ActiveTextPositionCallback`,
   and `FocusCallback`.
 - `Registration::open_answering(key, prepare, reply)`,
-  `close_key_queued(key)` and `release_queued(release)`: what the
-  rewrite's readers ask of the registering thread without waiting, so that
+  `close_key_queued(key)`, `release_queued(release)` and
+  `run_queued(work)`: what the rewrite's readers ask of the registering
+  thread without waiting, so that
   their main thread makes no UI Automation call and releases no COM object
   (`docs/design/protocol.md`, change 10). The thread is started through
   `verbatim_win32::threads::MayBlock::spawn`, and hands its `&MayBlock` to
-  what it runs for a caller: `prepare` and a `Release`, which open and
-  release a caller's objects there. The thread runs `prepare` on
+  what it runs for a caller: `prepare` and a `Work`, which open and
+  release a caller's objects there, or, through `run_queued`, make a
+  rewrite reader's registrations, so that the reader's registrations and
+  its strays' releases share this one thread. Work the thread cannot take
+  is kept unrun, never dropped on the caller's thread. The thread runs `prepare` on
   itself, after everything asked before, to make the registrations' parts
   and agile references from the objects it holds, which it releases there;
   registers each `Keyed` under the caller's key, held by the thread rather

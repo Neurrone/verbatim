@@ -74,12 +74,17 @@ of the desktop, and an outpost's an event of a followed element with its
 nearest window's facts (`FollowHeard`). The shell is typed by the reducer's
 role (`Served`), which makes what only that reader asks the process: the
 listener's desktop registration and exit waits, and an outpost's follow
-registrations. The registration thread (`events::Registering`, thread
-`verbatim-registrations`) takes what the root asks by a stamped channel, in
-order, and makes each registration through the recorded API with the
-shared plan (`verbatim_reader_rules_rewrite::registration::Registrar`), its
-answer going to the inbox; at the end it removes every registration and
-calls `RemoveAllEventHandlers`, which waits for running callbacks. The main thread drops no element: at an effect that ends the
+registrations. The registrations (`events::Registering`) are made on the
+process's one registration thread, `verbatim_uia`'s registering thread
+(`verbatim-uia-registrations`), which also releases what a thread that must
+stay responsive dropped (`Apis::blocking`): each ask of the root is written
+in a `send` line and run there as the thread's work
+(`verbatim_uia::Registration::run_queued`), after everything asked of it
+before, taken and made through the recorded API with the shared plan
+(`verbatim_reader_rules_rewrite::registration::Registrar`), its answer going
+to the inbox. The registrar and its API are kept on that thread from the
+start's work to the end's, which removes every registration and calls
+`RemoveAllEventHandlers`, which waits for running callbacks. The main thread drops no element: at an effect that ends the
 reader, the effects after it, and the inbox's items, are kept unreleased
 until the process ends; a job or an end that cannot reach its worker ends
 the process at a defect with it held. Each UI Automation
