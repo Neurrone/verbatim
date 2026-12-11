@@ -760,7 +760,7 @@ These are estimates, without tests:
 
 This amendment is for review before it is built (Claude, 2026-12-11). It is built in the replay build with section 6.5's format change, as the same version step. Dickson's ruling (2026-12-11): each distinct content is stored once, by one mechanism for files, extensions and any other large or repeated value.
 
-**The problem.** A file read through `FilesApi::read` is answered `FileRead::Bytes`. That puts the whole file in its answer line as hexadecimal (`crates/verbatim-raw/src/raw.rs`, `Bytes`), at twice its size, and again at every read. The rewrite reads files only at Core's start: the locale's files and the theme's sounds, through `Recorded::new(Disk, recorder)` (`crates/verbatim-core-shell/src/main.rs` 278 to 287). The eight shipped sounds are 146,292 bytes (`sounds/`), so each Core generation's start writes up to 292,584 bytes of hexadecimal into its live segments. Previews and theme changes are only in the old app today. Section 6.5's database deduplicates the answers, but only when it seals. An extension host's imports will answer file reads too (section 3.7).
+**The problem.** A file read through `FilesApi::read` is answered `FileRead::Bytes`. That puts the whole file in its answer line as hexadecimal (`crates/verbatim-raw/src/raw.rs`, `Bytes`), at twice its size, and again at every read. The rewrite reads files only at Core's start: the locale's files and the theme's sounds, through `Recorded::new(Disk, recorder)` (`crates/verbatim-core-shell/src/main.rs` 278 to 287). The eight shipped sounds are 146,292 bytes (`sounds/`), so each Core generation's start writes up to 292,584 bytes of hexadecimal into its live segments. The GUI's own reads, the theme folder's list and its sound preview, are not stored, by the GUI's rule (section 12, "Files read while running"). Section 6.5's database deduplicates the answers, but only when it seals. An extension host's imports will answer file reads too (section 3.7).
 
 **The mechanism.**
 
@@ -1621,12 +1621,13 @@ Each use, found by searching the two shells' sources for `verbatim_process::`:
   - the process's own folder and its own process.
 
   `VERBATIM_TEST_RELEASE_ON_A_REFUSING_THREAD` is not an input: it is read only inside a `#[cfg(test)]` module (`crates/verbatim-live/src/reader/events.rs` 547 to 575), by a test that runs itself as its own child. It moves with `Live`'s tests.
-- **Files read while running.** These go through `FilesApi`:
-  - the theme folder's list (`crates/verbatim-gui/src/theme_panel.rs` 1017);
-  - a sound's file (`crates/verbatim-audio/src/sound.rs` 127);
+- **Files read while running.** Those that feed replayed code go through `FilesApi`:
+  - a sound's file, for the speech side (`crates/verbatim-audio/src/sound.rs` 127);
   - the locale files (`crates/verbatim-i18n/src/lib.rs` 185 to 198).
 
-  `verbatim-audio` and `verbatim-i18n` are vocabulary crates and take a `FilesApi` generically. `verbatim-gui`, on the named list, takes it through Core's shell.
+  `verbatim-audio` and `verbatim-i18n` are vocabulary crates and take a `FilesApi` generically.
+
+  **The GUI's rule** (Dickson, 2026-12-11), stated here only. The GUI is not replayed. So its own file reads, the theme folder's list (`crates/verbatim-gui/src/theme_panel.rs`) and its sound preview, go through neither `FilesApi` nor the blob store (section 6.6); only reads that feed replayed code do, which are Core's start, the locale files and the speech side's sounds. What crosses between Core and the GUI is recorded instead: each decision of the user's, as a message to its owner, and each of Core's requests to the GUI with its answer, through the typed menu API being built.
 
 #### Callbacks
 
@@ -1864,7 +1865,7 @@ These are estimates, without tests:
 | Callbacks through sinks | about 100 | about 150 of hand-written lines and the thread-local | |
 | The shells' neutral halves | | | about 900 |
 | The registration plan and routing | about 80, its lines | | about 400 |
-| `FilesApi` in i18n, audio and the GUI | about 60 | | |
+| `FilesApi` in i18n and audio | about 50 | | |
 | The tier check's rule | about 60 | | |
 | **Total** | **about 1,800** | **about 2,050** | **about 3,700** |
 
