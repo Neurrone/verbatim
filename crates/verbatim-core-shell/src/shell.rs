@@ -596,7 +596,10 @@ impl Menu {
 
     /// Waits for `ending`, which is let go once waited for.
     fn ended(&mut self, ending: MenuEnding) -> MenuEnded {
-        let result = self.0.ended(&ending.0);
+        let MenuEnding(held) = ending;
+        let result = self.0.ended(&held);
+        // Its `release` line follows the wait's answer.
+        drop(held);
         match result {
             Ok(answer) => answer,
             Err(never) => match never {},
