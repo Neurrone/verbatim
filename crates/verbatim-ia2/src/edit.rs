@@ -63,7 +63,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_GETTEXT, WM_GETTEXTLENGTH,
 };
 
-use crate::window::{Unanswered, send_message, widen};
+use crate::window::{send_message, widen};
+use verbatim_protocol::api::msaa::SentMiss;
 
 /// The most UTF-16 code units `EM_GETLINE` can return: its buffer's size
 /// travels in the buffer's first word.
@@ -462,13 +463,13 @@ fn window(hwnd: isize) -> HWND {
 }
 
 /// What a window message to `what` that was not answered fails with.
-pub(crate) fn message_error(unanswered: Unanswered, what: &str, msg: u32) -> EditError {
+pub(crate) fn message_error(unanswered: SentMiss, what: &str, msg: u32) -> EditError {
     match unanswered {
-        Unanswered::Gone => EditError::Gone,
-        Unanswered::Failed(code) => {
-            EditError::Failed(format!("{what} did not answer message {msg:#x}: {code:?}"))
-        }
-        Unanswered::Abandoned => EditError::Abandoned,
+        SentMiss::Gone => EditError::Gone,
+        SentMiss::Failed(code) => EditError::Failed(format!(
+            "{what} did not answer message {msg:#x}: {code:#010x}"
+        )),
+        SentMiss::Abandoned => EditError::Abandoned,
     }
 }
 
@@ -783,7 +784,7 @@ mod tests {
     #[test]
     fn a_message_the_gate_refused_is_abandoned() {
         assert_eq!(
-            message_error(Unanswered::Abandoned, "the edit control", WM_GETTEXT),
+            message_error(SentMiss::Abandoned, "the edit control", WM_GETTEXT),
             EditError::Abandoned
         );
     }

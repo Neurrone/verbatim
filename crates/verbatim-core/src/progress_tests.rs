@@ -11,7 +11,7 @@ use verbatim_model::property::{
     PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
 };
 use verbatim_model::request::{MsaaIds, NodeRead, Probe, QueueEffect, Reply, RequestNumber};
-use verbatim_model::tell::{Checked, Event, EventObject, Payload, Relation, TellWindow};
+use verbatim_model::tell::{Checked, Event, EventObject, Payload, TellWindow, WindowRelation};
 use verbatim_model::{
     Earcon, Effect, Percent, Pid, Rect, Role, SegmentContent, State, StateSet, WindowHandle,
 };
@@ -111,11 +111,11 @@ fn bar_read(number: u64) -> String {
 /// window `relation`; a window outside the foreground is topmost, so that
 /// acceptance takes it whatever the setting and the bar rule alone
 /// decides.
-fn window(class: &str, relation: Relation) -> TellWindow {
+fn window(class: &str, relation: WindowRelation) -> TellWindow {
     let mut facts = facts(class);
     facts.window_to_foreground = relation;
-    if relation == Relation::Outside {
-        facts.root_owner_to_foreground = Relation::Outside;
+    if relation == WindowRelation::Outside {
+        facts.root_owner_to_foreground = WindowRelation::Outside;
         facts.root_owner_is_foregrounds = false;
         facts.window_topmost = true;
     }
@@ -124,7 +124,7 @@ fn window(class: &str, relation: Relation) -> TellWindow {
 
 /// A classic bar's value change, its window related to the foreground as
 /// `relation` says.
-fn value_change(relation: Relation) -> Event {
+fn value_change(relation: WindowRelation) -> Event {
     Event {
         trace_id: verbatim_model::TraceId::from_raw(8),
         kind: EventKind::ValueChange,
@@ -147,7 +147,7 @@ fn value_change(relation: Relation) -> Event {
 /// A UI Automation bar's change at `percent` of the element `[42, 7]` of
 /// `process`, its nearest window related to the foreground as `relation`
 /// says, its check's probe answered `provider`.
-fn uia_bar(percent: &str, relation: Relation, (process, provider): (Pid, bool)) -> Event {
+fn uia_bar(percent: &str, relation: WindowRelation, (process, provider): (Pid, bool)) -> Event {
     Event {
         trace_id: verbatim_model::TraceId::from_raw(9),
         kind: EventKind::UiaProgress,
@@ -239,7 +239,7 @@ fn ready_with(on: bool) -> Held {
 fn a_foreground_classic_bar_is_read_and_heard_either_way() {
     for on in [false, true] {
         let mut held = ready_with(on);
-        let tell = told(&held, value_change(Relation::Under));
+        let tell = told(&held, value_change(WindowRelation::Under));
         assert_eq!(step(&mut held, 1_000, tell), [bar_read(1)], "setting {on}");
         assert_eq!(
             step(
@@ -262,10 +262,10 @@ fn a_foreground_classic_bar_is_read_and_heard_either_way() {
 #[test]
 fn a_background_classic_bar_is_read_only_with_the_setting_on() {
     let mut held = ready_with(false);
-    let tell = told(&held, value_change(Relation::Outside));
+    let tell = told(&held, value_change(WindowRelation::Outside));
     assert_eq!(step(&mut held, 1_000, tell), Vec::<String>::new());
     let mut held = ready_with(true);
-    let tell = told(&held, value_change(Relation::Outside));
+    let tell = told(&held, value_change(WindowRelation::Outside));
     assert_eq!(step(&mut held, 1_000, tell), [bar_read(1)]);
     assert_eq!(
         step(
@@ -306,11 +306,11 @@ fn last_focus_on_the_bar(held: &mut Held, role: Role) {
 fn a_value_change_on_the_last_focus_is_read_only_when_it_may_be_a_bar() {
     let mut held = ready_with(false);
     last_focus_on_the_bar(&mut held, Role::EditableText);
-    let tell = told(&held, value_change(Relation::Under));
+    let tell = told(&held, value_change(WindowRelation::Under));
     assert_eq!(step(&mut held, 1_000, tell), Vec::<String>::new());
     let mut held = ready_with(false);
     last_focus_on_the_bar(&mut held, Role::Unknown);
-    let tell = told(&held, value_change(Relation::Under));
+    let tell = told(&held, value_change(WindowRelation::Under));
     assert_eq!(step(&mut held, 1_000, tell), [bar_read(1)]);
     assert_eq!(
         step(
@@ -331,8 +331,8 @@ fn a_value_change_on_the_last_focus_is_read_only_when_it_may_be_a_bar() {
 #[test]
 fn a_classic_value_change_of_a_uia_window_is_dropped() {
     let mut held = ready_with(true);
-    let mut tell = value_change(Relation::Under);
-    tell.window = window("RAIL_WINDOW", Relation::Under);
+    let mut tell = value_change(WindowRelation::Under);
+    tell.window = window("RAIL_WINDOW", WindowRelation::Under);
     let tell = told(&held, tell);
     assert_eq!(step(&mut held, 1_000, tell), Vec::<String>::new());
 }
@@ -365,7 +365,7 @@ fn a_bar_read_plays_only_for_an_on_screen_numeric_bar() {
         ),
     ] {
         let mut held = ready_with(false);
-        let tell = told(&held, value_change(Relation::Under));
+        let tell = told(&held, value_change(WindowRelation::Under));
         assert_eq!(step(&mut held, 1_000, tell), [bar_read(1)]);
         assert_eq!(
             step(&mut held, 2_000, answer(LISTENER, 1, reply)),
@@ -382,7 +382,7 @@ fn a_bar_read_plays_only_for_an_on_screen_numeric_bar() {
 fn no_key_waits_behind_a_bar_read() {
     use verbatim_model::request::{Press, PressAction};
     let mut held = ready_with(false);
-    let tell = told(&held, value_change(Relation::Under));
+    let tell = told(&held, value_change(WindowRelation::Under));
     assert_eq!(step(&mut held, 1_000, tell), [bar_read(1)]);
     let key = Input::Entry(Entry::Press(Box::new(crate::keys::entry::PressEntry::new(
         verbatim_model::TraceId::from_raw(70),
@@ -455,7 +455,7 @@ fn a_hung_bar_read_plays_not_responding_only_when_attended() {
     ] {
         let mut held = ready_with(true);
         started(&mut held, front);
-        let tell = told(&held, value_change(Relation::Under));
+        let tell = told(&held, value_change(WindowRelation::Under));
         assert_eq!(step(&mut held, 1_000, tell), [bar_read(2)]);
         assert_eq!(
             step(&mut held, 1_100, Input::RefusedHung(RequestNumber(2))),
@@ -471,7 +471,7 @@ fn a_hung_bar_read_plays_not_responding_only_when_attended() {
 #[test]
 fn a_bar_read_past_its_due_time_or_its_listener_ends_silently() {
     let mut held = ready_with(false);
-    let tell = told(&held, value_change(Relation::Under));
+    let tell = told(&held, value_change(WindowRelation::Under));
     assert_eq!(step(&mut held, 1_000, tell), [bar_read(1)]);
     assert_eq!(
         step(
@@ -482,7 +482,7 @@ fn a_bar_read_past_its_due_time_or_its_listener_ends_silently() {
         Vec::<String>::new()
     );
     assert!(held.state.bar_reads.is_empty());
-    let tell = told(&held, value_change(Relation::Under));
+    let tell = told(&held, value_change(WindowRelation::Under));
     assert_eq!(step(&mut held, 20_000_000, tell), [bar_read(2)]);
     let _ = step(&mut held, 20_000_100, Input::ReaderEnded(LISTENER));
     assert!(held.state.bar_reads.is_empty());
@@ -511,9 +511,9 @@ fn a_bar_read_past_its_due_time_or_its_listener_ends_silently() {
 fn a_foreground_uia_bar_plays_from_its_tell() {
     for on in [false, true] {
         let mut held = ready_with(on);
-        let tell = told(&held, uia_bar("30", Relation::Equal, (APP, true)));
+        let tell = told(&held, uia_bar("30", WindowRelation::Equal, (APP, true)));
         assert_eq!(step(&mut held, 1_000, tell), [tone(30)], "setting {on}");
-        let tell = told(&held, uia_bar("30.5", Relation::Equal, (APP, true)));
+        let tell = told(&held, uia_bar("30.5", WindowRelation::Equal, (APP, true)));
         assert_eq!(
             step(&mut held, 2_000, tell),
             Vec::<String>::new(),
@@ -526,7 +526,7 @@ fn a_foreground_uia_bar_plays_from_its_tell() {
 /// the setting on, and is refused at its arrival with it off.
 #[test]
 fn a_background_uia_bar_is_heard_only_with_the_setting_on() {
-    let mut background = uia_bar("30", Relation::Outside, (APP, true));
+    let mut background = uia_bar("30", WindowRelation::Outside, (APP, true));
     let TellWindow::Found(facts) = &mut background.window else {
         unreachable!()
     };
@@ -551,10 +551,10 @@ fn a_background_uia_bar_is_heard_only_with_the_setting_on() {
 #[test]
 fn a_topmost_background_uia_bar_plays_only_with_the_setting_on() {
     let mut held = ready_with(false);
-    let tell = told(&held, uia_bar("30", Relation::Outside, (APP, true)));
+    let tell = told(&held, uia_bar("30", WindowRelation::Outside, (APP, true)));
     assert_eq!(step(&mut held, 1_000, tell), Vec::<String>::new());
     let mut held = ready_with(true);
-    let tell = told(&held, uia_bar("30", Relation::Outside, (APP, true)));
+    let tell = told(&held, uia_bar("30", WindowRelation::Outside, (APP, true)));
     assert_eq!(step(&mut held, 1_000, tell), [tone(30)]);
 }
 
@@ -563,14 +563,14 @@ fn a_topmost_background_uia_bar_plays_only_with_the_setting_on() {
 #[test]
 fn a_uia_bar_not_native_is_dropped() {
     let mut held = ready_with(true);
-    let tell = told(&held, uia_bar("30", Relation::Equal, (APP, false)));
+    let tell = told(&held, uia_bar("30", WindowRelation::Equal, (APP, false)));
     assert_eq!(
         step(&mut held, 1_000, tell),
         Vec::<String>::new(),
         "no provider"
     );
-    let mut listed = uia_bar("30", Relation::Equal, (APP, true));
-    listed.window = window("msctls_progress32", Relation::Equal);
+    let mut listed = uia_bar("30", WindowRelation::Equal, (APP, true));
+    listed.window = window("msctls_progress32", WindowRelation::Equal);
     let tell = told(&held, listed);
     assert_eq!(
         step(&mut held, 2_000, tell),
@@ -588,9 +588,9 @@ fn a_uia_bar_not_native_is_dropped() {
 fn a_bar_in_front_by_its_tell_is_heard_before_the_foreground_report() {
     let mut held = ready_with(false);
     started(&mut held, Pid(77));
-    let tell = told(&held, uia_bar("30", Relation::Equal, (APP, true)));
+    let tell = told(&held, uia_bar("30", WindowRelation::Equal, (APP, true)));
     assert_eq!(step(&mut held, 1_000, tell), [tone(30)]);
-    let tell = told(&held, value_change(Relation::Under));
+    let tell = told(&held, value_change(WindowRelation::Under));
     assert_eq!(step(&mut held, 1_100, tell), [bar_read(2)]);
 }
 
@@ -617,7 +617,7 @@ fn a_flood_of_one_uia_bars_changes_waits_as_one_entry() {
     for percent in 0..100_u8 {
         let tell = told(
             &held,
-            uia_bar(&percent.to_string(), Relation::Equal, (APP, true)),
+            uia_bar(&percent.to_string(), WindowRelation::Equal, (APP, true)),
         );
         assert_eq!(
             step(&mut held, 1_000 + u64::from(percent), tell),
@@ -642,7 +642,7 @@ fn a_flood_of_one_uia_bars_changes_waits_as_one_entry() {
 fn bars_of_two_processes_sharing_a_runtime_id_are_kept_apart() {
     let mut held = front_held();
     for process in [APP, Pid(41)] {
-        let tell = told(&held, uia_bar("30", Relation::Equal, (process, true)));
+        let tell = told(&held, uia_bar("30", WindowRelation::Equal, (process, true)));
         let _ = step(&mut held, 1_000, tell);
     }
     assert_eq!(held.state.queue.waiting_for_tests(), 2);
@@ -660,7 +660,7 @@ fn a_uia_bars_tell_is_neither_a_caret_tell_nor_a_property_change() {
         (crate::entries::tests::OUTPOST, 2),
         Found::Read(crate::entries::tests::focus_read(None)),
     );
-    let mut tell = uia_bar("30", Relation::Equal, (APP, true));
+    let mut tell = uia_bar("30", WindowRelation::Equal, (APP, true));
     tell.object = EventObject::Followed {
         runtime_id: RuntimeId(vec![42, 1]),
     };
@@ -690,10 +690,10 @@ fn bar_out(held: &Held) -> Option<(u64, bool)> {
 #[test]
 fn a_flood_of_one_classic_bars_changes_keeps_one_read_out() {
     let mut held = ready_with(false);
-    let tell = told(&held, value_change(Relation::Under));
+    let tell = told(&held, value_change(WindowRelation::Under));
     assert_eq!(step(&mut held, 1_000, tell), [bar_read(1)]);
     for change in 1..=1_000_u64 {
-        let tell = told(&held, value_change(Relation::Under));
+        let tell = told(&held, value_change(WindowRelation::Under));
         assert_eq!(
             step(&mut held, 1_000 + change, tell),
             Vec::<String>::new(),
@@ -766,10 +766,10 @@ fn each_ending_of_a_bar_read_ends_it_or_reads_the_bar_again() {
     for (why, end) in endings {
         for newer in [false, true] {
             let mut held = ready_with(false);
-            let tell = told(&held, value_change(Relation::Under));
+            let tell = told(&held, value_change(WindowRelation::Under));
             assert_eq!(step(&mut held, 1_000, tell), [bar_read(1)]);
             if newer {
-                let tell = told(&held, value_change(Relation::Under));
+                let tell = told(&held, value_change(WindowRelation::Under));
                 assert_eq!(step(&mut held, 1_100, tell), Vec::<String>::new());
             }
             let said = end(&mut held);

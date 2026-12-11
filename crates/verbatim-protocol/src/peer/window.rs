@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::failure::NoAnswer;
 use verbatim_model::ThreadId;
 use verbatim_model::class::Class;
-use verbatim_model::objects::Relation;
+use verbatim_model::objects::WindowRelation;
 use verbatim_model::{Pid, WindowHandle};
 
 /// The facts about the window a tell is judged by, gathered by the reader
@@ -129,9 +129,9 @@ pub struct InFront {
     /// The process that serves it.
     pub process: ServingProcess,
     /// How the window stands to it.
-    pub window_is: Relation,
+    pub window_is: WindowRelation,
     /// How the window's root owner stands to it.
-    pub root_owner_is: Relation,
+    pub root_owner_is: WindowRelation,
     /// Whether the window's root owner is the foreground window's.
     pub same_root_owner: bool,
 }
@@ -142,7 +142,7 @@ pub struct Active {
     /// The active window.
     pub window: WindowHandle,
     /// How the window stands to it.
-    pub window_is: Relation,
+    pub window_is: WindowRelation,
 }
 
 /// The window a tell is judged by, parsed at the boundary: found with its

@@ -104,4 +104,4 @@ pub use hook::{SyncMarker, SyncMarkerCallback};
 pub use registry::{
     Facts, Found, Held, Interning, Kept, KeptObject, MsaaKey, NodeIdRegistry, Released,
 };
-pub use window::{IntegerMessage, Unanswered, send_integers};
+pub use window::{IntegerMessage, send_integers};

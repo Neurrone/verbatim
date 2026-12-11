@@ -14,7 +14,7 @@ use verbatim_model::request::{
     Outcome as WireOutcome, Question, Refusal, Reply, RequestNumber, Route, RouteEnd,
 };
 use verbatim_model::tell::{
-    AcceptanceFacts, Checked, ElementToken, Payload, Read, Relation, WindowFacet,
+    AcceptanceFacts, Checked, ElementToken, Payload, Read, WindowFacet, WindowRelation,
 };
 use verbatim_model::{NodeId, OutpostId, Pid, Role, SegmentContent};
 
@@ -57,11 +57,11 @@ pub(crate) fn facts(class: &str) -> AcceptanceFacts {
         root_topmost: false,
         foreground: WindowHandle(4),
         foreground_root_owner: WindowHandle(4),
-        window_to_foreground: Relation::Under,
-        root_owner_to_foreground: Relation::Equal,
+        window_to_foreground: WindowRelation::Under,
+        root_owner_to_foreground: WindowRelation::Equal,
         root_owner_is_foregrounds: true,
         active_window: WindowHandle(4),
-        window_to_active: Relation::Under,
+        window_to_active: WindowRelation::Under,
         desktop: false,
         hidden_frame: false,
         hidden_frame_owned: false,
@@ -1175,7 +1175,7 @@ fn foreground_tell(front: u64) -> Event {
     };
     if let TellWindow::Found(facts) = &mut tell.window {
         facts.window = facet(4, "Frame");
-        facts.window_to_foreground = Relation::Equal;
+        facts.window_to_foreground = WindowRelation::Equal;
         facts.foreground = WindowHandle(front);
         facts.foreground_root_owner = WindowHandle(front);
     }
@@ -1232,10 +1232,10 @@ fn a_candidate_refused_by_acceptance_is_not_asked() {
     let mut state = ready();
     let mut tell = msaa_tell(-4);
     if let TellWindow::Found(facts) = &mut tell.window {
-        facts.window_to_foreground = Relation::Outside;
-        facts.root_owner_to_foreground = Relation::Outside;
+        facts.window_to_foreground = WindowRelation::Outside;
+        facts.root_owner_to_foreground = WindowRelation::Outside;
         facts.root_owner_is_foregrounds = false;
-        facts.window_to_active = Relation::Outside;
+        facts.window_to_active = WindowRelation::Outside;
     }
     assert_eq!(feed_at(&mut state, 1_000, entry(tell)), NOTHING);
     assert!(state.queue.front_for_tests().is_none());
@@ -1265,7 +1265,7 @@ fn a_background_value_change_is_judged_with_the_setting_at_its_arrival() {
         };
         if let TellWindow::Found(facts) = &mut tell.window {
             (facts.window_to_foreground, facts.root_owner_to_foreground) =
-                (Relation::Outside, Relation::Outside);
+                (WindowRelation::Outside, WindowRelation::Outside);
             facts.root_owner_is_foregrounds = false;
         }
         let input = QueueInput::Tell {
@@ -1437,8 +1437,8 @@ fn a_focus_in_a_window_the_hidden_frame_owns_takes_the_frame_as_its_foreground()
         root_owner: facet(8, "wxWindowNR"),
         foreground: WindowHandle(8),
         foreground_root_owner: WindowHandle(8),
-        window_to_foreground: Relation::Outside,
-        root_owner_to_foreground: Relation::Equal,
+        window_to_foreground: WindowRelation::Outside,
+        root_owner_to_foreground: WindowRelation::Equal,
         hidden_frame_owned: true,
         ..facts("#32768")
     }));
@@ -1486,11 +1486,11 @@ fn a_focused_dialog_the_hidden_frame_owns_is_not_its_own_ancestor() {
         root_owner: facet(8, "wxWindowNR"),
         foreground: WindowHandle(5),
         foreground_root_owner: WindowHandle(8),
-        window_to_foreground: Relation::Equal,
-        root_owner_to_foreground: Relation::Outside,
+        window_to_foreground: WindowRelation::Equal,
+        root_owner_to_foreground: WindowRelation::Outside,
         root_owner_is_foregrounds: true,
         active_window: WindowHandle(5),
-        window_to_active: Relation::Equal,
+        window_to_active: WindowRelation::Equal,
         hidden_frame_owned: true,
         ..facts("#32770")
     }));
@@ -1535,10 +1535,10 @@ fn a_focus_in_the_hidden_frames_popup_menu_with_no_owner_says_the_frames_title()
         root_owner: facet(6, "#32768"),
         foreground: WindowHandle(8),
         foreground_root_owner: WindowHandle(8),
-        window_to_foreground: Relation::Outside,
-        root_owner_to_foreground: Relation::Outside,
+        window_to_foreground: WindowRelation::Outside,
+        root_owner_to_foreground: WindowRelation::Outside,
         root_owner_is_foregrounds: false,
-        window_to_active: Relation::Outside,
+        window_to_active: WindowRelation::Outside,
         root_topmost: true,
         window_topmost: true,
         hidden_frame_owned: true,
@@ -1588,10 +1588,10 @@ fn frame_menu_tell(child: i32) -> Event {
         root_owner: facet(6, "#32768"),
         foreground: WindowHandle(8),
         foreground_root_owner: WindowHandle(8),
-        window_to_foreground: Relation::Outside,
-        root_owner_to_foreground: Relation::Outside,
+        window_to_foreground: WindowRelation::Outside,
+        root_owner_to_foreground: WindowRelation::Outside,
         root_owner_is_foregrounds: false,
-        window_to_active: Relation::Outside,
+        window_to_active: WindowRelation::Outside,
         root_topmost: true,
         window_topmost: true,
         hidden_frame_owned: true,

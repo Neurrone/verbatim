@@ -20,7 +20,7 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::matcher::Matcher;
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
 use verbatim_model::request::{FocusRead, HeldIds, MsaaIds, Outcome as WireOutcome, QueueInput};
-use verbatim_model::tell::{Event, EventObject, Payload, Relation, TellWindow};
+use verbatim_model::tell::{Event, EventObject, Payload, TellWindow, WindowRelation};
 use verbatim_model::{KeySeq, Pid, Role, StateSet, TraceId, WindowHandle};
 
 use verbatim_model::request::RequestNumber;
@@ -609,10 +609,10 @@ fn each_failed_focus_read_ends_the_fence_by_one_rule() {
         if let TellWindow::Found(facts) = &mut tell.window {
             match row {
                 "acceptance" => {
-                    facts.window_to_foreground = Relation::Outside;
-                    facts.root_owner_to_foreground = Relation::Outside;
+                    facts.window_to_foreground = WindowRelation::Outside;
+                    facts.root_owner_to_foreground = WindowRelation::Outside;
                     facts.root_owner_is_foregrounds = false;
-                    facts.window_to_active = Relation::Outside;
+                    facts.window_to_active = WindowRelation::Outside;
                 }
                 "verdict" => facts.window.class = "RAIL_WINDOW".to_owned(),
                 _ => facts.desktop = true,

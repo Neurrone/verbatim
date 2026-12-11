@@ -54,7 +54,7 @@ use verbatim_model::request::{
     Outcome, Press, PressAction, QueueEffect, QueueInput, Reply,
 };
 use verbatim_model::stroke::{HeldStroke, Stroke};
-use verbatim_model::tell::{Event, EventObject, Relation, TellWindow};
+use verbatim_model::tell::{Event, EventObject, TellWindow, WindowRelation};
 use verbatim_model::{
     Backend, CaretKey, CaretMotion, CaretReport, CaretSelection, Effect, KeySeq, NodeDetails,
     NodeSnapshot, Role, SegmentContent, Selection, SelectionChange, SelectionDifference, StateSet,
@@ -484,11 +484,11 @@ fn uia_past_the_hold(desk: &mut Desk) {
     if let TellWindow::Found(facts) = &mut early.window {
         facts.foreground = ONE.top_level();
         facts.foreground_root_owner = ONE.top_level();
-        facts.window_to_foreground = Relation::Outside;
-        facts.root_owner_to_foreground = Relation::Outside;
+        facts.window_to_foreground = WindowRelation::Outside;
+        facts.root_owner_to_foreground = WindowRelation::Outside;
         facts.root_owner_is_foregrounds = false;
         facts.active_window = ONE.top_level();
-        facts.window_to_active = Relation::Outside;
+        facts.window_to_active = WindowRelation::Outside;
     }
     let at = desk.at_us + 1_000;
     tell_at(desk, at, early);

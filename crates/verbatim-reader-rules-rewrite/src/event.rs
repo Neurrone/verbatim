@@ -10,7 +10,7 @@ use verbatim_protocol::api::uia::UiaPropertyId;
 use verbatim_model::class::Class;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::ElementKey;
-use verbatim_model::objects::Relation;
+use verbatim_model::objects::WindowRelation;
 use verbatim_model::objects::{MsaaIds, Probe, probe_stands};
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{Pid, Role, WindowHandle};
@@ -195,11 +195,11 @@ impl Front {
         // What is in front is top-level, so it is over what has it as root.
         let relation = |window, root, to: WindowHandle| {
             if to == window {
-                Relation::Equal
+                WindowRelation::Equal
             } else if to == root {
-                Relation::Under
+                WindowRelation::Under
             } else {
-                Relation::Outside
+                WindowRelation::Outside
             }
         };
         let (window, root) = (facts.window.handle, facts.root.handle);

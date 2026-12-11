@@ -149,7 +149,7 @@ Public API:
   `is_password`, each an `EditResult` whose `EditError` is `Gone` when the
   window no longer exists, `Abandoned` when the thread's call gate refused the message
   (`verbatim_win32::calls`), never a fact about the control, and `Failed`
-  otherwise, with the thread's last error (`Unanswered::Failed(HRESULT)`,
+  otherwise, with the thread's last error (the protocol's `SentMiss::Failed` with its `HRESULT`,
   read before `IsWindow`, which may change it). Offsets are the
   control's UTF-16 code units. The line messages' answers are read as
   the 32-bit `int` they are, the low half of the message's result: the

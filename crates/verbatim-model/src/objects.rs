@@ -125,7 +125,7 @@ pub struct RuntimeId(pub Vec<i32>);
 
 /// How a window stands to another, by `IsChild`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Relation {
+pub enum WindowRelation {
     /// The same window.
     Equal,
     /// A descendant of it.

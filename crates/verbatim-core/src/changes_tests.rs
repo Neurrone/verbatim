@@ -833,8 +833,8 @@ fn a_state_change_the_report_of_the_object_on_the_focus_spoke_is_silent() {
 /// refuses: not under it, nor sharing its root owner, nor topmost.
 fn background_facts() -> verbatim_model::tell::AcceptanceFacts {
     let mut facts = crate::entries::tests::facts("Button");
-    facts.window_to_foreground = verbatim_model::tell::Relation::Outside;
-    facts.root_owner_to_foreground = verbatim_model::tell::Relation::Outside;
+    facts.window_to_foreground = verbatim_model::tell::WindowRelation::Outside;
+    facts.root_owner_to_foreground = verbatim_model::tell::WindowRelation::Outside;
     facts.root_owner_is_foregrounds = false;
     facts
 }

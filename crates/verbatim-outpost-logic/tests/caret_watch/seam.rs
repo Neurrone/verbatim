@@ -45,8 +45,8 @@ use readers::Found;
 use verbatim_model::batch::{Batch, CaretAt, Check, Chunks, Done, Op, StepOutcome, Test, Waited};
 use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
 use verbatim_model::tell::{
-    AcceptanceFacts, Checked, ElementToken, Event, EventObject, Payload, Read, Relation,
-    TellWindow, WindowFacet,
+    AcceptanceFacts, Checked, ElementToken, Event, EventObject, Payload, Read, TellWindow,
+    WindowFacet, WindowRelation,
 };
 use verbatim_model::{
     CaretKey, CaretMotion, CaretReport, Compared, Effect, Input as CoreInput, KeySeq, NodeDetails,
@@ -1028,11 +1028,11 @@ fn facts(handle: u64, class: &str) -> AcceptanceFacts {
         root_topmost: false,
         foreground: WindowHandle(4),
         foreground_root_owner: WindowHandle(4),
-        window_to_foreground: Relation::Under,
-        root_owner_to_foreground: Relation::Equal,
+        window_to_foreground: WindowRelation::Under,
+        root_owner_to_foreground: WindowRelation::Equal,
         root_owner_is_foregrounds: true,
         active_window: WindowHandle(4),
-        window_to_active: Relation::Under,
+        window_to_active: WindowRelation::Under,
         desktop: false,
         hidden_frame: false,
         hidden_frame_owned: false,

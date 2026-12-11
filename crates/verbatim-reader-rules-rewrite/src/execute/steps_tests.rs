@@ -17,7 +17,7 @@ use verbatim_protocol::peer::batch::{
     Ancestors, Ancestry, BatchStep, Candidates, Caret, Check, Chunks, Condition as When, Descended,
     Done, Holds, IsOneOf, Missing, Move, NodeRead, Op, Point, PointOf, Read, Redirect, Related,
     Relation, Sealed, Select, StepHolds, StepOutcome, StepPlace, Subject, TextCondition, Verdict,
-    Visible, WalkEnd, WindowOf,
+    Visible, WalkEnd,
 };
 use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
@@ -371,7 +371,7 @@ fn a_window_that_is_not_there_is_no_object() {
         .script()
         .window(WindowHandle(99), None::<crate::platform::WindowFacts>);
     let window = Subject::Window {
-        which: WindowOf::Handle(WindowHandle(99)),
+        window: WindowHandle(99),
         backend: Backend::Msaa,
         visible: false,
     };
@@ -480,7 +480,7 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
     place(script, pane, false);
     let first_child = Op::Related(BatchStep::boxed(Related {
         subject: Subject::Window {
-            which: WindowOf::Handle(WindowHandle(34)),
+            window: WindowHandle(34),
             backend: Backend::Uia,
             visible: false,
         },
@@ -548,7 +548,7 @@ fn a_ui_automation_child_that_is_another_windows_root_changes_api() {
     place(script, (WindowHandle(35), "Edit", NOTEPAD), false);
     let first_child = Op::Related(BatchStep::boxed(Related {
         subject: Subject::Window {
-            which: WindowOf::Handle(WindowHandle(34)),
+            window: WindowHandle(34),
             backend: Backend::Uia,
             visible: false,
         },
@@ -1907,7 +1907,7 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
 
     let window = read(
         Subject::Window {
-            which: WindowOf::Handle(WindowHandle(40)),
+            window: WindowHandle(40),
             backend: Backend::Uia,
             visible: true,
         },
@@ -2482,7 +2482,7 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     let options = || {
         Op::Descendants(BatchStep::boxed(Descendants {
             subject: Subject::Window {
-                which: WindowOf::Handle(WindowHandle(34)),
+                window: WindowHandle(34),
                 backend: Backend::Uia,
                 visible: false,
             },
@@ -2727,7 +2727,7 @@ fn a_walk_descends_only_below_the_nodes_its_matcher_holds_of() {
     script.desktop(Some(WindowHandle(10)));
     let walk = Op::Descendants(BatchStep::boxed(Descendants {
         subject: Subject::Window {
-            which: WindowOf::Handle(WindowHandle(34)),
+            window: WindowHandle(34),
             backend: Backend::Uia,
             visible: false,
         },
@@ -3457,7 +3457,7 @@ fn a_walk_down_reads_a_child_element_in_its_own_windows_api() {
     };
     let walk = Op::Descendants(BatchStep::boxed(Descendants {
         subject: Subject::Window {
-            which: WindowOf::Handle(WindowHandle(34)),
+            window: WindowHandle(34),
             backend: Backend::Uia,
             visible: false,
         },

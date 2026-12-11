@@ -236,7 +236,7 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
         )
     };
     let completion_text = format!(
-        r#"{{"steps":[{{"Read":{{"step":{{"subject":"Focus",{set}}}}}}},{{"Ancestors":{{"step":{{"subject":{{"Window":{{"which":{{"Handle":5}},"backend":"Msaa","visible":false}}}},{until},{}"#,
+        r#"{{"steps":[{{"Read":{{"step":{{"subject":"Focus",{set}}}}}}},{{"Ancestors":{{"step":{{"subject":{{"Window":{{"window":5,"backend":"Msaa","visible":false}}}},{until},{}"#,
         walk(true)
     );
     let object_text = format!(

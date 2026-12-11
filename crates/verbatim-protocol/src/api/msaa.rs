@@ -54,12 +54,22 @@ pub enum Reached<O> {
     Other,
 }
 
-/// What `SendMessageTimeoutW` answered.
+impl<O> Reached<O> {
+    /// The same answer, its object made `P` by `make`.
+    pub fn map<P>(self, make: impl FnOnce(O) -> P) -> Reached<P> {
+        match self {
+            Self::Nothing => Reached::Nothing,
+            Self::Child(child) => Reached::Child(child),
+            Self::Object(object) => Reached::Object(make(object)),
+            Self::Other => Reached::Other,
+        }
+    }
+}
+
+/// Why `SendMessageTimeoutW` gave no answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Sent {
-    /// The window's answer.
-    Answer(isize),
+pub enum SentMiss {
     /// It failed with this `HRESULT`.
     Failed(i32),
     /// The window is gone.
@@ -147,6 +157,6 @@ api! {
         TakeFocus => fn take_focus(object: Ob) -> Result<P<()>, P<i32>>, counts Msaa;
         /// `SendMessageTimeoutW` of a message whose parameters and answer
         /// are integers.
-        SendMessage => fn send_message(window: P<WindowHandle>, message: P<IntegerMessage>, w: P<usize>, l: P<isize>) -> P<Sent>, counts WindowMessage;
+        SendMessage => fn send_message(window: P<WindowHandle>, message: P<IntegerMessage>, w: P<usize>, l: P<isize>) -> P<Result<isize, SentMiss>>, counts WindowMessage;
     }
 }

@@ -11,7 +11,7 @@ use verbatim_model::{Backend, Pid, WindowHandle};
 use verbatim_protocol::api::uia::UiaPropertyId;
 use verbatim_protocol::peer::batch::{
     Ancestors, Batch, BatchStep, Candidates, Done, IsOneOf, Known, Op, Read, Redirect, Related,
-    Relation, Sealed, StepOutcome, StepPlace, Subject, WindowOf,
+    Relation, Sealed, StepOutcome, StepPlace, Subject,
 };
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::window::ServingProcess;
@@ -204,7 +204,7 @@ pub(super) fn node(done: &Done) -> IdRef<NodeKind> {
 /// The tree's window read through MSAA.
 pub(super) const fn tree() -> Subject {
     Subject::Window {
-        which: WindowOf::Handle(TREE),
+        window: TREE,
         backend: Backend::Msaa,
         visible: false,
     }

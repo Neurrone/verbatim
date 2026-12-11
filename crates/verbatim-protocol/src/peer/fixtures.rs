@@ -19,7 +19,7 @@ use super::{Payload, Tell, Told};
 use verbatim_model::ThreadId;
 use verbatim_model::class::Class;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::objects::{ElementKey, Relation};
+use verbatim_model::objects::{ElementKey, WindowRelation};
 use verbatim_model::{Pid, WindowHandle};
 
 /// A message as text, which tests compare: references cannot be compared.
@@ -251,13 +251,13 @@ pub fn window_of_class(handle: u64, class: &str) -> Box<WindowFacts> {
             window: handle,
             class: Class::of(class),
             process: ServingProcess::Process(Pid(40)),
-            window_is: Relation::Equal,
-            root_owner_is: Relation::Equal,
+            window_is: WindowRelation::Equal,
+            root_owner_is: WindowRelation::Equal,
             same_root_owner: true,
         }),
         active: Some(Active {
             window: handle,
-            window_is: Relation::Equal,
+            window_is: WindowRelation::Equal,
         }),
         desktop: false,
     };

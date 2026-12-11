@@ -10,7 +10,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::request::{FocusCaret, FocusNode, FocusRead, KnownAncestor};
-use verbatim_model::tell::{AcceptanceFacts, Event, Relation};
+use verbatim_model::tell::{AcceptanceFacts, Event, WindowRelation};
 use verbatim_model::{
     Backend, EarlierElement, Effect, FocusText, NodeSnapshot, ObjectKey, Pid, Role, TraceId,
     WindowFacts, WindowHandle,
@@ -138,7 +138,7 @@ fn window_of(tell: &Event, facts: &AcceptanceFacts) -> WindowFacts {
             .window
             .class
             .starts_with("Windows.UI.Core")
-            .then_some(facts.window_to_active != Relation::Outside),
+            .then_some(facts.window_to_active != WindowRelation::Outside),
         in_foreground: facts.in_foreground(),
         foreground_window: facts.foreground,
         class: facts.window.class.clone(),

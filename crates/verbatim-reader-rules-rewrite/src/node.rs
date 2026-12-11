@@ -7,7 +7,7 @@ use verbatim_protocol::api::uia::TreeStep;
 use verbatim_protocol::api::uia::UiaPropertyId;
 
 use std::collections::BTreeMap;
-use verbatim_protocol::peer::batch::{Known, Redirect, Relation, Verdict, WalkEnd, WindowOf};
+use verbatim_protocol::peer::batch::{Known, Redirect, Relation, Verdict, WalkEnd};
 
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::RuntimeId;
@@ -648,33 +648,25 @@ impl<P: Apis> Finder<'_, P> {
     /// step needs it.
     pub(crate) fn window(
         &mut self,
-        which: WindowOf,
+        window: WindowHandle,
         backend: Backend,
         visible: bool,
     ) -> Call<Reached<P>> {
-        let window = match which {
-            WindowOf::Handle(window) => Some(window),
-            WindowOf::TopLevelOf(window) => self.platform.ancestor(window, Ancestor::Root),
-            WindowOf::Focused => self.platform.foreground_thread().and_then(|all| all.focus),
-            WindowOf::Foreground => self.platform.foreground(),
-        };
-        window.ok_or(CallError::Gone).and_then(|window| {
-            let facts = self.platform.window(window).ok_or(CallError::Gone)?;
-            if visible && !facts.visible {
-                return Err(CallError::Gone);
+        let facts = self.platform.window(window).ok_or(CallError::Gone)?;
+        if visible && !facts.visible {
+            return Err(CallError::Gone);
+        }
+        Ok(match backend {
+            Backend::Uia => {
+                let element = self
+                    .platform
+                    .window_element(window, &[uia::NATIVE_WINDOW])?;
+                Reached::Node(self.node_in(Object::Uia(element), window)?)
             }
-            Ok(match backend {
-                Backend::Uia => {
-                    let element = self
-                        .platform
-                        .window_element(window, &[uia::NATIVE_WINDOW])?;
-                    Reached::Node(self.node_in(Object::Uia(element), window)?)
-                }
-                Backend::Msaa => {
-                    let (window, class) = place(self.platform, self.reads, window)?;
-                    Reached::Window(WindowNode { window, class })
-                }
-            })
+            Backend::Msaa => {
+                let (window, class) = place(self.platform, self.reads, window)?;
+                Reached::Window(WindowNode { window, class })
+            }
         })
     }
 

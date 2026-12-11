@@ -54,8 +54,8 @@ pub enum Subject {
     },
     /// A window's own object.
     Window {
-        /// Which window.
-        which: WindowOf,
+        /// The window.
+        window: WindowHandle,
         /// The backend it is read through.
         backend: Backend,
         /// Whether a hidden one is not there.
@@ -77,26 +77,6 @@ pub enum Subject {
         /// The node's place in its list.
         index: u32,
     },
-}
-
-/// Which window a [`Subject::Window`] names. A window found by a path of
-/// classes comes with the shell phase (`docs/design/protocol.md`, change 7).
-///
-/// ```compile_fail,E0599
-/// use verbatim_protocol::peer::batch::WindowOf;
-///
-/// let _ = WindowOf::ClassPath(Vec::new());
-/// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum WindowOf {
-    /// This window.
-    Handle(WindowHandle),
-    /// The top-level window of this window (`GA_ROOT`).
-    TopLevelOf(WindowHandle),
-    /// The window with the keyboard focus.
-    Focused,
-    /// The foreground window.
-    Foreground,
 }
 
 /// Whether a [`Subject::Msaa`] is read with NVDA's redirect of a focus event.
@@ -1528,7 +1508,6 @@ names_no_ids!(
     Verdict,
     Walk,
     WalkEnd,
-    WindowOf,
     Windows,
     EffectTest,
 );

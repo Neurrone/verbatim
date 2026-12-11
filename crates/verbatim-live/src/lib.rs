@@ -49,9 +49,9 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::Interface;
 
-use verbatim_ia2::{Accessible, Unanswered};
+use verbatim_ia2::Accessible;
 use verbatim_model::{Pid, ThreadId, WindowHandle};
-use verbatim_protocol::api::msaa::{IntegerMessage, NavDir, Reached, Sent, TextField};
+use verbatim_protocol::api::msaa::{IntegerMessage, NavDir, Reached, SentMiss, TextField};
 use verbatim_protocol::api::program::{ProgramAnswer, ProgramFailure, Shapes};
 use verbatim_protocol::api::uia::{
     CachedFailure, ElementsOr, Endpoint, Probe, TextUnit, TreeStep, UiaAttributeId, UiaPropertyId,
@@ -557,25 +557,6 @@ impl UiaApi for Live {
     }
 }
 
-/// What a step from an MSAA object reached, as the API answers it.
-fn reached(reached: verbatim_ia2::Reached) -> Reached<Object> {
-    match reached {
-        verbatim_ia2::Reached::Nothing => Reached::Nothing,
-        verbatim_ia2::Reached::Child(child) => Reached::Child(child),
-        verbatim_ia2::Reached::Object(accessible) => Reached::Object(Object(accessible)),
-        verbatim_ia2::Reached::Other => Reached::Other,
-    }
-}
-
-const fn field(field: TextField) -> verbatim_ia2::TextField {
-    match field {
-        TextField::Name => verbatim_ia2::TextField::Name,
-        TextField::Value => verbatim_ia2::TextField::Value,
-        TextField::Description => verbatim_ia2::TextField::Description,
-        TextField::Shortcut => verbatim_ia2::TextField::Shortcut,
-    }
-}
-
 const fn message(message: IntegerMessage) -> verbatim_ia2::IntegerMessage {
     match message {
         IntegerMessage::TreeViewItemOfChild => verbatim_ia2::IntegerMessage::TreeViewItemOfChild,
@@ -641,7 +622,7 @@ impl MsaaApi for Live {
         object: &Object,
         read: &TextField,
     ) -> Result<Result<Utf16, i32>, Infallible> {
-        let text = object.0.text_field(field(*read));
+        let text = object.0.text_field(*read);
         code(text.map(|text| Utf16::from(text.as_str())))
     }
 
@@ -680,7 +661,12 @@ impl MsaaApi for Live {
         object: &Object,
     ) -> Result<Result<Vec<Reached<Object>>, i32>, Infallible> {
         let children = object.0.children_reached();
-        code(children.map(|children| children.into_iter().map(reached).collect()))
+        code(children.map(|children| {
+            children
+                .into_iter()
+                .map(|child| child.map(Object))
+                .collect()
+        }))
     }
 
     fn child_count(&mut self, object: &Object) -> Result<Result<i32, i32>, Infallible> {
@@ -688,7 +674,7 @@ impl MsaaApi for Live {
     }
 
     fn focus(&mut self, object: &Object) -> Result<Result<Reached<Object>, i32>, Infallible> {
-        code(object.0.focus_reached().map(reached))
+        code(object.0.focus_reached().map(|reached| reached.map(Object)))
     }
 
     fn navigate(
@@ -702,15 +688,30 @@ impl MsaaApi for Live {
             NavDir::FirstChild => NAVDIR_FIRSTCHILD,
             NavDir::LastChild => NAVDIR_LASTCHILD,
         };
-        code(object.0.navigate_reached(navdir.cast_signed()).map(reached))
+        code(
+            object
+                .0
+                .navigate_reached(navdir.cast_signed())
+                .map(|reached| reached.map(Object)),
+        )
     }
 
     fn first_child(&mut self, object: &Object) -> Result<Result<Reached<Object>, i32>, Infallible> {
-        code(object.0.first_child_reached().map(reached))
+        code(
+            object
+                .0
+                .first_child_reached()
+                .map(|reached| reached.map(Object)),
+        )
     }
 
     fn last_child(&mut self, object: &Object) -> Result<Result<Reached<Object>, i32>, Infallible> {
-        code(object.0.last_child_reached().map(reached))
+        code(
+            object
+                .0
+                .last_child_reached()
+                .map(|reached| reached.map(Object)),
+        )
     }
 
     fn take_focus(&mut self, object: &Object) -> Result<Result<(), i32>, Infallible> {
@@ -723,15 +724,13 @@ impl MsaaApi for Live {
         sent: &IntegerMessage,
         w: &usize,
         l: &isize,
-    ) -> Result<Sent, Infallible> {
-        Ok(
-            match verbatim_ia2::send_integers(isize::from(*window), message(*sent), *w, *l) {
-                Ok(answer) => Sent::Answer(answer),
-                Err(Unanswered::Failed(code)) => Sent::Failed(code.0),
-                Err(Unanswered::Gone) => Sent::Gone,
-                Err(Unanswered::Abandoned) => Sent::Abandoned,
-            },
-        )
+    ) -> Result<Result<isize, SentMiss>, Infallible> {
+        Ok(verbatim_ia2::send_integers(
+            isize::from(*window),
+            message(*sent),
+            *w,
+            *l,
+        ))
     }
 }
 

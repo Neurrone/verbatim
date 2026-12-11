@@ -584,7 +584,7 @@ fn a_foreground_on_the_fields_own_frame_does_not_silence_the_key() {
     tell.at_us = 29_000;
     if let verbatim_model::tell::TellWindow::Found(facts) = &mut tell.window {
         facts.window = facts.root.clone();
-        facts.window_to_foreground = verbatim_model::tell::Relation::Equal;
+        facts.window_to_foreground = verbatim_model::tell::WindowRelation::Equal;
     }
     let arrived = step(&mut held, 30_000, entry(tell));
     assert_eq!(arrived, Step::default(), "the watch goes on");

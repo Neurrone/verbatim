@@ -443,7 +443,7 @@ impl Rig {
             Effect::Work(work) => {
                 let number = work.number();
                 let work = work.work();
-                let foreground = crate::ShellWork::FocusWindow(crate::Relation::Foreground);
+                let foreground = crate::ShellWork::FocusWindow(crate::StartWindow::Foreground);
                 if let (true, Some(read)) = (*work == foreground, self.in_front.clone()) {
                     let done = crate::WorkDone::FocusWindow(read);
                     self.shell.push_back(Input::worked(number, Some(done)));

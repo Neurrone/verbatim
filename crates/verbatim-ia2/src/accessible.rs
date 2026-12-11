@@ -405,33 +405,10 @@ impl Accessible {
     }
 }
 
-/// A text field of an object.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TextField {
-    /// `accName`.
-    Name,
-    /// `accValue`.
-    Value,
-    /// `accDescription`.
-    Description,
-    /// `accKeyboardShortcut`.
-    Shortcut,
-}
+/// What an object's read of another object found.
+pub type Reached = verbatim_protocol::api::msaa::Reached<Accessible>;
 
-/// What an object's read of another object found (`accFocus`, each of
-/// `AccessibleChildren`'s).
-#[derive(Clone, Debug)]
-pub enum Reached {
-    /// Nothing.
-    Nothing,
-    /// A child of the object asked, by its child id; `CHILDID_SELF` is the
-    /// object itself.
-    Child(i32),
-    /// An object of its own.
-    Object(Accessible),
-    /// An object that is not an `IAccessible`, or another answer.
-    Other,
-}
+pub use verbatim_protocol::api::msaa::TextField;
 
 /// The rewrite's reads of an object, each its one call's answer with its
 /// error, so the Windows `Platform` tells a gone object from a failed read

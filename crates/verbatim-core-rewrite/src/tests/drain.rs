@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::MsaaIds;
-use verbatim_model::objects::Relation;
+use verbatim_model::objects::WindowRelation;
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
 use verbatim_protocol::peer::window::WindowFacts;
@@ -40,19 +40,19 @@ fn window(handle: u64, root: u64, front: u64) -> Box<WindowFacts> {
     facts.root = top.window.clone();
     facts.root_owner = top.window;
     let relation = if handle == front {
-        Relation::Equal
+        WindowRelation::Equal
     } else if root == front {
-        Relation::Under
+        WindowRelation::Under
     } else {
-        Relation::Outside
+        WindowRelation::Outside
     };
     if let Some(in_front) = facts.foreground.as_mut() {
         in_front.window = WindowHandle(front);
         in_front.window_is = relation;
         in_front.root_owner_is = if root == front {
-            Relation::Equal
+            WindowRelation::Equal
         } else {
-            Relation::Outside
+            WindowRelation::Outside
         };
         in_front.same_root_owner = root == front;
     }

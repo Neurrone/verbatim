@@ -38,7 +38,7 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::property::PropertySet;
 use verbatim_model::property::{RuntimeId, props};
 use verbatim_model::request::{MsaaIds, Reply};
-use verbatim_model::tell::{Event, Payload, Relation};
+use verbatim_model::tell::{Event, Payload, WindowRelation};
 use verbatim_model::{Effect, Percent, Role, State};
 
 use crate::batch::{Answers, Builder, Got, On, Ref, Sent, kind};
@@ -110,7 +110,7 @@ impl ProgressTell {
 /// relation its reader read with the foreground window live, NVDA's
 /// `isInForeground`.
 fn in_foreground(tell: &Event) -> bool {
-    window_facts(tell).is_some_and(|facts| facts.window_to_foreground != Relation::Outside)
+    window_facts(tell).is_some_and(|facts| facts.window_to_foreground != WindowRelation::Outside)
 }
 
 /// Whether a bar `tell` tells of is heard: in the foreground, or anywhere

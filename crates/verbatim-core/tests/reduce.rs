@@ -39,7 +39,7 @@ use verbatim_model::request::{
     QueueInput, Reader, Reply,
 };
 use verbatim_model::tell::{
-    AcceptanceFacts, ElementToken, Event, EventObject, Payload, Relation, TellWindow,
+    AcceptanceFacts, ElementToken, Event, EventObject, Payload, TellWindow, WindowRelation,
 };
 use verbatim_model::{
     Backend, CellPosition, Effect, FocusNow, FocusValidity, Input, NodeDetails, NodeId,
@@ -208,11 +208,11 @@ fn behind(app: App, front: App) -> AcceptanceFacts {
     AcceptanceFacts {
         foreground: front.top_level(),
         foreground_root_owner: front.top_level(),
-        window_to_foreground: Relation::Outside,
-        root_owner_to_foreground: Relation::Outside,
+        window_to_foreground: WindowRelation::Outside,
+        root_owner_to_foreground: WindowRelation::Outside,
         root_owner_is_foregrounds: false,
         active_window: front.top_level(),
-        window_to_active: Relation::Outside,
+        window_to_active: WindowRelation::Outside,
         ..app.facts()
     }
 }
@@ -1423,7 +1423,7 @@ fn topmost_shared_owner_and_active_uwp_windows_are_attended() {
     };
     let mut active_uwp = behind(TWO, ONE);
     "Windows.UI.Core.CoreWindow".clone_into(&mut active_uwp.window.class);
-    active_uwp.window_to_active = Relation::Under;
+    active_uwp.window_to_active = WindowRelation::Under;
     for facts in [topmost, shared_owner, active_uwp] {
         let mut desk = Desk::new();
         switch_to(&mut desk, ONE);

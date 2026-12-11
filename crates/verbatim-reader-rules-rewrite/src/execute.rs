@@ -825,10 +825,10 @@ impl<P: Apis> Segment<'_, P> {
                 .msaa(*ids, *redirect)
                 .map(Reached::Node),
             Subject::Window {
-                which,
+                window,
                 backend,
                 visible,
-            } => self.finder(platform).window(*which, *backend, *visible),
+            } => self.finder(platform).window(*window, *backend, *visible),
             Subject::Focus(_) => self.finder(platform).focus().map(Reached::Node),
             Subject::Plain(window) => self
                 .finder(platform)

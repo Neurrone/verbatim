@@ -28,7 +28,7 @@ pub mod serve;
 pub mod start;
 
 use verbatim_core_rewrite::{
-    Asked, Blocking, FocusWindowRead, InUse, Input, Integrity, Relation, Unopened, WindowRead,
+    Asked, Blocking, FocusWindowRead, InUse, Input, Integrity, StartWindow, Unopened, WindowRead,
     Work, WorkAnswer, WorkAnswered,
 };
 use verbatim_model::{Pid, WindowHandle};
@@ -56,7 +56,7 @@ pub trait Windows {
     fn acceptance(&mut self, window: WindowHandle) -> WindowRead;
 
     /// The window NVDA's `objectWithFocus` starts from, and what it is.
-    fn focus_window(&mut self, relation: Relation) -> FocusWindowRead;
+    fn focus_window(&mut self, relation: StartWindow) -> FocusWindowRead;
 
     /// The foreground window, `GetForegroundWindow`'s, or none when no
     /// window is in front.
@@ -183,7 +183,7 @@ impl<A: WindowsApi + ProcessApi> Windows for Composing<A> {
     /// 165 to 173), then its plain arms (84 to 98): the desktop window, a
     /// window a ghost stands in for, and a hung window. A ghost in front is
     /// ADR 0003's plain window ("A frozen window").
-    fn focus_window(&mut self, relation: Relation) -> FocusWindowRead {
+    fn focus_window(&mut self, relation: StartWindow) -> FocusWindowRead {
         // Windows always has a desktop window; one it does not name is
         // read as a miss is.
         let desktop = match self.0.desktop() {
@@ -199,7 +199,7 @@ impl<A: WindowsApi + ProcessApi> Windows for Composing<A> {
             // NVDA reads the focus of the front window's thread, whose id is
             // 0 for a window gone since, which Windows reads as the
             // foreground thread's.
-            Relation::Focus => {
+            StartWindow::Focus => {
                 let thread = match compose::window_thread(&mut self.0, front) {
                     Ok(thread) => thread,
                     Err(miss) => {
@@ -209,7 +209,7 @@ impl<A: WindowsApi + ProcessApi> Windows for Composing<A> {
                 };
                 found(compose::thread_focus(&mut self.0, thread)).unwrap_or(front)
             }
-            Relation::Foreground => front,
+            StartWindow::Foreground => front,
         };
         if focus == desktop {
             return FocusWindowRead::Desktop(focus);

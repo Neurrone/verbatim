@@ -7,7 +7,7 @@
 use verbatim_model::Pid;
 use verbatim_model::class::Class;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::objects::Relation;
+use verbatim_model::objects::WindowRelation;
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::Payload;
 use verbatim_protocol::peer::window::{ServingProcess, Topmost, WindowFacts};
@@ -289,7 +289,7 @@ pub(crate) fn should_accept(
     let under_active = facts
         .active
         .as_ref()
-        .is_some_and(|active| active.window_is != Relation::Outside);
+        .is_some_and(|active| active.window_is != WindowRelation::Outside);
     if core_window && under_active {
         return Accepted(Why::CoreWindowActive);
     }
@@ -297,7 +297,9 @@ pub(crate) fn should_accept(
         if front.same_root_owner {
             return Accepted(Why::SharesRootOwner);
         }
-        if front.window_is != Relation::Outside || front.root_owner_is != Relation::Outside {
+        if front.window_is != WindowRelation::Outside
+            || front.root_owner_is != WindowRelation::Outside
+        {
             return Accepted(Why::InForeground);
         }
     }
@@ -347,7 +349,7 @@ pub(crate) fn accept_read(
 mod tests {
     use verbatim_model::class::Class;
     use verbatim_model::event_kind::EventKind;
-    use verbatim_model::objects::Relation;
+    use verbatim_model::objects::WindowRelation;
     use verbatim_model::property::PropertyId;
     use verbatim_model::{Pid, WindowHandle};
     use verbatim_protocol::peer::Payload;
@@ -386,13 +388,13 @@ mod tests {
                 window: WindowHandle(30),
                 class: Class::of("Notepad"),
                 process: ServingProcess::Process(Pid(50)),
-                window_is: Relation::Outside,
-                root_owner_is: Relation::Outside,
+                window_is: WindowRelation::Outside,
+                root_owner_is: WindowRelation::Outside,
                 same_root_owner: false,
             }),
             active: Some(Active {
                 window: WindowHandle(30),
-                window_is: Relation::Outside,
+                window_is: WindowRelation::Outside,
             }),
             desktop: false,
         }
@@ -502,7 +504,7 @@ mod tests {
     #[test]
     fn a_hide_is_refused_even_in_the_foreground() {
         let mut facts = background("Button");
-        front(&mut facts).window_is = Relation::Under;
+        front(&mut facts).window_is = WindowRelation::Under;
         assert_eq!(
             accept(Named::Hide, Some(&facts), false),
             Acceptance::Refused(WhyNot::Hide)
@@ -518,7 +520,7 @@ mod tests {
             );
         }
         let mut facts = background("Button");
-        front(&mut facts).window_is = Relation::Equal;
+        front(&mut facts).window_is = WindowRelation::Equal;
         assert_eq!(
             accept(Named::Show, Some(&facts), false),
             Acceptance::Refused(WhyNot::ShowClass)
@@ -578,7 +580,7 @@ mod tests {
     #[test]
     fn a_core_window_equal_to_or_under_the_active_window_is_accepted() {
         for class in ["Windows.UI.Core.CoreWindow", CORE_WINDOW_PREFIX] {
-            for relation in [Relation::Equal, Relation::Under] {
+            for relation in [WindowRelation::Equal, WindowRelation::Under] {
                 let mut facts = background(class);
                 active(&mut facts).window_is = relation;
                 assert_eq!(
@@ -610,7 +612,7 @@ mod tests {
     #[test]
     fn the_active_window_rule_applies_only_to_core_windows() {
         let mut facts = background("Button");
-        active(&mut facts).window_is = Relation::Under;
+        active(&mut facts).window_is = WindowRelation::Under;
         assert!(refused(Named::GainFocus, &facts));
     }
 
@@ -627,10 +629,10 @@ mod tests {
     #[test]
     fn a_window_or_its_root_owner_in_the_foreground_is_accepted() {
         for (window, root_owner) in [
-            (Relation::Equal, Relation::Outside),
-            (Relation::Under, Relation::Outside),
-            (Relation::Outside, Relation::Equal),
-            (Relation::Outside, Relation::Under),
+            (WindowRelation::Equal, WindowRelation::Outside),
+            (WindowRelation::Under, WindowRelation::Outside),
+            (WindowRelation::Outside, WindowRelation::Equal),
+            (WindowRelation::Outside, WindowRelation::Under),
         ] {
             let mut facts = background("Button");
             front(&mut facts).window_is = window;
@@ -674,14 +676,14 @@ mod tests {
         // The desktop window comes before the foreground relation.
         let mut facts = background("#32769");
         facts.desktop = true;
-        front(&mut facts).window_is = Relation::Equal;
+        front(&mut facts).window_is = WindowRelation::Equal;
         assert_eq!(
             accept(Named::GainFocus, Some(&facts), false),
             Acceptance::Accepted(Why::DesktopWindow)
         );
         // The active window comes before the shared root owner.
         let mut facts = background("Windows.UI.Core.CoreWindow");
-        active(&mut facts).window_is = Relation::Equal;
+        active(&mut facts).window_is = WindowRelation::Equal;
         front(&mut facts).same_root_owner = true;
         assert_eq!(
             accept(Named::GainFocus, Some(&facts), false),
@@ -690,7 +692,7 @@ mod tests {
         // The shared root owner, then the foreground, then topmost.
         let mut facts = background("Button");
         front(&mut facts).same_root_owner = true;
-        front(&mut facts).window_is = Relation::Under;
+        front(&mut facts).window_is = WindowRelation::Under;
         facts.topmost = Topmost::Both;
         assert_eq!(
             accept(Named::GainFocus, Some(&facts), false),
@@ -751,7 +753,7 @@ mod tests {
             assert_eq!(gone, Acceptance::Accepted(Why::AnyWindow), "{event:?}");
         }
         let mut facts = background("Button");
-        front(&mut facts).window_is = Relation::Equal;
+        front(&mut facts).window_is = WindowRelation::Equal;
         let found = WindowRead::Found(Box::new(facts));
         assert_eq!(
             accept_read(Named::GainFocus, &found, Background::NotReported, &none),

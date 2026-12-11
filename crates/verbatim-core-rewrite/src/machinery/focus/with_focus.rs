@@ -15,7 +15,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::queue::last_focus::{CaretTarget, QueuedFocus, RootWindow};
 use crate::machinery::reducer::{Decision, NoObject, Refusal};
-use crate::machinery::work::{FocusWindowRead, Relation, Shell};
+use crate::machinery::work::{FocusWindowRead, Shell, StartWindow};
 
 /// `OBJID_CLIENT`.
 const CLIENT: i32 = -4;
@@ -92,7 +92,7 @@ enum Served {
 async fn object_with_focus(
     cx: &mut Cx,
 ) -> Result<(Found<CandidateRead>, QueuedFocus, Served), NoObject> {
-    let (facts, program) = match cx.blocking(Shell::focus_window(Relation::Focus)).await {
+    let (facts, program) = match cx.blocking(Shell::focus_window(StartWindow::Focus)).await {
         Ok(FocusWindowRead::Program { facts, program }) => (facts, program),
         Ok(
             FocusWindowRead::Desktop(window)

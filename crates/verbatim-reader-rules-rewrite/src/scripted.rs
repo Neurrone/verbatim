@@ -26,7 +26,7 @@ use serde::Serialize;
 
 use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_protocol::api::msaa::{IntegerMessage, MsaaCall, Reached, Sent, TextField};
+use verbatim_protocol::api::msaa::{IntegerMessage, MsaaCall, Reached, SentMiss, TextField};
 use verbatim_protocol::api::program::{ProgramAnswer, ProgramFailure, Shapes};
 use verbatim_protocol::api::uia::{
     CachedFailure, ElementsOr, Endpoint, Probe, TextUnit, TreeStep, UiaCall,
@@ -1210,12 +1210,12 @@ impl Script {
             window.0
         ));
         let sent = match answer {
-            Ok(answer) => Sent::Answer(
-                isize::try_from(answer).unwrap_or_else(|_| panic!("an answer of {answer}")),
-            ),
-            Err(CallError::Gone) => Sent::Gone,
-            Err(CallError::Refused) => Sent::Abandoned,
-            Err(CallError::Failed(AppFailure::Code(code))) => Sent::Failed(code.get()),
+            Ok(answer) => {
+                Ok(isize::try_from(answer).unwrap_or_else(|_| panic!("an answer of {answer}")))
+            }
+            Err(CallError::Gone) => Err(SentMiss::Gone),
+            Err(CallError::Refused) => Err(SentMiss::Abandoned),
+            Err(CallError::Failed(AppFailure::Code(code))) => Err(SentMiss::Failed(code.get())),
             Err(error @ (CallError::Failed(_) | CallError::Defect)) => {
                 panic!("no message answers {error:?}")
             }

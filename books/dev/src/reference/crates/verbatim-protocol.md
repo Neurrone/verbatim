@@ -45,8 +45,8 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   `BatchStep<S>`, cannot hold one its step could not run: a step
   with no text tests an earlier step (`Condition`), and only a text step may
   also compare two points of its text (`TextCondition`). The `compile_fail`
-  examples on `BatchStep`, `IsOneOf`'s `Candidates` (at least one node) and
-  the peer's own `WindowOf` (no class path) pin these.
+  examples on `BatchStep` and `IsOneOf`'s `Candidates` (at least one node)
+  pin these. A window subject names its window by its handle alone.
 - `Step` and `Asks` are sealed, so a feature asks only what `step.rs` declares.
 - The facts about objects that both the rewrite and today's messages carry
   live in `verbatim-model`'s `objects` module: `MsaaIds`, `HeldIds`,

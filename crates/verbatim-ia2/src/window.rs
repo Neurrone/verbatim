@@ -56,18 +56,7 @@ pub(crate) fn widen(value: u32) -> usize {
     usize::from_ne_bytes(u64::from(value).to_ne_bytes())
 }
 
-/// Why a window message was not answered.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unanswered {
-    /// The window is gone.
-    Gone,
-    /// The send failed for another reason, with the thread's last error as
-    /// an `HRESULT`, read as the send returned.
-    Failed(windows::core::HRESULT),
-    /// The worker sending it was abandoned: nothing was sent
-    /// (`verbatim_win32::calls`).
-    Abandoned,
-}
+use verbatim_protocol::api::msaa::SentMiss;
 
 /// The time limit a message is sent with: the largest that waits, about 24.8
 /// days, so the send returns only once the window procedure has answered
@@ -102,8 +91,8 @@ pub(crate) unsafe fn send_message(
     msg: u32,
     (wparam, lparam): (usize, isize),
     #[cfg_attr(not(any(test, feature = "faults")), expect(unused_variables))] buffer: Option<usize>,
-) -> Result<isize, Unanswered> {
-    count(CallKind::WindowMessage).map_err(|CallError::Abandoned| Unanswered::Abandoned)?;
+) -> Result<isize, SentMiss> {
+    count(CallKind::WindowMessage).map_err(|CallError::Abandoned| SentMiss::Abandoned)?;
     #[cfg(any(test, feature = "faults"))]
     verbatim_faults::reach(
         verbatim_faults::Fault::WindowMessageSent,
@@ -130,9 +119,9 @@ pub(crate) unsafe fn send_message(
         let code = unsafe { GetLastError() }.to_hresult();
         // SAFETY: IsWindow tolerates any handle.
         return Err(if unsafe { IsWindow(Some(handle(hwnd))) }.as_bool() {
-            Unanswered::Failed(code)
+            SentMiss::Failed(code.0)
         } else {
-            Unanswered::Gone
+            SentMiss::Gone
         });
     }
     Ok(result.cast_signed())
@@ -209,7 +198,7 @@ pub fn send_integers(
     message: IntegerMessage,
     wparam: usize,
     lparam: isize,
-) -> Result<isize, Unanswered> {
+) -> Result<isize, SentMiss> {
     // SAFETY: every `IntegerMessage` takes plain integers in both
     // parameters, never a pointer into this process.
     unsafe { send_message(hwnd, message.number(), (wparam, lparam), None) }

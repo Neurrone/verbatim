@@ -11,7 +11,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
 use verbatim_model::request::{NodeWindow, ProgramOf};
-use verbatim_model::tell::{AcceptanceFacts, Hung, Relation, WindowFacet};
+use verbatim_model::tell::{AcceptanceFacts, Hung, WindowFacet, WindowRelation};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::window::{Same, ServingProcess};
 use verbatim_reader_rules::CONSOLE_WINDOW_CLASS;
@@ -363,13 +363,13 @@ impl WindowPart {
         let active = reads.active_window();
         let relation = |parent: isize, child: isize| {
             if parent == 0 || child == 0 {
-                Relation::Outside
+                WindowRelation::Outside
             } else if parent == child {
-                Relation::Equal
+                WindowRelation::Equal
             } else if reads.is_child(parent, child) {
-                Relation::Under
+                WindowRelation::Under
             } else {
-                Relation::Outside
+                WindowRelation::Outside
             }
         };
         AcceptanceFacts {
@@ -739,10 +739,10 @@ mod tests {
         assert_eq!(facts.parent_class, "Notepad");
         assert_eq!(facts.root.handle, WindowHandle(1));
         assert_eq!(facts.root_owner.handle, WindowHandle(1));
-        assert_eq!(facts.window_to_foreground, Relation::Under);
-        assert_eq!(facts.root_owner_to_foreground, Relation::Equal);
+        assert_eq!(facts.window_to_foreground, WindowRelation::Under);
+        assert_eq!(facts.root_owner_to_foreground, WindowRelation::Equal);
         assert!(facts.root_owner_is_foregrounds);
-        assert_eq!(facts.window_to_active, Relation::Under);
+        assert_eq!(facts.window_to_active, WindowRelation::Under);
         assert!(!facts.window_topmost);
         assert!(facts.root_topmost);
         assert!(!facts.desktop);
@@ -757,10 +757,10 @@ mod tests {
         desk.add(3, "Other", DESKTOP, 0);
         desk.foreground = 3;
         let facts = WindowPart::read(&desk, 1, None).with_foreground(&desk);
-        assert_eq!(facts.window_to_foreground, Relation::Outside);
-        assert_eq!(facts.root_owner_to_foreground, Relation::Outside);
+        assert_eq!(facts.window_to_foreground, WindowRelation::Outside);
+        assert_eq!(facts.root_owner_to_foreground, WindowRelation::Outside);
         assert!(!facts.root_owner_is_foregrounds);
-        assert_eq!(facts.window_to_active, Relation::Outside);
+        assert_eq!(facts.window_to_active, WindowRelation::Outside);
         desk.foreground = 0;
         let facts = WindowPart::read(&desk, 1, None).with_foreground(&desk);
         assert_eq!(facts.foreground, WindowHandle(0));

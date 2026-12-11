@@ -37,7 +37,9 @@ use verbatim_model::request::{
     QueueInput, Reply,
 };
 use verbatim_model::stroke::{HeldStroke, Stroke};
-use verbatim_model::tell::{AcceptanceFacts, Event, EventObject, Payload, Relation, TellWindow};
+use verbatim_model::tell::{
+    AcceptanceFacts, Event, EventObject, Payload, TellWindow, WindowRelation,
+};
 use verbatim_model::{
     Backend, CaretKey, CaretMotion, CaretReport, CaretSelection, EditSelection, Effect, Input,
     KeySeq, Message, NodeDetails, NodeId, NodeSnapshot, Phrase, ReaderSettings, ReviewCommand,
@@ -4101,8 +4103,8 @@ impl Text {
             },
             window: TellWindow::Found(Box::new(AcceptanceFacts {
                 window: app.facet(app.top_level(), "Frame"),
-                window_to_foreground: Relation::Equal,
-                window_to_active: Relation::Equal,
+                window_to_foreground: WindowRelation::Equal,
+                window_to_active: WindowRelation::Equal,
                 ..app.facts()
             })),
             ..self.edit_tell(EventKind::Foreground, 0)

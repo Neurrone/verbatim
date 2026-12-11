@@ -19,7 +19,7 @@ use verbatim_model::{Backend, Role, State, StateSet, TextDetails, TextUnit};
 use verbatim_protocol::peer::Follow;
 use verbatim_protocol::peer::batch::{
     Ancestors, Batch, Caret, ComparePoints, Done as StepDone, Op, Point, PointOf, Read, ReadText,
-    Redirect, Related, Relation, SelectionEdge, StepOutcome, StepPlace, Subject, WalkEnd, WindowOf,
+    Redirect, Related, Relation, SelectionEdge, StepOutcome, StepPlace, Subject, WalkEnd,
 };
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::ids::{Baseline, IdRef, NamesIds, Node};
@@ -618,7 +618,7 @@ const fn item(place: u8) -> Subject {
 /// The window's own object, hidden as it is.
 pub const fn window(app: &MockApp) -> Subject {
     Subject::Window {
-        which: WindowOf::Handle(app.window()),
+        window: app.window(),
         backend: app.api.backend(),
         visible: false,
     }
@@ -1000,7 +1000,7 @@ impl Taskbar {
     /// Its window's own object through `api`.
     pub const fn subject(&self, api: Api) -> Subject {
         Subject::Window {
-            which: WindowOf::Handle(self.window),
+            window: self.window,
             backend: api.backend(),
             visible: true,
         }

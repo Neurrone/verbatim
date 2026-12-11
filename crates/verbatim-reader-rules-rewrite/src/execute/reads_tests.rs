@@ -5,14 +5,13 @@
 use std::cmp::Ordering;
 
 use verbatim_model::{Backend, WindowHandle};
-use verbatim_protocol::peer::batch::WindowOf;
 use verbatim_protocol::peer::batch::{BatchStep, ComparePoints, Op, Point, Subject, Visible};
 
 use super::{Misread, ProgramReads, Raw, VisibleRead};
 
 fn subject() -> Subject {
     Subject::Window {
-        which: WindowOf::Handle(WindowHandle(1)),
+        window: WindowHandle(1),
         backend: Backend::Uia,
         visible: false,
     }

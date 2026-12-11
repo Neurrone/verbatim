@@ -41,8 +41,8 @@ use verbatim_model::request::{
     NodeWindow, QueueInput, Reader,
 };
 use verbatim_model::tell::{
-    AcceptanceFacts, Checked, ElementToken, Event, EventObject, Payload, Read, Relation,
-    TellWindow, WindowFacet,
+    AcceptanceFacts, Checked, ElementToken, Event, EventObject, Payload, Read, TellWindow,
+    WindowFacet, WindowRelation,
 };
 use verbatim_model::{
     Backend, FocusNow, NodeDetails, NodeSnapshot, ObjectKey, Pid, Role, SegmentContent, StateSet,
@@ -162,9 +162,9 @@ fn facet(app: App, handle: u64, class: &str) -> WindowFacet {
 /// window after its top-level window.
 fn facts(app: App, win: Win) -> AcceptanceFacts {
     let to_front = if win.top == win.front {
-        Relation::Under
+        WindowRelation::Under
     } else {
-        Relation::Outside
+        WindowRelation::Outside
     };
     AcceptanceFacts {
         window: facet(app, win.top + 1, "AppPane"),
@@ -177,9 +177,9 @@ fn facts(app: App, win: Win) -> AcceptanceFacts {
         foreground_root_owner: WindowHandle(win.front_owner),
         window_to_foreground: to_front,
         root_owner_to_foreground: if win.owner == win.front {
-            Relation::Equal
+            WindowRelation::Equal
         } else {
-            Relation::Outside
+            WindowRelation::Outside
         },
         root_owner_is_foregrounds: win.owner == win.front_owner,
         active_window: WindowHandle(win.front),
@@ -296,9 +296,9 @@ fn focus_tell(app: App, win: Win, via: Via, number: u64, at_us: u64) -> Event {
     if matches!(via, Via::Whole | Via::Client) {
         facts.window = facts.root.clone();
         facts.window_to_foreground = if win.top == win.front {
-            Relation::Equal
+            WindowRelation::Equal
         } else {
-            Relation::Outside
+            WindowRelation::Outside
         };
         facts.window_to_active = facts.window_to_foreground;
     }

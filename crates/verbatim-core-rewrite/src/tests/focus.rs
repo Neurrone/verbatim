@@ -1283,15 +1283,15 @@ fn checked_with(
 
 /// The tell's window, with another top-level window in front and active.
 fn behind(mut tell: Tell) -> Tell {
-    use verbatim_model::objects::Relation;
+    use verbatim_model::objects::WindowRelation;
     if let Ok(Some(facts)) = &mut tell.window {
         if let Some(front) = facts.foreground.as_mut() {
-            front.window_is = Relation::Outside;
-            front.root_owner_is = Relation::Outside;
+            front.window_is = WindowRelation::Outside;
+            front.root_owner_is = WindowRelation::Outside;
             front.same_root_owner = false;
         }
         if let Some(active) = facts.active.as_mut() {
-            active.window_is = Relation::Outside;
+            active.window_is = WindowRelation::Outside;
         }
     }
     tell

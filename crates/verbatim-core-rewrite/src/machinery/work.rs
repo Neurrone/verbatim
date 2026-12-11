@@ -102,7 +102,7 @@ pub enum Asked {
     Acceptance(Vec<WindowHandle>, WorkAnswer<Acceptance>),
     /// Find the window NVDA's `objectWithFocus` or `objectInForeground`
     /// starts from.
-    FocusWindow(Relation, WorkAnswer<FocusWindow>),
+    FocusWindow(StartWindow, WorkAnswer<FocusWindow>),
 }
 
 /// The one answer of a work of kind `W`: only Core makes it, from the
@@ -198,13 +198,13 @@ pub enum ShellWork {
     Acceptance(Vec<WindowHandle>),
     /// Find the window NVDA's `objectWithFocus` starts from, or its
     /// `objectInForeground`.
-    FocusWindow(Relation),
+    FocusWindow(StartWindow),
 }
 
 /// Which window NVDA's `kwargsFromSuper` finds (`NVDAObjects/window/__init__.py`
 /// 165 to 181).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Relation {
+pub enum StartWindow {
     /// The foreground thread's focus window, else the foreground window.
     Focus,
     /// The foreground window alone.
@@ -476,7 +476,7 @@ works! {
     Shell acceptance(Vec<WindowHandle>) => Acceptance, Acceptance, Vec<(WindowHandle, WindowRead)>;
     /// Finds the window NVDA's `objectWithFocus` or `objectInForeground`
     /// starts from.
-    Shell focus_window(Relation) => FocusWindow, FocusWindow, FocusWindowRead;
+    Shell focus_window(StartWindow) => FocusWindow, FocusWindow, FocusWindowRead;
 }
 
 #[cfg(test)]

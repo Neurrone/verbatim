@@ -799,6 +799,6 @@ pub use machinery::what::{
 };
 pub use machinery::work::{Asked, Work, WorkAnswer, WorkAnswered};
 pub use machinery::work::{
-    Blocking, Clipboard, FocusWindowRead, PointerMove, PointerMoved, Relation, ScreenPoint,
-    ScreenRect, Shell, ShellWork, WindowRead, WorkDone,
+    Blocking, Clipboard, FocusWindowRead, PointerMove, PointerMoved, ScreenPoint, ScreenRect,
+    Shell, ShellWork, StartWindow, WindowRead, WorkDone,
 };

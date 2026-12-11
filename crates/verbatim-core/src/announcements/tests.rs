@@ -784,10 +784,10 @@ fn combo_list_selected() -> Event {
     facts.window.handle = WindowHandle(9);
     facts.root = crate::entries::tests::facet(9, "ComboLBox");
     facts.root_owner = crate::entries::tests::facet(9, "ComboLBox");
-    facts.window_to_foreground = verbatim_model::tell::Relation::Outside;
-    facts.root_owner_to_foreground = verbatim_model::tell::Relation::Outside;
+    facts.window_to_foreground = verbatim_model::tell::WindowRelation::Outside;
+    facts.root_owner_to_foreground = verbatim_model::tell::WindowRelation::Outside;
     facts.root_owner_is_foregrounds = false;
-    facts.window_to_active = verbatim_model::tell::Relation::Outside;
+    facts.window_to_active = verbatim_model::tell::WindowRelation::Outside;
     let mut cached = values("Ten", Role::ListItem);
     cached.0.push(PropertyAnswer {
         id: PropertyId::States,

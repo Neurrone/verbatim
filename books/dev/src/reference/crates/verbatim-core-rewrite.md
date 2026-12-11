@@ -502,7 +502,7 @@ The foreground steps (`machinery/focus.rs`, `foreground_steps`) are NVDA's
 `doPreGainFocus` at a focus difference level of 1 or less: `Focus::commit`
 judges the level (`Level::One` when the walk met nothing and NVDA's chain
 would reach the desktop, or the top-level window changed), and the commit
-then reads the window in front through `Shell::focus_window(Relation::Foreground)`,
+then reads the window in front through `Shell::focus_window(StartWindow::Foreground)`,
 reads its object through the window's API, or plain through the listener
 for the desktop window, a ghost or a hung window, writes it to
 `core.foreground` (`machinery/foreground.rs`), and stops all speech. A read

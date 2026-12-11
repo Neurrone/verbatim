@@ -11,7 +11,7 @@ use std::collections::VecDeque;
 use verbatim_model::property::{PropertyAnswer, RuntimeId};
 use verbatim_model::request::{FocusNode, HeldIds, NodeRead, NodeWindow, Probe};
 use verbatim_model::tell::{
-    AcceptanceFacts, Checked, ElementToken, EventObject, Payload, Relation, WindowFacet,
+    AcceptanceFacts, Checked, ElementToken, EventObject, Payload, WindowFacet, WindowRelation,
 };
 use verbatim_model::{KeySeq, Pid, WindowHandle};
 
@@ -41,11 +41,11 @@ fn facts(class: &str) -> AcceptanceFacts {
         root_topmost: false,
         foreground: WindowHandle(4),
         foreground_root_owner: WindowHandle(4),
-        window_to_foreground: Relation::Under,
-        root_owner_to_foreground: Relation::Equal,
+        window_to_foreground: WindowRelation::Under,
+        root_owner_to_foreground: WindowRelation::Equal,
         root_owner_is_foregrounds: true,
         active_window: WindowHandle(4),
-        window_to_active: Relation::Under,
+        window_to_active: WindowRelation::Under,
         desktop: false,
         hidden_frame: false,
         hidden_frame_owned: false,
@@ -394,8 +394,8 @@ fn the_menu_opening_on_the_committed_element_takes_acceptance_then_executes_it_a
         let mut tell = uia_tell(Vec::new(), "UiaHost", checked);
         tell.kind = EventKind::UiaMenuOpened;
         if !related && let TellWindow::Found(facts) = &mut tell.window {
-            facts.window_to_foreground = Relation::Outside;
-            facts.root_owner_to_foreground = Relation::Outside;
+            facts.window_to_foreground = WindowRelation::Outside;
+            facts.root_owner_to_foreground = WindowRelation::Outside;
             facts.root_owner_is_foregrounds = false;
         }
         judge(Subject::Uia(&uia(tell)), &view(&both, &cache), None)
@@ -474,8 +474,8 @@ fn an_msaa_focus_refused_by_acceptance_the_verdict_or_the_hidden_frame_needs_no_
     let none = versions(None);
     let mut unrelated = focus(-4);
     if let TellWindow::Found(facts) = &mut unrelated.tell.window {
-        facts.window_to_foreground = Relation::Outside;
-        facts.root_owner_to_foreground = Relation::Outside;
+        facts.window_to_foreground = WindowRelation::Outside;
+        facts.root_owner_to_foreground = WindowRelation::Outside;
         facts.root_owner_is_foregrounds = false;
     }
     assert_eq!(

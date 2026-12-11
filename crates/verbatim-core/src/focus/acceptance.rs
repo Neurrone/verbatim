@@ -10,7 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::tell::{AcceptanceFacts, Event, Relation};
+use verbatim_model::tell::{AcceptanceFacts, Event, WindowRelation};
 
 /// The classes whose shows are accepted.
 const SHOW_CLASSES: [&str; 6] = [
@@ -166,7 +166,7 @@ pub(crate) fn accept(
         return Ok(Accepted::DesktopWindow);
     }
     if facts.window.class.starts_with(CORE_WINDOW_PREFIX)
-        && facts.window_to_active != Relation::Outside
+        && facts.window_to_active != WindowRelation::Outside
     {
         return Ok(Accepted::CoreWindowActive);
     }
@@ -206,11 +206,11 @@ mod tests {
             root_topmost: false,
             foreground: WindowHandle(10),
             foreground_root_owner: WindowHandle(10),
-            window_to_foreground: Relation::Outside,
-            root_owner_to_foreground: Relation::Outside,
+            window_to_foreground: WindowRelation::Outside,
+            root_owner_to_foreground: WindowRelation::Outside,
             root_owner_is_foregrounds: false,
             active_window: WindowHandle(10),
-            window_to_active: Relation::Outside,
+            window_to_active: WindowRelation::Outside,
             desktop: false,
             hidden_frame: false,
             hidden_frame_owned: false,
@@ -241,7 +241,7 @@ mod tests {
     #[test]
     fn a_hide_is_refused_even_in_the_foreground() {
         let mut facts = background("Button");
-        facts.window_to_foreground = Relation::Under;
+        facts.window_to_foreground = WindowRelation::Under;
         assert_eq!(
             accept(EventKind::Hide, Some(&facts), false),
             Err(Refused::Hide)
@@ -257,7 +257,7 @@ mod tests {
             );
         }
         let mut facts = background("Button");
-        facts.window_to_foreground = Relation::Equal;
+        facts.window_to_foreground = WindowRelation::Equal;
         assert_eq!(
             accept(EventKind::Show, Some(&facts), false),
             Err(Refused::ShowClass)
@@ -317,7 +317,7 @@ mod tests {
 
     #[test]
     fn a_core_window_equal_to_or_under_the_active_window_is_accepted() {
-        for relation in [Relation::Equal, Relation::Under] {
+        for relation in [WindowRelation::Equal, WindowRelation::Under] {
             let mut facts = background("Windows.UI.Core.CoreWindow");
             facts.window_to_active = relation;
             assert_eq!(
@@ -344,7 +344,7 @@ mod tests {
     #[test]
     fn the_active_window_rule_applies_only_to_core_windows() {
         let mut facts = background("Button");
-        facts.window_to_active = Relation::Under;
+        facts.window_to_active = WindowRelation::Under;
         assert_eq!(
             accept(EventKind::MsaaFocus, Some(&facts), false),
             Err(Refused::Unrelated)
@@ -364,10 +364,10 @@ mod tests {
     #[test]
     fn a_window_or_its_root_owner_in_the_foreground_is_accepted() {
         for (window, root_owner) in [
-            (Relation::Equal, Relation::Outside),
-            (Relation::Under, Relation::Outside),
-            (Relation::Outside, Relation::Equal),
-            (Relation::Outside, Relation::Under),
+            (WindowRelation::Equal, WindowRelation::Outside),
+            (WindowRelation::Under, WindowRelation::Outside),
+            (WindowRelation::Outside, WindowRelation::Equal),
+            (WindowRelation::Outside, WindowRelation::Under),
         ] {
             let mut facts = background("Button");
             facts.window_to_foreground = window;
@@ -409,14 +409,14 @@ mod tests {
         // relation before a topmost window.
         let mut facts = background("#32769");
         facts.desktop = true;
-        facts.window_to_foreground = Relation::Equal;
+        facts.window_to_foreground = WindowRelation::Equal;
         assert_eq!(
             accept(EventKind::MsaaFocus, Some(&facts), false),
             Ok(Accepted::DesktopWindow)
         );
         let mut facts = background("Button");
         facts.root_owner_is_foregrounds = true;
-        facts.window_to_foreground = Relation::Under;
+        facts.window_to_foreground = WindowRelation::Under;
         facts.window_topmost = true;
         assert_eq!(
             accept(EventKind::MsaaFocus, Some(&facts), false),

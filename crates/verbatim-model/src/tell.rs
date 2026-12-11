@@ -74,7 +74,7 @@ pub struct WindowFacet {
     pub thread: u32,
 }
 
-pub use crate::objects::Relation;
+pub use crate::objects::WindowRelation;
 
 /// The facts about the window a tell is judged by, which the acceptance
 /// test reads, gathered by the listener with calls that cannot hang as it
@@ -102,15 +102,15 @@ pub struct AcceptanceFacts {
     /// The top of the foreground window's owner chain.
     pub foreground_root_owner: WindowHandle,
     /// How the window stands to the foreground window.
-    pub window_to_foreground: Relation,
+    pub window_to_foreground: WindowRelation,
     /// How its root owner stands to the foreground window.
-    pub root_owner_to_foreground: Relation,
+    pub root_owner_to_foreground: WindowRelation,
     /// Whether its root owner is the foreground's root owner.
     pub root_owner_is_foregrounds: bool,
     /// The foreground thread's active window.
     pub active_window: WindowHandle,
     /// How the window stands to the foreground thread's active window.
-    pub window_to_active: Relation,
+    pub window_to_active: WindowRelation,
     /// Whether the window is the desktop window.
     pub desktop: bool,
     /// Whether the window is Verbatim's hidden frame.
@@ -129,8 +129,8 @@ impl AcceptanceFacts {
     #[must_use]
     pub fn in_foreground(&self) -> bool {
         self.root_owner_is_foregrounds
-            || self.window_to_foreground != Relation::Outside
-            || self.root_owner_to_foreground != Relation::Outside
+            || self.window_to_foreground != WindowRelation::Outside
+            || self.root_owner_to_foreground != WindowRelation::Outside
     }
 }
 
@@ -329,11 +329,11 @@ mod tests {
                 root_topmost: false,
                 foreground: WindowHandle(4),
                 foreground_root_owner: WindowHandle(4),
-                window_to_foreground: Relation::Under,
-                root_owner_to_foreground: Relation::Equal,
+                window_to_foreground: WindowRelation::Under,
+                root_owner_to_foreground: WindowRelation::Equal,
                 root_owner_is_foregrounds: true,
                 active_window: WindowHandle(4),
-                window_to_active: Relation::Under,
+                window_to_active: WindowRelation::Under,
                 desktop: false,
                 hidden_frame: false,
                 hidden_frame_owned: false,

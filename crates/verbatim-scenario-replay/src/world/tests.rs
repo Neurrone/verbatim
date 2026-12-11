@@ -7,7 +7,7 @@ use std::convert::Infallible;
 use std::num::NonZeroU32;
 use std::rc::Rc;
 
-use verbatim_core_rewrite::{FocusWindowRead, Relation};
+use verbatim_core_rewrite::{FocusWindowRead, StartWindow};
 use verbatim_core_shell_logic::{Composing, ExitRead, Windows};
 use verbatim_model::{Pid, ThreadId, WindowHandle};
 use verbatim_protocol::api::{
@@ -271,13 +271,13 @@ fn cores_window_reads_replay_as_they_ran() {
     let mut recorded = None;
     let (turns, judge) = replaying(|api| {
         let mut windows = Composing::new(api);
-        recorded = Some(read(&mut || windows.focus_window(Relation::Focus)));
+        recorded = Some(read(&mut || windows.focus_window(StartWindow::Focus)));
     });
     let recorded = recorded.unwrap();
     assert!(recorded.starts_with("Program"), "{recorded}");
     let mut windows = Composing::new(Replayed::new(turns));
     assert_eq!(
-        read(&mut || windows.focus_window(Relation::Focus)),
+        read(&mut || windows.focus_window(StartWindow::Focus)),
         recorded
     );
     let judge = judge.borrow();

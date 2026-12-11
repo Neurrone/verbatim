@@ -9,7 +9,7 @@ use verbatim_model::request::{
     FocusAncestor, FocusCaret, FocusNode, FocusRead, Front, HeldIds, MsaaIds, NodeRead, NodeWindow,
     PressAction, QueueInput,
 };
-use verbatim_model::tell::{AcceptanceFacts, EventObject, Relation, TellWindow, WindowFacet};
+use verbatim_model::tell::{AcceptanceFacts, EventObject, TellWindow, WindowFacet, WindowRelation};
 use verbatim_model::{
     CaretKey, CaretMotion, Effect as Said, KeySeq, Pid, ReviewCommand, Role, SegmentContent,
     TraceId, WindowHandle,
@@ -81,18 +81,18 @@ fn tell_facts(
         foreground: WindowHandle(front),
         foreground_root_owner: WindowHandle(OWNER),
         window_to_foreground: if related {
-            Relation::Under
+            WindowRelation::Under
         } else {
-            Relation::Outside
+            WindowRelation::Outside
         },
         root_owner_to_foreground: if related {
-            Relation::Equal
+            WindowRelation::Equal
         } else {
-            Relation::Outside
+            WindowRelation::Outside
         },
         root_owner_is_foregrounds: related,
         active_window: WindowHandle(front),
-        window_to_active: Relation::Outside,
+        window_to_active: WindowRelation::Outside,
         desktop: false,
         hidden_frame: false,
         hidden_frame_owned: false,

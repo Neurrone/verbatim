@@ -9,7 +9,7 @@ use std::marker::PhantomData;
 
 use verbatim_model::{Backend, HANDLING_DEADLINE, NodeDetails, Role, StateSet};
 use verbatim_protocol::peer::batch::{
-    MAX_DEPTH, MAX_NODES, Malformed, Subject, View, Walk, WindowOf, Windows,
+    MAX_DEPTH, MAX_NODES, Malformed, Subject, View, Walk, Windows,
 };
 use verbatim_protocol::peer::props::Cell as TableCell;
 use verbatim_protocol::peer::step::{Descendants, NodePlace, Tree};
@@ -266,7 +266,7 @@ impl Shared {
     ) {
         let walk = Descendants::<S> {
             subject: Subject::Window {
-                which: WindowOf::Handle(window.top_level),
+                window: window.top_level,
                 backend: Backend::Uia,
                 visible: false,
             },

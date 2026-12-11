@@ -25,7 +25,7 @@ use verbatim_model::{Backend, Role, State, UtteranceId};
 use verbatim_protocol::peer::NoAnswer;
 use verbatim_protocol::peer::PropertySet;
 use verbatim_protocol::peer::Tell;
-use verbatim_protocol::peer::batch::{MAX_DEPTH, Redirect, Subject, WalkEnd, WindowOf};
+use verbatim_protocol::peer::batch::{MAX_DEPTH, Redirect, Subject, WalkEnd};
 use verbatim_protocol::peer::batch::{Point, PointOf, StepPlace};
 use verbatim_protocol::peer::plan::{Prepared, completion, focus_of, of_msaa_event};
 use verbatim_protocol::peer::step::{Ancestors, Found, Line, Read as ReadStep, Step};
@@ -61,7 +61,7 @@ use super::settings::AppName;
 use super::thing::{KeptElement, Thing};
 use super::tickets::{Awaited, Ticket};
 use super::what::{Entered, Gained, On};
-use super::work::{FocusWindowRead, Relation, Shell};
+use super::work::{FocusWindowRead, Shell, StartWindow};
 use crate::core::Core;
 use crate::features::announcement::dialog;
 use crate::features::behaviours::{self, Behaviours, ClassRead, Is, Judged, Rules};
@@ -1091,7 +1091,7 @@ pub(in crate::machinery) async fn window_api(
     // cancelled check does (`docs/parity/backends.md`, "The UIA provider
     // probe").
     let subject = Subject::Window {
-        which: WindowOf::Handle(handle),
+        window: handle,
         backend: Backend::Msaa,
         visible: false,
     };
@@ -1227,7 +1227,9 @@ async fn foreground_steps(cx: &mut Cx, outermost: (Option<Identity>, NodeWindow)
 /// `kwargsFromSuper` makes them (`NVDAObjects/window/__init__.py` 84 to 98).
 /// `None` when it could not be read, which is logged.
 async fn object_in_foreground(cx: &mut Cx) -> Option<Found<()>> {
-    let front = cx.blocking(Shell::focus_window(Relation::Foreground)).await;
+    let front = cx
+        .blocking(Shell::focus_window(StartWindow::Foreground))
+        .await;
     let (about, subject) = match front {
         Ok(FocusWindowRead::Program { facts, program }) => {
             let handle = facts.window.handle;
@@ -1236,7 +1238,7 @@ async fn object_in_foreground(cx: &mut Cx) -> Option<Found<()>> {
             match window_api(cx, &about, (handle, Some(facts.as_ref()))).await {
                 Ok(backend) => {
                     let subject = Subject::Window {
-                        which: WindowOf::Handle(handle),
+                        window: handle,
                         backend,
                         visible: false,
                     };
@@ -1445,7 +1447,7 @@ async fn read_dialogs(
                 ),
                 (None, None) => (
                     Subject::Window {
-                        which: WindowOf::Handle(unnamed.window.handle),
+                        window: unnamed.window.handle,
                         backend: Backend::Uia,
                         visible: false,
                     },

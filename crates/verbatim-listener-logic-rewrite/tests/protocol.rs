@@ -28,7 +28,7 @@ use verbatim_listener_logic_rewrite::{Input, Listener, StartFailed};
 use verbatim_model::class::Class;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::ElementKey;
-use verbatim_model::objects::Relation;
+use verbatim_model::objects::WindowRelation;
 use verbatim_model::objects::{MsaaIds, Probe, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::batch::{
@@ -522,7 +522,7 @@ fn facts(
     (window, root): (WindowHandle, WindowHandle),
     root_process: Pid,
     front: Front,
-    stands: [Relation; 3],
+    stands: [WindowRelation; 3],
     owner_is_fronts: bool,
 ) -> Box<WindowFacts> {
     let facet = |handle: WindowHandle, process| Facet {
@@ -556,21 +556,25 @@ fn facts(
 
 /// Top-level window `window` of the test's process, in front.
 fn in_front(window: WindowHandle) -> Box<WindowFacts> {
-    let equal = [Relation::Equal; 3];
+    let equal = [WindowRelation::Equal; 3];
     facts((window, window), PROCESS, front_of(window), equal, true)
 }
 
 /// Top-level window `window` of the test's process, with `front` in front,
 /// which is another.
 fn behind(window: WindowHandle, front: Front) -> Box<WindowFacts> {
-    let outside = [Relation::Outside; 3];
+    let outside = [WindowRelation::Outside; 3];
     facts((window, window), PROCESS, front, outside, false)
 }
 
 /// The facts of Notepad's document, with Notepad in front, as a check finds
 /// them.
 fn edit_facts() -> Box<WindowFacts> {
-    let stands = [Relation::Under, Relation::Equal, Relation::Under];
+    let stands = [
+        WindowRelation::Under,
+        WindowRelation::Equal,
+        WindowRelation::Under,
+    ];
     facts((EDIT, NOTEPAD), PROCESS, front_of(NOTEPAD), stands, true)
 }
 

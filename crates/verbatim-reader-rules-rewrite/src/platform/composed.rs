@@ -20,7 +20,7 @@ use verbatim_model::ThreadId;
 use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{CallCounts, CallKind};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
-use verbatim_protocol::api::msaa::{IntegerMessage, Reached, Sent, TextField};
+use verbatim_protocol::api::msaa::{IntegerMessage, Reached, SentMiss, TextField};
 use verbatim_protocol::api::uia::{
     CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep, UiaAttributeId, UiaPropertyId,
 };
@@ -792,14 +792,14 @@ impl<A: Apis> Platform<A> {
             return Err(CallError::Defect);
         };
         match self.api.send_message(&window, &sent, &w, &l) {
-            Ok(Sent::Answer(answer)) => i64::try_from(answer).map_err(|error| {
+            Ok(Ok(answer)) => i64::try_from(answer).map_err(|error| {
                 tracing::error!(target: DEFECT_TARGET, answer, %error,
                     "a window message's answer does not fit an i64");
                 CallError::Defect
             }),
-            Ok(Sent::Gone) => Err(CallError::Gone),
-            Ok(Sent::Failed(code)) => Err(CallError::Failed(AppFailure::of_code(code))),
-            Ok(Sent::Abandoned) => Err(CallError::Refused),
+            Ok(Err(SentMiss::Gone)) => Err(CallError::Gone),
+            Ok(Err(SentMiss::Failed(code))) => Err(CallError::Failed(AppFailure::of_code(code))),
+            Ok(Err(SentMiss::Abandoned)) => Err(CallError::Refused),
             Err(unmade) => Err(unmade_error(unmade)),
         }
     }

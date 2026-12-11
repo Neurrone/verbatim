@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use super::batch::{
     Batch, Guard, Known, Malformed, Op, Point, PointOf, Redirect, Results, Sealed, StepOutcome,
-    StepPlace, Subject, Verdict, WindowOf, Windows,
+    StepPlace, Subject, Verdict, Windows,
 };
 use super::failure::{Failure, NotRead, StepFailed, Unanswered};
 use super::ids::{IdRef, Token};
@@ -417,7 +417,7 @@ pub fn completion<S: PropertySet, A: PropertySet>(
     let focus = plan.add(Read::<S>::of(Subject::Focus(Sealed::new())).with_node());
     let line = plan.add(Ancestors::<A> {
         subject: Subject::Window {
-            which: WindowOf::Handle(window),
+            window,
             backend: Backend::Msaa,
             visible: false,
         },

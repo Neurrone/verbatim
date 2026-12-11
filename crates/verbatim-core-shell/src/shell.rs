@@ -1741,7 +1741,7 @@ mod tests {
 
         fn focus_window(
             &mut self,
-            _: verbatim_core_rewrite::Relation,
+            _: verbatim_core_rewrite::StartWindow,
         ) -> verbatim_core_rewrite::FocusWindowRead {
             verbatim_core_rewrite::FocusWindowRead::Gone
         }

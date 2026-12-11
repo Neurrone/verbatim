@@ -25,8 +25,8 @@ use verbatim_model::request::{
     NodeWindow, Outcome, ProcessFact, QueueEffect, QueueInput, Reader, Reply, RequestNumber, Route,
 };
 use verbatim_model::tell::{
-    AcceptanceFacts, Checked, ElementToken, Event, EventObject, Payload, Read, Relation,
-    TellWindow, WindowFacet,
+    AcceptanceFacts, Checked, ElementToken, Event, EventObject, Payload, Read, TellWindow,
+    WindowFacet, WindowRelation,
 };
 use verbatim_model::{
     Effect, Input, NodeId, NodeSnapshot, ObjectKey, OutpostId, Pid, SegmentContent, SpeechPriority,
@@ -121,11 +121,11 @@ impl App {
             root_topmost: false,
             foreground: self.top_level(),
             foreground_root_owner: self.top_level(),
-            window_to_foreground: Relation::Under,
-            root_owner_to_foreground: Relation::Equal,
+            window_to_foreground: WindowRelation::Under,
+            root_owner_to_foreground: WindowRelation::Equal,
             root_owner_is_foregrounds: true,
             active_window: self.top_level(),
-            window_to_active: Relation::Under,
+            window_to_active: WindowRelation::Under,
             desktop: false,
             hidden_frame: false,
             hidden_frame_owned: false,
