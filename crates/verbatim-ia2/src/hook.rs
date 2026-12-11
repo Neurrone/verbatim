@@ -584,7 +584,6 @@ unsafe extern "system" fn win_event_proc(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::com::CHILDID_SELF;
     use verbatim_reader_rules_rewrite::win_event as neutral;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -689,6 +688,7 @@ mod tests {
     #[cfg(feature = "sync-marker")]
     #[test]
     fn a_sync_marker_set_holds_its_marker_and_drops_it_with_the_set() {
+        use super::*;
         std::thread::spawn(|| {
             let (set, marker) = WinEventHook::install_with_sync_marker(
                 // SAFETY: GetCurrentProcessId is always sound.
