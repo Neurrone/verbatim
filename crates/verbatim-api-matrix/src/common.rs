@@ -313,7 +313,7 @@ impl OnWorker {
                 mta,
                 Runs::Outpost(ReadsBy::Calls),
                 leased,
-                verbatim_recording::recorder::unrecorded(),
+                &verbatim_protocol::api::UNRECORDED,
             )
             .expect("a platform");
             let mut worker = Worker::new(WorkerId::mint(1), platform, may_block.clone());
@@ -406,8 +406,15 @@ impl Reader {
     /// what they heard to `deliver`.
     pub fn delivering(deliver: Deliver) -> Self {
         Self::hearing(|mta| {
-            Hearing::new(mta, deliver, verbatim_recording::recorder::unrecorded())
-                .expect("a shared client")
+            Hearing::new(
+                mta,
+                deliver,
+                (
+                    verbatim_recording::recorder::unrecorded(),
+                    &verbatim_protocol::api::UNRECORDED,
+                ),
+            )
+            .expect("a shared client")
         })
     }
 
@@ -561,7 +568,10 @@ fn quiet(mta: &Mta) -> Hearing<FollowHeard<Element>> {
     Hearing::new(
         mta,
         std::sync::Arc::new(|_| {}),
-        verbatim_recording::recorder::unrecorded(),
+        (
+            verbatim_recording::recorder::unrecorded(),
+            &verbatim_protocol::api::UNRECORDED,
+        ),
     )
     .expect("a shared client")
 }
@@ -701,7 +711,7 @@ pub fn on_platform<T: Send + 'static>(
             mta,
             Runs::Outpost(ReadsBy::Calls),
             leased,
-            verbatim_recording::recorder::unrecorded(),
+            &verbatim_protocol::api::UNRECORDED,
         )
         .expect("a platform");
         let answer = calls(&mut platform);
@@ -862,7 +872,10 @@ pub fn abandoned(
         leased,
         jobs,
         send,
-        verbatim_recording::recorder::unrecorded(),
+        (
+            verbatim_recording::recorder::unrecorded(),
+            &verbatim_protocol::api::UNRECORDED,
+        ),
     )
     .expect("a worker thread");
     let run = |job: Job| {

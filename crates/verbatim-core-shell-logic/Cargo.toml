@@ -13,7 +13,6 @@ verbatim-core-rewrite.workspace = true
 verbatim-input.workspace = true
 verbatim-model.workspace = true
 verbatim-protocol.workspace = true
-verbatim-raw.workspace = true
 verbatim-reader-rules-rewrite.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 

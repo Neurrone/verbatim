@@ -30,9 +30,15 @@
 // The derive of `peer::NamesIds` names this crate by its own name.
 extern crate self as verbatim_protocol;
 
+pub mod api;
 pub mod cause;
+pub mod disk;
 pub mod matrix;
 pub mod peer;
+
+/// The recording's format, for the paths `api!` writes.
+#[doc(hidden)]
+pub use verbatim_recording as recording;
 
 /// The model, for the paths `property_set!` writes in other crates.
 #[doc(hidden)]

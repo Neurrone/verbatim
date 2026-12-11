@@ -8,7 +8,7 @@ use std::convert::Infallible;
 use std::time::{Duration, Instant};
 
 use verbatim_gui::{Ended, Ending, MenuHandle, Placement, Posted};
-use verbatim_recording::api::{MenuApi, MenuAt, MenuEnded, MenuPosted, Objects};
+use verbatim_protocol::api::{MenuApi, MenuAt, MenuEnded, MenuPosted, Objects};
 
 /// The GUI's handle.
 #[derive(Debug)]
@@ -87,7 +87,7 @@ mod tests {
     use std::num::NonZeroU32;
     use std::time::Duration;
 
-    use verbatim_recording::api::{MenuApi, MenuAt, MenuEnded, MenuPosted, Recorded};
+    use verbatim_protocol::api::{MenuApi, MenuAt, MenuEnded, MenuPosted, Recorded};
     use verbatim_recording::ids::LogId;
     use verbatim_recording::memory::Memory;
 
@@ -98,7 +98,7 @@ mod tests {
     /// refused, and the end, an object of its own, is at once.
     #[test]
     fn the_guis_calls_are_written_with_their_answers() {
-        let memory = Memory::start(LogId::Core {
+        let (memory, lines) = Memory::start(LogId::Core {
             pid: NonZeroU32::MIN,
             generation: NonZeroU32::MIN,
         })
@@ -106,13 +106,16 @@ mod tests {
         let (menu, gone) = verbatim_gui::menu();
         // The loop is dropped unrun, so the handle's posts are refused.
         drop(gone);
-        let mut gui = Recorded::new(Gui::new(menu), memory.recorder);
+        let mut gui = Recorded::new(
+            Gui::new(menu),
+            Box::leak(Box::new(verbatim_protocol::api::InputWriter::new(lines))),
+        );
         assert_eq!(gui.show(&MenuAt::Pointer), Ok(MenuPosted::Ended));
         let Ok(ending) = gui.end(&Duration::from_secs(2));
         assert_eq!(gui.ended(&ending), Ok(MenuEnded::Gone));
         drop(ending);
         let written: Vec<String> = memory
-            .written()
+            .written(&verbatim_protocol::api::Lines)
             .expect("the lines")
             .into_iter()
             .map(|(kind, text)| format!("{kind} {text}"))

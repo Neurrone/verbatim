@@ -10,11 +10,11 @@ use std::rc::Rc;
 use verbatim_core_rewrite::{FocusWindowRead, Relation};
 use verbatim_core_shell_logic::{Composing, ExitRead, Windows};
 use verbatim_model::Pid;
-use verbatim_protocol::peer::end::ChildEnd;
-use verbatim_recording::api::{
+use verbatim_protocol::api::{
     LinkApi, MenuApi, MenuAt, MenuEnded, MenuPosted, Objects, ProcessApi, Recorded, Replayed,
     WindowsApi,
 };
+use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::utf16::Utf16;
@@ -181,13 +181,16 @@ fn session<A: ProcessApi>(api: &mut A) -> Result<(u64, u64, i32), A::Miss> {
 /// The world over what `record` wrote through a recorded API, with its
 /// judge, in a turn of the writing thread that holds every line.
 fn replaying(record: impl FnOnce(Recorded<Fake>)) -> (Turns, Rc<RefCell<Judge>>) {
-    let memory = Memory::start(LogId::Core {
+    let (memory, lines) = Memory::start(LogId::Core {
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
     })
     .unwrap();
-    record(Recorded::new(Fake::default(), memory.recorder));
-    let process = Process::of(memory.log().unwrap());
+    record(Recorded::new(
+        Fake::default(),
+        Box::leak(Box::new(verbatim_protocol::api::InputWriter::new(lines))),
+    ));
+    let process = Process::of(memory.log(&verbatim_protocol::api::Lines).unwrap());
     let thread = *process.threads.keys().next().unwrap();
     let judge = Rc::new(RefCell::new(Judge::default()));
     let mut world = World::new(Rc::new(process), Rc::clone(&judge));

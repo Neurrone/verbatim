@@ -33,7 +33,7 @@ use verbatim_core::{DumpContents, replay};
 use verbatim_model::{
     Arrival, Effect, Input, SpeechPriority, Theme, ThemeOptions, TraceId, UtteranceId,
 };
-use verbatim_recording::files::Disk;
+use verbatim_protocol::disk::Disk;
 use verbatim_speech::{ActiveTheme, ThemeHandle, ThemePresenter};
 
 /// The file line a dump's first input is on: the header is line 1 and the

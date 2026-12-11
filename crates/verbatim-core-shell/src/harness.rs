@@ -5,7 +5,7 @@
 use std::ffi::OsString;
 
 use verbatim_live::core_shell::Shell;
-use verbatim_recording::api::{Recorded, ShellApi as _, Signalled, TestFault};
+use verbatim_protocol::api::{Recorded, ShellApi as _, Signalled, TestFault};
 use verbatim_recording::utf16::Utf16;
 
 /// Core's shell's recorded acts on its process and its harness.

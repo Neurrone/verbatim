@@ -381,7 +381,8 @@ fn a_recording_readers_log_begins_with_its_process_and_its_main_thread() {
     let (ping, started) = listeners_next(started, "the ping is answered");
     assert!(ping.is_some(), "an answer before the pipe's end");
     assert_eq!(started.ended(), ChildEnd::Deliberate(ReaderEnd::PipeClosed));
-    let loaded = load_folder(folder.path()).expect("the folder loads");
+    let loaded =
+        load_folder(folder.path(), &verbatim_protocol::api::Lines).expect("the folder loads");
     let [log] = loaded.logs.as_slice() else {
         panic!(
             "one log: {:?}",

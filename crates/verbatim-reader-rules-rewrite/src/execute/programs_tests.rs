@@ -4,14 +4,14 @@
 //! on, chosen alike live and in the replay, since both run this logic over
 //! the API's answers.
 
+use verbatim_protocol::api::program::{
+    CaretAnswer, ProgramAnswer, ProgramFailure, Shape, Shapes, StepAnswer, StepRead,
+};
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::batch::{BatchStep, Caret, Missing, Op, Sealed, StepOutcome, Subject};
-use verbatim_raw::api::program::{
-    CaretAnswer, ProgramAnswer, ProgramFailure, Shape, Shapes, StepAnswer, StepRead,
-};
-use verbatim_raw::ids::ObjectId;
-use verbatim_raw::utf16::Utf16;
+use verbatim_recording::ids::ObjectId;
+use verbatim_recording::utf16::Utf16;
 
 use super::calls_tests::{IN_EDIT, Reader, place};
 use crate::platform::{CallError, Value};

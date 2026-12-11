@@ -2,12 +2,18 @@
 
 The messages between Verbatim's processes, split out of
 [verbatim-model](verbatim-model.md) so that a message change does not rebuild
-the crates that speak, sound, configure or draw, which depend on the model
-alone (`docs/roadmap/skeleton.md`, the protocol split, approved by Dickson,
+the crates that depend on the model alone (`docs/roadmap/skeleton.md`, the protocol split, approved by Dickson,
 2026-12-10). It is platform-neutral and depends on the model, whose
 vocabulary its messages carry, and on [verbatim-names-ids](verbatim-names-ids.md),
-whose derive names this crate.
+whose derive names this crate, and on [verbatim-recording](verbatim-recording.md),
+whose format its typed lines are written in. `verbatim-i18n` and
+`verbatim-audio` read files through its `FilesApi`, so they, and speech
+above them, rebuild when the protocol changes.
 
+- `api`: the API traits at Verbatim's boundary with Windows and
+  applications, recorded and replayed by construction, with the loader's
+  reading of their lines and the exit codes a recording holds.
+- `disk`: the live `FilesApi`, over `std`.
 - `peer`: the messages between the rewrite's Core and the readers it asks.
 - `cause`: what caused a piece of Core's work, as its effects carry it.
 - `matrix`: the real-API matrix's file and its check.
@@ -96,6 +102,27 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   Core's shell ends a child's job with, `ENDED_BY_CORE`), `Crashed` (an
   exception's `NTSTATUS`) or `Unknown`; `Unread` is the end of a child
   whose code Windows would not give.
+
+## The API traits
+
+The `api` module holds the API traits at Verbatim's boundary with Windows and applications. The readers' deciding layer, on a reducer's path, names it, so it reaches no file, thread or clock; the recording's format it writes, its lines, ids and raw values, is [verbatim-recording](verbatim-recording.md)'s (`books/dev/src/reference/testing.md`, "The crates on a reducer's path"). Each API is declared once by the module's own `api!` macro from one list of its methods, each written as its call enum's variant and its signature in shapes. From that list the macro writes the trait, its call enum, with one variant per method carrying the method's arguments, and the implementations for `Recorded` and `Replayed`, so no method can exist unrecorded or unreplayed.
+
+A method's arguments and answer are shapes (`Shape`): a plain value `P<T>`, an object (`El`, `Rn`, `Ob`, `Pr`), or an `Option`, `Vec`, `Result` or pair of shapes. A shape names one type for each set of `Objects`: the live API's own, `Recorded`'s, which wraps each object in a `Held` with its own recording id, and the recording's, `Ids`, each object its id. An argument is a plain value or one object, handed on to the live API as it is.
+
+- `Recorded<A>` makes each call through `A` and has its writer, a `Writes`, write a `typed` line with the call before it and a `returned` line with the answer after it. Its live writer is `InputWriter`, which holds the recorder's input lines' capability (`verbatim_recording::recorder::InputLines`), made once by a process's start; `UNRECORDED` writes nothing. Each `Writes` method takes an `Only`, which only the `api` module makes, so no other code calls one. A `Held` object's clone takes a new id, written as a `copy` line naming the id it was cloned from, and each reference's drop writes its own `release`.
+- `Replayed<S>` answers each call from its `Source`, the recording's lines of the turn being replayed, reading the answer as the method's answer type. A call the source does not answer, or answers with a value its type does not read, is `Missed`, which the source lists, and every method's `Miss` passes it to the caller; a live API's `Miss` is a type with no value.
+- A registration, `WinEventApi::set_win_event_hook`, takes a sink for its callbacks rather than a shape, so it is written beside the macro (`api::callback`): its `typed` line holds a `Call::Registration`, and its `returned` line the hook's id, minted before the call, or none when Windows refused it. `Recorded<A>` wraps the sink, so each callback it receives writes a `delivered` line, naming the hook's id and holding the typed callback (`Callback::Msaa(MsaaCallback::WinEvent)`), before it is handed on; `Replayed` gives the sink to its `Source` under the hook's id, so the replay delivers each recorded callback into it. The UI Automation registrations are written the same way (`UiaEventApi`): a group, each handler added to it with what it handles, its cache request and its `Route` (the desktop, or a follow's number and window), the group added to or removed from an element, and the focus handler, each `returned` line holding the made object's id or the failure's `HRESULT`; each handler's invocation writes a `delivered` line with a `Callback::Uia` (focus, event, property with its raw value, structure change, or notification), its sender minted as an object. A handler's id is minted before its call, so Windows may invoke it before the call returns: the loader takes a `delivered` line written before its registration's answer, and refuses one naming an id no line in the log gave. A `delivered` line gives the objects its callback mints, such as a UI Automation sender.
+- `Call::by_origin` names each object in a recorded call by the reference it was first received as, following the log's `copy` lines (`Copies`), so a call made on a clone matches the replay's call on the object it was cloned from.
+
+The loader, through `Lines`, reads each `returned` line as its call's answer type, refusing one that does not read, and counts the objects it gives, so a later call or `copy` on an object no line gave is refused.
+
+`WindowsApi` is the first API declared: Windows' reads of windows that send no application a message.
+
+`MenuApi` is Core's posts to the GUI's thread, its menu popped, its end asked for, answered as an object of its own (`Objects::Ending`), and the wait, which takes that end, whose answers Core's shell acts on (`verbatim_core_shell::menu::Gui`); the GUI's drawing is not replayed. `ShellApi` is Core's shell's acts that no hand-off line holds: the harness's ready event set, and a test's fault, written before it is acted (`verbatim_live::core_shell::Shell`).
+
+`FilesApi` reads a file whole and lists a folder, for the files a process reads while it runs: the locale folder and a theme's sound files, which feed replayed code. Its live implementation is `disk::Disk`, over `std`; Core's shell wraps it in `Recorded`, so each read is a typed line, and `verbatim-i18n` and `verbatim-audio` read through whichever `FilesApi` they are given. The GUI's own reads, its theme page's sound list and preview, go directly to the disk, since the GUI is not replayed. A path is its UTF-16 units (`Utf16::of_path`), so a path that is not valid text on Windows is read exactly.
+
+`api::exits::exit_codes` finds the exit codes a folder's logs hold, by process id and creation time: the guardian's `exit` lines, and Core's reads of its readers' exits, each an `open` by the reader's id followed by the `created` and `exit_code` calls on the process it answered. A code or creation time whose read failed keys nothing, so that process's end stays unknown. Only the guardian's log may hold an `exit` line; the loader refuses one in any other.
 
 ## The real-API matrix
 

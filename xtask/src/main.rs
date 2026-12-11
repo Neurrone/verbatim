@@ -229,7 +229,6 @@ const LINUX_CRATES: &[&str] = &[
     "verbatim-audio",
     "verbatim-text",
     "verbatim-recording",
-    "verbatim-raw",
     "verbatim-core-shell-logic",
     "verbatim-ext-api",
     "verbatim-reader-rules",

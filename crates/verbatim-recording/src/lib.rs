@@ -32,25 +32,22 @@
 #![forbid(unsafe_code)]
 
 pub mod account;
-pub use verbatim_raw::api;
-pub use verbatim_raw::blob;
-pub mod files;
+pub mod blob;
 pub mod finalize;
 pub mod hash;
-pub use verbatim_raw::ids;
-pub use verbatim_raw::line;
+pub mod ids;
+pub mod line;
 pub mod load;
 pub mod memory;
-pub use verbatim_raw::raw;
-pub use verbatim_raw::start;
+pub mod object;
+pub mod raw;
 pub mod recorder;
 pub mod seal;
-pub use verbatim_raw::utf16;
+pub mod start;
+pub mod utf16;
 pub mod video;
 
 #[cfg(test)]
-mod api_tests;
-#[cfg(test)]
-mod blob_tests;
-#[cfg(test)]
 mod tests;
+
+pub use object::ObjectId;

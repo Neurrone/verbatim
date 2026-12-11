@@ -6,9 +6,9 @@
 
 use verbatim_model::ThreadId;
 use verbatim_model::objects::ProviderAnswer;
+use verbatim_protocol::api::{ProcessApi, WindowsApi};
 use verbatim_protocol::peer::window::ServingProcess;
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
-use verbatim_raw::api::{ProcessApi, WindowsApi};
 
 use verbatim_model::{Pid, WindowHandle};
 
@@ -254,7 +254,7 @@ pub fn program<A: ProcessApi>(api: &mut A, pid: Pid) -> Result<Option<Program>, 
     })
 }
 
-pub use verbatim_raw::api::uia::Probe as ProbeRaw;
+pub use verbatim_protocol::api::uia::Probe as ProbeRaw;
 
 /// What a raw probe found, the one rule over its raw answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -538,8 +538,8 @@ pub fn foreground_thread<A: WindowsApi>(api: &mut A) -> Result<Option<ThreadWind
 mod tests {
     use std::convert::Infallible;
 
-    use verbatim_raw::api::Objects;
-    use verbatim_raw::utf16::Utf16;
+    use verbatim_protocol::api::Objects;
+    use verbatim_recording::utf16::Utf16;
 
     use super::*;
 

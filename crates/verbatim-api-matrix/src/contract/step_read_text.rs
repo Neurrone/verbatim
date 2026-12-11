@@ -6,10 +6,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
 
-use verbatim_recording::api::program::{AnswerIds, ProgramFailure};
-use verbatim_recording::api::{Call, Copies, UiaCall};
+use verbatim_protocol::api::program::{AnswerIds, ProgramFailure};
+use verbatim_protocol::api::{Call, Copies, UiaCall};
 use verbatim_recording::ids::{LogId, ObjectId, ReaderRole};
-use verbatim_recording::line::{Kind, Returned, Typed};
+use verbatim_recording::line::{Kind, Returned};
 use verbatim_recording::memory::Memory;
 
 use verbatim_model::{TextDetails, TextMovement, TextUnit};
@@ -45,7 +45,7 @@ fn read(subject: Subject, at: Point, (unit, count, whole): (TextUnit, u16, bool)
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn contract() {
-    let memory = Memory::install(LogId::Reader {
+    let (memory, _) = Memory::install(LogId::Reader {
         role: ReaderRole::Outpost,
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
@@ -99,7 +99,9 @@ fn contract() {
 
 /// Checks the remote program's typed `call` and its answer in `memory`.
 fn recorded_program(memory: &Memory) {
-    let log = memory.log().expect("the loader takes the log");
+    let log = memory
+        .log(&verbatim_protocol::api::Lines)
+        .expect("the loader takes the log");
     let lines = &log.lines;
     // Each typed call's answer, by its call's line number.
     let answers: BTreeMap<NonZeroU64, (usize, &Returned)> = lines
@@ -124,9 +126,10 @@ fn recorded_program(memory: &Memory) {
     let given_before = |object: ObjectId, before: usize| {
         let object = copies.origin(object);
         lines[..before].iter().any(|line| {
-            let Kind::Typed(Typed(call)) = &line.line.kind else {
+            let Kind::Typed(typed) = &line.line.kind else {
                 return false;
             };
+            let call = Call::of_line(typed).expect("a typed line holds a call");
             answers.get(&line.n).is_some_and(|(_, returned)| {
                 call.answered(&returned.answer)
                     .is_ok_and(|named| named.contains(&object))
@@ -140,14 +143,15 @@ fn recorded_program(memory: &Memory) {
     };
     let mut programs = 0;
     for (place, numbered) in lines.iter().enumerate() {
-        let Kind::Typed(Typed(call)) = &numbered.line.kind else {
+        let Kind::Typed(typed) = &numbered.line.kind else {
             continue;
         };
+        let call = Call::of_line(typed).expect("a typed line holds a call");
         let Call::Uia(UiaCall::Run {
             element,
             ranges,
             shapes,
-        }) = call
+        }) = &call
         else {
             continue;
         };

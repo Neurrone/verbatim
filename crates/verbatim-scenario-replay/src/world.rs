@@ -8,12 +8,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use verbatim_raw::ObjectId;
-use verbatim_raw::raw::Raw;
-use verbatim_recording::api::{Call as Typed, Copies, ReplayedSink, Source, WinEventSink};
+use verbatim_protocol::api::{Call as Typed, Copies, ReplayedSink, Source, WinEventSink};
+use verbatim_recording::ObjectId;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::{Json, Kind};
+use verbatim_recording::raw::Raw;
 
 use crate::judge::Judge;
 use crate::recording::{Process, begins_turn};
@@ -71,8 +71,12 @@ impl World {
             if let Kind::Copy(copied) = &line.kind {
                 copies.add(copied.object, copied.of);
             }
-            if let Kind::Typed(verbatim_recording::line::Typed(call)) = &line.kind {
-                typed.push((place, call.by_origin(&copies)));
+            if let Kind::Typed(line) = &line.kind {
+                // The loader read every typed line as a call
+                // (`verbatim_protocol::api::Lines`).
+                if let Ok(call) = Typed::of_line(line) {
+                    typed.push((place, call.by_origin(&copies)));
+                }
             }
             let Kind::Call(call) = &line.kind else {
                 continue;

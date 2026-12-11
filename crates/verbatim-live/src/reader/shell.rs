@@ -30,6 +30,7 @@ use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unposted, Woke as Port
 use verbatim_process::log;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::transport::{PortReader, Reading as PortReading};
+use verbatim_protocol::api::{ClockApi, Recorded};
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{FromListener, FromOutpost};
 use verbatim_protocol::peer::{ProcessRun, Time};
@@ -42,7 +43,6 @@ use verbatim_reader_rules_rewrite::shell::{
     self as neutral, Defect, Ending, Io, Item, Link, Reading, Root, Unsent, Waits, Woke,
 };
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
-use verbatim_recording::api::{ClockApi, Recorded};
 use verbatim_win32::process::{ExitWait, Exiting, run_state};
 use verbatim_win32::threads::Mta;
 
@@ -50,6 +50,7 @@ use crate::reader::Started;
 use crate::reader::events::{Hearing, Hooks, Registering, Registers, forbid_com};
 use crate::reader::platform::Element;
 use crate::reader::worker::{self, Done, Lease, ToWorker};
+use verbatim_protocol::api::InputWriter;
 use verbatim_recording::ids::{Dir, PipeId, Places};
 use verbatim_recording::line::Json;
 use verbatim_recording::recorder::{Recorder, Stamped};
@@ -295,38 +296,38 @@ fn defect(what: &str) -> ! {
 /// clean end, which ends the process. Its workers run their steps as `runs`
 /// says. It installs no hooks: the outpost's. Its lines are written
 /// through the recorder `started` holds, which the reader's start handed out,
-/// and the root is made with it, so that the calls it makes are recorded
-/// (`docs/design/recording.md`, section 3.1).
+/// and the root is made with the writer it holds, so that the calls it
+/// makes are recorded (`docs/design/recording.md`, section 3.1).
 pub fn run<R: Root<Element, Sent: Served>>(
-    make: impl FnOnce(&'static Recorder) -> R,
+    make: impl FnOnce(&'static InputWriter) -> R,
     started: Started,
     runs: Runs,
 ) -> ! {
-    let shell = start(started.pipes, started.recorder, runs);
-    let root = make(shell.recorder);
+    let shell = start(started.pipes, (started.recorder, started.writer), runs);
+    let root = make(shell.input_writer);
     shell.serve(root, |_| Ok(None))
 }
 
 /// Runs the root `make` makes as [`run`] does, with the listener's hooks
 /// over the desktop installed on a hook thread before its start.
 pub fn run_listener<R: Root<Element, Sent = FromListener>>(
-    make: impl FnOnce(&'static Recorder) -> R,
+    make: impl FnOnce(&'static InputWriter) -> R,
     started: Started,
     runs: Runs,
 ) -> ! {
-    let shell = start(started.pipes, started.recorder, runs);
-    let root = make(shell.recorder);
+    let shell = start(started.pipes, (started.recorder, started.writer), runs);
+    let root = make(shell.input_writer);
     shell.serve(root, |hearing| Hooks::start(hearing).map(Some))
 }
 
 /// The main thread's shell, or the process's end when it cannot start.
 fn start<S: Served>(
     (commands, messages): (OwnedHandle, OwnedHandle),
-    recorder: &'static Recorder,
+    recording: (&'static Recorder, &'static InputWriter),
     runs: Runs,
 ) -> Shell<S> {
     prioritize_role("main", ThreadPriority::Highest);
-    match Shell::new((commands, messages), recorder, runs) {
+    match Shell::new((commands, messages), recording, runs) {
         Ok(shell) => shell,
         Err(error) => {
             tracing::error!(%error, "the reader could not start");
@@ -354,6 +355,8 @@ struct Shell<S: Served> {
     clock: Recorded<crate::System>,
     /// The process's recorder, handed out by its start.
     recorder: &'static Recorder,
+    /// The one writer of its input lines, handed out by its start.
+    input_writer: &'static InputWriter,
     /// The main thread's membership of the apartment, held for its life.
     _mta: Mta,
     runs: Runs,
@@ -370,7 +373,7 @@ struct PipePlaces {
 impl<S: Served> Shell<S> {
     fn new(
         (commands, messages): (OwnedHandle, OwnedHandle),
-        recorder: &'static Recorder,
+        (recorder, input_writer): (&'static Recorder, &'static InputWriter),
         runs: Runs,
     ) -> std::io::Result<Self> {
         let mta = Mta::join().map_err(std::io::Error::other)?;
@@ -381,7 +384,8 @@ impl<S: Served> Shell<S> {
         let deliver = Arc::new(move |delivered| {
             let _ = delivering.send(Item::Delivered(delivered));
         });
-        let hearing = Hearing::new(&mta, deliver, recorder).map_err(std::io::Error::other)?;
+        let hearing =
+            Hearing::new(&mta, deliver, (recorder, input_writer)).map_err(std::io::Error::other)?;
         // The one registration thread, which makes the reader's
         // registrations and releases what a thread that must stay
         // responsive dropped (`Apis::blocking`), running with its client
@@ -414,8 +418,9 @@ impl<S: Served> Shell<S> {
             workers: BTreeMap::new(),
             ended: Vec::new(),
             unsent: Vec::new(),
-            clock: Recorded::new(crate::System, recorder),
+            clock: Recorded::new(crate::System, input_writer),
             recorder,
+            input_writer,
             process: Process {
                 hearing,
                 registering,
@@ -581,7 +586,14 @@ impl<S: Served> Link<Element, S> for Shell<S> {
                 Done::Unstarted(error) => Item::Unstarted(worker, error),
             });
         };
-        match worker::spawn(id, self.runs, leased, taken, done, self.recorder) {
+        match worker::spawn(
+            id,
+            self.runs,
+            leased,
+            taken,
+            done,
+            (self.recorder, self.input_writer),
+        ) {
             Ok(join) => {
                 let lease = Leased::Held(lease);
                 let jobs = Jobs(jobs, self.recorder);

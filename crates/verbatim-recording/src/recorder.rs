@@ -38,6 +38,7 @@ use std::thread::AccessError;
 
 use serde::Serialize;
 
+use crate::blob::{BlobRef, Hash};
 use crate::ids::{LogId, ObjectId, PipePlace, ThreadNo};
 use crate::line::{
     Apartment, Backtrace, Clock, Copied, Delivered, ExitLine, Gap, GenerationLine, Header, Json,
@@ -45,9 +46,6 @@ use crate::line::{
     Returned, Sent, StopWhy, Stopped, Synth, Take, ThreadRole, ThreadStart, Typed, assemble,
     header_text,
 };
-pub use verbatim_raw::api::ObjectRef;
-use verbatim_raw::api::{Call as ApiCall, Callback as ApiCallback, Only, Writes};
-use verbatim_raw::blob::{BlobRef, Hash};
 
 /// The bytes a [`Sink`] keeps free, after any failure, for the log's last
 /// lines: a `gap` line and the `stopped` line, whose failure text is cut
@@ -225,18 +223,74 @@ impl std::fmt::Debug for Recorder {
     }
 }
 
-/// The recorder writes the input lines of a recorded API
-/// ([`verbatim_raw::api::Recorded`]), which alone can call these methods.
-impl Writes for Recorder {
-    fn typed(&self, call: &mut dyn FnMut() -> Option<ApiCall>, _: Only) -> Option<NonZeroU64> {
-        let Self::On(log) = self else {
-            return None;
-        };
-        log.write(&Kind::Typed(Typed(call()?)))
+/// An object's recording id, or none when its process does not record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectRef {
+    /// Its process does not record, its recording stopped, or the calling
+    /// thread has no number for it.
+    Off,
+    /// Its id.
+    Id(ObjectId),
+}
+
+/// The capability to write a recorder's input lines: the `typed`,
+/// `returned`, `delivered`, `refused`, `copy` and `release` lines and the
+/// blobs their answers name, and the ids of the objects they hand out.
+///
+/// [`Recorder::start`] makes one beside its recorder, and nothing else
+/// makes one that writes; it is neither `Clone` nor `Copy`, so that the
+/// one value is moved to the one writer of input lines, the protocol's
+/// recorded API (`verbatim_protocol::api::InputWriter`), and code holding only
+/// the recorder cannot write a typed line:
+///
+/// ```compile_fail
+/// fn write(recorder: &verbatim_recording::recorder::Recorder, call: verbatim_recording::line::Json) {
+///     recorder.typed(|| Some(Ok(call)));
+/// }
+/// ```
+///
+/// ```
+/// fn write(lines: &verbatim_recording::recorder::InputLines, call: verbatim_recording::line::Json) {
+///     lines.typed(|| Some(Ok(call)));
+/// }
+/// ```
+#[derive(Debug)]
+pub struct InputLines(Recorder);
+
+impl InputLines {
+    /// The capability of a process or a test that does not record, which
+    /// writes nothing.
+    #[must_use]
+    pub const fn off() -> Self {
+        Self(Recorder::Off)
     }
 
-    fn returned(&self, call: NonZeroU64, answer: Result<Json, serde_json::Error>, _: Only) {
-        let Self::On(log) = self else {
+    /// Writes a `typed` line with the call `call` gives, asked only when
+    /// the process records, and gives its line number. Gives none for a
+    /// call `call` cannot name, an object in it having no id, and none when
+    /// the call could not be written, which ends the recording, failed.
+    pub fn typed(
+        &self,
+        call: impl FnOnce() -> Option<Result<Json, serde_json::Error>>,
+    ) -> Option<NonZeroU64> {
+        let Recorder::On(log) = &self.0 else {
+            return None;
+        };
+        match call()? {
+            Ok(call) => log.write(&Kind::Typed(Typed(call))),
+            Err(error) => {
+                log.stop(StopWhy::Failed(format!(
+                    "a typed call could not be written: {error}"
+                )));
+                None
+            }
+        }
+    }
+
+    /// Writes the `returned` line of the call whose `typed` line is `call`;
+    /// an answer that could not be written ends the recording, failed.
+    pub fn returned(&self, call: NonZeroU64, answer: Result<Json, serde_json::Error>) {
+        let Recorder::On(log) = &self.0 else {
             return;
         };
         match answer {
@@ -249,42 +303,67 @@ impl Writes for Recorder {
         }
     }
 
-    fn mint(&self, _: Only) -> ObjectRef {
-        Self::mint(self)
+    /// A new id for an object just received.
+    #[must_use]
+    pub fn mint(&self) -> ObjectRef {
+        self.0.mint()
     }
 
-    fn copy(&self, of: ObjectRef, _: Only) -> ObjectRef {
-        Self::copy(self, of)
+    /// A new id for a new reference to the object `of` names, written as a
+    /// `copy` line.
+    #[must_use]
+    pub fn copy(&self, of: ObjectRef) -> ObjectRef {
+        self.0.copy(of)
     }
 
-    fn release(&self, object: ObjectRef, _: Only) {
-        Self::release(self, object);
+    /// Writes a reference's `release` line.
+    pub fn release(&self, object: ObjectRef) {
+        self.0.release(object);
     }
 
-    fn clock(&self, us: u64, _: Only) {
-        Self::clock(self, us);
-    }
-
-    fn delivered(&self, to: ObjectRef, callback: &mut dyn FnMut() -> ApiCallback, _: Only) {
-        let (Self::On(log), ObjectRef::Id(to)) = (self, to) else {
+    /// Writes a `delivered` line: the callback `callback` gives, delivered
+    /// to the registration `to`. Writes nothing, with `callback` not asked,
+    /// when nothing is recorded or the registration has no id; ends the
+    /// recording, failed, when the callback could not be written.
+    pub fn delivered(
+        &self,
+        to: ObjectRef,
+        callback: impl FnOnce() -> Result<Json, serde_json::Error>,
+    ) {
+        let (Recorder::On(log), ObjectRef::Id(to)) = (&self.0, to) else {
             return;
         };
-        log.write(&Kind::Delivered(Delivered {
-            to,
-            callback: callback(),
-        }));
+        match callback() {
+            Ok(callback) => {
+                log.write(&Kind::Delivered(Delivered { to, callback }));
+            }
+            Err(error) => log.stop(StopWhy::Failed(format!(
+                "a delivered callback could not be written: {error}"
+            ))),
+        }
     }
 
-    fn refused(&self, _: Only) {
-        if let Self::On(log) = self {
+    /// Writes a read of the clock, `us`, as a `clock` line.
+    pub fn clock(&self, us: u64) {
+        self.0.clock(us);
+    }
+
+    /// Writes a `refused` line: the gate refused a counted call, since its
+    /// worker was abandoned.
+    pub fn refused(&self) {
+        if let Recorder::On(log) = &self.0 {
             log.write(&Kind::Refused(Refused {}));
         }
     }
 
-    fn store(&self, bytes: &[u8], _: Only) -> BlobRef {
-        match self {
-            Self::Off => BlobRef::Off,
-            Self::On(log) => log.store(bytes),
+    /// Stores `bytes` once in the recording's blob store, on the calling
+    /// thread, and gives what it made of them: [`BlobRef::Off`] when
+    /// nothing is recorded or the store failed, which stops recording, so
+    /// that no line names a blob not stored.
+    pub fn store(&self, bytes: &[u8]) -> BlobRef {
+        match &self.0 {
+            Recorder::Off => BlobRef::Off,
+            Recorder::On(log) => log.store(bytes),
         }
     }
 }
@@ -415,6 +494,7 @@ impl Recorder {
     /// `clock`. The calling thread is the process's first. The blobs
     /// `process` holds, the settings file's bytes, are stored before its
     /// line is encoded, so that the line names only what the store holds.
+    /// Its input lines' capability ([`InputLines`]) is given beside it.
     ///
     /// # Errors
     ///
@@ -430,7 +510,7 @@ impl Recorder {
         process: ProcessStart<Vec<u8>>,
         starting: ThreadStart,
         clock: ClockFn,
-    ) -> Result<Self, String> {
+    ) -> Result<(Self, InputLines), String> {
         let ProcessStart {
             pid,
             image,
@@ -488,7 +568,10 @@ impl Recorder {
             })),
         };
         match log.first_lines(&process, &thread) {
-            Ok(()) => Ok(Self::On(Arc::new(log))),
+            Ok(()) => {
+                let log = Arc::new(log);
+                Ok((Self::On(Arc::clone(&log)), InputLines(Self::On(log))))
+            }
             Err(why) => {
                 let state = log
                     .state

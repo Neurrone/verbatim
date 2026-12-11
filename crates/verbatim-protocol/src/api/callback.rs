@@ -15,10 +15,10 @@
 use serde::{Deserialize, Serialize};
 
 use super::{Call, Held, Missed, ObjectRef, Objects, Only, Recorded, Replayed, Source, Writes};
-use crate::ids::ObjectId;
-use crate::line::Json;
-use crate::raw::Raw;
-use crate::utf16::Utf16;
+use verbatim_recording::ids::ObjectId;
+use verbatim_recording::line::Json;
+use verbatim_recording::raw::Raw;
+use verbatim_recording::utf16::Utf16;
 
 /// A registration's call, as its `typed` line holds it: a call that takes a
 /// sink, or makes or ends what a sink is registered in.

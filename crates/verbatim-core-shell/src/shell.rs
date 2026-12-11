@@ -26,7 +26,8 @@ use std::os::windows::io::OwnedHandle;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use verbatim_core_shell_logic::{ExitRead, RunOpened};
-use verbatim_recording::api::{ClockApi, Recorded};
+use verbatim_live::Recording;
+use verbatim_protocol::api::{ClockApi, InputWriter, Recorded};
 use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
 use verbatim_recording::recorder::{Recorder, Stamped};
 
@@ -42,7 +43,7 @@ use verbatim_core_rewrite::{
     Reducer, SpeechProgress, ToChild, Wake, Work, WorkAnswered,
 };
 use verbatim_gui::MenuHandle;
-use verbatim_recording::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted};
+use verbatim_protocol::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted};
 
 use crate::menu::{Gui, GuiEnding};
 use verbatim_input::FromHook;
@@ -196,13 +197,23 @@ pub enum ToCore {
 pub struct CoreInbox {
     inbox: Inbox<ToCore>,
     recorder: &'static Recorder,
+    writer: &'static InputWriter,
 }
 
 impl CoreInbox {
-    /// Posts to `inbox`, writing through `recorder`.
+    /// Posts to `inbox`, writing through `recorder`, with `writer` the one
+    /// writer of the process's input lines, which its recorded APIs are
+    /// made with.
     #[must_use]
-    pub fn new(inbox: Inbox<ToCore>, recorder: &'static Recorder) -> Self {
-        Self { inbox, recorder }
+    pub fn new(
+        inbox: Inbox<ToCore>,
+        (recorder, writer): (&'static Recorder, &'static InputWriter),
+    ) -> Self {
+        Self {
+            inbox,
+            recorder,
+            writer,
+        }
     }
 
     /// Sends `item`, written in a `send` line on this thread and stamped
@@ -241,6 +252,12 @@ impl CoreInbox {
     #[must_use]
     pub fn recorder(&self) -> &'static Recorder {
         self.recorder
+    }
+
+    /// The one writer of the process's input lines.
+    #[must_use]
+    pub fn writer(&self) -> &'static InputWriter {
+        self.writer
     }
 }
 
@@ -406,8 +423,9 @@ pub struct Start {
     pipe: String,
     /// A test's fault, injected at the first wait.
     fault: Fault,
-    /// The process's recorder, as `verbatim_live::Live::start` handed it.
-    recorder: &'static Recorder,
+    /// The process's recorder and the one writer of its input lines, as
+    /// `verbatim_live::Live::start` handed them.
+    recording: Recording,
 }
 
 impl Start {
@@ -420,7 +438,7 @@ impl Start {
     /// builds it.
     #[must_use]
     pub fn new(
-        recorder: &'static Recorder,
+        recording: Recording,
         settings: ReaderSettings,
         launcher: Launcher,
         ignored: IgnoredProcesses,
@@ -428,7 +446,7 @@ impl Start {
         (keys, speech, ready, menu): (KeysStart, SpeechStart, ReadyEvent, MenuHandle),
         (link, pipe, fault): (GuardianLink, String, Fault),
     ) -> Self {
-        let reducing = Reducing::send(recorder, settings, own, launcher.announcement());
+        let reducing = Reducing::send(recording.recorder, settings, own, launcher.announcement());
         Self {
             reducing,
             launcher,
@@ -440,7 +458,7 @@ impl Start {
             link,
             pipe,
             fault,
-            recorder,
+            recording,
         }
     }
 }
@@ -584,9 +602,9 @@ pub trait Devices {
 struct Menu(Recorded<Gui>);
 
 impl Menu {
-    /// The GUI behind `menu`, its calls recorded to `recorder`.
-    fn new(menu: MenuHandle, recorder: &'static Recorder) -> Self {
-        Self(Recorded::new(Gui::new(menu), recorder))
+    /// The GUI behind `menu`, its calls recorded through `writer`.
+    fn new(menu: MenuHandle, writer: &'static InputWriter) -> Self {
+        Self(Recorded::new(Gui::new(menu), writer))
     }
 
     fn show(&mut self, at: MenuAt) -> MenuPosted {
@@ -723,7 +741,7 @@ impl Attached {
                 records,
             },
             speech,
-            menu: Menu::new(menu, core.recorder()),
+            menu: Menu::new(menu, core.writer()),
             recorder: core.recorder(),
         })
     }
@@ -805,7 +823,7 @@ impl Detached {
         // The loop is dropped unrun, so the handle's posts are refused.
         let (menu, _gone) = verbatim_gui::menu();
         Ok(Self {
-            menu: Menu::new(menu, core.recorder()),
+            menu: Menu::new(menu, core.writer()),
         })
     }
 }
@@ -917,9 +935,12 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         link,
         pipe,
         fault,
-        recorder,
+        recording,
     } = start;
-    fault.hold_start(&mut Acts::new(verbatim_live::core_shell::Shell, recorder));
+    fault.hold_start(&mut Acts::new(
+        verbatim_live::core_shell::Shell,
+        recording.writer,
+    ));
     let (stamp, started, exiting, stops) = link.into_parts();
     let watched = Watched::by_guardian(stamp, exiting);
     let control = (pipe.as_str(), ready);
@@ -929,7 +950,7 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         windows,
         control,
         (watched, fault),
-        recorder,
+        (recording.recorder, recording.writer),
         |port, core| Attached::start((keys, speech, menu), port, core),
     )?;
     crate::core_exit::connect(shell.inbox.clone());
@@ -948,7 +969,7 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         settings,
         own,
         announcement,
-    } = recorder.take(reducing);
+    } = recording.recorder.take(reducing);
     let mut reducer = Reducer::new(crate::Shell::now(&mut shell), &settings, own);
     if let Some(said) = announcement {
         reducer.announce_recording(said);
@@ -1018,7 +1039,8 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     /// the pipe `control`'s name, setting its event at readiness, and its
     /// devices made by `attach` on its port, its inbox and the plane's:
     /// the plane first, so that speech's first frame is in its history.
-    /// Its lines are written through `recorder`.
+    /// Its lines are written through `recorder`, its recorded calls
+    /// through `writer`.
     ///
     /// # Errors
     ///
@@ -1030,11 +1052,11 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         windows: W,
         (pipe, ready): (&str, ReadyEvent),
         (watched, fault): (Watched, Fault),
-        recorder: &'static Recorder,
+        (recorder, writer): (&'static Recorder, &'static InputWriter),
         attach: impl FnOnce(&mut RootPort<ToCore>, (&CoreInbox, &PlaneInbox)) -> std::io::Result<D>,
     ) -> Result<Self, Unstarted> {
         let mut port = RootPort::<ToCore>::new()?;
-        let inbox = CoreInbox::new(port.inbox(), recorder);
+        let inbox = CoreInbox::new(port.inbox(), (recorder, writer));
         let io = start_io(inbox.clone())?;
         let plane = ControlPlane::start_on(pipe, forward_to(inbox.clone()))
             .map_err(Unstarted::ControlPipe)?;
@@ -1056,8 +1078,8 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             ready,
             watched,
             fault,
-            acts: Acts::new(verbatim_live::core_shell::Shell, recorder),
-            clock: Recorded::new(verbatim_live::System, recorder),
+            acts: Acts::new(verbatim_live::core_shell::Shell, writer),
+            clock: Recorded::new(verbatim_live::System, writer),
             recorder,
         })
     }
@@ -1755,12 +1777,12 @@ mod tests {
             &mut self,
             run: verbatim_protocol::peer::ProcessRun,
         ) -> verbatim_core_shell_logic::RunOpened {
-            crate::windows::system(verbatim_recording::recorder::unrecorded()).open_run(run)
+            crate::windows::system(&verbatim_protocol::api::UNRECORDED).open_run(run)
         }
 
         /// The test's read of an exit is Windows' own, unrecorded.
         fn exit_code(&mut self, pid: verbatim_model::Pid) -> verbatim_core_shell_logic::ExitRead {
-            crate::windows::system(verbatim_recording::recorder::unrecorded()).exit_code(pid)
+            crate::windows::system(&verbatim_protocol::api::UNRECORDED).exit_code(pid)
         }
     }
 
@@ -1780,7 +1802,10 @@ mod tests {
             NoWindows,
             (&pipe, ready),
             (super::Watched::unwatched().0, crate::harness::Fault::None),
-            verbatim_recording::recorder::unrecorded(),
+            (
+                verbatim_recording::recorder::unrecorded(),
+                &verbatim_protocol::api::UNRECORDED,
+            ),
             Detached::attach,
         )
         .expect("the shell starts")
@@ -1851,7 +1876,10 @@ mod tests {
             NoWindows,
             control,
             watched,
-            verbatim_recording::recorder::unrecorded(),
+            (
+                verbatim_recording::recorder::unrecorded(),
+                &verbatim_protocol::api::UNRECORDED,
+            ),
             Detached::attach,
         )
         .expect("the shell starts");

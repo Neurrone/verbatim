@@ -1950,6 +1950,7 @@ dependencies = [
  "serde_json",
  "tracing",
  "verbatim-model",
+ "verbatim-protocol",
  "verbatim-recording",
  "verbatim-test-temp",
  "workspace-hack",
@@ -2067,7 +2068,6 @@ dependencies = [
  "verbatim-input",
  "verbatim-model",
  "verbatim-protocol",
- "verbatim-raw",
  "verbatim-reader-rules-rewrite",
  "workspace-hack",
 ]
@@ -2088,6 +2088,7 @@ dependencies = [
  "verbatim-core",
  "verbatim-model",
  "verbatim-process",
+ "verbatim-protocol",
  "verbatim-recording",
  "verbatim-replay",
  "verbatim-scenario",
@@ -2180,6 +2181,7 @@ dependencies = [
  "rust-embed",
  "unic-langid",
  "verbatim-model",
+ "verbatim-protocol",
  "verbatim-recording",
  "verbatim-text",
  "workspace-hack",
@@ -2370,7 +2372,6 @@ dependencies = [
  "tracing",
  "verbatim-model",
  "verbatim-protocol",
- "verbatim-raw",
  "verbatim-reader-rules-rewrite",
  "workspace-hack",
 ]
@@ -2402,15 +2403,8 @@ dependencies = [
  "serde_json",
  "verbatim-model",
  "verbatim-names-ids",
- "workspace-hack",
-]
-
-[[package]]
-name = "verbatim-raw"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
+ "verbatim-recording",
+ "verbatim-test-temp",
  "workspace-hack",
 ]
 
@@ -2433,7 +2427,7 @@ dependencies = [
  "tracing",
  "verbatim-model",
  "verbatim-protocol",
- "verbatim-raw",
+ "verbatim-recording",
  "verbatim-text",
  "workspace-hack",
 ]
@@ -2463,6 +2457,7 @@ dependencies = [
  "serde_json",
  "tracing",
  "verbatim-process",
+ "verbatim-protocol",
  "verbatim-recording",
  "verbatim-test-temp",
  "verbatim-win32",
@@ -2476,7 +2471,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "verbatim-raw",
  "verbatim-test-temp",
  "workspace-hack",
 ]
@@ -2489,6 +2483,7 @@ dependencies = [
  "verbatim-audio",
  "verbatim-core",
  "verbatim-model",
+ "verbatim-protocol",
  "verbatim-recording",
  "verbatim-speech",
  "workspace-hack",
@@ -2518,7 +2513,6 @@ dependencies = [
  "verbatim-model",
  "verbatim-outpost-logic-rewrite",
  "verbatim-protocol",
- "verbatim-raw",
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
  "verbatim-scenario",
@@ -2537,6 +2531,7 @@ dependencies = [
  "verbatim-audio",
  "verbatim-i18n",
  "verbatim-model",
+ "verbatim-protocol",
  "verbatim-recording",
  "verbatim-synth-capture",
  "verbatim-test-temp",

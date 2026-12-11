@@ -186,10 +186,12 @@ pub enum Kind {
     Refused(Refused),
 }
 
-/// A typed API's call, before it is made.
+/// A typed API's call, before it is made, as its JSON text: its type is
+/// the protocol's (`verbatim_protocol::api::Call`), which parses it, so
+/// that a change to a call does not rebuild the recording.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct Typed(pub crate::api::Call);
+pub struct Typed(pub Json);
 
 /// A typed call's answer.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -207,8 +209,9 @@ pub struct Returned {
 pub struct Delivered {
     /// The registration's recording id.
     pub to: ObjectId,
-    /// The callback.
-    pub callback: crate::api::Callback,
+    /// The callback, as its JSON text: its type is the protocol's
+    /// (`verbatim_protocol::api::Callback`), which parses it.
+    pub callback: Json,
 }
 
 /// A new reference to an object, with its own id.

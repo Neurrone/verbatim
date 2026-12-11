@@ -236,7 +236,8 @@ impl RunFolder {
             Err(error) => problems.push(format!("recorder.jsonl could not be read: {error}")),
         }
         let header = match fs::read(to.join("recording.jsonl")) {
-            Ok(bytes) => match load_sealed(&bytes, &to.join(BLOBS)) {
+            Ok(bytes) => match load_sealed(&bytes, &to.join(BLOBS), &verbatim_protocol::api::Lines)
+            {
                 Ok(folder) => folder
                     .logs
                     .first()

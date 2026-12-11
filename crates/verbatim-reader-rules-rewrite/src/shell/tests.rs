@@ -3,9 +3,9 @@
 //! and each ending's code.
 
 use verbatim_model::Pid;
+use verbatim_protocol::api::ClockApi;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{FromListener, ProcessRun, Time};
-use verbatim_raw::api::ClockApi;
 
 use super::{
     Defect, Ending, Io, Item, Left, Link, Reading, Root, ShellInput, Stop, Undecoded, Unsent, Woke,

@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use verbatim_i18n::FluentLanguageLoader;
-use verbatim_recording::api::FilesApi;
+use verbatim_protocol::api::FilesApi;
 
 /// What became of the `locale` setting.
 #[derive(Debug, PartialEq, Eq)]
@@ -53,7 +53,7 @@ pub fn load<F: FilesApi<Blob: AsRef<[u8]>>>(
 mod tests {
     use std::fs;
 
-    use verbatim_recording::files::Disk;
+    use verbatim_protocol::disk::Disk;
 
     use super::{Locale, load};
 

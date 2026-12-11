@@ -24,18 +24,18 @@ use serde::Serialize;
 
 use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_protocol::peer::window::ServingProcess;
-use verbatim_protocol::peer::{AppFailure, AppName, ProcessKey, Program, Time};
-use verbatim_raw::api::msaa::{IntegerMessage, MsaaCall, Reached, Sent, TextField};
-use verbatim_raw::api::program::{ProgramAnswer, ProgramFailure, Shapes};
-use verbatim_raw::api::uia::{
+use verbatim_protocol::api::msaa::{IntegerMessage, MsaaCall, Reached, Sent, TextField};
+use verbatim_protocol::api::program::{ProgramAnswer, ProgramFailure, Shapes};
+use verbatim_protocol::api::uia::{
     CachedFailure, ElementsOr, Endpoint, Probe, TextUnit, TreeStep, UiaCall,
 };
-use verbatim_raw::api::{Call, ProcessCall, Replayed, Source, WindowsCall};
-use verbatim_raw::ids::{ObjectId, ThreadNo};
-use verbatim_raw::line::Json;
-use verbatim_raw::raw::{F64Bits, Raw, RawAnswer};
-use verbatim_raw::utf16::Utf16;
+use verbatim_protocol::api::{Call, ProcessCall, Replayed, Source, WindowsCall};
+use verbatim_protocol::peer::window::ServingProcess;
+use verbatim_protocol::peer::{AppFailure, AppName, ProcessKey, Program, Time};
+use verbatim_recording::ids::{ObjectId, ThreadNo};
+use verbatim_recording::line::Json;
+use verbatim_recording::raw::{F64Bits, Raw, RawAnswer};
+use verbatim_recording::utf16::Utf16;
 
 pub(crate) use crate::platform::ReplayMayBlock as MayBlock;
 use crate::platform::{
@@ -596,7 +596,7 @@ impl Source for Script {
     fn blob(
         &mut self,
         call: &Call,
-        hash: verbatim_raw::blob::Hash,
+        hash: verbatim_recording::blob::Hash,
     ) -> Option<std::sync::Arc<[u8]>> {
         panic!("{call:?}: a reader reads no file, yet named the blob {hash}");
     }
@@ -680,12 +680,12 @@ impl Source for Script {
 
     /// A script sets no hook: its facts are a reader's calls, and the
     /// hook's registration answers none of them.
-    fn hooked(&mut self, _: ObjectId, _: verbatim_raw::api::WinEventSink) {
+    fn hooked(&mut self, _: ObjectId, _: verbatim_protocol::api::WinEventSink) {
         panic!("the test scripted no hook");
     }
 
     /// A script registers no UI Automation handler, as it sets no hook.
-    fn handled(&mut self, _: ObjectId, _: verbatim_raw::api::ReplayedSink) {
+    fn handled(&mut self, _: ObjectId, _: verbatim_protocol::api::ReplayedSink) {
         panic!("the test scripted no handler");
     }
 

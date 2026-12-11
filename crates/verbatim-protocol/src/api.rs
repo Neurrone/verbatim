@@ -23,10 +23,13 @@
 //!
 //! The recorder that writes the lines is the recording crate's, behind
 //! [`Writes`], so that this module, which the readers' deciding layer on a
-//! reducer's path names, reaches no file, thread or clock. Each of its
-//! methods takes an [`Only`], which only this module makes, so that only
-//! [`Recorded`] and [`Held`] write an input line (the amendment, "How the
-//! compiler enforces it").
+//! reducer's path names, reaches no file, thread or clock. Its one live
+//! writer, [`InputWriter`], holds the recorder's input-line capability
+//! (`verbatim_recording::recorder::InputLines`), which nothing else writing
+//! is handed; each [`Writes`] method takes an [`Only`], which only this
+//! module makes, so that only [`Recorded`] and [`Held`] write an input line
+//! (the amendment, "How the compiler enforces it"). [`Lines`] is the
+//! loader's reading of the lines they write.
 
 use std::fmt::{self, Debug};
 use std::marker::PhantomData;
@@ -35,10 +38,12 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::blob::{BlobRef, Hash, Kept};
-use crate::ids::ObjectId;
-use crate::line::Json;
-use crate::utf16::Utf16;
+use verbatim_recording::blob::{BlobRef, Hash, Kept};
+use verbatim_recording::ids::ObjectId;
+use verbatim_recording::line::Json;
+use verbatim_recording::load::{TypedCall, TypedLines};
+use verbatim_recording::recorder::InputLines;
+use verbatim_recording::utf16::Utf16;
 
 /// What writes a recorded API's input lines: the recording crate's
 /// recorder, or nothing for a process that does not record.
@@ -87,14 +92,117 @@ pub trait Writes: Debug + Sync {
 #[derive(Debug)]
 pub struct Only(());
 
-/// An object's recording id, or none when its process does not record.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ObjectRef {
-    /// Its process does not record, its recording stopped, or the calling
-    /// thread has no number for it.
-    Off,
-    /// Its id.
-    Id(ObjectId),
+pub use verbatim_recording::recorder::ObjectRef;
+
+/// The one writer of a recorded API's input lines: the recorder's
+/// [`InputLines`], the capability its start gave, moved here by the
+/// process's start (`verbatim_live::Live::start`) and reached only through
+/// [`Writes`], whose methods only this module calls. Holding a `&InputWriter`
+/// writes nothing but through [`Recorded`] and [`Held`].
+#[derive(Debug)]
+pub struct InputWriter(InputLines);
+
+impl InputWriter {
+    /// The writer of the input lines `lines` unlocks.
+    #[must_use]
+    pub const fn new(lines: InputLines) -> Self {
+        Self(lines)
+    }
+}
+
+/// The writer of a process or a test that does not record, which writes
+/// nothing.
+pub static UNRECORDED: InputWriter = InputWriter(InputLines::off());
+
+impl Writes for InputWriter {
+    fn typed(&self, call: &mut dyn FnMut() -> Option<Call>, _: Only) -> Option<NonZeroU64> {
+        self.0.typed(|| call().map(|call| Json::of(&call)))
+    }
+
+    fn returned(&self, call: NonZeroU64, answer: Result<Json, serde_json::Error>, _: Only) {
+        self.0.returned(call, answer);
+    }
+
+    fn mint(&self, _: Only) -> ObjectRef {
+        self.0.mint()
+    }
+
+    fn copy(&self, of: ObjectRef, _: Only) -> ObjectRef {
+        self.0.copy(of)
+    }
+
+    fn release(&self, object: ObjectRef, _: Only) {
+        self.0.release(object);
+    }
+
+    fn clock(&self, us: u64, _: Only) {
+        self.0.clock(us);
+    }
+
+    fn delivered(&self, to: ObjectRef, callback: &mut dyn FnMut() -> Callback, _: Only) {
+        self.0.delivered(to, || Json::of(&callback()));
+    }
+
+    fn refused(&self, _: Only) {
+        self.0.refused();
+    }
+
+    fn store(&self, bytes: &[u8], _: Only) -> BlobRef {
+        self.0.store(bytes)
+    }
+}
+
+/// The loader's reading of the typed lines ([`TypedLines`]): a `typed`
+/// line's text read as a [`Call`], a `delivered` line's as a [`Callback`].
+#[derive(Clone, Copy, Debug)]
+pub struct Lines;
+
+impl TypedLines for Lines {
+    fn call(&self, call: &Json) -> Result<Box<dyn TypedCall>, serde_json::Error> {
+        Ok(Box::new(serde_json::from_str::<Call>(call.text())?))
+    }
+
+    fn callback_objects(&self, callback: &Json) -> Result<Vec<ObjectId>, serde_json::Error> {
+        Ok(serde_json::from_str::<Callback>(callback.text())?.objects())
+    }
+}
+
+impl Call {
+    /// The call a `typed` line holds.
+    ///
+    /// # Errors
+    ///
+    /// The line holds no call, which a log the loader read with [`Lines`]
+    /// never has.
+    pub fn of_line(line: &verbatim_recording::line::Typed) -> Result<Self, serde_json::Error> {
+        serde_json::from_str(line.0.text())
+    }
+}
+
+impl Callback {
+    /// The callback a `delivered` line holds.
+    ///
+    /// # Errors
+    ///
+    /// The line holds no callback, which a log the loader read with
+    /// [`Lines`] never has.
+    pub fn of_line(line: &verbatim_recording::line::Delivered) -> Result<Self, serde_json::Error> {
+        serde_json::from_str(line.callback.text())
+    }
+}
+
+impl TypedCall for Call {
+    fn objects(&self) -> Vec<ObjectId> {
+        Self::objects(self)
+    }
+
+    fn answered(&self, answer: &Json) -> Result<Vec<ObjectId>, serde_json::Error> {
+        Self::answered(self, answer)
+    }
+
+    fn answered_blobs(&self, answer: &Json) -> Result<Vec<Hash>, serde_json::Error> {
+        Self::answered_blobs(self, answer)
+    }
 }
 
 /// The kinds of object an API hands out, one type each.
@@ -1025,7 +1133,7 @@ macro_rules! api {
         impl $calls {
             /// The objects its arguments name.
             #[must_use]
-            pub fn objects(&self) -> Vec<$crate::ids::ObjectId> {
+            pub fn objects(&self) -> Vec<$crate::recording::ids::ObjectId> {
                 let mut out = Vec::new();
                 // An API whose calls take no object leaves `out` untouched.
                 let into = &mut out;
@@ -1041,7 +1149,7 @@ macro_rules! api {
             }
 
             /// Changes each object its arguments name by `change`.
-            pub fn objects_mut(&mut self, change: &mut dyn FnMut(&mut $crate::ids::ObjectId)) {
+            pub fn objects_mut(&mut self, change: &mut dyn FnMut(&mut $crate::recording::ids::ObjectId)) {
                 // An API whose calls take no object leaves `change` uncalled.
                 let _ = &change;
                 match self {
@@ -1060,8 +1168,8 @@ macro_rules! api {
             /// The answer is not of the call's answer type.
             pub fn answered(
                 &self,
-                answer: &$crate::line::Json,
-            ) -> Result<Vec<$crate::ids::ObjectId>, serde_json::Error> {
+                answer: &$crate::recording::line::Json,
+            ) -> Result<Vec<$crate::recording::ids::ObjectId>, serde_json::Error> {
                 let mut out = Vec::new();
                 match self {
                     $(
@@ -1082,8 +1190,8 @@ macro_rules! api {
             /// The answer is not of the call's answer type.
             pub fn answered_blobs(
                 &self,
-                answer: &$crate::line::Json,
-            ) -> Result<Vec<$crate::blob::Hash>, serde_json::Error> {
+                answer: &$crate::recording::line::Json,
+            ) -> Result<Vec<$crate::recording::blob::Hash>, serde_json::Error> {
                 let mut out = Vec::new();
                 match self {
                     $(
@@ -1122,7 +1230,7 @@ macro_rules! api {
                         if let Some(answer) = <$answer as $crate::api::Shape>::wire::<A>(answer) {
                             recorder.returned(
                                 call,
-                                $crate::line::Json::of(&answer),
+                                $crate::recording::line::Json::of(&answer),
                                 $crate::api::Only(()),
                             );
                         }
@@ -1319,6 +1427,7 @@ impl<A: Objects, C> Objects for Gated<A, C> {
 }
 
 pub mod callback;
+pub mod exits;
 pub mod msaa;
 pub mod others;
 pub mod program;
@@ -1447,5 +1556,9 @@ impl Call {
     }
 }
 
+#[cfg(test)]
+mod blob_tests;
+#[cfg(test)]
+mod recorded_tests;
 #[cfg(test)]
 pub(crate) mod tests;

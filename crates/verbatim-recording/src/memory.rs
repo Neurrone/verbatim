@@ -14,8 +14,8 @@ use crate::line::{
     Apartment, Header, Kind, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION, VideoStart,
     Windows,
 };
-use crate::load::{LoadError, Log, load_log};
-use crate::recorder::{Appended, Recorder, Sink, Store};
+use crate::load::{LoadError, Log, TypedLines, load_log};
+use crate::recorder::{Appended, InputLines, Recorder, Sink, Store};
 use crate::utf16::Utf16;
 
 /// A recorder whose log is kept in memory, its clock counting one
@@ -94,12 +94,13 @@ impl Sink for Buffer {
 }
 
 impl Memory {
-    /// A recorder of `id`'s log, started on the calling thread.
+    /// A recorder of `id`'s log, started on the calling thread, with its
+    /// input lines' capability.
     ///
     /// # Errors
     ///
     /// The recorder could not start ([`Recorder::start`]).
-    pub fn start(id: LogId) -> Result<Self, String> {
+    pub fn start(id: LogId) -> Result<(Self, InputLines), String> {
         Self::start_storing_into(id, MemoryStore::default())
     }
 
@@ -109,14 +110,15 @@ impl Memory {
     /// # Errors
     ///
     /// The recorder could not start ([`Recorder::start`]).
-    pub fn start_storing_into(id: LogId, store: MemoryStore) -> Result<Self, String> {
-        let (recorder, bytes, store) = Self::recorder(id, store)?;
-        Ok(Self {
+    pub fn start_storing_into(id: LogId, store: MemoryStore) -> Result<(Self, InputLines), String> {
+        let (recorder, lines, bytes, store) = Self::recorder(id, store)?;
+        let memory = Self {
             recorder: Box::leak(Box::new(recorder)),
             id,
             bytes,
             store,
-        })
+        };
+        Ok((memory, lines))
     }
 
     /// A recorder of `id`'s log, started on the calling thread and
@@ -127,22 +129,27 @@ impl Memory {
     /// # Errors
     ///
     /// The recorder could not start, or the process has one installed.
-    pub fn install(id: LogId) -> Result<Self, String> {
-        let (recorder, bytes, store) = Self::recorder(id, MemoryStore::default())?;
+    pub fn install(id: LogId) -> Result<(Self, InputLines), String> {
+        let (recorder, lines, bytes, store) = Self::recorder(id, MemoryStore::default())?;
         let recorder = crate::recorder::install(recorder).map_err(|(_, refused)| {
             drop(refused);
             "the process has a recorder installed".to_owned()
         })?;
-        Ok(Self {
+        let memory = Self {
             recorder,
             id,
             bytes,
             store,
-        })
+        };
+        Ok((memory, lines))
     }
 
-    /// The recorder, the buffer it appends to and its blob store.
-    fn recorder(id: LogId, store: MemoryStore) -> Result<(Recorder, Bytes, MemoryStore), String> {
+    /// The recorder, its input lines' capability, the buffer it appends to
+    /// and its blob store.
+    fn recorder(
+        id: LogId,
+        store: MemoryStore,
+    ) -> Result<(Recorder, InputLines, Bytes, MemoryStore), String> {
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let clock = AtomicU64::new(1);
         let header = Header {
@@ -159,7 +166,7 @@ impl Memory {
             offset: 0,
             video: VideoStart::None,
         };
-        let recorder = Recorder::start(
+        let (recorder, lines) = Recorder::start(
             Box::new(Buffer(Arc::clone(&bytes))),
             Box::new(store.clone()),
             id,
@@ -177,21 +184,27 @@ impl Memory {
             },
             Box::new(move || clock.fetch_add(1, Ordering::Relaxed)),
         )?;
-        Ok((recorder, bytes, store))
+        Ok((recorder, lines, bytes, store))
     }
 
-    /// The log written so far, read by the loader.
+    /// The log written so far, read by the loader, its typed lines read by
+    /// `typed`.
     ///
     /// # Errors
     ///
     /// The loader refused it.
-    pub fn log(&self) -> Result<Log, LoadError> {
+    pub fn log(&self, typed: &dyn TypedLines) -> Result<Log, LoadError> {
         let bytes = self
             .bytes
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        load_log(self.id, &[(NonZeroU32::MIN, &bytes)], &self.store.blobs())
+        load_log(
+            self.id,
+            &[(NonZeroU32::MIN, &bytes)],
+            &self.store.blobs(),
+            typed,
+        )
     }
 
     /// Its blob store.
@@ -215,23 +228,24 @@ impl Memory {
     /// # Errors
     ///
     /// The loader refused it.
-    pub fn load_text(&self, text: &str) -> Result<Log, LoadError> {
+    pub fn load_text(&self, text: &str, typed: &dyn TypedLines) -> Result<Log, LoadError> {
         load_log(
             self.id,
             &[(NonZeroU32::MIN, text.as_bytes())],
             &self.store.blobs(),
+            typed,
         )
     }
 
     /// The kinds of the log's lines after its process and thread lines,
-    /// each with its content as written.
+    /// each with its content as written, its typed lines read by `typed`.
     ///
     /// # Errors
     ///
     /// The loader refused the log, or a line's content could not be
     /// written back as JSON.
-    pub fn written(&self) -> Result<Vec<(&'static str, String)>, String> {
-        let log = self.log().map_err(|error| format!("{error:?}"))?;
+    pub fn written(&self, typed: &dyn TypedLines) -> Result<Vec<(&'static str, String)>, String> {
+        let log = self.log(typed).map_err(|error| format!("{error:?}"))?;
         log.lines
             .iter()
             .filter(|numbered| !matches!(numbered.line.kind, Kind::Process(_) | Kind::Thread(_)))

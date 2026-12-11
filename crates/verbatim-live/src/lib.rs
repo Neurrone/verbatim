@@ -34,7 +34,7 @@ mod program;
 pub mod reader;
 mod start;
 
-pub use start::{Line, Logged};
+pub use start::{Line, Logged, Recording};
 
 use std::convert::Infallible;
 
@@ -50,16 +50,14 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::Interface;
 
 use verbatim_ia2::{Accessible, Unanswered};
-use verbatim_reader_rules_rewrite::platform::{Apis, Opens};
-use verbatim_recording::api::msaa::{IntegerMessage, Reached, Sent, TextField};
-use verbatim_recording::api::program::{ProgramAnswer, ProgramFailure, Shapes};
-use verbatim_recording::api::uia::{
-    CachedFailure, ElementsOr, Endpoint, Probe, TextUnit, TreeStep,
-};
-use verbatim_recording::api::{
+use verbatim_protocol::api::msaa::{IntegerMessage, Reached, Sent, TextField};
+use verbatim_protocol::api::program::{ProgramAnswer, ProgramFailure, Shapes};
+use verbatim_protocol::api::uia::{CachedFailure, ElementsOr, Endpoint, Probe, TextUnit, TreeStep};
+use verbatim_protocol::api::{
     ClockApi, Handled, LinkApi, MsaaApi, Objects, ProcessApi, Route, TreeScope, UiaApi,
     UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink, WindowsApi,
 };
+use verbatim_reader_rules_rewrite::platform::{Apis, Opens};
 use verbatim_recording::raw::{Raw, RawAnswer};
 use verbatim_recording::utf16::Utf16;
 use verbatim_uia::text::{Endpoint as UiaEnd, TextPatternExt, TextRangeExt};

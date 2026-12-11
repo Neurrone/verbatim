@@ -9,7 +9,7 @@ mod emit;
 
 use windows::Win32::UI::Accessibility::{IUIAutomationElement, IUIAutomationTextRange};
 
-use verbatim_recording::api::program::{
+use verbatim_protocol::api::program::{
     AnyValue, CaretAnswer, Got, MoveAnswer, ProgramAnswer, ProgramFailure, RangeGot, Shapes,
     StepAnswer, StepRead, Text, TextAnswer, UnitAnswer, VisibleAnswer,
 };

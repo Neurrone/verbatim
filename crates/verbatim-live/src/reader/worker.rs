@@ -12,6 +12,7 @@ use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 
 pub use crate::{Lease, Leased};
+use verbatim_protocol::api::InputWriter;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
 use verbatim_recording::recorder::{Recorder, Stamped};
 use verbatim_win32::threads::{MayBlock, Mta};
@@ -61,11 +62,18 @@ pub fn spawn<R: Served>(
     leased: Leased,
     jobs: Receiver<Stamped<ToWorker<R>>>,
     done: impl Fn(WorkerId, Done<R>) + Send + 'static,
-    recorder: &'static Recorder,
+    (recorder, writer): (&'static Recorder, &'static InputWriter),
 ) -> std::io::Result<JoinHandle<()>> {
     let name = format!("verbatim-worker-{}", id.get());
     MayBlock::spawn(name, move |may_block| {
-        run(id, (runs, leased), &jobs, &done, may_block, recorder);
+        run(
+            id,
+            (runs, leased),
+            &jobs,
+            &done,
+            may_block,
+            (recorder, writer),
+        );
     })
 }
 
@@ -78,10 +86,10 @@ fn run<R: Served>(
     jobs: &Receiver<Stamped<ToWorker<R>>>,
     done: &impl Fn(WorkerId, Done<R>),
     may_block: &MayBlock,
-    recorder: &'static Recorder,
+    (recorder, writer): (&'static Recorder, &'static InputWriter),
 ) {
     let platform =
-        Mta::join().and_then(|mta| crate::reader::platform::worker(mta, runs, leased, recorder));
+        Mta::join().and_then(|mta| crate::reader::platform::worker(mta, runs, leased, writer));
     let platform = match platform {
         Ok(platform) => platform,
         Err(error) => {

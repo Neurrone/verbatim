@@ -11,8 +11,10 @@ use std::time::{Duration, Instant};
 
 use verbatim_process::ExitRead;
 use verbatim_process::guardian::job::{Access, ProcessHandle};
+use verbatim_protocol::api::Lines;
+use verbatim_protocol::api::exits::exit_codes;
 use verbatim_recording::account::{Account, By, LogOutcome, Logs, Outcome, Seal};
-use verbatim_recording::finalize::{exit_codes, finalize};
+use verbatim_recording::finalize::finalize;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Exit, Kind};
 use verbatim_recording::load::{BLOBS, Log, holds_nothing, load_files, segment_files};
@@ -87,7 +89,7 @@ fn read_logs(folder: &Path) -> Result<Vec<(LogId, Read)>, String> {
     Ok(logs
         .into_iter()
         .map(|(id, files)| {
-            let read = match load_files(id, &files, &store) {
+            let read = match load_files(id, &files, &store, &Lines) {
                 Ok(log) => Read::Loaded(Box::new(log)),
                 Err(error) => match holds_nothing(&files) {
                     Ok(true) => Read::Empty,
@@ -191,7 +193,7 @@ pub fn finalize_logs(
         let outcome = match state {
             ProcessState::Ended => {
                 let exit = exit_of(id, process.as_ref().ok(), &codes, guardian);
-                match finalize(folder, id, exit, verbatim_process::clock::now_us()) {
+                match finalize(folder, id, exit, verbatim_process::clock::now_us(), &Lines) {
                     Ok(done) => Outcome::Finalized {
                         how: format!("{done:?}"),
                         exit: format!("{exit:?}"),
@@ -217,7 +219,7 @@ pub fn finalize_logs(
         });
     }
     let seal = if all {
-        match seal_folder(folder) {
+        match seal_folder(folder, &Lines) {
             Ok(path) => Seal::Sealed(path.display().to_string()),
             Err(error) => Seal::Failed(error.to_string()),
         }

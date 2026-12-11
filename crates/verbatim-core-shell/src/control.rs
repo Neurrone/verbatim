@@ -15,8 +15,8 @@ use verbatim_core_rewrite::{
     Outstanding, Reply, ReportedEntry, ReportedLine, Status,
 };
 use verbatim_model::Pid;
+use verbatim_protocol::api::MenuPosted;
 use verbatim_protocol::peer::{AppName, ProcessKey};
-use verbatim_recording::api::MenuPosted;
 
 /// A request the plane forwarded, as Core's thread takes it; its reply
 /// token is no content of its hand-off.

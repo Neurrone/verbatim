@@ -379,10 +379,10 @@ pub fn hooked_heard<P: Apis>(
     platform: &mut Platform<P>,
     hooked: crate::win_event::Hooked,
     kinds: &[crate::win_event::WinEventKind],
-    callback: verbatim_raw::api::MsaaCallback,
+    callback: verbatim_protocol::api::MsaaCallback,
 ) -> Option<Heard<P::Element>> {
     use crate::win_event::{ApiReads, Hooked, RawWinEvent, filter, told};
-    let verbatim_raw::api::MsaaCallback::WinEvent {
+    let verbatim_protocol::api::MsaaCallback::WinEvent {
         event,
         window,
         object,
@@ -804,7 +804,7 @@ mod tests {
     use crate::platform::{Access, CallError, Condition, UnopenedElement, Value, Walk};
     use crate::scripted::{Apis, MayBlock, el, logged, scripted};
     use crate::values::uia;
-    use verbatim_raw::ids::ObjectId;
+    use verbatim_recording::ids::ObjectId;
 
     /// The check of a focus on "sender", which is no window, whose walk up
     /// to its nearest window answers `walk`; of a notification when

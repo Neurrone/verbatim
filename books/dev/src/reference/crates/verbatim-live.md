@@ -2,7 +2,7 @@
 
 The one door to Windows of the readers and Core's shell
 (`docs/design/recording.md`, "The replay build's amendment"): `Live`, which
-implements each of verbatim-raw's API traits with one
+implements each of [verbatim-protocol](verbatim-protocol.md)'s API traits with one
 call into Windows or an application per method, deciding nothing; each
 process's start; and the readers' Windows half, the calls the listener and
 the outposts make, as the Windows `Platform` of
@@ -41,8 +41,11 @@ Core's `Arguments`. `Live::start` takes what the line says of its
 recording (`Logged`),
 finds its log by the line's own rule (a reader's role, Core's generation and
 the launch's peer generation), starts the recorder with the process's
-`Start` in its `process` line, and hands the recorder out; a process that
-does not record is handed `Recorder::Off`. A reader's start is
+`Start` in its `process` line, and hands out a `Recording`: the recorder
+and the one `InputWriter`, made from the recorder's input lines'
+capability, which every `Recorded` API of the process is made with; a
+process that does not record is handed `Recorder::Off` and a writer that
+writes nothing. A reader's start is
 `reader::outpost` or `reader::listener`: the panic hook, the log, the run's
 clock, the line, the pipes taken and the recorder, answering how the
 outpost's workers read or the processes the listener ignores, and the
@@ -190,7 +193,7 @@ each exit is told once, and a second wait on one run is logged as a defect.
 `shell` (the listener's `ListenerRoot`, an outpost's `OutpostRoot`, from
 their logic crates), and `shell::run_listener` serves one with the
 listener's hooks installed first, on the main thread at high priority,
-which holds no API that makes a counted call and is marked by `forbid_com`; each makes its root with the recorder its binary's `main` was handed, so the root's calls are recorded. Each binary's `main` reads its line through `verbatim_live::Live::arguments` and starts its recorder through `Live::start`, whose `process` line holds the reader's `Start`. The turn
+which holds no API that makes a counted call and is marked by `forbid_com`; each makes its root with the writer its binary's `main` was handed, so the root's calls are recorded. Each binary's `main` reads its line through `verbatim_live::Live::arguments` and starts its recorder through `Live::start`, whose `process` line holds the reader's `Start`. The turn
 that steps the root is the reader rules' `shell`, the neutral half the
 replay runs too: it makes the root's `start` effects, then for each wake
 steps the root once per input in order, decoding each of Core's frames by

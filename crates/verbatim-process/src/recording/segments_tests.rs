@@ -277,7 +277,7 @@ fn per_line_cost() {
         offset: 0,
         video: VideoStart::None,
     };
-    let recorder = Recorder::start(
+    let (recorder, _) = Recorder::start(
         Box::new(sink),
         Box::new(verbatim_recording::memory::MemoryStore::default()),
         LogId::Guardian,

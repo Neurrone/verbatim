@@ -8,7 +8,7 @@ use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 
 use unic_langid::LanguageIdentifier;
-use verbatim_recording::api::{EntryKind, FilesApi, FolderEntry, FolderRead, Missed, Objects};
+use verbatim_protocol::api::{EntryKind, FilesApi, FolderEntry, FolderRead, Missed, Objects};
 use verbatim_recording::start::FileRead;
 use verbatim_recording::utf16::Utf16;
 

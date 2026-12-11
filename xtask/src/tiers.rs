@@ -72,7 +72,6 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-audio",
             "verbatim-text",
             "verbatim-recording",
-            "verbatim-raw",
             // Original code, so an extension need not be GPL.
             "verbatim-ext-api",
             // The protocol's derive.

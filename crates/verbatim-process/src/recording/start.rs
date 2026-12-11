@@ -11,7 +11,7 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{
     Apartment, Header, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION, VideoStart, Windows,
 };
-use verbatim_recording::recorder::{self, Recorder};
+use verbatim_recording::recorder::{self, InputLines, Recorder};
 use verbatim_recording::start::Start;
 use verbatim_recording::utf16::Utf16;
 use verbatim_win32::machine::windows_facts;
@@ -57,12 +57,18 @@ pub struct Starting {
 }
 
 /// Creates the first segment of `id`'s log in `folder`, then starts and
-/// installs the recorder over it, and hands it out. A process whose
+/// installs the recorder over it, and hands it out with its input lines'
+/// capability (`InputLines`), which writes nothing when it does not record. A process whose
 /// recorder cannot start runs unrecorded with `Recorder::off()` installed,
 /// and logs why: at warn, or as a defect when the first segment's name
 /// exists already, which only a naming defect makes (limit 21).
 #[must_use]
-pub fn start(folder: &Path, id: LogId, build: Build, starting: Starting) -> &'static Recorder {
+pub fn start(
+    folder: &Path,
+    id: LogId,
+    build: Build,
+    starting: Starting,
+) -> (&'static Recorder, InputLines) {
     let names = SegmentNames {
         folder: folder.to_owned(),
         id,
@@ -87,7 +93,8 @@ pub fn start(folder: &Path, id: LogId, build: Build, starting: Starting) -> &'st
 }
 
 /// Starts and installs the recorder over `first`, the log's first segment,
-/// created already: the guardian's take, and hands it out. On a failure
+/// created already: the guardian's take, and hands it out with its input
+/// lines' capability. On a failure
 /// `first` is deleted, `Recorder::off()` is installed and why is logged at
 /// warn.
 #[must_use]
@@ -96,7 +103,7 @@ pub fn start_over(
     names: SegmentNames,
     build: Build,
     starting: Starting,
-) -> &'static Recorder {
+) -> (&'static Recorder, InputLines) {
     let id = names.id;
     let store = BlobFolder::new(names.folder.join(verbatim_recording::load::BLOBS));
     let Starting {
@@ -134,14 +141,14 @@ pub fn start_over(
             )
         });
     match started {
-        Ok(recording) => installed(recording),
+        Ok((recording, lines)) => installed(recording, lines),
         Err(why) => unrecorded(&why),
     }
 }
 
 /// Logs why this process's recording cannot start, and installs
 /// `Recorder::off()`.
-fn unrecorded(why: &str) -> &'static Recorder {
+fn unrecorded(why: &str) -> (&'static Recorder, InputLines) {
     tracing::warn!(
         why,
         "this process's recording cannot start; it runs unrecorded"
@@ -150,20 +157,22 @@ fn unrecorded(why: &str) -> &'static Recorder {
 }
 
 /// Installs `Recorder::off()`, which every writer is handed.
-fn install_off() -> &'static Recorder {
-    installed(Recorder::off())
+fn install_off() -> (&'static Recorder, InputLines) {
+    installed(Recorder::off(), InputLines::off())
 }
 
-/// Installs `recorder`, or keeps the one installed before, a defect.
-fn installed(recorder: Recorder) -> &'static Recorder {
+/// Installs `recorder`, with its capability `lines`, or keeps the one
+/// installed before, a defect, whose capability its own start was given:
+/// the input lines then go unwritten.
+fn installed(recorder: Recorder, lines: InputLines) -> (&'static Recorder, InputLines) {
     match recorder::install(recorder) {
-        Ok(recorder) => recorder,
+        Ok(recorder) => (recorder, lines),
         Err((first, _refused)) => {
             tracing::error!(
                 target: verbatim_model::DEFECT_TARGET,
-                "a second recorder was started in one process"
+                "a second recorder was started in one process; its input lines go unwritten"
             );
-            first
+            (first, InputLines::off())
         }
     }
 }

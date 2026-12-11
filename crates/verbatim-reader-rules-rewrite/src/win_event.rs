@@ -7,7 +7,7 @@
 //! answered from a recording in replay, so one copy of each rule runs live
 //! and replayed.
 
-use verbatim_raw::api::{Missed, WinEventApi, WinEventSink, WindowsApi};
+use verbatim_protocol::api::{Missed, WinEventApi, WinEventSink, WindowsApi};
 
 /// `CHILDID_SELF`.
 pub const CHILDID_SELF: i32 = 0;
@@ -811,10 +811,10 @@ mod hooks_tests {
     use std::num::NonZeroU32;
     use std::rc::Rc;
 
-    use verbatim_raw::ObjectId;
-    use verbatim_raw::api::{Call, Registration, Replayed, Source, WindowsCall};
-    use verbatim_raw::ids::ThreadNo;
-    use verbatim_raw::line::Json;
+    use verbatim_protocol::api::{Call, Registration, Replayed, Source, WindowsCall};
+    use verbatim_recording::ObjectId;
+    use verbatim_recording::ids::ThreadNo;
+    use verbatim_recording::line::Json;
 
     use super::*;
 
@@ -853,7 +853,7 @@ mod hooks_tests {
             self.hooked.push(hook);
         }
 
-        fn handled(&mut self, _: ObjectId, _: verbatim_raw::api::ReplayedSink) {
+        fn handled(&mut self, _: ObjectId, _: verbatim_protocol::api::ReplayedSink) {
             panic!("the hooks add no UI Automation handler");
         }
 
@@ -864,7 +864,7 @@ mod hooks_tests {
         fn blob(
             &mut self,
             call: &Call,
-            hash: verbatim_raw::blob::Hash,
+            hash: verbatim_recording::blob::Hash,
         ) -> Option<std::sync::Arc<[u8]>> {
             panic!("{call:?}: a hook's filter reads no blob, yet named {hash}");
         }

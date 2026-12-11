@@ -107,7 +107,7 @@ pub struct Kept {
 impl Kept {
     /// `bytes`, which the recorder made `stored`. Only the API module makes
     /// one, from the recorder's store.
-    pub(crate) const fn new(bytes: Vec<u8>, stored: BlobRef) -> Self {
+    pub const fn new(bytes: Vec<u8>, stored: BlobRef) -> Self {
         Self { bytes, stored }
     }
 

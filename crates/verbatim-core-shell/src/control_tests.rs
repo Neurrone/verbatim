@@ -5,7 +5,7 @@
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use verbatim_recording::api::{MenuAt, MenuEnded, MenuPosted};
+use verbatim_protocol::api::{MenuAt, MenuEnded, MenuPosted};
 
 use verbatim_control::client::Client;
 use verbatim_control::plane::ABANDONED;
@@ -62,12 +62,12 @@ impl Windows for NoWindows {
         &mut self,
         run: verbatim_protocol::peer::ProcessRun,
     ) -> verbatim_core_shell_logic::RunOpened {
-        crate::windows::system(verbatim_recording::recorder::unrecorded()).open_run(run)
+        crate::windows::system(&verbatim_protocol::api::UNRECORDED).open_run(run)
     }
 
     /// The test's read of an exit is Windows' own, unrecorded.
     fn exit_code(&mut self, pid: verbatim_model::Pid) -> verbatim_core_shell_logic::ExitRead {
-        crate::windows::system(verbatim_recording::recorder::unrecorded()).exit_code(pid)
+        crate::windows::system(&verbatim_protocol::api::UNRECORDED).exit_code(pid)
     }
 }
 
@@ -99,7 +99,10 @@ fn start_with<D: Devices>(
         NoWindows,
         control,
         (Watched::unwatched().0, Fault::None),
-        verbatim_recording::recorder::unrecorded(),
+        (
+            verbatim_recording::recorder::unrecorded(),
+            &verbatim_protocol::api::UNRECORDED,
+        ),
         attach,
     )
 }

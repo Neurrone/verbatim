@@ -20,16 +20,16 @@ use verbatim_model::ThreadId;
 use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{CallCounts, CallKind};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
-use verbatim_protocol::peer::{AppName, ProcessKey, Time};
-use verbatim_raw::api::msaa::{IntegerMessage, Reached, Sent, TextField};
-use verbatim_raw::api::uia::{CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep};
-use verbatim_raw::api::{
+use verbatim_protocol::api::msaa::{IntegerMessage, Reached, Sent, TextField};
+use verbatim_protocol::api::uia::{CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep};
+use verbatim_protocol::api::{
     ClockApi, Count, Counted, Gated, Held, LinkApi, Missed, MsaaApi, Objects, ProcessApi, Recorded,
     Replayed, Source, UiaApi, Unmade, WindowsApi,
 };
-use verbatim_raw::ids::ObjectId;
-use verbatim_raw::raw::{F64Bits, Raw, RawAnswer};
-use verbatim_raw::utf16::Utf16;
+use verbatim_protocol::peer::{AppName, ProcessKey, Time};
+use verbatim_recording::ids::ObjectId;
+use verbatim_recording::raw::{F64Bits, Raw, RawAnswer};
+use verbatim_recording::utf16::Utf16;
 
 use super::{
     Access, Ancestor, Call, CallError, Condition, End, Field, Opens, PlainRead, RangeUnit, Step,
@@ -102,7 +102,7 @@ impl<S: Source> Apis for Replayed<S> {
     }
 }
 
-impl<A: Apis + verbatim_raw::api::Live> Apis for Recorded<A> {
+impl<A: Apis + verbatim_protocol::api::Live> Apis for Recorded<A> {
     type MayBlock = A::MayBlock;
 
     fn blocking(release: Box<dyn FnOnce() + Send>) {

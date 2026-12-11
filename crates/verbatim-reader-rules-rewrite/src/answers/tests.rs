@@ -1,6 +1,6 @@
 use verbatim_protocol::peer::AppFailure;
-use verbatim_raw::raw::{F64Bits, Raw, RawAnswer};
-use verbatim_raw::utf16::Utf16;
+use verbatim_recording::raw::{F64Bits, Raw, RawAnswer};
+use verbatim_recording::utf16::Utf16;
 
 use super::*;
 

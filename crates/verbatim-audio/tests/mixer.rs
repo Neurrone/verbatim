@@ -1732,11 +1732,12 @@ fn a_sound_played_before_any_device_opens_says_none_has() {
 /// (`docs/design/recording.md`, section 3.6).
 #[test]
 fn the_devices_opening_and_each_pass_that_wrote_are_recorded() {
-    let memory = verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
-        pid: std::num::NonZeroU32::MIN,
-        generation: std::num::NonZeroU32::MIN,
-    })
-    .unwrap();
+    let (memory, _) =
+        verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
+            pid: std::num::NonZeroU32::MIN,
+            generation: std::num::NonZeroU32::MIN,
+        })
+        .unwrap();
     let mut harness = harness_recorded(ManualDevice::default(), None, Some(memory.recorder));
     let trace = harness.speak(1, 20);
     harness.play(20);
@@ -1744,7 +1745,7 @@ fn the_devices_opening_and_each_pass_that_wrote_are_recorded() {
     assert_eq!(harness.next(), ended(1, trace, UtteranceEnding::Completed));
     let written = harness.device.written().len();
     drop(harness);
-    let lines = memory.written().unwrap();
+    let lines = memory.written(&verbatim_protocol::api::Lines).unwrap();
     let (first, passes) = lines.split_first().expect("a line");
     assert_eq!(
         first,

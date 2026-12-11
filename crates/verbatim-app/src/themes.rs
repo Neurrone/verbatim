@@ -19,7 +19,7 @@ use verbatim_config::themes::{self, LoadedTheme};
 use verbatim_config::{ConfigStore, ThemeConfig};
 use verbatim_gui::ThemeHost;
 use verbatim_model::{Earcon, Input, ThemeOptions, Utterance};
-use verbatim_recording::files::Disk;
+use verbatim_protocol::disk::Disk;
 use verbatim_speech::{ActiveTheme, SpeechManager};
 
 use crate::ShellCommand;

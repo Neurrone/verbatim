@@ -2,15 +2,15 @@
 //! imports once.
 
 use verbatim_model::{TextDetails, TextMovement, TextUnit};
+use verbatim_protocol::api::uia::TextUnit as RangeUnit;
 use verbatim_protocol::peer::batch::{
     self, BatchStep, Holds, Op, OpKind, Point, Sealed, Subject, TextCondition,
 };
 use verbatim_protocol::peer::fixtures::sent;
 use verbatim_protocol::peer::{Node, Token};
-use verbatim_raw::api::uia::TextUnit as RangeUnit;
 
 use super::{Fused, fusable, movable, movement, same};
-use verbatim_raw::api::program::{Movement, Reading};
+use verbatim_protocol::api::program::{Movement, Reading};
 
 fn node(number: u64) -> Subject {
     Subject::Node(sent::<Node>(number, 1))

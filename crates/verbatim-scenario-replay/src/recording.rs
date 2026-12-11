@@ -164,7 +164,8 @@ impl Recording {
     ///
     /// When it does not load, or holds no Core.
     pub fn load(bytes: &[u8], store: &dyn BlobSource) -> Result<Self, Unloaded> {
-        let Folder { logs } = load_sealed(bytes, store).map_err(Unloaded::Load)?;
+        let Folder { logs } =
+            load_sealed(bytes, store, &verbatim_protocol::api::Lines).map_err(Unloaded::Load)?;
         let processes: Vec<Process> = logs.into_iter().map(Process::of).collect();
         if !processes
             .iter()

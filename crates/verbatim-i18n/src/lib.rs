@@ -36,7 +36,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use verbatim_recording::api::{EntryKind, FilesApi, FolderRead};
+use verbatim_protocol::api::{EntryKind, FilesApi, FolderRead};
 use verbatim_recording::utf16::Utf16;
 
 pub use i18n_embed::fluent::FluentLanguageLoader;

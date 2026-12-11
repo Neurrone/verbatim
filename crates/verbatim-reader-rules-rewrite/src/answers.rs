@@ -8,7 +8,7 @@
 //! (`docs/design/failed-calls.md`, "The codes").
 
 use verbatim_protocol::peer::AppFailure;
-use verbatim_raw::raw::{Raw, RawAnswer};
+use verbatim_recording::raw::{Raw, RawAnswer};
 
 use crate::platform::{CallError, Value};
 
@@ -290,7 +290,7 @@ impl Unheld {
 /// # Errors
 ///
 /// Why it is not held.
-pub fn hold_run<A: verbatim_raw::api::ProcessApi>(
+pub fn hold_run<A: verbatim_protocol::api::ProcessApi>(
     api: &mut A,
     run: verbatim_protocol::peer::ProcessRun,
 ) -> Result<A::Process, Unheld> {
@@ -300,7 +300,7 @@ pub fn hold_run<A: verbatim_raw::api::ProcessApi>(
         Ok(windows::RunState::Refused) => Err(Unheld::Refused),
         Ok(windows::RunState::Failed(code)) => Err(Unheld::Failed(code)),
         Err(miss) => {
-            let verbatim_raw::api::Missed = miss.into();
+            let verbatim_protocol::api::Missed = miss.into();
             Err(Unheld::Missed)
         }
     }

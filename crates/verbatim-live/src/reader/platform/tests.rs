@@ -30,7 +30,7 @@ fn on_a_platform(test: impl FnOnce(&mut WinPlatform) + Send + 'static) {
             mta,
             Runs::Outpost(ReadsBy::Programs),
             leased,
-            verbatim_recording::recorder::unrecorded(),
+            &verbatim_protocol::api::UNRECORDED,
         )
         .expect("a client");
         test(&mut platform);
@@ -127,7 +127,7 @@ fn a_call_of_an_abandoned_worker_is_refused() {
             mta,
             Runs::Outpost(ReadsBy::Calls),
             leased,
-            verbatim_recording::recorder::unrecorded(),
+            &verbatim_protocol::api::UNRECORDED,
         )
         .expect("a client");
         drop(lease);
@@ -267,7 +267,7 @@ fn the_refusing_gate_logs_a_refusal_once() {
             mta,
             uia,
             Charge::Refusing,
-            verbatim_recording::recorder::unrecorded(),
+            &verbatim_protocol::api::UNRECORDED,
         );
         let lines = Arc::new(Counted::default());
         tracing::subscriber::with_default(Arc::clone(&lines), || {
@@ -322,7 +322,10 @@ fn measure_a_followed_events_local_calls() {
         let hearing = Hearing::<()>::new(
             &mta,
             Arc::new(|()| {}),
-            verbatim_recording::recorder::unrecorded(),
+            (
+                verbatim_recording::recorder::unrecorded(),
+                &verbatim_protocol::api::UNRECORDED,
+            ),
         )
         .expect("a shared client");
         let uia = hearing.client(&mta);
@@ -330,7 +333,7 @@ fn measure_a_followed_events_local_calls() {
             mta,
             uia,
             Charge::Unleased,
-            verbatim_recording::recorder::unrecorded(),
+            &verbatim_protocol::api::UNRECORDED,
         );
         let front = verbatim_win32::window::gui_thread(verbatim_win32::window::GuiOf::Foreground)
             .and_then(|thread| thread.focus)
@@ -354,7 +357,7 @@ fn measure_a_followed_events_local_calls() {
                 mta,
                 uia,
                 Charge::Unleased,
-                verbatim_recording::recorder::unrecorded(),
+                &verbatim_protocol::api::UNRECORDED,
             );
             black_box(&made);
             end(made).leave();

@@ -5,8 +5,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::{Ob, P, Reach};
-use crate::raw::Raw;
-use crate::utf16::Utf16;
+use verbatim_recording::raw::Raw;
+use verbatim_recording::utf16::Utf16;
 
 /// An object's text field, each read by its `get_acc` property.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
