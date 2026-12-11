@@ -29,10 +29,10 @@ A recording is a folder holding one log per process, each a sequence of segment 
 
 Every other line carries `p`, the process's log (`LogId`, written `core-812-1`); `th`, the process's own number for the thread that wrote it, or `"finalizer"` for the lines finalizing writes; `t`, its time on the run's shared clock in microseconds; and one key naming its kind, whose value is the kind's content (`line::Kind`):
 
-- `process`, the log's first line, with the image and the process's creation time, which with the process id in its log's name tells the recording process when the process has ended.
+- `process`, the log's first line, with the image, the process's creation time, which with the process id in its log's name tells the recording process when the process has ended, and the process's `Start`.
 - `thread`, each thread's first line, with its name, role and apartment.
 - `call` before a call across Verbatim's boundary, with its kind and raw arguments, and `answer` after it, naming its call's line number, with the raw answer.
-- `release` of an object's reference, on whatever thread releases it, and `callback` for a world input as it arrived.
+- `release` of an object's reference, on whatever thread releases it, written only by `Recorded`'s objects (`mint` and `release` are the crate's own).
 - `send`, `take` and `receive` for hand-offs (below), and `clock` for a clock read a reducer is given.
 - `panic`; `gap`, the count of lines lost; and `stopped`, with why.
 - `cut` and `end`, written by finalizing. `end` holds the exit code (`line::Exit`), or `"unknown"` where the guardian ended before it wrote the code.
@@ -107,7 +107,7 @@ It refuses, once, so that a replay sees only loaded types:
 - a thread's line before its `thread` line, or a thread numbered out of order or twice;
 - an `answer` to no call of its thread awaiting one;
 - a `take` of a stamp no `send` or `receive` line holds;
-- a call on, or a release of, an object no `answer` or `callback` gave;
+- a call on, or a release of, an object no `answer`, `returned` or `delivered` line gave;
 - a finalizing line other than `cut` and `end`, or a process line other than the first;
 - any line after the `stopped` line but finalizing's, and any line after `end`.
 

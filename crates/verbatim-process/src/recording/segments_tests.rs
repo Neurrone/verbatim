@@ -310,20 +310,9 @@ fn per_line_cost() {
     let faults = page_faults();
     let started = std::time::Instant::now();
     for n in 0..LINES {
-        match n % 4 {
+        match n % 3 {
             0 => recorder.clock(u64::from(n)),
             1 => drop(recorder.receive(places.next_place(), &message)),
-            2 => recorder.callback("win_event", || {
-                use verbatim_recording::raw::Raw;
-                vec![
-                    Raw::Uint(0x8005),
-                    Raw::handle(1_234_567),
-                    Raw::Int(-4),
-                    Raw::Int(0),
-                    Raw::Uint(4_242),
-                    Raw::Uint(99_999),
-                ]
-            }),
             _ => recorder.pipe_send(places.next_place()),
         }
     }

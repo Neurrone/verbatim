@@ -40,7 +40,7 @@ use serde::Serialize;
 
 use crate::ids::{LogId, ObjectId, PipePlace, ThreadNo};
 use crate::line::{
-    Answer, Apartment, Backtrace, Call, Callback, Clock, Copied, Delivered, ExitLine, Gap,
+    Answer, Apartment, Backtrace, Call, Clock, Copied, Delivered, ExitLine, Gap,
     GenerationLine, Header, Json, KeyRecord, Kind, Origin, Panic, Pass, ProcessStart, Receive,
     Recorded, Release, Returned, Sent, StopWhy, Stopped, Synth, Take, ThreadRole, ThreadStart,
     Typed, assemble, header_text,
@@ -497,7 +497,7 @@ impl Recorder {
 
     /// The next recording id of an object the calling thread received.
     #[must_use]
-    pub fn mint(&self) -> ObjectRef {
+    pub(crate) fn mint(&self) -> ObjectRef {
         let Self::On(log) = self else {
             return ObjectRef::Off;
         };
@@ -547,20 +547,9 @@ impl Recorder {
 
     /// Writes the release of a reference to `object`, on whatever thread
     /// releases it.
-    pub fn release(&self, object: ObjectRef) {
+    pub(crate) fn release(&self, object: ObjectRef) {
         if let (Self::On(log), ObjectRef::Id(object)) = (self, object) {
             log.write(&Kind::Release(Release { object }));
-        }
-    }
-
-    /// Writes a world input as it arrived: `kind`, with the raw arguments
-    /// `args` gives.
-    pub fn callback(&self, kind: &str, args: impl FnOnce() -> Vec<Raw>) {
-        if let Self::On(log) = self {
-            log.write(&Kind::Callback(Callback {
-                kind: kind.to_owned(),
-                args: args(),
-            }));
         }
     }
 

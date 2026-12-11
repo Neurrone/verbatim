@@ -657,12 +657,6 @@ fn check(
                 object_line(&line.kind, n, &mut given, &mut early, gapped).map_err(rule)?;
             }
 
-            Kind::Callback(callback) => {
-                threads.writer(thread, gapped).map_err(rule)?;
-                for arg in &callback.args {
-                    give_objects(arg, &mut given);
-                }
-            }
             Kind::Send(Sent::Hand(_)) | Kind::Receive(_) => {
                 threads.writer(thread, gapped).map_err(rule)?;
                 handed.insert(n);
@@ -741,7 +735,6 @@ fn finalizer_line(kind: &Kind) -> Result<Option<Exit>, String> {
         | Kind::Call(_)
         | Kind::Answer(_)
         | Kind::Release(_)
-        | Kind::Callback(_)
         | Kind::Send(_)
         | Kind::Take(_)
         | Kind::Receive(_)

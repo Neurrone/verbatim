@@ -135,8 +135,6 @@ pub enum Kind {
     Answer(Answer),
     /// A reference to an object released.
     Release(Release),
-    /// A callback or other world input as it arrived, raw.
-    Callback(Callback),
     /// A hand-off given, or a pipe message about to be written.
     Send(Sent),
     /// A hand-off taken by its receiver's reducer.
@@ -298,16 +296,6 @@ pub struct Answer {
 pub struct Release {
     /// The object.
     pub object: ObjectId,
-}
-
-/// A world input as it arrived.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Callback {
-    /// What arrived, such as `uia.property_changed` or `winevent`.
-    pub kind: String,
-    /// Its arguments, raw; the sender by recording id.
-    pub args: Vec<Raw>,
 }
 
 /// A hand-off's item as the JSON text its own `Serialize` wrote, kept as
@@ -701,7 +689,6 @@ impl Kind {
             Self::Call(_) => "call",
             Self::Answer(_) => "answer",
             Self::Release(_) => "release",
-            Self::Callback(_) => "callback",
             Self::Send(_) => "send",
             Self::Take(_) => "take",
             Self::Receive(_) => "receive",
@@ -741,7 +728,6 @@ impl Kind {
             Self::Call(content) => serde_json::to_string(content),
             Self::Answer(content) => serde_json::to_string(content),
             Self::Release(content) => serde_json::to_string(content),
-            Self::Callback(content) => serde_json::to_string(content),
             Self::Send(content) => serde_json::to_string(content),
             Self::Take(content) => serde_json::to_string(content),
             Self::Receive(content) => serde_json::to_string(content),
@@ -886,7 +872,6 @@ fn read_kind<'de, A: MapAccess<'de>>(name: &str, map: &mut A) -> Result<Kind, A:
         "call" => Kind::Call(map.next_value()?),
         "answer" => Kind::Answer(map.next_value()?),
         "release" => Kind::Release(map.next_value()?),
-        "callback" => Kind::Callback(map.next_value()?),
         "send" => Kind::Send(map.next_value()?),
         "take" => Kind::Take(map.next_value()?),
         "receive" => Kind::Receive(map.next_value()?),
@@ -1008,10 +993,6 @@ mod tests {
             }),
             Kind::Release(Release {
                 object: "o1.1".parse().unwrap(),
-            }),
-            Kind::Callback(Callback {
-                kind: "winevent".to_owned(),
-                args: vec![Raw::Uint(0x8005), Raw::Str(Utf16::new(vec![0xD83D]))],
             }),
             Kind::Send(Sent::Hand(json(&serde_json::json!({"focus": [1, "a"]})))),
             Kind::Send(Sent::Pipe(pipe)),

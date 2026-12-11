@@ -115,7 +115,7 @@ impl Process {
 pub const fn begins_turn(kind: &Kind) -> bool {
     matches!(
         kind,
-        Kind::Take(_) | Kind::Receive(_) | Kind::Callback(_) | Kind::Delivered(_) | Kind::Key(_)
+        Kind::Take(_) | Kind::Receive(_) | Kind::Delivered(_) | Kind::Key(_)
     )
 }
 
@@ -249,7 +249,7 @@ fn index(id: LogId, numbered: impl Iterator<Item = (u64, Line)>) -> Process {
         let calls_back = thread.lines.iter().any(|place| {
             matches!(
                 lines.get(*place).map(|line| &line.kind),
-                Some(Kind::Callback(_) | Kind::Delivered(_))
+                Some(Kind::Delivered(_))
             )
         });
         thread.role = role(reader, thread.name.as_deref(), calls_back);

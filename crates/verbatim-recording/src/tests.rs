@@ -1377,27 +1377,6 @@ fn a_clock_read_and_a_call_are_written() {
     );
 }
 
-/// A world input is written as a `callback` line with its raw arguments,
-/// a window's handle among them.
-#[test]
-fn a_callback_is_written_with_its_raw_arguments() {
-    let memory = crate::memory::Memory::start(LogId::Core {
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-    })
-    .unwrap();
-    memory.recorder.callback("win_event", || {
-        vec![crate::raw::Raw::Uint(0x8005), crate::raw::Raw::handle(-2)]
-    });
-    assert_eq!(
-        memory.written().unwrap(),
-        [(
-            "callback",
-            r#"{"kind":"win_event","args":[{"uint":32773},{"int":-2}]}"#.to_owned()
-        )]
-    );
-}
-
 /// Core's log may hold its readers' `exit` lines, since Core's shell reads
 /// their codes; a reader's log may not (`docs/design/recording.md`,
 /// section 7.3).
