@@ -31,10 +31,14 @@ impl Objects for Fake {
     type Range = String;
     type Object = String;
     type Process = String;
+    type Request = String;
+    type Walker = String;
+    type Condition = String;
+    type Pattern = String;
+    type Miss = std::convert::Infallible;
 }
 
 impl TestApi for Fake {
-    type Miss = std::convert::Infallible;
 
     fn element_of(&mut self, window: &isize) -> Result<Result<String, i32>, Self::Miss> {
         Ok(match window {

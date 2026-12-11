@@ -1,0 +1,174 @@
+//! UI Automation's calls (`docs/design/recording.md`, "The replay build's
+//! amendment"): each one call of the client, an element, a cache request,
+//! a walker, a text pattern or a range, answered raw, a failure as its
+//! `HRESULT` and a value as its `VARIANT`'s tag and payload.
+
+use serde::{Deserialize, Serialize};
+
+use super::{Cd, El, Ids, Named, P, Pt, Rn, Rq, Wk};
+use crate::raw::Raw;
+use crate::utf16::Utf16;
+
+/// A tree walker's step (`IUIAutomationTreeWalker`'s methods).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TreeStep {
+    /// `GetParentElementBuildCache`.
+    Parent,
+    /// `GetFirstChildElementBuildCache`.
+    FirstChild,
+    /// `GetLastChildElementBuildCache`.
+    LastChild,
+    /// `GetNextSiblingElementBuildCache`.
+    Next,
+    /// `GetPreviousSiblingElementBuildCache`.
+    Previous,
+    /// `NormalizeElementBuildCache`.
+    Normalize,
+}
+
+/// A text range's endpoint (`TextPatternRangeEndpoint`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Endpoint {
+    /// `TextPatternRangeEndpoint_Start`.
+    Start,
+    /// `TextPatternRangeEndpoint_End`.
+    End,
+}
+
+/// A text unit (`TextUnit`), of those the readers move by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextUnit {
+    /// `TextUnit_Character`.
+    Character,
+    /// `TextUnit_Word`.
+    Word,
+    /// `TextUnit_Line`.
+    Line,
+    /// `TextUnit_Paragraph`.
+    Paragraph,
+    /// `TextUnit_Page`.
+    Page,
+    /// `TextUnit_Document`.
+    Document,
+}
+
+/// Why a cached read gave no value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CachedFailure {
+    /// `GetCachedPropertyValueEx` failed with this `HRESULT`.
+    Failed(i32),
+    /// The element's cache request did not ask the property, which the
+    /// element itself says, with no call.
+    NotRequested,
+}
+
+/// What the raw provider probe, `WM_GETOBJECT` sent with `UiaRootObjectId`,
+/// answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Probe {
+    /// Not sent: the calling thread's worker was abandoned.
+    Refused,
+    /// `SendMessageTimeoutW` returned.
+    Sent {
+        /// Whether it reported success.
+        sent: bool,
+        /// The window's answer.
+        answer: i64,
+        /// `GetLastError` after a failure, 0 after a success.
+        last_error: u32,
+    },
+}
+
+/// What a property's value names: the elements of an element array, or one
+/// element, or any other value raw.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ElementsOr<E> {
+    /// The elements it names, in order.
+    Elements(Vec<E>),
+    /// Another value, as its `VARIANT`.
+    Value(Raw),
+}
+
+/// The recording's form of [`ElementsOr`], for [`Named`].
+pub(crate) type NamedIds = ElementsOr<<Ids as super::Objects>::Element>;
+
+crate::api! {
+    /// UI Automation's calls.
+    pub trait UiaApi, calls UiaCall, in Uia {
+        /// `CreateCacheRequest` with these properties cached and the
+        /// element mode full.
+        CacheRequest => fn cache_request(properties: P<Vec<i32>>) -> Result<Rq, P<i32>>;
+        /// `GetFocusedElementBuildCache`.
+        Focused => fn focused(request: Rq) -> Result<El, P<i32>>;
+        /// `ElementFromHandleBuildCache`.
+        ElementFromHandle => fn element_from_handle(window: P<isize>, request: Rq) -> Result<El, P<i32>>;
+        /// `BuildUpdatedCache`.
+        BuildUpdatedCache => fn build_updated_cache(element: El, request: Rq) -> Result<El, P<i32>>;
+        /// `GetCachedPropertyValueEx`.
+        Cached => fn cached(element: El, property: P<i32>, ignore_default: P<bool>) -> Result<P<Raw>, P<CachedFailure>>;
+        /// `GetCurrentPropertyValueEx`.
+        Current => fn current(element: El, property: P<i32>, ignore_default: P<bool>) -> Result<P<Raw>, P<i32>>;
+        /// `GetCurrentPropertyValueEx` of a property whose value names
+        /// elements, each element read from its array by `GetElement`.
+        CurrentElements => fn current_elements(element: El, property: P<i32>) -> Result<Named, P<i32>>;
+        /// `GetRuntimeId`.
+        RuntimeId => fn runtime_id(element: El) -> Result<P<Vec<i32>>, P<i32>>;
+        /// `CompareElements`.
+        CompareElements => fn compare_elements(one: El, other: El) -> Result<P<bool>, P<i32>>;
+        /// `get_RawViewWalker`.
+        RawViewWalker => fn raw_view_walker() -> Result<Wk, P<i32>>;
+        /// `get_ControlViewWalker`.
+        ControlViewWalker => fn control_view_walker() -> Result<Wk, P<i32>>;
+        /// `get_RawViewCondition`.
+        RawCondition => fn raw_condition() -> Result<Cd, P<i32>>;
+        /// `get_ControlViewCondition`.
+        ControlCondition => fn control_condition() -> Result<Cd, P<i32>>;
+        /// `CreatePropertyCondition`, of a value given as its `VARIANT`.
+        PropertyCondition => fn property_condition(property: P<i32>, value: P<Raw>) -> Result<Cd, P<i32>>;
+        /// `CreateNotCondition`.
+        NotCondition => fn not_condition(condition: Cd) -> Result<Cd, P<i32>>;
+        /// `CreateTreeWalker`.
+        TreeWalker => fn tree_walker(condition: Cd) -> Result<Wk, P<i32>>;
+        /// A walker's step, building `request`'s cache.
+        Walk => fn walk(walker: Wk, from: El, step: P<TreeStep>, request: Rq) -> Result<Option<El>, P<i32>>;
+        /// `GetCurrentPatternAs` of the text pattern, none when the element
+        /// has none.
+        TextPattern => fn text_pattern(element: El) -> Result<Option<Pt>, P<i32>>;
+        /// `get_DocumentRange`.
+        DocumentRange => fn document_range(pattern: Pt) -> Result<Rn, P<i32>>;
+        /// `GetSelection`, its ranges read from their array.
+        Selection => fn selection(pattern: Pt) -> Result<Vec<Rn>, P<i32>>;
+        /// `GetVisibleRanges`, its ranges read from their array.
+        VisibleRanges => fn visible_ranges(pattern: Pt) -> Result<Vec<Rn>, P<i32>>;
+        /// `GetText`, -1 for no limit.
+        Text => fn text(range: Rn, most: P<i32>) -> Result<P<Utf16>, P<i32>>;
+        /// `CompareEndpoints`.
+        CompareEndpoints => fn compare_endpoints(range: Rn, end: P<Endpoint>, other: Rn, other_end: P<Endpoint>) -> Result<P<i32>, P<i32>>;
+        /// `Clone`.
+        CloneRange => fn clone_range(range: Rn) -> Result<Rn, P<i32>>;
+        /// `ExpandToEnclosingUnit`, which changes the range.
+        ExpandToEnclosingUnit => fn expand_to_enclosing_unit(range: Rn, unit: P<TextUnit>) -> Result<P<()>, P<i32>>;
+        /// `Move`, which changes the range.
+        Move => fn move_by(range: Rn, unit: P<TextUnit>, count: P<i32>) -> Result<P<i32>, P<i32>>;
+        /// `MoveEndpointByUnit`, which changes the range.
+        MoveEndpointByUnit => fn move_endpoint_by_unit(range: Rn, end: P<Endpoint>, unit: P<TextUnit>, count: P<i32>) -> Result<P<i32>, P<i32>>;
+        /// `MoveEndpointByRange`, which changes the range.
+        MoveEndpointByRange => fn move_endpoint_by_range(range: Rn, end: P<Endpoint>, other: Rn, other_end: P<Endpoint>) -> Result<P<()>, P<i32>>;
+        /// `GetAttributeValue`.
+        AttributeValue => fn attribute_value(range: Rn, attribute: P<i32>) -> Result<P<Raw>, P<i32>>;
+        /// `Select`.
+        Select => fn select(range: Rn) -> Result<P<()>, P<i32>>;
+        /// `SetFocus`.
+        SetFocus => fn set_focus(element: El) -> Result<P<()>, P<i32>>;
+        /// `LCIDToLocaleName`, none when it gives no name.
+        LocaleName => fn locale_name(locale: P<u32>) -> P<Option<Utf16>>;
+        /// The raw provider probe.
+        ProviderProbe => fn provider_probe(window: P<isize>) -> P<Probe>;
+    }
+}

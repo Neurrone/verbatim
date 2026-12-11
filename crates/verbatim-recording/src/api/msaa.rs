@@ -1,0 +1,102 @@
+//! MSAA's and `IAccessible2`'s calls, and Windows' messages to a window
+//! (`docs/design/recording.md`, "The replay build's amendment"): each one
+//! call, answered raw.
+
+use serde::{Deserialize, Serialize};
+
+use super::{Ob, P, Reach};
+use crate::raw::Raw;
+use crate::utf16::Utf16;
+
+/// An object's text field, each read by its `get_acc` property.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextField {
+    /// `get_accName`.
+    Name,
+    /// `get_accValue`.
+    Value,
+    /// `get_accDescription`.
+    Description,
+    /// `get_accKeyboardShortcut`.
+    Shortcut,
+}
+
+/// What an object reached from another is (`accNavigate`, `accFocus`,
+/// `AccessibleChildren` and the first and last child's reads).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reached<O> {
+    /// Nothing: an empty `VARIANT`.
+    Nothing,
+    /// A child of the object asked, by its child id; `CHILDID_SELF` is the
+    /// object itself.
+    Child(i32),
+    /// An object of its own, at `CHILDID_SELF`.
+    Object(O),
+    /// An object that is not an `IAccessible`, or another answer.
+    Other,
+}
+
+/// What `SendMessageTimeoutW` answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sent {
+    /// The window's answer.
+    Answer(isize),
+    /// It failed with this `HRESULT`.
+    Failed(i32),
+    /// The window is gone.
+    Gone,
+    /// It timed out, or its worker was abandoned.
+    Abandoned,
+}
+
+crate::api! {
+    /// MSAA's calls.
+    pub trait MsaaApi, calls MsaaCall, in Msaa {
+        /// `AccessibleObjectFromEvent`: the object and the child id it
+        /// gives.
+        ObjectFromEvent => fn object_from_event(window: P<isize>, object: P<i32>, child: P<i32>) -> Result<(Ob, P<i32>), P<i32>>;
+        /// The same `IAccessible` at another child id: no call into the
+        /// application, but a new object.
+        WithChild => fn with_child(object: Ob, child: P<i32>) -> Ob;
+        /// `WindowFromAccessibleObject`, 0 for none.
+        WindowOf => fn window_of(object: Ob) -> Result<P<isize>, P<i32>>;
+        /// `IAccIdentity::GetIdentityString`, none for an object with none.
+        IdentityString => fn identity_string(object: Ob) -> Result<P<Option<Vec<u8>>>, P<i32>>;
+        /// `IAccPropServices::DecomposeHwndIdentityString`: the window,
+        /// object and child ids, none for an identity that names none.
+        AddressOf => fn address_of(identity: P<Vec<u8>>) -> Result<P<Option<(isize, i32, i32)>>, P<i32>>;
+        /// The address of the object's canonical `IUnknown`, none when the
+        /// query fails.
+        Canonical => fn canonical(object: Ob) -> P<Option<usize>>;
+        /// A text field's `get_acc` read.
+        TextField => fn text_field(object: Ob, field: P<TextField>) -> Result<P<Utf16>, P<i32>>;
+        /// `get_accRole`.
+        Role => fn role(object: Ob) -> Result<P<Raw>, P<i32>>;
+        /// `get_accState`.
+        State => fn state(object: Ob) -> Result<P<Raw>, P<i32>>;
+        /// `accLocation`: left, top, width and height.
+        Location => fn location(object: Ob) -> Result<P<(i32, i32, i32, i32)>, P<i32>>;
+        /// `get_accParent`, none for none.
+        Parent => fn parent(object: Ob) -> Result<Option<Ob>, P<i32>>;
+        /// `AccessibleChildren` of every child.
+        Children => fn children(object: Ob) -> Result<Vec<Reach>, P<i32>>;
+        /// `get_accChildCount`.
+        ChildCount => fn child_count(object: Ob) -> Result<P<i32>, P<i32>>;
+        /// `get_accFocus`.
+        Focus => fn focus(object: Ob) -> Result<Reach, P<i32>>;
+        /// `accNavigate` in direction `navdir`.
+        Navigate => fn navigate(object: Ob, navdir: P<i32>) -> Result<Reach, P<i32>>;
+        /// The first child, as NVDA reads it.
+        FirstChild => fn first_child(object: Ob) -> Result<Reach, P<i32>>;
+        /// The last child, as NVDA reads it.
+        LastChild => fn last_child(object: Ob) -> Result<Reach, P<i32>>;
+        /// `accSelect` with `SELFLAG_TAKEFOCUS`.
+        TakeFocus => fn take_focus(object: Ob) -> Result<P<()>, P<i32>>;
+        /// `SendMessageTimeoutW` of a message whose parameters and answer
+        /// are integers.
+        SendMessage => fn send_message(window: P<isize>, message: P<u32>, w: P<usize>, l: P<isize>) -> P<Sent>;
+    }
+}

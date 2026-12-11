@@ -40,6 +40,17 @@ pub trait Objects {
     type Object: Clone + Debug;
     /// An open process.
     type Process: Debug;
+    /// A UI Automation cache request.
+    type Request: Clone + Debug;
+    /// A UI Automation tree walker.
+    type Walker: Clone + Debug;
+    /// A UI Automation condition.
+    type Condition: Clone + Debug;
+    /// A UI Automation text pattern.
+    type Pattern: Clone + Debug;
+    /// What a call that cannot be answered gives: nothing a live call can
+    /// ([`std::convert::Infallible`]), and the replay's [`Missed`].
+    type Miss: Into<Missed> + Debug;
 }
 
 /// The recording's objects: each its recording id.
@@ -51,6 +62,11 @@ impl Objects for Ids {
     type Range = ObjectId;
     type Object = ObjectId;
     type Process = ObjectId;
+    type Request = ObjectId;
+    type Walker = ObjectId;
+    type Condition = ObjectId;
+    type Pattern = ObjectId;
+    type Miss = Missed;
 }
 
 /// The type of an argument or answer, for each set of [`Objects`].
@@ -96,6 +112,18 @@ pub enum Ob {}
 
 /// An open process.
 pub enum Pr {}
+
+/// A UI Automation cache request.
+pub enum Rq {}
+
+/// A UI Automation tree walker.
+pub enum Wk {}
+
+/// A UI Automation condition.
+pub enum Cd {}
+
+/// A UI Automation text pattern.
+pub enum Pt {}
 
 impl<T: Clone> Shape for P<T> {
     type At<O: Objects> = T;
@@ -162,6 +190,10 @@ object_shape!(El, Element);
 object_shape!(Rn, Range);
 object_shape!(Ob, Object);
 object_shape!(Pr, Process);
+object_shape!(Rq, Request);
+object_shape!(Wk, Walker);
+object_shape!(Cd, Condition);
+object_shape!(Pt, Pattern);
 
 impl<S: Shape> Shape for Option<S> {
     type At<O: Objects> = Option<S::At<O>>;
@@ -268,6 +300,81 @@ impl<S: Shape, T: Shape> Shape for (S, T) {
     }
 }
 
+/// The elements a property's value names, or another value
+/// ([`uia::ElementsOr`]).
+pub enum Named {}
+
+impl Shape for Named {
+    type At<O: Objects> = uia::ElementsOr<O::Element>;
+
+    fn held<A: Objects>(at: Self::At<A>, recorder: &'static Recorder) -> Self::At<Recorded<A>> {
+        match at {
+            uia::ElementsOr::Elements(elements) => {
+                uia::ElementsOr::Elements(<Vec<El>>::held::<A>(elements, recorder))
+            }
+            uia::ElementsOr::Value(value) => uia::ElementsOr::Value(value),
+        }
+    }
+
+    fn wire<A: Objects>(at: &Self::At<Recorded<A>>) -> Option<uia::NamedIds> {
+        Some(match at {
+            uia::ElementsOr::Elements(elements) => {
+                uia::ElementsOr::Elements(<Vec<El>>::wire::<A>(elements)?)
+            }
+            uia::ElementsOr::Value(value) => uia::ElementsOr::Value(value.clone()),
+        })
+    }
+
+    fn ids(at: &uia::NamedIds, out: &mut Vec<ObjectId>) {
+        if let uia::ElementsOr::Elements(elements) = at {
+            out.extend(elements);
+        }
+    }
+
+    fn ids_mut(at: &mut uia::NamedIds, change: &mut dyn FnMut(&mut ObjectId)) {
+        if let uia::ElementsOr::Elements(elements) = at {
+            elements.iter_mut().for_each(change);
+        }
+    }
+}
+
+/// An MSAA object reached from another ([`msaa::Reached`]).
+pub enum Reach {}
+
+impl Shape for Reach {
+    type At<O: Objects> = msaa::Reached<O::Object>;
+
+    fn held<A: Objects>(at: Self::At<A>, recorder: &'static Recorder) -> Self::At<Recorded<A>> {
+        match at {
+            msaa::Reached::Nothing => msaa::Reached::Nothing,
+            msaa::Reached::Child(child) => msaa::Reached::Child(child),
+            msaa::Reached::Object(object) => msaa::Reached::Object(Ob::held::<A>(object, recorder)),
+            msaa::Reached::Other => msaa::Reached::Other,
+        }
+    }
+
+    fn wire<A: Objects>(at: &Self::At<Recorded<A>>) -> Option<msaa::Reached<ObjectId>> {
+        Some(match at {
+            msaa::Reached::Nothing => msaa::Reached::Nothing,
+            msaa::Reached::Child(child) => msaa::Reached::Child(*child),
+            msaa::Reached::Object(object) => msaa::Reached::Object(Ob::wire::<A>(object)?),
+            msaa::Reached::Other => msaa::Reached::Other,
+        })
+    }
+
+    fn ids(at: &msaa::Reached<ObjectId>, out: &mut Vec<ObjectId>) {
+        if let msaa::Reached::Object(object) = at {
+            out.push(*object);
+        }
+    }
+
+    fn ids_mut(at: &mut msaa::Reached<ObjectId>, change: &mut dyn FnMut(&mut ObjectId)) {
+        if let msaa::Reached::Object(object) = at {
+            change(object);
+        }
+    }
+}
+
 /// A live object with its own recording id: each reference its own, so
 /// that a clone's release never ends another reference's id (section 3.2).
 pub struct Held<T> {
@@ -347,6 +454,11 @@ impl<A: Objects> Objects for Recorded<A> {
     type Range = Held<A::Range>;
     type Object = Held<A::Object>;
     type Process = Held<A::Process>;
+    type Request = Held<A::Request>;
+    type Walker = Held<A::Walker>;
+    type Condition = Held<A::Condition>;
+    type Pattern = Held<A::Pattern>;
+    type Miss = A::Miss;
 }
 
 /// Where a replayed call finds its recorded answer: the recording's lines
@@ -386,6 +498,11 @@ impl<S> Objects for Replayed<S> {
     type Range = ObjectId;
     type Object = ObjectId;
     type Process = ObjectId;
+    type Request = ObjectId;
+    type Walker = ObjectId;
+    type Condition = ObjectId;
+    type Pattern = ObjectId;
+    type Miss = Missed;
 }
 
 /// The `copy` lines of a log: each reference's id, with the id it was
@@ -410,10 +527,18 @@ impl Copies {
     }
 }
 
-/// A replayed call that the recording does not answer: the replay lists it
-/// and the call's caller stops, never taking a default for it.
+/// A replayed call that the recording does not answer, which its source
+/// lists. The deciding layer answers it as a failed call, so the replay
+/// runs on, never as a default value (`docs/design/recording.md`, "The
+/// replay build's amendment", Failures).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Missed;
+
+impl From<std::convert::Infallible> for Missed {
+    fn from(never: std::convert::Infallible) -> Self {
+        match never {}
+    }
+}
 
 impl<S: Source> Replayed<S> {
     /// The answer to `call`, read as `T`.
@@ -450,10 +575,6 @@ macro_rules! api {
     ) => {
         $(#[$meta])*
         pub trait $api: $crate::api::Objects + Sized {
-            /// What a call that cannot be answered gives: nothing a live
-            /// call can, and the replay's miss.
-            type Miss;
-
             $(
                 $(#[$method_meta])*
                 ///
@@ -487,18 +608,23 @@ macro_rules! api {
             #[must_use]
             pub fn objects(&self) -> Vec<$crate::ids::ObjectId> {
                 let mut out = Vec::new();
+                // An API whose calls take no object leaves `out` untouched.
+                let into = &mut out;
                 match self {
                     $(
                         Self::$variant { $($arg),* } => {
-                            $(<$arg_shape as $crate::api::Shape>::ids($arg, &mut out);)*
+                            $(<$arg_shape as $crate::api::Shape>::ids($arg, into);)*
                         }
                     )*
                 }
+                let _ = into;
                 out
             }
 
             /// Changes each object its arguments name by `change`.
             pub fn objects_mut(&mut self, change: &mut dyn FnMut(&mut $crate::ids::ObjectId)) {
+                // An API whose calls take no object leaves `change` uncalled.
+                let _ = &change;
                 match self {
                     $(
                         Self::$variant { $($arg),* } => {
@@ -532,8 +658,6 @@ macro_rules! api {
         }
 
         impl<A: $api> $api for $crate::api::Recorded<A> {
-            type Miss = A::Miss;
-
             $(
                 fn $method(
                     &mut self,
@@ -566,8 +690,6 @@ macro_rules! api {
         }
 
         impl<S: $crate::api::Source> $api for $crate::api::Replayed<S> {
-            type Miss = $crate::api::Missed;
-
             $(
                 fn $method(
                     &mut self,
@@ -632,12 +754,30 @@ crate::api! {
     }
 }
 
+pub mod msaa;
+pub mod others;
+pub mod uia;
+
+pub use msaa::{MsaaApi, MsaaCall};
+pub use others::{ClockApi, ClockCall, LinkApi, LinkCall, ProcessApi, ProcessCall};
+pub use uia::{UiaApi, UiaCall};
+
 /// A call of any API, as its `call` line holds it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Call {
     /// A call of [`WindowsApi`].
     Windows(WindowsCall),
+    /// A call of [`UiaApi`].
+    Uia(UiaCall),
+    /// A call of [`MsaaApi`].
+    Msaa(MsaaCall),
+    /// A call of [`ProcessApi`].
+    Process(ProcessCall),
+    /// A call of [`ClockApi`].
+    Clock(ClockCall),
+    /// A call of [`LinkApi`].
+    Link(LinkCall),
     /// A call of the test API.
     #[cfg(test)]
     Test(tests::TestCall),
@@ -649,6 +789,11 @@ impl Call {
     pub fn objects(&self) -> Vec<ObjectId> {
         match self {
             Self::Windows(call) => call.objects(),
+            Self::Uia(call) => call.objects(),
+            Self::Msaa(call) => call.objects(),
+            Self::Process(call) => call.objects(),
+            Self::Clock(call) => call.objects(),
+            Self::Link(call) => call.objects(),
             #[cfg(test)]
             Self::Test(call) => call.objects(),
         }
@@ -668,6 +813,11 @@ impl Call {
     pub fn objects_mut(&mut self, change: &mut dyn FnMut(&mut ObjectId)) {
         match self {
             Self::Windows(call) => call.objects_mut(change),
+            Self::Uia(call) => call.objects_mut(change),
+            Self::Msaa(call) => call.objects_mut(change),
+            Self::Process(call) => call.objects_mut(change),
+            Self::Clock(call) => call.objects_mut(change),
+            Self::Link(call) => call.objects_mut(change),
             #[cfg(test)]
             Self::Test(call) => call.objects_mut(change),
         }
@@ -681,6 +831,11 @@ impl Call {
     pub fn answered(&self, answer: &Json) -> Result<Vec<ObjectId>, serde_json::Error> {
         match self {
             Self::Windows(call) => call.answered(answer),
+            Self::Uia(call) => call.answered(answer),
+            Self::Msaa(call) => call.answered(answer),
+            Self::Process(call) => call.answered(answer),
+            Self::Clock(call) => call.answered(answer),
+            Self::Link(call) => call.answered(answer),
             #[cfg(test)]
             Self::Test(call) => call.answered(answer),
         }
