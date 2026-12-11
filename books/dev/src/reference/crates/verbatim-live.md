@@ -11,9 +11,11 @@ threads that make them. It is in the Windows tier and in no role, so the
 readers' binaries in [verbatim-reader-windows](verbatim-reader-windows.md)
 reach both roles' logic crates while neither reaches it. The tier check
 lets only those binaries, Core's shell and the API matrix depend on it.
-Its one `unsafe` block is a reader's take of the pipes it inherited; every
-other unsafe call is in the wrapper crates, [verbatim-uia](verbatim-uia.md),
-[verbatim-ia2](verbatim-ia2.md) and [verbatim-win32](verbatim-win32.md).
+It forbids unsafe code: a reader takes the pipes it inherited with
+`verbatim_process::take_inherited_pipes`, and every unsafe call is in the
+wrapper crates, [verbatim-uia](verbatim-uia.md),
+[verbatim-ia2](verbatim-ia2.md), [verbatim-win32](verbatim-win32.md) and
+[verbatim-process](verbatim-process.md).
 
 ## Core's shell's door
 
@@ -34,7 +36,9 @@ or record what the replay never reads (Claude and Dickson, 2026-12-11).
 
 `Live::arguments` reads the process's command line once, first thing in
 its `main`, by its `Line`: an outpost's or the listener's line with the
-pipes it inherited, or Core's `Arguments`. `Live::start` takes that line,
+pipes it inherited, an `InheritedPipes` the reader's start consumes, or
+Core's `Arguments`. `Live::start` takes what the line says of its
+recording (`Logged`),
 finds its log by the line's own rule (a reader's role, Core's generation and
 the launch's peer generation), starts the recorder with the process's
 `Start` in its `process` line, and hands the recorder out; a process that

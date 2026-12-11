@@ -85,6 +85,11 @@ Public API:
   inheritable, so no process the child creates, or a library inside it
   creates, can hold Core's pipes open after the child exits. The outpost,
   the focus listener and the synthesizer host use it.
+- `take_inherited_pipes(pipes)` — the same take, safe, for the rewrite's
+  readers: `pipes` is an `InheritedPipes`, which only the parse of a
+  reader's line makes (`arguments::rewrite`) and which is neither `Clone`
+  nor `Copy`, so the take consumes the one value naming the handles and
+  no second owner can be made through it.
 - `recording` — a run recording's arguments and its writers' start
   (`docs/design/recording.md`, sections 3.10 and 8.2). `args`: the
   guardian's `--record <detailed|video>` and absolute `--record-folder`

@@ -262,6 +262,7 @@ pub mod rewrite {
     use std::ffi::{OsStr, OsString};
 
     use super::{IGNORE_PIDS_ARG, OutpostOptions, Pipes};
+    use crate::InheritedPipes;
     use crate::recording::args::ChildRecording;
     use verbatim_model::Pid;
 
@@ -322,7 +323,7 @@ pub mod rewrite {
         ///
         /// A pipe is missing, an argument is not the listener's, or its
         /// recording's arguments are malformed.
-        pub fn parse(args: Vec<OsString>) -> Result<(Pipes, Self), LineRefused> {
+        pub fn parse(args: Vec<OsString>) -> Result<(InheritedPipes, Self), LineRefused> {
             let (recording, args) =
                 ChildRecording::take(args).map_err(|malformed| LineRefused(malformed.0))?;
             let mut line = Self {
@@ -337,7 +338,7 @@ pub mod rewrite {
                 _ => None,
             })
             .ok_or_else(|| LineRefused("not a listener's command line".to_owned()))?;
-            Ok((pipes, line))
+            Ok((InheritedPipes::named(pipes), line))
         }
     }
 
@@ -361,7 +362,7 @@ pub mod rewrite {
         ///
         /// A pipe is missing, an argument is not an outpost's, or its
         /// recording's arguments are malformed.
-        pub fn parse(args: Vec<OsString>) -> Result<(Pipes, Self), LineRefused> {
+        pub fn parse(args: Vec<OsString>) -> Result<(InheritedPipes, Self), LineRefused> {
             let (recording, args) =
                 ChildRecording::take(args).map_err(|malformed| LineRefused(malformed.0))?;
             let mut line = Self {
@@ -376,7 +377,7 @@ pub mod rewrite {
                 _ => None,
             })
             .ok_or_else(|| LineRefused("not an outpost's command line".to_owned()))?;
-            Ok((pipes, line))
+            Ok((InheritedPipes::named(pipes), line))
         }
     }
 
@@ -541,7 +542,10 @@ mod tests {
             ),
         ] {
             assert_eq!(line.command_line(PIPES), OsString::from(&text));
-            assert_eq!(ListenerLine::parse(os_split(&text)), Ok((PIPES, line)));
+            assert_eq!(
+                ListenerLine::parse(os_split(&text)),
+                Ok((crate::InheritedPipes::named(PIPES), line))
+            );
         }
         for (line, text) in [
             (OutpostLine::default(), "--pipe-in 412 --pipe-out 416"),
@@ -556,7 +560,10 @@ mod tests {
             ),
         ] {
             assert_eq!(line.command_line(PIPES), OsString::from(text));
-            assert_eq!(OutpostLine::parse(os_split(text)), Ok((PIPES, line)));
+            assert_eq!(
+                OutpostLine::parse(os_split(text)),
+                Ok((crate::InheritedPipes::named(PIPES), line))
+            );
         }
         for refused in [
             "--pipe-in 412 --pipe-out 416 --classic-uia",

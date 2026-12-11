@@ -352,7 +352,9 @@ impl verbatim_live::Line for Arguments {
     fn parse(arguments: Vec<OsString>) -> Result<Self, Refused> {
         Self::read(arguments)
     }
+}
 
+impl verbatim_live::Logged for Arguments {
     fn log(&self, pid: std::num::NonZeroU32) -> Option<(&Path, verbatim_recording::ids::LogId)> {
         match &self.recording {
             CoreRecording::On {
@@ -472,7 +474,7 @@ mod tests {
     use std::num::NonZeroU32;
     use std::path::Path;
 
-    use verbatim_live::Line as _;
+    use verbatim_live::{Line as _, Logged as _};
     use verbatim_recording::ids::LogId;
 
     use super::Arguments;

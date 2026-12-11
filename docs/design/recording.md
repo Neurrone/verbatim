@@ -1613,6 +1613,8 @@ Each use, found by searching the two shells' sources for `verbatim_process::`:
 
 As built for Core's shell (Claude, 2026-12-11): the harness's ready event and a test's fault are the recorded calls of `ShellApi` (`verbatim_live::core_shell::Shell`), which a worker's `LinkApi`, whose one read is `abandoned`, does not share. Every other row is an item `verbatim_live::core_shell::door` names, with no call line: what Core's link reads, launches and waits for reaches Core's thread as stamped hand-off lines, and what Core writes, launches and ends is the reducer's effects, which the replay steps again, so a call line would write the fact twice. The guardian's page is only written by Core, its busy stamp each turn and its exiting signal once, and holds no input the replay reads, so neither is recorded (Dickson, 2026-12-11).
 
+As built for the readers (Claude, 2026-12-11): the parse of a reader's line gives the pipes it inherited as an `InheritedPipes`, neither `Clone` nor `Copy` and made only by that parse, which `verbatim_process::take_inherited_pipes` consumes, checking each value names an open pipe before wrapping it, so `verbatim-live` forbids unsafe code and the take needs no flag.
+
 Each item the door names, classified by following its uses in Core's shell (Claude, 2026-12-11): (a) an act whose request is a reducer effect the replay steps again, or whose answer reaches Core's thread as a stamped hand-off or in the `process` line's `Start`; (b) a read whose answer feeds a decision of the reducer's or the shell's, which is a recorded call; (c) the shell's own plumbing, whose answer it decides nothing on.
 
 | Item | Class | Why |

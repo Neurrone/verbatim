@@ -826,6 +826,51 @@ fn child_log_handle(exe_path: &Path, file_stem: &str) -> Option<HANDLE> {
     }
 }
 
+/// The values of the two pipe ends a reader inherited, as the parse of its
+/// launch line names them (`arguments::rewrite`): neither `Clone` nor
+/// `Copy`, and made only by that parse, so a value is taken by
+/// [`take_inherited_pipes`] once, and the type, not a flag, keeps each
+/// handle to one owner.
+#[derive(Debug, PartialEq, Eq)]
+pub struct InheritedPipes {
+    /// The values, as the line named them.
+    named: arguments::Pipes,
+}
+
+impl InheritedPipes {
+    /// The pipes the parse of a reader's line found.
+    pub(crate) const fn named(named: arguments::Pipes) -> Self {
+        Self { named }
+    }
+}
+
+/// Takes the two pipe ends a reader inherited, as [`inherited_pipe_handles`]
+/// checks and wraps them: the values must differ, and each must name an open
+/// handle of a pipe, so a malformed line is an error rather than a handle
+/// that would close another when dropped.
+///
+/// It is safe because `pipes` is consumed: its values come only from the
+/// parse of the reader's own launch line, which names handles its launcher
+/// made for it alone, and no copy of it exists to take them again.
+///
+/// # Errors
+///
+/// As [`inherited_pipe_handles`].
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "taken by value, so the one value naming the handles is consumed"
+)]
+pub fn take_inherited_pipes(pipes: InheritedPipes) -> io::Result<(OwnedHandle, OwnedHandle)> {
+    let InheritedPipes {
+        named: arguments::Pipes { pipe_in, pipe_out },
+    } = pipes;
+    // SAFETY: the values the reader's launch line names, which its launcher
+    // made for this process alone; `pipes` held them and is consumed here,
+    // so this is their one take, and `inherited_pipe_handles` checks each
+    // names an open pipe.
+    unsafe { inherited_pipe_handles(pipe_in, pipe_out) }
+}
+
 /// Turns the raw values of a child's two inherited pipe handles, as its
 /// command line passed them, into the handles it reads commands from and
 /// writes messages to, whether they were opened synchronous or overlapped
@@ -936,6 +981,53 @@ mod tests {
         // SAFETY: both values are pipe handles this test owns, given up
         // above and owned by nothing else.
         let (reader, writer) = unsafe { inherited_pipe_handles(pipe_in, pipe_out) }.expect("taken");
+        assert!(!is_inheritable(&reader));
+        assert!(!is_inheritable(&writer));
+    }
+
+    /// A reader's line, parsed, names its pipes once: the safe take of
+    /// what it names wraps two open pipes, and refuses values that name
+    /// the same handle or no pipe, before wrapping either.
+    #[test]
+    fn a_readers_line_takes_only_the_open_pipes_it_names() {
+        use arguments::rewrite::OutpostLine;
+        let line = |text: String| {
+            let (pipes, _) =
+                OutpostLine::parse(text.split(' ').map(std::ffi::OsString::from).collect())
+                    .expect("a reader's line");
+            pipes
+        };
+        let (_core_in, child_in) =
+            overlapped::pipe(overlapped::Flow::Outbound, 0, overlapped::End::Overlapped)
+                .expect("a pipe");
+        let (_core_out, child_out) =
+            overlapped::pipe(overlapped::Flow::Inbound, 0, overlapped::End::Overlapped)
+                .expect("a pipe");
+        let named = |handle: &OwnedHandle| handle.as_raw_handle() as usize;
+        let same = take_inherited_pipes(line(format!(
+            "--pipe-in {} --pipe-out {}",
+            named(&child_in),
+            named(&child_in)
+        )))
+        .expect_err("one handle named twice");
+        assert!(same.to_string().contains("the same"), "{same}");
+        let event = event::Event::new().expect("an event");
+        let not_a_pipe = take_inherited_pipes(line(format!(
+            "--pipe-in {} --pipe-out {}",
+            named(&child_in),
+            event.raw().0 as usize
+        )))
+        .expect_err("an event is no pipe");
+        assert!(
+            not_a_pipe.to_string().contains("not an open pipe"),
+            "{not_a_pipe}"
+        );
+        let given = line(format!(
+            "--pipe-in {} --pipe-out {}",
+            child_in.into_raw_handle() as usize,
+            child_out.into_raw_handle() as usize
+        ));
+        let (reader, writer) = take_inherited_pipes(given).expect("taken");
         assert!(!is_inheritable(&reader));
         assert!(!is_inheritable(&writer));
     }

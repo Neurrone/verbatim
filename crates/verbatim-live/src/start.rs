@@ -10,7 +10,7 @@ use std::ffi::OsString;
 use std::num::NonZeroU32;
 use std::path::Path;
 
-use verbatim_process::arguments::Pipes;
+use verbatim_process::InheritedPipes;
 use verbatim_process::arguments::rewrite::{LineRefused, ListenerLine, OutpostLine};
 use verbatim_process::recording::args::ChildRecording;
 use verbatim_process::recording::start::{Build, Starting};
@@ -30,7 +30,10 @@ pub trait Line: Sized {
     ///
     /// The line is malformed.
     fn parse(arguments: Vec<OsString>) -> Result<Self, Self::Refused>;
+}
 
+/// What a process's line says of its recording.
+pub trait Logged {
     /// The folder and the log it records into, as the process `pid`;
     /// none when it does not record.
     fn log(&self, pid: NonZeroU32) -> Option<(&Path, LogId)>;
@@ -61,28 +64,32 @@ fn reader_log(
 }
 
 /// An outpost's line, with the pipes it inherited.
-impl Line for (Pipes, OutpostLine) {
+impl Line for (InheritedPipes, OutpostLine) {
     type Refused = LineRefused;
 
     fn parse(arguments: Vec<OsString>) -> Result<Self, LineRefused> {
         OutpostLine::parse(arguments)
     }
+}
 
+impl Logged for OutpostLine {
     fn log(&self, pid: NonZeroU32) -> Option<(&Path, LogId)> {
-        reader_log(&self.1.recording, ReaderRole::Outpost, pid)
+        reader_log(&self.recording, ReaderRole::Outpost, pid)
     }
 }
 
 /// The listener's line, with the pipes it inherited.
-impl Line for (Pipes, ListenerLine) {
+impl Line for (InheritedPipes, ListenerLine) {
     type Refused = LineRefused;
 
     fn parse(arguments: Vec<OsString>) -> Result<Self, LineRefused> {
         ListenerLine::parse(arguments)
     }
+}
 
+impl Logged for ListenerLine {
     fn log(&self, pid: NonZeroU32) -> Option<(&Path, LogId)> {
-        reader_log(&self.1.recording, ReaderRole::Listener, pid)
+        reader_log(&self.recording, ReaderRole::Listener, pid)
     }
 }
 
@@ -103,7 +110,7 @@ impl Live {
     /// on the process's main thread, before any other thread but its log's
     /// writer.
     #[must_use]
-    pub fn start(line: &impl Line, build: Build, starting: Starting) -> &'static Recorder {
+    pub fn start(line: &impl Logged, build: Build, starting: Starting) -> &'static Recorder {
         let Some(pid) = NonZeroU32::new(std::process::id()) else {
             tracing::error!(target: verbatim_model::DEFECT_TARGET,
                 "this process's id reads as 0; it runs unrecorded");
@@ -138,11 +145,11 @@ mod tests {
     use std::num::{NonZeroU32, NonZeroU64};
     use std::path::Path;
 
-    use verbatim_process::arguments::Pipes;
+    use verbatim_process::InheritedPipes;
     use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
     use verbatim_recording::ids::{LogId, ReaderRole};
 
-    use super::Line;
+    use super::{Line, Logged};
 
     fn line(text: &str) -> Vec<OsString> {
         text.split(' ').map(OsString::from).collect()
@@ -158,8 +165,8 @@ mod tests {
         let pid = NonZeroU32::new(7).unwrap();
         let generation = NonZeroU32::new(2).unwrap();
         let peer = NonZeroU64::new(5).unwrap();
-        let outpost = <(Pipes, OutpostLine)>::parse(line(RECORDING)).unwrap();
-        let listener = <(Pipes, ListenerLine)>::parse(line(RECORDING)).unwrap();
+        let (_, outpost) = <(InheritedPipes, OutpostLine)>::parse(line(RECORDING)).unwrap();
+        let (_, listener) = <(InheritedPipes, ListenerLine)>::parse(line(RECORDING)).unwrap();
         for (parsed, role) in [
             (outpost.log(pid), ReaderRole::Outpost),
             (listener.log(pid), ReaderRole::Listener),
@@ -183,7 +190,8 @@ mod tests {
     #[test]
     fn a_line_with_no_recording_has_no_log() {
         let pid = NonZeroU32::new(7).unwrap();
-        let parsed = <(Pipes, OutpostLine)>::parse(line("--pipe-in 412 --pipe-out 416")).unwrap();
+        let (_, parsed) =
+            <(InheritedPipes, OutpostLine)>::parse(line("--pipe-in 412 --pipe-out 416")).unwrap();
         assert_eq!(parsed.log(pid), None);
     }
 }

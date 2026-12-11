@@ -9,8 +9,9 @@ use std::collections::BTreeSet;
 use std::os::windows::io::OwnedHandle;
 
 use verbatim_model::Pid;
+use verbatim_process::InheritedPipes;
+use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
-use verbatim_process::arguments::{OutpostOptions, Pipes};
 use verbatim_process::recording::start::{Build, Starting};
 use verbatim_process::report_error;
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
@@ -19,7 +20,7 @@ use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::Start;
 
 use super::shell::{install_panic_hook, start_failed, start_log};
-use crate::{Line, Live};
+use crate::{Line, Live, Logged};
 
 /// A started reader's link to Core: the pipes it inherited, opened for
 /// overlapped I/O, and the recorder its start handed out, which the shell
@@ -37,43 +38,48 @@ pub struct Started {
 /// as `--classic-uia` says, and its link.
 #[must_use]
 pub fn outpost(commit: &'static str) -> (Runs, Started) {
-    let (given, started) = begin::<(Pipes, OutpostLine)>(
+    let (given, started) = begin::<(InheritedPipes, OutpostLine)>(
         "verbatim-outpost-rewrite is started by Verbatim ({refused}). Usage:\n  \
          verbatim-outpost-rewrite --pipe-in <handle> --pipe-out <handle> [--classic-uia] \
          [--recording-folder <folder> --recording-generation <n> --recording-peer <n>]",
         commit,
-        |(_, line)| Start::Outpost {
+        |line| Start::Outpost {
             remote_operations: line.options.remote_operations,
         },
     );
-    (runs(given.1.options), started)
+    (runs(given.options), started)
 }
 
 /// Starts the listener built from `commit`, answering the processes Core
 /// ignores, whose facts it drops, and its link.
 #[must_use]
 pub fn listener(commit: &'static str) -> (BTreeSet<Pid>, Started) {
-    let (given, started) = begin::<(Pipes, ListenerLine)>(
+    let (given, started) = begin::<(InheritedPipes, ListenerLine)>(
         "verbatim-listener-rewrite is started by Verbatim ({refused}). Usage:\n  \
          verbatim-listener-rewrite --pipe-in <handle> --pipe-out <handle> [--ignore-pids <pid,pid>] \
          [--recording-folder <folder> --recording-generation <n> --recording-peer <n>]",
         commit,
-        |(_, line)| Start::Listener {
+        |line| Start::Listener {
             ignored: line.ignored.iter().map(|pid| pid.0).collect(),
         },
     );
-    (given.1.ignored.into_iter().collect(), started)
+    (given.ignored.into_iter().collect(), started)
 }
 
 /// A reader's line, which names the pipes it inherited.
 trait Piped {
-    /// The pipes' handle values.
-    fn pipes(&self) -> &Pipes;
+    /// The rest of the line.
+    type Rest: Logged;
+
+    /// The pipes the line names, and the rest of it.
+    fn split(self) -> (InheritedPipes, Self::Rest);
 }
 
-impl<L> Piped for (Pipes, L) {
-    fn pipes(&self) -> &Pipes {
-        &self.0
+impl<L: Logged> Piped for (InheritedPipes, L) {
+    type Rest = L;
+
+    fn split(self) -> (InheritedPipes, L) {
+        self
     }
 }
 
@@ -87,8 +93,8 @@ const fn runs(options: OutpostOptions) -> Runs {
 fn begin<L>(
     usage: &str,
     commit: &'static str,
-    start: impl FnOnce(&L) -> Start<Vec<u8>>,
-) -> (L, Started)
+    start: impl FnOnce(&L::Rest) -> Start<Vec<u8>>,
+) -> (L::Rest, Started)
 where
     L: Line<Refused = verbatim_process::arguments::rewrite::LineRefused> + Piped,
 {
@@ -105,16 +111,8 @@ where
             start_failed();
         }
     };
-    let pipes = line.pipes();
-    #[expect(
-        unsafe_code,
-        reason = "taking ownership of inherited handles cannot be checked"
-    )]
-    // SAFETY: the values of the overlapped pipe ends this process
-    // inherited and uses nowhere else; `inherited_pipe_handles` checks that
-    // they are distinct open pipes, so a malformed command line fails here.
-    let pipes = unsafe { verbatim_process::inherited_pipe_handles(pipes.pipe_in, pipes.pipe_out) };
-    let pipes = match pipes {
+    let (pipes, line) = line.split();
+    let pipes = match verbatim_process::take_inherited_pipes(pipes) {
         Ok(pipes) => pipes,
         Err(error) => {
             report_error!("the reader cannot take its pipes: {error}");
