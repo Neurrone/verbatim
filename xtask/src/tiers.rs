@@ -798,7 +798,7 @@ mod tests {
         let mut members = ALL.to_vec();
         members.push(LIVE);
         let tiers: &[(Tier, &[&str])] = &[
-            (Tier::PlatformNeutral, &["model", "core", WORKSPACE_HACK]),
+            (Tier::Vocabulary, &["model", "core", WORKSPACE_HACK]),
             (Tier::Logic, &["outpost-logic", "listener-logic"]),
             (Tier::Windows, &["outpost", "listener", "win32", LIVE]),
             (Tier::Tool, &["xtask"]),
