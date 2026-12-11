@@ -1541,7 +1541,7 @@ One build after the three of section 8.1, on its own branch, merged whole; its s
 - [ ] An MSAA item's place and level (section 13.4), the pending parity entry "The place and level of an MSAA item" (`docs/parity/focus-announcement.md`): `_get_positionInfo` (`IAccessible/__init__.py` 1782 to 1816), `sysListView32.ListItem._get_positionInfo` (`IAccessible/sysListView32.py` 463 to 466), `TreeViewItem._get_positionInfo` (`sysTreeView32.py` 189 to 214, with `_get_treeview_hItem` 50 to 61 and `_get_treeview_level` 63 to 64).
 - [ ] A dialog's text, with its cost measured (section 13.5): `Dialog` (`NVDAObjects/behaviors.py` 89 to 201, `getDialogText` 93 to 184), chosen for MSAA at `IAccessible/__init__.py` 2847 to 2849 and 2884 and for UI Automation at `UIA/__init__.py` 1407 to 1417. The shortcut's spelling, the pending parity entry "Keyboard shortcuts": `getKeyboardShortcutsSpeech` and the functions it calls (`speech/shortcutKeys.py` 25 to 151).
 - [ ] The narrower ancestor read (section 13.6): `_objectSpeech_calculateAllowedProps`' focus-entered rules (`speech/speech.py` 969 to 976).
-- [ ] Verbatim's menu said as "Verbatim menu" alone, its hidden frame never shown (section 13.7): `prePopup` and `postPopup` (`gui/__init__.py` 170 to 197); `appModules/nvda.py` 198 to 207.
+- [ ] Verbatim's menu said as "Verbatim menu" alone, its frame silenced as NVDA's is (section 13.7): `ContentGenericClient` (`NVDAObjects/IAccessible/__init__.py` 760 to 777, 2288 to 2291); `appModules/nvda.py` 204 to 207.
 - [ ] The harness's dumps and waits (section 13.8).
 - [ ] Core's startup tests asserting speech (section 13.9).
 - [ ] The window-switch measurement (section 13.10).
@@ -1831,63 +1831,36 @@ Every focus path's walk reads `ControlRead` (`features.rs` 53 to 69) for each an
 
 ### 13.7 Verbatim's menu said as "Verbatim menu" alone
 
-NVDA's user hears "NVDA menu" alone when NVDA+N opens NVDA's menu. In two captures at the pin (2026-12-11), each from a File Explorer window, the only speech NVDA queued was "NVDA  menu", 39 and 48 ms after the key. The capture records every sequence `speech.speak` receives, so NVDA queued no speech for its frame at all: its frame's focus is dropped or silenced, not cancelled before it is heard. Verbatim says "Verbatim", cut, then "Verbatim menu" (the two menu scenarios' snapshots, 40 of 40 local runs). Dickson's ruling (2026-12-10), "Verbatim menu" alone, is NVDA's behaviour. A suppression of the frame's name that NVDA does not make is ruled out.
+NVDA's user hears "NVDA menu" alone when NVDA+N opens NVDA's menu. Verbatim says "Verbatim", cut, then "Verbatim menu" (the two menu scenarios' snapshots, 40 of 40 local runs). Dickson's ruling (2026-12-10), "Verbatim menu" alone, is NVDA's behaviour. A suppression of the frame's name that NVDA does not make is ruled out.
 
-#### Why Verbatim's frame is heard and NVDA's is not
+#### What NVDA does, from its log
 
-Verbatim, from the recording of a passing `verbatim_menu_exit` run (2026-12-11):
-- `pre_popup` raises the hidden frame unshown when another process holds the foreground (`crates/verbatim-gui/src/lib.rs` 697 to 707; `foreground::raise`). Windows then raises a foreground event and an MSAA focus event on the frame. The GUI thread goes on to `pop_menu` (`wxFrame::PopupMenu`), whose start raises the menu start event.
-- The listener told Core the frame's foreground at 0.0 ms, its MSAA focus at 3.5 ms, and the menu start at 9.1 ms. The menu's focus came later, at 30.7 ms, after the listener's own check of a UI Automation focus.
-- Core's pump is NVDA's: a foreground asks a pump within 10 ms and a focus asks one at once (`machinery/reducer.rs` 1583 to 1600, `PUMP_MAX_DELAY`), and one drain takes every tell heard by then and judges it as `IAccessibleHandler.pumpAll` does (`machinery/drain.rs`, `drain_unsorted`, 181 onwards). So the drain ran at the frame's focus, 3.5 ms in, with the foreground and the focus and without the menu start, which came 5.6 ms later. Its acceptance read (`machinery/focus.rs`, the port of `shouldAllowIAccessibleFocusEvent`, 1036) found the frame's client focused, and the job read it in 2 asks (19 calls, 9.3 ms of reads): an invisible client, which Verbatim presents as a pane named "Verbatim". It was spoken 37 ms after the foreground, and the sound started 2 ms later.
-- The menu start was drained alone after. With no valid focus in its drain, `menu_start` (`drain.rs` 588) put the focus on the menu, whose speech cut "Verbatim" 8 ms after it began.
-- So Verbatim's drain judges the frame's focus before the menu has started, because the GUI thread raises and pops on its own while the reducer drains each tell as it arrives.
+NVDA at the pin, at debug level with the MSAA debug category, NVDA+N pressed with a File Explorer window in front (2026-12-11, one run; the two earlier captures heard "NVDA menu" alone too):
+- Every event of the popup reached one pump: the foregrounds and focuses of two `wxWindowNR` windows of NVDA's process, then the menu start and the popup start of the `#32768` menu, all flushed in one `flushEvents`, 24 ms after the key.
+- `processFocusWinEvent` took the newest focus, the frame's client, and queued its `gainFocus`: the object was valid, so the focus was neither refused nor dropped. Its class was `ContentGenericClient`.
+- `processMenuStartWinEvent` ran with `validFocus True` and queued the menu's focus.
+- The only speech was "NVDA menu", 52 ms after the key.
 
-NVDA:
-- `prePopup` (`gui/__init__.py` 170 to 188) raises the frame, and `PopupMenu` runs on the same main thread. NVDA's WinEvent hook is out of context, set by that main thread (`IAccessibleHandler/internalWinEventHandler.py`, `initialize`), and Windows delivers an out-of-context hook's events through the hooking thread's message loop. So the raise's events reach `winEventCallback` only once the main thread pumps messages, inside the menu's modal loop, after the menu has started. The core pump also runs on that thread (`core.py` 1016 to 1031). The frame's foreground and focus and the menu's start are then in one `IAccessibleHandler.pumpAll` (1019 to 1094), and the frame is judged after the menu is up, whatever the timing. Check 1 below confirms this order from NVDA's log.
-- In that pump the foreground and focus events are tried newest first when the menu start is met (1061 to 1075). The focus goes through `processFocusWinEvent` (692) and `processFocusNVDAEvent` (762 to 783), which drops it unless the object or an ancestor has the focused state (`shouldAllowIAccessibleFocusEvent`, `NVDAObjects/IAccessible/__init__.py` 874 to 892), read then. Had the frame's focus been queued, its `gainFocus` would have run in the same `queueHandler.pumpAll` and its speech would be in the capture. If no focus is valid, the menu start fakes the focus (1093 onwards), which reads the object with the focus, the menu: "NVDA menu".
-- NVDA's app module also silences a focus on an invisible object of unknown role (`appModules/nvda.py` 204 to 207). NVDA's role for an MSAA client is a pane, as Verbatim's is (`IAccessibleHandler/__init__.py` 77, `NVDAObjects/IAccessible/__init__.py` 1060 to 1071), unless its role read fails, which gives unknown.
+So the frame's focus was executed and said nothing. `ContentGenericClient` (`NVDAObjects/IAccessible/__init__.py` 2288 to 2291) is chosen for a client object whose MSAA role is client, with no children and no other class chosen (760 to 777), and its role is unknown. NVDA's app module then stops a focus on an invisible object of unknown role (`appModules/nvda.py` 204 to 207). The cause is "silenced": the order of events is not, since NVDA judged the frame's focus valid in the same pump as the menu start.
 
-Which of three causes NVDA's silence is the first live check, since each needs a different port:
-- **Refused:** once the menu is up, the frame's client has no focused state, so the focus is dropped by NVDA's acceptance rule.
-- **Silenced:** NVDA reads its own frame in process as an invisible object of unknown role.
-- **Never queued:** the foreground or focus is dropped earlier, for example by `processForegroundWinEvent` (816 to 866) or the duplicate test.
+#### Why Verbatim's frame is heard
 
-#### The live checks the build makes first
+Verbatim has the app module's rule (`features/own_program.rs`, `silenced`) but not `ContentGenericClient`: a grep finds no port in the crates, and the class is a planned behaviour of the objects build (`docs/design/objects.md`, the `GenericClient` row). So Verbatim reads its frame's client as role client, which it presents as a pane, not unknown, and `silenced` lets it through. The 5.6 ms between the frame's focus and the menu start in Verbatim's recording is not the cause, since NVDA's own order would still queue the frame's focus.
 
-Each is made before any code changes. Each is kept as an API matrix case where it reads Verbatim's own windows, and its result is written here.
-1. NVDA with debug logging and the MSAA debug category, NVDA+N from a File Explorer window, at most 5 runs. Read from its log the win events of one pump in order, whether `processFocusWinEvent` dropped the frame's focus and why, and the `gainFocus` events executed with each object's role and states. This decides between the three causes.
-2. Verbatim's frame, raised by `pre_popup` with the menu open: its client's MSAA role and states read through the outpost as Core reads them, once the menu start has been raised. This gives what a read made after the menu start finds.
-3. Whether Windows gives the menu the keyboard, and the menu start and the items' focuses, when the frame is raised but never shown. This is already true in the 20 passing runs above.
+#### The design: port `GenericClient` now
 
-#### Options
+`GenericClient` is built here, as the objects design specifies it, so that the objects build finds it done:
+- **The rule.** `behaviours::choose` (`features/behaviours.rs`) chooses `GenericClient` for an MSAA object that is its window's client (`is_client`, 294), whose MSAA role is client, with no children, when no other behaviour is chosen. The class's "not IAccessible2" condition (764) is the existing `TODO(port)` in `features/behaviours.rs` (268), since Verbatim reads no object through IAccessible2 yet. Its role becomes unknown, and it is content. Nothing else of the class is ported: its display-model text is a `TODO(port)` naming 2289, since Verbatim has no display model.
+- **The read.** `ClassRead` gains the child count. NVDA reads it only of such a client, so the reader reads `accChildCount` only for an MSAA client object whose role read gives client, in the same ask, as the list shortcut is read only for a list (section 13.6). The objects design's figure, a call for every MSAA object, becomes this narrower read when that build reuses it.
+- **The silence.** `silenced` is unchanged: the frame's focus, now invisible with role unknown in Core's own process, is stopped. The menu start, judged after it in the same or a later drain, puts the focus on the menu, as today: "Verbatim menu".
+- The frame's focus still takes its asks; only its speech goes. Nothing waits or is held, so no review tables are needed: no state, message, timer or thread is added, and nothing passes between processes that does not today.
 
-- **No focus reaches the frame.** `TrackPopupMenu` needs its owner window in the foreground, or the menu neither takes the keyboard nor closes when the user clicks away (Microsoft's documentation of `TrackPopupMenu`, the remarks on a notification icon's menu). Taking the foreground raises a foreground event, and a focus event when the window takes the focus. A frame that handles `WM_ACTIVATE` without taking the focus raises no focus event but still a foreground one, which NVDA's `processForegroundWinEvent` would queue. The old GUI showed the frame and forced it forward (before commit 50e91d455), which made the frame's focus a visible window's. This option changes what Windows sends, where NVDA receives both events and drops them. It does not match NVDA and is not taken.
-- **The frame's focus judged in one turn with the menu's start, after the menu is up.** This is NVDA's ordering, and it is what makes NVDA's acceptance read come after the menu is up. Verbatim's reducer and its GUI thread are two threads of Core's process. The faithful order is that the GUI's popup is one step whose tells Core judges after the popup's menu has started. Since Core's drain is already NVDA's pump, the faithful order needs only that Core does not pump while its own popup opens, as NVDA's main thread does not. The design for the refused cause:
-  - The GUI thread posts the reducer one input, `Input::Popup(Popup::Opening)`, before `pre_popup` raises the frame, and `Popup::Ended` after `pop_menu` returns, whether or not the menu was shown. The reducer has no input from the GUI thread today, so this is a new hand-off between two threads of Core's process, on the existing channel the shell hands the reducer its inputs by; it is not a message of Core's protocol.
-  - While the popup opens, Core's pump request (`machinery/pump.rs`, `By`, 47 to 59; merged in `machinery/queue.rs` 863 to 881) holds: tells are heard and queued as today, and no drain runs. The hold ends at the first of a menu start or popup start heard from Core's own program, `Popup::Ended`, or its deadline. Then the pump runs at once, and one drain takes the frame's foreground and focus with the menu start, as NVDA's one `pumpAll` does. The frame's focus is then read after the menu is up and refused by the ported acceptance rule if its focused state is gone, as in NVDA, and `menu_start` puts the focus on the menu: "Verbatim menu".
-  - The hold is one new variant of that request, `By::Held { until: Due }`, owned by the reducer: a pump is due when the hold ends. A request made while it holds, immediate or delayed, merges into it and is answered at its end, so no ask is lost; a drain that then finds nothing unsorted does nothing, as today. Tells of other programs wait with it, as NVDA's whole core waits for its menu.
-- **Silenced cause:** port the read that gives NVDA's role. If NVDA's in-process read gives unknown and Verbatim's out-of-process read gives a pane, the check names the call that differs, and Verbatim reads its own frame as NVDA does, with no hold.
-- **Never-queued cause:** port the drop where check 1 finds it, with no hold.
+Other programs: a childless generic client in any application becomes unknown, as NVDA presents it. Pane and unknown are both silent on focus (`controlTypes/role.py` 538 to 548), so a focus on such a client is said as before; where else the role is said, the build lists the scenarios whose snapshots change.
 
-The option taken is the one whose cause check 1 finds. The hold is built only for the refused cause, where it is the only order that matches NVDA's. It adds one state, a variant of the pump's existing one; the other two add none. The GUI's new input to the reducer is a hand-off between threads, listed for Dickson's ruling on which thread does what if the review thinks it one.
+#### The checks the build makes first
 
-#### Tables for the hold (refused cause only)
-
-| Fact | Owner | Writers | Readers |
-|---|---|---|---|
-| A popup is opening | the reducer, as the pump's `By::Held` state | the GUI thread, only through its two posted inputs; the menu start's tell; the deadline | the pump |
-| The frame's focused state | the application, Core's own GUI | Windows | the focus job's live read, after the hold ends |
-
-| Decision outside Core's running job | Facts | Seen in order? |
-|---|---|---|
-| None | | The GUI thread posts what it does and decides nothing about events. Ending the hold on a menu start is decided by the reducer, which sees the tells in the order the listener sent them. |
-
-- **States:** `By::Held` carries its due time, so a hold with no end cannot be written. A second `Opening` while holding is a defect of the GUI, which opens one popup at a time (its lifecycle's `request_menu`): it is logged, and the hold keeps the first. An `Ended` with no hold is the menu start having ended it first, and does nothing.
-- **Order:** the frame's tells are drained with the menu start, or after `Ended` or the deadline, kept by the pump's one state value. A menu start that arrives before the frame's focus would end the hold early and leave today's order; the recording shows the focus first (3.5 ms against 9.1 ms), and the 20 runs of check 3 count the order.
-- **Threads:** the GUI thread posts. The reducer alone reads and writes the hold. No lock and no shared flag.
-- **Lifetimes:** the hold lives from `Opening` to the first end. The deadline is the reducer's timer, dropped when the hold ends.
-- **Failures:** the menu fails to pop (`pop_menu` returns false): `Ended` ends the hold. The GUI thread hangs inside the raise: the deadline ends the hold. The deadline is 100 ms, past the 9 ms the recording shows between the foreground and the menu start; the menu scenarios' 20 runs measure it. A held tell's reader ends, as any queued tell's does today.
-- **Test tools:** Core's rig posts the inputs in any order, including a menu start before `Opening`. The live order, from the recording, is `Opening`, foreground, focus, menu start, `Ended`. The rig's tests use it, the replay of the menu scenarios' recordings checks the speech, and the deadline's test is the one order the rig makes that a recording does not show, kept for the hung GUI thread.
+1. An API matrix case: Verbatim's hidden frame, raised by `pre_popup`, read through the outpost as Core reads it: its client's role is client, its child count is 0, its window class claims no other behaviour, and it is invisible. If the child count is not 0, the class does not apply and the difference is reported, not worked around.
+2. The two menu scenarios live, each 20 times, with "Verbatim menu" alone in every run.
 
 #### Speech per sequence
 
@@ -1895,13 +1868,10 @@ The option taken is the one whose cause check 1 finds. The hold is built only fo
 |---|---|---|---|
 | Verbatim+V or the tray, another program in front | "NVDA menu" | "Verbatim" cut, "Verbatim menu" | "Verbatim menu" |
 | Verbatim's own window already in front | "NVDA menu" (its frame is not raised, `gui/__init__.py` 186 to 188) | "Verbatim menu" | unchanged |
-| The menu fails to pop | nothing | "Verbatim" | nothing, or the frame as today if the deadline passes first; the GUI logs the failure |
 
 #### Cost
 
-For the refused cause, the hold delays every tell by the time to the menu start, 9 ms in the recording, and adds one wake-up of the reducer for each of the GUI's two inputs, and no ask or call; the frame's 2 asks and 19 calls go, since its focus is refused. "Verbatim menu" is spoken from the menu's focus as today; its latency does not change, since the frame's job no longer runs ahead of it. The two other causes add nothing on the speech path.
-
-Both menu scenarios' snapshots lose "cut Verbatim". The parity entry "The hidden frame as the menu opens" (`docs/parity/system.md`) closes as NVDA's.
+One `accChildCount` call for each focus or entered ancestor that is an MSAA client object of role client, as NVDA makes it, in the same ask. No wake-up, ask or state is added. Both menu scenarios' snapshots lose "cut Verbatim", and the parity entry "The hidden frame as the menu opens" (`docs/parity/system.md`) closes as NVDA's. The size is about 30 lines: the behaviour, the conditional read and their tests; NVDA's rule is the 8 lines cited.
 
 The hidden-frame marker (`crates/verbatim-gui/src/hidden_frame.rs`, `HIDDEN_FRAME_WINDOW_PROP`) has no reader in the rewrite: a grep finds its readers only in the old app's crates (`verbatim-core`, `verbatim-outpost`, `verbatim-listener`) and in `verbatim-win32`'s `window_is_hidden_frame`, `window_belongs_to_hidden_frame` and `window_facts`, which neither the rewrite's readers nor Core's shell call. The GUI is shared with the old app, which suppresses its frame by the marker and still runs every scenario not declared `reader rewrite`. So the marker, its constant and the old readers' checks are removed with the old app at its deletion (Claude, 2026-12-10); this build has no rewrite code of them to remove.
 
@@ -1928,7 +1898,7 @@ From the rewrite's verification strategy: Core's rig for logic, the reader rules
 - Section 13.4, scripted platform: a list view item's index and total; a tree item's level, index and total, and an old tree view whose child id is its item; none elsewhere. API matrix: `LVM_GETITEMCOUNT` and the tree view messages against real windows. Rig: "N of M" and "level 2" said, the level first only when it changed.
 - Section 13.5, rig: `getDialogText`'s rules each at its boundary (an invisible child, a container descended, a focused descendant under a refused descent, the grouping and graphic rules, the label for the next object, a read-only multi-line edit left out), over trees built from a capture of the Open dialog and one of a message box made with `verbatim-event-record`; a dialog with its own description keeps it; the shortcut's split for "Alt+n", "Control+Shift+F1", a sequential shortcut and two shortcuts. Scripted platform: `descend` walks only matching nodes' children. Live: `dialog_in_notepad`'s Control+O step against NVDA's reference.
 - Section 13.6, rig: an entered list says its shortcut and an entered group does not; the walk's set holds no value; each mapped reader of a line entry still gets its field. Shown failing with the shortcut read for every ancestor.
-- Section 13.7: the live checks first; then the two menu scenarios live, each 20 times locally, with "Verbatim menu" alone in every run; rig: the hold's ends in the live order and its deadline, for the refused cause.
+- Section 13.7: the frame's API matrix case first; then the two menu scenarios live, each 20 times locally, with "Verbatim menu" alone in every run; unit tests of `GenericClient`'s choice, including a client with children and an IAccessible2 object, which it never claims, and of the child count read only for a client.
 - Section 13.8, unit: the rewrite's bound and the old app's chosen by `Reader`, and the processes dumped for each. Shown failing with the guardian dumped.
 - Section 13.9: the startup tests above, each shown failing with its spoken line changed.
 - Section 13.10: the measurements, no test.
