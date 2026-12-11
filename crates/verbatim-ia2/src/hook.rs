@@ -585,6 +585,7 @@ unsafe extern "system" fn win_event_proc(
 #[cfg(test)]
 mod tests {
     use crate::com::CHILDID_SELF;
+    use verbatim_model::objects::objid;
     use verbatim_reader_rules_rewrite::win_event as neutral;
     use windows::Win32::UI::WindowsAndMessaging::{
         EVENT_CONSOLE_CARET, EVENT_CONSOLE_LAYOUT, EVENT_CONSOLE_UPDATE_REGION,
@@ -596,7 +597,7 @@ mod tests {
         EVENT_SYSTEM_ALERT, EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_FOREGROUND,
         EVENT_SYSTEM_MENUEND, EVENT_SYSTEM_MENUPOPUPEND, EVENT_SYSTEM_MENUPOPUPSTART,
         EVENT_SYSTEM_MENUSTART, EVENT_SYSTEM_SWITCHEND, OBJID_ALERT, OBJID_CARET, OBJID_CLIENT,
-        OBJID_MENU, OBJID_SYSMENU, OBJID_WINDOW,
+        OBJID_CURSOR, OBJID_MENU, OBJID_SYSMENU, OBJID_WINDOW,
     };
 
     /// The neutral filter's numbers are Windows' own.
@@ -604,12 +605,13 @@ mod tests {
     fn the_neutral_filters_ids_are_windows_own() {
         assert_eq!(neutral::CHILDID_SELF, CHILDID_SELF);
         for (neutral, windows) in [
-            (neutral::OBJID_WINDOW, OBJID_WINDOW.0),
-            (neutral::OBJID_SYSMENU, OBJID_SYSMENU.0),
-            (neutral::OBJID_MENU, OBJID_MENU.0),
-            (neutral::OBJID_CLIENT, OBJID_CLIENT.0),
-            (neutral::OBJID_CARET, OBJID_CARET.0),
-            (neutral::OBJID_ALERT, OBJID_ALERT.0),
+            (objid::WINDOW, OBJID_WINDOW.0),
+            (objid::SYSMENU, OBJID_SYSMENU.0),
+            (objid::MENU, OBJID_MENU.0),
+            (objid::CLIENT, OBJID_CLIENT.0),
+            (objid::CARET, OBJID_CARET.0),
+            (objid::CURSOR, OBJID_CURSOR.0),
+            (objid::ALERT, OBJID_ALERT.0),
         ] {
             assert_eq!(neutral, windows);
         }

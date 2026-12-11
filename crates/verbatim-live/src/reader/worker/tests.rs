@@ -18,7 +18,7 @@ use verbatim_reader_rules_rewrite::platform::Runs;
 
 /// Two reads of the desktop window's client object's name.
 fn reads() -> Job<crate::reader::platform::Element, FromListener> {
-    const OBJID_CLIENT: i32 = -4;
+    use verbatim_model::objects::objid::CLIENT as OBJID_CLIENT;
     let ids = MsaaIds {
         window: WindowHandle::from(verbatim_win32::window::desktop_window()),
         object: OBJID_CLIENT,

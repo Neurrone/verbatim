@@ -4,7 +4,7 @@
 //! to 435; `docs/design/live-focus.md`, section 6.9). Each reads the object
 //! alone; its ancestors are read at its job's turn (section 13.2).
 
-use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::{focus_of, of_msaa_event, of_plain};
@@ -16,9 +16,6 @@ use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::queue::last_focus::{CaretTarget, QueuedFocus, RootWindow};
 use crate::machinery::reducer::{Decision, NoObject, Refusal};
 use crate::machinery::work::{FocusWindowRead, Shell, StartWindow};
-
-/// `OBJID_CLIENT`.
-const CLIENT: i32 = -4;
 
 /// NVDA's `_setInitialFocus`: nothing when a focus has been queued since
 /// Core started; otherwise the object with the focus, queued as a focus
@@ -119,7 +116,7 @@ async fn object_with_focus(
         Backend::Msaa => {
             let ids = MsaaIds {
                 window: handle,
-                object: CLIENT,
+                object: objid::CLIENT,
                 child: 0,
             };
             of_msaa_event::<CandidateRead>(ids, Redirect::FocusChain)

@@ -16,13 +16,10 @@
 // (`NVDAObjects/behaviors.py` 189 to 194; `NVDAObjects/IAccessible/__init__.py`
 // 2389 to 2398).
 
-use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{Role, State};
 
 use super::{Name, Presented};
-
-/// `OBJID_CLIENT`.
-const CLIENT: i32 = -4;
 
 /// What the rules read of an ancestor beyond what it presents: which API
 /// read it, with UI Automation's content flag or MSAA's address and its
@@ -106,7 +103,8 @@ pub(super) fn presentation(presented: &Presented, shape: Shape) -> Presentation 
 /// place is taken for the client (`docs/parity/focus-context.md`).
 pub(super) fn presentable(presented: &Presented, shape: Shape) -> bool {
     if let Shape::Object { at, system_menu } = shape {
-        let client = presented.role == Some(Role::Pane) && at.object == CLIENT && at.child == 0;
+        let client =
+            presented.role == Some(Role::Pane) && at.object == objid::CLIENT && at.child == 0;
         if client && system_menu {
             return true;
         }

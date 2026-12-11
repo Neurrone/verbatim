@@ -5,6 +5,7 @@
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::objects::HeldIds;
 use verbatim_model::objects::RuntimeId;
+use verbatim_model::objects::objid;
 use verbatim_model::property::{
     MsaaRead, Number, PlacePart, PropertyId, PropertyValue, UiaConversion, WindowRead,
 };
@@ -1096,7 +1097,7 @@ impl<P: Apis> Msaa<'_, P> {
             return Ok(false);
         }
         let facts = facts(self.platform, self.window)?;
-        Ok(verbatim_model::class::normalize(&facts.class) == "SysTreeView32")
+        Ok(verbatim_model::class::is_tree_view(&facts.class))
     }
 
     /// `field`, a name or a value, none when it is only white space
@@ -1245,7 +1246,7 @@ impl<P: Apis> Msaa<'_, P> {
         ids.held_child == 0
             && ids
                 .event
-                .is_some_and(|event| event.object == crate::node::CLIENT && event.child == 0)
+                .is_some_and(|event| event.object == objid::CLIENT && event.child == 0)
     }
 
     /// The child count of a generic client, which NVDA classes as content
@@ -1466,7 +1467,7 @@ impl<P: Apis> Msaa<'_, P> {
         // NVDA asks by the child id of the event.
         let ids = self.platform.object_ids(self.object);
         let child = ids.event.map_or(ids.held_child, |event| event.child);
-        if !facts.class.contains("SysTreeView32") || child <= 0 {
+        if !verbatim_model::class::is_tree_view(&facts.class) || child <= 0 {
             return Ok(None);
         }
         let child = u64::from(child.cast_unsigned());
@@ -1527,7 +1528,7 @@ fn msaa_parent<P: Apis>(
     // A window's own object, NVDA's `WindowRoot`, as the walk judges it.
     let at_window = platform
         .object_address(object)
-        .is_some_and(|ids| ids.object == crate::node::WINDOW && ids.child == 0);
+        .is_some_and(|ids| ids.object == objid::WINDOW && ids.child == 0);
     let window_object = at_window
         && crate::platform::or_none(
             platform.field(object, Field::Role),

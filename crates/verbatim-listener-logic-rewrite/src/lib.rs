@@ -155,9 +155,7 @@ pub struct Listener<E: Debug> {
 /// (`IAccessibleHandler/internalWinEventHandler.py`). It takes an event of a
 /// window's own object as its client object's.
 fn takes(kind: EventKind, msaa: &mut Msaa) -> bool {
-    const WINDOW: i32 = 0;
-    const CLIENT: i32 = -4;
-    const CURSOR: i32 = -9;
+    use verbatim_model::objects::objid::{CLIENT, CURSOR, WINDOW};
     let ids = &mut msaa.ids;
     let of_window = ids.object == WINDOW && ids.child == 0;
     if kind == EventKind::Destroy {

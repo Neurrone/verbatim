@@ -43,7 +43,7 @@ fn kinds_kept(
 fn the_listener_reads_a_foreground_windows_class_once() {
     let reads = Cell::new(0);
     let kind = wanted_kind(
-        (EVENT_SYSTEM_FOREGROUND, 42, OBJID_WINDOW, CHILDID_SELF),
+        (EVENT_SYSTEM_FOREGROUND, 42, objid::WINDOW, CHILDID_SELF),
         LISTENER_SUBSCRIPTIONS,
         |_| {
             reads.set(reads.get() + 1);
@@ -81,7 +81,7 @@ fn the_class_the_filter_read_is_handed_on_with_the_event() {
         ),
         (
             EVENT_OBJECT_VALUECHANGE,
-            OBJID_CLIENT,
+            objid::CLIENT,
             WinEventKind::ValueChange,
             None,
         ),
@@ -108,8 +108,8 @@ fn only_the_carets_location_changes_are_wanted() {
         kind_among(EVENT_OBJECT_LOCATIONCHANGE, LISTENER_SUBSCRIPTIONS),
         Some(WinEventKind::Caret)
     );
-    assert!(wanted(WinEventKind::Caret, OBJID_CARET, CHILDID_SELF));
-    assert!(!wanted(WinEventKind::Caret, OBJID_WINDOW, CHILDID_SELF));
+    assert!(wanted(WinEventKind::Caret, objid::CARET, CHILDID_SELF));
+    assert!(!wanted(WinEventKind::Caret, objid::WINDOW, CHILDID_SELF));
 }
 
 /// The listener tells the caret's show for Core's caret rule, as a
@@ -121,7 +121,7 @@ fn the_carets_show_is_a_caret_event() {
         kinds_kept(
             LISTENER_SUBSCRIPTIONS,
             EVENT_OBJECT_SHOW,
-            OBJID_CARET,
+            objid::CARET,
             &reads
         ),
         [WinEventKind::Caret]
@@ -139,14 +139,14 @@ fn a_window_objects_show_is_kept_only_for_the_window_in_front() {
         })
     };
     // An event on no window is not the window in front when none is.
-    let nowhere = (EVENT_OBJECT_SHOW, 0, OBJID_WINDOW, CHILDID_SELF);
+    let nowhere = (EVENT_OBJECT_SHOW, 0, objid::WINDOW, CHILDID_SELF);
     assert!(!shown_in_front(nowhere, LISTENER_SUBSCRIPTIONS, || None));
-    assert!(shown(OBJID_WINDOW, LISTENER_SUBSCRIPTIONS, 42));
-    assert!(!shown(OBJID_WINDOW, LISTENER_SUBSCRIPTIONS, 7));
-    assert!(!shown(OBJID_CLIENT, LISTENER_SUBSCRIPTIONS, 42));
-    assert!(!shown(OBJID_WINDOW, CONSOLE_SUBSCRIPTIONS, 42));
-    let delivered = object_of(WinEventKind::Show, OBJID_WINDOW, CHILDID_SELF);
-    assert_eq!(delivered, OBJID_CLIENT);
+    assert!(shown(objid::WINDOW, LISTENER_SUBSCRIPTIONS, 42));
+    assert!(!shown(objid::WINDOW, LISTENER_SUBSCRIPTIONS, 7));
+    assert!(!shown(objid::CLIENT, LISTENER_SUBSCRIPTIONS, 42));
+    assert!(!shown(objid::WINDOW, CONSOLE_SUBSCRIPTIONS, 42));
+    let delivered = object_of(WinEventKind::Show, objid::WINDOW, CHILDID_SELF);
+    assert_eq!(delivered, objid::CLIENT);
 }
 
 /// The listener hears the shows of all six of NVDA's show classes, an
@@ -162,7 +162,7 @@ fn the_listener_hears_every_show_class_and_a_show_install_the_tooltips() {
             &mut None,
         )
     };
-    let client = OBJID_CLIENT;
+    let client = objid::CLIENT;
     assert_eq!(
         kind(LISTENER_SUBSCRIPTIONS, TOOLTIP_CLASS, client),
         Some(WinEventKind::Show)
@@ -194,11 +194,42 @@ fn delivered(kind: WinEventKind, event: u32) -> WinEvent {
         kind,
         event,
         hwnd: 42,
-        id_object: OBJID_CLIENT,
+        id_object: objid::CLIENT,
         id_child: CHILDID_SELF,
         thread: 7,
         time: 0,
         raised_ms_ago: 0,
+    }
+}
+
+/// Every kind the listener's hook tells is one the model gives the hook as
+/// its teller, from a `WinEvent`: one teller for each event the hook hears,
+/// since the console host's events, which its outpost tells, the hook tells
+/// none of.
+#[test]
+fn the_hook_tells_only_the_hooks_kinds() {
+    use verbatim_model::event_kind::{Source, Teller};
+    let extra = [
+        WinEventKind::ShellForeground,
+        WinEventKind::OtherShow,
+        WinEventKind::DesktopName,
+    ];
+    let mut told_any = 0;
+    for kind in SUBSCRIPTIONS.iter().map(|(_, kind)| *kind).chain(extra) {
+        let Some(told) = told(kind) else {
+            continue;
+        };
+        told_any += 1;
+        let entry = told.entry();
+        assert_eq!(entry.teller, Teller::ListenerHook, "{kind:?}");
+        assert!(
+            matches!(entry.source, Source::WinEvent | Source::WinEventOfObject),
+            "{kind:?}"
+        );
+    }
+    assert!(told_any > 0);
+    for kind in CONSOLE_SUBSCRIPTIONS {
+        assert_eq!(told(*kind), None, "{kind:?}");
     }
 }
 
@@ -359,7 +390,7 @@ fn the_listener_hooks_every_kind_it_tells() {
 fn the_listener_takes_a_menu_start_and_a_hide_but_not_the_input_methods_menus() {
     let kind = |event: u32, class: &'static str| {
         wanted_kind(
-            (event, 42, OBJID_CLIENT, CHILDID_SELF),
+            (event, 42, objid::CLIENT, CHILDID_SELF),
             LISTENER_SUBSCRIPTIONS,
             move |_| class.to_owned(),
             &mut None,
@@ -375,7 +406,7 @@ fn the_listener_takes_a_menu_start_and_a_hide_but_not_the_input_methods_menus() 
     assert_eq!(kind(EVENT_OBJECT_HIDE, "Notepad"), Some(WinEventKind::Hide));
     assert_eq!(
         wanted_kind(
-            (EVENT_SYSTEM_MENUSTART, 42, OBJID_CLIENT, CHILDID_SELF),
+            (EVENT_SYSTEM_MENUSTART, 42, objid::CLIENT, CHILDID_SELF),
             &[WinEventKind::MenuPopupStart],
             |_| "Notepad".to_owned(),
             &mut None,
@@ -392,7 +423,7 @@ fn the_listener_takes_a_menu_start_and_a_hide_but_not_the_input_methods_menus() 
 fn the_shells_foreground_event_reaches_only_the_listener_as_its_own_kind() {
     let kind = |kinds: &[WinEventKind], class: &'static str| {
         wanted_kind(
-            (EVENT_SYSTEM_FOREGROUND, 42, OBJID_WINDOW, CHILDID_SELF),
+            (EVENT_SYSTEM_FOREGROUND, 42, objid::WINDOW, CHILDID_SELF),
             kinds,
             move |_| class.to_owned(),
             &mut None,
@@ -419,7 +450,7 @@ fn the_shells_foreground_event_reaches_only_the_listener_as_its_own_kind() {
 #[test]
 fn a_show_is_wanted_only_from_a_tooltip_window() {
     // A window that is no tooltip: one whose class reads as empty.
-    assert!(!wanted(WinEventKind::Show, OBJID_CLIENT, CHILDID_SELF));
+    assert!(!wanted(WinEventKind::Show, objid::CLIENT, CHILDID_SELF));
 }
 
 #[test]
@@ -431,7 +462,7 @@ fn a_console_scroll_of_ten_columns_left_is_kept() {
         kinds_kept(
             CONSOLE_SUBSCRIPTIONS,
             EVENT_CONSOLE_UPDATE_SCROLL,
-            OBJID_ALERT,
+            objid::ALERT,
             &reads
         ),
         [WinEventKind::ConsoleUpdate]
@@ -440,9 +471,9 @@ fn a_console_scroll_of_ten_columns_left_is_kept() {
 
 #[test]
 fn events_nvda_ignores_are_filtered_out() {
-    assert!(!wanted(WinEventKind::NameChange, OBJID_ALERT, 0));
-    assert!(!wanted(WinEventKind::Focus, OBJID_MENU, CHILDID_SELF));
-    assert!(!wanted(WinEventKind::Focus, OBJID_SYSMENU, CHILDID_SELF));
-    assert!(wanted(WinEventKind::Focus, OBJID_MENU, 3), "a menu item");
-    assert!(wanted(WinEventKind::Focus, OBJID_CLIENT, CHILDID_SELF));
+    assert!(!wanted(WinEventKind::NameChange, objid::ALERT, 0));
+    assert!(!wanted(WinEventKind::Focus, objid::MENU, CHILDID_SELF));
+    assert!(!wanted(WinEventKind::Focus, objid::SYSMENU, CHILDID_SELF));
+    assert!(wanted(WinEventKind::Focus, objid::MENU, 3), "a menu item");
+    assert!(wanted(WinEventKind::Focus, objid::CLIENT, CHILDID_SELF));
 }

@@ -9,7 +9,7 @@
 
 use verbatim_model::Role;
 use verbatim_model::class;
-use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::{MsaaIds, objid};
 
 use super::announcement::{Presented, Rewrite};
 
@@ -289,7 +289,10 @@ pub fn choose(read: &ClassRead) -> Behaviours {
     // (`badUIAWindowClassNames`, `UIAHandler/__init__.py` 109 to 112), as
     // `verbatim_model::class::BAD` has Verbatim read it, so the class names
     // the API.
-    if window_class == Some("SysTreeView32")
+    if read
+        .window_class
+        .as_deref()
+        .is_some_and(class::is_tree_view)
         && matches!(read.role, Some(Role::TreeItem | Role::MenuItem))
     {
         chosen.add(Is::TreeViewItem);
@@ -422,9 +425,7 @@ fn is_dialog(read: &ClassRead, window_class: Option<&str>) -> bool {
 /// Whether the MSAA object at `msaa` is its window's client object, as
 /// NVDA's `event_objectID` is `OBJID_CLIENT` and its `event_childID` 0.
 fn is_client(msaa: Option<MsaaIds>) -> bool {
-    /// `OBJID_CLIENT`.
-    const CLIENT: i32 = -4;
-    msaa.is_some_and(|ids| ids.object == CLIENT && ids.child == 0)
+    msaa.is_some_and(|ids| ids.object == objid::CLIENT && ids.child == 0)
 }
 
 /// Whether text with this role is navigable, NVDA's `_hasNavigableText` for
@@ -728,7 +729,7 @@ mod tests {
     /// (`IAccessible/__init__.py` 761 to 771).
     #[test]
     fn the_client_object_of_an_edit_or_rich_edit_window_is_an_edit_field() {
-        const CLIENT: i32 = -4;
+        use verbatim_model::objects::objid::CLIENT;
         let edit = set(&[Is::EditableText]);
         for window in [
             "Edit",
@@ -834,7 +835,7 @@ mod tests {
     /// count says, with no children and no other class.
     #[test]
     fn a_childless_generic_client_is_one_and_its_role_is_unknown() {
-        const CLIENT: i32 = -4;
+        use verbatim_model::objects::objid::CLIENT;
         let generic = |class: &str, object: i32, children: Option<u32>| {
             msaa(Role::Pane, class, object, 0).with_client_children(children)
         };

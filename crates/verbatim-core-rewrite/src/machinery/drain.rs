@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{Backend, HANDLING_DEADLINE, WindowHandle};
 use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::batch::Redirect;
@@ -34,14 +34,9 @@ use super::work::{Shell, WindowRead};
 use crate::core::Core;
 use crate::features::{self, FocusSlot};
 
-/// `OBJID_CLIENT`.
-const CLIENT: i32 = -4;
-
 /// How long after a menu or switch end with no valid focus the object with
 /// the focus is read, NVDA's `callLater(50, _fakeFocus, ..)`.
 const FAKE_FOCUS_DELAY: std::time::Duration = std::time::Duration::from_millis(50);
-/// `OBJID_CARET`.
-const CARET: i32 = -8;
 
 /// What a drain does: NVDA's `processPendingEvents(False)` and `(True)`.
 #[derive(Clone, Copy, Debug)]
@@ -341,7 +336,7 @@ fn accepted(cx: &Cx, heard: &Heard, reads: &BTreeMap<WindowHandle, WindowRead>) 
     // whose `shouldAcceptShowHideCaretEvent` is true by default.
     // TODO(port): the classes that answer false (`NVDAObjects/IAccessible/
     // __init__.py`'s overrides).
-    let caret = ids.object == CARET && matches!(kind, EventKind::Show | EventKind::Hide);
+    let caret = ids.object == objid::CARET && matches!(kind, EventKind::Show | EventKind::Hide);
     if caret && cx.with(false, |shared| shared.core.queue.last_focus.is_set()) {
         return true;
     }
@@ -518,7 +513,11 @@ async fn other(
     }
     // `processShowWinEvent` (897 to 907): a client's or a custom object's
     // show only.
-    if kind == EventKind::Show && ids.object != CARET && ids.object != CLIENT && ids.object <= 0 {
+    if kind == EventKind::Show
+        && ids.object != objid::CARET
+        && ids.object != objid::CLIENT
+        && ids.object <= 0
+    {
         cx.with(false, |shared| {
             shared.fate(heard.cause, Decision::Refused(Refusal::ShowObject));
         });
@@ -526,7 +525,8 @@ async fn other(
     }
     // `processGenericWinEvent` (634 to 667): an MSAA caret's location
     // change or show goes to the last queued focus, unless that ignores it.
-    let caret = ids.object == CARET && matches!(kind, EventKind::SystemCaret | EventKind::Show);
+    let caret =
+        ids.object == objid::CARET && matches!(kind, EventKind::SystemCaret | EventKind::Show);
     // `winEventToNVDAEvent` makes no other object in a UI Automation window
     // (576 to 582), judged as the focus's candidate judges it.
     let mut queued_after = None;

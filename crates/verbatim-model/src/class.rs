@@ -130,6 +130,15 @@ pub fn normalize(class: &str) -> &str {
     }
 }
 
+/// Whether a window of `class` is a Win32 tree view, whose outline and menu
+/// items are tree view items to NVDA's static map: its class normalized is
+/// `SysTreeView32` (`docs/nvda/msaa.md`). Written once, for Core's choice of
+/// a control's behaviours and the reader's reads of such an item.
+#[must_use]
+pub fn is_tree_view(class: &str) -> bool {
+    normalize(class) == "SysTreeView32"
+}
+
 /// The verdict a window's classes give, in NVDA's order: a normalized
 /// class on the good list is UI Automation; then the Explorer shell rule
 /// (a window whose root's class is a shell root, other than the Start
@@ -229,6 +238,20 @@ impl From<NonEmptyString> for String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tree_view_is_its_class_normalized() {
+        for class in [
+            "SysTreeView32",
+            "WindowsForms10.SysTreeView32.app.0.1",
+            "ATL:SysTreeView32",
+        ] {
+            assert!(super::is_tree_view(class), "{class}");
+        }
+        for class in ["SysTreeView32Ex", "SysListView32", ""] {
+            assert!(!super::is_tree_view(class), "{class}");
+        }
+    }
 
     #[test]
     fn a_mapped_class_is_normalized_to_its_target() {

@@ -164,19 +164,17 @@ pub enum Teller {
     AnyReader,
 }
 
-/// The interface event a kind comes from, by the number Windows gives it.
+/// The interface event a kind comes from, a UI Automation event by the
+/// number UI Automation gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
-    /// A `WinEvent`, by its event constant.
-    WinEvent(u32),
-    /// A `WinEvent` of one object only, by its event constant and the
-    /// object id it names: the system caret's location change.
-    WinEventOfObject {
-        /// The event constant.
-        event: u32,
-        /// The object id.
-        object: i32,
-    },
+    /// A `WinEvent`. Its number, and the kind each number is to the hook,
+    /// are the readers' hook's one table (`SUBSCRIPTIONS`, in
+    /// `verbatim-reader-rules-rewrite`'s `win_event`).
+    WinEvent,
+    /// A `WinEvent` of one object only: the system caret's location change,
+    /// which the readers' hook keeps for the caret's object alone.
+    WinEventOfObject,
     /// A UI Automation event, by its event id.
     Uia(i32),
     /// A UI Automation property change of one property only, by its
@@ -227,39 +225,6 @@ impl EventKindEntry {
     const fn merging(self, merge: Merge) -> Self {
         Self { merge, ..self }
     }
-}
-
-/// `WinEvent` constants, the numbers Windows' headers give them, so that
-/// this crate needs no Windows bindings.
-mod win_event {
-    pub(super) const SYSTEM_ALERT: u32 = 0x0002;
-    pub(super) const SYSTEM_FOREGROUND: u32 = 0x0003;
-    pub(super) const SYSTEM_MENUSTART: u32 = 0x0004;
-    pub(super) const SYSTEM_MENUEND: u32 = 0x0005;
-    pub(super) const SYSTEM_MENUPOPUPSTART: u32 = 0x0006;
-    pub(super) const SYSTEM_MENUPOPUPEND: u32 = 0x0007;
-    pub(super) const SYSTEM_SWITCHEND: u32 = 0x0015;
-    pub(super) const SYSTEM_DESKTOPSWITCH: u32 = 0x0020;
-    pub(super) const CONSOLE_CARET: u32 = 0x4001;
-    pub(super) const CONSOLE_UPDATE_REGION: u32 = 0x4002;
-    pub(super) const CONSOLE_UPDATE_SIMPLE: u32 = 0x4003;
-    pub(super) const CONSOLE_UPDATE_SCROLL: u32 = 0x4004;
-    pub(super) const CONSOLE_LAYOUT: u32 = 0x4005;
-    pub(super) const OBJECT_DESTROY: u32 = 0x8001;
-    pub(super) const OBJECT_SHOW: u32 = 0x8002;
-    pub(super) const OBJECT_HIDE: u32 = 0x8003;
-    pub(super) const OBJECT_FOCUS: u32 = 0x8005;
-    pub(super) const OBJECT_SELECTION: u32 = 0x8006;
-    pub(super) const OBJECT_SELECTIONADD: u32 = 0x8007;
-    pub(super) const OBJECT_SELECTIONREMOVE: u32 = 0x8008;
-    pub(super) const OBJECT_SELECTIONWITHIN: u32 = 0x8009;
-    pub(super) const OBJECT_STATECHANGE: u32 = 0x800A;
-    pub(super) const OBJECT_LOCATIONCHANGE: u32 = 0x800B;
-    pub(super) const OBJECT_NAMECHANGE: u32 = 0x800C;
-    pub(super) const OBJECT_DESCRIPTIONCHANGE: u32 = 0x800D;
-    pub(super) const OBJECT_VALUECHANGE: u32 = 0x800E;
-    /// `OBJID_CARET`.
-    pub(super) const CARET_OBJECT: i32 = -8;
 }
 
 /// UI Automation event ids, the numbers UI Automation's headers give them.
@@ -317,148 +282,73 @@ const fn kind(
 }
 
 /// The listener's `WinEvent` kinds carry ids only.
-const fn hooked(event_kind: EventKind, name: &'static str, event: u32) -> EventKindEntry {
+const fn hooked(event_kind: EventKind, name: &'static str) -> EventKindEntry {
     kind(
         event_kind,
         name,
         Teller::ListenerHook,
-        Source::WinEvent(event),
+        Source::WinEvent,
         &[],
     )
 }
 
 /// The console host's five events carry ids only.
-const fn console(event_kind: EventKind, name: &'static str, event: u32) -> EventKindEntry {
-    kind(
-        event_kind,
-        name,
-        Teller::ConsoleHost,
-        Source::WinEvent(event),
-        &[],
-    )
+const fn console(event_kind: EventKind, name: &'static str) -> EventKindEntry {
+    kind(event_kind, name, Teller::ConsoleHost, Source::WinEvent, &[])
 }
 
-const MSAA_FOCUS: EventKindEntry =
-    hooked(EventKind::MsaaFocus, "focus", win_event::OBJECT_FOCUS).merging(Merge::Never);
+const MSAA_FOCUS: EventKindEntry = hooked(EventKind::MsaaFocus, "focus").merging(Merge::Never);
 
-const FOREGROUND: EventKindEntry = hooked(
-    EventKind::Foreground,
-    "foreground",
-    win_event::SYSTEM_FOREGROUND,
-)
-.merging(Merge::Never);
+const FOREGROUND: EventKindEntry =
+    hooked(EventKind::Foreground, "foreground").merging(Merge::Never);
 
-const SHELL_FOREGROUND: EventKindEntry = hooked(
-    EventKind::ShellForeground,
-    "shell foreground",
-    win_event::SYSTEM_FOREGROUND,
-)
-.merging(Merge::Never);
+const SHELL_FOREGROUND: EventKindEntry =
+    hooked(EventKind::ShellForeground, "shell foreground").merging(Merge::Never);
 
-const MENU_START: EventKindEntry = hooked(
-    EventKind::MenuStart,
-    "menu start",
-    win_event::SYSTEM_MENUSTART,
-)
-.merging(Merge::Never);
+const MENU_START: EventKindEntry = hooked(EventKind::MenuStart, "menu start").merging(Merge::Never);
 
-const MENU_END: EventKindEntry =
-    hooked(EventKind::MenuEnd, "menu end", win_event::SYSTEM_MENUEND).merging(Merge::Never);
+const MENU_END: EventKindEntry = hooked(EventKind::MenuEnd, "menu end").merging(Merge::Never);
 
-const POPUP_START: EventKindEntry = hooked(
-    EventKind::PopupStart,
-    "popup start",
-    win_event::SYSTEM_MENUPOPUPSTART,
-)
-.merging(Merge::Never);
+const POPUP_START: EventKindEntry =
+    hooked(EventKind::PopupStart, "popup start").merging(Merge::Never);
 
-const POPUP_END: EventKindEntry = hooked(
-    EventKind::PopupEnd,
-    "popup end",
-    win_event::SYSTEM_MENUPOPUPEND,
-)
-.merging(Merge::Never);
+const POPUP_END: EventKindEntry = hooked(EventKind::PopupEnd, "popup end").merging(Merge::Never);
 
-const SWITCH_END: EventKindEntry = hooked(
-    EventKind::SwitchEnd,
-    "switch end",
-    win_event::SYSTEM_SWITCHEND,
-)
-.merging(Merge::Never);
+const SWITCH_END: EventKindEntry = hooked(EventKind::SwitchEnd, "switch end").merging(Merge::Never);
 
-const DESKTOP_SWITCH: EventKindEntry = hooked(
-    EventKind::DesktopSwitch,
-    "desktop switch",
-    win_event::SYSTEM_DESKTOPSWITCH,
-)
-.merging(Merge::Never);
+const DESKTOP_SWITCH: EventKindEntry =
+    hooked(EventKind::DesktopSwitch, "desktop switch").merging(Merge::Never);
 
-const ALERT: EventKindEntry =
-    hooked(EventKind::Alert, "alert", win_event::SYSTEM_ALERT).merging(Merge::Never);
+const ALERT: EventKindEntry = hooked(EventKind::Alert, "alert").merging(Merge::Never);
 
-const NAME_CHANGE: EventKindEntry = hooked(
-    EventKind::NameChange,
-    "name change",
-    win_event::OBJECT_NAMECHANGE,
-);
+const NAME_CHANGE: EventKindEntry = hooked(EventKind::NameChange, "name change");
 
-const VALUE_CHANGE: EventKindEntry = hooked(
-    EventKind::ValueChange,
-    "value change",
-    win_event::OBJECT_VALUECHANGE,
-);
+const VALUE_CHANGE: EventKindEntry = hooked(EventKind::ValueChange, "value change");
 
-const STATE_CHANGE: EventKindEntry = hooked(
-    EventKind::StateChange,
-    "state change",
-    win_event::OBJECT_STATECHANGE,
-);
+const STATE_CHANGE: EventKindEntry = hooked(EventKind::StateChange, "state change");
 
-const DESCRIPTION_CHANGE: EventKindEntry = hooked(
-    EventKind::DescriptionChange,
-    "description change",
-    win_event::OBJECT_DESCRIPTIONCHANGE,
-);
+const DESCRIPTION_CHANGE: EventKindEntry =
+    hooked(EventKind::DescriptionChange, "description change");
 
-const SELECTION: EventKindEntry = hooked(
-    EventKind::Selection,
-    "selection",
-    win_event::OBJECT_SELECTION,
-);
+const SELECTION: EventKindEntry = hooked(EventKind::Selection, "selection");
 
-const SELECTION_ADD: EventKindEntry = hooked(
-    EventKind::SelectionAdd,
-    "selection add",
-    win_event::OBJECT_SELECTIONADD,
-);
+const SELECTION_ADD: EventKindEntry = hooked(EventKind::SelectionAdd, "selection add");
 
-const SELECTION_REMOVE: EventKindEntry = hooked(
-    EventKind::SelectionRemove,
-    "selection remove",
-    win_event::OBJECT_SELECTIONREMOVE,
-);
+const SELECTION_REMOVE: EventKindEntry = hooked(EventKind::SelectionRemove, "selection remove");
 
-const SELECTION_WITHIN: EventKindEntry = hooked(
-    EventKind::SelectionWithin,
-    "selection within",
-    win_event::OBJECT_SELECTIONWITHIN,
-);
+const SELECTION_WITHIN: EventKindEntry = hooked(EventKind::SelectionWithin, "selection within");
 
-const SHOW: EventKindEntry = hooked(EventKind::Show, "show", win_event::OBJECT_SHOW);
+const SHOW: EventKindEntry = hooked(EventKind::Show, "show");
 
-const HIDE: EventKindEntry = hooked(EventKind::Hide, "hide", win_event::OBJECT_HIDE);
+const HIDE: EventKindEntry = hooked(EventKind::Hide, "hide");
 
-const DESTROY: EventKindEntry =
-    hooked(EventKind::Destroy, "destroy", win_event::OBJECT_DESTROY).merging(Merge::Never);
+const DESTROY: EventKindEntry = hooked(EventKind::Destroy, "destroy").merging(Merge::Never);
 
 const SYSTEM_CARET: EventKindEntry = kind(
     EventKind::SystemCaret,
     "system caret",
     Teller::ListenerHook,
-    Source::WinEventOfObject {
-        event: win_event::OBJECT_LOCATIONCHANGE,
-        object: win_event::CARET_OBJECT,
-    },
+    Source::WinEventOfObject,
     &[],
 );
 
@@ -574,35 +464,18 @@ const UIA_TEXT_SELECTION_CHANGED: EventKindEntry = kind(
     &[],
 );
 
-const CONSOLE_CARET: EventKindEntry = console(
-    EventKind::ConsoleCaret,
-    "console caret",
-    win_event::CONSOLE_CARET,
-);
+const CONSOLE_CARET: EventKindEntry = console(EventKind::ConsoleCaret, "console caret");
 
-const CONSOLE_UPDATE_REGION: EventKindEntry = console(
-    EventKind::ConsoleUpdateRegion,
-    "console update region",
-    win_event::CONSOLE_UPDATE_REGION,
-);
+const CONSOLE_UPDATE_REGION: EventKindEntry =
+    console(EventKind::ConsoleUpdateRegion, "console update region");
 
-const CONSOLE_UPDATE_SIMPLE: EventKindEntry = console(
-    EventKind::ConsoleUpdateSimple,
-    "console update simple",
-    win_event::CONSOLE_UPDATE_SIMPLE,
-);
+const CONSOLE_UPDATE_SIMPLE: EventKindEntry =
+    console(EventKind::ConsoleUpdateSimple, "console update simple");
 
-const CONSOLE_UPDATE_SCROLL: EventKindEntry = console(
-    EventKind::ConsoleUpdateScroll,
-    "console update scroll",
-    win_event::CONSOLE_UPDATE_SCROLL,
-);
+const CONSOLE_UPDATE_SCROLL: EventKindEntry =
+    console(EventKind::ConsoleUpdateScroll, "console update scroll");
 
-const CONSOLE_LAYOUT: EventKindEntry = console(
-    EventKind::ConsoleLayout,
-    "console layout",
-    win_event::CONSOLE_LAYOUT,
-);
+const CONSOLE_LAYOUT: EventKindEntry = console(EventKind::ConsoleLayout, "console layout");
 
 const TERMINAL_CHANGED: EventKindEntry = kind(
     EventKind::TerminalChanged,
@@ -726,9 +599,14 @@ mod tests {
         }
     }
 
+    /// A `WinEvent`'s teller is the readers' hook's table's to keep, by its
+    /// number (`verbatim-reader-rules-rewrite`'s `win_event`), so only the
+    /// sources this table numbers are compared here.
     #[test]
     fn each_interface_event_has_one_teller() {
-        for entry in EVENT_KINDS {
+        let numbered =
+            |source: Source| !matches!(source, Source::WinEvent | Source::WinEventOfObject);
+        for entry in EVENT_KINDS.iter().filter(|entry| numbered(entry.source)) {
             for other in EVENT_KINDS {
                 if entry.source == other.source {
                     assert_eq!(
@@ -744,10 +622,7 @@ mod tests {
     #[test]
     fn a_win_event_carries_no_cached_property() {
         for entry in EVENT_KINDS {
-            if matches!(
-                entry.source,
-                Source::WinEvent(_) | Source::WinEventOfObject { .. }
-            ) {
+            if matches!(entry.source, Source::WinEvent | Source::WinEventOfObject) {
                 assert!(entry.cached.is_empty(), "{}", entry.name);
             }
         }

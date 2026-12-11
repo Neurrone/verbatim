@@ -11,7 +11,7 @@ use verbatim_protocol::peer::batch::{Known, Redirect, Relation, Verdict, WalkEnd
 
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::RuntimeId;
-use verbatim_model::objects::{HeldIds, MsaaIds, Probe};
+use verbatim_model::objects::{HeldIds, MsaaIds, Probe, objid};
 use verbatim_model::{Backend, Pid, WindowHandle};
 use verbatim_protocol::peer::window::Same;
 use verbatim_protocol::peer::window::ServingProcess;
@@ -25,21 +25,15 @@ use crate::platform::{
 use crate::platform::{Apis, MsaaObject};
 use crate::values::{Object, own_window, uia};
 
-/// `OBJID_CLIENT`.
-pub(crate) const CLIENT: i32 = -4;
-
 /// The ids of `window`'s client object, which a window subject read
 /// through MSAA names.
 pub(crate) const fn client_ids(window: WindowHandle) -> MsaaIds {
     MsaaIds {
         window,
-        object: CLIENT,
+        object: objid::CLIENT,
         child: 0,
     }
 }
-
-/// `OBJID_WINDOW`.
-pub(crate) const WINDOW: i32 = 0;
 
 /// `ROLE_SYSTEM_WINDOW`.
 pub(crate) const ROLE_WINDOW: i32 = 9;
@@ -216,7 +210,7 @@ pub(crate) const fn list_role_read(ids: MsaaIds) -> bool {
 pub(crate) fn names_a_list(ids: MsaaIds, role: Option<&Value>, class: Option<&str>) -> bool {
     let list = list_role_read(ids) && role == Some(&Value::I4(ROLE_LIST));
     let list_view =
-        ids.object == CLIENT && class.is_some_and(|class| class.contains("SysListView32"));
+        ids.object == objid::CLIENT && class.is_some_and(|class| class.contains("SysListView32"));
     list || list_view
 }
 
@@ -963,7 +957,9 @@ impl<P: Apis> Finder<'_, P> {
     ) -> Call<Option<Node<P>>> {
         let into = match &object {
             Object::Msaa(child) => match self.platform.object_address(child) {
-                Some(ids) if ids.object == WINDOW && ids.child == 0 && ids.window != subject => {
+                Some(ids)
+                    if ids.object == objid::WINDOW && ids.child == 0 && ids.window != subject =>
+                {
                     Some((ids.window, None))
                 }
                 Some(_) | None => None,
@@ -1000,7 +996,7 @@ impl<P: Apis> Finder<'_, P> {
         let at_window = self
             .platform
             .object_address(object)
-            .is_some_and(|ids| ids.object == WINDOW && ids.child == 0);
+            .is_some_and(|ids| ids.object == objid::WINDOW && ids.child == 0);
         at_window
             && or_none(
                 self.platform.field(object, Field::Role),

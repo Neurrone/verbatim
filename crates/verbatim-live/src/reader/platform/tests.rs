@@ -13,7 +13,7 @@ use crate::reader::events::Hearing;
 
 /// The client object of the desktop's window, which every session has.
 fn desktop_client() -> MsaaIds {
-    const OBJID_CLIENT: i32 = -4;
+    use verbatim_model::objects::objid::CLIENT as OBJID_CLIENT;
     MsaaIds {
         window: WindowHandle::from(verbatim_win32::window::desktop_window()),
         object: OBJID_CLIENT,
@@ -299,7 +299,7 @@ fn measure_a_followed_events_local_calls() {
 /// named at its window's object.
 #[test]
 fn a_reached_object_is_named_by_its_identitys_address() {
-    const OBJID_WINDOW: i32 = 0;
+    use verbatim_model::objects::objid::WINDOW as OBJID_WINDOW;
     on_a_platform(|platform| {
         let desktop = platform.object(desktop_client()).expect("the desktop");
         let children = platform.object_children(&desktop).expect("its children");

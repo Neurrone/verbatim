@@ -1006,6 +1006,14 @@ fn a_tree_view_items_child_count_walks_its_children_by_message() {
         .window(WindowHandle(256), Some(facts("SysListView32", true)))
         .object_ids(el("o"), ids);
     assert_eq!(msaa(&mut script, &[PropertyId::ChildCount]), [Ok(None)]);
+    // A class that only holds the tree view's name is not one, as NVDA
+    // judges the class normalized.
+    let mut script = scripted();
+    script
+        .world()
+        .window(WindowHandle(256), Some(facts("SysTreeView32Ex", true)))
+        .object_ids(el("o"), ids);
+    assert_eq!(msaa(&mut script, &[PropertyId::ChildCount]), [Ok(None)]);
     let mut script = scripted();
     script
         .world()

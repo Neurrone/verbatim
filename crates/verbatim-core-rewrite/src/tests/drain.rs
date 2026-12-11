@@ -6,8 +6,8 @@
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::objects::MsaaIds;
 use verbatim_model::objects::WindowRelation;
+use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
 use verbatim_protocol::peer::window::WindowFacts;
@@ -790,9 +790,6 @@ fn a_foreground_is_deferred_while_no_window_is_in_front() {
     assert_eq!(rig.decided(), ["skipped"]);
 }
 
-/// `OBJID_CARET`.
-const CARET: i32 = -8;
-
 /// The focus committed from the application's client object, by an MSAA
 /// focus drained.
 fn msaa_focus_committed(rig: &mut Rig) {
@@ -803,7 +800,7 @@ fn msaa_focus_committed(rig: &mut Rig) {
 
 /// The MSAA caret's location change, drained: what Core did at the drain.
 fn caret_drained(rig: &mut Rig) -> Did {
-    told(rig, EventKind::SystemCaret, ids(9, CARET, 0)).nothing();
+    told(rig, EventKind::SystemCaret, ids(9, objid::CARET, 0)).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
     accepts(rig, &[9])
 }
@@ -939,7 +936,7 @@ fn a_generic_event_in_an_undecided_window_probes_it() {
 fn an_msaa_caret_show_goes_to_the_focus_as_a_caret_event() {
     let mut rig = Rig::listening_with(&[APP]);
     msaa_focus_committed(&mut rig);
-    told(&mut rig, EventKind::Show, ids(9, CARET, 0)).nothing();
+    told(&mut rig, EventKind::Show, ids(9, objid::CARET, 0)).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
     accepts(&mut rig, &[9]).nothing();
     assert_eq!(super::pump::watched(&mut rig), [EventKind::SystemCaret]);

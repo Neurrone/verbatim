@@ -8,24 +8,13 @@
 //! and replayed.
 
 use verbatim_model::WindowHandle;
+use verbatim_model::objects::objid;
 use verbatim_windows_calls::api::{
     HookScope, Missed, WinEventApi, WinEventSink, WindowOwner, WindowsApi,
 };
 
 /// `CHILDID_SELF`.
 pub const CHILDID_SELF: i32 = 0;
-/// `OBJID_WINDOW`.
-pub const OBJID_WINDOW: i32 = 0;
-/// `OBJID_SYSMENU`.
-pub const OBJID_SYSMENU: i32 = -1;
-/// `OBJID_MENU`.
-pub const OBJID_MENU: i32 = -3;
-/// `OBJID_CLIENT`.
-pub const OBJID_CLIENT: i32 = -4;
-/// `OBJID_CARET`.
-pub const OBJID_CARET: i32 = -8;
-/// `OBJID_ALERT`.
-pub const OBJID_ALERT: i32 = -10;
 
 /// `EVENT_SYSTEM_ALERT`.
 pub const EVENT_SYSTEM_ALERT: u32 = 0x0002;
@@ -500,7 +489,7 @@ pub fn wanted_kind(
 ) -> Option<WinEventKind> {
     // The system caret's show is a caret event, as NVDA handles it, not a
     // tooltip's show.
-    if event == EVENT_OBJECT_SHOW && id_object == OBJID_CARET {
+    if event == EVENT_OBJECT_SHOW && id_object == objid::CARET {
         return kinds
             .contains(&WinEventKind::Caret)
             .then_some(WinEventKind::Caret);
@@ -520,7 +509,7 @@ pub fn wanted_kind(
     // tooltip's show is kept.
     if event == EVENT_OBJECT_SHOW
         && kinds.contains(&WinEventKind::OtherShow)
-        && (id_object == OBJID_CLIENT || id_object == OBJID_WINDOW || id_object > 0)
+        && (id_object == objid::CLIENT || id_object == objid::WINDOW || id_object > 0)
         && OTHER_SHOW_CLASSES.contains(&class().as_str())
     {
         return Some(WinEventKind::OtherShow);
@@ -545,7 +534,7 @@ pub fn shown_in_front(
     in_front: impl FnOnce() -> Option<WindowHandle>,
 ) -> bool {
     event == EVENT_OBJECT_SHOW
-        && id_object == OBJID_WINDOW
+        && id_object == objid::WINDOW
         && id_child == CHILDID_SELF
         && kinds.contains(&WinEventKind::Show)
         && WindowHandle::new(hwnd).is_some_and(|window| in_front() == Some(window))
@@ -563,10 +552,10 @@ pub fn object_of(kind: WinEventKind, id_object: i32, id_child: i32) -> i32 {
     if !matches!(
         kind,
         WinEventKind::Destroy | WinEventKind::ConsoleUpdate | WinEventKind::ConsoleCaret
-    ) && id_object == OBJID_WINDOW
+    ) && id_object == objid::WINDOW
         && id_child == CHILDID_SELF
     {
-        OBJID_CLIENT
+        objid::CLIENT
     } else {
         id_object
     }
@@ -612,13 +601,13 @@ pub fn is_wanted(
         return true;
     }
     if kind == WinEventKind::Caret {
-        return id_object == OBJID_CARET;
+        return id_object == objid::CARET;
     }
-    if id_object <= OBJID_ALERT {
+    if id_object <= objid::ALERT {
         return false;
     }
     if kind == WinEventKind::Focus
-        && (id_object == OBJID_MENU || id_object == OBJID_SYSMENU)
+        && (id_object == objid::MENU || id_object == objid::SYSMENU)
         && id_child == CHILDID_SELF
     {
         return false;
@@ -636,7 +625,7 @@ pub fn is_wanted(
         // which the tooltip is the standard control's, and only for a
         // client or custom object; a window object stands for the client.
         WinEventKind::Show => {
-            (id_object == OBJID_CLIENT || id_object == OBJID_WINDOW || id_object > 0)
+            (id_object == objid::CLIENT || id_object == objid::WINDOW || id_object > 0)
                 && &*class() == TOOLTIP_CLASS
         }
         WinEventKind::Focus
@@ -1058,7 +1047,7 @@ mod hooks_tests {
         let raw = RawWinEvent {
             event: EVENT_OBJECT_NAMECHANGE,
             hwnd: 0x10,
-            id_object: OBJID_WINDOW,
+            id_object: objid::WINDOW,
             id_child: CHILDID_SELF,
         };
         let script =

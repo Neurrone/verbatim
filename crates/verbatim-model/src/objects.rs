@@ -6,6 +6,26 @@ use serde::{Deserialize, Serialize};
 
 use crate::WindowHandle;
 
+/// MSAA's object ids, the numbers Windows' headers give them (`OBJID_*`),
+/// which an [`MsaaIds`]'s `object` holds: written once, for Core and the
+/// readers.
+pub mod objid {
+    /// `OBJID_WINDOW`: the window's own object.
+    pub const WINDOW: i32 = 0;
+    /// `OBJID_SYSMENU`: the window's system menu.
+    pub const SYSMENU: i32 = -1;
+    /// `OBJID_MENU`: the window's menu bar.
+    pub const MENU: i32 = -3;
+    /// `OBJID_CLIENT`: the window's client object.
+    pub const CLIENT: i32 = -4;
+    /// `OBJID_CARET`: the system caret.
+    pub const CARET: i32 = -8;
+    /// `OBJID_CURSOR`: the mouse pointer.
+    pub const CURSOR: i32 = -9;
+    /// `OBJID_ALERT`: an alert.
+    pub const ALERT: i32 = -10;
+}
+
 /// An MSAA object's ids, ordered by window, object and child.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct MsaaIds {
