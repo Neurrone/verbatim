@@ -390,7 +390,6 @@ fn is_generic_client(read: &ClassRead, window_class: Option<&str>) -> bool {
     is_client(read.msaa) && read.client_children == Some(0) && !claimed
 }
 
-
 /// Whether the MSAA object at `msaa` is its window's client object, as
 /// NVDA's `event_objectID` is `OBJID_CLIENT` and its `event_childID` 0.
 fn is_client(msaa: Option<MsaaIds>) -> bool {
@@ -504,10 +503,8 @@ pub type Override = fn(&mut Presented);
 /// that has the behaviour, so a later entry wins: the more specific class is
 /// written lower, as it shadows the general one in NVDA's order
 /// (`NVDAObjects/__init__.py` 180 to 185).
-pub const PRESENT: &[(Is, Override)] = &[
-    (Is::Desktop, desktop),
-    (Is::GenericClient, generic_client),
-];
+pub const PRESENT: &[(Is, Override)] =
+    &[(Is::Desktop, desktop), (Is::GenericClient, generic_client)];
 
 /// NVDA's `ContentGenericClient.role` (`NVDAObjects/IAccessible/__init__.py`
 /// 2291).
