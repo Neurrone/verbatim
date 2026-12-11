@@ -103,6 +103,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{PCWSTR, PWSTR};
 
+use verbatim_win32::process::{Exit, QueryHandle};
 use verbatim_win32::threads::MayBlock;
 
 // Every target Verbatim builds for has a `usize` at least as wide as a
@@ -152,7 +153,7 @@ pub struct Contained {
     /// ending, for any reason, closes it.
     pub job: OwnedHandle,
     /// The process handle; closing it only releases this reference.
-    pub process: OwnedHandle,
+    pub process: QueryHandle,
     /// The process's own id, for logs.
     pub pid: u32,
     /// Whether dropping this value terminates the job, in a build
@@ -162,27 +163,48 @@ pub struct Contained {
     kill_on_drop: bool,
 }
 
-/// What reading a process's exit gave.
+/// What reading a process's exit gave, by the one rule for "ended"
+/// (`verbatim_win32::process::Exit`): a wait of zero on its handle, and its
+/// exit code only once that is signalled.
 #[derive(Debug)]
 pub enum ExitRead {
     /// It runs.
     Running,
     /// It exited with this code.
     Exited(u32),
-    /// Its exit could not be read: each reader says what that leaves known.
+    /// It has exited, but its code could not be read.
     Unread(io::Error),
+    /// The wait failed, which says nothing of whether it runs: each reader
+    /// says what that leaves known.
+    WaitFailed(io::Error),
+}
+
+impl ExitRead {
+    /// What `process`, held open, says of its exit.
+    #[must_use]
+    pub fn of(process: &QueryHandle) -> Self {
+        match verbatim_win32::process::exit(process) {
+            Exit::Runs => Self::Running,
+            Exit::Exited(code) => Self::Exited(code),
+            Exit::CodeUnread(code) => Self::Unread(hresult_error(code)),
+            Exit::WaitFailed(code) => Self::WaitFailed(hresult_error(code)),
+        }
+    }
+}
+
+/// The error an `HRESULT` names.
+fn hresult_error(code: i32) -> io::Error {
+    io::Error::other(windows::core::Error::from(windows::core::HRESULT(code)))
 }
 
 impl Contained {
-    /// Whether the process has exited, by whatever means. A process that
-    /// is being ended counts as exited only once the system has finished
-    /// ending it.
+    /// Whether the process is known to have exited, by whatever means. A
+    /// process that is being ended counts as exited only once the system
+    /// has finished ending it; one whose wait fails is not known to have
+    /// exited, and its wait for its exit says so.
     #[must_use]
     pub fn has_exited(&self) -> bool {
-        // SAFETY: the process handle this value owns, open for its life;
-        // a zero timeout only reads whether it is signaled.
-        let state = unsafe { WaitForSingleObject(HANDLE(self.process.as_raw_handle()), 0) };
-        state == WAIT_OBJECT_0
+        verbatim_win32::process::exit(&self.process).ended()
     }
 
     /// Waits up to `timeout` for the process to exit, and says whether it
@@ -212,24 +234,10 @@ impl Contained {
         }
     }
 
-    /// Whether the process has exited, and with what code:
-    /// [`ExitRead::Unread`] only once it has exited.
+    /// Whether the process has exited, and with what code ([`ExitRead`]).
     #[must_use]
     pub fn exit(&self) -> ExitRead {
-        if !self.has_exited() {
-            return ExitRead::Running;
-        }
-        let mut code = 0u32;
-        // SAFETY: the process handle this value owns; `code` is a local.
-        match unsafe {
-            windows::Win32::System::Threading::GetExitCodeProcess(
-                HANDLE(self.process.as_raw_handle()),
-                &raw mut code,
-            )
-        } {
-            Ok(()) => ExitRead::Exited(code),
-            Err(error) => ExitRead::Unread(error.into()),
-        }
+        ExitRead::of(&self.process)
     }
 
     /// Ends every process in the child's job with [`KILLED_EXIT_CODE`],
@@ -325,7 +333,7 @@ pub struct Kept {
     /// The child's job, holding its memory cap.
     pub job: OwnedHandle,
     /// The process handle, with every access its creator has.
-    pub process: OwnedHandle,
+    pub process: QueryHandle,
     /// The process's id.
     pub pid: u32,
 }
@@ -347,19 +355,13 @@ impl Kept {
     ///
     /// # Errors
     ///
-    /// Returns an error while it runs, or when the code cannot be read.
+    /// Returns an error while it runs, or when its exit cannot be read.
     pub fn exit_code(&self) -> io::Result<u32> {
-        let process = HANDLE(self.process.as_raw_handle());
-        // SAFETY: the process handle this value owns; a zero timeout only
-        // reads whether it is signalled.
-        if unsafe { WaitForSingleObject(process, 0) } != WAIT_OBJECT_0 {
-            return Err(io::Error::other("the process has not exited"));
+        match ExitRead::of(&self.process) {
+            ExitRead::Exited(code) => Ok(code),
+            ExitRead::Running => Err(io::Error::other("the process has not exited")),
+            ExitRead::Unread(error) | ExitRead::WaitFailed(error) => Err(error),
         }
-        let mut code = 0u32;
-        // SAFETY: the process handle this value owns; `code` is a local.
-        unsafe { windows::Win32::System::Threading::GetExitCodeProcess(process, &raw mut code) }
-            .map_err(io::Error::other)?;
-        Ok(code)
     }
 
     /// The process's creation time, which with its id keys it in a
@@ -407,11 +409,12 @@ fn launch_in_job(
     spec: &ChildSpec<'_>,
     ends: ChildEnds,
     end: JobEnd,
-) -> io::Result<(OwnedHandle, OwnedHandle, u32)> {
+) -> io::Result<(OwnedHandle, QueryHandle, u32)> {
     let child_in = HANDLE(ends.commands.into_raw_handle());
     let child_out = HANDLE(ends.messages.into_raw_handle());
     match create_job(spec.memory_cap, end) {
-        Ok(job) => spawn_contained(spec, job, [child_in, child_out]),
+        Ok(job) => spawn_contained(spec, job, [child_in, child_out])
+            .map(|(job, process, pid)| (job, QueryHandle::from(process), pid)),
         Err(error) => {
             close_handle(child_in);
             close_handle(child_out);

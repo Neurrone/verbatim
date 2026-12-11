@@ -43,8 +43,8 @@ fn probe(pid: NonZeroU32, created: u64) -> ProcessState {
             Ok(made) if made != created => ProcessState::Ended,
             Ok(_) => match process.exit() {
                 ExitRead::Running => ProcessState::Running(process),
-                ExitRead::Exited(_) => ProcessState::Ended,
-                ExitRead::Unread(error) => {
+                ExitRead::Exited(_) | ExitRead::Unread(_) => ProcessState::Ended,
+                ExitRead::WaitFailed(error) => {
                     ProcessState::Unknown(format!("whether it has exited is unread: {error}"))
                 }
             },
@@ -280,7 +280,7 @@ fn exit_of(
     match (id, guardian) {
         (LogId::Guardian, GuardianExit::Held(handle)) => match handle.exit() {
             ExitRead::Exited(code) => Exit::Code(code),
-            ExitRead::Running | ExitRead::Unread(_) => Exit::Unknown,
+            ExitRead::Running | ExitRead::Unread(_) | ExitRead::WaitFailed(_) => Exit::Unknown,
         },
         (LogId::Guardian, GuardianExit::NotHeld)
         | (LogId::Core { .. } | LogId::Reader { .. }, _) => process

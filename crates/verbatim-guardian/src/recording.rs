@@ -236,6 +236,10 @@ impl GuardianRecording {
                 tracing::warn!(pid = *pid, %error, "the recording process has exited; its code is unread");
                 *recorder = RecorderProcess::Exited;
             }
+            // Not known to have exited: judged again at the next read.
+            ExitRead::WaitFailed(error) => {
+                tracing::warn!(pid = *pid, %error, "whether the recording process has exited is unread");
+            }
         }
     }
 }

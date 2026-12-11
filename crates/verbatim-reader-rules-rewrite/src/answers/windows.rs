@@ -73,16 +73,66 @@ pub enum RunState<P> {
     Failed(i32),
 }
 
+/// What a process held open says of its exit, by the one rule for "ended"
+/// ([`RunState`]): a wait of zero on it, and only once that is signalled,
+/// its exit code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exit {
+    /// The wait was not signalled: it runs.
+    Runs,
+    /// The wait was signalled, and it exited with this code.
+    Exited(u32),
+    /// The wait was signalled, so it has exited, but the read of its code
+    /// failed with this code.
+    CodeUnread(i32),
+    /// The wait failed with this code, which says nothing of whether it
+    /// runs.
+    WaitFailed(i32),
+}
+
+impl Exit {
+    /// Whether the process is known to have exited.
+    #[must_use]
+    pub const fn ended(self) -> bool {
+        matches!(self, Self::Exited(_) | Self::CodeUnread(_))
+    }
+}
+
+/// What `process`, held open, says of its exit ([`Exit`]).
+///
+/// # Errors
+///
+/// A read's miss.
+pub fn exit<A: ProcessApi>(api: &mut A, process: &A::Process) -> Result<Exit, A::Miss> {
+    Ok(match exited(api, process)? {
+        Ok(false) => Exit::Runs,
+        Ok(true) => match api.exit_code(process)? {
+            Ok(code) => Exit::Exited(code),
+            Err(code) => Exit::CodeUnread(code),
+        },
+        Err(code) => Exit::WaitFailed(code),
+    })
+}
+
 /// An opening of a process: the process, or what its failure says.
-enum Opening<P> {
+#[derive(Debug)]
+pub enum Opening<P> {
+    /// It opened.
     Opened(P),
+    /// Windows lets this process not open it.
     Refused,
+    /// No process has the id.
     NoProcess,
+    /// The open failed with this code.
     Failed(i32),
 }
 
 /// Opens process `pid`, its failure read by its code.
-fn opening<A: ProcessApi>(api: &mut A, pid: Pid) -> Result<Opening<A::Process>, A::Miss> {
+///
+/// # Errors
+///
+/// A read's miss.
+pub fn opening<A: ProcessApi>(api: &mut A, pid: Pid) -> Result<Opening<A::Process>, A::Miss> {
     Ok(match api.open(&pid.0)? {
         Ok(process) => Opening::Opened(process),
         Err(E_ACCESSDENIED) => Opening::Refused,
@@ -499,6 +549,8 @@ mod tests {
         exited: Result<bool, i32>,
         created: Result<u64, i32>,
         image: Result<&'static str, i32>,
+        /// The exit code's answer.
+        code: Result<u32, i32>,
     }
 
     impl Objects for OneProcess {
@@ -519,7 +571,11 @@ mod tests {
         }
 
         fn exit_code(&mut self, (): &()) -> Result<Result<u32, i32>, Infallible> {
-            unreachable!("no rule reads an exit code")
+            assert!(
+                matches!(self.exited, Ok(true)),
+                "an exit code is read only once a wait is signalled"
+            );
+            Ok(self.code)
         }
 
         fn created(&mut self, (): &()) -> Result<Result<u64, i32>, Infallible> {
@@ -566,7 +622,33 @@ mod tests {
             exited,
             created,
             image: Ok("C:\\x.exe"),
+            code: Ok(259),
         }
+    }
+
+    fn held(exited: Result<bool, i32>, code: Result<u32, i32>) -> Exit {
+        let mut api = OneProcess {
+            code,
+            ..opened(exited, Ok(7))
+        };
+        match exit(&mut api, &()) {
+            Ok(exit) => exit,
+            Err(never) => match never {},
+        }
+    }
+
+    /// A held process's exit by the same rule: the wait says whether it
+    /// ended, and a code of 259, `STILL_ACTIVE`'s, after a signalled wait is
+    /// an exit with that code.
+    #[test]
+    fn a_held_process_has_exited_only_when_its_wait_is_signalled() {
+        assert_eq!(held(Ok(false), Ok(259)), Exit::Runs);
+        assert_eq!(held(Ok(true), Ok(259)), Exit::Exited(259));
+        assert_eq!(held(Ok(true), Ok(0)), Exit::Exited(0));
+        assert_eq!(held(Ok(true), Err(-3)), Exit::CodeUnread(-3));
+        assert_eq!(held(Err(-4), Ok(0)), Exit::WaitFailed(-4));
+        assert!(Exit::Exited(259).ended() && Exit::CodeUnread(-3).ended());
+        assert!(!Exit::Runs.ended() && !Exit::WaitFailed(-4).ended());
     }
 
     fn unopened(code: i32) -> OneProcess {

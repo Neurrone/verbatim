@@ -320,8 +320,8 @@ impl Generation for JobView<'_> {
                     write_exit(pid, &process.handle, code);
                 }
             }
-            ExitRead::Running => {
-                tracing::error!(target: DEFECT_TARGET, pid, "a process woke the wait but runs");
+            exit @ (ExitRead::Running | ExitRead::WaitFailed(_)) => {
+                tracing::error!(target: DEFECT_TARGET, pid, ?exit, "a process woke the wait but is not read as exited");
             }
             ExitRead::Unread(error) => {
                 tracing::warn!(pid, %error, "a process of the old generation exited; its code is unread");
@@ -810,8 +810,8 @@ impl Guardian<'_> {
             }
             // Its handle is signalled only at its exit; were it to run, the
             // generation's wait ends it with the rest.
-            ExitRead::Running => {
-                tracing::error!(target: DEFECT_TARGET, "Core's process woke the wait but runs");
+            exit @ (ExitRead::Running | ExitRead::WaitFailed(_)) => {
+                tracing::error!(target: DEFECT_TARGET, ?exit, "Core's process woke the wait but is not read as exited");
                 CoreExit::Unread
             }
         };

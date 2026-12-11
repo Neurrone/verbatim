@@ -102,7 +102,9 @@ pub(super) fn retire<M: ToChild>(
             ExitRead::Exited(_) => {
                 tracing::warn!(label, %process_id, why, elapsed_ms, ?exit, "exited with an error while shutting down");
             }
-            ExitRead::Unread(_) => {
+            // The wait above saw it exit, so a failed read of its exit
+            // leaves only its code unread.
+            ExitRead::Unread(_) | ExitRead::WaitFailed(_) => {
                 tracing::warn!(label, %process_id, why, elapsed_ms, ?exit, "ended while shutting down, its exit code unread");
             }
             // The wait on this handle said it exited, and the read of its

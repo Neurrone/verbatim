@@ -426,7 +426,9 @@ fn a_recording_readers_log_begins_with_its_process_and_its_main_thread() {
 fn exit_code(reader: &verbatim_process::Contained) -> u32 {
     match reader.exit() {
         verbatim_process::ExitRead::Exited(code) => code,
-        exit @ (verbatim_process::ExitRead::Running | verbatim_process::ExitRead::Unread(_)) => {
+        exit @ (verbatim_process::ExitRead::Running
+        | verbatim_process::ExitRead::Unread(_)
+        | verbatim_process::ExitRead::WaitFailed(_)) => {
             panic!("the reader exited with a code: {exit:?}")
         }
     }

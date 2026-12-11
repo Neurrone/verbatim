@@ -10,7 +10,7 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::convert::Infallible;
 
 use verbatim_model::peer::ProcessRun;
-use verbatim_reader_rules_rewrite::answers::windows::RunState;
+pub use verbatim_reader_rules_rewrite::answers::windows::{Exit, Opening, RunState};
 use verbatim_recording::api::{Objects, ProcessApi};
 use verbatim_recording::utf16::Utf16;
 use windows::Win32::Foundation::{
@@ -138,6 +138,43 @@ impl QueryHandle {
     pub fn integrity(&self) -> Option<u32> {
         crate::integrity::process_level(self.handle())
     }
+
+    /// The handle itself, for a call that takes one, such as a child's
+    /// inheritance of it.
+    #[must_use]
+    pub const fn owned(&self) -> &OwnedHandle {
+        &self.0
+    }
+
+    /// A second handle to the same process, with the same rights.
+    ///
+    /// # Errors
+    ///
+    /// The duplication's error.
+    pub fn try_clone(&self) -> std::io::Result<Self> {
+        self.0.try_clone().map(Self)
+    }
+}
+
+/// A process handle opened with at least `SYNCHRONIZE` and limited query
+/// rights, such as the one `CreateProcess` gives its creator, held as the
+/// process calls' object.
+impl From<OwnedHandle> for QueryHandle {
+    fn from(process: OwnedHandle) -> Self {
+        Self(process)
+    }
+}
+
+impl From<QueryHandle> for OwnedHandle {
+    fn from(process: QueryHandle) -> Self {
+        process.0
+    }
+}
+
+impl AsRawHandle for QueryHandle {
+    fn as_raw_handle(&self) -> std::os::windows::io::RawHandle {
+        self.0.as_raw_handle()
+    }
 }
 
 /// What the run `run` is, by the one rule for "ended" over [`Live`]'s
@@ -146,6 +183,26 @@ impl QueryHandle {
 pub fn run_state(run: ProcessRun) -> RunState<QueryHandle> {
     match verbatim_reader_rules_rewrite::answers::windows::run_state(&mut Live, run) {
         Ok(state) => state,
+        Err(never) => match never {},
+    }
+}
+
+/// Opens process `pid` for limited query and to be waited on, its failure
+/// read by its code, unrecorded. Local.
+#[must_use]
+pub fn open(pid: verbatim_model::Pid) -> Opening<QueryHandle> {
+    match verbatim_reader_rules_rewrite::answers::windows::opening(&mut Live, pid) {
+        Ok(opening) => opening,
+        Err(never) => match never {},
+    }
+}
+
+/// What `process`, held open, says of its exit, by the one rule for
+/// "ended" over [`Live`]'s calls, unrecorded. Local.
+#[must_use]
+pub fn exit(process: &QueryHandle) -> Exit {
+    match verbatim_reader_rules_rewrite::answers::windows::exit(&mut Live, process) {
+        Ok(exit) => exit,
         Err(never) => match never {},
     }
 }

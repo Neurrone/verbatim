@@ -1070,7 +1070,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         let closed = self.table.close(generation, |child| {
             let exit = Exit(generation);
             let waited = child.process.try_clone().and_then(|process| {
-                ExitWait::start(Exiting::new(process), move || {
+                ExitWait::start(Exiting::from(process), move || {
                     let _ = inbox.send(Item::Exited(exit.clone()).into());
                 })
             });

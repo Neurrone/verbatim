@@ -67,7 +67,7 @@ impl RecorderLink {
         level: Level,
     ) -> std::io::Result<(ProcessHandle, u32)> {
         let inherited = [
-            self.guardian.handle(),
+            self.guardian.handle().owned(),
             self.ready.handle(),
             self.video_running.handle(),
         ];

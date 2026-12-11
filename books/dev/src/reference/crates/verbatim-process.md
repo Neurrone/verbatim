@@ -51,8 +51,10 @@ Public API:
   that exits by itself once its command pipe closes: in a build
   instrumented for coverage nothing kills it, so it exits once the
   caller's pipe ends are closed and writes its profile, and in every
-  other build it is a drop. `has_exited()` says whether the process has
-  exited, once the system has finished ending it; `wait(timeout)` waits
+  other build it is a drop. `has_exited()` says whether the process is
+  known to have exited, once the system has finished ending it, and
+  `exit()` reads its `ExitRead`, both by the one rule for "ended" over its
+  `QueryHandle` (`verbatim-win32`'s `process::exit`); `wait(timeout)` waits
   up to `timeout` for it to and says whether it exited or the time ran
   out (`Waited`), or returns the error when the wait itself fails, and
   `wait_for_exit(timeout)` says only whether it exited; `exit_code()` reads its exit code once
@@ -431,10 +433,13 @@ Public API:
 - `instance` — whether a Verbatim runs in this session, by the mutex it
   holds.
 - `held` — processes held open by handle, so a pid names one process and
-  no other while held. `Target::open(pid)` holds a target application
-  (`NotHeld` when it has exited or cannot be opened), with `exit` (an
-  `ExitRead`: `Exited` with its code, `Running`, or `Unread` with the
-  error), `known_exited` (an exit that cannot be read is not known) and
+  no other while held. `Target::open(pid)` holds a target application,
+  opened to be waited on as the one rule for "ended" needs (`NotHeld`
+  when it has exited or cannot be opened so), with `exit` (an `ExitRead`
+  by that rule, a wait of zero and the code only once it is signalled:
+  `Exited` with its code, `Running`, `Unread` when it exited but its code
+  could not be read, or `WaitFailed` when the wait failed),
+  `known_exited` (a failed wait is not known to have exited) and
   `image_stem` (`stem_of` reads any process handle's lower-cased
   executable stem). `IgnoredProcesses` (`IGNORE_PIDS_ENV`,
   `VERBATIM_IGNORE_PIDS`; `from_env`, `hold`, `contains`, `list`,

@@ -14,16 +14,14 @@
 //! and a process that later reuses the pid of one that exited is never
 //! ignored by mistake.
 
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 
 use crate::ExitRead;
 
-use windows::Win32::Foundation::{ERROR_INVALID_PARAMETER, HANDLE, STILL_ACTIVE, WAIT_OBJECT_0};
-use windows::Win32::System::Threading::{
-    GetExitCodeProcess, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, WaitForSingleObject,
-};
+use verbatim_win32::process::{self, Exit, Opening, QueryHandle};
+use windows::Win32::Foundation::{E_ACCESSDENIED, HANDLE};
+use windows::Win32::System::Threading::{PROCESS_NAME_WIN32, QueryFullProcessImageNameW};
 use windows::core::PWSTR;
 
 use verbatim_model::Pid;
@@ -36,7 +34,7 @@ use verbatim_model::Pid;
 /// the processes it names applications by the same way.
 #[derive(Debug)]
 pub struct Target {
-    process: OwnedHandle,
+    process: QueryHandle,
 }
 
 /// Why a target was not opened.
@@ -44,8 +42,9 @@ pub struct Target {
 pub enum NotHeld {
     /// No process has that id, or the one that has it has exited.
     Exited,
-    /// The process could not be opened, so it cannot be held, and an
-    /// outpost for it could not tell its exit from another process's start.
+    /// The process could not be opened to be waited on, so it cannot be
+    /// held, and an outpost for it could not tell its exit from another
+    /// process's start.
     Denied(windows::core::Error),
 }
 
@@ -59,44 +58,27 @@ impl std::fmt::Display for NotHeld {
 }
 
 impl Target {
-    /// Opens the process `pid` names now, if it is running. It is opened to
-    /// be waited on, or, when that is refused, for limited queries only;
-    /// either right is enough to hold it and to tell whether it has exited.
+    /// Opens the process `pid` names now, if it is running, to be waited
+    /// on, which the one rule for "ended" needs
+    /// (`verbatim_win32::process::Exit`).
     ///
     /// # Errors
     ///
     /// [`NotHeld`] when the process has exited or cannot be opened.
     pub fn open(pid: Pid) -> Result<Self, NotHeld> {
-        let mut opened = Err(NotHeld::Exited);
-        for rights in [
-            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
-            PROCESS_QUERY_LIMITED_INFORMATION,
-        ] {
-            // SAFETY: OpenProcess with these rights fails safely on an
-            // invalid or inaccessible pid; a handle it returns is owned
-            // below.
-            match unsafe { OpenProcess(rights, false, pid.0) } {
-                Ok(handle) => {
-                    opened = Ok(handle);
-                    break;
-                }
-                Err(error) if error.code() == ERROR_INVALID_PARAMETER.to_hresult() => {
-                    return Err(NotHeld::Exited);
-                }
-                Err(error) => opened = Err(NotHeld::Denied(error)),
-            }
-        }
-        let handle = opened?;
-        // SAFETY: the handle was just returned by OpenProcess, is valid,
-        // and is owned by nothing else.
-        let process = unsafe { OwnedHandle::from_raw_handle(handle.0) };
+        let process = match process::open(pid) {
+            Opening::Opened(process) => process,
+            Opening::NoProcess => return Err(NotHeld::Exited),
+            Opening::Refused => return Err(NotHeld::Denied(E_ACCESSDENIED.into())),
+            Opening::Failed(code) => return Err(NotHeld::Denied(code_error(code))),
+        };
         let target = Self { process };
-        match target.exit() {
-            ExitRead::Exited(_) => Err(NotHeld::Exited),
-            ExitRead::Running => Ok(target),
+        match process::exit(&target.process) {
+            Exit::Exited(_) | Exit::CodeUnread(_) => Err(NotHeld::Exited),
+            Exit::Runs => Ok(target),
             // Not known to have exited: held, and judged at each read.
-            ExitRead::Unread(error) => {
-                tracing::debug!(%error, "a held process's exit could not be read");
+            Exit::WaitFailed(code) => {
+                tracing::debug!(error = %code_error(code), "a held process's exit could not be read");
                 Ok(target)
             }
         }
@@ -109,46 +91,27 @@ impl Target {
         stem_of(HANDLE(self.process.as_raw_handle()))
     }
 
-    /// Whether the process is known to have exited: one whose exit cannot
-    /// be read is not, so what serves it is kept until a later read shows
-    /// it ended.
+    /// Whether the process is known to have exited: one whose wait fails
+    /// is not, so what serves it is kept until a later read shows it ended.
     #[must_use]
     pub fn known_exited(&self) -> bool {
-        match self.exit() {
-            ExitRead::Exited(_) => true,
-            ExitRead::Running => false,
-            ExitRead::Unread(error) => {
-                tracing::debug!(%error, "a held process's exit could not be read");
-                false
-            }
+        let exit = process::exit(&self.process);
+        if let Exit::WaitFailed(code) = exit {
+            tracing::debug!(error = %code_error(code), "a held process's exit could not be read");
         }
+        exit.ended()
     }
 
-    /// Whether the process has exited, and with what code.
-    /// [`ExitRead::Unread`] leaves it unknown: the code could not be read.
+    /// Whether the process has exited, and with what code ([`ExitRead`]).
     #[must_use]
     pub fn exit(&self) -> ExitRead {
-        let handle = HANDLE(self.process.as_raw_handle());
-        let mut exit_code = 0u32;
-        // SAFETY: the handle is open with at least limited query access;
-        // `exit_code` is a local.
-        if let Err(error) = unsafe { GetExitCodeProcess(handle, &raw mut exit_code) } {
-            return ExitRead::Unread(error.into());
-        }
-        if exit_code != STILL_ACTIVE.0.cast_unsigned() {
-            return ExitRead::Exited(exit_code);
-        }
-        // A process can end with STILL_ACTIVE as its exit code; a handle that
-        // can be waited on tells for certain.
-        // SAFETY: a zero-timeout wait on an open handle; one opened without
-        // SYNCHRONIZE fails the wait, and the exit code above stands.
-        let waited = unsafe { WaitForSingleObject(handle, 0) };
-        if waited == WAIT_OBJECT_0 {
-            ExitRead::Exited(exit_code)
-        } else {
-            ExitRead::Running
-        }
+        ExitRead::of(&self.process)
     }
+}
+
+/// The error an `HRESULT` names.
+fn code_error(code: i32) -> windows::core::Error {
+    windows::core::Error::from(windows::core::HRESULT(code))
 }
 
 /// The executable name without its extension, lower-cased, of the process
@@ -264,6 +227,30 @@ mod tests {
         assert_eq!(parse_pids("12,x"), Err(BadPids("x".to_owned())));
         assert_eq!(parse_pids("12,,345"), Err(BadPids(String::new())));
         assert_eq!(parse_pids("0"), Err(BadPids("0".to_owned())));
+    }
+
+    /// A held process that ends with `STILL_ACTIVE`'s code, 259, is told
+    /// as exited by its wait, by the one rule for "ended".
+    #[test]
+    fn a_held_process_ending_with_still_actives_code_has_exited() {
+        use std::os::windows::io::AsRawHandle as _;
+        use windows::Win32::System::Threading::{TerminateProcess, WaitForSingleObject};
+        let mut child = std::process::Command::new("ping")
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("started");
+        let target = Target::open(Pid(child.id())).expect("held while it runs");
+        assert!(!target.known_exited());
+        assert!(matches!(target.exit(), ExitRead::Running));
+        let handle = HANDLE(child.as_raw_handle());
+        // SAFETY: the child's own handle, which `child` keeps open.
+        unsafe { TerminateProcess(handle, 259) }.expect("ended");
+        // SAFETY: the same handle; a bounded wait for its end.
+        unsafe { WaitForSingleObject(handle, 5000) };
+        assert!(target.known_exited());
+        assert!(matches!(target.exit(), ExitRead::Exited(259)));
+        let _ = child.wait();
     }
 
     #[test]

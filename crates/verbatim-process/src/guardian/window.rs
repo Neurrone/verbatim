@@ -16,7 +16,7 @@
 use std::cell::{Cell, RefCell};
 use std::io;
 use std::marker::PhantomData;
-use std::os::windows::io::{AsRawHandle, OwnedHandle};
+use std::os::windows::io::AsRawHandle;
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -52,7 +52,7 @@ pub struct Waitable<'a> {
 impl<'a> Waitable<'a> {
     /// A handle the caller holds.
     #[must_use]
-    pub fn of(handle: &'a OwnedHandle) -> Self {
+    pub fn of(handle: &'a impl AsRawHandle) -> Self {
         Self {
             handle: HANDLE(handle.as_raw_handle()),
             _borrowed: PhantomData,

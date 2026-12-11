@@ -230,8 +230,13 @@ Public API:
   that one handle, its creation time and a wait of zero (an exited process
   opens with its creation time while any handle to it is held), giving the
   opened `QueryHandle` while it runs, which the listener waits on through
-  `Exiting::from`; `QueryHandle`'s `wait` and `integrity`, `Live`'s
-  `ProcessApi` calls;
+  `Exiting::from`; `open(pid)`, the opening `run_state` makes, with its
+  failure read; `exit(process)`, the same rule for a process held open
+  (`Exit`: a wait of zero, and the exit code only once it is signalled),
+  which `verbatim-process`'s `Contained`, `Kept`, `Target` and the
+  guardian's `ProcessHandle` read, each holding a `QueryHandle` (made
+  `From` an `OwnedHandle` with `SYNCHRONIZE` and query rights);
+  `QueryHandle`'s `wait` and `integrity`, `Live`'s `ProcessApi` calls;
   `Exiting::new(process)`, a handle the caller holds already, such as a
   child's from its launch, to wait on; and
   `ExitWait::start(process, told)`, a wait on

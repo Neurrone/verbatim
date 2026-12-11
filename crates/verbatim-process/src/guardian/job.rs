@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::ExitRead;
+use verbatim_win32::process::QueryHandle;
 
 use windows::Win32::Foundation::{
     DUPLICATE_HANDLE_OPTIONS, DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_MORE_DATA, FILETIME,
@@ -27,10 +28,9 @@ use windows::Win32::System::JobObjects::{
 };
 use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_ACCESS_RIGHTS,
-    PROCESS_CREATION_FLAGS, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
-    WaitForSingleObject,
+    GetCurrentProcess, GetProcessTimes, OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_CREATION_FLAGS,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
 };
 use windows::core::{BOOL, PWSTR};
 
@@ -78,7 +78,7 @@ impl Access {
 
 /// A process handle the guardian or a launch holds.
 #[derive(Debug)]
-pub struct ProcessHandle(OwnedHandle);
+pub struct ProcessHandle(QueryHandle);
 
 impl ProcessHandle {
     /// This process, opened to be watched by a process it starts, which
@@ -106,7 +106,9 @@ impl ProcessHandle {
         }
         .map_err(win32_error)?;
         // SAFETY: a valid handle just made, owned by nothing else.
-        Ok(Self(unsafe { OwnedHandle::from_raw_handle(copy.0) }))
+        Ok(Self(QueryHandle::from(unsafe {
+            OwnedHandle::from_raw_handle(copy.0)
+        })))
     }
 
     /// Takes a process handle this process inherited, as its value.
@@ -122,7 +124,7 @@ impl ProcessHandle {
     pub unsafe fn inherited(value: usize) -> io::Result<Self> {
         // SAFETY: the caller's promise.
         let owned = unsafe { take_inherited(value) }?;
-        Ok(Self(owned))
+        Ok(Self(QueryHandle::from(owned)))
     }
 
     /// Opens process `pid` with `access`.
@@ -134,7 +136,9 @@ impl ProcessHandle {
         // SAFETY: opens a process by id; the handle is owned below.
         let handle = unsafe { OpenProcess(access.rights(), false, pid) }.map_err(win32_error)?;
         // SAFETY: a valid handle just returned, owned by nothing else.
-        Ok(Self(unsafe { OwnedHandle::from_raw_handle(handle.0) }))
+        Ok(Self(QueryHandle::from(unsafe {
+            OwnedHandle::from_raw_handle(handle.0)
+        })))
     }
 
     /// The process's creation time, as [`system_time`] counts.
@@ -158,7 +162,7 @@ impl ProcessHandle {
         // call, which writes at most that many and updates `length`.
         unsafe {
             QueryFullProcessImageNameW(
-                raw(&self.0),
+                HANDLE(self.0.as_raw_handle()),
                 PROCESS_NAME_WIN32,
                 PWSTR(buffer.as_mut_ptr()),
                 &raw mut length,
@@ -177,23 +181,13 @@ impl ProcessHandle {
     pub fn terminate(&self, code: u32) -> io::Result<()> {
         // SAFETY: the process this value holds; a handle without the right
         // to end it fails the call.
-        unsafe { TerminateProcess(raw(&self.0), code) }.map_err(win32_error)
+        unsafe { TerminateProcess(HANDLE(self.0.as_raw_handle()), code) }.map_err(win32_error)
     }
 
-    /// Whether it has exited, and with what code: [`ExitRead::Unread`] only
-    /// once a wait has shown it exited.
+    /// Whether it has exited, and with what code ([`ExitRead`]).
     #[must_use]
     pub fn exit(&self) -> ExitRead {
-        // SAFETY: the process this value holds; a zero wait only reads it.
-        if unsafe { WaitForSingleObject(raw(&self.0), 0) } != WAIT_OBJECT_0 {
-            return ExitRead::Running;
-        }
-        let mut code = 0u32;
-        // SAFETY: as above; `code` is a local.
-        match unsafe { GetExitCodeProcess(raw(&self.0), &raw mut code) } {
-            Ok(()) => ExitRead::Exited(code),
-            Err(error) => ExitRead::Unread(win32_error(error)),
-        }
+        ExitRead::of(&self.0)
     }
 
     /// Waits up to `within` for the process's exit, as a launch waits for
@@ -205,7 +199,7 @@ impl ProcessHandle {
     pub fn wait_exit(&self, within: Duration) -> io::Result<bool> {
         let limit = u32::try_from(within.as_millis()).unwrap_or(u32::MAX - 1);
         // SAFETY: the process this value holds, opened to synchronize.
-        let waited = unsafe { WaitForSingleObject(raw(&self.0), limit) };
+        let waited = unsafe { WaitForSingleObject(HANDLE(self.0.as_raw_handle()), limit) };
         if waited == WAIT_OBJECT_0 {
             Ok(true)
         } else if waited == WAIT_TIMEOUT {
@@ -223,14 +217,14 @@ impl ProcessHandle {
     pub fn debugged(&self) -> io::Result<bool> {
         let mut present = BOOL(0);
         // SAFETY: the process this value holds; `present` is a local.
-        unsafe { CheckRemoteDebuggerPresent(raw(&self.0), &raw mut present) }
+        unsafe { CheckRemoteDebuggerPresent(HANDLE(self.0.as_raw_handle()), &raw mut present) }
             .map_err(win32_error)?;
         Ok(present.as_bool())
     }
 
     /// Its handle, for a wait or a snapshot.
     #[must_use]
-    pub const fn handle(&self) -> &OwnedHandle {
+    pub const fn handle(&self) -> &QueryHandle {
         &self.0
     }
 }
@@ -287,7 +281,7 @@ impl GenerationJob {
             // aligned for the list's `usize` fields, and outlives the call.
             let read = unsafe {
                 QueryInformationJobObject(
-                    Some(raw(&self.0)),
+                    Some(HANDLE(self.0.as_raw_handle())),
                     JobObjectBasicProcessIdList,
                     buffer.as_mut_ptr().cast(),
                     size,
@@ -326,8 +320,13 @@ impl GenerationJob {
         let mut result = BOOL(0);
         // SAFETY: a process and a job this process holds; `result` is a
         // local.
-        match unsafe { IsProcessInJob(raw(process.handle()), Some(raw(&self.0)), &raw mut result) }
-        {
+        match unsafe {
+            IsProcessInJob(
+                HANDLE(process.handle().as_raw_handle()),
+                Some(HANDLE(self.0.as_raw_handle())),
+                &raw mut result,
+            )
+        } {
             Ok(()) if result.as_bool() => InJob::Yes,
             Ok(()) => InJob::No,
             Err(error) => InJob::Unknown(win32_error(error)),
@@ -341,7 +340,7 @@ impl GenerationJob {
     /// The call's error.
     pub fn terminate(&self, code: u32) -> io::Result<()> {
         // SAFETY: the job this value holds.
-        unsafe { TerminateJobObject(raw(&self.0), code) }.map_err(win32_error)
+        unsafe { TerminateJobObject(HANDLE(self.0.as_raw_handle()), code) }.map_err(win32_error)
     }
 
     /// Starts `exe` with `arguments` inside this job, inheriting exactly
@@ -411,7 +410,7 @@ fn start_listed(
     // nothing else.
     let process = unsafe { OwnedHandle::from_raw_handle(spawned.process.0) };
     drop(standard);
-    Ok((ProcessHandle(process), spawned.pid))
+    Ok((ProcessHandle(QueryHandle::from(process)), spawned.pid))
 }
 
 /// Where a job's list of ids starts, counted in `usize`s.
@@ -483,7 +482,7 @@ pub unsafe fn take_inherited(value: usize) -> io::Result<OwnedHandle> {
 /// # Errors
 ///
 /// The read's error.
-pub fn created_of(process: &OwnedHandle) -> io::Result<u64> {
+pub fn created_of(process: &impl AsRawHandle) -> io::Result<u64> {
     let mut created = FILETIME::default();
     let (mut exited, mut kernel, mut user) = (
         FILETIME::default(),
@@ -494,7 +493,7 @@ pub fn created_of(process: &OwnedHandle) -> io::Result<u64> {
     // the right to query; each out pointer is a local.
     unsafe {
         GetProcessTimes(
-            raw(process),
+            HANDLE(process.as_raw_handle()),
             &raw mut created,
             &raw mut exited,
             &raw mut kernel,
@@ -527,7 +526,7 @@ mod tests {
         job.terminate(77).expect("ended");
         // SAFETY: the process handle this test holds, waited on for its
         // exit.
-        unsafe { WaitForSingleObject(raw(process.handle()), 5000) };
+        unsafe { WaitForSingleObject(raw(process.handle().owned()), 5000) };
         assert!(matches!(process.exit(), ExitRead::Exited(77)));
         let other = GenerationJob::create(None).expect("a second job");
         assert!(matches!(other.holds(&process), InJob::No));
