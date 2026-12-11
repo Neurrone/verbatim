@@ -1041,7 +1041,11 @@ impl<A: Apis> Platform<A> {
                 // refused or missed is no fact about it.
                 let count = match self.api.child_count(&object.object) {
                     Ok(Ok(count)) => count,
-                    Ok(Err(_failed_in_the_application)) => 0,
+                    Ok(Err(code)) => {
+                        answers::failure(Api::Msaa, code)
+                            .log_taken("a failed MSAA child count is no children");
+                        0
+                    }
                     Err(unmade) => return Err(unmade_error(unmade)),
                 };
                 match count.checked_sub(1).filter(|last| *last >= 0) {
