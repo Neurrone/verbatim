@@ -168,7 +168,7 @@ in its rustdoc (`cargo doc -p verbatim-core --no-deps --open`).
 ## Core's requests
 
 Every request Core makes of a reader is recorded in the event queue's
-request table (`crates/verbatim-core/src/event_queue/table.rs`), from its
+request table (`old/verbatim-core/src/event_queue/table.rs`), from its
 asking to its one ending, under the request number it goes out with. An entry holds the
 reader asked, the window it names, when Core stops waiting for it (13
 seconds for a focus read's whole chain, 11 for any other), the request and
@@ -240,7 +240,7 @@ a token (a terminal's output reads and baseline).
   application is in the set yet (`Table::recovering`), and the window is
   watched (Claude, 2026-11-21).
 
-Tests: the queue's unit tests (`crates/verbatim-core/src/event_queue/tests.rs`),
+Tests: the queue's unit tests (`old/verbatim-core/src/event_queue/tests.rs`),
 each state of a request and every ending, the recovery set's rounds, a
 late answer dropped by number and an answer from an instance the request
 did not go to dropped.
@@ -332,7 +332,7 @@ an answer that does not fit is undecodable. A handle (`Ref`) carries its
 step's place, its result kind (`batch::kind`) and the batch's brand, the
 type of the closure written where the batch is built, so a handle of
 another call site or of a kind with no such point does not compile (the
-`compile_fail` examples in `crates/verbatim-core/src/batch.rs`). The one
+`compile_fail` examples in `old/verbatim-core/src/batch.rs`). The one
 loop that builds batches numbers them (`cx.batch_numbered`): a handle of
 another number is left off as an input, with every step naming it, and
 read as failed, each logged as a defect (`QueueEffect::ForeignHandle`)
@@ -364,7 +364,7 @@ examples to copy:
   and `worded`), one batch a press of `ReadText` steps by the provider's
   word, judged into the word said.
 
-Tests: `crates/verbatim-core/src/batch_tests.rs` and the queue's tests of
+Tests: `old/verbatim-core/src/batch_tests.rs` and the queue's tests of
 a batch asked, refused as undecodable, answered in front and numbered.
 
 ### A dialog read once it is shown

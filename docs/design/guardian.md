@@ -73,7 +73,7 @@ On a panic or a hang, Core ends with no sound of its own; the new Core plays the
 
 ### 3.1 The instance pipe
 
-One Verbatim runs per user and session, and its guardian holds the session's **instance pipe**, a named pipe that is both the instance and the one channel of a launch's request (Claude, 2026-12-08). It replaces the process-wide `ChangeWindowMessageFilter(WM_QUIT)` in `crates/verbatim-app/src/single_instance.rs` (the security model's C6), and no window-message filter is added. Its rules:
+One Verbatim runs per user and session, and its guardian holds the session's **instance pipe**, a named pipe that is both the instance and the one channel of a launch's request (Claude, 2026-12-08). It replaces the process-wide `ChangeWindowMessageFilter(WM_QUIT)` in `old/verbatim-app/src/single_instance.rs` (the security model's C6), and no window-message filter is added. Its rules:
 
 - **The name is `\\.\pipe\Verbatim-<session id>-<user SID>`.** Pipe names are one list for the whole system ([Pipe Names](https://learn.microsoft.com/en-us/windows/win32/ipc/pipe-names)), so the session id (`ProcessIdToSessionId`) and the user's SID make it one per user and session; a copy under another account, such as the secure desktop's in the installation phase, has its own.
 - **The guardian creates it with `FILE_FLAG_FIRST_PIPE_INSTANCE` and one instance.** "If you attempt to create multiple instances of a pipe with this flag, creation of the first instance succeeds, but creation of the next instance fails with `ERROR_ACCESS_DENIED`" ([`CreateNamedPipeW`](https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-createnamedpipew)), so exactly one of any number of launches creates it. Reason: creation is the atomic test-and-take that a mutex gave, with no second object to keep in step.
@@ -133,7 +133,7 @@ So every old process is gone before the new Core starts: the name frees only at 
 
 ### 3.5 The end of the session
 
-The guardian owns a **hidden top-level window**, because a message-only window "does not receive broadcast messages" ([Window Features](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features)). It raises the screen reader flag at its start and clears it at its exit, and takes over `crates/verbatim-app/src/screen_reader_flag.rs`'s reading of `WM_ENDSESSION`, which reads only `wParam` today. Its session mark is one value, `Going | MayEnd`:
+The guardian owns a **hidden top-level window**, because a message-only window "does not receive broadcast messages" ([Window Features](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features)). It raises the screen reader flag at its start and clears it at its exit, and takes over `old/verbatim-app/src/screen_reader_flag.rs`'s reading of `WM_ENDSESSION`, which reads only `wParam` today. Its session mark is one value, `Going | MayEnd`:
 
 The mark is the one record that the session may be ending; nothing else holds it. It is read twice: at Core's exit, where a crash while `MayEnd` is not counted, and at a generation's end, where `MayEnd` turns a `Restart` into `AwaitingSession`.
 

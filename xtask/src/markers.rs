@@ -16,8 +16,6 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use crate::waits::collect_rust_files;
-
 /// The two kinds of marker, as they are written.
 const KINDS: [&str; 2] = ["TODO(port)", "PERF(port)"];
 
@@ -36,9 +34,8 @@ enum Found {
 /// Runs the count over the crates under `root`: prints the count per crate,
 /// and returns each malformed marker as the error, one line each.
 pub fn check(root: &Path) -> Result<(), String> {
-    let crates = root.join("crates");
     let mut files = Vec::new();
-    collect_rust_files(&crates, &mut files)?;
+    crate::waits::collect_crate_files(root, &mut files)?;
     files.sort();
     let mut counts: BTreeMap<String, [usize; 2]> = BTreeMap::new();
     let mut malformed = String::new();
@@ -46,10 +43,10 @@ pub fn check(root: &Path) -> Result<(), String> {
         let source =
             fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
         let relative = file.strip_prefix(root).unwrap_or(&file);
-        let crate_name = file
-            .strip_prefix(&crates)
-            .ok()
-            .and_then(|inside| inside.components().next())
+        // The crate is the folder under one of the crate folders.
+        let crate_name = relative
+            .components()
+            .nth(1)
             .map_or_default(|first| first.as_os_str().to_string_lossy().into_owned());
         for (index, line) in source.lines().enumerate() {
             for found in scan(line) {
@@ -226,6 +223,7 @@ mod tests {
         let root = verbatim_test_temp::TempFolder::new("xtask-markers-malformed");
         let source = root.join("crates").join("verbatim-a").join("src");
         fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(root.join("old")).unwrap();
         fs::write(
             source.join("lib.rs"),
             "// TODO(port): a reason.\n// `TODO(port): a mention`\nfn a() {} // TODO (port): spaced\n",

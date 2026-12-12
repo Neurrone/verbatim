@@ -171,7 +171,7 @@ hung replaces (`Outpost::set_window_readability_reader`, a
 
 Core starts an outpost for an application when the listener's
 foreground report names it, and for Verbatim's own process at the start
-(`QueueEffect::StartOutpost`, `crates/verbatim-core/src/event_queue/outposts.rs`);
+(`QueueEffect::StartOutpost`, `old/verbatim-core/src/event_queue/outposts.rs`);
 a request for an application with no outpost waits for its start. Node
 identity never crosses a process: the outpost mints each `NodeId` it
 answers. Nothing polls: at startup, and after an outpost or the listener
@@ -188,7 +188,7 @@ is replaced at once. Spares are pinged but never asked in idle rounds.
 No outpost is ended for being idle.
 
 Every outpost failure takes one path, Core's generation record
-(`crates/verbatim-core/src/supervisor/record.rs`, `failed`): the process
+(`old/verbatim-core/src/supervisor/record.rs`, `failed`): the process
 exits or crashes, its console hook fails (a `Fault`), its launch fails, it misses three pings, or it piles up abandoned
 workers. The failure is logged with its last fault, as an error (heard)
 for a spare or before `Ready`, a warning otherwise. If the application has
@@ -448,7 +448,7 @@ framing, the shared clock and `peek` are `verbatim_process::message`'s
 - The worker generation in charge is the only one calling into the
   application, one program at a time, so tells and answers leave in the
   order made. NVDA's acceptance test is Core's
-  (`crates/verbatim-core/src/focus/acceptance.rs`), on the window facts a
+  (`old/verbatim-core/src/focus/acceptance.rs`), on the window facts a
   tell carries. A program takes the backend
   crates' per-thread call counts into each published `EventTiming`; a
   program that publishes nothing logs its calls (`books/dev/src/reference/performance.md`,
@@ -734,7 +734,7 @@ it.
 ### Menus
 
 A menu's opening, start and end, and the Alt+Tab switcher's end, are
-judged by Core (`crates/verbatim-core/src/focus/menus.rs`), which asks
+judged by Core (`old/verbatim-core/src/focus/menus.rs`), which asks
 the outpost for a menu start's object or the application's current focus
 as NVDA's handlers read them.
 
@@ -1349,9 +1349,9 @@ Tests: `crates/mockapp/tests/shutdown.rs` (a shutdown during a held read,
 remote and classic: the read finished and its answer dropped, the four UIA registrations removed,
 the pipe closed, mockapp still answering; and a pong while the worker is
 held; it waits on the shutdown's observation point, so only `cargo xtask
-faults` builds it), `crates/verbatim-supervisor/tests/shutdown_fallback.rs` (a stand-in
+faults` builds it), `old/verbatim-supervisor/tests/shutdown_fallback.rs` (a stand-in
 that never exits is reported killed at its limit), and
-`crates/verbatim-outpost/tests/target_exit.rs` (`TargetExited`, then a
+`old/verbatim-outpost/tests/target_exit.rs` (`TargetExited`, then a
 clean exit). The end-to-end suite checks every child exited with code 0.
 
 ## Terminals

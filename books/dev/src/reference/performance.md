@@ -664,7 +664,7 @@ each new entry with the previous line's until one matches, at most the
 product of the two lines' lengths. A focus step allocates in proportion
 to the focus's depth and no faster
 (`a_focus_step_allocates_no_more_than_in_proportion_to_the_ancestor_chain`,
-in `crates/verbatim-core/tests/alloc.rs`). What Core last spoke of the
+in `old/verbatim-core/tests/alloc.rs`). What Core last spoke of the
 focus (`SpokenRecord`) is compared per focus change the same way, so the
 work grows with the depth of the application's focus line.
 
@@ -852,7 +852,7 @@ cleared screen's output.
 Each read is aligned on the reducer
 (`books/dev/src/explanation/design/terminal-model.md`, "Where it runs").
 Measured through `reduce` by the ignored
-`crates/verbatim-core/tests/terminal_cost.rs`, release, 120 by 30 with
+`old/verbatim-core/tests/terminal_cost.rs`, release, 120 by 30 with
 9,001 numbered rows, each read timed 31 times from a clone of the state
 before, medians in µs over both terminals (2026-11-26, three runs, and
 2026-11-27, one run, where marked):

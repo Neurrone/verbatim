@@ -116,10 +116,10 @@ index 1936e7fa..28a70fc0 100644
      measure_focus_windows_terminal
      measure_focus_windows_terminal_tabs
      measure_focus_explorer
-diff --git a/crates/verbatim-outpost/src/listener.rs b/crates/verbatim-outpost/src/listener.rs
+diff --git a/old/verbatim-outpost/src/listener.rs b/old/verbatim-outpost/src/listener.rs
 index 1b75a62b..8dc40ea5 100644
---- a/crates/verbatim-outpost/src/listener.rs
-+++ b/crates/verbatim-outpost/src/listener.rs
+--- a/old/verbatim-outpost/src/listener.rs
++++ b/old/verbatim-outpost/src/listener.rs
 @@ -1277,10 +1277,41 @@ fn install_desktop_subscriptions(
      // refines a role (`ListenerEvent`): UIA fills only these in the
      // application for each event, and the outpost reads what more it needs

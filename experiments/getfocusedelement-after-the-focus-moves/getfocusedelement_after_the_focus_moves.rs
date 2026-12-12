@@ -2,7 +2,7 @@
 //! read, `GetFocusedElementBuildCache`, connect into another application
 //! when the system focus moves to it between the outpost's check of the
 //! focus window and the call? `focused_control_in`
-//! (`crates/verbatim-outpost/src/outpost/read.rs`) checks the focus window's
+//! (`old/verbatim-outpost/src/outpost/read.rs`) checks the focus window's
 //! provider process with local calls and then calls
 //! `GetFocusedElementBuildCache`, which finds the system's focus by itself.
 //!
@@ -168,7 +168,7 @@ fn await_evidence(what: &str, mut holds: impl FnMut() -> bool) {
 }
 
 /// The outpost's focus window: `focus_window` in
-/// `crates/verbatim-outpost/src/outpost/window.rs` (lines 358 to 373 at
+/// `old/verbatim-outpost/src/outpost/window.rs` (lines 358 to 373 at
 /// 93691570), `GetGUIThreadInfo` of the foreground thread, its focus window
 /// or else its active window.
 fn focus_window() -> Option<HWND> {

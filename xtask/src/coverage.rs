@@ -338,12 +338,19 @@ fn gate() -> Result<(), String> {
     }
 }
 
+/// The folder of crate `name` under `root`
+/// ([`crate::waits::crate_folder`]), or the error naming it.
+fn folder_of(root: &Path, name: &str) -> Result<String, String> {
+    crate::waits::crate_folder(root, name)
+        .ok_or_else(|| format!("{name}: no crate folder holds it"))
+}
+
 /// Whether crate `name`'s `src` folder defines any function, so that its
 /// unit tests have lines to measure; a skeleton, such as the extension
 /// API's before M5, has none.
 fn has_functions(root: &Path, name: &str) -> Result<bool, String> {
     let mut files = Vec::new();
-    crate::waits::collect_rust_files(&root.join("crates").join(name).join("src"), &mut files)?;
+    crate::waits::collect_rust_files(&root.join(folder_of(root, name)?).join("src"), &mut files)?;
     for file in files {
         let source = std::fs::read_to_string(&file)
             .map_err(|error| format!("{}: {error}", file.display()))?;
@@ -367,10 +374,13 @@ pub fn gate_summary(crates: &[&str], without_code: &[&str], lines: &Lines) -> (S
     // not match, never that the crate is covered, so it fails the gate.
     let mut unmeasured = Vec::new();
     for name in crates {
-        let prefix = format!("crates/{name}/");
         let own: Lines = lines
             .iter()
-            .filter(|(path, _)| path.starts_with(&prefix))
+            .filter(|(path, _)| {
+                crate::waits::CRATE_FOLDERS
+                    .iter()
+                    .any(|folder| path.starts_with(&format!("{folder}/{name}/")))
+            })
             .map(|(path, counts)| (path.clone(), counts.clone()))
             .collect();
         if !without_code.contains(name) && own.values().map(tally).all(|(found, _)| found == 0) {
@@ -403,9 +413,10 @@ pub fn gate_summary(crates: &[&str], without_code: &[&str], lines: &Lines) -> (S
 /// files of its `src` folder, but files of test modules, and in the rest
 /// the lines of items marked `#[cfg(test)]`.
 fn product_lines(root: &Path, name: &str, lines: &Lines) -> Result<Lines, String> {
-    let prefix = format!("crates/{name}/src/");
+    let folder = folder_of(root, name)?;
+    let prefix = format!("{folder}/src/");
     let mut files = Vec::new();
-    crate::waits::collect_rust_files(&root.join("crates").join(name).join("src"), &mut files)?;
+    crate::waits::collect_rust_files(&root.join(&folder).join("src"), &mut files)?;
     let mut sources = BTreeMap::new();
     for file in files {
         let source = std::fs::read_to_string(&file)

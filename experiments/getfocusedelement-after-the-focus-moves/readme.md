@@ -11,7 +11,7 @@ The program starts two mockapp windows, A and B, both on the UIA backend with th
 Each round of the moved case does the following:
 
 1. Brings A forward and waits for evidence that it has the focus. The program brings a window forward the way the end-to-end agent's `set_foreground` does (`crates/verbatim-agent/src/desktop.rs`): it minimizes the window without activating another, restores it, and calls `SetForegroundWindow`. It waits on window events (foreground, minimize and focus `WinEvent`s, out of context) until `GetGUIThreadInfo` names A's window as the focus window and `GetForegroundWindow` names it too.
-2. Runs the outpost's check for A. The check's functions are private to `verbatim-outpost`, so the program repeats the same local calls, citing `focused_control_in` in `crates/verbatim-outpost/src/outpost/read.rs` and the helpers in `crates/verbatim-outpost/src/outpost/window.rs` at 93691570:
+2. Runs the outpost's check for A. The check's functions are private to `verbatim-outpost`, so the program repeats the same local calls, citing `focused_control_in` in `old/verbatim-outpost/src/outpost/read.rs` and the helpers in `old/verbatim-outpost/src/outpost/window.rs` at 93691570:
    - `focus_window`: `GetGUIThreadInfo(0)`, the focus window or else the active window;
    - `control_window`: the focus window must be served by A's process (`verbatim_uia::served_by`);
    - `event_window_unreadable`: `IsWindow`, no ghost window (`GhostWindowFromHungWindow`), and not `IsHungAppWindow`.

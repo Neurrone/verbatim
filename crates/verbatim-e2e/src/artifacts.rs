@@ -844,13 +844,13 @@ mod tests {
         let log = "\u{1b}[2m2026-11-17T10:48:11.261423Z\u{1b}[0m \u{1b}[33m WARN\u{1b}[0m \u{1b}[2mverbatim::defect\u{1b}[0m\u{1b}[2m:\u{1b}[0m an answer did not decode as its request's reply, the reader's fault \u{1b}[3mnumber\u{1b}[0m\u{1b}[2m=\u{1b}[0mrequest 4\n\
                    2026-11-17T10:48:12.000000Z  WARN verbatim_outpost::outpost: the target application's exit is not watched\n\
                    2026-11-17T10:48:13.000000Z  INFO verbatim: gesture trace_id=7\n\
-                   thread 'worker' panicked at crates/verbatim-outpost/src/outpost/read.rs:10:5:\n\
+                   thread 'worker' panicked at old/verbatim-outpost/src/outpost/read.rs:10:5:\n\
                    2026-11-17T10:48:14.000000Z ERROR verbatim::defect: Core's front entry could not be rebuilt from its checkpoint, a defect in Core replayed=1 original=2\n";
         assert_eq!(
             defect_lines("stderr.log", log),
             vec![
                 "stderr.log: 2026-11-17T10:48:11.261423Z  WARN verbatim::defect: an answer did not decode as its request's reply, the reader's fault number=request 4".to_owned(),
-                "stderr.log: thread 'worker' panicked at crates/verbatim-outpost/src/outpost/read.rs:10:5:".to_owned(),
+                "stderr.log: thread 'worker' panicked at old/verbatim-outpost/src/outpost/read.rs:10:5:".to_owned(),
                 "stderr.log: 2026-11-17T10:48:14.000000Z ERROR verbatim::defect: Core's front entry could not be rebuilt from its checkpoint, a defect in Core replayed=1 original=2".to_owned(),
             ]
         );

@@ -8,15 +8,15 @@
 # `cargo xtask ownership --update-baseline` rewrites the counts, keeping
 # each entry's `#` lines.
 
-crates/verbatim-app/src/error_sound.rs 1
-crates/verbatim-app/src/harness.rs 3
-crates/verbatim-app/src/latency.rs 2
-crates/verbatim-app/src/main.rs 5
-crates/verbatim-app/src/requests.rs 1
-crates/verbatim-app/src/screen_reader_flag.rs 1
-crates/verbatim-app/src/session_lock.rs 1
-crates/verbatim-app/src/terminal_settings.rs 1
-crates/verbatim-app/src/themes.rs 2
+old/verbatim-app/src/error_sound.rs 1
+old/verbatim-app/src/harness.rs 3
+old/verbatim-app/src/latency.rs 2
+old/verbatim-app/src/main.rs 5
+old/verbatim-app/src/requests.rs 1
+old/verbatim-app/src/screen_reader_flag.rs 1
+old/verbatim-app/src/session_lock.rs 1
+old/verbatim-app/src/terminal_settings.rs 1
+old/verbatim-app/src/themes.rs 2
 crates/verbatim-audio/src/lib.rs 1
 crates/verbatim-audio/src/mixer/mod.rs 7
 crates/verbatim-audio/src/mixer/room_waits.rs 1
@@ -44,8 +44,8 @@ crates/verbatim-core-shell/src/core_exit.rs 1
 # of each utterance, held for a short update, copies no fact
 # (logging-latency design 4.4).
 crates/verbatim-core-shell/src/latency.rs 1
-crates/verbatim-core/src/batch.rs 2
-crates/verbatim-core/src/event_queue/driver.rs 3
+old/verbatim-core/src/batch.rs 2
+old/verbatim-core/src/event_queue/driver.rs 3
 # reason: the console-close handler runs on a thread Windows starts, with
 # nothing of the guardian's, and must clear the screen reader flag only if
 # the guardian raised it.
@@ -70,22 +70,22 @@ crates/verbatim-input-windows/src/hook.rs 1
 # speech is queued; the hook thread cannot wait on the ledger, and its one
 # lock-free word is the hand-off.
 crates/verbatim-input-windows/src/ports.rs 1
-crates/verbatim-listener/src/call_log.rs 1
-crates/verbatim-listener/src/listener.rs 3
-crates/verbatim-listener/src/listener/checking.rs 3
-crates/verbatim-listener/src/listener/tells.rs 1
-crates/verbatim-listener/src/reading.rs 2
+old/verbatim-listener/src/call_log.rs 1
+old/verbatim-listener/src/listener.rs 3
+old/verbatim-listener/src/listener/checking.rs 3
+old/verbatim-listener/src/listener/tells.rs 1
+old/verbatim-listener/src/reading.rs 2
 crates/verbatim-model/src/lib.rs 1
-crates/verbatim-outpost/src/arbitration.rs 1
-crates/verbatim-outpost/src/outpost/lock.rs 1
-crates/verbatim-outpost/src/outpost/mod.rs 20
-crates/verbatim-outpost/src/outpost/msaa_object.rs 1
-crates/verbatim-outpost/src/outpost/shell.rs 1
-crates/verbatim-outpost/src/outpost/store/mod.rs 4
-crates/verbatim-outpost/src/outpost/uia_focus.rs 2
-crates/verbatim-outpost/src/outpost/uia_object.rs 3
-crates/verbatim-outpost/src/outpost/worker.rs 1
-crates/verbatim-outpost/src/text/uia.rs 1
+old/verbatim-outpost/src/arbitration.rs 1
+old/verbatim-outpost/src/outpost/lock.rs 1
+old/verbatim-outpost/src/outpost/mod.rs 20
+old/verbatim-outpost/src/outpost/msaa_object.rs 1
+old/verbatim-outpost/src/outpost/shell.rs 1
+old/verbatim-outpost/src/outpost/store/mod.rs 4
+old/verbatim-outpost/src/outpost/uia_focus.rs 2
+old/verbatim-outpost/src/outpost/uia_object.rs 3
+old/verbatim-outpost/src/outpost/worker.rs 1
+old/verbatim-outpost/src/text/uia.rs 1
 crates/verbatim-process/src/clock.rs 1
 # reason: the Core page is memory shared between Core and its guardian, the
 # busy stamp and crash record its design names (docs/design/guardian.md,
@@ -114,7 +114,7 @@ crates/verbatim-reader-rules-rewrite/src/bench.rs 1
 # it steps, and that no element in transit is dropped on its way, which a
 # drop can be told only through the thread.
 crates/verbatim-reader-rules-rewrite/src/rig.rs 2
-crates/verbatim-reader-rules/src/text/mod.rs 3
+old/verbatim-reader-rules/src/text/mod.rs 3
 # reason: the process's shared UI Automation client, which each callback
 # holds again (an AddRef) under the lock for its call; the lock hands the
 # client to UI Automation's callback threads and copies no fact (shells
@@ -169,7 +169,7 @@ crates/verbatim-speech/src/driver.rs 1
 crates/verbatim-speech/src/host.rs 2
 crates/verbatim-speech/src/manager.rs 4
 crates/verbatim-speech/src/theme.rs 1
-crates/verbatim-supervisor/src/relay.rs 3
+old/verbatim-supervisor/src/relay.rs 3
 crates/verbatim-synth-espeak/src/lib.rs 1
 crates/verbatim-synth-host/src/lib.rs 3
 crates/verbatim-text/src/lib.rs 1

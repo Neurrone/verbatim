@@ -815,7 +815,7 @@ anywhere.
 A dump replays with the code it is replayed with, so after a fix the
 same dump shows what the fixed reducer does with the run's inputs, and a
 dump worth keeping becomes a regression test as
-`crates/verbatim-core/tests/replay_fixture.rs` shows.
+`old/verbatim-core/tests/replay_fixture.rs` shows.
 
 ## The measure set
 

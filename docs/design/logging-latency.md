@@ -535,7 +535,7 @@ End-to-end evidence: the harness launches the old `verbatim.exe` until live focu
 
 ## 14. Size
 
-NVDA's lines for this behaviour: `nvda/source/logHandler.py`, 713, its logging; NVDA has no latency record. Today's: the old ledger, `crates/verbatim-app/src/latency.rs`, 1,103 lines, 673 without its tests (tests from line 674); the rewrite's logging built so far about 150 (`log.rs` 107 with tests, the filter chain 30, the guardian's setup 12). Estimated here, without tests: the setup, writer, folder, `finish` and panic line 200; the ledger 380; Core's cause, figures and path 110; `Spent` 30; the speech frame and `say_as` 20; `perf.rs` 40; part B's stages and answer 60. About 840, about 1.2 times NVDA's logging, a figure to report.
+NVDA's lines for this behaviour: `nvda/source/logHandler.py`, 713, its logging; NVDA has no latency record. Today's: the old ledger, `old/verbatim-app/src/latency.rs`, 1,103 lines, 673 without its tests (tests from line 674); the rewrite's logging built so far about 150 (`log.rs` 107 with tests, the filter chain 30, the guardian's setup 12). Estimated here, without tests: the setup, writer, folder, `finish` and panic line 200; the ledger 380; Core's cause, figures and path 110; `Spent` 30; the speech frame and `say_as` 20; `perf.rs` 40; part B's stages and answer 60. About 840, about 1.2 times NVDA's logging, a figure to report.
 
 ## 15. Limits
 

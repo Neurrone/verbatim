@@ -150,7 +150,7 @@ heartbeat.
   the map with its record.
 - An outpost whose pipe closes is ended once everything it wrote is handed
   on: as its application's exit if the application exited, otherwise as
-  exited (`crates/verbatim-supervisor/tests/spares.rs`). Every child is
+  exited (`old/verbatim-supervisor/tests/spares.rs`). Every child is
   pinged every three seconds. Core judges an outpost's missed pings by its
   own due time and ends it through `end_outpost`; the owner judges the
   listener's and the spares' by their `Liveness`, nine seconds without a

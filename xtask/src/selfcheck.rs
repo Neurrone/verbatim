@@ -534,7 +534,9 @@ fn doomed_crates(roadmap: &str) -> Result<Vec<String>, String> {
             continue;
         }
         for span in code_spans(subject(item)) {
-            if let Some(name) = span.strip_prefix("crates/")
+            if let Some(name) = span
+                .strip_prefix("crates/")
+                .or_else(|| span.strip_prefix("old/"))
                 && !name.is_empty()
                 && !name.contains('/')
                 && !crates.iter().any(|known| known == name)
@@ -1157,7 +1159,9 @@ fn doomed_exempt(file: &str, doomed: &[String]) -> bool {
     file.starts_with("docs/roadmap")
         || file.starts_with(DESIGNS)
         || doomed.iter().any(|name| {
-            file.starts_with(&format!("crates/{name}/"))
+            crate::waits::CRATE_FOLDERS
+                .iter()
+                .any(|folder| file.starts_with(&format!("{folder}/{name}/")))
                 || file == format!("books/dev/src/reference/crates/{name}.md")
         })
 }

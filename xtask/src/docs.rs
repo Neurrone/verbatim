@@ -64,6 +64,7 @@ pub(crate) const UNCHECKED_PATHS: &str = "docs/simplification-review/";
 const REPOSITORY_ROOTS: &[&str] = &[
     "books/",
     "crates/",
+    "old/",
     "docs/",
     "xtask/",
     "vm/",

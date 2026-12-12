@@ -46,7 +46,7 @@ struct Finding {
 /// test code as the error.
 pub fn check(root: &Path) -> Result<(), String> {
     let mut files = Vec::new();
-    collect_rust_files(&root.join("crates"), &mut files)?;
+    collect_crate_files(root, &mut files)?;
     collect_rust_files(&root.join("xtask"), &mut files)?;
     let mut in_tests = Vec::new();
     for file in files {
@@ -104,6 +104,29 @@ pub(crate) fn is_test_file(relative: &Path) -> bool {
         .iter()
         .any(|folder| path.starts_with(&format!("{folder}/")))
         || path.split('/').any(|part| part == "tests")
+}
+
+/// The folders that hold the workspace's crates: `crates` the rewrite's
+/// and the shared ones, `old` the old product's, which stay apart until
+/// their behaviours are ported and they are deleted.
+pub(crate) const CRATE_FOLDERS: [&str; 2] = ["crates", "old"];
+
+/// Every `.rs` file of every crate under `root`, in each of
+/// [`CRATE_FOLDERS`].
+pub(crate) fn collect_crate_files(root: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
+    for folder in CRATE_FOLDERS {
+        collect_rust_files(&root.join(folder), files)?;
+    }
+    Ok(())
+}
+
+/// The folder of crate `name` under `root`, from `root` with `/` between
+/// names, or `None` when no crate folder holds it.
+pub(crate) fn crate_folder(root: &Path, name: &str) -> Option<String> {
+    CRATE_FOLDERS
+        .iter()
+        .map(|folder| format!("{folder}/{name}"))
+        .find(|path| root.join(path).is_dir())
 }
 
 /// Every `.rs` file under `folder`, skipping build output.
@@ -316,6 +339,6 @@ mod tests {
         assert!(is_test_file(Path::new("crates/verbatim-e2e/src/speech.rs")));
         assert!(is_test_file(Path::new("crates/verbatim-agent/src/wait.rs")));
         assert!(is_test_file(Path::new("crates/mockapp/tests/events.rs")));
-        assert!(!is_test_file(Path::new("crates/verbatim-app/src/main.rs")));
+        assert!(!is_test_file(Path::new("old/verbatim-app/src/main.rs")));
     }
 }

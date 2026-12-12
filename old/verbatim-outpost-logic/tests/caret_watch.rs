@@ -348,7 +348,7 @@ fn every_generated_case_keeps_nvdas_caret_wait() {
     });
     if let Err(TestError::Fail(reason, script)) = result {
         eprintln!(
-            "the smallest failing case, as a line for `found()` in crates/verbatim-outpost-logic/tests/caret_watch.rs:\n        {}\n\
+            "the smallest failing case, as a line for `found()` in old/verbatim-outpost-logic/tests/caret_watch.rs:\n        {}\n\
              the found cases alone: cargo test -p verbatim-outpost-logic --test caret_watch -- --exact found_cases_keep_nvdas_caret_wait\n\
              this test again: cargo test -p verbatim-outpost-logic --test caret_watch -- --exact every_generated_case_keeps_nvdas_caret_wait",
             code(&script)

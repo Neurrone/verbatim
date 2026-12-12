@@ -23,7 +23,7 @@
 //!    asterisk for it, and that new output is what is spoken. With "speak
 //!    passwords" on, each character is spoken, then its asterisk, which
 //!    Core's `with_passwords_spoken_a_character_is_heard_as_typed_and_its_asterisk_as_shown`
-//!    covers (`crates/verbatim-core/tests/terminal_reading.rs`).
+//!    covers (`old/verbatim-core/tests/terminal_reading.rs`).
 //! 4. Enter: "done", and then "ready>". Every asterisk was spoken as it
 //!    was shown, so the line is not read again.
 //!

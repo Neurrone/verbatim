@@ -20,7 +20,7 @@ The skeleton item "A failed call into an application says why" (`docs/roadmap/sk
 - The AsOf item (`docs/roadmap/skeleton.md` 76): kept facts are judged only through their owner. Section 10 checks this build against it.
 - The coordinator's rulings on this design's review (Claude, 2026-12-10), recorded in section 13.
 
-What the old readers did with a failed call (`crates/verbatim-outpost`, `crates/verbatim-listener`), found by `grep -rn "ReadError::Failed\|CallFailure::\|tracing::debug!.*fail" crates/verbatim-outpost/src crates/verbatim-listener/src`:
+What the old readers did with a failed call (`old/verbatim-outpost`, `old/verbatim-listener`), found by `grep -rn "ReadError::Failed\|CallFailure::\|tracing::debug!.*fail" old/verbatim-outpost/src old/verbatim-listener/src`:
 
 | Old behaviour | Where | Kept as |
 |---|---|---|

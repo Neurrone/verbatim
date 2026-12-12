@@ -6,7 +6,7 @@ One design for one build. It maps the old protocol between Core, the supervisor,
 
 Terms used below:
 
-- Old protocol: `crates/verbatim-model/src/protocol/mod.rs`, `request.rs`, `tell.rs`, the launch lines in `crates/verbatim-process/src/arguments.rs`, the environment the old processes read, and the old supervisor's in-process interface (`OutpostMessage`, `crates/verbatim-supervisor/src/lib.rs`).
+- Old protocol: `crates/verbatim-model/src/protocol/mod.rs`, `request.rs`, `tell.rs`, the launch lines in `crates/verbatim-process/src/arguments.rs`, the environment the old processes read, and the old supervisor's in-process interface (`OutpostMessage`, `old/verbatim-supervisor/src/lib.rs`).
 - Rewrite protocol: `crates/verbatim-protocol/src/peer/` and the rewrite's binaries (`crates/verbatim-reader-windows/src/bin/outpost.rs`, `listener.rs`).
 - Pair: two processes that exchange messages, Core with the listener, Core with an outpost, Core with an extension host.
 - Typestate: a value whose type is its state, so that only the messages valid in that state can be written through it, and a change of state consumes the old value.
@@ -645,7 +645,7 @@ Tests it replaces, each run on the old code first where it pins behaviour kept:
 | `verbatim-win32` `a_wait_ends_at_its_wake_or_a_process_exit` | a waiter's wake and exit | the thread-pool wait's test; `open_to_wait`'s half kept |
 | `verbatim-core-rewrite` tests of `Fault::NoUnit` (and tests using it as a sample fault, which take another), `Unusable`, `Defect::Plan` (`tests/requests.rs` 812) | checks at the use | the parse's malformed answers; `Defect::Plan` from `NoPlace` |
 | `verbatim-reader-rules-rewrite` `by_id` tests | a failed or refused check answered gone | answered `Failed` |
-| `crates/verbatim-supervisor/tests` | the old supervisor | deleted with the crate |
+| `old/verbatim-supervisor/tests` | the old supervisor | deleted with the crate |
 
 ## 9. Decisions still Dickson's
 

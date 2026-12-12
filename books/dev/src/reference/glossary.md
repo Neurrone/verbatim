@@ -139,7 +139,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   [verbatim-model](crates/verbatim-model.md), "Tells, requests and the tables".
 - **Menu slot** — the one waiting entry of Core's event queue for MSAA
   menu start, menu end, popup start, popup end and switch end, which keeps
-  the newest (`crates/verbatim-core/src/event_queue/limiter.rs`).
+  the newest (`old/verbatim-core/src/event_queue/limiter.rs`).
 - **Message position** — the count of messages carrying node ids an
   outpost has sent, kept the same way by the outpost and Core; Core
   acknowledges a position when it reports its held nodes, so the

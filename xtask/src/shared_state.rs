@@ -47,7 +47,7 @@ pub(crate) const EXCLUDED: [&str; 11] = [
 
 /// The type names counted as shared state, matched as whole identifiers;
 /// any identifier starting `Atomic` is counted as well. `Lock` is the
-/// outpost's lock (`crates/verbatim-outpost/src/outpost/lock.rs`), and
+/// outpost's lock (`old/verbatim-outpost/src/outpost/lock.rs`), and
 /// `CheckedLock` the checked lock of `verbatim-win32`'s `held_locks`.
 const SHARED: [&str; 9] = [
     "Cell",
@@ -98,14 +98,19 @@ fn current(root: &Path) -> Result<BTreeMap<String, Vec<Declaration>>, String> {
     Ok(found)
 }
 
-/// The names of the folders under `crates`.
+/// The names of the folders under each of
+/// [`crate::waits::CRATE_FOLDERS`].
 pub(crate) fn crate_names(root: &Path) -> Result<Vec<String>, String> {
-    let folder = root.join("crates");
     let mut names = Vec::new();
-    for entry in fs::read_dir(&folder).map_err(|error| format!("{}: {error}", folder.display()))? {
-        let entry = entry.map_err(|error| format!("{}: {error}", folder.display()))?;
-        if entry.path().is_dir() {
-            names.push(entry.file_name().to_string_lossy().into_owned());
+    for folder in crate::waits::CRATE_FOLDERS {
+        let folder = root.join(folder);
+        for entry in
+            fs::read_dir(&folder).map_err(|error| format!("{}: {error}", folder.display()))?
+        {
+            let entry = entry.map_err(|error| format!("{}: {error}", folder.display()))?;
+            if entry.path().is_dir() {
+                names.push(entry.file_name().to_string_lossy().into_owned());
+            }
         }
     }
     names.sort();

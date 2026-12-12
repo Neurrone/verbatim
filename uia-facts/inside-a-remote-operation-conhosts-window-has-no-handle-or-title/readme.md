@@ -6,7 +6,7 @@ Read inside a remote operation, the window element above a focus in conhost's te
 
 ## What Verbatim relies on
 
-The outpost reading again through the window's proxy any ancestor that is a window's own element read without its handle, one `ElementFromHandleBuildCache` (`crates/verbatim-outpost/src/outpost/read.rs`). The kept CI test `a_window_element_read_without_its_handle_is_named_by_its_runtime_id` in that file tests the workaround against a stand-in element; this program shows the fault in the real console host, which no stand-in can.
+The outpost reading again through the window's proxy any ancestor that is a window's own element read without its handle, one `ElementFromHandleBuildCache` (`old/verbatim-outpost/src/outpost/read.rs`). The kept CI test `a_window_element_read_without_its_handle_is_named_by_its_runtime_id` in that file tests the workaround against a stand-in element; this program shows the fault in the real console host, which no stand-in can.
 
 ## Method
 

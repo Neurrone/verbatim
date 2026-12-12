@@ -251,11 +251,11 @@ thread of its own:
 - Owners' rules (`xtask/src/ownership.rs`), five rules over named
   modules, each module allowed to `use` only its own allow-list:
   - The pure rule: the listener's read scheduler
-    (`crates/verbatim-listener-logic/src/schedule.rs`) fails on any name
+    (`old/verbatim-listener-logic/src/schedule.rs`) fails on any name
     of a thread, a lock, an atomic, an `Arc`, a channel, a clock read,
     the file system, I/O, the environment, processes, the network, the
     Windows bindings, or `unsafe`, imported or written in full; every
-    file of the outpost's reducer (`crates/verbatim-outpost-logic/src/`),
+    file of the outpost's reducer (`old/verbatim-outpost-logic/src/`),
     its tests skipped, is held to the same list but `Arc`, with a lock's
     method and a log added.
   - The hook rule: the modules whose code runs on the keyboard hook's
@@ -267,7 +267,7 @@ thread of its own:
     (`crates/verbatim-audio/src/mixer/run.rs`) may name nothing that takes
     a lock, waits, allocates, formats or logs.
   - The rule of reads: the listener's event path (`on_win_event` in
-    `crates/verbatim-listener/src/listener.rs`, `tell_win_event` in its
+    `old/verbatim-listener/src/listener.rs`, `tell_win_event` in its
     `listener/tells.rs`) may read Windows' state only through the event's
     reads (`EventReads`), so its call-count test counts every read.
   - The determinism rule: every crate on a reducer's path keeps a

@@ -23,7 +23,7 @@ on:
       - "crates/verbatim-uia-rops/**"
       - "crates/verbatim-model/**"
       - "crates/verbatim-text/**"
-      - "crates/verbatim-reader-rules/**"
+      - "old/verbatim-reader-rules/**"
       - "crates/verbatim-win32/**"
       - "crates/workspace-hack/**"
       - "Cargo.toml"

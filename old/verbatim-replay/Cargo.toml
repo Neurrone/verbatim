@@ -15,7 +15,7 @@ verbatim-recording.workspace = true
 # The theme presenter, so an utterance is rendered as the text Verbatim
 # reports as queued.
 verbatim-speech.workspace = true
-workspace-hack = { version = "0.1", path = "../workspace-hack" }
+workspace-hack = { version = "0.1", path = "../../crates/workspace-hack" }
 
 [lints]
 workspace = true

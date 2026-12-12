@@ -10,8 +10,8 @@
 //! ("65"). Last, numpad 4 reads the text's own word before, from a row's
 //! first word the line break before it, said by its character's name, then
 //! the last word of the row above, as NVDA's captures of this document
-//! say it (`crates/verbatim-core/tests/fixtures/s10-review-words-notepad.jsonl`
-//! steps 19 and 20, `crates/verbatim-core/tests/fixtures/s10-review-words-text-box.jsonl`
+//! say it (`old/verbatim-core/tests/fixtures/s10-review-words-notepad.jsonl`
+//! steps 19 and 20, `old/verbatim-core/tests/fixtures/s10-review-words-text-box.jsonl`
 //! steps 20 to 22; NVDA's `globalCommands.py` 2137 to 2227); and Shift+numpad 9 moves to the text's bottom. It
 //! holds for Windows 11 Notepad (UIA) and an edit control alike, each
 //! stopping on its own line break characters.

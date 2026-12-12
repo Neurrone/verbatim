@@ -10,7 +10,7 @@ The rewrite's step list is `crates/verbatim-protocol/src/peer/batch.rs` (the `st
 
 Executors: `crates/verbatim-reader-rules-rewrite/src/execute.rs` (one arm per step) and `node.rs` (`related`, `parent`); `crates/verbatim-reader-rules-rewrite/src/programs/table.rs` runs only the text steps in remote programs: "`Related` and `Descendants` run by calls until they gain rows" (its `PERF(port)` line 28). `Activate` and `Locate` reach `execute/text.rs`, which answers both as unsupported (217 to 233, "TODO(port): ... location ... and the default action").
 
-Old code: `crates/verbatim-core/src/navigator.rs` did parent, first child, next and previous as one `Related` each, reading the announced set, and activate as one `Activate`; review of the navigator's text was `ReadRange` then `ReadText` at the caret. The old `verbatim-uia-rops/src/batch/` had `walk.rs` (a `Descendants` program, about 50 + 20 + the read's properties instructions per child, at most 60 children a run) and `object.rs` (`Read`, `Test`, `IsOneOf`, `Activate`, `Follow` by calls only; its `activate` refused an element with no action so that the dispatcher walked up the parents, 499 to 504). The old code had no simple review.
+Old code: `old/verbatim-core/src/navigator.rs` did parent, first child, next and previous as one `Related` each, reading the announced set, and activate as one `Activate`; review of the navigator's text was `ReadRange` then `ReadText` at the caret. The old `verbatim-uia-rops/src/batch/` had `walk.rs` (a `Descendants` program, about 50 + 20 + the read's properties instructions per child, at most 60 children a run) and `object.rs` (`Read`, `Test`, `IsOneOf`, `Activate`, `Follow` by calls only; its `activate` refused an element with no action so that the dispatcher walked up the parents, 499 to 504). The old code had no simple review.
 
 | Behaviour | NVDA (pinned source) | Existing step | Gap |
 |---|---|---|---|
@@ -452,7 +452,7 @@ Executor (fake platform, then the matrix): each row of "Executor changes", one c
 
 ## What the old navigator took in and gave out
 
-From `crates/verbatim-core/src/navigator.rs`, its state (`state.rs` 116 to 210), and every other place that reads or writes `navigator` (`grep -rn navigator crates/verbatim-core/src`).
+From `old/verbatim-core/src/navigator.rs`, its state (`state.rs` 116 to 210), and every other place that reads or writes `navigator` (`grep -rn navigator old/verbatim-core/src`).
 
 | Old input or output | Where | Maps to |
 |---|---|---|

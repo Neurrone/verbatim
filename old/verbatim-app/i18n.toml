@@ -3,5 +3,5 @@
 fallback_language = "en"
 
 [fluent]
-assets_dir = "../verbatim-i18n/i18n"
+assets_dir = "../../crates/verbatim-i18n/i18n"
 domain = "verbatim"

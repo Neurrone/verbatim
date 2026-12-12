@@ -16,7 +16,7 @@ so a feature reads top to bottom like NVDA's script
 ([ADR 0007](../../reference/adr/0007-the-rewrite.md); its runner is
 `crates/verbatim-core-rewrite/src/machinery/reducer/runner.rs`, and the
 product's current Core has its own driver in
-`crates/verbatim-core/src/event_queue/driver.rs`). Everything else is a
+`old/verbatim-core/src/event_queue/driver.rs`). Everything else is a
 dedicated OS thread (`std::thread::spawn`) owning blocking calls, and
 threads talk through channels or completion ports. This is a
 deliberate fit for the domain: the blocking calls are Windows calls (COM, pipe reads, `WaitForSingleObject`,
@@ -160,7 +160,7 @@ modules:
 Good first files, in order of increasing intricacy:
 `crates/verbatim-input-windows/src/lib.rs` (a thread, never-blocking
 reports, arc-swap), `crates/verbatim-speech` (two named threads,
-command channels, a cancel generation), `crates/verbatim-outpost/src/outpost/mod.rs`
+command channels, a cancel generation), `old/verbatim-outpost/src/outpost/mod.rs`
 (one worker per application, abandoned and replaced when Core cancels
 its request for the foreground),
 `crates/verbatim-agent/src/tunnel.rs` (overlapped duplex relay).

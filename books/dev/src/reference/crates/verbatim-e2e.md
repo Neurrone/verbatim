@@ -903,7 +903,7 @@ Each exists in both terminals unless named for one.
   group's end reaches the document's start, so each terminal's provider
   reads its whole document in that one read. The flood policy's counts
   for the other kinds of flood are tested with the reading rules in
-  `crates/verbatim-core/tests/terminal_floods.rs`. Outpost logs are collected in
+  `old/verbatim-core/tests/terminal_floods.rs`. Outpost logs are collected in
   chunks, since a flood's debug log can be larger than one read of the
   agent's.
 - Windows and tabs (`scenarios/terminal_windows.rs`):

@@ -168,7 +168,7 @@ Core's shell refuses its request there.
 (`xtask/src/ownership.rs`).
 
 Tests: each module's unit tests; the schedule's, one per rule, a replay of calls with exact effects
-(`crates/verbatim-listener-logic/src/schedule/tests.rs`). The pending
+(`old/verbatim-listener-logic/src/schedule/tests.rs`). The pending
 foreground has one test per cell of its table that changes, the timer
 releasing with the window in front among them, its expectation taken
-from NVDA's deferral (`crates/verbatim-listener-logic/src/foreground.rs`).
+from NVDA's deferral (`old/verbatim-listener-logic/src/foreground.rs`).

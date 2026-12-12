@@ -11,7 +11,7 @@
 //! keeps nothing of the last read, so it is lost, and Verbatim says
 //! "skipped more than N lines" with nothing more read. The counts and the
 //! lost read's logic are covered at the same sizes by
-//! `crates/verbatim-core/tests/terminal_floods.rs`; these scenarios keep the
+//! `old/verbatim-core/tests/terminal_floods.rs`; these scenarios keep the
 //! real providers' read of the whole document and a real write landing
 //! against a real hold.
 //!

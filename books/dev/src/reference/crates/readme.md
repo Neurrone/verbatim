@@ -16,6 +16,12 @@ a policy another file summarizes, search the docs for claims about that
 behavior and update them too, because a commit that updates only the
 changed crate's own guide leaves those claims stale.
 
+The rewrite's crates and the crates both products share are in `crates/`.
+The old product's crates are in `old/`, so a search of `crates/` finds
+only the rewrite and porting reads `old/` on purpose; they stay workspace
+members, built and tested, until their behaviours are ported and they are
+deleted (Dickson, 2026-12-12).
+
 ## The crates, in dependency order
 
 - [verbatim-test-temp](verbatim-test-temp.md) — a folder of one test's own

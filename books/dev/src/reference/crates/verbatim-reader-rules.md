@@ -4,7 +4,7 @@ What both of Verbatim's readers, an outpost and the focus listener, apply
 before reading a window: NVDA's class verdict, a dialog's own text, the
 numbering of their messages, a window's handle that is never 0, and the
 reader's side of the text protocol.
-NVDA's acceptance test is Core's (`crates/verbatim-core/src/focus/acceptance.rs`),
+NVDA's acceptance test is Core's (`old/verbatim-core/src/focus/acceptance.rs`),
 since Core judges every tell. A rule both readers apply is defined here once, because the two
 readers' crates may not depend on each other and no test could tie two
 copies (decision D14, "Where the rules run"). It is a logic crate: pure,

@@ -149,7 +149,7 @@ by its own tests.
 (`xtask/src/ownership.rs`): no clock, no lock, no thread, no Windows type.
 
 Tests: the reducer's unit tests drive it through `input` and `tick`
-(`crates/verbatim-outpost-logic/src/tests.rs`, and each
+(`old/verbatim-outpost-logic/src/tests.rs`, and each
 module's own), so every ordering of inputs is a replay; Core's requests
 through the reducer are `src/tests/asked.rs`'s, and their queue's own
 rules `waiting.rs`'s; the watch's are `watch.rs`'s, and the watch across Core and the outpost is the generated

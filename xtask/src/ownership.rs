@@ -74,7 +74,7 @@ struct Checked {
 /// path, by its rule of reads.
 const CHECKED: [Checked; 10] = [
     Checked {
-        path: "crates/verbatim-listener-logic/src/schedule.rs",
+        path: "old/verbatim-listener-logic/src/schedule.rs",
         allowed: &[
             "std::collections::BTreeMap",
             "std::collections::BTreeSet",
@@ -95,7 +95,7 @@ const CHECKED: [Checked; 10] = [
         within: None,
     },
     Checked {
-        path: "crates/verbatim-outpost-logic/src/",
+        path: "old/verbatim-outpost-logic/src/",
         allowed: &REDUCER_ALLOWED,
         forbidden: &[&REDUCER_FORBIDDEN],
         skip_tests: true,
@@ -123,7 +123,7 @@ const CHECKED: [Checked; 10] = [
         within: None,
     },
     Checked {
-        path: "crates/verbatim-app/src/key_commands.rs",
+        path: "old/verbatim-app/src/key_commands.rs",
         allowed: &KEY_COMMANDS_ALLOWED,
         forbidden: &[&HOOK_FORBIDDEN, &HOOK_LOOP_FORBIDDEN],
         skip_tests: true,
@@ -137,14 +137,14 @@ const CHECKED: [Checked; 10] = [
         within: Some("hook_thread"),
     },
     Checked {
-        path: "crates/verbatim-listener/src/listener.rs",
+        path: "old/verbatim-listener/src/listener.rs",
         allowed: &[],
         forbidden: &[&EVENT_PATH_FORBIDDEN],
         skip_tests: true,
         within: Some("on_win_event"),
     },
     Checked {
-        path: "crates/verbatim-listener/src/listener/tells.rs",
+        path: "old/verbatim-listener/src/listener/tells.rs",
         allowed: &[],
         forbidden: &[&EVENT_PATH_FORBIDDEN],
         skip_tests: true,
@@ -379,7 +379,7 @@ const FORBIDDEN: [&str; 17] = [
 pub fn check(root: &Path) -> Result<(), String> {
     let mut report = String::new();
     let mut files = Vec::new();
-    collect_rust_files(&root.join("crates"), &mut files)?;
+    crate::waits::collect_crate_files(root, &mut files)?;
     for file in files {
         let source =
             fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
@@ -648,10 +648,10 @@ fn expand(tree: &str) -> Vec<String> {
 /// [`RIGS`] may `expect` the two lints as well.
 const EXCEPTIONS: [&str; 8] = [
     "crates/verbatim-text/tests/terminal_cost.rs",
-    "crates/verbatim-core/tests/terminal_cost.rs",
-    "crates/verbatim-core/tests/replay_fixture.rs",
-    "crates/verbatim-core/tests/replay_validity.rs",
-    "crates/verbatim-core/tests/replay_announcements.rs",
+    "old/verbatim-core/tests/terminal_cost.rs",
+    "old/verbatim-core/tests/replay_fixture.rs",
+    "old/verbatim-core/tests/replay_validity.rs",
+    "old/verbatim-core/tests/replay_announcements.rs",
     MINT_TEST,
     "crates/verbatim-term-sim/src/conformance.rs",
     "crates/verbatim-term-sim/tests/conformance.rs",
@@ -746,10 +746,11 @@ pub fn determinism(root: &Path, covered: &BTreeSet<String>) -> Result<(), String
     let read = |path: &str| {
         fs::read_to_string(root.join(path)).map_err(|error| format!("{path}: {error}"))
     };
-    let canonical_path = "crates/verbatim-core/clippy.toml";
+    let canonical_path = "crates/verbatim-core-rewrite/clippy.toml";
     let canonical = read(canonical_path)?;
     for name in covered {
-        let directory = format!("crates/{name}");
+        let directory = crate::waits::crate_folder(root, name)
+            .ok_or_else(|| format!("{name}: no crate folder holds it"))?;
         let clippy = format!("{directory}/clippy.toml");
         match read(&clippy) {
             Ok(text) if text == canonical => {}
@@ -1061,8 +1062,8 @@ impl From<KeyCommandish> for Unrelated {
 
     #[test]
     fn only_the_hook_rules_whole_modules_may_convert_the_hooks_commands() {
-        assert!(is_hook_module("crates/verbatim-app/src/key_commands.rs"));
-        assert!(!is_hook_module("crates/verbatim-app/src/main.rs"));
+        assert!(is_hook_module("old/verbatim-app/src/key_commands.rs"));
+        assert!(!is_hook_module("old/verbatim-app/src/main.rs"));
         assert!(!is_hook_module("crates/verbatim-input-windows/src/lib.rs"));
     }
 
@@ -1260,7 +1261,7 @@ fn after() { GetMessageW(); }
     fn a_path_in_a_forbidden_module_of_std_is_found() {
         let source = "use std::{fs, time::Duration};\nfn a() {\n    let at = std::time::Instant::now();\n    let zero = std::time::Duration::ZERO;\n    let me = ::std::process::id();\n}\n";
         assert_eq!(
-            determinism_findings("crates/verbatim-core/src/a.rs", source),
+            determinism_findings("old/verbatim-core/src/a.rs", source),
             [
                 "1: uses `std::fs`",
                 "3: names `std::time::Instant::now`",
@@ -1268,7 +1269,7 @@ fn after() { GetMessageW(); }
             ]
         );
         assert_eq!(
-            determinism_findings("crates/verbatim-core/tests/terminal_cost.rs", source),
+            determinism_findings("old/verbatim-core/tests/terminal_cost.rs", source),
             Vec::<String>::new()
         );
     }
@@ -1287,7 +1288,7 @@ fn after() { GetMessageW(); }
             ]
         );
         assert_eq!(
-            determinism_findings("crates/verbatim-core/src/a.rs", source),
+            determinism_findings("old/verbatim-core/src/a.rs", source),
             [
                 "1: uses `std::env`",
                 "1: names `std::env`",
@@ -1303,7 +1304,7 @@ fn after() { GetMessageW(); }
     fn the_calls_that_read_hidden_state_are_found() {
         let source = "proptest! {}\nfn a() {\n    let on = tracing::enabled!(Level::INFO);\n    let config = Config::default();\n    let theme = ThemeConfig::default();\n    let runner = TestRunner::new(ProptestConfig::with_cases(64));\n    let other = TestRunner::default();\n}\n";
         assert_eq!(
-            determinism_findings("crates/verbatim-core/src/a.rs", source),
+            determinism_findings("old/verbatim-core/src/a.rs", source),
             [
                 "1: names `proptest!`",
                 "3: names `enabled!`",

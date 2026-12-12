@@ -334,10 +334,12 @@ pub(crate) fn crate_sources(
     root: &std::path::Path,
     name: &str,
 ) -> Result<BTreeMap<String, String>, String> {
-    let source = root.join("crates").join(name).join("src");
     let mut files = Vec::new();
-    if source.is_dir() {
-        crate::waits::collect_rust_files(&source, &mut files)?;
+    if let Some(folder) = crate::waits::crate_folder(root, name) {
+        let source = root.join(folder).join("src");
+        if source.is_dir() {
+            crate::waits::collect_rust_files(&source, &mut files)?;
+        }
     }
     let mut sources = BTreeMap::new();
     for file in files {

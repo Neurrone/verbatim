@@ -51,7 +51,7 @@ struct Finding {
 /// the error.
 pub fn check(root: &Path) -> Result<(), String> {
     let mut files = Vec::new();
-    collect_rust_files(&root.join("crates"), &mut files)?;
+    crate::waits::collect_crate_files(root, &mut files)?;
     collect_rust_files(&root.join("xtask"), &mut files)?;
     let mut sources = Vec::new();
     for file in files {
@@ -167,7 +167,7 @@ mod tests {
         let getter = "fn f() {\n    let name = unsafe { element.CachedName() };\n}\n";
         let outside = [
             (
-                "crates/verbatim-outpost/src/outpost/read.rs".to_owned(),
+                "old/verbatim-outpost/src/outpost/read.rs".to_owned(),
                 read.to_owned(),
             ),
             (
@@ -179,7 +179,7 @@ mod tests {
             check_sources(&outside),
             Err(format!(
                 "UIA caches are read through shapes alone (books/dev/src/explanation/design/uia-shapes.md, section 3.5):\n  \
-                 crates/verbatim-outpost/src/outpost/read.rs:1: a cached read outside the shape module: {}\n  \
+                 old/verbatim-outpost/src/outpost/read.rs:1: a cached read outside the shape module: {}\n  \
                  crates/mockapp/tests/events.rs:2: a cached read outside the shape module: {}\n",
                 read.trim(),
                 getter.lines().nth(1).expect("the getter's line").trim(),
