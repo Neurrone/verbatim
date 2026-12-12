@@ -19,7 +19,18 @@ whole task and dropped another.
 ## Done so far and what remains
 
 What earlier steps or subagents finished, with commit hashes, and what this
-subagent is to do.
+subagent is to do. The subagent does the work itself and starts no agents of
+its own, because part 2 of the typed protocol's builder handed its slices to
+helpers one at a time and sat idle for 226 of its 258 minutes.
+
+How it works, stated in every implementation brief: read a file whole once
+rather than in windows; make one file's changes in one edit; change a type
+across many files by changing it and working through the compiler's errors in
+one pass; find a definition with the language-server tool or the code map
+(`cargo xtask map`, once it exists) rather than repeated searches; keep search
+output short; run the full check once, after the fast check passes. Each
+slice of part 2 took 300 to 440 turns of small reads and edits, each turn
+re-reading about 210,000 tokens of context.
 
 ## What to read
 
