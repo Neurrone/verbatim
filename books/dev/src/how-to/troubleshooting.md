@@ -346,7 +346,7 @@ script is run by its author before it is handed over:
 - A shell whose working directory is inside an output folder locks it
   against deletion.
 - A full disk shows as a Windows "Low disk space" window, which the
-  harness refuses to start beside; keep the drives as free as `CLAUDE.md` asks.
+  harness refuses to start beside; keep the drives as free as [the main session's guide](https://github.com/Neurrone/verbatim/blob/main/.claude/skills/orchestrate/references/main-session.md) asks.
 
 **A subagent keeps waiting after its command has finished.** Waiting with a
 command that polls a log, or with several waits queued in one message, runs
@@ -362,10 +362,9 @@ passed to `git mktree`, `git hash-object` or `git commit-tree` through a
 text-mode pipe on Windows, from Python with `text=True` or from PowerShell,
 has each newline turned into a carriage return and a newline, so every
 name in the tree gains a carriage return and the files vanish from the
-paths they had. A `lanes.md` claim built that way broke main. Claim or
-release in
-[`lanes.md`](https://github.com/Neurrone/verbatim/blob/main/lanes.md) with
-an ordinary commit: add a temporary worktree at `origin/main` with
-`--detach`, edit the file there and commit it, check that
-`git diff --stat origin/main HEAD` names only `lanes.md`, push with
+paths they had; a commit built that way once broke main. Commit with
+ordinary `git add` and `git commit`: to change one file on main without
+touching your own branch, add a temporary worktree at `origin/main` with
+`--detach`, edit and commit there, check that
+`git diff --stat origin/main HEAD` names only that file, push with
 `git push origin HEAD:main`, and remove the worktree.

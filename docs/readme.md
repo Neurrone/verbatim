@@ -33,7 +33,8 @@ GitHub address, since the site carries nothing from `docs/`
 ## Reading paths
 
 **New to the project.** Read the repository `CLAUDE.md`, then
-[Architecture](../books/dev/src/explanation/architecture.md), keeping
+[Architecture](../books/dev/src/explanation/architecture.md) and
+[the design principles in code](../books/dev/src/explanation/principles-in-code.md), keeping
 [the glossary](../books/dev/src/reference/glossary.md) at hand for the
 project's invented vocabulary. If Windows APIs are unfamiliar,
 [the explainers](../books/dev/src/explanation/windows/readme.md) have a
@@ -161,7 +162,7 @@ captures and troubleshooting.
   - [logging-latency.md](design/logging-latency.md) — the skeleton phase: one logging
     setup for every process, and the trace id and stage times that follow an
     announcement from its cause to its first audio frame.
-  - [objects.md](design/objects.md) — the Core lane's objects and navigator:
+  - [objects.md](design/objects.md) — Core's objects and navigator:
     the batch steps object navigation needs, the full tree and simple review,
     and the captures made before its build.
   - [protocol.md](design/protocol.md) — the skeleton phase: the messages between

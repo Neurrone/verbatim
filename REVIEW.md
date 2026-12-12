@@ -46,6 +46,10 @@ In a port of NVDA behaviour, the reviewer treats the change as subtly wrong desp
 
 ## Reviewing a design
 
+A design is written for a new lifecycle or complex work beyond NVDA (`CLAUDE.md`, "How work is done"), of that part only, just before its build; everything else goes in the brief as a paragraph: new types and enums, fields on existing messages, menu items, log fields, and straight ports. A new error type and the tray menu with its sounds needed no design; the logging writer's thread, `AsOf`'s rule on who keeps the focus, the pump's waits, and a classic edit's selection held between reads did.
+
+Beside its tables, a design states the speech in each sequence it changes; a table of the states it adds and what each rule does in each; what the replaced code did and said, and what other code relied on it for, each mapped to new code, a test or a ruling; and its size against NVDA's lines for the behaviour, a figure to report, not a gate. A claim that no fact is held twice, or that a process sees what it decides on, is made only from the tables, never from memory, because such a claim made without them let the caret key sent by an outpost through.
+
 A design carries these tables, and a design without them is returned unreviewed: every fact it adds or changes, in every process, with its one owner, its writers and its readers; every decision made outside Core's running job, with each fact it depends on and whether the deciding process sees that fact, in order; every mechanism added to save calls, round trips, wake-ups or time, with the measurement that justifies it; and six tables of what its types must hold:
 
 - **States:** the invalid values each new type can hold, and why a type cannot remove each.
@@ -55,6 +59,8 @@ A design carries these tables, and a design without them is returned unreviewed:
 - **Failures:** each failure from Windows or another process, and the input or variant it becomes.
 - **Test tools:** the sequences each test tool can produce that reality cannot, and the real ones it cannot produce.
 
+The six tables exist because every bug after the protocol's design was inside a process where a type allowed it.
+
 The tables carry only rows the design adds or changes. The reviewer checks each row by grep against the design and the code, then looks for:
 
 - A fact with two owners or two writers, or a decision made by a process that does not see a fact it depends on, in order. Each is a must-fix whatever sequences pass, because the caret key sent by an outpost passed its named sequences while Core and the outpost each decided the order of keys, and failed three review rounds (2026-12-04).
@@ -62,6 +68,8 @@ The tables carry only rows the design adds or changes. The reviewer checks each 
 - Old behaviour the design does not map. Where the design replaces old code, the reviewer follows the old behaviour from its entry points through every caller and callee in every crate, and its old tests and scenarios, independently of the design's list, and each thing the old code does that the design neither maps nor rules out is a must-fix, because the objects design missed the old navigator's cross-process routing.
 - A second way of doing a job the code already has a mechanism or pattern for: the reviewer names the existing one (such as the window facts' raw interface under neutral composition), and a design that adds another without a reason is a must-fix, because the recording writers were bolted onto the readers' cooked interface call by call while that pattern stood beside them.
 - A cross-process split justified by resemblance to NVDA's code: NVDA does on one thread what the split puts in two processes, so the resemblance is no evidence.
+
+A design gets one review, which checks it against the code, NVDA's pinned source and the rulings and adds no requirements. Its findings are fixed once and the build starts; a point the designer and reviewer cannot settle in one more exchange goes in the report.
 
 Each finding names its mechanism and is classed: a gap (detail missing or wrong), a machinery defect (a mechanism beyond one queue whose jobs change state in turn fails or invites a defect class), or a model contradiction (the core model cannot give NVDA's behaviour or a ruled one, by a concrete sequence). The review carries each mechanism's fix count from earlier rounds. At a mechanism's second fix, the finding asks whether it should exist, and the fix is its removal or a simpler mechanism unless the design shows why it must stay. A model contradiction stops the work for Dickson; more than two machinery defects in one round remove that machinery rather than fix it.
 
@@ -77,7 +85,7 @@ Anything without one is left out. Each finding is tagged **must-fix**, meaning w
 
 ## The loop
 
-1. A significant bug in a change that needed a design stops the work, as `CLAUDE.md`, "How work is done", step 6 says. Otherwise the fixing agent reproduces each must-fix before fixing it.
+1. A significant bug in a change that needed a design stops the work, as the main session's guide says (`.claude/skills/orchestrate/references/main-session.md`). Otherwise the fixing agent reproduces each must-fix before fixing it.
 2. The fixes go in, `cargo xtask ci` passes, and the loop ends. A large fix gets one look at its own diff.
 3. Nits are fixed only where the fix already touches the lines.
 4. A must-fix that contradicts one of Dickson's rulings goes in the report instead of being fixed.

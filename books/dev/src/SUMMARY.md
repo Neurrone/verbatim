@@ -92,6 +92,7 @@
 # Explanation
 
 - [Verbatim Architecture](explanation/architecture.md)
+- [The design principles in code](explanation/principles-in-code.md)
 - [Design records](explanation/design/readme.md)
   - [Ownership: one owner for every fact](explanation/design/ownership.md)
   - [How focus works](explanation/design/focus.md)
