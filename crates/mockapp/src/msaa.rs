@@ -343,12 +343,12 @@ mod handler {
     /// node's direct children (the "ask the parent about child N" shortcut
     /// MSAA allows without a separate `get_accChild` round trip).
     fn resolve_child(tree: &SharedTree, index: usize, child: &VARIANT) -> Option<usize> {
-        // Only a VT_I4 names a child.
-        let child_id = if child.vt() == VT_I4 {
-            i32::try_from(child).unwrap_or(0)
-        } else {
-            0
-        };
+        // Only a VT_I4 names a child, or the object itself; anything else
+        // is an invalid argument, as Windows' own objects answer.
+        if child.vt() != VT_I4 {
+            return None;
+        }
+        let child_id = i32::try_from(child).ok()?;
         if child_id == 0 {
             return Some(index);
         }
