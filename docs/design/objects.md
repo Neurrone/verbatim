@@ -1,6 +1,6 @@
 # Object navigation
 
-Scope: the Core lane's rows "base, MSAA, UI Automation and window objects" (2026-12-16) and "the navigator's record" (2026-12-20), with the review and navigation items of `docs/roadmap/product.md` that act on objects: parent, next, previous, first child, next and previous in flow, current object, location, activate, move focus, to focus, and the settings `simpleReviewMode` and `followFocus` with their toggles (lines 393 to 404, 431, 435 to 439, and 517). Review of an object's text is the review row's (2026-12-24); this design gives it the record it reads. Decision row: `docs/roadmap.md` line 217.
+Scope: the Core lane's rows "base, MSAA, UI Automation and window objects" (2026-12-16) and "the navigator's record" (2026-12-20), with the review and navigation items of `docs/roadmap/review.md` that act on objects: parent, next, previous, first child, next and previous in flow, current object, location, activate, move focus, to focus, and the settings `simpleReviewMode` and `followFocus` with their toggles (lines 393 to 404, 431, 435 to 439, and 517). Review of an object's text is the review row's (2026-12-24); this design gives it the record it reads. Decision row: `docs/roadmap.md` line 217.
 
 Every NVDA line cited is of the pinned source (`nvda/source/`, commit 732d1ce2f), and every claim about the rewrite was checked with a grep on 2026-12-09.
 
@@ -71,7 +71,7 @@ pub enum Navigator {
 
 `Unheld` is one variant for both of its causes, since no rule treats them differently: every command finding it says "No navigator object" (or "No focus"), and `followed` and `to_focus` leave it.
 
-The review position's object kept apart from the navigator (`docs/roadmap/product.md` 517) is NVDA's pair of globals: `setReviewPosition` clears the navigator (`api.py` 275 to 278), and `getNavigatorObject` then derives it from the review position's object, or the object at its start (296 to 308). The record holds that with one more variant, added by the review row with its first writer, flat review or document review: `Navigator::FromReview { range: Box<HeldRange> }`, in which no navigator object is held and a command that needs one asks the reader for the range's object (NVDA's `NVDAObjectAtStart`) at its turn, then writes it by `moved`. So the review position and its object are one fact, never two that must agree. This build has no writer for it, so it does not build it.
+The review position's object kept apart from the navigator (`docs/roadmap/own-windows.md` 517) is NVDA's pair of globals: `setReviewPosition` clears the navigator (`api.py` 275 to 278), and `getNavigatorObject` then derives it from the review position's object, or the object at its start (296 to 308). The record holds that with one more variant, added by the review row with its first writer, flat review or document review: `Navigator::FromReview { range: Box<HeldRange> }`, in which no navigator object is held and a command that needs one asks the reader for the range's object (NVDA's `NVDAObjectAtStart`) at its turn, then writes it by `moved`. So the review position and its object are one fact, never two that must agree. This build has no writer for it, so it does not build it.
 
 `Review` is the type that exists (`Unset | Text { range: Box<HeldRange> }`, `focus.rs` 166 to 182), moved; `Reach::Watched` loses its `review` field, and `Focus::review`, `Focus::review_to` and `Shared::review_to` (`focus.rs` 786 to 820 and 1248 to 1257) move to the navigator's record. `Cx::review_to(&FocusNode, Review)` keeps its signature and its rule: it writes only while the navigator is `Focus` and the focus held is the commit the `FocusNode` names, as NVDA's `handleCaretMove` returns for an object that is not the navigator (`review.py` 172 to 173).
 
@@ -86,11 +86,11 @@ The record's transitions, each a method, each made only in a job at the front of
 | `ended(run)`: `Object` of the run becomes `Unheld`; `Focus` with a range of the run becomes `Focus { review: Unset }` | none: NVDA keeps a dead object, whose calls fail | the peers job (`machinery/peers.rs` 45), beside `focus.ended` |
 | `review_to(of, review)` | `handleCaretMove`'s `setReviewPosition` (`review.py` 159 to 190), and review's commands later | the caret job (`editable_text.rs` 166); the review row |
 
-Later writers, each NVDA's call of `setNavigatorObject`, use `moved` or `to_focus` and are their own rows' work: say-all's object reading (`speech/sayAll.py` 193), the selection in a list the focus controls (`NVDAObjects/__init__.py` 1329; `docs/roadmap/product.md` 530), the lock's save and restore (`docs/porting/state.md` 189), the status bar (`globalCommands.py` 2997), the mouse (`globalCommands.py` 1440) and the application modules.
+Later writers, each NVDA's call of `setNavigatorObject`, use `moved` or `to_focus` and are their own rows' work: say-all's object reading (`speech/sayAll.py` 193), the selection in a list the focus controls (`NVDAObjects/__init__.py` 1329; `docs/roadmap/focus.md` 530), the lock's save and restore (`docs/porting/state.md` 189), the status bar (`globalCommands.py` 2997), the mouse (`globalCommands.py` 1440) and the application modules.
 
 Why one record with several writers: every write is a transition of this one record in Core's front job, as NVDA's single global has some twenty callers of `setNavigatorObject`; no writer copies the record or judges another's copy.
 
-The had-focus mark (`eventHandler.py` 196 to 211, 234 to 235) needs no record. NVDA appends a `FocusLossCancellableSpeechCommand` to object speech with reason `FOCUS` (`speech/speech.py` 826 to 830), which a later focus drops only for an object that had focus when it was spoken (`previouslyHadFocus`) and is neither the focus nor its ancestor (208 to 218); navigation makes a new object each move, whose mark is set only when it equals the focus at that moment (196 to 211). So a move speaks the object reached as focus speech when the reader found it equal to the focus, which the next commit judges (`Core::expired`, `focus.rs` 1290), and as plain speech otherwise, which no commit drops. The roadmap item's mark (`docs/roadmap/product.md` 517) is therefore built by this rule, with no field.
+The had-focus mark (`eventHandler.py` 196 to 211, 234 to 235) needs no record. NVDA appends a `FocusLossCancellableSpeechCommand` to object speech with reason `FOCUS` (`speech/speech.py` 826 to 830), which a later focus drops only for an object that had focus when it was spoken (`previouslyHadFocus`) and is neither the focus nor its ancestor (208 to 218); navigation makes a new object each move, whose mark is set only when it equals the focus at that moment (196 to 211). So a move speaks the object reached as focus speech when the reader found it equal to the focus, which the next commit judges (`Core::expired`, `focus.rs` 1290), and as plain speech otherwise, which no commit drops. The roadmap item's mark (`docs/roadmap/own-windows.md` 517) is therefore built by this rule, with no field.
 
 The path: `On` has no navigator variant (`machinery/what.rs` 28 to 35), and a global command is given no `FocusHandle` (only a focus-scoped one is, `OnFocus::focus`, `machinery/commands.rs` 103). The build adds:
 
@@ -188,7 +188,7 @@ The backends' presentation classes, which NVDA chooses before `presentationType`
 | `ListviewPane` | `IAccessible/__init__.py` 2800 to 2805, map 2913 | window class `listview`, MSAA role client | content; its role becomes `List` |
 | `Titlebar` | `IAccessible/__init__.py` 756 to 757, 2778 to 2785 | MSAA object at `OBJID_TITLEBAR`, child 0 | layout; its description becomes empty |
 
-`LiveText` (`behaviors.py` 372 to 383) is content; Verbatim has no such behaviour until the terminal and live text port (`docs/roadmap/product.md` 114), which adds its rule to the classification's overrides.
+`LiveText` (`behaviors.py` 372 to 383) is content; Verbatim has no such behaviour until the terminal and live text port (`docs/roadmap/focus.md` 114), which adds its rule to the classification's overrides.
 
 The classification, NVDA's `presentationType` (`NVDAObjects/__init__.py` 910 to 980), in order:
 
@@ -290,7 +290,7 @@ The Skype and iTunes parent fix (`IAccessible/__init__.py` 1245 to 1255) stays t
 |---|---|---|---|
 | `SimpleReviewMode` | `reviewCursor.simpleReviewMode` (`config/configSpec.py` 296) | off | Core's `settings!` and the settings file's `simple_review_mode` |
 | `FollowFocus` | `reviewCursor.followFocus` (297) | on | Core's `settings!` and the settings file's `follow_focus` |
-| `ReportLandmarks` | `documentFormatting.reportLandmarks` (283) | on | Core's `settings!` only; its file field is `docs/roadmap/configurability.md` line 176 |
+| `ReportLandmarks` | `documentFormatting.reportLandmarks` (283) | on | Core's `settings!` only; its file field is `docs/roadmap/document-formatting.md` line 176 |
 | `ReportTables` | `documentFormatting.reportTables` (267) | on | likewise, line 162 |
 | `ReportTableCellCoords` | `documentFormatting.reportTableCellCoords` (271) | on | likewise, line 165 |
 
@@ -464,8 +464,8 @@ From legacy:old/verbatim-core/src/navigator.rs, its state (`state.rs` 116 to 210
 | `details::node_set(ANNOUNCED_SET)` | `navigator.rs` | `Announced`, the announcement's set |
 | Every commit sets `Navigator::on_focus()` | `reduce.rs` 419 | `followed`, under `FollowFocus` |
 | A silent re-take keeps the navigator and drops a review range in the old node | `reduce.rs` 274 to 300 | no re-take: a repeated focus is dropped before any commit (`focus.rs` `repeats`, 1119), and a re-attached focus's review starts unset (`ended`); the build rewrites [the pending entry](../parity/review.md) "Review after a silent re-take" |
-| A controlled selection moves the navigator | `reduce.rs` 1285, `changes.rs` 509 | `moved`, called by `docs/roadmap/product.md` line 530's work |
-| An outpost's end drops the navigator | `entries.rs` 888 to 895 | `ended`, giving `Unheld`; re-seeding from the focus is `docs/roadmap/product.md` line 654's item |
+| A controlled selection moves the navigator | `reduce.rs` 1285, `changes.rs` 509 | `moved`, called by `docs/roadmap/focus.md` line 530's work |
+| An outpost's end drops the navigator | `entries.rs` 888 to 895 | `ended`, giving `Unheld`; re-seeding from the focus is `docs/roadmap/own-windows.md` line 654's item |
 | Review's commands read the navigator and its text | `review_text.rs` 319 to 381 | the review row reads `core.navigator` |
 | The navigator's announcement text: selection, else the caret's line | `editing.rs` 704 to 805 | `TextSummary` in `Announced` |
 | `read_values`, a live read used by selection, changes and the focus report | `selection.rs` 232, 257, 305; `changes.rs` 466, 753; `report_focus.rs` 103 | not the navigator's: a typed `Read` |

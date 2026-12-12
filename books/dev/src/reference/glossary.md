@@ -22,7 +22,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Adapter** — the engine-specific DLL a native synthesizer extension
   ships, implementing Verbatim's C ABI (the `SynthDriver` trait as C
   exports) and loading the engine; the synthesizer host loads only it.
-  [The extensions phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/extensions.md).
+  [The extensions phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/extension-host.md).
 - **Application identity** — the name a module binds to an outpost by:
   the executable name, replaced by the console client's for a console
   window, the hosted application's for WWAHost, the parent's for

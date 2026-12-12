@@ -568,15 +568,15 @@ The first build carries: the types of section 3; `PathFrom::Raw` with the five `
 
 | Deferred | Sites | Roadmap items | Section |
 | --- | --- | --- | --- |
-| The `Simple` variants, `SimpleView`, its properties and `Matcher::Blank` | 6, 12, 14 to 17, 19 | `docs/roadmap/product.md`: `toggleSimpleReviewMode`, `reviewMode_next`, the four `navigatorObject_` moves, the in-flow moves; `docs/roadmap/extensions.md`: read the active window; `docs/roadmap/configurability.md`: `event_show` on `MSCandUI21` | 4.2, 4.5, 4.6 |
+| The `Simple` variants, `SimpleView`, its properties and `Matcher::Blank` | 6, 12, 14 to 17, 19 | `docs/roadmap/review.md`: `toggleSimpleReviewMode`, `reviewMode_next`, the four `navigatorObject_` moves, the in-flow moves; `docs/roadmap/extension-host.md`: read the active window; `docs/roadmap/speech-text.md`: `event_show` on `MSCandUI21` | 4.2, 4.5, 4.6 |
 | `Siblings`, `FirstChildren` | 6, 18, 19, 24, 25, 32, 35, 36, 39 | the items naming those sites | 4.2 |
 | `DocumentOrder`, `ChildAt` | 16, 34 | the in-flow moves; `UIAWebTreeInterceptor` (`docs/roadmap/browse.md`) | 4.5 |
-| `UiaNormalize`, `UiaFind`, `UiaWalker::Where`, `UiaCondition` on the wire, `Ancestors::Uia` | 28, 29, 34, 36 | `UIAWebTreeInterceptor`, `UIAWebTextInfo`; the selection in a list the focus controls (`docs/roadmap/product.md`) | 4.2, 4.5 |
-| `Container` | 1, 31 | `WindowRoot` (`docs/roadmap/product.md`); `event_gainFocus` on browse mode | 4.5 |
-| `MsaaRelated` | 9 | `Groupbox` (`docs/roadmap/product.md`) | 4.5 |
+| `UiaNormalize`, `UiaFind`, `UiaWalker::Where`, `UiaCondition` on the wire, `Ancestors::Uia` | 28, 29, 34, 36 | `UIAWebTreeInterceptor`, `UIAWebTextInfo`; the selection in a list the focus controls (`docs/roadmap/focus.md`) | 4.2, 4.5 |
+| `Container` | 1, 31 | `WindowRoot` (`docs/roadmap/focus.md`); `event_gainFocus` on browse mode | 4.5 |
+| `MsaaRelated` | 9 | `Groupbox` (`docs/roadmap/focus.md`) | 4.5 |
 | `WalkOrder::Breadth` | 36 | VS Code's module (`docs/roadmap/browse.md`) | 4.2 |
-| `Child(i)`, `LabelledBy`, `ActiveChild`, `Flow`, the three IAccessible2 kinds, the Mozilla parent fallback | 18, 32, A2, A5 | LibreOffice's document (`docs/roadmap/office.md`), `RowWithFakeNavigation`, Mozilla, the IAccessible2 items | 4.5 |
-| `UiaControllerFor`'s first selected item | Excel (`NVDAObjects/UIA/excel.py` 430) | the Excel item (`docs/roadmap/office.md`) | today's `Related(FirstSelectedItem)` has no caller; it returns as a UI Automation element-valued property |
+| `Child(i)`, `LabelledBy`, `ActiveChild`, `Flow`, the three IAccessible2 kinds, the Mozilla parent fallback | 18, 32, A2, A5 | LibreOffice's document (`docs/roadmap/office-second-set.md`), `RowWithFakeNavigation`, Mozilla, the IAccessible2 items | 4.5 |
+| `UiaControllerFor`'s first selected item | Excel (`NVDAObjects/UIA/excel.py` 430) | the Excel item (`docs/roadmap/office-second-set.md`) | today's `Related(FirstSelectedItem)` has no caller; it returns as a UI Automation element-valued property |
 
 ## 7. Tells and the listener
 
@@ -659,7 +659,7 @@ What the listener's watch did, and who relied on it:
 | Dropped its own record of the exited run (`forget`, `lib.rs` 690 to 697) | the listener's check that a tell's run is current (`lib.rs` 665 to 673) | the listener keeps the record until its id names a later run, which replaces it as change 4 already says; a tell of an exited run cannot come, so the check judges as before. The cost is a record per exited program until its id is reused |
 | Was rebuilt from Core's whole list at each listener launch | a listener relaunch | not needed: the shell does not relaunch |
 
-This reverses `docs/roadmap/product.md` 641 ("Core learns an application's exit once, from the listener") and `docs/design/protocol.md` 257 and change 8 ("The listener stays the one watcher of a program's exit"), by Dickson's ruling of 2026-12-11; those two lines now state it, and the build rewrites the rest of change 8 that names the listener's `ProcessExited`. NVDA learns an exit at each focus change by a zero wait on each module's handle (`api.py` 103; `appModuleHandler.py` 272 to 290, 609 to 620); Verbatim's wait tells it at once, which the outposts' ending needs (`docs/roadmap/product.md` 640). The IME candidate items need the destroy of a candidate window's object with its window (`IAccessibleHandler/__init__.py` 924 to 940), which the destroy tell carries, and the shows of the candidate classes, which Core's drain accepts by the class it reads (`eventHandler.py` 506 to 514); neither needs a process on the tell.
+This reverses `docs/roadmap/resilience.md` 641 ("Core learns an application's exit once, from the listener") and `docs/design/protocol.md` 257 and change 8 ("The listener stays the one watcher of a program's exit"), by Dickson's ruling of 2026-12-11; those two lines now state it, and the build rewrites the rest of change 8 that names the listener's `ProcessExited`. NVDA learns an exit at each focus change by a zero wait on each module's handle (`api.py` 103; `appModuleHandler.py` 272 to 290, 609 to 620); Verbatim's wait tells it at once, which the outposts' ending needs (`docs/roadmap/resilience.md` 640). The IME candidate items need the destroy of a candidate window's object with its window (`IAccessibleHandler/__init__.py` 924 to 940), which the destroy tell carries, and the shows of the candidate classes, which Core's drain accepts by the class it reads (`eventHandler.py` 506 to 514); neither needs a process on the tell.
 
 ## 8. What the replaced code takes in and gives out
 
@@ -789,7 +789,7 @@ For Dickson:
 Where his rulings of 2026-12-11 met the code, approved with the design:
 
 - `WindowHandle`, `ThreadId` and `Pid` stay in `verbatim-model`, not `verbatim-protocol`, because the model's property values, tree and speech types name them and the protocol depends on the model (section 2.1). `verbatim-raw`'s recording format goes to `verbatim-recording` rather than the protocol, so speech and audio, which depend on `verbatim-recording`, are not rebuilt by a message change.
-- With the exit watch in Core's shell, the listener keeps a record per exited program until its id names a later run (section 7.3). This reverses `docs/roadmap/product.md` 641 and `docs/design/protocol.md` 257 and change 8, as he ruled; those two lines now state it.
+- With the exit watch in Core's shell, the listener keeps a record per exited program until its id names a later run (section 7.3). This reverses `docs/roadmap/resilience.md` 641 and `docs/design/protocol.md` 257 and change 8, as he ruled; those two lines now state it.
 
 Claude's (Claude, 2026-12-11), each reversible:
 

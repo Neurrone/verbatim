@@ -2,7 +2,7 @@
 
 Status: reviewed once; the saver thread and the speech messages approved.
 
-Split by phase: the skeleton builds the saver and Core as the one owner saving the whole file, the speech section passed through unchanged (`docs/roadmap/skeleton.md`, "Who owns the settings and writes `settings.toml` in the rewrite"); the apply step with the speech side, the ring's and dialog's answers and the theme's apply are built with the speech reducer in the product phase (`docs/roadmap/product.md`, "The speech reducer"). Each section below says which half it belongs to.
+Split by phase: the skeleton builds the saver and Core as the one owner saving the whole file, the speech section passed through unchanged (`docs/roadmap/skeleton.md`, "Who owns the settings and writes `settings.toml` in the rewrite"); the apply step with the speech side, the ring's and dialog's answers and the theme's apply are built with the speech reducer in the product phase (`docs/roadmap/speech-reducer.md`, "The speech reducer"). Each section below says which half it belongs to.
 
 Terms used here:
 
@@ -16,7 +16,7 @@ Rules applied:
 - Core owns every setting, the speech, theme and keyboard settings included, because Core decides which profiles are active and its process holds the saver. When a setting an applier puts to use changes, on a user's change or a profile switch, Core asks the applier to apply it, and only once it has does Core take it as in effect and save it. Reason: one owner per setting, and a value that could not be applied is never saved. Rare overlaps (a synthesizer replaced while a request is out, the profile changing again before an answer) get no machinery: they are logged and can cost at most a stale value until the next change.
 - The guardian (`docs/design/guardian.md`) relies on two things of this design only: loading and applying the file never panics, and the saver is a thread of Core's process whose panic restarts Core. Its sentence that "the built Core writes no settings ... so nothing is lost" (line 42) becomes false once the saver writes, and the build changes it to the loss sequence 6 accepts. Section 6 gives Core's 1-second step limit and the 15-second exiting limit; line 174 what Core does before `started`.
 - The protocol (`docs/design/protocol.md`, change 11): Core's shell posts the speech reducer `Say`, `ApplySpeech`, `StopAllSpeech` and `DropStaleSpeech`; the speech reducer posts Core `SpeechProgress` and `SpeechApplied`. The speech reducer's design (`docs/design/speech-reducer.md`, section 7) still gives it the saved speech values (`wanted`), a `Commit` and the speech section's writer, which this design gives to Core.
-- The state plan (`docs/porting/state.md` 103 to 104, 274) and the configurability phase (`docs/roadmap/configurability.md`: the format for profiles is decided when that phase starts); the file is a public contract (CLAUDE.md, "Who decides", 1).
+- The state plan (`docs/porting/state.md` 103 to 104, 274) and the configurability phase (`docs/roadmap/profiles.md`: the format for profiles is decided when that phase starts); the file is a public contract (CLAUDE.md, "Who decides", 1).
 
 ## Decision
 
@@ -88,7 +88,7 @@ Listed by grep of `ConfigStore`, `settings_of`, `read_settings`, `SpeechStart`, 
 | `Core::set_setting` writing the stack's top unless the stack gives the value | `settings.rs` 528 to 536, `Cx::set_setting` 566 to 568 | Returns `#[must_use] Wrote { Base, Profile(ProfileName), Unchanged }`; `Cx::set_setting` pushes `Effect::Save(core.settings.file())` on `Wrote::Base`. A write into a profile saves nothing while the file holds no profiles (Limits) |
 | `Effect::Exit(Leaving)` returning `!` from the shell, dropping the effects `write` pushes after `exit_rule` | `reducer.rs` 698 to 710; `shell.rs` 939, 1339 | A step returns `Stepped { effects, end: Option<Exit> }`, `Exit` holding the `Leaving`, made only by `exit_rule`; `steps` applies every effect, then `serve` calls `Shell::exit(Exit) -> !`, which posts `Finish` and waits up to 2 seconds |
 | The old app's saver: drain the port, keep the newest of each section, write the whole file, `Finish` | legacy:old/verbatim-app/src/saver.rs 25, 102 to 192 | Moved; its `Message` is `Save(Settings)` or `Finish(Sender<()>)`, and it keeps the newest `Settings`, with no sections and no `Changed` flags |
-| The old app's `load_config`, `ensure_files_exist`, the `.corrupted.bak` backup, the exit save within `EXIT_SAVE_TIMEOUT` | legacy:old/verbatim-app/src/main.rs 602, 627; `verbatim-config` `ensure_files_exist` | The first act, and the 2-second `Finish` at Core's exit; the Configuration File Error box is the product phase's (`docs/roadmap/product.md`) |
+| The old app's `load_config`, `ensure_files_exist`, the `.corrupted.bak` backup, the exit save within `EXIT_SAVE_TIMEOUT` | legacy:old/verbatim-app/src/main.rs 602, 627; `verbatim-config` `ensure_files_exist` | The first act, and the 2-second `Finish` at Core's exit; the Configuration File Error box is the product phase's (`docs/roadmap/focus.md`) |
 | The old app's speech `Commit`, `persist(synth, chosen, values)`, the GUI's theme mutex and `ReaderView` | `crates/verbatim-speech` `SpeechSettingsStore`; legacy:old/verbatim-app | The speech reducer's answers to Core; Core's values, read by the GUI through Core in the product phase |
 | The atomic write, `settings.toml.tmp` renamed with no flush | `crates/verbatim-config/src/lib.rs` `write_atomic` | Kept, the temporary file flushed before the rename, as NVDA's `FaultTolerantFile` (`nvda/source/fileUtils.py` 37 to 43) (Claude, 2026-12-07) |
 | The end-to-end harness's fresh file before every launch | `crates/verbatim-e2e/src/scenario.rs` | Unchanged: the first act writes only for `Missing` or `Unreadable` |
@@ -235,7 +235,7 @@ Limits:
 - A hand edit while Verbatim runs is overwritten by the next write. Unknown keys are dropped at the next save: there is no schema version.
 - A write into a profile saves nothing while the file holds no profiles; profiles are loaded only in tests until the configurability phase.
 - A write that fails is not retried until the next change. In the skeleton a bad file shows no box.
-- Until the old app is deleted, its saver and Core's can both write the file, since neither refuses the other's single-instance check; the harness runs one at a time. A secure-desktop copy would run a second saver; NVDA's secure copy writes nothing (`config/__init__.py` 721 to 723), and its placement waits for Dickson (`docs/roadmap/installation.md`).
+- Until the old app is deleted, its saver and Core's can both write the file, since neither refuses the other's single-instance check; the harness runs one at a time. A secure-desktop copy would run a second saver; NVDA's secure copy writes nothing (`config/__init__.py` 721 to 723), and its placement waits for Dickson (`docs/roadmap/installed-copy.md`).
 
 ## Tests
 

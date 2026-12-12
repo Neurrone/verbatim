@@ -1,6 +1,6 @@
 # Design study: a small terminal reader, from NVDA's loop
 
-Checked against main 368d3b5b, NVDA pinned at 732d1ce2f. The study for the rebuild planned in [the product phase](../roadmap/product.md); nothing is built from it yet. Authorized by Dickson on 2026-11-19.
+Checked against main 368d3b5b, NVDA pinned at 732d1ce2f. The study for the rebuild planned in [the product phase](../roadmap/focus.md); nothing is built from it yet. Authorized by Dickson on 2026-11-19.
 
 ## Rulings so far
 

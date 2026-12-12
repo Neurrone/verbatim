@@ -67,7 +67,7 @@ Each part of this design is built in one of three builds (Claude, 2026-12-10; th
 
 It changes no speech a user hears: every module it touches in the product (the split, the recording points, the items read back) keeps its answers, and the rest is test tooling. What it replaces and what relied on it is section 1; its tables are section 12's "The replay build's tables"; its size is section 11.
 
-**The extensions phase's host** (`docs/roadmap/extensions.md`), since the rewrite has none: the extension line kinds `guest`, `import`, `limit` and `guest_end`, an extension host's log in its own subfolder with the loader's reading of it, and the folder grant of decision 7 (sections 3.7, 3.10 and 3.12).
+**The extensions phase's host** (`docs/roadmap/extension-host.md`), since the rewrite has none: the extension line kinds `guest`, `import`, `limit` and `guest_end`, an extension host's log in its own subfolder with the loader's reading of it, and the folder grant of decision 7 (sections 3.7, 3.10 and 3.12).
 
 By section: 3.1's recording point is the writers' build's and its split the replay build's; 3.2 to 3.6 and 3.8 to 3.12 are the writers' build's, but 3.10's folder grant and 3.12's extension host, which are the extensions phase's; 3.7 is the extensions phase's; sections 4 and 5 are the replay build's; section 6 is the writers' build's, but 6.3's markers file, which is the replay build's; 7.1 and 7.4 are the replay build's, 7.3, 7.5 and 7.6 the writers' build's; section 8 is the writers' build's.
 

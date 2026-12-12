@@ -18,7 +18,7 @@ Verbatim:
 
 - An edit field, document or terminal with no text interface speaks its value after the rest of the announcement, where NVDA speaks it between the role and the states.
 - When the outpost cannot read the caret, Verbatim speaks neither the line nor the value, where NVDA speaks the first line. Windows Terminal's second focus identity, whose text NVDA cannot read either, says "terminal" alone in both.
-- The rewrite's Core speaks no text on focus until the text build ([the product phase](../roadmap/product.md), `UIATextInfo`): in Notepad's Open dialog it says "edit Alt+ n" where NVDA says "edit Alt+ n blank", and on Notepad's document "Text editor document" where NVDA adds the document's text.
+- The rewrite's Core speaks no text on focus until the text build ([the product phase](../roadmap/focus.md), `UIATextInfo`): in Notepad's Open dialog it says "edit Alt+ n" where NVDA says "edit Alt+ n blank", and on Notepad's document "Text editor document" where NVDA adds the document's text.
 
 **Pending**: built with no recorded decision.
 

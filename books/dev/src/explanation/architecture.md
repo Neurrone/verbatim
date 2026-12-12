@@ -163,7 +163,7 @@ outposts"). Only process exit frees abandoned threads, so that is the one
 rung that reclaims everything.
 
 An outpost ends only when its application exits, when it fails or stops
-answering, or when Verbatim exits, never for being idle; how outposts' memory is bounded is [the product phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/product.md)'s.
+answering, or when Verbatim exits, never for being idle; how outposts' memory is bounded is [the product phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/focus.md)'s.
 
 ## Decisions of record
 
@@ -470,6 +470,6 @@ with its options and reasons.
   phase.
 - **R5, UIAccess signing:** reading elevated windows needs `uiAccess=true`
   and signed binaries in a trusted path
-  ([the installation phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/installation.md)).
+  ([the installation phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/installed-copy.md)).
 - **R6, the screen curtain on ARM64:** the Magnification API is checked
   when the overlay is built.

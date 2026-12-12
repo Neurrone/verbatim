@@ -363,7 +363,7 @@ does):
   it answers true for every layout, the US one included. The committed text is not echoed; NVDA hears it from inside
   the application (its `ime` and `tsf` hooks), which Verbatim's injection
   helper (decision D2, the browse phase) can do, and announcing compositions is
-  the configurability phase's (`docs/roadmap/configurability.md`, "Input composition").
+  the configurability phase's (`docs/roadmap/ime.md`, "Input composition").
 - Keyboard text services. Outside Chinese, Japanese, and Korean, Windows'
   text-service keyboards (Vietnamese Telex and VNI, the Indic Phonetic
   keyboards) also compose characters from several keys, but under the

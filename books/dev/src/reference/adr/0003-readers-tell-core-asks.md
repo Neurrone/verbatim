@@ -242,7 +242,7 @@ The reviews left eight questions, each put to Dickson with a sequence and the sp
 - A built-in module does not read across its application's boundary; an exception is decided with the extensions phase.
 - Entries already in the event queue when the secure desktop comes up run as NVDA's do: a focus that was waiting is spoken after the switch. Reason: no added rule.
 
-Still to be verified, before the installation phase relies on it: whether UIAccess reaches elevated windows in a standard user's session. Microsoft's documents disagree; [the installation phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/installation.md), "UIAccess", says what to verify.
+Still to be verified, before the installation phase relies on it: whether UIAccess reaches elevated windows in a standard user's session. Microsoft's documents disagree; [the installation phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/installed-copy.md), "UIAccess", says what to verify.
 
 ## Left to later phases
 

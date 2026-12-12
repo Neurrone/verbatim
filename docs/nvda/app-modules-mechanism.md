@@ -3,7 +3,7 @@
 This file documents the *hook points* NVDA gives per-application and
 global extension code — the machinery Verbatim's extension system,
 and the extensions phase that ports NVDA's application modules
-([`docs/roadmap/extensions.md`](../roadmap/extensions.md)), measure
+([`docs/roadmap/extension-host.md`](../roadmap/extension-host.md)), measure
 against. Individual app modules'
 behavior is deliberately out of scope (per this folder's rules); the
 apps whose support needed core/C++ assistance have their own files

@@ -12,7 +12,7 @@ Part of [the porting guide](readme.md). How to decide that an NVDA behaviour is 
 
 ## A built-in's folder
 
-- A built-in extension groups related commands and modules by theme, never one command per extension: global commands by what they report (window and focus reports; time, date and battery; spoken text and the clipboard), and application modules one extension per application, or per family where NVDA's modules share code. [The extensions phase](../roadmap/extensions.md), "Built-in extensions", is the grouping.
+- A built-in extension groups related commands and modules by theme, never one command per extension: global commands by what they report (window and focus reports; time, date and battery; spoken text and the clipboard), and application modules one extension per application, or per family where NVDA's modules share code. [The extensions phase](../roadmap/windows-builtins.md), "Built-in extensions", is the grouping.
 - Each extension lives in `extensions/builtin/<extension>/`, named after its application (`explorer`, `calculator`) or its theme. Within it, each module keeps the order of the NVDA module or script range it ports, so the side-by-side review holds.
 - The folder holds `module.toml`, the guest's source (its crate in the guest workspace), its `locale/` strings, its tests through the guest test helper, and `scenarios/` with each scenario file, its recordings and its snapshot.
 - Built-ins are GPL tier and may port NVDA's module; the API crate and the SDK are original code.

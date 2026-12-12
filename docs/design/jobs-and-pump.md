@@ -663,7 +663,7 @@ The row of a list item re-fired at a child id above 0 is dropped: no capture sho
 
 ## Planned features that use it
 
-- Menus: `menuStart` from WinEvents (`docs/roadmap/product.md` 62), the fake focus after a menu or switcher end (523), the run ended by another kind of event (536).
+- Menus: `menuStart` from WinEvents (`docs/roadmap/events-objects.md` 62), the fake focus after a menu or switcher end (523), the run ended by another kind of event (536).
 - The limiter's caps and exemption (ADR 0003, "Flood limiters and the merge"; design.md 346 and 505) and the flood item of "Hung and flooding applications" (design.md 900 to 904).
 - The desktop switch (the skeleton's "Out-of-turn input as NVDA") and the last queued focus (the skeleton's "The slice's foundation").
 - Mouse tracking (design.md 508), whose position NVDA reads once per pump (`mouseHandler.py` 277 to 282).
@@ -694,13 +694,13 @@ Each family: the patterns NVDA uses, whether Core expresses them, and the gap.
 
 - Patterns: `queueEvent("typedCharacter", focus)` from the hook thread with the focus read there (`keyboardHandler.py` 327 to 355); terminals hold characters until a text change or a flushing key (`behaviors.py` 572 to 620).
 - Core: a key becomes an entry with arrival stamps (design.md 509 to 516); a terminal's holding is a record.
-- Gap: the focus NVDA reads on the hook thread is its committed focus, `api.getFocusObject()` (`keyboardHandler.py` 327; `NVDAHelper/__init__.py` 674), not the last queued focus, and the event runs on that object even if the focus has moved. Design.md 516 says a stamp is a value, never an id; `docs/roadmap/product.md` 601 plans typed characters judged against the focus they were typed in. A value naming Core's committed focus at the key's arrival, such as the commit's number with the facts the echo judges, fits rule 8; whether a value suffices is the typing design's question, not a queue gap.
+- Gap: the focus NVDA reads on the hook thread is its committed focus, `api.getFocusObject()` (`keyboardHandler.py` 327; `NVDAHelper/__init__.py` 674), not the last queued focus, and the event runs on that object even if the focus has moved. Design.md 516 says a stamp is a value, never an id; `docs/roadmap/keys.md` 601 plans typed characters judged against the focus they were typed in. A value naming Core's committed focus at the key's arrival, such as the commit's number with the facts the echo judges, fits rule 8; whether a value suffices is the typing design's question, not a queue gap.
 
 ### Say-all and continuous reading
 
 - Patterns: `CallbackCommand`s at speech marks run on the main thread through the event queue (`speech/manager.py` 595, 670 to 715); say-all queues `nextLine` "to allow the user a chance to stop say all" (`speech/sayAll.py` 355 to 368) and puts callbacks in utterances (203, 333, 399 to 405); the key's cut is queued immediate (`inputCore.py` 585 to 605).
 - Core: `cx.say_marked` and the mark's job as an entry (`cx.rs` 333; design.md 299 to 302: "the job of a call, a time or a mark is of the kind `Other`"); say-all as a record (design.md "Behaviour that outlives one job").
-- Gap: none in the queue model. Spri.NOW's interrupt and resume is the speech reducer's (`docs/roadmap/product.md` 613).
+- Gap: none in the queue model. Spri.NOW's interrupt and resume is the speech reducer's (`docs/roadmap/speech-reducer.md` 613).
 
 ### Review cursor and object navigation
 
@@ -717,7 +717,7 @@ Each family: the patterns NVDA uses, whether Core expresses them, and the gap.
 ### Live regions and notifications
 
 - Patterns: UI Automation's rate limiter keys by activity id (`eventRecord.h` 62 to 85); an `ImportantMostRecent` or `MostRecent` notification cancels speech and speaks at `NOW` (`NVDAObjects/UIA/__init__.py` 2547 to 2556); MSAA live regions in the limiter.
-- Core: no merge of notifications in Core (ADR 0003); transit coalescing planned (`docs/roadmap/product.md` 629); the speech reducer's priority (613).
+- Core: no merge of notifications in Core (ADR 0003); transit coalescing planned (`docs/roadmap/resilience.md` 629); the speech reducer's priority (613).
 - Gap: none in the queue model; MSAA live regions join the unsorted events under this design.
 
 ### Value, name and state changes
@@ -804,7 +804,7 @@ Once the Core changes are built, the build updates the porting guide, so that a 
 | `docs/porting/idioms-focus.md` | 13 to 14: the last queued focus and the last focus accepted held apart because Core queues a focus before judging it | Rewritten: the drain judges an MSAA focus before queuing it, as NVDA does, so the last queued focus is NVDA's `lastQueuedFocusObject` for MSAA |
 | `docs/porting/map.md` | 62: "Where Verbatim's model changes a step (a wait, a read that crosses, a timer), the step becomes the idiom's one expression" | Unchanged in rule; its example gains a waiting loop written line for line |
 | `docs/porting/research.md` | "Work across a process or thread boundary" (32 onward): what a design states when work crosses | Unchanged in rule; it gains one line: a per-retry read through the outpost is a crossing a port may make, at the cost Dickson accepted (about 1 to 2 ms a round trip), stated in the design |
-| `docs/porting/idioms-flow.md`, further entries | "Deferring for the system to catch up" (the listener's `Pending::Holding`); "Pump flush with a newest-first focus run" (the caps and menu slot); "Coalesce to the newest and act at the next cycle" (the mouse rule); "Wait loop on NVDA's own state" ("no form, because Core's own facts are never polled"); "Unbounded wait ended only by a pending focus"; "Repeating poll" | Each rewritten onto the drain, `cx.sleep` and `cx.now` as NVDA writes it, or removed where the redesign removes its mechanism; Excel's wait (`appModules/excel.py` 31 to 48) stays a difference until Core keeps the last UI Automation focus heard (`docs/roadmap/office.md`) |
+| `docs/porting/idioms-flow.md`, further entries | "Deferring for the system to catch up" (the listener's `Pending::Holding`); "Pump flush with a newest-first focus run" (the caps and menu slot); "Coalesce to the newest and act at the next cycle" (the mouse rule); "Wait loop on NVDA's own state" ("no form, because Core's own facts are never polled"); "Unbounded wait ended only by a pending focus"; "Repeating poll" | Each rewritten onto the drain, `cx.sleep` and `cx.now` as NVDA writes it, or removed where the redesign removes its mechanism; Excel's wait (`appModules/excel.py` 31 to 48) stays a difference until Core keeps the last UI Automation focus heard (`docs/roadmap/office-second-set.md`) |
 | `docs/porting/readme.md`, "Undecided" | Its first item: watching a probe other than the caret after a key | Removed: NVDA's loops for it (`NVDAObjects/window/excel.py` 1205 to 1240, `NVDAObjects/window/winword.py` 1746 to 1755, `JABHandler.py` 1166 to 1176) ask, check what is pending and sleep, which the redesign's primitives write directly |
 | `docs/porting/readers.md`, "What a reader may decide" | Lists the pending-foreground hold | The hold removed, as the drain replaces it |
 | `docs/porting/state.md` | The listener's `Pending<T>` | Removed with the hold |

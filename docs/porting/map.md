@@ -53,7 +53,7 @@ The homes the rewrite's design and the source organization study name, and the o
 | `textInfos/` and each API's `TextInfo` | the text interface in Core's `machinery/text/`, and each API's text source in its reader ([the design](../design/rewrite/text-interface.md), [Text](text.md)) | scope |
 | `browseMode.py`, `cursorManager.py`, `virtualBuffers/`, `nvdaHelper/vbufBase/` | decided by the browse document's design ([the browse phase](../roadmap/browse.md)) | scope |
 | `JABHandler.py`, `NVDAObjects/JAB/` | the Java reader ([the Java phase](../roadmap/java.md)) | rule |
-| `braille/`, `brailleDisplayDrivers/` | [the braille phase](../roadmap/braille.md) | rule |
+| `braille/`, `brailleDisplayDrivers/` | [the braille phase](../roadmap/braille-core.md) | rule |
 | `mathPres/` | [the maths phase](../roadmap/maths.md) | rule |
 | `contentRecog/` | [the OCR phase](../roadmap/ocr.md) | rule |
 | `_remoteClient/` | [the Remote phase](../roadmap/remote.md) | rule |

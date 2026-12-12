@@ -63,19 +63,45 @@ captures and troubleshooting.
 
 ## The documents here
 
-- [Roadmap](roadmap.md) — the rewrite's phases in order, one summary
-  each, and the standing tracks; each phase's full work is in its own file:
-  [skeleton](roadmap/skeleton.md), [product](roadmap/product.md),
-  [extensions](roadmap/extensions.md), [browse](roadmap/browse.md),
-  [configurability](roadmap/configurability.md),
-  [installation](roadmap/installation.md), [office](roadmap/office.md),
-  [remote](roadmap/remote.md), [OCR](roadmap/ocr.md),
-  [screen curtain and focus highlight](roadmap/curtain.md),
-  [positional sound](roadmap/positional-sound.md),
-  [maths](roadmap/maths.md), [Java Access Bridge](roadmap/java.md),
-  [display model](roadmap/display-model.md),
-  [extension console](roadmap/console.md), [braille](roadmap/braille.md)
-  and [magnifier](roadmap/magnifier.md).
+- [Roadmap](roadmap.md) — the rewrite's pieces in order, one summary
+  each, and the standing tracks; each piece's work is in its own file:
+  [skeleton](roadmap/skeleton.md), [generated settings and gesture
+  tables](roadmap/generated-tables.md), [speech
+  reducer](roadmap/speech-reducer.md), [events and
+  objects](roadmap/events-objects.md), [text, editing and native
+  lists](roadmap/text.md), [focus and announcements](roadmap/focus.md),
+  [keys and commands](roadmap/keys.md), [extension host and
+  API](roadmap/extension-host.md), [review, navigation and
+  say-all](roadmap/review.md), [synthesizers](roadmap/synthesizers.md),
+  [Windows built-ins and global commands](roadmap/windows-builtins.md),
+  [terminals](roadmap/terminals.md), [resilience and
+  security](roadmap/resilience.md), [Verbatim's own windows and everyday
+  settings](roadmap/own-windows.md), [IAccessible2 and the injection
+  helper](roadmap/ia2-helper.md), [browse mode](roadmap/browse.md),
+  [third-party built-ins](roadmap/third-party-builtins.md), [extension
+  network and data](roadmap/extension-scope.md), [other browse
+  documents](roadmap/browse-documents.md), [logging and support
+  tools](roadmap/logging-tools.md), [speech text
+  processing](roadmap/speech-text.md), [document
+  formatting](roadmap/document-formatting.md), [configuration
+  profiles](roadmap/profiles.md), [input help, gestures and
+  localization](roadmap/input-help.md), [mouse and
+  touch](roadmap/mouse-touch.md), [input composition and
+  IME](roadmap/ime.md), [audio themes](roadmap/audio-themes.md),
+  [installed copy and UIAccess](roadmap/installed-copy.md), [secure
+  screens](roadmap/secure-screens.md), [Office: the second set and small
+  applications](roadmap/office-second-set.md), [Office: Word and
+  Outlook](roadmap/office-word-outlook.md), [Office: Excel, PowerPoint and
+  LibreOffice](roadmap/office-excel.md), [Remote](roadmap/remote.md),
+  [OCR](roadmap/ocr.md), [screen curtain and focus
+  highlight](roadmap/curtain.md), [positional
+  sound](roadmap/positional-sound.md), [maths](roadmap/maths.md), [Java
+  Access Bridge](roadmap/java.md), [display
+  model](roadmap/display-model.md), [extension
+  console](roadmap/console.md), [Braille: core, HID braille and
+  BRLTTY](roadmap/braille-core.md), [Braille: dedicated
+  drivers](roadmap/braille-drivers.md) and
+  [magnifier](roadmap/magnifier.md).
 - [The porting guide](porting/readme.md) — how each NVDA pattern is
   written in the rewrite, read before porting any NVDA behaviour; its parts:
   [tracing NVDA and crossing a boundary](porting/research.md),

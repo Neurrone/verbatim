@@ -2,7 +2,9 @@
 
 The rewrite is the plan: Verbatim is rebuilt on main, and the product before it is kept on the `legacy` branch with a `pre-rewrite` tag. The old product's code is deleted from main; each of its features returns in the piece that owns its area, as a re-add item with its tests from `legacy`. The decisions are in [the rewrite's design](design/rewrite/design.md) and [the extensions design](design/rewrite/extensions-design.md), their reasons in [ADR 0007](../books/dev/src/reference/adr/0007-the-rewrite.md), and every port of NVDA's behaviour follows [the porting guide](porting/readme.md).
 
-Each phase file holds its designs, the decisions waiting for Dickson, its work as checklists, its verification, its exit and its parity as one number. The pieces below run in order, one at a time; commands stay in Core. Where a piece has no phase file yet, its items are in the file named.
+Each piece's file under `docs/roadmap/` holds its designs, the decisions waiting for Dickson, its work as checklists, its verification, its exit and its parity as one number. The pieces below run in order, one at a time; commands stay in Core. Every piece follows the porting guide, [the state plan](porting/state.md), the rewrite's design and [the testing standard](../books/dev/src/reference/testing.md).
+
+In an NVDA entry, `Legacy: "X"` names the row of [the test coverage table](../books/dev/src/reference/test-coverage.md) whose old tests return with it from `legacy`, and "Generated." marks a setting or binding the generated tables carry; whether a behaviour goes to Core or a built-in extension is in the port list's rulings ([the port list](porting/port-list/readme.md)). A "Re-add:" item brings back a feature of the old product with the tests it names, where a test of the port does not already cover it.
 
 The published site's homepage, `books/index.html`, carries one line of status for the rewrite and its phases, and changes with this page.
 
@@ -16,15 +18,15 @@ The processes and transport, Core's queue and records, logging, recording and re
 
 - Depends on: the decisions of record.
 - Exit: every item checked or ruled; the slice's scenarios recorded in the current format, replayed in CI and passing live on every push.
-- [The skeleton phase](roadmap/skeleton.md).
+- [Skeleton](roadmap/skeleton.md).
 
 ### Generated settings and gesture tables
 
-The settings table generated from NVDA's `config/configSpec.py`, and the gesture and command map from its `@script` decorators and `__gestures` tables, feeding Core's commands.
+The settings table generated from NVDA's `config/configSpec.py`, and the gesture and command map from its `@script` decorators, `__gestures` tables and locale layouts, feeding Core's commands. A port-list entry marked "Generated." is covered by these items.
 
 - Depends on: the skeleton.
-- Exit: the hand-ported setting and gesture-map entries are replaced by the generated tables, each feature keeping its behaviour item.
-- Items today: the "Setting" entries across the phase files, and the gesture maps in [braille](roadmap/braille.md) and [configurability](roadmap/configurability.md).
+- Exit: every "Generated." entry is carried by a table, each feature keeping its behaviour item.
+- [Generated settings and gesture tables](roadmap/generated-tables.md).
 
 ### Speech reducer
 
@@ -32,7 +34,7 @@ Speech in Core's process on its own thread: one record per utterance, stale focu
 
 - Depends on: the skeleton's shells, and Dickson's walkthrough of the protocol's change 11.
 - Exit: the old speech lanes and locks are gone, and the speech scenarios pass.
-- Items today: [the product phase](roadmap/product.md), "Speech and audio".
+- [Speech reducer](roadmap/speech-reducer.md).
 
 ### Events and objects
 
@@ -40,7 +42,7 @@ Event intake as NVDA queues it, and MSAA, UI Automation and window objects with 
 
 - Depends on: the skeleton's live focus and walk kinds.
 - Exit: every event kind is queued and judged as NVDA's, and each object class is chosen as NVDA chooses it.
-- Items today: [the product phase](roadmap/product.md), "Event intake", the three object sections and "Applications and sleep mode".
+- [Events and objects](roadmap/events-objects.md).
 
 ### Text, editing and native lists
 
@@ -48,7 +50,7 @@ The text interface's product half, classic, rich and UI Automation text, and lis
 
 - Depends on: events and objects, and [the text interface's design](design/rewrite/text-interface.md).
 - Exit: caret, selection and line speech match NVDA in Notepad, WordPad and the Windows Forms text box.
-- Items today: [the product phase](roadmap/product.md), "Text and editing" and "Native lists, trees and tables".
+- [Text, editing and native lists](roadmap/text.md).
 
 ### Focus and announcements
 
@@ -56,7 +58,7 @@ The committed focus's announcements, dialogs, menus, toasts and progress bars, t
 
 - Depends on: events and objects.
 - Exit: the focus scenarios in File Explorer, Settings, dialogs and Alt+Tab match NVDA's reference.
-- Items today: [the product phase](roadmap/product.md), "Focus and announcements".
+- [Focus and announcements](roadmap/focus.md).
 
 ### Keys and commands
 
@@ -64,7 +66,7 @@ Every caret and editing key sent by Core's key line, typed echo, and the generat
 
 - Depends on: events and objects, the generated tables, and the keys design.
 - Exit: every key has one sender, and NVDA's map is generated and checked.
-- Items today: [the product phase](roadmap/product.md), "Keys and typing".
+- [Keys and commands](roadmap/keys.md).
 
 ### Extension host and API
 
@@ -72,7 +74,7 @@ The host on Wasmtime, the interface, Core's side of a call, rules as data, hooks
 
 - Depends on: the speech reducer and the focus.
 - Exit: a module is hot-reloaded, an import a module lacks is unreachable, and File Explorer's first built-in works.
-- Items today: [the extensions phase](roadmap/extensions.md), "The extension machinery", "Security", "Installing extensions" and "Global commands in Core".
+- [Extension host and API](roadmap/extension-host.md).
 
 ### Review, navigation and say-all
 
@@ -80,7 +82,7 @@ The review cursor, object navigation, say-all and the small parity items.
 
 - Depends on: text, focus and the speech reducer.
 - Exit: the review and say-all scenarios match NVDA.
-- Items today: [the product phase](roadmap/product.md), "Review and navigation".
+- [Review, navigation and say-all](roadmap/review.md).
 
 ### Synthesizers
 
@@ -88,7 +90,7 @@ eSpeak NG, OneCore, SAPI 5 with Speech Platform voices, SAPI 4, no speech and El
 
 - Depends on: the speech reducer and the extension host.
 - Exit: every synthesizer passes the suite, and Eloquence speaks under the sandbox.
-- Items today: [the extensions phase](roadmap/extensions.md), "Synthesizers".
+- [Synthesizers](roadmap/synthesizers.md).
 
 ### Windows built-ins and global commands
 
@@ -96,7 +98,7 @@ The built-ins for Windows: reports, time and battery, the clipboard, tray lists,
 
 - Depends on: the focus and the extension host.
 - Exit: the inbox built-ins' scenarios pass against NVDA's reference.
-- Items today: [the extensions phase](roadmap/extensions.md), "Built-in extensions" but "Third-party applications".
+- [Windows built-ins and global commands](roadmap/windows-builtins.md).
 
 ### Terminals
 
@@ -104,7 +106,7 @@ Terminal reading rebuilt on NVDA's loop, with Verbatim's own terminal features.
 
 - Depends on: keys, text, and Dickson's terminal decisions ([the terminal rebuild study](design/terminal-rebuild.md)).
 - Exit: the terminal scenarios pass on both console hosts.
-- Items today: [the product phase](roadmap/product.md), "Terminals".
+- [Terminals](roadmap/terminals.md).
 
 ### Resilience and security
 
@@ -112,7 +114,7 @@ Hung and flooding applications, outpost retirement, and the security fixes.
 
 - Depends on: the skeleton's launcher and containment.
 - Exit: each mitigation has its test.
-- Items today: [the product phase](roadmap/product.md), "Hung and flooding applications", "Outpost retirement" and "Security".
+- [Resilience and security](roadmap/resilience.md).
 
 ### Verbatim's own windows and everyday settings
 
@@ -120,7 +122,7 @@ The menu, the settings dialogs and exit, over the generated settings table, and 
 
 - Depends on: the speech reducer and the generated tables.
 - Exit: each of the old product's windows and settings is restored with its tests.
-- Items today: [the product phase](roadmap/product.md), "Verbatim's own windows" and "Settings everyday use needs".
+- [Verbatim's own windows and everyday settings](roadmap/own-windows.md).
 
 ### IAccessible2 and the injection helper
 
@@ -128,7 +130,7 @@ IAccessible2's reads and ids, then the helper out of process and in process, for
 
 - Depends on: events and objects, the focus, and Dickson's ruling on the helper's trust boundary.
 - Exit: Firefox's and Chrome's focus and caret are read through IAccessible2 with the helper loaded.
-- Items today: [the browse phase](roadmap/browse.md), "IAccessible2, Firefox and Chromium".
+- [IAccessible2 and the injection helper](roadmap/ia2-helper.md).
 
 ### Browse mode
 
@@ -136,7 +138,7 @@ The browse document, quick navigation, the elements list, find, the cursor, tabl
 
 - Depends on: text, IAccessible2 and the helper.
 - Exit, the deadline's: real browsing works day to day in Firefox, Chrome and Edge, the large-page scenario passes, the corpus report is written, and every feature of the old product is restored.
-- [The browse phase](roadmap/browse.md).
+- [Browse mode](roadmap/browse.md).
 
 ## After the deadline
 
@@ -145,14 +147,22 @@ The browse document, quick navigation, the elements list, find, the cursor, tabl
 The application modules for third-party applications, each triaged, then ported or ruled.
 
 - Depends on: the extension host.
-- Items today: [the extensions phase](roadmap/extensions.md), "Third-party applications".
+- [Third-party built-ins](roadmap/third-party-builtins.md).
+
+### Extension network and data
+
+The speech-text stage kind, the network imports, and the data folder with its secret store, waiting for Dickson's scope ruling.
+
+- Depends on: the extension host, and Dickson's scope ruling.
+- Exit: every item checked or ruled once he has ruled.
+- [Extension network and data](roadmap/extension-scope.md).
 
 ### Other browse documents
 
 MSHTML and HTML Help, the EdgeHTML check, wxWidgets web views, Adobe Acrobat and the application modules over web documents.
 
 - Depends on: the extension host and browse mode.
-- Items today: [the browse phase](roadmap/browse.md), from "MSHTML, WebKit and web dialogs" on.
+- [Other browse documents](roadmap/browse-documents.md).
 
 ### Logging and support tools
 
@@ -160,31 +170,103 @@ The log ring and viewer, the log commands, the speech viewer and the support too
 
 - Depends on: the skeleton's logging.
 - Exit: a user reads what happened without developer tooling.
-- Items today: [the installation phase](roadmap/installation.md), "Logging, the log viewer and support tools" and "Speech viewer".
+- [Logging and support tools](roadmap/logging-tools.md).
 
-### Configurability
+### Speech text processing
 
-Speech text processing, document formatting, configuration profiles, input help and localization, mouse and touch, input composition and IME, and audio themes with an earcon theme.
+Symbol levels and processing, speech dictionaries, automatic language switching, Unicode normalization and speech modes.
 
-- Depends on: the speech reducer, browse mode for formatting, the helper for composition, and the extension host for layers and themes.
-- Exit: Verbatim ships in two languages, and the earcon theme ships beside the default.
-- [The configurability phase](roadmap/configurability.md).
+- Depends on: the speech reducer.
+- Exit: every item checked or ruled.
+- [Speech text processing](roadmap/speech-text.md).
 
-### Installation
+### Document formatting
 
-The installed copy with UIAccess, the installer, portable copy, first run and updater, then the secure screens.
+Document formatting and navigation options and their toggles.
 
-- Depends on: Verbatim's own windows; the secure screens' placement is Dickson's.
-- Exit: a UAC prompt, an elevated console and the sign-in screen are read in the VM.
-- [The installation phase](roadmap/installation.md).
+- Depends on: browse mode.
+- Exit: every item checked or ruled.
+- [Document formatting](roadmap/document-formatting.md).
 
-### Office
+### Configuration profiles
 
-The extension interface's second set with the small applications that need it, then Word and Outlook with Office's shared controls, then Excel, PowerPoint, charts and LibreOffice.
+Profiles, their triggers and their management.
+
+- Depends on: the speech reducer and the settings owner.
+- Exit: every item checked or ruled.
+- [Configuration profiles](roadmap/profiles.md).
+
+### Input help, gestures and localization
+
+Input help, the input gestures dialog, layered commands, Sticky Keys, key names and localization.
+
+- Depends on: the generated tables and the extension host for layers.
+- Exit: Verbatim ships in two languages.
+- [Input help, gestures and localization](roadmap/input-help.md).
+
+### Mouse and touch
+
+Mouse tracking and clicks, and touch interaction.
+
+- Depends on: location reads.
+- Exit: every item checked or ruled.
+- [Mouse and touch](roadmap/mouse-touch.md).
+
+### Input composition and IME
+
+Composition, reading strings and candidates.
+
+- Depends on: the injection helper.
+- Exit: every item checked or ruled.
+- [Input composition and IME](roadmap/ime.md).
+
+### Audio themes
+
+Audio themes with an earcon theme, and audio ducking.
+
+- Depends on: the speech reducer, the extension host for themes as packages, and UIAccess for ducking.
+- Exit: the earcon theme ships beside the default.
+- [Audio themes](roadmap/audio-themes.md).
+
+### Installed copy and UIAccess
+
+The installed copy with UIAccess, the installer, portable copy, first run and updater.
+
+- Depends on: Verbatim's own windows.
+- Exit: a UAC prompt and an elevated console are read in the VM.
+- [Installed copy and UIAccess](roadmap/installed-copy.md).
+
+### Secure screens
+
+The lock and logon screens and the secure desktop. Their placement is Dickson's.
+
+- Depends on: the installed copy.
+- Exit: the sign-in screen is read in the VM.
+- [Secure screens](roadmap/secure-screens.md).
+
+### Office: the second set and small applications
+
+The extension interface's second set with the small applications that need it.
 
 - Depends on: the extension host and browse mode.
 - Exit: every second-set item is used by a ported built-in, each boundary rule tested.
-- [The office phase](roadmap/office.md).
+- [Office: the second set](roadmap/office-second-set.md).
+
+### Office: Word and Outlook
+
+Word and Outlook with Office's shared controls, over the object-model bridge.
+
+- Depends on: the second set.
+- Exit: every item checked or ruled.
+- [Office: Word and Outlook](roadmap/office-word-outlook.md).
+
+### Office: Excel, PowerPoint and LibreOffice
+
+Excel with its charts, PowerPoint and LibreOffice.
+
+- Depends on: Word's bridge.
+- Exit: every item checked or ruled.
+- [Office: Excel, PowerPoint and LibreOffice](roadmap/office-excel.md).
 
 ### Remote
 
@@ -192,7 +274,7 @@ One Verbatim controlling another across a network, and Verbatim inside a Remote 
 
 - Depends on: the keyboard hook, Core's queue and the speech reducer; braille forwarding waits for braille.
 - Exit: one Verbatim controls a second between the VM and the host.
-- [The remote phase](roadmap/remote.md).
+- [Remote](roadmap/remote.md).
 
 ### OCR
 
@@ -200,7 +282,7 @@ Windows OCR over the navigator object, reviewed with the cursor keys, and the re
 
 - Depends on: the extension host and screen review.
 - Exit: every item checked or ruled.
-- [The OCR phase](roadmap/ocr.md).
+- [OCR](roadmap/ocr.md).
 
 ### Screen curtain and focus highlight
 
@@ -208,7 +290,7 @@ The screen curtain and the focus highlight, on one overlay component the magnifi
 
 - Depends on: location reads, and browse mode's caret.
 - Exit: every item checked or ruled.
-- [The screen curtain and focus highlight phase](roadmap/curtain.md).
+- [Screen curtain and focus highlight](roadmap/curtain.md).
 
 ### Positional sound
 
@@ -216,7 +298,7 @@ NVDA's sound split and mouse audio coordinates, and Verbatim's positioned earcon
 
 - Depends on: the speech reducer's mixer and mouse tracking.
 - Exit: a scenario hears an object's sound panned by its place on the screen.
-- [The positional sound phase](roadmap/positional-sound.md).
+- [Positional sound](roadmap/positional-sound.md).
 
 ### Maths
 
@@ -224,7 +306,7 @@ MathML spoken and navigable by subexpression through MathCAT.
 
 - Depends on: browse mode, and Word for its native maths.
 - Exit: MathML in a browser document is spoken and navigable by subexpression.
-- [The maths phase](roadmap/maths.md).
+- [Maths](roadmap/maths.md).
 
 ### Java Access Bridge
 
@@ -232,7 +314,7 @@ The Java Access Bridge as a reader of its own, with a Swing fixture as its matri
 
 - Depends on: the readers and the extension host.
 - Exit: a mainstream Swing application is readable end to end.
-- [The Java Access Bridge phase](roadmap/java.md).
+- [Java Access Bridge](roadmap/java.md).
 
 ### Display model
 
@@ -240,7 +322,7 @@ A GDI display model, through the helper, for applications with no text API.
 
 - Depends on: the injection helper.
 - Exit: a PuTTY session is readable with live output and screen review.
-- [The display model phase](roadmap/display-model.md).
+- [Display model](roadmap/display-model.md).
 
 ### Extension console
 
@@ -248,15 +330,23 @@ An interpreter compiled to Wasm as an extension, evaluating against the extensio
 
 - Depends on: the extension host.
 - Exit: a user inspects, walks, speaks and binds from the console against a live Verbatim.
-- [The extension console phase](roadmap/console.md).
+- [Extension console](roadmap/console.md).
 
-### Braille
+### Braille: core, HID braille and BRLTTY
 
-Braille's core with HID braille and BRLTTY, then the dedicated drivers.
+Braille's core, the viewer, and the HID braille and BRLTTY drivers.
 
 - Depends on: the extension host, the focus, review and text.
 - Exit: the braille viewer's scenarios pass, and a HID display is verified when hardware is available.
-- [The braille phase](roadmap/braille.md).
+- [Braille: core](roadmap/braille-core.md).
+
+### Braille: dedicated drivers
+
+The dedicated display drivers with their commands and gesture maps.
+
+- Depends on: braille's core.
+- Exit: every item checked or ruled.
+- [Braille: dedicated drivers](roadmap/braille-drivers.md).
 
 ### Magnifier
 
@@ -264,32 +354,32 @@ NVDA's magnifier views, zoom, filters and tracking.
 
 - Depends on: the curtain's overlay component and location reads.
 - Exit: a live scenario follows the focus through a dialog.
-- [The magnifier phase](roadmap/magnifier.md).
+- [Magnifier](roadmap/magnifier.md).
 
 ## Plan
 
-One line of work builds the pieces in order. The loads are the open checklist items of each piece's sections on 2026-12-12, at 0.54 to 0.93 effort-hours an item, the average of the method below over the web path's mix of NVDA and own items (Claude, 2026-12-12); the old product's features add no count of their own, since their NVDA items are already listed.
+One line of work builds the pieces in order. The loads are the open checklist items of each piece's file on 2026-12-12, at 0.54 to 0.93 effort-hours an item, the average of the method below over the web path's mix of NVDA and own items (Claude, 2026-12-12); each re-add item counts as one.
 
 | Piece | Items | Load, effort-hours | Ends |
 |---|---|---|---|
-| Skeleton | 90 | 48 to 84 | 2026-12-18 to 2026-12-21 |
-| Generated tables | 2 | 1 to 2 | 2026-12-19 to 2026-12-22 |
-| Speech reducer | 39 | 21 to 36 | 2026-12-22 to 2026-12-26 |
-| Events and objects | 113 | 61 to 106 | 2026-12-29 to 2027-01-07 |
-| Text, editing and native lists | 82 | 44 to 77 | 2027-01-03 to 2027-01-15 |
-| Focus and announcements | 82 | 44 to 77 | 2027-01-08 to 2027-01-23 |
-| Keys and commands | 31 | 17 to 29 | 2027-01-10 to 2027-01-27 |
-| Extension host and API | 55 | 30 to 51 | 2027-01-14 to 2027-02-02 |
-| Review, navigation and say-all | 52 | 28 to 49 | 2027-01-17 to 2027-02-08 |
-| Synthesizers | 15 | 8 to 14 | 2027-01-18 to 2027-02-10 |
-| Windows built-ins | 61 | 33 to 57 | 2027-01-22 to 2027-02-16 |
-| Terminals | 53 | 29 to 50 | 2027-01-25 to 2027-02-22 |
-| Resilience and security | 26 | 14 to 24 | 2027-01-27 to 2027-02-25 |
-| Verbatim's own windows | 59 | 32 to 55 | 2027-01-31 to 2027-03-03 |
-| IAccessible2 and the helper | 65 | 35 to 61 | 2027-02-04 to 2027-03-10 |
-| Browse mode | 142 | 76 to 133 | 2027-02-12 to 2027-03-24 |
+| Skeleton | 98 | 53 to 91 | 2026-12-18 to 2026-12-22 |
+| Generated tables | 4 | 2 to 4 | 2026-12-19 to 2026-12-23 |
+| Speech reducer | 44 | 24 to 41 | 2026-12-22 to 2026-12-28 |
+| Events and objects | 116 | 63 to 108 | 2026-12-29 to 2027-01-09 |
+| Text, editing and native lists | 85 | 46 to 79 | 2027-01-03 to 2027-01-18 |
+| Focus and announcements | 82 | 44 to 76 | 2027-01-08 to 2027-01-26 |
+| Keys and commands | 33 | 18 to 31 | 2027-01-10 to 2027-01-30 |
+| Extension host and API | 57 | 31 to 53 | 2027-01-14 to 2027-02-05 |
+| Review, navigation and say-all | 52 | 28 to 48 | 2027-01-17 to 2027-02-11 |
+| Synthesizers | 20 | 11 to 19 | 2027-01-19 to 2027-02-13 |
+| Windows built-ins | 62 | 33 to 58 | 2027-01-23 to 2027-02-20 |
+| Terminals | 61 | 33 to 57 | 2027-01-27 to 2027-02-26 |
+| Resilience and security | 29 | 16 to 27 | 2027-01-29 to 2027-03-01 |
+| Verbatim's own windows | 59 | 32 to 55 | 2027-02-02 to 2027-03-07 |
+| IAccessible2 and the helper | 61 | 33 to 57 | 2027-02-06 to 2027-03-13 |
+| Browse mode | 163 | 88 to 152 | 2027-02-16 to 2027-03-29 |
 
-At this rate browse mode ends 12 to 52 days after 2027-01-31.
+At this rate browse mode ends 16 to 57 days after 2027-01-31.
 
 ### How loads and dates are estimated
 
@@ -311,7 +401,6 @@ Each is Dickson's, asked before the piece it blocks (Claude, 2026-12-12).
 
 | Decision | Kind | Blocks |
 |---|---|---|
-| Whether the API matrix's cases run against real applications | Scope and order | The skeleton's matrix item |
 | Logging and latency's part B, `Latency` | Public contracts | The skeleton's logging item |
 | Containment's and the guardian's open points | Trust boundaries; which process runs which work | Containment's build |
 | The walkthrough of the protocol's change 11; a long utterance's piece size and OneCore's first activation | A new kind of request; a budget | The speech reducer |
@@ -335,4 +424,7 @@ These apply to every phase.
 - **Trace dumps into regression tests**: every reproduced field or VM bug lands as a replay test.
 - **Extension API growth**: only through porting real application modules and add-ons; each addition needs a consumer.
 - **Continuous integration**: GitHub's Windows runners run the end-to-end suite runner-direct and silently, with recordings from the audio tee, and every scenario runs live on every push.
+- **Documents**: [the architecture](../books/dev/src/explanation/architecture.md), [the performance ledger](../books/dev/src/reference/performance.md), [the test coverage table](../books/dev/src/reference/test-coverage.md), [the glossary](../books/dev/src/reference/glossary.md) and each [parity entry](parity/readme.md) rewritten as the piece that replaces what they describe lands; the guide of `verbatim-e2e`, `books/dev/src/how-to/nvda.md`, `books/dev/src/how-to/e2e.md` and `docs/flaky-tests.md` rewritten with the harness.
+- **Harness upkeep**: folder windows opened without minimizing one left behind; the agent's bring-forward fast path; a fresh runner's first start speaking the Start button; an agent mouse request; `cargo xtask trace scenario` honouring `CARGO_TARGET_DIR`; ARM64X symbol lookup in `verbatim-trace-waits`.
+- **Regression tests**: each piece that re-adds an old feature brings its cases from [the regression list](porting/regressions/readme.md) and from the ten fixes with no row (de8f50cb5, ed6a539a3, 3ebb7be05, c60ae1e35, 6869fcf28, 5b4d1ad83, b842c487b, f2ff96d86, b85340dfb, 08252555d) as that feature's tests.
 - **Housekeeping**: move off `proc-macro-error2` 2.0.1, which `i18n-embed-fl` depends on and a future Rust will reject (E0365), before the pinned toolchain reaches it; and a new worktree's first build made faster now that the old crates are gone.

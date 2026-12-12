@@ -79,7 +79,7 @@ Focus speech: the subject of each focus utterance not yet ended, the control it 
   enum Review { Unset, Text { range: Box<HeldRange> } }   // Unset: NVDA's reviewPosition None; HeldRange: two TextPos, each an anchor the reader keeps and an offset
   ```
   Each commit starts it `Unset`, as NVDA's `setNavigatorObject(obj, isFocus=True)` drops it; only `Cx::review_to` writes it, for the commit held. `Column`, `ReviewMode` and `Rebuild` join it with the line keys, the review modes and the miss build. The lock's saved navigator is left to the lock's port.
-- The navigator apart from the focus, and the had-focus mark, are shaped here by an item of [the product phase](../roadmap/product.md), "Focus and announcements", in the Core lane's row from 2026-12-10 ([the roadmap](../roadmap.md), "Plan").
+- The navigator apart from the focus, and the had-focus mark, are shaped here by an item of [the product phase](../roadmap/focus.md), "Focus and announcements", in the Core lane's row from 2026-12-10 ([the roadmap](../roadmap.md), "Plan").
 - The start marker: `None | Marked { at: HeldRange } | Selected { at: HeldRange, range: HeldRange }`.
 - Say-all, its node, its reader position and its utterances in flight inside the variant that awaits them, built in `features/say_all.rs`:
   ```rust

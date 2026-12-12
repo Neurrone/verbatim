@@ -54,7 +54,7 @@ The crate's other binary, `verbatim-stream-test` (`src/bin/verbatim-stream-test`
 is a program of Verbatim's own that streams text into the terminal it runs
 in, each way programs stream it, at up to 60 frames a second, beside a
 redrawn status row with Pi's spinner and a timer, and a prompt that takes
-typing (`docs/roadmap/product.md`, "Terminals"). It lives
+typing (`docs/roadmap/terminals.md`, "Terminals"). It lives
 here because it is a console program for the tests that needs the Windows
 bindings this crate already has, and no other crate's tests depend on it.
 

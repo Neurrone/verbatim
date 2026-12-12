@@ -336,7 +336,7 @@ The reader's registering worker exists to wait: `Registration::open` blocks unti
 
 ### Change 14: the GUI's interface, as a rule
 
-The GUI's interface to every other reducer is posted messages of plain serializable types, with no `Arc` view of another reducer's state and no synchronous call into another reducer; a dialog shows the values read as it opens. It is the rule for the product phase's GUI rewiring ([the product phase](../roadmap/product.md), line 51), which rewires the operations, settings read and written by id, so the 32 operations of today's interface (process layout study, section 12) are not named here.
+The GUI's interface to every other reducer is posted messages of plain serializable types, with no `Arc` view of another reducer's state and no synchronous call into another reducer; a dialog shows the values read as it opens. It is the rule for the product phase's GUI rewiring ([the product phase](../roadmap/focus.md), line 51), which rewires the operations, settings read and written by id, so the 32 operations of today's interface (process layout study, section 12) are not named here.
 
 ### Change 15: no route subject
 
@@ -621,9 +621,9 @@ Design text, by document (each line found by grep for "supervisor", "speech proc
 | ADR 0007 | 52, 120, 122, 157, 159, 162, 198 | the process list; `HeldView`; asks; a peer's end |
 | `books/dev/src/explanation/architecture.md` | 38, 84, 85, 90 | the process list |
 | `docs/roadmap/skeleton.md` | 8, 50, 51, 52, 95, 162, 178, 192, 197 | the launcher, the after-restart hold, the speech reducer |
-| `docs/roadmap/product.md` | 8, 10, 22, 23, 34, 46, 49, 50, 367 to 374, 597, 607, 612, 639 | the speech reducer in Core's process |
+| `docs/roadmap/speech-reducer.md` | 8, 10, 22, 23, 34, 46, 49, 50, 367 to 374, 597, 607, 612, 639 | the speech reducer in Core's process |
 | `docs/design/rewrite/extensions-design.md` | 23, 42, 154, 217, 617 | hosts launched by Core's shell; `ToHost` |
-| `docs/roadmap.md` 29, 155, 177; `docs/roadmap/extensions.md` 5, 43; `installation.md` 18; `braille.md` 18; `security-model.md` 151, 244, 252 | | Core launches; scope unchanged |
+| `docs/roadmap.md` 29, 155, 177; `docs/roadmap/extension-host.md` 5, 43; `installation.md` 18; `braille.md` 18; `security-model.md` 151, 244, 252 | | Core launches; scope unchanged |
 | ADR 0006 41; glossary 308; `docs/porting/regressions/readme.md` 3, 15, 16; `test-coverage.md` 183 to 185; `ownership.md` 10, 24; `lints-and-unsafe.md` 34, 70; `rust-concurrency.md` 29, 47, 127; `performance.md` 260; crate guides `verbatim-core-rewrite.md` 345, 350, 396, 556, `verbatim-model.md` 347, 470, 472, `verbatim-uia.md` 409, `verbatim-reader-windows.md` | | the same rewording; the old crates' guides go with their crates |
 
 Tests it replaces, each run on the old code first where it pins behaviour kept:
