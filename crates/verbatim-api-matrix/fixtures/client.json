@@ -1,7 +1,0 @@
-{
-  "id": "root",
-  "role": "pane",
-  "name": "Matrix Window",
-  "client_role": true,
-  "children": []
-}

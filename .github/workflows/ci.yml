@@ -95,7 +95,7 @@ jobs:
       - name: Check the documents' links and paths
         run: cargo xtask docs
 
-  # In a coverage run, this job measures the unit and mockapp tests'
+  # In a coverage run, this job measures the unit tests'
   # coverage rather than running the checks.
   ci:
     needs: changes
@@ -138,12 +138,12 @@ jobs:
       - name: Run CI checks
         if: ${{ !inputs.coverage }}
         run: cargo xtask ci
-      - name: Measure the unit and mockapp tests' coverage
+      - name: Measure the unit tests' coverage
         if: inputs.coverage
         run: cargo xtask coverage
       # Uploaded when a test failed too: `cargo xtask coverage` runs and
       # reports every level before it fails.
-      - name: Upload the unit and mockapp coverage reports
+      - name: Upload the unit coverage reports
         if: always() && inputs.coverage
         uses: actions/upload-artifact@v7
         with:
@@ -346,12 +346,10 @@ jobs:
       # wxWidgets' and eSpeak NG's builds, each cached in a directory of
       # its own (.github/actions/build-caches/action.yml).
       - uses: ./.github/actions/build-caches
-      # mockapp is the scripted application the spelling errors scenario
-      # reads, since the runner's classic Notepad has no spell checker.
-      - name: Build both readers, their child processes, the agent, and mockapp (debug)
-        run: cargo build -p verbatim-app -p verbatim-agent -p verbatim-outpost -p verbatim-listener -p verbatim-guardian -p verbatim-core-shell -p verbatim-reader-windows -p verbatim-synth-host -p mockapp -p verbatim-event-record
-      # Every scenario is recorded, video and Verbatim's own audio, when
-      # ffmpeg can be started (crates/verbatim-e2e/src/recording.rs).
+      - name: Build Verbatim, its child processes, the recorder and the agent (debug)
+        run: cargo build -p verbatim-agent -p verbatim-guardian -p verbatim-core-shell -p verbatim-reader-windows -p verbatim-recorder -p verbatim-synth-host -p verbatim-event-record
+      # Every scenario is recorded by Verbatim's own recording process,
+      # whose video ffmpeg encodes (crates/verbatim-recorder/src/ffmpeg.rs).
       # The test binary and xtask are compiled here, before the timed step,
       # so the group's 11 minutes hold only the agent's start and the
       # scenarios the table measures.
@@ -427,8 +425,8 @@ jobs:
       # ignored rather than reporting a pass it never ran; this step runs
       # its group's scenarios with --ignored, each named with --exact, and
       # a missing agent fails them. The group's list leaves out the
-      # demonstrations, the measure set, and the local-only scenarios
-      # (the registry's local_only flag), which need a Windows 11 desktop
+      # local-only scenarios (the scenario file's local-only line), which
+      # need a Windows 11 desktop
       # the runner's Windows Server is not; VERBATIM_E2E_SKIP_LOCAL_ONLY
       # makes one that ran anyway fail (books/dev/src/how-to/e2e.md).
       # A run started by hand for one scenario leaves it 0, since that run
@@ -638,7 +636,7 @@ jobs:
           path: target/e2e-artifacts/history/
           if-no-files-found: ignore
 
-  # A coverage run's last job: merges the unit, mockapp and faults levels'
+  # A coverage run's last job: merges the unit and faults levels'
   # lcov files and every e2e group's with `cargo xtask coverage merge`,
   # writes HTML reports of the e2e level and the merged one with genhtml,
   # and uploads them with the other levels' reports as `coverage-report`
@@ -662,7 +660,7 @@ jobs:
           find downloaded -name '*.lcov' -exec cp -t report {} +
           # A level whose job failed before uploading it is missing, and the
           # merge names it in the summary.
-          for level in unit mockapp faults; do
+          for level in unit faults; do
             if [ -d "downloaded/coverage-unit/$level" ]; then
               cp -r "downloaded/coverage-unit/$level" report/
             fi

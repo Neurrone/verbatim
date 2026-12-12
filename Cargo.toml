@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "old/*", "xtask"]
+members = ["crates/*", "xtask"]
 # uia-facts/ is a Cargo workspace of its own (uia-facts/readme.md), so that
 # its programs never join this workspace's build or checks.
 exclude = ["uia-facts"]
@@ -42,7 +42,6 @@ serde_json = "1"
 # UTF-8 validation of the terminal text in an outpost frame's raw section
 # (books/dev/src/reference/crates/verbatim-process.md, "Why the transport is
 # built this way").
-simdutf8 = "0.1"
 # Text segmentation for M4 (books/dev/src/reference/crates/verbatim-text.md): ICU4X's segmenters
 # with their compiled data (Unicode's
 # rules plus dictionaries for Chinese, Japanese, Thai, Lao, Khmer, and
@@ -76,53 +75,40 @@ unic-langid = "0.9"
 zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 # Workspace crates.
-mockapp = { path = "crates/mockapp" }
 verbatim-agent = { path = "crates/verbatim-agent" }
 verbatim-audio = { path = "crates/verbatim-audio" }
 verbatim-audio-wasapi = { path = "crates/verbatim-audio-wasapi" }
 verbatim-config = { path = "crates/verbatim-config" }
 verbatim-control = { path = "crates/verbatim-control" }
-verbatim-core = { path = "old/verbatim-core" }
 verbatim-core-rewrite = { path = "crates/verbatim-core-rewrite" }
 verbatim-e2e = { path = "crates/verbatim-e2e" }
-verbatim-ext = { path = "crates/verbatim-ext" }
-verbatim-ext-api = { path = "crates/verbatim-ext-api" }
 verbatim-faults = { path = "crates/verbatim-faults" }
 verbatim-gui = { path = "crates/verbatim-gui" }
 verbatim-i18n = { path = "crates/verbatim-i18n" }
 verbatim-ia2 = { path = "crates/verbatim-ia2" }
 verbatim-input = { path = "crates/verbatim-input" }
 verbatim-input-windows = { path = "crates/verbatim-input-windows" }
-verbatim-listener = { path = "old/verbatim-listener" }
-verbatim-listener-logic = { path = "old/verbatim-listener-logic" }
 verbatim-listener-logic-rewrite = { path = "crates/verbatim-listener-logic-rewrite" }
 verbatim-names-ids = { path = "crates/verbatim-names-ids" }
 verbatim-model = { path = "crates/verbatim-model" }
-verbatim-model-old = { path = "old/verbatim-model-old" }
 verbatim-protocol = { path = "crates/verbatim-protocol" }
 verbatim-windows-calls = { path = "crates/verbatim-windows-calls" }
 verbatim-text = { path = "crates/verbatim-text" }
 verbatim-term-sim = { path = "crates/verbatim-term-sim" }
 verbatim-test-console = { path = "crates/verbatim-test-console" }
 verbatim-test-temp = { path = "crates/verbatim-test-temp" }
-verbatim-outpost = { path = "old/verbatim-outpost" }
-verbatim-outpost-logic = { path = "old/verbatim-outpost-logic" }
 verbatim-outpost-logic-rewrite = { path = "crates/verbatim-outpost-logic-rewrite" }
 verbatim-process = { path = "crates/verbatim-process" }
-verbatim-reader-rules = { path = "old/verbatim-reader-rules" }
 verbatim-reader-rules-rewrite = { path = "crates/verbatim-reader-rules-rewrite" }
 verbatim-live = { path = "crates/verbatim-live" }
 verbatim-core-shell-logic = { path = "crates/verbatim-core-shell-logic" }
 verbatim-recording-line = { path = "crates/verbatim-recording-line" }
 verbatim-recording = { path = "crates/verbatim-recording" }
 verbatim-recording-db = { path = "crates/verbatim-recording-db" }
-verbatim-replay = { path = "old/verbatim-replay" }
 verbatim-scenario = { path = "crates/verbatim-scenario" }
 verbatim-speech = { path = "crates/verbatim-speech" }
-verbatim-supervisor = { path = "old/verbatim-supervisor" }
 verbatim-synth-capture = { path = "crates/verbatim-synth-capture" }
 verbatim-synth-espeak = { path = "crates/verbatim-synth-espeak" }
-verbatim-synth-host = { path = "crates/verbatim-synth-host" }
 verbatim-synth-hosted = { path = "crates/verbatim-synth-hosted" }
 verbatim-synth-onecore = { path = "crates/verbatim-synth-onecore" }
 verbatim-uia = { path = "crates/verbatim-uia" }

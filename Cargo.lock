@@ -1082,32 +1082,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mockapp"
-version = "0.1.0"
-dependencies = [
- "clap",
- "serde",
- "serde_json",
- "tracing",
- "verbatim-core",
- "verbatim-faults",
- "verbatim-ia2",
- "verbatim-listener",
- "verbatim-listener-logic",
- "verbatim-model-old",
- "verbatim-outpost",
- "verbatim-process",
- "verbatim-protocol",
- "verbatim-reader-rules",
- "verbatim-uia",
- "verbatim-uia-rops",
- "verbatim-win32",
- "windows",
- "windows-core",
- "workspace-hack",
-]
-
-[[package]]
 name = "no_std_io2"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1582,12 +1556,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
-name = "simdutf8"
-version = "0.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
-
-[[package]]
 name = "smallvec"
 version = "1.15.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1971,47 +1939,6 @@ dependencies = [
 name = "verbatim-api-matrix"
 version = "0.1.0"
 dependencies = [
- "serde_json",
- "verbatim-live",
- "verbatim-model",
- "verbatim-protocol",
- "verbatim-reader-rules-rewrite",
- "verbatim-recording",
- "verbatim-uia-rops",
- "verbatim-win32",
- "verbatim-windows-calls",
- "windows",
- "workspace-hack",
-]
-
-[[package]]
-name = "verbatim-app"
-version = "0.1.0"
-dependencies = [
- "crossbeam-channel",
- "tracing",
- "tracing-subscriber",
- "verbatim-audio",
- "verbatim-audio-wasapi",
- "verbatim-config",
- "verbatim-control",
- "verbatim-core",
- "verbatim-faults",
- "verbatim-gui",
- "verbatim-i18n",
- "verbatim-input",
- "verbatim-input-windows",
- "verbatim-model-old",
- "verbatim-process",
- "verbatim-protocol",
- "verbatim-recording",
- "verbatim-speech",
- "verbatim-supervisor",
- "verbatim-synth-capture",
- "verbatim-synth-hosted",
- "verbatim-test-temp",
- "verbatim-win32",
- "windows",
  "workspace-hack",
 ]
 
@@ -2070,19 +1997,6 @@ dependencies = [
  "verbatim-process",
  "verbatim-protocol",
  "windows",
- "workspace-hack",
-]
-
-[[package]]
-name = "verbatim-core"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "verbatim-model-old",
- "verbatim-term-sim",
- "verbatim-text",
- "verbatim-window-classes",
  "workspace-hack",
 ]
 
@@ -2162,13 +2076,10 @@ dependencies = [
  "verbatim-agent",
  "verbatim-config",
  "verbatim-control",
- "verbatim-core",
  "verbatim-model",
- "verbatim-model-old",
  "verbatim-process",
  "verbatim-recording",
  "verbatim-recording-db",
- "verbatim-replay",
  "verbatim-scenario",
  "verbatim-test-temp",
  "workspace-hack",
@@ -2268,17 +2179,10 @@ dependencies = [
 name = "verbatim-ia2"
 version = "0.1.0"
 dependencies = [
- "crossbeam-channel",
  "tracing",
- "verbatim-faults",
  "verbatim-model",
- "verbatim-model-old",
  "verbatim-process",
- "verbatim-reader-rules",
- "verbatim-reader-rules-rewrite",
- "verbatim-text",
  "verbatim-win32",
- "verbatim-window-classes",
  "verbatim-windows-calls",
  "windows",
  "workspace-hack",
@@ -2306,7 +2210,6 @@ dependencies = [
  "verbatim-faults",
  "verbatim-input",
  "verbatim-model",
- "verbatim-model-old",
  "verbatim-process",
  "verbatim-protocol",
  "verbatim-recording",
@@ -2324,35 +2227,6 @@ dependencies = [
  "verbatim-model",
  "verbatim-protocol",
  "windows",
- "workspace-hack",
-]
-
-[[package]]
-name = "verbatim-listener"
-version = "0.1.0"
-dependencies = [
- "tracing",
- "verbatim-ia2",
- "verbatim-listener-logic",
- "verbatim-model-old",
- "verbatim-process",
- "verbatim-reader-rules",
- "verbatim-test-console",
- "verbatim-uia",
- "verbatim-uia-rops",
- "verbatim-win32",
- "windows",
- "workspace-hack",
-]
-
-[[package]]
-name = "verbatim-listener-logic"
-version = "0.1.0"
-dependencies = [
- "proptest",
- "tracing",
- "verbatim-model-old",
- "verbatim-reader-rules",
  "workspace-hack",
 ]
 
@@ -2399,55 +2273,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "verbatim-model-old"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "verbatim-model",
- "workspace-hack",
-]
-
-[[package]]
 name = "verbatim-names-ids"
 version = "0.1.0"
 dependencies = [
- "workspace-hack",
-]
-
-[[package]]
-name = "verbatim-outpost"
-version = "0.1.0"
-dependencies = [
- "crossbeam-channel",
- "libtest-mimic",
- "serde_json",
- "tracing",
- "verbatim-faults",
- "verbatim-ia2",
- "verbatim-model-old",
- "verbatim-outpost-logic",
- "verbatim-process",
- "verbatim-reader-rules",
- "verbatim-term-sim",
- "verbatim-test-console",
- "verbatim-text",
- "verbatim-uia",
- "verbatim-uia-rops",
- "verbatim-win32",
- "verbatim-window-classes",
- "windows",
- "workspace-hack",
-]
-
-[[package]]
-name = "verbatim-outpost-logic"
-version = "0.1.0"
-dependencies = [
- "proptest",
- "verbatim-core",
- "verbatim-model-old",
- "verbatim-reader-rules",
  "workspace-hack",
 ]
 
@@ -2472,11 +2300,9 @@ dependencies = [
  "rtrb",
  "serde",
  "serde_json",
- "simdutf8",
  "tracing",
  "tracing-subscriber",
  "verbatim-model",
- "verbatim-model-old",
  "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
@@ -2495,17 +2321,6 @@ dependencies = [
  "verbatim-model",
  "verbatim-names-ids",
  "verbatim-windows-calls",
- "workspace-hack",
-]
-
-[[package]]
-name = "verbatim-reader-rules"
-version = "0.1.0"
-dependencies = [
- "tracing",
- "verbatim-model-old",
- "verbatim-text",
- "verbatim-window-classes",
  "workspace-hack",
 ]
 
@@ -2595,19 +2410,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "verbatim-replay"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "verbatim-audio",
- "verbatim-core",
- "verbatim-model-old",
- "verbatim-recording",
- "verbatim-speech",
- "workspace-hack",
-]
-
-[[package]]
 name = "verbatim-scenario"
 version = "0.1.0"
 dependencies = [
@@ -2655,23 +2457,6 @@ dependencies = [
  "verbatim-synth-capture",
  "verbatim-test-temp",
  "verbatim-text",
- "workspace-hack",
-]
-
-[[package]]
-name = "verbatim-supervisor"
-version = "0.1.0"
-dependencies = [
- "crossbeam-channel",
- "libtest-mimic",
- "tracing",
- "verbatim-core",
- "verbatim-faults",
- "verbatim-model-old",
- "verbatim-process",
- "verbatim-test-temp",
- "verbatim-win32",
- "windows",
  "workspace-hack",
 ]
 
@@ -2817,18 +2602,12 @@ dependencies = [
 name = "verbatim-uia-rops"
 version = "0.1.0"
 dependencies = [
- "tracing",
- "verbatim-faults",
  "verbatim-model",
- "verbatim-model-old",
- "verbatim-reader-rules",
  "verbatim-recording",
  "verbatim-uia",
  "verbatim-win32",
- "verbatim-window-classes",
  "windows",
  "windows-collections",
- "windows-core",
  "workspace-hack",
 ]
 
@@ -2838,8 +2617,6 @@ version = "0.1.0"
 dependencies = [
  "tracing",
  "verbatim-model",
- "verbatim-model-old",
- "verbatim-reader-rules",
  "verbatim-recording",
  "verbatim-test-console",
  "verbatim-windows-calls",
@@ -3109,20 +2886,15 @@ dependencies = [
  "serde",
  "serde_json",
  "toml 1.1.2+spec-1.1.0",
- "tracing",
  "verbatim-agent",
  "verbatim-control",
- "verbatim-core",
  "verbatim-e2e",
  "verbatim-model",
- "verbatim-model-old",
- "verbatim-outpost",
  "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
  "verbatim-scenario",
  "verbatim-term-sim",
  "verbatim-test-temp",
- "verbatim-uia",
  "windows",
  "workspace-hack",
 ]
