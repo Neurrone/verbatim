@@ -556,8 +556,14 @@ jobs:
         with:
           name: e2e-symbols-${{ matrix.group }}
           path: |
-            target/debug/verbatim.exe
-            target/debug/verbatim.pdb
+            target/debug/verbatim-guardian.exe
+            target/debug/verbatim_guardian.pdb
+            target/debug/verbatim-core-shell.exe
+            target/debug/verbatim_core_shell.pdb
+            target/debug/verbatim-reader-windows.exe
+            target/debug/verbatim_reader_windows.pdb
+            target/debug/verbatim-synth-host.exe
+            target/debug/verbatim_synth_host.pdb
           if-no-files-found: error
       # One artifact per scenario that ran, passing or failing, named
       # e2e-<scenario> and holding its whole directory: video, timeline,

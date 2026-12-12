@@ -1475,9 +1475,8 @@ impl SpeechCollector {
     /// workloads do. Every utterance is still read, timed and kept on the
     /// timeline, and unmatched ones are collected for
     /// [`Self::take_all_queued`] rather than failing the scenario, before
-    /// an input or at its end. Only the registry's `measure` group sets it,
-    /// and a scenario file's live run, which holds all it heard to its
-    /// snapshot ([`Self::take_collected`]).
+    /// an input or at its end. Only a scenario file's live run sets it,
+    /// which holds all it heard to its snapshot ([`Self::take_collected`]).
     pub fn collect_only(&mut self) {
         self.mode = Mode::CollectOnly;
     }

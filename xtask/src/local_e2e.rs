@@ -1,6 +1,6 @@
 //! `cargo xtask e2e <scenario>... [--local-only] [--runs <n>]`: runs end-to-end scenarios
 //! against this machine, each `n` times, with an agent this command starts
-//! and ends (`books/dev/src/how-to/e2e.md`, "Running scenarios locally"). The
+//! and ends (`books/dev/src/how-to/e2e.md`, "Running the suite on this machine"). The
 //! agent is this command's child, inside its job (`crate::contain`), so
 //! stopping the command, by any means, ends the agent, and the agent's
 //! launches end with it; no agent is left listening for the next run.

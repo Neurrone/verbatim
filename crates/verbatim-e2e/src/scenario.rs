@@ -557,7 +557,7 @@ pub enum Start<'a> {
     /// As [`Start::Minimized`], its standard input a pipe
     /// [`Scenario::write_stdin`] writes to and its standard output and error
     /// captured into `output_to` on the agent's machine, for a program
-    /// driven by its input, such as `mockapp`.
+    /// driven by its input.
     WithStdin {
         /// Where its output goes.
         output_to: &'a str,
@@ -629,7 +629,7 @@ impl Scenario {
 
     /// [`Scenario::launch_with`] in compare mode ([`crate::compare`]): the
     /// same up to opening `document`, building and staging included, since
-    /// scenarios start `mockapp` and the portable Windows Terminal from the
+    /// scenarios start the text box form and the portable Windows Terminal from the
     /// stage; it then connects to NVDA's transcript add-on in the agent's
     /// session, before minimizing, so NVDA's announcement of the desktop is
     /// heard, and minimizes as that does. It launches no Verbatim and
@@ -3072,15 +3072,9 @@ impl Scenario {
     /// for a process Verbatim was told to ignore, its log named for that
     /// process, each a failure of the run, and every line of an outpost's
     /// log saying it fell back from a remote operation
-    /// ([`crate::artifacts::fallback_lines`]), a failure unless
-    /// `expected_fallback` gives the scenario's reason to expect one
-    /// ([`crate::registry::ScenarioDef::expects_fallback`]). In compare
+    /// ([`crate::artifacts::fallback_lines`]), each a failure. In compare
     /// mode, which has no Verbatim, only the timeline.
-    pub fn collect_run_artifacts(
-        &mut self,
-        dir: &Path,
-        expected_fallback: Option<&'static str>,
-    ) -> Vec<String> {
+    pub fn collect_run_artifacts(&mut self, dir: &Path) -> Vec<String> {
         let mut problems = Vec::new();
         if let Err(error) = fs::create_dir_all(dir) {
             return vec![format!("could not create {}: {error}", dir.display())];
@@ -3151,7 +3145,7 @@ impl Scenario {
             )),
         }
         match self.pid("collect the logs of") {
-            Ok(pid) => problems.extend(self.collect_outpost_logs(pid, dir, expected_fallback)),
+            Ok(pid) => problems.extend(self.collect_outpost_logs(pid, dir)),
             Err(error) => problems.push(error.to_string()),
         }
         for (pid, stderr_path) in self.replaced.clone() {
@@ -3173,7 +3167,7 @@ impl Scenario {
             } else {
                 problems.extend(collected_defects(&replaced_dir.join(STDERR_FILE_NAME)));
             }
-            problems.extend(self.collect_outpost_logs(pid, &replaced_dir, expected_fallback));
+            problems.extend(self.collect_outpost_logs(pid, &replaced_dir));
         }
         problems.extend(self.collect_crash_dumps(dir));
         problems
@@ -3200,12 +3194,7 @@ impl Scenario {
 
     /// Fetches every outpost and listener log the Verbatim launch `pid`
     /// wrote, from `logs\<pid>` next to its executable, into `dir`.
-    fn collect_outpost_logs(
-        &mut self,
-        pid: u32,
-        dir: &Path,
-        expected_fallback: Option<&'static str>,
-    ) -> Vec<String> {
+    fn collect_outpost_logs(&mut self, pid: u32, dir: &Path) -> Vec<String> {
         let logs_dir = format!(r"{}\logs\{pid}", self.run_dir);
         let names = match self.agent.list_files(&logs_dir) {
             Ok(names) => names,
@@ -3225,9 +3214,7 @@ impl Scenario {
                 problems.push(format!("could not collect {remote_path}: {error}"));
             } else {
                 problems.extend(collected_defects(&dir.join(name)));
-                if expected_fallback.is_none() {
-                    problems.extend(collected_fallbacks(&dir.join(name)));
-                }
+                problems.extend(collected_fallbacks(&dir.join(name)));
             }
         }
         for pid in &self.ignored {
@@ -3635,7 +3622,7 @@ impl HarnessDocument {
 /// titled ..." says), and everything in its job, to exit once its windows
 /// have closed, for up to the close timeout, even when it owned the window
 /// and was waited for already, since what it started can outlive it by a
-/// moment, as the console host a console program such as mockapp is given
+/// moment, as the console host a console program is given
 /// does, so a job judged at once after its program exited was ended in
 /// clean runs; and when any of them still runs, ends the job through the
 /// agent's own handles, as [`AgentClient::end_launched`] ends a launch an

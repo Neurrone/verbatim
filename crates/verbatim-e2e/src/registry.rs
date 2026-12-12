@@ -404,7 +404,7 @@ fn run(def: &ScenarioDef, mode: Mode) {
         }
     };
     problems.extend(scenario.clean_up());
-    problems.extend(scenario.collect_run_artifacts(&dir, None));
+    problems.extend(scenario.collect_run_artifacts(&dir));
     let outpost_crashes = if let Some(steps) = &steps {
         problems.extend(write_comparison(def, &scenario, &dir, steps));
         None

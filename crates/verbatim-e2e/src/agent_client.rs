@@ -256,7 +256,7 @@ impl AgentClient {
     /// does, its stdout and stderr captured into `output_to` and its
     /// standard input a pipe the agent holds, for
     /// [`AgentClient::write_stdin`]: a program the caller drives by its
-    /// standard input, such as `mockapp`.
+    /// standard input.
     ///
     /// # Errors
     ///

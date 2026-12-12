@@ -395,9 +395,8 @@ pub fn defect_lines(file: &str, text: &str) -> Vec<String> {
 /// marked a window for classic reading: a line logged to
 /// [`REMOTE_FALLBACK_TARGET`], which names the program, its error and the
 /// window, with terminal colour codes removed and prefixed with the file's
-/// name. A run whose logs hold one fails unless its scenario expects one
-/// ([`crate::registry::ScenarioDef::expects_fallback`]), so a fallback
-/// does not pass unnoticed behind speech that came out right.
+/// name. A run whose logs hold one fails, so a fallback does not pass
+/// unnoticed behind speech that came out right.
 #[must_use]
 pub fn fallback_lines(file: &str, text: &str) -> Vec<String> {
     let target = format!(" {REMOTE_FALLBACK_TARGET}: ");
