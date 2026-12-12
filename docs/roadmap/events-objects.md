@@ -11,6 +11,7 @@ Waiting for Dickson: the objects' read set, approved as one list (a new kind of 
 ### First
 
 - [ ] Each event kind's fixed facts (urgency, acceptance class, job kind) in one table in Core, and the per-kind test fixtures written from `event_kinds!`, so a new kind with no behaviour touches about 5 files instead of 9.
+- [ ] One `objects!` list writing the `Objects` trait (`crates/verbatim-windows-calls/src/api.rs`) and its implementations, with a one-line form for implementations that hold no accessibility objects, so a new object kind touches about 2 files instead of 13; built before the first IAccessible2 interface after `IAccessible2` itself.
 
 ### Event intake
 

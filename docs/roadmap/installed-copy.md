@@ -88,4 +88,4 @@ Waiting for Dickson: UIAccess, a trust boundary; capturing NVDA on an elevated c
 
 Parity: 0 of 30 NVDA items in scope done, with 6 more ruled not applicable.
 
-Out of scope: 5 rows (Usage statistics sent to NV Access, out of scope, 4; Usage statistics sent to NV Access, out of scope in docs/roadmap/installation.md, 1).
+Out of scope: 5 rows (Usage statistics sent to NV Access, out of scope, 4; Usage statistics sent to NV Access, out of scope, 1).

@@ -19,7 +19,6 @@ Waiting for Dickson:
 
 ### First
 
-- [ ] One `objects!` list writing the `Objects` trait (`crates/verbatim-windows-calls/src/api.rs`) and its implementations, with a one-line form for implementations that hold no accessibility objects, so a new object kind touches about 2 files instead of 13; built before the first IAccessible2 interface after `IAccessible2` itself.
 
 ### Browse mode's own work
 

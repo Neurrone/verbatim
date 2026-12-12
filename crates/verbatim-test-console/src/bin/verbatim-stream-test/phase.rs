@@ -4,8 +4,7 @@
 
 use std::fmt::Write as _;
 
-/// A way a program streams text (`docs/roadmap/product.md`,
-/// "Terminals").
+/// A way a program streams text (`docs/roadmap/terminals.md`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
     /// Each token appended to the last line where it ends, split anywhere,

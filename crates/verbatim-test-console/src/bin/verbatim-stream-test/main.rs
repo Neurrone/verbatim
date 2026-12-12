@@ -1,8 +1,7 @@
 //! `verbatim-stream-test`: a program of Verbatim's own that streams text
 //! into the terminal it runs in, each way programs stream it, at up to 60
 //! frames a second, beside a redrawn status row with a spinner and a timer
-//! and a prompt that takes typing (`docs/roadmap/product.md`,
-//! "Terminals"). See `books/dev/src/reference/crates/verbatim-test-console.md` for its phases
+//! and a prompt that takes typing (`docs/roadmap/terminals.md`). See `books/dev/src/reference/crates/verbatim-test-console.md` for its phases
 //! and how they are driven.
 //!
 //! `verbatim-stream-test [--run <phase>]... [--fps <n>] [--write-log
