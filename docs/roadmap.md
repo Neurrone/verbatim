@@ -12,6 +12,8 @@ The rewrite's foundation: the processes and their transport, Core's queue first,
 
 - Depends on: the decisions of record.
 - Exit: every item checked or ruled and the questions about replaced tools answered; the slice's scenarios pass live on every push.
+- Built: the shells, their transport and most of their protocol, the guardian, the control plane, logging's first part, Verbatim's recording of its own runs with its writers, live focus with NVDA's pump and focus speech, the typed protocol's first two parts, and most of the porting tooling.
+- Remaining: the replay's leak check and its remaining recordings, classic edit text, the walk kinds, the rest of logging and latency, containment, most of the verification tooling, the approved layout moves, and the old crates' deletion, each an open item of the phase file.
 - [The skeleton phase](roadmap/skeleton.md).
 
 ## Product
