@@ -2,15 +2,13 @@
 
 The local window and process queries more than one of Verbatim's
 processes makes: the readers, Core's shell, the MSAA and UIA clients and
-the recording. All but one are local: `window::combo_box_list` sends
-the combo box a message (`GetComboBoxInfo`), a call into its application;
-every other query is safe on any thread, a hung application's windows
-included, and none is counted (`books/dev/src/reference/performance.md`, "What
+the recording. Every query is local and safe on any thread, a hung
+application's windows included, and none is counted (`books/dev/src/reference/performance.md`, "What
 counts as a call"). Window handles are `isize`. A query that may find no
 window or thread answers `None`, and a thread is a `ThreadId`, which cannot
 be 0. A few forms answer 0 for none: `provider::parent_window`,
 `outermost_nearest_window` and `plain_windows_start`, the raw reads
-`window::ancestor_raw`, `ancestor_by_flag` and `owner_raw`, and
+`window::ancestor_raw` and `owner_raw`, and
 `window_facts`' `WindowReads` (`parent`, `root`, `root_owner`,
 `foreground`, `active_window`).
 `window::window_class_name` and `WindowReads::class` answer an empty string
@@ -96,20 +94,17 @@ Public API:
   debug builds, measured on 2026-11-01, and nothing in release builds.
 
 - `window` — queries by window handle, and `hwnd` and `handle_value`, which turn a handle value into an `HWND` and back. The general ones: `window_exists`,
-  `window_is_visible`, `is_enabled`, `is_child`, `desktop_window`,
-  `window_class_name`, `combo_box_list` (a combo box's drop-down list by
-  `GetComboBoxInfo`, a message to its application), `window_thread`, `style`, `rect`, `parent`,
-  `top_child`, `related` and `is_multiline_edit`; `top_level_of`,
+  `window_is_visible`, `is_child`, `desktop_window`,
+  `window_class_name`, `window_thread`, `style`, `rect`, `parent` and
+  `related`; `top_level_of`,
   `root_owner_of` (the top of the owner chain, `GA_ROOTOWNER`),
   `foreground_window_handle`,
   `focus_window` (the window with the keyboard focus, else the active
-  window), `thread_focus_window(of)` (a thread's focus window alone,
-  as NVDA's reads of the focus take it), `gui_thread(of)` (a thread's
-  active and focus windows in one `GetGUIThreadInfo`), each of a
-  `GuiOf::{Foreground, Thread(ThreadId)}`, so that NVDA's read of thread 0
+  window) and `gui_thread(of)` (a thread's active and focus windows in
+  one `GetGUIThreadInfo`, of a `GuiOf::{Foreground, Thread(ThreadId)}`), so that NVDA's read of thread 0
   as the foreground's is a choice the caller writes.
-  `window_is_hidden_frame` and `window_belongs_to_hidden_frame` recognize
-  Core's hidden frame by its marker property and its owner, Core being
+  `window_is_hidden_frame` recognizes Core's hidden frame by its marker
+  property and its owner, Core being
   the calling process's parent. `readability(hwnd)` is whether a window
   can be read, by Windows' own state, a `Readability`: `Gone` for no
   window, or one no longer, which is never judged hung; `Ghosted` when a

@@ -111,8 +111,6 @@ owns and passes to each run, never shared between threads, because a
 remote operation and its imports are per client and thread. A
 program whose run on the thread found every opcode supported skips the
 support check on later runs; any failed run has the next check again.
-`work::programs_built` and `work::support_checks` count both per thread
-for tests.
 
 A failed run is an `Error`:
 
@@ -133,10 +131,6 @@ A failed run is an `Error`:
   of its register's type.
 - `Uia`: a UIA call failed, in a classic implementation.
 
-`Error::hresult` gives the HRESULT behind any of them: a provider whose
-process has gone gives `UIA_E_ELEMENTNOTAVAILABLE`, and one that did not
-answer in time `UIA_E_TIMEOUT`.
-
 `Outcome::get` converts a requested register to Rust through the `Read`
 trait each kind implements: `Int` to `i32`, `Uint` to `u32`, `Bool` to
 `bool`, `Double` to `f64`, `Char` to `u16`, `Str` to `String`, `Element`
@@ -148,13 +142,6 @@ returned, and `Outcome::get_utf16` gives a `Str` register as a
 caller trims before it decodes it, or `Null`, which a provider may give
 for an empty string, so the caller says what a null means; a value of
 another type is a `ResultType` error.
-
-`Operation::raw_answer` reads a run's answer raw for a recording: its
-status, its extended error, and each operand asked back that it produced,
-read a second time from the same result by the getter of its own
-`PropertyType` alone, a vector item by item, and an element or a range
-handed to the caller (`Received`) to be named by its recording id; the
-typed reads above are unchanged.
 
 ## The instruction limit and counting
 

@@ -176,7 +176,10 @@ Public API:
   `speech_paused`, `outpost_ended`), and answers `PlaneGone` once the
   plane has ended; `PlaneInbox::synthesizer`, which hands the plane a
   `SynthName` once speech has started; and the errors it answers itself
-  (`NO_RECORDER`, `NO_LATENCY`, `ABANDONED`). `OpenMenu` is forwarded
+  (`NO_RECORDER` and `NO_LATENCY`, each saying the input recorder dump
+  or the latency records are not yet rebuilt and return with the logging
+  and latency work, a feature not yet there rather than a fault, and
+  `ABANDONED`). `OpenMenu` is forwarded
   as `Forwarded::OpenMenu(Responder)` and answered by Core's shell.
 - `ServerHandlers` — the old app's injected callbacks answering status, the
   menu's opening, latency queries, tree dumps, flight-recorder dumps, the idle
@@ -184,12 +187,9 @@ Public API:
   keeping this crate ignorant of the application's internals.
 - `ControlServer` — `start(handlers)` on the well-known pipe name,
   `start_on(name, handlers)` for tests; `broadcast_event(..)`,
-  `broadcast_speech(..)`, `broadcast_speech_started(..)`,
-  `broadcast_speech_ended(..)`, `broadcast_sound(..)`,
-  `broadcast_speech_paused(..)` and `broadcast_outpost_ended(..)` fan
-  frames out to subscribed connections;
-  `has_event_subscribers()` and `has_speech_subscribers()` let a caller
-  skip copying an event or an utterance's text when nobody is subscribed.
+  `broadcast_speech(..)` and `broadcast_speech_ended(..)` fan frames out
+  to subscribed connections; `has_speech_subscribers()` lets a caller
+  skip copying an utterance's text when nobody is subscribed.
   Speech frames sent before the first speech subscription are kept and
   replayed to that first subscriber, ahead of anything live, so a test
   that subscribes once Verbatim is ready still hears its startup speech;

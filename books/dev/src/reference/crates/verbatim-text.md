@@ -262,8 +262,6 @@ terminal model").
   found again by its line's hash. A command mark moves with its row and is
   dropped when its row was rewritten or is gone; Core resolves a mark by
   its line's text only when a command looks for it.
-  `TerminalReader::caret_line_input` says whether the caret's line holds
-  input, for Core to mark it on Enter.
 
 ### What the memory keeps
 
@@ -328,18 +326,13 @@ every new line goes to Core.
     looks at every row's line, a few hundred at most, and Core's shell
     asks it after every step.
   - `set_settings(Settings)`.
-  - `caret_line_input()`, above.
 - The keys' window, the one place its 300 milliseconds is judged: a
   `KeyWindow`, `Closed` with the newest key or none, or `Open` with the
   newest key and the window's keys (the first key's time, their kinds,
   the caret before them, or, since the last caret key joined, the caret the last read left, whether the review followed, and the typing not
   yet shown, pruned by `TYPED_LIMIT_MS` at each read). A read or key past
   the window's end closes it; the focus arriving closes it, and the focus
-  leaving drops the newest key too. Core asks it two things:
-  `read_key(at_ms)`, the newest key given before a read with whether its
-  window holds the read (`ReadKey`), and `key_window(pending_ms)`, the
-  window of the newest of a key Core still holds and the keys given, for
-  the colours.
+  leaving drops the newest key too.
 - `Step`: the `Speech` in order, the lines `Withheld` with a `Reason`, the
   `timer` due time, `count_read` and `history_block` as in the
   `Outcome`, the read's `Outcome`, and `followed`, whether the review
@@ -365,8 +358,7 @@ every new line goes to Core.
   `KEY_WINDOW_MS` and `TYPED_LIMIT_MS` (300), `VOLATILE_MS` and
   `UNPROMPTED_MS` (2,000), and `quiet_period`, 1
   second or 1.5 times the interval between the last two changes when that
-  is longer. `TerminalReader::keys_pause_end` gives when the keys' pause
-  after a key ends, the one rule Core's pending command mark ends by.
+  is longer.
 
 ### How the rules are built
 

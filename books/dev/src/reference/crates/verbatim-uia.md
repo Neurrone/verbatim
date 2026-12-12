@@ -100,8 +100,7 @@ call waits up to `UIA_CONNECTION_TIMEOUT` to connect and
   programs (`uia-facts/`) apply to the lookups they classify. Each
   refusal is logged at debug with its window; a refusal is never retried, the next event or query that needs
   the window looking it up again. `focused(request)` is the focused element under
-  the same rule. `any_window_element(hwnd, request)` is the lookup without
-  the rule, for a window with no provider.
+  the same rule.
 - `Live::walk(walker, direction, request)`: one tree-walker step, its
   neighbour's cache filled by `request` and the provider description, so
   `Cached::served_only_by_uia_proxies` tells, with no call, whether only
@@ -116,15 +115,6 @@ call waits up to `UIA_CONNECTION_TIMEOUT` to connect and
   by `request`, in one `BuildUpdatedCache` on a copy of the request scoped
   to the children, as NVDA fetches children; a dialog's own text and the
   tree dump are gathered this way.
-- `find_child_by_runtime_id(parent, runtime_id, request)`: a search of
-  `parent`'s children only. No search of a whole subtree by runtime id is
-  offered, since one enters any child window another process serves
-  ([ADR 0005](../adr/0005-calls-that-reach-another-application.md), "A node whose element is gone"). The runtime id
-  condition's `VARIANT` is built by `InitVariantFromInt32Array`, so no raw
-  array is handled; `windows`'s `VARIANT` clears its array on drop. A
-  search that finds nothing is `Ok(None)`, and so is one that passed over
-  a child window whose process did not answer within the connection
-  timeout; one that fails otherwise is an error.
 - A `Node` read for Report Current Object includes `GridCounts`, the
   element's own Grid pattern's row and column counts
   (`NodeGates::counts`), which no other read takes.
@@ -136,8 +126,7 @@ call waits up to `UIA_CONNECTION_TIMEOUT` to connect and
   for a provider without it. A missing pattern or an empty selection is
   `Ok(None)`, as is any failure but two: a call that timed out
   (`timed_out`) or found the container or item gone (`element_is_gone`)
-  is an error, never "nothing selected". `selected_node(container,
-  request, registry)` reads the item as a `Node` snapshot.
+  is an error, never "nothing selected".
 - `activate`: NVDA's activation ladder, `Invoke`, then `Toggle`, then
   `SelectionItem`'s select, each pattern fetched live, since activation
   is infrequent, and the next tried only when the element does not
@@ -712,8 +701,7 @@ patterns its request holds.
   reads for Core's request of a node's `Suggestions` property;
   `ComboBoxRefresh` (control type, framework, provider description,
   native window handle, and the `Value` and `Selection` patterns'
-  availability; `is_net_framework_win_forms()`, NVDA's test of a classic
-  .NET Framework Windows Forms combo box), what it reads for a node's
+  availability), what it reads for a node's
   `HasValuePattern` and `ComboBoxList` properties; `WindowLookup` (native window handle); `TextAreaPattern`
   (the Text pattern of an event's sender), the held console check's; and
   `ShellButton` (native window handle, control type, name, and whether it
@@ -730,8 +718,7 @@ patterns its request holds.
   `agile()` makes the `Agile<S>`; `narrow::<T>()` reads the same element
   as a shape it covers; `cached_process()` reads the process a
   `with_process()` request cached (`ProcessOrigin`, a crate-internal
-  shape), `None` when it holds none; `observe_cached(property,
-  ignore_default)` gives the raw cached value, for tests only.
+  shape), `None` when it holds none.
 - `Agile<S>`: a `Cached<S>` for another thread, `Send` and `Sync` with no
   `unsafe`; `resolve()` gives the `Cached<S>` back, and `reference()` the
   untyped agile reference a `Scope::Elements` takes.
@@ -775,12 +762,12 @@ the UIA and MSAA registries in one outpost never hand out the same id.
 look up a node, the second keeping a `Cached<Kept>`, which a keeper of
 any shape covering `Kept` makes with `narrow`, its agile reference made
 before the lock; `keep(runtime_id, agile)` does the same from an agile
-reference made already, returning the element it replaced; `existing_id`,
-`holds`, `ids`, and `runtime_id_of` look up; `element_of(node)` gives the
+reference made already, returning the element it replaced; `holds`,
+`ids`, and `runtime_id_of` look up; `element_of(node)` gives the
 `Agile<Kept>` back, which a reader refreshes into a declared shape when
-it needs more; `evict_element` takes a node's element out, returning it.
-The walks (`Uia::ancestors`, `ancestors_from`, `selected_node`,
-the shapes' `snapshot`, and `verbatim-uia-rops`'s tree dump)
+it needs more.
+The walks (`Uia::ancestors`, `ancestors_from` and the shapes'
+`snapshot`)
 take an `Interning` (`&dyn Interning`: `id_for`, `id_for_element`) rather
 than the registry, which the registry implements. Nodes stay until their
 holder releases them with `retain`, which returns them as `Released`, to be

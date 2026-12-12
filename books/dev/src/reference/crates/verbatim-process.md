@@ -72,8 +72,6 @@ Public API:
 - `make_launch_logs(exe_dir)` — makes that directory and prunes the older
   launches (see Logs below), answering the directory or the error of one
   that could not be made; the guardian calls it once at its start.
-  `prepare_launch_logs(exe_dir)` does the same best effort, with a
-  warning, for verbatim.exe.
 - `inherited_pipe_handles(pipe_in, pipe_out)` — the child side: turns
   the two handle values its command line carried into the `OwnedHandle`s
   it reads commands from and writes messages to, whether its ends are
@@ -128,9 +126,7 @@ Public API:
   (`Unplaced`).
   The counter is monotonic and the same in every process, so a key's
   press, an outpost's read and Core's receipt compare on one clock however
-  the system's clock is set meanwhile. `Clock` and `ObservationClock`
-  are the clocks a test may replace: `Instant::now`, and the shared
-  clock's `now_us`, as `Arc`'d closures.
+  the system's clock is set meanwhile.
 - `overlapped` —
   `pipe(flow, buffer, other)` makes a pipe with no name, as the standard
   library makes its child pipes (`NtCreateNamedPipeFile` on the named
@@ -297,9 +293,7 @@ Public API:
   `BlockingReader::new(pipe)` is a `Read` over an overlapped end for a
   thread that blocks on each read, as the tests' harnesses and stand-in
   children do; a closed writer reads as the end of the stream.
-  `read_within(buffer, timeout)` reads as `read` does but waits at most
-  `timeout`, then cancels the read (a read may be cancelled; a write
-  never is) and answers `None`; `available()` says how many bytes wait
+  `available()` says how many bytes wait
   unread (`PeekNamedPipe`), which a test that has the writer's word that
   everything is written checks to know nothing more was said.
   `BlockingWriter::new(pipe)` is the matching `Write`, for a child that
@@ -345,8 +339,7 @@ Public API:
   only once every write before it has completed), and writes what waits
   at once when no write is in flight, on the sending thread, so in the
   common case no other thread wakes. Every item passes through the
-  backlog, so its policy sees every item in order. `with_backlog(inspect)` runs `inspect` on the
-  backlog under the sender's lock. A write that pended is finished by the
+  backlog, so its policy sees every item in order. A write that pended is finished by the
   thread serving the sender's port, which writes what waited, in order:
   `Sender::on_port(pipe, backlog, port, key)` shares a port, whose thread
   hands each completion carrying `key` to `complete(completion)`, and
@@ -395,13 +388,6 @@ Public API:
   but a run recording's (`recording::args::ChildRecording`). `quote`
   quotes one argument by Windows' rules, a closing backslash doubled,
   for every command line the rewrite writes.
-- `held_slot` — `HeldSlot`, the one rule for when a child's writer
-  writes the latest list of what Core holds (an outpost's held nodes,
-  the listener's held view): a list left replaces one not yet written and
-  goes after the frame of the next command written once the commands
-  queued before it are written, never with the shutdown message; one
-  written at once supersedes it. The supervisor's writer and the tests'
-  stand-ins for the listener keep the same slot.
 - `instance` — whether a Verbatim runs in this session, by the mutex it
   holds.
 - `held` — processes held open by handle, so a pid names one process and
@@ -411,9 +397,8 @@ Public API:
   by that rule, a wait of zero and the code only once it is signalled:
   `Exited` with its code, `Running`, `Unread` when it exited but its code
   could not be read, or `WaitFailed` when the wait failed),
-  `known_exited` (a failed wait is not known to have exited) and
-  `image_stem` (`stem_of` reads any process handle's lower-cased
-  executable stem). `IgnoredProcesses` (`IGNORE_PIDS_ENV`,
+  `known_exited` (a failed wait is not known to have exited);
+  `stem_of` reads any process handle's lower-cased executable stem. `IgnoredProcesses` (`IGNORE_PIDS_ENV`,
   `VERBATIM_IGNORE_PIDS`; `from_env`, `hold`, `contains`, `list`,
   `parse_pids`) are the processes Verbatim ignores, named by the
   end-to-end harness: its own Windows Terminal. Each is held open; the

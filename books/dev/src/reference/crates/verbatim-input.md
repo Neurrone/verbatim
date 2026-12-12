@@ -155,9 +155,6 @@ Public API:
   (`ScriptAction::PreviousCommand` and `NextCommand`), Verbatim+Alt+Up
   Arrow and Verbatim+Alt+Down Arrow in every layout, Verbatim's own,
   where NVDA pans its magnifier.
-- `ScriptAction::review_command` — the reducer command an action runs, or
-  `None` for speak time and the tray list, which run as Core's scripts; the
-  one place the two vocabularies meet.
 - `caret_bindings()` — the caret keys of NVDA's editable-text commands
   that the hook holds, as `(GestureId, CaretKey)` pairs: Left and Right
   Arrow, Control with them, Up and Down Arrow, Control with them, Home,
