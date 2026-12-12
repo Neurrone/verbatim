@@ -6,7 +6,7 @@ NVDA is cited at its pinned commit `732d1ce2f`. A path with no prefix is under `
 
 ## Assessment
 
-- **Which control this is for.** The slice reaches one classic edit: the harness's Windows Forms text box (legacy:crates/mockapp/text_box_form.cs 33 to 36). NVDA reads it as `Edit`: `WindowsForms10.EDIT.app...` normalizes to `EDIT` and then to `Edit` (`NVDAObjects/window/__init__.py` 25, 351 to 358, 445). Windows 11 Notepad is `RichEditD2DPT` read through UI Automation (`appModules/notepad.py` 60 to 63), and this build does not touch it.
+- **Which control this is for.** The slice reaches one classic edit: the harness's Windows Forms text box (`crates/verbatim-e2e/fixtures/text_box_form.cs` 33 to 36). NVDA reads it as `Edit`: `WindowsForms10.EDIT.app...` normalizes to `EDIT` and then to `Edit` (`NVDAObjects/window/__init__.py` 25, 351 to 358, 445). Windows 11 Notepad is `RichEditD2DPT` read through UI Automation (`appModules/notepad.py` 60 to 63), and this build does not touch it.
 - **What users hear.**
   - Today the rewrite answers every MSAA text step with `NoText` (`crates/verbatim-reader-rules-rewrite/src/execute/text.rs` 29 to 30). So in the text box, a caret key is sent and nothing is said, and the focus speech has no line.
   - After this build, both say what NVDA says (section 5).

@@ -347,7 +347,7 @@ jobs:
       # its own (.github/actions/build-caches/action.yml).
       - uses: ./.github/actions/build-caches
       - name: Build Verbatim, its child processes, the recorder and the agent (debug)
-        run: cargo build -p verbatim-agent -p verbatim-guardian -p verbatim-core-shell -p verbatim-reader-windows -p verbatim-recorder -p verbatim-synth-host -p verbatim-event-record
+        run: cargo build -p verbatim-agent -p verbatim-guardian -p verbatim-core-shell -p verbatim-reader-windows -p verbatim-recorder -p verbatim-synth-host
       # Every scenario is recorded by Verbatim's own recording process,
       # whose video ffmpeg encodes (crates/verbatim-recorder/src/ffmpeg.rs).
       # The test binary and xtask are compiled here, before the timed step,
@@ -550,7 +550,18 @@ jobs:
       # debugger needs beside the minidump to walk and name Verbatim's own
       # frames (books/dev/src/how-to/e2e.md, "Reading Verbatim's minidump").
       # System DLLs' come from Microsoft's symbol server.
-      - name: Upload Verbatim's executable and symbols for a minidump
+      # Every executable and symbol file named below must be there: the
+      # upload's own check fails only when none matches.
+      - name: Check Verbatim's executables and symbols for a minidump
+        if: always() && hashFiles('target/e2e-artifacts/**/verbatim-*.dmp') != ''
+        shell: bash
+        run: |
+          missing=0
+          for file in target/debug/verbatim-guardian.exe target/debug/verbatim_guardian.pdb target/debug/verbatim-core-rewrite.exe target/debug/verbatim_core_rewrite.pdb target/debug/verbatim-outpost-rewrite.exe target/debug/verbatim_outpost_rewrite.pdb target/debug/verbatim-listener-rewrite.exe target/debug/verbatim_listener_rewrite.pdb target/debug/verbatim-synth-host.exe target/debug/verbatim_synth_host.pdb; do
+            if [ ! -f "$file" ]; then echo "missing: $file"; missing=1; fi
+          done
+          exit $missing
+      - name: Upload Verbatim's executables and symbols for a minidump
         if: always() && hashFiles('target/e2e-artifacts/**/verbatim-*.dmp') != ''
         uses: actions/upload-artifact@v7
         with:
@@ -558,10 +569,12 @@ jobs:
           path: |
             target/debug/verbatim-guardian.exe
             target/debug/verbatim_guardian.pdb
-            target/debug/verbatim-core-shell.exe
-            target/debug/verbatim_core_shell.pdb
-            target/debug/verbatim-reader-windows.exe
-            target/debug/verbatim_reader_windows.pdb
+            target/debug/verbatim-core-rewrite.exe
+            target/debug/verbatim_core_rewrite.pdb
+            target/debug/verbatim-outpost-rewrite.exe
+            target/debug/verbatim_outpost_rewrite.pdb
+            target/debug/verbatim-listener-rewrite.exe
+            target/debug/verbatim_listener_rewrite.pdb
             target/debug/verbatim-synth-host.exe
             target/debug/verbatim_synth_host.pdb
           if-no-files-found: error

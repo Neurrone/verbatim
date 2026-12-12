@@ -25,9 +25,9 @@ verbatim-reader-rules-rewrite.workspace = true
 
 [features]
 # The subscription's fault points, its observation point for a call ended
-# by the connection timeout, and `subscribe::kept_for_tests`, for mockapp's
-# `failure_paths` and `time_limits` tests; only `cargo xtask faults` turns
-# it on.
+# by the connection timeout, and `subscribe::kept_for_tests`, for fault
+# tests against a real application, which return when the feature is
+# rebuilt; only `cargo xtask faults` turns it on.
 faults = ["dep:verbatim-faults"]
 
 [lints]

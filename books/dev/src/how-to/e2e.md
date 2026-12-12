@@ -155,7 +155,7 @@ anyone who opens the machine's console.
 The suite always runs against a fixed, generated configuration, never
 whatever `settings.toml` a developer's own manual runs left behind.
 Concretely, in a local run, `Scenario::launch` first runs
-`cargo build -p verbatim-guardian -p verbatim-core-shell -p verbatim-reader-windows -p verbatim-recorder -p verbatim-synth-host -p verbatim-event-record`,
+`cargo build -p verbatim-guardian -p verbatim-core-shell -p verbatim-reader-windows -p verbatim-recorder -p verbatim-synth-host`,
 once per test binary, so
 a run can never stage an executable older than the source under test
 (`cargo test -p verbatim-e2e` alone builds only this crate and its
@@ -165,8 +165,7 @@ harness launches, `verbatim-core-rewrite.exe`, `verbatim-outpost-rewrite.exe`,
 `verbatim-listener-rewrite.exe`, `verbatim-recorder.exe`,
 `verbatim-synth-host.exe`, `text_box_form.exe` (the Windows Forms text
 box, which this crate's build script compiles from
-`crates/verbatim-e2e/fixtures/text_box_form.cs`),
-`verbatim-event-record.exe` (when present), and the `espeak-ng-data` and
+`crates/verbatim-e2e/fixtures/text_box_form.cs`), and the `espeak-ng-data` and
 `sounds` directories into
 `target/e2e-stage` under the workspace root (skipping a copy when the
 destination already matches byte-for-byte, file by file for the

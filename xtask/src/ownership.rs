@@ -146,7 +146,7 @@ const AUDIO_FORBIDDEN: [&str; 26] = [
 ];
 
 /// What the hook thread's modules may `use`.
-const HOOK_ALLOWED: [&str; 19] = [
+const HOOK_ALLOWED: [&str; 18] = [
     "std::cell",
     "std::collections",
     "std::sync::Arc",
@@ -155,9 +155,6 @@ const HOOK_ALLOWED: [&str; 19] = [
     "windows::Win32",
     "verbatim_input",
     "verbatim_model",
-    // The old reducer's press and input, which the old `Ports` half posts,
-    // until that half is ported.
-    "verbatim_model_old",
     // The time a key's cause carries, which moved with the messages.
     "verbatim_protocol::peer::Time",
     "verbatim_process::clock",
@@ -852,6 +849,47 @@ fn after() { GetMessageW(); }
             findings(source, &HOOK),
             ["1: names `Mutex`", "1: uses `std::sync::Mutex`"]
         );
+    }
+
+    #[test]
+    fn a_use_outside_the_allow_list_is_found() {
+        let source =
+            "use std::collections::{HashMap, VecDeque};\nuse std::fmt::{Display, Write};\n";
+        assert_eq!(
+            findings(source, &HOOK),
+            ["2: uses `std::fmt::Display`", "2: uses `std::fmt::Write`"]
+        );
+    }
+
+    #[test]
+    fn a_renamed_use_is_judged_by_its_path() {
+        let source = "use std::fmt::Write as _;\nuse std::collections::HashMap as Map;\n";
+        assert_eq!(findings(source, &HOOK), ["1: uses `std::fmt::Write`"]);
+    }
+
+    #[test]
+    fn a_use_over_several_lines_is_read_whole() {
+        let source = "use crate::keys::{\n    Held,\n    Seen,\n};\nuse verbatim_text::{\n    reader::Reader,\n};\n";
+        assert_eq!(
+            findings(source, &HOOK),
+            ["5: uses `verbatim_text::reader::Reader`"]
+        );
+    }
+
+    #[test]
+    fn a_forbidden_name_is_found_imported_or_written_in_full() {
+        let source =
+            "fn a() {\n    let me = std::thread::current();\n    let cell = OnceLock::new();\n}\n";
+        assert_eq!(
+            findings(source, &HOOK),
+            ["2: names `std::thread`", "3: names `OnceLock`"]
+        );
+    }
+
+    #[test]
+    fn comments_and_strings_and_longer_words_are_not_findings() {
+        let source = "// a hook that sleeps holds a Mutex\nfn a() -> &'static str {\n    let locked = 2;\n    \"the lock was taken\"\n}\n";
+        assert_eq!(findings(source, &HOOK), Vec::<String>::new());
     }
 
     /// The audio thread's pass.

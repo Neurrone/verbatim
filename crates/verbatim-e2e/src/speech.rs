@@ -81,6 +81,10 @@ use crate::timeline::Timeline;
 /// checks under one transaction timeout, the job running and its own job.
 pub const REWRITE_BOUND: Duration = Duration::from_secs(40);
 
+/// How long a comparison waits for each of NVDA's utterances: a bound on a
+/// hang in NVDA, whose steps Verbatim's deadlines do not bound.
+pub const NVDA_BOUND: Duration = Duration::from_secs(75);
+
 // The rewrite's waits hold three chains of asks in turn, an MSAA step's
 // worst, and the listener's check with two, a UI Automation focus's.
 const _: () = assert!(
@@ -415,8 +419,8 @@ pub struct SpeechCollector {
     reader: Option<JoinHandle<()>>,
     /// The scenario's shared action-and-speech log (see [`crate::timeline`]).
     timeline: Timeline,
-    /// How long an assertion or the idle wait waits: the reader's bound,
-    /// [`REWRITE_BOUND`], outside unit tests.
+    /// How long an assertion or the idle wait waits outside unit tests:
+    /// [`REWRITE_BOUND`] against Verbatim, [`NVDA_BOUND`] in compare mode.
     step_timeout: Duration,
     /// Utterances read and not yet matched by an assertion, oldest first.
     pending: VecDeque<Utterance>,
@@ -528,7 +532,7 @@ impl SpeechCollector {
         sink: Box<dyn RequestSink>,
         timeline: Timeline,
     ) -> io::Result<Self> {
-        let mut collector = Self::from_source(source, sink, timeline, REWRITE_BOUND)?;
+        let mut collector = Self::from_source(source, sink, timeline, NVDA_BOUND)?;
         collector.compare_mode();
         Ok(collector)
     }

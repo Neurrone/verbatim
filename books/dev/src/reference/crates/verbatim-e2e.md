@@ -60,8 +60,8 @@ this guide describes the code.
 scenario, recorded or not, and recording changes nothing else:
 
 1. In a local run, builds the reader's packages, from one table
-   (`scenario::Images`, `REWRITE`), with `verbatim-synth-host`,
-   `verbatim-event-record` and `verbatim-e2e`'s `text_box_form.exe`
+   (`scenario::Images`, `REWRITE`), with `verbatim-synth-host` and
+   `verbatim-e2e`'s `text_box_form.exe`
    (unless `VERBATIM_E2E_VERBATIM_EXE` names a build to stage), copies
    them, eSpeak NG's data, and the default
    theme's sounds into `target/e2e-stage`, and writes

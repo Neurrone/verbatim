@@ -4549,8 +4549,8 @@ fn verbatim_stderr_log_path(exe_dir: &Path) -> io::Result<String> {
 }
 
 /// The packages whose binaries a scenario runs beside the reader's own:
-/// the synthesizer host and the event recorder.
-pub const SHARED_PACKAGES: [&str; 2] = ["verbatim-synth-host", "verbatim-event-record"];
+/// the synthesizer host.
+pub const SHARED_PACKAGES: [&str; 1] = ["verbatim-synth-host"];
 
 /// Builds the reader's [`Images::packages`] and [`SHARED_PACKAGES`] (debug
 /// profile, the default source build [`verbatim_exe_path`] resolves to)
@@ -4645,11 +4645,6 @@ pub fn stage_directory() -> PathBuf {
 /// ([`Scenario::run_directory`]).
 const SHARED_STAGED: [&str; 2] = ["verbatim-synth-host.exe", "text_box_form.exe"];
 
-/// Staged when present, so that `VERBATIM_E2E_VERBATIM_EXE` can name a
-/// folder built from a commit older than it: only the event recorder's
-/// scenario needs it, and fails when it is missing.
-const STAGED_WHEN_PRESENT: [&str; 1] = ["verbatim-event-record.exe"];
-
 /// The directory-parameterized core of [`stage_binaries`], split out so unit
 /// tests can exercise the hash-skip and missing-source-binary behavior
 /// against temporary directories instead of the real workspace's
@@ -4670,13 +4665,6 @@ fn copy_into_stage(source_dir: &Path, stage_dir: &Path, images: &Images) -> io::
             stage_copy(&source, &destination)?;
         }
     }
-    for name in STAGED_WHEN_PRESENT {
-        let source = source_dir.join(name);
-        let destination = stage_dir.join(name);
-        if source.is_file() && !files_match(&source, &destination)? {
-            stage_copy(&source, &destination)?;
-        }
-    }
     copy_dir_into_stage(&source_dir.join(ESPEAK_DATA), &stage_dir.join(ESPEAK_DATA))?;
     copy_dir_into_stage(&source_dir.join(SOUNDS), &stage_dir.join(SOUNDS))
 }
@@ -4686,7 +4674,7 @@ fn copy_into_stage(source_dir: &Path, stage_dir: &Path, images: &Images) -> io::
 const ESPEAK_DATA: &str = "espeak-ng-data";
 
 /// The shared sounds the default theme plays, which Verbatim reads next to
-/// itself; `verbatim-app`'s build puts them next to the executables. A run
+/// itself; `verbatim-core-shell`'s build puts them next to the executables. A run
 /// without them would speak each sound's indication instead, so scenarios
 /// asserting sounds need them staged.
 const SOUNDS: &str = "sounds";
@@ -4696,7 +4684,7 @@ const SOUNDS: &str = "sounds";
 fn copy_dir_into_stage(source: &Path, destination: &Path) -> io::Result<()> {
     if !source.is_dir() {
         return Err(io::Error::other(format!(
-            "{} not found; building verbatim-synth-host builds eSpeak NG's data, and building verbatim-app copies the sounds",
+            "{} not found; building verbatim-synth-host builds eSpeak NG's data, and building verbatim-core-shell copies the sounds",
             source.display()
         )));
     }
