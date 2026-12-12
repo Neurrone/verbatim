@@ -56,7 +56,7 @@ fn answered(rig: &mut Rig, read: FocusWindowRead) -> Did {
 #[track_caller]
 pub(super) fn finds_none(rig: &mut Rig) {
     answered(rig, FocusWindowRead::Gone).nothing();
-    assert_eq!(rig.decided(), ["NoObject(Gone)"]);
+    assert_eq!(rig.decided(), ["no object Gone"]);
 }
 
 /// A console window whose host cannot be read gives no object, logged as
@@ -67,7 +67,7 @@ fn a_console_whose_host_is_unread_gives_no_object() {
     assert_eq!(did, [READS]);
     let unread = FocusWindowRead::ConsoleHostUnread(WindowHandle(9));
     answered(&mut rig, unread).nothing();
-    assert_eq!(rig.decided(), ["NoObject(ConsoleHostUnread)"]);
+    assert_eq!(rig.decided(), ["no object ConsoleHostUnread"]);
 }
 
 /// The application's window 9, of class `class`, served by the
@@ -97,7 +97,7 @@ fn the_startup_reads_the_focus_window_once_readiness_but_the_focus_holds() {
     let (mut rig, did) = started();
     assert_eq!(did, [READS]);
     answered(&mut rig, FocusWindowRead::Gone).nothing();
-    assert_eq!(rig.decided(), ["NoObject(Gone)"]);
+    assert_eq!(rig.decided(), ["no object Gone"]);
     assert!(!rig.reducer.status().ready());
     rig.step(Input::Hooked).nothing();
 }
@@ -322,7 +322,7 @@ fn a_hung_window_gives_no_object() {
     let (mut rig, did) = started();
     assert_eq!(did, [READS]);
     answered(&mut rig, FocusWindowRead::Hung(WindowHandle(9))).nothing();
-    assert_eq!(rig.decided(), ["NoObject(Hung)"]);
+    assert_eq!(rig.decided(), ["no object Hung"]);
 }
 
 /// Window `handle` read plain by the listener as the object with the focus,
@@ -501,7 +501,7 @@ fn menu_ended() -> Rig {
     let end = super::drain::win(EventKind::MenuEnd, super::drain::ids(9, -4, 0));
     assert_eq!(rig.heard_pumped(end), [super::drain::reads(&[9])]);
     super::drain::accepts(&mut rig, &[9]).nothing();
-    assert_eq!(rig.decided(), ["Faked"]);
+    assert_eq!(rig.decided(), ["faked"]);
     rig
 }
 
@@ -534,7 +534,7 @@ fn the_fake_focus_of_the_focus_already_queued_is_a_repeat() {
     rig.read.take().expect("a read was asked");
     let again = super::msaa::candidate(21, super::drain::ids(9, -4, 0), true);
     super::msaa::answers(&mut rig, vec![Done::Read(again)]).nothing();
-    assert_eq!(rig.decided(), ["Repeat"]);
+    assert_eq!(rig.decided(), ["repeat"]);
 }
 
 /// A commit of another control within the 50 ms makes the fake focus
@@ -555,7 +555,7 @@ fn a_menu_end_with_no_focus_committed_reads_no_fake_focus() {
     let end = super::drain::win(EventKind::MenuEnd, super::drain::ids(9, -4, 0));
     assert_eq!(rig.heard_pumped(end), [super::drain::reads(&[9])]);
     super::drain::accepts(&mut rig, &[9]).nothing();
-    assert_eq!(rig.decided(), ["Faked", "NotFocused(Late(FakeFocus))"]);
+    assert_eq!(rig.decided(), ["faked", "not focused Late(FakeFocus)"]);
     rig.pass(Duration::from_secs(1)).nothing();
 }
 

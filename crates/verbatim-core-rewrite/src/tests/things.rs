@@ -176,10 +176,7 @@ fn a_question_about_what_no_reader_has_is_never_sent() {
     }
     assert_eq!(
         rig.decided(),
-        [
-            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(4)))",
-            "Exited(PeerGeneration(RequestNumber(4)), Deliberate(PipeClosed))"
-        ]
+        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
@@ -195,10 +192,7 @@ fn a_question_about_a_program_that_is_gone_opens_it_each_time() {
     }
     assert_eq!(
         rig.decided(),
-        [
-            "NotOpened(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(5)), Gone)",
-            "NotOpened(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(7)), Gone)"
-        ]
+        ["not opened 40 5 Gone", "not opened 40 7 Gone"]
     );
 }
 
@@ -287,10 +281,7 @@ fn a_programs_exit_ends_its_outpost_and_answers_it_as_not_there() {
     rig.step(Input::Exited(outpost, closed)).nothing();
     rig.pass(HANDLING_DEADLINE).nothing();
     assert!(!rig.reducer.core().peers().wants(APP.peer()));
-    assert_eq!(
-        rig.decided(),
-        ["Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))"]
-    );
+    assert_eq!(rig.decided(), ["exited 6 Deliberate(PipeClosed)"]);
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
@@ -315,10 +306,7 @@ fn a_programs_exit_told_after_its_outposts_end_runs_no_outpost_again() {
     assert!(!rig.reducer.core().peers().wants(APP.peer()));
     assert_eq!(
         rig.decided(),
-        [
-            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
-            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))"
-        ]
+        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
@@ -330,11 +318,11 @@ fn an_exit_told_before_its_readers_end_or_after_it_leaves_the_same() {
         // Told after it left, the exit is of a program whose outpost Core
         // had begun to run again, which it ends unlaunched.
         let again: &[&str] = if told == 2 {
-            &["NotOpened(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(8)), Gone)"]
+            &["not opened 40 8 Gone"]
         } else {
             &[]
         };
-        let logged = [&["Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))", "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))"], again].concat();
+        let logged = [&["ended 40 6", "exited 6 Deliberate(PipeClosed)"], again].concat();
         assert_eq!(rig.decided(), logged, "told {told}");
         assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"], "told {told}");
         let peers = format!("{:?}", rig.reducer.core().peers());
@@ -352,10 +340,7 @@ fn a_program_with_a_closed_ones_number_gets_its_own_reader() {
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
     assert_eq!(
         rig.decided(),
-        [
-            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
-            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))"
-        ]
+        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
@@ -399,10 +384,7 @@ fn a_reader_launched_that_never_answers_is_closed_and_run_again() {
     assert_ne!(rig.generation(APP), started);
     assert_eq!(
         rig.decided(),
-        [
-            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
-            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))"
-        ]
+        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }

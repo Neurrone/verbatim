@@ -227,7 +227,7 @@ fn a_delayed_request_while_a_job_runs_is_timed_from_the_rounds_end() {
         object_committed("c20")
     );
     // The foreground's two copies are skipped, on its own trace.
-    assert_eq!(rig.decided(), ["Skipped", "Skipped"]);
+    assert_eq!(rig.decided(), ["skipped", "skipped"]);
     rig.pass(PUMP_MAX_DELAY).nothing();
 }
 
@@ -250,7 +250,7 @@ fn a_foreground_and_its_windows_focus_are_one_batch_and_the_focus_is_taken() {
         reads_object(&mut rig, 20, client(0)),
         object_committed("c20")
     );
-    assert_eq!(rig.decided(), ["Skipped", "Skipped"]);
+    assert_eq!(rig.decided(), ["skipped", "skipped"]);
     rig.pass(PUMP_MAX_DELAY).nothing();
 }
 
@@ -269,7 +269,7 @@ fn a_lists_focus_then_its_items_take_the_item_alone() {
         reads_object(&mut rig, 20, client(3)),
         object_committed("c20")
     );
-    assert_eq!(rig.decided(), ["Skipped"]);
+    assert_eq!(rig.decided(), ["skipped"]);
     let item = "object Some(Identity(Object { ids: MsaaIds { window: WindowHandle(9), object: -4, child: 3 }, held_child: Some(3) }))";
     assert_eq!(last_focus(&rig), item);
 }
@@ -371,7 +371,7 @@ fn a_deferral_is_counted_alike_by_a_jobs_drain_and_the_pumps() {
     assert_eq!(accepts(&mut rig, &[TOP]), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 30, FRONT), object_committed("c30"));
     // Its generic copy, older than its focus copy, is skipped.
-    assert_eq!(rig.decided(), ["Skipped"]);
+    assert_eq!(rig.decided(), ["skipped"]);
 }
 
 /// Section 6.8: an MSAA focus, then another top-level window's foreground,
@@ -392,8 +392,8 @@ fn a_focus_then_another_windows_foreground_takes_only_the_window() {
     assert_eq!(reads_object(&mut rig, 30, other), object_committed("c30"));
     // The focus, now in a window behind, is refused by acceptance, and the
     // foreground's older copy skipped.
-    let refused = "Refused(Acceptance(Unrelated))";
-    assert_eq!(rig.decided(), [refused, "Skipped"]);
+    let refused = "refused Acceptance(Unrelated)";
+    assert_eq!(rig.decided(), [refused, "skipped"]);
 }
 
 /// Section 6.8: two MSAA focuses, the newer a repeat of the last queued
@@ -418,7 +418,7 @@ fn a_repeat_of_the_last_queued_focus_ends_its_run_with_nothing_queued() {
     assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
     assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     candidate_of(&mut rig, 21, client(0)).nothing();
-    assert_eq!(rig.decided(), ["Repeat", "Skipped"]);
+    assert_eq!(rig.decided(), ["repeat", "skipped"]);
 }
 
 /// Section 6.8: a newer foreground of a window not in front, though
@@ -444,7 +444,7 @@ fn a_foreground_not_in_front_is_refused_and_the_older_focus_taken() {
         reads_object(&mut rig, 20, client(3)),
         object_committed("c20")
     );
-    let refused = "Refused(NotInFront)";
+    let refused = "refused NotInFront";
     assert_eq!(rig.decided(), [refused, refused]);
 }
 
@@ -469,7 +469,7 @@ fn a_newer_focus_refused_at_its_read_leaves_the_older_taken() {
         reads_object(&mut rig, 20, client(0)),
         object_committed("c20")
     );
-    assert_eq!(rig.decided(), ["Refused(NotFocused)"]);
+    assert_eq!(rig.decided(), ["refused NotFocused"]);
 }
 
 /// Section 6.8: a UI Automation focus is queued as it arrives, never among
@@ -552,7 +552,7 @@ fn a_failed_read_of_the_window_in_front_is_a_defect_and_ends_the_deferral() {
     assert_eq!(did, [reads(&[TOP])]);
     assert_eq!(accepts(&mut rig, &[TOP]), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 30, FRONT), object_committed("c30"));
-    assert_eq!(rig.decided(), ["Skipped"]);
+    assert_eq!(rig.decided(), ["skipped"]);
 }
 
 /// A read of the window in front that did not start in time is no fault
@@ -567,7 +567,7 @@ fn a_read_of_the_window_in_front_not_started_is_no_defect() {
     assert_eq!(did, [reads(&[TOP])]);
     assert_eq!(accepts(&mut rig, &[TOP]), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 30, FRONT), object_committed("c30"));
-    assert_eq!(rig.decided(), ["Skipped"]);
+    assert_eq!(rig.decided(), ["skipped"]);
 }
 
 /// The drain's failures, each a fate logged on the event's trace
@@ -583,7 +583,7 @@ fn an_event_whose_window_is_gone_is_dropped() {
     let work = rig.work.expect("a work was begun");
     let gone = crate::WorkDone::Acceptance(vec![(WindowHandle(9), crate::WindowRead::Gone)]);
     rig.step(Input::worked(work, Some(gone))).nothing();
-    assert_eq!(rig.decided(), ["Dropped(WindowGone)"]);
+    assert_eq!(rig.decided(), ["dropped WindowGone"]);
 }
 
 /// The shell answers the acceptance work of window 9 with `read`: what
@@ -601,8 +601,8 @@ fn read_as(rig: &mut Rig, read: crate::WindowRead) -> Did {
 #[test]
 fn an_event_of_an_ignored_or_unserved_window_is_refused() {
     for (read, refused) in [
-        (crate::WindowRead::Ignored, "Refused(Ignored)"),
-        (crate::WindowRead::Unserved, "Refused(Unserved)"),
+        (crate::WindowRead::Ignored, "refused Ignored"),
+        (crate::WindowRead::Unserved, "refused Unserved"),
     ] {
         let mut rig = Rig::listening_with(&[APP]);
         let did = told(&mut rig, EventKind::MsaaFocus, client(0));
@@ -629,7 +629,7 @@ fn a_hung_windows_events_are_refused() {
         program: ProcessKey::Run(fixtures::RUN),
     };
     read_as(&mut rig, hung).nothing();
-    assert_eq!(rig.decided(), ["Refused(Hung)", "Refused(Hung)"]);
+    assert_eq!(rig.decided(), ["refused Hung", "refused Hung"]);
 }
 
 /// The mouse pointer's name change is refused, its name being its shape,
@@ -640,7 +640,7 @@ fn a_name_change_of_the_mouse_pointer_is_refused() {
     told(&mut rig, EventKind::NameChange, ids(9, objid::CURSOR, 0)).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
     accepts(&mut rig, &[9]).nothing();
-    assert_eq!(rig.decided(), ["Refused(Cursor)"]);
+    assert_eq!(rig.decided(), ["refused Cursor"]);
 }
 
 /// A program first seen by the drain's read of its window is recorded and
@@ -675,7 +675,7 @@ fn window_facts_never_read_drop_every_event_of_the_drain() {
     assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
     let work = rig.work.expect("a work was begun");
     rig.step(Input::worked(work, None)).nothing();
-    assert_eq!(rig.decided(), ["Dropped(Unread)", "Dropped(Unread)"]);
+    assert_eq!(rig.decided(), ["dropped Unread", "dropped Unread"]);
 }
 
 /// A menu end held for the drain's end is dropped and logged with the
@@ -698,7 +698,7 @@ fn a_held_menu_end_is_logged_when_the_read_after_a_run_fails() {
     assert_eq!(rig.step(Input::worked(work, None)), [READ]);
     assert_eq!(reads_node(&mut rig, 20, client(0)), object_committed("c20"));
     // The value change and the menu end held for the end.
-    assert_eq!(rig.decided(), ["Dropped(Unread)", "Dropped(Unread)"]);
+    assert_eq!(rig.decided(), ["dropped Unread", "dropped Unread"]);
 }
 
 /// A candidate whose ask fails is that candidate's false, and the older is
@@ -719,7 +719,7 @@ fn a_candidate_whose_ask_fails_leaves_the_older_tried() {
         reads_object(&mut rig, 20, client(0)),
         object_committed("c20")
     );
-    assert_eq!(rig.decided(), ["Refused(Unread(Unanswered(NotThere)))"]);
+    assert_eq!(rig.decided(), ["refused Unread(Unanswered(NotThere))"]);
 }
 
 /// A candidate's ask that the application did not answer by the drain's
@@ -736,7 +736,7 @@ fn a_candidate_unanswered_past_the_due_leaves_the_older_refused() {
     // Core withdraws the ask at its deadline, which is the drain's due.
     let passed = rig.pass(verbatim_model::HANDLING_DEADLINE);
     assert_eq!(passed, ["cancel 40 Withdrawn"]);
-    let decided = ["Refused(Unread(Unanswered(NotResponding)))", "Refused(Due)"];
+    let decided = ["refused Unread(Unanswered(NotResponding))", "refused Due"];
     assert_eq!(rig.decided(), decided);
 }
 
@@ -772,8 +772,8 @@ fn a_return_to_the_last_focus_after_another_windows_foreground_is_a_repeat() {
     candidate_of(&mut rig, 21, client(0)).nothing();
     // The foreground's two copies were refused: its window was not the one
     // in front.
-    let refused = "Refused(Acceptance(Unrelated))";
-    assert_eq!(rig.decided(), [refused, refused, "Repeat"]);
+    let refused = "refused Acceptance(Unrelated)";
+    assert_eq!(rig.decided(), [refused, refused, "repeat"]);
 }
 
 /// A drained MSAA focus whose walk read no line commits it with no
@@ -889,7 +889,7 @@ fn a_foreground_is_deferred_while_no_window_is_in_front() {
     assert_eq!(nothing(&mut rig), [reads(&[TOP])]);
     assert_eq!(accepts(&mut rig, &[TOP]), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 30, FRONT), object_committed("c30"));
-    assert_eq!(rig.decided(), ["Skipped"]);
+    assert_eq!(rig.decided(), ["skipped"]);
 }
 
 /// The focus committed from the application's client object, by an MSAA
@@ -940,7 +940,7 @@ fn an_msaa_caret_event_whose_queued_focus_was_never_committed_is_dropped() {
     })
     .nothing();
     caret_drained(&mut rig).nothing();
-    assert_eq!(rig.decided(), ["Dropped(NeverCommitted)"]);
+    assert_eq!(rig.decided(), ["dropped NeverCommitted"]);
     assert_eq!(super::pump::watched(&mut rig), []);
 }
 
@@ -949,7 +949,7 @@ fn an_msaa_caret_event_whose_queued_focus_was_never_committed_is_dropped() {
 fn an_msaa_caret_event_with_no_queued_focus_is_refused() {
     let mut rig = Rig::listening_with(&[APP]);
     caret_drained(&mut rig).nothing();
-    assert_eq!(rig.decided(), ["Refused(NoQueuedFocus)"]);
+    assert_eq!(rig.decided(), ["refused NoQueuedFocus"]);
 }
 
 /// A UI Automation Word document, queued as the focus, ignores MSAA caret
@@ -976,7 +976,7 @@ fn a_word_document_focus_ignores_msaa_caret_events() {
     })
     .nothing();
     caret_drained(&mut rig).nothing();
-    assert_eq!(rig.decided(), ["Refused(WordDocument)"]);
+    assert_eq!(rig.decided(), ["refused WordDocument"]);
 }
 
 /// NVDA's choice of a Word document: the text pattern, the document role,
@@ -1088,9 +1088,9 @@ fn a_drawn_focus_whose_reader_ends_before_its_turn_read_is_answered_ends_logged(
     assert_eq!(
         rig.decided(),
         [
-            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
+            "ended 40 6",
             "gave up focus after waiting: GaveUp(Unanswered(ReaderEnded))",
-            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))"
+            "exited 6 Deliberate(PipeClosed)"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
@@ -1146,7 +1146,7 @@ fn a_menu_start_on_no_menu_is_refused() {
     assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
     assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     candidate_of(&mut rig, 20, client(1)).nothing();
-    assert_eq!(rig.decided(), ["Refused(NotMenu)"]);
+    assert_eq!(rig.decided(), ["refused NotMenu"]);
     assert_eq!(last_focus(&rig), "none");
 }
 

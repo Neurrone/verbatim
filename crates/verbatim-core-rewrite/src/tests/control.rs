@@ -213,10 +213,7 @@ fn a_reader_ended_mid_round_answers_its_barrier() {
     assert_eq!(answered(&answers), None);
     assert_eq!(
         rig.decided(),
-        [
-            "Ended(Outpost(ProcessRun { pid: Pid(50), created: 1 }), PeerGeneration(RequestNumber(8)))",
-            "Exited(PeerGeneration(RequestNumber(8)), Deliberate(PipeClosed))"
-        ]
+        ["ended 50 8", "exited 8 Deliberate(PipeClosed)"]
     );
     assert_eq!(rig.ended(), ["50 Deliberate(PipeClosed)"]);
 }
@@ -297,13 +294,7 @@ fn a_quit_cuts_speech_then_exits_with_the_exit_sound() {
     );
     rig.step(Input::Quit(Leaving::Quit)).nothing();
     rig.step(Input::Quit(Leaving::Replaced)).nothing();
-    assert_eq!(
-        rig.decided(),
-        [
-            "Ended(Listener, PeerGeneration(RequestNumber(2)))",
-            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))"
-        ]
-    );
+    assert_eq!(rig.decided(), ["ended Listener 2", "ended 40 6"]);
 }
 
 /// A replaced Core cuts nothing and exits silently: the new Verbatim's
@@ -318,13 +309,7 @@ fn a_replacement_exits_with_no_sound() {
     let did = rig.step(Input::Quit(Leaving::Replaced));
     assert_eq!(did, ["close gone", "close gone", "exit silently"]);
     rig.step(Input::Quit(Leaving::Quit)).nothing();
-    assert_eq!(
-        rig.decided(),
-        [
-            "Ended(Listener, PeerGeneration(RequestNumber(2)))",
-            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))"
-        ]
-    );
+    assert_eq!(rig.decided(), ["ended Listener 2", "ended 40 6"]);
 }
 
 /// With no focus committed, the report has none, nothing pending and
@@ -408,13 +393,7 @@ fn a_quit_releases_the_keys_held_before_it_exits() {
             "exit with the exit sound"
         ]
     );
-    assert_eq!(
-        rig.decided(),
-        [
-            "Ended(Listener, PeerGeneration(RequestNumber(2)))",
-            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))"
-        ]
-    );
+    assert_eq!(rig.decided(), ["ended Listener 2", "ended 40 6"]);
 }
 
 /// A child whose launch is still asked at the quit does not hold Core's
@@ -821,11 +800,11 @@ fn each_ending_of_a_tree_dump_gives_its_answer() {
     assert_eq!(
         rig.decided(),
         [
-            "Malformed(PeerGeneration(RequestNumber(6)), Some(Kind))",
-            "Malformed(PeerGeneration(RequestNumber(6)), Some(Tree))",
-            "Malformed(PeerGeneration(RequestNumber(6)), Some(Tree))",
-            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
-            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))"
+            "malformed 6 Some(Kind)",
+            "malformed 6 Some(Tree)",
+            "malformed 6 Some(Tree)",
+            "ended 40 6",
+            "exited 6 Deliberate(PipeClosed)"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);

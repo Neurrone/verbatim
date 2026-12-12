@@ -287,25 +287,16 @@ fn endings() -> [(On, On, Endings); 5] {
 /// left, answered malformed or whose reader ended, and a caret pass a
 /// command aborted.
 fn logged(group: usize, place: usize) -> (&'static [&'static str], &'static [&'static str]) {
-    const READER_ENDED: &[&str] = &[
-        "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
-        "WatchEnded(RequestNumber(9), Unanswered(ReaderEnded))",
-    ];
-    const EXITED: &[&str] = &["Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))"];
+    const READER_ENDED: &[&str] = &["ended 40 6", "watch 9 ended Unanswered(ReaderEnded)"];
+    const EXITED: &[&str] = &["exited 6 Deliberate(PipeClosed)"];
     match (group, place) {
-        (0, 5) => (&["Left(RequestNumber(10))"], &[]),
-        (1, 5) => (&["Left(RequestNumber(12))"], &[]),
-        (4, 3) => (&["Left(RequestNumber(13))"], &[]),
-        (0 | 1, 6) => (
-            &["Malformed(PeerGeneration(RequestNumber(6)), Some(Kind))"],
-            &[],
-        ),
-        (0 | 1, 11) => (
-            &["Malformed(PeerGeneration(RequestNumber(6)), Some(StepCount))"],
-            &[],
-        ),
+        (0, 5) => (&["left 10"], &[]),
+        (1, 5) => (&["left 12"], &[]),
+        (4, 3) => (&["left 13"], &[]),
+        (0 | 1, 6) => (&["malformed 6 Some(Kind)"], &[]),
+        (0 | 1, 11) => (&["malformed 6 Some(StepCount)"], &[]),
         (0 | 1, 12) => (READER_ENDED, EXITED),
-        (2 | 3, 0) => (&["Aborted(RequestNumber(12))"], &[]),
+        (2 | 3, 0) => (&["aborted 12"], &[]),
         _ => (&[], &[]),
     }
 }
@@ -325,8 +316,7 @@ fn a_job_that_gives_up_at_any_wait_sends_its_key_once_and_says_nothing() {
             let (before, after) = logged(group, place);
             let logged = [before, &[gave_up[0].as_str()], after].concat();
             // The outpost whose reader ended is logged as ended once it exits.
-            let exited =
-                after == ["Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))"];
+            let exited = after == ["exited 6 Deliberate(PipeClosed)"];
             let ended: &[&str] = if exited {
                 &["40 Deliberate(PipeClosed)"]
             } else {
@@ -482,7 +472,7 @@ fn a_keys_effect_is_asked_only_of_a_key_sent_in_time_with_nothing_waiting() {
             // before the queued focus job; that job gives up on the gone
             // element.
             let aborted = match (key, command, focus) {
-                (Key::Held, true, _) => Some("Aborted(RequestNumber(11))"),
+                (Key::Held, true, _) => Some("aborted 11"),
                 _ => None,
             };
             let gave_up =

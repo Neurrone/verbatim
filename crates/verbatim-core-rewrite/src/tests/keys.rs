@@ -255,7 +255,7 @@ fn a_key_goes_once_however_its_job_ends() {
         &[],
         &[],
         &[],
-        &["Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(4)))", "Exited(PeerGeneration(RequestNumber(4)), Deliberate(PipeClosed))"] as &[&str],
+        &["ended 40 4", "exited 4 Deliberate(PipeClosed)"] as &[&str],
     ]
     .into_iter();
     let mut each_ended = [
@@ -376,10 +376,7 @@ fn a_caret_key_in_line_as_its_reader_ends_goes_once() {
     assert_eq!(rig.pass(Duration::from_secs(1)), ["launch Listener"]);
     assert_eq!(
         rig.decided(),
-        [
-            "Ended(Listener, PeerGeneration(RequestNumber(2)))",
-            "Exited(PeerGeneration(RequestNumber(2)), Deliberate(PipeClosed))"
-        ]
+        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
     );
 }
 

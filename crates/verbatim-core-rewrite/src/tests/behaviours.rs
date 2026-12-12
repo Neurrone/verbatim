@@ -415,7 +415,7 @@ fn an_entered_dialogs_text_is_read_in_the_focus_job_as_its_description() {
     let (_, did, read, decisions) = dialog_walked(8, Vec::new());
     assert_eq!(did, asked);
     assert!(read.contains("description: Ok(None)"), "{read}");
-    assert_eq!(decisions, ["NoDialogText(NotTheWindows)"]);
+    assert_eq!(decisions, ["no dialog text NotTheWindows"]);
 }
 
 /// A focus on button 5 entering dialog 4, whose window's walk is answered

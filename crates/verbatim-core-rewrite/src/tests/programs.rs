@@ -57,14 +57,8 @@ fn a_job_about_a_run_whose_id_was_reused_asks_no_outpost_of_the_new_run() {
 fn a_listeners_restart_across_a_reuse_ends_the_old_runs_record_and_keeps_the_new_one() {
     // What each pass logs, in order.
     let mut each_logged = [
-        &[
-            "Ended(Listener, PeerGeneration(RequestNumber(2)))",
-            "Exited(PeerGeneration(RequestNumber(2)), Deliberate(PipeClosed))",
-        ] as &[&str],
-        &[
-            "Ended(Listener, PeerGeneration(RequestNumber(2)))",
-            "Exited(PeerGeneration(RequestNumber(2)), Deliberate(PipeClosed))",
-        ] as &[&str],
+        &["ended Listener 2", "exited 2 Deliberate(PipeClosed)"] as &[&str],
+        &["ended Listener 2", "exited 2 Deliberate(PipeClosed)"] as &[&str],
     ]
     .into_iter();
     for exited_first in [true, false] {
@@ -114,10 +108,7 @@ fn a_runs_exit_is_told_to_no_listener_whose_pipe_is_not_open() {
     assert_eq!(records(&mut rig), ["7 created 1"]);
     assert_eq!(
         rig.decided(),
-        [
-            "Ended(Listener, PeerGeneration(RequestNumber(2)))",
-            "Exited(PeerGeneration(RequestNumber(2)), Deliberate(PipeClosed))"
-        ]
+        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
     );
 }
 

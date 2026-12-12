@@ -355,10 +355,7 @@ fn the_end_of_the_reader_that_keeps_an_msaa_ancestor_detaches_the_line() {
     );
     assert_eq!(
         rig.decided(),
-        [
-            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
-            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))"
-        ]
+        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
@@ -371,7 +368,7 @@ fn a_ui_automation_focus_whose_windows_class_says_msaa_never_waits_as_a_focus() 
     let edit = fixtures::window_of_class(WINDOW, "Edit");
     uia_focus(&mut rig, 7, edit, None);
     assert!(!rig.reducer.core().focus_waits());
-    assert_eq!(rig.decided(), ["Refused(NotNative)"]);
+    assert_eq!(rig.decided(), ["refused NotNative"]);
 }
 
 #[test]
@@ -391,7 +388,7 @@ fn an_msaa_focus_whose_windows_class_says_ui_automation_never_waits_as_a_focus()
     let rail = fixtures::window_of_class(WINDOW, "RAIL_WINDOW");
     rig.accepts(vec![rail]).nothing();
     assert!(!rig.reducer.core().focus_waits());
-    assert_eq!(rig.decided(), ["Refused(UiaWindow)"]);
+    assert_eq!(rig.decided(), ["refused UiaWindow"]);
 }
 
 /// A UI Automation focus is judged by its own probe as it arrives, whatever
@@ -404,7 +401,7 @@ fn a_ui_automation_focus_is_judged_by_its_probe_whatever_stands() {
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
     provider(&mut rig, true, 0).nothing();
     uia_focus(&mut rig, 7, undecided(), Some(false));
-    assert_eq!(rig.decided(), ["Refused(UiaWindow)", "Refused(NotNative)"]);
+    assert_eq!(rig.decided(), ["refused UiaWindow", "refused NotNative"]);
 }
 
 /// A dropped UI Automation focus's probe that found no provider is written,
@@ -423,7 +420,7 @@ fn a_dropped_ui_automation_focuss_probe_spares_the_next_msaa_focus_its_provider_
         verdicts,
         "[Verdict { window: WindowHandle(9), backend: Msaa }]"
     );
-    assert_eq!(rig.decided(), ["Refused(NotNative)"]);
+    assert_eq!(rig.decided(), ["refused NotNative"]);
 }
 
 #[test]
@@ -431,7 +428,7 @@ fn a_ui_automation_focus_whose_window_has_no_probe_is_not_native() {
     let mut rig = Rig::listening_with(&[APP]);
     told_of(&mut rig);
     uia_focus(&mut rig, 7, undecided(), None);
-    assert_eq!(rig.decided(), ["Refused(NotNative)"]);
+    assert_eq!(rig.decided(), ["refused NotNative"]);
 }
 
 /// "Versions judged", and the limit of two holders of verdicts: the MSAA
@@ -501,7 +498,7 @@ fn an_msaa_focus_in_a_ui_automation_window_ends_at_its_provider_read() {
     provider(&mut rig, true, 0).nothing();
     // The verdict stands: the next ends with no read at all.
     msaa_focus(&mut rig, client(0), UNDECIDED).nothing();
-    assert_eq!(rig.decided(), ["Refused(UiaWindow)"; 2]);
+    assert_eq!(rig.decided(), ["refused UiaWindow"; 2]);
 }
 
 /// A verdict stands half a second from its probe's start, as NVDA's stands
@@ -556,7 +553,7 @@ fn a_verdict_that_ends_while_a_focus_is_read_leaves_its_judgement_as_it_arrived(
     );
     assert_eq!(finds(&mut rig, 7, WINDOW), committed("c7"));
     assert_eq!(reacted(&mut rig), [gained(7, true)]);
-    assert_eq!(rig.decided(), ["Refused(UiaWindow)"]);
+    assert_eq!(rig.decided(), ["refused UiaWindow"]);
 }
 
 /// The same for a verdict that ends while the job asks the program for its
@@ -583,7 +580,7 @@ fn a_verdict_that_ends_while_the_programs_focus_is_asked_leaves_its_judgement_as
     rig.pass(Duration::from_millis(20)).nothing();
     assert_eq!(finds(&mut rig, 7, WINDOW), committed("c7"));
     assert_eq!(reacted(&mut rig), [gained(7, true)]);
-    assert_eq!(rig.decided(), ["Refused(UiaWindow)"]);
+    assert_eq!(rig.decided(), ["refused UiaWindow"]);
 }
 
 /// A provider read answered without its probe, or with its probe's read
@@ -603,7 +600,7 @@ fn a_provider_read_answered_without_its_probe_ends_the_job_and_writes_no_verdict
         let read = fixtures::msaa_read(50, WINDOW, PropertyReads(vec![missing]));
         answers(&mut rig, vec![Done::Read(read)]).nothing();
         assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
-        assert_eq!(rig.decided(), ["Refused(Unread(Unanswered(Malformed)))"]);
+        assert_eq!(rig.decided(), ["refused Unread(Unanswered(Malformed))"]);
     }
 }
 
@@ -731,7 +728,7 @@ fn a_verdict_no_longer_standing_is_dropped_at_the_next_write() {
     assert_eq!(held(&mut rig), 1);
     let standing = rig.read(|core| core.verdict_on(WindowHandle(WINDOW + 1)));
     assert_eq!(standing, Some(verbatim_model::Backend::Msaa));
-    assert_eq!(rig.decided(), ["Refused(NotNative)"]);
+    assert_eq!(rig.decided(), ["refused NotNative"]);
 }
 
 /// Commits the MSAA focus on `ids`, in a window whose class says MSAA, its
@@ -756,7 +753,7 @@ fn an_msaa_focus_that_repeats_the_last_one_accepted_is_dropped_after_its_read() 
     assert_eq!(msaa_focus(&mut rig, client(0), "Edit"), ["ask 40 Read"]);
     let again = vec![Done::Read(candidate(21, client(0), true))];
     assert_eq!(answers(&mut rig, again), [""; 0]);
-    assert_eq!(rig.decided(), ["Repeat"]);
+    assert_eq!(rig.decided(), ["repeat"]);
 }
 
 /// The review's list sequence: a list's focus on its item 3 is taken, and
@@ -818,7 +815,7 @@ fn an_msaa_focus_is_taken_only_if_it_or_an_ancestor_read_up_to_the_top_is_focuse
         let (taken, logged): (&[&str], &[&str]) = if above == Some(true) {
             (&["ask 40 Read Ancestors"], &[])
         } else {
-            (&[], &["Refused(NotFocused)"])
+            (&[], &["refused NotFocused"])
         };
         assert_eq!(walked, taken, "{above:?}");
         assert_eq!(rig.decided(), logged, "{above:?}");
@@ -892,10 +889,7 @@ fn a_ui_automation_focus_whose_completion_fails_keeps_its_judgement_as_it_arrive
     assert_eq!(finds(&mut rig, 7, WINDOW), committed("c7"));
     assert_eq!(
         rig.decided(),
-        [
-            "Refused(UiaWindow)",
-            "Malformed(PeerGeneration(RequestNumber(6)), Some(StepCount))"
-        ]
+        ["refused UiaWindow", "malformed 6 Some(StepCount)"]
     );
 }
 
@@ -913,7 +907,7 @@ fn a_ui_automation_focus_whose_probe_found_no_provider_never_waits_as_a_focus() 
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     uia_focus(&mut rig, 7, undecided(), Some(false));
     assert!(!rig.reducer.core().focus_waits());
-    assert_eq!(rig.decided(), ["Refused(NotNative)"]);
+    assert_eq!(rig.decided(), ["refused NotNative"]);
 }
 
 /// Sequence B: an MSAA focus waits behind another job, and its window's UI
@@ -941,7 +935,7 @@ fn an_msaa_focus_ends_at_its_turn_on_the_verdict_its_windows_ui_automation_focus
         rig.accepts(vec![undecided()]),
         ["ask Listener Read Ancestors"]
     );
-    assert_eq!(rig.decided(), ["Refused(UiaWindow)"]);
+    assert_eq!(rig.decided(), ["refused UiaWindow"]);
 }
 
 /// A burst of MSAA focuses in one window asks one provider read: the second
@@ -1026,7 +1020,7 @@ fn the_probe_of_a_tell_that_is_no_focus_or_is_dropped_is_written_as_it_arrives()
     let mut rig = Rig::listening_with(&[APP]);
     uia_focus(&mut rig, 7, undecided(), Some(false));
     a_verdict_stands(&mut rig);
-    assert_eq!(rig.decided(), ["Refused(NotNative)"]);
+    assert_eq!(rig.decided(), ["refused NotNative"]);
 }
 
 /// A walk's probes are written as its answer arrives, though its job ends
@@ -1079,9 +1073,9 @@ fn a_standing_verdict_is_kept_against_a_later_probe() {
     uia_focus(&mut rig, 7, undecided(), Some(false));
     msaa_focus(&mut rig, client(0), UNDECIDED).nothing();
     let logged = [
-        "Refused(UiaWindow)",
-        "Refused(NotNative)",
-        "Refused(UiaWindow)",
+        "refused UiaWindow",
+        "refused NotNative",
+        "refused UiaWindow",
     ];
     assert_eq!(rig.decided(), logged);
 }
@@ -1104,8 +1098,8 @@ fn an_answer_that_does_not_parse_writes_no_probe() {
     assert_eq!(
         rig.decided(),
         [
-            "Malformed(PeerGeneration(RequestNumber(6)), Some(StepCount))",
-            "Refused(Unread(Unanswered(Malformed)))"
+            "malformed 6 Some(StepCount)",
+            "refused Unread(Unanswered(Malformed))"
         ]
     );
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
