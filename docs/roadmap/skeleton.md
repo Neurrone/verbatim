@@ -207,7 +207,6 @@ Logging and latency, and run recording, are in "Shells first" above, in the orde
 - [ ] One recorder in Verbatim's readers, one format, two levels: the trace always on in every process's reducer, run recording when wanted (design.md, "Run recording", "The trace").
 - [ ] The trace's ring bounded at 64 MiB with no bound on the number of inputs (Dickson, 2026-11-19); a dump never blocks a reducer.
 - [x] The test corpus kept current by a one-way converter per format change and a CI load check; ad-hoc dumps carry no compatibility. Ticked: 179fbdf45.
-- [x] The world server, written once in Rust with a C interface, with its conformance test. Ticked: ee0c6a403.
 
 ### Verification tooling
 
