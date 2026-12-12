@@ -1399,6 +1399,76 @@ fn an_unopenable_record_ends_at_a_process_of_an_opened_run_of_its_id() {
     listening.hung(Some(later), None);
 }
 
+/// Core's `Exited` of the recorded run drops it: the request running on its
+/// reading worker and the one waiting there are each answered `NotThere`
+/// once, the running one's late completion answers nothing, its workers
+/// end, and its next event makes the record and its workers again
+/// (`docs/design/protocol.md`, change 4).
+#[test]
+fn an_exited_run_is_forgotten_and_its_requests_answered_not_there_once() {
+    let mut listening = focused();
+    listening.steps(2, vec![read(&token(0))]);
+    assert_eq!(listening.did(), [Did::Gave(READING, Given::Steps(2))]);
+    let mut running = listening.steps_job(READING, 2, &[root(0)]);
+    listening.steps(3, vec![read(&token(0))]);
+    assert_eq!(listening.did(), []);
+    listening.input(Input::Core(ToListener::Exited(RUN)));
+    assert_eq!(
+        listening.did(),
+        [
+            ended(2, Outcome::NotThere),
+            ended(3, Outcome::NotThere),
+            Did::Ended(CHECK),
+        ]
+    );
+    read_by(&mut running, READING, 0);
+    listening.ran(READING, running);
+    assert_eq!(listening.did(), [Did::Gave(READING, Given::Release(0, 1))]);
+    // The element it was lent, then the object it kept, each released on
+    // its own worker before the worker ends.
+    listening.release(READING, (0, 1));
+    assert_eq!(listening.did(), [Did::Gave(READING, Given::Release(1, 0))]);
+    listening.release(READING, (1, 0));
+    assert_eq!(listening.did(), [Did::Ended(READING)]);
+    let about = listening.uia(EventKind::UiaFocus, "again");
+    assert_eq!(
+        listening.did(),
+        [
+            Did::Started(NEXT),
+            Did::Started(NEXT + 1),
+            process(KEY),
+            Did::Gave(NEXT, Given::Check),
+        ]
+    );
+    listening.check(NEXT, (&about, "again"), &[], &[]);
+    listening.checked(NEXT, focus_found(&about, "again"));
+    let told = focus_told(&about, KEY, 1, none_kept());
+    assert_eq!(listening.did(), [event(told)]);
+}
+
+/// `Exited` drops only the run it names: one never recorded, or an earlier
+/// run of an id recorded as a later one, changes nothing, and the later
+/// run's own exit drops it (`docs/design/protocol.md`, change 4).
+#[test]
+fn an_exit_of_a_run_not_recorded_changes_nothing() {
+    let mut listening = Listening::started(&[]);
+    listening.input(Input::Core(ToListener::Exited(RUN)));
+    assert_eq!(listening.did(), []);
+    listening.process.1 = Some(running(2));
+    let later = running(2).key;
+    listening.hung(Some(later), Some(later));
+    listening.input(Input::Core(ToListener::Exited(RUN)));
+    assert_eq!(listening.did(), []);
+    // The record is still the later run's, so it is not told again.
+    listening.hung(Some(later), None);
+    let ProcessKey::Run(later_run) = later else {
+        unreachable!("an opened run")
+    };
+    listening.input(Input::Core(ToListener::Exited(later_run)));
+    assert_eq!(listening.did(), []);
+    listening.hung(Some(later), Some(later));
+}
+
 /// An event replaces one of its kind and element whose calls wait, whose
 /// element is released on the check worker; a focus replaces none.
 #[test]

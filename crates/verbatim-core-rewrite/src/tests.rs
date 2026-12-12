@@ -537,7 +537,7 @@ impl Rig {
                 side.handled(*handled);
                 Ok(())
             }
-            ToChild::Listener(ToListener::Ask(_))
+            ToChild::Listener(ToListener::Ask(_) | ToListener::Exited(_))
             | ToChild::Unassigned(
                 ToUnassignedOutpost::Assign(_) | ToUnassignedOutpost::Ping { .. },
             )
@@ -589,6 +589,7 @@ impl Rig {
             ToChild::Unassigned(ToUnassignedOutpost::Assign(assigned)) => {
                 format!("assign {}", assigned.program.pid.0)
             }
+            ToChild::Listener(ToListener::Exited(run)) => format!("exited {peer} {}", run.pid.0),
         })
     }
 

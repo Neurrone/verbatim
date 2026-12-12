@@ -29,9 +29,12 @@ decodes Core's frames and turns the shell's inputs into the listener's.
   names an older run than the record's is dropped, that run having exited;
   one whose read failed while the record holds an opened run is named by that
   run; a read of a later run replaces the record and is told, with no exit.
-  The listener learns no exit: Core's shell watches each run Core holds, so
-  an exited run's record and its workers stay until a later run of its id
-  replaces them or the listener ends (`docs/design/protocol.md`, change 4).
+  Core's shell watches each run Core holds, and Core tells the listener a
+  run's exit (`ToListener::Exited`): the listener forgets the record only if
+  it is that run, answering each request at its reading worker `NotThere`
+  once and closing both workers, so a later run of the id is never dropped.
+  An unopenable record's exit is never told; it ends at a read of an opened
+  run of its id (`docs/design/protocol.md`, change 4).
 - Core is likewise told of a window's owner (`NodeWindow::program`) before the
   first event or answer that names the window, a console window's owner being
   its client, which may never be an event's process. A worker reads each owner's

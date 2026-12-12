@@ -248,7 +248,9 @@ fn closes(told: usize) -> Rig {
     for (place, step) in steps.into_iter().enumerate() {
         if place == told {
             let exited = Input::ProgramExited(fixtures::RUN);
-            assert_eq!(rig.step(exited), tells, "{told}");
+            let mut told_listener = vec!["exited Listener 40"];
+            told_listener.extend(tells);
+            assert_eq!(rig.step(exited), told_listener, "{told}");
         }
         assert_eq!(step(&mut rig), runs[place], "{told} {place}");
     }
@@ -267,7 +269,10 @@ fn a_programs_exit_ends_its_outpost_and_answers_it_as_not_there() {
     let outpost = rig.generation(APP);
     rig.lingering.insert(outpost);
     let exited = Input::ProgramExited(fixtures::RUN);
-    assert_eq!(rig.step(exited), ["close gone", "say NotThere"]);
+    assert_eq!(
+        rig.step(exited),
+        ["exited Listener 40", "close gone", "say NotThere"]
+    );
     assert_eq!(
         rig.decided(),
         super::lines(&[Decision::Ended(APP.peer(), outpost)])
@@ -293,7 +298,8 @@ fn a_programs_exit_told_after_its_outposts_end_runs_no_outpost_again() {
         rig.step(Input::PipeEnded(outpost)),
         ["close gone", "say ReaderEnded"]
     );
-    rig.step(Input::ProgramExited(fixtures::RUN)).nothing();
+    let exited = rig.step(Input::ProgramExited(fixtures::RUN));
+    assert_eq!(exited, ["exited Listener 40"]);
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
     rig.step(Input::Exited(outpost, closed)).nothing();
     rig.pass(HANDLING_DEADLINE).nothing();

@@ -130,7 +130,7 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
 - Each pair has its own messages, one set per state, so that a message its
   peer cannot take is not written (`message.rs`,
   [the protocol's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/protocol.md), change 3): the listener's
-  `ToListener` (an `Ask` of `ListenerAsk`, `Cancel`, `HeldView`) and
+  `ToListener` (an `Ask` of `ListenerAsk`, `Cancel`, `HeldView`, `Exited`) and
   `FromListener` (an `Answer` of `ListenerResult`, an `Event`, a `Process`);
   an outpost's `ToUnassignedOutpost` (`Assign`, `Ping`,
   `Handled`) before its program and `ToAssignedOutpost` (an `Ask` of

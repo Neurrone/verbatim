@@ -71,9 +71,12 @@ fn process(rig: &mut Rig, pid: u32) {
     assert_eq!(told, [format!("watch {pid} created 1")]);
 }
 
-/// The listener tells that process `pid`'s run exited.
+/// Core's shell tells that process `pid`'s run exited, which Core tells
+/// the listener.
+#[track_caller]
 fn exited(rig: &mut Rig, pid: u32) {
-    rig.step(Input::ProgramExited(super::run(pid))).nothing();
+    let exited = rig.step(Input::ProgramExited(super::run(pid)));
+    assert_eq!(exited, [format!("exited Listener {pid}")]);
 }
 
 /// Control `number` in a window of `owner`, which serves it.

@@ -246,6 +246,11 @@ pub enum ToListener {
     Cancel(Cancel),
     /// The held view alone, once Core has stepped a reader's whole window.
     HeldView(HeldView),
+    /// A run Core's shell saw exit: the listener drops its record of the
+    /// run's id if the record is that run, with its workers, what they keep
+    /// and the requests waiting on them, each answered `NotThere`
+    /// (`docs/design/protocol.md`, change 4).
+    Exited(ProcessRun),
 }
 
 /// What Core asks the listener.

@@ -37,7 +37,7 @@ Each row says what the item becomes.
 | `Request(Box<Ask>)` | `Ask { number, deadline, held, ask }` of the pair's asks (change 3) |
 | `Cancel { number, reason }` | `Cancel { cancelled, held }`, reasons `ForegroundStop` and `Withdrawn` |
 | `WindowDestroyed(WindowHandle)` | nothing: the listener's `Destroy` event (change 8) |
-| `ApplicationExited { pid }` (to the listener) | nothing: the listener waits on each process itself |
+| `ApplicationExited { pid }` (to the listener) | `ToListener::Exited(ProcessRun)`, written as Core's shell tells a run's exit; no `ExitHandled` answers it, since the run key, not a handle held until the answer, keeps a reused id from meeting the old run's record |
 
 ### A reader to Core
 
@@ -209,7 +209,7 @@ The listener has no first request and no desktop follow. It is always listening,
 - Verbatim's own outpost is no special case beyond starting at Verbatim's start (Dickson, 2026-12-07): its program is recorded and watched like any other. Its watch can never fire while Core lives, and costs Core's shell one handle.
 - Every other event is told as `FromListener::Event` if its kind is among the kinds Core's drain reads, a fixed list in the listener (`TOLD`, `verbatim-listener-logic-rewrite`).
 - A `Barrier` is answered `Idle` once the start registrations are made, as for any other work left. Core asks one at the listener's `Up`; one unanswered `Idle` at its deadline ends the listener. Readiness waits for its answer.
-- The listener's record of a process (`ListenedApp`, which routes its events to its workers) is made at its `Process` and kept until a later run of its id replaces it or the listener ends: the listener learns no exit. An exited run's record and its workers stay until then. `Followed::Desktop.known` goes.
+- The listener's record of a process (`ListenedApp`, which routes its events to its workers) is made at its `Process` and kept until Core's `Exited` of its run, a later run of its id replacing it, or the listener's end. Core writes `Exited(run)` as it steps the run's `ProgramExited`, whenever the listener's pipe is open; the listener forgets the record only if it is that run, answering each request at its reading worker `NotThere` once and closing both workers, whose queued checks run and are dropped untold. An unopenable record's exit is never told, so it ends only at a read of an opened run of its id. `Followed::Desktop.known` goes.
 - A start registration that fails ends the listener with `StartFailed` (change 6), and Core runs it again.
 
 What the desktop follow did, and what does it now:
@@ -586,7 +586,7 @@ NVDA's lines for this behaviour: none to compare; NVDA runs in one process with 
 - Until a foreground owner's outpost is opened, nothing is held in its window.
 - A child's pipe ends are inheritable from their creation until `CreateProcess` returns; another `CreateProcess` in Core's process with inheritance and no handle list could inherit one, so a child's death would give no end of file; liveness still ends it after its silent and probe dues.
 - A program's id can be given to a new program once the listener and its outpost have closed their handles; every message names the run. A reader reads a window's owner id and then opens it: an id reused between the two reads, microseconds apart, names the window as the new run.
-- `Process` can come twice for one run, as after a listener's restart: a second `Started` of a held key and a second `Exited` or `Gone` of a dropped one change nothing.
+- `Process` can come twice for one run, as after a listener's restart: a second `Started` of a held key changes nothing. A `Process` of a run that has exited, from a read made before its exit and handled after Core's `Exited`, records the run again in Core and the listener; Core's shell, no longer watching it, finds it ended and tells its exit again at once, which drops both records again. It costs one `Process`, one `Watch`, one open and a second `Exited`, and needs an event read before the exit.
 - A program Core knows that exits while no listener runs, and is running again under the same id with the same creation time, cannot occur; one with another creation time is told exited by the new listener's open by key.
 - No event is told before a listener's start registrations are made, as none was before the desktop follow opened.
 - The speech reducer's faults, WASAPI's and an audio driver's included, land in Core's process; the speech process's end already restarted Core.

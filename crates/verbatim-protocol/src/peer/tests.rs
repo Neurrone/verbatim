@@ -103,6 +103,10 @@ fn each_message_core_sends_travels_and_returns_the_same() {
         ToListener::Ask(ask(ListenerAsk::Barrier)),
         ToListener::Cancel(cancel()),
         ToListener::HeldView(held.clone()),
+        ToListener::Exited(ProcessRun {
+            pid: verbatim_model::Pid(7),
+            created: 9,
+        }),
     ];
     for message in listener {
         let text = encoded(&message);

@@ -70,8 +70,10 @@ fn a_listeners_restart_across_a_reuse_ends_the_old_runs_record_and_keeps_the_new
         );
         assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
         assert_eq!(starts(&mut rig), opening());
+        // The new listener, launched though still starting, is told.
         let exits = |rig: &mut Rig| {
-            rig.step(Input::ProgramExited(run(1))).nothing();
+            let exited = rig.step(Input::ProgramExited(run(1)));
+            assert_eq!(exited, ["exited Listener 40"]);
         };
         if exited_first {
             exits(&mut rig);
@@ -87,6 +89,27 @@ fn a_listeners_restart_across_a_reuse_ends_the_old_runs_record_and_keeps_the_new
         );
         assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }
+}
+
+/// A run's exit is told to no listener whose pipe is not open: not to one
+/// ending, nor while the next one's launch is pending.
+#[test]
+fn a_runs_exit_is_told_to_no_listener_whose_pipe_is_not_open() {
+    let mut rig = Rig::listening_with(&[]);
+    told_run(&mut rig, 1);
+    told_run(&mut rig, 2);
+    let ending = rig.generation(Peer::Listener);
+    assert_eq!(rig.step(Input::PipeEnded(ending)), ["close gone"]);
+    // The ending listener is not told; the next is launched as Core steps.
+    let exited = rig.step(Input::ProgramExited(run(1)));
+    assert_eq!(exited, ["launch Listener"]);
+    rig.step(Input::ProgramExited(run(2))).nothing();
+    assert_eq!(starts(&mut rig), opening());
+    assert_eq!(records(&mut rig), ["7 created 1"]);
+    assert_eq!(
+        rig.decided(),
+        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
+    );
 }
 
 /// The first focus in a program the listener has not yet told of is named

@@ -728,7 +728,8 @@ fn tells_of(rig: &mut Rig, pid: u32) {
 fn a_new_listener_is_asked_no_watch_of_the_programs_core_holds() {
     let mut rig = Rig::new();
     let exits = |rig: &mut Rig, pid| {
-        rig.step(Input::ProgramExited(super::run(pid))).nothing();
+        let exited = rig.step(Input::ProgramExited(super::run(pid)));
+        assert_eq!(exited, [format!("exited Listener {pid}")]);
     };
     rig.listening();
     tells_of(&mut rig, 60);

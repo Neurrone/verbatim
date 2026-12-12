@@ -853,7 +853,8 @@ fn the_listener_forgets_a_withdrawn_request_by_program() {
         asks_of(&mut rig, 1);
         rig.answer(Peer::Listener, activated()).nothing();
         if exits {
-            rig.step(Input::ProgramExited(super::run(60))).nothing();
+            let exited = rig.step(Input::ProgramExited(super::run(60)));
+            assert_eq!(exited, ["exited Listener 60"]);
         }
         asks_of(&mut rig, 0);
         let stopped: &[&str] = if exits {

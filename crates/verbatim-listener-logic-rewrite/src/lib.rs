@@ -104,10 +104,10 @@ struct Workers {
 
 /// The listener's record of a process id: the run it names now, made as Core
 /// is told of it, and changed only to a run created later, which drops all
-/// that was of the earlier run. Its exit, which Core's shell watches, drops
-/// nothing here: the record and its workers stay until a later run of its
-/// id replaces it, or the listener ends (`docs/design/protocol.md`,
-/// change 4).
+/// that was of the earlier run. It ends, with its workers, at Core's
+/// `Exited` of its run, which Core's shell watches, or the listener's end;
+/// an unopenable run's exit is never told, so its record ends only at a
+/// read of an opened run of its id (`docs/design/protocol.md`, change 4).
 #[derive(Debug)]
 struct ListenedApp {
     /// The run, as every message names it.
@@ -242,6 +242,13 @@ impl<E: Clone + Debug> Listener<E> {
                 self.reader.held(&cancel.held);
             }
             ToListener::HeldView(held) => self.reader.held(&held),
+            // Only the run that exited: a later run of its id stays.
+            ToListener::Exited(run) => {
+                let held = self.apps.get(&run.pid).map(|app| app.key);
+                if held == Some(ProcessKey::Run(run)) {
+                    self.forget(run.pid);
+                }
+            }
         }
     }
 

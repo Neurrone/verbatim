@@ -28,7 +28,7 @@ use verbatim_protocol::peer::{
     RequestNumber, Time, Unanswered, WINDOW,
 };
 use verbatim_protocol::peer::{Backwards, NotRead, Object, ServedBy, Spent};
-use verbatim_protocol::peer::{ListenerTell, OutpostTell, WinEvent, WinEventTell};
+use verbatim_protocol::peer::{ListenerTell, OutpostTell, ToListener, WinEvent, WinEventTell};
 
 use super::acceptance::{Background, Requested};
 use super::applications;
@@ -1376,13 +1376,22 @@ impl Shared {
     }
 
     /// A watched run exited: its record is dropped in turn, the answers
-    /// withdrawn for it are forgotten, and its outpost ends.
+    /// withdrawn for it are forgotten, the listener is told, whose pipe is
+    /// open, so that it drops its record of the run, and its outpost ends.
     fn run_exited(&mut self, run: ProcessRun) {
         let key = ProcessKey::Run(run);
         let dropped = applications::Job(applications::Told::Exited(key));
         self.queue(dropped.into());
         for (_, up) in self.core.links.all_up() {
             up.withdrawn.retain(|(_, about)| about.program != key);
+        }
+        // A listener ending has its requests answered by its end, and one
+        // not launched yet holds no record.
+        if let Some(generation) = self.core.links.serving(Peer::Listener)
+            && let Some((_, _, open)) = self.core.links.sending(generation)
+        {
+            let exited = ToChild::Listener(ToListener::Exited(run));
+            open.send(&mut self.effects, exited, None);
         }
         self.program_exited(run);
     }
