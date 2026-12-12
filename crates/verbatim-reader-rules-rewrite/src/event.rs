@@ -1193,3 +1193,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "event_tests.rs"]
+mod stamp_tests;

@@ -550,7 +550,12 @@ fn an_item_taken_or_received_that_cannot_be_written_stops_recording() {
     } = recorder(core, Vec::new(), 0);
     let taken = taking.take(Stamped::key(1, 1, unwritable()));
     assert_eq!(taken, unwritable());
-    assert!(matches!(taking.stopped(), Some(StopWhy::Failed(_))));
+    assert_eq!(
+        taking.stopped(),
+        Some(StopWhy::Failed(
+            "a taken item cannot be written as JSON: key must be a string".to_owned()
+        ))
+    );
     let log = load(core, &bytes).unwrap();
     assert_eq!(kinds(&log), [(1, "process"), (2, "thread"), (3, "stopped")]);
     let outpost = outpost_id(48);
@@ -559,7 +564,12 @@ fn an_item_taken_or_received_that_cannot_be_written_stops_recording() {
     } = recorder(core_id(49), Vec::new(), 0);
     let message = recorder.receive(pipe(outpost, Dir::ToCore, 1), unwritable());
     assert_eq!(message.stamp(), Stamp::Off);
-    assert!(matches!(recorder.stopped(), Some(StopWhy::Failed(_))));
+    assert_eq!(
+        recorder.stopped(),
+        Some(StopWhy::Failed(
+            "a pipe message cannot be written as JSON: key must be a string".to_owned()
+        ))
+    );
     let log = load(core_id(49), &bytes).unwrap();
     assert_eq!(kinds(&log), [(1, "process"), (2, "thread"), (3, "stopped")]);
     // A recorder that is off reads a message with no line, stamped off.

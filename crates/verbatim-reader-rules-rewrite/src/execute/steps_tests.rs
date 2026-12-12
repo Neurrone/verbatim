@@ -766,6 +766,7 @@ fn a_relation_by_a_property_reads_the_elements_it_names() {
         };
         let windows: Vec<_> = reached.iter().map(|node| node.window.handle).collect();
         assert_eq!(windows, vec![WindowHandle(34); read], "{relation:?}");
+        assert!(reader.worker.platform.world().done(), "{relation:?}");
     }
 }
 

@@ -10,7 +10,6 @@
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_protocol::peer::{EventKind, EventThread, Time, WinEvent as Told, WinEventTell};
-use verbatim_window_classes::{SHOW_CLASSES, TOOLTIP_CLASS};
 use verbatim_windows_calls::api::{
     ClockApi, HookScope, Missed, MsaaCallback, WinEventApi, WinEventSink, WindowsApi,
 };
@@ -210,7 +209,7 @@ pub enum WinEventKind {
     /// window's is dropped at the hook. It is never [`WinEventKind::NameChange`].
     DesktopName,
     /// `EVENT_OBJECT_SHOW` from a window of one of NVDA's show classes
-    /// other than the tooltip's ([`is_other_show_class`]), for a client or
+    /// other than the tooltip's (`verbatim_window_classes::SHOW_CLASSES`), for a client or
     /// custom object: only an install that asks for this kind receives
     /// it, as this kind, so that the focus listener tells Core every show
     /// NVDA accepts (`eventHandler.py` 506 to 515), while an outpost's
@@ -220,8 +219,8 @@ pub enum WinEventKind {
 
 /// Every raw `WinEvent` id Verbatim subscribes to, paired with its normalized
 /// kind. An install subscribes to the subset whose kind the caller asked for;
-/// [`kind_among`] maps a delivered event id back to its kind among the
-/// kinds the install asked for. Each raw id appears once, checked as the
+/// a delivered event id maps back to its kind among the kinds the install
+/// asked for. Each raw id appears once, checked as the
 /// crate compiles, and each kind but [`WinEventKind::ConsoleUpdate`]'s has
 /// one raw id, so a tell's kind is the hook's kind.
 pub const SUBSCRIPTIONS: [(u32, WinEventKind); 27] = [
@@ -351,13 +350,6 @@ pub fn is_shell_foreground_class(class: &str) -> bool {
     matches!(class, "Progman" | "Shell_TrayWnd")
 }
 
-/// Whether `class` is one of NVDA's show classes other than the tooltip's
-/// (`verbatim_window_classes::SHOW_CLASSES`): [`WinEventKind::OtherShow`].
-#[must_use]
-pub fn is_other_show_class(class: &str) -> bool {
-    class != TOOLTIP_CLASS && SHOW_CLASSES.contains(&class)
-}
-
 /// The kind a tell of `event` names to Core (ADR 0003, "Properties, event
 /// kinds and requests"), from its kind: `None` for the kinds the listener
 /// tells nothing of ([`told`]).
@@ -416,182 +408,6 @@ const _: () = {
         rest = after;
     }
 };
-
-/// The [`WinEventKind`] the raw event `event` on (`hwnd`, `id_object`,
-/// `id_child`) has among `kinds`, if [`is_wanted`] keeps it, `None` for
-/// events we do not want. A window's class is read from Windows with
-/// `class_of`, at most once for the event and only when a filter asks it,
-/// and left in `read` when it was.
-pub fn wanted_kind(
-    (event, hwnd, id_object, id_child): (u32, isize, i32, i32),
-    kinds: &[WinEventKind],
-    class_of: impl Fn(isize) -> String,
-    read: &mut Option<String>,
-) -> Option<WinEventKind> {
-    // The system caret's show is a caret event, as NVDA handles it, not a
-    // tooltip's show.
-    if event == EVENT_OBJECT_SHOW && id_object == objid::CARET {
-        return kinds
-            .contains(&WinEventKind::Caret)
-            .then_some(WinEventKind::Caret);
-    }
-    // Read at most once for the event.
-    let mut class = || read.get_or_insert_with(|| class_of(hwnd)).clone();
-    // Program Manager's or the taskbar's coming to the front, for an install
-    // that asks for it, as its own kind.
-    if event == EVENT_SYSTEM_FOREGROUND
-        && kinds.contains(&WinEventKind::ShellForeground)
-        && is_shell_foreground_class(&class())
-    {
-        return Some(WinEventKind::ShellForeground);
-    }
-    // A show of one of NVDA's other show classes, for an install that asks
-    // for it, as its own kind, for a client or custom object as a
-    // tooltip's show is kept.
-    if event == EVENT_OBJECT_SHOW
-        && kinds.contains(&WinEventKind::OtherShow)
-        && (id_object == objid::CLIENT || id_object == objid::WINDOW || id_object > 0)
-        && is_other_show_class(&class())
-    {
-        return Some(WinEventKind::OtherShow);
-    }
-    kind_among(event, kinds).filter(|&kind| is_wanted(kind, id_object, id_child, &mut class))
-}
-
-/// Whether the raw event `event` on (`hwnd`, `id_object`, `id_child`) is a
-/// window object's show of the window in front, which `in_front` reads,
-/// for an install that hears shows: kept as a show, whatever its class,
-/// and delivered on its client object ([`object_of`]), as Core reads a
-/// dialog it postponed at its show
-/// (`books/dev/src/explanation/design/focus.md`, "A dialog read once it is
-/// shown"). The window in front is read as the callback runs, after the
-/// event: a guess, which can only delay speech, since a show dropped
-/// wrongly leaves the dialog for its next foreground report and one told
-/// wrongly asks nothing.
-#[must_use]
-pub fn shown_in_front(
-    (event, hwnd, id_object, id_child): (u32, isize, i32, i32),
-    kinds: &[WinEventKind],
-    in_front: impl FnOnce() -> Option<WindowHandle>,
-) -> bool {
-    event == EVENT_OBJECT_SHOW
-        && id_object == objid::WINDOW
-        && id_child == CHILDID_SELF
-        && kinds.contains(&WinEventKind::Show)
-        && WindowHandle::new(hwnd).is_some_and(|window| in_front() == Some(window))
-}
-
-/// The object an event of `kind` on (`id_object`, `id_child`) is delivered
-/// on. An event on a window object stands for its client area, as NVDA's
-/// event hook treats it, so a window's foreground report and a focus on
-/// its client area name one object. A window's destruction keeps the
-/// window object, which is how its end is recognized. A console event's
-/// ids are coordinates, counts, or flags, never an object, and are kept as
-/// they are.
-#[must_use]
-pub fn object_of(kind: WinEventKind, id_object: i32, id_child: i32) -> i32 {
-    if !matches!(
-        kind,
-        WinEventKind::Destroy | WinEventKind::ConsoleUpdate | WinEventKind::ConsoleCaret
-    ) && id_object == objid::WINDOW
-        && id_child == CHILDID_SELF
-    {
-        objid::CLIENT
-    } else {
-        id_object
-    }
-}
-
-/// Maps a raw event id to its [`WinEventKind`] when that kind is among
-/// `kinds`.
-#[must_use]
-pub fn kind_among(event: u32, kinds: &[WinEventKind]) -> Option<WinEventKind> {
-    SUBSCRIPTIONS
-        .iter()
-        .find_map(|&(id, kind)| (id == event && kinds.contains(&kind)).then_some(kind))
-}
-
-/// NVDA's early filters for `WinEvent`s, all local checks: a location
-/// change matters only for the caret; object ids at or below `OBJID_ALERT`
-/// are not accessible objects; a focus on a menu bar object itself is not a
-/// real focus; Program Manager and the taskbar never report a foreground
-/// change; the IME candidate window's menu events are not menus; and
-/// Excel's `EXCEL7` window's events on its child objects, which are its UIA
-/// events proxied into MSAA, are dropped before anything asks the window
-/// for its provider, which freezes some builds of Excel 2016 (NVDA's
-/// `winEventCallback`, `internalWinEventHandler.py` 139 to 150, and its
-/// event limiter). `class` gives the window's class.
-///
-/// None of these applies to the console host's events, whose object and
-/// child ids carry data rather than an object: a scroll's horizontal
-/// distance, a cell, or flags. NVDA hooks them apart from its other events
-/// (`winConsoleHandler.py`), where none of these filters runs, so a scroll
-/// of ten or more columns to the left, whose object id is at or below
-/// `OBJID_ALERT`, is kept. They have no console-specific check here: the
-/// worker takes them only from the focused console terminal's window.
-pub fn is_wanted(
-    kind: WinEventKind,
-    id_object: i32,
-    id_child: i32,
-    class: &mut impl FnMut() -> String,
-) -> bool {
-    if matches!(
-        kind,
-        WinEventKind::ConsoleUpdate | WinEventKind::ConsoleCaret | WinEventKind::DesktopSwitch
-    ) {
-        return true;
-    }
-    if kind == WinEventKind::Caret {
-        return id_object == objid::CARET;
-    }
-    if id_object <= objid::ALERT {
-        return false;
-    }
-    if kind == WinEventKind::Focus
-        && (id_object == objid::MENU || id_object == objid::SYSMENU)
-        && id_child == CHILDID_SELF
-    {
-        return false;
-    }
-    if id_object > 0 && &*class() == "EXCEL7" {
-        return false;
-    }
-    match kind {
-        WinEventKind::Foreground => !is_shell_foreground_class(&class()),
-        WinEventKind::MenuStart
-        | WinEventKind::MenuPopupStart
-        | WinEventKind::MenuPopupEnd
-        | WinEventKind::MenuEnd => &*class() != "Microsoft.IME.UIManager.CandidateWindow.Host",
-        // NVDA accepts a show event only from a few window classes, of
-        // which the tooltip is the standard control's, and only for a
-        // client or custom object; a window object stands for the client.
-        WinEventKind::Show => {
-            (id_object == objid::CLIENT || id_object == objid::WINDOW || id_object > 0)
-                && &*class() == TOOLTIP_CLASS
-        }
-        WinEventKind::Focus
-        | WinEventKind::ValueChange
-        | WinEventKind::StateChange
-        | WinEventKind::NameChange
-        | WinEventKind::DescriptionChange
-        | WinEventKind::Selection
-        | WinEventKind::SelectionAdd
-        | WinEventKind::SelectionRemove
-        | WinEventKind::SelectionWithin
-        | WinEventKind::Hide
-        | WinEventKind::SwitchEnd
-        | WinEventKind::Destroy
-        | WinEventKind::Alert
-        | WinEventKind::Caret
-        | WinEventKind::TextSelectionChange
-        | WinEventKind::ConsoleUpdate
-        | WinEventKind::ShellForeground
-        | WinEventKind::ConsoleCaret
-        | WinEventKind::DesktopSwitch
-        | WinEventKind::DesktopName
-        | WinEventKind::OtherShow => true,
-    }
-}
 
 /// The `WinEvent`s the listener hooks, each by its raw id with the event it
 /// is told as: every event of NVDA's map

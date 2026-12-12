@@ -539,7 +539,10 @@ mod tests {
                 path.display()
             )
         );
-        assert!(error.source().is_some());
+        assert_eq!(
+            error.source().map(ToString::to_string).as_deref(),
+            Some("invalid utf-8 sequence of 1 bytes from index 0")
+        );
         let denied = io::Error::from(io::ErrorKind::PermissionDenied);
         let error = ConfigStore::from_read(&root, Err(denied)).unwrap_err();
         assert!(
@@ -549,10 +552,14 @@ mod tests {
         let missing = ConfigStore::from_read(&root, Err(io::ErrorKind::NotFound.into()));
         assert_eq!(missing.expect("defaults").settings(), &Settings::default());
         let error = ConfigStore::from_read(&root, Ok(b"not = [valid".to_vec())).unwrap_err();
+        let parse = "TOML parse error at line 1, column 13\n  |\n1 | not = [valid\n  |             ^\nunclosed array, expected `]`\n";
         assert!(
-            matches!(&error, ConfigError::Parse(at, _) if *at == path),
+            matches!(&error, ConfigError::Parse(at, cause) if *at == path && cause.to_string() == parse),
             "{error:?}"
         );
-        assert!(error.source().is_some());
+        assert_eq!(
+            error.source().map(ToString::to_string).as_deref(),
+            Some(parse)
+        );
     }
 }

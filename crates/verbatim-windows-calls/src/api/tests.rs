@@ -1203,5 +1203,8 @@ fn a_registrations_objects_are_its_arguments_and_its_answers() {
     assert_eq!(hook.answered(&answer(&thread(8))).unwrap(), [object(8)]);
     assert_eq!(hook.answered(&answer("null")).unwrap(), []);
     // An answer of another registration's kind is refused.
-    assert!(add.answered(&made).is_err());
+    assert_eq!(
+        add.answered(&made).unwrap_err().to_string(),
+        r#"invalid type: string "o1.7", expected unit at line 1 column 12"#
+    );
 }

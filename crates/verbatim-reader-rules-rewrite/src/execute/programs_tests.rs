@@ -328,10 +328,10 @@ fn a_failed_run_falls_back_once_and_the_window_still_runs_programs() {
         &Ok(caret_answer()),
     );
     let outcomes = reader.ask(vec![caret()]);
-    assert!(
-        matches!(outcomes.as_slice(), [StepOutcome::Done(Done::Caret(_))]),
-        "{outcomes:?}"
-    );
+    let [StepOutcome::Done(Done::Caret(caret))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!(caret.char_offset, Some(3), "{caret:?}");
 }
 
 /// A comparison of the caret a caret read found with the text's start,

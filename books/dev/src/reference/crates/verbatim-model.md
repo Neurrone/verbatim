@@ -24,13 +24,10 @@ carry.
   `NodeId` is its issuer plus a number that issuer gave: the issuer is an
   outpost generation (`Issuer::Outpost`) or Core's plain reader
   (`Issuer::Plain`, by the generation of the plain window it holds), so a
-  plain node never compares equal to an outpost's. Outposts mint ids with
-  `NodeId::new(number)`, leaving the outpost `UNASSIGNED`, and Core stamps
-  the real generation on everything arriving on that outpost's pipe
-  (`assign_outpost` on answers and tells), so an id from a replaced
-  outpost never names a node in its successor. `NodeId::outpost` is
-  `None` for a plain node, and the stamp `with_outpost` keeps a plain id
-  plain; in a message an outpost's id is `{"outpost": n, "number": m}`
+  plain node never compares equal to an outpost's. `NodeId::new(number)`
+  leaves the outpost `UNASSIGNED` and `with_outpost` stamps a generation
+  on it, keeping a plain id plain. `NodeId::outpost` is `None` for a
+  plain node; in a message an outpost's id is `{"outpost": n, "number": m}`
   and a plain one `{"plain": n, "number": m}`, written and read by hand
   with no buffering.
 - `WindowHandle` and `WindowFacts`: a native window handle as an opaque
@@ -400,8 +397,7 @@ search whose steps did not all run.
   paragraph, sentence, or page; the line's start or end; top or bottom;
   Backspace and Delete, alone or with Control; Control+A; Enter in a text
   field, `NewLine`; or `Other`, any other key that types no text) and
-  whether Shift extends the selection; `CaretMotion::unit` is the unit
-  spoken after it. [verbatim-input](verbatim-input.md)'s `caret_bindings`
+  whether Shift extends the selection. [verbatim-input](verbatim-input.md)'s `caret_bindings`
   maps gestures to these.
 
 
