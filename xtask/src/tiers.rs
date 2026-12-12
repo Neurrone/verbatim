@@ -146,6 +146,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
         Tier::Tool,
         &[
             "xtask",
+            "mockapp",
             "verbatim-agent",
             "verbatim-e2e",
             "verbatim-event-record",
@@ -189,7 +190,10 @@ const OUTSIDE: &str = "outside the amendment, not yet behind an API";
 /// The crates besides the doors that depend on [`LIVE`], each with why: a
 /// test tool that runs its calls against real applications, never a crate
 /// a process ships.
-pub const LIVE_TESTED_BY: &[(&str, &str)] = &[];
+pub const LIVE_TESTED_BY: &[(&str, &str)] = &[(
+    "verbatim-api-matrix",
+    "runs the readers' platform over Live against real applications",
+)];
 
 /// The doors: the readers' binaries and Core's shell. Only they, and
 /// [`LIVE_TESTED_BY`], depend on [`LIVE`].

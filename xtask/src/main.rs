@@ -872,14 +872,18 @@ fn cargo(cargo_args: &[String], log: &Path) -> Result<(), String> {
 
 /// The crates with a `faults` feature, each linted with it on.
 #[cfg(windows)]
-const FAULT_CRATES: &[&str] = &["verbatim-audio", "verbatim-uia"];
+const FAULT_CRATES: &[&str] = &["verbatim-audio", "verbatim-uia", "mockapp"];
 
 /// The fault test targets, each its package's and its name: test targets
 /// with `required-features = ["faults"]`, which the ordinary steps skip,
 /// and `verbatim-audio`'s `mixer`, whose tests that wait on the mixer's
 /// observation point are compiled only with the feature.
 #[cfg(windows)]
-const FAULT_TESTS: &[(&str, &str)] = &[("verbatim-audio", "mixer")];
+const FAULT_TESTS: &[(&str, &str)] = &[
+    ("verbatim-audio", "mixer"),
+    ("mockapp", "failure_paths"),
+    ("mockapp", "time_limits"),
+];
 
 /// The fault step's cargo invocations: clippy of each of [`FAULT_CRATES`]
 /// with its `faults` feature, one package at a time so no feature reaches

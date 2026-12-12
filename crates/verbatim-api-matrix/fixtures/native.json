@@ -1,0 +1,37 @@
+{
+  "id": "root",
+  "role": "window",
+  "name": "Matrix Window",
+  "children": [
+    {
+      "id": "files",
+      "role": "list",
+      "native": "list_view",
+      "columns": [["Name", 120]],
+      "children": [
+        { "id": "readme", "role": "list_item", "name": "readme.txt" },
+        { "id": "notes", "role": "list_item", "name": "notes.md" },
+        { "id": "todo", "role": "list_item", "name": "todo.txt" }
+      ]
+    },
+    {
+      "id": "tree",
+      "role": "tree",
+      "native": "tree_view",
+      "children": [
+        {
+          "id": "hardware",
+          "role": "tree_item",
+          "name": "Hardware",
+          "states": ["expanded"],
+          "children": [
+            { "id": "disks", "role": "tree_item", "name": "Disks" },
+            { "id": "display", "role": "tree_item", "name": "Display" }
+          ]
+        },
+        { "id": "software", "role": "tree_item", "name": "Software" },
+        { "id": "settings", "role": "tree_item", "name": "Settings" }
+      ]
+    }
+  ]
+}

@@ -1082,6 +1082,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "mockapp"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "serde",
+ "serde_json",
+ "verbatim-faults",
+ "verbatim-model",
+ "verbatim-process",
+ "verbatim-uia",
+ "windows",
+ "windows-core",
+ "workspace-hack",
+]
+
+[[package]]
 name = "no_std_io2"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1939,6 +1955,16 @@ dependencies = [
 name = "verbatim-api-matrix"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
+ "verbatim-live",
+ "verbatim-model",
+ "verbatim-protocol",
+ "verbatim-reader-rules-rewrite",
+ "verbatim-recording",
+ "verbatim-uia-rops",
+ "verbatim-win32",
+ "verbatim-windows-calls",
+ "windows",
  "workspace-hack",
 ]
 

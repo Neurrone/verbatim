@@ -40,6 +40,8 @@ downstream.
   the documentation check (`cargo xtask docs`), and the build's disk use.
 - [Driving a running Verbatim with verbatim-inspect](inspect.md): the
   control plane's subcommands and the latency line.
+- [Running mockapp by hand](mockapp.md): `mockapp` against a fixture, and
+  its stdin commands.
 - [Measuring](measuring.md): "Measuring performance", with `cargo xtask
   trace`, and what every measurement reports.
 - [The end-to-end suite](e2e.md): test-audio mode, running the suite on

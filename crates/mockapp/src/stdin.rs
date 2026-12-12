@@ -1,0 +1,358 @@
+//! Stdin command parsing and the reader thread.
+//!
+//! Commands are one per line: `set-name <id> <text>`,
+//! `caret <id> <start> [<end> [end]]`, `disconnect <id>`,
+//! `client-identity`, `slow <ms>`,
+//! `answer-property <property id> <fail|empty|usual>`,
+//! `answer-acc-role <fail|empty|usual>`, `thread-window`,
+//! `close-thread-window <hwnd>`, `hold`, `release`,
+//! `await-advised <event id> <count>`, and `quit`.
+//! Parsing runs on a dedicated thread (reading stdin blocks, and the window
+//! thread must keep pumping its message loop); the commands the window
+//! thread applies are handed to it over a channel, woken by a lightweight
+//! posted message. The window thread acknowledges each command on stdout
+//! once it has taken effect: `applied`, or `rejected: <reason>`; `quit` not
+//! at all. `release` is applied and acknowledged by the reading thread
+//! itself, since the window thread is the one a `hold` holds; so is
+//! `await-advised`, since the window thread is the one whose calls it waits
+//! for.
+
+use std::io::BufRead;
+use std::sync::mpsc::Sender;
+
+/// How every UIA provider answers `GetPropertyValue` for the property
+/// `answer-property` names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PropertyAnswer {
+    /// The call fails with `E_FAIL`.
+    Fail,
+    /// The call answers `VT_EMPTY`.
+    Empty,
+    /// The call answers as usual.
+    Usual,
+}
+
+/// One parsed stdin line.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Line {
+    /// A command the window thread applies.
+    Window(Command),
+    /// `release`: lets the call `hold` held go on. Applied and
+    /// acknowledged on the stdin thread, since the window thread is the
+    /// one held.
+    Release,
+    /// `await-advised <event id> <count>`: waits until the event has that
+    /// many live registrations (`hits::await_advised`), at most
+    /// [`AWAIT_ADVISED_LIMIT`], then answers `applied`, or past it
+    /// `rejected:` with the count seen. Applied and acknowledged on the
+    /// stdin thread, since UIA reports registrations on the window thread.
+    AwaitAdvised(i32, i64),
+}
+
+/// A command the window thread applies.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Command {
+    /// A change to the scripted tree, which its backend applies.
+    Tree(TreeCommand),
+    /// `slow <ms>`: every provider call from now on is answered that many
+    /// milliseconds late, as by an application busy building a window; 0
+    /// answers at once again. Applied on the window thread, so the calls
+    /// before it are answered at the old pace.
+    Slow(u64),
+    /// `answer-property <property id> fail`, `... empty` or `... usual`:
+    /// from now on every provider's `GetPropertyValue` for that UIA
+    /// property, by its numeric id, fails (`E_FAIL`), answers an empty
+    /// value (`VT_EMPTY`), as a provider that does not support it does, or
+    /// answers as usual again; one property at a time, the last named.
+    /// UIA-only.
+    AnswerProperty(i32, PropertyAnswer),
+    /// `answer-acc-role fail`, `... empty` or `... usual`: from now on
+    /// every object's `accRole` fails (`E_FAIL`), answers an empty value
+    /// (`VT_EMPTY`), as an object with no role does, or answers as usual
+    /// again: `answer-property`'s counterpart for MSAA's role. MSAA-only.
+    AnswerAccRole(PropertyAnswer),
+    /// `thread-window`: makes a hidden top-level window on a UI thread of
+    /// its own, which runs its message loop for as long as mockapp runs,
+    /// and answers `thread-window <hwnd>`, the window's decimal handle: a
+    /// window of the application on another thread than the host's.
+    ThreadWindow,
+    /// `close-thread-window <hwnd>`: asks the window `thread-window` made,
+    /// by its decimal handle, to close, as its close button does, which
+    /// destroys it on its own thread, and acknowledges once it is gone.
+    CloseThreadWindow(isize),
+    /// `hold`: the next provider call, whichever client makes it, prints
+    /// `held <method>` on stdout as it begins and then waits until
+    /// `release`, so a test knows a call is in progress and decides when it
+    /// finishes. Applied on the window thread, so the calls before it are
+    /// not held.
+    Hold,
+    /// `quit`.
+    Quit,
+    /// A line that is no command, rejected on the window thread, so its
+    /// acknowledgement keeps its place among the others'.
+    Unrecognized(String),
+}
+
+/// A change to the scripted tree, applied by the window's backend.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum TreeCommand {
+    /// `set-name <id> <text>`, raising the backend's name change. `text`
+    /// is empty when the command clears the name (`set-name <id>` with
+    /// nothing after the id).
+    SetName(String, String),
+    /// `caret <id> <start> [<end> [end]]`: selects a text node's text from
+    /// `start` to `end` (UTF-16 offsets; the caret alone at `start` when
+    /// `end` is left out), raising no event, as an application's caret
+    /// moves before the client asks where it is. `TextPattern2`'s caret is
+    /// the selection's start, or its end with the word `end` after the
+    /// offsets, as Windows 11 Notepad's is after Shift+Right Arrow (UIA
+    /// only).
+    Caret(String, usize, usize, bool),
+    /// `disconnect <id>`: node `id` dies where it stands: its parent
+    /// still lists it, but every call on it fails as on an object that is
+    /// gone, `UIA_E_ELEMENTNOTAVAILABLE` on UIA and `RPC_E_DISCONNECTED`
+    /// on MSAA, as an element of a menu that closed after its parent named
+    /// it does. Raises no event.
+    Disconnect(String),
+    /// `client-identity`: the window's client area, the root node, answers
+    /// as the object Windows provides for a window's client area does from
+    /// then on: `IAccIdentity` with its address, the window's
+    /// `OBJID_CLIENT`, so a client finds it again at that address however
+    /// it reached it, and `accParent` with the window's own window object.
+    /// MSAA-only.
+    ClientIdentity,
+}
+
+/// `caret`'s arguments, a node's id, a start, and an optional end.
+fn caret(rest: &str) -> Option<TreeCommand> {
+    let mut parts = rest.split_whitespace();
+    let id = parts.next()?;
+    let start: usize = parts.next()?.parse().ok()?;
+    let end = match parts.next() {
+        Some(end) => end.parse().ok()?,
+        None => start,
+    };
+    let at_end = match parts.next() {
+        Some("end") => true,
+        Some(_) => return None,
+        None => false,
+    };
+    Some(TreeCommand::Caret(id.to_owned(), start, end, at_end))
+}
+
+/// `answer-property`'s arguments, a property's numeric id and how it is
+/// answered.
+fn answer_property(rest: &str) -> Option<Command> {
+    let (property, answer) = rest.split_once(' ')?;
+    let answer = property_answer(answer)?;
+    Some(Command::AnswerProperty(property.parse().ok()?, answer))
+}
+
+/// How a property is answered: `fail`, `empty` or `usual`.
+fn property_answer(word: &str) -> Option<PropertyAnswer> {
+    match word.trim() {
+        "fail" => Some(PropertyAnswer::Fail),
+        "empty" => Some(PropertyAnswer::Empty),
+        "usual" => Some(PropertyAnswer::Usual),
+        _ => None,
+    }
+}
+
+/// Parses one stdin line into a [`Line`]. Blank lines and unrecognized
+/// verbs yield `None` (a stray blank line is ignored; the caller hands an
+/// unknown verb on as [`Command::Unrecognized`], to be rejected).
+pub(crate) fn parse_line(line: &str) -> Option<Line> {
+    let line = line.trim();
+    if line.is_empty() {
+        return None;
+    }
+    let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
+    let rest = rest.trim();
+    let tree = |command| Some(Line::Window(Command::Tree(command)));
+    match verb {
+        "release" if rest.is_empty() => Some(Line::Release),
+        "await-advised" => {
+            let (event, count) = rest.split_once(' ')?;
+            Some(Line::AwaitAdvised(
+                event.parse().ok()?,
+                count.trim().parse().ok()?,
+            ))
+        }
+        "set-name" => {
+            let (id, text) = rest.split_once(' ').unwrap_or((rest, ""));
+            if id.is_empty() {
+                return None;
+            }
+            tree(TreeCommand::SetName(id.to_owned(), text.trim().to_owned()))
+        }
+        "caret" => tree(caret(rest)?),
+        "disconnect" if !rest.is_empty() && !rest.contains(' ') => {
+            tree(TreeCommand::Disconnect(rest.to_owned()))
+        }
+        "client-identity" if rest.is_empty() => tree(TreeCommand::ClientIdentity),
+        verb => {
+            let command = match verb {
+                "quit" if rest.is_empty() => Command::Quit,
+                "hold" if rest.is_empty() => Command::Hold,
+                "slow" => Command::Slow(rest.parse().ok()?),
+                "answer-property" => answer_property(rest)?,
+                "answer-acc-role" => Command::AnswerAccRole(property_answer(rest)?),
+                "thread-window" if rest.is_empty() => Command::ThreadWindow,
+                "close-thread-window" => Command::CloseThreadWindow(rest.parse().ok()?),
+                _ => return None,
+            };
+            Some(Line::Window(command))
+        }
+    }
+}
+
+/// The longest `await-advised` waits: shorter than the tests' wait for
+/// an acknowledgement (15 seconds), so a count that never comes is a named
+/// rejection rather than a missing answer.
+const AWAIT_ADVISED_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Reads stdin line by line, sending each command the window thread
+/// applies to `sink` and calling `wake` so the window thread's message
+/// loop notices. Returns when stdin closes or a `quit` command was sent.
+pub(crate) fn run(sink: &Sender<Command>, wake: impl Fn()) {
+    let stdin = std::io::stdin();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        let command = match parse_line(&line) {
+            Some(Line::Window(command)) => command,
+            Some(Line::Release) => {
+                crate::hits::release();
+                crate::window::acknowledge("applied");
+                continue;
+            }
+            Some(Line::AwaitAdvised(event, count)) => {
+                match crate::hits::await_advised(event, count, AWAIT_ADVISED_LIMIT) {
+                    Ok(()) => crate::window::acknowledge("applied"),
+                    Err(seen) => crate::window::acknowledge(&format!(
+                        "rejected: event {event} has {seen} live registrations, not {count} after {AWAIT_ADVISED_LIMIT:?}"
+                    )),
+                }
+                continue;
+            }
+            None if line.trim().is_empty() => continue,
+            None => Command::Unrecognized(line.trim().to_owned()),
+        };
+        let quit = command == Command::Quit;
+        if sink.send(command).is_err() {
+            break;
+        }
+        wake();
+        if quit {
+            break;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn window(line: &str) -> Option<Command> {
+        match parse_line(line) {
+            Some(Line::Window(command)) => Some(command),
+            Some(other) => panic!("{line:?} is no window command: {other:?}"),
+            None => None,
+        }
+    }
+
+    fn tree(line: &str) -> Option<TreeCommand> {
+        match window(line) {
+            Some(Command::Tree(command)) => Some(command),
+            Some(other) => panic!("{line:?} is no tree command: {other:?}"),
+            None => None,
+        }
+    }
+
+    #[test]
+    fn parses_set_name() {
+        assert_eq!(
+            tree("set-name btn1 New Label"),
+            Some(TreeCommand::SetName("btn1".into(), "New Label".into()))
+        );
+        assert_eq!(
+            tree("set-name btn1"),
+            Some(TreeCommand::SetName("btn1".into(), String::new()))
+        );
+        assert_eq!(tree("set-name"), None);
+    }
+
+    #[test]
+    fn parses_caret() {
+        assert_eq!(
+            tree("caret doc 3"),
+            Some(TreeCommand::Caret("doc".into(), 3, 3, false))
+        );
+        assert_eq!(
+            tree("caret doc 3 7"),
+            Some(TreeCommand::Caret("doc".into(), 3, 7, false))
+        );
+        assert_eq!(
+            tree("caret doc 3 7 end"),
+            Some(TreeCommand::Caret("doc".into(), 3, 7, true))
+        );
+        assert_eq!(tree("caret doc 3 7 middle"), None);
+        assert_eq!(tree("caret doc"), None);
+    }
+
+    #[test]
+    fn parses_disconnect_and_client_identity() {
+        assert_eq!(
+            tree("disconnect notes"),
+            Some(TreeCommand::Disconnect("notes".into()))
+        );
+        assert_eq!(tree("disconnect"), None);
+        assert_eq!(tree("disconnect notes level"), None);
+        assert_eq!(tree("client-identity"), Some(TreeCommand::ClientIdentity));
+        assert_eq!(tree("client-identity now"), None);
+    }
+
+    #[test]
+    fn parses_the_window_threads_commands() {
+        assert_eq!(window("slow 20"), Some(Command::Slow(20)));
+        assert_eq!(window("slow soon"), None);
+        assert_eq!(
+            window("answer-property 30005 empty"),
+            Some(Command::AnswerProperty(30005, PropertyAnswer::Empty))
+        );
+        assert_eq!(window("answer-property 30005 maybe"), None);
+        assert_eq!(
+            window("answer-acc-role fail"),
+            Some(Command::AnswerAccRole(PropertyAnswer::Fail))
+        );
+        assert_eq!(
+            window("answer-acc-role usual"),
+            Some(Command::AnswerAccRole(PropertyAnswer::Usual))
+        );
+        assert_eq!(window("thread-window"), Some(Command::ThreadWindow));
+        assert_eq!(
+            window("close-thread-window 1234"),
+            Some(Command::CloseThreadWindow(1234))
+        );
+        assert_eq!(window("close-thread-window"), None);
+        assert_eq!(window("hold"), Some(Command::Hold));
+        assert_eq!(window("quit"), Some(Command::Quit));
+    }
+
+    #[test]
+    fn parses_the_stdin_threads_commands() {
+        assert_eq!(parse_line("release"), Some(Line::Release));
+        assert_eq!(
+            parse_line("await-advised 20004 0"),
+            Some(Line::AwaitAdvised(20004, 0))
+        );
+        assert_eq!(parse_line("await-advised 20004"), None);
+    }
+
+    #[test]
+    fn blank_and_unknown_lines_are_none() {
+        assert_eq!(parse_line(""), None);
+        assert_eq!(parse_line("   "), None);
+        assert_eq!(parse_line("frobnicate"), None);
+        assert_eq!(parse_line("focus btn1"), None);
+    }
+}

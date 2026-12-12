@@ -1,0 +1,25 @@
+# Running mockapp by hand
+
+How to run `mockapp` on its own against a fixture, and the stdin commands that drive it. Its design, command line and fixture format are in [the mockapp crate guide](../reference/crates/mockapp.md).
+
+Build it and run it against one of the matrix's fixtures, with the window shown so an inspection tool can find it:
+
+```
+cargo build -p mockapp
+target\debug\mockapp.exe --fixture crates\verbatim-api-matrix\fixtures\focus.json --backend uia --show
+```
+
+`--backend` is `uia` or `msaa`; `--title` names the window (default `mockapp`), so two can run side by side. The process prints `ready` once its provider answers, then reads one command per line from stdin, answering each with `applied` or `rejected: <reason>` once it has taken effect:
+
+- `set-name <id> [<text>]` renames a node, or clears its name with no text, raising the backend's name change.
+- `caret <id> <start> [<end> [end]]` selects a text node's text from `start` to `end`, UTF-16 offsets, raising no event; with `end`, `TextPattern2`'s caret is the selection's end (UIA only). On MSAA it selects in the edit control.
+- `disconnect <id>` makes a node gone where it stands: its parent still lists it, but every call on it fails, `UIA_E_ELEMENTNOTAVAILABLE` on UIA and `RPC_E_DISCONNECTED` on MSAA.
+- `client-identity` makes the root answer as Windows' own client object does: `IAccIdentity` with the window's `OBJID_CLIENT` address, and the window object as its parent (MSAA only).
+- `answer-property <property id> <fail|empty|usual>` makes every UIA `GetPropertyValue` for that property fail, answer empty, or answer as usual again; `answer-acc-role <fail|empty|usual>` does the same for MSAA's role.
+- `slow <ms>` answers every provider call that much later from now on; `slow 0` answers at once again.
+- `hold` holds the next provider call: mockapp prints `held <method>` as it begins, and it waits until `release`, which the reading thread applies, since the window thread is the one held.
+- `await-advised <event id> <count>` answers `applied` once the UIA event has that many live registrations (with `--count-registrations`), or `rejected:` after ten seconds.
+- `thread-window` makes a hidden top-level window on a UI thread of its own and answers `thread-window <hwnd>`; `close-thread-window <hwnd>` closes it.
+- `quit` exits.
+
+No mockapp test uses the interactive desktop: each runs on a desktop of its own (the crate guide's "The tests"). The real-API matrix's tests do use it, and run under the desktop rules ([verbatim-api-matrix](../reference/crates/verbatim-api-matrix.md)).

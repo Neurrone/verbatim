@@ -1,0 +1,407 @@
+//! The remote-program contract suite (`docs/design/rewrite/design.md`,
+//! "Remote operations in the replay"): for each kind of program the
+//! outposts' emitter table allows
+//! (`crates/verbatim-reader-rules-rewrite/src/programs/table.rs`), a case that
+//! runs its steps as a program against the real UI Automation core and
+//! mockapp's provider, and reads each step again by calls at once, and
+//! fails unless the two reads are the same, the program ran without
+//! falling back, and it executed no more instructions than the table
+//! declares. `cargo xtask ci` fails for a kind of the table with no case
+//! here.
+
+mod step_caret;
+mod step_compare_points;
+mod step_move;
+mod step_read_range;
+mod step_read_text;
+mod step_select;
+mod step_visible;
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use crate::common::{Driver, Job, OnWorker, Outcome};
+use verbatim_protocol::peer::batch::{Done, Op, OpKind, StepOutcome, Subject};
+use verbatim_protocol::peer::fixtures::request;
+use verbatim_protocol::peer::ids::NamesIds;
+use verbatim_protocol::peer::ids::{NodeRef, TextNodeRef};
+use verbatim_reader_rules_rewrite::execute::{Raw, Segment, Unit};
+use verbatim_reader_rules_rewrite::platform::Abandoned;
+use verbatim_reader_rules_rewrite::programs::{self, Next, Ran};
+use verbatim_reader_rules_rewrite::run::Run;
+use verbatim_windows_calls::api::uia::Endpoint;
+
+use verbatim_live::reader::platform::{Range, WinApis, WinPlatform};
+use verbatim_recording::recorder::{Recorder, unrecorded};
+
+use crate::common::{Child, MockApp, batch, reach};
+
+/// What the suite saw of one batch.
+#[derive(Debug, Default)]
+pub struct Seen {
+    /// Each program: the kinds of its steps, the instructions they
+    /// declare at most, and why it answered fewer of them than it held, if
+    /// it did.
+    pub programs: Vec<(Vec<OpKind>, u32, Option<String>)>,
+    /// Each step a program read: its kind, and how its read differs from
+    /// the calls', if it does.
+    pub compared: Vec<(OpKind, Result<(), String>)>,
+}
+
+/// Programs as an outpost's worker runs them, each step's read compared
+/// with the calls' read of it before it is answered from the calls'.
+fn contract(seen: Arc<Mutex<Seen>>) -> Driver {
+    Box::new(move |platform, mut segment| {
+        let mut seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
+        while let Some(next) = programs::next(platform, &mut segment) {
+            match next {
+                Next::Calls(place) => segment.run_calls(platform, place)?,
+                Next::Program(ran) => compare(platform, &mut segment, *ran, &mut seen)?,
+            }
+        }
+        Ok(())
+    })
+}
+
+fn compare(
+    platform: &mut WinPlatform,
+    segment: &mut Segment<'_, WinApis>,
+    ran: Ran<WinApis>,
+    seen: &mut Seen,
+) -> Result<(), Abandoned> {
+    let Ran {
+        of,
+        first,
+        last,
+        worst,
+        reads,
+        stopped,
+    } = ran;
+    let batch = segment.batch();
+    let kind = |place: usize| batch.steps()[place].kind();
+    let kinds = (first..=last).map(kind).collect();
+    seen.programs.push((
+        kinds,
+        worst,
+        stopped.as_ref().map(|stopped| format!("{stopped:?}")),
+    ));
+    for (place, program) in (first..).zip(reads) {
+        match segment.read_by_calls(platform) {
+            Ok(calls) => {
+                seen.compared
+                    .push((kind(place), same(platform, &program, &calls)));
+                let taken = segment.take_program_reads(&of, (place, place), vec![calls], false);
+                assert_eq!(taken, Ok(()), "the calls' read answers its step");
+            }
+            Err(unfound) => {
+                let why = unfound.why();
+                seen.compared.push((
+                    kind(place),
+                    Err(format!("the calls found nothing: {why:?}")),
+                ));
+                segment.run_calls(platform, place)?;
+            }
+        }
+    }
+    segment.run_calls(platform, last)
+}
+
+/// Whether two ranges span the same text.
+fn same_range(platform: &mut WinPlatform, one: &Range, other: &Range) -> bool {
+    [Endpoint::Start, Endpoint::End].into_iter().all(|end| {
+        platform
+            .compare(one, end, other, end)
+            .is_ok_and(|past| past == 0)
+    })
+}
+
+fn same_ranges(
+    platform: &mut WinPlatform,
+    what: &str,
+    one: &Range,
+    other: &Range,
+) -> Result<(), String> {
+    if same_range(platform, one, other) {
+        Ok(())
+    } else {
+        Err(format!("{what}: the program's range is not the calls'"))
+    }
+}
+
+fn same_values<T: PartialEq + std::fmt::Debug>(
+    what: &str,
+    one: &T,
+    other: &T,
+) -> Result<(), String> {
+    if one == other {
+        Ok(())
+    } else {
+        Err(format!(
+            "{what}: the program read {one:?}, the calls {other:?}"
+        ))
+    }
+}
+
+fn same_units(
+    platform: &mut WinPlatform,
+    one: &[Unit<Range>],
+    other: &[Unit<Range>],
+) -> Result<(), String> {
+    same_values("units", &one.len(), &other.len())?;
+    for (one, other) in one.iter().zip(other) {
+        same_ranges(platform, "a unit's start", &one.start, &other.start)?;
+        same_ranges(platform, "a unit", &one.range, &other.range)?;
+        same_values("a unit's text", &one.text, &other.text)?;
+        same_values("a unit's offset", &one.offset, &other.offset)?;
+        same_values("a unit's languages", &one.languages, &other.languages)?;
+        same_values("whether a unit is the last", &one.last, &other.last)?;
+        same_values("whether a unit was cut", &one.truncated, &other.truncated)?;
+    }
+    Ok(())
+}
+
+/// Whether a program's read is the calls' read of the same step. Each
+/// `Select` made the selection, and when is not a read.
+fn same(
+    platform: &mut WinPlatform,
+    program: &Raw<Range>,
+    calls: &Raw<Range>,
+) -> Result<(), String> {
+    match (program, calls) {
+        (Raw::Caret(None), Raw::Caret(None)) | (Raw::Select(_), Raw::Select(_)) => Ok(()),
+        (Raw::Caret(Some(one)), Raw::Caret(Some(other))) => {
+            same_ranges(platform, "the selection", &one.range, &other.range)?;
+            same_ranges(platform, "the caret", &one.caret, &other.caret)?;
+            same_values(
+                "the characters before the caret",
+                &one.char_offset,
+                &other.char_offset,
+            )?;
+            match (&one.ends, &other.ends) {
+                (None, None) => Ok(()),
+                (Some((one, one_top)), Some((other, other_top))) => {
+                    same_ranges(platform, "the selection's end", one, other)?;
+                    same_values("whether the caret is at the start", one_top, other_top)
+                }
+                (one, other) => Err(format!(
+                    "the selection's ends: the program read {}, the calls {}",
+                    one.is_some(),
+                    other.is_some()
+                )),
+            }
+        }
+        (Raw::ReadText(one), Raw::ReadText(other)) => {
+            same_units(platform, &one.units, &other.units)?;
+            same_ranges(platform, "the first unit's end", &one.end, &other.end)?;
+            same_values("the movement", &one.moved, &other.moved)?;
+            same_values(
+                "the characters before",
+                &one.char_offset,
+                &other.char_offset,
+            )
+        }
+        (
+            Raw::ReadRange { text, truncated },
+            Raw::ReadRange {
+                text: other_text,
+                truncated: other_truncated,
+            },
+        ) => {
+            same_values("the range's text", text, other_text)?;
+            same_values("whether it was cut", truncated, other_truncated)
+        }
+        (Raw::Visible(one), Raw::Visible(other)) => {
+            same_ranges(platform, "the shown start", &one.start, &other.start)?;
+            same_ranges(platform, "the shown end", &one.end, &other.end)?;
+            same_values(
+                "whether it is at the start",
+                &one.at_text_start,
+                &other.at_text_start,
+            )?;
+            same_values("the shown text", &one.text, &other.text)
+        }
+        (Raw::Move(one), Raw::Move(other)) => {
+            same_ranges(platform, "where it moved from", &one.from, &other.from)?;
+            same_ranges(platform, "where it moved to", &one.to, &other.to)?;
+            same_values("how far it moved", &one.moved, &other.moved)?;
+            same_values(
+                "the characters before",
+                &one.char_offset,
+                &other.char_offset,
+            )
+        }
+        (Raw::ComparePoints(one), Raw::ComparePoints(other)) => {
+            same_values("the order", one, other)
+        }
+        (one, other) => Err(format!("the program read {one:?}, the calls {other:?}")),
+    }
+}
+
+/// A worker on a thread of its own whose batches run as [`contract`]
+/// drives them.
+struct Reader {
+    worker: OnWorker,
+    seen: Arc<Mutex<Seen>>,
+}
+
+impl Reader {
+    fn new(recorder: &'static Recorder) -> Self {
+        Self {
+            worker: OnWorker::start(recorder),
+            seen: Arc::new(Mutex::new(Seen::default())),
+        }
+    }
+
+    fn keep(&mut self, steps: Vec<Op>) -> Vec<StepOutcome> {
+        let job = Job::Steps(Run::new(request(1), None, batch(steps)));
+        match self.worker.run(job).0 {
+            Outcome::Ran(run) => run.finish(),
+            outcome @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {
+                panic!("a batch's job gave {outcome:?}")
+            }
+        }
+    }
+
+    /// Runs `steps` as one batch as [`Self::keep`] does, with the worker's
+    /// thread counting each program's instructions: the outcomes, and the
+    /// counts in the order the programs ran.
+    fn keep_counted(&mut self, steps: Vec<Op>) -> (Vec<StepOutcome>, Vec<Option<u32>>) {
+        let run = Run::new(request(1), None, batch(steps));
+        match self
+            .worker
+            .run_driven(run, contract(Arc::clone(&self.seen)))
+        {
+            (Outcome::Ran(run), executed) => (run.finish(), executed),
+            (outcome @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)), _) => {
+                panic!("a batch's job gave {outcome:?}")
+            }
+        }
+    }
+
+    fn release(&mut self, sets: &mut [&mut Vec<StepOutcome>]) {
+        let mut ids = Vec::new();
+        for outcomes in sets.iter_mut() {
+            outcomes.names_ids(&mut |named| ids.push(named.id()));
+        }
+        let (_, kept) = self.worker.run(Job::Release(ids, Vec::new()));
+        assert_eq!(kept, 0, "the worker's arena after the test");
+    }
+}
+
+/// What a batch of `steps` on mockapp's text field answered, each step
+/// run as a program checked against its calls: the outcomes of `steps`.
+///
+/// # Panics
+///
+/// When a program fell back, a read differs from the calls', or a program
+/// executed more instructions than its steps declare.
+pub fn check(
+    app: &MockApp,
+    steps: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>) -> Vec<Op>,
+) -> Vec<StepOutcome> {
+    check_after(app, |_| Vec::new(), |node, _| steps(node))
+}
+
+/// As [`check`], the worker's calls written to `recorder`, for a case that
+/// reads the program's recorded call.
+///
+/// # Panics
+///
+/// As [`check`].
+pub fn check_recorded(
+    app: &MockApp,
+    recorder: &'static Recorder,
+    steps: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>) -> Vec<Op>,
+) -> Vec<StepOutcome> {
+    checked(app, recorder, |_| Vec::new(), |node, _| steps(node))
+}
+
+/// As [`check`], the steps of `then` given what an earlier batch, `first`,
+/// run by calls and kept until the end, answered: a caret pass's
+/// comparison with the selection a caret read held before the key.
+///
+/// # Panics
+///
+/// As [`check`].
+pub fn check_after(
+    app: &MockApp,
+    first: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>) -> Vec<Op>,
+    then: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>, &[StepOutcome]) -> Vec<Op>,
+) -> Vec<StepOutcome> {
+    checked(app, unrecorded(), first, then)
+}
+
+/// [`check_after`], the worker's calls written to `recorder`.
+fn checked(
+    app: &MockApp,
+    recorder: &'static Recorder,
+    first: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>) -> Vec<Op>,
+    then: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>, &[StepOutcome]) -> Vec<Op>,
+) -> Vec<StepOutcome> {
+    let mut reader = Reader::new(recorder);
+    let (reach_steps, _) = reach(app, Child::Notes);
+    let mut kept = reader.keep(reach_steps);
+    let node = match kept.last() {
+        Some(StepOutcome::Done(Done::Related(nodes))) => match nodes.as_slice() {
+            [node] => match &node.node {
+                NodeRef::Uia(element) => element.clone(),
+                other @ (NodeRef::Msaa(_) | NodeRef::Window(_)) => {
+                    panic!("the text field was reached as {other:?}")
+                }
+            },
+            nodes => panic!("the text field was reached as {nodes:?}"),
+        },
+        other => panic!("the text field was not reached: {other:?}"),
+    };
+    let subject = || Subject::from(&node);
+    let first = first(&subject);
+    let mut before = if first.is_empty() {
+        Vec::new()
+    } else {
+        reader.keep(first)
+    };
+    *reader.seen.lock().unwrap_or_else(PoisonError::into_inner) = Seen::default();
+    let steps = then(&subject, &before);
+    let count = steps.len();
+    let (mut outcomes, executed) = reader.keep_counted(steps);
+    let seen = std::mem::take(&mut *reader.seen.lock().unwrap_or_else(PoisonError::into_inner));
+    assert!(
+        !seen.programs.is_empty(),
+        "no step ran as a program: {outcomes:?}"
+    );
+    assert_eq!(
+        executed.len(),
+        seen.programs.len(),
+        "a count for each program run"
+    );
+    for ((kinds, declared, stopped), executed) in seen.programs.iter().zip(&executed) {
+        assert_eq!(
+            stopped, &None,
+            "the program of {kinds:?} answered each of its steps"
+        );
+        let declared = *declared;
+        let executed = executed.unwrap_or_else(|| panic!("the program of {kinds:?} was counted"));
+        assert!(
+            executed <= declared,
+            "the program of {kinds:?} executed {executed} instructions, past the {declared} its steps declare"
+        );
+        eprintln!(
+            "the program of {kinds:?} executed {executed} of the {declared} instructions its steps declare"
+        );
+    }
+    let read: usize = seen.programs.iter().map(|(kinds, _, _)| kinds.len()).sum();
+    assert_eq!(
+        seen.compared.len(),
+        read,
+        "each step a program held was compared"
+    );
+    for (kind, compared) in &seen.compared {
+        assert_eq!(
+            compared,
+            &Ok(()),
+            "the {kind:?} step's program read as its calls"
+        );
+    }
+    assert_eq!(outcomes.len(), count, "an outcome per step");
+    reader.release(&mut [&mut kept, &mut before, &mut outcomes]);
+    outcomes
+}

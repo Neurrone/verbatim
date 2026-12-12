@@ -120,6 +120,8 @@ deleted.
   programs that run inside a provider's process, and the focus ancestry
   in one round trip.
 - [verbatim-ia2](verbatim-ia2.md) — the MSAA/IA2 client stack.
+- [mockapp](mockapp.md) — the scripted UIA and MSAA provider of the
+  real-API matrix and the subscription's failure-path tests.
 - [verbatim-control](verbatim-control.md) — the control-plane protocol and
   server (D8).
 - [verbatim-inspect](verbatim-inspect.md) — the CLI client for a running

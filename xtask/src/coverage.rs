@@ -35,7 +35,7 @@
 //! from the levels that are there.
 //!
 //! The profile runtime writes a process's profile as it exits; the
-//! outposts and the listener end with
+//! outposts, the listener and mockapp's test runner end with
 //! `TerminateProcess`, and write theirs first through
 //! `verbatim_process::child::write_coverage_profile`.
 
