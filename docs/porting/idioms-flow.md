@@ -285,7 +285,7 @@ fn merge_key(&self) -> Option<MergeKey>   // a newer event replaces a waiting on
 ### Callback-thread prefilter or veto hook
 
 - NVDA: drops an event on the callback thread before queueing it, by fixed tests or by asking the app module. `UIAHandler/__init__.py:763` to 798; `appModuleHandler.py:786` and 791; `UIAHandler/__init__.py:1100`; `appModules/1password.py:12`.
-- Verbatim: rules as data in the listener's filters, which Core's reducer sets by `SetFilters` and the listener applies with no crossing; any other drop is a rule of the job's kind, not built yet. No module code runs in a reader.
+- Verbatim: the listener makes only NVDA's fixed callback drops, which need no rule (`docs/design/typed-protocol.md`, section 7.2); every rule's drop is Core's, judged as the event arrives or at the drain, a rule of the job's kind, not built yet. No module code runs in a reader.
 - Trap: extension code called from the listener's callback puts a host call on the event path and makes the listener a judge.
 
 ```toml

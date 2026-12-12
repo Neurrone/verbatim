@@ -74,15 +74,9 @@ Verbatim matches NVDA: the focus's events are judged by the window stored when i
 
 NVDA's pump ends a run of focus and foreground events at any other event it accepts, including a menu end, a switch end and the generic changes (state, name, description, value, the selection events, alert, show, hide and the caret's), and drops MSAA change events from a window read through UIA only after its acceptance test (`IAccessibleHandler/__init__.py` 577, 1061 to 1092). It hooks events the listener never hooks (`internalWinEventHandler.py` 34 to 63).
 
-Verbatim: Core's drain ports the run, and any accepted event that is neither an MSAA focus nor a foreground ends it (`crates/verbatim-core-rewrite/src/machinery/drain.rs`). Entries NVDA's pump never receives, such as UIA events, focus reads and Core's queries, neither join a run nor end it. Further:
+Verbatim matches NVDA: Core's drain ports the run, and any accepted event that is neither an MSAA focus nor a foreground ends it (`crates/verbatim-core-rewrite/src/machinery/drain.rs`). The listener's hook tells every kind NVDA's pump hooks after NVDA's callback drops (`listened`, `crates/verbatim-reader-rules-rewrite/src/win_event.rs`), and the drain makes the reads, the hung window's drop and the UI Automation window's drop in NVDA's order. Entries NVDA's pump never receives, such as UIA events, focus reads and Core's queries, neither join a run nor end it.
 
-- The listener tells Core only of the kinds Core's drain reads: the MSAA focus, the foreground, menu start and end, popup start and end, switch end, desktop switch and the UIA focus (`TOLD`, `crates/verbatim-listener-logic-rewrite/src/lib.rs`). It drops the generic changes and an object's destroy after their reads, so none of them ends a run.
-- The listener drops an event from a window Windows calls hung, but for a destroy, an end of a menu, a popup or the task switcher, a system caret and a desktop switch (`hang_tested`, `crates/verbatim-listener-logic-rewrite/src/lib.rs`).
-- The listener does not hook the IA2 caret, document-load, attribute and page events, live region changes or scrolling start (`LISTENER_KINDS`, `crates/verbatim-reader-rules-rewrite/src/win_event.rs`).
-
-What users hear: focus A, then a state change in the same foreground application, then focus B, within one pump. NVDA says "A, B", because the state change ends its run. Verbatim says "B", and A is skipped. No such sequence is captured from NVDA.
-
-**Pending** (Claude, 2026-12-11): the generic changes are left out of Core's filters until the features that handle them are ported; until then they end no run.
+What users hear: focus A, then a state change in the same foreground application, then focus B, within one pump: "A, B", as NVDA.
 
 ### MSAA menu events in one flush
 

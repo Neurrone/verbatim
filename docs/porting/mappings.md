@@ -113,7 +113,7 @@ NVDA's `controlTypes.State` against `State` in `crates/verbatim-model/src/tree.r
 
 ## Events
 
-NVDA's event names, from `IAccessibleHandler/internalWinEventHandler.py`'s `winEventIDsToNVDAEventNames` and `UIAHandler/__init__.py`'s two tables, against the kinds a tell carries, `EventKind` in `crates/verbatim-model/src/event_kind.rs`. A kind is judged in Core by the job built from its tell.
+NVDA's event names, from `IAccessibleHandler/internalWinEventHandler.py`'s `winEventIDsToNVDAEventNames` and `UIAHandler/__init__.py`'s two tables, against the kinds a tell carries, `EventKind` in `crates/verbatim-protocol/src/peer/tell.rs`. A kind is judged in Core by the job built from its tell.
 
 | NVDA event | Verbatim's kinds |
 |---|---|
@@ -134,13 +134,18 @@ NVDA's event names, from `IAccessibleHandler/internalWinEventHandler.py`'s `winE
 | `show` | `Show` |
 | `hide` | `Hide` |
 | `destroy` | `Destroy` |
-| `caret` | `SystemCaret`, `UiaTextSelectionChanged`, `ConsoleCaret` |
+| `caret` | `SystemCaret`, `Ia2CaretMoved`, `UiaTextSelectionChanged`, `ConsoleCaret` |
+| `scrollingStart` | `ScrollingStart` |
+| `liveRegionChange` | `LiveRegionChange` |
+| `documentLoadComplete` | `Ia2DocumentLoadComplete` |
+| `IA2AttributeChange` | `Ia2AttributeChanged` |
+| `pageChange` | `Ia2PageChanged` |
 | `textChange` | `UiaTextChanged`; the console's `ConsoleUpdateRegion`, `ConsoleUpdateSimple` and `ConsoleUpdateScroll`; `TerminalChanged` |
 | `UIA_elementSelected` | `UiaElementSelected` |
 | `UIA_window_windowOpen` | `UiaWindowOpened` |
 | `UIA_notification` | `UiaNotification` |
 
-Verbatim's own kinds with no NVDA event: `ShellForeground` and `ConsoleLayout`. NVDA's events with no kind yet include `liveRegionChange`, `locationChange`, `scrollingStart`, `documentLoadComplete`, `IA2AttributeChange`, `pageChange`, `UIA_toolTipOpened`, `UIA_systemAlert`, `UIA_layoutInvalidated`, `UIA_itemStatus`, `UIA_controllerFor`, `UIA_dragDropEffect` and `UIA_dropTargetEffect`; each joins the table when the phase that ports it adds its kind.
+Verbatim's own kinds with no NVDA event: `ConsoleLayout` and `HungWindow`. NVDA's events with no kind yet include `locationChange`, `UIA_toolTipOpened`, `UIA_systemAlert`, `UIA_layoutInvalidated`, `UIA_itemStatus`, `UIA_controllerFor`, `UIA_dragDropEffect` and `UIA_dropTargetEffect`; each joins the table when the phase that ports it adds its kind.
 
 ## API calls
 

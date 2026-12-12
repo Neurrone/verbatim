@@ -89,7 +89,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
-| The kinds of event told | the listener, a fixed list (`TOLD`) | nobody: fixed | the listener's reducer | the protocol's design, change 4 |
+| The kinds of event told | the listener's hook, every kind NVDA's pump hooks (`LISTENER_EVENTS`) | nobody: fixed | the listener's hook | the typed protocol's design, section 7.2 |
 | Event registrations | the registration thread; the reducer for which follows are registering | the reducer's effects; the thread's replies | the reducer | the protocol's design, change 10 |
 | The pending-foreground hold | `Pending` (`foreground.rs`) | the reducer, from what is in front as the callback or the hold's timer reads it | the reducer | "The listener" |
 | Per program: its key and name, worker slots, the probes begun in the last half second | `ListenedApp` | the reducer, made at its `Process`; a watched run's exit ends it | the reducer | "The listener"; the protocol's design, change 4 |
