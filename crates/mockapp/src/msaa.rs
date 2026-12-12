@@ -116,9 +116,21 @@ pub(crate) fn apply_command(
         TreeCommand::Caret(_, _, _, true) => {
             return Err("a caret at the selection's end is UIA's TextPattern2 only".into());
         }
-        TreeCommand::Caret(_, start, end, false) => {
-            // The text is the edit control's, in its own offsets.
+        TreeCommand::Caret(id, start, end, false) => {
+            // The text is the edit control's, which holds the first node
+            // with text, in the control's own offsets.
+            let holder = {
+                let guard = tree
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let index = guard.index_of(&id).ok_or_else(|| unknown(&id))?;
+                guard.nodes.iter().position(|node| node.text.is_some()) == Some(index)
+            };
+            if !holder {
+                return Err(format!("{id} is not the node the edit control holds"));
+            }
             let edit = crate::edit::find(hwnd).ok_or("the window hosts no edit control")?;
+            crate::tree::check_selection(start, end, crate::edit::length(edit)?)?;
             crate::edit::select(edit, start, end);
         }
         TreeCommand::Disconnect(id) => tree
@@ -129,12 +141,12 @@ pub(crate) fn apply_command(
     Ok(())
 }
 
-fn set_name(tree: &SharedTree, id: &str, text: String) -> Option<usize> {
+fn set_name(tree: &SharedTree, id: &str, name: Option<String>) -> Option<usize> {
     let mut guard = tree
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let index = guard.index_of(id)?;
-    guard.nodes[index].name = (!text.is_empty()).then_some(text);
+    guard.nodes[index].name = name;
     Some(index)
 }
 

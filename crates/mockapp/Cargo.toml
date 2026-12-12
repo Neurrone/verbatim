@@ -14,7 +14,6 @@ serde_json.workspace = true
 # fault points on: a feature cannot name a dev-dependency.
 verbatim-faults = { workspace = true, optional = true }
 verbatim-model.workspace = true
-verbatim-process.workspace = true
 verbatim-uia = { workspace = true, optional = true }
 windows.workspace = true
 windows-core.workspace = true
@@ -22,6 +21,7 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 verbatim-faults.workspace = true
+verbatim-process.workspace = true
 verbatim-uia.workspace = true
 
 [features]

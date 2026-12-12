@@ -33,6 +33,11 @@ fn contract() {
     else {
         panic!("{outcomes:?}");
     };
-    assert!(caret.selection.is_some(), "{caret:?}");
+    let Some(selection) = &caret.selection else {
+        panic!("nothing is selected: {caret:?}");
+    };
+    // The whole text, from its start.
+    assert!(selection.at_text_start, "{caret:?}");
+    assert_eq!(caret.offsets, None);
     assert_eq!(caret.char_offset, Some(0));
 }

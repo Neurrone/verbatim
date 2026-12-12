@@ -12,7 +12,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, ES_AUTOVSCROLL, ES_MULTILINE, FindWindowExW, HMENU, SendMessageW,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WS_CHILD, WS_VISIBLE, WS_VSCROLL,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_GETTEXTLENGTH, WS_CHILD, WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::{PCWSTR, w};
 
@@ -147,6 +147,15 @@ fn contents(text: &[u16]) -> Vec<u16> {
 pub(crate) fn find(parent: HWND) -> Option<HWND> {
     // SAFETY: a local search of `parent`'s children by class.
     unsafe { FindWindowExW(Some(parent), None, EDIT_CLASS, PCWSTR::null()) }.ok()
+}
+
+/// The number of UTF-16 code units the edit control holds, each line
+/// break two (`WM_GETTEXTLENGTH`), or the answer when it is no length.
+pub(crate) fn length(edit: HWND) -> Result<usize, String> {
+    // SAFETY: WM_GETTEXTLENGTH takes no parameters; `edit` is this
+    // thread's own control.
+    let length = unsafe { SendMessageW(edit, WM_GETTEXTLENGTH, None, None) }.0;
+    usize::try_from(length).map_err(|_| format!("the edit control answered a length of {length}"))
 }
 
 /// Selects from `start` to `end` in the edit control (`EM_SETSEL`), on the

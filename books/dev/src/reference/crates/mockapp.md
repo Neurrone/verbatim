@@ -1,6 +1,6 @@
 # mockapp
 
-The scripted provider of the real-API matrix ([verbatim-api-matrix](verbatim-api-matrix.md)) and of `verbatim-uia`'s failure-path tests: a real, separate-process Win32 application that answers `WM_GETOBJECT` as a genuine out-of-process UIA or MSAA provider over a JSON fixture tree, and on command holds a call, makes an element gone or leaves a property missing. Its binary depends on `verbatim-model` (`Role`, `State`, `StateSet`) and `verbatim-process`, and on `verbatim-uia` and `verbatim-faults` only through its `faults` feature. Running it by hand, and its stdin commands, are in [Running mockapp by hand](../../how-to/mockapp.md).
+The scripted provider of the real-API matrix ([verbatim-api-matrix](verbatim-api-matrix.md)) and of `verbatim-uia`'s failure-path tests: a real, separate-process Win32 application that answers `WM_GETOBJECT` as a genuine out-of-process UIA or MSAA provider over a JSON fixture tree, and on command holds a call, makes an element gone or leaves a property missing. Its binary depends on `verbatim-model` (`Role`, `State`, `StateSet`), and on `verbatim-uia` and `verbatim-faults` only through its `faults` feature; its tests also use `verbatim-process`. Running it by hand, and its stdin commands, are in [Running mockapp by hand](../../how-to/mockapp.md).
 
 ## The command line
 

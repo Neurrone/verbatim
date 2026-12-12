@@ -24,7 +24,12 @@ fn contract() {
     let [StepOutcome::Done(Done::Caret(selected))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
     };
-    assert!(selected.selection.is_some(), "{selected:?}");
+    let Some(selection) = &selected.selection else {
+        panic!("nothing is selected: {selected:?}");
+    };
+    // Its start, character 2, is not the text's.
+    assert!(!selection.at_text_start, "{selected:?}");
+    assert_eq!(selected.offsets, None);
     assert_eq!(selected.char_offset, Some(2));
     app.apply("caret notes 3");
     let outcomes = check(&app, |node| vec![caret(node())]);
@@ -32,5 +37,6 @@ fn contract() {
         panic!("{outcomes:?}");
     };
     assert!(collapsed.selection.is_none(), "{collapsed:?}");
+    assert_eq!(collapsed.offsets, None);
     assert_eq!(collapsed.char_offset, Some(3));
 }

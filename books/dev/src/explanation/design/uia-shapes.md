@@ -187,7 +187,7 @@ An audited trust boundary, checked by tests and by the failed-read count:
 
 8. A remote program fills its caches from `Fill<S>`'s list. That it builds
    its caches from that list and nothing else is reviewed code in
-   `verbatim-uia-rops`, tested by mockapp's `remote_ops.rs`, not a property
+   `verbatim-uia-rops`, not a property
    the compiler proves.
 9. The absent record a remote program returns (section 7) is taken as
    given. A wrong record makes a property read as unsupported or makes a

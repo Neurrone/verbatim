@@ -133,17 +133,16 @@ Core's backend cache keeps a window's verdict, a provider or none, for half a se
 
 Tests, each meeting `books/dev/src/reference/testing.md`. No mockapp simulation is built for a UIA fault that cannot be reproduced reliably; such faults are recorded in `books/dev/src/reference/uia-bugs.md`.
 
-- The rule, in mockapp's `call_counts` (`the_listener_makes_no_connection`): the listener's real reader reads a cold focus, a steady one, one into a list and one to a list item, and the test asserts 0 connections each, read from the connection count `verbatim_uia::calls` keeps in `CallCounts`, not from the absence of log lines. The test does not reproduce the collision: the rule is that the listener makes no connection, and the counter shows that directly.
-- The boundary, in `call_counts`: one mockapp's UIA window is made the child of another mockapp's MSAA window with `SetParent`, or owned by it with `SetWindowLongPtrW(GWLP_HWNDPARENT)`; the listener's chain ends at the child's window, the outpost completes it with the parent or owner as a stand-in described from Windows' state, and a focus-now query gives the same chain. The parent's messages while the listener reads are exactly the 2 of decision 13; an owner's are none. A second test places the child under a window with a UIA provider and pins that the outpost makes no call into it, the parent's connections pinned by object id and wParam.
+- The rule and the boundary: no test pins them; the listener's connection count, `CallCounts` in `verbatim_uia::calls`, is what such a test reads, since the rule is that the listener makes no connection, not that the collision is avoided.
 - The console host: unit tests of the provider-process function and of the window filters with a real console window from the dev-only `verbatim-test-console`, and an outpost test that the focused-control read refuses a focus window whose provider process is another.
 - The proxy rule: unit tests over recorded descriptions. No mockapp test drives a lookup to UIA's proxy, because a lookup into a window that does not answer fails with `UIA_E_TIMEOUT` rather than returning the proxy, and the collision that returns the proxy is not reproduced by any test.
-- Which timeout bounds a held read: `a_read_while_its_provider_is_held_fails`, with the connection timeout set longer than the test waits, shows the transaction timeout bounds a call on a held element. The reverse, that a read waits out a hold longer than the connection timeout, is not tested, since it needs the hold released at a chosen time rather than on evidence.
-- The checks: the raw probe's verdict unit tests; class-name unit tests for the Windows Forms check; the console check from mockapp's console fixture.
-- The ledger: exact counts for the listener's read in `call_counts.rs`, and `books/dev/src/reference/performance.md`'s entries for a UIA focus.
+- Which timeout bounds a held read: `a_held_property_read_ends_at_the_transaction_timeout`, in mockapp's `time_limits`, shows the transaction timeout bounds a read of a held element. That a read waits out a hold longer than the connection timeout is not tested, since it needs the hold released at a chosen time rather than on evidence.
+- The checks: the raw probe's verdict unit tests and class-name unit tests for the Windows Forms check.
+- The ledger: `books/dev/src/reference/performance.md`'s entries for a UIA focus.
 
 ## 8. The costing
 
-Calls per focus, from the ratchet (`call_counts.rs` against mockapp's `counts.json`), the classic listener read against the remote read it replaced:
+Calls per focus, the classic listener read against the remote read it replaced:
 
 - Steady state: 5 UIA calls against 4 (the nearest window, the comparison and the keyboard focus, as before; then the refreshed cache and one step to the known ancestor, where one remote operation read both). The minimum is 5 for a sender without a window of its own and 4 for one that is a window.
 - Cold: 6 UIA calls and the raw probe, against 3 and the probe.

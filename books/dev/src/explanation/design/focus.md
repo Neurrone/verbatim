@@ -62,7 +62,7 @@ A UI Automation window in one process opens a dialog that a second process creat
 
 ### A hung application
 
-A text field has just taken the focus when its application stops answering for 8 seconds (mockapp's `stall 8000`).
+A text field has just taken the focus when its application stops answering for 8 seconds.
 
 - The listener's callback finds the window not yet hung and tells Core. Core's shell checks the window before sending the read, finds it answering, and sends it; the listener's reading thread waits for the application.
 - Every half second while the read is out, the shell asks Windows again whether the window is hung. Once Windows reports it hung, after about 5 seconds, Core stops waiting: it tells the listener to cancel, leaving its thread inside the call, plays the "not responding" sound because the application holds attention, and takes the next entry, so keys behind the read are freed. The window joins Core's recovery set.

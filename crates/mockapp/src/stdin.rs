@@ -96,14 +96,16 @@ pub(crate) enum Command {
 /// A change to the scripted tree, applied by the window's backend.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum TreeCommand {
-    /// `set-name <id> <text>`, raising the backend's name change. `text`
-    /// is empty when the command clears the name (`set-name <id>` with
-    /// nothing after the id).
-    SetName(String, String),
+    /// `set-name <id> <text>`, raising the backend's name change; `None`
+    /// clears the name (`set-name <id>` with nothing after the id).
+    SetName(String, Option<String>),
     /// `caret <id> <start> [<end> [end]]`: selects a text node's text from
     /// `start` to `end` (UTF-16 offsets; the caret alone at `start` when
     /// `end` is left out), raising no event, as an application's caret
-    /// moves before the client asks where it is. `TextPattern2`'s caret is
+    /// moves before the client asks where it is. Refused for a node
+    /// without text, a start after the end, or an end past the text's; on
+    /// MSAA the node is the one the edit control holds, and the offsets
+    /// are the control's own, each line break two. `TextPattern2`'s caret is
     /// the selection's start, or its end with the word `end` after the
     /// offsets, as Windows 11 Notepad's is after Shift+Right Arrow (UIA
     /// only).
@@ -137,6 +139,9 @@ fn caret(rest: &str) -> Option<TreeCommand> {
         Some(_) => return None,
         None => false,
     };
+    if parts.next().is_some() {
+        return None;
+    }
     Some(TreeCommand::Caret(id.to_owned(), start, end, at_end))
 }
 
@@ -158,14 +163,32 @@ fn property_answer(word: &str) -> Option<PropertyAnswer> {
     }
 }
 
-/// Parses one stdin line into a [`Line`]. Blank lines and unrecognized
-/// verbs yield `None` (a stray blank line is ignored; the caller hands an
-/// unknown verb on as [`Command::Unrecognized`], to be rejected).
-pub(crate) fn parse_line(line: &str) -> Option<Line> {
+/// What one stdin line is.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Parsed {
+    /// A command.
+    Line(Line),
+    /// A blank line, ignored.
+    Blank,
+    /// A line that is no command, handed on as
+    /// [`Command::Unrecognized`] to be rejected.
+    Unrecognized(String),
+}
+
+/// Parses one stdin line.
+pub(crate) fn parse_line(line: &str) -> Parsed {
     let line = line.trim();
     if line.is_empty() {
-        return None;
+        return Parsed::Blank;
     }
+    match command(line) {
+        Some(parsed) => Parsed::Line(parsed),
+        None => Parsed::Unrecognized(line.to_owned()),
+    }
+}
+
+/// The command a trimmed, non-blank line names, if it names one.
+fn command(line: &str) -> Option<Line> {
     let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
     let rest = rest.trim();
     let tree = |command| Some(Line::Window(Command::Tree(command)));
@@ -179,11 +202,14 @@ pub(crate) fn parse_line(line: &str) -> Option<Line> {
             ))
         }
         "set-name" => {
-            let (id, text) = rest.split_once(' ').unwrap_or((rest, ""));
+            let (id, text) = match rest.split_once(' ') {
+                Some((id, text)) => (id, Some(text.trim().to_owned())),
+                None => (rest, None),
+            };
             if id.is_empty() {
                 return None;
             }
-            tree(TreeCommand::SetName(id.to_owned(), text.trim().to_owned()))
+            tree(TreeCommand::SetName(id.to_owned(), text))
         }
         "caret" => tree(caret(rest)?),
         "disconnect" if !rest.is_empty() && !rest.contains(' ') => {
@@ -213,19 +239,30 @@ const AWAIT_ADVISED_LIMIT: std::time::Duration = std::time::Duration::from_secs(
 
 /// Reads stdin line by line, sending each command the window thread
 /// applies to `sink` and calling `wake` so the window thread's message
-/// loop notices. Returns when stdin closes or a `quit` command was sent.
+/// loop notices. Returns when stdin closes, a `quit` command was sent, or
+/// stdin fails, which it reports on stderr; a line that is not UTF-8 is
+/// rejected in its place among the acknowledgements, and reading goes on.
 pub(crate) fn run(sink: &Sender<Command>, wake: impl Fn()) {
     let stdin = std::io::stdin();
     for line in stdin.lock().lines() {
-        let Ok(line) = line else { break };
+        let line = match line {
+            Ok(line) => line,
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+                format!("<a line that is not UTF-8: {error}>")
+            }
+            Err(error) => {
+                eprintln!("mockapp: stdin could not be read, so no command will arrive: {error}");
+                break;
+            }
+        };
         let command = match parse_line(&line) {
-            Some(Line::Window(command)) => command,
-            Some(Line::Release) => {
+            Parsed::Line(Line::Window(command)) => command,
+            Parsed::Line(Line::Release) => {
                 crate::hits::release();
                 crate::window::acknowledge("applied");
                 continue;
             }
-            Some(Line::AwaitAdvised(event, count)) => {
+            Parsed::Line(Line::AwaitAdvised(event, count)) => {
                 match crate::hits::await_advised(event, count, AWAIT_ADVISED_LIMIT) {
                     Ok(()) => crate::window::acknowledge("applied"),
                     Err(seen) => crate::window::acknowledge(&format!(
@@ -234,8 +271,8 @@ pub(crate) fn run(sink: &Sender<Command>, wake: impl Fn()) {
                 }
                 continue;
             }
-            None if line.trim().is_empty() => continue,
-            None => Command::Unrecognized(line.trim().to_owned()),
+            Parsed::Blank => continue,
+            Parsed::Unrecognized(line) => Command::Unrecognized(line),
         };
         let quit = command == Command::Quit;
         if sink.send(command).is_err() {
@@ -254,9 +291,14 @@ mod tests {
 
     fn window(line: &str) -> Option<Command> {
         match parse_line(line) {
-            Some(Line::Window(command)) => Some(command),
-            Some(other) => panic!("{line:?} is no window command: {other:?}"),
-            None => None,
+            Parsed::Line(Line::Window(command)) => Some(command),
+            Parsed::Unrecognized(rejected) => {
+                assert_eq!(rejected, line.trim());
+                None
+            }
+            other @ (Parsed::Line(_) | Parsed::Blank) => {
+                panic!("{line:?} is no window command: {other:?}")
+            }
         }
     }
 
@@ -272,11 +314,14 @@ mod tests {
     fn parses_set_name() {
         assert_eq!(
             tree("set-name btn1 New Label"),
-            Some(TreeCommand::SetName("btn1".into(), "New Label".into()))
+            Some(TreeCommand::SetName(
+                "btn1".into(),
+                Some("New Label".into())
+            ))
         );
         assert_eq!(
             tree("set-name btn1"),
-            Some(TreeCommand::SetName("btn1".into(), String::new()))
+            Some(TreeCommand::SetName("btn1".into(), None))
         );
         assert_eq!(tree("set-name"), None);
     }
@@ -296,6 +341,7 @@ mod tests {
             Some(TreeCommand::Caret("doc".into(), 3, 7, true))
         );
         assert_eq!(tree("caret doc 3 7 middle"), None);
+        assert_eq!(tree("caret doc 3 7 end end"), None);
         assert_eq!(tree("caret doc"), None);
     }
 
@@ -340,19 +386,28 @@ mod tests {
 
     #[test]
     fn parses_the_stdin_threads_commands() {
-        assert_eq!(parse_line("release"), Some(Line::Release));
+        assert_eq!(parse_line("release"), Parsed::Line(Line::Release));
         assert_eq!(
             parse_line("await-advised 20004 0"),
-            Some(Line::AwaitAdvised(20004, 0))
+            Parsed::Line(Line::AwaitAdvised(20004, 0))
         );
-        assert_eq!(parse_line("await-advised 20004"), None);
+        assert_eq!(
+            parse_line("await-advised 20004"),
+            Parsed::Unrecognized("await-advised 20004".into())
+        );
     }
 
     #[test]
-    fn blank_and_unknown_lines_are_none() {
-        assert_eq!(parse_line(""), None);
-        assert_eq!(parse_line("   "), None);
-        assert_eq!(parse_line("frobnicate"), None);
-        assert_eq!(parse_line("focus btn1"), None);
+    fn blank_lines_are_blank_and_unknown_ones_unrecognized() {
+        assert_eq!(parse_line(""), Parsed::Blank);
+        assert_eq!(parse_line("   "), Parsed::Blank);
+        assert_eq!(
+            parse_line(" frobnicate "),
+            Parsed::Unrecognized("frobnicate".into())
+        );
+        assert_eq!(
+            parse_line("focus btn1"),
+            Parsed::Unrecognized("focus btn1".into())
+        );
     }
 }

@@ -194,6 +194,22 @@ impl Tree {
     }
 }
 
+/// Refuses a selection from `start` to `end` in a text `length` code
+/// units long unless it lies within the text, start first.
+pub(crate) fn check_selection(start: usize, end: usize, length: usize) -> Result<(), String> {
+    if start > end {
+        return Err(format!(
+            "the selection's start {start} is after its end {end}"
+        ));
+    }
+    if end > length {
+        return Err(format!(
+            "the selection's end {end} is past the text's end {length}"
+        ));
+    }
+    Ok(())
+}
+
 fn insert(
     nodes: &mut Vec<NodeData>,
     by_fixture_id: &mut HashMap<String, usize>,
@@ -265,6 +281,20 @@ fn insert(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_selection_is_refused_unless_it_lies_within_the_text_start_first() {
+        assert_eq!(check_selection(2, 8, 8), Ok(()));
+        assert_eq!(check_selection(8, 8, 8), Ok(()));
+        assert_eq!(
+            check_selection(3, 2, 8),
+            Err("the selection's start 3 is after its end 2".to_owned())
+        );
+        assert_eq!(
+            check_selection(2, 9, 8),
+            Err("the selection's end 9 is past the text's end 8".to_owned())
+        );
+    }
 
     fn node(id: &str, role: Role, name: &str, children: Vec<FixtureNode>) -> FixtureNode {
         FixtureNode {

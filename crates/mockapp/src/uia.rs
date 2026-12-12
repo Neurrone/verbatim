@@ -122,8 +122,13 @@ pub(crate) fn apply_command(
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let index = guard.index_of(&id).ok_or_else(|| unknown(&id))?;
-            let length = guard.nodes[index].text.as_ref().map_or(0, Vec::len);
-            guard.nodes[index].selection = (start.min(length), end.min(length));
+            let length = guard.nodes[index]
+                .text
+                .as_ref()
+                .ok_or_else(|| format!("{id} has no text"))?
+                .len();
+            crate::tree::check_selection(start, end, length)?;
+            guard.nodes[index].selection = (start, end);
             guard.nodes[index].caret_at_end = at_end;
         }
         TreeCommand::ClientIdentity => {
@@ -137,12 +142,12 @@ pub(crate) fn apply_command(
     Ok(())
 }
 
-fn set_name(tree: &SharedTree, id: &str, text: String) -> Option<usize> {
+fn set_name(tree: &SharedTree, id: &str, name: Option<String>) -> Option<usize> {
     let mut guard = tree
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let index = guard.index_of(id)?;
-    guard.nodes[index].name = (!text.is_empty()).then_some(text);
+    guard.nodes[index].name = name;
     Some(index)
 }
 
