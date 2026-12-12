@@ -20,7 +20,7 @@ The rewrite's crates and the crates both products share are in `crates/`.
 The old product's crates are in `old/`, so a search of `crates/` finds
 only the rewrite and porting reads `old/` on purpose; they stay workspace
 members, built and tested, until their behaviours are ported and they are
-deleted (Dickson, 2026-12-12).
+deleted.
 
 ## The crates, in dependency order
 

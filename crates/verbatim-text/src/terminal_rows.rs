@@ -2236,7 +2236,7 @@ fn classify(
     // text, started, and that row is otherwise new, it is that line
     // rewritten, unless it only lost text while the caret moved forward
     // over text both reads show unchanged, as a clear writing its prompt
-    // where a homed caret was (Dickson, 2026-10-25).
+    // where a homed caret was.
     if let (Some((old_row, old_column)), Some(caret)) = (
         memory
             .caret
@@ -2645,7 +2645,7 @@ fn line_column(rows: &[Row], row: usize, column: usize) -> usize {
 /// that line rewritten: it only lost text, compared whole without spaces,
 /// while the caret moved forward over text both lines show unchanged in
 /// the same columns, as a clear writes its prompt where a homed caret was
-/// ("The alignment"; Dickson, 2026-10-25).
+/// ("The alignment").
 fn written_past(
     (old, first, from): (&[Row], usize, usize),
     (rows, to, column): (&[Row], usize, usize),

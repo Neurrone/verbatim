@@ -157,7 +157,7 @@ fn start(options: Options) -> Result<Recording, String> {
     if parsed_steps.is_some() {
         let mut connected = Agent::connect(&options.agent)?;
         // Brought forward before any registration starts, so that its
-        // minimize and restore are not recorded (Dickson, 2026-11-10); for
+        // minimize and restore are not recorded; for
         // `--process` the person running it does this.
         if let Target::Window { hwnd, .. } = target {
             connected.bring_forward(hwnd)?;
@@ -424,7 +424,7 @@ fn focus_sink(target: Target, arrivals: Arc<Arrivals>) -> EventSink {
     })
 }
 
-/// An MSAA event's line: local facts only (Dickson, 2026-11-10).
+/// An MSAA event's line: local facts only.
 fn msaa_line(raw: RawEvent, in_target: bool, pid: Option<u32>) -> EventData {
     let class = window_class_name(raw.hwnd);
     EventData {

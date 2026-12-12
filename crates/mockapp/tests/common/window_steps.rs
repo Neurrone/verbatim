@@ -5,7 +5,7 @@
 //! composition: Core's terminal reader
 //! (`verbatim_core::terminal::reader`) writes its own batches of these
 //! operations, and the search stays on the terminal's old operation
-//! (Dickson, 2026-11-26). The composition is kept here so that the
+//!. The composition is kept here so that the
 //! executors' arms of these operations, `FindText` among them, stay tested
 //! together, by remote operations and by calls, in the order a window
 //! read needs them.

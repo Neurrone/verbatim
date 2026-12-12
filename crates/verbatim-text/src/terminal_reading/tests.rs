@@ -1343,7 +1343,7 @@ fn with_output_off_a_flood_through_a_full_history_keeps_marks_at_their_places() 
     // lost read; with nothing reported the memory
     // starts again from the read, and each command mark keeps its place,
     // counted from the read's end, to be found by its line's text when a
-    // command looks for it ("Starting again"; Dickson, 2026-10-26).
+    // command looks for it ("Starting again").
     let settings = Settings {
         report_new_output: false,
         ..Settings::default()
@@ -2021,14 +2021,14 @@ fn a_pager_closing_over_its_history_speaks_the_shells_visible_screen() {
 fn enter_onto_a_line_already_there_says_nothing_so_a_clear_homing_the_caret_first_is_silent() {
     // "The caret's line": Enter's answer is only new output, never the
     // caret's line, as NVDA turns off its new-line announcement in
-    // terminals (Dickson, 2026-10-25). Windows Terminal's `cls` from Windows
+    // terminals. Windows Terminal's `cls` from Windows
     // PowerShell homes the caret onto the screen's first row in one write
     // and erases in the next: a read between them finds the caret on a line
     // that was already there, with no text changed, and says nothing. The
     // erase then leaves the prompt on that row, which only lost text while
     // the caret moved forward over the prompt both reads show: it is not
     // that line, so the read keeps nothing, a new screen, and the prompt is
-    // said ("The alignment"; Dickson, 2026-10-25).
+    // said ("The alignment").
     let mut term = Term::of(Flavor::WindowsTerminal, 30, 5, 20, Settings::default());
     assert_eq!(
         term.write("ready> .\\secret.ps1\r\nsecret\r\nready> cls", 100),

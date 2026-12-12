@@ -48,7 +48,7 @@ answered failed. Where the watch names the event rule, a UI Automation
 caret or text-change entry within `EVENT_WINDOW_US` of the pass brings
 a check forward, due at once (after the check running, if one runs),
 which compares the word too and ends the watch only with the effect;
-the polls after it keep their times (Dickson, 2026-11-17). Core's
+the polls after it keep their times. Core's
 cancel ends a watch "cancelled", or "abandoned" when its check runs and
 the reason abandons the call, and a check running commits nothing once
 its watch is gone. A destroyed window answers a watch on it "not there",

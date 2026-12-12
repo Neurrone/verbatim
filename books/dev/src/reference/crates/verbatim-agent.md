@@ -12,8 +12,7 @@ The agent has no authentication: anyone who can reach its port can launch
 and kill processes, read files, and drive Verbatim as the signed-in user.
 It binds to loopback by default. `--bind-address` with another address
 exposes it to that network, which is given only on a network no one else
-shares, such as a VM's private virtual switch, an accepted risk (Dickson,
-2026-11-20; `books/dev/src/how-to/e2e.md`, "Running against another machine"). Stop it when the suite is done.
+shares, such as a VM's private virtual switch, an accepted risk (`books/dev/src/how-to/e2e.md`, "Running against another machine"). Stop it when the suite is done.
 
 Public API:
 

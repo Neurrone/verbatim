@@ -392,7 +392,7 @@ operations:
   for each, in rows above the start; and `ReadColours`, the one operation for terminals
   alone, each row's colour runs (`TerminalColourRun`) from a point, for
   the rows of the screen a `Visible` step read, as wide as the line at its top, since the terminals answer
-  a stretch whose last cell differs as one colour (Dickson, 2026-11-22).
+  a stretch whose last cell differs as one colour.
 A batch's text step answers its refusals and failures as its own
 outcome (`StepOutcome`). The three `TextFailure`s, `NoText` (no text
 interface), `Gone` (the node no longer exists) and `Unanswered` (no

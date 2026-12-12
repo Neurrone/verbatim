@@ -6,7 +6,7 @@ Every fact's one owner, its writers and readers, in every process, and the decis
 
 ## The rules
 
-- A job reads and changes Core's state only through `cx.read` and `cx.change`. Only the running job writes Core's records; out of turn only the reducer writes, and only its own records: tickets, timers, peer links and generations and their ends, the window verdicts (`core.verdicts`), and the queue's arrival bookkeeping, the key line among it ([the design](../design/rewrite/design.md#cores-state), Dickson, 2026-12-04).
+- A job reads and changes Core's state only through `cx.read` and `cx.change`. Only the running job writes Core's records; out of turn only the reducer writes, and only its own records: tickets, timers, peer links and generations and their ends, the window verdicts (`core.verdicts`), and the queue's arrival bookkeeping, the key line among it ([the design](../design/rewrite/design.md#cores-state)).
 - An answer to a record's request, a watched event, a due and a speech mark are late results: each becomes the job it was given, at the back of the line, and its ticket is in the record (Claude, 2026-12-05). Leaving the variant that holds the ticket removes the job too, so a job that runs is still wanted. A tell, a key and a foreground or lock change are entries, applied in turn.
 - Two monitors are the exception: the terminal monitor, which owns every terminal's model, and, from the extensions phase, an extension instance's call lane, which only carries its calls. Each is the only writer of its own state, out of turn, through its handler; jobs read it, and tell it something only with `core.tell(monitor, input)`. A port never adds a monitor: a new one is a ruling of Dickson's.
 - Each owner's record puts its lifecycle outermost, as one enum, and each variant holds the fields valid in it. A record with no lifecycle is one struct. Leaving a variant drops everything in it, so no owner has a second map, a second record or a pair of entries to keep in step (Claude, 2026-12-03).
@@ -20,7 +20,7 @@ Every fact's one owner, its writers and readers, in every process, and the decis
 - No valid-looking value stands for "missing", "failed" or "not supported". A miss gets a named variant at the boundary where it is parsed.
 - A record keeps a reader's object as a reference, such as a `NodeRef`, and the reader keeps the object while it does ([readers](readers.md#ids-in-answers)).
 - Records are sealed: private fields, data-carrying enums private to their module, named transitions, one `fixture` constructor per record module.
-- A fact a record owns and other code keeps, across a wait or in another record, leaves the record only as an `AsOf<Owner, T>` stamped by it, judged only by asking the owner when deciding, with `cx.is` or `cx.still` (Dickson, 2026-12-10); a value used within one step stays plain, read through `cx.read` so the world-change check judges it. An owner's fields, its `FactOwner` impl and its `Seal` live in one record module that holds no job, `machinery/focus/record.rs` for the focus, and `cargo xtask ci`'s sealing check keeps the `Seal` there and `Judging` in `machinery/cx.rs`.
+- A fact a record owns and other code keeps, across a wait or in another record, leaves the record only as an `AsOf<Owner, T>` stamped by it, judged only by asking the owner when deciding, with `cx.is` or `cx.still`; a value used within one step stays plain, read through `cx.read` so the world-change check judges it. An owner's fields, its `FactOwner` impl and its `Seal` live in one record module that holds no job, `machinery/focus/record.rs` for the focus, and `cargo xtask ci`'s sealing check keeps the `Seal` there and `Judging` in `machinery/cx.rs`.
 
 ## Shared shapes
 
@@ -37,7 +37,7 @@ struct Generation<O: FactOwner> { number: NonZeroU64, .. }  // the owner's count
 struct AsOf<O: FactOwner, T> { value: T, at: Generation<O> } // a value of the fact O owns, as of one generation: no ==, no Ord, no Hash, and a Debug naming neither
 ```
 
-A node's states keep only independent facts: one optional check state and one optional expansion state (Dickson, 2026-10-28), the expansion `Expanded`, `Collapsed` or `ExpandedAndCollapsed`, the third written only by the MSAA reader and spoken "expanded collapsed" as NVDA does (Dickson, 2026-11-09).
+A node's states keep only independent facts: one optional check state and one optional expansion state, the expansion `Expanded`, `Collapsed` or `ExpandedAndCollapsed`, the third written only by the MSAA reader and spoken "expanded collapsed" as NVDA does.
 
 The job of a record's answer moves the record on from the variant that holds the ticket.
 
@@ -148,7 +148,7 @@ A child's own lifecycle is the reducer's record, in ["Core's children"](#cores-c
 
 - Hung windows: `enum Hung { Responding, Stalled { windows: NonEmpty<WindowHandle>, since: Instant, check: Ticket, sound: Sound } }` with `enum Sound { Owed, Played }`.
 - A window's backend verdict is not an application's: it is the reducer's own record, `core.verdicts` (`machinery/reducer/verdicts.rs`), a `Verdict { by, at }` per window handle, keyed by the handle alone as NVDA's cache is. The reducer writes every probe it is told as the tell or answer carrying it arrives, unless a verdict on its window stands, and each write drops the verdicts no longer standing; a verdict stands half a second from its probe's start, and every walk is sent those standing. Only the MSAA focus job reads one, at its first turn; a UI Automation focus is judged by its tell's own probe as it arrives. The listener's `probes` record the probes it began, whose answers ride on its tells. No reader yet tells a failed probe from one that found no provider, and both are MSAA.
-- The terminal monitor, a record of `Core`'s beside the applications' and a request owner, written only by its handler (the design's "Core's state"). It owns every terminal's model until that terminal ends, and the focused terminal's reading state (Dickson, 2026-12-04):
+- The terminal monitor, a record of `Core`'s beside the applications' and a request owner, written only by its handler (the design's "Core's state"). It owns every terminal's model until that terminal ends, and the focused terminal's reading state:
   ```rust
   enum Reading {
       Baselining { read: Ticket, follow: Ticket },
@@ -160,7 +160,7 @@ A child's own lifecycle is the reducer's record, in ["Core's children"](#cores-c
   enum Told { Nothing, Since(Position) }
   ```
   The shape of `Owed` is open (Claude's, ADR 0007, "Limits"); write it as `TODO(port)` until it is decided.
-- A classic progress bar, one entry per bar: `struct Bar { reported: LastReported<Percent> }`; its value change is a queued tell whose job reads the bar at its turn (Dickson, 2026-12-04).
+- A classic progress bar, one entry per bar: `struct Bar { reported: LastReported<Percent> }`; its value change is a queued tell whose job reads the bar at its turn.
 - The browse document, one entry per document, its lifecycle nested so its variants do not multiply:
   ```rust
   enum Document {
@@ -196,7 +196,7 @@ enum Role { Leader { control: Control, muted: Muted }, Follower }
 enum Control { Local, Remote }
 ```
 
-- The key line, its `Stroke`s and say-all's modifier carry-over, is the reducer's own record, the queue's arrival bookkeeping for input, written out of turn as keys arrive and a held stroke's release fires, and when a job passes its key or lets it go (Dickson, 2026-12-04; [the design](../design/rewrite/design.md#core)). Built as `KeyLine` (`machinery/keys.rs`); its mechanism is the crate guide's ["The key line"](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#the-key-line).
+- The key line, its `Stroke`s and say-all's modifier carry-over, is the reducer's own record, the queue's arrival bookkeeping for input, written out of turn as keys arrive and a held stroke's release fires, and when a job passes its key or lets it go ([the design](../design/rewrite/design.md#core)). Built as `KeyLine` (`machinery/keys.rs`); its mechanism is the crate guide's ["The key line"](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#the-key-line).
 - Core's own integrity level is read once at start, not per foreground. A program's level is read once per outpost, by Core's shell as it opens the program, and held in that outpost's child record (["Core's children"](#cores-children)); the hook view's integrity part is derived from the foreground and that child at the end of every step.
 - The mouse: `LastReported<ScreenPoint>`. The hook view: a publication carrying the version of Core's records it was computed from.
 
@@ -220,7 +220,7 @@ The pending facts are predicates over `waiting`, read as `Core::focus_waits` and
 
 ## Core's process: its other reducers
 
-- The hook machine: `enum Sticky { Off, Latched, Locked }`; `enum PassThrough { Off, Next(NonZeroU32) }`; and its line of the places it held or deferred, cleared as each sent stroke comes back through the hook, so it defers only behind a key it holds (Dickson, 2026-12-04; [the design](../design/rewrite/design.md#core)).
+- The hook machine: `enum Sticky { Off, Latched, Locked }`; `enum PassThrough { Off, Next(NonZeroU32) }`; and its line of the places it held or deferred, cleared as each sent stroke comes back through the hook, so it defers only behind a key it holds ([the design](../design/rewrite/design.md#core)).
 - The GUI: `enum Gui { Running { menu: Up, settings: Open, shell_list: ShellList, boxes: Vec<BoxId> }, ShuttingDown }`; the box count is `boxes.len()`. `shell_list` is the list dialog's own state, its window and the row chosen, told to Core when the user chooses; the walk, its items and the click are the shell list's record in `Features` ([the design](../design/rewrite/design.md#who-owns-a-request)).
 - The overlay: a rectangle per context.
 - The updater: `enum Updater { Waiting { next: Due }, Checking { job: JobId }, Downloading { job: JobId, version: Version }, Ready { file: PathBuf }, Failed { error: UpdateError, next: Due } }`.

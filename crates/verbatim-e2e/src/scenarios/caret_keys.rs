@@ -23,7 +23,7 @@
 //! `target/e2e-evidence/rtca-caret-keys-2026-11-17/` as
 //! `cmp-notepad_caret_keys.txt` and `cmp-text_box_caret_keys.txt`), so a
 //! selection whose old range no longer holds its text is spoken as NVDA
-//! does (Dickson, 2026-11-17). Alt+Down Arrow, which
+//! does. Alt+Down Arrow, which
 //! NVDA answers in the text box by moving to the next sentence itself, is
 //! not here: Verbatim does not move by sentence when the application does
 //! not (`docs/parity/text.md`, "TextInfo-equivalent layer").
@@ -164,8 +164,7 @@ pub(crate) fn text_box_body(scenario: &mut Scenario, _state: &mut ScenarioState)
     // NVDA says as "selected" and "unselected" with no text, the text being
     // the break (`03a-textbox-docA-end-shift-right-shift-left-run1.txt`),
     // and Verbatim says as white space, a carriage return and line feed
-    // being one grapheme cluster with no name of its own (Dickson,
-    // 2026-10-22); then the words before the caret selected with
+    // being one grapheme cluster with no name of its own; then the words before the caret selected with
     // Shift+Control+Left Arrow
     // (`09a-textbox-docA-shift-control-left-run1.txt`).
     press(scenario, "end", &["carriage return"]);

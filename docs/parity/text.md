@@ -30,8 +30,8 @@ NVDA takes the caret event a control raises within its wait as evidence wherever
 
 Verbatim:
 
-- In UI Automation text fields other than terminals, a caret or text-change event of the watched node within 60 ms of the key's pass brings a check forward, and counts only if the caret is no longer where it was when the key was pressed, because Notepad raised a key's event about 7 ms late, inside the next key's watch. A key whose event comes with no move says its unit at the watch's bound, where NVDA says it at the event. **Approved** (Dickson, 2026-11-17).
-- In a classic edit control and MSAA text, whose caret events reach the focus listener rather than the outpost that watches, the watch checks the caret's position: the position, the characters either side of the caret, or the selection must change, and after Delete or Control+Delete the word at the caret, compared once 30 ms have passed since the pass, as NVDA compares it for its delete script. **Pending**: built with no recorded decision. For Backspace and Delete, alone or with Control, the caret's line differing from the line at the key's starting read is an effect too, since deleting one of a run of the same character, such as a password field's mask, need not change the caret's neighbours. **Approved** (Dickson, 2026-10-26).
+- In UI Automation text fields other than terminals, a caret or text-change event of the watched node within 60 ms of the key's pass brings a check forward, and counts only if the caret is no longer where it was when the key was pressed, because Notepad raised a key's event about 7 ms late, inside the next key's watch. A key whose event comes with no move says its unit at the watch's bound, where NVDA says it at the event. **Approved**.
+- In a classic edit control and MSAA text, whose caret events reach the focus listener rather than the outpost that watches, the watch checks the caret's position: the position, the characters either side of the caret, or the selection must change, and after Delete or Control+Delete the word at the caret, compared once 30 ms have passed since the pass, as NVDA compares it for its delete script. **Pending**: built with no recorded decision. For Backspace and Delete, alone or with Control, the caret's line differing from the line at the key's starting read is an effect too, since deleting one of a run of the same character, such as a password field's mask, need not change the caret's neighbours. **Approved**.
 
 ### Holding caret keys
 
@@ -39,9 +39,9 @@ NVDA's caret scripts read the caret before passing the key on; a caret script st
 
 Verbatim holds every caret key while the focus has text, as NVDA's caret scripts do ([holding caret keys](../../books/dev/src/explanation/design/key-holding.md)). The differences:
 
-- Keys pressed while a held key waits, typed characters included, wait behind it and reach the application in the order pressed; the lock keys alone pass at once. **Approved** (Dickson, 2026-10-08, 2026-10-22 and 2026-10-26).
-- A held key is sent on 150 ms after its press, whatever waits ahead of it in Core's event queue, and then says nothing, so a slow read never holds the user's typing ([ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md), "Keys and commands"). **Approved** (Dickson, 2026-11-13).
-- While a window of higher integrity than Verbatim's is in front, nothing is held. **Approved** (Dickson, 2026-10-08 and 2026-10-22).
+- Keys pressed while a held key waits, typed characters included, wait behind it and reach the application in the order pressed; the lock keys alone pass at once. **Approved**.
+- A held key is sent on 150 ms after its press, whatever waits ahead of it in Core's event queue, and then says nothing, so a slow read never holds the user's typing ([ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md), "Keys and commands"). **Approved**.
+- While a window of higher integrity than Verbatim's is in front, nothing is held. **Approved**.
 
 ### Keys outside the caret table
 
@@ -53,7 +53,7 @@ Verbatim, in a terminal, speaks such a key (bash's Control+A, Control+E, Alt+B, 
 - Escape after inline prediction showed `git status` is silent in NVDA and "git", the text typed, in Verbatim.
 - Escape on a typed line that had wrapped onto a second row says all it removed, though the caret went up a row; NVDA is silent.
 
-**Approved** (Dickson, 2026-10-08), for terminals only (Dickson, 2026-11-19).
+**Approved**, for terminals only.
 
 ### Selecting with Shift
 
@@ -61,7 +61,7 @@ NVDA counts a selection's characters as code points.
 
 Verbatim counts them as grapheme clusters, for the count and for naming a single character, so a carriage return and line feed are one character: Control+A over forty lines of "alpha beta gamma" says "680 characters selected" in the Windows Forms text box, where NVDA says 720 (`text_box_select_all_count`; Notepad, whose line break is one character, says 680 in both). A selected carriage return and line feed has no name of its own and is spoken as white space, which sounds as NVDA's "selected" with no text (`text_box_caret_keys`).
 
-**Approved** (Dickson, 2026-10-22).
+**Approved**.
 
 ### A selection no key made
 
@@ -69,7 +69,7 @@ NVDA's event limiter keeps one caret event per object (`IAccessibleHandler/order
 
 Verbatim's caret event for Shift+Right reaches Core before Right, so it says "a selected", cut off, then "l" and "a unselected", as both say in Notepad at the same pace (`text_box_selection_keys`). Verbatim is not slowed to lose that race.
 
-**Approved** (Dickson, 2026-11-17).
+**Approved**.
 
 ### The system caret beside other caret events
 
@@ -95,7 +95,7 @@ Verbatim speaks the rest of the focus, and nothing in place of its line until it
 
 NVDA reads a focus's selected text whole (`speech/speech.py` 905 to 911) and, for 512 characters or more, says how many characters are selected (1328).
 
-Verbatim's reader reads it whole too, unless its text as JSON could take more than half the 32 MiB one message between processes may take (`MAX_SUMMARY_JSON_BYTES` in `crates/verbatim-model/src/text.rs`): that selection's read fails, and the reader logs why, since the answer carrying it could not be written. A selection that large is very unlikely (Dickson, 2026-12-12).
+Verbatim's reader reads it whole too, unless its text as JSON could take more than half the 32 MiB one message between processes may take (`MAX_SUMMARY_JSON_BYTES` in `crates/verbatim-model/src/text.rs`): that selection's read fails, and the reader logs why, since the answer carrying it could not be written. A selection that large is very unlikely.
 
 **Pending**: the failed read of a selection too large for one message (Claude, 2026-12-12).
 
@@ -105,4 +105,4 @@ NVDA removes the left-to-right and right-to-left marks from list view items, Fil
 
 Verbatim's outposts remove them, and the embeddings, overrides and isolates with them, from every name, value and description they read, through UIA and MSAA alike, so a date reads the same in any application. In text read by character, each is named in the character table: NVDA's two names, and the Unicode names for the others.
 
-**Approved** (Dickson, 2026-10-15).
+**Approved**.

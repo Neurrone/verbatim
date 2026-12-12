@@ -4,7 +4,7 @@
 //! is in front, until Windows judges it hung. Escape closes the menu, and
 //! Windows activates nothing: no window is in front. NVDA's fake focus then
 //! focuses its `Desktop`, "Desktop  window" (1 of 18 Escapes in the
-//! captures), and so does Verbatim (Dickson, 2026-11-19); when the
+//! captures), and so does Verbatim; when the
 //! application answers again, its window is spoken, "<title> window".
 //!
 //! The ghost case, a ghost window in front when the menu closes, which

@@ -49,8 +49,7 @@ pub struct HeldIds {
     /// which has no address of its own, so that no event is its duplicate,
     /// as NVDA's object built with no event takes its ids from
     /// `IAccIdentity` or has none
-    /// (`NVDAObjects/IAccessible/__init__.py` 799 to 808; Dickson,
-    /// 2026-11-27).
+    /// (`NVDAObjects/IAccessible/__init__.py` 799 to 808).
     pub event: Option<MsaaIds>,
     /// The child id the outpost holds the object by.
     pub held_child: i32,

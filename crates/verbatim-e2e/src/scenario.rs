@@ -334,7 +334,7 @@ pub const CRASH_DUMP_FOLDER: &str = r"C:\ProgramData\Verbatim\CrashDumps";
 /// `txt`, the documents a [`Document`] names: a Notepad ended holding a
 /// harness tab, as the agent's jobs end it when the agent exits, opens the
 /// tab again next time, and a document deleted before then shows a "Cannot
-/// find the file" dialog that blocks closing it (Dickson, 2026-11-03). A
+/// find the file" dialog that blocks closing it. A
 /// document is deleted only once its tab has closed ([`close_launch`]); one
 /// whose Notepad was ended stays until the run folder is cleared by hand.
 const HARNESS_FILE_EXTENSIONS: [&str; 2] = ["json", "dmp"];
@@ -3054,7 +3054,7 @@ impl Scenario {
     }
 
     /// Whether the run writes `focus.txt`: a run on the old app only, since
-    /// a run on the rewrite is recorded instead (Dickson, 2026-12-10).
+    /// a run on the rewrite is recorded instead.
     #[must_use]
     pub fn writes_focus_report(&self) -> bool {
         *self.images == OLD_APP
@@ -3923,7 +3923,7 @@ enum Left {
 /// What follows once the windows of `launched` have been closed, its
 /// harness tabs closed when `tabs_closed`. Notepad is ended only by
 /// [`end_notepad`], once its harness tabs have closed and its process is
-/// known (Dickson, 2026-11-03), never with its launch's job.
+/// known, never with its launch's job.
 fn after_closing(launched: &Launched, tabs_closed: bool) -> AfterClosing {
     match (launched.closing, tabs_closed, launched.owners.is_empty()) {
         (Closing::NotepadTabs, false, _) => AfterClosing::LeaveNotepad(Left::TabOpen),
@@ -3949,7 +3949,7 @@ fn leave_notepad(agent: &mut AgentClient, pid: u32, title: &str, why: Left) -> O
 }
 
 /// Ends Windows 11 Notepad process `owner` once the harness tabs of its
-/// window titled `title` have closed (Dickson, 2026-11-03). Notepad
+/// window titled `title` have closed. Notepad
 /// exits by itself when no tab is left; a tab that is not the
 /// harness's, such as one it restored from its previous session, keeps
 /// it running, which its remaining Notepad windows show. Each of their

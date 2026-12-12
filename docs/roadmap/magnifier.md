@@ -1,6 +1,6 @@
 # Magnifier
 
-NVDA's magnifier, in scope (Dickson, 2026-12-03): full-screen, docked, lens and fixed views, zoom, panning, colour filters, and tracking of the focus, the mouse, the review cursor and the navigator object. It runs on the overlay component the curtain phase builds, and depends on location reads for tracking.
+NVDA's magnifier, in scope: full-screen, docked, lens and fixed views, zoom, panning, colour filters, and tracking of the focus, the mouse, the review cursor and the navigator object. It runs on the overlay component the curtain phase builds, and depends on location reads for tracking.
 
 NVDA's behaviour is in its source, `nvda/source/_magnifier/`; no description of it exists in `docs/nvda/` yet.
 
@@ -19,7 +19,7 @@ NVDA's behaviour is in its source, `nvda/source/_magnifier/`; no description of 
   - tracking from rectangles that answers carry, as the highlight does, with no re-reads on a move;
   - how Windows Graphics Capture keeps OCR working while magnified.
 - Decided:
-  - which process renders the magnified view is decided when it is implemented (Dickson, 2026-12-03).
+  - which process renders the magnified view is decided when it is implemented.
 
 ## NVDA's items
 

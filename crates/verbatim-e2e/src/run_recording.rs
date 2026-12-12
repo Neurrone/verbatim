@@ -19,8 +19,7 @@ use verbatim_recording_db::{DATABASE, load, video_of};
 use crate::agent_client::AgentClient;
 use crate::recording::RECORD_ENV;
 
-/// The recording process's finishing has no bound of its own (Dickson,
-/// 2026-12-11), so the harness's wait for `recorder.jsonl` is derived from
+/// The recording process's finishing has no bound of its own, so the harness's wait for `recorder.jsonl` is derived from
 /// the run's length: the join ran at 23.8 to 32.8 times real time over the
 /// five recorded scenarios (their `video-join.log`'s `speed=`), so a
 /// twentieth of the run, plus this margin for the video's stop, the

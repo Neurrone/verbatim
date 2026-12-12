@@ -25,8 +25,7 @@ Public API:
   each holds only what is valid in it (`OutpostState::Starting { outpost:
   Option<Pid> }`, `Ready { outpost }`, `Restarting`). The old app leaves
   out of `Status` an outpost whose program it cannot read, and sends no
-  `OutpostEnded` for it, since it has no program to name (Dickson,
-  2026-12-09); `LatencyRecord`,
+  `OutpostEnded` for it, since it has no program to name; `LatencyRecord`,
   `FocusReport`, `Outstanding`, `DumpedNode` and the old app's
   `SnapshotFocus`; `PIPE_NAME`,
   `PROTOCOL_VERSION`; the
@@ -60,7 +59,7 @@ Public API:
   states, each a `FieldRead<T>`, `Result<Option<T>, AppFailure>`: a
   value, none, or why the application's call failed, so that a failed
   read shows apart from an empty one, which speech's emptying rule does
-  not keep (Dickson, 2026-12-10); then details and children,
+  not keep; then details and children,
   with no reader id, which would name nothing a client can use;
   `DumpedNode::of` turns the old app's `verbatim_model::TreeNode` into
   one), whether it is incomplete
@@ -119,7 +118,7 @@ Public API:
   and states, each a `FieldRead` as a dumped node's, its window, the program serving it,
   `ServedBy::Process { pid, created_ms }`, `Unopenable(pid)` for a
   program Core could not open, `Unreadable`, or `Plain` for a window no
-  program serves, read as NVDA's plain `Window` (Dickson, 2026-12-10), and its application's
+  program serves, read as NVDA's plain `Window`, and its application's
   executable), the queue's entries front first with where each waits
   (`PendingEntry.waits`, an `Option<WaitsAt { file, line, column }>` in
   Verbatim's source, `None` for an entry not yet run), the front's

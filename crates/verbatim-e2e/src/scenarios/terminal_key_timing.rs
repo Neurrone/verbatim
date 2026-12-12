@@ -1,6 +1,6 @@
 //! Keys pressed while a terminal's output is being spoken, or at once
 //! after another key (`docs/parity/terminals.md`, "The backlog" and
-//! "Typing"; Dickson, 2026-10-07 and 2026-10-09), each scenario in both
+//! "Typing"), each scenario in both
 //! terminals as its own code (`books/dev/src/reference/testing.md`). The shared setup is
 //! described in the `terminal` module.
 //!
@@ -63,7 +63,7 @@
 //!   recalled line, "ready> echo one", and once that is heard "x" typed,
 //!   at human speed: the "x" is typing, echoed, not output, and not cut off
 //!   by its own key; then Enter runs `echo onex`, answered "onex" and the
-//!   prompt (Dickson, 2026-10-26: one fixed outcome at human speed, where
+//!   prompt (one fixed outcome at human speed, where
 //!   Up Arrow and "x" pressed at once gave "echo onex" or the line and then
 //!   the "x" by where a read fell between them).
 
@@ -316,7 +316,7 @@ fn up_typing_steps(scenario: &mut Scenario) {
     scenario.send_keys(&["uparrow"]).expect("presses Up");
     scenario.speech().expect(&["ready> echo one"]);
     scenario.type_text("x").expect("types x");
-    // Dickson, 2026-10-26: the "x" is echoed as typing.
+    // The "x" is echoed as typing.
     scenario.speech().expect(&["x"]);
     scenario.send_keys(&["enter"]).expect("presses Enter");
     scenario.speech().expect(&["onex", PROMPT]);

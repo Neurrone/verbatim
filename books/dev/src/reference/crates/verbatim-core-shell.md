@@ -11,7 +11,7 @@ their pipes and reads them
 change 1). It also runs the keyboard hook of
 [verbatim-input-windows](verbatim-input-windows.md) and today's speech
 pipeline, [verbatim-speech](verbatim-speech.md), until the speech reducer
-replaces it in the product phase (Dickson, 2026-12-06), and the control
+replaces it in the product phase, and the control
 plane of [verbatim-control](verbatim-control.md). It is a
 Windows-specific crate and depends on `verbatim-core-rewrite`,
 `verbatim-model`, `verbatim-live`, `verbatim-config`,

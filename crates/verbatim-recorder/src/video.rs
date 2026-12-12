@@ -68,7 +68,7 @@ impl Capture {
     }
 
     /// Stops the video and waits for its end, however long ffmpeg takes to
-    /// exit (Dickson, 2026-12-11): how it ended, as `video.jsonl` holds it.
+    /// exit: how it ended, as `video.jsonl` holds it.
     pub fn stop(self) -> Result<VideoEnd, String> {
         let _ = self.stop.send(());
         if let Some(alarm) = &self.alarm {

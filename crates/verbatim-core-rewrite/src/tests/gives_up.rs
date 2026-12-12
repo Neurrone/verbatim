@@ -450,7 +450,7 @@ fn a_keys_effect_is_asked_only_of_a_key_sent_in_time_with_nothing_waiting() {
             let mut did = match (key, command, focus) {
                 (Key::Held, false, false) => vec!["keys held 1", "ask 40 Caret"],
                 (Key::Held, true, _) => vec!["keys held 1", "say Withdrawn"],
-                // A focus waits for the pass's answer (Dickson, 2026-12-09).
+                // A focus waits for the pass's answer.
                 (Key::Held, false, true) => vec!["keys held 1", "ask 40 Caret", "say Ok(())"],
                 (Key::Late | Key::NeverHeld, ..) => vec!["say KeySent"],
                 (Key::Dropped, ..) => vec!["say NeverSent"],

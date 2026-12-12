@@ -1267,7 +1267,7 @@ impl Guardian<'_> {
     /// answered `Replacing` (section 3.3): a Core that has not started is
     /// ended at once, as at a hang but with no dump, so that a user can
     /// always restart a Verbatim stuck as it starts by launching it again
-    /// (Dickson, 2026-12-09); a running Core is told to stop; a Core
+    ///; a running Core is told to stop; a Core
     /// already ending or gone is left to its end.
     fn request(
         &mut self,

@@ -269,7 +269,7 @@ fn summarize_node(node: &NodeSnapshot) -> String {
 }
 
 /// A node's role and name, each as read: none, or a failed read with why,
-/// shown apart from each other (Dickson, 2026-12-10).
+/// shown apart from each other.
 fn summary(role: FieldRead<Role>, name: &FieldRead<String>) -> String {
     let role = match role {
         Ok(Some(role)) => format!("{role:?}"),
@@ -511,7 +511,7 @@ mod tests {
         assert_eq!(stage_line(&reducer), "reducer: 0.5 ms");
     }
 
-    /// A failed read prints apart from an empty one (Dickson, 2026-12-10).
+    /// A failed read prints apart from an empty one.
     #[test]
     fn a_failed_read_prints_apart_from_an_empty_one() {
         use verbatim_protocol::peer::AppFailure;

@@ -19,29 +19,29 @@ The readers report facts and judge nothing. An outpost answers whether it skippe
 ## MSAA candidates
 
 - A run of waiting MSAA candidates is walked strictly newest first across applications, as NVDA's pump has no grouping by application (Claude, 2026-11-18). Each candidate is its own request to its own outpost, naming its own window, so a hung application holds only its own read. A refused candidate sends the walk to the next older one, a duplicate ends the run, and the first valid one is spoken.
-- A focus event takes NVDA's redirect: a list's own focus is read as the child its `accFocus` names, and another object's own child id 0 as its focused child. A menu start takes no redirect and is read at its event's address, as NVDA builds it (Dickson, 2026-11-18).
-- The duplicate test. For a plain object, held by child id 0, a later focus with the same window, object and child ids is a duplicate with no read, as NVDA's test. For an item, held by a child id above 0, NVDA's test never finds a duplicate, as child ids are positions. Verbatim adds the identity check there (Dickson, 2026-11-18). A later MSAA focus is a duplicate when all of these hold:
+- A focus event takes NVDA's redirect: a list's own focus is read as the child its `accFocus` names, and another object's own child id 0 as its focused child. A menu start takes no redirect and is read at its event's address, as NVDA builds it.
+- The duplicate test. For a plain object, held by child id 0, a later focus with the same window, object and child ids is a duplicate with no read, as NVDA's test. For an item, held by a child id above 0, NVDA's test never finds a duplicate, as child ids are positions. Verbatim adds the identity check there. A later MSAA focus is a duplicate when all of these hold:
   - no key and no failed try has come since;
   - it reaches the last focus's ids;
   - it reads as Core's record of what was spoken, compared in this order and stopping at the first difference: states, role, position in the set and the set's size where the control gives them with no walk, name, value.
 
   The outpost makes the comparison against the values Core names and answers "the same" as a fact; Core makes it the duplicate. A pending judgement makes no identity read.
-- A caret key confirms an unconfirmed MSAA focus raised before its bound with a read of the focus's facts alone, stored on the waiting candidate, so each is read at most once; it counts only if the read finds it focused (Dickson, 2026-11-18). A menu start behind the key is confirmed for its role, as NVDA's wait pumps and its pump queues a menu popup start (Claude, 2026-11-18).
+- A caret key confirms an unconfirmed MSAA focus raised before its bound with a read of the focus's facts alone, stored on the waiting candidate, so each is read at most once; it counts only if the read finds it focused. A menu start behind the key is confirmed for its role, as NVDA's wait pumps and its pump queues a menu popup start (Claude, 2026-11-18).
 - The check after a menu, popup or switcher closes with no focus reads the application's current focus and is judged by the same definition: NVDA's MSAA duplicate test and the focused state.
-- A candidate on the desktop window's own object is refused unread, since no reader reads the desktop's process; NVDA reads it and refuses it as never focused, so the speech is the same (Dickson, 2026-11-18).
+- A candidate on the desktop window's own object is refused unread, since no reader reads the desktop's process; NVDA reads it and refuses it as never focused, so the speech is the same.
 
 ## UI Automation candidates
 
 - The check thread's delivery-time calls are judged in Core: the nearest window, the probe, each kept element's keyboard focus, the element's own keyboard focus, and the overrides' extra reads. Core's backend cache is the one owner of a window's verdict; the check thread's probe record only spares a repeated probe and never ends a check (Claude, 2026-11-18).
 - The duplicate test compares runtime ids and asks whether the element Verbatim kept for the last focus still has the keyboard focus, by the answer the tell carries, as NVDA's live read of its earlier object.
-- UI Automation tells are never held behind a foreground event; the foreground hold keeps only MSAA tells, as NVDA's defers only its `WinEvent`s (Dickson, 2026-11-17).
+- UI Automation tells are never held behind a foreground event; the foreground hold keeps only MSAA tells, as NVDA's defers only its `WinEvent`s.
 - A menu opening on the committed element is that focus executed again, after acceptance and its keyboard-focus answer, as NVDA redirects it to its focus object (Claude, 2026-11-18).
-- A UI Automation candidate never needs a read, so it counts as pending as soon as its rows pass. Caret events, alerts and UI Automation menu openings do not count an unconfirmed MSAA focus and make no read for it, as NVDA's events not yet pumped are not pending (Dickson, 2026-11-18).
+- A UI Automation candidate never needs a read, so it counts as pending as soon as its rows pass. Caret events, alerts and UI Automation menu openings do not count an unconfirmed MSAA focus and make no read for it, as NVDA's events not yet pumped are not pending.
 
 ## What both share
 
 - One pending judgement walks what waits behind an entry item by item, each run as its turn would walk it: the first valid candidate counts, a newest duplicate hides older ones, and a candidate needing a read is unconfirmed. Every user handles all three answers.
-- The caret key's stage is derived from the request it has out, never stored, as ADR 0003 rejects Core's sequences written as named stages; the edit field's path and the terminal's each have their own table of what every arrival does in every stage (Dickson, 2026-11-18).
+- The caret key's stage is derived from the request it has out, never stored, as ADR 0003 rejects Core's sequences written as named stages; the edit field's path and the terminal's each have their own table of what every arrival does in every stage.
 - The readers' last focus, NVDA's last queued focus, is the one fact every duplicate test, foreground refusal, menu start rule and identity check compares with. It keeps the fence of the entry that executed it, the newest key that entry arrived behind, so a candidate behind a later key has another fence; a failed try clears it.
 - The read after a hung window answers again has one row: a UI Automation answer on the last focus's element is a duplicate. Any other answer goes to Core's comparison of its new read with the kept focus, which is not a candidate's validity.
 

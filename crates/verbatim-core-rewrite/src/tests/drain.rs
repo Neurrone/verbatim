@@ -448,7 +448,7 @@ fn a_foreground_not_in_front_is_refused_and_the_older_focus_taken() {
     assert_eq!(rig.decided(), [refused, refused]);
 }
 
-/// Section 6.8 and D1's change (Dickson, 2026-12-09): the newer focus,
+/// Section 6.8 and D1's change: the newer focus,
 /// refused at its object's read, leaves the older to be tried, and taken.
 #[test]
 fn a_newer_focus_refused_at_its_read_leaves_the_older_taken() {
@@ -743,7 +743,7 @@ fn a_candidate_unanswered_past_the_due_leaves_the_older_refused() {
 /// A foreground of another window leaves the last queued focus as it was,
 /// as NVDA's does, so the focus that returns to the same object within one
 /// batch, as an Alt+Tab away and back, is a repeat and says nothing
-/// (Dickson, 2026-12-10).
+///.
 #[test]
 fn a_return_to_the_last_focus_after_another_windows_foreground_is_a_repeat() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -921,7 +921,7 @@ fn an_msaa_caret_event_goes_to_the_focus() {
 /// A caret event whose last queued focus was never committed, the focus
 /// refused after it was queued, is dropped at its turn, not run on the
 /// focus committed before, as NVDA's caret handlers act only on the focus
-/// object (Dickson, 2026-12-10).
+/// object.
 #[test]
 fn an_msaa_caret_event_whose_queued_focus_was_never_committed_is_dropped() {
     let mut rig = Rig::listening_with(&[APP]);

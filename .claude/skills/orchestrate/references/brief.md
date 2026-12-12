@@ -41,7 +41,7 @@ the subagent's context with what it does not need. Read parity entries and
 NVDA or design sections with
 `python -I tools/entry.py <file> "<name>"`.
 
-The brief also says: make independent read-only calls (greps, reads, listings) together in one turn, never one after another, because every turn re-reads the whole context, and a session's read-only turns one after another re-read 462 M tokens (Dickson, 2026-12-07).
+The brief also says: make independent read-only calls (greps, reads, listings) together in one turn, never one after another, because every turn re-reads the whole context, and a session's read-only turns one after another re-read 462 M tokens.
 
 ## Steps 1 to 4
 
@@ -64,10 +64,10 @@ were missed when they were left to memory.
 ## Standing rulings
 
 The brief carries, quoted, every standing ruling of Dickson's that its work
-can reach, not only the rulings its own item names (Dickson, 2026-12-10). At
+can reach, not only the rulings its own item names. At
 least:
 
-- The terminal reading rules are closed to changes (Dickson, 2026-10-26): a
+- The terminal reading rules are closed to changes: a
   terminal failure becomes a recorded limit, or a question for Dickson with
   its evidence, never an edit to the rules.
 - No existing feature is removed without Dickson's yes; a study or a design

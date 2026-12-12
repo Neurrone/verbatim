@@ -41,11 +41,11 @@ Option A was chosen by the design rule that a mechanism is added only after a me
 
 ## Decisions
 
-- Both trees are ported: the full tree and simple review, chosen by `simpleReviewMode` with NVDA's name, simple review off by default where NVDA's is on; next and previous in flow use the simple tree in either setting, as NVDA's do (Dickson, 2026-12-09; [the parity entry](../parity/review.md), "Navigation tree shape").
-- Option A: Core classifies each object, with no new batch step; option B returns only with a measurement showing option A misses a budget (Dickson, 2026-12-09).
-- `simpleReviewMode` and `followFocus` join the settings file with NVDA's names when the review row builds them (Dickson, 2026-12-09).
+- Both trees are ported: the full tree and simple review, chosen by `simpleReviewMode` with NVDA's name, simple review off by default where NVDA's is on; next and previous in flow use the simple tree in either setting, as NVDA's do ([the parity entry](../parity/review.md), "Navigation tree shape").
+- Option A: Core classifies each object, with no new batch step; option B returns only with a measurement showing option A misses a budget.
+- `simpleReviewMode` and `followFocus` join the settings file with NVDA's names when the review row builds them.
 - No new waiting request, queue hook or process placement: Core's reducer runs the navigator commands as event-queue jobs. The navigator below the lock screen rides on the pending lock-screen placement.
-- This work is built from NVDA's pinned source with no captures or recordings; unit tests of Core's walk and classification, whose expected moves and speech cite NVDA's lines, stand in for recordings (Dickson, 2026-12-09).
+- This work is built from NVDA's pinned source with no captures or recordings; unit tests of Core's walk and classification, whose expected moves and speech cite NVDA's lines, stand in for recordings.
 
 The decisions this design makes are Claude's, listed in "Claude's decisions" for Dickson to reverse.
 
@@ -288,7 +288,7 @@ The Skype and iTunes parent fix (`IAccessible/__init__.py` 1245 to 1255) stays t
 
 | Key | NVDA | Default | Where |
 |---|---|---|---|
-| `SimpleReviewMode` | `reviewCursor.simpleReviewMode` (`config/configSpec.py` 296) | off (Dickson, 2026-12-09) | Core's `settings!` and the settings file's `simple_review_mode` |
+| `SimpleReviewMode` | `reviewCursor.simpleReviewMode` (`config/configSpec.py` 296) | off | Core's `settings!` and the settings file's `simple_review_mode` |
 | `FollowFocus` | `reviewCursor.followFocus` (297) | on | Core's `settings!` and the settings file's `follow_focus` |
 | `ReportLandmarks` | `documentFormatting.reportLandmarks` (283) | on | Core's `settings!` only; its file field is `docs/roadmap/configurability.md` line 176 |
 | `ReportTables` | `documentFormatting.reportTables` (267) | on | likewise, line 162 |

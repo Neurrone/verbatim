@@ -21,7 +21,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | What was last said of each control of the focus line, property by property (NVDA's `_speakObjectPropertiesCache`) | its line entry's `Reported` in the committed focus's record (`features/announcement.rs`) | the announcement's `speak` and `remember`, in the job that speaks | an event's data, which Core makes as the event starts and again after a hook's `rewrite`: `gained`, `lost` and whether a value was heard | the state plan, "Core: the focus" |
 | The late results about the focus, one per `FocusSlot` | their `Ticket`s in the committed focus's `Live` | `keep_for`, for a handle of the committed focus; the commit, which keeps them for the same object and drops them for another; the detach drops them | none: each ticket's drop ends its request | "Who owns a request" |
 | The foreground applied, the input desktop, the lock state and what it saved, the plain object's facts | `Foreground` | foreground, desktop and lock entries | jobs; `PlainAnswerer`; the reducer, with the waiting entries: the last queued focus's lock-screen test | "Core", `Foreground` |
-| Which window is in front | Windows; Core keeps no copy | Windows | Core, which asks at its half-second check (Dickson, 2026-12-04); the listener, with each event | "The front window" |
+| Which window is in front | Windows; Core keeps no copy | Windows | Core, which asks at its half-second check; the listener, with each event | "The front window" |
 | An application's key (its `ProcessKey`), sleep mode, hung windows and sound mark, bars' last reported percentages, documents | its `Application`, in `Applications.by_key` | the `Started` job queued at its `Process` creates it; in-turn entries (a stall by a hung-window tell's job); the `Exited` job queued at its run's `ProgramExited` ends it | jobs, by the key their input carried; the hook view's publication (sleep); the `Started` job's watch | "Core", `Application`; the protocol's design, change 19 |
 | The serving lifecycle of the listener, a program's run, the unassigned outposts, a host | `Serving` in `Peers`, keyed by address (`Listener`, `Outpost(ProcessRun)`) | the first question about the program; the address's half of a peer's end, at its child's exit; the due's job that runs it again; the `Gone` entry | jobs; the reducer | "Core", `Peers`; the protocol's design, change 1 |
 | Which programs the listener watches | Core: the `Run` records `Applications.by_key` holds | the `Started` job and the job queued at a listener's `Launched`, by `Watch` | the listener | the protocol's design, change 4 |
@@ -170,7 +170,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 |---|---|---|
 | Remote programs for batch steps | calls and time per read | measured: call counts and times pinned in `books/dev/src/reference/performance.md` and `books/dev/src/explanation/design/key-holding.md`, "Costs" |
 | Say-all's buffer of up to 10 units held back | none: NVDA's `MAX_BUFFERED_LINES` (`speech/sayAll.py` 238 and 355 to 370), parity, not speed | not needed |
-| The terminal's reading outside the queue | none: NVDA's monitor thread, whose place outside the queue is ruled (ADR 0003, Dickson, 2026-11-16) | not needed |
+| The terminal's reading outside the queue | none: NVDA's monitor thread, whose place outside the queue is ruled (ADR 0003) | not needed |
 | The console host's 5 ms caret poll | caret key latency | measured: the console host's caret events come on its 530 ms blink (key holding, "The console host's caret poll") |
 | A UI Automation event bringing a watch's check forward | caret key latency | NVDA's own branch (`caretMovementDetectionUsesEvents`); parity, not speed |
 | Unassigned outposts | about 40 ms to start an outpost | measured (ADR 0001, "Spare outposts") |
@@ -180,4 +180,4 @@ Every decision is made on facts its decider sees, in order, except where its row
 | The listener's event posted through its reducer, one more hop | none: the simpler design, kept until the backlog measurement says otherwise | the measurement comes first ("Reader reducers and workers") |
 | Run recording's reads by remote programs | capture time per event | to be measured at the worst case before it stays on ("Run recording") |
 
-Not speed mechanisms, so not in this table: one pipe write per guest run, which keeps a run's output whole as it reaches Core (Dickson, 2026-12-04), and the hang check's place in Core's shell, which is ADR 0003's ruling.
+Not speed mechanisms, so not in this table: one pipe write per guest run, which keeps a run's output whole as it reaches Core, and the hang check's place in Core's shell, which is ADR 0003's ruling.

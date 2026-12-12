@@ -27,7 +27,7 @@
 //! in `target/e2e-evidence/rtca-selection-keys-2026-11-17/`
 //! (`cmp-text_box_selection_keys.txt`, `cmp-notepad_selection_keys.txt`),
 //! and every step asserts the words NVDA said there, with no difference
-//! declared (Dickson, 2026-11-16): in Notepad, whose text is read through
+//! declared: in Notepad, whose text is read through
 //! UI Automation, a selection whose old range no longer holds its text is
 //! named as the range now holds it, or not at all when it is empty. The
 //! clipboard is filled by the scenario's own Control+X, so Control+V
@@ -142,8 +142,7 @@ pub(crate) fn text_box_body(scenario: &mut Scenario, _state: &mut ScenarioState)
     // NVDA at 30 ms says only "l" (rtca-selection-keys-2026-11-17, text
     // box, step 31): its caret event for Shift+Right reaches it after
     // Right. Verbatim's reaches Core first, so Verbatim says what NVDA says
-    // in Notepad at the same pace, a deliberate difference (Dickson,
-    // 2026-11-17; `docs/parity/text.md`, "A selection no key made").
+    // in Notepad at the same pace, a deliberate difference (`docs/parity/text.md`, "A selection no key made").
     shift_right_then_right(
         scenario,
         &[cut_off("a selected"), heard("l"), heard("a unselected")],
@@ -175,7 +174,7 @@ pub(crate) fn text_box_body(scenario: &mut Scenario, _state: &mut ScenarioState)
 fn shift_right_then_right(scenario: &mut Scenario, expected: &[crate::speech::Expected]) {
     press(scenario, "downarrow", &[LINE]);
     press(scenario, "home", &["a"]);
-    // 30 ms apart, as a person types (Dickson, 2026-11-16).
+    // 30 ms apart, as a person types.
     scenario
         .send_keys_paced(&["shift+rightarrow", "rightarrow"], 30)
         .expect("sends shift+rightarrow and rightarrow");

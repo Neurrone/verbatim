@@ -327,7 +327,7 @@ fn a_focus_handler_left_by_a_failed_setting_up_is_kept_until_the_registering_thr
 /// (`a_selected_item_whose_relation_cannot_be_read_says_nothing`), as
 /// NVDA's COM error from `focus.controllerFor` ends the whole
 /// `event_selection` (`docs/parity/changes-and-selection.md`, "Selection
-/// in a list the focus controls"; Dickson, 2026-11-21). UI Automation
+/// in a list the focus controls"). UI Automation
 /// answers a provider's failed or mistyped `ControllerFor` as an empty
 /// one, so the failure is made at the fault points.
 fn a_failed_controller_for_read_is_a_failed_step() {
@@ -550,7 +550,7 @@ fn an_activation_whose_invoke_fetch_timed_out_fails_and_tries_nothing_else() {
 }
 
 /// A probe that gets no answer in time is told to no one, while a probe
-/// the same request made that answered is told (Dickson, 2026-11-27):
+/// the same request made that answered is told:
 /// Core asks "probe first" of mockapp's host window of `uia_island.json`,
 /// whose probe times out at its fault point, and the focus is in the
 /// island child window, whose probe answers with a provider. The answer

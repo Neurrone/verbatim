@@ -437,7 +437,7 @@ fn a_stale_selection_after_a_replacement_reports_nothing_and_an_ordinary_one_the
 /// has not set it yet, the listener's check runs then, and Settings has
 /// set the name by the time Core's read of the item runs. The item is
 /// spoken with the name read then, "Sound settings 1 of 2", not the
-/// event's (Dickson, 2026-10-20, `docs/parity/changes-and-selection.md`,
+/// event's (`docs/parity/changes-and-selection.md`,
 /// "Selection in a list the focus controls").
 fn a_selection_whose_event_carried_no_name_is_said_with_the_name_read() {
     let (mut app, hwnd, mut core, _) = search_box_focused(

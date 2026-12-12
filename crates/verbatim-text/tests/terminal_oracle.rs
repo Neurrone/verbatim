@@ -672,7 +672,7 @@ fn pis_transcript_printed_again_on_control_o_needs_only_the_rewritten_history_li
     // with lines added above the screen (pi-changed-above recording). The
     // reader speaks what changed within the last read's reach, and the
     // lines added above the read are accepted only through the limit for a
-    // rewritten history (Dickson, 2026-10-25).
+    // rewritten history.
     let corpus = streams();
     let (_, recorded) = corpus
         .iter()

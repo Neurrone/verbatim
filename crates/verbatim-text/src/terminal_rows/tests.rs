@@ -743,7 +743,7 @@ fn a_lingering_row_is_taken_back_in_another_line() {
     // A wrapped line's last row is erased, so it lingers, and its text is
     // printed again as a line of its own within the lingering time: the
     // nearest row with its text is the row taken back, with no condition on
-    // its line (Dickson, 2026-10-24; "Lingering").
+    // its line ("Lingering").
     let mut watch = Watch::console(10, 5, 10);
     watch.write("abcdefghijxyz");
     let erased = watch.write("\x1b[2K");
@@ -811,7 +811,7 @@ fn windows_terminals_clear_and_a_full_screen_program_are_each_a_new_screen() {
 /// and writes the prompt there. The caret's line is rewritten unless it only
 /// lost text while the caret moved forward over cells both reads show the
 /// same, compared along the whole line when it wraps; otherwise nothing is
-/// kept or paired, a new screen ("The alignment"; Dickson, 2026-10-25).
+/// kept or paired, a new screen ("The alignment").
 #[test]
 fn a_caret_line_is_rewritten_unless_it_only_lost_text_the_caret_moved_forward_over() {
     let rewritten = NewRow::Rewritten {
@@ -869,8 +869,7 @@ fn a_space_dismissing_a_suggestion_leaves_the_caret_line_that_line() {
     // A space typed after "$ git sta" dismisses the grey suggestion after
     // it: the line only lost text and the caret moved forward, but over a
     // cell whose text changed, the suggestion's "t" now a space, so the row
-    // is still the caret's line, rewritten ("The alignment"; Dickson,
-    // 2026-10-25).
+    // is still the caret's line, rewritten ("The alignment").
     let mut watch = Watch::console(40, 3, 10);
     watch.write("ok\r\n$ git sta\x1b[90mtus --porcelain --branch\x1b[0m\x1b[2;10H");
     let typed = watch.write("\x1b[K ");
@@ -1064,8 +1063,7 @@ fn blank_rows_above_the_screen_that_read_the_same_leave_the_rows_found_by_text()
 fn a_lost_read_whose_rows_moved_above_it_is_all_new() {
     // Ten lines into a full history move it further than the read covers,
     // so the read keeps nothing of the last read and is lost: every row of
-    // it is new, and more went by than it shows (Dickson, 2026-11-26;
-    // "A lost read").
+    // it is new, and more went by than it shows ("A lost read").
     let mut watch = Watch::console(10, 3, 20);
     let lines = (1..=30)
         .map(|line| format!("{line}\r\n"))

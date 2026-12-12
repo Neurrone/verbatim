@@ -108,7 +108,7 @@ pub enum Teller {
 
 /// Which waiting event a newer one of the same kind replaces, at a reader
 /// as in Core's queue. NVDA keeps the older of two, and the newer is kept
-/// here (Dickson, 2026-11-28, `docs/parity/backends.md`).
+/// here (`docs/parity/backends.md`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Merge {
     /// None: each is spoken, or ends something, by itself.

@@ -377,8 +377,7 @@ compiles; it is deliberate work against the API, and no review allows it.
 `UnkeptFocus::keep_for(slot)` keeps a late result about the focus in its
 `FocusSlot` of the committed focus, when the handle's commit is the one
 committed; otherwise it drops it and logs `Decision::NotFocused(NotKept::Late)`. The commit
-of the same object again keeps every slot, as the `fake_focus` ruling (Dickson,
-2026-11-20) has it, widened to every slot (Claude, 2026-12-05), and the commit of another drops them.
+of the same object again keeps every slot, as the `fake_focus` ruling has it, widened to every slot (Claude, 2026-12-05), and the commit of another drops them.
 
 The review position is a `Review` in the found node's `Reach::Watched`:
 `Unset`, NVDA's review position of `None`, or `Text` with a `HeldRange`
@@ -855,14 +854,14 @@ script attributes: `resumeSayAllMode`, `speakOnDemand`, `bypassInputHelp`,
 
 `commands::resolve` runs in Core's thread as the key arrives, against the focus
 committed then, so a control's command is bound at the press to the control it
-matched (Dickson, 2026-11-13). It walks NVDA's layers in NVDA's order: the
+matched. It walks NVDA's layers in NVDA's order: the
 focus, each ancestor nearest first, the profiles' activation, then the global
 commands. The document and the modules' layers come with browse mode and the
 extension host. A `Scope::Focus(is, ..)` command applies only at the focus with
 the behaviour `is`; a `Scope::FocusOrAncestor(is, ..)` one also at an ancestor
 with it, as NVDA's `canPropagate`. At each layer the user's map is read first,
 its entries for that layer in order, then the layer's own commands in source
-order (Dickson, 2026-12-05). An entry may bind the gesture to a command, unbind
+order. An entry may bind the gesture to a command, unbind
 it there, so resolution goes on to the next layer, or emulate a chord, which an
 ancestor does not, as NVDA's emulation does not propagate. The user's map is
 empty until the settings file holds one. A scope's function takes the press
@@ -899,8 +898,7 @@ character and word. Each job reads the caret and its line, sends its key and
 waits for the caret to move, then, unless a command waits or say-all will go
 on, speaks the unit at the caret, as NVDA's `EditableText` scripts do.
 
-A command has three requests of its own beside the key's (Dickson,
-2026-12-05). `TakeFocus` gives a control the keyboard focus, a step of a batch
+A command has three requests of its own beside the key's. `TakeFocus` gives a control the keyboard focus, a step of a batch
 answered `()` or the step's failure, which the reader runs as UI Automation's
 `SetFocus` or MSAA's `accSelect`. `Cx::press` sends a chord through the key
 line. `ShellWork::MovePointer` moves the mouse pointer, through

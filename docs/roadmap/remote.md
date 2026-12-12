@@ -19,11 +19,11 @@ NVDA's behaviour is described in [Remote access](../nvda/remote-access.md).
   - where the controlling side's key is forwarded from, and whether a captured key, which neither cuts speech nor joins the queue, is forwarded from the inbox (NVDA's decider runs before the cut, `nvda/source/keyboardHandler.py:214`), with a view part for the capture mode that swallows every key;
   - the speech tap after the speech manager's fence (NVDA taps `pre_speechQueued`, `nvda/source/_remoteClient/session.py:346`);
   - the session as a record in Core's `Features` and its transport as a shell thread of its own, as [the rewrite's design](../design/rewrite/design.md), "The remote phase", gives it;
-  - the transport: synchronous `tungstenite` and `rustls` on a thread of their own, handing messages on as the control plane does, with no async runtime (Dickson, 2026-10-31);
-  - the channel plug-in for Remote Desktop, Citrix and similar products (Dickson, 2026-11-02), built into Verbatim, loaded by the product's client and carrying the Remote protocol over its virtual channel with no relay or pairing, as NVDA's rdAccess add-on does; the design states its trust boundary, since it runs in another vendor's client process, and Citrix registration needs administrator rights.
+  - the transport: synchronous `tungstenite` and `rustls` on a thread of their own, handing messages on as the control plane does, with no async runtime;
+  - the channel plug-in for Remote Desktop, Citrix and similar products, built into Verbatim, loaded by the product's client and carrying the Remote protocol over its virtual channel with no relay or pairing, as NVDA's rdAccess add-on does; the design states its trust boundary, since it runs in another vendor's client process, and Citrix registration needs administrator rights.
 - Decided:
-  - Verbatim does not speak NVDA's Remote protocol (`nvda/source/_remoteClient/protocol.py:12`): it neither controls nor is controlled by NVDA (Dickson, 2026-12-03);
-  - Remote crosses the secure desktop (Dickson, 2026-12-03).
+  - Verbatim does not speak NVDA's Remote protocol (`nvda/source/_remoteClient/protocol.py:12`): it neither controls nor is controlled by NVDA;
+  - Remote crosses the secure desktop.
 - Waiting for Dickson:
   - the Remote protocol, a public contract;
   - whether Remote shares the control plane's vocabulary;
@@ -86,7 +86,7 @@ Every row of the port list in this phase (30 rows), one item per behaviour, with
 - [ ] TLS connection to a relay or a peer, with certificate fingerprints the user trusts kept in settings. NVDA: `nvda/source/_remoteClient/transport.py:252`, `nvda/source/_remoteClient/transport.py:376`. Disposition: port to Core's shell. Verbatim: not yet.
 - [ ] A self-hosted relay server on a local port with its own certificate. NVDA: `nvda/source/_remoteClient/server.py:52`, `nvda/source/_remoteClient/server.py:276`. Disposition: port to Core's shell. Verbatim: not yet.
 - [ ] The `nvdaremote://` link handler, registered per user, that opens a connection from a link. NVDA: `nvda/source/_remoteClient/urlHandler.py:57`. Disposition: port. Verbatim: not yet.
-- [ ] A controlled session continues on the secure desktop through a second instance there. NVDA: `nvda/source/_remoteClient/secureDesktop.py:75`. Disposition: port; Remote crosses the secure desktop (Dickson, 2026-12-03). Verbatim: not yet.
+- [ ] A controlled session continues on the secure desktop through a second instance there. NVDA: `nvda/source/_remoteClient/secureDesktop.py:75`. Disposition: port; Remote crosses the secure desktop. Verbatim: not yet.
 - [ ] Braille forwarded both ways: display size exchange, cells written to the leader's display, braille input sent back. NVDA: `nvda/source/_remoteClient/session.py:408`, `nvda/source/_remoteClient/session.py:456`, `nvda/source/_remoteClient/localMachine.py:229`. Disposition: built in the braille phase. Verbatim: not yet.
 
 ## Verbatim's own work
@@ -99,7 +99,7 @@ Every row of the port list in this phase (30 rows), one item per behaviour, with
 ## Verification
 
 - Unit tests: remote keys enter as key inputs, and mirrored speech equals local speech.
-- Scenarios: the follower's and the leader's speech for a short session (connect, a few keys, disconnect), run live with NVDA on both ends for the reference speech and with Verbatim on both ends, which records its runs, since Verbatim does not speak NVDA's protocol (Dickson, 2026-12-03).
+- Scenarios: the follower's and the leader's speech for a short session (connect, a few keys, disconnect), run live with NVDA on both ends for the reference speech and with Verbatim on both ends, which records its runs, since Verbatim does not speak NVDA's protocol.
 - Live end-to-end: one Verbatim controlling a second instance between the VM and the host.
 - Matrix cells: none; Remote makes no accessibility API calls of its own.
 

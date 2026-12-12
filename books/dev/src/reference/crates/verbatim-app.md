@@ -6,7 +6,7 @@ The composition root: `verbatim.exe`. Only the reducer speaks
 `Input`s, posted to the reducer thread's port, never calling the speech
 manager to speak; the keyboard hook's cancel, pause and resume are its one
 speech send. The reducer thread runs at `Highest` (`prioritize_role`, set as
-`run` starts it; Dickson, 2026-11-14), so a message into Core is not
+`run` starts it), so a message into Core is not
 starved by the readers' and the speech side's normal threads. The compiler holds this: every speaking function of the
 speech manager takes the `SpeakToken` `SpeechManager::new` makes, which
 `run` moves into `reducer_loop`, which hands it back when the loop ends;
@@ -78,8 +78,7 @@ through the `SpeechPostRefused` fault point and checks that it ends
 failed with its marks. The supervisor's sink is
 `EventSink::posting` over the reducer's port, which logs and drops a
 message the port refuses. A refusal comes only from a system out of
-memory, so no timed retry wakes on a clock with no evidence (Dickson,
-2026-11-20). Limits: a message the app's port refuses is lost, and
+memory, so no timed retry wakes on a clock with no evidence. Limits: a message the app's port refuses is lost, and
 logged; a mailbox wake the relay's port refuses waits up to a ping
 interval; a key's post a port refuses waits for the next key, and a
 harness's `AwaitIdle` then fails at its timeout naming the input. The
@@ -463,7 +462,7 @@ knowing for review:
   of its window's process once that outpost is ready, starting one when
   there is none, with the queue's due time and live hang check, never
   stopped by a foreground change, so the click's read survives the
-  dialog's closing (Dickson, 2026-11-15), and answers it once
+  dialog's closing, and answers it once
   (`QueueEffect::Answered`), which `requests::deliver` carries out: a
   tree dump's on its reply channel, a shell read's to its dialog, `None`
   for any failure. A dump given up is withdrawn

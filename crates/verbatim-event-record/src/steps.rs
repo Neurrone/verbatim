@@ -17,7 +17,7 @@ use verbatim_control::send_keys::parse_all;
 use crate::writer::{EarlyEnd, Reason};
 
 /// How long a `--steps` run goes on recording after its last step
-/// (Dickson, 2026-11-10).
+///.
 const AFTER_THE_LAST_STEP: Duration = Duration::from_secs(2);
 
 /// Bounds each of the agent's replies, as the end-to-end client does.

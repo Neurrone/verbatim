@@ -288,8 +288,7 @@ pub enum FocusSlot {
     Probe,
     /// The fake focus's read of the object with the focus, which any commit
     /// makes needless, as NVDA's `_fakeFocus` returns when the focus object
-    /// is another (`IAccessibleHandler/__init__.py` 992 to 994; Dickson,
-    /// 2026-12-10).
+    /// is another (`IAccessibleHandler/__init__.py` 992 to 994).
     FakeFocus,
 }
 

@@ -11,7 +11,7 @@ old paths use it (`verbatim-ia2`, `verbatim-uia-rops`, `verbatim-process`,
 `verbatim-win32`, `verbatim-input-windows`, `verbatim-e2e` and the xtask)
 name it as `verbatim_model_old` in those paths, and mockapp, which drives
 the old crates, renames it as they do. It is in the vocabulary tier and is
-deleted with the old crates (Dickson, 2026-12-12). Its API is in its
+deleted with the old crates. Its API is in its
 rustdoc (`cargo doc -p verbatim-model-old --no-deps --open`).
 
 ## The reducer's contract
@@ -103,8 +103,7 @@ tell, Core asks", as the old product carries them.
   of twenty-one (`OpKind`) with an optional `Condition`: a `Test` of one
   earlier step (`Check::Matched` of a `Test` operation, `Check::Found`),
   or of two points of the step's own text (`Test::NotAfter`, whether one
-  lies at or before the other, which only an outpost runs; Dickson,
-  2026-11-26), either one negated or not
+  lies at or before the other, which only an outpost runs), either one negated or not
   (`Condition::gate` gives the condition table: a skipped step skips its
   dependants, a refused, missing or failed one makes the test false; for
   two points it answers `Gate::Compare` once the steps they name are

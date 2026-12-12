@@ -149,7 +149,7 @@ Each is measured unless marked inferred.
    workload the new windows' outposts together cost more than the
    listener. Starting an outpost only when a process's window is focused
    or read would remove most of it (inferred). Outposts are not ended for
-   being idle (Dickson, 2026-11-10); how their memory is bounded stays
+   being idle; how their memory is bounded stays
    with [the product phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/product.md), "Outpost retirement".
 2. Out-of-context `WinEvent` intake in a console flood still wakes the
    event thread for every console update; only filtering inside the
@@ -181,8 +181,7 @@ Each is measured unless marked inferred.
    shape.
 10. The hook thread readies the speech queue on about every key;
     removing the speech manager's queue thread, which would have removed
-    it, is not adopted, since the speech path shows no noticeable delay
-    (Dickson, 2026-10-15).
+    it, is not adopted, since the speech path shows no noticeable delay.
 11. verbatim.exe's GUI thread and broadcasts (item 9).
 
 ## Limits of the measurements

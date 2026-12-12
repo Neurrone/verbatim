@@ -1410,7 +1410,7 @@ mod tests {
     }
 
     /// The caret and cursor roles are named as NVDA names them
-    /// (`controlTypes/role.py` 408 and 414; Dickson, 2026-11-21).
+    /// (`controlTypes/role.py` 408 and 414).
     #[test]
     fn caret_and_cursor_are_named_as_nvda_names_them() {
         assert_eq!(role_name(verbatim_model::Role::Caret), "caret");

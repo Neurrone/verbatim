@@ -7,8 +7,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-# The sealed recording's database, with SQLite compiled in (Dickson,
-# 2026-12-11; `docs/design/recording.md`, section 6.5).
+# The sealed recording's database, with SQLite compiled in (`docs/design/recording.md`, section 6.5).
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }

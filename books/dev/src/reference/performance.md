@@ -233,7 +233,7 @@ ms and 99th percentile 11.6 ms; the listener's handling median 14.0 ms.
 
 On the rewrite, a window brought forward has its foreground object's line
 read at its job's turn, NVDA's order, kept at its cost of about 25 ms at the
-median over reading it before the queue (Dickson, 2026-12-11), a median of
+median over reading it before the queue, a median of
 51 MSAA calls for a Windows Forms text box's window, in the reader's ask
 that the job waits on; its ancestors are read without a shortcut or a
 level, a list's shortcut aside. From the foreground event to the first
@@ -531,7 +531,7 @@ and for its deadline.
   reducer would need its own measurement, since raising the threads that
   compute made typed echoes slower
   ([verbatim-process](crates/verbatim-process.md), `scheduling`);
-  accepted as it is (Dickson, 2026-10-14).
+  accepted as it is.
 
 ### Window and progress events, UIA
 
@@ -843,8 +843,7 @@ the alternate screen's top, so it is the whole document. Measured on
 history: 1,098,120 UTF-16 units in the console host and 1,101,779 in
 Windows Terminal, its `GetText` 28.6 to 30.5 ms and 11.3 to 11.6 ms while
 the terminal's writer waits, against 0.44 to 0.60 and 0.77 to 1.29 for
-two screens. It is paid once per close over a full history, and stays
-(Dickson, 2026-10-25), because a lower start would miscount a fresh or
+two screens. It is paid once per close over a full history, and stays, because a lower start would miscount a fresh or
 cleared screen's output.
 
 ### A terminal's reads in Core
@@ -868,7 +867,7 @@ before, medians in µs over both terminals (2026-11-26, three runs, and
 
 Every case is within the reducer's budget of 2 ms a step at the median,
 the full-screen program's exit nearest. The alignment of a whole
-document stays on the reducer (Dickson, 2026-10-26, who would rather
+document stays on the reducer (who would rather
 optimize than move it off as an effect).
 
 ### A terminal's reads, live
@@ -889,7 +888,7 @@ costs 2.5 to 2.6 percent more wake-ups of all processes over a flood
 Moving to a command mark above the rows Core keeps searches for the
 mark's line's first row each way from the mark's place, one remote
 operation (`verbatim_core::terminal::reader::search_batch`), each way at
-most `SEARCH_CALLS` `FindText` calls (Dickson, 2026-11-26), because a
+most `SEARCH_CALLS` `FindText` calls, because a
 one-letter needle would otherwise walk the whole history.
 
 - Instructions: `searches_execute_exactly`, one program at the bound,
@@ -977,8 +976,7 @@ for every event, so each request holds only what is read from it.
 - The listener's desktop-wide registrations carry NVDA's base cache
   request as the `verbatim_uia::ListenerEvent` shape; an element selected
   also carries what Core speaks of an item selected in a focused list
-  (`verbatim_uia::ListenerSelection`), whatever the theme (Dickson,
-  2026-10-29), paid for every selection on the desktop, spoken or not.
+  (`verbatim_uia::ListenerSelection`), whatever the theme, paid for every selection on the desktop, spoken or not.
 - The outpost's text registration (`TextEvent`) and property registration
   (`PropertyEvent`) carry no node's details or off-screen state
   (`books/dev/src/explanation/design/uia-shapes.md`, decision 9).
@@ -992,8 +990,7 @@ UIA stops a remote operation that executes too many instructions, with
 `InstructionLimitExceeded`. The limit is not published; it is measured
 against mockapp (`the_instruction_limit_is_measured`). A run that
 exceeds it is answered classically for that call (`Path::Fallback`), at
-hundreds of calls; programs are not made resumable (Dickson,
-2026-10-07).
+hundreds of calls; programs are not made resumable.
 
 A count is taken by running the program's counting form
 (`verbatim_uia_rops::counting`), which executes twice as many

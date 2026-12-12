@@ -6,7 +6,7 @@ Deliberate differences in object navigation, the navigator and review cursor, an
 
 NVDA's default is simple review on, a filtered tree ([Focus and the navigator](../nvda/focus-and-navigator.md)).
 
-Verbatim: simple review is off by default, where NVDA's is on; both the full tree and simple review are ported, chosen by `simpleReviewMode` with NVDA's name, and next and previous in flow use the simple tree in either setting, as NVDA's do. Core classifies each object, with no new batch step, and `followFocus` comes with NVDA's name and default when the review row builds them (Dickson, 2026-12-09).
+Verbatim: simple review is off by default, where NVDA's is on; both the full tree and simple review are ported, chosen by `simpleReviewMode` with NVDA's name, and next and previous in flow use the simple tree in either setting, as NVDA's do. Core classifies each object, with no new batch step, and `followFocus` comes with NVDA's name and default when the review row builds them.
 
 ### Review after a silent re-take
 
@@ -56,7 +56,7 @@ NVDA's last position in text measured by character offsets is the text's last ch
 
 Verbatim: in every control, the review cursor's bottom is the last line the caret can occupy, including the empty line after a final line break, which says "blank", because NVDA's handling of a final empty line is taken to be a defect.
 
-**Approved** (Dickson, 2026-10-15 and 2026-11-03).
+**Approved**.
 
 ### Review cursor columns
 
@@ -66,7 +66,7 @@ Verbatim: moving to another line, page, or by line from a word keeps the column,
 
 What users hear: from the second column of a table in Notepad, NVDA's next line and current character say each row's first letter ("A", "F", "B"), where Verbatim says the column's ("3", "g", "1"), and a later move by character from the kept column, such as previous character, reads a different character from NVDA's.
 
-**Approved** (Dickson, 2026-10-06).
+**Approved**.
 
 ### Select then copy from the review cursor
 
@@ -74,7 +74,7 @@ NVDA, for Verbatim+F9 and Verbatim+F10's equivalents, says nothing and keeps the
 
 Verbatim:
 
-- With the navigator in another object than the marker, Verbatim+F10 says "No start marker set" and keeps the marker, so back in the marker's object it selects from it; NVDA has no message of its own for that case. **Approved** (Dickson, 2026-10-26).
+- With the navigator in another object than the marker, Verbatim+F10 says "No start marker set" and keeps the marker, so back in the marker's object it selects from it; NVDA has no message of its own for that case. **Approved**.
 - A copy the text cannot answer says "Not supported in this document" and clears the marker. **Pending**: built with no recorded decision.
 - A range holding nothing, where the marker and the review cursor are at the same place with no character there, such as the end of the text, cannot be told apart, since Core cannot tell that two positions from different reads are the same place; the first press asks the control to select nothing, and the second copies nothing, where NVDA says "No text to copy". **Pending**: built with no recorded decision.
 
@@ -92,7 +92,7 @@ NVDA's `getActionName` fetches a UI Automation element's Invoke pattern inside a
 
 Verbatim makes the one fetch, since NVDA's second fetch is incidental, two reads of an uncached pattern, and repeating a failed call would be a retry hiding the failure: it says nothing and invokes nothing.
 
-**Approved** (Dickson, 2026-11-27).
+**Approved**.
 
 ### Report current object pressed again
 

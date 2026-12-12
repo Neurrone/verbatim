@@ -45,7 +45,7 @@ impl Ffmpeg {
     }
 
     /// Waits for ffmpeg's exit, however long it takes: the recording
-    /// process's finishing has no bound (Dickson, 2026-12-11).
+    /// process's finishing has no bound.
     ///
     /// # Errors
     ///

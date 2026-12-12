@@ -289,7 +289,7 @@ fn role_of(element: &FocusInput) -> Role {
 /// class: a combo box's, when it has no `Value` pattern, which is asked of
 /// the element where the selection is read, and a looping selector's. A
 /// list's selected item is otherwise never read with its focus, as it is
-/// not spoken (Dickson, 2026-11-17). Every shape the query's element is
+/// not spoken. Every shape the query's element is
 /// read as holds both, so neither is read live.
 fn wants_selected_child(element: &FocusInput) -> bool {
     map::selection_may_be_value(role_of(element), element.class_name.as_deref())

@@ -498,8 +498,7 @@ by Core on entering the window: one acquisition) (per-hop `accParent` walks, out
   MSAA constants to the normalized vocabulary, following NVDA's MSAA
   role and state tables (`role_from_msaa` takes the role as `accRole`
   answered it, a role not read being unknown; MSAA's caret and cursor
-  are `Role::Caret` and `Role::Cursor`, as NVDA maps them, Dickson,
-  2026-11-21; `STATE_SYSTEM_DEFAULT` is dropped and
+  are `Role::Caret` and `Role::Cursor`, as NVDA maps them; `STATE_SYSTEM_DEFAULT` is dropped and
   `STATE_SYSTEM_PROTECTED` kept, traversed is visited, and linked is
   linked), and `adjust_role_and_states`, NVDA's adjustment once mapped
   (a half-checked progress bar is a busy indicator), pinned by unit tests against raw state

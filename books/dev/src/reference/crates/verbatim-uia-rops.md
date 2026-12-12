@@ -224,7 +224,7 @@ makes each case of the fallback rule happen at a fault point
   builder keeps `GetTextPattern2` and `TextPattern2GetCaretRange`, but no
   program emits them: the caret is the selection's start, as NVDA's is.
   Builder methods that no program emits yet stay, since browser and Word
-  support will need them (Dickson, 2026-11-20).
+  support will need them.
   `Comparison`, `NavigationDirection`, `PointProperty`, and `RectProperty`
   are the enumerations instructions carry; `Status` is a run's outcome.
 - `Instruction` is one instruction with its parameters, and
@@ -422,8 +422,7 @@ the element does not have the focus, and otherwise an `Ancestry`:
 - `selected_child`: for a combo box without the `Value` pattern or a
   looping selector, its first selected item, which is its value
   (`verbatim_uia::map::value_from_selection`); a list's or tab control's
-  is never read, since a focused list's selected item is not spoken
-  (Dickson, 2026-11-17). It is optional: when its
+  is never read, since a focused list's selected item is not spoken. It is optional: when its
   read fails, as on an item gone, or in the classic walk times out, it is
   `None` and the rest is read without it, as NVDA's walk reads no
   selection.
@@ -524,7 +523,7 @@ fallbacks fill with its request, so both come from one shape.
 ## The generic text operations added for a terminal
 
 Core's terminal reader reads a terminal's window by the list's generic
-operations (Dickson, 2026-11-26),
+operations,
 each answered by the arms above:
 
 - `Visible`: the first visible range, or the whole text's when the
@@ -578,7 +577,7 @@ stops only at rows; and Windows Terminal does not implement
 `FindAttribute`. So no read of formatting gives a row's colours, and a
 stretch is of one colour exactly when its answer is a number and its last
 cell, read alone, answers the same: four attribute reads, whatever the
-stretch's length (Dickson, 2026-11-22).
+stretch's length.
 
 The read (`terminal_colours.rs`, run by `batch/colours.rs`) takes the
 screen's rows a `Visible` step read, each as wide as the line at its

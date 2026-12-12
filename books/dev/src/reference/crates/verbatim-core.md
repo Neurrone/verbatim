@@ -114,7 +114,7 @@ in its rustdoc (`cargo doc -p verbatim-core --no-deps --open`).
   generic text steps, and their answers read back as the reading rules'
   read; the module's documentation lists each batch's steps. They carry
   the focused terminal's full reads, its history reads and its command
-  search (Dickson, 2026-11-26).
+  search.
   - `WindowAsk` (`read`, `colours`, `starting`, `output`) with
     `WindowRead` (`First`, `From { start, height, count }`, a count read
     probing from the next read's start to the text's start so that the
@@ -306,7 +306,7 @@ that timed out, begun when the request was sent, and a window's
 destruction forgets its probes. An outpost's answer tells every probe
 its request made that answered, of the request's window and of any
 window its reads crossed, so the cache holds the newest verdict any
-reader found (Dickson, 2026-11-27); an outpost tells no probe that timed
+reader found; an outpost tells no probe that timed
 out.
 
 A tell is judged at its turn by the verdict in force when its callback
@@ -466,7 +466,7 @@ the committed focus's re-take follows as "The committed focus" (below)
 says. The application's exit answers every request waiting or out "not
 there", ends a starting generation, drops a ready one's held ids with no
 re-take, and takes nothing again, with no backoff. An outpost is never ended
-for being idle (Dickson, 2026-11-10 and 2026-11-16): it ends when its
+for being idle: it ends when its
 application exits, when it fails or stops answering pings, or when
 Verbatim exits. A frame of
 an instance that is not its reader's current one, a tell of an ended
@@ -797,7 +797,7 @@ code is in `reduce.rs` unless named.
   MSAA focus a reader names with no event ids (`HeldIds::event` `None`,
   an object `accFocus` gave with no identity string naming its address) is
   kept as `ReadBy::Msaa { event: None, .. }`, which no event duplicates
-  and no change or cap exemption names (Dickson, 2026-11-27).
+  and no change or cap exemption names.
 - Background speech across a foreground change
   ([ADR 0001: Focus](../adr/0001-focus.md), "One input to Core, in
   arrival order"): a background event
@@ -853,8 +853,7 @@ code is in `reduce.rs` unless named.
   `Role::ToggleButton` with `Pressed` ([verbatim-uia](verbatim-uia.md)).
 - Selections (same document, "Selection announcements" and "Selection in
   a list the focus controls"). A focus on a selection container is
-  spoken without its selected item, as NVDA speaks it (Dickson,
-  2026-11-17); a selection while focus
+  spoken without its selected item, as NVDA speaks it; a selection while focus
   stays on the container speaks each newly selected item once,
   deduplicated against the focus's own child. A selection in a list the
   focus controls is spoken as a focus, interrupting, and moves the navigator, only while
@@ -1082,15 +1081,13 @@ numbers").
 The speech pipeline reports an utterance that carried marks and was cut
 off or failed to the reducer as an `Input`; one that finished says so
 through its last mark, so nothing the reducer waits on is lost by a cut,
-and a finished utterance costs no extra wake-up (Dickson, 2026-10-24).
+and a finished utterance costs no extra wake-up.
 The report says which: a cut utterance stops what waited on it, and a
 failed one counts as heard, so say-all and terminal output carry on past
-it, as NVDA's speech manager does when a later index arrives (Dickson,
-2026-10-24). A sound file the user plays from the settings window to
+it, as NVDA's speech manager does when a later index arrives. A sound file the user plays from the settings window to
 hear it is not speech the reducer decides, and plays directly.
 
-A timer whose due time the state keeps is a view, not an effect
-(Dickson, 2026-11-03): after each step the shell reads the focused
+A timer whose due time the state keeps is a view, not an effect: after each step the shell reads the focused
 terminal's quiet-period timer and the next lock key's read from
 `SrState` and waits for the earlier, entering its `Input` once it is
 past, so a timer whose owner the state dropped is gone with it. Only the
@@ -1138,8 +1135,7 @@ A read of the focus Core makes itself (a batch whose first step reads
 the focused window, `retake::read_current`) that the shell answered
 unsent, its window hung or, for the check after an
 end, no window in front, is answered with what is in front
-(`retake::Focused::InFront`), and its entry decides by `focus::plain::decide`
-(Dickson, 2026-11-19). For the reads NVDA makes itself, the menu or
+(`retake::Focused::InFront`), and its entry decides by `focus::plain::decide`. For the reads NVDA makes itself, the menu or
 popup end's check, the read at startup and the read after the return
 from another input desktop, a ghost in front is committed as the plain
 object and spoken, its hung window watched with no sound; the desktop
@@ -1179,8 +1175,7 @@ is refused whole. When the ghost's
 window is destroyed the object stays held and becomes
 `PlainKind::Destroyed`, NVDA's plain `Window` of the dead handle: no
 name, the role window and the invisible state alone, so Insert+Tab and
-report navigator object, queries, say "window invisible" (Dickson,
-2026-11-19); the desktop's plain object is never destroyed. Every command
+report navigator object, queries, say "window invisible"; the desktop's plain object is never destroyed. Every command
 therefore reads it through its own path. A plain focus is never a duplicate and nothing is a duplicate
 of it; the listener's end re-takes nothing under it.
 
@@ -1472,8 +1467,7 @@ line's formatting the settings report (`details::focus_details`), and a
 focus answer's `FocusCaret` becomes Core's caret, its line, with its
 formatting, or its selected text said with the focus: a caret read mints
 the baseline and clears the flag, silently, a repeated focus's too, as
-NVDA's `initAutoSelectDetection` does (`text_facts::focus_answered`;
-Dickson, 2026-11-17); a focus answer with no caret,
+NVDA's `initAutoSelectDetection` does (`text_facts::focus_answered`); a focus answer with no caret,
 or a failed focus read, clears the baseline and the flag. The end of the
 focus's outpost generation drops the baseline and keeps the flag, and the
 silent re-take, the recovery's included, takes the baseline its answer
@@ -1703,7 +1697,7 @@ sentence rules, and a terminal always reads by line.
   kept on (`Effect::KeepDisplayOn`, by the setting).
 - From the caret on a focus with no text, by its role or a caret Core
   holds, it says nothing and starts nothing, as NVDA's says nothing where
-  it can make no caret position (Dickson, 2026-11-19).
+  it can make no caret position.
 - It ends after the last piece and stops on any command, caret key, typed
   text, a key's cut of speech (`QueueInput::SpeechCut`),
   `Input::UtteranceCancelled`, a focus
@@ -1817,8 +1811,7 @@ console's caret event is its caret.
   interrupt. Only the first two hold back the output of reads begun
   before them, by moving `cut_at_ms` to the input's time; a step's own
   cut moves nothing, so a read begun before it is spoken, as NVDA speaks
-  a monitor read queued after its cancel (Dickson,
-  2026-10-10). A key's cut drops what speech was
+  a monitor read queued after its cancel. A key's cut drops what speech was
   handed, so the speech side's later report of it matches nothing; the
   report moves the fence only when it reaches Core before the key's own
   cut. `Input::UtteranceFailed`
@@ -1883,8 +1876,7 @@ held at the next read's start) and the answers to the requests they make;
   for that too, so the group decided includes the lost read's count
   (Claude, 2026-11-27; `conhost_scrollback_overflow_during_group`).
   Limits: output written just before Control+C during a command mark's
-  search can be spoken, since the read waits for the search (Dickson,
-  2026-11-16); and more than about a screen of output during a search
+  search can be spoken, since the read waits for the search; and more than about a screen of output during a search
   or history read ends the move silently.
 - `SrState::terminals` (`Terminals`) holds a model per terminal node
   read, at most 16, least recently read forgotten first and an ended

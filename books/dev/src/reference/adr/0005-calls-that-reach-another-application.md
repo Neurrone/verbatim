@@ -19,7 +19,7 @@ Above the process boundary nothing is read through the other process's accessibi
 ### The listener's start
 
 - Options: register for UI Automation events before installing the `WinEvent` hooks, on one thread; or install the hooks first, make the registration on a thread of its own, and say the listener is ready once the registration returns.
-- Decided: the second (Dickson, 2026-10-30).
+- Decided: the second.
 - Reason: the user is never told Verbatim is ready before focus events can reach it, and the listener hears MSAA events and answers the supervisor while the foreground application is slow.
 
 ### A node whose element is gone
@@ -29,19 +29,19 @@ Above the process boundary nothing is read through the other process's accessibi
   - search inside the application's own process by a remote operation, which cannot search a window UI Automation reads through its proxies and needs repeated runs for a large tree;
   - walk down by hand, pruning at each element another process serves, which makes more calls than the search it replaces;
   - or answer the node gone, as NVDA's object for a gone element is gone.
-- Decided: answer it gone (Dickson, 2026-10-29).
+- Decided: answer it gone.
 - Reason: any search below the application's window can enter another process's child window and hold the user's next focus behind it, and the bounded searches cost more than the case they serve, while answering gone costs only a dead object the user has already left.
 
 ### Checking where a call landed
 
 - Options: trust the result of a call whose target the system picks at call time, such as the focused element, MSAA's focused child or a step up the tree; or check which process serves the result before anything is done with it.
-- Decided: check (Dickson, 2026-10-29).
+- Decided: check.
 - Reason: without the check, a focus that moves between Verbatim's own check and the call has Verbatim read and speak another application's object as this one's.
 
 ### Stated limits
 
 - Options: remove the two collisions between Verbatim's own processes in a busy application, the listener's read beside the host's outpost and a replacement outpost beside the one it replaces; or state them as limits. Both are forms of UI Automation's fault where a new connection fails while the application is busy with another process's call; the listener's is the second form, in which two processes' new connections wait in the busy application while a third process has a call pending there ([Faults in UI Automation](../uia-bugs.md)).
-- Decided: state them (Dickson, 2026-10-29).
+- Decided: state them.
 - Reason: both need an application already busy, and both recover at the next event. Removing the first would move the wait to the host's outpost, and removing the second would leave the application with no outpost until its predecessor exits.
 
 ## Limits accepted

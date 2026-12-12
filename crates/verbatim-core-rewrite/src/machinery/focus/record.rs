@@ -175,7 +175,7 @@ pub struct ReportedLine {
 
 /// What was read of one control of the line, as reported: each of its
 /// role, name, value and states a read, a failure kept apart from none, as
-/// a dumped node's are ([`crate::DumpedNode`]; Dickson, 2026-12-10).
+/// a dumped node's are ([`crate::DumpedNode`]).
 #[derive(Clone, Debug)]
 pub struct ReportedEntry {
     /// Its role's read.

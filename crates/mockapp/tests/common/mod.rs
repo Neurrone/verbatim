@@ -392,7 +392,7 @@ pub fn spawn(fixture: &str, backend: &str, title: &str) -> MockApp {
 /// (`harness::run_isolated`), as an application's windows are when they
 /// are read: a focus read in a hidden top-level window costs the check
 /// for a hidden dialog, and one in a hidden dialog is read once it is
-/// shown (Dickson, 2026-11-19). The tests that read focuses and count
+/// shown. The tests that read focuses and count
 /// their calls show it; a test of a hidden window's own reading does not.
 #[must_use]
 pub fn spawn_visible(fixture: &str, backend: &str, title: &str) -> MockApp {

@@ -63,7 +63,7 @@ Every row of the port list in this phase (17 rows), one item per behaviour, with
 
 ## Verbatim's own work
 
-- [ ] The recogniser provider module kind (Dickson, 2026-11-02): Core captures the navigator object, a window or the screen through Windows Graphics Capture, which works under the screen curtain, and hands only the image to the module, which returns text, word boxes or a description. Its design settles how a recogniser that sends images to a service is consented to, and an inference import with which Verbatim runs a local model on the GPU while the module stays Wasm, its runtime chosen as a major dependency.
+- [ ] The recogniser provider module kind: Core captures the navigator object, a window or the screen through Windows Graphics Capture, which works under the screen curtain, and hands only the image to the module, which returns text, word boxes or a description. Its design settles how a recogniser that sends images to a service is consented to, and an inference import with which Verbatim runs a local model on the GPU while the module stays Wasm, its runtime chosen as a major dependency.
 - [ ] OCR exposed to extensions as a capability, through the recogniser kind.
 - [ ] OCR as screen review's second text source, for windows whose text no API exposes.
 - [ ] A review of an image or a window as a synthetic subtree.

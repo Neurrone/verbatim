@@ -26,7 +26,7 @@ the start of `main`.
   video, and writes its account into the token and renames it
   `recorder.jsonl` through the handle held since the start. Its
   finishing has no bound: the video's stop, sealing and the join each
-  run to their end, however long they take (Dickson, 2026-12-11).
+  run to their end, however long they take.
 - `finish`: each log read on its own, so that one that cannot be read is
   named in the account as refused and leaves the others to be finalized,
   and one that holds nothing is deleted; each log's process parsed from

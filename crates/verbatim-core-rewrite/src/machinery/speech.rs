@@ -93,14 +93,14 @@ impl Span {
     }
 
     /// A phrase of Verbatim's own, such as "blank" for an empty line. `msg!`
-    /// replaces this once it is built (Dickson, 2026-11-28).
+    /// replaces this once it is built.
     #[must_use]
     pub const fn message(message: Message) -> Self {
         Self::new(SegmentContent::Message(message))
     }
 
     /// A phrase with a value, such as "52 items". `msg!` replaces this once
-    /// it is built (Dickson, 2026-11-28).
+    /// it is built.
     #[must_use]
     pub const fn phrase(phrase: Phrase) -> Self {
         Self::new(SegmentContent::Phrase(phrase))

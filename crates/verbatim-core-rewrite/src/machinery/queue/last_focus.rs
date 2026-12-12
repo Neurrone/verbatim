@@ -15,7 +15,7 @@ use crate::machinery::focus::FocusCommit;
 
 /// The last queued focus: `None` at start and after the listener whose
 /// token it held ended. A foreground never empties it, as NVDA's never does
-/// (Dickson, 2026-12-10).
+///.
 #[derive(Debug, Default)]
 pub(crate) struct LastQueuedFocus(Option<(QueuedFocus, FocusCommit)>);
 

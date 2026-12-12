@@ -1,6 +1,6 @@
 # Experiments: the terminals report no language, links or annotations
 
-This survey, taken live on 2026-10-07 on Dickson's x64 machine (Windows 11, build 26200), reads every UIA text attribute and annotation in Windows Terminal (1.24), the console host, and Windows 11 Notepad: what each application reports, whether the value varies within the text, and what reading each attribute costs, in calls and in time, inside the caret's one remote operation and on the classic path. It is the material for choosing which attributes Verbatim fetches. The choice itself (Dickson, 2026-10-07) is stated in `docs/parity/speech-audio.md`, "Which text attributes are fetched", and the caret's read that applies it in `docs/crates/verbatim-uia-rops.md`. The probe was scratch code and is not kept.
+This survey, taken live on 2026-10-07 on Dickson's x64 machine (Windows 11, build 26200), reads every UIA text attribute and annotation in Windows Terminal (1.24), the console host, and Windows 11 Notepad: what each application reports, whether the value varies within the text, and what reading each attribute costs, in calls and in time, inside the caret's one remote operation and on the classic path. It is the material for choosing which attributes Verbatim fetches. The choice itself is stated in `docs/parity/speech-audio.md`, "Which text attributes are fetched", and the caret's read that applies it in `docs/crates/verbatim-uia-rops.md`. The probe was scratch code and is not kept.
 
 ## How it was taken
 

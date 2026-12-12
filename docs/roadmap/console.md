@@ -19,7 +19,7 @@ NVDA's behaviour is described in [The Python console](../nvda/python-console.md)
   - how epoch preemption treats a long evaluation;
   - whether the console's window lives in the Verbatim GUI, in `verbatim-inspect`, or both.
 - Decided:
-  - an interpreter is adopted as a dependency (Dickson, 2026-12-03); the design above picks which.
+  - an interpreter is adopted as a dependency; the design above picks which.
 - Waiting for Dickson:
   - the broad capabilities the console is granted (what extensions may do).
 

@@ -318,7 +318,7 @@ Not established. In steady state a UIA focus follows its `WinEvent` in the same 
 
 #### Workarounds that worked
 
-None is kept (Dickson, 2026-11-07): Verbatim speaks a focus UI Automation delivers late when it comes, and loses one it never delivers, as NVDA does. No recovery waits for the missing focus or reads it in its place.
+None is kept: Verbatim speaks a focus UI Automation delivers late when it comes, and loses one it never delivers, as NVDA does. No recovery waits for the missing focus or reads it in its place.
 
 #### Workarounds that didn't work
 
@@ -330,7 +330,7 @@ By its source, NVDA loses these focuses: it drops a `WinEvent` focus in a native
 
 #### Reproduction test
 
-None: the fault does not reproduce reliably, and no mockapp simulation is built for such a fault (Dickson, 2026-10-19). No recovery is kept: a focus UI Automation delivers late is spoken when it comes, and one it never delivers is lost, as in NVDA. The fact program that counts late and missing focus over 11 starts of the provider program, a tree it controls, on the unlocked desktop, and met none, is in git at commit e29c8f3a ([uia-facts/a-new-processs-focus-events-reach-the-desktop-wide-handler-late-or-not-at-all/](https://github.com/Neurrone/verbatim/blob/e29c8f3a/uia-facts/a-new-processs-focus-events-reach-the-desktop-wide-handler-late-or-not-at-all/readme.md)).
+None: the fault does not reproduce reliably, and no mockapp simulation is built for such a fault. No recovery is kept: a focus UI Automation delivers late is spoken when it comes, and one it never delivers is lost, as in NVDA. The fact program that counts late and missing focus over 11 starts of the provider program, a tree it controls, on the unlocked desktop, and met none, is in git at commit e29c8f3a ([uia-facts/a-new-processs-focus-events-reach-the-desktop-wide-handler-late-or-not-at-all/](https://github.com/Neurrone/verbatim/blob/e29c8f3a/uia-facts/a-new-processs-focus-events-reach-the-desktop-wide-handler-late-or-not-at-all/readme.md)).
 
 #### Evidence
 

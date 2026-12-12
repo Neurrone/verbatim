@@ -8,8 +8,7 @@
 //! is then exited through its menu, Verbatim+V and Exit: as NVDA exits,
 //! speech is cancelled and the exit sound is the last thing played, and
 //! Verbatim exits with code 0 ([`Scenario::send_keys_exiting`]); whether
-//! the desktop's focus is spoken before it is not asserted (Dickson,
-//! 2026-11-03). Once it has exited, the flag is cleared. The flag is read
+//! the desktop's focus is spoken before it is not asserted. Once it has exited, the flag is cleared. The flag is read
 //! through the agent, independently of Verbatim.
 
 use crate::registry::{ScenarioState, startup_speech};

@@ -759,8 +759,7 @@ impl Job {
     /// the committed focus when a focus was committed since the commit
     /// `after`, the one held as the last queued focus was written. When
     /// none was, that focus was never committed, and it is dropped, as
-    /// NVDA's caret handlers act only on the focus object (Dickson,
-    /// 2026-12-10).
+    /// NVDA's caret handlers act only on the focus object.
     pub(in crate::machinery) fn on_focus(event: Event<()>, after: FocusCommit) -> Self {
         Self(About::Focus(Box::new(event), after))
     }

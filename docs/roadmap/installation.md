@@ -16,7 +16,7 @@ It depends on the skeleton and product phases (the processes, key holding, the G
 ## Designs needed before building
 
 - **UIAccess.** The signed, installed binary that holds UIAccess, which processes carry it, AT registration, and the test-signing story in the VM. It builds on Core's input-desktop fact, the at-once switch, the sleeping focus, the hook view's desktop and lock parts and the lock state. UIAccess is not inherited by child processes, and the hook's guard compares integrity levels, so the guard is not simply removed. The listener, every outpost and Core's hook need UIAccess together, since the listener holds every application's events: a listener without it silences every elevated window's events at once. Verified first: Microsoft's "Security Considerations for Assistive Technologies" says a UIAccess program started by a user outside the administrators group runs at medium-plus integrity and cannot reach high-integrity windows; if so, the hook's integrity guard and the view's integrity part stay for standard users, this phase's exit holds only for an administrator's session, and that scope is Dickson's. An elevated process's exit may never be told if the listener cannot open it. A request to an elevated window fails quickly; an answer "unreadable: higher integrity" lets Core stop asking. Verbatim's own injected keys (Windows+U for Ease of Access, `nvda/source/easeOfAccess.py:66`) pass as its own input with no entry. The secure instance has its own Core, hook, listener and outposts and no control plane (security model, C1). At the lock screen, navigation stops at the lock application's boundary (`nvda/source/NVDAObjects/lockscreen.py:17`), the lock application module handles the navigator, and braille is cleared.
-- **The installed copy.** The configuration root resolved to the user's profile for an installed copy ([security model](../design/security-model.md), section 4.1): settings, profiles, gestures, installed extensions and the developer folder per user; compiled code, logs and dumps in the user's local application data (L4); built-ins and their compiled code in the administrator-owned installation, the same for every user (X5) (Dickson, 2026-11-09). Decides whether user configuration goes in roaming or local application data, as NVDA offers both (`nvda/source/config/__init__.py`, `getInstalledUserConfigPath` and `getUserDefaultConfigPath`).
+- **The installed copy.** The configuration root resolved to the user's profile for an installed copy ([security model](../design/security-model.md), section 4.1): settings, profiles, gestures, installed extensions and the developer folder per user; compiled code, logs and dumps in the user's local application data (L4); built-ins and their compiled code in the administrator-owned installation, the same for every user (X5). Decides whether user configuration goes in roaming or local application data, as NVDA offers both (`nvda/source/config/__init__.py`, `getInstalledUserConfigPath` and `getUserDefaultConfigPath`).
 - **The updater.** Where updates are checked and fetched, how a pending update is installed, and how its notice reaches the user.
 - **Logging.** User-facing levels and categories, logging to a file over the in-memory ring, and the tracing spans, collected standard error and panic dumps brought into one log.
 
@@ -31,14 +31,14 @@ Decisions waiting for Dickson:
 ### Absorbed from the roadmap
 
 - [ ] UIAccess, with AT registration and test signing in the VM.
-- [ ] With UIAccess, caret keys are held in elevated windows as in any other; without it, none is held in a window of higher integrity ([holding caret keys](../../books/dev/src/explanation/design/key-holding.md), "Elevated windows"; Dickson, 2026-10-22).
-- [ ] A key's release whose press still waits in the line waits behind it, whatever the permit, so no key is left down as a window Verbatim cannot hold keys in comes to the front; with UIAccess this holds in every window ([verbatim-input](../../books/dev/src/reference/crates/verbatim-input.md); Dickson, 2026-11-01).
-- [ ] The secure desktop and the lock screen are read once UIAccess is in place (Dickson, 2026-10-12); their placement waits for Dickson.
+- [ ] With UIAccess, caret keys are held in elevated windows as in any other; without it, none is held in a window of higher integrity ([holding caret keys](../../books/dev/src/explanation/design/key-holding.md), "Elevated windows").
+- [ ] A key's release whose press still waits in the line waits behind it, whatever the permit, so no key is left down as a window Verbatim cannot hold keys in comes to the front; with UIAccess this holds in every window ([verbatim-input](../../books/dev/src/reference/crates/verbatim-input.md)).
+- [ ] The secure desktop and the lock screen are read once UIAccess is in place; their placement waits for Dickson.
 - [ ] An elevated console window is read with one name, "Administrator: <title>" or "<title>", matched to NVDA's capture.
 - [ ] The installer and updater.
-- [ ] The installed copy's folders, as designed above (Dickson, 2026-11-09).
+- [ ] The installed copy's folders, as designed above.
 - [ ] The `.vext` file type registered machine-wide to the helper, as NVDA's installer registers `.nvda-addon` (`nvda/source/installer.py`, `registerAddonFileAssociation`).
-- [ ] Verbatim's own notices raised as Windows toasts: extensions that failed to load and available updates (Dickson, 2026-11-09).
+- [ ] Verbatim's own notices raised as Windows toasts: extensions that failed to load and available updates.
 - [ ] User-facing log levels and categories, logging to a file, and one log for tracing, standard error and panic dumps.
 - [ ] The log viewer readable with Verbatim at every level and category.
 - [ ] Commands to open the log viewer, report the most recent error and cycle the log level at run time.
@@ -52,7 +52,7 @@ Decisions waiting for Dickson:
 - [ ] The secure instance's children started without SYSTEM (B10), tested by reading their tokens.
 - [ ] "Secure Desktop" said when Windows switches to it (B11; `nvda/source/winAPI/secureDesktop.py:53`); until then a switch is silent apart from the cut.
 - [ ] The secure instance's own screen curtain.
-- [ ] [Holding caret keys](../../books/dev/src/explanation/design/key-holding.md), lines 20 and 42, `crates/verbatim-win32/src/integrity.rs`, lines 10 to 11, and [processes and security](../../books/dev/src/explanation/windows/processes-and-security.md), lines 18 to 30, corrected to say the integrity guard on held keys goes only for an administrator's UIAccess copy and stays for standard users, since Microsoft documents that a standard user's UIAccess program runs at medium integrity and cannot reach elevated windows, which holds for NVDA too (Dickson, 2026-12-03).
+- [ ] [Holding caret keys](../../books/dev/src/explanation/design/key-holding.md), lines 20 and 42, `crates/verbatim-win32/src/integrity.rs`, lines 10 to 11, and [processes and security](../../books/dev/src/explanation/windows/processes-and-security.md), lines 18 to 30, corrected to say the integrity guard on held keys goes only for an administrator's UIAccess copy and stays for standard users, since Microsoft documents that a standard user's UIAccess program runs at medium integrity and cannot reach elevated windows, which holds for NVDA too.
 
 NVDA's behaviours follow, by area.
 

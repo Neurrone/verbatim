@@ -9,7 +9,7 @@
 //! operations on and one with them off, which must answer alike, the
 //! remote read one program and the colours one more, and the window made
 //! of the outcomes is pinned whole. No product code reads a terminal this
-//! way until the terminal is redesigned (Dickson, 2026-11-26); the test
+//! way until the terminal is redesigned; the test
 //! keeps the executors' arms of these operations covered.
 //!
 //! What is checked: a first read from the screen's top; a read after

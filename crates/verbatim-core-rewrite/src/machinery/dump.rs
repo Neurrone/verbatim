@@ -73,8 +73,7 @@ impl Dumped {
 /// role, name, value and states each keep their read: a value, none, or
 /// why the application's call failed, so that a report shows a failed
 /// read apart from an empty one; speech empties a failure by NVDA's rule
-/// ([`crate::machinery::failure::OrEmpty`]), a report does not (Dickson,
-/// 2026-12-10).
+/// ([`crate::machinery::failure::OrEmpty`]), a report does not.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DumpedNode {
     role: Result<Option<Role>, AppFailure>,

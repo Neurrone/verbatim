@@ -385,7 +385,7 @@ fn shell_text(items: Vec<ffi::MenuItem>) -> ffi::ShellText {
     }
 }
 
-/// The exit-only menu's items: Exit alone (Dickson, 2026-12-10).
+/// The exit-only menu's items: Exit alone.
 fn exit_only_items() -> Vec<ffi::MenuItem> {
     vec![exit_item()]
 }
@@ -1077,7 +1077,7 @@ mod tests {
         }
     }
 
-    /// Derived from NVDA's source, not a capture (Dickson, 2026-11-20):
+    /// Derived from NVDA's source, not a capture:
     /// on a refusal NVDA raises every blocking message box and focuses
     /// the last opened (`nvda/source/gui/blockAction.py` 25-31, 100-104;
     /// `gui/message.py` 819-827, the boxes in the order they were shown,

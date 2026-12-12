@@ -249,7 +249,7 @@ the same tables and code, which the arbitrator's own lists are built from.
   answered, its own window's and those of the windows its reads crossed,
   each begun when that probe began on the observation clock
   (`RequestVerdicts::told`, set by `asked::answer` and the caret watch's
-  answer alike), and Core's cache keeps the newest (Dickson, 2026-11-27).
+  answer alike), and Core's cache keeps the newest.
   A window Core holds no verdict for costs one probe per request that
   crosses it.
 - `verbatim_win32::window::window_classes(hwnd)` reads a window's
@@ -261,8 +261,7 @@ the same tables and code, which the arbitrator's own lists are built from.
   the window. A provider that fails it is read through MSAA.
 - A timed-out probe is an unknown verdict (`arbitration::Verdict::Unknown`),
   which the worker reads through MSAA for the rest of its request, a walk
-  that crosses the window included, and which is told to no one (Dickson,
-  2026-11-27). Its limit: on a busy
+  that crosses the window included, and which is told to no one. Its limit: on a busy
   machine a walk whose probe of a window times out reads that window's
   MSAA client, which can differ from the ancestor Core holds, so an
   ancestor can be announced again or under another name. A probe on an
@@ -400,7 +399,7 @@ framing, the shared clock and `peek` are `verbatim_process::message`'s
   The worker keeps nothing between programs. A worker the system cannot
   start, the first at `Shell::start` or a replacement, leaves its
   generation with none (`worker::spawn` returns the error, logged at
-  error level), and the outpost keeps running (Dickson, 2026-10-31): each dispatch tries once
+  error level), and the outpost keeps running: each dispatch tries once
   to start the generation's worker, warm as the first was, and with still
   none answers its program as failed ("the outpost failed handling the
   query") and keeps what the shell let go of, whose release can call into
@@ -496,7 +495,7 @@ framing, the shared clock and `peek` are `verbatim_process::message`'s
   focus event; tree view, list view, and edit messages use
   `SendMessageTimeoutW` with no limit, sent whatever the window's state;
   an `IAccessible` call has no limit. Core bounds each request by its due
-  time. `CoCancelCall` for MSAA calls is not built (Dickson, 2026-10-21):
+  time. `CoCancelCall` for MSAA calls is not built:
   it ends a COM call but not a window-message acquisition, NVDA ends the
   entry on it and speaks nothing, and it costs about 12 microseconds on
   every COM call of the thread, so abandoning the worker stays the bound
@@ -555,7 +554,7 @@ and the inherited pipe handles.
   focus's (`eventHandler.py` 402 to 413). A foreground or focus window that
   is a ghost's or a hung application's is answered as a plain window, the
   focus with the plain windows above it, with no call, a deliberate
-  difference from NVDA, which says nothing (Dickson, 2026-10-29). Through
+  difference from NVDA, which says nothing. Through
   MSAA the focus is the focus window's client's `accFocus`, and an object
   it names in a window this application does not serve answers no focused
   control (`verbatim_ia2::acquire::focused_object`). The MSAA ids an
@@ -565,7 +564,7 @@ and the inherited pipe handles.
   at the address its identity string names, as NVDA's object takes its
   ids from `IAccIdentity`, and one with no identity string has no address
   of its own, so its answer names no event ids and no later focus event
-  is its duplicate (Dickson, 2026-11-27). There are no retries. Its UIA ancestry is one remote operation
+  is its duplicate. There are no retries. Its UIA ancestry is one remote operation
   (`verbatim_uia_rops::focus_ancestry`); with remote operations off, or
   for a window whose element cannot be imported (a proxy, marked for the
   window's life), the per-hop walk is used. Every remote operation that
@@ -946,8 +945,7 @@ no comparison Core did not ask for.
   programs as they are. They change only by a program's commits
   (`TextChange`) and a release, and the store lets go of each UIA range
   no fact names any more as it makes the change. No rule of the reducer
-  reads them, so the store holds them (Dickson,
-  2026-11-20).
+  reads them, so the store holds them.
 - A report's selection starts where Core can read before it: at the
   caret, in the caret's line, since a UIA caret is the selection's start,
   as NVDA's is (`CaretRead::selection_start`).
@@ -968,7 +966,7 @@ top-level window's own object through MSAA, the MSAA executor's window
 arm (`verbatim_ia2::batch`, `Object::Window`):
 whether it is shown, a local call; only for a hidden one its client
 object's role, two counted calls (`verbatim_ia2::acquire::client_role`),
-answered absent when the read fails (Dickson, 2026-11-19). The window of
+answered absent when the read fails. The window of
 `WindowOf::Focused` is the top-level window of the window with the
 keyboard focus, taken once per batch (Claude, 2026-11-22). The outpost
 judges nothing of it: Core postpones a hidden dialog to its show. Tests:
@@ -992,14 +990,13 @@ backends is the dispatcher's alone, and is itself one implementation:
 for a step whose neighbour is read through its own window's backend,
 `asked::children` for the children of a node MSAA does not list, and
 `read::activate_walk` for an activation's walk up the parents. A second
-implementation of an operation is the one a later session copies
-(Dickson, 2026-11-22). Each executor's `FocusRead` arm reads the
+implementation of an operation is the one a later session copies. Each executor's `FocusRead` arm reads the
 focus's caret last; through UI Automation the outpost's resolver opens
 the node's text and makes the report and baseline from the caret
 program's answer (`text_reads::focus_caret`).
 
 `ReadColours` is the one operation for terminals alone, and its arms are
-the UI Automation executor's (Dickson, 2026-11-22): the terminals answer a
+the UI Automation executor's: the terminals answer a
 stretch whose last cell differs as one colour, and their format unit
 stops only at rows, so no read of formatting gives a row's colours.
 

@@ -115,7 +115,7 @@ impl Waited {
 
 /// Why a caret key's wait ended with nothing to say: a failure, logged as
 /// the job's, or a desktop switch drained during it, which says nothing of
-/// the key (Dickson, 2026-12-03 and 2026-12-09).
+/// the key.
 #[derive(Debug)]
 pub enum Silent {
     /// A pass's ask ended so that no later pass can read: a command that
@@ -202,8 +202,7 @@ struct Pass {
 
 /// Reads the caret of `on` and compares it with `start`: the caret's move,
 /// NVDA's bookmark compare (127 to 137), and Verbatim's further evidence,
-/// the selection's far end and the characters beside the caret (Dickson,
-/// 2026-12-09; `docs/parity/text.md`). A read that finds no caret finds
+/// the selection's far end and the characters beside the caret (`docs/parity/text.md`). A read that finds no caret finds
 /// nothing, and the loop goes on (121 to 126).
 ///
 /// # Errors

@@ -65,7 +65,7 @@ impl IndicationCategory {
 /// silence. The reducer never speaks focusable, selectable or checkable, so
 /// they have none. Focused, offscreen and invisible are spoken only on a
 /// query, and always then, so they deliberately have no entry either
-/// (Dickson, 2026-11-28).
+///.
 const SPOKEN_STATES: [State; 17] = [
     State::Selected,
     State::Checked,

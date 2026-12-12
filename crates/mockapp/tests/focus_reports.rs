@@ -2288,8 +2288,7 @@ fn a_focus_now_takes_the_focus_window_before_its_probe() {
 /// `accChild` gives. Followed one level, the focus would be the client's
 /// first child, the unnamed pane. An object `accChild` gave has no address
 /// of its own, so the read names no event ids, as NVDA's object built with
-/// no event has none, and no later focus event is its duplicate (Dickson,
-/// 2026-11-27): its key in the outpost's store, the client's ids, is not
+/// no event has none, and no later focus event is its duplicate: its key in the outpost's store, the client's ids, is not
 /// sent as them.
 fn an_msaa_focus_now_follows_acc_focus_down_to_the_focus() {
     let title = common::unique_title("mockapp-acc-focus-stepwise");

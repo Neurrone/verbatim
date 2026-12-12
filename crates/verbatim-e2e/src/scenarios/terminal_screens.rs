@@ -21,7 +21,7 @@
 //! the new first row) and back up ("row 30", the new last), and closes the
 //! alternate screen: the main screen comes back as a new screen, so its
 //! rows are spoken, the command, "closed" and the prompt
-//! (`books/dev/src/explanation/design/terminal-model.md`, "Screens", Dickson, 2026-10-24). The
+//! (`books/dev/src/explanation/design/terminal-model.md`, "Screens"). The
 //! keys are read without being shown, so they echo nothing. Each step,
 //! the fill included, is one call of the raw standard output stream's
 //! `Write`, which Windows PowerShell 5.1 passes to one `WriteFile`

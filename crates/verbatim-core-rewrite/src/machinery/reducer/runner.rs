@@ -291,7 +291,7 @@ impl Shared {
     }
 
     /// Asks `question` about `about` for a pass of a caret key's wait, a
-    /// wait a command that joins ends at once (Dickson, 2026-12-09).
+    /// wait a command that joins ends at once.
     pub(in crate::machinery) fn caret_pass(
         &mut self,
         turn: &SharedTurn,
@@ -362,7 +362,7 @@ impl Shared {
 
     /// The caret pass's ask a job whose wait is `waits` waits for, when a
     /// command waits to withdraw it: only a command ends a pass's ask at
-    /// once (Dickson, 2026-12-09); a focus or a desktop switch is seen at
+    /// once; a focus or a desktop switch is seen at
     /// the next pass, as NVDA's caret wait sees it (`editableText.py` 94 to
     /// 98).
     fn withdraws(&self, waits: &Waits) -> Option<RequestNumber> {

@@ -111,7 +111,7 @@ fn a_busy_uia_window_is_asked_once_and_its_no_taken() {
 /// run's probe decides, and the read of the window that follows asks
 /// nothing again, so the request sends the window one message and reads
 /// it through MSAA, its answer telling no probe, since a probe that got no
-/// answer is no verdict to keep (Dickson, 2026-11-27), and Core counts the
+/// answer is no verdict to keep, and Core counts the
 /// untold probe as one that timed out.
 /// The stall outlasts the probe's wait, the request's first call that
 /// waits, by a second and a half, and ends before a second probe's would,
@@ -190,7 +190,7 @@ fn uia_island(label: &str) -> (common::MockApp, HWND, HWND) {
 }
 
 /// A request's answer tells Core every probe the request made that
-/// answered, not only its own window's (Dickson, 2026-11-27): Core gives
+/// answered, not only its own window's: Core gives
 /// its verdict for the host window, and the focus is in the island child
 /// window, whose class no list names, so the focus read probes the island,
 /// and the answer carries that probe, a provider, begun while the request

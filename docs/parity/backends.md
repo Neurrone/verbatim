@@ -10,7 +10,7 @@ Verbatim: each outpost alone probes its application's windows, with one raw `WM_
 
 What users hear: on a busy machine, an ancestor whose probe times out is read from its MSAA client where NVDA reads its UI Automation element, so it can be announced again or under another name.
 
-**Approved** (Dickson, 2026-10-20, 2026-10-30 and 2026-11-27).
+**Approved**.
 
 ### When a focus's window is judged
 
@@ -18,11 +18,11 @@ NVDA judges whether a focus's window is UI Automation's once, as the event arriv
 
 Verbatim: a UI Automation focus is judged as its tell arrives, from the tell alone (`dropped_on_arrival`, `machinery/focus.rs`): its window's class, else the probe of that window the listener attached as it received the event, its standing one or a fresh one, as NVDA's check at receipt consults its cache or probes. One with no found window, or whose class decides nothing and which carries no probe, is not native, as NVDA's check answers "no provider" when its call fails; one that is not native is dropped there and never waits as a focus, so it ends no caret watch. An MSAA focus is judged at its job's first turn, NVDA's pump point (`IAccessibleHandler/__init__.py` 1019 to 1036): its window's class, else the verdict standing then, else a probe it asks for. Core's verdicts are the reducer's own record, keyed by window handle alone as NVDA's cache is, written as every tell and answer carrying a probe arrives, so the MSAA focus's job sees the probes of UI Automation tells that arrived before its turn, as NVDA's pump sees what its UI Automation thread cached.
 
-Limit: two records hold window checks, the listener's, of its own checks alone, and Core's, of every check, the outposts' included. A UI Automation focus is judged by the check its tell carries, which can repeat a check an outpost has just made, and can disagree with that outpost's newer check of the same window inside the half second, where one of the two timed out: the UI Automation focus is then judged by the listener's check, and an MSAA focus by the verdict standing in Core's record at its job's first turn, else by the probe its job asks for, so the two focuses of one change can each be taken by a different check, where NVDA's one cache would judge both by its first answer. A probe made during a walk reaches Core only with the walk's whole answer, where NVDA's cache has it as soon as the probe returns. **Approved** as a limit (Dickson, 2026-12-09).
+Limit: two records hold window checks, the listener's, of its own checks alone, and Core's, of every check, the outposts' included. A UI Automation focus is judged by the check its tell carries, which can repeat a check an outpost has just made, and can disagree with that outpost's newer check of the same window inside the half second, where one of the two timed out: the UI Automation focus is then judged by the listener's check, and an MSAA focus by the verdict standing in Core's record at its job's first turn, else by the probe its job asks for, so the two focuses of one change can each be taken by a different check, where NVDA's one cache would judge both by its first answer. A probe made during a walk reaches Core only with the walk's whole answer, where NVDA's cache has it as soon as the probe returns. **Approved** as a limit.
 
 What users hear: as NVDA. A UI Automation focus whose window is not UI Automation's, told during a caret key's wait, no longer ends the wait, so the key's character or line is said, as NVDA says it; a focus whose listener's check found a provider is announced though another check of its window timed out just before, as "beta 2 of 4", as NVDA says it. They differ only when two checks of one window disagree inside its half second, as the limit says.
 
-**Approved** to match NVDA (Dickson, 2026-12-08).
+**Approved** to match NVDA.
 
 ### UIA timeouts
 
@@ -32,7 +32,7 @@ Verbatim: the transaction timeout is 10 seconds (`UIA_TRANSACTION_TIMEOUT`), the
 
 What users hear: a hang longer than that due time right after a focus loses the focus, where NVDA speaks it when the hang ends.
 
-**Approved** (Dickson, 2026-11-07).
+**Approved**.
 
 ### Focus elements an outpost cannot find
 
@@ -62,13 +62,13 @@ Verbatim: the focus listener keeps the newer one, at the newer position (`Waitin
 
 What users hear: of two changes of one element raised close together, Verbatim speaks the newer where NVDA can speak the older.
 
-**Approved** (Dickson, 2026-11-28).
+**Approved**.
 
 ### The window a followed element's events are judged by
 
 NVDA judges a UI Automation event by a window. For an event of its focus object, that is the window the object stored when it was made (`nvda/source/UIAHandler/__init__.py` 809 to 825 and 1011 to 1026). For any other sender, it finds the sender's nearest window afresh for each event (`getNearestWindowHandle`, 1383), on the callback's new wrapper of the element.
 
-Verbatim matches NVDA: the focus's events are judged by the window stored when its follow opened, and every other sender's by its nearest window found again for each event, a read made off the event callback (Dickson, 2026-12-07). Until that is built (`docs/roadmap/skeleton.md`), the rewrite's readers judge every followed element by the window found when its follow opened.
+Verbatim matches NVDA: the focus's events are judged by the window stored when its follow opened, and every other sender's by its nearest window found again for each event, a read made off the event callback. Until that is built (`docs/roadmap/skeleton.md`), the rewrite's readers judge every followed element by the window found when its follow opened.
 
 ### What ends an MSAA event run
 
@@ -86,7 +86,7 @@ Verbatim: an outpost's intake keeps a batch's newest popup start, per applicatio
 
 What users hear: a popup start followed in one flush by a popup end, a menu end or a menu start of any application, or by another application's popup start, is announced by Verbatim and not by NVDA, whose slot keeps only the later event (`IAccessibleHandler/__init__.py` 1093 to 1103). Each needs two menu events within one flush, so they are rare.
 
-**Approved** (Dickson, 2026-10-21).
+**Approved**.
 
 ### An MSAA object's parent when `accParent` gives none
 

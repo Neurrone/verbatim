@@ -21,7 +21,7 @@ NVDA speaks the first suggestion, which the Settings app selects itself as its l
 
 Verbatim: speaks it with the name read when the selection is handled, "Sound settings 1 of 22", since NVDA's words tell the user nothing. The name comes from the listener's fresh read of the item's ancestors, so it costs no call.
 
-**Approved** (Dickson, 2026-10-20).
+**Approved**.
 
 ### Suggestions opening before their notification
 
@@ -31,7 +31,7 @@ Verbatim: plays the sound first. The notification reaches Core from the focus li
 
 What users hear: the sound, the notification cut off by the first suggestion, the second sound, then the suggestion.
 
-**Approved** (Dickson, 2026-11-19).
+**Approved**.
 
 ### Two quick arrows on a collapsed combo box
 

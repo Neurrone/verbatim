@@ -397,7 +397,7 @@ uia_shape! {
     /// value, states, description, keyboard shortcut, row and column in a
     /// grid, position in its set, and level. UIA fills them inside the
     /// application with the event, so the item is reported with no call
-    /// (Dickson, 2026-10-29). Not its [`Place`], which is in no other
+    ///. Not its [`Place`], which is in no other
     /// event's cache (`books/dev/src/explanation/design/uia-shapes.md`,
     /// decision 9) and is not spoken, so a state set it carries is never
     /// off the screen.
@@ -883,7 +883,7 @@ uia_shape! {
     /// An ancestor of a focus, or a window an MSAA walk crosses into: a
     /// [`Node`], with its description whatever the theme, which NVDA's
     /// layout judgment reads whatever its setting (`presentationType`;
-    /// Dickson, 2026-10-13, decision 4 of `books/dev/src/explanation/design/uia-shapes.md`), and
+    /// decision 4 of `books/dev/src/explanation/design/uia-shapes.md`), and
     /// whether UIA counts it a control and content.
     pub struct Ancestor {
         gates: AncestorGates;
@@ -1222,7 +1222,7 @@ uia_shape! {
     /// An element of the shell's notification area or taskbar, as File
     /// Explorer's outpost reads it for Core's list of the shell's buttons.
     /// It holds whether the element is off the screen, which the list
-    /// reads for every button (Dickson, 2026-10-24), but not where it is:
+    /// reads for every button, but not where it is:
     /// a click reads the one chosen button's [`Place`].
     pub struct ShellButton {
         gates: none;

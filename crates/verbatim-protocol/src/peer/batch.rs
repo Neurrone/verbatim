@@ -333,7 +333,7 @@ steps! {
     } => Option<ActionName>,
     /// Give the subject the keyboard focus: UI Automation's `SetFocus`,
     /// or MSAA's `accSelect` with `SELFLAG_TAKEFOCUS`, as NVDA's `setFocus`
-    /// does (Dickson, 2026-12-05). The focus event it causes is told as any
+    /// does. The focus event it causes is told as any
     /// other.
     TakeFocus [Condition] {
         /// The object.

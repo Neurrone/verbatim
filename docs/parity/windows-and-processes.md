@@ -8,15 +8,15 @@ NVDA handles the events of a window and its content in one queue, in the order t
 
 Verbatim's two outposts, one for each process, report them with nothing ordering them, and a focus observed before the other but reaching Core after it is stale and not spoken ([ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), "One input to Core, in arrival order").
 
-**Approved** (Dickson, 2026-11-08).
+**Approved**.
 
 ### Content hosted in another process's window
 
 NVDA's raw-view walk from content one process serves inside another process's window, such as WebView2 content in a WinUI or Win32 host's window, or a dialog owned by another process's window, goes on up through the host's windows, reading each through UIA when it has a provider and through MSAA otherwise ([The UIA client](../nvda/uia.md), "The per-window UIA decision").
 
-Verbatim's focus listener stops at the process boundary, and the outpost of the focus's application completes the chain with the host or owner window and every window above it, read from Windows' own state with no call into the other process, each described as NVDA's MSAA client for it ([the listener without connections](../../books/dev/src/explanation/design/listener-without-connections.md), decision 7; [ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), "Object identity"). What users hear: a window NVDA reads through UIA, as a WPF or WinUI host its probe finds UIA, is said by its title alone where NVDA says "<title> window", and an application whose MSAA client reports another role is still a pane. Reading such hosts through their own outpost by UIA is reconsidered if an NVDA capture of entering one differs from Verbatim's announcement (Dickson, 2026-10-20).
+Verbatim's focus listener stops at the process boundary, and the outpost of the focus's application completes the chain with the host or owner window and every window above it, read from Windows' own state with no call into the other process, each described as NVDA's MSAA client for it ([the listener without connections](../../books/dev/src/explanation/design/listener-without-connections.md), decision 7; [ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), "Object identity"). What users hear: a window NVDA reads through UIA, as a WPF or WinUI host its probe finds UIA, is said by its title alone where NVDA says "<title> window", and an application whose MSAA client reports another role is still a pane. Reading such hosts through their own outpost by UIA is reconsidered if an NVDA capture of entering one differs from Verbatim's announcement.
 
-**Approved** (Dickson, 2026-11-01).
+**Approved**.
 
 ### Console windows
 
@@ -24,4 +24,4 @@ NVDA gives a console window's events to the client's app module whatever the eve
 
 Verbatim routes them to the console host's outpost, and drops them when the host cannot be read from the event's thread, so that no outpost but the console host's reads its window ([the listener without connections](../../books/dev/src/explanation/design/listener-without-connections.md), section 10, step 3).
 
-**Approved** (Dickson, 2026-10-19).
+**Approved**.

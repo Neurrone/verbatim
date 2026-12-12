@@ -787,7 +787,7 @@ reason, given by `ScenarioDef::expects_fallback` as `local_only` takes
 one; none does, since no scenario turns `uia.remote_operations` off. A
 fallback found this way is triaged and its cause fixed, not declared
 expected, because each fallback until then passed unseen behind speech
-that came out right (Dickson, 2026-11-21).
+that came out right.
 
 ## Replaying a run
 
@@ -1123,7 +1123,7 @@ mockapp, eSpeak NG's data, the sounds and Windows Terminal), and
 authentication, injects real input and launches programs, so whoever
 reaches it controls that machine: give it an address other than loopback
 only on an isolated network, such as a VM's private virtual switch, an
-accepted risk (Dickson, 2026-11-20; the architecture's D3). A run
+accepted risk (the architecture's D3). A run
 installs nothing there and restores nothing; the scenario's settings,
 logs, dumps and recordings travel through the agent.
 

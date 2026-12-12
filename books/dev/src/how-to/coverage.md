@@ -76,8 +76,7 @@ them there.
 the unit tests of `LINUX_CRATES` instrumented, as `cargo xtask coverage
 gate`, rather than through a plain `cargo test`, and fails when the line
 coverage of the vocabulary and logic crates
-(`xtask/src/tiers.rs`) over their total is below 90% (Dickson,
-2026-11-04). It prints each crate's figure and the total, and also fails
+(`xtask/src/tiers.rs`) over their total is below 90%. It prints each crate's figure and the total, and also fails
 when any of those crates that defines a function has no lines measured,
 since that means the profile's paths did not match, not that the crate
 is covered; a skeleton with no function, such as `verbatim-ext-api`

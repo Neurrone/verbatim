@@ -1330,7 +1330,7 @@ fn connected(uia: u32, msaa: u32, window_messages: u32) -> CallCounts {
 /// by its handle, the one connection; then adds the node's event
 /// registration on its registering thread and reads the node's states
 /// after it, as NVDA registers in `event_gainFocus` before it speaks
-/// (`NVDAObjects/UIA/__init__.py` 1623 to 1626; Dickson, 2026-11-15;
+/// (`NVDAObjects/UIA/__init__.py` 1623 to 1626;
 /// `books/dev/src/reference/crates/verbatim-core.md`, "Focus, events and objects", its changes). With remote operations that is three
 /// calls: the window's element, the walk down the route, and the states'
 /// program (`verbatim_uia_rops::focus_states`). Before Core asked for the
@@ -4031,7 +4031,7 @@ fn uia_notes(hwnd: HWND) -> UiaText {
 ///
 /// The selection takes the path Core gives a UI Automation selection not
 /// on the committed focus (`books/dev/src/reference/crates/verbatim-core.md`, "Focus, events and
-/// objects", its announcements; Dickson, 2026-11-15): the check finds the item's nearest
+/// objects", its announcements): the check finds the item's nearest
 /// window, one call; the listener reads the item it keeps, its cache and
 /// one step to the combo box Core knows, two; the outpost completes it
 /// from the route, the route's window's element, the walk down the route
@@ -4261,7 +4261,7 @@ fn uia_text_focus_reporting(
 /// `uia_focus_changes_cost_exactly_remote` describes: the check's two
 /// calls, the listener's read, here three, and the completion's window
 /// element, route walk and states' read, which the outpost reads after its
-/// registration (Dickson, 2026-11-15). The caret is read after the states
+/// registration. The caret is read after the states
 /// as the focus answer's selection baseline read
 /// (`books/dev/src/reference/crates/verbatim-core.md`, "Caret tells and Core's text facts"): the
 /// line at

@@ -67,7 +67,7 @@ every fact across applications; the readers tell Core of each event and
 read only when Core asks ([ADR 0003](../reference/adr/0003-readers-tell-core-asks.md)).
 The rewrite keeps the readers in processes of their own, launched and held
 by Core with no supervisor process, and runs speech in Core's process
-(Dickson, 2026-12-07; ADR 0007, "The processes"). It gives each process
+(ADR 0007, "The processes"). It gives each process
 one reducer, whose calls are its effects
 ([the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
 "Records, per process"):
@@ -88,8 +88,7 @@ one reducer, whose calls are its effects
    and its replacement
    ([the protocol's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/protocol.md)).
    The speech reducer runs on its own thread in Core's process, with no shared
-   locks, and owns the speech settings and the one current utterance
-   (Dickson, 2026-12-03), with its own audio thread for the mixer (D17).
+   locks, and owns the speech settings and the one current utterance, with its own audio thread for the mixer (D17).
    Today Core is the reducer thread of `verbatim.exe`, with the speech
    manager, the mixer and the supervisor's relay thread in the same
    process, and the supervisor launches the children.
@@ -164,8 +163,7 @@ outposts"). Only process exit frees abandoned threads, so that is the one
 rung that reclaims everything.
 
 An outpost ends only when its application exits, when it fails or stops
-answering, or when Verbatim exits, never for being idle (Dickson,
-2026-11-10); how outposts' memory is bounded is [the product phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/product.md)'s.
+answering, or when Verbatim exits, never for being idle; how outposts' memory is bounded is [the product phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/product.md)'s.
 
 ## Decisions of record
 
@@ -200,12 +198,12 @@ decision without a name beside its date is listed for Dickson to credit.
   the Hyper-V harness go, since no one used it, and that driving a Verbatim
   on another machine stay. The agent has no authentication, so it is given
   an address other than loopback only on an isolated network, an accepted
-  risk (Dickson, 2026-11-20). Why: a suite needing no VM runs in CI and on
+  risk. Why: a suite needing no VM runs in CI and on
   the development VM alike. Decided 2026-10-01.
 - **D4, the GUI is wxWidgets through a C++ layer.** The C++ layer,
   compiled by the GUI crate's build script through cxx, is widget glue
   only; Rust keeps `main` and all logic and resolves every string. The GUI
-  stays in Core's process (Dickson, 2026-11-06). Why: wxWidgets
+  stays in Core's process. Why: wxWidgets
   accessibility is proven in NVDA's own GUI, C++ reaches all of it, and the
   build stays one cargo command. Decided 2026-10-06.
 - **D5, the audio device seam.** The mixer (D17) writes to the
@@ -303,8 +301,7 @@ decision without a name beside its date is listed for Dickson to credit.
   nothing but NVDA's local drops, which cannot hang, and the listener's
   drops on an event's own cached class and automation id, which make no
   call, and, under a user setting Core sends it, the listener's skip of a
-  value change's read whose window the acceptance test refuses (Dickson,
-  2026-11-19); Core orders events, keys and commands by arrival in its one
+  value change's read whose window the acceptance test refuses; Core orders events, keys and commands by arrival in its one
   event queue; and facts Core carries in a request are used only inside
   that request's answer ([ADR 0003](../reference/adr/0003-readers-tell-core-asks.md)).
   Why: a foreground gate failed broker-hosted applications and background
@@ -342,7 +339,7 @@ decision without a name beside its date is listed for Dickson to credit.
   engine Verbatim falls back to. Decided 2026-11-09 (Dickson).
 - **D19, the rewrite.** Verbatim is rewritten on main, keeping the readers
   in processes of their own, launched by Core, with speech in Core's
-  process (Dickson, 2026-12-07), and porting each area against NVDA: Core's features are async jobs
+  process, and porting each area against NVDA: Core's features are async jobs
   run one at a time from its queue, state lives in each owner's record with
   invalid states unrepresentable, every question to a reader is the
   generic batch of steps, and Verbatim's speech is checked against its own
@@ -354,11 +351,11 @@ with its options and reasons.
 
 ### Standing rules without a number
 
-- **Bulk reads carry only cheap properties** (Dickson, 2026-10-24): a read
+- **Bulk reads carry only cheap properties**: a read
   of many elements never asks for an element's location or whether it is
   off screen, which can cost seconds under load
   ([UIA shapes](design/uia-shapes.md), decision 9); screen review may
-  collect object positions in bulk (Dickson, 2026-11-12).
+  collect object positions in bulk.
 - **Keep a remoted-UIA mode possible.** Windows can present a legitimate
   UIA tree whose process identity and embedded window handles are locally
   meaningless, as Application Guard did
@@ -369,8 +366,7 @@ with its options and reasons.
   dereferences handles stays in identifiable modules (arbitration,
   window-hierarchy navigation). A successor technology then needs an
   outpost mode, not an architecture change.
-- **The hook thread holds no other subscription and sends nowhere else**
-  (Dickson, 2026-10-24): what it needs to know of the foreground is
+- **The hook thread holds no other subscription and sends nowhere else**: what it needs to know of the foreground is
   learned by the focus listener, decided in Core and read by the hook from
   Core's lock-free view ([verbatim-input-windows](../reference/crates/verbatim-input-windows.md)).
 - **Typed text comes from the hook** (decided 2026-10-06): each key passed
@@ -382,7 +378,7 @@ with its options and reasons.
   older output still waiting** (decided 2026-10-06), since that rule is
   what broke NVDA's 2026.3 beta; the flood policy is
   [the terminal model](design/terminal-model.md)'s.
-- **Only the reducer speaks** (Dickson, 2026-10-24): in today's Core every
+- **Only the reducer speaks**: in today's Core every
   utterance and earcon is an effect of the reducer, and the shell's other
   threads turn what they learn into inputs, so all speech is ordered,
   cancellable and recorded in one place
@@ -404,7 +400,7 @@ with its options and reasons.
 
 - **The normalized model** (roles, states, node identity, events, themes):
   [verbatim-model](../reference/crates/verbatim-model.md).
-  It holds names and vocabulary only (Dickson, 2026-12-12): NVDA's window
+  It holds names and vocabulary only: NVDA's window
   class rules that Core and the readers share are
   [verbatim-window-classes](../reference/crates/verbatim-window-classes.md)'s,
   how each API reads a property and the event each kind comes from are

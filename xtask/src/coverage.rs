@@ -287,8 +287,7 @@ fn report(name: &str, profiles: &Path) -> Result<(), String> {
 }
 
 /// The unit level's floor: the vocabulary and logic crates' line
-/// coverage, test code left out, over their total, in percent (Dickson,
-/// 2026-11-04).
+/// coverage, test code left out, over their total, in percent.
 pub const GATE_PERCENT: u64 = 90;
 
 /// The crates the gate measures: the vocabulary and logic tiers

@@ -94,8 +94,7 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
     )
     .unwrap_or_else(Logs::Failed);
     // Finishing has no bound: the video is stopped, the logs finalized and
-    // sealed and the video joined, however long each takes (Dickson,
-    // 2026-12-11).
+    // sealed and the video joined, however long each takes.
     let join = match level {
         Level::Video => crate::join::join(&folder),
         Level::Detailed => Join::NotAtThisLevel,

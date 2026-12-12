@@ -250,7 +250,7 @@ fn a_focus_line_and_a_keys_unit_are_said_with_their_formatting() {
 
 /// A UI Automation caret event raised as the key moves the caret, within
 /// 60 ms of the pass, brings a check forward, which finds the move
-/// (Dickson, 2026-11-17: an event counts only if the caret is no longer
+/// (an event counts only if the caret is no longer
 /// where it was when the key was pressed): the key says its unit, "b", and
 /// the caret tell behind it, judged after the key, says what the move
 /// unselected, "alpha", selected with no key before it.
@@ -965,7 +965,7 @@ fn a_selection_after_verbatims_compares_with_it() {
 /// tell's read compares with the baseline's range as it now is, which
 /// holds the "x", so "x" is said unselected, as NVDA says it in Windows 11
 /// Notepad (`target/e2e-evidence/m42-desktop-2-2026-10-22/part3b-notepad-1.txt`;
-/// Dickson, 2026-11-16, matched to NVDA). mockapp's ranges are offsets into
+/// matched to NVDA). mockapp's ranges are offsets into
 /// the text as it now is, so the old range holds what a range that follows
 /// the edit would: one character.
 fn a_uia_selection_typed_over_says_what_its_range_now_holds() {

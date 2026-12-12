@@ -12,8 +12,8 @@ Status: design study, Claude, 2026-11-28. Nothing in the repository changes beca
 
 ## Dickson's rulings applied (2026-11-28)
 
-- Anything an NVDA add-on could implement is an extension; what add-ons build on stays in Core (Dickson, 2026-11-28).
-- Anything on the hot path stays in Core, whatever an add-on could do (Dickson, 2026-11-28, corrected the same day). The hot path is the latency-critical path every key or event takes on its way to speech. It is not every command a key triggers: a command such as Report title, though started by a key, is an extension if an add-on could implement it.
+- Anything an NVDA add-on could implement is an extension; what add-ons build on stays in Core.
+- Anything on the hot path stays in Core, whatever an add-on could do (corrected the same day). The hot path is the latency-critical path every key or event takes on its way to speech. It is not every command a key triggers: a command such as Report title, though started by a key, is an extension if an add-on could implement it.
 
 ## The hot path, defined
 
@@ -29,7 +29,7 @@ The hot path is these steps, and nothing else:
 
 Not on it: a command's own work after its key is resolved (step 1 is on it, the command's entry is not), the dialogs and lists a command shows, and reports the user asks for.
 
-One exception already stands: the synthesizer is on step 5 and runs as a built-in extension in a host of its own (eSpeak NG and OneCore as native synthesizer modules, Dickson, 2026-11-09; `extensions.md` section 12). The hot-path ruling is read as leaving that decision as it is, since a synthesizer is an output driver rather than Verbatim's judgement. Decision for Dickson, to confirm.
+One exception already stands: the synthesizer is on step 5 and runs as a built-in extension in a host of its own (eSpeak NG and OneCore as native synthesizer modules; `extensions.md` section 12). The hot-path ruling is read as leaving that decision as it is, since a synthesizer is an output driver rather than Verbatim's judgement. Decision for Dickson, to confirm.
 
 ## 1. The line between Core and extensions
 
@@ -73,13 +73,13 @@ Built-in extensions, app modules (NVDA's `appModules/`):
 - Calculator (`calculator.py`): history and memory item names from their children (`event_NVDAObject_init`, 52 to 59, an `on-node` hook), the name-change filter (72 to 92), `DisplayUpdated` with its own find (94 to 141), result keys that pass through (143 to 190), and typed characters always echoed (61 to 70).
 - Settings (`systemsettings.py`): volume meters are not progress bars, a node rule (ADR 0003, 248, already says a built-in's rule excludes them). The Settings app row's pages, lists and search are Core's generic behaviour.
 - Task Manager, Start and search, Quick Settings and Open With (`taskmgr.py`, `searchui.py`, `shellexperiencehost.py`, `openwith.py`).
-- Windows Terminal's second identity: a focus veto rule of the Terminal built-in, judged in the listener (Dickson, 2026-11-09). NVDA has no Windows Terminal app module; `TermControl` is handled in `NVDAObjects/UIA/__init__.py`. The terminal behaviour stays Core and only the veto is the built-in's.
+- Windows Terminal's second identity: a focus veto rule of the Terminal built-in, judged in the listener. NVDA has no Windows Terminal app module; `TermControl` is handled in `NVDAObjects/UIA/__init__.py`. The terminal behaviour stays Core and only the veto is the built-in's.
 - Sleep mode stays a core per-application list with a manifest declaration (the extensions phase), as NVDA's is an `AppModule` attribute toggled by a core command.
 
 Built-in extensions, global modules (commands that need only the API and are not hot path):
 
-- The system tray and taskbar lists (Verbatim+F11): NVDA's `systrayList` add-on; already ruled a global module (Dickson, 2026-10-31 and 2026-11-03).
-- Speak time and date (Verbatim+F12): NVDA's `script_dateTime` (`globalCommands.py` 486); already ruled a global module (Dickson, 2026-10-31). The hot-path ruling confirms it.
+- The system tray and taskbar lists (Verbatim+F11): NVDA's `systrayList` add-on; already ruled a global module.
+- Speak time and date (Verbatim+F12): NVDA's `script_dateTime` (`globalCommands.py` 486); already ruled a global module. The hot-path ruling confirms it.
 - Report focus (Verbatim+Tab): NVDA's `script_reportCurrentFocus` (2956). It needs `focus()`, a live read and `speak-node`, plus spelling on a second press (gap below). It moves from Core today, a re-implementation of finished work, which the rewrite does anyway.
 - Report title, not built today: NVDA's `script_title` (3210 to 3230) reads the foreground, falls back to the application's name, refuses on the lock screen, spells on a second press and copies on a third. It needs the lock state, spelling and the clipboard (gaps below).
 
@@ -90,7 +90,7 @@ Not classified: the event recorder (a tool).
 For each thing an NVDA app module or global plugin uses, what the settled reference has, and the gap.
 
 - Event handlers. The reference has `on-focus`, `on-event` for five kinds (focus, selection, name change, value change, notification) and `on-node`. The inbox modules also use `typedCharacter` (Calculator), `show` (Explorer's tooltip), `UIA_itemStatus` and `valueChange` (Quick Settings), `focusEntered` (Open With) and `UIA_window_windowOpen` (Explorer). The guide already says kinds are added as modules need them, so adding these is Claude's as Verbatim's readers produce them, except where the kind is a new WIT type (item 1).
-- `nextHandler` and speech after the default. NVDA's handlers speak and then call `nextHandler`, or call it and speak after. The verdicts (`pass`, `drop`, `replace`, `rewrite`) cover the first; speech after the default is not offered to extensions, since no app module needs it, and is built-in behaviour only (Dickson, 2026-12-05).
+- `nextHandler` and speech after the default. NVDA's handlers speak and then call `nextHandler`, or call it and speak after. The verdicts (`pass`, `drop`, `replace`, `rewrite`) cover the first; speech after the default is not offered to extensions, since no app module needs it, and is built-in behaviour only.
 - The queue's state. Explorer's and Notepad's handlers read `eventHandler.isPendingEvents` and `lastQueuedFocusObject` (`explorer.py` 65, 111, 434, 506; `notepad.py` 30). Since Core calls every hook, Core can pass "a focus is pending" and "a selection of this node is pending" as arguments of the call, read when the call is sent, as NVDA reads them when the handler runs. A new argument is a WIT change. Gap, Dickson's (item 1).
 - Modifier state, for the switcher: as above.
 - Gestures with bindings. The reference's commands, presses and `pass-through()` cover Calculator's result keys and NVDA's `gesture.send()`. Calculator binds the digit keys (185 to 190), so every digit typed in Calculator would start a module command. Under design-v2's queue a command is an entry, and the typed echo of the next key would wait behind its host call: a host on the hot path. Proposal: a command bound with `pass-through = true` does not hold the queue; its call is ordered on its lane before any later hook of that instance, so Calculator's flag is set before the notification that reads it, and its speech is judged by the key fence on arrival. That changes queue rule 1's reach. Decision for Dickson (item 4).
@@ -107,7 +107,7 @@ For each thing an NVDA app module or global plugin uses, what the settled refere
 
 Conflicts between the settled reference and later rulings, which the later ruling settles (Claude's to correct in the guide, not reopened):
 
-- Who calls hooks and where reads go. The guide's "Where hooks run" says the process reading the application calls the hook and the reads go back to it; the roadmap's M5 entry and `extensions.md` section 4 say the same. ADR 0003 (Dickson, 2026-11-12) has Core call every hook and the reads go through Core, and design-v2's M5 section follows it.
+- Who calls hooks and where reads go. The guide's "Where hooks run" says the process reading the application calls the hook and the reads go back to it; the roadmap's M5 entry and `extensions.md` section 4 say the same. ADR 0003 has Core call every hook and the reads go through Core, and design-v2's M5 section follows it.
 - The hook's clock. `extensions.md` section 4 and the guide's Reliability page give one clock, the host's, bounded by the handling deadline (`HANDLING_DEADLINE`). ADR 0003 gives a hook that holds the queue "a short bound counted from when Core sends the call", its figure to be set before build B. Under the hot-path ruling that bound is a hot-path figure. Decision for Dickson: the figure (proposed: set from the built-ins' measured guest time, as `extensions.md` section 7 sets the compute bound).
 
 ## 3. Cost and latency
@@ -143,14 +143,14 @@ What the host must do to stay fast:
 - NVDA comparison. Unlike third-party extensions, a built-in that ports NVDA behaviour is compared with NVDA in the same scenarios. So each inbox built-in is compared with the speech of NVDA's own app module, run live ([ADR 0008](../../../books/dev/src/reference/adr/0008-verification-without-recordings-of-nvda.md)), and each built-in global module that ports a `globalCommands` script (time and date, Report focus, Report title) is compared with that script. The tray list ports an add-on not in the pinned source, so it has the add-on's optional live run or approved transcripts. This makes design-v2's "extensions are replayed but not compared with NVDA" a rule for third-party extensions only.
 - Live API tests: the host calls no application, so it needs none of its own; the host's container, memory cap and wasmtime on ARM64 are tested in the host's tests and on `ci-arm64`, as M5's step 4 says.
 - End-to-end: one scenario per ported behaviour asserting its captured utterance, as `extensions.md` section 13 gives.
-- The dependency. Wasmtime with the component model is decided (D6, Dickson, 2026-10-22; `extensions.md` section 9), so item 6 is not reopened for the product. Two points do need him:
+- The dependency. Wasmtime with the component model is decided (D6; `extensions.md` section 9), so item 6 is not reopened for the product. Two points do need him:
   - Linking wasmtime into scenario replay, so built-ins run in replay tests, including on the `ci-linux` job. It is the same dependency in test tooling. Claude's, unless Dickson counts it as a new adoption.
   - Licensing: built-in guests that port NVDA's app modules are GPL. The guest SDK is permissive (`m5-extensions-work.md`, step 5), `verbatim-ext-api` is in the vocabulary tier (CLAUDE.md), and the guest workspace is outside the tier check. Decision for Dickson (item 6): built-in guests in a GPL guest tier, free to port NVDA's app modules, with the SDK and the API crate kept original.
 
 ## 5. What changes in design.md if adopted
 
 - Terms and peers: the built-in host is part of the skeleton from the first build that needs a hook, not "from M5"; extension hosts are listed as peers without the milestone.
-- Tiers (design-v2 888): Core moves from the vocabulary tier to the GPL tier (Dickson, 2026-11-28); a guest tier is added for built-in modules, pending his licensing decision.
+- Tiers (design-v2 888): Core moves from the vocabulary tier to the GPL tier; a guest tier is added for built-in modules, pending his licensing decision.
 - Records, Core: an `Extensions` record holding each extension's lifecycle as one state value (`Loading`, `RulesReady`, `Active`, `Failed`, `Disabled`, as `extensions.md` 2.2 tables it), the rule tables keyed by identity, the hook registrations and the gesture map's version. Each `Application` gains its instances' lane records: the ids each instance holds, which the held view names, and its call in flight. The list-dialog records already there stay.
 - Rules: design-v2's placement (the listener's part in the listener's filters, every other rule applied in Core to answers) replaces `extensions.md` section 4's placement of node rules in the outpost's worker. Rules are in the focus slice, since the Explorer world's staging windows and shell roots need them; the slice's Explorer behaviour is written as the Explorer built-in's rules, not as Core constants.
 - Queue: the stages `ext.call` and `ext.read` with their abort causes; the pass-through command that does not hold the queue, if Dickson approves; hook-call arguments carrying the prefetched node and Core's queue facts.

@@ -590,7 +590,7 @@ fn a_tree_dump_walks_the_focus_top_level_window_through_its_programs_outpost() {
 
 /// A dumped node keeps a failed read apart from an empty one: its name's
 /// read timed out, its value has none, where speech would empty both
-/// (Dickson, 2026-12-10).
+///.
 #[test]
 fn a_dumped_node_keeps_a_failed_read_apart_from_an_empty_one() {
     use verbatim_protocol::peer::{AppFailure, PropertyRead};

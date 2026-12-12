@@ -3,10 +3,10 @@
 //! `docs/design/rewrite/design.md`, "Keys and commands"). Each feature lists
 //! its commands, and [`resolve`] walks NVDA's layers in NVDA's order
 //! (`scriptHandler.py` 161 to 211), checking the user's map at each layer
-//! before the layer's own bindings (53 to 81; Dickson, 2026-12-05). A
+//! before the layer's own bindings (53 to 81). A
 //! command's scope carries the function that makes its job, which takes the
 //! press, so a control's command is bound at the press to the control it
-//! matched (Dickson, 2026-11-13).
+//! matched.
 
 use std::time::Duration;
 

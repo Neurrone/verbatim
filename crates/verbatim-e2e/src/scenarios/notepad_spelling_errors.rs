@@ -12,7 +12,7 @@
 //! caret starts and which Notepad's opening announces, has no error: what
 //! the opening says does not depend on whether the marks are there yet.
 //! Since the marks raise no event, the scenario asserts nothing about
-//! them directly (Dickson, 2026-11-03): only the speech that follows each
+//! them directly: only the speech that follows each
 //! key, read once the startup speech, the opening included, has been
 //! heard. Every step waits
 //! for its speech to be heard in full before the next key, as a listening

@@ -21,7 +21,7 @@ NVDA's behaviour is described in [Maths](../nvda/math.md).
   - MathML as a node property (`nvda/source/NVDAObjects/IAccessible/ia2Web.py:387`), and maths inside text read through a chained engine request (`nvda/source/speech/speech.py:925`, `nvda/source/speech/speech.py:1524`).
   - copy as MathML, LaTeX, ASCIIMath or speech as a shell effect plus engine requests (`nvda/source/mathPres/MathCAT/MathCAT.py:245`).
 - Decided:
-  - MathCAT is adopted (Dickson, 2026-12-03).
+  - MathCAT is adopted.
 - Waiting for Dickson:
   - where the engine runs;
   - the highlight's per-node rectangle map, a bulk location read against the rule that bulk reads carry only cheap properties ([architecture](../../books/dev/src/explanation/architecture.md); `nvda/source/mathPres/MathCAT/_navNodeMapping.py:116`);
@@ -105,7 +105,7 @@ Each item is one section of NVDA's `math` configuration, whose values MathCAT re
 
 ## Verification
 
-- Recordings: MathML in a browser document read inline, then interacted with by subexpression; Verbatim's speech is compared with live NVDA's MathCAT speech in the same scenarios (Dickson, 2026-11-28; [ADR 0008](../../books/dev/src/reference/adr/0008-verification-without-recordings-of-nvda.md)).
+- Recordings: MathML in a browser document read inline, then interacted with by subexpression; Verbatim's speech is compared with live NVDA's MathCAT speech in the same scenarios ([ADR 0008](../../books/dev/src/reference/adr/0008-verification-without-recordings-of-nvda.md)).
 - The engine's answers are recorded as inputs, so replays need no engine.
 - Live end-to-end: MathML in Edge, and Word's native maths once the office phase supports Word.
 - Matrix cells: the MathML property reads by IAccessible2 and UI Automation.

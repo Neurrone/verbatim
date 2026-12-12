@@ -10,7 +10,7 @@ Verbatim: in the rewrite's Core, a toast that is itself slow to read can be drop
 
 What users hear: a toast whose read is slow is not spoken after the user switches away, where NVDA speaks it late.
 
-**Approved** (Dickson, 2026-12-04).
+**Approved**.
 
 ### MSAA alerts
 

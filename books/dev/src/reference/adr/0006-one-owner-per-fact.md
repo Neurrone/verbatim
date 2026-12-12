@@ -10,7 +10,7 @@ The processes stay split as they are: a UI Automation call cannot be cancelled, 
 
 ## Decisions
 
-Each rule is decided with its reason (Dickson, 2026-10-30).
+Each rule is decided with its reason.
 
 - One owner per fact. Every fact has one writer, one thread or one state machine run by one thread; others learn it from one-way reports or from a view. A view inside one process is allowed only when it is ordered with what it judges, keyed by a fact its reader observes, or, for lifecycle only, a lagging copy whose staleness costs no word. A monitor, one module whose every operation runs under its own private lock, never held across a call, never exposing its guard and never running a caller's code, is one owner too. Reason: every reconciliation between two writers had to be patched again for each new sequence.
 - Pure reducers, with calls as effects. Every owner whose decisions depend on order is a pure state machine: inputs in, effects out, no clock, no call, no blocking; local reads of Windows' own state come through an injected query. Reason: a pure owner's orderings are enumerated by replay tests, where an impure one's are found only by review.
@@ -24,7 +24,7 @@ Each rule is decided with its reason (Dickson, 2026-10-30).
 - Lifecycles as typestates: a lifecycle is an enum whose transitions consume the old state. Reason: impossible combinations of flags get written.
 - Who may block on whom: Core never blocks on a reader, nor a reader on Core; the hook takes no lock; the audio thread takes no lock held across a blocking call, does no I/O but the device's, and allocates nothing per pass. Reason: each is a priority inversion or a stall of every key or of all speech.
 
-With them (Dickson, 2026-10-30): a repeated focus is read in full and judged in Core; the outpost's reducer runs on a thread of its own, because a UI Automation call cannot be cancelled; the work takes in the settings saver, real-time audio, the synthesizer's display name, the key number on every input and review commands on the keys' route; the configuration's version is built in the extensions phase; and reading an application's focus when no UI Automation focus follows a `WinEvent` focus was discarded, since NVDA has no such read ([ADR 0001](0001-focus.md), "A focus UI Automation does not deliver"). The refactor changed who owns each fact, not what is heard, except three changes Dickson kept: a review command pressed while a caret key is held reads the moved line; a focus returning while another is judged is spoken; and a menu opening is compared with the last focus read, a comparison Core makes under ADR 0003.
+With them: a repeated focus is read in full and judged in Core; the outpost's reducer runs on a thread of its own, because a UI Automation call cannot be cancelled; the work takes in the settings saver, real-time audio, the synthesizer's display name, the key number on every input and review commands on the keys' route; the configuration's version is built in the extensions phase; and reading an application's focus when no UI Automation focus follows a `WinEvent` focus was discarded, since NVDA has no such read ([ADR 0001](0001-focus.md), "A focus UI Automation does not deliver"). The refactor changed who owns each fact, not what is heard, except three changes Dickson kept: a review command pressed while a caret key is held reads the moved line; a focus returning while another is judged is spoken; and a menu opening is compared with the last focus read, a comparison Core makes under ADR 0003.
 
 ## Weighed and rejected
 

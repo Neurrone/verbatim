@@ -6,7 +6,7 @@
 # 45944007285, 46010625495, 46012487187), and with that stopped, Windows
 # Update's orchestrator ran with the disks' queue at 3 (run 46024262485).
 # Each service is disabled, so nothing restarts it during the job, and
-# stopped (Dickson, 2026-11-27; docs/flaky-tests.md). The Storage Service
+# stopped (docs/flaky-tests.md). The Storage Service
 # must stop, as it did on every image so far; Windows may refuse to change
 # Windows Update's services, and a refusal is reported as a warning on the
 # run, naming the service and the error, rather than failing the job. A

@@ -190,7 +190,7 @@ pub(super) enum Waits {
     /// The answer of this request.
     Answer { number: RequestNumber, began: Time },
     /// The answer of this request, a caret key's pass's read: a command
-    /// that joins ends it (Dickson, 2026-12-09).
+    /// that joins ends it.
     CaretPass { number: RequestNumber, began: Time },
     /// Blocking work, begun at `began`, the work's own start.
     Work {

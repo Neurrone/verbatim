@@ -347,7 +347,7 @@ pub enum Phrase {
     /// click: "Clock cannot be clicked".
     ShellItemUnclickable(String),
     /// The request for where the shell item list dialog's chosen item is
-    /// failed: "Could not click Clock, try again" (Dickson, 2026-11-28).
+    /// failed: "Could not click Clock, try again".
     ShellItemClickFailed(String),
 }
 

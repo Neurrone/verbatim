@@ -11,7 +11,7 @@ use verbatim_uia::{DialogText, Live, Request, Uia};
 
 /// A UI Automation dialog whose text is gathered: nothing of its own
 /// element is read, only its children, each read as a
-/// [`verbatim_uia::DialogText`] (Dickson, 2026-10-13, decision 5 of
+/// [`verbatim_uia::DialogText`] (decision 5 of
 /// `books/dev/src/explanation/design/uia-shapes.md`).
 pub struct UiaDialog<'a> {
     uia: &'a Uia,

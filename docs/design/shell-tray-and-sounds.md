@@ -3,7 +3,7 @@
 Two skeleton items (`docs/roadmap/skeleton.md` 59 and 96):
 
 - "The start and exit sounds played by the new shell, as the old app plays them; the guardian's restart relies on the start sound."
-- "The tray icon and Verbatim's menu kept when the rewrite's shell takes over `verbatim-gui`, opened by Verbatim+V and from the tray icon, the menu holding one item, Exit, for now (Dickson, 2026-12-10); the control plane's `OpenMenu` request built with it."
+- "The tray icon and Verbatim's menu kept when the rewrite's shell takes over `verbatim-gui`, opened by Verbatim+V and from the tray icon, the menu holding one item, Exit, for now; the control plane's `OpenMenu` request built with it."
 
 Terms used here:
 
@@ -24,12 +24,12 @@ Terms used here:
 
 ## 1. Rulings, records and parity entries that apply
 
-- The two roadmap items, and the menu's one item (Dickson, 2026-12-10).
-- The GUI stays a thread in Core, on the process's main thread, "kept for the GUI and the tray, whose modal loops would otherwise stall Core" (`docs/design/protocol.md` 19 and 117, Dickson, 2026-12-07 and 2026-12-08); its interface to other reducers is posted messages of plain types (change 14, built in the product phase).
+- The two roadmap items, and the menu's one item.
+- The GUI stays a thread in Core, on the process's main thread, "kept for the GUI and the tray, whose modal loops would otherwise stall Core" (`docs/design/protocol.md` 19 and 117); its interface to other reducers is posted messages of plain types (change 14, built in the product phase).
 - The GUI thread's rules (`docs/design/containment.md`, section 2): wx only on its thread; no synchronous wait across threads, hand-offs posted or bounded; a real message loop; no new modal once shutdown starts, and Core's shutdown ends open dialogs and waits for the GUI only within a bound.
 - wxWidgets failing to initialize makes Verbatim fail to start, `CoreEnd::StartFailed`, with no restart (containment, section 1.4, Dickson).
 - The guardian: a new Core plays the start sound, then speaks the focus, after a panic or a hang, with no announcement of the restart (`docs/design/guardian.md`, section 2.5); a replaced Core stops with no exit sound (section 3.3); `exiting` is set by the thread that begins the exit, and while the guardian is `Stopping` it judges only the 15-second exiting limit, never the step limit (sections 4 and 6; `crates/verbatim-guardian/src/run.rs` 513 to 517 waits on no stamp while stopping).
-- A Verbatim being replaced plays no exit sound and stops at once; every other way Verbatim quits plays it (`docs/parity/system.md` 12, approved by Dickson, 2026-10-10).
+- A Verbatim being replaced plays no exit sound and stops at once; every other way Verbatim quits plays it (`docs/parity/system.md` 12, approved by Dickson).
 - Verbatim's menu is on Verbatim+V (`docs/parity/input.md` 9).
 - The speech reducer's plan for sounds outside an utterance (`docs/design/speech-reducer.md` 139 to 140): Core's shell plays the start sound as Core starts and the exit sound at Core's exit, waiting for the exit sound's answer within the guardian's clean-exit wait. This build does the same over today's pipeline, which the speech reducer replaces in the product phase.
 - The recording's design: every start says the recording's announcement after the start sound (`docs/design/recording.md` 667 to 669). The start sound, played before Core's first step, keeps that order.
@@ -87,7 +87,7 @@ The GUI (`crates/verbatim-gui/src/lib.rs`): `run_gui` runs wxWidgets' loop on th
 | The tray icon, tooltip "Verbatim", blank icon | users finding Verbatim in the tray | kept |
 | Left click: the menu at the screen's centre with `prePopup` and `postPopup` | users | ported from NVDA: either button pops the menu at the pointer, with no move, between `prePopup` and `postPopup` (`nvda/source/gui/__init__.py` 752 to 753 and 763 to 775; section 4.3) |
 | Right click: wxWidgets' fresh copy of the menu at the pointer, with no `prePopup` | users | replaced by the same pop as the left click, as NVDA binds both buttons to `onActivate` (752 to 753); the copy and its `CreatePopupMenu` are removed |
-| The menu: Settings, separator, Exit | the old app | the exit-only menu holds Exit alone (Dickson, 2026-12-10); the old app keeps both |
+| The menu: Settings, separator, Exit | the old app | the exit-only menu holds Exit alone; the old app keeps both |
 | Verbatim+V: `Script::ShowMenu`, then `Effect::Show(GuiRequest::Menu)` | users; `open_verbatim_menu` in the end-to-end suite (`crates/verbatim-e2e/src/scenarios/mod.rs` 167 to 172) | a Core command, `script_show_gui`, whose job's effect is `Effect::ShowMenu`, which pops the menu after moving the pointer to the desktop's centre, NVDA's `showGui` (`gui/__init__.py` 202 to 207; section 4.4) |
 | The rewrite today: Core has no command for `kb:verbatim+v`, so `resolve` (`crates/verbatim-core-rewrite/src/machinery/commands.rs` 635 to 645, with `features::COMMANDS` holding only the edit field's) refuses the swallowed press as unbound and nothing opens | nothing | replaced by the command |
 | `OpenMenu`: a post from the control thread, answered `Ok`, or an error before the GUI is up | `xtask nvda --open-menu` (`xtask/src/nvda.rs` 1107 to 1128), the control client's tests (`crates/verbatim-control/src/client.rs` 527, 597) | taken by Core's shell between turns and posted to the GUI, popping the menu at the pointer as a tray click does, answered `Ok` once posted or an error once the GUI has ended (section 4.5); the plane's `NO_MENU` answer removed |
@@ -215,7 +215,7 @@ A panic on the GUI thread is already Core's restart path: Core's panic hook runs
 ## 6. Differences from NVDA
 
 - **The menu's Exit quits at once.** NVDA's Exit shows its Exit dialog when `askToExit` is on, its default, and exits only from that dialog (`gui/__init__.py` 331 to 340); Verbatim's Exit cancels speech, plays the exit sound and exits, as the old app's did. NVDA's Exit dialog and `askToExit` are the product phase's items (`product.md` 464 and 467). The build adds the entry to `docs/parity/system.md` as pending, with NVDA's behaviour beside Verbatim's.
-- The menu holds Exit alone (Dickson, 2026-12-10); its other items are the product phase's.
+- The menu holds Exit alone; its other items are the product phase's.
 - A replacement plays no exit sound (approved, system.md 12).
 
 ## 7. Changes by crate and file

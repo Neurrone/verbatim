@@ -249,7 +249,7 @@ fn a_focus_during_the_wait_is_seen_at_the_next_pass_and_the_line_said() {
 }
 
 /// A desktop switch drained in a pass ends the wait, and nothing is said of
-/// the key (Dickson, 2026-12-09): only the switch's own job speaks, next.
+/// the key: only the switch's own job speaks, next.
 #[test]
 fn a_desktop_switch_drained_in_a_pass_ends_the_wait_silently() {
     let mut rig = waiting();

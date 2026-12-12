@@ -16,11 +16,10 @@
 //! what the captures show such keys reading: a caret moved off a selection
 //! says its unit and then what it unselected. Differences from NVDA are
 //! deliberate and declared where they occur: a key that moves nothing is
-//! silent, where NVDA reads the unit at the caret (Dickson, 2026-10-08); a
+//! silent, where NVDA reads the unit at the caret; a
 //! selection's characters are counted as grapheme clusters, so a carriage
-//! return and line feed count as one where NVDA counts two (Dickson,
-//! 2026-10-22); and in Notepad a selection whose old range no longer holds
-//! its text is said removed (Dickson, 2026-10-22). The page sizes are the
+//! return and line feed count as one where NVDA counts two; and in Notepad a selection whose old range no longer holds
+//! its text is said removed. The page sizes are the
 //! windows' own: the harness opens both as the captures did.
 //!
 //! Every key is a real key press the keyboard hook sees and passes to the

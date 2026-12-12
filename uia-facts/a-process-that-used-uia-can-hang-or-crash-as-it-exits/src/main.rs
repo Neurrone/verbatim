@@ -46,7 +46,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_NamePropertyId,
 };
 
-/// Children a run of `exit` (Dickson, 2026-11-06): at the setup's recorded
+/// Children a run of `exit`: at the setup's recorded
 /// 8 in 230, 90 would already make none differ (0.965 to the 90th power
 /// is below 0.05).
 const CHILDREN: usize = 150;

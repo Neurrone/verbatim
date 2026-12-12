@@ -24,7 +24,7 @@ use verbatim_model_old::protocol::{CoreToListener, CoreToOutpost, ListenerToCore
 mod raw;
 
 /// The most bytes one message may take, its frame's header aside, in either
-/// direction between Core and a child (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way"; Dickson, 2026-10-07): room for 10 MB
+/// direction between Core and a child (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way"): room for 10 MB
 /// of terminal output and JSON's escaping. A writer never sends more, and a
 /// reader that is told of more treats the other end as failed rather than
 /// reading on, so an enormous message cannot make it allocate without

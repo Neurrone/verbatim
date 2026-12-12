@@ -21,8 +21,8 @@ NVDA's behaviour is described in [The vision framework](../nvda/vision.md).
   - DPI between the outpost's rectangles and the overlay, which is not verified;
   - the Magnification API's behaviour on Windows 11 on ARM64 ([architecture](../../books/dev/src/explanation/architecture.md), risk R6), verified when the overlay is built.
 - Decided:
-  - the focus highlight is a built-in extension, or Core if it cannot be one (Dickson, 2026-12-03);
-  - which process draws the overlay is decided when it is implemented (Dickson, 2026-12-03).
+  - the focus highlight is a built-in extension, or Core if it cannot be one;
+  - which process draws the overlay is decided when it is implemented.
 
 ## NVDA's items
 
@@ -51,7 +51,7 @@ Every row of the port list in this phase (17 rows), one item per behaviour, with
 
 ### Focus highlight
 
-- [ ] Vision provider `NVDAHighlighter`. NVDA: `nvda/source/visionEnhancementProviders/NVDAHighlighter.py:478`. Disposition: built-in extension, or Core if it cannot be one (Dickson, 2026-12-03); focus highlight. Verbatim: not yet.
+- [ ] Vision provider `NVDAHighlighter`. NVDA: `nvda/source/visionEnhancementProviders/NVDAHighlighter.py:478`. Disposition: built-in extension, or Core if it cannot be one; focus highlight. Verbatim: not yet.
 - [ ] Settings panel `NVDAHighlighterGuiPanel`. NVDA: `nvda/source/visionEnhancementProviders/NVDAHighlighter.py:344`. Disposition: port to Core; settings panel. Verbatim: not yet.
 
 ### NVDA mechanisms behind the items

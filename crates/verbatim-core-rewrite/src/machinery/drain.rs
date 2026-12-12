@@ -274,7 +274,7 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
 /// 976 to 988): a menu or switch end with no valid focus may mean a focus
 /// that moved with no event, so the object with the focus is read 50 ms
 /// later, unless a focus is committed first, judged by the commit held now
-/// (Dickson, 2026-12-10). Only before the first commit, or while the focus
+///. Only before the first commit, or while the focus
 /// is detached, does nothing compare, and none is read.
 fn fake_focus(cx: &mut Cx, heard: &Heard) {
     cx.with(false, |shared| shared.fate(heard.cause, Decision::Faked));

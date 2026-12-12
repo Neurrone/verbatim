@@ -632,7 +632,7 @@ fn a_fast_fail_as_core_exits_stops_verbatim() {
 /// A Verbatim stuck as it starts is replaced by a launch at once, not
 /// declined until its start is judged hung: its Core, which never reports
 /// its start, is ended with no dump, and the launch's Core runs
-/// (Dickson, 2026-12-09).
+///.
 #[test]
 fn a_launch_replaces_a_verbatim_stuck_as_it_starts() {
     let names = Names::new("stuck-start");

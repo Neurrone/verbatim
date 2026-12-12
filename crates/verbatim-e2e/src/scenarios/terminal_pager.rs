@@ -15,8 +15,7 @@
 //! "closed", in one write, so that every read after it finds the same
 //! screen; the main screen comes back as a new screen, so its rows are
 //! spoken, the command, "closed" and the prompt, as NVDA speaks the shell's
-//! screen when a pager closes (`books/dev/src/explanation/design/terminal-model.md`, "Screens",
-//! Dickson, 2026-10-24).
+//! screen when a pager closes (`books/dev/src/explanation/design/terminal-model.md`, "Screens").
 //!
 //! A full-screen program closed on a fresh terminal, at the top of the
 //! document, is covered by `*_full_screen` (`terminal_screens`), which hears
@@ -32,8 +31,7 @@
 //! closing it finds that screen back at its places, a new screen, so only
 //! its visible rows are spoken, the newest 27 history lines, the command,
 //! "closed" and the prompt, 30 lines, with no skip
-//! (`books/dev/src/explanation/design/terminal-model.md`, "The aside screen", Dickson,
-//! 2026-10-25). The text scrolls through rows that stay put, so the screen
+//! (`books/dev/src/explanation/design/terminal-model.md`, "The aside screen"). The text scrolls through rows that stay put, so the screen
 //! diff finds how far from the text (`docs/parity/terminals.md`, "Line keys
 //! and lists a program draws"), and each move speaks only the line it brought
 //! onto the screen. The caret stays after the prompt, so the keys

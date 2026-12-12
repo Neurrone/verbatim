@@ -14,8 +14,7 @@
 //! same). Every scenario here switches
 //! windows by bringing the window it opened, found by its title marker, to
 //! the front, as clicking its taskbar button does and as NVDA's system
-//! tests do with `SetForegroundWindow` (`Scenario::bring_window_forward`;
-//! Dickson, 2026-10-10). Alt+Tab, used before, goes to the most recently
+//! tests do with `SetForegroundWindow` (`Scenario::bring_window_forward`). Alt+Tab, used before, goes to the most recently
 //! used window, which the harness could not predict, and Alt's press cut
 //! off speech, so a flood's output read between it and the switch was
 //! spoken more or less from run to run. Nothing is playing when the
@@ -36,8 +35,7 @@
 //! Verbatim says "blank" before the prompt, for the empty line the caret
 //! is on, as every new terminal window or tab does in both terminals:
 //! NVDA's silence there is NVDA not recognising the terminal's focus, a
-//! bug not copied (Dickson, 2026-10-09,
-//! `docs/parity/terminals.md`, "New terminal output").
+//! bug not copied (`docs/parity/terminals.md`, "New terminal output").
 //!
 //! A second window opened in the running Windows Terminal raises its
 //! terminal's focus under more than one runtime id in some launches, and
@@ -125,7 +123,7 @@
 //! Control+Shift+W: the first tab's terminal and its line, the prompt, are
 //! said. NVDA, captured live, said the terminal without its line, which
 //! it says in other captures of the focus returning to a tab; Verbatim
-//! keeps the line (Dickson, 2026-10-09; `docs/parity/terminals.md`, "Windows
+//! keeps the line (`docs/parity/terminals.md`, "Windows
 //! and tabs").
 
 use std::io;

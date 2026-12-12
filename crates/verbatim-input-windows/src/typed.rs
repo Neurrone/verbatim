@@ -255,7 +255,7 @@ pub(crate) fn typed(units: &[u16]) -> Option<Typed> {
 /// Backspace's, Control+Backspace's or Escape's: NVDA ends the word on any
 /// other control character the application receives
 /// (`nvda/source/speech/speech.py` 1457 to 1463). Escape never ends it
-/// (Dickson, 2026-11-19): a dialog's manager takes Escape before the field
+///: a dialog's manager takes Escape before the field
 /// receives its character, so NVDA's word goes on there, and the hook
 /// cannot tell a dialog from a field that receives it.
 fn ends_word(units: &[u16]) -> bool {

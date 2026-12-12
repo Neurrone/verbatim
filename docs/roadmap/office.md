@@ -21,7 +21,7 @@ It depends on the `extensions` phase (the host, the API and its first set) and o
 - Browse documents supplied by a module: how Word, Excel, Outlook's mail viewer, PowerPoint's slide show and Kindle extend the `browse` phase's document, its quick navigation and its elements list.
 - The second set of extension interface items below, each with its consumers, as one list for Dickson.
 
-Decided: Windows Mail, Lync with Skype for Business, and Lotus Notes are discontinued and out of scope; Winamp stays in scope (Dickson, 2026-12-03).
+Decided: Windows Mail, Lync with Skype for Business, and Lotus Notes are discontinued and out of scope; Winamp stays in scope.
 
 Decisions waiting for Dickson:
 
@@ -44,7 +44,7 @@ Dispositions: "built-in" is a built-in extension; "Gap:" names what the item nee
 - [ ] The commands Core keeps today that leave it once these items exist, as the `extensions` phase's audit decides.
 - [ ] Licence activation for engines that need it, under the extension host's mechanisms.
 
-Not built (Dickson, 2026-11-02): a channel from components inside applications to extensions.
+Not built: a channel from components inside applications to extensions.
 
 ### Office's shared controls
 
@@ -56,7 +56,7 @@ Not built (Dickson, 2026-11-02): a channel from components inside applications t
 - [ ] Office status bars read as status bars (`nvda/source/NVDAObjects/IAccessible/msOffice.py:204`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2896`). Built-in: a node rule.
 - [ ] Ribbon sections read as groupings (`nvda/source/NVDAObjects/IAccessible/msOffice.py:227`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2897`). Built-in: a node rule.
 - [ ] NetUI dialog clients read as dialogs (`nvda/source/NVDAObjects/IAccessible/__init__.py:2372`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2914`). Built-in: a node rule.
-- [ ] Office's NetUI placeholder menu item bouncing focus to its menu (up at most 4 parents), and NetUI drop-down anchors named from their previous sibling (`nvda/source/NVDAObjects/UIA/__init__.py:2893` to 2919) (Dickson, 2026-12-11).
+- [ ] Office's NetUI placeholder menu item bouncing focus to its menu (up at most 4 parents), and NetUI drop-down anchors named from their previous sibling (`nvda/source/NVDAObjects/UIA/__init__.py:2893` to 2919).
 - [ ] Office 2010's unnamed drop-down anchors named, and a dead placeholder menu item's focus bounced to its menu (`nvda/source/NVDAObjects/UIA/__init__.py:2895`, `nvda/source/NVDAObjects/UIA/__init__.py:2905`). Built-in: `on-node` and an `on-focus` redirect.
 - [ ] Office hyperlink types named (`nvda/source/NVDAObjects/window/_msOffice.py:9`). Built-in, with the object-model bridge.
 
@@ -159,7 +159,7 @@ The module `soffice` (`nvda/source/appModules/soffice.py:1`, `nvda/source/appMod
 - [ ] Paragraphs without redundant information (`nvda/source/appModules/soffice.py:405`).
 - [ ] The document: its text with the page and position, and formatting commands (Control+0 to 5, Control+B, I, U and the rest) announcing what changed, with the Catalan, Spanish, French and Italian layouts' bindings (`nvda/source/appModules/soffice.py:434`, 451, 562). The document is NVDA's compound document over `flowsTo` chains (`docs/design/typed-protocol.md`, site 32; `nvda/source/compoundDocuments.py:289` to 382, 445 to 460, 522 to 529): text objects by `flowsTo` to the end object, a move one `flowsTo` or `flowsFrom` per unit, selection ends while selected, fields and positions up by parent to the root reading each control field and `indexInParent`, and membership up by parent, false on a window change.
 - [ ] Word processor documents recognised (`nvda/source/appModules/soffice.py:610`).
-- [ ] LibreOffice's status bar found by a pre-order search below the foreground, depth 5, through dialogs, frames and panes only (`nvda/source/appModules/soffice.py:621` to 644) (Dickson, 2026-12-11).
+- [ ] LibreOffice's status bar found by a pre-order search below the foreground, depth 5, through dialogs, frames and panes only (`nvda/source/appModules/soffice.py:621` to 644).
 
 ### Visual Studio
 
@@ -199,4 +199,4 @@ The module `devenv` (`nvda/source/appModules/devenv.py:1`, `nvda/source/appModul
 
 Parity: 0 of 93 NVDA items in scope done.
 
-Out of scope: 21 rows (application modules for discontinued applications: Windows Mail, Lync and Lotus Notes with its document backend) (Dickson, 2026-12-03).
+Out of scope: 21 rows (application modules for discontinued applications: Windows Mail, Lync and Lotus Notes with its document backend).

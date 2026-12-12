@@ -170,7 +170,7 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 | `obj.parent`, `obj.firstChild`, `obj.lastChild`, `obj.next`, `obj.previous` | a `Related` step (`Parent`, `FirstChild`, `LastChild`, `NextSibling`, `PreviousSibling`) in the same batch |
 | a walk up `obj.parent` to the root, `api.getFocusAncestors()` | an `Ancestors` step, or the committed focus's line |
 | `obj.doAction()` | an `Activate` step, skipped by the outpost if Core's `Cancel` reached it first |
-| `obj.setFocus()` | a `TakeFocus` step (Dickson, 2026-12-05) |
+| `obj.setFocus()` | a `TakeFocus` step |
 | `obj.makeTextInfo(..)` and `TextInfo`'s operations | the text interface's `TextInfo` methods of the same names, over a `Plan` ([Text operations](#text-operations)) |
 | a key passed with `gesture.send()`, then a poll for the caret | `cx.send_key_then_ask(..)`, with an `AfterKey` that begins with `WaitForCaret` ([idioms](idioms-flow.md#send-a-key-then-poll-until-the-value-changes)) |
 | `api.copyToClip(..)` | `cx.blocking(Clipboard::write(text))` ([idioms](idioms-flow.md#synchronous-action-then-speech-by-its-result)) |

@@ -2,7 +2,7 @@
 
 Status: design draft, Claude, 2026-11-28. Nothing in the repository changes because of it. It proposes the interfaces the rewrite's built-in extensions need (`extensions-first.md` and `design.md` in this folder), in WIT with the Rust guest SDK as an author would write it. Its inputs are the Extensions guide's reference (`books/extensions/src/reference/`, settled 2026-11-09), [docs/design/extensions.md at commit be4abe82f](https://github.com/Neurrone/verbatim/blob/be4abe82f/docs/design/extensions.md), [docs/design/m5-extensions-work.md at commit be4abe82f](https://github.com/Neurrone/verbatim/blob/be4abe82f/docs/design/m5-extensions-work.md), ADR 0003's extensions rulings, the read-interface spike and its review (not kept; their findings are in design.md), the request list (`old/verbatim-model-old/src/batch.rs`) and NVDA at the pinned submodule.
 
-Frame (Dickson, 2026-11-28): the extensions design will be rewritten whole, so the 2026-11-09 reference is input material, not a contract this adds to. Each section says where it departs from the reference, and why. No time bound on a handler is fixed: a handler may take seconds, as a translation add-on calling an online service does, so each interface gives the options for what Core speaks, what waits and what is cancelled while a long handler runs. Who calls hooks is open, and is the first question below.
+Frame: the extensions design will be rewritten whole, so the 2026-11-09 reference is input material, not a contract this adds to. Each section says where it departs from the reference, and why. No time bound on a handler is fixed: a handler may take seconds, as a translation add-on calling an online service does, so each interface gives the options for what Core speaks, what waits and what is cancelled while a long handler runs. Who calls hooks is open, and is the first question below.
 
 Every type and function name here is a draft. Words used throughout:
 
@@ -15,14 +15,14 @@ Every type and function name here is a draft. Words used throughout:
 - Every addition maps onto the request list as it stands: typed reads, lists, conditions and the text interface are built from `Read`, `Related`, `Ancestors`, `Descendants`, `Test`, `Caret`, `ReadText`, `ReadRange`, `Move`, `FindText`, `Select`, `Locate` and `Visible`, with `Condition` for "only if". No new kind of request is needed for items 1 and 2. Three small gaps in existing operations are listed (a range read with formatting, a case-insensitive find, a comparison of two points that answers rather than skips); each is a field or a kind, so each is Dickson's under CLAUDE.md item 4.
 - The context removes most reads. Report title makes one read (a fresh name of the foreground) or none; Calculator's result handler makes one; Explorer's tab switch makes none. That matters most under the option where Core calls every hook, since there each read costs two crossings.
 - The largest open choice is who calls hooks, which decides each read's cost, who sees the queue's facts, and how a long handler is contained. The second is what waits while a holding hook runs long. Both are set out as options; Claude recommends for each, and the interfaces below work under every option.
-- Speech after Core's default announcement is not offered to extensions until one needs it (Dickson, 2026-12-05): no NVDA app module speaks after the next layer.
+- Speech after Core's default announcement is not offered to extensions until one needs it: no NVDA app module speaks after the next layer.
 - Typing echo and caret movement stay on the hot path with no hook: Calculator's typing echo is a declaration Core applies, bound to the module's own setting.
 
 ## The open question: who calls hooks
 
 | Option | A hook call | Each read | Who sees the queue's facts | A long handler |
 |---|---|---|---|---|
-| Core calls every hook (ADR 0003, Dickson, 2026-11-12) | one crossing, Core and host | two: host to Core, Core to the outpost | Core, which sends them in the context as it sends the call | Core decides what waits, since its queue holds the entry |
+| Core calls every hook (ADR 0003) | one crossing, Core and host | two: host to Core, Core to the outpost | Core, which sends them in the context as it sends the call | Core decides what waits, since its queue holds the entry |
 | The reading process, the outpost, calls hooks (the 2026-11-09 reference and `extensions.md` section 4) | one crossing, outpost and host | one: host to outpost | the outpost has none of Core's facts (the pending focus, the keys, the lock state, the settings); Core would have to send copies, which the design principles forbid as a reader deciding from a copy | the outpost's reducer holds that application's events; Core cannot see why |
 | Core calls, and the host reads from the outpost directly under a scope Core grants with the call | one crossing, Core and host | one: host to outpost | Core, as in the first row | as in the first row |
 
@@ -386,7 +386,7 @@ Departure: the reference listed the clipboard as not settled.
 
 ## 5. Speaking after Core's default announcement
 
-Not offered (Dickson, 2026-12-05). No NVDA app module speaks after the next layer; the two handlers that do are NVDA's own classes (`NVDAObjects/IAccessible/sysTreeView32.py` 216, `NVDAObjects/IAccessible/ia2Web.py` 236), which in Verbatim are built-in behaviour ordered after the default. A form for extensions is designed when one needs it.
+Not offered. No NVDA app module speaks after the next layer; the two handlers that do are NVDA's own classes (`NVDAObjects/IAccessible/sysTreeView32.py` 216, `NVDAObjects/IAccessible/ia2Web.py` 236), which in Verbatim are built-in behaviour ordered after the default. A form for extensions is designed when one needs it.
 
 ## 6. New event kinds, registered narrowly
 

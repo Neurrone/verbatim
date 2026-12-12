@@ -2236,7 +2236,7 @@ impl Shared {
     }
 
     /// The deadline of a child started now: a process not ready a due
-    /// time after its launch is ended (Dickson, 2026-12-05).
+    /// time after its launch is ended.
     fn start_deadline(&mut self, generation: PeerGeneration) -> Deadline {
         let at = after(self.core.now, HANDLING_DEADLINE);
         Deadline {

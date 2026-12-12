@@ -42,7 +42,7 @@ pub const PROTOCOL_VERSION: u32 = 7;
 
 /// A property's read as a report carries it: its value, none, or why the
 /// application's call failed, so that a failed read shows apart from an
-/// empty one (Dickson, 2026-12-10). Speech empties a failed read by NVDA's
+/// empty one. Speech empties a failed read by NVDA's
 /// rule; a report never does.
 pub type FieldRead<T> = Result<Option<T>, verbatim_protocol::peer::AppFailure>;
 
@@ -376,7 +376,7 @@ pub enum ServedBy {
     /// It cannot be read.
     Unreadable,
     /// No program serves it: it is read as NVDA's plain `Window`, as the
-    /// desktop window and a ghost are (Dickson, 2026-12-10).
+    /// desktop window and a ghost are.
     Plain,
 }
 
@@ -885,7 +885,7 @@ mod tests {
     }
 
     /// A dumped node's failed read crosses the wire apart from an empty
-    /// one, and reads back as written (Dickson, 2026-12-10).
+    /// one, and reads back as written.
     #[test]
     fn a_failed_read_crosses_the_wire_apart_from_an_empty_one() {
         let node = DumpedNode {

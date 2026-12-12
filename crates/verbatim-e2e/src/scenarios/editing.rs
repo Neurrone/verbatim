@@ -244,7 +244,7 @@ pub(crate) fn notepad_body(scenario: &mut Scenario, _state: &mut ScenarioState) 
     // Control+Home here reads it, and marked once the caret has left it;
     // "xbeta" stays unmarked while the caret follows its "x". Since Notepad
     // raises no event when it marks a word, the scenario asserts nothing
-    // about the marks themselves (Dickson, 2026-11-03), only the speech of
+    // about the marks themselves, only the speech of
     // the next key: the line read with its error, as NVDA reads it after
     // the same keys
     // (`target/e2e-evidence/m42-desktop-4-2026-10-22/notepad-cut-after-typing-over.txt`).

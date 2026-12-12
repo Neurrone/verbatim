@@ -8,8 +8,8 @@ NVDA posts the running NVDA `WM_QUIT`, waits four seconds for it to exit, ends i
 
 Verbatim:
 
-- The first wait is five seconds. **Approved** (Dickson, 2026-10-10).
-- A Verbatim being replaced plays no exit sound and stops at once, which saves about a second (the exit sound took 1.08 of the 1.4 seconds a replacement took); every other way Verbatim quits still plays it. **Approved** (Dickson, 2026-10-10).
+- The first wait is five seconds. **Approved**.
+- A Verbatim being replaced plays no exit sound and stops at once, which saves about a second (the exit sound took 1.08 of the 1.4 seconds a replacement took); every other way Verbatim quits still plays it. **Approved**.
 - When ending the old process fails, or it does not exit once ended, Verbatim shows the box "Couldn't end the running Verbatim, abandoning start.", without the exception, which is logged, and does not start. **Pending**: built with no recorded decision.
 
 ### The menu's Exit
@@ -26,7 +26,7 @@ NVDA plays its error sound for a logged error only in its test versions: `playEr
 
 Verbatim plays the error sound, in every build, for every error logged on any thread of Core's process: the log's hook posts it to Core's thread, which plays it. An error in a reader or the synthesizer host plays nothing, nor does one when the log is filtered off.
 
-**Approved** (Dickson, 2026-12-10).
+**Approved**.
 
 ### The lock state's unknown value
 
@@ -42,10 +42,10 @@ NVDA reads each setting through its profile stack, the newest entered profile wi
 
 Verbatim, in the rewrite's Core, reads each setting through a stack derived at each read: the user's choice, say-all's trigger, then an application profile for each program on the focus line, the focus's program first, then the base ([verbatim-core-rewrite](../../books/dev/src/reference/crates/verbatim-core-rewrite.md), "Settings"). What users hear:
 
-- Say-all's profile and a program's both set a key, and the program changes during say-all, so the program's trigger is entered after say-all's. NVDA: the newest entered wins, so a program setting rate 60 over say-all's 40 reads on at rate 60. Verbatim: say-all's always wins, so it reads on at rate 40. **Approved** (Dickson, 2026-12-05).
+- Say-all's profile and a program's both set a key, and the program changes during say-all, so the program's trigger is entered after say-all's. NVDA: the newest entered wins, so a program setting rate 60 over say-all's 40 reads on at rate 60. Verbatim: say-all's always wins, so it reads on at rate 40. **Approved**.
 - Two programs on one focus line both have profiles setting one key, and the outer was entered after the inner, as when a program's window comes to the focus line inside another's after the inner's. NVDA: the outer, entered newest, wins, so the focus is read at the outer program's rate. Verbatim: the focus's program wins, the line's order deciding, so it is read at the inner program's rate. **Pending** (Claude, 2026-12-05).
-- Verbatim's settings window is opened from Notepad and left open, and the user switches to Word, whose profile sets a faster rate. NVDA: Word is read at Notepad's rate until the settings window closes. Verbatim: Word is read at its own faster rate at once, since the hold ends when the focus leaves Verbatim's windows. **Pending** (Claude, 2026-12-05); it ends when Verbatim's GUI tells Core as a holding window opens and closes, an input built with the first such window (Dickson, 2026-12-05).
-- Any window of Verbatim's own program holds the profiles. NVDA: only the windows listed above hold them, so in its other windows, such as a message box, its settings are read at its own program's profile. Verbatim: every one of its windows keeps the rate of the program it was opened from. **Pending** (Claude, 2026-12-05); it ends with the same input (Dickson, 2026-12-05).
+- Verbatim's settings window is opened from Notepad and left open, and the user switches to Word, whose profile sets a faster rate. NVDA: Word is read at Notepad's rate until the settings window closes. Verbatim: Word is read at its own faster rate at once, since the hold ends when the focus leaves Verbatim's windows. **Pending** (Claude, 2026-12-05); it ends when Verbatim's GUI tells Core as a holding window opens and closes, an input built with the first such window.
+- Any window of Verbatim's own program holds the profiles. NVDA: only the windows listed above hold them, so in its other windows, such as a message box, its settings are read at its own program's profile. Verbatim: every one of its windows keeps the rate of the program it was opened from. **Pending** (Claude, 2026-12-05); it ends with the same input.
 
 ### A settings file that fails to load
 
@@ -53,7 +53,7 @@ NVDA resets a configuration file that fails to load and shows the box "Configura
 
 Verbatim:
 
-- Takes input while the box is open, following the rule NVDA's source gives any modal message box: the menu opens, its Settings and Exit are refused, every box up is raised and the newest focused, and Verbatim says "Action unavailable while a dialog requires a response" (`gui/blockAction.py` 25 to 31, 55 to 59 and 100 to 104; `gui/message.py` 771 and 819 to 827). **Approved** (Dickson, 2026-11-20).
+- Takes input while the box is open, following the rule NVDA's source gives any modal message box: the menu opens, its Settings and Exit are refused, every box up is raised and the newest focused, and Verbatim says "Action unavailable while a dialog requires a response" (`gui/blockAction.py` 25 to 31, 55 to 59 and 100 to 104; `gui/message.py` 771 and 819 to 827). **Approved**.
 - One bad value fails the whole file, where NVDA keeps the other values. **Pending**: until the configurability phase.
 
 ### The settings dialog's speech controls
@@ -62,7 +62,7 @@ NVDA leaves a speech setting's control as the user set it when the driver refuse
 
 Verbatim: The changed control snaps back to the driver's value at once.
 
-**Approved** (Dickson, 2026-10-31).
+**Approved**.
 
 ### Enter in the settings dialog
 
@@ -70,7 +70,7 @@ NVDA: Enter anywhere activates OK, even on Cancel or Apply; Control+S applies ([
 
 Verbatim: Enter on a focused button activates that button, so Enter on Cancel cancels and Enter on Apply applies and keeps the dialog open; Enter on the synthesizer's name opens Change; Enter elsewhere is OK. Control+S, Control+Tab and Control+Shift+Tab work from every control, as NVDA's do.
 
-**Approved** (Dickson, 2026-10-06).
+**Approved**.
 
 ### The terminal settings
 
@@ -78,7 +78,7 @@ NVDA has no page of its own for terminals: "Speak passwords in all enhanced term
 
 Verbatim: a Terminal page in the settings dialog, after Theme, with "Report new output", the flood policy's two limits ("Lines spoken in full" and "Last lines to speak"), which NVDA has no equivalent of, and "Speak passwords typed in terminals". Its changes wait for OK or Apply, as NVDA's panels write every control on save.
 
-**Approved** (Dickson, 2026-10-06).
+**Approved**.
 
 ### The system tray and taskbar list
 
@@ -86,7 +86,7 @@ NVDA's systrayList add-on clicks the center of the rectangle it recorded for the
 
 Verbatim records no rectangles; a click walks the tray or taskbar again, and the dialog takes the button with the chosen item's runtime id, or else the only one with its name ([verbatim-gui](../../books/dev/src/reference/crates/verbatim-gui.md), `refind`). What users hear:
 
-- An item that cannot be found this way, or is found off the screen since the list was made, is not clicked, and Verbatim says "is no longer there" after its name. **Approved** (Dickson, 2026-10-26).
-- When the request for where it is fails, nothing is clicked and Verbatim says "Could not click Clock, try again", with the item's name; the add-on has no such case. **Approved** (Dickson, 2026-11-28).
-- A button with no rectangle or an empty one is listed and not clicked, and Verbatim says "cannot be clicked" after its name. **Approved** (Dickson, 2026-10-25).
-- A taskbar that does not finish within 11.5 seconds gives no list. **Approved** (Dickson, 2026-11-06).
+- An item that cannot be found this way, or is found off the screen since the list was made, is not clicked, and Verbatim says "is no longer there" after its name. **Approved**.
+- When the request for where it is fails, nothing is clicked and Verbatim says "Could not click Clock, try again", with the item's name; the add-on has no such case. **Approved**.
+- A button with no rectangle or an empty one is listed and not clicked, and Verbatim says "cannot be clicked" after its name. **Approved**.
+- A taskbar that does not finish within 11.5 seconds gives no list. **Approved**.

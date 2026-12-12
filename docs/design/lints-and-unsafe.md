@@ -39,7 +39,7 @@ Code a planned rework rewrites wholesale, in a crate that is kept, takes an item
 
 ## 3. No fallback for a logic bug: removal by construction
 
-Bug-only paths, ordering rules and thread confinement are made to fail to compile where that needs no awkward types: no generic associated types, no emulated higher-kinded types and no hard-to-read type machinery; run-time checks stay only for values from another process, the system or a file (Dickson, 2026-12-08).
+Bug-only paths, ordering rules and thread confinement are made to fail to compile where that needs no awkward types: no generic associated types, no emulated higher-kinded types and no hard-to-read type machinery; run-time checks stay only for values from another process, the system or a file.
 
 Code reaches no fallback that could only be a logic bug: a miss is removed by construction, or passed up as an error, never defaulted silently. Reason: a silent default hides the bug in release and in tests alike, and a debug assertion beside a fallback still leaves two behaviours to reason about. The first lint pass kept such fallbacks beside `debug_assert!(false, ...)`, read through a `proven` module; `verbatim-text` has none left, the skeleton phase removes the audio mixer's, and today's `verbatim-core` keeps its own `proven` module (`old/verbatim-core/src/proven.rs`) until it is deleted with it.
 

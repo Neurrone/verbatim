@@ -415,7 +415,7 @@ mod tests {
 
     /// Derived from NVDA's source, not a capture: NVDA's own start-up
     /// Configuration File Error box takes no input at all, so the rule
-    /// cannot be captured (Dickson, 2026-11-20). While a modal message box
+    /// cannot be captured. While a modal message box
     /// is up NVDA refuses its settings dialogs and Exit with "Action
     /// unavailable while a dialog requires a response"
     /// (`nvda/source/gui/blockAction.py` 55-59; `gui/__init__.py` 264 and

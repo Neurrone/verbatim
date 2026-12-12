@@ -12,7 +12,7 @@ NVDA has no such split. It decides on the thread that reads the application, so 
 
 ## Decisions
 
-### Core judges keys and focus (Dickson, 2026-11-10)
+### Core judges keys and focus
 
 Chosen: Core stays the one judge of every key and every focus, and of what depends on them: typed echo, a held caret key's handling and words, the terminal's memory and rules, the review cursor, object navigation and say-all. An outpost makes the calls and reports what it read.
 
@@ -29,9 +29,9 @@ Weighed and rejected:
 - Only what needs no state of Core's is judged in the outpost. Rejected, because nearly every rule reads Core's state, so little moves, and what does move splits a record that is whole today: a terminal's memory in the outpost with its review position, its focus and its record of keys in Core.
 - Core forwards each key to the outpost of the focused application, and the listener tells an outpost when the focus goes elsewhere. Rejected for keys, because a forwarded key can arrive after the read of its own echo, which no comparison of times repairs, since the key is not yet there to compare; and for focus, because the listener learns that a focus elsewhere counts only after its checks, on another thread than the one that sees the event, so the notice is either early and sometimes false, or late.
 - Focus alone judged in the outposts, with the relay telling each outpost when another application's focus passes. Rejected, because the keys stay in Core and need the focus there, so nothing that reads the focus would become simpler, and a third place would hold which application's focus is current.
-- A keyboard hook in each application's outpost, installed while that application is in front and removed when it is not, so that a key and the application's reads meet beside the application (Dickson, 2026-11-12). Rejected, because a key pressed in the gap at a switch between applications reaches the old outpost's hook or none, so Verbatim's modifier or Caps Lock would act on the application; a held modifier or held caret key would have to be carried across the switch; no outpost is in front on the desktop, in an ignored process or while one is starting; a stuck outpost is killed and its hook goes with it, at the moment stop-speech and Alt+Tab matter most; and Windows removes a hook that answers too slowly without telling the process. A permanent fallback hook in Core would mean two hooks judging one key.
+- A keyboard hook in each application's outpost, installed while that application is in front and removed when it is not, so that a key and the application's reads meet beside the application. Rejected, because a key pressed in the gap at a switch between applications reaches the old outpost's hook or none, so Verbatim's modifier or Caps Lock would act on the application; a held modifier or held caret key would have to be carried across the switch; no outpost is in front on the desktop, in an ignored process or while one is starting; a stuck outpost is killed and its hook goes with it, at the moment stop-speech and Alt+Tab matter most; and Windows removes a hook that answers too slowly without telling the process. A permanent fallback hook in Core would mean two hooks judging one key.
 
-### What an outpost keeps for Core (Dickson, 2026-11-13)
+### What an outpost keeps for Core
 
 A reader keeps nothing for Core between requests but held objects, the requests waiting in an outpost's table and a terminal's "changed" flag, and judges nothing about them: each request carries what it needs and gets one answer ([ADR 0003](0003-readers-tell-core-asks.md), "Readers tell, Core asks"). Reason: an interaction's progress then lives in one place, Core's, and an outpost's ending or its worker's abandonment loses nothing Core has to reconcile. A design that needs the outpost to remember something for Core between two requests says why one request cannot carry it.
 

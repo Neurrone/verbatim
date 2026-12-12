@@ -216,7 +216,7 @@ mod tests {
 
     /// NVDA maps MSAA's caret and cursor roles to roles of their own
     /// (`IAccessibleHandler/__init__.py` 122 and 125), where they once
-    /// read as unknown (Dickson, 2026-11-21).
+    /// read as unknown.
     #[test]
     fn caret_and_cursor_objects_take_nvdas_roles() {
         assert_eq!(role_from_msaa(Some(7)), Role::Caret);

@@ -120,8 +120,7 @@ running after the harness tabs close, which its remaining windows show.
 A window closed by its handle saves even an empty tab, so the harness
 first closes each empty Untitled tab, with no file and no text as UI
 Automation reads it, through the tab's own close button (Claude,
-2026-12-08); it then closes the remaining windows by handle (Dickson,
-2026-11-03), so Notepad saves its session, your tabs and their unsaved
+2026-12-08); it then closes the remaining windows by handle, so Notepad saves its session, your tabs and their unsaved
 text included, with the harness tabs already gone, and waits for it to
 exit. Only if it still runs, and the run started it, is it ended, which
 loses unsaved text and fails the scenario, and the harness document is
@@ -307,7 +306,7 @@ hidden window can hold the foreground, and the harness waits for a shown
 window. It affects any `conhost_` or `windows_terminal_` scenario run
 straight after a long flood such as `conhost_leave_flood`, recording
 on or off. The harness
-does not wait for the manager (Dickson, 2026-10-26); instead, before a
+does not wait for the manager; instead, before a
 scenario's setup, wait until the counter `\Process(dwm)\% Processor Time`
 reads under 130 percent, for example with
 `(Get-Counter '\Process(dwm)\% Processor Time').CounterSamples.CookedValue`,

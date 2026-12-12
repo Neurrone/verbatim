@@ -613,8 +613,7 @@
 //!
 //! A caret key's job reads the caret, sends its key and waits for the key's
 //! effect in passes of NVDA's `_hasCaretMoved` (`editableText.py` 70 to
-//! 162), each pass one read of the focus the key was pressed on (Dickson,
-//! 2026-11-13 and 2026-12-09); the unit at the caret is said even when no
+//! 162), each pass one read of the focus the key was pressed on; the unit at the caret is said even when no
 //! pass saw an effect. This follows the caret in Notepad, as
 //! `_caretMovementScriptHelper` does (`editableText.py` 181):
 //!

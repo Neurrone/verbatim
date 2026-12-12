@@ -14,7 +14,7 @@
 //!   line would write a fact twice (Claude, 2026-12-11);
 //! - its guardian's page: Core only writes to it, the busy stamp each turn
 //!   and the exiting signal once, and reads nothing back, so the page holds
-//!   no input the replay reads (Dickson, 2026-12-11);
+//!   no input the replay reads;
 //! - its log, its clock's hand-on and its threads' priorities: outputs and
 //!   the process's own set-up, never answers; each clock read the reducer
 //!   takes is a `clock` line through `ClockApi`.

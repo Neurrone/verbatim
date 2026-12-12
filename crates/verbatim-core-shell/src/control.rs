@@ -262,7 +262,7 @@ mod tests {
     }
 
     /// A window no program serves is reported plain, one unread as
-    /// unreadable (Dickson, 2026-12-10).
+    /// unreadable.
     #[test]
     fn a_plain_window_is_reported_plain() {
         use verbatim_protocol::peer::ServedBy as Core;

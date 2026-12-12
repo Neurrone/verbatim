@@ -156,8 +156,7 @@ unwrap_used = "deny"
 # is its whole content (`docs/design/lints-and-unsafe.md`, section 1).
 map_err_ignore = "deny"
 # A match names every variant it handles, so a variant added later is a
-# compile error at each match rather than a silent catch-all arm (Dickson,
-# 2026-12-08).
+# compile error at each match rather than a silent catch-all arm.
 wildcard_enum_match_arm = "deny"
 
 # Copied from the main root's [profile.dev]; its per-package overrides name

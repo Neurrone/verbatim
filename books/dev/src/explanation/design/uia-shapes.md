@@ -425,7 +425,7 @@ Settled by Dickson on 2026-10-13 unless dated otherwise.
 - Decision 8. The remote focus query's live fallback for its input's
   control type is removed, made safe by the typed `Cached<FocusInput>`
   input.
-- Decision 9 (Dickson, 2026-10-24). A read of many elements, a tree walk,
+- Decision 9. A read of many elements, a tree walk,
   a list of children, an ancestor chain, never holds `BoundingRectangle`
   or `IsOffscreen`; the two are read only for the one element that needs
   them, as NVDA's base cache, on every element it walks to or is sent with
@@ -445,7 +445,7 @@ Settled by Dickson on 2026-10-13 unless dated otherwise.
   change's set, which replaces the focus's, is never off the screen. The shell's tray and taskbar list reads `IsOffscreen` for every
   button, to leave hidden ones out, and, for a click, the position of each
   button with the clicked item's runtime id or name, normally one, never
-  in the list (Dickson, 2026-10-24).
+  in the list.
 
 ## Later: extensions
 
@@ -462,7 +462,7 @@ guarantee holds by construction for extension properties as the compiler
 holds it for Core's. Extension properties join fetches only; adding them
 to event registrations, which UI Automation fills for every event
 delivered, is a separate, budgeted grant. Nothing of this is built until
-the extensions are (Dickson, 2026-10-13): the shapes code carries no
+the extensions are: the shapes code carries no
 run-time group until then.
 
 ## 11. Later: formatting attributes

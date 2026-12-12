@@ -872,7 +872,7 @@ mod tests {
         let mut state = holding_state(&reports);
         let escape = KeyEvent::new(0x1B, false, true).scanned(0x01);
         assert_eq!(decide(&mut state, escape, 0x01, 0), KeyDecision::Pass);
-        // Escape's U+001B ends no word (Dickson, 2026-11-19).
+        // Escape's U+001B ends no word.
         assert_eq!(described(&reports.lock().unwrap()), ["observed kb:escape"]);
     }
 

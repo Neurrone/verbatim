@@ -30,7 +30,7 @@ priorities. None is a recorded call: what the link reads and launches
 reaches Core's thread as stamped hand-off lines, what Core writes, launches
 and ends is the reducer's effects, which the replay steps again, and the
 guardian's page is only written, so a call line would write a fact twice
-or record what the replay never reads (Claude and Dickson, 2026-12-11).
+or record what the replay never reads (Claude, 2026-12-11).
 
 ## A process's start
 

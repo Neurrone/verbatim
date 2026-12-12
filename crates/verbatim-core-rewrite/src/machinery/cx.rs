@@ -450,7 +450,7 @@ impl Cx {
     /// Has the program sent `chord`, as NVDA's `gesture.send()` of a gesture
     /// it made: the job's own key first, if the hook holds it, then the
     /// chord, ahead of every key the hook still holds behind it, through
-    /// Core's key line, the one sender of keys (Dickson, 2026-12-05).
+    /// Core's key line, the one sender of keys.
     ///
     /// # Errors
     ///

@@ -37,7 +37,7 @@ NVDA reports a spelling error by speech alone by default ([Sonification](../nvda
 
 Verbatim:
 
-- In the default theme a spelling error is reported by speech and sound: where an error starts the sound plays and then "spelling error" is spoken; where it ends only the words "out of spelling error" are spoken. **Approved** (Dickson, 2026-10-07).
+- In the default theme a spelling error is reported by speech and sound: where an error starts the sound plays and then "spelling error" is spoken; where it ends only the words "out of spelling error" are spoken. **Approved**.
 - A key press that cancels speech also stops an in-stream sound already playing. **Pending**: built with no recorded decision.
 
 ### Which text attributes are fetched
@@ -46,7 +46,7 @@ NVDA fetches every attribute its settings ask for, on every read, whatever the c
 
 Verbatim fetches the attributes the theme's indications ask for, among those the focused control supports, learned from the control itself: an attribute a line answers "not supported" for, while its support is not yet known, is not asked again while the outpost keeps the node. Annotation types are asked of a line once, and of its stretches only when it has some. Hidden text (`IsHidden`) is never read.
 
-**Approved** (Dickson, 2026-10-07).
+**Approved**.
 
 ### Symbol/punctuation processing, speech dictionaries, character descriptions
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (Dickson, 2026-12-09). It replaces the recording parts of [ADR 0007](0007-the-rewrite.md)'s "Verification", which points here. Every other decision of ADR 0007 stands. NVDA's source is cited from its pinned copy under `nvda/` ([the repository](https://github.com/Neurrone/verbatim/tree/main/nvda)).
+Accepted. It replaces the recording parts of [ADR 0007](0007-the-rewrite.md)'s "Verification", which points here. Every other decision of ADR 0007 stands. NVDA's source is cited from its pinned copy under `nvda/` ([the repository](https://github.com/Neurrone/verbatim/tree/main/nvda)).
 
 ## The problem
 
@@ -53,7 +53,7 @@ Standing rules bound the answer: every recording rule applies to every program, 
 
 ## The decision
 
-Live NVDA as the reference, and Verbatim's own recordings for replay (Dickson, 2026-12-09). A scenario's workflow is NVDA live for the reference speech, then Verbatim live with its own recording, then Verbatim's replay of that recording against the reference.
+Live NVDA as the reference, and Verbatim's own recordings for replay. A scenario's workflow is NVDA live for the reference speech, then Verbatim live with its own recording, then Verbatim's replay of that recording against the reference.
 
 ## Limits
 

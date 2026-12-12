@@ -51,10 +51,9 @@
 //! without its list (`docs/parity/focus-events.md`, "A focus whose
 //! element is gone before its read"), so each of the three steps accepts
 //! the placeholder before each piece of context or before the item, an
-//! explicit exception to the one-outcome rule (Dickson, 2026-10-21). The
+//! explicit exception to the one-outcome rule. The
 //! optional places would also accept the placeholder said at several, so
-//! each step asserts that it was said at most twice (Dickson,
-//! 2026-11-19). The item is still required: a run where the
+//! each step asserts that it was said at most twice. The item is still required: a run where the
 //! placeholder keeps the focus fails.
 
 use std::io;
@@ -104,8 +103,7 @@ pub(crate) fn body(scenario: &mut Scenario, state: &mut ScenarioState) {
 /// View list" in GitHub run 44523277003): File Explorer may raise two focus events on
 /// it a moment apart, and when the second's keyboard focus read fails, as
 /// the placeholder is already gone, the duplicate test lets it through, as
-/// NVDA's does (NVDA's `_get_shouldAllowUIAFocusEvent`, `NVDAObjects/UIA/__init__.py` 1632 to 1637; GitHub runs 44409298708 and 44419853799; Dickson,
-/// 2026-11-19).
+/// NVDA's does (NVDA's `_get_shouldAllowUIAFocusEvent`, `NVDAObjects/UIA/__init__.py` 1632 to 1637; GitHub runs 44409298708 and 44419853799).
 fn expect_after_load(scenario: &mut Scenario, context: &[&str], item: &str) {
     let placeholder = "Working on it...";
     let before = scenario.speech().optional_outcomes().len();

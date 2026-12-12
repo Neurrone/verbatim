@@ -1,4 +1,4 @@
-//! The hidden-dialog check of a focus read (Dickson, 2026-11-19), the
+//! The hidden-dialog check of a focus read, the
 //! `Test` of a top-level window's own object that Core asks first, run by
 //! the MSAA executor's window arm ([`crate::batch`]): a window whose
 //! top-level window is a hidden dialog matches; a shown root, or a hidden

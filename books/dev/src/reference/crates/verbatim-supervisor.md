@@ -46,7 +46,7 @@ The message layer, the launch arguments and the held processes are
   does nothing.
 - `end_outpost(outpost)` ends a generation as Core's record asks: it
   missed its pings, or its application exited before it was ready. No
-  outpost is ended for being idle (Dickson, 2026-11-10 and 2026-11-16).
+  outpost is ended for being idle.
 - `send_to_listener(command)` sends the listener a request or cancel of
   Core's event queue, behind every command sent to it before.
 - `send_to_outpost(outpost, command)` queues a command without waiting,

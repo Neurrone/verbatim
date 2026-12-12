@@ -262,7 +262,7 @@ read from the machine's line, taken as made), so the app sends it on
 after the held key, in the order pressed. The clearing keys, typed
 characters and any other key are never held for a read. Enter is held
 only in a text field other than a terminal, as NVDA's new-line script is
-bound only there (Dickson, 2026-11-19), and not when an input method's
+bound only there, and not when an input method's
 layout or a keyboard text service composes in the window in front
 (`Typing::composes`, the test that also stops translation), as NVDA's
 focus is then the composition: with the focus in a terminal, or a
@@ -363,7 +363,7 @@ does):
   excepted, reported `KeyReport::Typed`.
 - Control characters. A key that types control characters alone, none of
   them Backspace's U+0008, Control+Backspace's U+007F or Escape's U+001B
-  (Escape never ends the word, Dickson, 2026-11-19), is reported
+  (Escape never ends the word), is reported
   `KeyReport::Control`, after the key's other reports, a key completing
   no observed gesture being also reported `Passed`: under Control without
   Alt or the Windows key, where a key types nothing else, Control+C's

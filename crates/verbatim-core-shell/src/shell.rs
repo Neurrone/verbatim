@@ -75,8 +75,7 @@ use crate::windows::Windows;
 use crate::{Ended, Lost, Taken};
 
 /// The priority of the threads that move messages: Core's thread and the
-/// shell I/O thread (`verbatim_process::scheduling`; Dickson, 2026-10-08
-/// and 2026-11-14).
+/// shell I/O thread (`verbatim_process::scheduling`).
 pub const PRIORITY: ThreadPriority = ThreadPriority::Highest;
 
 /// A child's message, of its pair's, written in a recording as the pair
@@ -1109,7 +1108,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
 
     /// Waits, until `deadline`, for the exits of the readers whose pipes
     /// Core's quit closed, and records each as it comes, so that a
-    /// recording holds every reader's exit code (Dickson, 2026-12-11).
+    /// recording holds every reader's exit code.
     /// Anything else Core's inbox brings now is too late to step, and is
     /// taken and dropped; a reader still running at the deadline is left to its
     /// guardian, as before (`docs/design/guardian.md`, section 7).

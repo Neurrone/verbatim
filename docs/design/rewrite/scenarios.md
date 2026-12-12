@@ -140,7 +140,7 @@ The runs, and which reader runs in each, are the design's ("Scenarios and record
 
 ## The recording's markers
 
-A recording is the whole run, setup and teardown included (Dickson, 2026-12-03). The runner writes its markers to its own file in the recording's folder, `markers.jsonl`, each with the raw performance counter at the moment, and sealing puts them on Verbatim's clock and merges them into the recording ([the recording's design](../recording.md), section 6.3). Three kinds:
+A recording is the whole run, setup and teardown included. The runner writes its markers to its own file in the recording's folder, `markers.jsonl`, each with the raw performance counter at the moment, and sealing puts them on Verbatim's clock and merges them into the recording ([the recording's design](../recording.md), section 6.3). Three kinds:
 
 - `step { t, n, part, action, target, until }`: written as the step's input is sent. `n` counts every step of the run from 1; `part` is `setup`, `body` or `teardown`. The body's first step is the first line whose `part` is `body`: speech is compared from its `t`.
 - `end { t, n, evidence_t, handled_t }`: the step's end, with when its evidence held and when Verbatim reported the step handled, by its idle report after the step's speech. A step joined by `until next` (planned) has no `end` of its own.
@@ -169,15 +169,15 @@ In `target/e2e-artifacts`, not committed, in `<name>` for the live run and `<nam
 - `sound <name>` and `tone <hertz> <milliseconds>`: a sound or a beep on its own.
 - `nothing`: the step said nothing, written so that silence is never an omission.
 
-The snapshot is exact (Claude, 2026-12-04): Verbatim's replay over the scenario's world must equal it. It has no optional or unread lines, since a recording's speech is the same on every replay (Dickson, 2026-12-04).
+The snapshot is exact (Claude, 2026-12-04): Verbatim's replay over the scenario's world must equal it. It has no optional or unread lines, since a recording's speech is the same on every replay.
 
 `snapshot.txt` adds:
 
-- `differs <parity link>`: on each step where Verbatim's lines differ from NVDA's reference speech, the parity entry that explains it, pending until Dickson rules (Dickson, 2026-12-03). A step equal to NVDA's carries none, so a stale citation fails.
+- `differs <parity link>`: on each step where Verbatim's lines differ from NVDA's reference speech, the parity entry that explains it, pending until Dickson rules. A step equal to NVDA's carries none, so a stale citation fails.
 
 The script that regenerates the known-differences list reads the `differs` lines.
 
-A live run passes the honesty check (Dickson, 2026-12-04; the design's "Scenarios and recordings"): the replay of the run's own captured world must equal its live speech exactly, outside `live.txt`'s spans. A run whose replay differs from its live speech is a defect in the replay or the recording, investigated to its root cause.
+A live run passes the honesty check (the design's "Scenarios and recordings"): the replay of the run's own captured world must equal its live speech exactly, outside `live.txt`'s spans. A run whose replay differs from its live speech is a defect in the replay or the recording, investigated to its root cause.
 
 An utterance that some live runs say and others do not is not an allowance: each live run is judged against the replay of its own world, and the snapshot against the replay of the committed world. `live.txt` (planned), only in a scenario that needs it, holds only the spans left to Verbatim's own timing, which the replay of the run's own world does not reproduce. Under each body step's heading:
 
@@ -211,16 +211,16 @@ The commands, all Windows-only except `replay` and `accept`:
 
 - `cargo xtask scenario nvda <name>...`: NVDA's reference run of each, serially, on the desktop, writing `nvda.txt`.
 - `cargo xtask scenario replay [<name>...]`: replays the world of each scenario named to Verbatim, with no desktop, or of every scenario with a recording. It compares what Verbatim says in each step with NVDA's in `nvda.txt`, and never reads `snapshot.txt`. It prints each step that differs, or that read what the recording does not hold, and fails if there is one (Claude, 2026-12-05).
-- `cargo xtask scenario accept <name>`: writes `snapshot.txt` from the replay, keeping its `differs` lines where their steps are unchanged; `live.txt` (planned) is edited by hand. Until it takes its speech from the replay it takes the speech of the scenario's last live run, `said.txt` in its artifacts (Claude, 2026-12-04). It then prints two diffs per step, which the author and the reviewer read: the snapshot against NVDA's speech in `nvda.txt`, each difference with the parity entry its `differs` line cites, and, once there is a `live.txt`, the snapshot against its spans, each with the utterances it loosens. The same comparisons run as checks in CI (below), so a drift fails even where no one reads the diff (Dickson, 2026-12-04).
+- `cargo xtask scenario accept <name>`: writes `snapshot.txt` from the replay, keeping its `differs` lines where their steps are unchanged; `live.txt` (planned) is edited by hand. Until it takes its speech from the replay it takes the speech of the scenario's last live run, `said.txt` in its artifacts (Claude, 2026-12-04). It then prints two diffs per step, which the author and the reviewer read: the snapshot against NVDA's speech in `nvda.txt`, each difference with the parity entry its `differs` line cites, and, once there is a `live.txt`, the snapshot against its spans, each with the utterances it loosens. The same comparisons run as checks in CI (below), so a drift fails even where no one reads the diff.
 - `cargo xtask e2e <name>... --runs <n>`: live runs, as today; `--keep-recording` (planned, [the recording's design](../recording.md), section 7.1) commits the run's recording as the scenario's `recording.jsonl`.
 
 ## Converting today's scenarios
 
-Today's 122 registry entries convert area by area, mechanically where they can, and none is deleted in the move without Dickson's approval (Dickson, 2026-11-21). The converter converts what it can map exactly and lists every scenario it cannot, with why, for an agent to finish by hand (Claude, 2026-12-04); it never writes a guess.
+Today's 122 registry entries convert area by area, mechanically where they can, and none is deleted in the move without Dickson's approval. The converter converts what it can map exactly and lists every scenario it cannot, with why, for an agent to finish by hand (Claude, 2026-12-04); it never writes a guess.
 
 1. A conversion run: each scenario runs once live with a conversion setting on, in which `Scenario`'s and `SpeechCollector`'s public methods log every action and assertion, in order, with the setup helper each came from. Before and after each step the agent reads the foreground window, the focused element's name and the caret.
 2. `cargo xtask scenario convert <name>` writes the scenario file from the log. A setup helper becomes its fixture; the rest of setup becomes setup steps; each body action becomes a step. Its `until` is the first of the foreground, the focus and the caret that changed in the step; when none did, `until next` if the step asserts no speech and `until handled` if it does; a reader gesture pressed twice inside the multi-press timeout becomes one `press` step of both. Loops and helpers unroll, since bodies already never branch on Verbatim's answers.
-3. Each step's assertions become the starting `snapshot.txt`: `expect` texts as `say` lines, `cut_off` as `cut`, the three exceptions' unasserted spans as `any` spans in `live.txt` with their `allowed-by`; `optional` and `optional_up_to` are not converted, and the converter lists each such scenario, and once the scenario's world exists, the snapshot takes the replay's exact speech. The startup speech each scenario asserts today is dropped, and kept only in the startup and exit scenario (Dickson, 2026-12-03). Each allowlisted difference in compare mode's list (`crates/verbatim-e2e/src/compare.rs`) becomes a `differs` line citing its parity entry.
+3. Each step's assertions become the starting `snapshot.txt`: `expect` texts as `say` lines, `cut_off` as `cut`, the three exceptions' unasserted spans as `any` spans in `live.txt` with their `allowed-by`; `optional` and `optional_up_to` are not converted, and the converter lists each such scenario, and once the scenario's world exists, the snapshot takes the replay's exact speech. The startup speech each scenario asserts today is dropped, and kept only in the startup and exit scenario. Each allowlisted difference in compare mode's list (`crates/verbatim-e2e/src/compare.rs`) becomes a `differs` line citing its parity entry.
 4. A table, written once and reviewed, maps each of today's scenario modules to its feature folder; the module's doc comment becomes the file's leading comment.
 5. Until its world is recorded, a converted scenario runs live against its starting snapshot. Its NVDA reference run is made in the next batch's NVDA runs (none for a terminal flood scenario), and its world in Verbatim's next live run; Verbatim's replay over that world must equal the starting snapshot, and a difference is reviewed as any snapshot change.
 6. Each converted scenario is checked for timing races, each fixed by evidence, never a longer bound (the skeleton's checklist).
@@ -288,4 +288,4 @@ The skeleton fills the focus slice's cells (the focus read, ancestors, the foreg
 
 ## Waiting for Dickson
 
-- The testing standard is his file. It needs, when this lands: startup speech asserted only in the startup and exit scenario; optional utterances replaced by the exact snapshot of the recorded world, as the live-run checks rule (Dickson, 2026-12-04); the three exceptions written as spans in `live.txt`, which only live runs read; and the compare-mode paragraph replaced by the snapshot beside NVDA's speech.
+- The testing standard is his file. It needs, when this lands: startup speech asserted only in the startup and exit scenario; optional utterances replaced by the exact snapshot of the recorded world, as the live-run checks rule; the three exceptions written as spans in `live.txt`, which only live runs read; and the compare-mode paragraph replaced by the snapshot beside NVDA's speech.

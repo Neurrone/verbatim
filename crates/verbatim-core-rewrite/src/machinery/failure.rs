@@ -53,8 +53,7 @@ pub enum KeyEffect {
     KeySent,
     /// The key will never be sent.
     NeverSent,
-    /// A command that joined withdrew a caret pass's ask (Dickson,
-    /// 2026-12-09).
+    /// A command that joined withdrew a caret pass's ask.
     Withdrawn,
 }
 

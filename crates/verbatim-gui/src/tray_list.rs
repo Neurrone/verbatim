@@ -49,7 +49,7 @@ use crate::shell_items::{
 pub(crate) enum Missed {
     /// It is not there, its name no longer tells it apart, or it has gone
     /// off the screen since the list, which leaves off-screen buttons out,
-    /// was made (Dickson, 2026-10-26).
+    /// was made.
     Gone,
     /// The request for where it is failed: the outpost timed out, ended or
     /// dropped it, so whether it is there is not known.
@@ -326,7 +326,7 @@ mod tests {
     }
 
     /// A request that failed says nothing of whether the item is there,
-    /// so it is not taken for the item being gone (Dickson, 2026-11-28).
+    /// so it is not taken for the item being gone.
     #[test]
     fn a_failed_request_is_its_own_miss() {
         assert_eq!(target(&chosen(), true, None), Err(Missed::Failed));

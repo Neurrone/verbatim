@@ -330,7 +330,7 @@ of its own outstanding, so an older answer never overwrites a newer
 request, and when the driver refused or clamped a value, the changed
 control snaps back to the driver's value at once (`set_speech_control`,
 which sets the widget without reporting a change). NVDA leaves the
-control as set; that is a deliberate departure (Dickson, 2026-10-31).
+control as set; that is a deliberate departure.
 The other controls are not refreshed after a voice change, where NVDA
 refreshes them.
 Escape and the close box arrive as a click on Cancel. One `wxEVT_CHAR_HOOK`
@@ -466,7 +466,7 @@ list was made (judged once, by `target`), clicks nothing and raises
 there"); a request that fails (the outpost timed out, ended or dropped
 it), parsed as `Missed::Failed` where its answer arrives, clicks nothing
 and raises `GuiEvent::ShellItemClickFailed` ("Could not click Volume, try
-again", Dickson, 2026-11-28), so a failed request is never taken for a
+again"), so a failed request is never taken for a
 missing button; an item found with no rectangle or an empty one, which
 the list cannot leave out since it reads no rectangles, clicks nothing
 and raises `GuiEvent::ShellItemUnclickable` ("Volume cannot be

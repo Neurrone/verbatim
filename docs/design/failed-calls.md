@@ -1,6 +1,6 @@
 # A failed call into an application says why: design
 
-The skeleton item "A failed call into an application says why" (`docs/roadmap/skeleton.md` 64; Dickson, 2026-12-09 and 2026-12-10). Today a failed call is `CallError::Failed` with no reason (`crates/verbatim-reader-rules-rewrite/src/platform.rs` 17 to 27), the reason is dropped where the Windows platform parses the error (`crates/verbatim-live/src/reader/platform.rs` 749 to 776), a failed property read reaches Core as no value (`crates/verbatim-reader-rules-rewrite/src/values.rs` 230), and nothing logs it. This design carries the reason from the one decode to every place that takes it and into Core, logs it there, and sweeps the protocol for every other message that encodes a miss or a failure in its own way.
+The skeleton item "A failed call into an application says why" (`docs/roadmap/skeleton.md` 64). Today a failed call is `CallError::Failed` with no reason (`crates/verbatim-reader-rules-rewrite/src/platform.rs` 17 to 27), the reason is dropped where the Windows platform parses the error (`crates/verbatim-live/src/reader/platform.rs` 749 to 776), a failed property read reaches Core as no value (`crates/verbatim-reader-rules-rewrite/src/values.rs` 230), and nothing logs it. This design carries the reason from the one decode to every place that takes it and into Core, logs it there, and sweeps the protocol for every other message that encodes a miss or a failure in its own way.
 
 ## Assessment
 
@@ -13,7 +13,7 @@ The skeleton item "A failed call into an application says why" (`docs/roadmap/sk
 
 ## 1. Rulings and old code
 
-- The roadmap item (Dickson, 2026-12-09 and 2026-12-10).
+- The roadmap item.
 - CLAUDE.md, "Coding Standards": no fallback that could only be a logic bug; a miss from outside parsed at the boundary into a type whose variants name it. "Design principles": parse rather than validate; one owner and one representation per fact.
 - `docs/design/protocol.md` line 22 and change 7 (281): a refused "still there" check is no fact about the application (Claude, 2026-12-07); line 279: `Failed` is a call's failure, `NotThere` an object gone; change on text reads (378): `Chunks.chunks` is `NonEmpty`, a read with no unit fails. This design keeps the first ruling's point, that a refusal is no fact about the application, and stops sending the refusal at all (section 3, "Verbatim's own refusal").
 - `docs/porting/dont-translate.md`: a reshape the model forces is described in the doc comment that cites NVDA's lines.

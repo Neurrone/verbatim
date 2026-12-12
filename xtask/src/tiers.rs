@@ -103,7 +103,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-listener-logic",
             "verbatim-listener-logic-rewrite",
             // NVDA's window-class rules that Core and the readers both
-            // apply (Dickson, 2026-12-12).
+            // apply.
             "verbatim-window-classes",
         ],
     ),
@@ -137,7 +137,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-process",
             // The rewrite's two reader binaries, in no role, so that it may
             // reach both roles' logic crates for their executables while
-            // neither reaches it (Dickson, 2026-12-06).
+            // neither reaches it.
             "verbatim-reader-windows",
             // The recording process: a run recording's folder, its video,
             // finalizing and sealing (`docs/design/recording.md` 7.3).

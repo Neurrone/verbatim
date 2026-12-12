@@ -84,7 +84,7 @@ const NO_TIME_LIMIT: u32 = 0x7FFF_FFFF;
 /// see. The window's process is not checked against the buffer's: a
 /// window handle carries a 16-bit reuse counter, so a handle's value
 /// recurs only after about 65,536 reuses of its slot, no practical risk
-/// (Dickson, 2026-11-07). The message is sent with
+///. The message is sent with
 /// `SMTO_BLOCK | SMTO_ERRORONEXIT` and no time limit
 /// ([`NO_TIME_LIMIT`]), without `SMTO_ABORTIFHUNG`, so nothing relies on
 /// when that flag returns; a failure is read through `IsWindow` as gone,

@@ -125,7 +125,7 @@ fn count_timed_out_calls() -> verbatim_faults::Guard {
 /// (`verbatim_faults::Fault::RegistrationCallPassedTimeout`). So no other
 /// registration call of either move waited out the timeout; a wait into
 /// the held application by anything but a registration call is not
-/// counted, and is left to review (Dickson, 2026-11-03).
+/// counted, and is left to review.
 fn a_held_subscription_move_returns_at_the_connection_timeout() {
     common::init_com();
     let held_title = common::unique_title("mockapp-held-move");

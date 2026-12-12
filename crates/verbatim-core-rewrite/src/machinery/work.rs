@@ -491,7 +491,7 @@ works! {
     Shell key_state(u16) => KeyState, KeyState, bool;
     /// Finds which of these windows are hung.
     Shell hung(Vec<WindowHandle>) => Hung, Hung, Vec<WindowHandle>;
-    /// Moves the mouse pointer (Dickson, 2026-12-05).
+    /// Moves the mouse pointer.
     Shell move_pointer(PointerMove) => MovePointer, Pointer, PointerMoved;
     /// Reads the acceptance facts of these windows, each found or gone.
     Shell acceptance(Vec<WindowHandle>) => Acceptance, Acceptance, Vec<(WindowHandle, WindowRead)>;

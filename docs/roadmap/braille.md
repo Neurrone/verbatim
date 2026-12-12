@@ -23,9 +23,9 @@ NVDA's behaviour is described in [Braille](../nvda/braille.md).
   - a foreground progress bar's dialog refresh at most once a second (`nvda/source/braille/brailleHandler.py:903`); braille's timers, the cursor blink preferably in the host; typed-character entries for characters Core injects;
   - what the display shows during a terminal flood;
   - braille at a desktop switch: the display is given up only when registered with Ease of Access (`nvda/source/braille/brailleHandler.py:205`);
-  - how a braille gesture is numbered against the keyboard's keys, since the keyboard hook's thread is the one minter and takes only keys ([ownership](../../books/dev/src/explanation/design/ownership.md)); NVDA queues its speech cancel behind what is already queued. Decided in this phase (Dickson, 2026-12-03).
+  - how a braille gesture is numbered against the keyboard's keys, since the keyboard hook's thread is the one minter and takes only keys ([ownership](../../books/dev/src/explanation/design/ownership.md)); NVDA queues its speech cancel behind what is already queued. Decided in this phase.
 - Decided:
-  - liblouis is adopted for translation (Dickson, 2026-12-03).
+  - liblouis is adopted for translation.
 - Waiting for Dickson:
   - the driver channel in the extension API, an addition;
   - which process opens devices for the drivers.
