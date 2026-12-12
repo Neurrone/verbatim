@@ -610,6 +610,31 @@ fn an_event_window_reads_its_facts_and_program_or_its_end() {
     assert!(matches!(ignored, WindowRead::Ignored), "{ignored:?}");
 }
 
+/// A `WinEvent`'s window that is hung is told so with its facts and
+/// program; one whose program has ended, or a console window whose host
+/// cannot be read, is served by none.
+#[test]
+fn an_event_window_hung_or_of_no_program_is_told_so() {
+    let none = |_| false;
+    let mut hung = editor_with_dialog();
+    hung.windows.get_mut(&DIALOG).unwrap().hung = true;
+    let read = Composing::new(hung).event_window(DIALOG, &none);
+    let WindowRead::Hung { facts, program } = read else {
+        panic!("{read:?}");
+    };
+    assert_eq!(facts.window.handle, DIALOG);
+    assert!(matches!(program, ProcessKey::Run(_)), "{program:?}");
+    let mut ended = editor_with_dialog();
+    ended.processes.clear();
+    let unserved = Composing::new(ended).event_window(DIALOG, &none);
+    assert!(matches!(unserved, WindowRead::Unserved), "{unserved:?}");
+    let console = Desk::new()
+        .with(EDITOR, top("ConsoleWindowClass", 5, 7, EDITOR))
+        .running(Pid(7), runs(70));
+    let unread = Composing::new(console).event_window(EDITOR, &none);
+    assert!(matches!(unread, WindowRead::Unserved), "{unread:?}");
+}
+
 /// The processes to ignore are each held once, from Core's start: one
 /// that cannot be opened, or has exited, is left out, as it can raise no
 /// event.

@@ -1103,6 +1103,16 @@ impl Script {
         self
     }
 
+    /// `element`'s `SetFocus` answers `answer`.
+    #[track_caller]
+    pub(crate) fn set_focus(&mut self, element: ObjectId, answer: Answer<()>) -> &mut Self {
+        let fact = self.fact(format!("set_focus({element:?}): {answer:?}"));
+        let answer = Self::result(By::Uia, answer);
+        let call = Call::Uia(UiaCall::SetFocus { element });
+        self.put(fact, &call, &answer);
+        self
+    }
+
     /// A remote program of `shapes` run on `element`'s text with `ranges`
     /// imported, answered as `answer`: its registers, or its failure's
     /// kind.

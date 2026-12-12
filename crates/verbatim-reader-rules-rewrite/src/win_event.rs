@@ -975,6 +975,8 @@ mod hooks_tests {
         answers: Vec<(Call, Json)>,
         made: Vec<Call>,
         hooked: Vec<ObjectId>,
+        /// The clock's one reading, for a test that reads it.
+        clock: Option<u64>,
     }
 
     impl Script {
@@ -996,7 +998,9 @@ mod hooks_tests {
         }
 
         fn now(&mut self) -> u64 {
-            panic!("no clock read");
+            self.clock
+                .take()
+                .expect("the clock is read once, by a test that sets it")
         }
 
         fn hooked(&mut self, hook: ObjectId, _: WinEventSink) {
@@ -1101,6 +1105,53 @@ mod hooks_tests {
         let mut reads = ApiReads::new(&mut api);
         assert_eq!(listened(raw, &mut reads), None);
         assert!(reads.missed());
+    }
+
+    /// A desktop switch of no window is the desktop's, told with whether
+    /// the input desktop opens, the thread that raised it and the time the
+    /// hook received it; an event over a read the recording lacks is not
+    /// told.
+    #[test]
+    fn a_hooked_event_is_told_with_its_thread_and_time_unless_a_read_missed() {
+        let desktop = WindowHandle(0x10);
+        let callback = MsaaCallback::WinEvent {
+            event: EVENT_SYSTEM_DESKTOPSWITCH,
+            window: 0,
+            object: objid::CLIENT,
+            child: CHILDID_SELF,
+            thread: 7,
+            time: 0,
+        };
+        let class: Result<verbatim_windows_calls::utf16::Utf16, i32> =
+            Ok(verbatim_windows_calls::utf16::Utf16::from("#32769"));
+        let mut script = Script::default()
+            .answers(Call::Windows(WindowsCall::Desktop {}), &Some(desktop))
+            .answers(
+                Call::Windows(WindowsCall::ClassName { window: desktop }),
+                &class,
+            )
+            .answers(Call::Windows(WindowsCall::InputDesktopOpens {}), &false);
+        script.clock = Some(1234);
+        let mut api = Replayed::new(script);
+        let told = hooked_tell(&mut api, callback);
+        assert_eq!(
+            told,
+            Some(WinEventTell {
+                event: Told::DesktopSwitch {
+                    input_desktop_open: false
+                },
+                ids: MsaaIds {
+                    window: desktop,
+                    object: objid::CLIENT,
+                    child: CHILDID_SELF,
+                },
+                thread: EventThread::of(7),
+                at: Time(1234),
+            })
+        );
+        let script =
+            Script::default().answers(Call::Windows(WindowsCall::Desktop {}), &Some(desktop));
+        assert_eq!(hooked_tell(&mut Replayed::new(script), callback), None);
     }
 }
 

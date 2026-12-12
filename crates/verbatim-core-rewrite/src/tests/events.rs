@@ -607,3 +607,47 @@ fn a_hook_that_hands_on_runs_each_event_as_its_call_then_answers_its_then() {
     ];
     assert_eq!(ran(&mut rig), expected);
 }
+
+/// A hung window and a terminal's change an outpost tells on the focus's
+/// watch are items of that watch, and a hung window the listener tells is
+/// an event of no element; each runs its list and says nothing, as neither
+/// kind becomes anything yet (the terminal's intake is a `TODO(port)`).
+#[test]
+fn hung_windows_and_terminal_changes_run_their_lists_saying_nothing() {
+    use crate::machinery::event::Said;
+    use verbatim_protocol::peer::{HungTell, ListenerTell, ProcessKey, TerminalTell, Time};
+    let mut rig = Rig::listening_with(&[APP]);
+    super::first(&mut rig);
+    let watch = rig.last(super::APP);
+    let hung = || HungTell {
+        window: fixtures::window_of_class(1, "Window"),
+        process: ProcessKey::Run(fixtures::RUN),
+        at: Time(0),
+    };
+    let terminal = TerminalTell {
+        node: fixtures::sent(9, 1),
+        cached: PropertyReads::default(),
+        window: Ok(None),
+        process: ProcessKey::Run(fixtures::RUN),
+        at: Time(0),
+    };
+    let mut did = rig.followed_pumped(super::APP, watch, OutpostTell::Hung(hung()));
+    did.push(rig.followed_pumped(super::APP, watch, OutpostTell::Terminal(terminal)));
+    did.push(rig.heard_pumped(ListenerTell::Hung(hung())));
+    did.nothing();
+    assert_eq!(rig.decided(), [""; 0]);
+    let probe = &rig.reducer.core().features.probe;
+    let watched: Vec<&Said> = probe
+        .watched()
+        .iter()
+        .map(crate::probe::Watched::said)
+        .collect();
+    assert!(
+        matches!(watched[..], [Said::Hung, Said::Terminal]),
+        "{watched:?}"
+    );
+    assert_eq!(
+        probe.told(),
+        [crate::probe::Happened::new(EventKind::HungWindow, None)]
+    );
+}

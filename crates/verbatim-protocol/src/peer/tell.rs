@@ -917,6 +917,62 @@ mod tests {
         assert!(serde_json::from_str::<PropertyChange>(&wire).is_err());
     }
 
+    /// Each kind the listener tells comes back as that kind from its tell,
+    /// with the program the tell names; and each an outpost tells, from its
+    /// follow's tell.
+    #[test]
+    fn each_tell_is_of_its_own_kind_and_program() {
+        use super::super::fixtures::{
+            RUN, followed, sent, tell, uia_event, win_event, window_of_class,
+        };
+        let run = ProcessKey::Run(RUN);
+        for kind in EVENT_KINDS.iter().copied() {
+            if kind == EventKind::TerminalChanged {
+                continue;
+            }
+            let told = tell(kind, 3);
+            assert_eq!(told.kind(), kind);
+            let program = win_event(kind).is_none().then_some(run);
+            assert_eq!(told.program(), program, "{kind:?}");
+            if let Some(event) = uia_event(kind) {
+                let followed = followed(event, 3);
+                assert_eq!((followed.kind(), followed.program()), (kind, run));
+            }
+        }
+        let hung = OutpostTell::Hung(HungTell {
+            window: window_of_class(1, "Window"),
+            process: run,
+            at: Time(0),
+        });
+        assert_eq!((hung.kind(), hung.program()), (EventKind::HungWindow, run));
+        let terminal = OutpostTell::Terminal(TerminalTell {
+            node: sent(4, 1),
+            cached: PropertyReads(Vec::new()),
+            window: Ok(None),
+            process: run,
+            at: Time(0),
+        });
+        assert_eq!(
+            (terminal.kind(), terminal.program()),
+            (EventKind::TerminalChanged, run)
+        );
+    }
+
+    /// A `WinEvent` names its object by its ids.
+    #[test]
+    fn a_win_event_names_its_object() {
+        let ids = MsaaIds {
+            window: WindowHandle(5),
+            object: -4,
+            child: 2,
+        };
+        let tell = super::super::fixtures::win(WinEvent::Alert, ids);
+        assert_eq!(
+            format!("{:?}", tell.identity()),
+            format!("{:?}", Identity::object(ids))
+        );
+    }
+
     /// A thread of 0 is none reported, never a thread.
     #[test]
     fn thread_zero_is_not_reported() {

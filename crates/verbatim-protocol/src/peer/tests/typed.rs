@@ -5,8 +5,8 @@
 
 use super::super::batch::{Earlier, Malformed, Redirect, StepPlace, SubjectSeal};
 use super::super::fixtures::{focus_subject, sent};
-use super::super::matcher::{Is, WrongKind};
-use super::super::properties::{CommonProperty, NodeApi, ReadSet, UiaProperty};
+use super::super::matcher::{ApiMatcher, Is, IsAnyOf, MsaaMatcher, WrongKind};
+use super::super::properties::{CommonProperty, MsaaProperty, NodeApi, ReadSet, UiaProperty};
 use super::super::{
     ActionNodeRef, Matcher, MsaaNodeRef, Named, NodeRef, NonEmpty, Subject, TextNodeRef,
     UiaNodeRef, WindowNodeRef,
@@ -14,6 +14,16 @@ use super::super::{
 use super::msaa;
 use verbatim_model::property::{PropertyId, PropertyValue, props};
 use verbatim_model::{Role, State, StateSet, WindowHandle};
+
+/// A node's reads: each property's value in `values`, none for the rest.
+fn reading(
+    values: Vec<(PropertyId, PropertyValue)>,
+) -> impl Fn(PropertyId) -> Result<Option<PropertyValue>, ()> {
+    move |id| {
+        let found = values.iter().find(|(each, _)| *each == id);
+        Ok(found.map(|(_, value)| value.clone()))
+    }
+}
 
 fn encoded<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap()
@@ -134,6 +144,27 @@ fn a_subject_names_what_it_was_made_with() {
         Named::Earlier {
             place: StepPlace(1),
             item: Some(3)
+        }
+    ));
+}
+
+/// An earlier step's answer keeps its step and item as it widens into a
+/// type that takes it, alone or as a subject.
+#[test]
+fn an_earlier_answer_keeps_its_place_as_it_widens() {
+    let item = Earlier::<UiaNodeRef>::fixture(StepPlace(2), Some(5));
+    let copy = item;
+    assert_eq!((copy.place(), copy.item()), (StepPlace(2), Some(5)));
+    let action: Earlier<ActionNodeRef> = item.into();
+    let node: Earlier<NodeRef> = action.into();
+    assert_eq!((node.place(), node.item()), (StepPlace(2), Some(5)));
+    let subject: Subject<ActionNodeRef> = Subject::<UiaNodeRef>::earlier(item).into();
+    let subject: Subject<NodeRef> = subject.into();
+    assert!(matches!(
+        subject.named(),
+        Named::Earlier {
+            place: StepPlace(2),
+            item: Some(5)
         }
     ));
 }
@@ -306,4 +337,187 @@ fn a_matcher_reads_each_property_once_and_stops_when_decided() {
     };
     assert_eq!(matcher.evaluate(NodeApi::Uia, &mut read), Ok(false));
     assert_eq!(asked, [PropertyId::Role], "stopped at the first false");
+}
+
+/// A test of one of some values of another kind than its property's is
+/// never made either, by the constructor or by the decode, and a test made
+/// gives back its property and value.
+#[test]
+fn a_test_of_any_of_some_values_of_another_kind_is_never_made() {
+    let name = CommonProperty::of(PropertyId::Name).unwrap();
+    let text = PropertyValue::Text("Save".to_owned());
+    let role = PropertyValue::Role(Role::Button);
+    assert_eq!(
+        IsAnyOf::new(name, NonEmpty::of(text.clone(), [role.clone()])).err(),
+        Some(WrongKind {
+            id: PropertyId::Name,
+            found: role.kind()
+        })
+    );
+    let made = IsAnyOf::new(name, NonEmpty::one(text.clone())).unwrap();
+    let wire = encoded(&made);
+    assert_eq!(
+        serde_json::from_str::<IsAnyOf<CommonProperty>>(&wire).unwrap(),
+        made
+    );
+    let wrong = encoded(&(name, NonEmpty::one(role)));
+    assert!(serde_json::from_str::<IsAnyOf<CommonProperty>>(&wrong).is_err());
+    let is = Is::new(name, text.clone()).unwrap();
+    assert_eq!((is.property(), is.value()), (name, &text));
+}
+
+/// An MSAA branch holds of an MSAA object, `IAccessible2` or not, and of
+/// no other node; an `IAccessible2` branch of an `IAccessible2` object
+/// alone. Each reads in its own API's list, a state's test the states.
+#[test]
+fn an_msaa_branch_holds_of_msaa_and_ia2_objects_and_an_ia2_branch_of_ia2_alone() {
+    let count = MsaaProperty::of(PropertyId::ChildCount).unwrap();
+    let three = PropertyValue::Count(3);
+    let msaa = Matcher::Msaa(Box::new(ApiMatcher::Is(
+        Is::new(count, three.clone()).unwrap(),
+    )));
+    let ia2 = Matcher::Ia2(Box::new(ApiMatcher::HasState(State::Busy)));
+    let reads = Matcher::all(NonEmpty::of(msaa.clone(), [ia2.clone()])).reads();
+    assert_eq!(
+        reads.asked_of(NodeApi::Msaa),
+        [PropertyId::States, PropertyId::ChildCount]
+    );
+    assert_eq!(reads.asked_of(NodeApi::Uia), [PropertyId::States]);
+    let busy: StateSet = [State::Busy].into_iter().collect();
+    let mut read = reading(vec![
+        (PropertyId::ChildCount, three),
+        (PropertyId::States, PropertyValue::States(busy)),
+    ]);
+    for (api, holds) in [
+        (NodeApi::Msaa, true),
+        (NodeApi::Ia2, true),
+        (NodeApi::Uia, false),
+        (NodeApi::Window, false),
+    ] {
+        assert_eq!(msaa.evaluate(api, &mut read), Ok(holds), "MSAA of {api:?}");
+    }
+    for (api, holds) in [
+        (NodeApi::Ia2, true),
+        (NodeApi::Msaa, false),
+        (NodeApi::Uia, false),
+        (NodeApi::Window, false),
+    ] {
+        assert_eq!(ia2.evaluate(api, &mut read), Ok(holds), "IA2 of {api:?}");
+    }
+}
+
+/// Inside a branch, every form tests as the matcher's own do: a value, a
+/// missing value, one of some values and a state, joined by all, any and
+/// not, reading each property once and stopping when decided; and the
+/// first read's error ends the evaluation.
+#[test]
+fn a_branchs_forms_test_and_read_as_the_matchers_own() {
+    let count = MsaaProperty::of(PropertyId::ChildCount).unwrap();
+    let name = MsaaProperty::of(PropertyId::Name).unwrap();
+    let one_or_two = IsAnyOf::new(
+        count,
+        NonEmpty::of(PropertyValue::Count(1), [PropertyValue::Count(2)]),
+    )
+    .unwrap();
+    let branch: MsaaMatcher = ApiMatcher::All(Box::new(NonEmpty::of(
+        ApiMatcher::IsAnyOf(one_or_two),
+        [
+            ApiMatcher::Not(Box::new(ApiMatcher::HasState(State::Invisible))),
+            ApiMatcher::Any(Box::new(NonEmpty::of(
+                ApiMatcher::Absent(name),
+                [ApiMatcher::Is(
+                    Is::new(count, PropertyValue::Count(2)).unwrap(),
+                )],
+            ))),
+        ],
+    )));
+    assert_eq!(
+        branch.read_in(ReadSet::new()).asked_of(NodeApi::Msaa),
+        [PropertyId::States, PropertyId::ChildCount, PropertyId::Name]
+    );
+    let matcher = Matcher::Msaa(Box::new(branch));
+    let values = |count: u32, named: bool| {
+        let name = named.then(|| (PropertyId::Name, PropertyValue::Text("Tree".to_owned())));
+        let known = [
+            (PropertyId::ChildCount, PropertyValue::Count(count)),
+            (PropertyId::States, PropertyValue::States(StateSet::new())),
+        ];
+        reading(known.into_iter().chain(name).collect())
+    };
+    let mut asked = Vec::new();
+    let value = values(1, false);
+    let mut logged = |id| {
+        asked.push(id);
+        value(id)
+    };
+    assert_eq!(matcher.evaluate(NodeApi::Msaa, &mut logged), Ok(true));
+    assert_eq!(
+        asked,
+        [PropertyId::ChildCount, PropertyId::States, PropertyId::Name],
+        "each read once, any stopped at its first true"
+    );
+    assert_eq!(
+        matcher.evaluate(NodeApi::Msaa, &mut values(2, true)),
+        Ok(true)
+    );
+    assert_eq!(
+        matcher.evaluate(NodeApi::Msaa, &mut values(1, true)),
+        Ok(false)
+    );
+    assert_eq!(
+        matcher.evaluate(NodeApi::Msaa, &mut values(3, false)),
+        Ok(false)
+    );
+    let mut failing = |_| Err::<Option<PropertyValue>, _>("gone");
+    assert_eq!(matcher.evaluate(NodeApi::Ia2, &mut failing), Err("gone"));
+}
+
+/// The matcher's own forms nest under any and not as under all: each
+/// list's matchers are read in order and the first that decides ends it.
+#[test]
+fn the_matchers_own_forms_nest_under_any_and_not() {
+    let matcher = Matcher::any(NonEmpty::of(
+        Matcher::is::<props::Role>(Role::Button),
+        [!Matcher::any(NonEmpty::one(Matcher::HasState(
+            State::Invisible,
+        )))],
+    ));
+    assert_eq!(
+        matcher.reads().asked_of(NodeApi::Window),
+        [PropertyId::Role, PropertyId::States]
+    );
+    let states = |states: &[State]| PropertyValue::States(states.iter().copied().collect());
+    let mut asked = Vec::new();
+    let button = reading(vec![(PropertyId::Role, PropertyValue::Role(Role::Button))]);
+    let mut read = |id| {
+        asked.push(id);
+        button(id)
+    };
+    assert_eq!(matcher.evaluate(NodeApi::Uia, &mut read), Ok(true));
+    assert_eq!(asked, [PropertyId::Role], "stopped at the first true");
+    let mut read = reading(vec![(PropertyId::States, states(&[State::Invisible]))]);
+    assert_eq!(matcher.evaluate(NodeApi::Uia, &mut read), Ok(false));
+    let mut read = reading(vec![(PropertyId::States, states(&[]))]);
+    assert_eq!(matcher.evaluate(NodeApi::Uia, &mut read), Ok(true));
+}
+
+/// A set is empty until it reads a property, and a common property is one
+/// whose entry both UI Automation and MSAA read, as a constant is evaluated
+/// too.
+#[test]
+fn a_read_set_is_empty_until_it_reads_and_a_common_property_is_read_by_both() {
+    assert!(ReadSet::<NodeRef>::new().is_empty());
+    assert!(!ReadSet::<NodeRef>::of(&[PropertyId::Name]).is_empty());
+    assert_eq!(ReadSet::<NodeRef>::of(&[PropertyId::Name]).of_ia2(), []);
+    for entry in verbatim_model::property::PROPERTIES {
+        assert_eq!(
+            CommonProperty::of_const(entry.id),
+            CommonProperty::of(entry.id),
+            "{:?}",
+            entry.id
+        );
+    }
+    let name = CommonProperty::of(PropertyId::Name).unwrap();
+    assert_eq!(PropertyId::from(name), PropertyId::Name);
+    assert_eq!(PropertyId::from(UiaProperty::from(name)), PropertyId::Name);
 }

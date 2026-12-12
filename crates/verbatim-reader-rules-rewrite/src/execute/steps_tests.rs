@@ -377,6 +377,74 @@ fn the_programs_focus_is_read_through_ui_automation_with_no_hung_check() {
     assert_eq!(values(&outcomes), read);
 }
 
+/// A test reads what its matcher reads of its subject, once, and answers
+/// whether the matcher holds with the node it read: the focus's name is
+/// read once for two tests of it, one holding and one not.
+#[test]
+fn a_test_answers_whether_its_matcher_holds_with_what_it_read() {
+    use verbatim_model::property::props;
+    use verbatim_protocol::peer::Matcher;
+    use verbatim_protocol::peer::batch::Test;
+    let mut reader = Reader::new();
+    let script = reader.script();
+    focuses_document(script, true, &[UiaPropertyId(30005), NATIVE_WINDOW]);
+    script.caches(
+        "document",
+        UiaPropertyId(30005),
+        &Value::Text("Text editor".to_owned()),
+    );
+    let named = Matcher::is::<props::Name>("Text editor".to_owned());
+    let test = |matcher| {
+        Op::Test(BatchStep::boxed(Test {
+            subject: focus_subject(),
+            matcher,
+        }))
+    };
+    let outcomes = reader.ask(vec![test(named.clone()), test(!named)]);
+    let tested = |matched, number| {
+        format!(
+            "Done(Test(Tested {{ matched: {matched}, node: NodeRead {{ node: Uia({}), window: {}, \
+             values: PropertyReads([PropertyRead {{ id: Name, value: Ok(Some(Text(\"Text editor\"))) }}]) }} }}))",
+            kept(number, 31),
+            notepad_window(31)
+        )
+    };
+    // Each read of the focus keeps it anew.
+    assert_eq!(
+        outcomes
+            .iter()
+            .map(|outcome| format!("{outcome:?}"))
+            .collect::<Vec<_>>(),
+        [tested(true, 0), tested(false, 1)]
+    );
+}
+
+/// Taking the focus calls UI Automation's `SetFocus` on an element, as
+/// NVDA's `setFocus` does, and a call that times out fails the step.
+#[test]
+fn taking_the_focus_sets_an_elements_focus_and_fails_with_its_call() {
+    use verbatim_protocol::peer::batch::TakeFocus;
+    let take = || {
+        Op::TakeFocus(BatchStep::boxed(TakeFocus {
+            subject: focus_subject(),
+        }))
+    };
+    for (answer, outcome) in [
+        (Ok(()), "[Done(TakeFocus(()))]"),
+        (
+            Err(CallError::Failed(AppFailure::TimedOut)),
+            "[Failed(Call(TimedOut))]",
+        ),
+    ] {
+        let mut reader = Reader::new();
+        let script = reader.script();
+        focuses_document(script, true, &[]);
+        script.set_focus(el("document"), answer);
+        let outcomes = reader.ask(vec![take()]);
+        assert_eq!(format!("{outcomes:?}"), outcome);
+    }
+}
+
 /// A window that is not there is no object, even with nothing to read:
 /// `IsWindow` fails for a handle with no window.
 #[test]
