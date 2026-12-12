@@ -69,7 +69,7 @@ let is_focus = identity.is(focus)
 ### Re-reading the system focus
 
 - NVDA: an app module asks the system for the focused object and executes a focus on it. `appModules/excel.py:90` and 100.
-- Verbatim: Core's focus job reads the system focus by asking the reader of the window in front for `Subject::Focus`, and judges it. For an extension, the `retake-focus` effect, an extension API addition (Dickson's at the extensions phase).
+- Verbatim: Core's focus job reads the system focus by asking the reader of the window in front for the program's focus (`Subject::<UiaNodeRef>::focus`), and judges it. For an extension, the `retake-focus` effect, an extension API addition (Dickson's at the extensions phase).
 - Trap: an extension that reads the system focus and acts on it is a second focus judge.
 
 ```rust

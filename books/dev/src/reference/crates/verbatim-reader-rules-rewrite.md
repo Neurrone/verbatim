@@ -135,7 +135,7 @@ reading ahead stops, and `text_range_unit` for the units UI Automation has.
 Every read gives a new id. `IsOneOf` and an ancestor walk's end compare objects by NVDA's equality
 (`Finder::same`).
 
-A plain subject (`Subject::Plain`) reads a window as NVDA's plain `Window`,
+A plain subject (`Subject::<WindowNodeRef>::plain`) reads a window as NVDA's plain `Window`,
 with calls to Windows that send it no message (`Platform::plain`,
 `PlainRead`), kept as `Held::Plain`: its name is the window's text, its role
 the window's, its states from its style, and its window's

@@ -353,9 +353,13 @@ so far; another owner adds its own record module, `FactOwner` impl, with its
 `FocusNode::after_key` makes a `FocusAfterKey`, asked with
 `Cx::send_key_then_ask`. Each step about the focus is added with `about`,
 which gives the step a subject naming the node, a new one each time, since
-`Subject` is not `Clone`. A subject for the focus or an event's element is
-sealed: only the machinery makes one, and `xtask`'s sealing check refuses
-`Sealed::fixture`, `.watch(` and `commit_focus_fixture` in features. The
+`Subject` is not `Clone`; a text step is added with `about_text` and an act
+with `about_action`, which give the subject of the type the step takes and
+refuse, adding no step, a node whose API has no text (an MSAA object or a
+plain window) or no action (a plain window) as a reader refuses it
+(`text_subject`, `action_subject`). A subject for the focus or an event's
+element is sealed: only the machinery makes one, and `xtask`'s sealing check
+refuses `SubjectSeal::fixture`, `.watch(` and `commit_focus_fixture` in features. The
 model's `Prepared` keeps its steps private and gives them up only as a
 `Batch`, which lends no subject, so the program's focus that `focus_of` asks
 cannot be taken out of it and asked by hand. Moving
@@ -664,7 +668,7 @@ focused object as a candidate, through UI Automation's focused element
 (`Redirect::FocusChain`). The object joins as the last queued focus
 (`QueuedFocus::Object`, for either API) and runs as a drained focus. The
 desktop window and a ghost are read plain by the focus listener's plain
-slot (`Subject::Plain`, a window whose `NodeWindow::process` is
+slot (`Subject::<WindowNodeRef>::plain`, a window whose `NodeWindow::process` is
 `ServedBy::Plain`), and the desktop is named "Desktop" by the `Desktop`
 behaviour; a hung window is not asked. A watch of a node the listener keeps
 is sent nowhere, as a plain window tells no events, and its ticket ends with

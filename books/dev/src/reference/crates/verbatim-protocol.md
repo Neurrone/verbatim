@@ -43,7 +43,8 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   earlier elements has the focus, and is read only through `Kept::of`.
 - A batch is written as a `Plan` of typed steps. Adding a step gives a
   `Handle`, which reads that step's answer, of that step's type, once, and by
-  which a later step names it (`Plan::place`, `result` and `point`), or
+  which a later step names it (`Plan::place`, `earlier`, `item` and
+  `point`), or
   answers `NoPlace` for another plan's handle or one past the last place a
   step can have, so no step naming either is written. The
   list of steps in `batch.rs` generates the step, the kind and the answer
@@ -53,7 +54,36 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   with no text tests an earlier step (`Condition`), and only a text step may
   also compare two points of its text (`TextCondition`). The `compile_fail`
   examples on `BatchStep` and `IsOneOf`'s `Candidates` (at least one node)
-  pin these. A window subject names its window by its handle alone.
+  pin these.
+- A step's subject is a `Subject<R>` (`subject.rs`), typed by the reference
+  type its slot takes: node steps take `Subject<NodeRef>`, `Activate` and
+  `TakeFocus` `Subject<ActionNodeRef>`, and the text steps
+  `Subject<TextNodeRef>`. Its form is private, so a subject is made only by
+  a constructor of a type that has that form: a node (`From<&R>`), an
+  earlier step's answer (`Subject::earlier`, from an `Earlier<R>` that
+  `Plan::earlier` or `Plan::item` gives of a step answering nodes of `R`),
+  and the sealed forms, an event's element, a UI Automation window and the
+  program's focus on `Subject<UiaNodeRef>`, an MSAA event's object and an
+  MSAA window on `Subject<MsaaNodeRef>`, and a plain window on
+  `Subject<WindowNodeRef>`, each sealed by the `SubjectSeal` only the batch's
+  constructors hold. A subject widens to a wider slot's (`From`), never the
+  other way, and is read through `Subject::named`. Each type lists the
+  sealed forms it takes (`Slot::FORMS`), so a subject in a form its slot
+  does not take is refused as it is read (`Malformed::Subject`). The
+  `compile_fail` examples on `Subject` pin the forms a type lacks.
+- A read's set is a `ReadSet<R>` (`properties.rs`): the properties every API
+  reads (`CommonProperty`), and one list per API, `UiaProperty`,
+  `MsaaProperty` and `Ia2Property`, each parsed once from the model's table,
+  so that a property is asked only of a node of an API that reads it, and a
+  list `R` cannot read cannot be written. A node read answers its set's
+  properties of its own API, which `Found` parses, a property of another
+  API being none to the set.
+- A walk's `Matcher` (`matcher.rs`) is typed: `Is` and `IsAnyOf` hold a
+  value of their property's kind, made by `Matcher::is` and
+  `Matcher::is_any_of` from the model's typed properties, `All` and `Any` at
+  least one matcher (`NonEmpty`), and the `Uia`, `Msaa` and `Ia2` branches a
+  matcher of their API's properties alone, which holds of a node of that API
+  only. The model's `Matcher` stays for today's crates.
 - `Step` and `Asks` are sealed, so a feature asks only what `step.rs` declares.
 - The facts about objects that both the rewrite and today's messages carry
   live in `verbatim-model`'s `objects` module: `MsaaIds`, `HeldIds`,
