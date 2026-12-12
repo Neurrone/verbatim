@@ -541,8 +541,12 @@ holds unsafe code.
   inheriting only its
   link's handles; `start_outside_jobs`, which starts the recording
   process in no job of the guardian's; and `ProcessHandle`, opened with
-  the rights an `Access` names, its creation time, image, exit
-  (`ExitRead`), end, wait and whether a debugger is attached.
+  the rights an `Access` names, its id, creation time, image, exit
+  (`ExitRead`), end, wait and whether a debugger is attached; and
+  `children`, the processes a process started as a snapshot lists them,
+  each kept only if created after its parent and before the snapshot,
+  since the parent's pid is unique only while its handle is held
+  (`Child` names one not opened).
 - `pipe`: the instance pipe, `Verbatim-<session id>-<user SID>`, one per
   user and session (`instance_name`): the guardian's server end
   (`InstancePipe`, its overlapped listen, read and answer each a

@@ -7,7 +7,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use verbatim_model::DEFECT_TARGET;
-use verbatim_process::guardian::job::{Access, ProcessHandle, system_time};
+use verbatim_process::guardian::job::{Access, Child, ProcessHandle, children, system_time};
 use verbatim_process::guardian::pipe::{
     self, Client, Created, InstancePipe, InstanceWait, Opened, Reply,
 };
@@ -240,24 +240,57 @@ fn ask(client: Client, asked: Instant) -> (Duration, Answer) {
     (left(), answer)
 }
 
-/// Ends a holder and waits up to 2 seconds for its exit: whether it was
-/// ended.
+/// Ends a holder and waits up to 2 seconds for its exit and then for the
+/// processes it started, which its kill-on-close job ends as its handles
+/// close and which exit after it: whether it was ended. So the old Core is
+/// gone, and with it the control pipe it served, before a new Core starts
+/// (`docs/design/guardian.md`, section 3.3).
 fn end(holder: &ProcessHandle) -> bool {
     if let Err(error) = holder.terminate(ENDED_BY_GUARDIAN) {
         tracing::error!(%error, "the holder of the instance pipe could not be ended");
         return false;
     }
+    let ended = Instant::now();
     match holder.wait_exit(TERMINATED_BOUND) {
-        Ok(true) => true,
+        Ok(true) => {}
         Ok(false) => {
             tracing::error!("the holder of the instance pipe did not exit once ended");
-            false
+            return false;
         }
         Err(error) => {
             tracing::error!(%error, "the wait for the ended holder failed");
-            false
+            return false;
         }
     }
+    let started = match children(holder) {
+        Ok(started) => started,
+        Err(error) => {
+            tracing::error!(%error, "the ended holder's processes could not be listed");
+            return true;
+        }
+    };
+    let mut exited = Vec::new();
+    for child in started {
+        match child {
+            Child::Watched { pid, process } => {
+                match process.wait_exit(TERMINATED_BOUND.saturating_sub(ended.elapsed())) {
+                    Ok(true) => exited.push(pid),
+                    Ok(false) => tracing::warn!(
+                        pid,
+                        "a process the ended holder started did not exit within the bound; it is left"
+                    ),
+                    Err(error) => {
+                        tracing::error!(%error, pid, "the wait for a process the ended holder started failed");
+                    }
+                }
+            }
+            Child::Unopened { pid, error } => {
+                tracing::info!(%error, pid, "a process the ended holder started was not opened");
+            }
+        }
+    }
+    tracing::info!(pids = ?exited, "the processes the ended holder started have exited");
+    true
 }
 
 /// NVDA's message box that the running copy could not be ended, and the

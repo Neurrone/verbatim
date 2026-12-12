@@ -34,7 +34,11 @@ It holds no unsafe code but for the clock's hand-on at the start of
   holder the launch can open, made before the launch connected, whose
   image is not Verbatim's is a squatter: it is ended with
   `ENDED_BY_GUARDIAN`, waited for up to `TERMINATED_BOUND`, and the launch
-  starts again. A pipe the launch is refused, held at a higher integrity
+  starts again. Within the same bound it waits for the processes the
+  ended holder started (`children`), since the holder's kill-on-close job
+  ends an old Core only as the holder's handles close, and that Core,
+  exiting after it, still serves the control pipe a new Core needs; a
+  child still there at the bound is logged and left. A pipe the launch is refused, held at a higher integrity
   or by another account, exits the launch with its message. A
   `DECLINED` answer exits the launch; after `REPLACING` it closes the
   pipe and waits for the holder's process to exit, then starts again. One
@@ -162,7 +166,8 @@ launch replaces a running guardian, and one stuck as it starts (the
 `hang-start` fault); of two launches at once one is left; a launch that
 connects and never asks does not hold the instance; a replacing launch
 that dies leaves Verbatim running with no defect; and a squatter on the
-instance pipe is ended. `verbatim-process`'s snapshot tests show the
+instance pipe is ended, its Core exiting before the launch's Core is
+created, by the kernel's times. `verbatim-process`'s snapshot tests show the
 clone outside the job and ended with its owner's death.
 
 Not built: unit tests of `run`'s phase and instance machines, which hold

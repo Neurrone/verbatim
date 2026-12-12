@@ -15,22 +15,26 @@ use crate::ExitRead;
 use verbatim_win32::process::QueryHandle;
 
 use windows::Win32::Foundation::{
-    DUPLICATE_HANDLE_OPTIONS, DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_MORE_DATA, FILETIME,
-    HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    DUPLICATE_HANDLE_OPTIONS, DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_MORE_DATA,
+    ERROR_NO_MORE_FILES, FILETIME, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::System::Console::{
     GetStdHandle, STD_ERROR_HANDLE, STD_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
 };
 use windows::Win32::System::Diagnostics::Debug::CheckRemoteDebuggerPresent;
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
 use windows::Win32::System::JobObjects::{
     IsProcessInJob, JOBOBJECT_BASIC_PROCESS_ID_LIST, JobObjectBasicProcessIdList,
     QueryInformationJobObject, TerminateJobObject,
 };
 use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetProcessTimes, OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_CREATION_FLAGS,
-    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
-    QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+    GetCurrentProcess, GetProcessId, GetProcessTimes, OpenProcess, PROCESS_ACCESS_RIGHTS,
+    PROCESS_CREATION_FLAGS, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
+    WaitForSingleObject,
 };
 use windows::core::{BOOL, PWSTR};
 
@@ -141,6 +145,19 @@ impl ProcessHandle {
         })))
     }
 
+    /// The process's id.
+    ///
+    /// # Errors
+    ///
+    /// The read's error.
+    pub fn pid(&self) -> io::Result<u32> {
+        // SAFETY: the process this value holds, opened to query.
+        match unsafe { GetProcessId(HANDLE(self.0.as_raw_handle())) } {
+            0 => Err(io::Error::last_os_error()),
+            pid => Ok(pid),
+        }
+    }
+
     /// The process's creation time, as [`system_time`] counts.
     ///
     /// # Errors
@@ -226,6 +243,94 @@ impl ProcessHandle {
     #[must_use]
     pub const fn handle(&self) -> &QueryHandle {
         &self.0
+    }
+}
+
+/// A process that an ended holder of the instance pipe started, found by
+/// [`children`].
+#[derive(Debug)]
+pub enum Child {
+    /// Opened to be watched.
+    Watched {
+        /// Its id.
+        pid: u32,
+        /// Its handle.
+        process: ProcessHandle,
+    },
+    /// Listed, but not opened: gone already, or refusing the rights.
+    Unopened {
+        /// Its id.
+        pid: u32,
+        /// The open's error.
+        error: io::Error,
+    },
+}
+
+/// The processes `parent` started that a snapshot of every process lists
+/// now: what a launch waits for after it ends a holder, since the holder's
+/// kill-on-close job ends its Core only as the holder's handles close, and
+/// that Core exits after it, still serving the control pipe a new Core
+/// needs (`docs/design/guardian.md`, section 3.3). A process naming
+/// `parent`'s pid is kept only if it was created after `parent` and before
+/// the snapshot: the pid is unique while `parent`'s handle is held, so an
+/// earlier process of that pid made none of them, and a process made after
+/// the snapshot under a freed pid is not the one listed. Its children's
+/// own children are not listed: none holds a name a new generation needs.
+///
+/// # Errors
+///
+/// The snapshot's error, or `parent`'s id or creation time unread.
+pub fn children(parent: &ProcessHandle) -> io::Result<Vec<Child>> {
+    let (pid, parent_created) = (parent.pid()?, parent.created()?);
+    let taken = system_time();
+    let listed = every_parent()?;
+    let mut found = Vec::new();
+    for &(child, _) in listed.iter().filter(|&&(_, of)| of == pid) {
+        let process = match ProcessHandle::open(child, Access::Watch) {
+            Ok(process) => process,
+            Err(error) => {
+                found.push(Child::Unopened { pid: child, error });
+                continue;
+            }
+        };
+        match process.created() {
+            Ok(created) if created >= parent_created && created < taken => {
+                found.push(Child::Watched {
+                    pid: child,
+                    process,
+                });
+            }
+            // Another process under a reused pid: no child of `parent`.
+            Ok(_) => {}
+            Err(error) => found.push(Child::Unopened { pid: child, error }),
+        }
+    }
+    Ok(found)
+}
+
+/// Every process a snapshot lists: its id and its parent's.
+fn every_parent() -> io::Result<Vec<(u32, u32)>> {
+    // SAFETY: snapshots every process; the handle is owned below.
+    let snapshot =
+        unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }.map_err(win32_error)?;
+    // SAFETY: a valid handle just returned, owned by nothing else.
+    let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot.0) };
+    let mut entry = PROCESSENTRY32W {
+        dwSize: u32::try_from(size_of::<PROCESSENTRY32W>()).map_err(io::Error::other)?,
+        ..Default::default()
+    };
+    // SAFETY: the snapshot this function holds; `entry` is a local whose
+    // size field is set.
+    unsafe { Process32FirstW(raw(&snapshot), &raw mut entry) }.map_err(win32_error)?;
+    let mut listed = Vec::new();
+    loop {
+        listed.push((entry.th32ProcessID, entry.th32ParentProcessID));
+        // SAFETY: as for the first entry.
+        match unsafe { Process32NextW(raw(&snapshot), &raw mut entry) } {
+            Ok(()) => {}
+            Err(error) if error.code() == ERROR_NO_MORE_FILES.to_hresult() => return Ok(listed),
+            Err(error) => return Err(win32_error(error)),
+        }
     }
 }
 
@@ -530,5 +635,32 @@ mod tests {
         assert!(matches!(process.exit(), ExitRead::Exited(77)));
         let other = GenerationJob::create(None).expect("a second job");
         assert!(matches!(other.holds(&process), InJob::No));
+    }
+
+    /// A process this test's process started is among its children,
+    /// watched, and its exit is seen through the handle `children` gives.
+    #[test]
+    fn a_started_process_is_listed_among_its_parents_children() {
+        let job = GenerationJob::create(None).expect("a job");
+        let system = std::env::var_os("SystemRoot").expect("SystemRoot");
+        let exe = Path::new(&system).join("System32").join("PING.EXE");
+        let (_process, pid) = job
+            .start(&exe, "-n 30 127.0.0.1".as_ref(), &[])
+            .expect("started");
+        let own = ProcessHandle::own().expect("this process");
+        let children = children(&own).expect("the children");
+        let watched = children
+            .iter()
+            .find_map(|child| match child {
+                Child::Watched {
+                    pid: listed,
+                    process,
+                } if *listed == pid => Some(process),
+                Child::Watched { .. } | Child::Unopened { .. } => None,
+            })
+            .unwrap_or_else(|| panic!("{children:?} lacks {pid}"));
+        job.terminate(77).expect("ended");
+        assert!(watched.wait_exit(Duration::from_secs(5)).expect("the wait"));
+        assert!(matches!(watched.exit(), ExitRead::Exited(77)));
     }
 }

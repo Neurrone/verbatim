@@ -734,7 +734,11 @@ fn a_replacing_launch_that_dies_leaves_verbatim_running() {
 
 /// A process that is not Verbatim holding the instance pipe is ended, and
 /// the launch takes the name: here a guardian copied to another folder,
-/// whose image differs.
+/// whose image differs, with a Core of its own serving the test's control
+/// pipe. Its kill-on-close job ends that Core only as its handles close,
+/// a few milliseconds after its own exit, so the launch waits for the
+/// processes it started: the old Core has exited before the new one is
+/// created, by the kernel's own times, and the new one serves the pipe.
 #[test]
 fn a_squatter_on_the_instance_pipe_is_ended() {
     let names = Names::new("squatter");
@@ -744,12 +748,43 @@ fn a_squatter_on_the_instance_pipe_is_ended() {
     std::fs::copy(GUARDIAN, &squatter_exe).expect("the guardian is copied");
     std::fs::copy(core(), copies.join("verbatim-core-rewrite.exe")).expect("Core is copied");
     let mut squatter = Guardian::start_at(&squatter_exe, &names, &[], None);
-    squatter.core_started();
+    let squatters_core =
+        ProcessHandle::open(squatter.core_started(), Access::Watch).expect("its Core opens");
     let mut launch = Guardian::start(&names, &[], None);
     launch.expect("a process that is not Verbatim holds the instance pipe");
+    launch.expect("the processes the ended holder started have exited");
     assert_eq!(squatter.exited(), ENDED_BY_GUARDIAN);
-    launch.core_started();
+    let core = ProcessHandle::open(launch.core_started(), Access::Watch).expect("Core opens");
+    let (_, old_exited) = times_of(&squatters_core);
+    let (created, _) = times_of(&core);
+    assert!(
+        old_exited <= created,
+        "the squatter's Core exited at {old_exited}, after the launch's Core was created at {created}"
+    );
     quit(&names);
     assert_eq!(launch.exited(), 0);
     drop(squatter);
+}
+
+/// A process's creation and exit times, as the kernel recorded them.
+fn times_of(process: &ProcessHandle) -> (u64, u64) {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::{FILETIME, HANDLE};
+    use windows::Win32::System::Threading::GetProcessTimes;
+    let [mut created, mut exited, mut kernel, mut user] = [FILETIME::default(); 4];
+    // SAFETY: a process handle the test holds, opened to query; each out
+    // pointer is a local.
+    unsafe {
+        GetProcessTimes(
+            HANDLE(process.handle().as_raw_handle()),
+            &raw mut created,
+            &raw mut exited,
+            &raw mut kernel,
+            &raw mut user,
+        )
+    }
+    .expect("its times");
+    let count =
+        |time: FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+    (count(created), count(exited))
 }
