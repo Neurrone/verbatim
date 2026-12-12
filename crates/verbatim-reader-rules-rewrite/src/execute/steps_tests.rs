@@ -356,6 +356,72 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
     assert_eq!(values(&outcomes), line);
 }
 
+/// The focus's text summary, a selection of `selected`, as the reader
+/// asked for it answers, with what it logged.
+fn selection_summary(selected: &str) -> (Vec<StepOutcome>, Vec<(bool, tracing::Level)>) {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    focuses_document(script, true, &[NATIVE_WINDOW, UiaPropertyId(30040)]);
+    script.caches("document", UiaPropertyId(30040), &Value::Bool(true));
+    script.selection(
+        el("document"),
+        Ok::<_, CallError>(Some(vec![el("selected")])),
+    );
+    script.compare(
+        el("selected"),
+        Endpoint::End,
+        el("selected"),
+        Endpoint::Start,
+        Ok::<_, CallError>(1),
+    );
+    script.set_end(
+        el("selected"),
+        Endpoint::End,
+        el("selected"),
+        Endpoint::Start,
+        Ok::<_, CallError>(el("caret")),
+    );
+    script.text(
+        el("selected"),
+        TextLength::Whole,
+        Ok::<_, CallError>(units(selected)),
+    );
+    let summary = read(focus_subject(), vec![PropertyId::TextSummary]);
+    logged(|| reader.ask(vec![summary]))
+}
+
+/// A selection at the focus is read whole, as NVDA's `getObjectSpeech`
+/// reads it (`speech/speech.py` 905 to 911), past the megabyte a range
+/// copied to the clipboard is cut at.
+#[test]
+fn a_selection_at_the_focus_is_read_whole_past_a_megabyte() {
+    let selected = "a".repeat(verbatim_model::MAX_RANGE_BYTES + 1);
+    let (outcomes, lines) = selection_summary(&selected);
+    let whole = format!(
+        "PropertyReads([PropertyRead {{ id: TextSummary, \
+         value: Ok(Some(TextSummary(Selected({selected:?})))) }}])"
+    );
+    assert_eq!(values(&outcomes), whole);
+    assert_eq!(lines, []);
+}
+
+/// A selection whose JSON form could pass what one message carries fails
+/// its read, logged, since the answer's write would end the reader.
+#[test]
+fn a_selection_too_large_for_one_message_fails_its_read_logged() {
+    // Each control character may take six bytes as JSON.
+    let selected = "\u{1}".repeat(verbatim_model::MAX_SUMMARY_JSON_BYTES / 6 + 1);
+    let (outcomes, lines) = selection_summary(&selected);
+    let failed = "PropertyReads([PropertyRead { id: TextSummary, value: Err(Unreadable) }])";
+    assert_eq!(values(&outcomes), failed);
+    // The warning says why; the failed read is logged as any is.
+    let logged = [
+        (false, tracing::Level::WARN),
+        (false, tracing::Level::DEBUG),
+    ];
+    assert_eq!(lines, logged);
+}
+
 /// The program's focus is read through UI Automation whatever its
 /// window's state: no hung check, provider probe or MSAA object is asked
 /// of a focus read, so a busy window reads alike

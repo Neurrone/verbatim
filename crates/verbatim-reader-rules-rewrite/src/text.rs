@@ -8,7 +8,8 @@ use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as UiaTextUnit};
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::property::TextSummary;
 use verbatim_model::{
-    LanguageRun, MAX_CHUNK_BYTES, MAX_RANGE_BYTES, MAX_READ_AHEAD_TEXT, TextMovement, TextUnit,
+    LanguageRun, MAX_CHUNK_BYTES, MAX_RANGE_BYTES, MAX_READ_AHEAD_TEXT, MAX_SUMMARY_JSON_BYTES,
+    TextMovement, TextUnit,
 };
 use verbatim_protocol::peer::AppFailure;
 
@@ -412,8 +413,11 @@ pub(crate) fn summary<P: Apis>(
 fn read_summary<P: Apis>(text: &mut Text<'_, P>) -> Result<TextSummary, Miss> {
     let at = match text.selected()? {
         Some(selected) if selected.empty => selected.caret,
+        // Read whole, as NVDA's `getObjectSpeech` reads it
+        // (`speech/speech.py` 905 to 911).
         Some(selected) => {
-            let (selection, _) = text.range(&selected.range)?;
+            let units = text.platform.text(&selected.range, TextLength::Whole)?;
+            let selection = sendable(String::from_utf16_lossy(&units))?;
             return Ok(TextSummary::Selected(selection));
         }
         None => text.edge(Endpoint::Start)?,
@@ -421,12 +425,57 @@ fn read_summary<P: Apis>(text: &mut Text<'_, P>) -> Result<TextSummary, Miss> {
     Ok(TextSummary::Line(text.unit_at(&at, TextUnit::Line)?.text))
 }
 
+/// A selection's text, unless its JSON form could take more than
+/// [`MAX_SUMMARY_JSON_BYTES`], which fails its read, logged: the answer
+/// holding it could be larger than a frame, whose write would end the
+/// reader (`docs/parity/text.md`, "A selection of more than a frame at the
+/// focus").
+fn sendable(selection: String) -> Call<String> {
+    let bytes = json_bytes_at_most(&selection);
+    if bytes > MAX_SUMMARY_JSON_BYTES {
+        tracing::warn!(
+            bytes,
+            most = MAX_SUMMARY_JSON_BYTES,
+            "a focus's selection is too large for one message, so its read fails"
+        );
+        return Err(CallError::Failed(AppFailure::Unreadable));
+    }
+    Ok(selection)
+}
+
+/// The most bytes `text` takes as a JSON string: its quotes, each
+/// character as written, a quote or backslash escaped in two bytes, and a
+/// control character in at most six, the longest escape JSON writes.
+fn json_bytes_at_most(text: &str) -> usize {
+    text.chars()
+        .map(|character| match character {
+            '"' | '\\' => 2,
+            '\u{0}'..='\u{1f}' => 6,
+            other => other.len_utf8(),
+        })
+        .fold(2, usize::saturating_add)
+}
+
 #[cfg(test)]
 mod tests {
     use verbatim_model::TextUnit;
     use verbatim_model::{MAX_CHUNK_BYTES, MAX_RANGE_BYTES};
 
-    use super::{Miss, Unit, range_text, range_unit, utf8};
+    use super::{Miss, Unit, json_bytes_at_most, range_text, range_unit, utf8};
+
+    /// A text's JSON form is bounded by its quotes, each character as
+    /// written, two bytes for a quote or backslash and six for a control
+    /// character.
+    #[test]
+    fn a_texts_json_form_is_bounded_by_its_escapes() {
+        assert_eq!(json_bytes_at_most(""), 2);
+        assert_eq!(
+            json_bytes_at_most("a\"\\\n\u{1f}\u{e9}"),
+            2 + 1 + 2 + 2 + 6 + 6 + 2
+        );
+        let written = serde_json::to_string("a\"\\\u{1}\u{e9}").expect("a string");
+        assert_eq!(json_bytes_at_most("a\"\\\u{1}\u{e9}"), written.len());
+    }
 
     /// A lone surrogate, which UTF-16 text can hold and UTF-8 cannot, reads
     /// as the replacement character, as Python's decoding in NVDA's
