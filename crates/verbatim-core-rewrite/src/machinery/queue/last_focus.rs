@@ -211,16 +211,6 @@ impl LastQueuedFocus {
         })
     }
 
-    /// The listener's token it holds, which joins the held view, for the
-    /// replay's leak check.
-    #[cfg(feature = "sim")]
-    pub(crate) fn token(&self) -> Option<&TokenRef> {
-        match self.focus() {
-            Some(QueuedFocus::Element { token, .. }) => Some(token),
-            None | Some(QueuedFocus::Object { .. }) => None,
-        }
-    }
-
     /// Its element's id, for a test.
     #[cfg(test)]
     pub(crate) fn element_id(&self) -> Option<verbatim_protocol::peer::Id> {

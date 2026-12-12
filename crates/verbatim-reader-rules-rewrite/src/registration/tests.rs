@@ -29,6 +29,10 @@ use crate::run::FollowedElement;
 struct Plan {
     minted: u32,
     refused: BTreeSet<ObjectId>,
+    /// Elements whose group's removal it answers `E_FAIL`, and whether it
+    /// answers a focus handler's removal so.
+    unremovable: BTreeSet<ObjectId>,
+    focus_unremovable: bool,
     calls: Rc<RefCell<Vec<String>>>,
     handlers: Vec<ObjectId>,
 }
@@ -96,10 +100,20 @@ impl Source for Plan {
                 (format!("add {group} to {element}"), answer)
             }
             Call::Registration(Registration::UiaRemoveGroup { element, group }) => {
-                (format!("remove {group} from {element}"), done)
+                let answer = if self.unremovable.contains(element) {
+                    Json::of(&Err::<(), i32>(E_FAIL)).unwrap()
+                } else {
+                    done
+                };
+                (format!("remove {group} from {element}"), answer)
             }
             Call::Registration(Registration::UiaRemoveFocus { handler }) => {
-                (format!("remove focus {handler}"), done)
+                let answer = if self.focus_unremovable {
+                    Json::of(&Err::<(), i32>(E_FAIL)).unwrap()
+                } else {
+                    done
+                };
+                (format!("remove focus {handler}"), answer)
             }
             other => panic!("a call the plan makes none of: {other:?}"),
         };
@@ -270,4 +284,78 @@ fn each_follow_group_holds_its_parts() {
         [properties, caret, text]
     );
     assert_eq!(kinds(FollowGroup::Terminal { console: true }), [properties]);
+}
+
+/// Registers the desktop, then a follow of the one element `element`, and
+/// gives the follow's group's id, from the call that added it, with the
+/// calls made so far taken.
+fn desktop_and_follow(
+    api: &mut Replayed<Plan>,
+    registrar: &mut Registrar<Replayed<Plan>>,
+    element: ObjectId,
+) -> String {
+    assert_eq!(registrar.desktop(api, |_| sink()), Ok(()));
+    let number = RequestNumber(std::num::NonZeroU64::new(4).unwrap());
+    let following = Following {
+        number,
+        elements: vec![followed(element, 5)],
+        group: FollowGroup::Base,
+    };
+    let registered = registrar.follow(api, &ReplayMayBlock, following, |_, _| sink());
+    assert_eq!(registered.made, Ok(()));
+    let calls = std::mem::take(&mut *api.source().calls.borrow_mut());
+    let add = calls.last().expect("the follow's group was added");
+    let group = add
+        .strip_prefix("add ")
+        .and_then(|rest| rest.strip_suffix(&format!(" to {element}")))
+        .expect("the last call adds the follow's group");
+    group.to_owned()
+}
+
+/// The registration thread's end removes the desktop's group from its root
+/// and its focus handler, then each follow's groups, then every handler of
+/// the client's.
+#[test]
+fn the_end_removes_every_registration_then_every_handler() {
+    let mut api = Replayed::new(Plan::default());
+    let mut registrar = Registrar::default();
+    let group = desktop_and_follow(&mut api, &mut registrar, id(101));
+    registrar.end(&mut api);
+    assert_eq!(
+        *api.source().calls.borrow(),
+        [
+            "remove o1.4 from o1.2".to_owned(),
+            "remove focus o1.3".to_owned(),
+            format!("remove {group} from o1.101"),
+            "remove all".to_owned(),
+        ]
+    );
+}
+
+/// A removal that fails is tried once and its registration kept live, a
+/// group's and the focus handler's alike, until the end's removal of every
+/// handler takes them.
+#[test]
+fn a_failed_removal_is_kept_live_until_the_end() {
+    let plan = Plan {
+        unremovable: BTreeSet::from([id(101)]),
+        focus_unremovable: true,
+        ..Plan::default()
+    };
+    let mut api = Replayed::new(plan);
+    let mut registrar = Registrar::default();
+    let group = desktop_and_follow(&mut api, &mut registrar, id(101));
+    let number = RequestNumber(std::num::NonZeroU64::new(4).unwrap());
+    registrar.unfollow(&mut api, number);
+    assert_eq!((registrar.follows.len(), registrar.unremoved.len()), (0, 1));
+    registrar.end(&mut api);
+    assert_eq!(
+        *api.source().calls.borrow(),
+        [
+            format!("remove {group} from o1.101"),
+            "remove o1.4 from o1.2".to_owned(),
+            "remove focus o1.3".to_owned(),
+            "remove all".to_owned(),
+        ]
+    );
 }

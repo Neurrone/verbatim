@@ -122,52 +122,6 @@ pub fn new_value(raw: &Raw) -> Result<Value, AppFailure> {
     parsed.ok_or(AppFailure::Unreadable)
 }
 
-/// What a property that names elements answered
-/// ([`crate::platform::Platform::elements`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Named {
-    /// No value: it names none.
-    None,
-    /// This many elements, by their recording ids in the raw answer.
-    Elements(usize),
-}
-
-/// What a property that names elements answered, `raw` being its raw half's
-/// answer: the list of the elements' ids where the value was an element or
-/// an element array, else the `VARIANT`.
-///
-/// # Errors
-///
-/// [`CallError::Failed`] with [`AppFailure::Unreadable`] for any other
-/// value, which no reader can use where elements are named.
-pub fn named_elements(raw: &Raw) -> Result<Named, CallError> {
-    match raw {
-        Raw::List(items) => Ok(Named::Elements(items.len())),
-        Raw::Variant(_) => match value(raw)? {
-            Value::Absent => Ok(Named::None),
-            Value::Bool(_)
-            | Value::I4(_)
-            | Value::R8(_)
-            | Value::Text(_)
-            | Value::I4s(_)
-            | Value::R8s(_)
-            | Value::Mixed => Err(CallError::Failed(AppFailure::Unreadable)),
-        },
-        Raw::Int(_)
-        | Raw::Uint(_)
-        | Raw::Float(_)
-        | Raw::Bool(_)
-        | Raw::Str(_)
-        | Raw::Object(_)
-        | Raw::Hresult(_)
-        | Raw::Operand(_)
-        | Raw::Null
-        | Raw::NotSupported
-        | Raw::Mixed
-        | Raw::Unrecognized => Err(CallError::Failed(AppFailure::Unreadable)),
-    }
-}
-
 /// A list of 32-bit integers, `None` if any item is not one.
 fn ints(items: &[Raw]) -> Option<Vec<i32>> {
     items

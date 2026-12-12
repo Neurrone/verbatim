@@ -26,6 +26,17 @@ type E = ();
 struct Scripted {
     now: u64,
     made: Vec<&'static str>,
+    /// What each send fails with, in turn; a send past them is written.
+    unsent: Vec<Unsent>,
+    /// What each wait brings, in turn.
+    wakes: std::collections::VecDeque<std::io::Result<Woke<Item<E, FromListener>>>>,
+}
+
+impl super::Waits<E, FromListener> for Scripted {
+    fn wait(&mut self, _: Option<Time>) -> std::io::Result<Woke<Item<E, FromListener>>> {
+        self.made.push("wait");
+        self.wakes.pop_front().expect("a wake the test scripted")
+    }
 }
 
 impl ClockApi for Scripted {
@@ -52,7 +63,11 @@ impl Link<E, FromListener> for Scripted {
 
     fn send(&mut self, _: FromListener) -> Result<(), Unsent> {
         self.made.push("send");
-        Ok(())
+        if self.unsent.is_empty() {
+            Ok(())
+        } else {
+            Err(self.unsent.remove(0))
+        }
     }
 
     fn start(&mut self, _: WorkerId) {
@@ -333,4 +348,89 @@ fn a_due_wake_steps_the_root_with_due() {
         (["due"].as_slice(), None)
     );
     assert_eq!(link.made, ["due"]);
+}
+
+/// A message for Core: a program's record.
+fn process() -> Effect<E, FromListener> {
+    Effect::Send(FromListener::Process(
+        verbatim_protocol::peer::ProcessKey::Run(verbatim_protocol::peer::ProcessRun {
+            pid: verbatim_model::Pid(7),
+            created: 1,
+        }),
+    ))
+}
+
+/// A send that fails ends the reader as a failed write, and one after the
+/// writer's end as a defect, each keeping the effects after it unmade.
+#[test]
+fn a_failed_send_ends_the_reader_keeping_the_effects_after_it() {
+    for (unsent, code) in [
+        (
+            Unsent::Failed(std::io::Error::other("failed")),
+            ReaderEnd::PipeBroke,
+        ),
+        (Unsent::AfterEnd, ReaderEnd::Defect),
+    ] {
+        let mut root = Writing {
+            effects: vec![vec![process(), Effect::Log("after")]],
+            ..Writing::default()
+        };
+        let mut link = Scripted {
+            unsent: vec![unsent],
+            ..Scripted::default()
+        };
+        let mut left = Left::default();
+        let ending = woken(
+            &mut root,
+            &mut link,
+            Woke::Items(vec![registered()]),
+            &mut left,
+        )
+        .expect_err("its end");
+        assert_eq!(exit_code(&ending), code, "{ending:?}");
+        assert_eq!(link.made, ["take", "send"]);
+        assert_eq!(left.effects.len(), 1);
+    }
+}
+
+/// The main thread serves its root: its start's effects, then each wait's
+/// wake stepped in turn, until a wait fails, which ends the reader as a
+/// defect of the shell's; or until a step ends it, its unmade effects
+/// kept.
+#[test]
+fn serving_steps_each_wake_until_the_reader_ends() {
+    let mut root = Writing {
+        effects: vec![vec![process()]],
+        ..Writing::default()
+    };
+    let mut link = Scripted {
+        wakes: [
+            Ok(Woke::Items(vec![registered()])),
+            Err(std::io::Error::other("the port")),
+        ]
+        .into(),
+        ..Scripted::default()
+    };
+    let (ending, left) = super::serve(&mut root, &mut link);
+    assert!(matches!(ending, Ending::Port(_)), "{ending:?}");
+    assert_eq!(exit_code(&ending), ReaderEnd::Defect);
+    assert_eq!(root.stepped, ["registered"]);
+    assert_eq!(link.made, ["wait", "take", "send", "wait"]);
+    assert_eq!((left.items.len(), left.effects.len()), (0, 0));
+
+    let mut root = Writing {
+        effects: vec![vec![Effect::Abandon(WorkerId::mint(1)), process()]],
+        ..Writing::default()
+    };
+    let mut link = Scripted {
+        wakes: [Ok(Woke::Items(vec![registered(), registered()]))].into(),
+        ..Scripted::default()
+    };
+    let (ending, left) = super::serve(&mut root, &mut link);
+    assert!(
+        matches!(ending, Ending::Defect("no such worker")),
+        "{ending:?}"
+    );
+    assert_eq!(link.made, ["wait", "take"]);
+    assert_eq!((left.items.len(), left.effects.len()), (1, 1));
 }

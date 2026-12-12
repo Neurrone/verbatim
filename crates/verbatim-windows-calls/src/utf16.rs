@@ -232,4 +232,26 @@ mod tests {
         assert_eq!(wtf8_units(&[0xE0, 0x41, 0x41]), None);
         assert_eq!(wtf8_units(&[0xED, 0xA0, 0x80]), Some(vec![0xD800]));
     }
+
+    /// A string held as a value is read as its units; JSON whose string's
+    /// bytes are not generalized UTF-8, or a value that is no string, is
+    /// refused saying why.
+    #[test]
+    fn a_string_value_is_read_and_anything_else_refused() {
+        let value = serde_json::Value::String("plain".to_owned());
+        assert_eq!(
+            serde_json::from_value::<Utf16>(value).unwrap(),
+            Utf16::from("plain")
+        );
+        let malformed = serde_json::from_slice::<Utf16>(b"\"\xC0\x80\"").unwrap_err();
+        assert_eq!(
+            malformed.to_string(),
+            "a string that is not generalized UTF-8, so not from UTF-16 code units at line 1 column 4"
+        );
+        let number = serde_json::from_str::<Utf16>("7").unwrap_err();
+        assert_eq!(
+            number.to_string(),
+            "invalid type: integer `7`, expected a string of UTF-16 code units at line 1 column 1"
+        );
+    }
 }

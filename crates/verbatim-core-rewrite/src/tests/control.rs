@@ -337,6 +337,39 @@ fn the_focus_report_reads_the_committed_focus() {
     assert!(line.ancestors().is_empty());
 }
 
+/// While a job waits on an outpost's answer, the report names that
+/// request, the program it is about and when Core stops waiting for it,
+/// and the job pending at the front; once answered, nothing is asked.
+#[test]
+fn the_focus_report_names_the_request_the_front_awaits() {
+    let mut rig = Rig::with(&[APP]);
+    let asked_at = rig.now;
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 2)), ["ask 40 Activate"]);
+    let report = rig.reducer.focus_report();
+    let asked = report.asked().expect("the front awaits its ask");
+    assert_eq!(
+        (asked.number(), asked.program(), asked.due()),
+        (
+            rig.last(APP),
+            Some(fixtures::RUN.pid),
+            Some(crate::machinery::tickets::after(
+                asked_at,
+                HANDLING_DEADLINE
+            ))
+        )
+    );
+    assert_eq!(
+        report
+            .pending()
+            .iter()
+            .map(|(job, _)| *job)
+            .collect::<Vec<_>>(),
+        ["probe"]
+    );
+    assert_eq!(rig.answer(APP, super::activated()), ["say Ok(None)"]);
+    assert_eq!(rig.reducer.focus_report().asked(), None);
+}
+
 /// At a quit, the keys the key line holds are released before the exit, in
 /// the same step: here a key held behind a job that waits on the shell's
 /// work.
@@ -586,6 +619,60 @@ fn a_tree_dump_walks_the_focus_top_level_window_through_its_programs_outpost() {
     assert_eq!(rig.answer(APP, tree), [format!("answer Ok({dumped})")]);
     assert_eq!(dump_answered(&answers), format!("Given(Ok({dumped}))"));
     assert_eq!(rig.kept(APP), []);
+}
+
+/// A dump with locations reads each node's location with its other
+/// values, and the tree says so: here a root with one child, the walk
+/// stopped before it visited every node.
+#[test]
+fn a_tree_dump_with_locations_gives_each_nodes_location() {
+    use crate::machinery::dump::DumpReadAt;
+    use verbatim_model::Rect;
+    let mut rig = Rig::listening_with(&[APP]);
+    let mut window = fixtures::window(3);
+    window.top_level = WindowHandle(2);
+    focus_in(&mut rig, window);
+    let (input, answers) = dump_tree(true);
+    assert_eq!(rig.step(input), ["ask 40 Descendants"]);
+    let rect = |left| Rect {
+        left,
+        top: 20,
+        width: 30,
+        height: 40,
+    };
+    let node = |number: u64, parent, left| {
+        let values = super::answers::<DumpReadAt>([
+            has(PropertyId::Name, PropertyValue::Text(format!("n{number}"))),
+            has(PropertyId::Rect, PropertyValue::Rect(rect(left))),
+        ]);
+        Descendant {
+            node: identified(number, 1, values),
+            parent,
+            root: 0,
+        }
+    };
+    let tree = descended(vec![node(1, None, 10), node(2, Some(0), 11)], false);
+    let did = rig.answer(APP, tree);
+    let Some(Answered::Given(Ok(dumped))) = answers.try_recv().ok() else {
+        panic!("a tree is answered");
+    };
+    assert_eq!(did, [format!("answer Ok({dumped:?})")]);
+    assert_eq!((dumped.truncated(), dumped.locations()), (true, true));
+    let root = dumped.root();
+    let [child] = root.children() else {
+        panic!("one child: {root:?}");
+    };
+    assert_eq!(
+        [root, child].map(|node| (node.name().clone(), node.details().rect, *node.role())),
+        [
+            (Ok(Some("n1".to_owned())), Some(rect(10)), Ok(None)),
+            (Ok(Some("n2".to_owned())), Some(rect(11)), Ok(None)),
+        ]
+    );
+    assert_eq!(
+        (child.value(), child.states(), child.children().len()),
+        (&Ok(None), &Ok(None), 0)
+    );
 }
 
 /// A dumped node keeps a failed read apart from an empty one: its name's

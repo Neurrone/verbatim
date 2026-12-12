@@ -1095,3 +1095,102 @@ fn a_drawn_focus_whose_reader_ends_before_its_turn_read_is_answered_ends_logged(
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
+
+/// The MSAA object `ids` as a candidate's read answers it, a menu with no
+/// states, the outpost's node `number`.
+fn menu_candidate(number: u64, ids: MsaaIds) -> verbatim_protocol::peer::batch::NodeRead {
+    use crate::features::CandidateRead;
+    use verbatim_model::property::{PropertyId, PropertyValue};
+    let role = super::has(PropertyId::Role, PropertyValue::Role(Role::Menu));
+    let read = fixtures::node_read(
+        number,
+        ids.window.0,
+        super::answers::<CandidateRead>([role]),
+    );
+    super::addressed(read, ids)
+}
+
+/// NVDA's `processMenuStartWinEvent` (`IAccessibleHandler/__init__.py` 940
+/// to 974): a menu start with no valid focus before it in its batch is a
+/// focus on the menu, queued with no tests but that it is a menu; a second
+/// start on the same menu is queued again, since NVDA forces it past the
+/// duplicate test (`processFocusNVDAEvent`, 762 to 783).
+#[test]
+fn a_menu_start_focuses_the_menu_each_time() {
+    let mut rig = Rig::listening_with(&[APP]);
+    told(&mut rig, EventKind::MenuStart, client(1)).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
+    rig.read = None;
+    let did = answers(&mut rig, vec![Done::Read(menu_candidate(20, client(1)))]);
+    assert_eq!(did, [READ]);
+    assert_eq!(reads_node(&mut rig, 20, client(1)), object_committed("c20"));
+    assert_eq!(rig.decided(), [""; 0]);
+    let menu = "object Some(Identity(Object { ids: MsaaIds { window: WindowHandle(9), object: -4, child: 1 }, held_child: Some(1) }))";
+    assert_eq!(last_focus(&rig), menu);
+    told(&mut rig, EventKind::MenuStart, client(1)).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
+    rig.read = None;
+    let did = answers(&mut rig, vec![Done::Read(menu_candidate(20, client(1)))]);
+    assert_eq!(did, [READ]);
+    assert_eq!(reads_node(&mut rig, 20, client(1)), object_committed("c20"));
+    assert_eq!(rig.decided(), [""; 0]);
+}
+
+/// A menu start whose object is not a menu is refused.
+#[test]
+fn a_menu_start_on_no_menu_is_refused() {
+    let mut rig = Rig::listening_with(&[APP]);
+    told(&mut rig, EventKind::MenuStart, client(1)).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
+    candidate_of(&mut rig, 20, client(1)).nothing();
+    assert_eq!(rig.decided(), ["refused NotMenu"]);
+    assert_eq!(last_focus(&rig), "none");
+}
+
+/// A change of values run on an MSAA event's object cannot be made, since
+/// no reader keeps such an object to read: the nested event is logged
+/// unmade and gives up alone, and the event it ran in goes on.
+#[test]
+fn a_kind_with_values_run_on_an_msaa_object_is_unmade() {
+    use crate::machinery::events::{Outcome, Verdict};
+    use crate::machinery::what::On;
+    use crate::{Decision, Ended, GaveUp, Start, ValueChange};
+    use verbatim_protocol::peer::Unanswered;
+    async fn runs_value(cx: &mut Cx, on: &On) -> Result<Verdict, Ended> {
+        cx.run_event::<ValueChange>(on).await?;
+        Ok(Verdict::Pass)
+    }
+    crate::probe::script([(|cx, on, _| Box::pin(runs_value(cx, on))) as crate::probe::EntryScript]);
+    let mut rig = Rig::listening_with(&[APP]);
+    told(&mut rig, EventKind::NameChange, client(2)).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
+    accepts(&mut rig, &[9]).nothing();
+    let passed = |event, entry| Decision::Entry {
+        event,
+        entry,
+        outcome: Outcome::Verdict(Verdict::Pass),
+    };
+    let msaa = std::mem::discriminant(&On::Element(crate::EventObject::Msaa(client(2))));
+    let not_there = GaveUp::from(Unanswered::NotThere);
+    let expected = [
+        passed(1, "rules"),
+        passed(1, "hooks"),
+        passed(1, "default::name_change"),
+        Decision::Runs {
+            event: 2,
+            inside: Some(1),
+            kind: "valueChange",
+            on: msaa,
+            start: Start::Top,
+        },
+        Decision::Unmade {
+            event: 2,
+            why: not_there,
+        },
+        passed(1, "probe::scripted"),
+    ];
+    assert_eq!(std::mem::take(&mut rig.ran), expected);
+}

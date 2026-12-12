@@ -1185,4 +1185,15 @@ mod tests {
             assert!(serde_json::from_str::<Line>(text).is_err(), "{text}");
         }
     }
+
+    /// A read is kept as its value, or as its failure with the Windows
+    /// error code it gave, when it gave one.
+    #[test]
+    fn a_read_is_its_value_or_its_failures_code() {
+        assert_eq!(Got::of(&Ok(5_u64)), Got::Read(5));
+        let denied: std::io::Result<u64> = Err(std::io::Error::from_raw_os_error(5));
+        assert_eq!(Got::of(&denied), Got::Failed { os_error: Some(5) });
+        let other: std::io::Result<u64> = Err(std::io::Error::other("odd"));
+        assert_eq!(Got::of(&other), Got::Failed { os_error: None });
+    }
 }

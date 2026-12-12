@@ -793,58 +793,6 @@ pub enum CaretMotion {
     Other,
 }
 
-impl CaretMotion {
-    /// Whether the key deletes backward from the caret: Backspace, or with
-    /// Control, the word before it.
-    #[must_use]
-    pub fn deletes_back(self) -> bool {
-        matches!(self, Self::Backspace | Self::BackspaceWord)
-    }
-
-    /// Whether the key deletes text rather than moving the caret: Backspace
-    /// and Delete, alone or with Control.
-    #[must_use]
-    pub const fn deletes(self) -> bool {
-        matches!(
-            self,
-            Self::Backspace | Self::BackspaceWord | Self::Delete | Self::DeleteWord
-        )
-    }
-
-    /// The unit spoken after the motion: the character for character keys,
-    /// Home, End, and Delete; the provider's word for word keys; the
-    /// paragraph for paragraph keys; the line for line, sentence, page, and
-    /// document keys, a sentence key's caret having been moved by the
-    /// application.
-    #[must_use]
-    pub const fn unit(self) -> TextUnit {
-        match self {
-            Self::PreviousCharacter
-            | Self::NextCharacter
-            | Self::StartOfLine
-            | Self::EndOfLine
-            | Self::Backspace
-            | Self::Delete => TextUnit::Character,
-            Self::PreviousWord
-            | Self::NextWord
-            | Self::BackspaceWord
-            | Self::DeleteWord
-            | Self::Other => TextUnit::Word,
-            Self::PreviousParagraph | Self::NextParagraph => TextUnit::Paragraph,
-            Self::PreviousLine
-            | Self::NextLine
-            | Self::PreviousSentence
-            | Self::NextSentence
-            | Self::PreviousPage
-            | Self::NextPage
-            | Self::Top
-            | Self::Bottom
-            | Self::SelectAll
-            | Self::NewLine => TextUnit::Line,
-        }
-    }
-}
-
 /// Text anchors grouped by the outpost that minted them.
 pub type HeldAnchors =
     std::collections::BTreeMap<OutpostId, std::collections::BTreeSet<TextAnchor>>;
@@ -852,6 +800,34 @@ pub type HeldAnchors =
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A set holds exactly the attributes it was made of or given, and
+    /// loses one taken away; every attribute is in the whole set and none in
+    /// the empty one.
+    #[test]
+    fn a_format_set_holds_the_attributes_it_was_given() {
+        let set = FormatSet::of(&[FormatAttribute::FontName, FormatAttribute::Color]);
+        let held = |set: FormatSet| FormatAttribute::ALL.map(|attribute| set.contains(attribute));
+        assert_eq!(
+            held(set),
+            [true, false, true, false, false, false, false, false]
+        );
+        let set = set
+            .with(FormatAttribute::BulletStyle)
+            .without(FormatAttribute::FontName);
+        assert_eq!(
+            held(set),
+            [false, false, true, false, false, false, false, true]
+        );
+        assert_eq!(held(FormatSet::ALL), [true; 8]);
+        assert_eq!(held(FormatSet::NONE), [false; 8]);
+        assert_eq!(
+            FormatSet::NONE
+                .with(FormatAttribute::Color)
+                .without(FormatAttribute::Color),
+            FormatSet::NONE
+        );
+    }
 
     #[test]
     fn the_judgement_counts_what_the_effect_test_names() {

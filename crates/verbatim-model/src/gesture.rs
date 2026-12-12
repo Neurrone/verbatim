@@ -219,6 +219,24 @@ mod tests {
         );
     }
 
+    /// A gesture reads as its normalized identifier, is parsed from text as
+    /// `parse` parses it, and a settings file's identifier that does not
+    /// parse is refused saying why.
+    #[test]
+    fn a_gesture_reads_as_its_identifier_and_a_bad_one_says_why() {
+        let gesture: GestureId = "kb:V+Verbatim".parse().expect("parses");
+        assert_eq!(gesture.to_string(), "kb:v+verbatim");
+        assert_eq!(
+            GestureParseError::MissingSource("v".to_owned()).to_string(),
+            "gesture identifier \"v\" has no source prefix"
+        );
+        let refused = serde_json::from_str::<GestureId>("\"kb:shift+\"").unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "gesture identifier \"kb:shift+\" has an empty key part"
+        );
+    }
+
     #[test]
     fn serde_round_trips_through_normalization() {
         let gesture: GestureId = serde_json::from_str("\"kb:V+Verbatim\"").expect("deserializes");

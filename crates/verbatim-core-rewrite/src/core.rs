@@ -108,21 +108,6 @@ impl Core {
 
     /// The verdict on `window` that stands now, which only the MSAA focus
     /// job reads, once, at its first turn (`Cx::decide`).
-    /// The id of the last queued focus's element, by its listener's
-    /// generation, which Core holds beside the focus record's
-    /// ([`Focus::held_ids`](crate::Focus::held_ids)).
-    #[cfg(feature = "sim")]
-    #[must_use]
-    pub fn queued_focus_id(
-        &self,
-    ) -> Option<(
-        verbatim_protocol::peer::PeerGeneration,
-        verbatim_protocol::peer::Id,
-    )> {
-        let token = self.queue.last_focus().token()?;
-        Some((token.object()?.of(), token.id()))
-    }
-
     pub(crate) fn verdict_on(&self, window: WindowHandle) -> Option<Backend> {
         self.verdicts.standing(window, self.now)
     }

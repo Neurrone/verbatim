@@ -533,4 +533,186 @@ mod tests {
         assert_eq!(utf8(&units, 5), ("abe\u{301}".to_owned(), true));
         assert_eq!(utf8(&units, 99), ("abe\u{301}cd".to_owned(), false));
     }
+
+    use verbatim_model::TextMovement;
+    use verbatim_protocol::peer::AppFailure;
+    use verbatim_windows_calls::api::uia::Endpoint;
+
+    use super::Text;
+    use crate::platform::{CallError, TextLength, Value};
+    use crate::scripted::{Scripted, el, logged, scripted};
+    use crate::values::uia;
+    use verbatim_windows_calls::object::ObjectId;
+
+    /// The element whose text the tests read.
+    const DOC: &str = "doc";
+
+    /// The text of `element` over `platform`.
+    fn doc<'a>(
+        platform: &'a mut Scripted,
+        element: &'a ObjectId,
+    ) -> Text<'a, crate::scripted::Apis> {
+        Text { platform, element }
+    }
+
+    /// Asserts `range` stands for the scripted range `name`, by its text,
+    /// which reads its own name.
+    #[track_caller]
+    fn stands_for(platform: &mut Scripted, range: ObjectId, name: &'static str) {
+        let text: Vec<u16> = name.encode_utf16().collect();
+        platform
+            .world()
+            .text(el(name), TextLength::Whole, Ok(text.clone()));
+        assert_eq!(platform.text(&range, TextLength::Whole), Ok(text), "{name}");
+    }
+
+    /// Two points in either order give the range from the earlier to the
+    /// later.
+    #[test]
+    fn the_range_between_two_points_runs_from_the_earlier() {
+        let mut platform = scripted();
+        let world = platform.world();
+        world.compare(
+            el("late"),
+            Endpoint::Start,
+            el("early"),
+            Endpoint::Start,
+            Ok(4),
+        );
+        world.set_end(
+            el("early"),
+            Endpoint::End,
+            el("late"),
+            Endpoint::Start,
+            Ok(el("between")),
+        );
+        let between = doc(&mut platform, &el(DOC)).between(&el("late"), &el("early"));
+        stands_for(&mut platform, between.expect("a range"), "between");
+        assert!(platform.world().done(), "{platform:?}");
+    }
+
+    /// A move by the document goes to the text's start for a count below
+    /// zero, else its end: by none where the point is there already or the
+    /// count is zero, else by one.
+    #[test]
+    fn a_move_by_the_document_goes_to_an_edge_by_one_at_most() {
+        let mut platform = scripted();
+        let world = platform.world();
+        world.document(el(DOC), Ok(Some(el("whole"))));
+        world.set_end(
+            el("whole"),
+            Endpoint::End,
+            el("whole"),
+            Endpoint::Start,
+            Ok(el("top")),
+        );
+        world.compare(
+            el("caret"),
+            Endpoint::Start,
+            el("top"),
+            Endpoint::Start,
+            Ok(0),
+        );
+        world.document(el(DOC), Ok(Some(el("whole"))));
+        world.set_end(
+            el("whole"),
+            Endpoint::Start,
+            el("whole"),
+            Endpoint::End,
+            Ok(el("bottom")),
+        );
+        world.compare(
+            el("caret"),
+            Endpoint::Start,
+            el("bottom"),
+            Endpoint::Start,
+            Ok(-5),
+        );
+        world.document(el(DOC), Ok(Some(el("whole"))));
+        world.set_end(
+            el("whole"),
+            Endpoint::Start,
+            el("whole"),
+            Endpoint::End,
+            Ok(el("bottom again")),
+        );
+        let by = |count| TextMovement {
+            unit: verbatim_model::TextUnit::Document,
+            count,
+        };
+        for (count, edge, moved) in [(-3, "top", 0), (2, "bottom", 1), (0, "bottom again", 0)] {
+            let (to, went) = doc(&mut platform, &el(DOC))
+                .moved(&el("caret"), by(count))
+                .expect("a move");
+            assert_eq!(went, moved, "{count}");
+            stands_for(&mut platform, to, edge);
+        }
+        assert!(platform.world().done(), "{platform:?}");
+    }
+
+    /// A provider whose character is a code point, not a UTF-16 unit, is
+    /// passed by its count of code points, tried once the count of units
+    /// read other text; one that reads neither answers what the reader
+    /// cannot use.
+    #[test]
+    fn a_point_past_a_text_is_found_by_the_providers_own_count() {
+        let passed = "a\u{1F600}";
+        let units: Vec<u16> = passed.encode_utf16().collect();
+        let wider: Vec<u16> = "a\u{1F600}b".encode_utf16().collect();
+        let most = TextLength::most(units.len() + 1).expect("a count");
+        let script = |platform: &mut Scripted, by_points: Vec<u16>| {
+            let world = platform.world();
+            world.extend(el("from"), 3, Ok(el("by units")));
+            world.text(el("by units"), most, Ok(wider.clone()));
+            world.extend(el("from"), 2, Ok(el("by points")));
+            world.text(el("by points"), most, Ok(by_points));
+        };
+        let mut platform = scripted();
+        script(&mut platform, units.clone());
+        platform.world().set_end(
+            el("by points"),
+            Endpoint::Start,
+            el("by points"),
+            Endpoint::End,
+            Ok(el("past")),
+        );
+        let past = doc(&mut platform, &el(DOC)).past(&el("from"), passed);
+        stands_for(&mut platform, past.expect("a point"), "past");
+        assert!(platform.world().done(), "{platform:?}");
+        let mut platform = scripted();
+        script(&mut platform, wider.clone());
+        assert_eq!(
+            doc(&mut platform, &el(DOC)).past(&el("from"), passed),
+            Err(CallError::Failed(AppFailure::Unreadable))
+        );
+        assert!(platform.world().done(), "{platform:?}");
+        assert_eq!(
+            doc(&mut scripted(), &el(DOC)).past(&el("from"), ""),
+            Ok(el("from"))
+        );
+    }
+
+    /// A unit's language read that failed is no language, logged once; one
+    /// of a range gone fails the unit; a value that is no locale id names
+    /// none.
+    #[test]
+    fn a_units_failed_language_read_is_no_language_but_a_gone_range_fails() {
+        let read = |culture: Result<Value, CallError>| {
+            let mut platform = scripted();
+            let world = platform.world();
+            let most = TextLength::most(verbatim_model::MAX_CHUNK_BYTES + 1).expect("a count");
+            world.text(el("line"), most, Ok("Hi".encode_utf16().collect()));
+            world.attribute(el("line"), uia::CULTURE, culture);
+            let (unit, lines) =
+                logged(|| doc(&mut platform, &el(DOC)).unit_of(el("start"), el("line")));
+            assert!(platform.world().done(), "{platform:?}");
+            (unit.map(|unit| (unit.text, unit.languages.len())), lines)
+        };
+        let (unit, lines) = read(Err(CallError::Failed(AppFailure::TimedOut)));
+        assert_eq!((unit, lines.len()), (Ok(("Hi".to_owned(), 0)), 1));
+        let (unit, lines) = read(Ok(Value::Absent));
+        assert_eq!((unit, lines.len()), (Ok(("Hi".to_owned(), 0)), 0));
+        let (unit, _) = read(Err(CallError::Gone));
+        assert_eq!(unit, Err(CallError::Gone));
+    }
 }

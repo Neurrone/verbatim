@@ -24,8 +24,8 @@ use verbatim_i18n::{
     negated_state_name, phrase_text, position_in_set, role_name, state_name,
 };
 use verbatim_model::{
-    Earcon, Indication, IndicationSetting, Presentation, ReportedDetails, SegmentContent,
-    SoundSource, TextFormat, Theme, ThemeOptions, ThemeProblem, Utterance, UtteranceId, sound_gain,
+    Earcon, Indication, IndicationSetting, Presentation, SegmentContent, SoundSource, TextFormat,
+    Theme, ThemeOptions, ThemeProblem, Utterance, UtteranceId, sound_gain,
 };
 use verbatim_text::{composed, is_capital};
 
@@ -113,12 +113,6 @@ impl ActiveTheme {
         }
     }
 
-    /// The theme.
-    #[must_use]
-    pub fn theme(&self) -> &Theme {
-        &self.theme
-    }
-
     /// The settings that go with it.
     #[must_use]
     pub fn options(&self) -> ThemeOptions {
@@ -138,13 +132,6 @@ impl ActiveTheme {
     #[must_use]
     pub fn problems(&self) -> &[ThemeProblem] {
         &self.problems
-    }
-
-    /// The details this theme reports, from which Core chooses what each
-    /// read fetches.
-    #[must_use]
-    pub fn reported(&self) -> ReportedDetails {
-        self.theme.reported()
     }
 
     /// How `indication` is reported now: its sound, when it plays one and

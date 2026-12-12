@@ -761,6 +761,7 @@ mod tests {
     use crate::platform::{Access, CallError, Condition, UnopenedElement, Value};
     use crate::scripted::{Apis, MayBlock, el, logged, scripted};
     use crate::values::uia;
+    use verbatim_model::objects::{Probe, ProviderAnswer};
     use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
     use verbatim_windows_calls::object::ObjectId;
 
@@ -846,6 +847,21 @@ mod tests {
         more: impl FnOnce(&mut crate::scripted::Script),
         reads_focus: bool,
     ) -> CheckedEvent<ObjectId> {
+        focus_checked_with(cached, more, reads_focus, (&Names::new(), BTreeMap::new()))
+    }
+
+    /// [`focus_checked`] with the kept elements `kept` lent, and the
+    /// application's probes `probes` of the last half second, the probe of
+    /// window 31 among them standing in for the provider's read.
+    fn focus_checked_with(
+        cached: PropertyReads,
+        more: impl FnOnce(&mut crate::scripted::Script),
+        reads_focus: bool,
+        (kept, probes): (
+            &Names<ObjectId>,
+            BTreeMap<verbatim_model::WindowHandle, Probe>,
+        ),
+    ) -> CheckedEvent<ObjectId> {
         use crate::platform::{Ancestor, Style, WindowFacts};
         use verbatim_model::window::ServingProcess;
         use verbatim_model::{ThreadId, WindowHandle};
@@ -879,11 +895,14 @@ mod tests {
             Some(WindowHandle(30)),
         );
         world.now(Time(0));
-        // Its class does not decide its interface: its provider is asked.
-        world.provider(
-            WindowHandle(31),
-            Ok::<_, CallError>(verbatim_model::objects::ProviderAnswer::Provider),
-        );
+        // Its class does not decide its interface: its provider is asked,
+        // unless a probe of its window stands.
+        if !probes.contains_key(&WindowHandle(31)) {
+            world.provider(
+                WindowHandle(31),
+                Ok::<_, CallError>(verbatim_model::objects::ProviderAnswer::Provider),
+            );
+        }
         if reads_focus {
             world.current(
                 el("sender"),
@@ -904,9 +923,9 @@ mod tests {
             },
             element: UnopenedElement::of::<Apis>(el("sender")),
             runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
-            probes: BTreeMap::new(),
+            probes,
         };
-        let found = check.run(&mut script, &Names::new(), &MayBlock);
+        let found = check.run(&mut script, kept, &MayBlock);
         assert!(script.world().done(), "{script:?}");
         found
     }
@@ -1058,8 +1077,119 @@ mod tests {
             assert!(script.world().done(), "{script:?}");
         }
     }
-}
 
-#[cfg(test)]
-#[path = "event_tests.rs"]
-mod stamp_tests;
+    /// A probe of the event's window begun within the last half second
+    /// stands, as NVDA's `isUIAWindow` keeps its answers, so the window's
+    /// provider is not asked again.
+    #[test]
+    fn a_standing_probe_of_the_events_window_is_not_made_again() {
+        let window = verbatim_model::WindowHandle(31);
+        let standing = Probe {
+            window,
+            thread: verbatim_model::ThreadId::new(8124).expect("a thread"),
+            answer: ProviderAnswer::NoProvider,
+            began_us: 0,
+        };
+        let found = focus_checked_with(
+            PropertyReads::default(),
+            |_| {},
+            true,
+            (&Names::new(), BTreeMap::from([(window, standing)])),
+        );
+        assert_eq!(found.probe, Some(standing));
+    }
+
+    /// A focus's check reads whether each kept element with its runtime id
+    /// still has the keyboard focus, each answered by its id.
+    #[test]
+    fn a_focus_check_reads_each_kept_elements_keyboard_focus() {
+        use verbatim_model::{ThreadId, WindowHandle};
+        use verbatim_protocol::peer::{Id, Keeper, NodeWindow, ProgramOf, ServedBy};
+        let window = NodeWindow {
+            handle: WindowHandle(31),
+            top_level: WindowHandle(30),
+            root_owner: WindowHandle(30),
+            process: ServedBy::Unreadable,
+            program: ProgramOf::Unreadable,
+            thread: ThreadId::new(8124).expect("a thread"),
+        };
+        let (gone, focused) = (Id::mint(Keeper::Root, 1), Id::mint(Keeper::Root, 2));
+        let lent =
+            |name| crate::arena::Lent::new(UnopenedElement::of::<Apis>(el(name)), window.clone());
+        let kept = Names::from([(gone, lent("gone")), (focused, lent("kept"))]);
+        let found = focus_checked_with(
+            PropertyReads::default(),
+            |world| {
+                world.current(
+                    el("gone"),
+                    uia::HAS_KEYBOARD_FOCUS,
+                    Access::Plain,
+                    Err(CallError::Gone),
+                );
+                world.current(
+                    el("kept"),
+                    uia::HAS_KEYBOARD_FOCUS,
+                    Access::Plain,
+                    Ok(Value::Bool(false)),
+                );
+            },
+            true,
+            (&kept, BTreeMap::new()),
+        );
+        assert_eq!(
+            found.kept,
+            [(gone, Err(NoAnswer::Gone)), (focused, Ok(false))]
+        );
+        assert_eq!(found.keyboard_focus, Some(Ok(true)));
+    }
+
+    /// A list view item's parent whose automation id read failed is told
+    /// with the failure's kind; a parent gone has no id.
+    #[test]
+    fn a_failed_parent_automation_id_read_is_told_by_its_kind() {
+        use verbatim_model::Role;
+        use verbatim_model::property::{PropertyId, PropertyValue};
+        use verbatim_protocol::peer::PropertyRead;
+        let cached = || {
+            PropertyReads(vec![
+                PropertyRead {
+                    id: PropertyId::Role,
+                    value: Ok(Some(PropertyValue::Role(Role::ListItem))),
+                },
+                PropertyRead {
+                    id: PropertyId::ClassName,
+                    value: Ok(Some(PropertyValue::Text("ListViewItem".to_owned()))),
+                },
+            ])
+        };
+        for (walk, told) in [
+            (
+                Err(CallError::Failed(AppFailure::TimedOut)),
+                Err(AppFailure::TimedOut),
+            ),
+            (Err(CallError::Gone), Ok(None)),
+        ] {
+            let found = focus_checked(
+                cached(),
+                |world| {
+                    world.walk(
+                        el("sender"),
+                        TreeStep::Parent,
+                        &Condition::Raw,
+                        &[uia::AUTOMATION_ID],
+                        walk,
+                    );
+                },
+                true,
+            );
+            let parent = found
+                .about
+                .cached
+                .0
+                .iter()
+                .find(|read| read.id == PropertyId::ParentAutomationId)
+                .map(|read| read.value.clone());
+            assert_eq!(parent, Some(told));
+        }
+    }
+}

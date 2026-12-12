@@ -624,31 +624,6 @@ impl Focus {
         kept.collect()
     }
 
-    /// Every id of a reader's object the focus record holds: the committed
-    /// focus's node and each node kept for an ancestor. Once a replay is quiet these are all Core
-    /// needs, so its leak check judges Core's references by them.
-    #[cfg(feature = "sim")]
-    #[must_use]
-    pub fn held_ids(
-        &self,
-    ) -> std::collections::BTreeSet<(PeerGeneration, verbatim_protocol::peer::Id)> {
-        fn of(held: &NodeRef) -> Option<(PeerGeneration, verbatim_protocol::peer::Id)> {
-            Some((held.object()?.of(), held.id()))
-        }
-        let mut ids = std::collections::BTreeSet::new();
-        if let Now::Live(live) = &self.now {
-            if let Reach::Watched { node, .. } = &live.reach {
-                ids.extend(of(node));
-            }
-            for (_, kept) in &live.line.ancestors {
-                if let Kept::Node(node) = kept {
-                    ids.extend(of(node));
-                }
-            }
-        }
-        ids
-    }
-
     /// The generation of the commit held, live or detached, for a dump.
     #[cfg(any(test, feature = "sim"))]
     #[must_use]

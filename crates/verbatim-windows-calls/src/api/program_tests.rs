@@ -3,9 +3,10 @@
 //! error ending it.
 
 use super::{
-    AnyValue, CaretAnswer, MoveAnswer, ProgramAnswer, ProgramFailure, StepAnswer, StepRead,
-    TextAnswer, UnitAnswer, VisibleAnswer,
+    AnyValue, CaretAnswer, Ends, MoveAnswer, Movement, Of, ProgramAnswer, ProgramFailure, Reading,
+    Shape, Shapes, Spot, StepAnswer, StepRead, TextAnswer, UnitAnswer, VisibleAnswer,
 };
+use crate::api::uia::TextUnit;
 use crate::utf16::Utf16;
 
 /// A unit read whose two registers are ranges `start` and `range`.
@@ -92,4 +93,207 @@ fn an_answer_through_a_function_stops_at_its_first_error() {
     });
     assert_eq!(through, Err(4));
     assert_eq!(seen, [1, 2, 3, 4]);
+}
+
+/// A `ReadText` at `at`, reading `count` words one by one.
+const fn words(at: Spot, count: u16) -> Shape {
+    Shape::ReadText {
+        at,
+        movement: None,
+        reading: Reading::Units(TextUnit::Word),
+        count,
+        char_offset: false,
+    }
+}
+
+/// A step takes a point of an earlier step only from one that reads that
+/// point, and the text's ends and imported ranges always; a step refused
+/// is given back and leaves the program as it was.
+#[test]
+fn a_step_takes_only_points_an_earlier_step_reads() {
+    let mut shapes = Shapes::new();
+    assert!(shapes.is_empty());
+    let caret = Shape::Caret { char_offset: true };
+    assert_eq!(shapes.push(caret), Ok(()));
+    // The caret's own point, read by step 0, is taken.
+    let from_caret = words(Spot::Step(0, Of::Caret), 3);
+    assert_eq!(shapes.push(from_caret), Ok(()));
+    // A chunk's start is not a caret's point, and step 5 does not exist.
+    let wrong_point = words(Spot::Step(0, Of::ChunkStart), 1);
+    assert_eq!(shapes.push(wrong_point), Err(wrong_point));
+    let no_step = words(Spot::Step(5, Of::Caret), 1);
+    assert_eq!(shapes.push(no_step), Err(no_step));
+    // Ends through a chunk's end, read by step 1, and the text's ends.
+    let range = Shape::ReadRange(Ends {
+        start: Spot::Start,
+        end: Spot::Step(1, Of::ChunkEnd),
+        through: Some((Spot::Imported(0), Spot::End)),
+    });
+    assert_eq!(shapes.push(range), Ok(()));
+    // A point compared with one no step reads is refused.
+    let compare = Shape::ComparePoints {
+        point: Spot::Step(2, Of::Moved),
+        than: Spot::End,
+    };
+    assert_eq!(shapes.push(compare), Err(compare));
+    assert_eq!(shapes.len(), 3);
+    assert_eq!(
+        shapes.iter().copied().collect::<Vec<_>>(),
+        [caret, from_caret, range]
+    );
+    assert_eq!((&shapes).into_iter().count(), 3);
+}
+
+/// Each point of each step: a range's two ends and the two points past
+/// them, a move's and a read's start, a comparison's two points, and none
+/// for the caret and the visible text.
+#[test]
+fn each_steps_points_are_the_ones_it_names() {
+    let moved = Spot::Step(0, Of::Moved);
+    let ends = Ends {
+        start: Spot::Start,
+        end: Spot::End,
+        through: Some((Spot::Imported(1), moved)),
+    };
+    let all = [Spot::Start, Spot::End, Spot::Imported(1), moved];
+    assert_eq!(Shape::ReadRange(ends).spots(), all);
+    assert_eq!(Shape::Select(ends).spots(), all);
+    let ends = Ends {
+        through: None,
+        ..ends
+    };
+    assert_eq!(Shape::Select(ends).spots(), [Spot::Start, Spot::End]);
+    let movement = Movement {
+        unit: TextUnit::Line,
+        count: -2,
+    };
+    let at = Spot::Imported(0);
+    let step = Shape::Move {
+        at,
+        movement,
+        char_offset: false,
+    };
+    assert_eq!(step.spots(), [at]);
+    assert_eq!(words(at, 1).spots(), [at]);
+    let compare = Shape::ComparePoints {
+        point: moved,
+        than: Spot::End,
+    };
+    assert_eq!(compare.spots(), [moved, Spot::End]);
+    assert_eq!(Shape::Caret { char_offset: false }.spots(), []);
+    assert_eq!(Shape::Visible.spots(), []);
+}
+
+/// Which step reads which point: a caret's three, a read's chunk ends, the
+/// visible text's two ends and a move's landing, and no other.
+#[test]
+fn each_point_is_read_by_its_one_kind_of_step() {
+    let shapes = [
+        Shape::Caret { char_offset: false },
+        words(Spot::Start, 1),
+        Shape::Visible,
+        Shape::Move {
+            at: Spot::Start,
+            movement: Movement {
+                unit: TextUnit::Character,
+                count: 1,
+            },
+            char_offset: false,
+        },
+        Shape::Select(Ends {
+            start: Spot::Start,
+            end: Spot::End,
+            through: None,
+        }),
+    ];
+    let read = |of: Of| shapes.map(|shape| of.read_by(&shape));
+    let caret = [true, false, false, false, false];
+    assert_eq!(read(Of::Caret), caret);
+    assert_eq!(read(Of::SelectionStart), caret);
+    assert_eq!(read(Of::SelectionEnd), caret);
+    let chunk = [false, true, false, false, false];
+    assert_eq!(read(Of::ChunkStart), chunk);
+    assert_eq!(read(Of::ChunkEnd), chunk);
+    let visible = [false, false, true, false, false];
+    assert_eq!(read(Of::VisibleStart), visible);
+    assert_eq!(read(Of::VisibleEnd), visible);
+    assert_eq!(read(Of::Moved), [false, false, false, true, false]);
+}
+
+/// Only a read of units one by one counts its units toward the worst case;
+/// a read as one span, and every other step, reads none one by one.
+#[test]
+fn only_a_read_by_units_counts_its_units() {
+    assert_eq!(words(Spot::Start, 7).units(), 7);
+    let span = Shape::ReadText {
+        at: Spot::Start,
+        movement: Some(Movement {
+            unit: TextUnit::Word,
+            count: 1,
+        }),
+        reading: Reading::Span(TextUnit::Line),
+        count: 7,
+        char_offset: true,
+    };
+    assert_eq!(span.units(), 0);
+    assert_eq!(Shape::Caret { char_offset: true }.units(), 0);
+    assert_eq!(Shape::Visible.units(), 0);
+}
+
+/// Each failure's code, where it has one, and its text in the log, each
+/// code as eight hexadecimal digits.
+#[test]
+fn a_programs_failure_tells_its_code_and_reads_in_the_log() {
+    let failures = [
+        ProgramFailure::Unavailable(-2_147_467_263),
+        ProgramFailure::Import(5),
+        ProgramFailure::Execute(-1),
+        ProgramFailure::Uia(0x10),
+        ProgramFailure::ResultType {
+            operand: 4,
+            code: 0x7f,
+        },
+        ProgramFailure::Unsupported(0x2a),
+        ProgramFailure::MissingResult(9),
+        ProgramFailure::Failed {
+            status: 3,
+            extended_error: -2_147_024_809,
+            instruction: Some(12),
+            opcode: Some(0x31),
+        },
+        ProgramFailure::Failed {
+            status: 1,
+            extended_error: 0,
+            instruction: None,
+            opcode: None,
+        },
+    ];
+    assert_eq!(
+        failures.map(ProgramFailure::code),
+        [
+            Some(-2_147_467_263),
+            Some(5),
+            Some(-1),
+            Some(0x10),
+            Some(0x7f),
+            None,
+            None,
+            Some(-2_147_024_809),
+            Some(0),
+        ]
+    );
+    assert_eq!(
+        failures.map(|failure| failure.to_string()),
+        [
+            "remote operations are unavailable: 0x80004001",
+            "importing into a remote operation failed: 0x00000005",
+            "running a remote operation failed: 0xffffffff",
+            "a UIA call about the result failed: 0x00000010",
+            "remote operation result 4 has another type: 0x0000007f",
+            "the provider does not support instruction 0x2a",
+            "remote operation result 9 is missing",
+            "remote operation ended with status 3 at instruction 12 (opcode 0x31), extended error 0x80070057",
+            "remote operation ended with status 1, extended error 0x00000000",
+        ]
+    );
 }

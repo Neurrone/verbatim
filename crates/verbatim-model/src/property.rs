@@ -1396,6 +1396,61 @@ mod tests {
         );
     }
 
+    /// A value of another type is refused naming the type it had, whichever
+    /// that is.
+    #[test]
+    fn a_wrong_value_names_its_own_type() {
+        let others = [
+            (PropertyValue::Flag(true), ValueKind::Flag),
+            (
+                PropertyValue::Rect(crate::tree::Rect {
+                    left: 0,
+                    top: 0,
+                    width: 4,
+                    height: 2,
+                }),
+                ValueKind::Rect,
+            ),
+            (PropertyValue::Window(WindowHandle(9)), ValueKind::Window),
+            (PropertyValue::Process(crate::Pid(7)), ValueKind::Process),
+            (PropertyValue::Number(Number(0.5)), ValueKind::Number),
+        ];
+        for (value, found) in others {
+            let values = PropertyValues(vec![answer(PropertyId::Name, Some(value))]);
+            assert_eq!(
+                Focus::parse(values),
+                Err(SetMismatch::WrongKind {
+                    id: PropertyId::Name,
+                    found
+                })
+            );
+        }
+    }
+
+    /// Each way an answer breaks the protocol, as the log tells it, by the
+    /// property's name.
+    #[test]
+    fn a_mismatch_names_the_property() {
+        let mismatches = [
+            SetMismatch::Missing(PropertyId::NativeWindow),
+            SetMismatch::Repeated(PropertyId::Name),
+            SetMismatch::Unasked(PropertyId::Level),
+            SetMismatch::WrongKind {
+                id: PropertyId::Role,
+                found: ValueKind::Count,
+            },
+        ];
+        assert_eq!(
+            mismatches.map(|mismatch| mismatch.to_string()),
+            [
+                "no answer for window",
+                "two answers for name",
+                "an answer for level, not asked",
+                "role answered as Count, declared Role",
+            ]
+        );
+    }
+
     #[test]
     fn values_travel_as_json_and_back() {
         let values = Focus {

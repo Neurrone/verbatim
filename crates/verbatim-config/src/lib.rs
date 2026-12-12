@@ -497,4 +497,62 @@ mod tests {
         assert!(old.keyboard.speech_interrupt_for_enter);
         assert_eq!(old.reader.speak_typed_characters, TypingEcho::EditControls);
     }
+
+    /// The end-to-end suite's settings are the defaults with the named
+    /// synthesizer chosen at the suite's rate, and a store made from them
+    /// holds them whatever file is already there, until it saves over it.
+    #[test]
+    fn the_suites_settings_are_the_defaults_with_its_synthesizer() {
+        let settings = Settings::for_e2e("espeak");
+        let mut expected = Settings::default();
+        expected.speech.synthesizer = Some("espeak".to_owned());
+        expected.speech.synth_settings.insert(
+            "espeak".to_owned(),
+            BTreeMap::from([("rate".to_owned(), ConfigValue::Integer(80))]),
+        );
+        assert_eq!(settings, expected);
+        let root = temp_root("e2e");
+        fs::write(root.join(ConfigStore::SETTINGS_FILE), "not = [valid").expect("write");
+        let store = ConfigStore::from_settings(&root, settings.clone());
+        assert_eq!(store.settings(), &settings);
+        store.save_settings().expect("saves");
+        assert_eq!(
+            ConfigStore::load(&root).expect("loads").settings(),
+            &settings
+        );
+        assert_eq!(store.sounds_dir(), root.join(ConfigStore::SOUNDS_DIR));
+    }
+
+    /// A settings file that is not UTF-8 is an unreadable file, not the
+    /// defaults, naming the file; a read that failed is too, and one of a
+    /// file not there is the defaults. Each error gives its cause.
+    #[test]
+    fn a_settings_read_that_failed_is_an_error_naming_the_file() {
+        use std::error::Error as _;
+        let root = temp_root("unreadable");
+        let path = root.join(ConfigStore::SETTINGS_FILE);
+        let error = ConfigStore::from_read(&root, Ok(vec![0xFF, 0xFE])).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "config I/O error at {}: invalid utf-8 sequence of 1 bytes from index 0",
+                path.display()
+            )
+        );
+        assert!(error.source().is_some());
+        let denied = io::Error::from(io::ErrorKind::PermissionDenied);
+        let error = ConfigStore::from_read(&root, Err(denied)).unwrap_err();
+        assert!(
+            matches!(&error, ConfigError::Io(at, cause) if *at == path && cause.kind() == io::ErrorKind::PermissionDenied),
+            "{error:?}"
+        );
+        let missing = ConfigStore::from_read(&root, Err(io::ErrorKind::NotFound.into()));
+        assert_eq!(missing.expect("defaults").settings(), &Settings::default());
+        let error = ConfigStore::from_read(&root, Ok(b"not = [valid".to_vec())).unwrap_err();
+        assert!(
+            matches!(&error, ConfigError::Parse(at, _) if *at == path),
+            "{error:?}"
+        );
+        assert!(error.source().is_some());
+    }
 }

@@ -1,16 +1,18 @@
 //! Sealing a folder written by the recorder's own writer into its
 //! database, and reading it back into the logs it was sealed from.
 
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::path::Path;
 
 use rusqlite::Connection;
 use verbatim_recording::files::Disk;
 use verbatim_recording::finalize::finalize;
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::Exit;
-use verbatim_recording::load::{BLOBS, SegmentName, load_folder};
+use verbatim_recording::line::{Exit, Json, Pass};
+use verbatim_recording::load::{BLOBS, LoadError, SegmentName, load_folder};
 use verbatim_recording::memory::Memory;
+use verbatim_recording::recorder::Observed;
+use verbatim_recording::seal::SealError;
 use verbatim_recording::utf16::Utf16;
 use verbatim_recording::video::{VideoEnd, VideoLine, line_text};
 use verbatim_test_temp::TempFolder;
@@ -27,8 +29,9 @@ fn core(pid: u32) -> LogId {
 }
 
 /// A finalized folder of one Core log, written by the recorder: two reads
-/// of files that hold the same bytes, a clock read and a hand-off, with
-/// the store the reads filled.
+/// of files that hold the same bytes, a clock read, an audio pass, whose
+/// inputs a row holds apart from the rest of its content, and a hand-off,
+/// with the store the reads filled.
 fn recorded_folder(folder: &Path, pid: u32) -> LogId {
     let id = core(pid);
     let memory = Memory::start(id).unwrap();
@@ -40,6 +43,17 @@ fn recorded_folder(folder: &Path, pid: u32) -> LogId {
         let Ok(_) = disk.read(&Utf16::of_path(&path).unwrap());
     }
     memory.recorder.clock(1_765_300_000_000_000);
+    memory.recorder.observe(|| {
+        Observed::Pass(Pass {
+            n: 3,
+            at: 1_765_300_000_000_001,
+            padding: 480,
+            frames: 960,
+            hash: 0xABCD,
+            underrun: false,
+            inputs: Json::of(&serde_json::json!([{"say": 1}])).unwrap(),
+        })
+    });
     let stamped = memory.recorder.send(7_u8);
     memory.recorder.take(stamped);
     let segment = SegmentName {
@@ -350,5 +364,33 @@ fn a_refused_seal_says_why() {
     assert_eq!(
         SealFolderError::Order.to_string(),
         "the sealed order does not place each line of the folder once, a defect"
+    );
+    let path = Path::new("C:\\run\\notes.txt");
+    let refusals = [
+        SealFolderError::Load(LoadError::Stray(path.to_owned())),
+        SealFolderError::Seal(SealError::Empty),
+        SealFolderError::Database(rusqlite::Error::QueryReturnedNoRows),
+        SealFolderError::Shape {
+            log: core(5),
+            n: NonZeroU64::new(7).unwrap(),
+        },
+        SealFolderError::Range {
+            what: "a line's time",
+        },
+        SealFolderError::Io {
+            path: path.to_owned(),
+            error: std::io::Error::other("denied"),
+        },
+    ];
+    assert_eq!(
+        refusals.map(|refusal| refusal.to_string()),
+        [
+            format!("{} is no part of a recording", path.display()),
+            "the recording holds no log".to_owned(),
+            "the database: Query returned no rows".to_owned(),
+            "core-5-1, line 7: a call that does not begin with its kind".to_owned(),
+            "a line's time does not fit SQLite's integers".to_owned(),
+            format!("{}: denied", path.display()),
+        ]
     );
 }

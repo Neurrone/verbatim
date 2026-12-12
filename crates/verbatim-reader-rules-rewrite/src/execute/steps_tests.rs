@@ -36,7 +36,7 @@ use crate::platform::{CallError, Stepped, Value, WindowFacts};
 
 use crate::platform::{Ancestor, Condition, Field, Step, TextLength};
 use crate::scripted::{Script, el, logged, most};
-use crate::worker::{Job, Opening, Outcome};
+use crate::worker::{Job, Opening, Outcome, OutpostJob};
 use verbatim_protocol::peer::batch::{
     ComparePoints, Descendants, SelectionEdge, View, Walk as DescendantWalk, Windows,
 };
@@ -645,8 +645,16 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
         verbatim_protocol::peer::fixtures::request(20),
         Follow::of(save_node, FollowGroup::Base),
     );
-    let opened = reader.worker.open(&opening, &Names::new());
+    // The crew runs an opening as the outpost's own job.
+    let job = Job::<_, FromOutpost>::Own(OutpostJob::Open(opening));
+    let Outcome::Own(opened) = reader.worker.run(job, Names::new()) else {
+        panic!("an opening gives what it opened");
+    };
     assert!(reader.worker.platform.world().done());
+    assert_eq!(
+        opened.number,
+        verbatim_protocol::peer::fixtures::request(20)
+    );
     let opened_save = format!(
         "Ok(Opened {{ elements: [FollowedElement {{ element: UnopenedElement({:?}), \
          window: WindowHandle(34) }}], group: Base }})",
@@ -707,6 +715,98 @@ fn a_ui_automation_child_that_is_another_windows_root_changes_api() {
     };
     assert_eq!(client.window.handle, WindowHandle(35));
     assert!(reader.worker.platform.world().done());
+}
+
+/// The elements a UI Automation element's property names, read as nodes:
+/// every element its controller-for names, and only the first of its
+/// selected items, as NVDA's `controllerFor` and `firstSelectedItem` give.
+#[test]
+fn a_relation_by_a_property_reads_the_elements_it_names() {
+    let mut reader = Reader::new();
+    let pane = (WindowHandle(34), "Fruit", NOTEPAD);
+    let related = |relation| {
+        Op::Related(BatchStep::boxed(Related {
+            subject: Subject::<UiaNodeRef>::window(WindowHandle(34)).into(),
+            relation,
+            set: ReadSet::new(),
+        }))
+    };
+    let mut first = true;
+    for (relation, property, named, read) in [
+        (
+            Relation::ControllerFor,
+            crate::values::uia::CONTROLLER_FOR,
+            ["list", "menu"],
+            2,
+        ),
+        (
+            Relation::FirstSelectedItem,
+            crate::values::uia::SELECTED_ITEMS,
+            ["apple", "pear"],
+            1,
+        ),
+    ] {
+        let script = reader.script();
+        script.window(WindowHandle(34), facts("Fruit", NOTEPAD));
+        script.window_element(
+            WindowHandle(34),
+            &[NATIVE_WINDOW],
+            Ok::<_, CallError>(el("pane")),
+        );
+        place(script, pane, first);
+        first = false;
+        script.elements(el("pane"), property, Ok(named.map(el).to_vec()));
+        for element in named.into_iter().take(read) {
+            script.caches(element, NATIVE_WINDOW, &Value::I4(34));
+            place(script, pane, false);
+        }
+        let outcomes = reader.ask(vec![related(relation)]);
+        let [StepOutcome::Done(Done::Related(reached))] = outcomes.as_slice() else {
+            panic!("{outcomes:?}");
+        };
+        let windows: Vec<_> = reached.iter().map(|node| node.window.handle).collect();
+        assert_eq!(windows, vec![WindowHandle(34); read], "{relation:?}");
+    }
+}
+
+/// A walk to a UI Automation element's sibling or last child takes one
+/// step of the raw view, in its direction; none there is no node.
+#[test]
+fn a_relation_with_nothing_there_reads_no_node() {
+    let mut reader = Reader::new();
+    let pane = (WindowHandle(34), "Fruit", NOTEPAD);
+    let mut first = true;
+    for (relation, step) in [
+        (Relation::LastChild, TreeStep::LastChild),
+        (Relation::NextSibling, TreeStep::Next),
+        (Relation::PreviousSibling, TreeStep::Previous),
+    ] {
+        let script = reader.script();
+        script.window(WindowHandle(34), facts("Fruit", NOTEPAD));
+        script.window_element(
+            WindowHandle(34),
+            &[NATIVE_WINDOW],
+            Ok::<_, CallError>(el("pane")),
+        );
+        place(script, pane, first);
+        first = false;
+        script.walk(
+            el("pane"),
+            step,
+            &Condition::Raw,
+            &[NATIVE_WINDOW],
+            Ok::<_, CallError>(None),
+        );
+        let outcomes = reader.ask(vec![Op::Related(BatchStep::boxed(Related {
+            subject: Subject::<UiaNodeRef>::window(WindowHandle(34)).into(),
+            relation,
+            set: ReadSet::new(),
+        }))]);
+        let [StepOutcome::Done(Done::Related(reached))] = outcomes.as_slice() else {
+            panic!("{outcomes:?}");
+        };
+        assert!(reached.is_empty(), "{relation:?}: {reached:?}");
+    }
 }
 
 /// A reference to what another reader keeps, or to what this one released,
@@ -1418,14 +1518,9 @@ fn caret(subject: Subject<UiaNodeRef>) -> Op {
     }))
 }
 
-/// A caret key's text read: the focus, its caret at the text's start, and
-/// the line at the caret, read from the line's start
-/// (`nvda/source/editableText.py`, `_caretMovementScriptHelper`, which
-/// speaks the line at the caret).
-#[test]
-fn the_line_at_the_caret_is_read_from_the_lines_start() {
-    let mut reader = Reader::new();
-    let script = reader.script();
+/// Scripts the calls of a caret key's text read of Notepad's document,
+/// the line at its caret answering `line`.
+fn scripts_the_line_at_the_caret(script: &mut Script, line: &'static str) {
     focuses_document(script, true, &[]);
     script.refresh(el("document"), OWN, Ok::<_, CallError>(el("document")));
     script.selection(
@@ -1503,7 +1598,7 @@ fn the_line_at_the_caret_is_read_from_the_lines_start() {
     script.text(
         el("rdocument_0_8"),
         most(65537),
-        Ok::<_, CallError>(units("one two\r")),
+        Ok::<_, CallError>(units(line)),
     );
     script.attribute(
         el("rdocument_0_8"),
@@ -1518,6 +1613,16 @@ fn the_line_at_the_caret_is_read_from_the_lines_start() {
         Endpoint::End,
         Ok::<_, CallError>(el("rdocument_8_8")),
     );
+}
+
+/// A caret key's text read: the focus, its caret at the text's start, and
+/// the line at the caret, read from the line's start
+/// (`nvda/source/editableText.py`, `_caretMovementScriptHelper`, which
+/// speaks the line at the caret).
+#[test]
+fn the_line_at_the_caret_is_read_from_the_lines_start() {
+    let mut reader = Reader::new();
+    scripts_the_line_at_the_caret(reader.script(), "one two\r");
     let first = StepPlace(0);
     let line = read_text(
         Subject::earlier(Earlier::fixture(first, None)),
@@ -1538,6 +1643,33 @@ fn the_line_at_the_caret_is_read_from_the_lines_start() {
     };
     assert_eq!(start.char_offset, Some(0));
     assert_eq!(texts(line), ["one two\r"]);
+}
+
+/// A terminal's line is read without the spaces at its end, with its
+/// length padded, as the terminal reading compares rows by
+/// (`docs/design/protocol.md`, the text read's trim).
+#[test]
+fn a_trimmed_read_takes_the_spaces_from_its_lines_ends() {
+    let mut reader = Reader::new();
+    scripts_the_line_at_the_caret(reader.script(), "one two   ");
+    let first = StepPlace(0);
+    let Op::ReadText(mut line) = read_text(
+        Subject::earlier(Earlier::fixture(first, None)),
+        Point::Of(StepPlace(1), PointOf::Caret),
+    ) else {
+        unreachable!("a text read");
+    };
+    line.trim = true;
+    let outcomes = reader.ask(vec![
+        focus(),
+        caret(Subject::earlier(Earlier::fixture(first, None))),
+        Op::ReadText(line),
+    ]);
+    let [_, _, StepOutcome::Done(Done::ReadText(line))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!(texts(line), ["one two"]);
+    assert_eq!(line.padded, Some(vec![(1, 10)]));
 }
 
 /// A review key reads on from the point Core holds: from four characters
@@ -3539,6 +3671,67 @@ fn an_msaa_relation_is_one_navigation_from_the_objects_child_id() {
         );
     });
     assert_eq!(by_children, [1]);
+}
+
+/// NVDA's MSAA relations that reach an object rather than a child id
+/// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1263 to 1369): a
+/// previous sibling in the object's own window is read there; a child in a
+/// window not below the object's, where the object is not the desktop's,
+/// is none (1329 to 1333); a previous sibling's child id not before the
+/// object's own is none; and at child 0 a last child neither
+/// `accNavigate` nor `AccessibleChildren` gives is none.
+#[test]
+fn an_msaa_relation_to_an_object_is_read_in_its_window() {
+    let at = |child| HeldIds {
+        event: None,
+        held_child: child,
+    };
+    let previous = msaa_related(2, Relation::PreviousSibling, |script| {
+        script.object_ids(el("item"), at(2));
+        script.object_step(
+            el("item"),
+            Step::Navigate(NavDir::Previous),
+            Ok::<_, CallError>(Stepped::Object(el("before"))),
+        );
+        script.object_window(el("before"), Ok::<_, CallError>(WindowHandle(52)));
+        place(script, (WindowHandle(52), "SysListView32", NOTEPAD), false);
+        script.object_ids(el("before"), at(0));
+    });
+    assert_eq!(previous, [0]);
+    let elsewhere = msaa_related(0, Relation::FirstChild, |script| {
+        script.object_ids(el("item"), at(0));
+        script.object_step(
+            el("item"),
+            Step::Navigate(NavDir::FirstChild),
+            Ok::<_, CallError>(Stepped::Object(el("popup"))),
+        );
+        script.object_window(el("popup"), Ok::<_, CallError>(WindowHandle(60)));
+        script.ancestor(WindowHandle(60), Ancestor::Parent, None);
+    });
+    assert_eq!(elsewhere, Vec::<i32>::new());
+    let after = msaa_related(2, Relation::PreviousSibling, |script| {
+        script.object_ids(el("item"), at(2));
+        script.object_step(
+            el("item"),
+            Step::Navigate(NavDir::Previous),
+            Ok::<_, CallError>(Stepped::<ObjectId>::Child(3)),
+        );
+    });
+    assert_eq!(after, Vec::<i32>::new());
+    let no_last = msaa_related(0, Relation::LastChild, |script| {
+        script.object_ids(el("item"), at(0));
+        script.object_step(
+            el("item"),
+            Step::Navigate(NavDir::LastChild),
+            Ok::<_, CallError>(Stepped::<ObjectId>::Nothing),
+        );
+        script.object_step(
+            el("item"),
+            Step::LastOfChildren,
+            Ok::<_, CallError>(Stepped::<ObjectId>::Nothing),
+        );
+    });
+    assert_eq!(no_last, Vec::<i32>::new());
 }
 
 /// A walk down the form's client object's children, one deep, its child

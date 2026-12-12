@@ -11,14 +11,14 @@ use crate::blob::Hash;
 use crate::finalize::{Finalized, finalize};
 use crate::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use crate::line::{
-    Answer, Apartment, Backtrace, Call, Clock, Cut, End, Exit, Gap, Header, Json, Kind, Line,
-    Origin, ProcessStart, Profile, Receive, Release, Sent, StopWhy, Stopped, Take, ThreadRole,
-    ThreadStart, VERSION, VideoStart, Windows, header_text,
+    Answer, Apartment, Backtrace, Call, Clock, Cut, End, Exit, Gap, GenerationLine, Header, Json,
+    Kind, Line, Origin, ProcessStart, Profile, Receive, Release, Sent, StopWhy, Stopped, Take,
+    ThreadRole, ThreadStart, VERSION, VideoStart, Windows, header_text,
 };
 use crate::load::{Ending, Folder, LoadError, Log, load_folder, load_log};
 use crate::memory::MemoryStore;
 use crate::raw::Raw;
-use crate::recorder::{Appended, ObjectRef, Recorder, Registered, Sink, Stamp};
+use crate::recorder::{Appended, ObjectRef, Recorder, Registered, Sink, Stamp, Stamped};
 use crate::seal::{SealError, seal};
 use crate::utf16::Utf16;
 
@@ -497,6 +497,76 @@ fn an_item_that_cannot_be_written_stops_recording_with_a_stopped_line() {
     assert_eq!(kinds(&log), [(1, "process"), (2, "thread"), (3, "stopped")]);
 }
 
+/// An item the keyboard hook posted or the audio thread gave writes no line
+/// of its own, so its take writes it whole, with the key's number and its
+/// place, or the pass's number; the item is given back as it was.
+#[test]
+fn a_take_of_a_hooks_or_a_passs_item_writes_the_item() {
+    let core = core_id(46);
+    let Recorded {
+        recorder, bytes, ..
+    } = recorder(core, Vec::new(), 0);
+    let key = Stamped::key(9, 2, "down".to_owned());
+    assert_eq!(key.stamp(), Stamp::Key { seq: 9, place: 2 });
+    assert_eq!(key.item(), "down");
+    assert_eq!(recorder.take(key), "down");
+    let pass = Stamped::pass(4, 17_u32);
+    assert_eq!(pass.stamp(), Stamp::Pass(4));
+    assert_eq!(recorder.take(pass), 17);
+    let log = load(core, &bytes).unwrap();
+    let takes: Vec<&Kind> = log
+        .lines
+        .iter()
+        .map(|line| &line.line.kind)
+        .skip(2)
+        .collect();
+    assert_eq!(
+        takes,
+        [
+            &Kind::Take(Take::Key {
+                seq: 9,
+                place: 2,
+                item: json(&serde_json::json!("down")),
+            }),
+            &Kind::Take(Take::Pass {
+                n: 4,
+                item: json(&serde_json::json!(17)),
+            }),
+        ]
+    );
+}
+
+/// A taken item, or a pipe's message, that cannot be written as JSON stops
+/// recording with a `stopped` line; the item is still given to its
+/// reducer, and a message read is stamped off.
+#[test]
+fn an_item_taken_or_received_that_cannot_be_written_stops_recording() {
+    let unwritable = || BTreeMap::from([((1_u8, 2_u8), 3_u8)]);
+    let core = core_id(47);
+    let Recorded {
+        recorder: taking,
+        bytes,
+        ..
+    } = recorder(core, Vec::new(), 0);
+    let taken = taking.take(Stamped::key(1, 1, unwritable()));
+    assert_eq!(taken, unwritable());
+    assert!(matches!(taking.stopped(), Some(StopWhy::Failed(_))));
+    let log = load(core, &bytes).unwrap();
+    assert_eq!(kinds(&log), [(1, "process"), (2, "thread"), (3, "stopped")]);
+    let outpost = outpost_id(48);
+    let Recorded {
+        recorder, bytes, ..
+    } = recorder(core_id(49), Vec::new(), 0);
+    let message = recorder.receive(pipe(outpost, Dir::ToCore, 1), unwritable());
+    assert_eq!(message.stamp(), Stamp::Off);
+    assert!(matches!(recorder.stopped(), Some(StopWhy::Failed(_))));
+    let log = load(core_id(49), &bytes).unwrap();
+    assert_eq!(kinds(&log), [(1, "process"), (2, "thread"), (3, "stopped")]);
+    // A recorder that is off reads a message with no line, stamped off.
+    let off = Recorder::off().receive(pipe(outpost, Dir::ToCore, 2), 5_u8);
+    assert_eq!((off.stamp(), off.refused()), (Stamp::Off, 5));
+}
+
 #[test]
 fn a_panic_while_the_lock_is_held_writes_nothing_and_waits_for_nothing() {
     let core = core_id(46);
@@ -839,6 +909,23 @@ fn the_loader_refuses_lines_out_of_their_place() {
         )],
     );
     assert!(refused(core, &overflow).contains("past the last number"));
+
+    let generation = opened_with(
+        core,
+        vec![line(
+            core,
+            1,
+            1,
+            Kind::Generation(GenerationLine::End {
+                n: NonZeroU32::MIN,
+                why: "quit".to_owned(),
+            }),
+        )],
+    );
+    assert_eq!(
+        refused(core, &generation),
+        "a generation line, which only the guardian writes"
+    );
 }
 
 #[test]
@@ -846,14 +933,16 @@ fn the_loader_refuses_segments_out_of_their_order_and_other_versions() {
     let core = core_id(53);
     let text = log_text(&opening(core));
     let third = NonZeroU32::new(3).unwrap();
-    assert!(matches!(
-        load_log(
-            core,
-            &[(NonZeroU32::MIN, text.as_bytes()), (third, b"")],
-            &empty()
-        ),
-        Err(LoadError::Segments(_))
-    ));
+    let error = load_log(
+        core,
+        &[(NonZeroU32::MIN, text.as_bytes()), (third, b"")],
+        &empty(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "core-53-1's segments are not numbered from 1 in turn"
+    );
 
     let later = Header {
         version: VERSION + 1,
@@ -907,9 +996,9 @@ fn a_torn_last_line_is_the_cut_and_a_torn_line_elsewhere_is_refused() {
         &empty(),
     )
     .unwrap_err();
-    assert!(
-        matches!(error, LoadError::Torn { segment, .. } if segment == NonZeroU32::MIN),
-        "{error}"
+    assert_eq!(
+        error.to_string(),
+        "core-16-1's segment 1 holds a torn line before its log's last"
     );
 
     // An empty segment before one that holds lines is refused.
@@ -923,9 +1012,9 @@ fn a_torn_last_line_is_the_cut_and_a_torn_line_elsewhere_is_refused() {
         &empty(),
     )
     .unwrap_err();
-    assert!(
-        matches!(error, LoadError::Hole { segment, .. } if segment == second),
-        "{error}"
+    assert_eq!(
+        error.to_string(),
+        "core-16-1's segment 2 holds nothing, before a segment that holds lines"
     );
 
     let mut stray = whole.into_bytes();
@@ -1018,6 +1107,29 @@ fn finalizing_writes_an_unknown_exit() {
     );
 }
 
+/// A log the folder holds no segment of, or one whose last line is not a
+/// line, is not finalized, and the refusal names it.
+#[test]
+fn finalizing_a_missing_or_broken_log_is_refused_naming_it() {
+    let folder = verbatim_test_temp::TempFolder::new("recording-unfinalizable");
+    let core = core_id(19);
+    let missing = finalize(folder.path(), core, Exit::Code(0), 9).unwrap_err();
+    assert_eq!(
+        missing.to_string(),
+        "the folder holds no segment of core-19-1"
+    );
+    let mut broken = log_text(&opening(core));
+    broken.push_str("{\"not\":\"a line\"}\n");
+    std::fs::write(folder.path().join("core-19-1-1.jsonl"), broken).unwrap();
+    let error = finalize(folder.path(), core, Exit::Code(0), 9).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "core-19-1, line 4: not a recording's line: \"not\" is no line kind of format version {VERSION} at line 1 column 6"
+        )
+    );
+}
+
 #[test]
 fn a_folder_entry_that_is_no_part_of_a_recording_is_refused() {
     let folder = verbatim_test_temp::TempFolder::new("recording-stray");
@@ -1031,9 +1143,12 @@ fn a_folder_entry_that_is_no_part_of_a_recording_is_refused() {
         "core-1-1-+1.jsonl",
     ] {
         std::fs::write(folder.path().join(stray), b"").unwrap();
-        assert!(
-            matches!(load_folder(folder.path()), Err(LoadError::Stray(_))),
-            "{stray}"
+        assert_eq!(
+            load_folder(folder.path()).unwrap_err().to_string(),
+            format!(
+                "{} is no part of a recording",
+                folder.path().join(stray).display()
+            )
         );
         std::fs::remove_file(folder.path().join(stray)).unwrap();
     }
@@ -1140,14 +1255,23 @@ fn sealing_refuses_a_message_received_but_never_sent() {
     folder.logs[0]
         .lines
         .retain(|line| !matches!(line.line.kind, Kind::Send(_)));
-    assert!(
-        matches!(
-            seal(&folder, VideoStart::None),
-            Err(SealError::Unsent { .. })
-        ),
-        "{:?}",
-        seal(&folder, VideoStart::None)
+    assert_eq!(
+        refusal(&folder),
+        format!(
+            "outpost-31-1-1, line 3: a message received at {AT} that its sender's log never sent"
+        )
     );
+}
+
+/// The pipe place of the outpost's first message from Core, as a refusal
+/// names it.
+const AT: &str = "PipePlace { pipe: PipeId { child: Reader { role: Outpost, pid: 31, generation: 1, peer: 1 }, dir: ToChild }, place: 1 }";
+
+/// Why sealing `folder` was refused, as the log tells it.
+fn refusal(folder: &Folder) -> String {
+    seal(folder, VideoStart::None)
+        .expect_err("a refusal")
+        .to_string()
 }
 
 #[test]
@@ -1195,10 +1319,7 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
         Kind::Send(Sent::Pipe(pipe(outpost, Dir::ToChild, 1))),
     ));
     let folder = folder_of(&[(core, &twice), (outpost, &outpost_lines)]);
-    assert!(matches!(
-        seal(&folder, VideoStart::None),
-        Err(SealError::SentTwice(_))
-    ));
+    assert_eq!(refusal(&folder), format!("two messages were sent at {AT}"));
 
     // Two receives at one place.
     let mut twice = outpost_lines.clone();
@@ -1212,10 +1333,10 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
         }),
     ));
     let folder = folder_of(&[(core, &core_lines), (outpost, &twice)]);
-    assert!(matches!(
-        seal(&folder, VideoStart::None),
-        Err(SealError::ReceivedTwice(_))
-    ));
+    assert_eq!(
+        refusal(&folder),
+        format!("two messages were received at {AT}")
+    );
 
     // A send on the outpost's pipe written by another outpost.
     let stranger = outpost_id(32);
@@ -1231,20 +1352,20 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
         (outpost, &outpost_lines),
         (stranger, &wrong),
     ]);
-    assert!(matches!(
-        seal(&folder, VideoStart::None),
-        Err(SealError::WrongEnd { .. })
-    ));
+    assert_eq!(
+        refusal(&folder),
+        "outpost-32-1-1, line 3: a pipe's line written by neither of its ends"
+    );
 
     // Core receives the answer before it sends the question.
     let mut early = opening(core);
     early.push(core_lines[3].clone());
     early.push(core_lines[2].clone());
     let folder = folder_of(&[(core, &early), (outpost, &outpost_lines)]);
-    assert!(matches!(
-        seal(&folder, VideoStart::None),
-        Err(SealError::Cycle)
-    ));
+    assert_eq!(
+        refusal(&folder),
+        "the pipes' edges contradict the logs' own orders"
+    );
 
     // A log made under another header.
     let mut other = header();
@@ -1256,14 +1377,15 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
             load_log(outpost, &[(NonZeroU32::MIN, text.as_bytes())], &empty()).unwrap(),
         ],
     };
-    assert!(
-        matches!(seal(&folder, VideoStart::None), Err(SealError::Headers(log)) if log == outpost)
+    assert_eq!(
+        refusal(&folder),
+        "outpost-31-1-1's header differs from the recording's"
     );
 
-    assert!(matches!(
-        seal(&Folder { logs: Vec::new() }, VideoStart::None),
-        Err(SealError::Empty)
-    ));
+    assert_eq!(
+        refusal(&Folder { logs: Vec::new() }),
+        "the recording holds no log"
+    );
 }
 
 /// A start whose first lines cannot be written abandons its sink, whose

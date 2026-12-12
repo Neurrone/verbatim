@@ -24,8 +24,6 @@
 mod read;
 pub mod table;
 
-use std::fmt;
-
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_protocol::peer::Named;
 use verbatim_protocol::peer::batch::{self, Op, Point, PointOf, When};
@@ -102,17 +100,6 @@ pub enum Stopped {
     /// The gate refused the program, since its worker was abandoned: the
     /// steps' calls are refused too, and the run stops.
     Refused,
-}
-
-impl fmt::Display for Stopped {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotFound => f.write_str("a text or a point was not found"),
-            Self::Failed(unread) => unread.fmt(f),
-            Self::Missed => f.write_str("the recording does not answer the program"),
-            Self::Refused => f.write_str("the gate refused the program"),
-        }
-    }
 }
 
 /// What `segment` does next: `None` once it is answered.

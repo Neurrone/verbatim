@@ -770,7 +770,7 @@ pub struct Queue {
 
 impl Queue {
     /// NVDA's last queued focus.
-    #[cfg(any(test, feature = "sim"))]
+    #[cfg(test)]
     pub(crate) const fn last_focus(&self) -> &LastQueuedFocus {
         &self.last_focus
     }

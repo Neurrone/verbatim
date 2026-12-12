@@ -122,4 +122,30 @@ mod tests {
         );
         assert_eq!(strip_embedded("a \u{1}Vb <"), "a Vb <");
     }
+
+    /// A greater-than sign is escaped; a tab, a line feed and a carriage
+    /// return are kept as they are, and the two noncharacters an XML parser
+    /// refuses become spaces as the other controls do; a sound says
+    /// nothing, and a pitch still open at the end is closed.
+    #[test]
+    fn ssml_keeps_line_breaks_spaces_noncharacters_and_closes_its_pitch() {
+        assert_eq!(
+            escape("a>b\tc\nd\re\u{fffe}f\u{ffff}", Controls::Space),
+            "a&gt;b\tc\nd\re f "
+        );
+        let sound = SpeechItem::Sound(crate::driver::SoundCue {
+            indication: "spelling-error".to_owned(),
+            sound: std::sync::Arc::new(verbatim_audio::Sound::tone(440, 10).expect("a tone")),
+            gain: 1.0,
+        });
+        let items = [
+            SpeechItem::Pitch(10),
+            SpeechItem::Text("up".to_owned()),
+            sound,
+        ];
+        assert_eq!(
+            ssml(&items, Controls::Space, |offset| offset),
+            "<prosody pitch=\"10%\">up</prosody>"
+        );
+    }
 }

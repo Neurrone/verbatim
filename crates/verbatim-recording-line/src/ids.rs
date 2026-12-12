@@ -266,4 +266,46 @@ mod tests {
             assert!(text.parse::<LogId>().is_err(), "{text}");
         }
     }
+
+    /// A Core's or a reader's log names its process and its Core
+    /// generation; the guardian's, which outlives every generation and
+    /// names its process in its `process` line, names neither.
+    #[test]
+    fn a_log_names_its_process_and_generation_but_the_guardians() {
+        let n = |n: u32| NonZeroU32::new(n).unwrap();
+        let core = LogId::Core {
+            pid: n(40),
+            generation: n(2),
+        };
+        let reader = LogId::Reader {
+            role: ReaderRole::Outpost,
+            pid: n(41),
+            generation: n(3),
+            peer: NonZeroU64::MIN,
+        };
+        assert_eq!(
+            [LogId::Guardian, core, reader].map(|log| (log.pid(), log.generation())),
+            [
+                (None, None),
+                (Some(n(40)), Some(n(2))),
+                (Some(n(41)), Some(n(3)))
+            ]
+        );
+    }
+
+    /// A pipe's messages are placed from 1, one after another, on that
+    /// pipe.
+    #[test]
+    fn a_pipes_messages_are_placed_from_one_in_turn() {
+        let pipe = PipeId {
+            child: LogId::Guardian,
+            dir: Dir::ToCore,
+        };
+        let mut places = Places::new(pipe);
+        let given = [(); 3].map(|()| places.next_place());
+        assert_eq!(
+            given.map(|at| (at.pipe, at.place.get())),
+            [(pipe, 1), (pipe, 2), (pipe, 3)]
+        );
+    }
 }

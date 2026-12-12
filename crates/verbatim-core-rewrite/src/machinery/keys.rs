@@ -440,4 +440,197 @@ mod tests {
         assert_eq!(line.exit(), [released(65), released(67), released(66)]);
         assert_eq!(line.ready(), [], "the line is dropped");
     }
+
+    use std::cell::RefCell;
+
+    use verbatim_input::{
+        DecisionConfig, DecisionMachine, GestureMap, HoldPermit, KeyEvent, KeyInput, KeySource,
+        KeyboardLayout, Tables,
+    };
+    use verbatim_model::ReaderSettings;
+    use verbatim_protocol::peer::ProcessRun;
+
+    use crate::Reducer;
+
+    thread_local! {
+        /// The gestures [`command`] was asked to resolve, in order.
+        static RESOLVED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Resolves every gesture as described, keeping its name.
+    fn command(_: &Core, gesture: &GestureId) -> Resolved {
+        RESOLVED.with_borrow_mut(|asked| asked.push(gesture.as_str().to_owned()));
+        Resolved::Refused(Refused::Described)
+    }
+
+    /// The time the tests' keys are decided at.
+    const AT: u64 = 5_000;
+
+    /// The hook's decision machine and a new reducer, whose records `hooked`
+    /// reads.
+    struct Hook {
+        machine: DecisionMachine,
+        reducer: Reducer,
+        last: KeySeq,
+    }
+
+    impl Hook {
+        fn new(map: GestureMap) -> Self {
+            let own = ProcessRun {
+                pid: verbatim_model::Pid(4),
+                created: 1,
+            };
+            Self {
+                machine: DecisionMachine::new(DecisionConfig::default(), map),
+                reducer: Reducer::new(Time(1_000), &ReaderSettings::default(), own),
+                last: KeySeq::NONE_YET,
+            }
+        }
+
+        /// What Core is given of `input`, and the place the hook put it
+        /// in line, if any, or its mask's.
+        fn key(&mut self, input: KeyInput) -> (String, Option<u32>) {
+            let decision = self.machine.on_key(input);
+            let place = match decision.verdict() {
+                Verdict::Hold(place) | Verdict::Defer(place) => Some(place),
+                Verdict::Pass | Verdict::Swallow => decision.mask().map(|(press, _)| press),
+            };
+            if input.event.pressed {
+                self.last = KeySeq::after(self.last);
+            }
+            let told = HookedKey::for_core(self.last, AT, input.event, KeySource::User, decision);
+            let inputs = told.map_or_else(Vec::new, |told| {
+                hooked(&self.reducer.core(), &told, command)
+            });
+            (format!("{inputs:?}"), place)
+        }
+    }
+
+    /// The user's transition of `vk`, extended or not, pressed or not.
+    const fn event(vk: u16, extended: bool, pressed: bool) -> KeyEvent {
+        KeyEvent {
+            vk,
+            scan_code: 0,
+            extended,
+            injected: false,
+            pressed,
+        }
+    }
+
+    /// The user's `event` with `permit`, Num Lock off, where Core's view
+    /// lets keys be held or not (`may_mask`).
+    const fn input(event: KeyEvent, permit: HoldPermit, may_mask: bool) -> KeyInput {
+        KeyInput {
+            event,
+            now: AT,
+            num_lock: false,
+            source: KeySource::User,
+            permit,
+            may_mask,
+        }
+    }
+
+    /// The stroke of `event` at `place` in line.
+    const fn stroke_at(event: KeyEvent, place: u32) -> Stroke {
+        Stroke {
+            vk: event.vk,
+            scan_code: event.scan_code,
+            extended: event.extended,
+            sequence: place,
+        }
+    }
+
+    /// A caret key held in a text field reaches Core as a press carrying
+    /// its held stroke, resolved by the gesture the hook observed; a
+    /// character typed behind it is a press the hook names nothing for,
+    /// unbound, and its transitions are deferred in line behind the held
+    /// key, the release told without a press.
+    #[test]
+    fn a_held_key_and_one_deferred_behind_it_reach_core_in_the_hooks_order() {
+        let tables = Tables::for_layout(
+            KeyboardLayout::Desktop,
+            GestureId::parse("kb:verbatim+v").expect("a gesture"),
+        );
+        let mut hook = Hook::new(tables.gesture_map());
+        let hold = HoldPermit::HoldAndDefer;
+        let down = event(0x28, true, true);
+        let (inputs, place) = hook.key(input(down, hold, false));
+        let place = place.expect("the caret key is held in line");
+        let back = HeldStroke {
+            stroke: stroke_at(down, place),
+            modifiers: Vec::new(),
+        };
+        let press = Press::new(
+            KeySeq::new(1),
+            Some(back),
+            Time(AT),
+            KeySpeech::Cancels,
+            false,
+        );
+        let expected = vec![Input::Pressed(press, Resolved::Refused(Refused::Described))];
+        assert_eq!(inputs, format!("{expected:?}"));
+        assert_eq!(
+            RESOLVED.with_borrow(Clone::clone),
+            ["kb:downarrow"],
+            "the observed gesture is resolved"
+        );
+        let typed = event(0x41, false, true);
+        let (inputs, place) = hook.key(input(typed, hold, false));
+        let place = place.expect("the character is deferred behind the held key");
+        let press = Press::new(KeySeq::new(2), None, Time(AT), KeySpeech::Cancels, false);
+        let expected = vec![
+            Input::Pressed(press, Resolved::Refused(Refused::Unbound)),
+            Input::Deferred {
+                stroke: stroke_at(typed, place),
+                pressed: true,
+            },
+        ];
+        assert_eq!(inputs, format!("{expected:?}"));
+        let release = event(0x41, false, false);
+        let (inputs, place) = hook.key(input(release, hold, false));
+        let place = place.expect("the release is deferred too");
+        let expected = vec![Input::Deferred {
+            stroke: stroke_at(release, place),
+            pressed: false,
+        }];
+        assert_eq!(inputs, format!("{expected:?}"));
+        assert_eq!(RESOLVED.with_borrow(Vec::len), 1, "nothing else resolved");
+    }
+
+    /// The Verbatim modifier swallowed alone passes and cuts speech; a
+    /// gesture raised while Alt is down, where keys may be held, is
+    /// resolved and followed by its mask, the unknown key pressed and
+    /// released at the places the hook gave them.
+    #[test]
+    fn a_masked_gesture_reaches_core_with_its_mask_behind_it() {
+        let gesture = GestureId::parse("kb:verbatim+alt+home").expect("a gesture");
+        let mut hook = Hook::new(GestureMap::new([gesture]));
+        let masking = |event| input(event, HoldPermit::None, true);
+        let insert = event(0x2D, true, true);
+        let (inputs, _) = hook.key(masking(insert));
+        let press = Press::new(KeySeq::new(1), None, Time(AT), KeySpeech::Cancels, true);
+        let expected = vec![Input::Pressed(press, Resolved::Refused(Refused::Passes))];
+        assert_eq!(inputs, format!("{expected:?}"));
+        hook.key(masking(event(0xA4, false, true)));
+        let home = event(0x24, true, true);
+        let (inputs, mask_at) = hook.key(masking(home));
+        let mask_at = mask_at.expect("the gesture is masked");
+        assert_eq!(RESOLVED.with_borrow(Clone::clone), ["kb:alt+home+verbatim"]);
+        let press = Press::new(KeySeq::new(3), None, Time(AT), KeySpeech::Cancels, false);
+        let mask = |place, pressed| Input::Deferred {
+            stroke: Stroke {
+                vk: VK_MASK,
+                scan_code: 0,
+                extended: false,
+                sequence: place,
+            },
+            pressed,
+        };
+        let expected = vec![
+            Input::Pressed(press, Resolved::Refused(Refused::Described)),
+            mask(mask_at, true),
+            mask(mask_at + 1, false),
+        ];
+        assert_eq!(inputs, format!("{expected:?}"));
+    }
 }

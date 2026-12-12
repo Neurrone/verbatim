@@ -7,7 +7,8 @@
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::batch::{
-    BatchStep, Caret, ComparePoints, Missing, Op, Order, Point, ReadRange, StepOutcome,
+    BatchStep, Caret, ComparePoints, Missing, Op, Order, Point, PointOf, ReadRange, StepOutcome,
+    StepPlace,
 };
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_windows_calls::api::program::{
@@ -228,6 +229,221 @@ fn a_range_and_a_comparison_of_the_texts_ends_run_as_programs() {
         matches!(
             outcomes.as_slice(),
             [StepOutcome::Done(Done::ComparePoints(Order::Before))]
+        ),
+        "{outcomes:?}"
+    );
+}
+
+/// The calls' read of the focus's caret after a program answered no step:
+/// the document gives no selection, so the caret is not there.
+fn caret_by_calls(script: &mut Script) {
+    script.selection(
+        el("document"),
+        Ok::<_, CallError>(Some(Vec::<ObjectId>::new())),
+    );
+}
+
+/// The levels of the warnings among `lines`, each a program's fallback.
+fn fallbacks(lines: &[(bool, tracing::Level)]) -> usize {
+    lines
+        .iter()
+        .filter(|(defect, level)| !defect && *level == tracing::Level::WARN)
+        .count()
+}
+
+/// A program that finds the text has no text pattern answers no step, as
+/// the calls answer for that: the step runs by calls with no fallback
+/// logged, and the window still runs programs.
+#[test]
+fn a_text_a_program_does_not_find_is_read_by_calls_and_programs_go_on() {
+    let mut reader = Reader::running_programs();
+    let script = reader.script();
+    focuses_document(script, true);
+    let not_found = ProgramAnswer {
+        text: Ok(false),
+        steps: Vec::new(),
+    };
+    script.ran(
+        (el("document"), Vec::new()),
+        &caret_program(),
+        &Ok(not_found),
+    );
+    caret_by_calls(script);
+    let (outcomes, lines) = logged(|| reader.ask(vec![caret()]));
+    assert!(
+        matches!(
+            outcomes.as_slice(),
+            [StepOutcome::NotThere(Missing::Object)]
+        ),
+        "{outcomes:?}"
+    );
+    assert_eq!(fallbacks(&lines), 0, "{lines:?}");
+    let script = reader.script();
+    focuses_document(script, false);
+    script.ran(
+        (el("document"), Vec::new()),
+        &caret_program(),
+        &Ok(caret_answer()),
+    );
+    let outcomes = reader.ask(vec![caret()]);
+    let [StepOutcome::Done(Done::Caret(caret))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!(caret.char_offset, Some(3), "{caret:?}");
+}
+
+/// A program that fails for a reason of its run, not of the provider, and
+/// a text whose pattern failed, each fall back once, logged, and leave the
+/// window running programs.
+#[test]
+fn a_failed_run_falls_back_once_and_the_window_still_runs_programs() {
+    let mut reader = Reader::running_programs();
+    let failed_text = ProgramAnswer {
+        text: Err(ProgramFailure::Uia(5)),
+        steps: Vec::new(),
+    };
+    for (first, answer) in [
+        (true, Err(ProgramFailure::MissingResult(2))),
+        (false, Ok(failed_text)),
+    ] {
+        let script = reader.script();
+        focuses_document(script, first);
+        script.ran((el("document"), Vec::new()), &caret_program(), &answer);
+        caret_by_calls(script);
+        let (outcomes, lines) = logged(|| reader.ask(vec![caret()]));
+        assert!(
+            matches!(
+                outcomes.as_slice(),
+                [StepOutcome::NotThere(Missing::Object)]
+            ),
+            "{outcomes:?}"
+        );
+        assert_eq!(fallbacks(&lines), 1, "{answer:?}: {lines:?}");
+    }
+    let script = reader.script();
+    focuses_document(script, false);
+    script.ran(
+        (el("document"), Vec::new()),
+        &caret_program(),
+        &Ok(caret_answer()),
+    );
+    let outcomes = reader.ask(vec![caret()]);
+    assert!(
+        matches!(outcomes.as_slice(), [StepOutcome::Done(Done::Caret(_))]),
+        "{outcomes:?}"
+    );
+}
+
+/// A comparison of the caret a caret read found with the text's start,
+/// both of the focus, which each step may read anew, so each is a program
+/// of its own: the second imports the caret the first held.
+#[test]
+fn a_point_an_earlier_program_read_is_imported_into_the_next() {
+    let compare = Op::ComparePoints(BatchStep::boxed(ComparePoints {
+        subject: focus_subject(),
+        point: Point::Of(StepPlace(0), PointOf::Caret),
+        than: Point::Start,
+    }));
+    let mut reader = Reader::running_programs();
+    let script = reader.script();
+    focuses_document(script, true);
+    script.ran(
+        (el("document"), Vec::new()),
+        &caret_program(),
+        &Ok(caret_answer()),
+    );
+    focuses_document(script, false);
+    let compared = Shape::ComparePoints {
+        point: Spot::Imported(0),
+        than: Spot::Start,
+    };
+    script.ran(
+        (el("document"), vec![el("caret")]),
+        &one_step(compared),
+        &Ok(answered(StepRead::ComparePoints(Ok(3)))),
+    );
+    let outcomes = reader.ask(vec![caret(), compare]);
+    let [
+        StepOutcome::Done(Done::Caret(caret)),
+        StepOutcome::Done(Done::ComparePoints(order)),
+    ] = outcomes.as_slice()
+    else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!((caret.char_offset, *order), (Some(3), Order::After));
+}
+
+/// A step the program ran conditionally that found nothing, or whose
+/// register failed, stops the program's reads there: the steps from it on
+/// run by calls, the failure logged as a fallback.
+#[test]
+fn a_step_a_program_did_not_find_or_failed_runs_by_calls() {
+    let mut reader = Reader::running_programs();
+    for (first, ran, logged_fallbacks) in [
+        (true, Ok(false), 0),
+        (false, Err(ProgramFailure::Uia(7)), 1),
+    ] {
+        let mut answer = caret_answer();
+        answer.steps[0].ran = Some(ran);
+        let script = reader.script();
+        focuses_document(script, first);
+        script.ran((el("document"), Vec::new()), &caret_program(), &Ok(answer));
+        caret_by_calls(script);
+        let (outcomes, lines) = logged(|| reader.ask(vec![caret()]));
+        assert!(
+            matches!(
+                outcomes.as_slice(),
+                [StepOutcome::NotThere(Missing::Object)]
+            ),
+            "{ran:?}: {outcomes:?}"
+        );
+        assert_eq!(fallbacks(&lines), logged_fallbacks, "{ran:?}: {lines:?}");
+    }
+}
+
+/// The remote-program contract suite's path: a step read by calls, its
+/// focus imported as a program's text, and handed back as the program's
+/// read of the step, answers the step as the calls answer it.
+#[test]
+fn a_step_read_by_calls_and_taken_as_a_programs_read_answers_as_the_calls() {
+    use crate::arena::Names;
+    use crate::run::Run;
+    use crate::worker::Outcome;
+    use verbatim_protocol::peer::FromOutpost;
+    use verbatim_protocol::peer::batch::Batch;
+    let mut reader = Reader::new();
+    let script = reader.script();
+    // As `focuses_document`, with no clock read, since no program is sent.
+    script.focused(&[UiaPropertyId(30020)], Ok::<_, CallError>(el("document")));
+    script.caches("document", UiaPropertyId(30020), &Value::I4(31));
+    place(script, IN_EDIT, true);
+    caret_by_calls(script);
+    let batch = Batch::new(vec![caret()]).expect("a well-formed batch");
+    let run = Run::new(verbatim_protocol::peer::fixtures::request(1), None, batch);
+    let subject: verbatim_protocol::peer::Subject<verbatim_protocol::peer::TextNodeRef> =
+        focus_subject();
+    let outcome =
+        reader
+            .worker
+            .steps_by::<FromOutpost>(run, Names::new(), |platform, mut segment| {
+                let of = segment
+                    .import(platform, subject.named())
+                    .expect("the focus is found");
+                let raw = segment.read_by_calls(platform).expect("the caret is read");
+                segment
+                    .take_program_reads(&of, (0, 0), vec![raw], false)
+                    .expect("a read of the step");
+                Ok(())
+            });
+    assert!(reader.script().done(), "{:?}", reader.worker.platform);
+    let Outcome::Ran(run) = outcome else {
+        panic!("{outcome:?}");
+    };
+    let outcomes = run.finish();
+    assert!(
+        matches!(
+            outcomes.as_slice(),
+            [StepOutcome::NotThere(Missing::Object)]
         ),
         "{outcomes:?}"
     );

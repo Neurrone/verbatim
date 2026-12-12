@@ -1674,7 +1674,6 @@ Each item the door names, classified by following its uses in Core's shell (Clau
 #### Callbacks
 
 - **WinEvents.** `MsaaApi::set_win_event_hook(range, sink)` registers a hook and answers the hook as an object with its own recording id. Each WinEvent arrives at the sink as an `MsaaCallback::WinEvent` holding the hook, the event, the window, the object and child ids, the thread and the time. `Recorded<A>`'s wrapped sink writes it as the `callback` line that legacy:crates/verbatim-ia2/src/hook.rs 551 to 566 writes by hand today.
-- **The filter.** The hook's filter (`win_event::filter`, neutral already) runs in the sink over `WindowsApi` for its reads of the desktop, the foreground and a window's class (`hook.rs` 63 to 95 today). Which hook heard an event is the callback's own hook. The filter compares that hook with the desktop-name hook it registered, both by their recording ids, so the "is desktop name hook" call line (`hook.rs` 580 to 590) goes.
 - **UI Automation.** Each handler's invocation arrives at its sink as a `UiaCallback` variant: focus changed, property changed (with its raw `VARIANT`), structure changed, notification, and the rest. The sender is in the variant, as an object. `delivered_sender()` and its thread-local `SENDER` go (`crates/verbatim-uia/src/com.rs` 385 to 455), and so does `record_arrival`'s hand-written line.
 
 #### The call gate and the call counts

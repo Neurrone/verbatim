@@ -115,4 +115,25 @@ mod tests {
         );
         assert_eq!(of("kb:control+backspace"), [Modifier::Control]);
     }
+
+    /// A held caret key carries its stroke and its gesture's modifiers in
+    /// the order they are pressed, Shift, Control then Alt, whatever the
+    /// gesture's own order.
+    #[test]
+    fn a_held_key_carries_its_stroke_and_its_modifiers_in_order() {
+        let stroke = Stroke {
+            vk: 0x25,
+            scan_code: 0x4B,
+            extended: true,
+            sequence: 3,
+        };
+        let gesture = GestureId::parse("kb:alt+shift+leftarrow").expect("a gesture");
+        assert_eq!(
+            HeldStroke::of(&gesture, stroke),
+            HeldStroke {
+                stroke,
+                modifiers: vec![Modifier::Shift, Modifier::Alt],
+            }
+        );
+    }
 }

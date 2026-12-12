@@ -643,13 +643,6 @@ pub struct NodeSnapshot {
     pub details: NodeDetails,
 }
 
-impl NodeSnapshot {
-    /// Stamps `outpost` on this snapshot's id (see [`NodeId::with_outpost`]).
-    pub fn assign_outpost(&mut self, outpost: OutpostId) {
-        self.id = self.id.with_outpost(outpost);
-    }
-}
-
 /// The window an object is, as identity compares it
 /// ([`WindowIdentity::is_same_window`]): its handle, the backend of the
 /// object, and whether the object is a stand-in described from Windows'
@@ -748,17 +741,7 @@ pub struct TreeNode {
     pub children: Vec<TreeNode>,
 }
 
-impl TreeNode {
-    /// Stamps `outpost` on every node id in this tree.
-    pub fn assign_outpost(&mut self, outpost: OutpostId) {
-        self.snapshot.assign_outpost(outpost);
-        for child in &mut self.children {
-            child.assign_outpost(outpost);
-        }
-    }
-}
-
-use crate::{NodeId, OutpostId};
+use crate::NodeId;
 
 #[cfg(test)]
 mod tests {

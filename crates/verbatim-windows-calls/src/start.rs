@@ -204,4 +204,45 @@ mod tests {
         assert_eq!(start.variable("B"), None);
         assert_eq!(start.variable("C"), None);
     }
+
+    /// Core's start made with `settings` read.
+    fn core<C>(settings: FileRead<C>) -> Start<C> {
+        Start::Core(CoreStart {
+            arguments: vec![Utf16::from("--x")],
+            folder: Utf16::from("C:\\v"),
+            settings,
+            variables: Vec::new(),
+        })
+    }
+
+    /// Only Core's settings file read whole is a blob: its bytes are made
+    /// by the function, and a read that failed, a reader's start and a
+    /// start no replay runs are kept as they were. The function's error is
+    /// the start's.
+    #[test]
+    fn a_starts_one_blob_is_its_settings_file() {
+        let hash = Hash::new([7; 32]);
+        let named = core(FileRead::Blob(hash));
+        assert_eq!(named.blobs(), [hash]);
+        let read = named.try_map(|hash: Hash| Ok::<_, ()>(vec![hash.to_string().len()]));
+        assert_eq!(read, Ok(core(FileRead::Blob(vec![64]))));
+        let refused = core(FileRead::Blob(hash)).try_map(|_| Err::<u8, _>("no blob"));
+        assert_eq!(refused, Err("no blob"));
+        let others = [
+            core(FileRead::Code(2)),
+            core(FileRead::Text(Utf16::from("odd"))),
+            Start::Listener { ignored: vec![4] },
+            Start::Outpost {
+                remote_operations: true,
+            },
+            Start::Unreplayed,
+        ];
+        for start in others {
+            assert_eq!(start.blobs(), []);
+            let unmapped = |_: Hash| -> Result<u8, ()> { panic!("no blob to map") };
+            let mapped = start.clone().try_map(unmapped).expect("no blob");
+            let back = mapped.try_map(|_: u8| -> Result<Hash, ()> { panic!("no blob") });
+            assert_eq!(back, Ok(start));
+        }
+    }
 }

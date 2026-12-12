@@ -502,7 +502,132 @@ works! {
 
 #[cfg(test)]
 mod tests {
-    use super::{ScreenPoint, ScreenRect};
+    use std::num::NonZeroU64;
+
+    use verbatim_model::WindowHandle;
+    use verbatim_protocol::peer::{RequestNumber, Time};
+
+    use super::{
+        Asked, FocusWindowRead, PointerMove, PointerMoved, ScreenPoint, ScreenRect, ShellWork,
+        StartWindow, Work, WorkAnswered, WorkDone,
+    };
+
+    /// The number of the tests' work.
+    const NUMBER: RequestNumber = RequestNumber(NonZeroU64::MIN.saturating_add(6));
+
+    /// The work `asked`, numbered [`NUMBER`], not to start after 90 µs.
+    fn work(asked: ShellWork) -> Work {
+        Work::new(NUMBER, asked, Time(90))
+    }
+
+    /// An answer as the reducer takes it, shown.
+    fn shown(answered: WorkAnswered) -> String {
+        format!("{:?}", answered.into_parts())
+    }
+
+    /// Each kind of work is asked with its own data and answered with its
+    /// own kind's answer, under the work's number.
+    #[test]
+    fn each_work_is_answered_as_its_own_kind_under_its_number() {
+        let to = ScreenPoint::new(3, 4);
+        let within = ScreenRect::new(0, 0, 10, 10);
+        let pointer = PointerMove::new(to, within);
+        assert_eq!(
+            (pointer.to(), pointer.only_within(), to.x(), to.y()),
+            (to, within, 3, 4)
+        );
+        let asked = work(ShellWork::FocusWindow(StartWindow::Focus));
+        assert_eq!(
+            (asked.number(), asked.not_after(), asked.work()),
+            (
+                NUMBER,
+                Time(90),
+                &ShellWork::FocusWindow(StartWindow::Focus)
+            )
+        );
+        let answers: Vec<String> = [
+            ShellWork::ReadClipboard,
+            ShellWork::WriteClipboard("copied".to_owned()),
+            ShellWork::Open("C:\\folder".to_owned()),
+            ShellWork::ForegroundWindow,
+            ShellWork::KeyState(0x14),
+            ShellWork::Hung(vec![WindowHandle(5), WindowHandle(6)]),
+            ShellWork::MovePointer(pointer),
+            ShellWork::Acceptance(vec![WindowHandle(8)]),
+            ShellWork::FocusWindow(StartWindow::Foreground),
+        ]
+        .into_iter()
+        .map(|asked| {
+            shown(match work(asked).ask() {
+                Asked::ReadClipboard(answer) => answer.done(Some("text".to_owned())),
+                Asked::WriteClipboard(text, answer) => {
+                    assert_eq!(text, "copied");
+                    answer.done(())
+                }
+                Asked::Open(target, answer) => {
+                    assert_eq!(target, "C:\\folder");
+                    answer.done(())
+                }
+                Asked::ForegroundWindow(answer) => answer.done(Some(WindowHandle(9))),
+                Asked::KeyState(key, answer) => answer.done(key == 0x14),
+                Asked::Hung(windows, answer) => answer.done(windows[1..].to_vec()),
+                Asked::MovePointer(moved, answer) => {
+                    assert_eq!(moved, pointer);
+                    answer.done(PointerMoved::Outside)
+                }
+                Asked::Acceptance(windows, answer) => answer.done(
+                    windows
+                        .into_iter()
+                        .map(|w| (w, super::WindowRead::Gone))
+                        .collect(),
+                ),
+                Asked::FocusWindow(start, answer) => {
+                    assert_eq!(start, StartWindow::Foreground);
+                    answer.done(FocusWindowRead::Desktop(WindowHandle(1)))
+                }
+            })
+        })
+        .collect();
+        let number = format!("{NUMBER:?}");
+        let expected = [
+            r#"Some(Read(Some("text")))"#,
+            "Some(Written(()))",
+            "Some(Opened(()))",
+            "Some(Foreground(Some(WindowHandle(9))))",
+            "Some(KeyState(true))",
+            "Some(Hung([WindowHandle(6)]))",
+            "Some(Pointer(Outside))",
+            "Some(Acceptance([(WindowHandle(8), Gone)]))",
+            "Some(FocusWindow(Desktop(WindowHandle(1))))",
+        ]
+        .map(|done| format!("({number}, {done})"));
+        assert_eq!(answers, expected);
+    }
+
+    /// A work that failed, that the shell does not do, or that had not
+    /// started in time is answered so, under its number.
+    #[test]
+    fn a_work_fails_is_not_built_or_did_not_start() {
+        let answer = |end: fn(super::WorkAnswer<super::ForegroundWindow>) -> WorkAnswered| {
+            let Asked::ForegroundWindow(answer) = work(ShellWork::ForegroundWindow).ask() else {
+                panic!("asked as the foreground window's work");
+            };
+            let (number, done) = end(answer).into_parts();
+            (number, format!("{done:?}"))
+        };
+        assert_eq!(
+            [
+                answer(super::WorkAnswer::failed),
+                answer(super::WorkAnswer::not_built),
+                answer(super::WorkAnswer::not_started),
+            ],
+            [
+                (NUMBER, format!("{:?}", Some(WorkDone::Failed))),
+                (NUMBER, format!("{:?}", Some(WorkDone::NotBuilt))),
+                (NUMBER, "None".to_owned()),
+            ]
+        );
+    }
 
     /// A rectangle whose edges are reversed or equal holds no point, so it
     /// is not made; one with edges in order is, and holds its top left

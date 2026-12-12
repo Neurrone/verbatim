@@ -174,3 +174,27 @@ pub(crate) fn post(inbox: &dyn SpeechInbox, event: QueueEvent) -> Result<(), Que
         .post(QueueItem(inbox.recorder().send(event)))
         .map_err(|item| item.0.refused())
 }
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::KeySeq;
+    use verbatim_recording::recorder::Stamp;
+
+    use super::QueueItem;
+
+    /// A key's cancel and Shift's toggle are stamped by the key's number
+    /// and the post's place among that key's posts; only the cancel names
+    /// the key it cancels through, and neither speaks.
+    #[test]
+    fn a_keys_posts_are_stamped_by_the_key_and_only_its_cancel_names_it() {
+        let key = KeySeq::new(12);
+        let cancel = QueueItem::cancel_through(key, 1);
+        assert_eq!(cancel.0.stamp(), Stamp::Key { seq: 12, place: 1 });
+        assert_eq!(cancel.cancels_through(), Some(key));
+        assert_eq!(cancel.speaks(), None);
+        let toggle = QueueItem::toggle_pause(key, 2);
+        assert_eq!(toggle.0.stamp(), Stamp::Key { seq: 12, place: 2 });
+        assert_eq!(toggle.cancels_through(), None);
+        assert_eq!(toggle.speaks(), None);
+    }
+}

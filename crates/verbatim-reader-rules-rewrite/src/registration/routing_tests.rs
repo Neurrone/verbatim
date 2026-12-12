@@ -157,3 +157,36 @@ fn a_sender_with_no_runtime_id_is_not_heard() {
     };
     assert!(delivered(&mut platform, kind, focus).is_none());
 }
+
+/// A follow's change is heard with its request and the facts of the
+/// followed element's nearest window, read for it: here a window gone,
+/// which has none.
+#[test]
+fn a_follows_event_is_heard_with_its_request_and_its_windows_facts() {
+    let kind = EventKind::UiaPropertyChanged;
+    let mut platform = sender(kind, Some(PropertyId::Name));
+    platform.world().window(WindowHandle(31), None);
+    let number = verbatim_protocol::peer::fixtures::request(6);
+    let callback = UiaCallback::Property {
+        sender: el("sender"),
+        property: NAME,
+        value: Raw::Variant(Box::new(RawAnswer {
+            vt: 8,
+            v: Raw::Str(Utf16::from("Saved")),
+        })),
+    };
+    let heard = heard(
+        &mut platform,
+        super::Follow(number, WindowHandle(31)),
+        kind,
+        callback,
+    )
+    .expect("heard");
+    assert_eq!(heard.number, number);
+    assert!(matches!(heard.window, Ok(None)), "{:?}", heard.window);
+    assert_eq!(
+        (heard.heard.about.kind(), heard.heard.about.process),
+        (kind, NOTEPAD)
+    );
+    assert!(platform.world().done(), "{platform:?}");
+}

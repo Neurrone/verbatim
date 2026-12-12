@@ -1181,4 +1181,194 @@ mod tests {
             Indication::Progress
         );
     }
+
+    /// Each span that reports an indication finds its own, a row and a
+    /// column both the cell's coordinates, each skipped-lines phrase the
+    /// one sound; content, and every other phrase or message, finds none.
+    #[test]
+    fn every_kind_of_span_finds_its_indication_or_none() {
+        use crate::speech::Phrase;
+        let found = [
+            (
+                SegmentContent::Role(Role::Button),
+                Indication::Role(Role::Button),
+            ),
+            (
+                SegmentContent::State(State::Checked),
+                Indication::State(State::Checked),
+            ),
+            (
+                SegmentContent::NegatedState(State::Checked),
+                Indication::NegatedState(State::Checked),
+            ),
+            (
+                SegmentContent::Description("hint".to_owned()),
+                Indication::Description,
+            ),
+            (
+                SegmentContent::Shortcut("Alt+O".to_owned()),
+                Indication::Shortcut,
+            ),
+            (
+                SegmentContent::Position {
+                    position: 2,
+                    set_size: Some(5),
+                },
+                Indication::Position,
+            ),
+            (SegmentContent::Level(3), Indication::Level),
+            (SegmentContent::Row(1), Indication::CellCoordinates),
+            (SegmentContent::Column(4), Indication::CellCoordinates),
+            (
+                SegmentContent::SpelledCapital("A".to_owned()),
+                Indication::Capital,
+            ),
+            (
+                SegmentContent::Phrase(Phrase::SkippedLines(3)),
+                Indication::SkippedLines,
+            ),
+            (
+                SegmentContent::Phrase(Phrase::SkippedUncountedLines),
+                Indication::SkippedLines,
+            ),
+            (
+                SegmentContent::Phrase(Phrase::SkippedMoreThanLines(9001)),
+                Indication::SkippedLines,
+            ),
+            (
+                SegmentContent::Phrase(Phrase::SkippedAboutLines(40)),
+                Indication::SkippedLines,
+            ),
+            (
+                SegmentContent::Format(TextFormat::GrammarError),
+                Indication::GrammarError,
+            ),
+            (
+                SegmentContent::Format(TextFormat::FontName("Arial".to_owned())),
+                Indication::FontName,
+            ),
+            (
+                SegmentContent::Format(TextFormat::FontSize("12 pt".to_owned())),
+                Indication::FontSize,
+            ),
+            (
+                SegmentContent::Format(TextFormat::Color("red".to_owned())),
+                Indication::Color,
+            ),
+            (
+                SegmentContent::Format(TextFormat::NotItalic),
+                Indication::FontAttributes,
+            ),
+        ];
+        for (content, indication) in found {
+            assert_eq!(
+                Indication::of_segment(&content),
+                Some(indication),
+                "{content:?}"
+            );
+        }
+        let content = [
+            SegmentContent::Text("words".to_owned()),
+            SegmentContent::Value("50".to_owned()),
+            SegmentContent::Character("a".to_owned()),
+            SegmentContent::CharacterDescription("alpha".to_owned()),
+            SegmentContent::Phrase(Phrase::TableCounts {
+                rows: 2,
+                columns: 3,
+            }),
+        ];
+        for content in content {
+            assert_eq!(Indication::of_segment(&content), None, "{content:?}");
+        }
+    }
+
+    /// Each earcon is reported as its own Events indication.
+    #[test]
+    fn each_earcon_is_its_events_indication() {
+        let earcons = [
+            Earcon::AppNotResponding,
+            Earcon::Start,
+            Earcon::Exit,
+            Earcon::Error,
+            Earcon::BrowseMode,
+            Earcon::FocusMode,
+            Earcon::SuggestionsOpened,
+            Earcon::SuggestionsClosed,
+        ];
+        assert_eq!(
+            earcons.map(Indication::of_earcon),
+            [
+                Indication::AppNotResponding,
+                Indication::Start,
+                Indication::Exit,
+                Indication::Error,
+                Indication::BrowseMode,
+                Indication::FocusMode,
+                Indication::SuggestionsOpened,
+                Indication::SuggestionsClosed,
+            ]
+        );
+    }
+
+    /// An indication is written in a theme as its id, and an id this
+    /// version does not know is refused naming it.
+    #[test]
+    fn an_indication_is_written_as_its_id() {
+        let negated = Indication::NegatedState(State::Checked);
+        assert_eq!(negated.to_string(), "state-not-checked");
+        let json = serde_json::to_string(&[negated, Indication::SkippedLines]).unwrap();
+        assert_eq!(json, r#"["state-not-checked","skipped-lines"]"#);
+        assert_eq!(
+            serde_json::from_str::<Vec<Indication>>(&json).unwrap(),
+            [negated, Indication::SkippedLines]
+        );
+        let unknown = serde_json::from_str::<Indication>(r#""state-not-there""#).unwrap_err();
+        assert_eq!(unknown.to_string(), "unknown indication `state-not-there`");
+    }
+
+    /// Each problem a theme can have, as the settings tell it.
+    #[test]
+    fn a_themes_problems_tell_the_indication_and_the_fault() {
+        let blank = Indication::Blank;
+        let problems = [
+            ThemeProblem::UnknownIndication {
+                id: "bleep".to_owned(),
+            },
+            ThemeProblem::SoundOnlyWithoutSound { indication: blank },
+            ThemeProblem::MissingSound {
+                indication: blank,
+                file: "blank.wav".to_owned(),
+            },
+            ThemeProblem::UnreadableSound {
+                indication: blank,
+                file: "blank.wav".to_owned(),
+                reason: "not a wave file".to_owned(),
+            },
+            ThemeProblem::InvalidSoundName {
+                indication: blank,
+                file: "../blank.wav".to_owned(),
+            },
+            ThemeProblem::UnknownVoiceStyle {
+                indication: blank,
+                style: "whisper".to_owned(),
+            },
+            ThemeProblem::GainTooHigh {
+                indication: Some(blank),
+            },
+            ThemeProblem::GainTooHigh { indication: None },
+        ];
+        assert_eq!(
+            problems.map(|problem| problem.to_string()),
+            [
+                "unknown indication `bleep`",
+                "blank is reported by sound with no sound set",
+                "blank: sound file blank.wav is missing",
+                "blank: sound file blank.wav cannot be read: not a wave file",
+                "blank: `../blank.wav` is not a plain file name",
+                "blank: no voice style named `whisper`",
+                "blank: gain above 400 percent",
+                "theme gain above 400 percent",
+            ]
+        );
+    }
 }

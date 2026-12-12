@@ -786,6 +786,47 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
     assert_eq!(format!("{outcomes:?}"), ended);
 }
 
+/// A walk that includes its subject compares the subject first: a client
+/// object that is the kept one, by NVDA's equality of their COM objects,
+/// is met at once, with nothing walked.
+#[test]
+fn a_walk_whose_subject_is_a_known_node_meets_it_with_nothing_walked() {
+    let mut reader = Reader::new();
+    let client_ids = MsaaIds {
+        window: TREE,
+        object: -4,
+        child: 0,
+    };
+    let client = || Subject::<MsaaNodeRef>::event(client_ids, Redirect::No).into();
+    let script = reader.script();
+    script.object(client_ids, Ok::<_, CallError>(el("folders")));
+    script.object_window(el("folders"), Ok::<_, CallError>(TREE));
+    place(script, IN_TREE, true);
+    let outcomes = reader.ask(vec![read(client(), Vec::new())]);
+    let [StepOutcome::Done(kept)] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    let kept = node(kept);
+    let script = reader.script();
+    script.object(client_ids, Ok::<_, CallError>(el("folders again")));
+    script.object_window(el("folders again"), Ok::<_, CallError>(TREE));
+    place(script, IN_TREE, false);
+    script.object_ids(el("folders again"), CLIENT);
+    script.object_ids(el("folders"), CLIENT);
+    script.same_object(el("folders again"), el("folders"), true);
+    let walk = Ancestors {
+        subject: client(),
+        set: ReadSet::new(),
+        until: vec![Known::Node(kept)],
+        depth: 8,
+        include_subject: true,
+        verdicts: Vec::new(),
+    };
+    let outcomes = reader.ask(vec![Op::Ancestors(BatchStep::boxed(walk))]);
+    let ended = "[Done(Ancestors(Ancestry { ancestors: [], end: Met(0), probes: [] }))]";
+    assert_eq!(format!("{outcomes:?}"), ended);
+}
+
 /// Scripts the read of "Fruit"'s name and description, its name's call
 /// answered `name`.
 fn reads_fruit(reader: &mut Reader, name: Result<Value, CallError>) -> Vec<Op> {

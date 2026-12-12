@@ -21,12 +21,6 @@ impl Hash {
         Self(digest)
     }
 
-    /// Its digest.
-    #[must_use]
-    pub const fn digest(&self) -> &[u8; 32] {
-        &self.0
-    }
-
     /// The hash `text` names: none unless it is 64 lowercase hexadecimal
     /// digits, so that a store file's name has one spelling.
     #[must_use]
@@ -121,12 +115,6 @@ impl Kept {
     #[must_use]
     pub const fn stored(&self) -> BlobRef {
         self.stored
-    }
-
-    /// The bytes, taken.
-    #[must_use]
-    pub fn into_bytes(self) -> Vec<u8> {
-        self.bytes
     }
 }
 
