@@ -270,6 +270,7 @@ Each tool, crate, command or harness the rewrite replaces, with its replacement 
 - [ ] Terminal reading in `crates/verbatim-text`: moves into Core's `features/terminal/` in the product phase; segmentation stays in `verbatim-text`.
 - [ ] `crates/verbatim-speech`'s priority lanes and shared locks: replaced by the speech reducer in the product phase.
 - [ ] `old/verbatim-reader-rules` (NVDA's class verdict and thread limit, shared by both readers): rewritten into the readers' logic; deleted when the readers' reducers carry its rules (Claude, 2026-12-03).
+- [ ] `old/verbatim-model-old` (the old product's requests, tells, batches and protocol) and its crate guide `books/dev/src/reference/crates/verbatim-model-old.md`: deleted with the last old crate and the shared crates' old-path modules that name it (Dickson, 2026-12-12).
 - [ ] `crates/verbatim-term-sim` and the terminal conformance commands (`cargo xtask regenerate-terminal-conformance-expectations`, `conformance-player`, `record-terminal-streams`): kept until terminal recordings cover their cases, then deleted (Claude, 2026-12-03).
 - [ ] The ownership check's pure-owner rule (`xtask/src/ownership.rs`): its scanner is dropped in favour of the determinism `clippy.toml` on the logic crates and the tier rules; the hook and audio thread rules stay (Claude, 2026-12-03).
 - [ ] `cargo xtask nvda capture` and the NVDA transcript add-on: replaced by each scenario's live NVDA run; deleted once the scenario format runs NVDA for its reference (Claude, 2026-12-03).
