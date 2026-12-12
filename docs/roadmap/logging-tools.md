@@ -58,7 +58,7 @@ Designs: logging's user-facing levels and categories, logging to a file over the
 
 ### The old product's features
 
-- [ ] Re-add: The flight recorder's successor for support: a dump of recent inputs written to `dumps` on a panic or on request (the old `DumpRecorder` command), its commit stamp, the replay of a dump (`cargo xtask replay`), and an outpost attached by hand to a running application (`--attach <pid>`), with the old product's tests from `legacy` where a test of the port does not already cover them: tests `legacy:old/verbatim-app/src/flight_dump.rs`, `legacy:old/verbatim-core/src/dump.rs`, `legacy:old/verbatim-core/src/flight_recorder.rs`, `legacy:old/verbatim-core/src/recorder.rs`, `legacy:old/verbatim-replay/src/lib.rs`, `legacy:old/verbatim-replay/src/main.rs`.
+- [ ] Re-add: The trace, as designed (`docs/design/rewrite/design.md`, "The trace"): every reducer's always-on input ring, dumped on request (`DumpRecorder`) or after a death in the recording's format and replayed by the recording's replay, replacing the old flight recorder and `cargo xtask replay`; its commit stamp; and an outpost attached by hand to a running application (`--attach <pid>`). The old product's tests from `legacy` where a test of the port does not already cover them: `legacy:old/verbatim-app/src/flight_dump.rs`, `legacy:old/verbatim-core/src/dump.rs`, `legacy:old/verbatim-core/src/flight_recorder.rs`, `legacy:old/verbatim-core/src/recorder.rs`.
 
 ## Exit
 
