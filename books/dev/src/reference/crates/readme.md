@@ -30,6 +30,9 @@ deleted (Dickson, 2026-12-12).
   says which reader objects it names.
 - [verbatim-model](verbatim-model.md) — the normalized tree, event, and
   identity vocabulary every other crate speaks.
+- [verbatim-model-old](verbatim-model-old.md) — the old product's share
+  of the model: its requests, tells, batches, process messages and
+  reducer inputs, deleted with the old crates.
 - [verbatim-protocol](verbatim-protocol.md) — the messages between
   Verbatim's processes, their references, and the real-API matrix.
 - [verbatim-recording-line](verbatim-recording-line.md) — a recording's

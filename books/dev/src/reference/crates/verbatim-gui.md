@@ -62,7 +62,7 @@ Public API:
 - `shell_items` — the system tray and taskbar items the systrayList
   replica lists. `ShellItemsHost` (trait) is how the GUI gets them: its
   `request(kind, ask)` returns at once, and the
-  `verbatim_model::protocol::Responder` that `ask` holds answers once, on
+  `verbatim_model::responder::Responder` that `ask` holds answers once, on
   another thread, whatever becomes of the request: dropped unanswered
   anywhere, it answers `None`. `ShellAsk::Items` asks for the surface's
   items, answered as the items or `None` for a failure;

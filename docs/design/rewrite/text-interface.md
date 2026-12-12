@@ -254,7 +254,7 @@ The interface itself is about 0.67 times NVDA's (its 500 lines against about 750
 
 ## Steps
 
-The steps the interface uses, against today's (`crates/verbatim-model/src/batch.rs`):
+The steps the interface uses, against today's (`old/verbatim-model-old/src/batch.rs`):
 
 - Covered by today's steps: `Caret`, `ReadText`, `ReadRange`, `Move`, `Select`, `Locate`, `Visible`, `FindText`, `CompareSelection`, `MoveBySentence`, `WaitForCaret`, `ReadColours`, and the condition `Test::NotAfter`.
 - New, approved (Dickson, 2026-12-04):

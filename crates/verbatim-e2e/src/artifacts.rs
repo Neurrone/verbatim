@@ -589,7 +589,7 @@ mod tests {
 
     /// A dump of `arrivals`, each with the effect count reducing it gives,
     /// from a new state.
-    fn dump_of(arrivals: Vec<verbatim_model::Arrival>) -> String {
+    fn dump_of(arrivals: Vec<verbatim_model_old::Arrival>) -> String {
         let mut state = verbatim_core::SrState::new();
         let mut runtime = verbatim_core::Runtime::default();
         let recorded: Vec<verbatim_core::RecordedInput> = arrivals
@@ -615,16 +615,16 @@ mod tests {
 
     /// A key typing `text` at `at_ms`, as the hook reports it to the
     /// event queue.
-    fn typed(trace: TraceId, text: &str, at_ms: u64) -> verbatim_model::Arrival {
-        verbatim_model::Arrival {
+    fn typed(trace: TraceId, text: &str, at_ms: u64) -> verbatim_model_old::Arrival {
+        verbatim_model_old::Arrival {
             at_us: at_ms * 1_000,
-            input: verbatim_model::Input::Queue {
+            input: verbatim_model_old::Input::Queue {
                 trace_id: trace,
-                input: verbatim_model::request::QueueInput::Press(Box::new(
-                    verbatim_model::request::Press {
+                input: verbatim_model_old::request::QueueInput::Press(Box::new(
+                    verbatim_model_old::request::Press {
                         key_seq: verbatim_model::KeySeq::new(1),
                         pressed_at_us: at_ms * 1_000,
-                        action: verbatim_model::request::PressAction::Typed {
+                        action: verbatim_model_old::request::PressAction::Typed {
                             text: text.to_owned(),
                         },
                     },
@@ -679,9 +679,9 @@ mod tests {
                 typed(other, "a", TEN_O_CLOCK_MS - 5_000),
                 typed(trace, "b", TEN_O_CLOCK_MS - 4_000),
                 typed(other, "c", TEN_O_CLOCK_MS - 2_000),
-                verbatim_model::Arrival {
+                verbatim_model_old::Arrival {
                     at_us: (TEN_O_CLOCK_MS - 1_000) * 1_000,
-                    input: verbatim_model::Input::Tick,
+                    input: verbatim_model_old::Input::Tick,
                 },
                 typed(other, "d", TEN_O_CLOCK_MS + 1_000),
             ]),

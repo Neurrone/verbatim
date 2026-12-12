@@ -64,6 +64,9 @@ pub const TIERS: &[(Tier, &[&str])] = &[
         Tier::Vocabulary,
         &[
             "verbatim-model",
+            // The old product's share of the model, deleted with the old
+            // crates.
+            "verbatim-model-old",
             "verbatim-protocol",
             "verbatim-windows-calls",
             "verbatim-recording-line",

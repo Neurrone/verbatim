@@ -12,11 +12,11 @@
     reason = "deleted with the old outpost, never wrapped under `Platform` (docs/roadmap/skeleton.md, \"Replaced and removed\")"
 )]
 
-use verbatim_model::batch::{Op, Relation, Walk};
-use verbatim_model::matcher::Matcher;
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
-use verbatim_model::request::{FocusCaret, HeldIds, MsaaIds};
 use verbatim_model::{ActionName, NodeId, NodeSnapshot, QueryKind, WindowHandle};
+use verbatim_model_old::batch::{Op, Relation, Walk};
+use verbatim_model_old::matcher::Matcher;
+use verbatim_model_old::request::{FocusCaret, HeldIds, MsaaIds};
 
 use crate::Interning;
 use crate::acquire::{self, AcquireError, FocusCandidate, ParentWindow};
@@ -792,7 +792,7 @@ pub enum FocusSubject {
 pub enum FocusFound {
     /// The focus's answer, with its focused state when the subject asked
     /// for it.
-    Read(Option<bool>, Box<verbatim_model::request::FocusRead>),
+    Read(Option<bool>, Box<verbatim_model_old::request::FocusRead>),
     /// Neither the focus nor any ancestor has the focused state: nothing
     /// more is read.
     Unfocused,
@@ -862,7 +862,7 @@ pub trait FocusResolve: Resolve + crate::text::TextResolve {
 
     /// The answer made from what the arm read: each node's properties as
     /// Core asked, with the focus's caret.
-    fn answer(&self, focus: MsaaFocus) -> verbatim_model::request::FocusRead;
+    fn answer(&self, focus: MsaaFocus) -> verbatim_model_old::request::FocusRead;
 }
 
 /// `FocusRead`'s arm through MSAA, NVDA's focus as its pump reads it: the

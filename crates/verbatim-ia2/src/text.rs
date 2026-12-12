@@ -20,12 +20,12 @@
 
 use std::cmp::Ordering;
 
-use verbatim_model::batch::{
+use verbatim_model::property::TextSummary;
+use verbatim_model::{NodeId, TextAnchor, TextFailure, TextUnit};
+use verbatim_model_old::batch::{
     CaretAt, Done, Missing, SelectionCompared, StepOutcome, StepRefusal, Waited,
 };
-use verbatim_model::property::TextSummary;
-use verbatim_model::request::{FocusCaret, FocusCaretRead};
-use verbatim_model::{NodeId, TextAnchor, TextFailure, TextUnit};
+use verbatim_model_old::request::{FocusCaret, FocusCaretRead};
 use verbatim_reader_rules::text::{
     self as rules, CallStep, CaretState, NodeText, Sentences, TextError, TextResult, TextSource,
     Unit,

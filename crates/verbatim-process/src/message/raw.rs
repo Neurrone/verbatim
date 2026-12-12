@@ -23,10 +23,10 @@ use std::borrow::Cow;
 use std::io;
 
 use serde::{Deserialize, Serialize};
-use verbatim_model::batch::{Done, FoundText, RangeText, StepOutcome, VisibleText};
-use verbatim_model::protocol::OutpostToCore;
-use verbatim_model::request::{Answer, Outcome, Probe, Reply, RequestNumber};
 use verbatim_model::{TerminalColourRun, TextAnchor};
+use verbatim_model_old::batch::{Done, FoundText, RangeText, StepOutcome, VisibleText};
+use verbatim_model_old::protocol::OutpostToCore;
+use verbatim_model_old::request::{Answer, Outcome, Probe, Reply, RequestNumber};
 
 /// A place in the raw section: where it starts and how many bytes it
 /// takes, written `[start, length]`.

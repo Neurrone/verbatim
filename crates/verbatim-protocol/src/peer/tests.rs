@@ -15,7 +15,7 @@ use super::set::{PropertySet, property_set, props};
 use super::step::NodePlace;
 use super::*;
 use std::collections::BTreeSet;
-use verbatim_model::batch::Relation;
+use verbatim_model::steps::Relation;
 
 use verbatim_model::objects::{
     ElementKey, FollowGroup, HeldIds, MsaaIds, Probe, ProviderAnswer, RuntimeId,

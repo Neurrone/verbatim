@@ -6,7 +6,7 @@ One design for one build. It maps the old protocol between Core, the supervisor,
 
 Terms used below:
 
-- Old protocol: `crates/verbatim-model/src/protocol/mod.rs`, `request.rs`, `tell.rs`, the launch lines in `crates/verbatim-process/src/arguments.rs`, the environment the old processes read, and the old supervisor's in-process interface (`OutpostMessage`, `old/verbatim-supervisor/src/lib.rs`).
+- Old protocol: `old/verbatim-model-old/src/protocol/mod.rs`, `request.rs`, `tell.rs`, the launch lines in `crates/verbatim-process/src/arguments.rs`, the environment the old processes read, and the old supervisor's in-process interface (`OutpostMessage`, `old/verbatim-supervisor/src/lib.rs`).
 - Rewrite protocol: `crates/verbatim-protocol/src/peer/` and the rewrite's binaries (`crates/verbatim-reader-windows/src/bin/outpost.rs`, `listener.rs`).
 - Pair: two processes that exchange messages, Core with the listener, Core with an outpost, Core with an extension host.
 - Typestate: a value whose type is its state, so that only the messages valid in that state can be written through it, and a change of state consumes the old value.

@@ -2,8 +2,8 @@
 //! and of the shell's taskbar, a real application's window.
 
 use verbatim_model::Role;
+use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::PropertyId;
-use verbatim_model::request::MsaaIds;
 use verbatim_protocol::peer::batch::{Missing, StepOutcome};
 use verbatim_reader_rules_rewrite::platform::{CallError, Field};
 

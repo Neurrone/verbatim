@@ -1,5 +1,5 @@
 use crate::transport::{Parts, read_frame};
-use verbatim_model::request::ProviderAnswer;
+use verbatim_model::objects::ProviderAnswer;
 
 use verbatim_model::WindowHandle;
 
@@ -128,7 +128,7 @@ fn steps(steps: Vec<StepOutcome>) -> OutpostToCore {
 }
 
 fn moved() -> StepOutcome {
-    StepOutcome::Done(Done::Move(verbatim_model::batch::Moved {
+    StepOutcome::Done(Done::Move(verbatim_model_old::batch::Moved {
         moved: -3,
         from: TextAnchor(1),
         to: TextAnchor(2),
@@ -186,7 +186,7 @@ fn a_batchs_answers_round_trip_through_the_raw_section() {
             StepOutcome::Failed,
             found(&["$ ls", "", &cyrillic]),
             StepOutcome::Done(Done::ReadColours(colours)),
-            StepOutcome::NotThere(verbatim_model::batch::Missing::Anchor(TextAnchor(3))),
+            StepOutcome::NotThere(verbatim_model_old::batch::Missing::Anchor(TextAnchor(3))),
         ]),
         // One of each alone, with nothing in it.
         steps(vec![trimmed("")]),

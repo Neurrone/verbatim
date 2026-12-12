@@ -171,7 +171,7 @@ The rewrite's protocol is `verbatim_protocol::peer` with the model types its mes
 
 ```
 grep -n "pub enum\|pub struct\|Option<\|Failed\|NotRead\|Unreadable\|NotThere\|Missing\|Gone\|Result<\|: bool" crates/verbatim-protocol/src/peer/*.rs
-grep -n "pub enum\|pub struct\|Option<\|Failed" crates/verbatim-model/src/tell.rs crates/verbatim-model/src/property.rs crates/verbatim-model/src/request.rs
+grep -n "pub enum\|pub struct\|Option<\|Failed" old/verbatim-model-old/src/tell.rs crates/verbatim-model/src/property.rs old/verbatim-model-old/src/request.rs
 grep -rn "crate::tell::\|crate::property::\|crate::request::" crates/verbatim-protocol/src/peer
 ```
 

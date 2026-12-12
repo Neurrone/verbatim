@@ -6,10 +6,10 @@
 //! value, and refreshes of their own), and a `Test` reads only what its
 //! matcher asks next, so neither has a program arm (Claude, 2026-11-22).
 
-use verbatim_model::batch::{Place, Subject};
-use verbatim_model::matcher::Matcher;
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
 use verbatim_model::{StateSet, TableId, WindowHandle};
+use verbatim_model_old::batch::{Place, Subject};
+use verbatim_model_old::matcher::Matcher;
 use verbatim_uia::{
     Activation, Cached, CallFailure, ComboBoxRefresh, Node, SuggestionsRefresh, Uia, Ungated,
 };
@@ -21,9 +21,9 @@ use super::{Defect, Found, Ran, Resolve, Segment, failed};
 pub(super) fn found(
     segment: &Segment<'_>,
     place: Place,
-    op: &verbatim_model::batch::Op,
+    op: &verbatim_model_old::batch::Op,
 ) -> Result<Found, Ran> {
-    use verbatim_model::batch::Op;
+    use verbatim_model_old::batch::Op;
     let (uia, resolver) = (segment.uia, segment.resolver);
     match op {
         Op::Read {
@@ -278,8 +278,8 @@ pub(super) fn read(
 /// the property's value by the resolver. `None` when the subject has no
 /// text or a read failed, as NVDA then speaks no text.
 fn text_summary(segment: &Segment<'_>, subject: &Subject) -> Option<PropertyValue> {
-    use verbatim_model::batch::{Check, Condition, Op, Point, PointOf, Step};
     use verbatim_model::{TextDetails, TextUnit};
+    use verbatim_model_old::batch::{Check, Condition, Op, Point, PointOf, Step};
     let of = |which| Point::Of(Place(0), which);
     let steps = [
         Step {
@@ -439,7 +439,7 @@ fn window_element(
         .map_err(|error| {
             tracing::debug!(%error, "a window's own element could not be read");
             Ran::Unrun(super::Unrun::NotThere(
-                verbatim_model::batch::Missing::Object,
+                verbatim_model_old::batch::Missing::Object,
             ))
         })
 }
@@ -493,7 +493,7 @@ pub(super) fn is_one_of(
     let node = resolver
         .node_id(subject)
         .ok_or(Ran::Unrun(super::Unrun::NotThere(
-            verbatim_model::batch::Missing::Object,
+            verbatim_model_old::batch::Missing::Object,
         )))?;
     Ok(equal
         .into_iter()
@@ -516,7 +516,7 @@ pub(super) fn activate(
     match uia.activate(node.live().element()) {
         Ok(Activation::Performed(action)) => Ok(action),
         Ok(Activation::NoAction) => Err(Ran::Unrun(super::Unrun::Refused(
-            verbatim_model::batch::StepRefusal::Unsupported,
+            verbatim_model_old::batch::StepRefusal::Unsupported,
         ))),
         Err(failure) => {
             tracing::debug!(%failure, "UIA activation failed");

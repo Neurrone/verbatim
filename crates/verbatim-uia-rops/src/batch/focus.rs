@@ -20,8 +20,8 @@
 
 use std::cell::RefCell;
 
-use verbatim_model::request::{FocusCaret, FocusRead};
 use verbatim_model::{NodeId, NodeSnapshot, State, TableId};
+use verbatim_model_old::request::{FocusCaret, FocusRead};
 use verbatim_uia::map::with_legacy_checked_state;
 use verbatim_uia::{
     Ancestor, AncestorParts, AncestorStops, AncestorWalk, Cached, DialogText, FailedHop, Fill,
@@ -342,7 +342,7 @@ pub fn focus_now(uia: &Uia, hwnd: isize, resolver: &dyn FocusResolve) -> FocusNo
 pub fn test_focus(
     uia: &Uia,
     hwnd: isize,
-    matcher: &verbatim_model::matcher::Matcher,
+    matcher: &verbatim_model_old::matcher::Matcher,
     resolver: &dyn FocusResolve,
 ) -> (
     FocusNowFound,

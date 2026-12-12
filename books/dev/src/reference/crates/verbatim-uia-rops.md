@@ -15,7 +15,7 @@ ported file; where it follows Microsoft's MIT-licensed
 
 The crate has three layers: the instruction set and a typed builder,
 execution, and what runs on them. The request list's fusable operations
-(`verbatim_model::batch`) each have an emitter, which writes the
+(`verbatim_model_old::batch`) each have an emitter, which writes the
 operation's part of a program and declares its worst case; one program
 builder puts a run of a batch's steps into programs from those emitters;
 and one executor of ordinary calls runs the same operations call by call,
@@ -32,7 +32,7 @@ lists the rest.
 ## The program builder and the ordinary-calls executor
 
 `batch` runs the request list's operations on UI Automation subjects
-(`verbatim_model::batch`), each operation's arms in one place. The
+(`verbatim_model_old::batch`), each operation's arms in one place. The
 executor's list:
 
 - a program arm and a call arm: `Related`, `Descendants`, `Caret`,

@@ -42,10 +42,10 @@ use verbatim_core::terminal::reader::{
     HistoryAsk, WindowAsk, WindowRead, WindowReply, history_batch, history_of, window_batch,
     window_of,
 };
-use verbatim_model::request::Reply;
 use verbatim_model::{
     DEFECT_TARGET, NodeId, REMOTE_FALLBACK_TARGET, TerminalColourRun, TextAnchor,
 };
+use verbatim_model_old::request::Reply;
 use verbatim_outpost::text::uia::{UiaPos, UiaText};
 use verbatim_outpost::text::{Anchors, fused};
 

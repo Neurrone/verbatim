@@ -13,8 +13,8 @@ use verbatim_live::reader::events::{self, Hearing, Registering};
 use verbatim_live::reader::platform::{Element, WinApis, WinPlatform, end, worker};
 use verbatim_live::reader::worker::{Done, Lease, ToWorker, spawn};
 use verbatim_model::WindowHandle;
+use verbatim_model::objects::{FollowGroup, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::{Role, State, StateSet, TextDetails, TextUnit};
 use verbatim_protocol::peer::Follow;
 use verbatim_protocol::peer::batch::{

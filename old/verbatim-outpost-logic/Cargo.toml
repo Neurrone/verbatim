@@ -7,7 +7,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-verbatim-model.workspace = true
+verbatim-model = { package = "verbatim-model-old", path = "../verbatim-model-old" }
 verbatim-reader-rules.workspace = true
 workspace-hack = { version = "0.1", path = "../../crates/workspace-hack" }
 

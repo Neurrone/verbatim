@@ -59,7 +59,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use verbatim_model::CallKind;
-use verbatim_model::request::ProviderAnswer;
+use verbatim_model::objects::ProviderAnswer;
 use verbatim_windows_calls::api::uia::Probe as ProbeRaw;
 
 /// How long the raw probe waits for the window to answer: the "no" UIA's

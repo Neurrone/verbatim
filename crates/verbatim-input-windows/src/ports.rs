@@ -23,9 +23,10 @@ use verbatim_input::{
     Decision, EmittedGesture, FromHook, HookedKey, KeyEvent, KeySource, KeySpeechEffect,
     ScriptAction, Tables,
 };
-use verbatim_model::request::{Press, PressAction, QueueInput};
 use verbatim_model::stroke::HeldStroke;
-use verbatim_model::{Arrival, CaretKey, CaretMotion, Input, KeySeq, Script, TraceId};
+use verbatim_model::{CaretKey, CaretMotion, KeySeq, Script, TraceId};
+use verbatim_model_old::request::{Press, PressAction, QueueInput};
+use verbatim_model_old::{Arrival, Input};
 use verbatim_process::link::{RingPoster, RingRefused, RingSent};
 use verbatim_process::port_queue::Poster;
 use verbatim_protocol::peer::Time;
@@ -956,7 +957,10 @@ mod tests {
             let Input::Queue { input, .. } = &input.input else {
                 panic!("a queue input: {input:?}");
             };
-            assert_eq!(*input, verbatim_model::request::QueueInput::Alt { down });
+            assert_eq!(
+                *input,
+                verbatim_model_old::request::QueueInput::Alt { down }
+            );
         }
     }
 

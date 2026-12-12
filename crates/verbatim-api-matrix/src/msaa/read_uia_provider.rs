@@ -2,8 +2,8 @@
 //! window, one `WM_GETOBJECT` into its application. A probe the window does
 //! not answer in time is its `missing` outcome.
 
+use verbatim_model::objects::ProviderAnswer;
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::request::ProviderAnswer;
 
 use crate::common::{Api, Child, MockApp, after_gone, property, read, values};
 

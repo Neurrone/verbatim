@@ -18,7 +18,7 @@
 //!   Core's state without bound.
 //! - A unit the provider does not support is refused, never approximated
 //!   silently, and movement stops at the document's ends: a read of text
-//!   ([`crate::batch::Chunks`]) reports how far it really moved.
+//!   (`verbatim_model_old::batch::Chunks`) reports how far it really moved.
 //! - Text carries its language in [`LanguageRun`]s, so speech can switch
 //!   voices and word segmentation can follow the language.
 
@@ -35,7 +35,7 @@ pub const MAX_CHUNK_BYTES: usize = 64 * 1024;
 /// [`characters`](SelectionChange::characters) count is always complete.
 pub const MAX_SELECTION_TEXT_BYTES: usize = 4 * 1024;
 
-/// The most UTF-8 bytes of text a [`crate::batch::RangeText`] carries, for a copy
+/// The most UTF-8 bytes of text a [`crate::steps::RangeText`] carries, for a copy
 /// to the clipboard.
 pub const MAX_RANGE_BYTES: usize = 1024 * 1024;
 
@@ -46,10 +46,10 @@ pub const MAX_RANGE_BYTES: usize = 1024 * 1024;
 /// it fits one frame. A larger selection fails its read, logged.
 pub const MAX_SUMMARY_JSON_BYTES: usize = 16 * 1024 * 1024;
 
-/// The most units one read of text ([`crate::batch::Op::ReadText`]) reads.
+/// The most units one read of text (`verbatim_model_old::batch::Op::ReadText`) reads.
 pub const MAX_READ_AHEAD: u8 = 32;
 
-/// A read of several units ([`crate::batch::Op::ReadText`]) stops adding units once the text it read
+/// A read of several units (`verbatim_model_old::batch::Op::ReadText`) stops adding units once the text it read
 /// reaches this many UTF-16 code units (as the providers count text, so at
 /// most three times as many UTF-8 bytes), so a batch of long units stays
 /// bounded; it always carries at least one.
@@ -65,7 +65,7 @@ pub const MAX_READ_AHEAD_TEXT: usize = 32 * 1024;
 /// nodes) and may forget any other
 /// once it has minted 64 newer ones for the node; a request naming a
 /// forgotten anchor is answered not there
-/// ([`crate::batch::Missing::Anchor`]).
+/// (`verbatim_model_old::batch::Missing::Anchor`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct TextAnchor(pub u64);
 
@@ -127,7 +127,7 @@ pub enum TextUnit {
     /// text on line breaks to find lines.
     Line,
     /// A sentence. Providers without one (UIA has none) refuse it
-    /// ([`crate::batch::StepRefusal::NoSuchUnit`]).
+    /// ([`crate::steps::StepRefusal::NoSuchUnit`]).
     Sentence,
     /// The provider's paragraph.
     Paragraph,
@@ -505,7 +505,7 @@ pub struct Compared {
 /// them, the unit at the caret changing (Delete) and the caret's line
 /// changing (a key that deletes) (`docs/parity/text.md`).
 #[must_use]
-pub fn had_effect(compared: Compared, effect: crate::batch::EffectTest) -> bool {
+pub fn had_effect(compared: Compared, effect: crate::steps::EffectTest) -> bool {
     compared.caret_moved
         || compared.selection_moved
         || compared.beside_changed
@@ -666,7 +666,7 @@ impl TextDetails {
     };
 }
 
-/// The answer to [`crate::batch::Op::MoveBySentence`].
+/// The answer to `verbatim_model_old::batch::Op::MoveBySentence`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SentenceMoved {
     /// The caret moved to this sentence, in this line.
@@ -876,7 +876,7 @@ mod tests {
 
     #[test]
     fn the_judgement_counts_what_the_effect_test_names() {
-        use crate::batch::EffectTest;
+        use crate::steps::EffectTest;
         let moves = EffectTest {
             unit: false,
             line: false,
@@ -928,29 +928,6 @@ mod tests {
         };
         assert_eq!(chunk.language_at(0), None);
         assert_eq!(chunk.language_at(6), Some("zh-CN"));
-    }
-
-    #[test]
-    fn a_read_of_text_round_trips_through_json() {
-        let reply =
-            crate::batch::StepOutcome::Done(crate::batch::Done::ReadText(crate::batch::Chunks {
-                padded: None,
-                moved: -1,
-                chunks: vec![TextChunk {
-                    unit: TextUnit::Line,
-                    text: "line\r\n".to_owned(),
-                    start: TextAnchor(7),
-                    offset: 0,
-                    languages: Vec::new(),
-                    first: false,
-                    last: true,
-                    truncated: false,
-                    formats: Vec::new(),
-                }],
-            }));
-        let json = serde_json::to_string(&reply).expect("serializes");
-        let back: crate::batch::StepOutcome = serde_json::from_str(&json).expect("deserializes");
-        assert_eq!(back, reply);
     }
 
     /// A chunk's offsets are parsed once, as it decodes: one inside a

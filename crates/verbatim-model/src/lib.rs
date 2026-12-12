@@ -29,27 +29,23 @@
 )]
 
 pub mod act;
-pub mod batch;
 mod calls;
 pub mod class;
 mod event;
 pub mod event_kind;
 mod gesture;
-pub mod hung;
 mod key_seq;
 mod limits;
-pub mod matcher;
 pub mod objects;
 pub mod pids;
 pub mod property;
-pub mod protocol;
-pub mod request;
 pub mod required;
+pub mod responder;
 mod settings;
 mod shell;
 mod speech;
+pub mod steps;
 pub mod stroke;
-pub mod tell;
 mod terminal;
 mod text;
 mod theme;
@@ -58,10 +54,9 @@ pub mod window;
 
 pub use calls::{CallCounts, CallKind};
 pub use event::{
-    ActionName, Arrival, Earcon, EarlierElement, Effect, FocusTextKind, GuiRequest, HookForeground,
-    Input, LockKey, NormalizedEvent, NotificationKind, NotificationProcessing, Observed, Percent,
-    Pid, PropertyChange, QueryKind, ReviewCommand, Script, ThreadId, ToastId, WindowFacts,
-    WindowHandle,
+    ActionName, Earcon, EarlierElement, FocusTextKind, GuiRequest, HookForeground, LockKey,
+    NormalizedEvent, NotificationKind, NotificationProcessing, Percent, Pid, PropertyChange,
+    QueryKind, ReviewCommand, Script, ThreadId, ToastId, WindowFacts, WindowHandle,
 };
 pub use gesture::{GestureId, GestureParseError, KeyPart};
 pub use key_seq::KeySeq;
@@ -76,9 +71,7 @@ pub use speech::{
     SpeechMark, SpeechPriority, TextFormat, Utterance, UtteranceEnding, UtteranceId,
     UtteranceSegment, UtteranceSource,
 };
-pub use terminal::{
-    TerminalColourRun, TerminalMatch, TerminalScope, TerminalSnapshot, TerminalText, screen_rows,
-};
+pub use terminal::{TerminalColourRun, TerminalSnapshot, TerminalText, screen_rows};
 pub use text::{
     BulletStyle, CaretKey, CaretMotion, CaretReport, CaretSelection, Compared, EditSelection,
     FocusText, FormatAttribute, FormatRun, FormatSet, HeldAnchors, LanguageRun, LineStyle,

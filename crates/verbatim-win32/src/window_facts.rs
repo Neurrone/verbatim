@@ -10,10 +10,10 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
-use verbatim_model::request::{NodeWindow, ProgramOf};
-use verbatim_model::tell::{AcceptanceFacts, Hung, WindowFacet, WindowRelation};
 use verbatim_model::window::{Same, ServingProcess};
 use verbatim_model::{Pid, WindowHandle};
+use verbatim_model_old::request::{NodeWindow, ProgramOf};
+use verbatim_model_old::tell::{AcceptanceFacts, Hung, WindowFacet, WindowRelation};
 use verbatim_reader_rules::CONSOLE_WINDOW_CLASS;
 
 use crate::window::window_class_name;
@@ -272,7 +272,7 @@ fn facet(reads: &impl WindowReads, window: isize, served: Option<Served>) -> Win
 }
 
 /// The facts of `window` that a node read in it carries, by which a
-/// request on the node names it (`verbatim_model::request::NodeWindow`):
+/// request on the node names it (`verbatim_model_old::request::NodeWindow`):
 /// read now, with calls to Windows only, its process the one that serves
 /// it ([`Owner::serving`]).
 #[must_use]

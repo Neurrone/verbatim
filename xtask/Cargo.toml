@@ -23,6 +23,8 @@ serde_json.workspace = true
 verbatim-scenario.workspace = true
 # The real-API matrix's file, parsed for its scan.
 verbatim-model.workspace = true
+# The old terminal conformance player's replies.
+verbatim-model-old.workspace = true
 verbatim-protocol.workspace = true
 # A folder of its own for each test and each recording's log.
 verbatim-test-temp.workspace = true

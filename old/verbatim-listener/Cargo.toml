@@ -10,7 +10,7 @@ license.workspace = true
 tracing.workspace = true
 verbatim-ia2.workspace = true
 verbatim-listener-logic.workspace = true
-verbatim-model.workspace = true
+verbatim-model = { package = "verbatim-model-old", path = "../verbatim-model-old" }
 verbatim-process.workspace = true
 verbatim-reader-rules.workspace = true
 verbatim-uia.workspace = true

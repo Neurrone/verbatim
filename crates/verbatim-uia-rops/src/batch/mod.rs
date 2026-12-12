@@ -43,11 +43,11 @@ mod walk;
 
 use windows::Win32::UI::Accessibility::{IUIAutomationElement, IUIAutomationTextRange, TextUnit};
 
-use verbatim_model::batch::{
+use verbatim_model::{NodeSnapshot, TableId, TextDetails, TextMovement, TextPoint};
+use verbatim_model_old::batch::{
     Before, Check, Gate, KindMismatch, Known, Missing, Op, Outcomes, Place, Point, Step,
     StepOutcome, StepRefusal, Subject, View, Walk,
 };
-use verbatim_model::{NodeSnapshot, TableId, TextDetails, TextMovement, TextPoint};
 use verbatim_uia::{Cached, Fill, Node, Uia};
 
 use crate::caret::{Attributes, Run, SelectionTextChange};
@@ -248,7 +248,7 @@ pub trait Resolve {
     ///
     /// The step's outcome when the node named is not held, or the outpost
     /// has no registration.
-    fn follow(&self, _target: Option<&verbatim_model::batch::FollowTarget>) -> Result<(), Ran> {
+    fn follow(&self, _target: Option<&verbatim_model_old::batch::FollowTarget>) -> Result<(), Ran> {
         Err(Defect("a follow on a resolver with no registration").ran())
     }
 

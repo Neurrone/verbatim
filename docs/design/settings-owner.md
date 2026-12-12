@@ -37,7 +37,7 @@ The product half is the apply step, built with its appliers: the speech side's a
 
 ### Speech
 
-Requests, from Core's shell to the speech reducer's inbox, each carrying one `Responder<Applied>` (`crates/verbatim-model/src/protocol/responder.rs`), made by Core's shell from the effect, whose answer or drop posts `Input::SpeechApplied` to Core's inbox:
+Requests, from Core's shell to the speech reducer's inbox, each carrying one `Responder<Applied>` (`crates/verbatim-model/src/responder.rs`), made by Core's shell from the effect, whose answer or drop posts `Input::SpeechApplied` to Core's inbox:
 
 - `ApplySpeech { values: SpeechValues, asked: Asked }`, from `Effect::ApplySpeech`, pushed by `tell_stack` (`crates/verbatim-core-rewrite/src/machinery/reducer.rs` 720 to 727). `values` is the stack's whole speech section: the synthesizer and every synthesizer's values, so that a fallback has its own. `asked` is `Start`, `Stack` (the stack changed) or `Choice` (the user chose a synthesizer, the dialog's `Switch`).
 - `ChangeSpeechSetting { setting, change, from }`, kept from the speech reducer's design for the ring's keys and the dialog's controls (a step or a value, clamped to the running host's descriptor), now always sent by Core's shell, the GUI's change going through Core (protocol change 14's rewiring).

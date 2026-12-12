@@ -263,9 +263,9 @@ Each tool, crate, command or harness the rewrite replaces, with its replacement 
 - [ ] The startup assertion in every scenario: replaced by the one startup and exit scenario; removed as each scenario moves to the new format.
 - [ ] mockapp's tests that drive Core: removed area by area once that area's recordings pass, the matrix covers its calls and their regression cases are carried; mockapp itself stays as a scripted provider for live API tests and recordings.
 - [ ] UI Automation read shapes (`crates/verbatim-uia/src/shape/`) and the `xtask` shapes check (`xtask/src/shapes.rs`): replaced by per-read types generated from the property table; deleted when the readers' reads are table-driven.
-- [ ] `verbatim-model`'s request list (`Op` in `crates/verbatim-model/src/batch.rs`): split into the shared step list with typed answers; rewritten in the model crate at the prototype's start.
+- [ ] `verbatim-model`'s request list (`Op` in `old/verbatim-model-old/src/batch.rs`): split into the shared step list with typed answers; rewritten in the model crate at the prototype's start.
 - [ ] The old step executors, `crates/verbatim-uia-rops/src/batch/` and `crates/verbatim-ia2/src/batch.rs` with its text steps, which run the old `Op`: deleted with the old outpost, never wrapped under `Platform`, so that one step list remains (Dickson, 2026-12-06).
-- [ ] `verbatim_model::protocol::Responder`, which `verbatim-gui` and `verbatim-speech` use: moved before the old `protocol/` module is deleted (Dickson, 2026-12-06).
+- [x] `verbatim_model::protocol::Responder`, which `verbatim-gui` and `verbatim-speech` use: moved before the old `protocol/` module is deleted (Dickson, 2026-12-06); it is `verbatim_model::responder` since the old model moved into `old/verbatim-model-old` (Claude, 2026-12-12).
 - [ ] Hand-maintained message ids and `.ftl` strings in `crates/verbatim-i18n`: replaced by `msg!` phrases with a generated English file; converted feature by feature.
 - [ ] Terminal reading in `crates/verbatim-text`: moves into Core's `features/terminal/` in the product phase; segmentation stays in `verbatim-text`.
 - [ ] `crates/verbatim-speech`'s priority lanes and shared locks: replaced by the speech reducer in the product phase.

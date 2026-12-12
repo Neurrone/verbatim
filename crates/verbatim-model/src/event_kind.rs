@@ -68,7 +68,7 @@ pub enum EventKind {
     UiaNotification,
     /// A UI Automation progress bar's range value changed, anywhere on the
     /// desktop: its tell carries the percentage and place its event's cache
-    /// gave ([`crate::tell::Payload::Progress`]).
+    /// gave (`verbatim_model_old::tell::Payload::Progress`).
     UiaProgress,
     /// A property of a followed UI Automation element changed.
     UiaPropertyChanged,

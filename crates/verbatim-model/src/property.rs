@@ -16,7 +16,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::request::{HeldIds, Probe};
+use crate::objects::{HeldIds, Probe};
 use crate::{CellPosition, Pid, Rect, Role, StateSet, TableCounts, WindowHandle};
 
 /// One property of the table, as a request names it and an answer carries

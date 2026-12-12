@@ -1678,3 +1678,25 @@ fn a_comparison_parses_only_on_an_outposts_text_step_naming_points() {
         Err(Malformed::AnchorWithoutNode(Place(2)))
     );
 }
+
+#[test]
+fn a_read_of_text_round_trips_through_json() {
+    let reply = StepOutcome::Done(Done::ReadText(Chunks {
+        padded: None,
+        moved: -1,
+        chunks: vec![TextChunk {
+            unit: TextUnit::Line,
+            text: "line\r\n".to_owned(),
+            start: TextAnchor(7),
+            offset: 0,
+            languages: Vec::new(),
+            first: false,
+            last: true,
+            truncated: false,
+            formats: Vec::new(),
+        }],
+    }));
+    let json = serde_json::to_string(&reply).expect("serializes");
+    let back: StepOutcome = serde_json::from_str(&json).expect("deserializes");
+    assert_eq!(back, reply);
+}

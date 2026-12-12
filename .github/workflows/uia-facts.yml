@@ -22,6 +22,7 @@ on:
       - "crates/verbatim-uia/**"
       - "crates/verbatim-uia-rops/**"
       - "crates/verbatim-model/**"
+      - "old/verbatim-model-old/**"
       - "crates/verbatim-text/**"
       - "old/verbatim-reader-rules/**"
       - "crates/verbatim-win32/**"

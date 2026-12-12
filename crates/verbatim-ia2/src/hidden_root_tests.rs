@@ -9,8 +9,8 @@
 //! own proxies give these classes.
 
 use verbatim_model::Role;
-use verbatim_model::matcher::Matcher;
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model_old::matcher::Matcher;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, SW_SHOWNA, ShowWindow, WINDOW_EX_STYLE, WS_CHILD,

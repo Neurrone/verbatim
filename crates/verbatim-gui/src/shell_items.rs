@@ -16,7 +16,7 @@
 //! item's place or name.
 
 use verbatim_model::Rect;
-use verbatim_model::protocol::Responder;
+use verbatim_model::responder::Responder;
 pub use verbatim_model::{ShellCandidate, ShellCandidates, ShellItem, ShellItemKind};
 
 /// What the GUI asks its [`ShellItemsHost`] about one shell surface. Each

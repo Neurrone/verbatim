@@ -375,8 +375,8 @@ Public API:
 - `message` — the message layer of the private protocol between Core and
   its children. The messages themselves, one enum per direction and role,
   their kinds, their merging and the types they carry, are
-  `verbatim_model::protocol`'s ([verbatim-model](verbatim-model.md), "The
-  wire protocol"); this module re-exports none of them. It holds the
+  `verbatim_model_old::protocol`'s
+  ([verbatim-model-old](verbatim-model-old.md), "The wire protocol"); this module re-exports none of them. It holds the
   framing below and `peek`, which reads a frame's kind from its first
   bytes (`message_kind`) as a `Peeked`, the variants the supervisor's
   relay handles itself by name, so its frame handlers match it

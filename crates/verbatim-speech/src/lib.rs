@@ -58,13 +58,13 @@ pub use theme::{ActiveTheme, ThemeHandle, ThemePresenter};
 /// Takes the outcome of [`SpeechSettingsHost::switch_synthesizer`]: a
 /// responder, so that a path that drops the request still answers it, as
 /// a failed switch ([`switch_done`]).
-pub type SwitchDone = verbatim_model::protocol::Responder<Result<(), SynthError>>;
+pub type SwitchDone = verbatim_model::responder::Responder<Result<(), SynthError>>;
 
 /// A [`SwitchDone`] that hands its outcome to `done`: the switch's own, or,
 /// when the request is dropped unanswered, [`SynthError::Unavailable`], so
 /// whoever waits on a switch hears its end on every path.
 pub fn switch_done(done: impl FnOnce(Result<(), SynthError>) + Send + 'static) -> SwitchDone {
-    verbatim_model::protocol::Responder::new(move |outcome| {
+    verbatim_model::responder::Responder::new(move |outcome| {
         done(outcome.unwrap_or_else(|| {
             Err(SynthError::Unavailable(
                 "the switch was dropped unanswered".to_owned(),

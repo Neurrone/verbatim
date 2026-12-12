@@ -43,7 +43,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   an operation on a subject with an optional condition, answered with
   one outcome per step. Core builds one with `cx.batch`; each reader
   parses it once on arrival and refuses one that does not parse, whole.
-  [verbatim-model](crates/verbatim-model.md), "Tells, requests and the tables".
+  [verbatim-model-old](crates/verbatim-model-old.md), "Tells, requests and batches".
 - **Built-in** — a module folder shipped with Verbatim under
   `extensions/builtin/` (planned), loaded by the same host as an installed module
   but never bundled, listed, installed or disabled.
@@ -77,7 +77,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   `Test`), found, or the negation of either. A condition on a skipped
   step skips its step too; on a refused, missing or failed one, the test
   is false and its negation true.
-  [verbatim-model](crates/verbatim-model.md), "Tells, requests and the tables".
+  [verbatim-model-old](crates/verbatim-model-old.md), "Tells, requests and batches".
 - **Control plane** — the one authenticated protocol (JSON over the
   control pipe) serving dev tooling now and remote support later
   (D8). [verbatim-control](crates/verbatim-control.md).
@@ -135,8 +135,8 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Matcher** — a test on one node's properties (a value, absent, one of
   a list, a state, all, any, not), evaluated in Rust on the values a
   reader read, lazily in its order; the node subset of the extension
-  matcher grammar. `verbatim_model::matcher`.
-  [verbatim-model](crates/verbatim-model.md), "Tells, requests and the tables".
+  matcher grammar. `verbatim_model_old::matcher`.
+  [verbatim-model-old](crates/verbatim-model-old.md), "Tells, requests and batches".
 - **Menu slot** — the one waiting entry of Core's event queue for MSAA
   menu start, menu end, popup start, popup end and switch end, which keeps
   the newest (`old/verbatim-core/src/event_queue/limiter.rs`).
@@ -168,7 +168,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   `CompareSelection`, `Select`, `Locate`, `MoveBySentence`,
   `WaitForCaret`, `Visible`, `Move`, `FindText` and `ReadColours`. A new behaviour writes a batch of them and adds no
   kind of request (ADR 0003).
-  [verbatim-model](crates/verbatim-model.md), "Tells, requests and the tables".
+  [verbatim-model-old](crates/verbatim-model-old.md), "Tells, requests and batches".
 - **Ordinary-calls executor** — `run_calls`: a batch's fusable
   operations run call by call through the backend's adapter, for the
   setting with remote operations off, a window marked for classic
@@ -208,7 +208,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   chunk's start); a step whose referenced step is not done is skipped.
   In Core a reference is a handle typed by its result's kind and branded
   by its batch (`batch::Ref`).
-  [verbatim-model](crates/verbatim-model.md), "Tells, requests and the tables".
+  [verbatim-model-old](crates/verbatim-model-old.md), "Tells, requests and batches".
 - **Request table** — Core's record of every request it makes of a
   reader, from its asking to its one ending.
   [verbatim-core](crates/verbatim-core.md), "Core's requests".
@@ -257,7 +257,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   route to the outpost's own copy of an element the listener read, a
   window, the application's focus, or an earlier step's result. Each is
   resolved once per batch, at its first use.
-  [verbatim-model](crates/verbatim-model.md), "Tells, requests and the tables".
+  [verbatim-model-old](crates/verbatim-model-old.md), "Tells, requests and batches".
 - **Tell** — a message a reader sends Core when an event arrives, carrying what came with the event and reads of Windows' own state that cannot hang; a UI Automation event's tell also carries the results of its check thread's calls, and no other tell makes a call into the application.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
 - **Terminal snapshot** — one read of a terminal as its outpost sends it

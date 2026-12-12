@@ -29,6 +29,8 @@ verbatim-core.workspace = true
 verbatim-replay.workspace = true
 # TraceId, which speech.rs's paced waits match utterance completions by.
 verbatim-model.workspace = true
+# Its old-path modules, until they are ported or deleted with the old crates.
+verbatim-model-old.workspace = true
 # The exit code Verbatim's supervisor kills a child with, which the check
 # that every outpost shut down cleanly names.
 verbatim-process.workspace = true

@@ -23,12 +23,12 @@ use super::program::{NodeWindow, NonEmpty};
 pub use super::properties::ReadSet;
 use super::read::PropertyReads;
 pub use super::subject::{Earlier, Named, Subject, SubjectSeal};
-pub use verbatim_model::batch::{
+use verbatim_model::objects::{Probe, RuntimeId};
+use verbatim_model::property::{PropertyId, PropertyValue};
+pub use verbatim_model::steps::{
     Check, EffectTest, FoundText, Located, MAX_DEPTH, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_NODES,
     MAX_STEPS, MAX_UNITS, MAX_WHOLE_UNITS, RangeText, Relation, StepRefusal, View,
 };
-use verbatim_model::objects::{Probe, RuntimeId};
-use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{
     ActionName, Backend, EditSelection, FormatRun, LanguageRun, MAX_CHUNK_BYTES,
     SelectionDifference, TerminalColourRun, TextDetails, TextMovement, TextUnit, WindowHandle,

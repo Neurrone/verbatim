@@ -14,8 +14,8 @@ use std::num::NonZeroU8;
 use super::super::batch::Earlier;
 use super::super::fixtures::{node, sent};
 use super::super::{AnchorRef, BaselineRef, Matcher, UiaNodeRef};
-use verbatim_model::batch::Relation;
 use verbatim_model::property::props;
+use verbatim_model::steps::Relation;
 use verbatim_model::{Role, TextDetails, TextMovement, TextUnit, WindowHandle};
 
 // The places of the steps [`earlier`] gives.

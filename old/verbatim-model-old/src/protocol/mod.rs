@@ -7,10 +7,9 @@
 
 #![deny(clippy::wildcard_enum_match_arm)]
 
-mod responder;
 pub mod samples;
 
-pub use responder::Responder;
+pub use verbatim_model::responder::Responder;
 
 use serde::{Deserialize, Serialize};
 

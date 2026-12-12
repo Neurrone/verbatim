@@ -262,7 +262,7 @@ const AUDIO_FORBIDDEN: [&str; 26] = [
 ];
 
 /// What the hook thread's modules may `use`.
-const HOOK_ALLOWED: [&str; 18] = [
+const HOOK_ALLOWED: [&str; 19] = [
     "std::cell",
     "std::collections",
     "std::sync::Arc",
@@ -271,6 +271,9 @@ const HOOK_ALLOWED: [&str; 18] = [
     "windows::Win32",
     "verbatim_input",
     "verbatim_model",
+    // The old reducer's press and input, which the old `Ports` half posts,
+    // until that half is ported.
+    "verbatim_model_old",
     // The time a key's cause carries, which moved with the messages.
     "verbatim_protocol::peer::Time",
     "verbatim_process::clock",

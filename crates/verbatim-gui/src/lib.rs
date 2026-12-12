@@ -795,7 +795,7 @@ impl GuiCore {
                 let handle = pages.handle.clone();
                 pages.shell_host.request(
                     kind,
-                    ShellAsk::Items(verbatim_model::protocol::Responder::new(move |items| {
+                    ShellAsk::Items(verbatim_model::responder::Responder::new(move |items| {
                         handle.post_page(PageMessage::ShellItems(kind, items));
                     })),
                 );

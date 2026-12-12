@@ -6,7 +6,7 @@
 use windows::Win32::UI::Accessibility::{IUIAutomationElement, IUIAutomationTextRange};
 
 use verbatim_model::TextPoint;
-use verbatim_model::batch::{
+use verbatim_model_old::batch::{
     Before, Done, Missing, Op, Place, Point, PointOf, Relation, StepOutcome, StepRefusal, Subject,
     Through, View,
 };
@@ -165,7 +165,7 @@ fn found(state: &State<'_, '_>, index: usize) -> Result<Found, Ran> {
             match range.select() {
                 Ok(()) => Ok(Found::Select),
                 Err(_) => Err(Ran::Unrun(Unrun::Refused(
-                    verbatim_model::batch::StepRefusal::Unsupported,
+                    verbatim_model_old::batch::StepRefusal::Unsupported,
                 ))),
             }
         }
@@ -433,7 +433,7 @@ pub(super) fn children(
 /// NVDA's UIA text has none.
 fn no_sentences(_text: TextTarget<'_>) -> Result<Found, Ran> {
     Err(Ran::Unrun(Unrun::Refused(
-        verbatim_model::batch::StepRefusal::NoSuchUnit,
+        verbatim_model_old::batch::StepRefusal::NoSuchUnit,
     )))
 }
 

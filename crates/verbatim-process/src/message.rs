@@ -19,7 +19,7 @@ use std::io::{self, BufRead, Write};
 use crate::transport::Parts;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use verbatim_model::protocol::{CoreToListener, CoreToOutpost, ListenerToCore, OutpostToCore};
+use verbatim_model_old::protocol::{CoreToListener, CoreToOutpost, ListenerToCore, OutpostToCore};
 
 mod raw;
 
@@ -240,15 +240,17 @@ pub fn decode_message<T: Message>(parts: Parts<'_>) -> io::Result<T> {
 mod tests {
     use super::*;
     use verbatim_model::Pid;
-    use verbatim_model::protocol::Urgent;
-    use verbatim_model::request::{Answer, Outcome, Reply, RequestNumber};
+    use verbatim_model_old::protocol::Urgent;
+    use verbatim_model_old::request::{Answer, Outcome, Reply, RequestNumber};
 
     /// An answer with a result, which carries nodes.
     fn followed() -> OutpostToCore {
         OutpostToCore::Answer(Answer {
             number: RequestNumber(1),
             outcome: Outcome::Result(Reply::Steps(vec![
-                verbatim_model::batch::StepOutcome::Done(verbatim_model::batch::Done::Follow),
+                verbatim_model_old::batch::StepOutcome::Done(
+                    verbatim_model_old::batch::Done::Follow,
+                ),
             ])),
             probes: Vec::new(),
             detail: String::new(),
@@ -287,7 +289,7 @@ mod tests {
             | OutpostToCore::Hung(_)
             | OutpostToCore::Answer(_) => Peeked::Other,
         };
-        let mut samples = verbatim_model::protocol::samples::outpost_to_core();
+        let mut samples = verbatim_model_old::protocol::samples::outpost_to_core();
         // An answer with a result too, which carries nodes.
         samples.push(followed());
         let cases: Vec<(OutpostToCore, Peeked)> = samples

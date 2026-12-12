@@ -10,7 +10,7 @@ license.workspace = true
 serde_json.workspace = true
 verbatim-audio.workspace = true
 verbatim-core.workspace = true
-verbatim-model.workspace = true
+verbatim-model = { package = "verbatim-model-old", path = "../verbatim-model-old" }
 verbatim-recording.workspace = true
 # The theme presenter, so an utterance is rendered as the text Verbatim
 # reports as queued.

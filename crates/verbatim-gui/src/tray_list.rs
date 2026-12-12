@@ -157,7 +157,7 @@ fn click_when_found(
         kind,
         ShellAsk::Position(
             asked,
-            verbatim_model::protocol::Responder::new(move |found| {
+            verbatim_model::responder::Responder::new(move |found| {
                 match target(&chosen, name_unique, found.as_ref()) {
                     Ok(rect) => click(action, rect),
                     Err(why) => {

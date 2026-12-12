@@ -12,7 +12,7 @@ use windows::Win32::UI::Accessibility::{
 };
 
 use verbatim_model::TextPoint;
-use verbatim_model::batch::{
+use verbatim_model_old::batch::{
     Before as Prior, Check, Gate as Decided, Known, Op, Outcomes, Pending, Place, Point, PointOf,
     Relation, StepRefusal, Subject, Test, View,
 };
@@ -132,7 +132,7 @@ fn worst_of_op(state: &State<'_, '_>, index: usize, prior: u32) -> u32 {
                 | Relation::NextSibling
                 | Relation::PreviousSibling
                 | Relation::FirstSelectedItem => {
-                    80 + 8 * verbatim_model::batch::MAX_DEPTH + setup + each
+                    80 + 8 * verbatim_model_old::batch::MAX_DEPTH + setup + each
                 }
             }
         }
@@ -564,7 +564,7 @@ enum Given<'a> {
 
 /// What is left of a step's gate to test in its program: the model's
 /// rule's tests of the program's steps it names
-/// ([`verbatim_model::batch::Pending`], by place in the program), and the
+/// ([`verbatim_model_old::batch::Pending`], by place in the program), and the
 /// comparison of two points it makes, lowered.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Gate {
@@ -583,7 +583,7 @@ impl Gate {
 }
 
 /// A condition's comparison of two points in a program
-/// (`verbatim_model::batch::Gate::Compare`), made once the program's steps
+/// (`verbatim_model_old::batch::Gate::Compare`), made once the program's steps
 /// it names ([`Pending::compared`]) are done.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Compare {
@@ -677,7 +677,7 @@ impl<'p, 'a> Planner<'p, '_, 'a> {
                     .get(index as usize)
                     .copied()
                     .ok_or(Ran::Unrun(Unrun::NotThere(
-                        verbatim_model::batch::Missing::Object,
+                        verbatim_model_old::batch::Missing::Object,
                     )))?;
                 let window = node.read().role.hwnd;
                 let element = node.live().element().clone();
@@ -776,7 +776,7 @@ impl<'p, 'a> Planner<'p, '_, 'a> {
 
     fn ends(
         &mut self,
-        (start, end, through): (&Point, &Point, Option<&verbatim_model::batch::Through>),
+        (start, end, through): (&Point, &Point, Option<&verbatim_model_old::batch::Through>),
         by: usize,
     ) -> Result<LowEnds, Ran> {
         Ok(LowEnds {
@@ -900,7 +900,7 @@ impl<'p, 'a> Planner<'p, '_, 'a> {
     }
 
     /// The gate of the step at `index` inside the program, by the model's
-    /// one rule ([`verbatim_model::batch::Step::judge`]); its outcome when
+    /// one rule ([`verbatim_model_old::batch::Step::judge`]); its outcome when
     /// the steps it names decide it before the program runs.
     fn gate(&mut self, index: usize) -> Result<Gate, Ran> {
         let step = self.state.step(index);
