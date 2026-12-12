@@ -19,8 +19,8 @@
 
 mod served;
 
-use served::{READING, Served, gave, kept_by, told};
-use verbatim_model::event_kind::EventKind;
+use served::{READING, Served, gave, kept_by, terminal_told};
+use verbatim_protocol::peer::EventKind;
 use verbatim_reader_rules_rewrite::rig::Given;
 
 /// A terminal's change is told as the node its follow follows, whose
@@ -34,7 +34,6 @@ fn a_terminals_change_is_told_as_its_followed_node() {
     served.now = 2_000_000;
     served.heard(20, terminal);
     let release = gave(READING, Given::Release(0, 1));
-    let node = verbatim_protocol::peer::Told::Node(node);
-    assert_eq!(served.did(), [told(20, terminal, 2_000_000, node), release]);
+    assert_eq!(served.did(), [terminal_told(20, 2_000_000, node), release]);
     assert_eq!(served.release(), (vec![], vec!["document"]));
 }

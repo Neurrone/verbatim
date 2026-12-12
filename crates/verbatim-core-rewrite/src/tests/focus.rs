@@ -2,12 +2,12 @@
 //! design's "Rules per input" and per cell where the states differ
 //! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "The focus").
 
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::RuntimeId;
 use verbatim_model::property::PropertyId;
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::PropertyReads;
 use verbatim_protocol::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
-use verbatim_protocol::peer::{Checked, NoAnswer, Tell};
+use verbatim_protocol::peer::{Checked, ListenerTell, NoAnswer, UiaFocusTell};
 use verbatim_protocol::peer::{
     Id, Keeper, NodeRef, NodeWindow, Outcome, ProcessKey, ProgramOf, ServedBy, TokenRef, Told,
     UiaNodeRef, fixtures, step,
@@ -404,7 +404,7 @@ fn a_focus_whose_cached_class_name_has_the_wrong_kind_is_dropped() {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     let before = held(&mut rig);
-    let mut tell = focus_tell(4, 1, None);
+    let mut tell = super::focus_of(4, 1, None);
     let class = tell
         .cached
         .0
@@ -413,7 +413,7 @@ fn a_focus_whose_cached_class_name_has_the_wrong_kind_is_dropped() {
     class.expect("a focus's tell caches its class name").value =
         Ok(Some(verbatim_model::property::PropertyValue::Flag(true)));
     rig.defects.push(crate::Defect::Uncached);
-    assert_eq!(rig.heard(tell), [""; 0]);
+    assert_eq!(rig.heard(ListenerTell::UiaFocus(tell)), [""; 0]);
     assert_eq!(held(&mut rig), before);
     assert_eq!(rig.decided(), [""; 0]);
 }
@@ -714,20 +714,19 @@ fn other_control(number: u64, found: bool) -> NodeRead {
 /// deadline, and the listener and the other application answer its reads,
 /// with no ancestors.
 fn focuses_the_other(rig: &mut Rig) -> Did {
-    let mut tell = fixtures::tell(EventKind::UiaFocus, 7);
+    let mut tell = fixtures::focus(7);
     let window = of_other(fixtures::window(5));
-    tell.object = Told::Element {
+    tell.element = Told::Element {
         token: TokenRef::sent(Id::mint(Keeper::Root, 7), Some(window)),
         runtime_id: fixtures::element_key(&[42, 1]),
     };
     tell.process = ProcessKey::Run(OTHER.run());
-    tell.window = Ok(Some(fixtures::window_of_class(5, "RAIL_WINDOW")));
-    if let Ok(Some(facts)) = &mut tell.window {
-        for facet in [&mut facts.window, &mut facts.root, &mut facts.root_owner] {
-            facet.process = verbatim_model::window::ServingProcess::Process(OTHER.run().pid);
-        }
+    tell.window = fixtures::window_of_class(5, "RAIL_WINDOW");
+    let facts = &mut tell.window;
+    for facet in [&mut facts.window, &mut facts.root, &mut facts.root_owner] {
+        facet.process = verbatim_model::window::ServingProcess::Process(OTHER.run().pid);
     }
-    rig.heard(tell).nothing();
+    rig.heard(ListenerTell::UiaFocus(tell)).nothing();
     let mut did = rig.pass(verbatim_model::HANDLING_DEADLINE);
     let ancestry = super::walk(Vec::new(), WalkEnd::Top);
     let steps = vec![
@@ -993,17 +992,18 @@ fn an_item_of_the_focuss_watch_is_its_features_job() {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     let watch = rig.last(APP);
-    let tell = fixtures::tell(EventKind::ValueChange, 7);
-    rig.followed(APP, watch, tell).nothing();
+    let changed = fixtures::changed(PropertyId::Value, Ok(None));
+    rig.followed(APP, watch, fixtures::followed(changed.clone(), 7))
+        .nothing();
     let watched = rig.read(|core| {
         let watched = core.features.probe.watched().iter();
-        let watched = watched.map(|item| (item.at(), item.kind(), item.payload().clone()));
+        let watched = watched.map(|item| (item.at(), item.kind(), item.said().clone()));
         watched.collect::<Vec<_>>()
     });
     let item = (
         verbatim_protocol::peer::Time(0),
-        EventKind::ValueChange,
-        verbatim_protocol::peer::Payload::None,
+        EventKind::UiaPropertyChanged,
+        crate::machinery::event::Said::Uia(changed),
     );
     assert_eq!(watched, [item]);
 }
@@ -1291,19 +1291,18 @@ fn checked_with(
 }
 
 /// The tell's window, with another top-level window in front and active.
-fn behind(mut tell: Tell) -> Tell {
+fn behind(mut tell: UiaFocusTell) -> ListenerTell {
     use verbatim_model::objects::WindowRelation;
-    if let Ok(Some(facts)) = &mut tell.window {
-        if let Some(front) = facts.foreground.as_mut() {
-            front.window_is = WindowRelation::Outside;
-            front.root_owner_is = WindowRelation::Outside;
-            front.same_root_owner = false;
-        }
-        if let Some(active) = facts.active.as_mut() {
-            active.window_is = WindowRelation::Outside;
-        }
+    let facts = &mut tell.window;
+    if let Some(front) = facts.foreground.as_mut() {
+        front.window_is = WindowRelation::Outside;
+        front.root_owner_is = WindowRelation::Outside;
+        front.same_root_owner = false;
     }
-    tell
+    if let Some(active) = facts.active.as_mut() {
+        active.window_is = WindowRelation::Outside;
+    }
+    ListenerTell::UiaFocus(tell)
 }
 
 /// The UI Automation arrival chain's checks run in NVDA's order, each tell
@@ -1316,18 +1315,19 @@ fn behind(mut tell: Tell) -> Tell {
 fn the_arrival_chains_checks_run_in_order() {
     let repeated = || checked_with(vec![(1, Ok(true))], None);
     let unfocused = || checked_with(Vec::new(), Some(Ok(false)));
-    let foreign = |mut tell: Tell| {
-        tell.window = Ok(Some(fixtures::window_of_class(1, "Edit")));
-        tell
+    let foreign = |mut tell: UiaFocusTell| {
+        tell.window = fixtures::window_of_class(1, "Edit");
+        ListenerTell::UiaFocus(tell)
     };
-    let cases: [(Tell, &str); 3] = [
+    let focus_of = super::focus_of;
+    let cases: [(ListenerTell, &str); 3] = [
         (
-            foreign(focus_tell(1, 1, Some(repeated()))),
+            foreign(focus_of(1, 1, Some(repeated()))),
             "refused NotNative",
         ),
-        (behind(focus_tell(1, 1, Some(repeated()))), "refused Repeat"),
+        (behind(focus_of(1, 1, Some(repeated()))), "refused Repeat"),
         (
-            behind(focus_tell(4, 1, Some(unfocused()))),
+            behind(focus_of(4, 1, Some(unfocused()))),
             "refused Acceptance(Unrelated)",
         ),
     ];
@@ -1357,23 +1357,6 @@ fn a_repeat_check_with_no_answer_drops_nothing() {
         let tell = focus_tell(1, 1, Some(checked_with(vec![(1, kept)], None)));
         assert_eq!(rig.heard(tell), ["ask Listener Read Ancestors"], "{name}");
     }
-}
-
-/// A tell whose window the reader broke its rule reading is logged as the
-/// reader's break on its own trace, and makes no entry, never judged as one
-/// with no window.
-#[test]
-fn a_focus_whose_window_read_broke_the_readers_rule_is_logged() {
-    let mut rig = Rig::listening_with(&[APP]);
-    first(&mut rig);
-    let before = held(&mut rig);
-    let tell = Tell {
-        window: Err(NoAnswer::Defect),
-        ..focus_tell(4, 1, None)
-    };
-    rig.heard(tell).nothing();
-    assert_eq!(held(&mut rig), before);
-    assert_eq!(rig.decided(), ["dropped ReaderBroke"]);
 }
 
 /// A text step about a node whose API reads no text, and an act on a node

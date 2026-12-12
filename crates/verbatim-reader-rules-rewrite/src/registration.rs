@@ -19,16 +19,17 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
-use verbatim_model::event_kind::{EventKind, Source as KindSource, Teller};
+use verbatim_model::event_kind::{Source as KindSource, Teller};
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::property::PropertyId;
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
+use verbatim_protocol::peer::tell::EVENT_KINDS;
 use verbatim_protocol::peer::window::TellWindow;
-use verbatim_protocol::peer::{AppFailure, RequestNumber};
+use verbatim_protocol::peer::{AppFailure, EventKind, RequestNumber};
 use verbatim_windows_calls::api::{Handled, Missed, Route, TreeScope, UiaCallback, UiaEventApi};
 
 use crate::answers::{self, Api};
-use crate::event::{FOLLOWED, Heard, NotHeard, acceptance, uia_cache, uia_heard};
+use crate::event::{FOLLOWED, Heard, Listened, NotHeard, acceptance, uia_cache, uia_heard};
 use crate::platform::{Apis, Call, CallError, Platform, Value};
 use crate::role::FollowRegistered;
 use crate::run::FollowedElement;
@@ -90,7 +91,7 @@ pub trait Of: Copy {
 pub struct Desktop;
 
 impl Of for Desktop {
-    type Delivered<E> = Heard<E>;
+    type Delivered<E> = Listened<E>;
 
     fn route(self) -> Route {
         Route::Desktop
@@ -102,8 +103,8 @@ impl Of for Desktop {
         kind: EventKind,
         sender: P::Element,
         change: Option<(PropertyId, Result<Value, AppFailure>)>,
-    ) -> Result<Heard<P::Element>, NotHeard> {
-        uia_heard(platform, kind, (sender, None), change)
+    ) -> Result<Listened<P::Element>, NotHeard> {
+        uia_heard(platform, kind, (sender, None), change).map(Listened::Uia)
     }
 }
 
@@ -271,12 +272,12 @@ pub fn focus_cache() -> Vec<UiaPropertyId> {
 // replay tells none of them (the slices after the focus slice).
 #[must_use]
 pub fn desktop_parts() -> Vec<Part> {
-    verbatim_model::event_kind::EVENT_KINDS
+    EVENT_KINDS
         .iter()
-        .filter(|entry| entry.teller == Teller::ListenerGlobalGroup)
-        .filter(|entry| matches!(entry.source, KindSource::Uia(_)))
-        .filter(|entry| entry.kind != EventKind::UiaNotification)
-        .filter_map(|entry| event_part(entry.kind, TreeScope::Subtree))
+        .filter(|kind| kind.entry().teller == Teller::ListenerGlobalGroup)
+        .filter(|kind| matches!(kind.entry().source, KindSource::Uia(_)))
+        .filter(|kind| **kind != EventKind::UiaNotification)
+        .filter_map(|kind| event_part(*kind, TreeScope::Subtree))
         .collect()
 }
 

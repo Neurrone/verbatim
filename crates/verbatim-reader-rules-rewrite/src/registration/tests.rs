@@ -8,8 +8,8 @@ use std::rc::Rc;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::FollowGroup;
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_windows_calls::api::uia::UiaCall;
 use verbatim_windows_calls::api::{

@@ -13,7 +13,7 @@ use verbatim_protocol::peer::step::Found;
 use super::{CandidateRead, Job, Thing, Unforced, unforced, window_api};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
-use crate::machinery::queue::last_focus::{CaretTarget, QueuedFocus, RootWindow};
+use crate::machinery::queue::last_focus::{CaretTarget, QueuedFocus};
 use crate::machinery::reducer::{Decision, NoObject, Refusal};
 use crate::machinery::work::{FocusWindowRead, Shell, StartWindow};
 
@@ -105,7 +105,7 @@ async fn object_with_focus(
         Err(failed) => return Err(NoObject::Failed(failed)),
     };
     let handle = facts.window.handle;
-    let root = RootWindow::Known(facts.root.handle);
+    let root = facts.root.handle;
     let api_of = Some(facts.as_ref());
     let window = Ok(Some(facts.clone()));
     let about = Thing::in_window(&window, program);
@@ -154,7 +154,7 @@ async fn plain_with_focus(
         .map_err(NoObject::Unread)?;
     let queued = QueuedFocus::Object {
         identity: None,
-        root: RootWindow::Known(object.window.top_level),
+        root: object.window.top_level,
         role: object.read.role().or_empty().copied(),
         caret: CaretTarget::Takes,
     };

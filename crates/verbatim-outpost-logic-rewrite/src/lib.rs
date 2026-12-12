@@ -26,16 +26,15 @@ pub mod root;
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 
-use verbatim_model::event_kind::EventKind;
 use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{
-    Answer, Ask, Assignment, CancelReason, FromOutpost, HeldView, Id, Outcome as Ending,
-    OutpostAsk, OutpostResult, RequestNumber, Spent, ToAssignedOutpost, ToUnassignedOutpost, Told,
-    UiaNodeRef, Worked,
+    Answer, Ask, Assignment, CancelReason, EventKind, FromOutpost, HeldView, Id, Outcome as Ending,
+    OutpostAsk, OutpostResult, OutpostTell, RequestNumber, Spent, TerminalTell, ToAssignedOutpost,
+    ToUnassignedOutpost, Told, UiaNodeRef, UiaTell, Worked,
 };
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
-use verbatim_reader_rules_rewrite::event::{Heard, Object};
+use verbatim_reader_rules_rewrite::event::{About, Heard, Object, Said};
 use verbatim_reader_rules_rewrite::execute::Unanswered;
 use verbatim_reader_rules_rewrite::platform::CallError;
 use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
@@ -426,7 +425,13 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
 
     /// Tells Core an event of a follow, and that its window is hung.
     fn heard(&mut self, follow: RequestNumber, window: TellWindow, heard: Heard<E>) {
-        let Heard { about, object } = heard;
+        let Heard {
+            about,
+            object: Object {
+                element,
+                runtime_id,
+            },
+        } = heard;
         let node = match self.requests.get(&follow) {
             Some(Request::Following(node, _)) => self.reader.ids.reference::<UiaNodeRef>(*node),
             _ => None,
@@ -434,9 +439,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
         // Its program is named by the run read as it arrived.
         let program = about.program.as_ref().map(|program| program.key);
         let (Some(node), Some(program)) = (node, program) else {
-            if let Object::Uia { element, .. } = object {
-                self.reader.crew.release(self.reading, vec![element]);
-            }
+            self.reader.crew.release(self.reading, vec![element]);
             let dropped = if program.is_some() {
                 "an event of a follow that has ended"
             } else {
@@ -446,36 +449,57 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             return;
         };
         if let Some(hang) = about.hang(program) {
-            let tell = Box::new(hang);
+            let tell = Box::new(OutpostTell::Hung(hang));
             self.reader.send(FromOutpost::Event { follow, tell });
         }
-        let terminal = about.kind == EventKind::TerminalChanged;
-        let caret = about.kind == EventKind::UiaTextSelectionChanged;
-        let tell = |object| FromOutpost::Event {
-            follow,
-            tell: Box::new(about.tell(program, object, window)),
-        };
-        let object = match object {
-            Object::Uia {
-                element,
-                runtime_id,
-            } => {
-                let kept = self.reader.ids.kept_node(node.id());
-                if let Some(kept) = kept.filter(|_| caret && !terminal) {
-                    // Core may read the caret in the element that told it,
-                    // which the reading worker releases.
-                    let lent = Lent::of_kept(element, &kept);
-                    let slot = self.reading;
-                    let kept = self.reader.ids.keep(slot, lent, runtime_id.clone());
-                    let told = |token| tell(Told::Element { token, runtime_id });
-                    return self.reader.send_kept(kept, told);
-                }
+        let About {
+            said, at, cached, ..
+        } = about;
+        let event = match said {
+            Said::Uia(event) => event,
+            // A terminal's change is told as the node its follow follows,
+            // whose screen Core reads.
+            Said::Terminal => {
                 self.reader.crew.release(self.reading, vec![element]);
-                Told::Followed { runtime_id }
+                let tell = TerminalTell {
+                    node,
+                    cached,
+                    window,
+                    process: program,
+                    at,
+                };
+                let tell = Box::new(OutpostTell::Terminal(tell));
+                return self.reader.send(FromOutpost::Event { follow, tell });
             }
-            Object::Msaa(msaa) => Told::Msaa(msaa.ids),
+            Said::Focus => {
+                self.reader.crew.release(self.reading, vec![element]);
+                let focus = "a follow heard a focus, which only the listener hears";
+                return self.reader.effect(Effect::Defect(focus));
+            }
         };
-        let object = if terminal { Told::Node(node) } else { object };
-        self.reader.send(tell(object));
+        let caret = event.kind() == EventKind::UiaTextSelectionChanged;
+        let tell = move |element| FromOutpost::Event {
+            follow,
+            tell: Box::new(OutpostTell::Uia(UiaTell {
+                event,
+                element,
+                cached,
+                window,
+                process: program,
+                at,
+            })),
+        };
+        let kept = self.reader.ids.kept_node(node.id());
+        if let Some(kept) = kept.filter(|_| caret) {
+            // Core may read the caret in the element that told it, which
+            // the reading worker releases.
+            let lent = Lent::of_kept(element, &kept);
+            let slot = self.reading;
+            let kept = self.reader.ids.keep(slot, lent, runtime_id.clone());
+            let told = |token| tell(Told::Element { token, runtime_id });
+            return self.reader.send_kept(kept, told);
+        }
+        self.reader.crew.release(self.reading, vec![element]);
+        self.reader.send(tell(Told::Followed { runtime_id }));
     }
 }

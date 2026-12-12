@@ -539,9 +539,9 @@
 //!
 //! ```compile_fail,E0277
 //! use verbatim_core_rewrite::{Cx, GaveUp};
-//! use verbatim_protocol::peer::{Plan, Tell};
+//! use verbatim_protocol::peer::{Plan, UiaFocusTell};
 //!
-//! async fn told(mut cx: Cx, tell: Tell, plan: Plan) -> Result<(), GaveUp> {
+//! async fn told(mut cx: Cx, tell: UiaFocusTell, plan: Plan) -> Result<(), GaveUp> {
 //!     cx.ask(&tell, plan).await?;
 //!     Ok(())
 //! }
@@ -712,18 +712,18 @@
 //!
 //! ```compile_fail,E0308
 //! use verbatim_core_rewrite::{AppOutpost, Peer, Reducer};
-//! use verbatim_protocol::peer::{RequestNumber, Tell};
+//! use verbatim_protocol::peer::{OutpostTell, RequestNumber};
 //!
-//! fn followed(reducer: &Reducer, follow: RequestNumber, tell: Tell) {
+//! fn followed(reducer: &Reducer, follow: RequestNumber, tell: OutpostTell) {
 //!     let _ = AppOutpost::follow_event(Peer::Listener, reducer, follow, tell);
 //! }
 //! ```
 //!
 //! ```
 //! use verbatim_core_rewrite::{AppOutpost, Reducer};
-//! use verbatim_protocol::peer::{ProcessRun, RequestNumber, Tell};
+//! use verbatim_protocol::peer::{OutpostTell, ProcessRun, RequestNumber};
 //!
-//! fn followed(reducer: &Reducer, run: ProcessRun, follow: RequestNumber, tell: Tell) {
+//! fn followed(reducer: &Reducer, run: ProcessRun, follow: RequestNumber, tell: OutpostTell) {
 //!     let _ = AppOutpost::follow_event(AppOutpost::of(run), reducer, follow, tell);
 //! }
 //! ```

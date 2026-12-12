@@ -13,7 +13,7 @@ use super::batch::{Batch, ListenerBatch, Results, Vitals};
 use super::ids::{Id, NamesIds, Object, PeerGeneration, SeenRef, UiaNodeRef, names_no_ids};
 use super::position::Position;
 use super::program::{ProcessKey, ProcessRun};
-use super::tell::Tell;
+use super::tell::{ListenerTell, OutpostTell};
 use verbatim_model::objects::FollowGroup;
 
 /// A time on the run's shared clock, in microseconds.
@@ -278,7 +278,7 @@ pub enum FromListener {
     /// A request's answer.
     Answer(Answer<ListenerResult>),
     /// An event.
-    Event(Box<Tell>),
+    Event(Box<ListenerTell>),
     /// A program, before the first message naming it, as the listener's
     /// record of its process is made or changes to a later run.
     Process(ProcessKey),
@@ -351,7 +351,7 @@ pub enum FromOutpost {
         /// The follow.
         follow: RequestNumber,
         /// The event.
-        tell: Box<Tell>,
+        tell: Box<OutpostTell>,
     },
 }
 
@@ -462,7 +462,7 @@ impl FromListener {
         brought: &mut Vec<Weak<Object>>,
     ) -> Self {
         let program = match &self {
-            Self::Event(tell) => Some(tell.program()),
+            Self::Event(tell) => tell.program(),
             Self::Answer(_) | Self::Process(_) => about,
         };
         self.names_ids(&mut |reference| brought.push(reference.hold(of, program)));

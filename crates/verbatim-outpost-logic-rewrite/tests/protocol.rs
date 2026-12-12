@@ -25,9 +25,9 @@ use served::{
     pong, read, told,
 };
 use verbatim_model::WindowHandle;
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::FollowGroup;
 use verbatim_outpost_logic_rewrite::Input;
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome, StepRefusal};
 use verbatim_protocol::peer::fixtures::{request, text, window_of_class};
 use verbatim_protocol::peer::{

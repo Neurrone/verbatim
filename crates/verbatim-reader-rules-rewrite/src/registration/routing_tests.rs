@@ -3,23 +3,22 @@
 //! with its value, and nothing for a property no follow asks, a kind no
 //! handler is added for, or a sender whose runtime id is not read.
 
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Pid, WindowHandle};
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::fixtures::element_key;
-use verbatim_protocol::peer::{
-    AppFailure, AppName, Payload, ProcessKey, ProcessRun, Program, Time,
-};
+use verbatim_protocol::peer::{AppFailure, AppName, ProcessKey, ProcessRun, Program, Time};
 use verbatim_windows_calls::api::callback::UiaCallback;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::raw::{Raw, RawAnswer};
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Desktop, heard};
-use crate::event::{Heard, uia_cache};
+use crate::event::{Heard, Listened, Said, uia_cache};
 use crate::platform::{CallError, Value};
 use crate::scripted::{Scripted, el, scripted};
 use crate::values::uia::NAME;
+use verbatim_protocol::peer::UiaEvent;
 use verbatim_windows_calls::object::ObjectId;
 
 const NOTEPAD: Pid = Pid(8120);
@@ -58,7 +57,10 @@ fn delivered(
     kind: EventKind,
     callback: UiaCallback<ObjectId>,
 ) -> Option<Heard<ObjectId>> {
-    heard(platform, Desktop, kind, callback)
+    match heard(platform, Desktop, kind, callback)? {
+        Listened::Uia(heard) => Some(heard),
+        Listened::WinEvent(tell) => panic!("a UI Automation handler heard {tell:?}"),
+    }
 }
 
 /// A focus and an event are heard from the sender's cache, as their kind,
@@ -82,7 +84,7 @@ fn a_focus_and_an_event_are_heard_from_the_senders_cache() {
     ] {
         let mut platform = sender(kind, None);
         let heard = delivered(&mut platform, kind, callback).expect("heard");
-        assert_eq!((heard.about.kind, heard.about.process), (kind, NOTEPAD));
+        assert_eq!((heard.about.kind(), heard.about.process), (kind, NOTEPAD));
         assert!(platform.world().done(), "{kind:?}: {platform:?}");
     }
 }
@@ -107,12 +109,13 @@ fn a_followed_propertys_change_is_heard_with_its_value() {
         },
     )
     .expect("heard");
+    let Said::Uia(UiaEvent::PropertyChanged(change)) = &heard.about.said else {
+        panic!("{:?}", heard.about.said);
+    };
+    assert_eq!(change.property().id(), PropertyId::Name);
     assert_eq!(
-        heard.about.payload,
-        Payload::PropertyChanged {
-            property: PropertyId::Name,
-            value: Ok(Some(PropertyValue::Text("Saved".to_owned()))),
-        }
+        change.value(),
+        &Ok(Some(PropertyValue::Text("Saved".to_owned())))
     );
     assert!(platform.world().done(), "{platform:?}");
 }

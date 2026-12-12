@@ -1728,18 +1728,6 @@ impl Script {
         self.put(fact, &call, &answer);
         self
     }
-
-    /// Whether the input desktop opens.
-    #[track_caller]
-    pub(crate) fn input_desktop_opens(&mut self, opens: bool) -> &mut Self {
-        let fact = self.fact(format!("input_desktop_opens(): {opens}"));
-        self.put(
-            fact,
-            &Call::Windows(WindowsCall::InputDesktopOpens {}),
-            &opens,
-        );
-        self
-    }
 }
 
 #[cfg(test)]

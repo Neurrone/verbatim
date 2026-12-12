@@ -12,26 +12,28 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::FollowGroup;
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{
     Batch, BatchStep, Chunk, Chunks, Done, NodeRead, Op, Read, ReadSet, Results, StepOutcome,
     Subject, Vitals,
 };
 use verbatim_protocol::peer::fixtures::focus_subject;
-use verbatim_protocol::peer::fixtures::{RUN, ended, outpost, program, request, tell, window};
+use verbatim_protocol::peer::fixtures::{
+    RUN, ended, outpost, program, request, uia, uia_event, window,
+};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    Answer, Ask, Assignment, Cancel, CancelReason, Follow, FromOutpost, Handled, HeldView, Id,
-    Keeper, NodeRef, NonEmpty, Outcome as Ending, OutpostAsk, OutpostResult, Payload, Position,
-    PropertyReads, Sent, Spent, Time, ToAssignedOutpost, ToUnassignedOutpost, Told, UiaNodeRef,
-    Worked, WorkerId,
+    Answer, Ask, Assignment, Cancel, CancelReason, Follow, FromOutpost, Handled, HeldView,
+    HungTell, Id, Keeper, NodeRef, NonEmpty, Outcome as Ending, OutpostAsk, OutpostResult,
+    OutpostTell, Position, ProcessKey, PropertyReads, Sent, Spent, TerminalTell, Time,
+    ToAssignedOutpost, ToUnassignedOutpost, Told, UiaNodeRef, UiaTell, Worked, WorkerId,
 };
 
 use verbatim_model::{Pid, TextUnit};
 use verbatim_outpost_logic_rewrite::{Input, Outpost, hold_nothing};
-use verbatim_reader_rules_rewrite::event::{About, Heard, Object};
+use verbatim_reader_rules_rewrite::event::{About, Heard, Object, Said};
 use verbatim_reader_rules_rewrite::execute::Unanswered;
 use verbatim_reader_rules_rewrite::platform::Call;
 use verbatim_reader_rules_rewrite::reader::Effect;
@@ -227,18 +229,45 @@ pub const fn gave(worker: u64, job: Given) -> Did<FromOutpost> {
     Did::Gave(worker, job)
 }
 
-/// The event of follow `follow`, `kind`, heard at `at`, naming `object`.
-pub fn told(follow: u64, kind: EventKind, at: u64, object: Told) -> Did<FromOutpost> {
-    let tell = verbatim_protocol::peer::Tell {
+/// What an event of `kind` says, as [`uia_event`] makes it; a terminal's
+/// change.
+fn said(kind: EventKind) -> Said {
+    if kind == EventKind::TerminalChanged {
+        Said::Terminal
+    } else {
+        Said::Uia(uia_event(kind).expect("a follow hears it"))
+    }
+}
+
+/// The event of follow `follow`, `kind`, heard at `at`, naming `element`.
+pub fn told(follow: u64, kind: EventKind, at: u64, element: Told) -> Did<FromOutpost> {
+    let event = uia_event(kind).expect("a follow hears it");
+    let tell = UiaTell {
         at: Time(at),
-        object,
+        element,
         // The events these tests hear carry no cached value.
-        cached: verbatim_protocol::peer::PropertyReads::default(),
-        ..tell(kind, 0)
+        cached: PropertyReads::default(),
+        ..uia(event, 0)
     };
     Did::Sent(FromOutpost::Event {
         follow: request(follow),
-        tell: Box::new(tell),
+        tell: Box::new(OutpostTell::Uia(tell)),
+    })
+}
+
+/// The change of the terminal followed as `node` by follow `follow`, heard
+/// at `at`.
+pub fn terminal_told(follow: u64, at: u64, node: UiaNodeRef) -> Did<FromOutpost> {
+    let tell = TerminalTell {
+        node,
+        cached: PropertyReads::default(),
+        window: Ok(None),
+        process: ProcessKey::Run(RUN),
+        at: Time(at),
+    };
+    Did::Sent(FromOutpost::Event {
+        follow: request(follow),
+        tell: Box::new(OutpostTell::Terminal(tell)),
     })
 }
 
@@ -260,19 +289,14 @@ pub fn element(number: u64) -> Told {
 /// The report of follow `follow` that its event's window, `facts`, is hung
 /// at `at`.
 pub fn hang(follow: u64, at: u64, facts: &WindowFacts) -> Did<FromOutpost> {
-    let tell = verbatim_protocol::peer::Tell {
+    let tell = HungTell {
+        window: Box::new(facts.clone()),
+        process: ProcessKey::Run(RUN),
         at: Time(at),
-        object: Told::Msaa(verbatim_model::objects::MsaaIds {
-            window: facts.window.handle,
-            object: 0,
-            child: 0,
-        }),
-        window: Ok(Some(Box::new(facts.clone()))),
-        ..tell(EventKind::HungWindow, 0)
     };
     Did::Sent(FromOutpost::Event {
         follow: request(follow),
-        tell: Box::new(tell),
+        tell: Box::new(OutpostTell::Hung(tell)),
     })
 }
 
@@ -548,15 +572,14 @@ impl Served {
     /// be hung.
     pub fn heard_of(&mut self, follow: u64, kind: EventKind, hung: Option<Box<WindowFacts>>) {
         let about = About {
-            kind,
+            said: said(kind),
             process: Pid(40),
             program: Some(program(RUN)),
             at: Time(self.now),
             hung,
             cached: PropertyReads::default(),
-            payload: Payload::None,
         };
-        let object = Object::Uia {
+        let object = Object {
             element: unopened("document"),
             runtime_id: runtime_id(),
         };

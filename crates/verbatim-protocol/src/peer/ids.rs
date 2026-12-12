@@ -571,7 +571,6 @@ names_no_ids!(
     verbatim_model::TextMovement,
     verbatim_model::TextUnit,
     verbatim_model::WindowHandle,
-    verbatim_model::event_kind::EventKind,
     verbatim_model::property::PropertyId,
     super::read::PropertyReads,
     super::failure::NoAnswer,

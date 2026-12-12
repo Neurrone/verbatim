@@ -46,15 +46,16 @@ mod tests {
     /// section 6.1).
     #[test]
     fn a_windows_acceptance_facts_are_read_and_a_missing_one_is_gone() {
+        let none = |_| false;
         let (window, host, read) = Console::with(|console| {
             let window = WindowHandle::from(console.window);
             (
                 window,
                 console.host,
-                system(verbatim_recording::recorder::unrecorded()).acceptance(window),
+                system(verbatim_recording::recorder::unrecorded()).event_window(window, &none),
             )
         });
-        let WindowRead::Found(facts) = read else {
+        let WindowRead::Found { facts, .. } = read else {
             panic!("the console's window is gone: {read:?}");
         };
         assert_eq!(facts.window.handle, window);
@@ -69,13 +70,13 @@ mod tests {
         assert_eq!(facts.topmost, Topmost::Neither);
         assert!(!facts.desktop);
         assert!(matches!(
-            system(verbatim_recording::recorder::unrecorded()).acceptance(WindowHandle(0)),
+            system(verbatim_recording::recorder::unrecorded()).event_window(WindowHandle(0), &none),
             WindowRead::Gone
         ));
 
         let desktop = WindowHandle::from(verbatim_win32::window::desktop_window());
-        let WindowRead::Found(facts) =
-            system(verbatim_recording::recorder::unrecorded()).acceptance(desktop)
+        let WindowRead::Found { facts, .. } =
+            system(verbatim_recording::recorder::unrecorded()).event_window(desktop, &none)
         else {
             panic!("the desktop is gone");
         };

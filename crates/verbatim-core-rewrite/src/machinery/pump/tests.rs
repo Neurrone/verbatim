@@ -4,29 +4,39 @@
 use std::rc::Rc;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::cause::{Began, Cause, TraceNumber};
-use verbatim_protocol::peer::{Tell, Time, Told, fixtures};
+use verbatim_protocol::peer::EventKind;
+use verbatim_protocol::peer::{EventThread, Time, WinEventTell, fixtures};
 
 use super::{Heard, Limiter, MAX_FOCUS_ITEMS, MAX_PER_THREAD};
 
 /// The event of `kind` on window `window`'s object `object`, child `child`,
 /// on thread 41, heard on trace `trace`.
-fn heard(kind: EventKind, (window, object, child): (u64, i32, i32), trace: u64) -> Heard {
+fn heard(kind: EventKind, place: (u64, i32, i32), trace: u64) -> Heard {
+    heard_on(EventThread::of(41), kind, place, trace)
+}
+
+/// The event of `kind` on window `window`'s object `object`, child `child`,
+/// on `thread`, heard on trace `trace`.
+fn heard_on(
+    thread: EventThread,
+    kind: EventKind,
+    (window, object, child): (u64, i32, i32),
+    trace: u64,
+) -> Heard {
     let ids = MsaaIds {
         window: WindowHandle(window),
         object,
         child,
     };
-    let tell = Tell {
-        object: Told::Msaa(ids),
-        window: Ok(Some(fixtures::window_of_class(window, "Edit"))),
-        ..fixtures::tell(kind, trace)
+    let event = fixtures::win_event(kind).expect("a hook hears it");
+    let tell = WinEventTell {
+        thread,
+        ..fixtures::win(event, ids)
     };
     Heard {
-        ids,
-        tell: Box::new(tell),
+        tell,
         cause: cause(trace),
     }
 }
@@ -203,4 +213,28 @@ fn focus_and_menu_events_do_not_count_against_the_cap() {
     let flushed = limiter.flush(None);
     assert_eq!(flushed.events.len(), 12);
     assert_eq!(flushed.capped, Vec::<Cause>::new());
+}
+
+/// The events of a thread Windows did not name are capped as one thread's
+/// of their own, apart from each named thread's.
+#[test]
+fn events_of_no_reported_thread_are_capped_as_their_own_thread() {
+    let mut limiter = Limiter::default();
+    for child in 1..=12 {
+        let trace = u64::try_from(child).expect("small");
+        let place = (9, -4, child);
+        limiter.add(heard_on(
+            EventThread::NotReported,
+            EventKind::NameChange,
+            place,
+            trace,
+        ));
+    }
+    for child in 13..=22 {
+        let trace = u64::try_from(child).expect("small");
+        limiter.add(heard(EventKind::NameChange, (9, -4, child), trace));
+    }
+    let flushed = limiter.flush(None);
+    assert_eq!(flushed.events.len(), 20);
+    assert_eq!(flushed.capped, [cause(2), cause(1)]);
 }

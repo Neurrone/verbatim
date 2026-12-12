@@ -3,7 +3,7 @@
 use crate::Drain;
 use crate::commands::Pressed;
 use verbatim_model::HANDLING_DEADLINE;
-use verbatim_model::event_kind::EventKind;
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{Missing, StepOutcome, StepRefusal};
 use verbatim_protocol::peer::{Outcome, StepFailed, Unanswered};
 

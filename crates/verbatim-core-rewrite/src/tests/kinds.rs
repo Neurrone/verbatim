@@ -2,10 +2,9 @@
 
 use crate::Drain;
 use crate::commands::Pressed;
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::property::PropertyId;
-use verbatim_protocol::peer::Payload;
-use verbatim_protocol::peer::{PeerGeneration, Tell, fixtures, step};
+use verbatim_protocol::peer::EventKind;
+use verbatim_protocol::peer::{PeerGeneration, UiaTell, fixtures, step};
 
 use super::Did;
 use super::{
@@ -18,13 +17,9 @@ use crate::{Clipboard, Cx, Decision, GaveUp, Input, Peer};
 
 /// One of each kind, the events those `teller` told.
 fn kinds(teller: Teller) -> [Kind; 4] {
-    let name = fixtures::tell(EventKind::NameChange, 1);
-    [
-        Kind::Command,
-        Kind::Focus,
-        Kind::of_event(teller, &name),
-        Kind::Other,
-    ]
+    let name = fixtures::uia(fixtures::changed(PropertyId::Name, Ok(None)), 1);
+    let name = Kind::of_event(teller, EventKind::UiaPropertyChanged, name.merge_key());
+    [Kind::Command, Kind::Focus, name, Kind::Other]
 }
 
 /// A job of `kind` arrives as it would from outside.
@@ -33,7 +28,7 @@ fn arrives(rig: &mut Rig, kind: &Kind) -> Did {
     match kind {
         Kind::Command => unheld(rig, says("command")),
         Kind::Focus => rig.tell(EventKind::UiaFocus, 1),
-        Kind::Event(..) => rig.tell(EventKind::NameChange, 1),
+        Kind::Event(..) => rig.tell(EventKind::UiaPropertyChanged, 1),
         Kind::Other => rig.step(Input::Probe(says("other"))),
     }
 }
@@ -206,17 +201,8 @@ fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
 
 #[test]
 fn an_event_replaces_only_one_of_its_watch_and_key() {
-    let told = |watch, tell: Tell| Kind::of_event(watch, &tell);
-    let changed = |property| {
-        let payload = Payload::PropertyChanged {
-            property,
-            value: Ok(None),
-        };
-        Tell {
-            payload,
-            ..fixtures::tell(EventKind::UiaPropertyChanged, 1)
-        }
-    };
+    let told = |watch, tell: UiaTell| Kind::of_event(watch, tell.event.kind(), tell.merge_key());
+    let changed = |property| fixtures::uia(fixtures::changed(property, Ok(None)), 1);
     let watch = Teller::Follow(fixtures::request(1));
     let name = told(watch, changed(PropertyId::Name));
     assert!(name.replaces(&told(watch, changed(PropertyId::Name))));
@@ -232,6 +218,7 @@ fn an_event_replaces_only_one_of_its_watch_and_key() {
         told(watch, changed(PropertyId::Value)),
     ];
     assert!(others.iter().all(|other| !name.replaces(other)));
-    let foreground = told(watch, fixtures::foreground(1));
+    let foreground = fixtures::foreground(1).merge_key();
+    let foreground = Kind::of_event(watch, EventKind::Foreground, foreground);
     assert!(!foreground.replaces(&foreground.clone()));
 }

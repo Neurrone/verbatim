@@ -5,17 +5,17 @@
 
 use std::pin::Pin;
 
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::property::{Property, PropertyId, props};
 use verbatim_model::{NotificationKind, NotificationProcessing, StateSet};
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::NoAnswer;
 use verbatim_protocol::peer::step::Read;
 use verbatim_protocol::peer::window::TellWindow;
-use verbatim_protocol::peer::{AppFailure, Payload, PropertyRead, PropertyReads, Unanswered};
+use verbatim_protocol::peer::{AppFailure, PropertyRead, PropertyReads, UiaEvent, Unanswered};
 
 use super::as_of::AsOf;
 use super::cx::Cx;
-use super::event::{Event, EventObject};
+use super::event::{Event, EventObject, Said};
 use super::failure::{GaveUp, OrEmpty as _};
 use super::focus::{AncestorNode, Focus, FocusHandle, Place};
 use super::reducer::Decision;
@@ -791,19 +791,19 @@ impl What {
             Becomes::Change(change) => change,
             Becomes::Bare(what) => return Some((told_behaviours(cx, event), what(made))),
             Becomes::Notification => {
-                // The reducer refuses a notification with no payload as it
-                // arrives (`Event::well_formed`).
-                let data = notification(event.payload())?;
+                // A notification's kind is said only with its data.
+                let data = notification(event.said())?;
                 return Some((told_behaviours(cx, event), Self::Notification(data)));
             }
             Becomes::Nothing => return None,
         };
         let mut told = event.cached().clone();
-        if let Payload::PropertyChanged { property, value } = event.payload() {
-            told.0.retain(|answer| answer.id != *property);
+        if let Said::Uia(UiaEvent::PropertyChanged(change)) = event.said() {
+            let property = change.property().id();
+            told.0.retain(|answer| answer.id != property);
             told.0.push(PropertyRead {
-                id: *property,
-                value: value.clone(),
+                id: property,
+                value: change.value().clone(),
             });
         }
         let carries = Carries::of(cx, &told);
@@ -895,12 +895,11 @@ fn becomes(event: &Event<On>) -> Becomes {
         EventKind::NameChange => NAME,
         EventKind::ValueChange => VALUE,
         EventKind::DescriptionChange => DESCRIPTION,
-        EventKind::UiaPropertyChanged => match event.payload() {
-            Payload::PropertyChanged { property, .. } => changed(*property),
-            Payload::None
-            | Payload::Notification { .. }
-            | Payload::Progress { .. }
-            | Payload::DesktopSwitch { .. } => Becomes::Nothing,
+        EventKind::UiaPropertyChanged => match event.said() {
+            Said::Uia(UiaEvent::PropertyChanged(change)) => changed(change.property().id()),
+            Said::Win(_) | Said::UiaFocus | Said::Uia(_) | Said::Terminal | Said::Hung => {
+                Becomes::Nothing
+            }
         },
         EventKind::Alert => Becomes::Bare(|made| Alert(made).into()),
         EventKind::Selection => Becomes::Bare(|made| Selection(made).into()),
@@ -922,7 +921,6 @@ fn becomes(event: &Event<On>) -> Becomes {
         EventKind::UiaFocus
         | EventKind::MsaaFocus
         | EventKind::Foreground
-        | EventKind::ShellForeground
         | EventKind::MenuStart
         | EventKind::MenuEnd
         | EventKind::PopupStart
@@ -933,6 +931,14 @@ fn becomes(event: &Event<On>) -> Becomes {
         | EventKind::DesktopSwitch
         | EventKind::Destroy
         | EventKind::HungWindow
+        // TODO(port): the scroll's, live region's and IAccessible2's
+        // events, with browse mode.
+        | EventKind::ScrollingStart
+        | EventKind::LiveRegionChange
+        | EventKind::Ia2CaretMoved
+        | EventKind::Ia2DocumentLoadComplete
+        | EventKind::Ia2AttributeChanged
+        | EventKind::Ia2PageChanged
         // TODO(port): the progress bar's and the terminal's intake.
         | EventKind::UiaProgress
         | EventKind::ConsoleCaret
@@ -986,24 +992,21 @@ const fn changed(property: PropertyId) -> Becomes {
     }
 }
 
-/// A notification's data, from its tell's payload.
-fn notification(payload: &Payload) -> Option<Notification> {
-    match payload {
-        Payload::Notification {
+/// A notification's data, from what its tell said.
+fn notification(said: &Said) -> Option<Notification> {
+    match said {
+        Said::Uia(UiaEvent::Notification {
             text,
             kind,
             processing,
             activity,
-        } => Some(Notification {
+        }) => Some(Notification {
             text: text.clone(),
             kind: *kind,
             processing: *processing,
             activity: activity.clone(),
         }),
-        Payload::None
-        | Payload::PropertyChanged { .. }
-        | Payload::Progress { .. }
-        | Payload::DesktopSwitch { .. } => None,
+        Said::Win(_) | Said::UiaFocus | Said::Uia(_) | Said::Terminal | Said::Hung => None,
     }
 }
 

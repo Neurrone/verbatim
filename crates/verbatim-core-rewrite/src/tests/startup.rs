@@ -4,11 +4,13 @@
 
 use std::time::Duration;
 
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{Done, Results, StepOutcome, WalkEnd};
-use verbatim_protocol::peer::{Outcome, Payload, ProcessKey, PropertyRead, Tell, Told, fixtures};
+use verbatim_protocol::peer::{
+    ListenerTell, Outcome, ProcessKey, PropertyRead, WinEvent, fixtures,
+};
 
 use super::drain::{SWITCHED, answers_object, under_top};
 use super::{APP, Did, Rig};
@@ -111,7 +113,7 @@ fn a_focus_queued_first_leaves_the_startup_job_nothing_to_read() {
         core.queue.last_focus_mut().queue(
             crate::machinery::queue::last_focus::QueuedFocus::Object {
                 identity: None,
-                root: crate::machinery::queue::last_focus::RootWindow::Unknown,
+                root: verbatim_model::WindowHandle(8),
                 role: None,
                 caret: crate::machinery::queue::last_focus::CaretTarget::Takes,
             },
@@ -411,15 +413,12 @@ fn the_desktop_window_and_a_ghost_in_front_are_read_plain_and_said() {
 }
 
 /// The listener's tell of a switch to the user's desktop.
-fn back() -> Tell {
-    Tell {
-        object: Told::Msaa(super::drain::ids(9, 0, 0)),
-        window: Ok(Some(under_top(9))),
-        payload: Payload::DesktopSwitch {
-            input_desktop_open: true,
-        },
-        ..fixtures::tell(EventKind::DesktopSwitch, 2)
-    }
+fn back() -> ListenerTell {
+    let back = WinEvent::DesktopSwitch {
+        input_desktop_open: true,
+    };
+    let ids = super::drain::ids(9, verbatim_model::objects::objid::CLIENT, 0);
+    ListenerTell::WinEvent(fixtures::win(back, ids))
 }
 
 /// Core, listening, with the return's switch drained: what Core did.
@@ -491,11 +490,7 @@ const FAKE: Duration = Duration::from_millis(50);
 fn menu_ended() -> Rig {
     let mut rig = Rig::listening_with(&[APP]);
     let focus = super::drain::ids(9, -4, 0);
-    let tell = Tell {
-        object: Told::Msaa(focus),
-        window: Ok(Some(under_top(9))),
-        ..fixtures::tell(EventKind::MsaaFocus, 1)
-    };
+    let tell = super::drain::win(EventKind::MsaaFocus, focus);
     assert_eq!(rig.heard(tell), [super::drain::reads(&[9])]);
     assert_eq!(super::drain::accepts(&mut rig, &[9]), ["ask 40 Read"]);
     rig.read.take().expect("the focus was read");
@@ -503,11 +498,7 @@ fn menu_ended() -> Rig {
         draws(&mut rig, 20, focus),
         super::msaa::object_committed("c20")
     );
-    let end = Tell {
-        object: Told::Msaa(super::drain::ids(9, -4, 0)),
-        window: Ok(Some(under_top(9))),
-        ..fixtures::tell(EventKind::MenuEnd, 2)
-    };
+    let end = super::drain::win(EventKind::MenuEnd, super::drain::ids(9, -4, 0));
     assert_eq!(rig.heard_pumped(end), [super::drain::reads(&[9])]);
     super::drain::accepts(&mut rig, &[9]).nothing();
     assert_eq!(rig.decided(), ["faked"]);
@@ -561,11 +552,7 @@ fn a_commit_within_the_50_ms_drops_the_fake_focus() {
 #[test]
 fn a_menu_end_with_no_focus_committed_reads_no_fake_focus() {
     let mut rig = Rig::listening_with(&[APP]);
-    let end = Tell {
-        object: Told::Msaa(super::drain::ids(9, -4, 0)),
-        window: Ok(Some(under_top(9))),
-        ..fixtures::tell(EventKind::MenuEnd, 2)
-    };
+    let end = super::drain::win(EventKind::MenuEnd, super::drain::ids(9, -4, 0));
     assert_eq!(rig.heard_pumped(end), [super::drain::reads(&[9])]);
     super::drain::accepts(&mut rig, &[9]).nothing();
     assert_eq!(rig.decided(), ["faked", "not focused Late(FakeFocus)"]);

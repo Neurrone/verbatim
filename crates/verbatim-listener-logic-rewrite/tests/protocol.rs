@@ -26,11 +26,11 @@ use std::num::NonZeroU64;
 
 use verbatim_listener_logic_rewrite::{Input, Listener, StartFailed};
 use verbatim_model::class::Class;
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::WindowRelation;
 use verbatim_model::objects::{MsaaIds, Probe, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{
     Batch, BatchStep, Done, ListenerBatch, Missing, NodeRead, Op, Read, ReadSet, Results,
     StepOutcome, Subject, SubjectSeal, Vitals,
@@ -39,14 +39,15 @@ use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::fixtures::{self, request, text};
 use verbatim_protocol::peer::window::{Active, Facet, InFront, TellWindow, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
-    Answer, AppFailure, AppName, Ask, Cancel, CancelReason, Checked, FromListener, Handled,
-    HeldView, Id, Keeper, Kept, ListenerAsk, ListenerResult, NoAnswer, NodeRef, NodeWindow,
-    Outcome, Payload, Position, ProcessKey, ProcessRun, Program, ProgramOf, PropertyReads,
-    ServedBy, Spent, Tell, Time, ToListener, TokenRef, Told, UiaNodeRef, Worked, WorkerId,
+    Answer, AppFailure, AppName, Ask, Cancel, CancelReason, Checked, EventThread, FromListener,
+    Handled, HeldView, HungTell, Id, Keeper, Kept, ListenerAsk, ListenerResult, ListenerTell,
+    NodeRef, NodeWindow, Outcome, Position, ProcessKey, ProcessRun, Program, ProgramOf,
+    PropertyReads, ServedBy, Spent, Time, ToListener, TokenRef, Told, UiaFocusTell, UiaNodeRef,
+    UiaTell, WinEvent, WinEventTell, Worked, WorkerId,
 };
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::event::{
-    About, CheckedElement, CheckedEvent, EventCheck, Foreground, Front, Heard, Msaa, Object,
+    About, CheckedElement, CheckedEvent, EventCheck, Foreground, Front, Heard, Object, Said,
 };
 use verbatim_reader_rules_rewrite::platform::{Call, CallError};
 use verbatim_reader_rules_rewrite::rig::{
@@ -88,26 +89,6 @@ const HOST: ProcessKey = ProcessKey::Run(ProcessRun {
 fn runtime_id() -> ElementKey {
     verbatim_protocol::peer::fixtures::element_key(&[42, 31])
 }
-
-/// The kinds the tests send.
-const KINDS: &[EventKind] = &[
-    EventKind::UiaFocus,
-    EventKind::MsaaFocus,
-    EventKind::Foreground,
-    EventKind::Alert,
-    EventKind::PopupEnd,
-    EventKind::Show,
-    EventKind::UiaElementSelected,
-    EventKind::HungWindow,
-];
-
-/// Nothing in front, as Windows says when no window is: NVDA's 0 from
-/// `getForegroundWindow` and `getAncestor` (`winUser.py` 560 to 562 and 626
-/// to 628).
-const NOTHING_IN_FRONT: Front = Front {
-    foreground: None,
-    active: None,
-};
 
 /// A top-level window in front, with no owner.
 fn front_of(window: WindowHandle) -> Front {
@@ -185,7 +166,7 @@ impl Listening {
     /// tests send: it asks for its desktop's registration first.
     fn new(ignored: &[Pid]) -> Self {
         let ignored: BTreeSet<Pid> = ignored.iter().copied().collect();
-        let (listener, started) = stepping(|| Listener::telling(ignored, KINDS));
+        let (listener, started) = stepping(|| Listener::new(ignored));
         let mut listening = Self {
             listener,
             desk: Desk::default(),
@@ -308,14 +289,18 @@ impl Listening {
 
     /// What an event of `kind` says, from the test's process, heard now.
     fn about(&self, kind: EventKind) -> About {
+        let said = if kind == EventKind::UiaFocus {
+            Said::Focus
+        } else {
+            Said::Uia(fixtures::uia_event(kind).expect("a UI Automation event's kind"))
+        };
         About {
-            kind,
+            said,
             process: self.process.0,
             program: self.process.1.clone(),
             at: Time(self.now),
             hung: None,
             cached: PropertyReads::default(),
-            payload: Payload::None,
         }
     }
 
@@ -330,7 +315,7 @@ impl Listening {
     fn uia_with(&mut self, about: About, element: &'static str, runtime_id: ElementKey) -> About {
         let heard = Heard {
             about: about.clone(),
-            object: Object::Uia {
+            object: Object {
                 element: unopened(element),
                 runtime_id,
             },
@@ -339,32 +324,47 @@ impl Listening {
         about
     }
 
-    /// An MSAA event of `kind` of `object` of `window`, whose facts are
-    /// `facts`, with `front` in front as it arrived; what it says is given
-    /// back.
-    fn msaa(
+    /// The hook's `WinEvent` `event` of `object` of `window`, heard now on
+    /// thread 41; the tell the hook builds is given back.
+    fn win_event(
         &mut self,
-        kind: EventKind,
+        event: WinEvent,
         (window, object): (WindowHandle, i32),
-        facts: TellWindow,
-        front: Front,
-    ) -> About {
-        let about = self.about(kind);
-        let msaa = Msaa {
+    ) -> WinEventTell {
+        let tell = WinEventTell {
+            event,
             ids: MsaaIds {
                 window,
                 object,
                 child: 0,
             },
-            window: facts,
-            front,
+            thread: EventThread::of(41),
+            at: Time(self.now),
         };
-        let heard = Heard {
-            about: about.clone(),
-            object: Object::Msaa(Box::new(msaa)),
+        self.input(Input::WinEvent(tell));
+        tell
+    }
+
+    /// A UI Automation event of the test's process whose window was hung:
+    /// it is dropped, its element released, and the hang told of the
+    /// program `told` if any, after `process` if the listener learns it.
+    #[track_caller]
+    fn hung(&mut self, told: Option<ProcessKey>, process: Option<ProcessKey>) {
+        let about = About {
+            hung: Some(in_front(NOTEPAD)),
+            ..self.about(EventKind::UiaFocus)
         };
-        self.input(Input::Heard(heard));
-        about
+        self.uia_with(about, "focus", runtime_id());
+        let mut did = vec![Did::ReleasesOnRegistration(1)];
+        did.extend(process.map(self::process));
+        did.extend(told.map(|process| {
+            event(ListenerTell::Hung(HungTell {
+                window: in_front(NOTEPAD),
+                process,
+                at: Time(self.now),
+            }))
+        }));
+        assert_eq!(self.did(), did);
     }
 
     /// The job given first, taken by the test as its worker takes it.
@@ -525,13 +525,6 @@ fn in_front(window: WindowHandle) -> Box<WindowFacts> {
     facts((window, window), PROCESS, front_of(window), equal, true)
 }
 
-/// Top-level window `window` of the test's process, with `front` in front,
-/// which is another.
-fn behind(window: WindowHandle, front: Front) -> Box<WindowFacts> {
-    let outside = [WindowRelation::Outside; 3];
-    facts((window, window), PROCESS, front, outside, false)
-}
-
 /// The facts of Notepad's document, with Notepad in front, as a check finds
 /// them.
 fn edit_facts() -> Box<WindowFacts> {
@@ -602,26 +595,73 @@ fn focus_found(about: &About, element: &'static str) -> CheckedEvent<Element> {
     }
 }
 
+/// What a test expects told of a UI Automation event: the listener's tell
+/// of it, by what it says.
+struct Expected {
+    said: Said,
+    element: Told,
+    cached: PropertyReads,
+    window: TellWindow,
+    checked: Checked,
+    process: ProcessKey,
+    at: Time,
+}
+
+impl From<Expected> for ListenerTell {
+    fn from(expected: Expected) -> Self {
+        let Expected {
+            said,
+            element,
+            cached,
+            window,
+            checked,
+            process,
+            at,
+        } = expected;
+        match said {
+            Said::Focus => Self::UiaFocus(UiaFocusTell {
+                element,
+                cached,
+                window: window.expect("a focus's window").expect("a focus's window"),
+                checked,
+                process,
+                at,
+            }),
+            Said::Uia(event) => {
+                let tell = UiaTell {
+                    event,
+                    element,
+                    cached,
+                    window,
+                    process,
+                    at,
+                };
+                Self::Uia { tell, checked }
+            }
+            Said::Terminal => unreachable!("the listener tells no terminal's change"),
+        }
+    }
+}
+
 /// The event `about` told of the program `process`, on the element kept
 /// `n`th, as [`focus_found`] found it, with `kept`.
-fn focus_told(about: &About, process: ProcessKey, n: u64, kept: Kept) -> Tell {
-    Tell {
-        kind: about.kind,
-        process,
-        at: about.at,
-        object: Told::Element {
+fn focus_told(about: &About, process: ProcessKey, n: u64, kept: Kept) -> Expected {
+    Expected {
+        said: about.said.clone(),
+        element: Told::Element {
             token: token(n),
             runtime_id: runtime_id(),
         },
         cached: PropertyReads::default(),
-        payload: Payload::None,
         window: Ok(Some(edit_facts())),
-        checked: Some(Checked {
+        checked: Checked {
             probe: Some(probe(EDIT, 0)),
             keyboard_focus: Some(Ok(true)),
             kept,
             worked: job_worked(),
-        }),
+        },
+        process,
+        at: about.at,
     }
 }
 
@@ -630,32 +670,8 @@ fn none_kept() -> Kept {
     Kept::from_iter([])
 }
 
-/// The MSAA event `about` of `ids` told of the program `process`, judged as
-/// `window`.
-fn msaa_told(
-    about: &About,
-    process: ProcessKey,
-    (window, object): (WindowHandle, i32),
-    facts: TellWindow,
-) -> Tell {
-    Tell {
-        kind: about.kind,
-        process,
-        at: about.at,
-        object: Told::Msaa(MsaaIds {
-            window,
-            object,
-            child: 0,
-        }),
-        cached: PropertyReads::default(),
-        payload: Payload::None,
-        window: facts,
-        checked: None,
-    }
-}
-
-fn event(tell: Tell) -> Did {
-    Did::Sent(FromListener::Event(Box::new(tell)))
+fn event(tell: impl Into<ListenerTell>) -> Did {
+    Did::Sent(FromListener::Event(Box::new(tell.into())))
 }
 
 fn process(key: ProcessKey) -> Did {
@@ -761,42 +777,26 @@ fn focused() -> Listening {
     listening
 }
 
-/// A run's listener tells the kinds Core reads, and a window's
-/// destruction, from its start: a kind beside them is not told, and a
-/// destruction is, with the process it names (`docs/design/protocol.md`,
-/// change 4).
+/// Every `WinEvent` the hook keeps is told as it heard it, with no read of
+/// its window and no program: a foreground whose window is not in front
+/// yet among them, which Core's drain defers as NVDA does
+/// (`docs/design/typed-protocol.md`, section 7.2). A `Barrier` waits for
+/// none of them.
 #[test]
-fn a_run_tells_the_kinds_core_reads_and_destruction_alone() {
-    let (mut listener, _) = stepping(|| Listener::<Element>::new(BTreeSet::new()));
-    let effects = stepping(|| listener.step(Input::Registered(Ok(())), Time(0)));
-    assert_eq!(effects.map(|effects| effects.len()), Ok(0));
+fn every_win_event_the_hook_keeps_is_told_as_it_heard_it() {
     let mut listening = Listening::started(&[]);
-    listening.listener = listener;
-    let front = front_of(NOTEPAD);
-    listening.msaa(
-        EventKind::Alert,
-        (NOTEPAD, -4),
-        Ok(Some(in_front(NOTEPAD))),
-        front.clone(),
-    );
-    assert_eq!(listening.did(), []);
-    // A window's own destruction keeps its object, as NVDA's does.
-    let destroyed = listening.msaa(
-        EventKind::Destroy,
-        (NOTEPAD, 0),
-        Ok(Some(in_front(NOTEPAD))),
-        front.clone(),
-    );
-    let told = msaa_told(&destroyed, KEY, (NOTEPAD, 0), Ok(Some(in_front(NOTEPAD))));
-    assert_eq!(listening.did(), [process(KEY), event(told)]);
-    let focus = listening.msaa(
-        EventKind::MsaaFocus,
-        (NOTEPAD, -4),
-        Ok(Some(in_front(NOTEPAD))),
-        front,
-    );
-    let told = msaa_told(&focus, KEY, (NOTEPAD, -4), Ok(Some(in_front(NOTEPAD))));
-    assert_eq!(listening.did(), [event(told)]);
+    let heard = [
+        (WinEvent::Alert, (NOTEPAD, -4)),
+        (WinEvent::Destroy, (NOTEPAD, 0)),
+        (WinEvent::Foreground, (TERMINAL, -4)),
+        (WinEvent::Focus, (TERMINAL, -4)),
+    ];
+    for (kind, object) in heard {
+        let tell = listening.win_event(kind, object);
+        assert_eq!(listening.did(), [event(ListenerTell::WinEvent(tell))]);
+    }
+    listening.barrier(2);
+    assert_eq!(listening.did(), [idle(2)]);
 }
 
 /// A `Barrier` waits for the start's registration, as for any work left.
@@ -843,42 +843,10 @@ fn a_failed_desktop_registration_fails_the_start() {
 #[test]
 fn an_ignored_process_is_never_told() {
     let mut listening = Listening::started(&[PROCESS]);
-    let front = front_of(NOTEPAD);
-    listening.msaa(
-        EventKind::Alert,
-        (NOTEPAD, -4),
-        Ok(Some(in_front(NOTEPAD))),
-        front.clone(),
-    );
-    assert_eq!(listening.did(), []);
-    listening.msaa(
-        EventKind::Destroy,
-        (NOTEPAD, 0),
-        Ok(Some(in_front(NOTEPAD))),
-        front,
-    );
-    assert_eq!(listening.did(), []);
     // Its element is released on the registration thread, as it has no
     // workers.
     listening.uia(EventKind::UiaFocus, "focus");
     assert_eq!(listening.did(), [Did::ReleasesOnRegistration(1)]);
-}
-
-/// An event of a process not ignored, in a window whose top-level window is
-/// an ignored process's, is not told; its process is
-/// (`docs/design/protocol.md`, change 5).
-#[test]
-fn an_event_in_an_ignored_processs_window_is_not_told() {
-    let mut listening = Listening::started(&[PROCESS]);
-    listening.process = conhost();
-    let front = front_of(NOTEPAD);
-    listening.msaa(
-        EventKind::Alert,
-        (NOTEPAD, -4),
-        Ok(Some(in_front(NOTEPAD))),
-        front,
-    );
-    assert_eq!(listening.did(), [process(HOST)]);
 }
 
 /// The same for a UI Automation event: its element is released by the
@@ -950,16 +918,8 @@ fn an_owners_read_replaces_only_a_process_known_by_its_id_created_before_it() {
     for (created, replaces) in [(2, false), (0, true)] {
         let mut listening = Listening::started(&[]);
         listening.process = (PROCESS, Some(running(created)));
-        let front = front_of(NOTEPAD);
-        let alert = listening.msaa(
-            EventKind::Alert,
-            (NOTEPAD, -4),
-            Ok(Some(in_front(NOTEPAD))),
-            front,
-        );
         let known = running(created).key;
-        let told = msaa_told(&alert, known, (NOTEPAD, -4), Ok(Some(in_front(NOTEPAD))));
-        assert_eq!(listening.did(), [process(known), event(told)], "{created}");
+        listening.hung(Some(known), Some(known));
         listening.process = conhost();
         let about = listening.uia(EventKind::UiaFocus, "focus");
         assert_eq!(listening.did(), first_event(HOST), "{created}");
@@ -1024,17 +984,17 @@ fn each_windows_probe_is_kept_for_the_next_checks_within_its_life() {
         ..focus_found(&about, "pane")
     };
     listening.checked(CHECK, pane);
-    let told = Tell {
-        object: Told::Element {
+    let told = Expected {
+        element: Told::Element {
             token: token_in(0, PANE),
             runtime_id: pane_id,
         },
-        checked: Some(Checked {
+        checked: Checked {
             probe: Some(probe(PANE, 0)),
             keyboard_focus: Some(Ok(true)),
             kept: none_kept(),
             worked: job_worked(),
-        }),
+        },
         ..focus_told(&about, KEY, 0, none_kept())
     };
     assert_eq!(listening.did(), [event(told)]);
@@ -1062,13 +1022,13 @@ fn each_windows_probe_is_kept_for_the_next_checks_within_its_life() {
         ..focus_found(&late, "late")
     };
     listening.checked(CHECK, found);
-    let told = Tell {
-        checked: Some(Checked {
+    let told = Expected {
+        checked: Checked {
             probe: Some(fresh),
             keyboard_focus: Some(Ok(true)),
             kept: Kept::from_iter([(token(1), Ok(true))]),
             worked: job_worked(),
-        }),
+        },
         ..focus_told(&late, KEY, 2, none_kept())
     };
     assert_eq!(listening.did(), [event(told)]);
@@ -1081,13 +1041,13 @@ fn each_windows_probe_is_kept_for_the_next_checks_within_its_life() {
     };
     listening.checked(CHECK, found);
     let kept = Kept::from_iter([(token(1), Ok(false)), (token(2), Ok(true))]);
-    let told = Tell {
-        checked: Some(Checked {
+    let told = Expected {
+        checked: Checked {
             probe: Some(probe(EDIT, 0)),
             keyboard_focus: Some(Ok(true)),
             kept,
             worked: job_worked(),
-        }),
+        },
         ..focus_told(&last, KEY, 3, none_kept())
     };
     assert_eq!(listening.did(), [event(told)]);
@@ -1147,13 +1107,13 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
         ..focus_found(&selected, "selected")
     };
     listening.checked(CHECK, found);
-    let told = Tell {
-        checked: Some(Checked {
+    let told = Expected {
+        checked: Checked {
             probe: Some(probe(EDIT, 0)),
             keyboard_focus: None,
             kept: none_kept(),
             worked: job_worked(),
-        }),
+        },
         ..focus_told(&selected, KEY, 1, none_kept())
     };
     assert_eq!(listening.did(), [event(told)]);
@@ -1173,8 +1133,8 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
         ..focus_found(&about, "other")
     };
     listening.checked(CHECK, found);
-    let told = Tell {
-        object: Told::Element {
+    let told = Expected {
+        element: Told::Element {
             token: token(2),
             runtime_id: other_id,
         },
@@ -1273,37 +1233,6 @@ fn a_foreground_stop_loses_no_element_the_root_keeps() {
     );
 }
 
-/// MSAA events are told as they are heard, a foreground whose window is
-/// not yet in front among them, each judged by what was in front then:
-/// Core defers that foreground in its drain, as NVDA does
-/// (`docs/design/jobs-and-pump.md`, "#3831's deferral"). A `Barrier` waits
-/// for none of them.
-#[test]
-fn a_foreground_not_yet_in_front_is_told_at_once() {
-    let mut listening = Listening::started(&[]);
-    let notepad = front_of(NOTEPAD);
-    let behind_notepad = || Ok(Some(behind(TERMINAL, notepad.clone())));
-    let foreground = listening.msaa(
-        EventKind::Foreground,
-        (TERMINAL, -4),
-        behind_notepad(),
-        notepad.clone(),
-    );
-    let told = msaa_told(&foreground, KEY, (TERMINAL, -4), behind_notepad());
-    assert_eq!(listening.did(), [process(KEY), event(told)]);
-    let nothing = Ok(Some(behind(TERMINAL, NOTHING_IN_FRONT)));
-    let focus = listening.msaa(
-        EventKind::MsaaFocus,
-        (TERMINAL, -4),
-        nothing.clone(),
-        NOTHING_IN_FRONT,
-    );
-    let told = msaa_told(&focus, KEY, (TERMINAL, -4), nothing);
-    assert_eq!(listening.did(), [event(told)]);
-    listening.barrier(2);
-    assert_eq!(listening.did(), [idle(2)]);
-}
-
 #[test]
 fn a_barrier_waits_for_a_registration_and_a_check_and_a_ping_for_nothing() {
     let mut listening = Listening::new(&[]);
@@ -1360,74 +1289,6 @@ fn a_barrier_waits_for_no_call_core_has_cancelled() {
             }
         }
     }
-}
-
-/// With nothing in front, a window's own show is of no window in front: no
-/// window Windows names is the missing one.
-#[test]
-fn a_windows_own_show_is_not_told_with_nothing_in_front() {
-    let mut listening = Listening::started(&[]);
-    let nothing = Ok(Some(behind(NOTEPAD, NOTHING_IN_FRONT)));
-    listening.msaa(EventKind::Show, (NOTEPAD, 0), nothing, NOTHING_IN_FRONT);
-    assert_eq!(listening.did(), []);
-}
-
-/// A window's own show is taken of the one in front alone, as its client
-/// object's; an object's show is taken of its client or a child.
-#[test]
-fn a_windows_own_show_is_told_of_the_one_in_front() {
-    let mut listening = Listening::started(&[]);
-    let notepad = front_of(NOTEPAD);
-    listening.msaa(
-        EventKind::Show,
-        (TERMINAL, 0),
-        Ok(Some(behind(TERMINAL, notepad.clone()))),
-        notepad.clone(),
-    );
-    assert_eq!(listening.did(), []);
-    let show = listening.msaa(
-        EventKind::Show,
-        (NOTEPAD, 0),
-        Ok(Some(in_front(NOTEPAD))),
-        notepad.clone(),
-    );
-    let told = msaa_told(&show, KEY, (NOTEPAD, -4), Ok(Some(in_front(NOTEPAD))));
-    assert_eq!(listening.did(), [process(KEY), event(told)]);
-    listening.msaa(
-        EventKind::Show,
-        (TERMINAL, -2),
-        Ok(Some(behind(TERMINAL, notepad.clone()))),
-        notepad,
-    );
-    assert_eq!(listening.did(), []);
-}
-
-/// An event's window that has gone is no window: an event of it is not
-/// taken, but a window's destruction, which is told whatever its window.
-#[test]
-fn only_a_destruction_is_told_of_a_window_that_has_gone() {
-    let mut listening = Listening::started(&[]);
-    let notepad = front_of(NOTEPAD);
-    listening.msaa(EventKind::Alert, (NOTEPAD, -4), Ok(None), notepad.clone());
-    assert_eq!(listening.did(), []);
-    let destroyed = listening.msaa(EventKind::Destroy, (NOTEPAD, 0), Ok(None), notepad);
-    let told = msaa_told(&destroyed, KEY, (NOTEPAD, 0), Ok(None));
-    assert_eq!(listening.did(), [process(KEY), event(told)]);
-}
-
-/// An event's window whose read failed is told with why, so that Core
-/// logs it: an event of it is not taken, as of no window, but a window's
-/// destruction is told carrying the failure (`books/dev/src/reference/crates/verbatim-model.md`, "The rewrite's messages").
-#[test]
-fn a_destruction_is_told_with_why_its_window_was_not_read() {
-    let mut listening = Listening::started(&[]);
-    let notepad = front_of(NOTEPAD);
-    let failed = || Err(NoAnswer::Failed(AppFailure::TimedOut));
-    listening.msaa(EventKind::Alert, (NOTEPAD, -4), failed(), notepad.clone());
-    assert_eq!(listening.did(), []);
-    let destroyed = listening.msaa(EventKind::Destroy, (NOTEPAD, 0), failed(), notepad);
-    let told = msaa_told(&destroyed, KEY, (NOTEPAD, 0), failed());
-    assert_eq!(listening.did(), [process(KEY), event(told)]);
 }
 
 #[test]
@@ -1497,23 +1358,8 @@ fn a_run_whose_id_is_reused_is_told_as_the_new_run() {
     let mut listening = Listening::started(&[]);
     listening.process = (PROCESS, Some(running(2)));
     let later = running(2).key;
-    let notepad = front_of(NOTEPAD);
-    let alert = listening.msaa(
-        EventKind::Alert,
-        (NOTEPAD, -4),
-        Ok(Some(in_front(NOTEPAD))),
-        notepad.clone(),
-    );
-    let told = msaa_told(&alert, later, (NOTEPAD, -4), Ok(Some(in_front(NOTEPAD))));
-    assert_eq!(listening.did(), [process(later), event(told)]);
-    let alert = listening.msaa(
-        EventKind::Alert,
-        (NOTEPAD, -4),
-        Ok(Some(in_front(NOTEPAD))),
-        notepad,
-    );
-    let told = msaa_told(&alert, later, (NOTEPAD, -4), Ok(Some(in_front(NOTEPAD))));
-    assert_eq!(listening.did(), [event(told)]);
+    listening.hung(Some(later), Some(later));
+    listening.hung(Some(later), None);
 }
 
 /// A read of a later run of an id replaces its record and is told, with no
@@ -1522,43 +1368,15 @@ fn a_run_whose_id_is_reused_is_told_as_the_new_run() {
 #[test]
 fn a_process_with_a_reused_id_replaces_the_one_before() {
     let mut listening = Listening::started(&[]);
-    let notepad = front_of(NOTEPAD);
-    let alert = listening.msaa(
-        EventKind::Alert,
-        (NOTEPAD, -4),
-        Ok(Some(in_front(NOTEPAD))),
-        notepad.clone(),
-    );
-    let told = msaa_told(&alert, KEY, (NOTEPAD, -4), Ok(Some(in_front(NOTEPAD))));
-    assert_eq!(listening.did(), [process(KEY), event(told)]);
+    listening.hung(Some(KEY), Some(KEY));
     listening.process.1 = Some(running(2));
     let later = running(2).key;
-    let alert = listening.msaa(
-        EventKind::Alert,
-        (NOTEPAD, -4),
-        Ok(Some(in_front(NOTEPAD))),
-        notepad.clone(),
-    );
-    let told = msaa_told(&alert, later, (NOTEPAD, -4), Ok(Some(in_front(NOTEPAD))));
-    assert_eq!(listening.did(), [process(later), event(told)]);
+    listening.hung(Some(later), Some(later));
     // An event read of the old run, which has exited, is dropped.
     listening.process.1 = Some(running(1));
-    listening.msaa(
-        EventKind::Alert,
-        (NOTEPAD, -4),
-        Ok(Some(in_front(NOTEPAD))),
-        notepad.clone(),
-    );
-    assert_eq!(listening.did(), []);
+    listening.hung(None, None);
     listening.process.1 = Some(running(2));
-    let alert = listening.msaa(
-        EventKind::Alert,
-        (NOTEPAD, -4),
-        Ok(Some(in_front(NOTEPAD))),
-        notepad,
-    );
-    let told = msaa_told(&alert, later, (NOTEPAD, -4), Ok(Some(in_front(NOTEPAD))));
-    assert_eq!(listening.did(), [event(told)]);
+    listening.hung(Some(later), None);
 }
 
 /// An unopenable record names an event whose read failed while it holds an
@@ -1571,41 +1389,14 @@ fn an_unopenable_record_ends_at_a_process_of_an_opened_run_of_its_id() {
         name: AppName::NotRead,
     };
     let mut listening = Listening::started(&[]);
-    let notepad = front_of(NOTEPAD);
     listening.process = (PROCESS, Some(unopenable.clone()));
-    let alert = listening.msaa(
-        EventKind::Alert,
-        (NOTEPAD, -4),
-        Ok(Some(in_front(NOTEPAD))),
-        notepad.clone(),
-    );
-    let told = msaa_told(
-        &alert,
-        unopenable.key,
-        (NOTEPAD, -4),
-        Ok(Some(in_front(NOTEPAD))),
-    );
-    assert_eq!(listening.did(), [process(unopenable.key), event(told)]);
+    listening.hung(Some(unopenable.key), Some(unopenable.key));
     listening.process = (PROCESS, Some(running(2)));
     let later = running(2).key;
-    let alert = listening.msaa(
-        EventKind::Alert,
-        (NOTEPAD, -4),
-        Ok(Some(in_front(NOTEPAD))),
-        notepad.clone(),
-    );
-    let told = msaa_told(&alert, later, (NOTEPAD, -4), Ok(Some(in_front(NOTEPAD))));
-    assert_eq!(listening.did(), [process(later), event(told)]);
+    listening.hung(Some(later), Some(later));
     // A failed read cannot show the opened run to have exited.
     listening.process = (PROCESS, Some(unopenable));
-    let alert = listening.msaa(
-        EventKind::Alert,
-        (NOTEPAD, -4),
-        Ok(Some(in_front(NOTEPAD))),
-        notepad,
-    );
-    let told = msaa_told(&alert, later, (NOTEPAD, -4), Ok(Some(in_front(NOTEPAD))));
-    assert_eq!(listening.did(), [event(told)]);
+    listening.hung(Some(later), None);
 }
 
 /// An event replaces one of its kind and element whose calls wait, whose
@@ -1661,48 +1452,32 @@ fn an_event_replaces_one_whose_calls_wait() {
 #[test]
 fn a_hung_windows_event_is_dropped_and_reported() {
     let mut listening = Listening::started(&[]);
-    let hung = in_front(NOTEPAD);
-    let about = About {
-        hung: Some(hung.clone()),
-        ..listening.about(EventKind::UiaFocus)
-    };
-    listening.uia_with(about.clone(), "focus", runtime_id());
-    let report = Tell {
-        kind: EventKind::HungWindow,
-        ..msaa_told(&about, KEY, (NOTEPAD, 0), Ok(Some(hung)))
-    };
-    assert_eq!(
-        listening.did(),
-        [Did::ReleasesOnRegistration(1), process(KEY), event(report)]
-    );
+    listening.hung(Some(KEY), Some(KEY));
 }
 
-/// A window's destruction is told whether or not its window was hung, with
-/// no report of the hang, as the kinds that end something are.
+/// A focus whose check found no window is not told, as NVDA's handler
+/// takes none outside a window it found (`UIAHandler/__init__.py` 874 to
+/// 958): its element is released where it was checked.
 #[test]
-fn a_destruction_of_a_hung_window_is_told_without_a_hang() {
+fn a_focus_in_no_window_found_is_not_told() {
     let mut listening = Listening::started(&[]);
-    let hung = in_front(NOTEPAD);
-    let about = About {
-        hung: Some(hung),
-        ..listening.about(EventKind::Destroy)
+    let about = listening.uia(EventKind::UiaFocus, "focus");
+    assert_eq!(listening.did(), first_event(KEY));
+    listening.check(CHECK, (&about, "focus"), &[], &[]);
+    let found = CheckedEvent {
+        window: Ok(None),
+        ..focus_found(&about, "focus")
     };
-    let msaa = Msaa {
-        ids: MsaaIds {
-            window: NOTEPAD,
-            object: 0,
-            child: 0,
-        },
-        window: Ok(Some(in_front(NOTEPAD))),
-        front: front_of(NOTEPAD),
-    };
-    let heard = Heard {
-        about: about.clone(),
-        object: Object::Msaa(Box::new(msaa)),
-    };
-    listening.input(Input::Heard(heard));
-    let told = msaa_told(&about, KEY, (NOTEPAD, 0), Ok(Some(in_front(NOTEPAD))));
-    assert_eq!(listening.did(), [process(KEY), event(told)]);
+    listening.checked(CHECK, found);
+    assert_eq!(
+        listening.did(),
+        [
+            Did::Logged("a focus in no window found is not told"),
+            Did::Gave(CHECK, Given::Release(0, 1)),
+        ]
+    );
+    listening.release(CHECK, (0, 1));
+    assert_eq!(listening.did(), []);
 }
 
 /// An application's reading workers are abandoned to calls that never return

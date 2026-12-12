@@ -9,10 +9,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::cause::Cause;
-use verbatim_protocol::peer::{PeerGeneration, Tell};
+use verbatim_protocol::peer::EventKind;
+use verbatim_protocol::peer::{EventThread, PeerGeneration, WinEventTell};
 
 use super::failure::WorkFailed;
 use super::tickets::Due;
@@ -188,12 +188,11 @@ impl Defer {
     }
 }
 
-/// An MSAA event heard, by the ids its tell named, with what began its
-/// trace at the step it arrived in, which its fate is logged on.
+/// A `WinEvent` heard, with what began its trace at the step it arrived
+/// in, which its fate is logged on.
 #[derive(Debug)]
 pub(crate) struct Heard {
-    pub(super) ids: MsaaIds,
-    pub(super) tell: Box<Tell>,
+    pub(super) tell: WinEventTell,
     pub(super) cause: Cause,
 }
 
@@ -202,39 +201,23 @@ pub(crate) struct Heard {
 struct Counter(u64);
 
 /// What the limiter keys an event by: its kind, window, object, child and
-/// thread (`orderedWinEventLimiter.py` 63 to 79). The thread is its
-/// window's owner as the listener read it, `Unread` when the window was
-/// not read; NVDA's is the event's own `idEventThread`, which a tell does
-/// not carry.
+/// thread, the event's own `idEventThread` (`orderedWinEventLimiter.py` 63
+/// to 79), whose 0, a thread Windows did not name, is one key of its own as
+/// NVDA's is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Key {
     event: EventKind,
     ids: MsaaIds,
-    thread: Owner,
-}
-
-/// The thread an event is counted under at a flush.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Owner {
-    /// The owner thread of its window, this one.
-    Thread(verbatim_model::ThreadId),
-    /// Its window was not read, so its thread is not known.
-    Unread,
+    thread: EventThread,
 }
 
 impl Key {
-    fn of(event: EventKind, heard: &Heard) -> Self {
-        let ids = heard.ids;
-        let thread = match &heard.tell.window {
-            Ok(Some(facts)) => Owner::Thread(facts.window.thread),
-            Ok(None)
-            | Err(
-                verbatim_protocol::peer::NoAnswer::Gone
-                | verbatim_protocol::peer::NoAnswer::Failed(_)
-                | verbatim_protocol::peer::NoAnswer::Defect,
-            ) => Owner::Unread,
-        };
-        Self { event, ids, thread }
+    const fn of(event: EventKind, heard: &Heard) -> Self {
+        Self {
+            event,
+            ids: heard.tell.ids,
+            thread: heard.tell.thread,
+        }
     }
 }
 
@@ -274,7 +257,7 @@ impl Limiter {
 
     /// Adds `heard` (`addEvent`, 41 to 80).
     pub(crate) fn add(&mut self, heard: Heard) -> Added {
-        let kind = heard.tell.kind;
+        let kind = heard.tell.event.kind();
         let mut added = Added::default();
         let heard = Rc::new(heard);
         let key = Key::of(kind, &heard);
@@ -336,7 +319,7 @@ impl Limiter {
         let mut capped = Vec::new();
         let mut generic: Vec<_> = self.generic.into_iter().collect();
         generic.sort_by(|(_, (one, _)), (_, (other, _))| other.cmp(one));
-        let mut per_thread = BTreeMap::<Owner, usize>::new();
+        let mut per_thread = BTreeMap::<EventThread, usize>::new();
         for (key, entry) in generic {
             let count = per_thread.entry(key.thread).or_default();
             let before = *count;

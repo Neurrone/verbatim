@@ -5,11 +5,11 @@ use crate::Drain;
 use crate::commands::{Pressed, Refused, Resolved};
 use std::time::Duration;
 
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::{KeySeq, SegmentContent, SpeechMark, State, UtteranceId};
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::fixtures::focus_subject;
-use verbatim_protocol::peer::{Outcome, RequestNumber, fixtures, step};
+use verbatim_protocol::peer::{Outcome, RequestNumber, step};
 
 use super::Did;
 use super::front::focus;
@@ -94,8 +94,7 @@ fn ends(rig: &mut Rig, utterance: u64) {
 /// The watch `watch` tells an event of `kind`.
 #[track_caller]
 fn tells(rig: &mut Rig, watch: RequestNumber, kind: EventKind) -> Did {
-    let tell = fixtures::tell(kind, 7);
-    rig.followed(APP, watch, tell)
+    rig.followed(APP, watch, super::follow_change(kind, 7))
 }
 
 /// The result of `of` comes: of the request `asked`, or of the utterance

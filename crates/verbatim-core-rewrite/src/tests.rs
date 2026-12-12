@@ -43,7 +43,6 @@ use std::rc::Rc;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::objects::RuntimeId;
 use verbatim_model::objects::{HeldIds, MsaaIds};
@@ -51,6 +50,7 @@ use verbatim_model::objects::{Probe, ProviderAnswer};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::stroke::SentTransition;
 use verbatim_model::{KeySeq, Pid, ReaderSettings, SegmentContent, UtteranceId, WindowHandle};
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{
     Activate, Ancestry, CaretAt, Done, NodeRead, Op, Results, StepOutcome, Subject, Vitals, WalkEnd,
 };
@@ -63,10 +63,11 @@ use verbatim_protocol::peer::{
     Answer, Ask, BaselineRef, FromListener, FromOutpost, HeldView, Id, ListenerAsk, ListenerResult,
     MsaaNodeRef, NamesIds, NodeRef, NodeWindow, NonEmpty, Outcome, OutpostAsk, OutpostResult,
     PeerGeneration, PlainMsaaNodeRef, Plan, ProcessKey, ProcessRun, ProgramOf, RequestNumber,
-    ServedBy, Spent, Tell, Time, ToAssignedOutpost, ToListener, ToUnassignedOutpost, WindowNodeRef,
+    ServedBy, Spent, Time, ToAssignedOutpost, ToListener, ToUnassignedOutpost, WindowNodeRef,
     fixtures, step,
 };
 use verbatim_protocol::peer::{Checked, PropertyRead, PropertyReads, PropertySet, Told};
+use verbatim_protocol::peer::{ListenerTell, OutpostTell, UiaFocusTell};
 
 use crate::features::{ControlRead, EnteredRead};
 use crate::machinery::pump::PUMP_MAX_DELAY;
@@ -232,8 +233,19 @@ impl Rig {
         rig.listening();
         for app in apps {
             rig.up(*app);
+            rig.records(*app);
         }
         rig
+    }
+
+    /// Core records `app`'s program, as the listener's `Process` or the
+    /// drain's read of one of its windows records it, and has its exit
+    /// watched.
+    #[track_caller]
+    fn records(&mut self, app: AppOutpost) {
+        let process = FromListener::Process(ProcessKey::Run(app.run()));
+        let watched = format!("watch {} created {}", app.run().pid.0, app.run().created);
+        assert_eq!(self.tells(process), [watched]);
     }
 
     /// Core as it starts, its own outpost and its two outposts with no
@@ -771,7 +783,8 @@ impl Rig {
         let work = self.work.expect("a work was begun");
         let reads = windows.into_iter().map(|facts| {
             let handle = facts.window.handle;
-            (handle, crate::WindowRead::Found(facts))
+            let program = ProcessKey::Run(fixtures::RUN);
+            (handle, crate::WindowRead::Found { facts, program })
         });
         let done = crate::WorkDone::Acceptance(reads.collect());
         self.step(Input::worked(work, Some(done)))
@@ -798,14 +811,14 @@ impl Rig {
     /// The listener tells `tell`, which is no focus: it waits for the
     /// pump's delay, and this is what the pump then did.
     #[track_caller]
-    fn heard_pumped(&mut self, tell: Tell) -> Did {
+    fn heard_pumped(&mut self, tell: ListenerTell) -> Did {
         self.heard(tell).nothing();
         self.pass(PUMP_MAX_DELAY)
     }
 
     /// The listener tells `tell`.
     #[track_caller]
-    fn heard(&mut self, tell: Tell) -> Did {
+    fn heard(&mut self, tell: ListenerTell) -> Did {
         self.tells(FromListener::Event(Box::new(tell)))
     }
 
@@ -818,14 +831,19 @@ impl Rig {
     /// `app`'s outpost tells `tell`, an event of its follow `follow`: it
     /// waits for the pump's delay, and this is what the pump then did.
     #[track_caller]
-    fn followed_pumped(&mut self, app: AppOutpost, follow: RequestNumber, tell: Tell) -> Did {
+    fn followed_pumped(
+        &mut self,
+        app: AppOutpost,
+        follow: RequestNumber,
+        tell: OutpostTell,
+    ) -> Did {
         self.followed(app, follow, tell).nothing();
         self.pass(PUMP_MAX_DELAY)
     }
 
     /// `app`'s outpost tells `tell`, an event of its follow `follow`.
     #[track_caller]
-    fn followed(&mut self, app: AppOutpost, follow: RequestNumber, tell: Tell) -> Did {
+    fn followed(&mut self, app: AppOutpost, follow: RequestNumber, tell: OutpostTell) -> Did {
         let followed = app.follow_event(&self.reducer, follow, tell);
         let (from, event) = followed.expect("it is served");
         self.send(from, event)
@@ -1682,11 +1700,52 @@ fn checked(probe: Option<Probe>) -> Checked {
 
 /// The tell of a UI Automation focus on control `number` of the application,
 /// in window `window`, with what the listener `checked`.
-fn focus_tell(number: u64, window: u64, checked: Option<Checked>) -> Tell {
-    Tell {
-        object: element(number, window),
-        checked,
-        ..fixtures::tell(EventKind::UiaFocus, number)
+fn focus_tell(number: u64, window: u64, checked: Option<Checked>) -> ListenerTell {
+    ListenerTell::UiaFocus(focus_of(number, window, checked))
+}
+
+/// An outpost's tell, on a follow, of a UI Automation change of the
+/// property NVDA names as an event of `kind`, on the element kept as token
+/// `token`: a name change to control 1's own name, "c1", so a focus line it
+/// updates keeps its name, or a value, state or description change to
+/// none.
+fn follow_change(kind: EventKind, token: u64) -> OutpostTell {
+    let (property, _) = CHANGES
+        .into_iter()
+        .find(|(_, named)| *named == kind)
+        .expect("a property's change");
+    let value = (property == PropertyId::Name).then(|| PropertyValue::Text("c1".to_owned()));
+    fixtures::followed(fixtures::changed(property, Ok(value)), token)
+}
+
+/// The properties whose changes NVDA names as its own events.
+const CHANGES: [(PropertyId, EventKind); 4] = [
+    (PropertyId::Name, EventKind::NameChange),
+    (PropertyId::Value, EventKind::ValueChange),
+    (PropertyId::States, EventKind::StateChange),
+    (PropertyId::Description, EventKind::DescriptionChange),
+];
+
+/// The event NVDA names a watch's item as, by [`CHANGES`].
+fn change_named(item: &crate::probe::Watched) -> EventKind {
+    use crate::machinery::event::Said;
+    use verbatim_protocol::peer::UiaEvent;
+    let Said::Uia(UiaEvent::PropertyChanged(change)) = item.said() else {
+        return item.kind();
+    };
+    let id = change.property().id();
+    CHANGES
+        .into_iter()
+        .find(|(property, _)| *property == id)
+        .map_or_else(|| item.kind(), |(_, named)| named)
+}
+
+/// [`focus_tell`]'s focus.
+fn focus_of(number: u64, window: u64, checked: Option<Checked>) -> UiaFocusTell {
+    UiaFocusTell {
+        element: element(number, window),
+        checked: checked.unwrap_or_else(fixtures::checked),
+        ..fixtures::focus(number)
     }
 }
 

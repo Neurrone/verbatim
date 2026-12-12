@@ -25,7 +25,7 @@ pub(crate) enum QueuedFocus {
     /// A UI Automation focus, by the listener's token.
     Element {
         token: TokenRef,
-        root: RootWindow,
+        root: WindowHandle,
         caret: CaretTarget,
     },
     /// An MSAA focus or a foreground the drain queued, or the object with
@@ -35,7 +35,7 @@ pub(crate) enum QueuedFocus {
     /// not read.
     Object {
         identity: Option<Identity>,
-        root: RootWindow,
+        root: WindowHandle,
         role: Option<Role>,
         caret: CaretTarget,
     },
@@ -90,16 +90,6 @@ pub(crate) enum Drops {
     Within,
     /// It has the last queued focus's event ids.
     SameIds,
-}
-
-/// The top-level window of a focus, as its tell or the drain's read gave
-/// it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RootWindow {
-    /// This window.
-    Known(WindowHandle),
-    /// None was found.
-    Unknown,
 }
 
 impl LastQueuedFocus {
@@ -169,7 +159,7 @@ impl LastQueuedFocus {
                 identity.as_ref().and_then(Identity::msaa_ids) == Some(ids),
             ),
         };
-        if root == RootWindow::Known(window) {
+        if root == window {
             Some(Drops::Within)
         } else if same {
             Some(Drops::SameIds)

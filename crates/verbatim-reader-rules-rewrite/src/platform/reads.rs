@@ -45,18 +45,6 @@ impl<A: WindowsApi + ProcessApi + ClockApi> WindowReads<'_, A> {
             facts::Readability::is_hung,
         )
     }
-
-    /// Whether this process can open the input desktop now
-    /// (`OpenInputDesktop`), NVDA's test after a desktop switch
-    /// (`processDesktopSwitchWinEvent`): it can on the user's desktop and
-    /// cannot on the secure desktop. A miss answers that it does not open,
-    /// as a failed open.
-    pub fn input_desktop_opens(&mut self) -> bool {
-        self.0.input_desktop_opens().unwrap_or_else(|miss| {
-            let Missed = miss.into();
-            false
-        })
-    }
 }
 
 impl<A: WindowsApi> Windows for WindowReads<'_, A> {

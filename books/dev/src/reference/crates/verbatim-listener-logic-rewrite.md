@@ -37,16 +37,20 @@ decodes Core's frames and turns the shell's inputs into the listener's.
   its client, which may never be an event's process. A worker reads each owner's
   key and name as it reads the window (`Programs`), and the reducer learns each
   key under the record rules above.
-- An event from a hung window is dropped and reported, as an event of the kind
-  `HungWindow`, except those that end something.
-- Every MSAA event is told as it is heard, with what was in front then, a
-  foreground whose window is not in front yet among them: Core's drain defers
-  that foreground, as NVDA does ([Core's drain](verbatim-core-rewrite.md)).
-  The listener sets no timer.
+- A UI Automation event from a hung window is dropped and reported, as an
+  event of the kind `HungWindow`.
+- Every `WinEvent` is told as the hook heard it (`Input::WinEvent`), after
+  NVDA's callback drops, with no read of its window: Core's drain reads the
+  window, its program and whether it is hung, and defers a foreground whose
+  window is not in front yet, as NVDA does
+  ([Core's drain](verbatim-core-rewrite.md)). The listener sets no timer.
+- A UI Automation focus whose check found no window is not told: Core takes
+  none, as NVDA's is not native.
 - It listens from its start: `Listener::new` asks the registration thread
   for the desktop's registration (`ListenerAsks::RegisterDesktop`), and takes the
-  processes it ignores, from its launch line. It tells programs, window
-  destructions and the fixed kinds Core's drain reads (`TOLD`); a `Barrier`
+  processes it ignores, from its launch line. It tells programs, every
+  `WinEvent` its hook hears and the UI Automation events of its focus
+  handler and global group; a `Barrier`
   waits for that registration, as for any work left. A
   failed registration ends it `StartFailed`, and a follow's registration
   answer, which it never asks for, is a defect. An event's element it does

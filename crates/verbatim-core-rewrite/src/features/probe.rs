@@ -4,21 +4,21 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::property::PropertyId;
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{
     Answers, Identity, NotRead, PropertySet, Time, TokenRef, Unanswered,
 };
-use verbatim_protocol::peer::{Payload, PropertyReads, SetMismatch};
 #[cfg(any(test, feature = "sim"))]
-use verbatim_protocol::peer::{Tell, Told};
+use verbatim_protocol::peer::{OutpostTell, Told, UiaTell};
+use verbatim_protocol::peer::{PropertyReads, SetMismatch};
 
 use crate::core::NotSend;
 use crate::machinery::commands::Pressed;
 use crate::machinery::cx::Cx;
 #[cfg(any(test, feature = "sim"))]
-use crate::machinery::event::{Event, EventObject};
+use crate::machinery::event::{Event, EventObject, Said};
 #[cfg(any(test, feature = "sim"))]
 use crate::machinery::events::{Ended, Verdict};
 use crate::machinery::failure::GaveUp;
@@ -111,14 +111,20 @@ impl Entry for Job {
 /// keeps the item's kind and element, as [`told`] does.
 #[cfg(any(test, feature = "sim"))]
 #[must_use]
-pub fn watched(tell: Tell) -> Job {
+pub fn watched(tell: OutpostTell) -> Job {
     Job::new("watched", move |mut cx: Cx| async move {
-        let identity = tell.identity();
-        let element = match tell.object {
-            Told::Element { token, .. } => identity.map(|identity| (token, identity)),
-            Told::Followed { .. } | Told::Node(_) | Told::Msaa(_) => None,
+        let kind = tell.kind();
+        let element = match tell {
+            OutpostTell::Uia(UiaTell { element, .. }) => {
+                let identity = element.identity();
+                match element {
+                    Told::Element { token, .. } => Some((token, identity)),
+                    Told::Followed { .. } => None,
+                }
+            }
+            OutpostTell::Terminal(_) | OutpostTell::Hung(_) => None,
         };
-        cx.change(move |core| core.features.probe.tell(tell.kind, element));
+        cx.change(move |core| core.features.probe.tell(kind, element));
         Ok(())
     })
 }
@@ -133,8 +139,7 @@ pub(crate) fn took(cx: &mut Cx, event: &Event<On>) {
         On::Focus(_) => {
             let watched = Watched {
                 at: cx.cause().began().at(),
-                kind,
-                payload: event.payload().clone(),
+                said: event.said().clone(),
             };
             cx.change(move |core| core.features.probe.watched.push(watched));
         }
@@ -304,12 +309,11 @@ pub enum Focused {
     Gained(Option<String>, bool),
 }
 
-/// An item of the focus's watch: when, its kind and what it brought.
+/// An item of the focus's watch: when, and what it said.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Watched {
     at: Time,
-    kind: EventKind,
-    payload: Payload,
+    said: Said,
 }
 
 impl Watched {
@@ -322,13 +326,14 @@ impl Watched {
     /// What happened.
     #[must_use]
     pub const fn kind(&self) -> EventKind {
-        self.kind
+        self.said.kind()
     }
 
-    /// What its kind brings.
+    /// What it said, with what its kind brings, which the tests read.
+    #[cfg(test)]
     #[must_use]
-    pub const fn payload(&self) -> &Payload {
-        &self.payload
+    pub(crate) const fn said(&self) -> &Said {
+        &self.said
     }
 }
 

@@ -10,7 +10,7 @@ use std::fmt::Debug;
 use verbatim_protocol::peer::{FromListener, FromOutpost, RequestNumber};
 
 use crate::arena::Names;
-use crate::event::{CheckedEvent, EventCheck, Heard};
+use crate::event::{CheckedEvent, EventCheck, Listened};
 use crate::ids::Ids;
 use crate::outbox::Outgoing;
 use crate::platform::Apis;
@@ -64,7 +64,7 @@ pub trait Hears<E: Debug>: Role<E> {
 }
 
 impl<E: Debug> Hears<E> for FromListener {
-    type Delivered = Heard<E>;
+    type Delivered = Listened<E>;
 }
 
 impl<E: Debug> Hears<E> for FromOutpost {

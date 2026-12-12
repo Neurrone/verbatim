@@ -16,7 +16,7 @@ use super::step::NodePlace;
 use super::*;
 use std::collections::BTreeSet;
 use verbatim_model::batch::Relation;
-use verbatim_model::event_kind::EventKind;
+
 use verbatim_model::objects::{
     ElementKey, FollowGroup, HeldIds, MsaaIds, Probe, ProviderAnswer, RuntimeId,
 };
@@ -321,7 +321,10 @@ fn each_outcome_and_a_tell_travel_and_return_the_same() {
     }
     let text = encoded(&FromOutpost::Event {
         follow: number,
-        tell: event(),
+        tell: Box::new(OutpostTell::Uia(fixtures::uia(
+            UiaEvent::ElementSelected,
+            5,
+        ))),
     });
     let back: FromOutpost = serde_json::from_str(&text).unwrap();
     assert_eq!(encoded(&back), text);
@@ -335,7 +338,11 @@ fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
     let FromListener::Event(event) = event.parse(reader, None, &mut brought) else {
         panic!("an event");
     };
-    let Told::Element { token, .. } = &event.object else {
+    let ListenerTell::UiaFocus(UiaFocusTell {
+        element: Told::Element { token, .. },
+        ..
+    }) = &*event
+    else {
         panic!("an element");
     };
     let [object] = brought.as_slice() else {
@@ -377,22 +384,26 @@ fn an_object_is_of_the_program_it_was_read_from() {
         (None, 60, Some(ProcessKey::Run(run(60)))),
         (outpost, 60, outpost),
     ] {
-        let told = Tell {
+        let told = UiaTell {
             process: ProcessKey::Run(run(process)),
-            ..tell(EventKind::UiaFocus, 5)
+            ..fixtures::uia(UiaEvent::ElementSelected, 5)
         };
         let mut brought = Vec::new();
         let reader = PeerGeneration(request(2));
         // The listener's event says its own; what a follow is about says
         // it for an outpost's.
         let kept: Box<dyn std::fmt::Debug> = match about {
-            None => {
-                Box::new(FromListener::Event(Box::new(told)).parse(reader, about, &mut brought))
-            }
+            None => Box::new(
+                FromListener::Event(Box::new(ListenerTell::Uia {
+                    tell: told,
+                    checked: fixtures::checked(),
+                }))
+                .parse(reader, about, &mut brought),
+            ),
             Some(_) => Box::new(
                 FromOutpost::Event {
                     follow: request(3),
-                    tell: Box::new(told),
+                    tell: Box::new(OutpostTell::Uia(told)),
                 }
                 .parse(reader, about, &mut brought),
             ),
@@ -749,13 +760,9 @@ fn msaa(child: i32) -> MsaaIds {
     }
 }
 
-/// The identity of the event `object` was told with.
-fn identity_of(object: Told) -> Option<Identity> {
-    let told = Tell {
-        object,
-        ..tell(EventKind::NameChange, 5)
-    };
-    told.identity()
+/// The identity of an MSAA event of `ids`.
+const fn msaa_identity(ids: MsaaIds) -> Identity {
+    Identity::object(ids)
 }
 
 /// The identity of a node a read answers with these two answers: an MSAA
@@ -806,7 +813,7 @@ fn last_focus(child: i32, held_child: i32) -> Identity {
 
 #[test]
 fn msaa_objects_are_the_same_only_by_equal_ids() {
-    let of = |child| identity_of(Told::Msaa(msaa(child))).unwrap();
+    let of = |child| msaa_identity(msaa(child));
     assert!(!of(1).is(&of(2)));
     assert!(of(1).is(&of(1)));
 }
@@ -814,7 +821,7 @@ fn msaa_objects_are_the_same_only_by_equal_ids() {
 /// A list gives a deleted item's child id to the next item.
 #[test]
 fn an_msaa_focus_repeats_only_one_held_by_no_child() {
-    let event = identity_of(Told::Msaa(msaa(3))).unwrap();
+    let event = msaa_identity(msaa(3));
     assert!(event.repeats(&last_focus(3, 0)));
     assert!(!event.repeats(&last_focus(3, 3)));
     assert!(!event.repeats(&last_focus(2, 0)));
@@ -845,13 +852,14 @@ fn a_tell_of_an_element_with_an_empty_runtime_id_is_malformed() {
 
 #[test]
 fn a_node_read_has_the_identity_of_its_objects_events() {
-    let event = identity_of(Told::Msaa(msaa(3))).unwrap();
+    let event = msaa_identity(msaa(3));
     assert!(last_focus(3, 3).is(&event));
-    let element = identity_of(Told::Followed {
+    let element = Told::Followed {
         runtime_id: ElementKey::of(RuntimeId(vec![42, 1])).unwrap(),
-    });
+    }
+    .identity();
     let read = identity_read(&[42, 1], None).unwrap();
-    assert!(read.is(&element.unwrap()));
+    assert!(read.is(&element));
     assert!(!read.is(&event));
 }
 

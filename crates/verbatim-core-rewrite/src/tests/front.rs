@@ -6,14 +6,14 @@ use crate::commands::Pressed;
 use std::time::Duration;
 
 use verbatim_model::HANDLING_DEADLINE;
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::peer::PropertyReads;
 use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::step::Found;
+use verbatim_protocol::peer::{ListenerTell, UiaEvent, UiaTell};
 use verbatim_protocol::peer::{
-    NotRead, Outcome, Plan, ProcessKey, RequestNumber, Tell, Told, Unanswered, fixtures, step,
+    NotRead, Outcome, Plan, ProcessKey, RequestNumber, Told, Unanswered, fixtures, step,
 };
 
 use super::Did;
@@ -319,16 +319,6 @@ fn a_read_goes_on_under_a_pop_up_its_window_owns() {
         rig.goes_to(&[2, 1]);
         rig.pass(SWITCHED).nothing();
     }
-}
-
-/// Core keeps no front window of its own.
-#[test]
-fn a_read_is_sent_whatever_window_an_event_says_is_in_front() {
-    let mut rig = in_window(1);
-    rig.listening();
-    rig.heard(fixtures::foreground(3)).nothing();
-    assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
-    rig.pass(CHECK * 2).nothing();
 }
 
 #[test]
@@ -775,15 +765,16 @@ fn a_withdrawn_request_is_forgotten_once_its_call_has_returned() {
 
 /// The listener tells of an element of `program` in window `window`.
 fn hears(rig: &mut Rig, program: u32, window: u64) {
-    let tell = Tell {
+    let tell = UiaTell {
         process: ProcessKey::Run(super::run(program)),
-        object: Told::Element {
+        element: Told::Element {
             token: fixtures::sent(window, window),
             runtime_id: fixtures::element_key(&[42]),
         },
-        ..fixtures::tell(EventKind::Selection, window)
+        ..fixtures::uia(UiaEvent::ElementSelected, window)
     };
-    rig.heard(tell).nothing();
+    let checked = fixtures::checked();
+    rig.heard(ListenerTell::Uia { tell, checked }).nothing();
 }
 
 /// Asks the listener about the older or the newer of the last two elements.

@@ -126,17 +126,6 @@ impl<O: KeptElement> From<&Event<O>> for Thing {
 }
 
 impl Thing {
-    /// An MSAA object a tell names, which no reader keeps: asked of its
-    /// program in its tell's window.
-    pub(super) fn told(tell: &verbatim_protocol::peer::Tell) -> Self {
-        Self {
-            reader: Reader::Program(tell.program()),
-            window: window_of(&tell.window, tell.program()),
-        }
-    }
-}
-
-impl Thing {
     /// A program's window whose facts are `window`, asked of the program.
     pub(super) fn in_window(window: &TellWindow, program: ProcessKey) -> Self {
         Self {
@@ -146,14 +135,11 @@ impl Thing {
     }
 }
 
-/// An event's window, served by the event's process: the tell names the
-/// process that serves its object. The reducer refuses a tell whose found
-/// window names thread 0 as it arrives (`Event::well_formed`), so the
-/// thread's parse here, of facts shared with the old crates as a bare
-/// number, always holds.
 /// The desktop window's class.
 pub(crate) const DESKTOP_CLASS: &str = "#32769";
 
+/// An event's window, served by the event's process: the tell names the
+/// process that serves its object.
 fn window_of(window: &TellWindow, program: ProcessKey) -> Option<NodeWindow> {
     match window {
         Ok(Some(facts)) => Some(NodeWindow {

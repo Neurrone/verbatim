@@ -5,10 +5,10 @@
 
 use std::sync::{Arc, mpsc};
 
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::property::PropertyId;
-use verbatim_protocol::peer::Payload;
 use verbatim_protocol::peer::fixtures::request;
+use verbatim_protocol::peer::{EventKind, UiaEvent};
+use verbatim_reader_rules_rewrite::event::Said;
 use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
 
@@ -51,16 +51,14 @@ fn value() {
         panic!("the node's window was not found: {window:?}");
     };
     assert_eq!(facts.window.handle, app.window());
-    assert_eq!(heard.about.kind, EventKind::UiaPropertyChanged);
+    assert_eq!(heard.about.kind(), EventKind::UiaPropertyChanged);
     // mockapp raises the change with an empty new value, so the change
     // tells none.
-    assert_eq!(
-        heard.about.payload,
-        Payload::PropertyChanged {
-            property: PropertyId::Name,
-            value: Ok(None),
-        }
-    );
+    let Said::Uia(UiaEvent::PropertyChanged(change)) = &heard.about.said else {
+        panic!("{:?}", heard.about.said);
+    };
+    assert_eq!(change.property().id(), PropertyId::Name);
+    assert_eq!(change.value(), &Ok(None));
     reader.unregister(request(FOLLOW));
     reader.release_all(&mut [&mut kept]);
 }

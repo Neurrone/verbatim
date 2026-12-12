@@ -11,28 +11,29 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use super::acceptance::WhyNot;
-use verbatim_model::event_kind::EventKind;
-use verbatim_model::objects::{FollowGroup, Probe};
+use verbatim_model::objects::{FollowGroup, MsaaIds, Probe, objid};
 use verbatim_model::property::PropertyId;
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::{
     CallerUtteranceId, HANDLING_DEADLINE, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle,
 };
 use verbatim_protocol::cause::{Began, Cause, Check, TraceNumber};
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{MOST_ABANDONED, Malformed};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::plan::Prepared;
 use verbatim_protocol::peer::{
     Answer, Cancel, CancelReason, Counted, Follow, FromListener, FromOutpost, Handled, HeldView,
     Id, ListenerAsk, NoPlace, NodeRef, NonEmpty, Outcome, PeerGeneration, ProcessKey, ProcessRun,
-    RequestNumber, Tell, Time, Unanswered, WINDOW,
+    RequestNumber, Time, Unanswered, WINDOW,
 };
-use verbatim_protocol::peer::{Backwards, NotRead, Object, Payload, ServedBy, Spent};
+use verbatim_protocol::peer::{Backwards, NotRead, Object, ServedBy, Spent};
+use verbatim_protocol::peer::{ListenerTell, OutpostTell, WinEvent, WinEventTell};
 
 use super::acceptance::{Background, Requested};
 use super::applications;
 use super::commands::{self, Chord, Emulated, Refused, Resolved};
-use super::event::Event;
+use super::event::{Event, EventObject};
 use super::events::{self as lists, Outcome as Ran, Start};
 use super::failure::{GaveUp, NeverSent};
 use super::focus::Arrival;
@@ -445,6 +446,20 @@ pub enum Refusal {
     NoQueuedFocus,
     /// A candidate after the drain's due passed.
     Due,
+    /// An event of a window Windows reports hung, which NVDA drops as it
+    /// makes its object (`IAccessibleHandler/__init__.py` 545 to 575).
+    Hung,
+    /// An event of a window an ignored process serves, or under a top-level
+    /// window of one (`docs/design/protocol.md`, change 5).
+    Ignored,
+    /// An event of a window no program Core can name serves.
+    Unserved,
+    /// A name change of the mouse cursor, which NVDA makes no event of
+    /// (`IAccessibleHandler/__init__.py` 673).
+    Cursor,
+    /// A window's destruction, which Core keeps nothing for: NVDA drops its
+    /// own objects of the window (`processDestroyWinEvent`, 911 to 940).
+    Destroy,
 }
 
 /// Why an event was dropped.
@@ -1352,7 +1367,7 @@ impl Shared {
                 let ending = ending(outcome.map(Replied::from));
                 self.settle(number, EndedBy::Peer(from, spent), ending);
             }
-            FromListener::Event(tell) => self.event(from, Teller::Listener(from), tell),
+            FromListener::Event(tell) => self.listener_event(from, *tell),
             FromListener::Process(key) => {
                 let made = applications::Job(applications::Told::Started(key));
                 self.queue(made.into());
@@ -1393,9 +1408,7 @@ impl Shared {
                 let ending = ending(outcome.map(Replied::from));
                 self.settle(number, EndedBy::Peer(from, spent), ending);
             }
-            FromOutpost::Event { follow, tell } => {
-                self.event(from, Teller::Follow(follow), tell);
-            }
+            FromOutpost::Event { follow, tell } => self.followed(from, follow, *tell),
         }
     }
 
@@ -1508,78 +1521,62 @@ impl Shared {
         }
     }
 
-    /// Queues the job of an event that `teller` told: the listener, or a
-    /// follow, which is a watch's.
-    fn event(&mut self, from: PeerGeneration, teller: Teller, tell: Box<Tell>) {
-        if let Err(broken) = Event::well_formed(&tell) {
-            self.log(Decision::Malformed(from, Some(broken)));
+    /// Queues the job of an event of the follow `follow`, a watch's.
+    fn followed(&mut self, from: PeerGeneration, follow: RequestNumber, tell: OutpostTell) {
+        let up = self.core.links.up(from);
+        let owner = up.and_then(|up| Some(&up.out.get(&follow)?.owner));
+        let Some(Owner::Watch(each)) = owner else {
+            // Only a watch is a follow, whose events these are.
+            self.log(Decision::Malformed(from, Some(Malformed::Kind)));
             return;
-        }
-        if let Payload::DesktopSwitch {
-            input_desktop_open: false,
-        } = tell.payload
-        {
-            // The keys held were not for the desktop in front.
-            self.core.keys.reset();
-        }
-        let check = match &tell.checked {
-            Some(checked) => Check::Checked(checked.worked),
-            None => Check::Unchecked,
         };
-        let began = Began::Event { at: tell.at, check };
-        match teller {
-            Teller::Follow(number) => {
-                let up = self.core.links.up(from);
-                let owner = up.and_then(|up| Some(&up.out.get(&number)?.owner));
-                let Some(Owner::Watch(each)) = owner else {
-                    // Only a watch is a follow, whose events these are.
-                    self.log(Decision::Malformed(from, Some(Malformed::Kind)));
-                    return;
+        let at = match &tell {
+            OutpostTell::Uia(tell) => tell.at,
+            OutpostTell::Terminal(tell) => tell.at,
+            OutpostTell::Hung(tell) => tell.at,
+        };
+        let kind = Kind::of_event(Teller::Follow(follow), tell.kind(), tell.merge_key());
+        match each(tell) {
+            Some(job) => {
+                let began = Began::Event {
+                    at,
+                    check: Check::Unchecked,
                 };
-                let probe = told_probe(&tell);
-                self.core.verdicts.write(probe, self.core.now);
-                let kind = Kind::of_event(teller, &tell);
-                match each(*tell) {
-                    Some(job) => {
-                        let cause = self.begin_trace(began);
-                        let of = Some(Awaited::Request(number));
-                        self.arrive(kind, job, (None, of), cause);
-                    }
-                    None => self.log(Decision::Untaken(number)),
-                }
-            }
-            Teller::Listener(_) => {
-                let probe = told_probe(&tell);
-                self.core.verdicts.write(probe, self.core.now);
                 let cause = self.begin_trace(began);
-                let background = if self.core.setting::<ReportBackgroundProgressBars>() {
-                    Background::Reported
-                } else {
-                    Background::NotReported
-                };
-                let last = &self.core.queue.last_focus;
-                let arrival = focus::judge_arrival(&tell, last, background, &Requested::default());
-                self.arrived(from, teller, (tell, cause), arrival);
+                let of = Some(Awaited::Request(follow));
+                self.arrive(kind, job, (None, of), cause);
             }
+            None => self.log(Decision::Untaken(follow)),
         }
     }
 
-    /// Applies what the arrival made of `tell`, a listener's, on the trace
-    /// of `cause` (`docs/design/live-focus.md`, section 6.2).
-    fn arrived(
-        &mut self,
-        from: PeerGeneration,
-        teller: Teller,
-        (tell, cause): (Box<Tell>, Cause),
-        arrival: Arrival,
-    ) {
-        let trace = cause.trace();
-        match arrival {
-            Arrival::Dropped(why) => self.log_of(trace, Decision::Refused(why)),
-            Arrival::Broken => self.log_of(trace, Decision::Dropped(Dropped::ReaderBroke)),
-            Arrival::Uncached => self.log_of(trace, Decision::Defect(Defect::Uncached)),
-            Arrival::Focus(queued) => {
-                let Some(job) = focus::Job::parse(*tell) else {
+    /// Queues the job of an event the listener told: a `WinEvent` into the
+    /// unsorted events, which the drain judges; a UI Automation event as
+    /// the arrival judges it (`docs/design/live-focus.md`, section 6.2).
+    fn listener_event(&mut self, from: PeerGeneration, tell: ListenerTell) {
+        let teller = Teller::Listener(from);
+        let background = if self.core.setting::<ReportBackgroundProgressBars>() {
+            Background::Reported
+        } else {
+            Background::NotReported
+        };
+        match tell {
+            ListenerTell::WinEvent(tell) => self.win_event(from, tell),
+            ListenerTell::UiaFocus(tell) => {
+                self.core.verdicts.write(tell.checked.probe, self.core.now);
+                let check = Check::Checked(tell.checked.worked);
+                let cause = self.begin_trace(Began::Event { at: tell.at, check });
+                let last = &self.core.queue.last_focus;
+                let arrival = focus::judge_focus(&tell, last, background, &Requested::default());
+                let trace = cause.trace();
+                let queued = match arrival {
+                    Arrival::Focus(queued) => queued,
+                    other @ (Arrival::Dropped(_)
+                    | Arrival::Broken
+                    | Arrival::Uncached
+                    | Arrival::Event) => return self.unqueued(trace, &other),
+                };
+                let Some(job) = focus::Job::of_focus(tell) else {
                     self.log(Decision::Malformed(from, Some(Malformed::Kind)));
                     return;
                 };
@@ -1587,39 +1584,112 @@ impl Shared {
                 self.core.queue.last_focus.queue(queued, after);
                 self.arrive(Kind::Focus, job.into(), (None, None), cause);
             }
-            Arrival::Event => {
-                let kind = Kind::of_event(teller, &tell);
-                let Some(event) = Event::parse(*tell) else {
-                    // The listener's events are of the desktop, and name no
-                    // followed node.
-                    self.log(Decision::Malformed(from, Some(Malformed::Kind)));
-                    return;
-                };
+            ListenerTell::Uia { tell, checked } => {
+                self.core.verdicts.write(checked.probe, self.core.now);
+                let check = Check::Checked(checked.worked);
+                let cause = self.begin_trace(Began::Event { at: tell.at, check });
+                let arrival = focus::judge_event(&tell, background, &Requested::default());
+                if !matches!(arrival, Arrival::Event) {
+                    return self.unqueued(cause.trace(), &arrival);
+                }
+                let kind = Kind::of_event(teller, tell.event.kind(), tell.merge_key());
+                let event = Event::listened(tell);
                 let job = lists::Job::new(event.map(On::Element)).into();
                 self.arrive(kind, job, (None, None), cause);
             }
-            Arrival::Unsorted(ids) => {
-                let kind = tell.kind;
-                // NVDA's callback asks at once only for a focus
-                // (`internalWinEventHandler.py` 193).
-                let asks = if kind == EventKind::MsaaFocus {
-                    Urgency::Now
-                } else {
-                    Urgency::Delayed
+            ListenerTell::Hung(tell) => {
+                let check = Check::Unchecked;
+                let cause = self.begin_trace(Began::Event { at: tell.at, check });
+                let kind = Kind::of_event(teller, EventKind::HungWindow, tell.merge_key());
+                let ids = MsaaIds {
+                    window: tell.window.window.handle,
+                    object: objid::WINDOW,
+                    child: 0,
                 };
-                let core = &mut self.core;
-                let at = after(core.now, PUMP_MAX_DELAY);
-                let heard = (from, Heard { ids, tell, cause });
-                let added = core
-                    .queue
-                    .add_unsorted(heard, asks, || core.timers.at(at, Timed::Pump));
-                if added.menu_bar {
-                    self.log_of(trace, Decision::Refused(Refusal::MenuBar));
-                }
-                for older in added.replaced {
-                    self.log_of(older.trace(), Decision::Replaced(teller));
-                }
+                let event = Event::of_hung(tell.window, tell.process, EventObject::Msaa(ids));
+                let job = lists::Job::new(event.map(On::Element)).into();
+                self.arrive(kind, job, (None, None), cause);
             }
+        }
+    }
+
+    /// Logs what the arrival made of a UI Automation tell it queued nothing
+    /// for, on the trace `trace`.
+    fn unqueued(&mut self, trace: TraceNumber, arrival: &Arrival) {
+        let decision = match *arrival {
+            Arrival::Dropped(why) => Decision::Refused(why),
+            Arrival::Broken => Decision::Dropped(Dropped::ReaderBroke),
+            Arrival::Uncached => Decision::Defect(Defect::Uncached),
+            // Queued by the caller.
+            Arrival::Event | Arrival::Focus(_) => return,
+        };
+        self.log_of(trace, decision);
+    }
+
+    /// Takes a `WinEvent` the listener's hook told: into the unsorted
+    /// events, which the drain judges, but for a destroy, which Core keeps
+    /// nothing for, and a console's events, which no hook of the listener's
+    /// hears.
+    fn win_event(&mut self, from: PeerGeneration, tell: WinEventTell) {
+        let check = Check::Unchecked;
+        let cause = self.begin_trace(Began::Event { at: tell.at, check });
+        let trace = cause.trace();
+        let asks = match tell.event {
+            WinEvent::DesktopSwitch {
+                input_desktop_open: false,
+            } => {
+                // The keys held were not for the desktop in front.
+                self.core.keys.reset();
+                Urgency::Delayed
+            }
+            WinEvent::Destroy => return self.log_of(trace, Decision::Refused(Refusal::Destroy)),
+            WinEvent::ConsoleCaret
+            | WinEvent::ConsoleUpdateRegion
+            | WinEvent::ConsoleUpdateSimple
+            | WinEvent::ConsoleUpdateScroll
+            | WinEvent::ConsoleLayout => {
+                return self.log(Decision::Malformed(from, Some(Malformed::Kind)));
+            }
+            // NVDA's callback asks at once only for a focus
+            // (`internalWinEventHandler.py` 193).
+            WinEvent::Focus => Urgency::Now,
+            WinEvent::Foreground
+            | WinEvent::MenuStart
+            | WinEvent::MenuEnd
+            | WinEvent::PopupStart
+            | WinEvent::PopupEnd
+            | WinEvent::SwitchEnd
+            | WinEvent::ScrollingStart
+            | WinEvent::DesktopSwitch { .. }
+            | WinEvent::Alert
+            | WinEvent::NameChange
+            | WinEvent::ValueChange
+            | WinEvent::StateChange
+            | WinEvent::DescriptionChange
+            | WinEvent::Selection
+            | WinEvent::SelectionAdd
+            | WinEvent::SelectionRemove
+            | WinEvent::SelectionWithin
+            | WinEvent::Show
+            | WinEvent::Hide
+            | WinEvent::SystemCaret
+            | WinEvent::LiveRegionChange
+            | WinEvent::Ia2CaretMoved
+            | WinEvent::Ia2DocumentLoadComplete
+            | WinEvent::Ia2AttributeChanged
+            | WinEvent::Ia2PageChanged => Urgency::Delayed,
+        };
+        let core = &mut self.core;
+        let at = after(core.now, PUMP_MAX_DELAY);
+        let heard = (from, Heard { tell, cause });
+        let added = core
+            .queue
+            .add_unsorted(heard, asks, || core.timers.at(at, Timed::Pump));
+        if added.menu_bar {
+            self.log_of(trace, Decision::Refused(Refusal::MenuBar));
+        }
+        for older in added.replaced {
+            self.log_of(older.trace(), Decision::Replaced(Teller::Listener(from)));
         }
     }
 
@@ -2916,12 +2986,6 @@ fn answer_probes(ending: &Ending) -> Vec<Probe> {
         Ok(Replied::Pong(_) | Replied::Idle)
         | Err(Halt::Ended | Halt::Refused | Halt::Unanswered(_) | Halt::Withdrawn) => Vec::new(),
     }
-}
-
-/// The provider probe `tell` carries, which the reducer writes as the tell
-/// arrives, whatever becomes of its event.
-fn told_probe(tell: &Tell) -> Option<Probe> {
-    tell.checked.as_ref().and_then(|checked| checked.probe)
 }
 
 /// Whether a pressed or emulated key goes to the program.

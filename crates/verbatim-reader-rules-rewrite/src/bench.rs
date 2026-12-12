@@ -32,7 +32,7 @@ use crate::platform::{Platform, ReplayMayBlock, Runs};
 use crate::reader::Effect;
 use crate::registration::{self, Desktop, Following, Of, Registrar};
 use crate::rig::Shown;
-use verbatim_model::event_kind::EventKind;
+use verbatim_protocol::peer::EventKind;
 use verbatim_windows_calls::api::ReplayedSink;
 use verbatim_windows_calls::api::{ClockApi, Replayed, Source};
 use verbatim_windows_calls::object::ObjectId;

@@ -5,13 +5,13 @@
 
 use std::time::Duration;
 
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::WindowRelation;
 use verbatim_model::objects::{MsaaIds, objid};
-use verbatim_model::{Role, WindowHandle};
+use verbatim_model::{Pid, Role, WindowHandle};
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{Payload, Tell, Told, fixtures};
+use verbatim_protocol::peer::{ListenerTell, ProcessKey, ProcessRun, WinEvent, fixtures};
 
 use super::msaa::{
     answers, candidate, client, committed, object, object_committed, object_replacing,
@@ -20,7 +20,7 @@ use super::{APP, Did, Rig, activated, ask, says};
 use crate::commands::Pressed;
 use crate::features::{CaretRead, CaretReadFields};
 use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::machinery::queue::last_focus::{CaretTarget, QueuedFocus, RootWindow};
+use crate::machinery::queue::last_focus::{CaretTarget, QueuedFocus};
 use crate::probe::Job;
 use crate::{Cx, Defect, Drain, Input};
 
@@ -74,19 +74,19 @@ pub(super) const fn ids(window: u64, object: i32, child: i32) -> MsaaIds {
     }
 }
 
-/// The top-level window's own object, as a foreground names it.
-const FRONT: MsaaIds = ids(TOP, 0, 0);
+/// The top-level window's client object, as the hook tells its foreground.
+const FRONT: MsaaIds = ids(TOP, objid::CLIENT, 0);
 
-/// The listener tells an MSAA event of `kind` on `ids`, in its window under
-/// [`TOP`]: what Core did.
+/// The listener's tell of the MSAA event of `kind` on `ids`.
+pub(super) fn win(kind: EventKind, ids: MsaaIds) -> ListenerTell {
+    let event = fixtures::win_event(kind).expect("a hook hears it");
+    ListenerTell::WinEvent(fixtures::win(event, ids))
+}
+
+/// The listener tells an MSAA event of `kind` on `ids`: what Core did.
 #[track_caller]
 fn told(rig: &mut Rig, kind: EventKind, ids: MsaaIds) -> Did {
-    let tell = Tell {
-        object: Told::Msaa(ids),
-        window: Ok(Some(under_top(ids.window.0))),
-        ..fixtures::tell(kind, 1)
-    };
-    rig.heard(tell)
+    rig.heard(win(kind, ids))
 }
 
 /// The acceptance work asked for the windows `windows`.
@@ -144,15 +144,11 @@ pub(super) fn answers_object(rig: &mut Rig, number: u64, ids: MsaaIds) -> Did {
 }
 
 /// The listener's tell of a switch to the input desktop.
-pub(super) fn switch() -> Tell {
-    Tell {
-        object: Told::Msaa(ids(9, 0, 0)),
-        window: Ok(Some(under_top(9))),
-        payload: Payload::DesktopSwitch {
-            input_desktop_open: false,
-        },
-        ..fixtures::tell(EventKind::DesktopSwitch, 2)
-    }
+pub(super) fn switch() -> ListenerTell {
+    let away = WinEvent::DesktopSwitch {
+        input_desktop_open: false,
+    };
+    ListenerTell::WinEvent(fixtures::win(away, ids(9, objid::CLIENT, 0)))
 }
 
 /// What the switch's job does: the switch away from the user's desktop
@@ -287,7 +283,7 @@ fn an_msaa_focus_waiting_for_the_pump_joins_after_a_ui_automation_focus_told_lat
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
     told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
-    let rail = Ok(Some(fixtures::window_of_class(9, "RAIL_WINDOW")));
+    let rail = fixtures::window_of_class(9, "RAIL_WINDOW");
     super::msaa::uia_tell(&mut rig, 7, rail, None).nothing();
     // The drain reads F's window before U's job asks its read.
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)", &reads(&[9])]);
@@ -318,7 +314,7 @@ fn an_msaa_focus_waiting_for_the_pump_joins_after_a_ui_automation_focus_told_lat
 fn the_whole_pump_is_delayed_not_only_the_drain() {
     let mut rig = Rig::listening_with(&[APP]);
     let told_of = |rig: &Rig| rig.reducer.core().features.probe.told().len();
-    rig.tell(EventKind::NameChange, 1).nothing();
+    rig.tell(EventKind::UiaElementSelected, 1).nothing();
     rig.pass(Duration::from_millis(5)).nothing();
     told(&mut rig, EventKind::NameChange, client(0)).nothing();
     rig.pass(Duration::from_millis(4)).nothing();
@@ -331,7 +327,7 @@ fn the_whole_pump_is_delayed_not_only_the_drain() {
         told.map(|happened| format!("{happened:?}")).collect()
     });
     let element = format!(
-        "Happened {{ kind: NameChange, to: Some(\"Id {{ keeper: Root, number: 1 }} of {:?}\") }}",
+        "Happened {{ kind: UiaElementSelected, to: Some(\"Id {{ keeper: Root, number: 1 }} of {:?}\") }}",
         rig.generation(crate::Peer::Listener)
     );
     assert_eq!(
@@ -342,7 +338,7 @@ fn the_whole_pump_is_delayed_not_only_the_drain() {
         ]
     );
     rig.pass(Duration::from_millis(2)).nothing();
-    let rail = Ok(Some(fixtures::window_of_class(9, "RAIL_WINDOW")));
+    let rail = fixtures::window_of_class(9, "RAIL_WINDOW");
     assert_eq!(
         super::msaa::uia_tell(&mut rig, 7, rail, None),
         ["ask Listener Read Ancestors"]
@@ -386,13 +382,8 @@ fn a_focus_then_another_windows_foreground_takes_only_the_window() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
     told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
-    let other = ids(12, 0, 0);
-    let tell = Tell {
-        object: Told::Msaa(other),
-        window: Ok(Some(window(12, 12, 12))),
-        ..fixtures::tell(EventKind::Foreground, 2)
-    };
-    rig.heard(tell).nothing();
+    let other = ids(12, objid::CLIENT, 0);
+    rig.heard(win(EventKind::Foreground, other)).nothing();
     let did = rig.answer(APP, activated());
     assert_eq!(did, ["say Ok(None)", "work ForegroundWindow"]);
     assert_eq!(front_is(&mut rig, 12), [reads(&[9, 12])]);
@@ -439,8 +430,8 @@ fn a_repeat_of_the_last_queued_focus_ends_its_run_with_nothing_queued() {
 fn a_foreground_not_in_front_is_refused_and_the_older_focus_taken() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
-    told(&mut rig, EventKind::Foreground, ids(9, 0, 0)).nothing();
+    told(&mut rig, EventKind::MsaaFocus, client(3)).nothing();
+    told(&mut rig, EventKind::Foreground, ids(9, objid::CLIENT, 0)).nothing();
     let did = rig.answer(APP, activated());
     assert_eq!(did, ["say Ok(None)", "work ForegroundWindow"]);
     front_is(&mut rig, TOP).nothing();
@@ -450,7 +441,7 @@ fn a_foreground_not_in_front_is_refused_and_the_older_focus_taken() {
     assert_eq!(front_is(&mut rig, TOP), [reads(&[9])]);
     assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     assert_eq!(
-        reads_object(&mut rig, 20, client(0)),
+        reads_object(&mut rig, 20, client(3)),
         object_committed("c20")
     );
     let refused = "refused NotInFront";
@@ -487,7 +478,7 @@ fn a_newer_focus_refused_at_its_read_leaves_the_older_taken() {
 fn a_ui_automation_focus_is_never_among_the_unsorted_events() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    let rail = Ok(Some(fixtures::window_of_class(9, "RAIL_WINDOW")));
+    let rail = fixtures::window_of_class(9, "RAIL_WINDOW");
     super::msaa::uia_tell(&mut rig, 7, rail, None).nothing();
     let did = rig.answer(APP, activated());
     assert_eq!(did, ["say Ok(None)", "ask Listener Read Ancestors"]);
@@ -516,6 +507,34 @@ fn a_desktop_switch_between_two_focuses_leaves_all_three_handled() {
     assert_eq!(reads_node(&mut rig, 20, client(0)), then);
     let again = object_committed("c21");
     assert_eq!(reads_node(&mut rig, 21, client(3)), again);
+    assert_eq!(rig.decided(), [""; 0]);
+}
+
+/// Section 10 of `docs/design/typed-protocol.md`: focus A, a state change
+/// and focus B in one pump. The state change, which the hook now tells,
+/// ends A's run, so A is tried and committed before B, and both are said,
+/// "A, B", as NVDA's pump says them (`IAccessibleHandler/__init__.py` 1061
+/// to 1092).
+#[test]
+fn a_state_change_between_two_focuses_ends_the_first_run_and_both_are_said() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
+    told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
+    told(&mut rig, EventKind::StateChange, client(5)).nothing();
+    told(&mut rig, EventKind::MsaaFocus, client(3)).nothing();
+    let did = rig.answer(APP, activated());
+    assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
+    // A's run ends at the state change: A is tried, and the events after
+    // it are judged by facts read after its calls.
+    assert_eq!(candidate_of(&mut rig, 20, client(0)), [reads(&[9])]);
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
+    assert_eq!(candidate_of(&mut rig, 21, client(3)), [READ]);
+    // A's job commits and says A, then B's job reads its own line after
+    // that commit, and says B.
+    let then = [&object_committed("c20")[..], &[READ.to_owned()]].concat();
+    assert_eq!(reads_node(&mut rig, 20, client(0)), then);
+    assert_eq!(reads_node(&mut rig, 21, client(3)), object_committed("c21"));
     assert_eq!(rig.decided(), [""; 0]);
 }
 
@@ -567,6 +586,83 @@ fn an_event_whose_window_is_gone_is_dropped() {
     assert_eq!(rig.decided(), ["dropped WindowGone"]);
 }
 
+/// The shell answers the acceptance work of window 9 with `read`: what
+/// Core did.
+#[track_caller]
+fn read_as(rig: &mut Rig, read: crate::WindowRead) -> Did {
+    let work = rig.work.expect("a work was begun");
+    let done = crate::WorkDone::Acceptance(vec![(WindowHandle(9), read)]);
+    rig.step(Input::worked(work, Some(done)))
+}
+
+/// A window of an ignored process, or one whose program cannot be named,
+/// refuses its event: the drain reads what the listener once read
+/// (`docs/design/typed-protocol.md`, section 7.2).
+#[test]
+fn an_event_of_an_ignored_or_unserved_window_is_refused() {
+    for (read, refused) in [
+        (crate::WindowRead::Ignored, "refused Ignored"),
+        (crate::WindowRead::Unserved, "refused Unserved"),
+    ] {
+        let mut rig = Rig::listening_with(&[APP]);
+        let did = told(&mut rig, EventKind::MsaaFocus, client(0));
+        assert_eq!(did, [reads(&[9])]);
+        read_as(&mut rig, read).nothing();
+        assert_eq!(rig.decided(), [refused]);
+    }
+}
+
+/// A hung window's events are refused, as NVDA's `winEventToNVDAEvent`
+/// drops an event whose window `isHungAppWindow` names
+/// (`IAccessibleHandler/__init__.py`), and its hang is queued in their
+/// place, which says nothing.
+#[test]
+fn a_hung_windows_events_are_refused() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
+    told(&mut rig, EventKind::NameChange, client(1)).nothing();
+    told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
+    let did = rig.answer(APP, activated());
+    assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
+    let hung = crate::WindowRead::Hung {
+        facts: under_top(9),
+        program: ProcessKey::Run(fixtures::RUN),
+    };
+    read_as(&mut rig, hung).nothing();
+    assert_eq!(rig.decided(), ["refused Hung", "refused Hung"]);
+}
+
+/// The mouse pointer's name change is refused, its name being its shape,
+/// as NVDA's `winEventToNVDAEvent` drops it (`IAccessibleHandler/__init__.py`).
+#[test]
+fn a_name_change_of_the_mouse_pointer_is_refused() {
+    let mut rig = Rig::listening_with(&[APP]);
+    told(&mut rig, EventKind::NameChange, ids(9, objid::CURSOR, 0)).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
+    accepts(&mut rig, &[9]).nothing();
+    assert_eq!(rig.decided(), ["refused Cursor"]);
+}
+
+/// A program first seen by the drain's read of its window is recorded and
+/// its outpost started, as the listener's `Process` records one.
+#[test]
+fn a_program_first_seen_by_the_drains_read_is_recorded() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let did = told(&mut rig, EventKind::MsaaFocus, client(0));
+    assert_eq!(did, [reads(&[9])]);
+    let read = crate::WindowRead::Found {
+        facts: under_top(9),
+        program: ProcessKey::Run(ProcessRun {
+            pid: Pid(7000),
+            created: 3,
+        }),
+    };
+    assert_eq!(
+        read_as(&mut rig, read),
+        ["watch 7000 created 3", "open 7000", "launch Outpost"]
+    );
+}
+
 /// Work the shell did not start by its time drops every event it was to
 /// read for, each logged.
 #[test]
@@ -603,28 +699,6 @@ fn a_held_menu_end_is_logged_when_the_read_after_a_run_fails() {
     assert_eq!(reads_node(&mut rig, 20, client(0)), object_committed("c20"));
     // The value change and the menu end held for the end.
     assert_eq!(rig.decided(), ["dropped Unread", "dropped Unread"]);
-}
-
-/// The drain judges a window's API by its own read of the window, not by
-/// the facts the listener delivered with the tell: a tell whose facts
-/// name a UI Automation class, in a window the drain reads as an edit, is
-/// read through MSAA.
-#[test]
-fn the_drain_judges_a_window_by_its_own_read_not_the_tells() {
-    let mut rig = Rig::listening_with(&[APP]);
-    let mut facts = under_top(9);
-    facts.window.class = verbatim_model::class::Class::of("RAIL_WINDOW");
-    let tell = Tell {
-        object: Told::Msaa(client(0)),
-        window: Ok(Some(facts)),
-        ..fixtures::tell(EventKind::MsaaFocus, 1)
-    };
-    assert_eq!(rig.heard(tell), [reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
-    assert_eq!(
-        reads_object(&mut rig, 20, client(0)),
-        object_committed("c20")
-    );
 }
 
 /// A candidate whose ask fails is that candidate's false, and the older is
@@ -683,12 +757,8 @@ fn a_return_to_the_last_focus_after_another_windows_foreground_is_a_repeat() {
         object_committed("c20")
     );
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    let away = Tell {
-        object: Told::Msaa(ids(12, 0, 0)),
-        window: Ok(Some(window(12, 12, TOP))),
-        ..fixtures::tell(EventKind::Foreground, 2)
-    };
-    rig.heard(away).nothing();
+    rig.heard(win(EventKind::Foreground, ids(12, objid::CLIENT, 0)))
+        .nothing();
     told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
     let did = rig.answer(APP, activated());
     assert_eq!(did, ["say Ok(None)", "work ForegroundWindow"]);
@@ -764,7 +834,7 @@ fn a_switch_drained_in_a_nested_drain_runs_next_and_begins_no_round() {
         Ok(())
     });
     assert_eq!(rig.step(Input::Probe(drains)), ["ask 40 Activate"]);
-    rig.tell(EventKind::Show, 3).nothing();
+    rig.tell(EventKind::UiaWindowOpened, 3).nothing();
     rig.heard(switch()).nothing();
     assert_eq!(rig.answer(APP, activated()), [reads(&[9])]);
     let then = [["say drained"].as_slice(), &SWITCHED].concat();
@@ -861,7 +931,7 @@ fn an_msaa_caret_event_whose_queued_focus_was_never_committed_is_dropped() {
         core.queue.last_focus_mut().queue(
             QueuedFocus::Object {
                 identity: None,
-                root: RootWindow::Unknown,
+                root: WindowHandle(TOP),
                 role: None,
                 caret: CaretTarget::Takes,
             },
@@ -897,7 +967,7 @@ fn a_word_document_focus_ignores_msaa_caret_events() {
         core.queue.last_focus_mut().queue(
             QueuedFocus::Object {
                 identity: None,
-                root: RootWindow::Unknown,
+                root: WindowHandle(TOP),
                 role: Some(Role::Document),
                 caret: word,
             },
@@ -949,12 +1019,7 @@ fn caret_read(text: bool, role: Option<Role>, names: [Option<&str>; 3]) -> Caret
 #[test]
 fn a_generic_event_in_an_undecided_window_probes_it() {
     let mut rig = Rig::listening_with(&[APP]);
-    let tell = Tell {
-        object: Told::Msaa(client(0)),
-        window: Ok(Some(under_top(9))),
-        ..fixtures::tell(EventKind::NameChange, 1)
-    };
-    rig.heard(tell).nothing();
+    rig.heard(win(EventKind::NameChange, client(0))).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
     let mut unknown = under_top(9);
     unknown.window.class = verbatim_model::class::Class::of("Unknown");
@@ -991,7 +1056,7 @@ fn a_ui_automation_focus_told_during_a_drawn_focuss_turn_read_is_committed_after
     assert_eq!(candidate_of(&mut rig, 20, client(0)), [READ]);
     // F is the last queued focus from its candidate's answer.
     assert!(last_focus(&rig).starts_with("object "));
-    let rail = Ok(Some(fixtures::window_of_class(9, "RAIL_WINDOW")));
+    let rail = fixtures::window_of_class(9, "RAIL_WINDOW");
     super::msaa::uia_tell(&mut rig, 7, rail, None).nothing();
     let then = [
         &object_committed("c20")[..],

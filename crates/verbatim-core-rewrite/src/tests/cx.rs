@@ -117,7 +117,7 @@ fn a_ticket_dropped_in_a_change_ends_its_request_once() {
 mod sim {
     use std::time::Duration;
 
-    use verbatim_model::event_kind::EventKind;
+    use verbatim_protocol::peer::EventKind;
     use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
     use verbatim_protocol::peer::{PropertyReads, fixtures};
 
@@ -183,7 +183,7 @@ mod sim {
         })
         .nothing();
         if changes {
-            rig.tell(EventKind::NameChange, 1).nothing();
+            rig.tell(EventKind::UiaElementSelected, 1).nothing();
         }
         let answer = fixtures::outpost(fixtures::ended(rig.last(APP), activated()));
         let answer = Input::Outpost(rig.generation(APP), answer);

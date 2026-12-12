@@ -27,8 +27,6 @@ pub mod root;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 
-use verbatim_model::class::Class;
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::{Probe, probe_stands};
 use verbatim_model::window::ServingProcess;
@@ -36,12 +34,14 @@ use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::NoAnswer;
 use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{
-    Answer, Ask, CancelReason, Checked, FromListener, ListenerAsk, ListenerResult,
-    Outcome as Ending, ProcessKey, RequestNumber, Spent, Tell, Time, ToListener, Told, Worked,
+    Answer, Ask, CancelReason, Checked, EventKind, FromListener, HungTell, ListenerAsk,
+    ListenerResult, ListenerTell, Outcome as Ending, ProcessKey, RequestNumber, Spent, Time,
+    ToListener, Told, UiaFocusTell, UiaTell, WinEventTell, Worked,
 };
+use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{
-    About, CheckedElement, CheckedEvent, EventCheck, Heard, Msaa, Object, Programs,
+    About, CheckedElement, CheckedEvent, EventCheck, Heard, Object, Programs, Said,
 };
 use verbatim_reader_rules_rewrite::platform::{Call, CallError, UnopenedElement};
 use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
@@ -63,8 +63,11 @@ pub enum Input<E: Debug> {
     Completed(WorkerId, Outcome<E, FromListener>, Worked),
     /// Whether a registration was made.
     Registered(Call<()>),
-    /// An event.
+    /// A UI Automation event.
     Heard(Heard<E>),
+    /// A `WinEvent` the hook kept, told at once: Core's drain reads its
+    /// window.
+    WinEvent(WinEventTell),
     /// Whether a thread of the process that must not stall has.
     Stalled(bool),
 }
@@ -80,23 +83,6 @@ enum Desktop {
     /// It is made.
     Registered,
 }
-
-/// The kinds of `WinEvent` and UI Automation event told, beside a window's
-/// destruction, which is told whatever its kind: those Core's focus job,
-/// its drain's foreground rules, menu slot and fake focus, and its held
-/// keys' drop at a desktop switch read (`docs/design/live-focus.md`,
-/// section 6.2).
-const TOLD: [EventKind; 9] = [
-    EventKind::UiaFocus,
-    EventKind::MsaaFocus,
-    EventKind::Foreground,
-    EventKind::MenuStart,
-    EventKind::MenuEnd,
-    EventKind::PopupStart,
-    EventKind::PopupEnd,
-    EventKind::SwitchEnd,
-    EventKind::DesktopSwitch,
-];
 
 /// The listener's desktop registration failed, so it cannot hear what it
 /// is for: the shell ends the process with `ReaderEnd::StartFailed`, whose
@@ -148,9 +134,6 @@ pub struct Listener<E: Debug> {
     /// launch line, the same for the whole run (change 5).
     ignored: BTreeSet<Pid>,
     desktop: Desktop,
-    /// The kinds of event told beside a window's destruction: [`TOLD`],
-    /// fixed for the whole run.
-    told: &'static [EventKind],
     /// The `Barrier`s, each answered once no work is left.
     barriers: BTreeSet<RequestNumber>,
     /// By the id Windows names in an event.
@@ -161,103 +144,6 @@ pub struct Listener<E: Debug> {
     plain: Slot,
 }
 
-/// Whether NVDA takes a `WinEvent`, by what came with it
-/// (`IAccessibleHandler/internalWinEventHandler.py`). It takes an event of a
-/// window's own object as its client object's.
-fn takes(kind: EventKind, msaa: &mut Msaa) -> bool {
-    use verbatim_model::objects::objid::{CLIENT, CURSOR, WINDOW};
-    let ids = &mut msaa.ids;
-    let of_window = ids.object == WINDOW && ids.child == 0;
-    if kind == EventKind::Destroy {
-        return of_window;
-    }
-    let Ok(Some(facts)) = &msaa.window else {
-        return false;
-    };
-    let taken = match kind {
-        EventKind::NameChange => ids.object != CURSOR,
-        // A window's is taken of the one in front alone (ADR 0003), so of
-        // none with nothing in front.
-        EventKind::Show if of_window => msaa.front.window() == Some(ids.window),
-        EventKind::Show => ids.object == CLIENT || ids.object > 0,
-        EventKind::MsaaFocus
-        | EventKind::Foreground
-        | EventKind::ShellForeground
-        | EventKind::MenuStart
-        | EventKind::MenuEnd
-        | EventKind::PopupStart
-        | EventKind::PopupEnd
-        | EventKind::SwitchEnd
-        | EventKind::DesktopSwitch
-        | EventKind::Alert
-        | EventKind::ValueChange
-        | EventKind::StateChange
-        | EventKind::DescriptionChange
-        | EventKind::Selection
-        | EventKind::SelectionAdd
-        | EventKind::SelectionRemove
-        | EventKind::SelectionWithin
-        | EventKind::Hide
-        | EventKind::Destroy
-        | EventKind::SystemCaret
-        | EventKind::UiaFocus
-        | EventKind::UiaMenuOpened
-        | EventKind::UiaElementSelected
-        | EventKind::UiaWindowOpened
-        | EventKind::UiaNotification
-        | EventKind::UiaProgress
-        | EventKind::UiaPropertyChanged
-        | EventKind::UiaTextChanged
-        | EventKind::UiaTextSelectionChanged
-        | EventKind::ConsoleCaret
-        | EventKind::ConsoleUpdateRegion
-        | EventKind::ConsoleUpdateSimple
-        | EventKind::ConsoleUpdateScroll
-        | EventKind::ConsoleLayout
-        | EventKind::TerminalChanged
-        | EventKind::HungWindow => true,
-    };
-    if of_window {
-        ids.object = CLIENT;
-    }
-    taken && takes_of_class(kind, ids.object, &facts.window.class)
-}
-
-/// Whether NVDA takes an event of `kind` about `object` in a window of
-/// `class`, by the drops it makes by its window's class
-/// (`IAccessibleHandler/internalWinEventHandler.py` 137 to 170).
-fn takes_of_class(kind: EventKind, object: i32, class: &Class) -> bool {
-    let menu = matches!(
-        kind,
-        EventKind::MenuStart | EventKind::MenuEnd | EventKind::PopupStart | EventKind::PopupEnd
-    );
-    let foreground = matches!(kind, EventKind::Foreground | EventKind::ShellForeground);
-    match class.name() {
-        Some("MSNHiddenWindowClass") => false,
-        // Excel's UI Automation events, proxied into `WinEvent`s, 145 to 150.
-        Some("EXCEL7") => object <= 0,
-        // The IME candidate window's menu events, 156 to 162.
-        Some("Microsoft.IME.UIManager.CandidateWindow.Host") => !menu,
-        // Program Manager's and the taskbar's foreground, 163 to 170.
-        Some("Progman" | "Shell_TrayWnd") => !foreground,
-        // NVDA drops no other class, and an unnamed one is none of these.
-        Some(_) | None => true,
-    }
-}
-
-/// Whether an event of this kind is dropped when its window is hung.
-const fn hang_tested(kind: EventKind) -> bool {
-    !matches!(
-        kind,
-        EventKind::Destroy
-            | EventKind::MenuEnd
-            | EventKind::PopupEnd
-            | EventKind::SwitchEnd
-            | EventKind::SystemCaret
-            | EventKind::DesktopSwitch
-    )
-}
-
 impl<E: Clone + Debug> Listener<E> {
     /// A listener that never tells of the processes `ignored`, its launch
     /// line's `--ignore-pids`, with what it does at its start: it has its
@@ -266,16 +152,6 @@ impl<E: Clone + Debug> Listener<E> {
     /// changes 4 and 10).
     #[must_use]
     pub fn new(ignored: BTreeSet<Pid>) -> (Self, Vec<Effect<E, FromListener>>) {
-        Self::telling(ignored, &TOLD)
-    }
-
-    /// The same, telling the kinds `told` beside a window's destruction in
-    /// place of [`TOLD`]: for the tests of the kinds a run does not tell.
-    #[must_use]
-    pub fn telling(
-        ignored: BTreeSet<Pid>,
-        told: &'static [EventKind],
-    ) -> (Self, Vec<Effect<E, FromListener>>) {
         let mut reader = Reader::default();
         reader.crew.most_abandoned = Some(MOST_ABANDONED_EACH);
         reader.effect(Effect::Own(ListenerAsks::RegisterDesktop));
@@ -284,7 +160,6 @@ impl<E: Clone + Debug> Listener<E> {
             reader,
             ignored,
             desktop: Desktop::Registering,
-            told,
             barriers: BTreeSet::new(),
             apps: BTreeMap::new(),
             plain,
@@ -317,6 +192,13 @@ impl<E: Clone + Debug> Listener<E> {
                 return Err(StartFailed);
             }
             Input::Heard(heard) => self.heard(heard),
+            // Every `WinEvent` the hook keeps is told, its window's facts,
+            // run, hang and ignored process Core's drain's to read
+            // (`docs/design/typed-protocol.md`, section 7.2).
+            Input::WinEvent(tell) => {
+                let tell = Box::new(ListenerTell::WinEvent(tell));
+                self.reader.send(FromListener::Event(tell));
+            }
             Input::Stalled(stalled) => self.reader.stalled = stalled,
         }
         self.go_on();
@@ -460,19 +342,13 @@ impl<E: Clone + Debug> Listener<E> {
         }
     }
 
-    /// Whether an event is told: never one of an ignored process; a
-    /// window's destruction, and any other kind among those it tells
-    /// (`docs/design/protocol.md`, change 4).
-    fn passes(&self, kind: EventKind, process: Pid) -> bool {
-        let allowed = kind == EventKind::Destroy || self.told.contains(&kind);
-        allowed && !self.ignored.contains(&process)
-    }
-
-    /// The program an event is told of, `None` when Core is not told of it.
-    /// Its process is known first, by the run read as it arrived; one that
-    /// had ended by then is named by the record of its id.
+    /// The program a UI Automation event is told of, `None` when Core is
+    /// not told of it: never one of an ignored process
+    /// (`docs/design/protocol.md`, change 5). Its process is known first, by
+    /// the run read as it arrived; one that had ended by then is named by
+    /// the record of its id.
     fn awaits(&mut self, about: &About) -> Option<ProcessKey> {
-        if !self.passes(about.kind, about.process) {
+        if self.ignored.contains(&about.process) {
             return None;
         }
         match &about.program {
@@ -519,41 +395,25 @@ impl<E: Clone + Debug> Listener<E> {
         Some(read)
     }
 
+    /// Has a UI Automation event checked, unless its process is ignored or
+    /// its window hung, which is told in its place.
     fn heard(&mut self, heard: Heard<E>) {
-        let Heard { about, mut object } = heard;
-        let taken = match &mut object {
-            Object::Uia { .. } => true,
-            Object::Msaa(msaa) => takes(about.kind, msaa),
-        };
-        let awaited = if taken { self.awaits(&about) } else { None };
+        let Heard {
+            about,
+            object: Object {
+                element,
+                runtime_id,
+            },
+        } = heard;
+        let awaited = self.awaits(&about);
         let hang = awaited.and_then(|key| about.hang(key));
-        let hang = hang.filter(|_| hang_tested(about.kind));
-        match (object, hang, awaited) {
-            (
-                Object::Uia {
-                    element,
-                    runtime_id,
-                },
-                None,
-                Some(_),
-            ) => self.check(about, element, runtime_id),
-            // Told at once, judged by what was in front as it was heard:
-            // Core defers a foreground whose window is not in front yet
-            // (`docs/design/jobs-and-pump.md`, "#3831's deferral").
-            (Object::Msaa(msaa), None, Some(key)) => {
-                let mut window = msaa.window;
-                if let Ok(Some(facts)) = &mut window {
-                    msaa.front.judge(facts);
-                }
-                self.tell(about.tell(key, Told::Msaa(msaa.ids), window));
-            }
-            (object, hang, _) => {
+        match (hang, awaited) {
+            (None, Some(_)) => self.check(about, element, runtime_id),
+            (hang, _) => {
                 if let Some(hang) = hang {
-                    self.tell(hang);
+                    self.tell_hung(hang);
                 }
-                if let Object::Uia { element, .. } = object {
-                    self.release(about.process, element);
-                }
+                self.release(about.process, element);
             }
         }
     }
@@ -591,9 +451,9 @@ impl<E: Clone + Debug> Listener<E> {
             keyboard_focus,
             kept,
         } = checked;
-        // Judged before its element is kept, as `tell` judges it, so that no
-        // element is kept for a message not sent.
-        let passes = self.passes(about.kind, about.process) && !self.root_ignored(&window);
+        // Judged before its element is kept, so that no element is kept for
+        // a message not sent.
+        let passes = !self.ignored.contains(&about.process) && !self.root_ignored(&window);
         let app = self.apps.get_mut(&about.process);
         let app = app.and_then(|app| Some((app.key, app.workers.as_mut()?)));
         // One that has exited since has other workers, or none, as has one
@@ -609,7 +469,7 @@ impl<E: Clone + Debug> Listener<E> {
         workers.probes.extend(probed);
         // A progress bar's change is spoken from what came with it.
         let element = match element {
-            CheckedElement::Placed(lent) if about.kind != EventKind::UiaProgress => Ok(lent),
+            CheckedElement::Placed(lent) if about.kind() != EventKind::UiaProgress => Ok(lent),
             element @ (CheckedElement::Placed(_) | CheckedElement::Unplaced(_)) => {
                 Err(element.into_element())
             }
@@ -626,11 +486,46 @@ impl<E: Clone + Debug> Listener<E> {
             worked,
         };
         self.know_programs(programs);
-        let tell = |object| {
-            FromListener::Event(Box::new(Tell {
-                checked: Some(checked),
-                ..about.tell(key, object, window)
-            }))
+        let About {
+            said, at, cached, ..
+        } = about;
+        let tell: Box<dyn FnOnce(Told) -> FromListener> = match said {
+            // NVDA's focus handler takes no focus outside a window it found
+            // (`UIAHandler/__init__.py` 874 to 958), nor does Core.
+            Said::Focus => match window {
+                Ok(Some(window)) => Box::new(move |element| {
+                    let tell = UiaFocusTell {
+                        element,
+                        cached,
+                        window,
+                        checked,
+                        process: key,
+                        at,
+                    };
+                    FromListener::Event(Box::new(ListenerTell::UiaFocus(tell)))
+                }),
+                Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => {
+                    let unplaced = "a focus in no window found is not told";
+                    self.reader.effect(Effect::Log(unplaced));
+                    return self.reader.crew.release(slot, vec![unkept(element)]);
+                }
+            },
+            Said::Uia(event) => Box::new(move |element| {
+                let tell = UiaTell {
+                    event,
+                    element,
+                    cached,
+                    window,
+                    process: key,
+                    at,
+                };
+                FromListener::Event(Box::new(ListenerTell::Uia { tell, checked }))
+            }),
+            Said::Terminal => {
+                let terminal = "the listener heard a terminal's change, which only a follow hears";
+                self.reader.effect(Effect::Defect(terminal));
+                return self.reader.crew.release(slot, vec![unkept(element)]);
+            }
         };
         // Told whenever it is checked: `passes` judged it as `tell` would,
         // and its process's record is the run it names.
@@ -647,17 +542,20 @@ impl<E: Clone + Debug> Listener<E> {
         }
     }
 
-    /// Tells Core an event, unless the run it names is no longer the one its
-    /// id is recorded as, since it has exited, or its window's top-level
-    /// window is an ignored process's (`docs/design/protocol.md`, change 5).
-    fn tell(&mut self, tell: Tell) {
-        let pid = tell.process.pid();
+    /// Tells Core that a UI Automation event's window is hung, unless the
+    /// run it names is no longer the one its id is recorded as, since it
+    /// has exited, or its window's top-level window is an ignored process's
+    /// (`docs/design/protocol.md`, change 5).
+    fn tell_hung(&mut self, hung: HungTell) {
+        let pid = hung.process.pid();
         let current = self
             .apps
             .get(&pid)
-            .is_some_and(|app| app.key == tell.process);
-        if self.passes(tell.kind, pid) && current && !self.root_ignored(&tell.window) {
-            self.reader.send(FromListener::Event(Box::new(tell)));
+            .is_some_and(|app| app.key == hung.process);
+        let window = Ok(Some(hung.window.clone()));
+        if current && !self.root_ignored(&window) {
+            let tell = Box::new(ListenerTell::Hung(hung));
+            self.reader.send(FromListener::Event(tell));
         }
     }
 
@@ -687,50 +585,10 @@ impl<E: Clone + Debug> Listener<E> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use verbatim_model::event_kind::EventKind;
-
-    use super::{Class, takes_of_class};
-
-    /// NVDA's drops by the window's class
-    /// (`IAccessibleHandler/internalWinEventHandler.py` 145 to 170), each
-    /// with an event it keeps beside it.
-    #[test]
-    fn events_are_dropped_by_their_windows_class_as_nvda_drops_them() {
-        let cases = [
-            ("EXCEL7", EventKind::NameChange, 3, false),
-            ("EXCEL7", EventKind::NameChange, -4, true),
-            (
-                "Microsoft.IME.UIManager.CandidateWindow.Host",
-                EventKind::PopupStart,
-                -4,
-                false,
-            ),
-            (
-                "Microsoft.IME.UIManager.CandidateWindow.Host",
-                EventKind::MenuEnd,
-                -4,
-                false,
-            ),
-            (
-                "Microsoft.IME.UIManager.CandidateWindow.Host",
-                EventKind::NameChange,
-                -4,
-                true,
-            ),
-            ("Progman", EventKind::Foreground, -4, false),
-            ("Shell_TrayWnd", EventKind::ShellForeground, -4, false),
-            ("Shell_TrayWnd", EventKind::NameChange, -4, true),
-            ("MSNHiddenWindowClass", EventKind::NameChange, -4, false),
-            ("Notepad", EventKind::Foreground, 3, true),
-        ];
-        for (class, kind, object, taken) in cases {
-            assert_eq!(
-                takes_of_class(kind, object, &Class::of(class)),
-                taken,
-                "{class} {kind:?} {object}"
-            );
-        }
+/// The element of a checked event, kept for it or not, let go.
+fn unkept<E>(element: Result<Lent<E>, UnopenedElement<E>>) -> UnopenedElement<E> {
+    match element {
+        Ok(lent) => lent.into_element(),
+        Err(element) => element,
     }
 }

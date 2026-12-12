@@ -15,12 +15,14 @@ use super::program::{AppName, NodeWindow, ProcessKey, ProcessRun, Program, Progr
 use super::properties::{NodeApi, ReadSet};
 use super::read::{PropertyRead, PropertyReads};
 use super::subject::{Subject, SubjectSeal};
+use super::tell::{
+    Checked, EventKind, EventThread, HungTell, ListenerTell, OutpostTell, Told, UiaEvent,
+    UiaFocusTell, UiaTell, WinEvent, WinEventTell,
+};
 use super::window::{Active, Facet, InFront, Topmost, WindowFacts};
-use super::{Payload, Tell, Told};
 use verbatim_model::ThreadId;
 use verbatim_model::class::Class;
-use verbatim_model::event_kind::EventKind;
-use verbatim_model::objects::{ElementKey, WindowRelation};
+use verbatim_model::objects::{ElementKey, MsaaIds, WindowRelation, objid};
 use verbatim_model::property::PropertyId;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
@@ -265,22 +267,195 @@ pub fn listener(answer: Answer<Results>) -> FromListener {
     })
 }
 
-/// An event of process 40, on an element the reader keeps as token
-/// `token`.
+/// The element the reader keeps as token `token`, of runtime id 42, 1.
 #[must_use]
-pub fn tell(kind: EventKind, token: u64) -> Tell {
-    // A UI Automation focus is native only in a window whose API is UI
-    // Automation, which a class on NVDA's good list decides.
-    let window = match kind {
-        EventKind::UiaFocus => Ok(Some(window_of_class(1, "RAIL_WINDOW"))),
+pub fn told(token: u64) -> Told {
+    Told::Element {
+        token: sent(token, 1),
+        runtime_id: element_key(&[42, 1]),
+    }
+}
+
+/// Every property `kind` is cached with, each read as absent.
+#[must_use]
+pub fn cached(kind: EventKind) -> PropertyReads {
+    PropertyReads(
+        (kind.entry().cached.iter())
+            .map(|id| PropertyRead {
+                id: *id,
+                value: Ok(None),
+            })
+            .collect(),
+    )
+}
+
+/// What the listener found at an event's delivery: nothing, by a job that
+/// made no call.
+#[must_use]
+pub fn checked() -> Checked {
+    Checked {
+        probe: None,
+        keyboard_focus: None,
+        kept: std::iter::empty().collect(),
+        worked: worked(0, 0, 0),
+    }
+}
+
+/// A UI Automation event of process 40, on an element the reader keeps as
+/// token `token`, in no window.
+#[must_use]
+pub fn uia(event: UiaEvent, token: u64) -> UiaTell {
+    UiaTell {
+        cached: cached(event.kind()),
+        event,
+        element: told(token),
+        window: Ok(None),
+        process: ProcessKey::Run(RUN),
+        at: Time(0),
+    }
+}
+
+/// A UI Automation focus of process 40, on an element the reader keeps as
+/// token `token`: native, since its window's class is on NVDA's good list.
+#[must_use]
+pub fn focus(token: u64) -> UiaFocusTell {
+    UiaFocusTell {
+        element: told(token),
+        cached: cached(EventKind::UiaFocus),
+        window: window_of_class(1, "RAIL_WINDOW"),
+        checked: checked(),
+        process: ProcessKey::Run(RUN),
+        at: Time(0),
+    }
+}
+
+/// A `WinEvent` on `ids`, of no thread Windows named.
+#[must_use]
+pub const fn win(event: WinEvent, ids: MsaaIds) -> WinEventTell {
+    WinEventTell {
+        event,
+        ids,
+        thread: EventThread::NotReported,
+        at: Time(0),
+    }
+}
+
+/// The client object of window `handle`.
+#[must_use]
+pub const fn client(handle: u64) -> MsaaIds {
+    MsaaIds {
+        window: WindowHandle(handle),
+        object: objid::CLIENT,
+        child: 0,
+    }
+}
+
+/// The `WinEvent` of `kind`, a desktop switch to the user's desktop;
+/// `None` for a kind no hook hears.
+#[must_use]
+pub const fn win_event(kind: EventKind) -> Option<WinEvent> {
+    Some(match kind {
+        EventKind::MsaaFocus => WinEvent::Focus,
+        EventKind::Foreground => WinEvent::Foreground,
+        EventKind::MenuStart => WinEvent::MenuStart,
+        EventKind::MenuEnd => WinEvent::MenuEnd,
+        EventKind::PopupStart => WinEvent::PopupStart,
+        EventKind::PopupEnd => WinEvent::PopupEnd,
+        EventKind::SwitchEnd => WinEvent::SwitchEnd,
+        EventKind::ScrollingStart => WinEvent::ScrollingStart,
+        EventKind::DesktopSwitch => WinEvent::DesktopSwitch {
+            input_desktop_open: true,
+        },
+        EventKind::Alert => WinEvent::Alert,
+        EventKind::NameChange => WinEvent::NameChange,
+        EventKind::ValueChange => WinEvent::ValueChange,
+        EventKind::StateChange => WinEvent::StateChange,
+        EventKind::DescriptionChange => WinEvent::DescriptionChange,
+        EventKind::Selection => WinEvent::Selection,
+        EventKind::SelectionAdd => WinEvent::SelectionAdd,
+        EventKind::SelectionRemove => WinEvent::SelectionRemove,
+        EventKind::SelectionWithin => WinEvent::SelectionWithin,
+        EventKind::Show => WinEvent::Show,
+        EventKind::Hide => WinEvent::Hide,
+        EventKind::Destroy => WinEvent::Destroy,
+        EventKind::SystemCaret => WinEvent::SystemCaret,
+        EventKind::LiveRegionChange => WinEvent::LiveRegionChange,
+        EventKind::Ia2CaretMoved => WinEvent::Ia2CaretMoved,
+        EventKind::Ia2DocumentLoadComplete => WinEvent::Ia2DocumentLoadComplete,
+        EventKind::Ia2AttributeChanged => WinEvent::Ia2AttributeChanged,
+        EventKind::Ia2PageChanged => WinEvent::Ia2PageChanged,
+        EventKind::ConsoleCaret => WinEvent::ConsoleCaret,
+        EventKind::ConsoleUpdateRegion => WinEvent::ConsoleUpdateRegion,
+        EventKind::ConsoleUpdateSimple => WinEvent::ConsoleUpdateSimple,
+        EventKind::ConsoleUpdateScroll => WinEvent::ConsoleUpdateScroll,
+        EventKind::ConsoleLayout => WinEvent::ConsoleLayout,
+        EventKind::UiaFocus
+        | EventKind::UiaMenuOpened
+        | EventKind::UiaElementSelected
+        | EventKind::UiaWindowOpened
+        | EventKind::UiaNotification
+        | EventKind::UiaProgress
+        | EventKind::UiaPropertyChanged
+        | EventKind::UiaTextChanged
+        | EventKind::UiaTextSelectionChanged
+        | EventKind::HungWindow
+        | EventKind::TerminalChanged => return None,
+    })
+}
+
+/// A UI Automation change of `property` to `value`.
+///
+/// # Panics
+///
+/// For a property UI Automation does not tell, or a value of another kind.
+#[must_use]
+#[expect(
+    clippy::expect_used,
+    reason = "a test names a told property and a value of its kind"
+)]
+pub fn changed(
+    property: PropertyId,
+    value: Result<Option<verbatim_model::property::PropertyValue>, super::AppFailure>,
+) -> UiaEvent {
+    let property = super::UiaProperty::of(property).expect("UI Automation tells its change");
+    UiaEvent::PropertyChanged(super::PropertyChange::new(property, value).expect("of its kind"))
+}
+
+/// The UI Automation event of `kind`: an empty notification, a progress of
+/// 0 and a name changed to none; `None` for a focus and a kind no UI
+/// Automation event is.
+///
+/// # Panics
+///
+/// Never: 0 is a percentage.
+#[must_use]
+#[expect(clippy::expect_used, reason = "0 is a percentage")]
+pub fn uia_event(kind: EventKind) -> Option<UiaEvent> {
+    Some(match kind {
+        EventKind::UiaMenuOpened => UiaEvent::MenuOpened,
+        EventKind::UiaElementSelected => UiaEvent::ElementSelected,
+        EventKind::UiaWindowOpened => UiaEvent::WindowOpened,
+        EventKind::UiaNotification => UiaEvent::Notification {
+            text: String::new(),
+            kind: verbatim_model::NotificationKind::Other,
+            processing: verbatim_model::NotificationProcessing::All,
+            activity: String::new(),
+        },
+        EventKind::UiaProgress => UiaEvent::Progress {
+            percent: verbatim_model::Percent::try_from(0).expect("0 is a percentage"),
+            place: None,
+        },
+        EventKind::UiaPropertyChanged => changed(PropertyId::Name, Ok(None)),
+        EventKind::UiaTextChanged => UiaEvent::TextChanged,
+        EventKind::UiaTextSelectionChanged => UiaEvent::TextSelectionChanged,
         EventKind::MsaaFocus
         | EventKind::Foreground
-        | EventKind::ShellForeground
         | EventKind::MenuStart
         | EventKind::MenuEnd
         | EventKind::PopupStart
         | EventKind::PopupEnd
         | EventKind::SwitchEnd
+        | EventKind::ScrollingStart
         | EventKind::DesktopSwitch
         | EventKind::Alert
         | EventKind::NameChange
@@ -295,52 +470,61 @@ pub fn tell(kind: EventKind, token: u64) -> Tell {
         | EventKind::Hide
         | EventKind::Destroy
         | EventKind::SystemCaret
-        | EventKind::UiaMenuOpened
-        | EventKind::UiaElementSelected
-        | EventKind::UiaWindowOpened
-        | EventKind::UiaNotification
-        | EventKind::UiaProgress
-        | EventKind::UiaPropertyChanged
-        | EventKind::UiaTextChanged
-        | EventKind::UiaTextSelectionChanged
+        | EventKind::LiveRegionChange
+        | EventKind::Ia2CaretMoved
+        | EventKind::Ia2DocumentLoadComplete
+        | EventKind::Ia2AttributeChanged
+        | EventKind::Ia2PageChanged
         | EventKind::ConsoleCaret
         | EventKind::ConsoleUpdateRegion
         | EventKind::ConsoleUpdateSimple
         | EventKind::ConsoleUpdateScroll
         | EventKind::ConsoleLayout
-        | EventKind::TerminalChanged
-        | EventKind::HungWindow => Ok(None),
-    };
-    Tell {
-        kind,
-        process: ProcessKey::Run(RUN),
-        at: Time(0),
-        object: Told::Element {
-            token: sent(token, 1),
-            runtime_id: element_key(&[42, 1]),
+        | EventKind::UiaFocus
+        | EventKind::HungWindow
+        | EventKind::TerminalChanged => return None,
+    })
+}
+
+/// The listener's tell of an event of `kind`: a `WinEvent` on window 1's
+/// client object, as [`win_event`] makes it; a UI Automation event on the
+/// element kept as token `token`, as [`uia_event`] makes it; a hung window
+/// 1.
+///
+/// # Panics
+///
+/// For a terminal's change, which only an outpost tells.
+#[must_use]
+#[expect(clippy::panic, reason = "a test names a kind the listener tells")]
+pub fn tell(kind: EventKind, token: u64) -> ListenerTell {
+    match (win_event(kind), uia_event(kind)) {
+        (Some(event), _) => ListenerTell::WinEvent(win(event, client(1))),
+        (None, Some(event)) => ListenerTell::Uia {
+            tell: uia(event, token),
+            checked: checked(),
         },
-        // Every property its kind is cached with, each read as absent.
-        cached: PropertyReads(
-            (kind.entry().cached.iter())
-                .map(|id| PropertyRead {
-                    id: *id,
-                    value: Ok(None),
-                })
-                .collect(),
-        ),
-        payload: Payload::None,
-        window,
-        checked: None,
+        (None, None) if kind == EventKind::UiaFocus => ListenerTell::UiaFocus(focus(token)),
+        (None, None) if kind == EventKind::HungWindow => ListenerTell::Hung(HungTell {
+            window: window_of_class(1, "Window"),
+            process: ProcessKey::Run(RUN),
+            at: Time(0),
+        }),
+        (None, None) => panic!("no listener tells {kind:?}"),
     }
 }
 
-/// A foreground event of window `handle`.
+/// An outpost's tell, on a follow, of the UI Automation event `event` on
+/// the element it keeps as token `token`.
 #[must_use]
-pub fn foreground(handle: u64) -> Tell {
-    Tell {
-        window: Ok(Some(window_of_class(handle, "Window"))),
-        ..tell(EventKind::Foreground, handle)
-    }
+pub fn followed(event: UiaEvent, token: u64) -> OutpostTell {
+    OutpostTell::Uia(uia(event, token))
+}
+
+/// A foreground event of window `handle`'s own object, as the hook tells
+/// it: of its client.
+#[must_use]
+pub const fn foreground(handle: u64) -> WinEventTell {
+    win(WinEvent::Foreground, client(handle))
 }
 
 /// The facts of window `handle` of class `class`, its own root and the

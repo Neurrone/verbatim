@@ -42,7 +42,11 @@ impl Windows for NoWindows {
         None
     }
 
-    fn acceptance(&mut self, _: WindowHandle) -> verbatim_core_rewrite::WindowRead {
+    fn event_window(
+        &mut self,
+        _: WindowHandle,
+        _: &dyn Fn(verbatim_model::Pid) -> bool,
+    ) -> verbatim_core_rewrite::WindowRead {
         verbatim_core_rewrite::WindowRead::Gone
     }
 

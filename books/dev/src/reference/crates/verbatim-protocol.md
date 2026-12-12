@@ -108,10 +108,22 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   its `or_empty`. A `PropertySet` parses `PropertyReads`, refusing
   (`SetMismatch`) a missing, repeated, unasked or mistyped property, and
   keeps each field's `Result`.
-- A `Tell` is judged by its own `peer::window::TellWindow`,
-  `Result<Option<Box<WindowFacts>>, NoAnswer>`: found, none, or why its walk
-  had no answer. Its payload is `peer::Payload`, whose changed value is a
-  `Reading`, the same `Result` a read holds. Each miss in the facts is a variant: no
+- A tell is one of the listener's `ListenerTell` (a `WinEventTell`, a
+  `UiaFocusTell`, another UI Automation event with its `Checked`, or a
+  `HungTell`) or an outpost's `OutpostTell` (a `UiaTell`, a `TerminalTell`
+  or a `HungTell`), so a reader writes only its own kinds (`tell.rs`). A
+  `WinEventTell` is the hook's own arguments: its `WinEvent`, whose
+  `DesktopSwitch` carries the input desktop's opening, its ids, its thread
+  (`EventThread`, `NotReported` for Windows' 0) and time; it names no
+  window facts or program. One macro, `event_kinds!`, writes `WinEvent`,
+  `UiaEvent`, the fieldless `EventKind` and each kind's table row
+  (`EventKind::entry`), and a tell's `MergeKey` comes from its kind and
+  object. A UI Automation event is judged by its own
+  `peer::window::TellWindow`, `Result<Option<Box<WindowFacts>>, NoAnswer>`:
+  found, none, or why its walk had no answer; a focus is told only with its
+  window found. A property change is a `PropertyChange`, whose value is a
+  `Reading`, the same `Result` a read holds, of its property's kind, checked
+  as it is made and as it is read off the pipe. Each miss in the facts is a variant: no
   foreground window, root owner or active window is `None`, never Windows'
   null handle, and no parent is a `parent_class` of `None`, never an empty
   class. No window stands to a missing one, as none does to NVDA's 0 for it.

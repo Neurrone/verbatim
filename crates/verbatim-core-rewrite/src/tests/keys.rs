@@ -5,11 +5,11 @@ use crate::Drain;
 use crate::commands::{Chord, Emulated, Pressed, Refused, Resolved};
 use std::time::Duration;
 
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::stroke::{HeldStroke, Stroke};
 use verbatim_model::{GestureId, KeySeq};
-use verbatim_protocol::peer::Payload;
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::Subject;
+use verbatim_protocol::peer::{ListenerTell, WinEvent};
 use verbatim_protocol::peer::{Time, fixtures, step};
 
 use super::Did;
@@ -347,7 +347,7 @@ fn a_key_goes_once_however_its_job_ends() {
 #[test]
 fn a_caret_key_in_line_as_its_reader_ends_goes_once() {
     let mut rig = Rig::listening_with(&[APP, OTHER]);
-    rig.tell(EventKind::Selection, 7).nothing();
+    rig.tell(EventKind::UiaElementSelected, 7).nothing();
     assert_eq!(rig.probe(|cx| ask(cx, OTHER, 1)), ["ask 50 Activate"]);
     let named = Job::new("caret", |mut cx: Cx| async move {
         let token = cx.read(|core| core.features.probe.elements().to_vec());
@@ -457,11 +457,11 @@ fn a_switch_away_from_the_users_desktop_drops_the_held_keys() {
     for open in [true, false] {
         let mut rig = Rig::listening_with(&[APP]);
         assert_eq!(press(&mut rig, 1, caret()), ["ask 40 Activate"]);
-        let mut switch = fixtures::tell(EventKind::DesktopSwitch, 1);
-        switch.payload = Payload::DesktopSwitch {
+        let switch = WinEvent::DesktopSwitch {
             input_desktop_open: open,
         };
-        rig.heard(switch).nothing();
+        let switch = fixtures::win(switch, fixtures::client(1));
+        rig.heard(ListenerTell::WinEvent(switch)).nothing();
         let dropped = if open {
             KeyState::Held
         } else {

@@ -1635,7 +1635,9 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     /// Does `work` inline, as a check's reads are, by the shell's neutral
     /// half.
     fn work(&mut self, work: Work) -> WorkAnswered {
-        verbatim_core_shell_logic::work(&mut self.windows, work, |work| {
+        let ignored = &self.ignored;
+        let ignored = |pid| ignored.contains(pid);
+        verbatim_core_shell_logic::work(&mut self.windows, &ignored, work, |work| {
             tracing::error!(target: DEFECT_TARGET, work, "Core's shell does no such blocking work yet");
         })
     }
@@ -1788,7 +1790,11 @@ mod tests {
             None
         }
 
-        fn acceptance(&mut self, _: WindowHandle) -> verbatim_core_rewrite::WindowRead {
+        fn event_window(
+            &mut self,
+            _: WindowHandle,
+            _: &dyn Fn(verbatim_model::Pid) -> bool,
+        ) -> verbatim_core_rewrite::WindowRead {
             verbatim_core_rewrite::WindowRead::Gone
         }
 

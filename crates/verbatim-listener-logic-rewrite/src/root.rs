@@ -7,6 +7,7 @@ use std::fmt::Debug;
 use verbatim_model::Pid;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{FromListener, Time, ToListener};
+use verbatim_reader_rules_rewrite::event::Listened;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
 use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop, decode};
@@ -64,7 +65,8 @@ impl<E: Clone + Debug> Root<E> for ListenerRoot<E> {
                 Input::Completed(worker, outcome, figures)
             }
             ShellInput::Answered(ListenerAnswer::Registered(made)) => Input::Registered(made),
-            ShellInput::Delivered(heard) => Input::Heard(heard),
+            ShellInput::Delivered(Listened::Uia(heard)) => Input::Heard(heard),
+            ShellInput::Delivered(Listened::WinEvent(tell)) => Input::WinEvent(tell),
         };
         // Only the desktop's registration, made at its start, fails it.
         self.listener

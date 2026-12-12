@@ -588,20 +588,26 @@ fn the_focus_window_of_an_ended_program_or_unread_console_host() {
     );
 }
 
-/// A window's acceptance facts, or that it has gone.
+/// A `WinEvent`'s window: its facts with its program, or that it has gone
+/// or is ignored.
 #[test]
-fn acceptance_reads_a_windows_facts_or_its_end() {
+fn an_event_window_reads_its_facts_and_program_or_its_end() {
     let mut windows = Composing::new(editor_with_dialog());
-    let found = windows.acceptance(DIALOG);
-    let WindowRead::Found(facts) = found else {
+    let none = |_| false;
+    let found = windows.event_window(DIALOG, &none);
+    let WindowRead::Found { facts, program } = found else {
         panic!("{found:?}");
     };
     assert_eq!(
         (facts.window.handle, facts.root.handle, facts.desktop),
         (DIALOG, DIALOG, false)
     );
-    let gone = windows.acceptance(GONE);
+    assert!(matches!(program, ProcessKey::Run(_)), "{program:?}");
+    let gone = windows.event_window(GONE, &none);
     assert!(matches!(gone, WindowRead::Gone), "{gone:?}");
+    let all = |_| true;
+    let ignored = windows.event_window(DIALOG, &all);
+    assert!(matches!(ignored, WindowRead::Ignored), "{ignored:?}");
 }
 
 /// The processes to ignore are each held once, from Core's start: one

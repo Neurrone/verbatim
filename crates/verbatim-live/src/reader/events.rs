@@ -22,15 +22,14 @@ use std::sync::mpsc;
 use crate::Charge;
 use crate::{Live, System};
 use verbatim_model::DEFECT_TARGET;
-use verbatim_model::event_kind::EventKind;
-use verbatim_protocol::peer::{FromListener, FromOutpost, RequestNumber};
-use verbatim_reader_rules_rewrite::event::{Heard, hooked_heard};
+use verbatim_protocol::peer::{EventKind, FromListener, FromOutpost, RequestNumber};
+use verbatim_reader_rules_rewrite::event::Listened;
 use verbatim_reader_rules_rewrite::platform::UnopenedElement;
 use verbatim_reader_rules_rewrite::registration::{
     self, Desktop, FollowHeard, Following, Of, Registrar,
 };
 use verbatim_reader_rules_rewrite::role::{FollowRegistered, Hears, ListenerAnswer};
-use verbatim_reader_rules_rewrite::win_event::{Hooked, set_hooks};
+use verbatim_reader_rules_rewrite::win_event::{hooked_tell, set_hooks};
 use verbatim_recording::recorder::Recorder;
 use verbatim_uia::{InMta, Uia};
 use verbatim_win32::calls;
@@ -145,7 +144,7 @@ impl Registers for FromListener {
         registrar: &mut Registrar<WinApis>,
         api: &mut WinApis,
         _: &MayBlock,
-        hearing: &Hearing<Heard<Element>>,
+        hearing: &Hearing<Listened<Element>>,
         (): (),
     ) -> ListenerAnswer {
         ListenerAnswer::Registered(registrar.desktop(api, |kind| sink(hearing, Desktop, kind)))
@@ -403,12 +402,10 @@ fn take<S: Registers>(
     }
 }
 
-pub use verbatim_reader_rules_rewrite::win_event::LISTENER_KINDS;
-
 /// The hook thread: a message loop at the event thread's high priority,
-/// whose hooks are the listener's kinds over the desktop, each set through
-/// the recorded API with a sink that filters and builds what it heard with
-/// window functions alone, over [`System`], which has no call into an
+/// whose hooks are the listener's events over the desktop, each set through
+/// the recorded API with a sink that filters what it heard by NVDA's
+/// callback's reads alone, over [`System`], which has no call into an
 /// application to make. Dropping it ends the
 /// thread, which removes the hooks. An outpost has none: the listener alone
 /// watches a window's destruction (`docs/design/protocol.md`, change 8).
@@ -429,14 +426,14 @@ impl Hooks {
     /// # Errors
     ///
     /// Why the thread could not start or the hooks could not be set.
-    pub fn start(hearing: &Hearing<Heard<Element>>) -> Result<Self, String> {
+    pub fn start(hearing: &Hearing<Listened<Element>>) -> Result<Self, String> {
         let hearing = hearing.clone();
         let thread = verbatim_ia2::sink_hook::HookThread::spawn("verbatim-event", move || {
             // Windows' and the processes' reads alone: no API here can make
             // a call into an application.
             let api = Rc::new(RefCell::new(Recorded::new(System, hearing.recorder())));
             forbid_com();
-            let sink = |hooked: Hooked| {
+            let sink = || {
                 let api = Rc::clone(&api);
                 let hearing = hearing.clone();
                 WinEventSink::new(move |callback| {
@@ -447,12 +444,12 @@ impl Hooks {
                             "a WinEvent arrived while the hook thread's reads were in use; it is dropped");
                         return;
                     };
-                    if let Some(heard) = hooked_heard(&mut *api, hooked, LISTENER_KINDS, callback) {
-                        hearing.deliver(heard);
+                    if let Some(tell) = hooked_tell(&mut *api, callback) {
+                        hearing.deliver(Listened::WinEvent(tell));
                     }
                 })
             };
-            let hooks = set_hooks(&mut *api.borrow_mut(), LISTENER_KINDS, sink)
+            let hooks = set_hooks(&mut *api.borrow_mut(), sink)
                 .map_err(|failed| format!("the listener's hooks could not be set: {failed:?}"))?;
             // The hooks first, then the reads their sinks share.
             Ok((hooks, api))
@@ -463,11 +460,9 @@ impl Hooks {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_ia2::{LISTENER_SUBSCRIPTIONS, WinEvent, tell_kind};
-
     use verbatim_reader_rules_rewrite::event::FOLLOWED;
 
-    use super::{LISTENER_KINDS, forbid_com};
+    use super::forbid_com;
 
     /// The environment variable that makes the test below its own child.
     const RELEASING: &str = "VERBATIM_TEST_RELEASE_ON_A_REFUSING_THREAD";
@@ -542,29 +537,5 @@ mod tests {
             .map(|id| id.0)
             .collect();
         assert_eq!(followed, focus);
-    }
-
-    /// The listener hooks exactly the kinds it tells Core of, of those the
-    /// hook knows.
-    #[test]
-    fn the_listener_hooks_every_kind_it_tells() {
-        let told: Vec<_> = LISTENER_SUBSCRIPTIONS
-            .iter()
-            .copied()
-            .filter(|&kind| {
-                let event = WinEvent {
-                    kind,
-                    event: 0,
-                    hwnd: 0,
-                    id_object: 0,
-                    id_child: 0,
-                    thread: 0,
-                    time: 0,
-                    raised_ms_ago: 0,
-                };
-                tell_kind(&event).is_some()
-            })
-            .collect();
-        assert_eq!(told, LISTENER_KINDS);
     }
 }

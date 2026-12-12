@@ -5,11 +5,12 @@
 use std::time::Duration;
 
 use verbatim_model::UtteranceId;
-use verbatim_model::event_kind::EventKind;
 use verbatim_protocol::cause::{Began, Check};
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::{
     Backwards, Checked, FromListener, ProcessKey, Spent, Time, fixtures,
 };
+use verbatim_protocol::peer::{ListenerTell, UiaEvent, UiaTell};
 
 use super::keys::held;
 use super::{APP, Did, Rig, activated, ask};
@@ -317,16 +318,19 @@ fn a_tells_utterance_carries_its_time_and_check() {
     let mut rig = Rig::listening_with(&[]);
     probe::script([(|cx, on, data| Box::pin(says(cx, on, data))) as probe::EntryScript]);
     wait(&mut rig, 5_000);
-    let mut tell = fixtures::tell(EventKind::Show, 1);
-    tell.at = Time(rig.now.0 - 250);
+    let tell = UiaTell {
+        at: Time(rig.now.0 - 250),
+        ..fixtures::uia(UiaEvent::ElementSelected, 1)
+    };
     let worked = fixtures::worked(rig.now.0 - 200, 120, 4);
-    tell.checked = Some(Checked {
+    let checked = Checked {
         worked,
         probe: None,
         keyboard_focus: None,
         kept: std::iter::empty().collect(),
-    });
+    };
     let told = tell.at;
+    let tell = ListenerTell::Uia { tell, checked };
     assert_eq!(rig.heard_pumped(tell), ["say shown"]);
     let path = path(&rig, 0);
     let check = Check::Checked(worked);
@@ -340,9 +344,9 @@ fn a_tells_utterance_carries_its_time_and_check() {
 fn a_replaced_entry_is_logged_on_its_own_trace() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    rig.tell(EventKind::NameChange, 1).nothing();
+    rig.tell(EventKind::UiaElementSelected, 1).nothing();
     rig.traces.clear();
-    rig.tell(EventKind::NameChange, 1).nothing();
+    rig.tell(EventKind::UiaElementSelected, 1).nothing();
     let [Traced::Of(replaced)] = rig.traces[..] else {
         panic!("the replacement is logged on a trace: {:?}", rig.traces);
     };

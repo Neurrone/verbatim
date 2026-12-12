@@ -18,7 +18,7 @@ use verbatim_protocol::peer::plan::{Prepared, of_event};
 use verbatim_protocol::peer::step::Heard;
 use verbatim_protocol::peer::{Answers, Asks, NotRead, PropertySet, Time, Unanswered};
 #[cfg(any(test, feature = "sim"))]
-use verbatim_protocol::peer::{NodeRef, Tell};
+use verbatim_protocol::peer::{NodeRef, OutpostTell};
 
 use super::as_of::{AsOf, JudgesIs, JudgesStill};
 use super::commands::{Chord, Emulated};
@@ -566,7 +566,7 @@ impl Cx {
         &mut self,
         node: &NodeRef,
         group: FollowGroup,
-        each: impl Fn(Tell) -> J + Send + 'static,
+        each: impl Fn(OutpostTell) -> J + Send + 'static,
     ) -> Unkept<'_> {
         let each = Box::new(move |tell| Some(each(tell).into()));
         let ticket = self.with(true, |shared| shared.watch(node, group, each));

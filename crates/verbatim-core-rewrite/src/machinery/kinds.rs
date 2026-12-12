@@ -2,8 +2,8 @@
 //! (`docs/design/rewrite/design.md`, "Core's queue and its async rules",
 //! rule 7). The reducer gives a job its kind by how it arrived.
 
-use verbatim_model::event_kind::EventKind;
-use verbatim_protocol::peer::{MergeKey, PeerGeneration, RequestNumber, Tell};
+use verbatim_protocol::peer::EventKind;
+use verbatim_protocol::peer::{MergeKey, PeerGeneration, RequestNumber};
 
 /// Who told an event: the listener, of the desktop, or a watch's follow
 /// (`docs/design/protocol.md`, changes 3 and 4). Only events of one teller
@@ -30,19 +30,19 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
-    /// The kind of the job of `tell`, an event that `teller` told and that
-    /// is no focus the arrival queued: a follow's focus is no focus
-    /// waiting, as only its watch takes it.
-    pub(crate) fn of_event(teller: Teller, tell: &Tell) -> Self {
-        match tell.kind {
+    /// The kind of the job of an event of `kind` that `teller` told, merged
+    /// by `merge`, and that is no focus the arrival queued: a follow's focus
+    /// is no focus waiting, as only its watch takes it.
+    pub(crate) fn of_event(teller: Teller, kind: EventKind, merge: Option<MergeKey>) -> Self {
+        match kind {
             EventKind::UiaFocus | EventKind::MsaaFocus => Self::Other,
             EventKind::Foreground
-            | EventKind::ShellForeground
             | EventKind::MenuStart
             | EventKind::MenuEnd
             | EventKind::PopupStart
             | EventKind::PopupEnd
             | EventKind::SwitchEnd
+            | EventKind::ScrollingStart
             | EventKind::DesktopSwitch
             | EventKind::Alert
             | EventKind::NameChange
@@ -57,6 +57,11 @@ impl Kind {
             | EventKind::Hide
             | EventKind::Destroy
             | EventKind::SystemCaret
+            | EventKind::LiveRegionChange
+            | EventKind::Ia2CaretMoved
+            | EventKind::Ia2DocumentLoadComplete
+            | EventKind::Ia2AttributeChanged
+            | EventKind::Ia2PageChanged
             | EventKind::UiaMenuOpened
             | EventKind::UiaElementSelected
             | EventKind::UiaWindowOpened
@@ -71,7 +76,7 @@ impl Kind {
             | EventKind::ConsoleUpdateScroll
             | EventKind::ConsoleLayout
             | EventKind::TerminalChanged
-            | EventKind::HungWindow => Self::Event(teller, tell.kind, tell.merge_key()),
+            | EventKind::HungWindow => Self::Event(teller, kind, merge),
         }
     }
 

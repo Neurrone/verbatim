@@ -52,9 +52,13 @@ pub trait Windows {
     /// window in front.
     fn in_use(&mut self) -> Option<InUse>;
 
-    /// The facts acceptance judges `window` by, with how it stands to the
-    /// window in front and the active window, or that it has gone.
-    fn acceptance(&mut self, window: WindowHandle) -> WindowRead;
+    /// A `WinEvent`'s window for the drain: the facts acceptance judges it
+    /// by, with how it stands to the window in front and the active window,
+    /// and the program that serves it, by NVDA's two reads of a hung window
+    /// (`IAccessibleHandler/__init__.py` 545 to 575); or that it has gone,
+    /// is served by, or under a top-level window of, a process `ignored`
+    /// holds, or is served by no program that can be named.
+    fn event_window(&mut self, window: WindowHandle, ignored: &dyn Fn(Pid) -> bool) -> WindowRead;
 
     /// The window NVDA's `objectWithFocus` starts from, and what it is.
     fn focus_window(&mut self, relation: StartWindow) -> FocusWindowRead;
@@ -119,10 +123,35 @@ impl<A: WindowsApi + ProcessApi> Windows for Composing<A> {
         Some(InUse::new(root_owner, focus.unwrap_or(own)))
     }
 
-    fn acceptance(&mut self, window: WindowHandle) -> WindowRead {
-        match verbatim_reader_rules_rewrite::event::acceptance(self, window) {
-            Some(facts) => WindowRead::Found(facts),
-            None => WindowRead::Gone,
+    fn event_window(&mut self, window: WindowHandle, ignored: &dyn Fn(Pid) -> bool) -> WindowRead {
+        let Some(facts) = verbatim_reader_rules_rewrite::event::acceptance(self, window) else {
+            return WindowRead::Gone;
+        };
+        let served = |process| match process {
+            ServingProcess::Process(pid) => Some(pid),
+            ServingProcess::UnreadConsole => None,
+        };
+        let (Some(pid), root) = (served(facts.window.process), served(facts.root.process)) else {
+            return WindowRead::Unserved;
+        };
+        if ignored(pid) || root.is_some_and(ignored) {
+            return WindowRead::Ignored;
+        }
+        let hung = match compose::hang_state(&mut self.0, window) {
+            Ok(readability) => readability.is_hung(),
+            Err(miss) => {
+                let Missed = miss.into();
+                return WindowRead::Gone;
+            }
+        };
+        let Some(program) = found(compose::program(&mut self.0, pid)) else {
+            return WindowRead::Unserved;
+        };
+        let program = program.key;
+        if hung {
+            WindowRead::Hung { facts, program }
+        } else {
+            WindowRead::Found { facts, program }
         }
     }
 
@@ -230,7 +259,7 @@ impl<A: WindowsApi + ProcessApi> Windows for Composing<A> {
             Ok(Readability::Ghosted | Readability::Hung) => return FocusWindowRead::Hung(focus),
             Ok(Readability::Readable) => {}
         }
-        let WindowRead::Found(facts) = self.acceptance(focus) else {
+        let Some(facts) = verbatim_reader_rules_rewrite::event::acceptance(self, focus) else {
             return FocusWindowRead::Gone;
         };
         let pid = match facts.window.process {
@@ -367,17 +396,19 @@ impl ExitRead {
 }
 
 /// Does `work` inline, as a check's reads are: calls to Windows on window
-/// handles alone, which send no application a message. Each kind is named,
+/// handles and processes alone, which send no application a message; a
+/// window of a process `ignored` holds is read as ignored. Each kind is named,
 /// so that a new kind fails to compile until the shell answers it; a kind
 /// the shell does not do yet is answered so, after `unbuilt` is told it.
 pub fn work<W: Windows>(
     windows: &mut W,
+    ignored: &dyn Fn(Pid) -> bool,
     work: Work,
     unbuilt: impl FnOnce(&'static str),
 ) -> WorkAnswered {
     match work.ask() {
         Asked::Acceptance(asked, answer) => {
-            let read = |window| (window, windows.acceptance(window));
+            let read = |window| (window, windows.event_window(window, ignored));
             answer.done(asked.into_iter().map(read).collect())
         }
         Asked::ForegroundWindow(answer) => answer.done(windows.foreground_window()),

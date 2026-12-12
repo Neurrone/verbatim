@@ -44,7 +44,7 @@ impl fmt::Display for WrongKind {
 impl std::error::Error for WrongKind {}
 
 /// Checks that `value` is of `id`'s kind.
-fn of_kind(id: PropertyId, value: &PropertyValue) -> Result<(), WrongKind> {
+pub(super) fn of_kind(id: PropertyId, value: &PropertyValue) -> Result<(), WrongKind> {
     if value.kind() == id.entry().kind {
         Ok(())
     } else {

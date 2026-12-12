@@ -248,13 +248,34 @@ pub enum FocusWindowRead {
     ConsoleHostUnread(WindowHandle),
 }
 
-/// A window's acceptance facts as Core's shell read them: its facts, with
-/// how it stands to the foreground window and the foreground thread's
-/// active window, or that it had gone.
+/// A `WinEvent`'s window as Core's shell read it for the drain: its facts,
+/// with how it stands to the foreground window and the foreground thread's
+/// active window, and the program that serves it; or why it has none
+/// (`docs/design/typed-protocol.md`, section 7.2).
 #[derive(Clone, Debug)]
 pub enum WindowRead {
-    /// Its facts.
-    Found(Box<WindowFacts>),
+    /// A window of a program.
+    Found {
+        /// Its facts.
+        facts: Box<WindowFacts>,
+        /// The program that serves it.
+        program: ProcessKey,
+    },
+    /// A window Windows reports hung, or that a ghost stands in for, whose
+    /// events NVDA drops as it makes their objects
+    /// (`IAccessibleHandler/__init__.py` 545 to 575).
+    Hung {
+        /// Its facts.
+        facts: Box<WindowFacts>,
+        /// The program that serves it.
+        program: ProcessKey,
+    },
+    /// A window served by a process Core ignores, or under a top-level
+    /// window of one (`docs/design/protocol.md`, change 5).
+    Ignored,
+    /// A window no program Core can name serves: a console whose host
+    /// could not be read, or a program that had ended as it was read.
+    Unserved,
     /// It no longer exists.
     Gone,
 }

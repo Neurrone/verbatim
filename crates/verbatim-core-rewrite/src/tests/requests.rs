@@ -6,9 +6,9 @@ use crate::commands::Pressed;
 use std::marker::PhantomData;
 use std::time::Duration;
 
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::{HANDLING_DEADLINE, UtteranceId};
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::PropertyReads;
 use verbatim_protocol::peer::batch::{
     Candidates, Done, MAX_NODES, Malformed, Relation, Results, StepOutcome, Subject,
@@ -18,6 +18,7 @@ use verbatim_protocol::peer::{
     Checked, Id, Keeper, NoPlace, NodeRef, NotRead, Outcome, Plan, RequestNumber,
     ToAssignedOutpost, Unanswered, WINDOW, fixtures, step,
 };
+use verbatim_protocol::peer::{ListenerTell, UiaFocusTell};
 
 use super::Did;
 use super::{
@@ -280,7 +281,7 @@ fn a_command_alone_ends_a_caret_pass() {
         // A focus waits for the next pass, which sees it
         // (`editableText.py` 97).
         (|rig| rig.tell(EventKind::UiaFocus, 1), None),
-        (|rig| rig.tell(EventKind::NameChange, 1), None),
+        (|rig| rig.tell(EventKind::UiaElementSelected, 1), None),
     ];
     for (arrives, by) in arrivals {
         let mut rig = reading(watches);
@@ -307,14 +308,14 @@ fn a_focus_the_focus_job_would_drop_ends_no_caret_watch() {
     let mut rig = reading(watches);
     let did = ["keys held 1", "ask 40 Caret"];
     assert_eq!(rig.answer(APP, caret_read()), did);
-    let mut tell = fixtures::tell(EventKind::UiaFocus, 1);
-    tell.checked = Some(Checked {
-        worked: fixtures::worked(0, 0, 0),
-        probe: None,
-        keyboard_focus: Some(Ok(false)),
-        kept: std::iter::empty().collect(),
-    });
-    rig.heard(tell).nothing();
+    let tell = UiaFocusTell {
+        checked: Checked {
+            keyboard_focus: Some(Ok(false)),
+            ..fixtures::checked()
+        },
+        ..fixtures::focus(1)
+    };
+    rig.heard(ListenerTell::UiaFocus(tell)).nothing();
     assert_eq!(rig.decided(), ["refused NoKeyboardFocus"]);
     assert!(!rig.reducer.core().focus_waits());
 }
@@ -493,12 +494,12 @@ pub(super) fn watch_node(rig: &mut Rig) -> RequestNumber {
 #[test]
 fn an_event_under_the_desktops_watch_reaches_its_job() {
     let mut rig = Rig::listening_with(&[]);
-    rig.tell(EventKind::Selection, 7).nothing();
+    rig.tell(EventKind::UiaElementSelected, 7).nothing();
     assert_eq!(rig.woke(), []);
     let told = rig.read(|core| core.features.probe.told().to_vec());
     assert_eq!(
         format!("{told:?}"),
-        r#"[Happened { kind: Selection, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(2))") }]"#
+        r#"[Happened { kind: UiaElementSelected, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(2))") }]"#
     );
 }
 
@@ -507,12 +508,12 @@ fn an_event_under_the_desktops_watch_reaches_its_job() {
 fn a_watchs_ending_alone_is_logged_as_one() {
     let mut rig = Rig::new();
     let watch = watch_node(&mut rig);
-    let tell = fixtures::tell(EventKind::NameChange, 7);
+    let tell = super::follow_change(EventKind::NameChange, 7);
     rig.followed_pumped(APP, watch, tell).nothing();
     let told = format!("{:?}", rig.reducer.core().features.probe.told());
     assert_eq!(
         told,
-        r#"[Happened { kind: NameChange, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(4))") }]"#
+        r#"[Happened { kind: UiaPropertyChanged, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(4))") }]"#
     );
     assert_eq!(rig.decided(), [""; 0]);
     rig.answer(APP, Outcome::Ended).nothing();
@@ -620,9 +621,9 @@ fn a_reader_keeps_what_core_names_and_nothing_else() {
 fn a_waiting_entrys_ids_are_kept_and_a_replaced_ones_are_not() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    rig.tell(EventKind::NameChange, 1).nothing();
+    rig.tell(EventKind::UiaElementSelected, 1).nothing();
     assert_eq!(rig.kept(Peer::Listener), ids(&[1]));
-    rig.tell(EventKind::NameChange, 2).nothing();
+    rig.tell(EventKind::UiaElementSelected, 2).nothing();
     assert_eq!(rig.kept(Peer::Listener), ids(&[2]));
     assert_eq!(
         rig.decided(),
@@ -732,8 +733,8 @@ fn an_object_stays_while_a_job_uses_it_though_its_record_replaced_it() {
 #[test]
 fn one_question_names_the_elements_of_two_events() {
     let mut rig = Rig::listening_with(&[APP]);
-    rig.tell(EventKind::Selection, 1).nothing();
-    rig.tell(EventKind::Selection, 2).nothing();
+    rig.tell(EventKind::UiaElementSelected, 1).nothing();
+    rig.tell(EventKind::UiaElementSelected, 2).nothing();
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let elements = cx.read(|core| core.features.probe.elements().to_vec());
@@ -805,7 +806,7 @@ fn a_question_can_mention_another_readers_object() {
 #[test]
 fn a_question_about_the_desktop_is_judged_by_what_its_own_reader_keeps() {
     let mut rig = Rig::listening_with(&[APP]);
-    rig.tell(EventKind::Selection, 7).nothing();
+    rig.tell(EventKind::UiaElementSelected, 7).nothing();
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let node = node(&mut cx).await;
@@ -1000,10 +1001,11 @@ fn a_full_window_is_acknowledged() {
     rig.listening();
     // Each event's job runs, and lets its element go, before the next.
     for number in 1..WINDOW {
-        rig.tell_pumped(EventKind::Selection, number).nothing();
+        rig.tell_pumped(EventKind::UiaElementSelected, number)
+            .nothing();
     }
     assert_eq!(
-        rig.tell(EventKind::Selection, WINDOW),
+        rig.tell(EventKind::UiaElementSelected, WINDOW),
         ["held view Listener"]
     );
     let side = &rig.peers[&rig.generation(Peer::Listener)];
@@ -1023,7 +1025,7 @@ fn a_full_window_is_acknowledged_after_an_ask_refused_as_hung() {
     rig.deaf.insert(rig.generation(Peer::Listener));
     rig.listening();
     for number in 1..WINDOW {
-        rig.tell(EventKind::Selection, number).nothing();
+        rig.tell(EventKind::UiaElementSelected, number).nothing();
     }
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
@@ -1036,7 +1038,7 @@ fn a_full_window_is_acknowledged_after_an_ask_refused_as_hung() {
     let refused = rig.last(Peer::Listener);
     rig.step(Input::RefusedHung(refused)).nothing();
     assert_eq!(
-        rig.tell(EventKind::Selection, WINDOW),
+        rig.tell(EventKind::UiaElementSelected, WINDOW),
         ["held view Listener"]
     );
 }

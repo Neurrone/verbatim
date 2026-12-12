@@ -9,6 +9,7 @@ use verbatim_protocol::peer::{NonEmpty, ProcessKey};
 
 use super::cx::Cx;
 use super::queue::{Entry, Running};
+use super::reducer::Shared;
 use crate::core::NotSend;
 
 /// Core's record of each application, by its program's key.
@@ -61,27 +62,50 @@ impl Entry for Job {
 
     fn run(self, cx: Cx) -> Running {
         Box::pin(async move {
-            cx.with(true, move |shared| {
-                let records = &mut shared.core.applications;
-                let watch = match self.0 {
-                    Told::Started(key) => {
-                        if let ProcessKey::Run(run) = key {
-                            records.by_key.remove(&ProcessKey::Unopenable(run.pid));
-                        }
-                        let new = records.by_key.insert(key);
-                        let run = key.run().filter(|_| new);
-                        run.and_then(|run| NonEmpty::new(vec![run]))
-                    }
-                    Told::Exited(key) => {
-                        records.by_key.remove(&key);
-                        None
-                    }
-                };
-                if let Some(runs) = watch {
-                    shared.watch_runs(runs);
+            cx.with(true, move |shared| match self.0 {
+                Told::Started(key) => shared.started(key),
+                Told::Exited(key) => {
+                    shared.core.applications.by_key.remove(&key);
                 }
             });
             Ok(())
         })
+    }
+}
+
+impl Shared {
+    /// The program `key` runs: its record is made unless it is held, and an
+    /// opened run is watched. A record of its id as unopenable ends, as its
+    /// exit is never told and an id names one process at once
+    /// (`docs/design/protocol.md`, change 4).
+    fn started(&mut self, key: ProcessKey) {
+        let records = &mut self.core.applications;
+        if let ProcessKey::Run(run) = key {
+            records.by_key.remove(&ProcessKey::Unopenable(run.pid));
+        }
+        let new = records.by_key.insert(key);
+        let run = key.run().filter(|_| new);
+        if let Some(runs) = run.and_then(|run| NonEmpty::new(vec![run])) {
+            self.watch_runs(runs);
+        }
+    }
+
+    /// The program a drain's read of a window names, as Core records it,
+    /// the record made as the listener's `Process` makes it
+    /// (`docs/design/typed-protocol.md`, section 7.2): an unopenable read of
+    /// an id whose opened run Core holds names that run, as a failed read
+    /// cannot show it to have exited.
+    pub(super) fn program_read(&mut self, read: ProcessKey) -> ProcessKey {
+        if let ProcessKey::Unopenable(pid) = read {
+            let held = self.core.applications.by_key.iter().find(|key| match key {
+                ProcessKey::Run(run) => run.pid == pid,
+                ProcessKey::Unopenable(_) => false,
+            });
+            if let Some(held) = held {
+                return *held;
+            }
+        }
+        self.started(read);
+        read
     }
 }

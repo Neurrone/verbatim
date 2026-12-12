@@ -4,21 +4,49 @@
 //!
 //! [`Cx::read_event`]: crate::Cx::read_event
 
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::MsaaIds;
-use verbatim_protocol::peer::NoAnswer;
-use verbatim_protocol::peer::batch::Malformed;
-use verbatim_protocol::peer::window::TellWindow;
-use verbatim_protocol::peer::{Identity, Payload, ProcessKey, PropertyReads, Tell, TokenRef, Told};
+use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
+use verbatim_protocol::peer::{
+    EventKind, HungTell, Identity, NoAnswer, OutpostTell, ProcessKey, PropertyReads, TerminalTell,
+    TokenRef, Told, UiaEvent, UiaFocusTell, UiaTell, WinEvent,
+};
+
+/// What an event says, by its source and kind, with what its kind brings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Said {
+    /// A `WinEvent`.
+    Win(WinEvent),
+    /// A UI Automation focus.
+    UiaFocus,
+    /// Another UI Automation event.
+    Uia(UiaEvent),
+    /// A change signal of a followed terminal.
+    Terminal,
+    /// A window found hung as an event of it was handled.
+    Hung,
+}
+
+impl Said {
+    /// Its kind.
+    #[must_use]
+    pub const fn kind(&self) -> EventKind {
+        match self {
+            Self::Win(event) => event.kind(),
+            Self::UiaFocus => EventKind::UiaFocus,
+            Self::Uia(event) => event.kind(),
+            Self::Terminal => EventKind::TerminalChanged,
+            Self::Hung => EventKind::HungWindow,
+        }
+    }
+}
 
 /// An event as told, about its object `O`.
 #[derive(Debug)]
 pub struct Event<O = EventObject> {
-    kind: EventKind,
+    said: Said,
     program: ProcessKey,
     window: TellWindow,
     cached: PropertyReads,
-    payload: Payload,
     object: O,
 }
 
@@ -75,7 +103,13 @@ impl<O> Event<O> {
     /// What happened.
     #[must_use]
     pub const fn kind(&self) -> EventKind {
-        self.kind
+        self.said.kind()
+    }
+
+    /// What it says, with what its kind brings.
+    #[must_use]
+    pub(crate) const fn said(&self) -> &Said {
+        &self.said
     }
 
     /// The program whose object it names.
@@ -96,98 +130,124 @@ impl<O> Event<O> {
         &self.cached
     }
 
-    /// What its kind brings beyond them.
-    #[must_use]
-    pub const fn payload(&self) -> &Payload {
-        &self.payload
-    }
-
     /// Its object.
     #[must_use]
     pub const fn object(&self) -> &O {
         &self.object
     }
 
-    /// The event `tell` about `object`, as a watch's item is about its node.
-    pub(crate) fn about(tell: Tell, object: O) -> Self {
+    /// The UI Automation event `tell`, about `object`.
+    pub(crate) fn of_uia(tell: UiaTell, object: O) -> Self {
         Self {
-            kind: tell.kind,
-            program: tell.program(),
+            said: Said::Uia(tell.event),
+            program: tell.process,
             window: tell.window,
             cached: tell.cached,
-            payload: tell.payload,
             object,
+        }
+    }
+
+    /// The UI Automation focus `tell`, about `object`.
+    pub(crate) fn of_focus(tell: UiaFocusTell, object: O) -> Self {
+        Self {
+            said: Said::UiaFocus,
+            program: tell.process,
+            window: Ok(Some(tell.window)),
+            cached: tell.cached,
+            object,
+        }
+    }
+
+    /// The terminal's change `tell`, about `object`.
+    pub(crate) fn of_terminal(tell: TerminalTell, object: O) -> Self {
+        Self {
+            said: Said::Terminal,
+            program: tell.process,
+            window: tell.window,
+            cached: tell.cached,
+            object,
+        }
+    }
+
+    /// That `window`, served by `program`, was found hung, about `object`.
+    pub(crate) fn of_hung(window: Box<WindowFacts>, program: ProcessKey, object: O) -> Self {
+        Self {
+            said: Said::Hung,
+            program,
+            window: Ok(Some(window)),
+            cached: PropertyReads::default(),
+            object,
+        }
+    }
+
+    /// The `WinEvent` `event`, of the window whose facts the drain read as
+    /// `window`, served by `program`, about `object`.
+    pub(crate) fn of_win(
+        event: WinEvent,
+        (window, program): (Box<WindowFacts>, ProcessKey),
+        object: O,
+    ) -> Self {
+        Self {
+            said: Said::Win(event),
+            program,
+            window: Ok(Some(window)),
+            cached: PropertyReads::default(),
+            object,
+        }
+    }
+
+    /// An outpost's `tell` of a follow, about `object`, as a watch's item is
+    /// about its node.
+    pub(crate) fn followed(tell: OutpostTell, object: O) -> Self {
+        match tell {
+            OutpostTell::Uia(tell) => Self::of_uia(tell, object),
+            OutpostTell::Terminal(tell) => Self::of_terminal(tell, object),
+            OutpostTell::Hung(HungTell {
+                window, process, ..
+            }) => Self::of_hung(window, process, object),
         }
     }
 
     /// The same event, about what `about` makes of its object.
     pub(crate) fn map<P>(self, about: impl FnOnce(O) -> P) -> Event<P> {
         Event {
-            kind: self.kind,
+            said: self.said,
             program: self.program,
             window: self.window,
             cached: self.cached,
-            payload: self.payload,
             object: about(self.object),
         }
     }
 }
 
 impl Event {
-    /// Why `tell` is a broken message, refused as it arrives: its payload
-    /// is not the one its kind brings ([`Event::agrees`]).
-    pub(crate) fn well_formed(tell: &Tell) -> Result<(), Malformed> {
-        if !Self::agrees(tell) || !Self::names_its_api(tell) {
-            return Err(Malformed::Kind);
-        }
-        Ok(())
-    }
-
-    /// Whether a focus `tell` names an object of its own API, whatever
-    /// becomes of it: a UI Automation focus no MSAA object, an MSAA focus no
-    /// UI Automation element. A follow's node is of either.
-    const fn names_its_api(tell: &Tell) -> bool {
-        match tell.object {
-            Told::Msaa(_) => !matches!(tell.kind, EventKind::UiaFocus),
-            Told::Element { .. } | Told::Followed { .. } => {
-                !matches!(tell.kind, EventKind::MsaaFocus)
-            }
-            Told::Node(_) => true,
+    /// The listener's UI Automation event `tell`, about its element.
+    pub(crate) fn listened(tell: UiaTell) -> Self {
+        let UiaTell {
+            event,
+            element,
+            cached,
+            window,
+            process,
+            ..
+        } = tell;
+        Self {
+            said: Said::Uia(event),
+            program: process,
+            window,
+            cached,
+            object: EventObject::element(element),
         }
     }
+}
 
-    /// Whether `tell`'s payload is the one its kind brings.
-    const fn agrees(tell: &Tell) -> bool {
-        matches!(
-            (tell.kind, &tell.payload),
-            (
-                EventKind::UiaPropertyChanged,
-                Payload::PropertyChanged { .. }
-            ) | (EventKind::UiaNotification, Payload::Notification { .. })
-                | (EventKind::UiaProgress, Payload::Progress { .. })
-                | (EventKind::DesktopSwitch, Payload::DesktopSwitch { .. })
-        ) || (!matches!(
-            tell.kind,
-            EventKind::UiaPropertyChanged
-                | EventKind::UiaNotification
-                | EventKind::UiaProgress
-                | EventKind::DesktopSwitch
-        ) && matches!(tell.payload, Payload::None))
-    }
-
-    /// Parses an event of the desktop's follow; `None` for one that names a
-    /// node, which only an object's follow tells.
-    pub(crate) fn parse(tell: Tell) -> Option<Self> {
-        let identity = tell.identity();
-        let object = match &tell.object {
-            Told::Element { token, .. } => EventObject::Element(EventElement {
-                token: token.clone(),
-                identity,
-            }),
-            Told::Followed { .. } => EventObject::Followed(identity),
-            Told::Msaa(ids) => EventObject::Msaa(*ids),
-            Told::Node(_) => return None,
-        };
-        Some(Self::about(tell, object))
+impl EventObject {
+    /// The element `told` names.
+    pub(crate) fn element(told: Told) -> Self {
+        let identity = Some(told.identity());
+        match told {
+            Told::Element { token, .. } => Self::Element(EventElement { token, identity }),
+            Told::Followed { .. } => Self::Followed(identity),
+        }
     }
 }

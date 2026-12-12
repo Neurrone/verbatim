@@ -4,7 +4,6 @@
 //! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "Behaviours").
 
 use verbatim_model::class::Class;
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::objects::Probe;
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -254,9 +253,7 @@ fn a_focused_classic_edit_windows_client_object_holds_the_caret_keys_and_its_scr
 
 /// A tell's window's facts, of class `class`.
 fn window(class: &str) -> Box<WindowFacts> {
-    let Ok(Some(mut facts)) = fixtures::foreground(9).window else {
-        unreachable!("a foreground's window is found");
-    };
+    let mut facts = fixtures::window_of_class(9, "Window");
     facts.window = Facet {
         handle: WindowHandle(9),
         class: Class::of(class),
@@ -310,26 +307,18 @@ fn a_control_outside_the_line_has_the_behaviours_its_tells_cached_values_choose(
 #[test]
 fn a_progress_bar_outside_the_line_runs_its_entries() {
     let mut rig = Rig::listening_with(&[APP]);
-    // A UI Automation progress bar's value, told with what it caches, and
-    // an MSAA one's, which caches nothing: each runs every entry but a
-    // behaviour's, with no read.
-    for cached in [cached(Role::ProgressBar, false), PropertyReads::default()] {
-        let mut tell = fixtures::tell(EventKind::ValueChange, 1);
-        tell.cached = PropertyReads(
-            [
-                cached.0,
-                vec![PropertyRead {
-                    id: PropertyId::Value,
-                    value: Ok(Some(PropertyValue::Text("50%".to_owned()))),
-                }],
-            ]
-            .concat(),
-        );
-        tell.window = Ok(Some(window("msctls_progress32")));
-        rig.heard_pumped(tell).nothing();
-        let ran = ["rules", "hooks", "default::value_change", "probe::scripted"];
-        assert_eq!(entries(&mut rig), ran);
-    }
+    // An MSAA progress bar's value change, which caches nothing: it runs
+    // every entry but a behaviour's, with no read.
+    let ids = verbatim_model::objects::MsaaIds {
+        window: WindowHandle(9),
+        object: verbatim_model::objects::objid::CLIENT,
+        child: 0,
+    };
+    let tell = super::drain::win(verbatim_protocol::peer::EventKind::ValueChange, ids);
+    assert_eq!(rig.heard_pumped(tell), [super::drain::reads(&[9])]);
+    rig.accepts([window("msctls_progress32")]).nothing();
+    let ran = ["rules", "hooks", "default::value_change", "probe::scripted"];
+    assert_eq!(entries(&mut rig), ran);
 }
 
 /// NVDA's UIA control with a text pattern returns from `event_valueChange`

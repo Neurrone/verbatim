@@ -9,17 +9,17 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::class::Class;
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::WindowRelation;
-use verbatim_model::objects::{MsaaIds, Probe, probe_stands};
+use verbatim_model::objects::{Probe, probe_stands};
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, Role, WindowHandle};
 use verbatim_protocol::peer::window::{Active, Facet, InFront, TellWindow, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
-    AppFailure, Id, MergeKey, Merged, NoAnswer, NodeWindow, Payload, ProcessKey, Program,
-    ProgramOf, PropertyRead, PropertyReads, Reading, ServedBy, Tell, Time, Told, UiaProperty,
+    AppFailure, EventKind, HungTell, Id, MergeKey, Merged, NoAnswer, NodeWindow, ProcessKey,
+    Program, ProgramOf, PropertyChange, PropertyRead, PropertyReads, Reading, ServedBy, Time,
+    UiaEvent, UiaProperty,
 };
 
 use crate::arena::{Lent, Names};
@@ -41,11 +41,64 @@ pub struct Heard<E> {
     pub object: Object<E>,
 }
 
+/// What the listener's callbacks hand its root: a UI Automation event of
+/// the desktop's, or a `WinEvent` its hook kept.
+#[derive(serde::Serialize, Debug)]
+pub enum Listened<E> {
+    /// A UI Automation event.
+    Uia(Heard<E>),
+    /// A `WinEvent`, told as the hook heard it.
+    WinEvent(verbatim_protocol::peer::WinEventTell),
+}
+
+/// What a UI Automation event says, by its kind.
+#[derive(serde::Serialize, Clone, Debug, PartialEq, Eq)]
+pub enum Said {
+    /// The focus moved to its element.
+    Focus,
+    /// Another event of its element, with what its kind brings.
+    Uia(UiaEvent),
+    /// A change signal of a followed terminal.
+    Terminal,
+}
+
+impl Said {
+    /// Its kind.
+    #[must_use]
+    pub const fn kind(&self) -> EventKind {
+        match self {
+            Self::Focus => EventKind::UiaFocus,
+            Self::Uia(event) => event.kind(),
+            Self::Terminal => EventKind::TerminalChanged,
+        }
+    }
+
+    /// What a handler for events of `kind` says, which tells `change` for
+    /// a property's change; `None` for a kind no handler hears so, a
+    /// defect of the plan.
+    fn of(kind: EventKind, change: Option<PropertyChange>) -> Option<Self> {
+        let said = match (kind, change) {
+            (EventKind::UiaFocus, None) => Self::Focus,
+            (EventKind::TerminalChanged, None) => Self::Terminal,
+            (EventKind::UiaPropertyChanged, Some(change)) => {
+                Self::Uia(UiaEvent::PropertyChanged(change))
+            }
+            (EventKind::UiaMenuOpened, None) => Self::Uia(UiaEvent::MenuOpened),
+            (EventKind::UiaElementSelected, None) => Self::Uia(UiaEvent::ElementSelected),
+            (EventKind::UiaWindowOpened, None) => Self::Uia(UiaEvent::WindowOpened),
+            (EventKind::UiaTextChanged, None) => Self::Uia(UiaEvent::TextChanged),
+            (EventKind::UiaTextSelectionChanged, None) => Self::Uia(UiaEvent::TextSelectionChanged),
+            _ => return None,
+        };
+        Some(said)
+    }
+}
+
 /// What an event says beside its object.
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct About {
-    /// What happened.
-    pub kind: EventKind,
+    /// What happened, with what its kind brings.
+    pub said: Said,
     /// The process that serves the object, as Windows names it.
     pub process: Pid,
     /// That process as a message names it, `None` once it had ended: read
@@ -59,8 +112,6 @@ pub struct About {
     pub hung: Option<Box<WindowFacts>>,
     /// The properties its kind caches.
     pub cached: PropertyReads,
-    /// What its kind brings beyond them.
-    pub payload: Payload,
 }
 
 /// The programs the windows a message names are served by and of, as their
@@ -79,66 +130,33 @@ pub fn named_programs(programs: &mut Programs, window: &NodeWindow) {
 }
 
 impl About {
-    /// The event as Core is told it, of the program `process`, with nothing
-    /// found.
+    /// Its kind.
     #[must_use]
-    pub fn tell(self, process: ProcessKey, object: Told, window: TellWindow) -> Tell {
-        Tell {
-            kind: self.kind,
-            process,
-            at: self.at,
-            object,
-            cached: self.cached,
-            payload: self.payload,
-            window,
-            checked: None,
-        }
+    pub const fn kind(&self) -> EventKind {
+        self.said.kind()
     }
 
     /// The report that its window is hung, if it is, of the program
     /// `process`. No reader keeps a mark of one: Core alone judges when a
     /// stall begins and ends.
     #[must_use]
-    pub fn hang(&self, process: ProcessKey) -> Option<Tell> {
-        let facts = self.hung.clone()?;
-        let about = Self {
-            kind: EventKind::HungWindow,
-            cached: PropertyReads::default(),
-            payload: Payload::None,
-            ..self.clone()
-        };
-        let window = Told::Msaa(MsaaIds {
-            window: facts.window.handle,
-            object: 0,
-            child: 0,
-        });
-        Some(about.tell(process, window, Ok(Some(facts))))
+    pub fn hang(&self, process: ProcessKey) -> Option<HungTell> {
+        let window = self.hung.clone()?;
+        Some(HungTell {
+            window,
+            process,
+            at: self.at,
+        })
     }
 }
 
-/// The object an event names.
+/// The UI Automation element an event names.
 #[derive(serde::Serialize, Debug)]
-pub enum Object<E> {
-    /// A UI Automation element.
-    Uia {
-        /// It.
-        element: UnopenedElement<E>,
-        /// Its runtime id, from the event's cache.
-        runtime_id: ElementKey,
-    },
-    /// An MSAA object.
-    Msaa(Box<Msaa>),
-}
-
-/// An MSAA object an event names, with what Windows says as it arrives.
-#[derive(serde::Serialize, Clone, Debug)]
-pub struct Msaa {
-    /// Its ids.
-    pub ids: MsaaIds,
-    /// Its window, with its facts ([`acceptance`]).
-    pub window: TellWindow,
-    /// What is in front.
-    pub front: Front,
+pub struct Object<E> {
+    /// It.
+    pub element: UnopenedElement<E>,
+    /// Its runtime id, from the event's cache.
+    pub runtime_id: ElementKey,
 }
 
 /// What Windows says is in front, each `None` where Windows names none.
@@ -310,19 +328,17 @@ pub fn uia_heard<P: Apis>(
         }
     };
     let cached = values::read_element(platform, &sender, nearest, &cached).map_err(not_heard)?;
-    let payload = change.map(|change| property_changed(platform, (&sender, nearest), change));
-    let payload = payload.transpose()?;
-    let about = stamped(
-        &mut platform.reads(),
-        kind,
-        (process, window),
-        cached,
-        payload,
-    )
-    .ok_or(NotHeard::NoProcess)?;
+    let change = change.map(|change| property_changed(platform, (&sender, nearest), change));
+    let Some(said) = Said::of(kind, change.transpose()?) else {
+        tracing::error!(target: DEFECT_TARGET, ?kind,
+            "a handler heard an event of a kind no handler hears so; it is dropped");
+        return Err(NotHeard::Defect);
+    };
+    let about = stamped(&mut platform.reads(), said, (process, window), cached)
+        .ok_or(NotHeard::NoProcess)?;
     // Put on its way only once it is heard, so that no path drops it in
     // transit.
-    let object = Object::Uia {
+    let object = Object {
         element: UnopenedElement::of::<P>(sender),
         runtime_id,
     };
@@ -371,7 +387,10 @@ fn property_changed<P: Apis>(
     platform: &mut Platform<P>,
     (sender, nearest): (&P::Element, Nearest),
     (property, value): (PropertyId, Result<Value, AppFailure>),
-) -> Result<Payload, NotHeard> {
+) -> Result<PropertyChange, NotHeard> {
+    let Some(changed) = uia_property(property) else {
+        return Err(NotHeard::Defect);
+    };
     let value = match value {
         // A failed property keeps its kind, logged as it was read.
         _ if property == PropertyId::States => {
@@ -394,85 +413,18 @@ fn property_changed<P: Apis>(
             | Value::Mixed,
         ) => Ok(None),
     };
-    Ok(Payload::PropertyChanged { property, value })
-}
-
-/// What a sink of the listener's hooks hands the root of `callback`, heard
-/// by a hook set for `hooked` among `kinds`: the filter's kept event, if
-/// anything, built by [`win_heard`]; nothing for an event the filter drops,
-/// one filtered over a replayed read the recording lacks, which the replay
-/// listed, or a kind told nothing of ([`crate::win_event::told`]).
-pub fn hooked_heard<A: WindowsApi + ProcessApi + ClockApi, E>(
-    api: &mut A,
-    hooked: crate::win_event::Hooked,
-    kinds: &[crate::win_event::WinEventKind],
-    callback: verbatim_windows_calls::api::MsaaCallback,
-) -> Option<Heard<E>> {
-    use crate::win_event::{ApiReads, Hooked, RawWinEvent, filter, told};
-    let verbatim_windows_calls::api::MsaaCallback::WinEvent {
-        event,
-        window,
-        object,
-        child,
-        ..
-    } = callback;
-    let raw = RawWinEvent {
-        event,
-        hwnd: window,
-        id_object: object,
-        id_child: child,
-    };
-    let mut reads = ApiReads::new(api);
-    let kept = filter(raw, kinds, hooked == Hooked::DesktopName, &mut reads);
-    if reads.missed() {
-        return None;
-    }
-    let kept = kept?;
-    // Every wanted event, with its raw id, which tells apart the events
-    // one kind stands for, such as the four console updates.
-    tracing::debug!(
-        kind = ?kept.kind,
-        event = format_args!("{event:#06x}"),
-        hwnd = window,
-        id_object = kept.id_object,
-        id_child = child,
-        "WinEvent received"
-    );
-    let kind = told(kept.kind)?;
-    let ids = MsaaIds {
-        window: WindowHandle::from(window),
-        object: kept.id_object,
-        child,
-    };
-    win_heard(&mut WindowReads(api), kind, ids)
-}
-
-/// What a `WinEvent` callback posts for an event of `kind` naming `ids`, its
-/// window Windows' null handle for none: the window it
-/// is taken to name ([`named_window`]), with its facts, what is in front,
-/// and the stamps every event takes ([`stamped`]). `None` for an event with
-/// no window, or whose process Windows does not name.
-pub fn win_heard<A: WindowsApi + ProcessApi + ClockApi, E>(
-    platform: &mut WindowReads<'_, A>,
-    kind: EventKind,
-    ids: MsaaIds,
-) -> Option<Heard<E>> {
-    let named = Some(ids.window).filter(|window| window.0 != 0);
-    let (handle, window) = named_window(platform, kind, named)?;
-    let ids = MsaaIds {
-        window: handle,
-        ..ids
-    };
-    let front = Front::read(platform);
-    let object = Object::Msaa(Box::new(Msaa { ids, window, front }));
-    let cached = PropertyReads::default();
-    // The old listener's read and NVDA's (`processDesktopSwitchWinEvent`),
-    // made as the event arrives.
-    let payload = (kind == EventKind::DesktopSwitch).then(|| Payload::DesktopSwitch {
-        input_desktop_open: platform.input_desktop_opens(),
-    });
-    let about = stamped(platform, kind, (None, Some(handle)), cached, payload)?;
-    Some(Heard { about, object })
+    // A value of another kind than the property's is none, as a reader
+    // takes a value of a type it does not read for the property.
+    PropertyChange::new(changed, value).or_else(|wrong| {
+        tracing::debug!(
+            ?wrong,
+            "a changed property's value is not of its kind, taken as none"
+        );
+        PropertyChange::new(changed, Ok(None)).map_err(|none| {
+            tracing::error!(?none, "no value was refused as a changed property's");
+            NotHeard::Defect
+        })
+    })
 }
 
 /// What every event is stamped with as it arrives: its process, the one
@@ -483,10 +435,9 @@ pub fn win_heard<A: WindowsApi + ProcessApi + ClockApi, E>(
 /// told of.
 fn stamped<A: WindowsApi + ProcessApi + ClockApi>(
     platform: &mut WindowReads<'_, A>,
-    kind: EventKind,
+    said: Said,
     (process, window): (Option<Pid>, Option<WindowHandle>),
     cached: PropertyReads,
-    payload: Option<Payload>,
 ) -> Option<About> {
     // UI Automation's own process for the element first, and with none the
     // window's serving process; a console whose host is unread names none.
@@ -501,13 +452,12 @@ fn stamped<A: WindowsApi + ProcessApi + ClockApi>(
     let hung = window.filter(|window| platform.hung(*window));
     let hung = hung.and_then(|window| acceptance(platform, window));
     Some(About {
-        kind,
+        said,
         process,
         program,
         at: platform.now(),
         hung,
         cached,
-        payload: payload.unwrap_or(Payload::None),
     })
 }
 
@@ -570,7 +520,11 @@ impl<E> EventCheck<E> {
     /// What a newer event replaces it by.
     pub(crate) fn merge_key(&self) -> Option<MergeKey> {
         let element = Merged::element(self.runtime_id.clone());
-        MergeKey::of(self.about.kind, &self.about.payload, element)
+        let property = match &self.about.said {
+            Said::Uia(event) => event.property(),
+            Said::Focus | Said::Terminal => None,
+        };
+        MergeKey::of(self.about.kind(), property, element)
     }
 }
 
@@ -593,8 +547,8 @@ impl<E: Clone> EventCheck<E> {
         } = self;
         // It is opened on the worker, which hands a copy back to its root.
         let element = element.open(may_block);
-        let notification = about.kind == EventKind::UiaNotification;
-        let focus = matches!(about.kind, EventKind::UiaFocus | EventKind::UiaMenuOpened);
+        let notification = about.kind() == EventKind::UiaNotification;
+        let focus = matches!(about.kind(), EventKind::UiaFocus | EventKind::UiaMenuOpened);
         let mut found = CheckedEvent {
             element: CheckedElement::Unplaced(UnopenedElement::of::<P>(element.clone())),
             programs: Programs::new(),
@@ -754,25 +708,6 @@ fn facet<P: Windows>(platform: &mut P, handle: WindowHandle) -> Option<Facet> {
     })
 }
 
-/// The window an MSAA event is taken to name, with its facts: the desktop for
-/// none, and for one that has gone with the menu, the popup or the switcher
-/// that ended (`IAccessibleHandler/internalWinEventHandler.py` 112 to 136).
-pub fn named_window<P: Windows>(
-    platform: &mut P,
-    kind: EventKind,
-    window: Option<WindowHandle>,
-) -> Option<(WindowHandle, TellWindow)> {
-    let ends = matches!(
-        kind,
-        EventKind::SwitchEnd | EventKind::MenuEnd | EventKind::PopupEnd
-    );
-    let window = match window {
-        Some(window) if !ends || platform.window(window).is_some() => window,
-        _ => platform.desktop()?,
-    };
-    Some((window, Ok(acceptance(platform, window))))
-}
-
 /// The facts Core's acceptance test judges a window by, from calls to
 /// Windows alone. A window that does not exist is none.
 pub fn acceptance<P: Windows>(platform: &mut P, window: WindowHandle) -> Option<Box<WindowFacts>> {
@@ -823,10 +758,9 @@ mod tests {
 
     use tracing::Level;
     use verbatim_model::Pid;
-    use verbatim_model::event_kind::EventKind;
-    use verbatim_protocol::peer::{AppFailure, NoAnswer, Payload, PropertyReads, Time};
+    use verbatim_protocol::peer::{AppFailure, NoAnswer, PropertyReads, Time, UiaEvent};
 
-    use super::{About, CheckedEvent, EventCheck, has_focus};
+    use super::{About, CheckedEvent, EventCheck, Said, has_focus};
     use crate::arena::Names;
     use crate::platform::{Access, CallError, Condition, UnopenedElement, Value};
     use crate::scripted::{Apis, MayBlock, el, logged, scripted};
@@ -858,26 +792,24 @@ mod tests {
                 .world()
                 .walk(el("sender"), walk_to.0, walk_to.1, walk_to.2, walk);
         }
-        let (kind, payload) = if notification {
-            let payload = Payload::Notification {
+        let said = if notification {
+            Said::Uia(UiaEvent::Notification {
                 kind: verbatim_model::NotificationKind::Other,
                 processing: verbatim_model::NotificationProcessing::All,
                 text: String::new(),
                 activity: String::new(),
-            };
-            (EventKind::UiaNotification, payload)
+            })
         } else {
-            (EventKind::UiaFocus, Payload::None)
+            Said::Focus
         };
         let check = EventCheck {
             about: About {
-                kind,
+                said,
                 process: Pid(8120),
                 program: None,
                 at: Time(0),
                 hung: None,
                 cached: PropertyReads::default(),
-                payload,
             },
             element: UnopenedElement::of::<Apis>(el("sender")),
             runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
@@ -967,13 +899,12 @@ mod tests {
         more(world);
         let check = EventCheck {
             about: About {
-                kind: EventKind::UiaFocus,
+                said: Said::Focus,
                 process: Pid(8120),
                 program: None,
                 at: Time(0),
                 hung: None,
                 cached,
-                payload: Payload::None,
             },
             element: UnopenedElement::of::<Apis>(el("sender")),
             runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),

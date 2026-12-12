@@ -6,7 +6,7 @@ use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
-use verbatim_model::event_kind::EventKind;
+use verbatim_protocol::peer::EventKind;
 
 use super::{APP, Rig, activated, ask, says, unheld};
 use crate::machinery::pump::PUMP_MAX_DELAY;
@@ -59,7 +59,7 @@ fn a_command_that_joins_during_a_sleep_runs_after_it() {
 fn the_reducer_takes_inputs_while_a_job_sleeps() {
     let mut rig = Rig::listening_with(&[APP]);
     rig.probe(sleeps).nothing();
-    rig.tell(EventKind::NameChange, 1).nothing();
+    rig.tell(EventKind::UiaElementSelected, 1).nothing();
     assert_eq!(rig.reducer.dump().waiting(), 1);
     assert_eq!(rig.pass(SLEEP), ["say woke"]);
     // It asked for a pump as it joined, timed from the round's end.
@@ -141,7 +141,7 @@ fn a_direct_job_due_while_a_job_runs_goes_next() {
 /// and then acts.
 #[cfg(feature = "sim")]
 mod judged {
-    use verbatim_model::event_kind::EventKind;
+    use verbatim_protocol::peer::EventKind;
 
     use super::{Rig, SLEEP};
     use crate::machinery::tickets::after;
@@ -175,7 +175,11 @@ mod judged {
     fn a_read_the_job_itself_changed_is_not_carried() {
         let found = carried(|mut cx| async move {
             let _ = cx.read(told);
-            cx.change(|core| core.features.probe.tell(EventKind::NameChange, None));
+            cx.change(|core| {
+                core.features
+                    .probe
+                    .tell(EventKind::UiaElementSelected, None);
+            });
             cx.sleep(SLEEP).await;
             cx.say("woke");
             Ok(())

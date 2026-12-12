@@ -4,12 +4,13 @@
 
 use std::time::Duration;
 use verbatim_model::TextUnit;
-use verbatim_model::event_kind::EventKind;
+use verbatim_protocol::peer::EventKind;
 
 use verbatim_protocol::peer::batch::{Done, Missing, Order, Results, StepOutcome, StepRefusal};
 
 use verbatim_model::objects::ProviderAnswer;
-use verbatim_protocol::peer::{AppFailure, Failure, NoAnswer, Outcome, Tell, fixtures};
+use verbatim_protocol::peer::{AppFailure, Failure, Outcome, fixtures};
+use verbatim_protocol::peer::{ListenerTell, UiaFocusTell};
 
 use super::settings::{caret, line};
 use super::{APP, Rig, says, unheld};
@@ -277,34 +278,24 @@ fn a_caret_event_counts_only_within_60_ms() {
     }
 }
 
-/// Sequences A and A2: a UI Automation focus that is not native, told while
-/// the caret is awaited, is dropped as it arrives, so the wait goes on, as
-/// NVDA never queues it (`UIAHandler/__init__.py` 887): its window's class
-/// decides nothing and its probe found no provider, or it has no found
-/// window.
+/// Sequence A: a UI Automation focus that is not native, told while the
+/// caret is awaited, is dropped as it arrives, so the wait goes on, as NVDA
+/// never queues it (`UIAHandler/__init__.py` 887): its window's class
+/// decides nothing and its probe found no provider. One with no found
+/// window the listener does not tell.
 #[test]
 fn a_ui_automation_focus_that_is_not_native_leaves_the_wait_running() {
-    let undecided = || Ok(Some(fixtures::window_of_class(9, "Undecided")));
-    for window in [
-        undecided(),
-        Ok(None),
-        Err(NoAnswer::Failed(AppFailure::TimedOut)),
-    ] {
-        let mut rig = waiting();
-        let name = format!("{window:?}");
-        // The listener's check makes no probe of a window it did not find.
-        let found = matches!(window, Ok(Some(_)));
-        let probe = found.then(|| super::probe(9, ProviderAnswer::NoProvider, rig.now.0));
-        let tell = Tell {
-            window,
-            checked: Some(super::checked(probe)),
-            ..fixtures::tell(EventKind::UiaFocus, 7)
-        };
-        rig.heard(tell).nothing();
-        // It is refused as not native, on the tell's own trace.
-        assert_eq!(rig.decided(), ["refused NotNative"], "{name}");
-        assert_eq!(rig.answer(APP, unmoved()), [PASS], "{name}");
-    }
+    let mut rig = waiting();
+    let probe = super::probe(9, ProviderAnswer::NoProvider, rig.now.0);
+    let tell = UiaFocusTell {
+        window: fixtures::window_of_class(9, "Undecided"),
+        checked: super::checked(Some(probe)),
+        ..fixtures::focus(7)
+    };
+    rig.heard(ListenerTell::UiaFocus(tell)).nothing();
+    // It is refused as not native, on the tell's own trace.
+    assert_eq!(rig.decided(), ["refused NotNative"]);
+    assert_eq!(rig.answer(APP, unmoved()), [PASS]);
 }
 
 /// A caret key's wait keeps idle back through its sleeps and its passes,

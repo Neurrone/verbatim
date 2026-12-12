@@ -51,7 +51,7 @@ each idle worker its next job.
   when a held view leaves it out and nothing waits to bring it.
 - `outbox` sends messages in order, 64 at most beyond what Core has stepped.
   While messages wait, a newer event replaces an older one it merges with, by
-  the model's table (`Tell::merge_key`), and goes to the back.
+  the kinds' table (`OutpostTell::merge_key`), and goes to the back.
 
 ## Steps
 

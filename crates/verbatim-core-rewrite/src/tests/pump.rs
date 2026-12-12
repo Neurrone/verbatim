@@ -7,7 +7,7 @@ use crate::Drain;
 use crate::commands::Pressed;
 use std::any::Any;
 
-use verbatim_model::event_kind::EventKind;
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::PropertyReads;
 use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
 use verbatim_protocol::peer::fixtures::focus_subject;
@@ -23,15 +23,14 @@ use crate::{Cx, Decision, Ended, GaveUp, Input, On, Outcome as Ran, Verdict};
 /// The application tells an item of the focus's watch `watch`.
 #[track_caller]
 pub(super) fn item(rig: &mut Rig, watch: RequestNumber, kind: EventKind) -> Did {
-    let tell = fixtures::tell(kind, 7);
-    rig.followed(APP, watch, tell)
+    rig.followed(APP, watch, super::follow_change(kind, 7))
 }
 
 /// The kinds of the focus's watch's items run, in order.
 pub(super) fn watched(rig: &mut Rig) -> Vec<EventKind> {
     let core = rig.reducer.core();
     let watched = core.features.probe.watched().iter();
-    watched.map(crate::probe::Watched::kind).collect()
+    watched.map(super::change_named).collect()
 }
 
 /// What the entry `entry` of the first event of a job came to.
@@ -112,7 +111,7 @@ fn a_focus_inside_the_committed_focus_first_runs_only_that_focuss_waiting_watch_
     let mut rig = Rig::listening_with(&[APP]);
     let watch = inside_the_focus(&mut rig);
     item(&mut rig, watch, EventKind::ValueChange).nothing();
-    rig.tell(EventKind::Show, 3).nothing();
+    rig.tell(EventKind::UiaWindowOpened, 3).nothing();
     item(&mut rig, watch, EventKind::NameChange).nothing();
     assert_eq!(hears(&mut rig, 4, 1, &[], WalkEnd::Met(0)), ["ask 40 Read"]);
     // The watch's items ran, in order, and the focus job went on to its
@@ -129,7 +128,7 @@ fn a_focus_inside_the_committed_focus_first_runs_only_that_focuss_waiting_watch_
     assert_eq!(reacted(&mut rig), [gained(4, true)]);
     let listener = rig.generation(crate::Peer::Listener);
     let element = format!("{:?} of {listener:?}", super::ids(&[3])[0]);
-    let show = probe::Happened::new(EventKind::Show, Some(element));
+    let show = probe::Happened::new(EventKind::UiaWindowOpened, Some(element));
     assert_eq!(rig.reducer.core().features.probe.told(), [show]);
 }
 
@@ -334,7 +333,10 @@ fn an_executed_focus_ends_every_event_that_ran_it_even_when_a_list_after_its_com
     first(&mut rig);
     rig.ran.clear();
     probe::script([runs_hide, REFOCUSES, PASSES, FAILS]);
-    assert_eq!(rig.tell_pumped(EventKind::Show, 3), ["ask 40 Read"]);
+    assert_eq!(
+        rig.tell_pumped(EventKind::UiaWindowOpened, 3),
+        ["ask 40 Read"]
+    );
     assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
     // Control 4, inside control 5, which is inside control 2 of the line.
     assert_eq!(
@@ -510,7 +512,7 @@ fn an_executed_focus_whose_walk_read_no_line_commits_it_alone() {
 fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_now() {
     use super::msaa::{client, drawn, msaa_focus, object, uia_tell};
     let mut rig = Rig::listening_with(&[APP]);
-    let rail = Ok(Some(fixtures::window_of_class(9, "RAIL_WINDOW")));
+    let rail = fixtures::window_of_class(9, "RAIL_WINDOW");
     assert_eq!(
         uia_tell(&mut rig, 7, rail, Some(true)),
         ["ask Listener Read Ancestors"]

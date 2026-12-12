@@ -12,9 +12,9 @@ use verbatim_protocol::peer::batch::{Batch, ListenerBatch, MAX_NODES, Malformed,
 use verbatim_protocol::peer::plan::Prepared;
 use verbatim_protocol::peer::{
     Ask, Assignment, Cancel, CancelReason, Counted, Follow, Handled, HeldView, Id, ListenerAsk,
-    ListenerResult, NamesIds, NodeWindow, Object, OutpostAsk, OutpostResult, PeerGeneration,
-    ProcessKey, ProcessRun, RequestNumber, SeenRef, Tell, Time, ToAssignedOutpost, ToListener,
-    ToUnassignedOutpost, Unanswered,
+    ListenerResult, NamesIds, NodeWindow, Object, OutpostAsk, OutpostResult, OutpostTell,
+    PeerGeneration, ProcessKey, ProcessRun, RequestNumber, SeenRef, Time, ToAssignedOutpost,
+    ToListener, ToUnassignedOutpost, Unanswered,
 };
 
 use super::harness::Answer;
@@ -89,7 +89,7 @@ impl AppOutpost {
         self,
         reducer: &super::reducer::Reducer,
         follow: RequestNumber,
-        tell: Tell,
+        tell: OutpostTell,
     ) -> Option<(PeerGeneration, verbatim_protocol::peer::FromOutpost)> {
         let event = verbatim_protocol::peer::FromOutpost::Event {
             follow,
@@ -666,7 +666,7 @@ pub(crate) struct Delivered<T> {
 pub(crate) type Deliver<T> = Box<dyn FnOnce(Ending) -> Delivered<T> + Send>;
 
 /// Makes the job of each event of a watch; `None` for one no feature takes.
-pub(crate) type Each = Box<dyn Fn(Tell) -> Option<Job> + Send>;
+pub(crate) type Each = Box<dyn Fn(OutpostTell) -> Option<Job> + Send>;
 
 /// The objects a request's steps name; `None` for a reference that is not
 /// Core's own, which only a defect could give a job.

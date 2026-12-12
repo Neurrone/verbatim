@@ -917,15 +917,6 @@ impl<A: Apis> Platform<A> {
         self.reads().hung(window)
     }
 
-    /// Whether this process can open the input desktop now
-    /// (`OpenInputDesktop`), NVDA's test after a desktop switch
-    /// (`processDesktopSwitchWinEvent`): it can on the user's desktop and
-    /// cannot on the secure desktop. A miss answers that it does not open,
-    /// as a failed open.
-    pub fn input_desktop_opens(&mut self) -> bool {
-        self.reads().input_desktop_opens()
-    }
-
     /// Sends a window a message whose parameters and answer are integers. A
     /// send that failed is the window's end when `IsWindow` says the window
     /// is gone, since `SMTO_ERRORONEXIT` fails a send whose window's thread

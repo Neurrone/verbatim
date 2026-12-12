@@ -11,8 +11,8 @@ use std::sync::mpsc::Sender;
 use std::task::{Context, Poll};
 
 use verbatim_model::KeySeq;
-use verbatim_model::event_kind::EventKind;
 use verbatim_protocol::cause::{Began, Cause, TraceNumber};
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::{Backwards, PeerGeneration, RequestNumber, Spent, Time};
 
 use super::cx::{Cx, Worked};
@@ -967,9 +967,9 @@ impl Queue {
             Unsorted::Empty => (of, Limiter::default(), Defer::None),
             Unsorted::Heard { of, limiter, defer } => (of, limiter, defer),
         };
-        if heard.tell.kind == EventKind::Foreground {
+        if heard.tell.event.kind() == EventKind::Foreground {
             defer = Defer::Until {
-                window: heard.ids.window,
+                window: heard.tell.ids.window,
                 tries: super::pump::DeferTries::Never,
             };
         }

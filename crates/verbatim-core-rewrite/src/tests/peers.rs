@@ -4,8 +4,8 @@
 use std::time::Duration;
 
 use verbatim_model::HANDLING_DEADLINE;
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::FollowGroup;
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{
     MOST_ABANDONED, Malformed, Missing, Results, StepOutcome, Subject,
 };
@@ -225,7 +225,7 @@ fn a_peer_run_again_waits_at_most_30_seconds_and_a_minute_up_starts_the_count_ag
 #[test]
 fn a_new_generation_starts_afresh() {
     let mut rig = Rig::listening_with(&[]);
-    rig.tell(EventKind::Selection, 7).nothing();
+    rig.tell(EventKind::UiaElementSelected, 7).nothing();
     let old = rig.generation(Peer::Listener);
     assert_eq!(rig.step(Input::PipeEnded(old)), ["close gone"]);
     assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
@@ -238,7 +238,7 @@ fn a_new_generation_starts_afresh() {
     let told = rig.read(|core| format!("{:?}", core.features.probe.told()));
     assert_eq!(
         told,
-        r#"[Happened { kind: Selection, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(2))") }]"#
+        r#"[Happened { kind: UiaElementSelected, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(2))") }]"#
     );
     assert_eq!(
         rig.probe(|mut cx| async move {
@@ -266,7 +266,7 @@ fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
     let mut rig = Rig::listening_with(&[]);
     let watch = watch_node(&mut rig);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    rig.tell(EventKind::Selection, 7).nothing();
+    rig.tell(EventKind::UiaElementSelected, 7).nothing();
     rig.step(Input::Probe(says("naming none"))).nothing();
     let listener = rig.generation(Peer::Listener);
     assert_eq!(rig.step(Input::PipeEnded(listener)), ["close gone"]);
@@ -285,7 +285,7 @@ fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
     let told = rig.read(|core| format!("{:?}", core.features.probe.told()));
     assert_eq!(
         told,
-        r#"[Happened { kind: Selection, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(2))") }]"#
+        r#"[Happened { kind: UiaElementSelected, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(2))") }]"#
     );
     let watch = format!(
         "watch {} ended Unanswered(ReaderEnded)",
@@ -310,7 +310,7 @@ fn a_readers_end_ends_its_follow_once() {
         let mut rig = Rig::new();
         let follow = watch_node(&mut rig);
         if told {
-            let tell = fixtures::tell(EventKind::NameChange, 7);
+            let tell = super::follow_change(EventKind::NameChange, 7);
             rig.followed(APP, follow, tell).nothing();
         }
         let outpost = rig.generation(APP);
@@ -338,7 +338,7 @@ fn a_readers_end_ends_its_follow_once() {
 #[test]
 fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
     let mut rig = Rig::listening_with(&[]);
-    rig.tell(EventKind::Selection, 7).nothing();
+    rig.tell(EventKind::UiaElementSelected, 7).nothing();
     let listener = rig.generation(Peer::Listener);
     assert_eq!(rig.step(Input::PipeEnded(listener)), ["close gone"]);
     assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
@@ -446,7 +446,7 @@ fn a_probed_peer_that_sends_a_message_is_waited_for_again() {
         rig.pass(just_under(SILENT_FOR + PROBED_FOR)),
         ["ask Listener Ping"]
     );
-    rig.tell(EventKind::Selection, 7).nothing();
+    rig.tell(EventKind::UiaElementSelected, 7).nothing();
     rig.pass(just_under(PROBED_FOR)).nothing();
     assert_eq!(rig.generation(Peer::Listener), listener);
     let did = ["close gone", "launch Listener"];
@@ -792,7 +792,7 @@ fn a_message_its_pair_or_request_does_not_carry_is_refused() {
     rig.step(Input::Listener(outpost, process)).nothing();
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let call = rig.last(APP);
-    let tell = fixtures::tell(EventKind::NameChange, 7);
+    let tell = super::follow_change(EventKind::NameChange, 7);
     rig.followed(APP, call, tell).nothing();
     let malformed = Decision::Malformed(outpost, Some(Malformed::Kind));
     assert_eq!(rig.decided(), super::lines(&[malformed.clone(), malformed]));
@@ -817,67 +817,6 @@ fn a_starting_listeners_process_is_taken_and_counted() {
         held.handled,
         verbatim_protocol::peer::Handled::Through(second)
     );
-}
-
-/// An event whose payload is not the one its kind brings is a broken
-/// message, refused as it arrives, whichever follow carries it.
-#[test]
-fn an_event_whose_payload_disagrees_with_its_kind_is_refused() {
-    let mut rig = Rig::listening_with(&[APP]);
-    super::first(&mut rig);
-    assert_eq!(rig.decided(), [""; 0]);
-    let listener = rig.generation(Peer::Listener);
-    let bare = fixtures::tell(EventKind::UiaNotification, 9);
-    rig.heard(bare).nothing();
-    assert_eq!(
-        rig.decided(),
-        super::lines(&[Decision::Malformed(listener, Some(Malformed::Kind))])
-    );
-}
-
-/// A focus whose object is not of its own API is refused as it arrives,
-/// whether or not it would have been dropped: a UI Automation focus naming
-/// an MSAA object, in a window whose class says MSAA or UI Automation, and
-/// an MSAA focus naming an element.
-#[test]
-fn a_focus_naming_an_object_of_another_api_is_refused() {
-    let msaa = verbatim_model::objects::MsaaIds {
-        window: verbatim_model::WindowHandle(9),
-        object: -4,
-        child: 0,
-    };
-    let element = verbatim_protocol::peer::Told::Element {
-        token: fixtures::sent(7, 1),
-        runtime_id: fixtures::element_key(&[42, 7]),
-    };
-    let tells = [
-        (
-            EventKind::UiaFocus,
-            verbatim_protocol::peer::Told::Msaa(msaa),
-            "Edit",
-        ),
-        (
-            EventKind::UiaFocus,
-            verbatim_protocol::peer::Told::Msaa(msaa),
-            "RAIL_WINDOW",
-        ),
-        (EventKind::MsaaFocus, element, "Edit"),
-    ];
-    for (kind, object, class) in tells {
-        let mut rig = Rig::listening_with(&[APP]);
-        let listener = rig.generation(Peer::Listener);
-        let tell = verbatim_protocol::peer::Tell {
-            object,
-            window: Ok(Some(fixtures::window_of_class(9, class))),
-            ..fixtures::tell(kind, 7)
-        };
-        rig.heard(tell).nothing();
-        assert_eq!(
-            rig.decided(),
-            super::lines(&[Decision::Malformed(listener, Some(Malformed::Kind))]),
-            "{kind:?} {class}"
-        );
-    }
 }
 
 /// How far Core has handled a new generation's messages once it is up: its

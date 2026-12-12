@@ -18,13 +18,11 @@ use std::convert::Infallible;
 use std::marker::PhantomData;
 
 use verbatim_model::class::by_classes;
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::{FollowGroup, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Backend, Role, State, UtteranceId};
 use verbatim_protocol::peer::NoAnswer;
 use verbatim_protocol::peer::PropertySet;
-use verbatim_protocol::peer::Tell;
 use verbatim_protocol::peer::batch::{MAX_DEPTH, Redirect, StepRefusal, Subject, WalkEnd};
 use verbatim_protocol::peer::batch::{Point, PointOf, StepPlace};
 use verbatim_protocol::peer::plan::{Prepared, completion, focus_of, of_msaa_event};
@@ -39,6 +37,7 @@ use verbatim_protocol::peer::{
 use verbatim_protocol::peer::{Failure, StepFailed};
 use verbatim_protocol::peer::{NodeWindow, ProcessRun, ProgramOf, Told};
 use verbatim_protocol::peer::{PropertyRead, PropertyReads, SetMismatch};
+use verbatim_protocol::peer::{UiaFocusTell, UiaTell};
 use verbatim_protocol::peer::{property_set, props};
 
 #[cfg(test)]
@@ -57,7 +56,7 @@ use super::event::{self, Event, EventElement};
 use super::events::{self, Ended, Refocused, Start};
 use super::failure::{GaveUp, OrEmpty as _};
 use super::links::Each;
-use super::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedFocus, RootWindow};
+use super::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedFocus};
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, NoDialogText, NoObject, NotKept, Refusal, Shared};
 use super::settings::AppName;
@@ -127,7 +126,7 @@ impl Unnamed {
     }
 }
 
-/// What becomes of a listener's tell as it arrives
+/// What becomes of a listener's UI Automation tell as it arrives
 /// (`docs/design/live-focus.md`, section 6.2).
 #[derive(Debug)]
 pub(super) enum Arrival {
@@ -143,110 +142,61 @@ pub(super) enum Arrival {
     Event,
     /// Queued as a focus, which becomes the last queued focus as it joins.
     Focus(QueuedFocus),
-    /// An MSAA event, of these ids: into the unsorted events, judged at the
-    /// drain.
-    Unsorted(MsaaIds),
 }
 
-/// Judges a listener's `tell` as it arrives, against the last queued focus
-/// `last`, in NVDA's order (`UIAHandler/__init__.py` 874 to 958 for a UI
-/// Automation focus; `IAccessibleHandler/internalWinEventHandler.py` 192 for
-/// every MSAA event, which the drain judges). The listener's callback drops
-/// were made before it told.
-pub(in crate::machinery) fn judge_arrival(
-    tell: &Tell,
-    last: &LastQueuedFocus,
+/// Judges a listener's UI Automation event other than a focus as it
+/// arrives, by acceptance (`UIAHandler/__init__.py` 819 to 832). The
+/// listener's callback drops were made before it told.
+pub(in crate::machinery) fn judge_event(
+    tell: &UiaTell,
     background: Background,
     requested: &Requested,
 ) -> Arrival {
-    if let Told::Msaa(ids) = tell.object {
-        return match tell.kind {
-            // Not the limiter's: the machinery's own, and the consoles',
-            // whose events NVDA takes by a hook of their own.
-            EventKind::Destroy
-            | EventKind::HungWindow
-            | EventKind::ShellForeground
-            | EventKind::ConsoleCaret
-            | EventKind::ConsoleUpdateRegion
-            | EventKind::ConsoleUpdateSimple
-            | EventKind::ConsoleUpdateScroll
-            | EventKind::ConsoleLayout => Arrival::Event,
-            // Every other winEvent goes through the limiter
-            // (`internalWinEventHandler.py` 185 to 193); a UI Automation
-            // kind told of an MSAA object, but for a focus, which
-            // `Event::well_formed` refuses first, is judged in the drain as
-            // any generic event.
-            EventKind::MsaaFocus
-            | EventKind::Foreground
-            | EventKind::MenuStart
-            | EventKind::MenuEnd
-            | EventKind::PopupStart
-            | EventKind::PopupEnd
-            | EventKind::SwitchEnd
-            | EventKind::DesktopSwitch
-            | EventKind::Alert
-            | EventKind::NameChange
-            | EventKind::ValueChange
-            | EventKind::StateChange
-            | EventKind::DescriptionChange
-            | EventKind::Selection
-            | EventKind::SelectionAdd
-            | EventKind::SelectionRemove
-            | EventKind::SelectionWithin
-            | EventKind::Show
-            | EventKind::Hide
-            | EventKind::SystemCaret
-            | EventKind::UiaFocus
-            | EventKind::UiaMenuOpened
-            | EventKind::UiaElementSelected
-            | EventKind::UiaWindowOpened
-            | EventKind::UiaNotification
-            | EventKind::UiaProgress
-            | EventKind::UiaPropertyChanged
-            | EventKind::UiaTextChanged
-            | EventKind::UiaTextSelectionChanged
-            | EventKind::TerminalChanged => Arrival::Unsorted(ids),
-        };
-    }
-    // The reader broke its own rule reading the window: nothing of it is
-    // judged.
-    if matches!(tell.window, Err(NoAnswer::Defect)) {
-        return Arrival::Broken;
-    }
-    let named = Named::of(tell.kind, &tell.payload);
     // A UI Automation window's facts, as the listener read them: a walk
     // with no answer gives no window (section 6.1's table).
     let facts = match &tell.window {
         Ok(Some(facts)) => Some(facts.as_ref()),
-        Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => None,
+        // The reader broke its own rule reading the window: nothing of it
+        // is judged.
+        Err(NoAnswer::Defect) => return Arrival::Broken,
+        Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_)) => None,
     };
-    let accepted = || should_accept(named, facts, background, requested);
-    if tell.kind != EventKind::UiaFocus {
-        return match accepted() {
-            Acceptance::Accepted(_) => Arrival::Event,
-            Acceptance::Refused(why) => Arrival::Dropped(Refusal::Acceptance(why)),
-        };
+    let named = Named::of(tell.event.kind(), tell.event.property());
+    match should_accept(named, facts, background, requested) {
+        Acceptance::Accepted(_) => Arrival::Event,
+        Acceptance::Refused(why) => Arrival::Dropped(Refusal::Acceptance(why)),
     }
-    let Told::Element { token, .. } = &tell.object else {
+}
+
+/// Judges a listener's UI Automation focus `tell` as it arrives, against
+/// the last queued focus `last`, in NVDA's order (`UIAHandler/__init__.py`
+/// 874 to 958).
+pub(in crate::machinery) fn judge_focus(
+    tell: &UiaFocusTell,
+    last: &LastQueuedFocus,
+    background: Background,
+    requested: &Requested,
+) -> Arrival {
+    let Told::Element { token, .. } = &tell.element else {
         // A follow's focus, which only its watch takes.
         return Arrival::Dropped(Refusal::Followed);
     };
     if !native(tell) {
         return Arrival::Dropped(Refusal::NotNative);
     }
-    let checked = tell.checked.as_ref();
-    if checked.is_some_and(|checked| last.uia_repeat(&checked.kept)) {
+    if last.uia_repeat(&tell.checked.kept) {
         return Arrival::Dropped(Refusal::Repeat);
     }
-    if let Acceptance::Refused(why) = accepted() {
+    let facts = &*tell.window;
+    if let Acceptance::Refused(why) =
+        should_accept(Named::GainFocus, Some(facts), background, requested)
+    {
         return Arrival::Dropped(Refusal::Acceptance(why));
     }
-    if checked.is_some_and(|checked| event::unfocused(checked.keyboard_focus.as_ref())) {
+    if event::unfocused(tell.checked.keyboard_focus.as_ref()) {
         return Arrival::Dropped(Refusal::NoKeyboardFocus);
     }
-    let root = facts.map_or(RootWindow::Unknown, |facts| {
-        RootWindow::Known(facts.root.handle)
-    });
+    let root = facts.root.handle;
     match caret_target(tell, facts) {
         Ok(caret) => Arrival::Focus(QueuedFocus::Element {
             token: token.clone(),
@@ -265,7 +215,7 @@ pub(in crate::machinery) fn judge_arrival(
 /// The caret target of a UI Automation focus, judged from what its tell
 /// cached and its window's class; a tell that lacks a value its kind
 /// caches broke the listener's rule.
-fn caret_target(tell: &Tell, facts: Option<&WindowFacts>) -> Result<CaretTarget, SetMismatch> {
+fn caret_target(tell: &UiaFocusTell, facts: &WindowFacts) -> Result<CaretTarget, SetMismatch> {
     // All but the window's class, the last, which the window's facts give.
     let cached = <CaretRead as PropertySet>::PROPERTIES
         .iter()
@@ -275,7 +225,7 @@ fn caret_target(tell: &Tell, facts: Option<&WindowFacts>) -> Result<CaretTarget,
             answer.cloned().ok_or(SetMismatch::Missing(*id))
         });
     let mut reads = cached.collect::<Result<Vec<_>, _>>()?;
-    let class = facts.and_then(|facts| facts.window.class.name());
+    let class = facts.window.class.name();
     reads.push(PropertyRead {
         id: PropertyId::WindowClass,
         value: Ok(class.map(|class| PropertyValue::Text(class.to_owned()))),
@@ -290,18 +240,16 @@ fn caret_target(tell: &Tell, facts: Option<&WindowFacts>) -> Result<CaretTarget,
 /// `UIAHandler/__init__.py` 1534 to 1541 and 1573 to 1575): its window's
 /// class, else the listener's probe of that window, standing or fresh, which
 /// it attached at receipt, as NVDA's check consults its cache or probes
-/// (`isUIAWindow`, 1368 to 1381). One with no found window, or whose class
-/// decides nothing and which carries no probe of it, is not native, as
-/// NVDA's check answers "no provider" when its call fails.
+/// (`isUIAWindow`, 1368 to 1381). One whose class decides nothing and which
+/// carries no probe of it is not native, as NVDA's check answers "no
+/// provider" when its call fails.
 // TODO(port): the Office and Internet Explorer exceptions (1550 to 1572),
 // which need a read of the element at receipt that the listener's check is
 // to gather into `Checked`.
-fn native(tell: &Tell) -> bool {
-    let Ok(Some(facts)) = &tell.window else {
-        return false;
-    };
+fn native(tell: &UiaFocusTell) -> bool {
+    let facts = &tell.window;
     let api = by_classes(&facts.window.class, &facts.root.class).or_else(|| {
-        let probe = tell.checked.as_ref()?.probe?;
+        let probe = tell.checked.probe?;
         let probe = Some(probe).filter(|probe| probe.window == facts.window.handle)?;
         Some(probe.answer.backend())
     });
@@ -429,7 +377,7 @@ impl Shared {
     /// `node`, watched.
     fn reach(&mut self, handle: FocusHandle, node: NodeRef) -> Reach {
         let each: Each = Box::new(move |tell| {
-            let event = Event::about(tell, On::Focus(handle.clone()));
+            let event = Event::followed(tell, On::Focus(handle.clone()));
             Some(events::Job::new(event).into())
         });
         let watch = self.watch(&node, FollowGroup::Base, each);
@@ -801,17 +749,13 @@ impl KeptElement for EventElement {
 impl Job {
     /// The focus job of `tell`, a UI Automation focus the arrival queued;
     /// `None` when it names no element, which the arrival never queues.
-    pub(in crate::machinery) fn parse(tell: Tell) -> Option<Self> {
-        let identity = tell.identity();
-        let element = match &tell.object {
-            Told::Element { token, .. } if tell.kind == EventKind::UiaFocus => {
-                EventElement::new(token.clone(), identity)
-            }
-            Told::Element { .. } | Told::Msaa(_) | Told::Followed { .. } | Told::Node(_) => {
-                return None;
-            }
+    pub(in crate::machinery) fn of_focus(tell: UiaFocusTell) -> Option<Self> {
+        let identity = Some(tell.element.identity());
+        let element = match &tell.element {
+            Told::Element { token, .. } => EventElement::new(token.clone(), identity),
+            Told::Followed { .. } => return None,
         };
-        Some(Self(Kind::Gain(Box::new(Event::about(tell, element)))))
+        Some(Self(Kind::Gain(Box::new(Event::of_focus(tell, element)))))
     }
 
     /// Attaches a focus detached on `run` again, once `run`'s new outpost is
@@ -1095,7 +1039,7 @@ pub(in crate::machinery) async fn candidate(
     if tests == Tests::MenuStart && role != Some(Role::Menu) {
         return Candidate::Refused(Refusal::NotMenu);
     }
-    let root = RootWindow::Known(window.map_or(object.window.top_level, |facts| facts.root.handle));
+    let root = window.map_or(object.window.top_level, |facts| facts.root.handle);
     let queued = QueuedFocus::Object {
         identity: object.identity.clone(),
         root,

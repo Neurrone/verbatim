@@ -3,16 +3,16 @@
 //! job, and the pump job whose body it is (`docs/design/jobs-and-pump.md`,
 //! "The design: the drain as a wait of the running job").
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{Backend, HANDLING_DEADLINE, WindowHandle};
 use verbatim_protocol::cause::Cause;
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{NotRead, Payload, Time, Unanswered};
+use verbatim_protocol::peer::{NotRead, ProcessKey, Time, Unanswered, WinEvent};
 
 use super::acceptance::{Acceptance, Background, Named, Requested, WhyNot, accept_read};
 use super::cx::Cx;
@@ -160,6 +160,8 @@ struct Runs {
     valid: bool,
     /// Whether the drain's due has passed.
     due: bool,
+    /// The hung windows reported in this drain, each once.
+    hung: BTreeSet<WindowHandle>,
 }
 
 /// What a candidate of a run is: the two kinds the drain gathers into runs
@@ -221,7 +223,7 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
         if !accepted(cx, &heard, &reads) {
             continue;
         }
-        let kind = heard.tell.kind;
+        let kind = heard.tell.event.kind();
         let candidacy = if kind == EventKind::MsaaFocus {
             Some(Candidacy::Focus)
         } else if kind == EventKind::Foreground {
@@ -234,8 +236,8 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
             continue;
         }
         let tried = !runs.run.is_empty();
-        try_run(cx, &mut runs, &reads, start).await;
-        other(cx, heard, teller, &reads, &mut fake).await;
+        try_run(cx, (&mut runs, teller), &reads, start).await;
+        other(cx, (heard, teller), &reads, (&mut fake, &mut runs.hung)).await;
         if tried {
             // The events after a run are judged by facts read after its calls.
             let Some(again) = read_windows(cx, &events, start).await else {
@@ -250,15 +252,15 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
             reads = again;
         }
     }
-    try_run(cx, &mut runs, &reads, start).await;
+    try_run(cx, (&mut runs, teller), &reads, start).await;
     let Some(fake) = fake else {
         return;
     };
     if matches!(
-        fake.heard.tell.kind,
-        EventKind::MenuStart | EventKind::PopupStart
+        fake.heard.tell.event,
+        WinEvent::MenuStart | WinEvent::PopupStart
     ) {
-        menu_start(cx, &fake, runs.valid).await;
+        menu_start(cx, &fake, runs.valid, (teller, &mut runs.hung)).await;
     } else if runs.valid {
         cx.with(false, |shared| {
             shared.fate(fake.heard.cause, Decision::Skipped);
@@ -286,11 +288,43 @@ fn fake_focus(cx: &mut Cx, heard: &Heard) {
         .keep_for(FocusSlot::FakeFocus);
 }
 
-/// A menu or switch event held for the drain's end, with its window's
-/// facts as the drain read them when it was taken.
+/// A menu or switch event held for the drain's end, with its window as the
+/// drain read it when it was taken.
 struct Fake {
     heard: Rc<Heard>,
-    facts: Option<Box<WindowFacts>>,
+    /// `None` for an end's window gone, which NVDA accepts.
+    seen: Option<Seen>,
+}
+
+/// A window of an accepted event as the drain read it: its facts, the
+/// program that serves it, as Core records it, and whether it is hung.
+#[derive(Clone, Debug)]
+struct Seen {
+    facts: Box<WindowFacts>,
+    program: ProcessKey,
+    hung: bool,
+}
+
+impl Seen {
+    /// What the drain read of the window of `ids`, `None` for one with no
+    /// program that is there.
+    fn of(reads: &BTreeMap<WindowHandle, WindowRead>, ids: MsaaIds) -> Option<Self> {
+        let (facts, program, hung) = match reads.get(&ids.window)? {
+            WindowRead::Found { facts, program } => (facts, program, false),
+            WindowRead::Hung { facts, program } => (facts, program, true),
+            WindowRead::Ignored | WindowRead::Unserved | WindowRead::Gone => return None,
+        };
+        Some(Self {
+            facts: facts.clone(),
+            program: *program,
+            hung,
+        })
+    }
+
+    /// The program's object in this window, which no reader keeps.
+    fn thing(&self) -> Thing {
+        Thing::in_window(&Ok(Some(self.facts.clone())), self.program)
+    }
 }
 
 /// Reads the acceptance facts of the windows of `events` by one shell
@@ -301,7 +335,7 @@ async fn read_windows(
     events: &VecDeque<Rc<Heard>>,
     start: Time,
 ) -> Option<BTreeMap<WindowHandle, WindowRead>> {
-    let mut windows: Vec<WindowHandle> = events.iter().map(|heard| heard.ids.window).collect();
+    let mut windows: Vec<WindowHandle> = events.iter().map(|heard| heard.tell.ids.window).collect();
     windows.sort_unstable();
     windows.dedup();
     if windows.is_empty() {
@@ -310,7 +344,23 @@ async fn read_windows(
     let read = cx.blocking(Shell::acceptance(windows)).await;
     cx.chain_from(start);
     let failed = match read {
-        Ok(read) => return Some(read.into_iter().collect()),
+        Ok(read) => {
+            // Each program a window names is recorded as the listener's
+            // `Process` is (`docs/design/protocol.md`, change 4).
+            let named = |read| match read {
+                WindowRead::Found { facts, program } => {
+                    let program = cx.with(true, |shared| shared.program_read(program));
+                    WindowRead::Found { facts, program }
+                }
+                WindowRead::Hung { facts, program } => {
+                    let program = cx.with(true, |shared| shared.program_read(program));
+                    WindowRead::Hung { facts, program }
+                }
+                read @ (WindowRead::Ignored | WindowRead::Unserved | WindowRead::Gone) => read,
+            };
+            let read = read.into_iter().map(|(window, read)| (window, named(read)));
+            return Some(read.collect());
+        }
         Err(WorkFailed::NotStarted | WorkFailed::Left) => Decision::Dropped(Dropped::Unread),
         Err(WorkFailed::Failed | WorkFailed::NotBuilt | WorkFailed::Malformed) => {
             cx.with(false, |shared| {
@@ -328,10 +378,25 @@ async fn read_windows(
 }
 
 /// Whether `heard` is accepted by the facts `reads` of its window, its
-/// refusal logged otherwise (`IAccessibleHandler/__init__.py` 1036 to 1057).
+/// refusal logged otherwise (`IAccessibleHandler/__init__.py` 1036 to 1057):
+/// an event of an ignored process's window or of one no program Core can
+/// name serves is dropped first, as the listener told none.
 fn accepted(cx: &Cx, heard: &Heard, reads: &BTreeMap<WindowHandle, WindowRead>) -> bool {
-    let ids = heard.ids;
-    let kind = heard.tell.kind;
+    let ids = heard.tell.ids;
+    let kind = heard.tell.event.kind();
+    let fate = |decision| {
+        cx.with(false, |shared| shared.fate(heard.cause, decision));
+        false
+    };
+    let facts = match reads.get(&ids.window) {
+        None => return fate(Decision::Defect(Defect::AcceptanceMissed)),
+        Some(WindowRead::Found { facts, .. } | WindowRead::Hung { facts, .. }) => Some(&**facts),
+        // Judged by acceptance, which takes the ends of rule 7 from a
+        // window gone.
+        Some(WindowRead::Gone) => None,
+        Some(WindowRead::Ignored) => return fate(Decision::Refused(Refusal::Ignored)),
+        Some(WindowRead::Unserved) => return fate(Decision::Refused(Refusal::Unserved)),
+    };
     // #7332: a caret's show or hide is judged by the last queued focus,
     // whose `shouldAcceptShowHideCaretEvent` is true by default.
     // TODO(port): the classes that answer false (`NVDAObjects/IAccessible/
@@ -340,28 +405,51 @@ fn accepted(cx: &Cx, heard: &Heard, reads: &BTreeMap<WindowHandle, WindowRead>) 
     if caret && cx.with(false, |shared| shared.core.queue.last_focus.is_set()) {
         return true;
     }
-    let Some(read) = reads.get(&ids.window) else {
-        cx.with(false, |shared| {
-            shared.fate(heard.cause, Decision::Defect(Defect::AcceptanceMissed));
-        });
-        return false;
-    };
-    let named = Named::of(kind, &heard.tell.payload);
+    let named = Named::of(kind, None);
     let background = cx.with(false, |shared| background(&shared.core));
-    let decision = match accept_read(named, read, background, &Requested::default()) {
-        Acceptance::Accepted(_) => return true,
-        Acceptance::Refused(WhyNot::WindowGone) => Decision::Dropped(Dropped::WindowGone),
-        Acceptance::Refused(why) => Decision::Refused(Refusal::Acceptance(why)),
+    match accept_read(named, facts, background, &Requested::default()) {
+        Acceptance::Accepted(_) => true,
+        Acceptance::Refused(WhyNot::WindowGone) => fate(Decision::Dropped(Dropped::WindowGone)),
+        Acceptance::Refused(why) => fate(Decision::Refused(Refusal::Acceptance(why))),
+    }
+}
+
+/// NVDA's drop of an event whose window is hung as it makes its object
+/// (`winEventToNVDAEvent`, `IAccessibleHandler/__init__.py` 545 to 575):
+/// the event is refused, and the window's hang reported once a drain, as a
+/// reader reports one it meets, for Core's stall judgement.
+fn hung(
+    cx: &mut Cx,
+    heard: &Heard,
+    seen: &Seen,
+    (teller, reported): (Teller, &mut BTreeSet<WindowHandle>),
+) {
+    cx.with(false, |shared| {
+        shared.fate(heard.cause, Decision::Refused(Refusal::Hung));
+    });
+    let window = seen.facts.window.handle;
+    if !reported.insert(window) {
+        return;
+    }
+    let ids = MsaaIds {
+        window,
+        object: objid::WINDOW,
+        child: 0,
     };
-    cx.with(false, |shared| shared.fate(heard.cause, decision));
-    false
+    let event = Event::of_hung(seen.facts.clone(), seen.program, EventObject::Msaa(ids));
+    cx.queued_event(Drained::Event {
+        job: lists::Job::new(event.map(On::Element)).into(),
+        teller,
+        kind: EventKind::HungWindow,
+        cause: heard.cause,
+    });
 }
 
 /// Tries the gathered run newest first, the first valid one taken and the
 /// older ones skipped (`IAccessibleHandler/__init__.py` 1061 to 1092).
 async fn try_run(
     cx: &mut Cx,
-    runs: &mut Runs,
+    (runs, teller): (&mut Runs, Teller),
     reads: &BTreeMap<WindowHandle, WindowRead>,
     start: Time,
 ) {
@@ -373,9 +461,20 @@ async fn try_run(
             });
             continue;
         }
+        let Some(seen) = Seen::of(reads, heard.tell.ids) else {
+            // Its window went between the drain's reads.
+            cx.with(false, |shared| {
+                shared.fate(heard.cause, Decision::Dropped(Dropped::WindowGone));
+            });
+            continue;
+        };
+        if seen.hung {
+            hung(cx, &heard, &seen, (teller, &mut runs.hung));
+            continue;
+        }
         let valid = match candidacy {
-            Candidacy::Foreground => foreground(cx, &heard, reads).await,
-            Candidacy::Focus => focus_event(cx, &heard, reads).await,
+            Candidacy::Foreground => foreground(cx, &heard, &seen).await,
+            Candidacy::Focus => focus_event(cx, &heard, &seen).await,
         };
         match valid {
             Candidate::Valid(node, queued) => {
@@ -409,35 +508,21 @@ async fn try_run(
     }
 }
 
-/// The window facts of `ids` as the drain read them.
-fn facts_of(reads: &BTreeMap<WindowHandle, WindowRead>, ids: MsaaIds) -> Option<&WindowFacts> {
-    match reads.get(&ids.window)? {
-        WindowRead::Found(facts) => Some(facts),
-        WindowRead::Gone => None,
-    }
-}
-
 /// NVDA's `processFocusWinEvent` (`IAccessibleHandler/__init__.py` 692 to
 /// 760): the SDM rule, then the candidate's calls.
 // TODO(port): the Java rule (720 to 734), with the Java access bridge.
-async fn focus_event(
-    cx: &mut Cx,
-    heard: &Heard,
-    reads: &BTreeMap<WindowHandle, WindowRead>,
-) -> Candidate {
-    let ids = heard.ids;
-    if let Some(facts) = facts_of(reads, ids) {
-        let sdm = |class: Option<&verbatim_model::class::Class>| {
-            class
-                .and_then(verbatim_model::class::Class::name)
-                .is_some_and(|name| name.starts_with("bosa_sdm"))
-        };
-        if ids.child == 0 && !sdm(Some(&facts.window.class)) && sdm(facts.parent_class.as_ref()) {
-            return Candidate::Refused(Refusal::Sdm);
-        }
+async fn focus_event(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
+    let ids = heard.tell.ids;
+    let facts = &seen.facts;
+    let sdm = |class: Option<&verbatim_model::class::Class>| {
+        class
+            .and_then(verbatim_model::class::Class::name)
+            .is_some_and(|name| name.starts_with("bosa_sdm"))
+    };
+    if ids.child == 0 && !sdm(Some(&facts.window.class)) && sdm(facts.parent_class.as_ref()) {
+        return Candidate::Refused(Refusal::Sdm);
     }
-    let thing = Thing::told(&heard.tell);
-    let told = (ids, facts_of(reads, ids), thing);
+    let told = (ids, Some(&**facts), seen.thing());
     focus::candidate(cx, told, Tests::Focus, Redirect::ListChild).await
 }
 
@@ -445,13 +530,9 @@ async fn focus_event(
 /// 816 to 895): the window in front, the last queued focus's rules, then
 /// the object read with no tests.
 // TODO(port): the Java rule (867 to 878), with the Java access bridge.
-async fn foreground(
-    cx: &mut Cx,
-    heard: &Heard,
-    reads: &BTreeMap<WindowHandle, WindowRead>,
-) -> Candidate {
-    let ids = heard.ids;
-    let front = facts_of(reads, ids).and_then(|facts| Some(facts.foreground.as_ref()?.window));
+async fn foreground(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
+    let ids = heard.tell.ids;
+    let front = seen.facts.foreground.as_ref().map(|front| front.window);
     if front != Some(ids.window) {
         return Candidate::Refused(Refusal::NotInFront);
     }
@@ -467,8 +548,7 @@ async fn foreground(
         Some(Drops::SameIds) => return Candidate::Refused(Refusal::SameIds),
         None => {}
     }
-    let thing = Thing::told(&heard.tell);
-    let told = (ids, facts_of(reads, ids), thing);
+    let told = (ids, Some(&*seen.facts), seen.thing());
     focus::candidate(cx, told, Tests::Forced, Redirect::No).await
 }
 
@@ -477,14 +557,15 @@ async fn foreground(
 /// its place, a show, a menu event kept for the end, or a generic event.
 async fn other(
     cx: &mut Cx,
-    heard: Rc<Heard>,
-    teller: Teller,
+    (heard, teller): (Rc<Heard>, Teller),
     reads: &BTreeMap<WindowHandle, WindowRead>,
-    fake: &mut Option<Fake>,
+    (fake, reported): (&mut Option<Fake>, &mut BTreeSet<WindowHandle>),
 ) {
-    // `processDesktopSwitchWinEvent` (786 to 806), with no read; the
-    // arrival's check pairs the kind with its payload.
-    if let Payload::DesktopSwitch { input_desktop_open } = heard.tell.payload {
+    let ids = heard.tell.ids;
+    let event = heard.tell.event;
+    // `processDesktopSwitchWinEvent` (786 to 806), with the input desktop
+    // the hook read.
+    if let WinEvent::DesktopSwitch { input_desktop_open } = event {
         let job = desktop::Job::switched(input_desktop_open).into();
         cx.queued_event(Drained::DesktopSwitch {
             job,
@@ -492,28 +573,33 @@ async fn other(
         });
         return;
     }
-    let kind = heard.tell.kind;
-    let ids = heard.ids;
+    let seen = Seen::of(reads, ids);
     if matches!(
-        kind,
-        EventKind::MenuStart
-            | EventKind::MenuEnd
-            | EventKind::PopupStart
-            | EventKind::PopupEnd
-            | EventKind::SwitchEnd
+        event,
+        WinEvent::MenuStart
+            | WinEvent::MenuEnd
+            | WinEvent::PopupStart
+            | WinEvent::PopupEnd
+            | WinEvent::SwitchEnd
     ) {
-        // Its window's facts as read now, since a later read may not name it.
-        let facts = facts_of(reads, heard.ids).cloned().map(Box::new);
-        if let Some(older) = fake.replace(Fake { heard, facts }) {
+        // Its window as read now, since a later read may not name it.
+        if let Some(older) = fake.replace(Fake { heard, seen }) {
             cx.with(false, |shared| {
                 shared.fate(older.heard.cause, Decision::Skipped);
             });
         }
         return;
     }
+    let Some(seen) = seen else {
+        // Its window went between the drain's reads.
+        cx.with(false, |shared| {
+            shared.fate(heard.cause, Decision::Dropped(Dropped::WindowGone));
+        });
+        return;
+    };
     // `processShowWinEvent` (897 to 907): a client's or a custom object's
     // show only.
-    if kind == EventKind::Show
+    if event == WinEvent::Show
         && ids.object != objid::CARET
         && ids.object != objid::CLIENT
         && ids.object <= 0
@@ -524,9 +610,13 @@ async fn other(
         return;
     }
     // `processGenericWinEvent` (634 to 667): an MSAA caret's location
-    // change or show goes to the last queued focus, unless that ignores it.
+    // change or show goes to the last queued focus, unless that ignores it,
+    // whatever its window; a cursor's name change is none (673).
     let caret =
-        ids.object == objid::CARET && matches!(kind, EventKind::SystemCaret | EventKind::Show);
+        ids.object == objid::CARET && matches!(event, WinEvent::SystemCaret | WinEvent::Show);
+    if !caret && seen.hung {
+        return hung(cx, &heard, &seen, (teller, reported));
+    }
     // `winEventToNVDAEvent` makes no other object in a UI Automation window
     // (576 to 582), judged as the focus's candidate judges it.
     let mut queued_after = None;
@@ -539,9 +629,11 @@ async fn other(
             Some((CaretTarget::IgnoresWordDocument, _)) => Some(Refusal::WordDocument),
             None => Some(Refusal::NoQueuedFocus),
         }
+    } else if event == WinEvent::NameChange && ids.object == objid::CURSOR {
+        Some(Refusal::Cursor)
     } else {
-        let about = Thing::told(&heard.tell);
-        match focus::window_api(cx, &about, (ids.window, facts_of(reads, ids))).await {
+        let about = seen.thing();
+        match focus::window_api(cx, &about, (ids.window, Some(&seen.facts))).await {
             Ok(Backend::Msaa) => None,
             Ok(Backend::Uia) => Some(Refusal::UiaWindow),
             Err(why) => Some(Refusal::Unread(why)),
@@ -554,24 +646,20 @@ async fn other(
         return;
     }
     let cause = heard.cause;
-    let Ok(heard) = Rc::try_unwrap(heard) else {
-        // Only a foreground is held twice, and it is never this one.
-        cx.with(false, |shared| {
-            shared.fate(cause, Decision::Defect(Defect::HeardTwice));
-        });
-        return;
-    };
-    let mut tell = heard.tell;
-    let job = if let Some(after) = queued_after {
+    let window = (seen.facts, seen.program);
+    let (job, kind) = if let Some(after) = queued_after {
         // NVDA queues either as `caret` on the focus, which its pending
         // test for a caret event counts, a show included (634 to 664).
-        tell.kind = EventKind::SystemCaret;
-        lists::Job::on_focus(Event::about(*tell, ()), after).into()
+        let event = Event::of_win(WinEvent::SystemCaret, window, ());
+        (
+            lists::Job::on_focus(event, after).into(),
+            EventKind::SystemCaret,
+        )
     } else {
-        let event = Event::about(*tell, EventObject::Msaa(ids));
-        lists::Job::new(event.map(On::Element)).into()
+        let kind = event.kind();
+        let event = Event::of_win(event, window, EventObject::Msaa(ids));
+        (lists::Job::new(event.map(On::Element)).into(), kind)
     };
-    let kind = if caret { EventKind::SystemCaret } else { kind };
     cx.queued_event(Drained::Event {
         job,
         teller,
@@ -585,14 +673,29 @@ async fn other(
 /// a focus on the menu that started, queued with no tests.
 // TODO(port): `shouldAllowIAccessibleMenuStartEvent`'s overrides, true by
 // default.
-async fn menu_start(cx: &mut Cx, Fake { heard: fake, facts }: &Fake, valid: bool) {
+async fn menu_start(
+    cx: &mut Cx,
+    Fake { heard: fake, seen }: &Fake,
+    valid: bool,
+    (teller, reported): (Teller, &mut BTreeSet<WindowHandle>),
+) {
     if valid && cx.with(false, |shared| shared.core.queue.last_focus.is_menu()) {
         cx.with(false, |shared| shared.fate(fake.cause, Decision::Skipped));
         return;
     }
-    let ids = fake.ids;
-    let thing = Thing::told(&fake.tell);
-    let told = (ids, facts.as_deref(), thing);
+    let Some(seen) = seen else {
+        // A start's window is there at acceptance, but went between the
+        // drain's reads.
+        cx.with(false, |shared| {
+            shared.fate(fake.cause, Decision::Dropped(Dropped::WindowGone));
+        });
+        return;
+    };
+    if seen.hung {
+        return hung(cx, fake, seen, (teller, reported));
+    }
+    let ids = fake.tell.ids;
+    let told = (ids, Some(&*seen.facts), seen.thing());
     match focus::candidate(cx, told, Tests::MenuStart, Redirect::No).await {
         Candidate::Valid(node, queued) => cx.queued_event(Drained::Focus {
             job: focus::Job::drawn(node),

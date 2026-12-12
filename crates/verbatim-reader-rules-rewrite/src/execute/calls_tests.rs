@@ -4,17 +4,19 @@
 //! its steps' outcomes whole.
 
 use verbatim_model::ThreadId;
-use verbatim_model::event_kind::{EVENT_KINDS, Source as KindSource};
+use verbatim_model::event_kind::Source as KindSource;
 use verbatim_model::objects::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::property::{MsaaRead, PROPERTIES, PropertyId};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{
     Ancestors, Batch, BatchStep, Candidates, Check, Condition, Done, Earlier, IsOneOf, Known, Op,
     Read, ReadSet, Redirect, Related, Relation, StepHolds, StepOutcome, StepPlace, Subject,
 };
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::fixtures::request;
+use verbatim_protocol::peer::tell::EVENT_KINDS;
 use verbatim_protocol::peer::{
     AppFailure, AppName, FromOutpost, MsaaNodeRef, NodeRef, ProcessKey, ProcessRun, Program, Time,
     UiaProperty,
@@ -648,13 +650,21 @@ fn first_field(read: Option<MsaaRead>) -> Field {
 /// Every UI Automation event kind's sender is read from its cache alone,
 /// with no call into the application but its runtime id, so its read is
 /// never gone nor refused: the platform answers only the calls scripted
-/// here, and each kind's event is heard.
+/// here, and each kind's event is heard. A notification, whose handler
+/// is not added yet, and a property's change, which comes with its change,
+/// are heard by no handler without what they carry.
 #[test]
 fn no_event_kind_reads_its_sender_by_a_call() {
     let uia = EVENT_KINDS
         .iter()
-        .filter(|entry| matches!(entry.source, KindSource::Uia(_)));
-    for kind in uia.map(|entry| entry.kind) {
+        .filter(|kind| matches!(kind.entry().source, KindSource::Uia(_)))
+        .filter(|kind| {
+            !matches!(
+                kind,
+                EventKind::UiaNotification | EventKind::UiaPropertyChanged
+            )
+        });
+    for kind in uia.copied() {
         let mut script = scripted();
         for property in uia_cache(kind, None) {
             script.world().caches("sender", property, &Value::Absent);

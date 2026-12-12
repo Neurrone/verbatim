@@ -16,12 +16,12 @@ use verbatim_outpost_logic_rewrite::root::OutpostRoot;
 use verbatim_protocol::peer::{FromListener, FromOutpost, Id, PeerGeneration, Worked};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::event::{Heard, hooked_heard};
+use verbatim_reader_rules_rewrite::event::Listened;
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::rig::stepping;
 use verbatim_reader_rules_rewrite::role::{Hears, Role};
 use verbatim_reader_rules_rewrite::shell::{self, Ending, Item, Left, Root, Woke};
-use verbatim_reader_rules_rewrite::win_event::{Hooked, LISTENER_KINDS, set_hooks};
+use verbatim_reader_rules_rewrite::win_event::{hooked_tell, set_hooks};
 use verbatim_reader_rules_rewrite::worker::Outcome;
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::{Delivered, Kind};
@@ -114,7 +114,7 @@ pub enum Hooks {
     /// putting what it heard in `heard` for the root.
     Set {
         /// What the hooks heard, until it is handed to the root.
-        heard: Rc<RefCell<Vec<Heard<Element>>>>,
+        heard: Rc<RefCell<Vec<Listened<Element>>>>,
     },
     /// Their setting failed, which was listed.
     Failed,
@@ -560,7 +560,7 @@ fn delivered_to_hooks(
 fn set_listener_hooks(world: &Rc<RefCell<World>>, thread: ThreadNo) -> Hooks {
     world.borrow_mut().from_start(thread);
     let heard = Rc::new(RefCell::new(Vec::new()));
-    let sink = |hooked: Hooked| {
+    let sink = || {
         let world = Rc::downgrade(world);
         let heard = Rc::clone(&heard);
         WinEventSink::new(move |callback| {
@@ -568,13 +568,13 @@ fn set_listener_hooks(world: &Rc<RefCell<World>>, thread: ThreadNo) -> Hooks {
                 return;
             };
             let mut api = Replayed::new(Turns(world));
-            if let Some(made) = hooked_heard(&mut api, hooked, LISTENER_KINDS, callback) {
-                heard.borrow_mut().push(made);
+            if let Some(tell) = hooked_tell(&mut api, callback) {
+                heard.borrow_mut().push(Listened::WinEvent(tell));
             }
         })
     };
     let mut api = Replayed::new(Turns(Rc::clone(world)));
-    match set_hooks(&mut api, LISTENER_KINDS, sink) {
+    match set_hooks(&mut api, sink) {
         // The replay's hooks are their ids, which hold nothing.
         Ok(_) => Hooks::Set { heard },
         Err(failed) => {

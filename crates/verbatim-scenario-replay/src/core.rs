@@ -703,11 +703,12 @@ impl Shell for Replaying {
             Effect::Check(windows) => {
                 inline.push(verbatim_core_shell_logic::check(&mut self.windows, windows));
             }
-            Effect::Work(work) => inline.push(Input::Worked(verbatim_core_shell_logic::work(
-                &mut self.windows,
-                work,
-                |_| {},
-            ))),
+            Effect::Work(work) => {
+                let ignored = |pid| self.ignored.contains(pid);
+                let worked =
+                    verbatim_core_shell_logic::work(&mut self.windows, &ignored, work, |_| {});
+                inline.push(Input::Worked(worked));
+            }
             Effect::Say(utterance, key, speech, unsaid) => {
                 let now = self.world.borrow_mut().now();
                 let _ = unsaid.said(Time(now));

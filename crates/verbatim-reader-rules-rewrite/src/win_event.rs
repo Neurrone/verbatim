@@ -8,9 +8,10 @@
 //! and replayed.
 
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::objid;
+use verbatim_model::objects::{MsaaIds, objid};
+use verbatim_protocol::peer::{EventThread, Time, WinEvent as Told, WinEventTell};
 use verbatim_windows_calls::api::{
-    HookScope, Missed, WinEventApi, WinEventSink, WindowOwner, WindowsApi,
+    ClockApi, HookScope, Missed, MsaaCallback, WinEventApi, WinEventSink, WindowsApi,
 };
 
 /// `CHILDID_SELF`.
@@ -30,6 +31,8 @@ pub const EVENT_SYSTEM_MENUPOPUPSTART: u32 = 0x0006;
 pub const EVENT_SYSTEM_MENUPOPUPEND: u32 = 0x0007;
 /// `EVENT_SYSTEM_SWITCHEND`.
 pub const EVENT_SYSTEM_SWITCHEND: u32 = 0x0015;
+/// `EVENT_SYSTEM_SCROLLINGSTART`.
+pub const EVENT_SYSTEM_SCROLLINGSTART: u32 = 0x0012;
 /// `EVENT_SYSTEM_DESKTOPSWITCH`.
 pub const EVENT_SYSTEM_DESKTOPSWITCH: u32 = 0x0020;
 /// `EVENT_CONSOLE_CARET`.
@@ -70,6 +73,16 @@ pub const EVENT_OBJECT_DESCRIPTIONCHANGE: u32 = 0x800D;
 pub const EVENT_OBJECT_VALUECHANGE: u32 = 0x800E;
 /// `EVENT_OBJECT_TEXTSELECTIONCHANGED`.
 pub const EVENT_OBJECT_TEXTSELECTIONCHANGED: u32 = 0x8014;
+/// `EVENT_OBJECT_LIVEREGIONCHANGED`.
+pub const EVENT_OBJECT_LIVEREGIONCHANGED: u32 = 0x8019;
+/// `IA2_EVENT_DOCUMENT_LOAD_COMPLETE` (`AccessibleEventID.idl`).
+pub const IA2_EVENT_DOCUMENT_LOAD_COMPLETE: u32 = 0x105;
+/// `IA2_EVENT_OBJECT_ATTRIBUTE_CHANGED`.
+pub const IA2_EVENT_OBJECT_ATTRIBUTE_CHANGED: u32 = 0x110;
+/// `IA2_EVENT_PAGE_CHANGED`.
+pub const IA2_EVENT_PAGE_CHANGED: u32 = 0x111;
+/// `IA2_EVENT_TEXT_CARET_MOVED`.
+pub const IA2_EVENT_TEXT_CARET_MOVED: u32 = 0x11B;
 
 /// A `WinEvent` as Windows delivered it to a hook, raw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -652,113 +665,240 @@ pub fn is_wanted(
     }
 }
 
-/// The `WinEvent` kinds the listener hooks: every kind it tells Core of
-/// ([`tell_kind`]). The console host's events, which the
-/// consoles' thread watch hooks, are later work with the terminal phase.
-pub const LISTENER_KINDS: &[WinEventKind] = &[
-    WinEventKind::Focus,
-    WinEventKind::Foreground,
-    WinEventKind::ValueChange,
-    WinEventKind::StateChange,
-    WinEventKind::NameChange,
-    WinEventKind::DescriptionChange,
-    WinEventKind::Selection,
-    WinEventKind::SelectionAdd,
-    WinEventKind::SelectionRemove,
-    WinEventKind::SelectionWithin,
-    WinEventKind::MenuStart,
-    WinEventKind::MenuPopupStart,
-    WinEventKind::MenuPopupEnd,
-    WinEventKind::MenuEnd,
-    WinEventKind::SwitchEnd,
-    WinEventKind::Destroy,
-    WinEventKind::Alert,
-    WinEventKind::Show,
-    WinEventKind::OtherShow,
-    WinEventKind::Hide,
-    WinEventKind::Caret,
-    WinEventKind::ShellForeground,
-    WinEventKind::DesktopSwitch,
+/// The `WinEvent`s the listener hooks, each by its raw id with the event it
+/// is told as: every event of NVDA's map
+/// (`IAccessibleHandler/internalWinEventHandler.py` 34 to 63, 217), its
+/// location change taken for the system caret's alone. A desktop switch's
+/// input desktop is read as it is heard ([`listened`]).
+pub const LISTENER_EVENTS: [(u32, Told); 27] = [
+    (
+        EVENT_SYSTEM_DESKTOPSWITCH,
+        Told::DesktopSwitch {
+            input_desktop_open: false,
+        },
+    ),
+    (EVENT_SYSTEM_FOREGROUND, Told::Foreground),
+    (EVENT_SYSTEM_ALERT, Told::Alert),
+    (EVENT_SYSTEM_MENUSTART, Told::MenuStart),
+    (EVENT_SYSTEM_MENUEND, Told::MenuEnd),
+    (EVENT_SYSTEM_MENUPOPUPSTART, Told::PopupStart),
+    (EVENT_SYSTEM_MENUPOPUPEND, Told::PopupEnd),
+    (EVENT_SYSTEM_SCROLLINGSTART, Told::ScrollingStart),
+    (EVENT_SYSTEM_SWITCHEND, Told::SwitchEnd),
+    (EVENT_OBJECT_FOCUS, Told::Focus),
+    (EVENT_OBJECT_SHOW, Told::Show),
+    (EVENT_OBJECT_HIDE, Told::Hide),
+    (EVENT_OBJECT_DESTROY, Told::Destroy),
+    (EVENT_OBJECT_DESCRIPTIONCHANGE, Told::DescriptionChange),
+    (EVENT_OBJECT_LOCATIONCHANGE, Told::SystemCaret),
+    (EVENT_OBJECT_NAMECHANGE, Told::NameChange),
+    (EVENT_OBJECT_SELECTION, Told::Selection),
+    (EVENT_OBJECT_SELECTIONADD, Told::SelectionAdd),
+    (EVENT_OBJECT_SELECTIONREMOVE, Told::SelectionRemove),
+    (EVENT_OBJECT_SELECTIONWITHIN, Told::SelectionWithin),
+    (EVENT_OBJECT_STATECHANGE, Told::StateChange),
+    (EVENT_OBJECT_VALUECHANGE, Told::ValueChange),
+    (EVENT_OBJECT_LIVEREGIONCHANGED, Told::LiveRegionChange),
+    (IA2_EVENT_TEXT_CARET_MOVED, Told::Ia2CaretMoved),
+    (
+        IA2_EVENT_DOCUMENT_LOAD_COMPLETE,
+        Told::Ia2DocumentLoadComplete,
+    ),
+    (
+        IA2_EVENT_OBJECT_ATTRIBUTE_CHANGED,
+        Told::Ia2AttributeChanged,
+    ),
+    (IA2_EVENT_PAGE_CHANGED, Told::Ia2PageChanged),
 ];
 
-/// What one of the listener's hooks was set for, which its sink knows: the
-/// filter's "which hook heard it".
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Hooked {
-    /// One raw event of the listener's kinds, over every process.
-    Event,
-    /// The desktop window's name change, scoped to the process that owns
-    /// the desktop window, csrss's, which raises it.
-    DesktopName,
+// Each raw id is hooked once, so each has one event.
+const _: () = {
+    let mut rest = LISTENER_EVENTS.as_slice();
+    while let [(event, _), after @ ..] = rest {
+        let mut others = after;
+        while let [(other, _), more @ ..] = others {
+            assert!(*event != *other);
+            others = more;
+        }
+        rest = after;
+    }
+};
+
+/// The reads NVDA's `WinEvent` callback makes, each one call that sends no
+/// application a message, and the desktop switch's input desktop, which
+/// NVDA's pump reads (`IAccessibleHandler/__init__.py` 786 to 813).
+pub trait HookReads {
+    /// `IsWindow`.
+    fn is_window(&mut self, window: WindowHandle) -> bool;
+    /// `GetDesktopWindow`, none for none.
+    fn desktop(&mut self) -> Option<WindowHandle>;
+    /// The window's class, empty for none.
+    fn class(&mut self, window: WindowHandle) -> String;
+    /// Whether the input desktop can be opened: the user's, not a secure
+    /// one.
+    fn input_desktop_opens(&mut self) -> bool;
+}
+
+/// What the listener's hook tells of the raw `WinEvent` `raw`, by NVDA's
+/// callback (`IAccessibleHandler/internalWinEventHandler.py` 66 to 196) in
+/// its order: no object at or past `OBJID_ALERT`; a location change of the
+/// caret's alone; a destroy, which reads nothing, of a window's own object
+/// alone, the one NVDA acts on (`processDestroyWinEvent`,
+/// `IAccessibleHandler/__init__.py` 911 to 940); a window's own object
+/// taken as its client's; no window, or a gone window of an end, taken as
+/// the desktop, and any other gone window's event dropped; then the drops
+/// by the window's class: Excel's proxied UI Automation events, the IME
+/// candidate window's menu events, Program Manager's and the taskbar's
+/// foreground, and Windows Live Messenger's hidden window. `None` for an
+/// event dropped, or of an id the listener does not hook. Every other fact
+/// of the window is Core's drain's to read.
+pub fn listened(raw: RawWinEvent, reads: &mut impl HookReads) -> Option<(Told, MsaaIds)> {
+    let RawWinEvent {
+        event,
+        hwnd,
+        id_object,
+        id_child,
+    } = raw;
+    let (_, told) = LISTENER_EVENTS.iter().find(|(id, _)| *id == event)?;
+    if id_object <= objid::ALERT {
+        return None;
+    }
+    if event == EVENT_OBJECT_LOCATIONCHANGE && id_object != objid::CARET {
+        return None;
+    }
+    let own = id_object == objid::WINDOW && id_child == CHILDID_SELF;
+    let window = WindowHandle::new(hwnd);
+    if event == EVENT_OBJECT_DESTROY {
+        let ids = |window| MsaaIds {
+            window,
+            object: objid::WINDOW,
+            child: CHILDID_SELF,
+        };
+        return window
+            .filter(|_| own)
+            .map(|window| (Told::Destroy, ids(window)));
+    }
+    let object = if own { objid::CLIENT } else { id_object };
+    let ends = matches!(
+        event,
+        EVENT_SYSTEM_SWITCHEND | EVENT_SYSTEM_MENUEND | EVENT_SYSTEM_MENUPOPUPEND
+    );
+    let window = match window {
+        Some(window) if reads.is_window(window) => window,
+        Some(_) if !ends => return None,
+        Some(_) | None => reads.desktop()?,
+    };
+    let class = reads.class(window);
+    let menu = matches!(
+        event,
+        EVENT_SYSTEM_MENUSTART
+            | EVENT_SYSTEM_MENUEND
+            | EVENT_SYSTEM_MENUPOPUPSTART
+            | EVENT_SYSTEM_MENUPOPUPEND
+    );
+    let dropped = (class == "EXCEL7" && object > 0)
+        || (class == "Microsoft.IME.UIManager.CandidateWindow.Host" && menu)
+        || (event == EVENT_SYSTEM_FOREGROUND && is_shell_foreground_class(&class))
+        || class == "MSNHiddenWindowClass";
+    if dropped {
+        return None;
+    }
+    let told = if let Told::DesktopSwitch { .. } = told {
+        Told::DesktopSwitch {
+            input_desktop_open: reads.input_desktop_opens(),
+        }
+    } else {
+        *told
+    };
+    let ids = MsaaIds {
+        window,
+        object,
+        child: id_child,
+    };
+    Some((told, ids))
+}
+
+/// What a sink of the listener's hooks hands the root of `callback`: the
+/// event [`listened`] keeps, stamped with its thread and the time; nothing
+/// for an event dropped, or one filtered over a replayed read the
+/// recording lacks, which the replay listed.
+pub fn hooked_tell<A: WindowsApi + ClockApi>(
+    api: &mut A,
+    callback: MsaaCallback,
+) -> Option<WinEventTell> {
+    let MsaaCallback::WinEvent {
+        event,
+        window,
+        object,
+        child,
+        thread,
+        ..
+    } = callback;
+    let raw = RawWinEvent {
+        event,
+        hwnd: window,
+        id_object: object,
+        id_child: child,
+    };
+    let mut reads = ApiReads::new(api);
+    let kept = listened(raw, &mut reads);
+    if reads.missed() {
+        return None;
+    }
+    let (told, ids) = kept?;
+    tracing::debug!(
+        event = format_args!("{event:#06x}"),
+        hwnd = window,
+        id_object = ids.object,
+        id_child = child,
+        "WinEvent received"
+    );
+    Some(WinEventTell {
+        event: told,
+        ids,
+        thread: EventThread::of(thread),
+        at: Time(api.now()),
+    })
 }
 
 /// Why the listener's hooks could not be set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HooksFailed {
-    /// Windows named no process for the desktop window.
-    NoDesktopProcess,
-    /// Windows refused the hook of `event` scoped to `process`.
+    /// Windows refused the hook of `event`.
     Refused {
         /// The event.
         event: u32,
-        /// The processes it was scoped to.
-        process: HookScope,
     },
-    /// A replayed read or registration the recording lacks, listed.
+    /// A replayed registration the recording lacks, listed.
     Missed,
 }
 
-/// A replayed read or registration the recording lacks, listed.
-fn missed(miss: impl Into<Missed>) -> HooksFailed {
-    let Missed = miss.into();
-    HooksFailed::Missed
-}
-
-/// Sets the hooks of `kinds` through `api`, each with the sink `sink`
-/// makes for what it is set for: each raw event of the kinds over every
-/// process, and with [`WinEventKind::DesktopName`] the desktop window's
-/// name change scoped to the desktop window's process. On a failure the
-/// hooks already set are removed, as they are dropped.
+/// Sets the listener's hooks through `api`, one per raw event of
+/// [`LISTENER_EVENTS`] over every process, as NVDA sets one per event
+/// (`IAccessibleHandler/internalWinEventHandler.py` 214 to 224), each with
+/// the sink `sink` makes. On a failure the hooks already set are removed,
+/// as they are dropped.
 ///
 /// # Errors
 ///
 /// [`HooksFailed`].
-pub fn set_hooks<A: WinEventApi + WindowsApi>(
+pub fn set_hooks<A: WinEventApi>(
     api: &mut A,
-    kinds: &[WinEventKind],
-    sink: impl Fn(Hooked) -> WinEventSink,
+    sink: impl Fn() -> WinEventSink,
 ) -> Result<Vec<A::Hook>, HooksFailed> {
     let mut hooks = Vec::new();
-    let hook = |api: &mut A, event: u32, process: HookScope, hooked: Hooked| {
-        api.set_win_event_hook(event, process, sink(hooked))
-            .map_err(missed)?
-            .ok_or(HooksFailed::Refused { event, process })
-    };
-    for (event, kind) in SUBSCRIPTIONS {
-        if kinds.contains(&kind) {
-            hooks.push(hook(api, event, HookScope::AllProcesses, Hooked::Event)?);
-        }
-    }
-    if kinds.contains(&WinEventKind::DesktopName) {
-        let desktop = api.desktop().map_err(missed)?;
-        let owner = match desktop {
-            Some(desktop) => api.owner(&desktop).map_err(missed)?,
-            None => None,
-        };
-        let Some(WindowOwner { process, .. }) = owner else {
-            return Err(HooksFailed::NoDesktopProcess);
-        };
-        hooks.push(hook(
-            api,
-            EVENT_OBJECT_NAMECHANGE,
-            HookScope::One(process),
-            Hooked::DesktopName,
-        )?);
+    for (event, _) in LISTENER_EVENTS {
+        let set = api.set_win_event_hook(event, HookScope::AllProcesses, sink());
+        let hook = set.map_err(|miss| {
+            let Missed = miss.into();
+            HooksFailed::Missed
+        })?;
+        hooks.push(hook.ok_or(HooksFailed::Refused { event })?);
     }
     Ok(hooks)
 }
 
-/// The filter's reads through `api`'s [`WindowsApi`], keeping whether one
+/// The hook's reads through `api`'s [`WindowsApi`], keeping whether one
 /// missed: the filter takes no miss of its own, so a read after a miss
 /// answers nothing found, and the event filtered over it is dropped.
 pub struct ApiReads<'a, A> {
@@ -787,14 +927,14 @@ impl<'a, A: WindowsApi> ApiReads<'a, A> {
     }
 }
 
-impl<A: WindowsApi> FilterReads for ApiReads<'_, A> {
-    fn desktop(&mut self) -> Option<WindowHandle> {
-        let read = self.api.desktop();
-        self.or_nothing(read, None)
+impl<A: WindowsApi> HookReads for ApiReads<'_, A> {
+    fn is_window(&mut self, window: WindowHandle) -> bool {
+        let read = self.api.is_window(&window);
+        self.or_nothing(read, false)
     }
 
-    fn foreground(&mut self) -> Option<WindowHandle> {
-        let read = self.api.foreground();
+    fn desktop(&mut self) -> Option<WindowHandle> {
+        let read = self.api.desktop();
         self.or_nothing(read, None)
     }
 
@@ -810,15 +950,17 @@ impl<A: WindowsApi> FilterReads for ApiReads<'_, A> {
         });
         self.or_nothing(read, String::new())
     }
+
+    fn input_desktop_opens(&mut self) -> bool {
+        let read = self.api.input_desktop_opens();
+        self.or_nothing(read, false)
+    }
 }
 
 #[cfg(test)]
 mod hooks_tests {
-    use std::cell::RefCell;
     use std::num::NonZeroU32;
-    use std::rc::Rc;
 
-    use verbatim_model::{Pid, ThreadId};
     use verbatim_windows_calls::api::{Call, Registration, Replayed, Source, WindowsCall};
     use verbatim_windows_calls::json::Json;
     use verbatim_windows_calls::object::ObjectId;
@@ -889,177 +1031,75 @@ mod hooks_tests {
         Call::Registration(Registration::WinEvent { event, process })
     }
 
-    /// An install's kinds with the desktop's name change, which the
-    /// listener's do not hold.
-    const NAMED: &[WinEventKind] = &[WinEventKind::Focus, WinEventKind::DesktopName];
-
-    /// Every event `kinds` hook, over every process, each answered with a
-    /// new hook's id.
-    fn every_event(mut script: Script, kinds: &[WinEventKind]) -> (Script, Vec<u32>) {
-        let events: Vec<u32> = SUBSCRIPTIONS
-            .iter()
-            .filter(|(_, kind)| kinds.contains(kind))
-            .map(|(event, _)| *event)
-            .collect();
-        for (n, event) in (1..).zip(&events) {
-            script = script.answers(hook(*event, HookScope::AllProcesses), &Some(id(n)));
+    /// Every event the listener hooks, over every process, each answered
+    /// with a new hook's id.
+    fn every_event(mut script: Script) -> Script {
+        for (n, (event, _)) in (1..).zip(LISTENER_EVENTS) {
+            script = script.answers(hook(event, HookScope::AllProcesses), &Some(id(n)));
         }
-        (script, events)
+        script
     }
 
-    /// The listener's hooks are one per raw event of its kinds over every
-    /// process, each with an `Event` sink, and no desktop name hook, its
-    /// kinds holding none.
+    /// The listener's hooks are one per raw event NVDA hooks, over every
+    /// process, in the list's order.
     #[test]
-    fn the_listener_hooks_each_event_of_its_kinds() {
-        let (script, events) = every_event(Script::default(), LISTENER_KINDS);
-        let mut api = Replayed::new(script);
-        let hooks = set_hooks(&mut api, LISTENER_KINDS, |hooked| {
-            assert_eq!(hooked, Hooked::Event);
-            WinEventSink::new(|_| {})
-        })
-        .unwrap();
-        assert_eq!(hooks.len(), events.len());
-        let calls: Vec<Call> = events
+    fn the_listener_hooks_each_event_nvda_hooks() {
+        let mut api = Replayed::new(every_event(Script::default()));
+        let hooks = set_hooks(&mut api, || WinEventSink::new(|_| {})).unwrap();
+        assert_eq!(hooks.len(), LISTENER_EVENTS.len());
+        let calls: Vec<Call> = LISTENER_EVENTS
             .iter()
-            .map(|event| hook(*event, HookScope::AllProcesses))
+            .map(|(event, _)| hook(*event, HookScope::AllProcesses))
             .collect();
         assert_eq!(api.source().made, calls);
-    }
-
-    /// The desktop window the hook tests' Windows names.
-    const DESKTOP: WindowHandle = WindowHandle(0x10);
-
-    /// An install of the desktop's name change hooks it scoped to the
-    /// desktop window's process, after its raw events, with a `DesktopName`
-    /// sink.
-    #[test]
-    fn the_desktops_name_is_hooked_in_its_process() {
-        let (script, events) = every_event(Script::default(), NAMED);
-        let script = script
-            .answers(Call::Windows(WindowsCall::Desktop {}), &Some(DESKTOP))
-            .answers(
-                Call::Windows(WindowsCall::Owner { window: DESKTOP }),
-                &Some(WindowOwner {
-                    thread: ThreadId::new(5).unwrap(),
-                    process: Pid(600),
-                }),
-            )
-            .answers(
-                hook(EVENT_OBJECT_NAMECHANGE, HookScope::One(Pid(600))),
-                &Some(id(99)),
-            );
-        let mut api = Replayed::new(script);
-        let made = Rc::new(RefCell::new(Vec::new()));
-        let sinks = Rc::clone(&made);
-        let hooks = set_hooks(&mut api, NAMED, |hooked| {
-            sinks.borrow_mut().push(hooked);
-            WinEventSink::new(|_| {})
-        })
-        .unwrap();
-        assert_eq!(hooks.len(), events.len() + 1);
-        assert_eq!(hooks.last(), Some(&id(99)));
-        let mut expected = vec![Hooked::Event; events.len()];
-        expected.push(Hooked::DesktopName);
-        assert_eq!(*made.borrow(), expected);
         assert_eq!(api.source().hooked, hooks);
-        let mut calls: Vec<Call> = events
-            .iter()
-            .map(|event| hook(*event, HookScope::AllProcesses))
-            .collect();
-        calls.push(Call::Windows(WindowsCall::Desktop {}));
-        calls.push(Call::Windows(WindowsCall::Owner { window: DESKTOP }));
-        calls.push(hook(EVENT_OBJECT_NAMECHANGE, HookScope::One(Pid(600))));
-        assert_eq!(api.source().made, calls);
-    }
-
-    /// A desktop window whose process Windows does not name sets no name
-    /// hook, and the setting fails.
-    #[test]
-    fn a_desktop_with_no_process_fails_the_hooks() {
-        let (script, _) = every_event(Script::default(), NAMED);
-        let script = script
-            .answers(Call::Windows(WindowsCall::Desktop {}), &Some(DESKTOP))
-            .answers(
-                Call::Windows(WindowsCall::Owner { window: DESKTOP }),
-                &None::<WindowOwner>,
-            );
-        let made = set_hooks(&mut Replayed::new(script), NAMED, |_| {
-            WinEventSink::new(|_| {})
-        });
-        assert_eq!(made.unwrap_err(), HooksFailed::NoDesktopProcess);
-    }
-
-    /// A desktop window Windows does not name sets no name hook and asks
-    /// no owner, and the setting fails.
-    #[test]
-    fn no_desktop_window_fails_the_hooks() {
-        let (script, events) = every_event(Script::default(), NAMED);
-        let script = script.answers(
-            Call::Windows(WindowsCall::Desktop {}),
-            &None::<WindowHandle>,
-        );
-        let mut api = Replayed::new(script);
-        let made = set_hooks(&mut api, NAMED, |_| WinEventSink::new(|_| {}));
-        assert_eq!(made.unwrap_err(), HooksFailed::NoDesktopProcess);
-        let mut calls: Vec<Call> = events
-            .iter()
-            .map(|event| hook(*event, HookScope::AllProcesses))
-            .collect();
-        calls.push(Call::Windows(WindowsCall::Desktop {}));
-        assert_eq!(api.source().made, calls);
     }
 
     /// A hook Windows refuses fails the setting, naming it; a registration
     /// the recording lacks is a miss.
     #[test]
     fn a_refused_or_missed_hook_fails_the_hooks() {
-        let first = SUBSCRIPTIONS
-            .iter()
-            .find(|(_, kind)| LISTENER_KINDS.contains(kind))
-            .map(|(event, _)| *event)
-            .unwrap();
+        let (first, _) = LISTENER_EVENTS[0];
         let script =
             Script::default().answers(hook(first, HookScope::AllProcesses), &None::<ObjectId>);
-        let made = set_hooks(&mut Replayed::new(script), LISTENER_KINDS, |_| {
+        let made = set_hooks(&mut Replayed::new(script), || WinEventSink::new(|_| {}));
+        assert_eq!(made.unwrap_err(), HooksFailed::Refused { event: first });
+        let made = set_hooks(&mut Replayed::new(Script::default()), || {
             WinEventSink::new(|_| {})
         });
-        assert_eq!(
-            made.unwrap_err(),
-            HooksFailed::Refused {
-                event: first,
-                process: HookScope::AllProcesses
-            }
-        );
-        let made = set_hooks(
-            &mut Replayed::new(Script::default()),
-            LISTENER_KINDS,
-            |_| WinEventSink::new(|_| {}),
-        );
         assert_eq!(made.unwrap_err(), HooksFailed::Missed);
     }
 
-    /// The filter's reads through the API: a desktop name change on the
-    /// desktop window is kept; a read the recording lacks is kept as a
-    /// miss, so the event filtered over it is dropped.
+    /// The hook's reads go through the API: a foreground of a window that
+    /// exists reads it and its class; a read the recording lacks is kept as
+    /// a miss, so the event filtered over it is dropped.
     #[test]
-    fn the_filters_reads_go_through_the_api_and_keep_a_miss() {
+    fn the_hooks_reads_go_through_the_api_and_keep_a_miss() {
+        let window = WindowHandle(0x20);
         let raw = RawWinEvent {
-            event: EVENT_OBJECT_NAMECHANGE,
-            hwnd: 0x10,
+            event: EVENT_SYSTEM_FOREGROUND,
+            hwnd: 0x20,
             id_object: objid::WINDOW,
             id_child: CHILDID_SELF,
         };
-        let script =
-            Script::default().answers(Call::Windows(WindowsCall::Desktop {}), &Some(DESKTOP));
+        let class: Result<verbatim_windows_calls::utf16::Utf16, i32> =
+            Ok(verbatim_windows_calls::utf16::Utf16::from("Notepad"));
+        let script = Script::default()
+            .answers(Call::Windows(WindowsCall::IsWindow { window }), &true)
+            .answers(Call::Windows(WindowsCall::ClassName { window }), &class);
         let mut api = Replayed::new(script);
         let mut reads = ApiReads::new(&mut api);
-        let kept = filter(raw, NAMED, true, &mut reads);
+        let kept = listened(raw, &mut reads);
         assert!(!reads.missed());
-        assert_eq!(kept.map(|kept| kept.kind), Some(WinEventKind::DesktopName));
+        let ids = MsaaIds {
+            window,
+            object: objid::CLIENT,
+            child: CHILDID_SELF,
+        };
+        assert_eq!(kept, Some((Told::Foreground, ids)));
         let mut api = Replayed::new(Script::default());
         let mut reads = ApiReads::new(&mut api);
-        let _ = filter(raw, NAMED, true, &mut reads);
+        assert_eq!(listened(raw, &mut reads), None);
         assert!(reads.missed());
     }
 }

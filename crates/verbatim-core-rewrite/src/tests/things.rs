@@ -2,11 +2,11 @@
 
 use std::time::Duration;
 
-use verbatim_model::objects::MsaaIds;
 use verbatim_model::{HANDLING_DEADLINE, Pid, WindowHandle};
 use verbatim_protocol::peer::{
-    FromListener, Id, Keeper, NodeRef, NodeWindow, PeerGeneration, ProcessKey, ProcessRun,
-    ProgramOf, ServedBy, Tell, TokenRef, Told, fixtures, step,
+    FromListener, FromOutpost, Id, Keeper, ListenerTell, NodeRef, NodeWindow, OutpostTell,
+    PeerGeneration, ProcessKey, ProcessRun, ProgramOf, PropertyReads, ServedBy, TerminalTell, Time,
+    TokenRef, Told, UiaEvent, UiaNodeRef, UiaTell, fixtures, step,
 };
 
 use super::Did;
@@ -33,22 +33,52 @@ pub(super) fn asks(rig: &mut Rig, about: Thing) -> Did {
 /// is 8 and root owner 9, as Core's jobs see it. It names `object`, which
 /// `reader` sent.
 fn event(reader: PeerGeneration, object: Told) -> Event {
-    Event::parse(told(reader, object)).expect("an event of the desktop's follow")
+    Event::listened(told(reader, object))
 }
 
 /// The same, as told.
-fn told(reader: PeerGeneration, object: Told) -> Tell {
-    let mut tell = fixtures::foreground(7);
-    if let Ok(Some(facts)) = &mut tell.window {
-        facts.root.handle = WindowHandle(8);
-        facts.root_owner.handle = WindowHandle(9);
-    }
-    tell.process = ProcessKey::Run(super::run(50));
-    tell.object = object;
-    let heard = FromListener::Event(Box::new(tell));
+fn told(reader: PeerGeneration, object: Told) -> UiaTell {
+    let mut facts = fixtures::window_of_class(7, "Window");
+    facts.root.handle = WindowHandle(8);
+    facts.root_owner.handle = WindowHandle(9);
+    let tell = UiaTell {
+        element: object,
+        window: Ok(Some(facts)),
+        process: ProcessKey::Run(super::run(50)),
+        ..fixtures::uia(UiaEvent::ElementSelected, 1)
+    };
+    let checked = fixtures::checked();
+    let heard = FromListener::Event(Box::new(ListenerTell::Uia { tell, checked }));
     match heard.parse(reader, None, &mut Vec::new()) {
-        FromListener::Event(tell) => *tell,
+        FromListener::Event(tell) => {
+            let ListenerTell::Uia { tell, .. } = *tell else {
+                panic!("the tell is no longer a UI Automation event's");
+            };
+            tell
+        }
         message @ (FromListener::Answer(_) | FromListener::Process(_)) => panic!("{message:?}"),
+    }
+}
+
+/// The node `sent`, as `reader` sends it on a follow.
+fn node(reader: PeerGeneration, sent: UiaNodeRef) -> UiaNodeRef {
+    let tell = TerminalTell {
+        node: sent,
+        cached: PropertyReads::default(),
+        window: Ok(None),
+        process: ProcessKey::Run(super::run(50)),
+        at: Time(0),
+    };
+    let tell = Box::new(OutpostTell::Terminal(tell));
+    let follow = fixtures::request(1);
+    match (FromOutpost::Event { follow, tell }).parse(reader, None, &mut Vec::new()) {
+        FromOutpost::Event { tell, .. } => {
+            let OutpostTell::Terminal(tell) = *tell else {
+                panic!("the tell is no longer a terminal's");
+            };
+            tell.node
+        }
+        message @ FromOutpost::Answer(_) => panic!("{message:?}"),
     }
 }
 
@@ -66,14 +96,7 @@ fn a_thing_says_which_reader_is_asked_and_in_which_window() {
         Thing::from(&event(listener, Told::Element { token, runtime_id }))
     };
     // A node as the application's outpost sends it.
-    let Told::Node(node) = told(app, Told::Node(fixtures::sent(1, 2))).object else {
-        panic!("a node");
-    };
-    let msaa = Told::Msaa(MsaaIds {
-        window: WindowHandle(6),
-        object: 0,
-        child: 0,
-    });
+    let node = node(app, fixtures::sent(1, 2));
     let runtime_id = runtime_id();
     let followed = Told::Followed { runtime_id };
     let mut nowhere = told(
@@ -83,12 +106,11 @@ fn a_thing_says_which_reader_is_asked_and_in_which_window() {
         },
     );
     nowhere.window = Ok(None);
-    let nowhere = Event::parse(nowhere).expect("an event of the desktop's follow");
+    let nowhere = Event::listened(nowhere);
     for (about, peer, window) in [
         (Thing::from(&NodeRef::Uia(node)), APP.peer(), Some(2)),
         (element(Some(3)), APP.peer(), Some(3)),
         (element(None), OTHER.peer(), Some(7)),
-        (Thing::from(&event(listener, msaa)), OTHER.peer(), Some(7)),
         (
             Thing::from(&event(listener, followed)),
             OTHER.peer(),

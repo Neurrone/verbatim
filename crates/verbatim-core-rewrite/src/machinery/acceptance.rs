@@ -6,14 +6,11 @@
 
 use verbatim_model::Pid;
 use verbatim_model::class::Class;
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::WindowRelation;
 use verbatim_model::property::PropertyId;
 use verbatim_model::window::ServingProcess;
-use verbatim_protocol::peer::Payload;
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::window::{Topmost, WindowFacts};
-
-use super::work::WindowRead;
 
 /// The classes whose shows are accepted (`eventHandler.py` 505 to 513).
 const SHOW_CLASSES: [&str; 6] = [
@@ -114,28 +111,21 @@ pub(crate) enum Named {
 }
 
 impl Named {
-    /// The name an event of `kind`, carrying `payload`, goes by.
-    pub(crate) fn of(kind: EventKind, payload: &Payload) -> Self {
+    /// The name an event of `kind`, telling a change of `property` when it
+    /// is a property's change, goes by.
+    pub(crate) fn of(kind: EventKind, property: Option<PropertyId>) -> Self {
         match kind {
             // NVDA names a UI Automation menu's opening `gainFocus`
             // (`UIAHandler/__init__.py` 261).
             EventKind::MsaaFocus
             | EventKind::Foreground
-            | EventKind::ShellForeground
             | EventKind::UiaFocus
             | EventKind::UiaMenuOpened => Self::GainFocus,
             // A UI Automation progress bar's range value change (227 to 239).
             EventKind::ValueChange | EventKind::UiaProgress => Self::ValueChange,
-            EventKind::UiaPropertyChanged => match payload {
-                Payload::PropertyChanged {
-                    property: PropertyId::Value | PropertyId::RangeValue,
-                    ..
-                } => Self::ValueChange,
-                Payload::PropertyChanged { .. }
-                | Payload::None
-                | Payload::Notification { .. }
-                | Payload::Progress { .. }
-                | Payload::DesktopSwitch { .. } => Self::Other,
+            EventKind::UiaPropertyChanged => match property {
+                Some(PropertyId::Value | PropertyId::RangeValue) => Self::ValueChange,
+                Some(_) | None => Self::Other,
             },
             EventKind::Hide => Self::Hide,
             EventKind::Show => Self::Show,
@@ -166,6 +156,12 @@ impl Named {
             | EventKind::SelectionRemove
             | EventKind::SelectionWithin
             | EventKind::SystemCaret
+            | EventKind::ScrollingStart
+            | EventKind::LiveRegionChange
+            | EventKind::Ia2CaretMoved
+            | EventKind::Ia2DocumentLoadComplete
+            | EventKind::Ia2AttributeChanged
+            | EventKind::Ia2PageChanged
             | EventKind::UiaWindowOpened
             | EventKind::UiaTextChanged
             | EventKind::UiaTextSelectionChanged => Self::Other,
@@ -316,14 +312,14 @@ pub(crate) fn should_accept(
 }
 
 /// [`should_accept`] for an event whose window Core's shell read as
-/// `read`: a window gone is refused, as NVDA makes no object for it and the
+/// `facts`, `None` for one gone: a window gone is refused, as NVDA makes no object for it and the
 /// event goes no further (`IAccessibleHandler/__init__.py` 671 and 738),
 /// unless its kind is never tested, or is rule 7's, which NVDA accepts from
 /// any window, whether or not it is still there (`eventHandler.py` 524 to
 /// 529).
 pub(crate) fn accept_read(
     event: Named,
-    read: &WindowRead,
+    facts: Option<&WindowFacts>,
     background: Background,
     requested: &Requested,
 ) -> Acceptance {
@@ -340,24 +336,22 @@ pub(crate) fn accept_read(
         | Named::ElementSelected
         | Named::Other => {}
     }
-    match read {
-        WindowRead::Found(facts) => should_accept(event, Some(facts), background, requested),
-        WindowRead::Gone => Acceptance::Refused(WhyNot::WindowGone),
+    match facts {
+        Some(facts) => should_accept(event, Some(facts), background, requested),
+        None => Acceptance::Refused(WhyNot::WindowGone),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use verbatim_model::class::Class;
-    use verbatim_model::event_kind::EventKind;
     use verbatim_model::objects::WindowRelation;
     use verbatim_model::property::PropertyId;
     use verbatim_model::window::ServingProcess;
     use verbatim_model::{Pid, WindowHandle};
-    use verbatim_protocol::peer::Payload;
+    use verbatim_protocol::peer::EventKind;
     use verbatim_protocol::peer::window::{Active, Facet, InFront, Topmost, WindowFacts};
 
-    use super::super::work::WindowRead;
     use super::{
         Acceptance, Background, CORE_WINDOW_PREFIX, Named, Request, Requested, SHOW_CLASSES,
         TOAST_PARENT, Why, WhyNot, accept_read, should_accept,
@@ -547,10 +541,7 @@ mod tests {
 
     #[test]
     fn a_menu_end_popup_end_switch_end_and_desktop_switch_are_accepted_from_any_window() {
-        assert_eq!(
-            Named::of(EventKind::PopupEnd, &Payload::None),
-            Named::MenuEnd
-        );
+        assert_eq!(Named::of(EventKind::PopupEnd, None), Named::MenuEnd);
         for event in [Named::MenuEnd, Named::SwitchEnd, Named::DesktopSwitch] {
             assert_eq!(
                 accept(event, Some(&background("#32768")), false),
@@ -562,7 +553,7 @@ mod tests {
     #[test]
     fn a_menu_start_is_tested_like_any_other_event() {
         for kind in [EventKind::MenuStart, EventKind::PopupStart] {
-            let event = Named::of(kind, &Payload::None);
+            let event = Named::of(kind, None);
             assert!(refused(event, &background("#32768")), "{kind:?}");
         }
     }
@@ -726,13 +717,13 @@ mod tests {
             EventKind::TerminalChanged,
             EventKind::HungWindow,
         ] {
-            let event = Named::of(kind, &Payload::None);
+            let event = Named::of(kind, None);
             assert_eq!(
                 accept(event, Some(&background("Button")), false),
                 Acceptance::Accepted(Why::Untested),
                 "{kind:?}"
             );
-            let gone = accept_read(event, &WindowRead::Gone, Background::NotReported, &none);
+            let gone = accept_read(event, None, Background::NotReported, &none);
             assert_eq!(gone, Acceptance::Accepted(Why::Untested), "{kind:?}");
         }
     }
@@ -740,37 +731,33 @@ mod tests {
     #[test]
     fn a_window_gone_is_refused_and_one_found_is_judged() {
         let none = Requested::default();
-        let gone = accept_read(
-            Named::GainFocus,
-            &WindowRead::Gone,
-            Background::NotReported,
-            &none,
-        );
+        let gone = accept_read(Named::GainFocus, None, Background::NotReported, &none);
         assert_eq!(gone, Acceptance::Refused(WhyNot::WindowGone));
         // Rule 7's kinds are accepted from a window already gone.
         for event in [Named::MenuEnd, Named::SwitchEnd, Named::DesktopSwitch] {
-            let gone = accept_read(event, &WindowRead::Gone, Background::NotReported, &none);
+            let gone = accept_read(event, None, Background::NotReported, &none);
             assert_eq!(gone, Acceptance::Accepted(Why::AnyWindow), "{event:?}");
         }
         let mut facts = background("Button");
         front(&mut facts).window_is = WindowRelation::Equal;
-        let found = WindowRead::Found(Box::new(facts));
         assert_eq!(
-            accept_read(Named::GainFocus, &found, Background::NotReported, &none),
+            accept_read(
+                Named::GainFocus,
+                Some(&facts),
+                Background::NotReported,
+                &none
+            ),
             Acceptance::Accepted(Why::InForeground)
         );
     }
 
     #[test]
     fn each_kind_goes_by_nvdas_name() {
-        let changed = |property| Payload::PropertyChanged {
-            property,
-            value: Ok(None),
-        };
+        let changed = Some;
         let cases = [
-            (EventKind::UiaMenuOpened, Payload::None, Named::GainFocus),
-            (EventKind::Foreground, Payload::None, Named::GainFocus),
-            (EventKind::UiaProgress, Payload::None, Named::ValueChange),
+            (EventKind::UiaMenuOpened, None, Named::GainFocus),
+            (EventKind::Foreground, None, Named::GainFocus),
+            (EventKind::UiaProgress, None, Named::ValueChange),
             (
                 EventKind::UiaPropertyChanged,
                 changed(PropertyId::Value),
@@ -786,15 +773,12 @@ mod tests {
                 changed(PropertyId::Name),
                 Named::Other,
             ),
-            (
-                EventKind::UiaElementSelected,
-                Payload::None,
-                Named::ElementSelected,
-            ),
-            (EventKind::SystemCaret, Payload::None, Named::Other),
+            (EventKind::UiaElementSelected, None, Named::ElementSelected),
+            (EventKind::SystemCaret, None, Named::Other),
+            (EventKind::LiveRegionChange, None, Named::Other),
         ];
-        for (kind, payload, named) in cases {
-            assert_eq!(Named::of(kind, &payload), named, "{kind:?} {payload:?}");
+        for (kind, property, named) in cases {
+            assert_eq!(Named::of(kind, property), named, "{kind:?} {property:?}");
         }
     }
 }

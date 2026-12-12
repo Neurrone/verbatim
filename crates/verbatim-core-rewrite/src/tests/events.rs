@@ -4,11 +4,11 @@
 
 use std::any::Any;
 
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{State, StateSet};
+use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::WalkEnd;
-use verbatim_protocol::peer::{AppFailure, Payload, PropertyRead, PropertyReads};
+use verbatim_protocol::peer::{AppFailure, OutpostTell, PropertyRead, PropertyReads, UiaTell};
 use verbatim_protocol::peer::{NoPlace, RequestNumber, Unanswered, fixtures, step};
 
 use super::Did;
@@ -112,7 +112,7 @@ fn a_handler_naming_another_plans_step_gives_up_as_a_defect() {
     }
     let mut rig = rig(&[|cx, on, data| Box::pin(misnames(cx, on, data))]);
     rig.defects = vec![Defect::Plan(PlanFault::no_place(NoPlace::OtherPlan))];
-    rig.tell_pumped(EventKind::Show, 1).nothing();
+    rig.tell_pumped(EventKind::UiaWindowOpened, 1).nothing();
     let [rules, hooks, _] = top(1);
     let gave_up = Outcome::GaveUp(NoPlace::OtherPlan.into());
     let expected = [rules, hooks, entry(1, "probe::scripted", gave_up)];
@@ -123,7 +123,7 @@ fn a_handler_naming_another_plans_step_gives_up_as_a_defect() {
 #[test]
 fn a_told_event_runs_its_list_from_the_top() {
     let mut rig = rig(&[]);
-    rig.tell_pumped(EventKind::Show, 1).nothing();
+    rig.tell_pumped(EventKind::UiaWindowOpened, 1).nothing();
     assert_eq!(ran(&mut rig), top(1));
 }
 
@@ -135,7 +135,7 @@ fn a_direct_call_skips_the_programs_entries_and_an_executed_event_runs_them() {
         Ok(Verdict::Pass)
     }
     let mut rig = rig(&[|cx, on, data| Box::pin(both(cx, on, data))]);
-    rig.tell_pumped(EventKind::Show, 1).nothing();
+    rig.tell_pumped(EventKind::UiaWindowOpened, 1).nothing();
     let [rules, hooks, _] = top(1);
     let [nested_rules, nested_hooks, nested_probe] = top(3);
     let expected = [
@@ -170,7 +170,7 @@ fn a_stop_or_a_failure_inside_an_executed_event_ends_only_that_event_logged_once
     ];
     for (ends, ended) in nested {
         let mut rig = rig(&[|cx, on, data| Box::pin(runs_hide(cx, on, data)), ends]);
-        rig.tell_pumped(EventKind::Show, 1).nothing();
+        rig.tell_pumped(EventKind::UiaWindowOpened, 1).nothing();
         let [rules, hooks, _] = top(1);
         let [nested_rules, nested_hooks, _] = top(2);
         let label = format!("{ended:?}");
@@ -197,7 +197,7 @@ fn a_failure_inside_a_direct_call_reaches_its_caller_and_ends_the_job() {
         |cx, on, data| Box::pin(calls_hide(cx, on, data)),
         |cx, on, data| Box::pin(fails(cx, on, data)),
     ]);
-    rig.tell_pumped(EventKind::Show, 1).nothing();
+    rig.tell_pumped(EventKind::UiaWindowOpened, 1).nothing();
     let [rules, hooks, _] = top(1);
     let expected = [
         rules,
@@ -219,7 +219,7 @@ fn an_event_nested_past_the_deepest_is_refused_to_its_caller_and_ends_only_the_i
     let again: EntryScript = |cx, on, data| Box::pin(again(cx, on, data));
     let mut rig = rig(&[again; 5]);
     rig.defects.push(Defect::TooDeep);
-    rig.tell_pumped(EventKind::Show, 1).nothing();
+    rig.tell_pumped(EventKind::UiaWindowOpened, 1).nothing();
     // Events 2 to 5 nest four deep; event 5's call is refused with the
     // failure, which ends event 5 only, so each outer event's probe passes.
     let mut expected = Vec::new();
@@ -268,7 +268,7 @@ const DROPPED_BY_A_RULE: &[Entry<Show>] = &[
 #[test]
 fn a_rule_that_matches_ends_the_list() {
     let mut rig = rig(&[|cx, on, _| Box::pin(runs_list(cx, on, DROPPED_BY_A_RULE))]);
-    rig.tell_pumped(EventKind::Show, 1).nothing();
+    rig.tell_pumped(EventKind::UiaWindowOpened, 1).nothing();
     let [rules, hooks, _] = top(1);
     let stopped = Verdict::Stop(Because::Rule(RuleId::new(7)));
     let expected = [
@@ -318,8 +318,8 @@ fn a_hook_that_drops_ends_the_list_with_its_words_and_a_cancelled_one_answers_it
         |cx, on, _| Box::pin(runs_list(cx, on, DROPPED_BY_A_HOOK)),
         |cx, on, _| Box::pin(runs_list(cx, on, DROPPED_BY_A_CANCEL)),
     ]);
-    rig.tell_pumped(EventKind::Show, 1).nothing();
-    rig.tell_pumped(EventKind::Hide, 1).nothing();
+    rig.tell_pumped(EventKind::UiaWindowOpened, 1).nothing();
+    rig.tell_pumped(EventKind::UiaWindowOpened, 1).nothing();
     let dropped = Because::Hook {
         hook: HookId::new(3),
         words: "busy".to_owned(),
@@ -374,7 +374,7 @@ fn a_rewrite_makes_the_diff_again() {
         |cx, on, data| Box::pin(says_gained(cx, on, data)),
     ]);
     assert_eq!(
-        rig.tell_pumped(EventKind::Show, 1),
+        rig.tell_pumped(EventKind::UiaWindowOpened, 1),
         ["ask Listener Read Ancestors"]
     );
     // The control reports no states; the hook presents it as checked, and a
@@ -397,14 +397,13 @@ fn a_rewrite_makes_the_diff_again() {
 /// to `states`.
 #[track_caller]
 pub(super) fn states_now(rig: &mut Rig, watch: RequestNumber, states: &[State]) -> Did {
-    let mut tell = fixtures::tell(EventKind::StateChange, 7);
-    tell.cached = PropertyReads(vec![PropertyRead {
-        id: PropertyId::States,
-        value: Ok(Some(PropertyValue::States(
-            states.iter().copied().collect(),
-        ))),
-    }]);
-    rig.followed_pumped(super::APP, watch, tell)
+    let states = PropertyValue::States(states.iter().copied().collect());
+    let changed = fixtures::changed(PropertyId::States, Ok(Some(states)));
+    let tell = UiaTell {
+        cached: PropertyReads::default(),
+        ..fixtures::uia(changed, 7)
+    };
+    rig.followed_pumped(super::APP, watch, OutpostTell::Uia(tell))
 }
 
 #[expect(clippy::unused_async, reason = "a script is a list's handler")]
@@ -451,16 +450,14 @@ fn told_now(
     has_value: Option<bool>,
     (property, value): (PropertyId, PropertyValue),
 ) -> Did {
-    let mut tell = fixtures::tell(EventKind::UiaPropertyChanged, 7);
-    tell.cached = PropertyReads(vec![PropertyRead {
-        id: PropertyId::HasValuePattern,
-        value: Ok(has_value.map(PropertyValue::Flag)),
-    }]);
-    tell.payload = Payload::PropertyChanged {
-        property,
-        value: Ok(Some(value)),
+    let tell = UiaTell {
+        cached: PropertyReads(vec![PropertyRead {
+            id: PropertyId::HasValuePattern,
+            value: Ok(has_value.map(PropertyValue::Flag)),
+        }]),
+        ..fixtures::uia(fixtures::changed(property, Ok(Some(value))), 7)
     };
-    rig.followed_pumped(super::APP, watch, tell)
+    rig.followed_pumped(super::APP, watch, OutpostTell::Uia(tell))
 }
 
 /// The application tells, on the focus's watch `watch`, that `property`
@@ -538,11 +535,7 @@ fn a_value_told_as_failed_is_said_as_none() {
     let says: EntryScript = |cx, on, data| Box::pin(says_value(cx, on, data));
     probe::script([says; 4]);
     let mut told = |value| {
-        let mut tell = fixtures::tell(EventKind::UiaPropertyChanged, 7);
-        tell.payload = Payload::PropertyChanged {
-            property: PropertyId::Value,
-            value,
-        };
+        let tell = fixtures::followed(fixtures::changed(PropertyId::Value, value), 7);
         rig.followed_pumped(super::APP, watch, tell)
     };
     let on = || Ok(Some(PropertyValue::Text("on".to_owned())));
@@ -554,22 +547,6 @@ fn a_value_told_as_failed_is_said_as_none() {
     let said = ["say on", r#"say value Some("on")"#, "say value None"];
     assert_eq!(did, [said, said].concat());
     assert_eq!(rig.decided(), [""; 0]);
-}
-
-#[test]
-fn a_value_told_of_another_type_is_logged_and_what_was_known_is_kept() {
-    let mut rig = Rig::listening_with(&[APP]);
-    super::first(&mut rig);
-    let watch = rig.last(super::APP);
-    let says: EntryScript = |cx, on, data| Box::pin(says_value(cx, on, data));
-    probe::script([says; 2]);
-    let on = PropertyValue::Text("on".to_owned());
-    let said = property_now(&mut rig, watch, PropertyId::Value, on);
-    assert_eq!(said, ["say on", r#"say value Some("on")"#]);
-    let number = PropertyValue::Number(Number(3.0));
-    let said = property_now(&mut rig, watch, PropertyId::Value, number);
-    assert_eq!(said, [r#"say value Some("on")"#]);
-    assert_eq!(rig.decided(), ["unusable Value"]);
 }
 
 /// A hook that hands on nothing then passes, and one that hands on a state
@@ -602,7 +579,7 @@ fn a_hook_that_hands_on_runs_each_event_as_its_call_then_answers_its_then() {
         |_, _, _| Box::pin(async { Ok(Verdict::Pass) }),
     ]);
     assert_eq!(
-        rig.tell_pumped(EventKind::Show, 1),
+        rig.tell_pumped(EventKind::UiaWindowOpened, 1),
         ["ask Listener Read Ancestors"]
     );
     hears(&mut rig, 1, 1, &[], WalkEnd::Top).nothing();

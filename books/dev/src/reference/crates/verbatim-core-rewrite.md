@@ -177,8 +177,16 @@ shell as they are read: the listener's `FromListener`, an answer, an event, a
 `Process`, and an outpost's `FromOutpost`, an answer or an
 event naming its follow. A follow is a standing ask, `OutpostAsk::Follow`,
 whose one answer is its ending. A message of the other pair's, or an event
-naming a request that is no follow, is logged as malformed and dropped, as is
-an event whose payload is not its kind's (`Event::agrees`). A job's ask,
+naming a request that is no follow, is logged as malformed and dropped. A
+tell's payload is its kind's by construction: the listener's `ListenerTell`
+and an outpost's `OutpostTell` each admit only their own kinds, and Core's
+`Event` keeps what the tell said (`event::Said`). A `WinEvent` names no
+window facts or program: the drain reads them, with the program's run, by
+which it records the program as the listener's `Process` records it, and
+NVDA's two reads of a hung window, whose event it refuses and reports once
+a drain as a `HungWindow` event; a window of an ignored process, or one no
+program can be named for, is refused (`Refusal::Ignored`,
+`Refusal::Unserved`). A job's ask,
 steps or a follow (`links::Asking`), is turned into its pair's message
 (`links::Paired`) as its reader is found, by the pair the reader's address
 names (`links::Pair::of`); one that pair does not take, as a follow of a node
