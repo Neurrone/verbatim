@@ -31,6 +31,7 @@ pub use verbatim_model::*;
 
 pub mod batch;
 mod event;
+pub mod event_kind;
 pub mod hung;
 pub mod matcher;
 pub mod protocol;

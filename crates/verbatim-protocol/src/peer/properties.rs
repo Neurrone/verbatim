@@ -2,8 +2,9 @@
 //! by the type of reference it answers (`docs/design/typed-protocol.md`,
 //! section 3.2). The one table stays the model's
 //! ([`verbatim_model::property`]); each newtype here is made only from an id
-//! whose entry has its API's read, so a reader is never asked a property its
-//! API has no read for, and `Ok(None)` means only that the object has none.
+//! whose entry names its API among the APIs that read it, so a reader is
+//! never asked a property its API has no read of, and `Ok(None)` means only
+//! that the object has none. How the API reads it is the reader's.
 
 use std::fmt;
 use std::marker::PhantomData;
@@ -12,27 +13,25 @@ use serde::{Deserialize, Serialize};
 
 use super::ids::{NamesIds, NodeRef, SeenRef};
 use super::subject::{Ability as _, Can, Slot};
-use verbatim_model::property::{Ia2Read, MsaaRead, PropertyEntry, PropertyId, UiaRead};
+use verbatim_model::property::{PropertyApis, PropertyId};
 
 /// Declares a property newtype, made only from an id whose table entry
 /// `$reads`, which on the wire is the id itself and whose decoding is that
 /// same parse.
 macro_rules! api_property {
-    ($(#[$doc:meta])* $name:ident { $($field:ident : $read:ty),* } $api:literal, |$entry:ident| $reads:expr) => {
+    ($(#[$doc:meta])* $name:ident $api:literal, |$apis:ident| $reads:expr) => {
         $(#[$doc])*
-        #[derive(Clone, Copy, Debug)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub struct $name {
             id: PropertyId,
-            $( $field: $read, )*
         }
 
         impl $name {
             #[doc = ::core::concat!("`id` as ", $api, " reads it, `None` when its entry has no such read.")]
             #[must_use]
-            pub fn of(id: PropertyId) -> Option<Self> {
-                let $entry: &PropertyEntry = id.entry();
-                let reads = $reads;
-                reads.map(|($($field,)*)| Self { id, $($field,)* })
+            pub const fn of(id: PropertyId) -> Option<Self> {
+                let $apis: PropertyApis = id.entry().apis;
+                if $reads { Some(Self { id }) } else { None }
             }
 
             /// The property.
@@ -41,14 +40,6 @@ macro_rules! api_property {
                 self.id
             }
         }
-
-        impl PartialEq for $name {
-            fn eq(&self, other: &Self) -> bool {
-                self.id == other.id
-            }
-        }
-
-        impl Eq for $name {}
 
         impl From<$name> for PropertyId {
             fn from(property: $name) -> Self {
@@ -77,76 +68,42 @@ api_property!(
     /// A property both UI Automation and MSAA read, so that a read of it is
     /// asked of a node of any API: a plain window answers the ones Windows
     /// gives it, and none for the rest, as NVDA's plain `Window` has none.
-    CommonProperty { uia: UiaRead, msaa: MsaaRead } "both UI Automation and MSAA",
-    |entry| entry.uia.zip(entry.msaa)
+    CommonProperty "both UI Automation and MSAA",
+    |apis| apis.uia && apis.msaa
 );
 api_property!(
     /// A property UI Automation reads.
-    UiaProperty { uia: UiaRead } "UI Automation",
-    |entry| entry.uia.map(|uia| (uia,))
+    UiaProperty "UI Automation",
+    |apis| apis.uia
 );
 api_property!(
     /// A property MSAA reads, of an MSAA object or an `IAccessible2` one.
-    MsaaProperty { msaa: MsaaRead } "MSAA",
-    |entry| entry.msaa.map(|msaa| (msaa,))
+    MsaaProperty "MSAA",
+    |apis| apis.msaa
 );
 api_property!(
     /// A property `IAccessible2` reads.
-    Ia2Property { ia2: Ia2Read } "IAccessible2",
-    |entry| entry.ia2.map(|ia2| (ia2,))
+    Ia2Property "IAccessible2",
+    |apis| apis.ia2
 );
 
 impl CommonProperty {
     /// [`CommonProperty::of`], as a constant is evaluated.
     #[must_use]
     pub const fn of_const(id: PropertyId) -> Option<Self> {
-        let entry = id.entry();
-        match (entry.uia, entry.msaa) {
-            (Some(uia), Some(msaa)) => Some(Self { id, uia, msaa }),
-            (Some(_) | None, None) | (None, Some(_)) => None,
-        }
-    }
-}
-
-impl UiaProperty {
-    /// How UI Automation reads it.
-    #[must_use]
-    pub const fn read(self) -> UiaRead {
-        self.uia
-    }
-}
-
-impl MsaaProperty {
-    /// How MSAA reads it.
-    #[must_use]
-    pub const fn read(self) -> MsaaRead {
-        self.msaa
-    }
-}
-
-impl Ia2Property {
-    /// How `IAccessible2` reads it.
-    #[must_use]
-    pub const fn read(self) -> Ia2Read {
-        self.ia2
+        Self::of(id)
     }
 }
 
 impl From<CommonProperty> for UiaProperty {
     fn from(common: CommonProperty) -> Self {
-        Self {
-            id: common.id,
-            uia: common.uia,
-        }
+        Self { id: common.id }
     }
 }
 
 impl From<CommonProperty> for MsaaProperty {
     fn from(common: CommonProperty) -> Self {
-        Self {
-            id: common.id,
-            msaa: common.msaa,
-        }
+        Self { id: common.id }
     }
 }
 

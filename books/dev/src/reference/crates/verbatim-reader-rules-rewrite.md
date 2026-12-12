@@ -284,7 +284,18 @@ where a step or a read takes it, and `CallError::into_message` where a
 callback or an event's check sends it as a `NoAnswer`, which logs a refusal
 there as a defect, since only a worker's gate refuses. A read's property
 whose call failed is sent as `Err(kind)`; a gone object, a refusal or a
-defect fails the whole read (`values::answers`). The values carry NVDA's
+defect fails the whole read (`values::answers`). How each API reads each
+property of the model's table is `api_reads`: an exhaustive `const fn`
+per API (`uia`, `msaa`, `ia2`) giving UI Automation's cached property ids
+and their `UiaConversion`, MSAA's call on the object or `WindowRead` of its
+window, or none, with a check made as the crate compiles that each gives a
+read exactly where the table's `apis` say that API reads the property, of
+the property's kind; a read asked of an API with none is a logged defect,
+since the protocol's typed sets name only properties their API reads.
+`event_source::source` gives, by an exhaustive match, the interface event
+each of the protocol's kinds comes from: a `WinEvent` constant, a UI
+Automation event id, or a property's id for a property change, which
+`registration` registers. The values carry NVDA's
 class rules where they change what is read: an MSAA name or value of white
 space alone is none; an edit inside a named combo box has no name; the
 client object at child 0 of a standard edit window whose style word

@@ -1,8 +1,7 @@
-//! The event-kind table: every kind of event a reader tells Core, declared
-//! once with its teller, the interface event it comes from and the
-//! properties cached with it (ADR 0003, "Properties, event kinds and
-//! requests"; ADR 0003, "Who holds what": each kind of event has exactly
-//! one teller, so no event reaches Core twice by two routes).
+//! The old product's event-kind table: every kind of event its readers
+//! tell its Core, declared once with its teller, the interface event it
+//! comes from and the properties cached with it. The rewrite's table is
+//! `verbatim_protocol::peer::tell`'s.
 
 use serde::{Deserialize, Serialize};
 
@@ -68,7 +67,7 @@ pub enum EventKind {
     UiaNotification,
     /// A UI Automation progress bar's range value changed, anywhere on the
     /// desktop: its tell carries the percentage and place its event's cache
-    /// gave (`verbatim_model_old::tell::Payload::Progress`).
+    /// gave ([`crate::tell::Payload::Progress`]).
     UiaProgress,
     /// A property of a followed UI Automation element changed.
     UiaPropertyChanged,

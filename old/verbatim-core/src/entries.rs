@@ -35,8 +35,8 @@ use crate::focus::versions::ReadBy;
 use crate::keys::entry::{Fence, PressEntry};
 use crate::now::Now;
 use crate::state::SrState;
-use verbatim_model::class::by_class;
 use verbatim_model::request::CancelReason;
+use verbatim_window_classes::{UiaLists, by_class};
 
 /// The trace of the queue input being handled, which an entry Core makes
 /// itself runs under; the raw 0 before the first.
@@ -253,7 +253,7 @@ pub(crate) fn request_window(tell: &Event) -> Option<RequestWindow> {
         root_owner: facts.root_owner.handle,
         process: facts.window.process?,
         thread: facts.window.thread,
-        by_class: by_class(&facts.window.class, &facts.root.class),
+        by_class: by_class(&facts.window.class, &facts.root.class, &UiaLists::DEFAULT),
     })
 }
 
@@ -267,7 +267,7 @@ fn hung_window(hung: &verbatim_model::tell::Hung) -> Option<RequestWindow> {
         root_owner: hung.root_owner.handle,
         process: hung.window.process?,
         thread: hung.window.thread,
-        by_class: by_class(&hung.window.class, &hung.root.class),
+        by_class: by_class(&hung.window.class, &hung.root.class, &UiaLists::DEFAULT),
     })
 }
 
@@ -1326,7 +1326,7 @@ pub(crate) fn route(
             process: report.process,
             thread: report.thread,
             // The foreground window is top-level: its own root.
-            by_class: by_class(&report.class, &report.class),
+            by_class: by_class(&report.class, &report.class, &UiaLists::DEFAULT),
             ghost: report.ghost,
             console: report.console,
             integrity: report.integrity,

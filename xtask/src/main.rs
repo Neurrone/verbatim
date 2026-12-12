@@ -223,6 +223,7 @@ const LINUX_CRATES: &[&str] = &[
     "verbatim-windows-calls",
     "verbatim-recording-line",
     "verbatim-names-ids",
+    "verbatim-window-classes",
     "verbatim-core",
     "verbatim-core-rewrite",
     "verbatim-speech",

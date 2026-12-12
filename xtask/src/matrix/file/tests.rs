@@ -1,6 +1,9 @@
 use super::*;
+use verbatim_model::act::Act;
+use verbatim_protocol::peer::batch::OpKind;
+use verbatim_protocol::peer::tell::EVENT_KINDS;
 
-const FILE: &str = include_str!("../../matrix.txt");
+const FILE: &str = include_str!("../../../../crates/verbatim-protocol/matrix.txt");
 
 /// The phases the roadmap's index links to, each a file in
 /// `docs/roadmap/`, as `cargo xtask docs` holds every link to resolve.

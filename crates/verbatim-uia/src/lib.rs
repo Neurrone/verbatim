@@ -96,6 +96,7 @@ mod subscribe;
 pub mod text;
 
 pub use checks::{CONSOLE_TEXT_AREA, console_reports_formatting, held_console_reports_formatting};
+pub use client::UIA_TRANSACTION_TIMEOUT;
 pub use client::{
     Activation, AncestorParts, AncestorStops, AncestorWalk, FailedHop, UIA_CONNECTION_TIMEOUT, Uia,
     Visited, release_mta_usage,
@@ -132,7 +133,6 @@ pub use subscribe::{
     Registration, Reply, Scope, StructureCallback, Subscription, Work, registering_thread_runs,
     start_registering_thread,
 };
-pub use verbatim_model::UIA_TRANSACTION_TIMEOUT;
 
 /// Releases the UIA objects this crate keeps for the calling thread: the
 /// client behind [`console_reports_formatting`], and the walker behind

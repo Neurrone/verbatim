@@ -8,8 +8,8 @@
 pub mod sys_tree_view32;
 
 use verbatim_model::Role;
-use verbatim_model::class;
 use verbatim_model::objects::{MsaaIds, objid};
+use verbatim_window_classes as class;
 
 use super::announcement::Presented;
 use super::behaviours::{Behaviours, ClassRead, Is};
@@ -26,7 +26,7 @@ pub(super) fn choose(read: &ClassRead, window_class: Option<&str>, chosen: &mut 
     // tree view's items.
     // NVDA reads a `SysTreeView32` window only through MSAA
     // (`badUIAWindowClassNames`, `UIAHandler/__init__.py` 109 to 112), as
-    // `verbatim_model::class::BAD` has Verbatim read it, so the class names
+    // `verbatim_window_classes::BAD` has Verbatim read it, so the class names
     // the API.
     if read.window_class().is_some_and(class::is_tree_view)
         && matches!(read.role(), Some(Role::TreeItem | Role::MenuItem))

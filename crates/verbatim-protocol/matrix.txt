@@ -547,15 +547,6 @@ event Foreground
   java: not applicable, the Java bridge reports through callbacks of its own
   office: not applicable, not an object model event
 
-event ShellForeground
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
-
 event MenuStart
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
@@ -593,6 +584,15 @@ event PopupEnd
   office: not applicable, not an object model event
 
 event SwitchEnd
+  uia: not applicable, a WinEvent, heard by the WinEvent hook
+  uia-remote: not applicable, remote operations raise no events
+  msaa: planned product
+  messages: not applicable, an event, never a window message
+  ia2: not applicable, a WinEvent, heard in the msaa column
+  java: not applicable, the Java bridge reports through callbacks of its own
+  office: not applicable, not an object model event
+
+event ScrollingStart
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
   msaa: planned product
@@ -727,12 +727,93 @@ event SystemCaret
   java: not applicable, the Java bridge reports through callbacks of its own
   office: not applicable, not an object model event
 
-event UiaFocus
-  uia: planned skeleton
+event LiveRegionChange
+  uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
+  msaa: planned browse
   messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
+  ia2: not applicable, a WinEvent, heard in the msaa column
+  java: not applicable, the Java bridge reports through callbacks of its own
+  office: not applicable, not an object model event
+
+event Ia2CaretMoved
+  uia: not applicable, a WinEvent, heard by the WinEvent hook
+  uia-remote: not applicable, remote operations raise no events
+  msaa: not applicable, an IAccessible2 event, heard in the ia2 column
+  messages: not applicable, an event, never a window message
+  ia2: planned browse
+  java: not applicable, the Java bridge reports through callbacks of its own
+  office: not applicable, not an object model event
+
+event Ia2DocumentLoadComplete
+  uia: not applicable, a WinEvent, heard by the WinEvent hook
+  uia-remote: not applicable, remote operations raise no events
+  msaa: not applicable, an IAccessible2 event, heard in the ia2 column
+  messages: not applicable, an event, never a window message
+  ia2: planned browse
+  java: not applicable, the Java bridge reports through callbacks of its own
+  office: not applicable, not an object model event
+
+event Ia2AttributeChanged
+  uia: not applicable, a WinEvent, heard by the WinEvent hook
+  uia-remote: not applicable, remote operations raise no events
+  msaa: not applicable, an IAccessible2 event, heard in the ia2 column
+  messages: not applicable, an event, never a window message
+  ia2: planned browse
+  java: not applicable, the Java bridge reports through callbacks of its own
+  office: not applicable, not an object model event
+
+event Ia2PageChanged
+  uia: not applicable, a WinEvent, heard by the WinEvent hook
+  uia-remote: not applicable, remote operations raise no events
+  msaa: not applicable, an IAccessible2 event, heard in the ia2 column
+  messages: not applicable, an event, never a window message
+  ia2: planned browse
+  java: not applicable, the Java bridge reports through callbacks of its own
+  office: not applicable, not an object model event
+
+event ConsoleCaret
+  uia: not applicable, a WinEvent, heard by the WinEvent hook
+  uia-remote: not applicable, remote operations raise no events
+  msaa: planned product
+  messages: not applicable, an event, never a window message
+  ia2: not applicable, a WinEvent, heard in the msaa column
+  java: not applicable, the Java bridge reports through callbacks of its own
+  office: not applicable, not an object model event
+
+event ConsoleUpdateRegion
+  uia: not applicable, a WinEvent, heard by the WinEvent hook
+  uia-remote: not applicable, remote operations raise no events
+  msaa: planned product
+  messages: not applicable, an event, never a window message
+  ia2: not applicable, a WinEvent, heard in the msaa column
+  java: not applicable, the Java bridge reports through callbacks of its own
+  office: not applicable, not an object model event
+
+event ConsoleUpdateSimple
+  uia: not applicable, a WinEvent, heard by the WinEvent hook
+  uia-remote: not applicable, remote operations raise no events
+  msaa: planned product
+  messages: not applicable, an event, never a window message
+  ia2: not applicable, a WinEvent, heard in the msaa column
+  java: not applicable, the Java bridge reports through callbacks of its own
+  office: not applicable, not an object model event
+
+event ConsoleUpdateScroll
+  uia: not applicable, a WinEvent, heard by the WinEvent hook
+  uia-remote: not applicable, remote operations raise no events
+  msaa: planned product
+  messages: not applicable, an event, never a window message
+  ia2: not applicable, a WinEvent, heard in the msaa column
+  java: not applicable, the Java bridge reports through callbacks of its own
+  office: not applicable, not an object model event
+
+event ConsoleLayout
+  uia: not applicable, a WinEvent, heard by the WinEvent hook
+  uia-remote: not applicable, remote operations raise no events
+  msaa: planned product
+  messages: not applicable, an event, never a window message
+  ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
   office: not applicable, not an object model event
 
@@ -808,48 +889,12 @@ event UiaTextSelectionChanged
   java: not applicable, the Java bridge reports through callbacks of its own
   office: not applicable, not an object model event
 
-event ConsoleCaret
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
+event UiaFocus
+  uia: planned skeleton
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: not applicable, a UI Automation event
   messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
-
-event ConsoleUpdateRegion
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
-
-event ConsoleUpdateSimple
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
-
-event ConsoleUpdateScroll
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
-
-event ConsoleLayout
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
+  ia2: not applicable, a UI Automation event
   java: not applicable, the Java bridge reports through callbacks of its own
   office: not applicable, not an object model event
 

@@ -1,8 +1,7 @@
 //! The messages between Verbatim's processes
 //! (`books/dev/src/reference/crates/verbatim-protocol.md`): Core's with its
 //! readers, the steps a batch is made of and the references they name
-//! ([`peer`]), a cause's provenance ([`cause`]), and the API matrix's list
-//! of what each step and event covers ([`matrix`]). A recording's lines
+//! ([`peer`]) and a cause's provenance ([`cause`]). A recording's lines
 //! and ids are `verbatim-recording-line`'s, and the calls and values they
 //! carry `verbatim-windows-calls`'. Split
 //! out of `verbatim-model` so that a message change does not rebuild what
@@ -33,7 +32,6 @@
 extern crate self as verbatim_protocol;
 
 pub mod cause;
-pub mod matrix;
 pub mod peer;
 
 /// The model, for the paths `property_set!` writes in other crates.

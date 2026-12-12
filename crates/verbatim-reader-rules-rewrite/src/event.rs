@@ -238,10 +238,6 @@ impl Front {
     }
 }
 
-/// UI Automation's number for the process id, which every event's cache
-/// holds.
-const PROCESS_ID: UiaPropertyId = UiaPropertyId(30002);
-
 /// The properties of an event of `kind` its callback reads from the
 /// event's cache, with `changed`, the property whose change it tells.
 fn uia_cached(
@@ -278,7 +274,7 @@ fn uia_property(id: PropertyId) -> Option<UiaProperty> {
 pub fn uia_cache(kind: EventKind, changed: Option<PropertyId>) -> Vec<UiaPropertyId> {
     let (_, all) = uia_cached(kind, changed);
     let mut cache = values::cache_for(&all);
-    cache.push(PROCESS_ID);
+    cache.push(uia::PROCESS_ID);
     cache
 }
 
@@ -308,7 +304,7 @@ pub fn uia_heard<P: Apis>(
     let window = values::own_window(platform, &sender);
     let nearest = Nearest::of(nearest, window);
     // A process that cannot be read is none: the event is not heard.
-    let process = match platform.cached(&sender, PROCESS_ID, Access::Plain) {
+    let process = match platform.cached(&sender, uia::PROCESS_ID, Access::Plain) {
         // A process id of 0, or below, names no process.
         Ok(Value::I4(pid)) => u32::try_from(pid).ok().and_then(Pid::known),
         Ok(
@@ -323,7 +319,7 @@ pub fn uia_heard<P: Apis>(
         // The event's cache request always holds the process, so a failed
         // read is a defect, logged as one; its window's process stands in.
         Err(error) => {
-            values::cache_failed(PROCESS_ID, error);
+            values::cache_failed(uia::PROCESS_ID, error);
             None
         }
     };

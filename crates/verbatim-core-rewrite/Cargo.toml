@@ -14,6 +14,7 @@ sim = []
 serde.workspace = true
 verbatim-input.workspace = true
 verbatim-model.workspace = true
+verbatim-window-classes.workspace = true
 verbatim-protocol.workspace = true
 verbatim-text.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }

@@ -234,7 +234,11 @@ pub(crate) fn due(state: &mut SrState, at_us: u64, in_front: &LiveFront) {
             process: front.process,
             thread: front.thread,
             // The foreground window is top-level: its own root.
-            by_class: verbatim_model::class::by_class(&front.class, &front.class),
+            by_class: verbatim_window_classes::by_class(
+                &front.class,
+                &front.class,
+                &verbatim_window_classes::UiaLists::DEFAULT,
+            ),
         }),
         LiveFront::Nothing => InFront::Nothing,
         LiveFront::Gone => InFront::Gone,

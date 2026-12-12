@@ -32,7 +32,6 @@ pub mod act;
 mod calls;
 pub mod class;
 mod event;
-pub mod event_kind;
 mod gesture;
 mod key_seq;
 mod limits;
@@ -60,7 +59,7 @@ pub use event::{
 };
 pub use gesture::{GestureId, GestureParseError, KeyPart};
 pub use key_seq::KeySeq;
-pub use limits::{FOCUS_READ_DEADLINE, HANDLING_DEADLINE, UIA_TRANSACTION_TIMEOUT};
+pub use limits::{FOCUS_READ_DEADLINE, HANDLING_DEADLINE, READER_CALL_LIMIT};
 pub use settings::{
     DEFAULT_TERMINAL_LINES, KeyboardLayout, MAX_TERMINAL_LINES, ReaderSettings, SayAllUnit,
     TerminalLines, TypingEcho, VerbatimKeys,

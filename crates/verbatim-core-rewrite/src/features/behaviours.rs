@@ -12,8 +12,8 @@
 //! [`Composed`]; any other control's are a value of its event, [`Judged`].
 
 use verbatim_model::Role;
-use verbatim_model::class;
 use verbatim_model::objects::MsaaIds;
+use verbatim_window_classes as class;
 
 use super::announcement::{Presented, Rewrite};
 use super::{iaccessible, uia, window};

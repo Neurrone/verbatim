@@ -13,6 +13,7 @@ tracing.workspace = true
 verbatim-faults = { workspace = true, optional = true }
 verbatim-ia2.workspace = true
 verbatim-model = { package = "verbatim-model-old", path = "../verbatim-model-old" }
+verbatim-window-classes.workspace = true
 verbatim-outpost-logic.workspace = true
 verbatim-process.workspace = true
 verbatim-reader-rules.workspace = true

@@ -211,10 +211,10 @@ fn each_property_is_of_the_apis_that_read_it() {
     for entry in verbatim_model::property::PROPERTIES {
         let id = entry.id;
         common += usize::from(CommonProperty::of(id).is_some());
-        let both = entry.uia.is_some() && entry.msaa.is_some();
+        let both = entry.apis.uia && entry.apis.msaa;
         assert_eq!(CommonProperty::of(id).is_some(), both, "{id:?}");
-        assert_eq!(UiaProperty::of(id).is_some(), entry.uia.is_some(), "{id:?}");
-        assert!(entry.uia.is_some() || entry.msaa.is_some(), "{id:?}");
+        assert_eq!(UiaProperty::of(id).is_some(), entry.apis.uia, "{id:?}");
+        assert!(entry.apis.uia || entry.apis.msaa, "{id:?}");
     }
     // The table's split: seventeen common, thirteen UI Automation's alone
     // and six MSAA's alone.

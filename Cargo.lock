@@ -2082,6 +2082,7 @@ dependencies = [
  "verbatim-model-old",
  "verbatim-term-sim",
  "verbatim-text",
+ "verbatim-window-classes",
  "workspace-hack",
 ]
 
@@ -2095,6 +2096,7 @@ dependencies = [
  "verbatim-model",
  "verbatim-protocol",
  "verbatim-text",
+ "verbatim-window-classes",
  "workspace-hack",
 ]
 
@@ -2276,6 +2278,7 @@ dependencies = [
  "verbatim-reader-rules-rewrite",
  "verbatim-text",
  "verbatim-win32",
+ "verbatim-window-classes",
  "verbatim-windows-calls",
  "windows",
  "workspace-hack",
@@ -2432,6 +2435,7 @@ dependencies = [
  "verbatim-uia",
  "verbatim-uia-rops",
  "verbatim-win32",
+ "verbatim-window-classes",
  "windows",
  "workspace-hack",
 ]
@@ -2501,6 +2505,7 @@ dependencies = [
  "tracing",
  "verbatim-model-old",
  "verbatim-text",
+ "verbatim-window-classes",
  "workspace-hack",
 ]
 
@@ -2514,6 +2519,7 @@ dependencies = [
  "verbatim-model",
  "verbatim-protocol",
  "verbatim-text",
+ "verbatim-window-classes",
  "verbatim-windows-calls",
  "workspace-hack",
 ]
@@ -2819,6 +2825,7 @@ dependencies = [
  "verbatim-recording",
  "verbatim-uia",
  "verbatim-win32",
+ "verbatim-window-classes",
  "windows",
  "windows-collections",
  "windows-core",
@@ -2837,6 +2844,14 @@ dependencies = [
  "verbatim-test-console",
  "verbatim-windows-calls",
  "windows",
+ "workspace-hack",
+]
+
+[[package]]
+name = "verbatim-window-classes"
+version = "0.1.0"
+dependencies = [
+ "verbatim-model",
  "workspace-hack",
 ]
 
@@ -3103,6 +3118,7 @@ dependencies = [
  "verbatim-model-old",
  "verbatim-outpost",
  "verbatim-protocol",
+ "verbatim-reader-rules-rewrite",
  "verbatim-scenario",
  "verbatim-term-sim",
  "verbatim-test-temp",

@@ -1,14 +1,12 @@
-//! An object's properties, from what its interface gives: the property
-//! table's conversions (`verbatim_model::property`), with NVDA's rules for
+//! An object's properties, from what its interface gives: each API's reads
+//! of the property table ([`crate::api_reads`]), with NVDA's rules for
 //! roles and states.
 
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::objects::HeldIds;
 use verbatim_model::objects::RuntimeId;
 use verbatim_model::objects::objid;
-use verbatim_model::property::{
-    MsaaRead, Number, PlacePart, PropertyId, PropertyValue, UiaConversion, WindowRead,
-};
+use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
 use verbatim_protocol::peer::{
@@ -18,6 +16,7 @@ use verbatim_protocol::peer::{
 use verbatim_windows_calls::api::msaa::IntegerMessage;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
+use crate::api_reads::{MsaaRead, PlacePart, UiaConversion, WindowRead, msaa_read, uia_read};
 use crate::platform::{
     Access, Call, CallError, Field, PlainFacts, Platform, Value, WindowFacts, Windows,
 };
@@ -28,17 +27,25 @@ use crate::text;
 pub mod uia {
     #![expect(missing_docs, reason = "each is UI Automation's own name")]
     pub use verbatim_windows_calls::api::uia::{UiaAttributeId, UiaPropertyId};
+    pub const BOUNDING_RECTANGLE: UiaPropertyId = UiaPropertyId(30001);
+    pub const PROCESS_ID: UiaPropertyId = UiaPropertyId(30002);
     pub const CONTROL_TYPE: UiaPropertyId = UiaPropertyId(30003);
     pub const NAME: UiaPropertyId = UiaPropertyId(30005);
+    pub const ACCELERATOR_KEY: UiaPropertyId = UiaPropertyId(30006);
+    pub const ACCESS_KEY: UiaPropertyId = UiaPropertyId(30007);
     pub const HAS_KEYBOARD_FOCUS: UiaPropertyId = UiaPropertyId(30008);
     pub const IS_KEYBOARD_FOCUSABLE: UiaPropertyId = UiaPropertyId(30009);
     pub const IS_ENABLED: UiaPropertyId = UiaPropertyId(30010);
     pub const AUTOMATION_ID: UiaPropertyId = UiaPropertyId(30011);
     pub const CLASS_NAME: UiaPropertyId = UiaPropertyId(30012);
+    pub const IS_CONTROL_ELEMENT: UiaPropertyId = UiaPropertyId(30016);
+    pub const IS_CONTENT_ELEMENT: UiaPropertyId = UiaPropertyId(30017);
     pub const IS_PASSWORD: UiaPropertyId = UiaPropertyId(30019);
     pub const NATIVE_WINDOW: UiaPropertyId = UiaPropertyId(30020);
     pub const IS_OFFSCREEN: UiaPropertyId = UiaPropertyId(30022);
+    pub const FRAMEWORK_ID: UiaPropertyId = UiaPropertyId(30024);
     pub const IS_REQUIRED: UiaPropertyId = UiaPropertyId(30025);
+    pub const IS_SELECTION_PATTERN_AVAILABLE: UiaPropertyId = UiaPropertyId(30037);
     pub const HELP_TEXT: UiaPropertyId = UiaPropertyId(30013);
     pub const HAS_TEXT: UiaPropertyId = UiaPropertyId(30040);
     pub const VALUE: UiaPropertyId = UiaPropertyId(30045);
@@ -51,11 +58,20 @@ pub mod uia {
     pub const LIST_TYPE: i32 = 50008;
     pub const PROGRESS_BAR_TYPE: i32 = 50012;
     pub const SELECTED_ITEMS: UiaPropertyId = UiaPropertyId(30059);
+    pub const GRID_ROW_COUNT: UiaPropertyId = UiaPropertyId(30062);
+    pub const GRID_COLUMN_COUNT: UiaPropertyId = UiaPropertyId(30063);
+    pub const GRID_ITEM_ROW: UiaPropertyId = UiaPropertyId(30064);
+    pub const GRID_ITEM_COLUMN: UiaPropertyId = UiaPropertyId(30065);
     pub const EXPAND_STATE: UiaPropertyId = UiaPropertyId(30070);
     pub const IS_SELECTED: UiaPropertyId = UiaPropertyId(30079);
     pub const TOGGLE_STATE: UiaPropertyId = UiaPropertyId(30086);
     pub const IS_DATA_VALID: UiaPropertyId = UiaPropertyId(30103);
     pub const CONTROLLER_FOR: UiaPropertyId = UiaPropertyId(30104);
+    pub const PROVIDER_DESCRIPTION: UiaPropertyId = UiaPropertyId(30107);
+    pub const POSITION_IN_SET: UiaPropertyId = UiaPropertyId(30152);
+    pub const SIZE_OF_SET: UiaPropertyId = UiaPropertyId(30153);
+    pub const LEVEL: UiaPropertyId = UiaPropertyId(30154);
+    pub const FULL_DESCRIPTION: UiaPropertyId = UiaPropertyId(30159);
     pub const IS_DIALOG: UiaPropertyId = UiaPropertyId(30174);
     /// The text attribute of a range's language.
     pub const CULTURE: UiaAttributeId = UiaAttributeId(40004);
@@ -147,10 +163,13 @@ const fn rule_reads(id: PropertyId, conversion: UiaConversion) -> &'static [UiaP
 #[must_use]
 pub fn cache_for(set: &[UiaProperty]) -> Vec<UiaPropertyId> {
     let mut cache = vec![uia::NATIVE_WINDOW];
+    // A property with no read (`uia_read`'s defect arm) adds nothing, and
+    // its read then fails as the defect it is.
     for property in set {
-        let read = property.read();
-        cache.extend(read.cached.iter().copied().map(UiaPropertyId));
-        cache.extend_from_slice(rule_reads(property.id(), read.conversion));
+        if let Some(read) = uia_read(*property) {
+            cache.extend_from_slice(read.cached);
+            cache.extend_from_slice(rule_reads(property.id(), read.conversion));
+        }
     }
     cache.sort_unstable();
     cache.dedup();
@@ -423,7 +442,7 @@ impl WindowSet {
     /// `set`'s facts, `None` when a property in it needs the object.
     #[must_use]
     pub fn of(set: &[MsaaProperty]) -> Option<Self> {
-        let facts = set.iter().map(|&property| match property.read() {
+        let facts = set.iter().map(|&property| match msaa_read(property)? {
             MsaaRead::OfWindow(fact) => Some((property.id(), WindowAnswer::Fact(fact))),
             MsaaRead::Address => Some((property.id(), WindowAnswer::Address)),
             MsaaRead::Name
@@ -574,7 +593,8 @@ impl<P: Apis> Uia<'_, P> {
     }
 
     fn read(&mut self, property: UiaProperty) -> Call<Option<PropertyValue>> {
-        let (id, entry) = (property.id(), property.read());
+        let id = property.id();
+        let entry = uia_read(property).ok_or(CallError::Defect)?;
         // The one conversion that reads nothing from the cache.
         if entry.conversion == UiaConversion::RuntimeId {
             return Ok(self.runtime_id()?.map(PropertyValue::RuntimeId));
@@ -582,8 +602,8 @@ impl<P: Apis> Uia<'_, P> {
         let [first, rest @ ..] = entry.cached else {
             return Ok(None);
         };
-        let first = UiaPropertyId(*first);
-        let second = rest.first().copied().map(UiaPropertyId);
+        let first = *first;
+        let second = rest.first().copied();
         Ok(match entry.conversion {
             UiaConversion::Text if id == PropertyId::Value => {
                 self.value(first)?.map(PropertyValue::Text)
@@ -1115,7 +1135,7 @@ impl<P: Apis> Msaa<'_, P> {
             return Ok(false);
         }
         let facts = facts(self.platform, self.window)?;
-        Ok(verbatim_model::class::is_tree_view(&facts.class))
+        Ok(verbatim_window_classes::is_tree_view(&facts.class))
     }
 
     /// `field`, a name or a value, none when it is only white space
@@ -1253,7 +1273,7 @@ impl<P: Apis> Msaa<'_, P> {
             return Ok(false);
         }
         let facts = facts(self.platform, self.window)?;
-        let class = verbatim_model::class::normalize(&facts.class);
+        let class = verbatim_window_classes::normalize(&facts.class);
         Ok(EDITS.contains(&class) && facts.style.multiline())
     }
 
@@ -1289,7 +1309,7 @@ impl<P: Apis> Msaa<'_, P> {
     }
 
     fn read(&mut self, property: MsaaProperty) -> Call<Option<PropertyValue>> {
-        Ok(match property.read() {
+        Ok(match msaa_read(property).ok_or(CallError::Defect)? {
             MsaaRead::OfWindow(fact) => read_window(self.platform, self.window, fact)?,
             MsaaRead::Name => {
                 if self.in_named_combo_box()? {
@@ -1379,7 +1399,7 @@ impl<P: Apis> Msaa<'_, P> {
         const LIST_VIEW_ROLES: [i32; 3] = [LIST_ITEM, CHECK_BUTTON, ROLE_MENU_ITEM];
         let role = self.role_field()?;
         let facts = facts(self.platform, self.window)?;
-        let class = verbatim_model::class::normalize(&facts.class);
+        let class = verbatim_window_classes::normalize(&facts.class);
         let list_item = match role {
             Some(role) if class == "SysListView32" => LIST_VIEW_ROLES.contains(&role),
             Some(LIST_ITEM) => matches!(class, "ATL:SysListView32" | "TPTShellList"),
@@ -1482,7 +1502,7 @@ impl<P: Apis> Msaa<'_, P> {
         // NVDA asks by the child id of the event.
         let ids = self.platform.object_ids(self.object);
         let child = ids.event.map_or(ids.held_child, |event| event.child);
-        if !verbatim_model::class::is_tree_view(&facts.class) || child <= 0 {
+        if !verbatim_window_classes::is_tree_view(&facts.class) || child <= 0 {
             return Ok(None);
         }
         let child = u64::from(child.cast_unsigned());

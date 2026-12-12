@@ -7,7 +7,6 @@
 //! independent object, so nothing is shared across threads and there is no COM
 //! marshaling hazard.
 
-use verbatim_model::UIA_TRANSACTION_TIMEOUT;
 use windows::Win32::Foundation::E_INVALIDARG;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Variant::{InitVariantFromInt32Array, VARIANT};
@@ -152,6 +151,12 @@ pub struct AncestorParts {
 /// UIA's first-time setup ([`ensure_ready`]), and creating a client leaves
 /// it as it is (measured 2026-10-11).
 pub const UIA_CONNECTION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// How long one UI Automation request may take: the transaction timeout
+/// set here, in every Verbatim process, as the readers' call limit
+/// (`verbatim_model::READER_CALL_LIMIT`), which Core's handling deadline
+/// nests over.
+pub const UIA_TRANSACTION_TIMEOUT: std::time::Duration = verbatim_model::READER_CALL_LIMIT;
 
 impl Uia {
     /// Joins the multithreaded apartment and creates a UIA client on the

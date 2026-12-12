@@ -1,12 +1,12 @@
-//! The real-API matrix's file, `matrix.txt` beside this crate
+//! The real-API matrix's file, `crates/verbatim-protocol/matrix.txt`
 //! (`docs/design/rewrite/scenarios.md`, "The real-API matrix"): a row per
 //! batch step, ask, read, event and act, each with one cell per interface.
 //!
-//! [`parse`] turns the file into [`Row`]s once; [`check`] holds them to the
-//! five lists they mirror ([`members`]) and to the phase files a planned
-//! cell names. The unit test below runs it on the file itself, and
-//! `cargo xtask ci` reads the parsed rows for the test modules and the live
-//! quirks they name.
+//! [`parse`] turns the file into [`Row`]s once; `check`, built for the unit
+//! test below, holds them to the five lists they mirror (`members`) and to
+//! the phase files a planned cell names, run on the file itself; and the
+//! matrix's scan ([`super`]) reads the parsed rows for the test modules
+//! and the live quirks they name.
 //!
 //! The format, one row a block:
 //!
@@ -18,10 +18,8 @@
 //!
 //! A line starting with `#` is a comment; blank lines are ignored.
 
-use crate::peer::batch::OpKind;
-use verbatim_model::act::Act;
-use verbatim_model::event_kind::EVENT_KINDS;
 use verbatim_model::property::PROPERTIES;
+use verbatim_reader_rules_rewrite::api_reads::{self, MsaaRead};
 
 /// The columns, in their order in each row.
 pub const COLUMNS: [&str; 7] = [
@@ -40,16 +38,16 @@ pub const CONTRACT_COLUMN: &str = "uia-remote";
 /// What a row names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum RowKind {
-    /// A batch step, by its [`OpKind`].
+    /// A batch step, by its [`verbatim_protocol::peer::batch::OpKind`].
     Step,
     /// An ask of a pair beside the batch that calls into an application,
-    /// by its name in [`ASKS`].
+    /// by its name in `ASKS`.
     Ask,
     /// A property, by its id in the property table.
     Read,
     /// An event kind.
     Event,
-    /// An act outside the batch, by its [`Act`].
+    /// An act outside the batch, by its [`verbatim_model::act::Act`].
     Act,
 }
 
@@ -130,8 +128,8 @@ impl Row {
     /// The outcomes the test module of its cell in column `column`, an
     /// index into [`COLUMNS`], holds one test of each: its kind's, but for
     /// a read. A read that cannot miss through that column's API has no
-    /// `missing` ([`verbatim_model::property::UiaConversion::can_miss`],
-    /// [`verbatim_model::property::MsaaRead::can_miss`]), and one whose `gone` is
+    /// `missing` ([`api_reads::UiaConversion::can_miss`],
+    /// [`MsaaRead::can_miss`]), and one whose `gone` is
     /// its column's `step Read`'s has no `gone` ([`Row::gone_is_step_reads`]).
     #[must_use]
     pub fn outcomes(&self, column: usize) -> &'static [&'static str] {
@@ -151,7 +149,7 @@ impl Row {
     /// Automation every read of an element first fills its cache in one
     /// call, whatever property it names, and through MSAA a read that is a
     /// call to the object fails as every such call does
-    /// ([`verbatim_model::property::MsaaRead::calls_the_object`]). How each failure
+    /// ([`MsaaRead::calls_the_object`]). How each failure
     /// becomes the step's outcome is `verbatim-reader-rules-rewrite`'s unit
     /// test `a_read_of_any_one_property_of_a_node_gone_is_not_there`.
     #[must_use]
@@ -166,10 +164,8 @@ impl Row {
             return false;
         };
         match COLUMNS.get(column) {
-            Some(&"uia") => entry.uia.is_some(),
-            Some(&"msaa") => entry
-                .msaa
-                .is_some_and(verbatim_model::property::MsaaRead::calls_the_object),
+            Some(&"uia") => entry.apis.uia,
+            Some(&"msaa") => api_reads::msaa(entry.id).is_some_and(MsaaRead::calls_the_object),
             _ => false,
         }
     }
@@ -185,11 +181,9 @@ impl Row {
         };
         match COLUMNS.get(column) {
             Some(&("uia" | "uia-remote")) => {
-                entry.uia.is_none_or(|read| read.conversion.can_miss())
+                api_reads::uia(entry.id).is_none_or(|read| read.conversion.can_miss())
             }
-            Some(&"msaa") => entry
-                .msaa
-                .is_none_or(verbatim_model::property::MsaaRead::can_miss),
+            Some(&"msaa") => api_reads::msaa(entry.id).is_none_or(MsaaRead::can_miss),
             _ => true,
         }
     }
@@ -199,12 +193,18 @@ impl Row {
 /// outpost's `Follow`, which registers for its node's events. A `Ping` and
 /// a `Barrier` make no call
 /// (`docs/design/protocol.md`, change 3).
+#[cfg(test)]
 pub const ASKS: &[&str] = &["Follow"];
 
 /// The five lists' members, in the order the file holds them: the steps,
 /// the asks, the property table, the event kinds and the acts.
+#[cfg(test)]
 #[must_use]
 pub fn members() -> Vec<(RowKind, String)> {
+    use verbatim_model::act::Act;
+    use verbatim_protocol::peer::batch::OpKind;
+    use verbatim_protocol::peer::tell::EVENT_KINDS;
+
     let steps = OpKind::ALL
         .iter()
         .map(|kind| (RowKind::Step, format!("{kind:?}")));
@@ -214,7 +214,7 @@ pub fn members() -> Vec<(RowKind, String)> {
         .map(|entry| (RowKind::Read, format!("{:?}", entry.id)));
     let events = EVENT_KINDS
         .iter()
-        .map(|entry| (RowKind::Event, format!("{:?}", entry.kind)));
+        .map(|kind| (RowKind::Event, format!("{kind:?}")));
     let acts = Act::ALL
         .iter()
         .map(|act| (RowKind::Act, format!("{act:?}")));
@@ -382,6 +382,7 @@ fn parse_cell(column: &str, cell: &str) -> Result<Status, String> {
 /// or is there twice, rows out of the lists' order, and a planned cell
 /// whose phase is not one of `phases`, the stems of the files in
 /// `docs/roadmap/`.
+#[cfg(test)]
 #[must_use]
 pub fn check(text: &str, phases: &[&str]) -> Vec<String> {
     let (rows, mut problems) = parse(text);

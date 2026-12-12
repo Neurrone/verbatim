@@ -105,7 +105,7 @@ const _: () = assert!(
 );
 const _: () = assert!(
     REWRITE_BOUND.as_micros()
-        > verbatim_model::UIA_TRANSACTION_TIMEOUT
+        > verbatim_model::READER_CALL_LIMIT
             .saturating_add(verbatim_model::HANDLING_DEADLINE.saturating_mul(2))
             .as_micros()
 );

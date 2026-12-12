@@ -17,7 +17,9 @@ use verbatim_model::window::Same;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Backend, Pid, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, NoAnswer, NodeWindow, Program, ProgramOf, ServedBy};
+use verbatim_window_classes::UiaLists;
 
+use crate::answers::windows::CONSOLE_WINDOW_CLASS;
 use crate::arena::{Arena, HeldObject, Names, Node, NotHeld, Still, WindowNode};
 use crate::platform::{
     Ancestor, Call, CallError, Condition, Field, PlainRead, Platform, Runs, Step, Stepped, Value,
@@ -154,7 +156,7 @@ pub(crate) fn probed(answer: ProviderAnswer) -> Backend {
 /// (`UIAHandler/__init__.py` 1344 to 1361): a list view's only from Windows
 /// Forms, whose list views have no MSAA implementation.
 pub(crate) fn provider_used(class: &str) -> bool {
-    verbatim_model::class::normalize(class) != "SysListView32"
+    verbatim_window_classes::normalize(class) != "SysListView32"
         || class.starts_with("WindowsForms10.")
 }
 
@@ -453,7 +455,7 @@ pub fn backend_by_class<P: Apis>(
     let class = platform.window(window)?.class;
     let root = platform.ancestor(window, Ancestor::Root)?;
     let root = platform.window(root)?.class;
-    verbatim_model::class::by_class(&class, &root)
+    verbatim_window_classes::by_class(&class, &root, &UiaLists::DEFAULT)
 }
 
 /// Whether a window's provider is one NVDA uses: by the window's class
@@ -463,7 +465,7 @@ fn usable<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> bool {
     let Some(facts) = platform.window(window) else {
         return false;
     };
-    if verbatim_model::class::normalize(&facts.class) != CONSOLE_CLASS {
+    if verbatim_window_classes::normalize(&facts.class) != CONSOLE_WINDOW_CLASS {
         return provider_used(&facts.class);
     }
     match platform.runs() {
@@ -475,9 +477,6 @@ fn usable<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> bool {
         Runs::Listener => true,
     }
 }
-
-/// A console window's class.
-const CONSOLE_CLASS: &str = "ConsoleWindowClass";
 
 /// The automation id of a console's text area.
 const AUTOMATION_ID_TEXT_AREA: &str = "Text Area";

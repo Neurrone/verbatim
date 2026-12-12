@@ -35,7 +35,7 @@ use super::versions::{LastFocus, ReadBy, Versions};
 use crate::entries::{Candidate, Entries, Entry, UiaFocus};
 use crate::event_queue::{Cx, Item, Outcome, Refused};
 use crate::state::SrState;
-use verbatim_model::class::by_class;
+use verbatim_window_classes::{UiaLists, by_class};
 
 /// File Explorer, by its executable name.
 const FILE_EXPLORER: &str = "explorer";
@@ -1079,7 +1079,7 @@ fn judged_window(tell: &Event) -> Option<JudgedWindow> {
             handle: facts.window.handle.0,
             thread: facts.window.thread,
         },
-        by_class: by_class(&facts.window.class, &facts.root.class),
+        by_class: by_class(&facts.window.class, &facts.root.class, &UiaLists::DEFAULT),
     })
 }
 

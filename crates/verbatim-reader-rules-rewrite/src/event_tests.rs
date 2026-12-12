@@ -148,11 +148,11 @@ fn a_states_change_is_told_with_the_states_read_from_the_cache() {
 /// property it has no read of is logged as one, and not read.
 #[test]
 fn a_ui_automation_events_cache_names_only_what_it_reads() {
-    use verbatim_model::event_kind::Source;
+    use crate::event_source::{Source, source};
     use verbatim_protocol::peer::tell::EVENT_KINDS;
     let uia = EVENT_KINDS
         .iter()
-        .filter(|kind| matches!(kind.entry().source, Source::Uia(_)));
+        .filter(|kind| matches!(source(**kind), Source::Uia(_)));
     let ((), lines) = crate::scripted::logged(|| {
         for kind in uia {
             drop(super::uia_cache(*kind, Some(PropertyId::Name)));

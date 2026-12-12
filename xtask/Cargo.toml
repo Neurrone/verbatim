@@ -24,6 +24,9 @@ verbatim-scenario.workspace = true
 # The real-API matrix's file, parsed for its scan.
 verbatim-model.workspace = true
 verbatim-protocol.workspace = true
+# The readers' property reads, by which the matrix's read rows judge what
+# can miss.
+verbatim-reader-rules-rewrite.workspace = true
 # A folder of its own for each test and each recording's log.
 verbatim-test-temp.workspace = true
 # uia-facts' comparison of its copied settings, read on every host.

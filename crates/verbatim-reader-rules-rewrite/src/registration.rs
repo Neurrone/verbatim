@@ -19,13 +19,14 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
-use verbatim_model::event_kind::{Source as KindSource, Teller};
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::property::PropertyId;
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_protocol::peer::tell::EVENT_KINDS;
 use verbatim_protocol::peer::window::TellWindow;
-use verbatim_protocol::peer::{AppFailure, EventKind, RequestNumber};
+use verbatim_protocol::peer::{AppFailure, EventKind, RequestNumber, Teller};
+
+use crate::event_source::{Source as KindSource, source};
 use verbatim_windows_calls::api::{Handled, Missed, Route, TreeScope, UiaCallback, UiaEventApi};
 
 use crate::answers::{self, Api};
@@ -225,7 +226,7 @@ pub struct Part {
 
 /// UI Automation's event id of a kind that comes from one.
 fn uia_event(kind: EventKind) -> Option<i32> {
-    match kind.entry().source {
+    match source(kind) {
         KindSource::Uia(event) => Some(event),
         KindSource::WinEvent
         | KindSource::WinEventOfObject
@@ -275,7 +276,7 @@ pub fn desktop_parts() -> Vec<Part> {
     EVENT_KINDS
         .iter()
         .filter(|kind| kind.entry().teller == Teller::ListenerGlobalGroup)
-        .filter(|kind| matches!(kind.entry().source, KindSource::Uia(_)))
+        .filter(|kind| matches!(source(**kind), KindSource::Uia(_)))
         .filter(|kind| **kind != EventKind::UiaNotification)
         .filter_map(|kind| event_part(*kind, TreeScope::Subtree))
         .collect()

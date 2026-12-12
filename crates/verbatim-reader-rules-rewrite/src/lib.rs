@@ -23,11 +23,13 @@
 )]
 
 pub mod answers;
+pub mod api_reads;
 pub mod arena;
 #[cfg(feature = "replay")]
 pub mod bench;
 pub mod crew;
 pub mod event;
+pub mod event_source;
 pub mod execute;
 pub mod ids;
 mod node;

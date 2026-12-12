@@ -341,7 +341,7 @@ fn text_summary(segment: &Segment<'_>, subject: &Subject) -> Option<PropertyValu
 fn combo_box_list(element: &Cached<ComboBoxRefresh>) -> Option<PropertyValue> {
     let read = element.read();
     let class =
-        verbatim_model::class::normalize(&verbatim_win32::window::window_class_name(read.hwnd))
+        verbatim_window_classes::normalize(&verbatim_win32::window::window_class_name(read.hwnd))
             .to_owned();
     if !read.is_net_framework_win_forms(&class) {
         return None;

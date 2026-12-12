@@ -45,6 +45,9 @@ The homes the rewrite's design and the source organization study name, and the o
 | `NVDAObjects/IAccessible/__init__.py` and its class files | `features/iaccessible.rs`, and `features/iaccessible/<file>.rs` for each class file | rule |
 | `NVDAObjects/UIA/__init__.py` and its class files | `features/uia.rs`, and `features/uia/<file>.rs` for each class file | rule |
 | `NVDAObjects/window/__init__.py` and its class files | `features/window.rs`, and `features/window/<file>.rs` for each class file | rule |
+| `NVDAObjects/window/__init__.py`: `windowClassMap` and `normalizeWindowClassName` | `crates/verbatim-window-classes` (`normalize`), which Core and the readers both apply | rule |
+| `UIAHandler/__init__.py`: `isUIAWindow`'s good and bad class lists, with `appModules/explorer.py`'s shell roots | `crates/verbatim-window-classes`: the verdict `by_classes`, taking its lists as an argument, and NVDA's defaults (`UiaLists::DEFAULT`). The lists become Core's data, sent to the readers, once extensions are designed, and the shell roots the built-in Explorer extension's | rule |
+| `eventHandler.py`: the show classes of `shouldAcceptEvent` | `crates/verbatim-window-classes` (`SHOW_CLASSES`), judged by Core's `machinery/acceptance.rs` and by the readers' hook (`crates/verbatim-reader-rules-rewrite/src/win_event.rs`) | rule |
 | `config/`, `config/configSpec.py` | the `Settings` record and `crates/verbatim-config`; speech values in the speech reducer | scope |
 | `gui/` | the GUI shell (`crates/verbatim-gui`) | rule |
 | `textInfos/` and each API's `TextInfo` | the text interface in Core's `machinery/text/`, and each API's text source in its reader ([the design](../design/rewrite/text-interface.md), [Text](text.md)) | scope |

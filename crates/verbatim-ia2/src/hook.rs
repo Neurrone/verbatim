@@ -53,11 +53,57 @@ use windows::core::w;
 
 pub use verbatim_reader_rules_rewrite::win_event::{
     CONSOLE_SUBSCRIPTIONS, LISTENER_SUBSCRIPTIONS, WinEvent, WinEventKind,
-    is_shell_foreground_class, tell_kind,
+    is_shell_foreground_class,
 };
 use verbatim_reader_rules_rewrite::win_event::{
     FilterReads, Kept, RawWinEvent, SUBSCRIPTIONS, filter, kind_among,
 };
+
+/// The kind the old listener's tell of `event` names to the old Core, in
+/// the old product's event-kind table, from its kind: `None`
+/// for the kinds the listener tells nothing of, the console host's five,
+/// which its outpost keeps, a text selection change, and the desktop
+/// window's name change hooked for today's news of the desktop, which the
+/// desktop-wide name change tells.
+#[must_use]
+pub fn tell_kind(event: &WinEvent) -> Option<verbatim_model_old::event_kind::EventKind> {
+    told(event.kind)
+}
+
+/// The kind a tell names of an event of `kind`, the filter's: none for a
+/// kind told nothing of.
+#[must_use]
+const fn told(kind: WinEventKind) -> Option<verbatim_model_old::event_kind::EventKind> {
+    use verbatim_model_old::event_kind::EventKind;
+    Some(match kind {
+        WinEventKind::Focus => EventKind::MsaaFocus,
+        WinEventKind::Foreground => EventKind::Foreground,
+        WinEventKind::ShellForeground => EventKind::ShellForeground,
+        WinEventKind::ValueChange => EventKind::ValueChange,
+        WinEventKind::StateChange => EventKind::StateChange,
+        WinEventKind::SelectionAdd => EventKind::SelectionAdd,
+        WinEventKind::SelectionRemove => EventKind::SelectionRemove,
+        WinEventKind::SelectionWithin => EventKind::SelectionWithin,
+        WinEventKind::NameChange => EventKind::NameChange,
+        WinEventKind::DescriptionChange => EventKind::DescriptionChange,
+        WinEventKind::Selection => EventKind::Selection,
+        WinEventKind::MenuStart => EventKind::MenuStart,
+        WinEventKind::MenuPopupStart => EventKind::PopupStart,
+        WinEventKind::MenuPopupEnd => EventKind::PopupEnd,
+        WinEventKind::MenuEnd => EventKind::MenuEnd,
+        WinEventKind::SwitchEnd => EventKind::SwitchEnd,
+        WinEventKind::Destroy => EventKind::Destroy,
+        WinEventKind::Alert => EventKind::Alert,
+        WinEventKind::Show | WinEventKind::OtherShow => EventKind::Show,
+        WinEventKind::Hide => EventKind::Hide,
+        WinEventKind::Caret => EventKind::SystemCaret,
+        WinEventKind::DesktopSwitch => EventKind::DesktopSwitch,
+        WinEventKind::TextSelectionChange
+        | WinEventKind::ConsoleUpdate
+        | WinEventKind::ConsoleCaret
+        | WinEventKind::DesktopName => return None,
+    })
+}
 
 /// The filter's reads of Windows, each one local call. The readers' hook
 /// is `sink_hook`'s, whose filter reads through the recorded API; this one

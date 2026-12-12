@@ -62,7 +62,7 @@ pub fn edit_version(hwnd: isize, object: i32, child: i32) -> Option<u8> {
     if object != OBJID_CLIENT.0 || child != crate::CHILDID_SELF {
         return None;
     }
-    crate::edit::edit_api_version(verbatim_model::class::normalize(
+    crate::edit::edit_api_version(verbatim_window_classes::normalize(
         &verbatim_win32::window::window_class_name(hwnd),
     ))
 }

@@ -14,7 +14,6 @@ wrappers above it.
 
 - `peer`: the messages between the rewrite's Core and the readers it asks.
 - `cause`: what caused a piece of Core's work, as its effects carry it.
-- `matrix`: the real-API matrix's file and its check.
 - The `fixtures` feature gives the messages' fixtures to the tests of the
   crates that read them.
 
@@ -73,8 +72,9 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   `compile_fail` examples on `Subject` pin the forms a type lacks.
 - A read's set is a `ReadSet<R>` (`properties.rs`): the properties every API
   reads (`CommonProperty`), and one list per API, `UiaProperty`,
-  `MsaaProperty` and `Ia2Property`, each parsed once from the model's table,
-  so that a property is asked only of a node of an API that reads it, and a
+  `MsaaProperty` and `Ia2Property`, each an id parsed once against the
+  model's table, whose `apis` name the APIs that read it, so that a
+  property is asked only of a node of an API that reads it, and a
   list `R` cannot read cannot be written. A node read answers its set's
   properties of its own API, which `Found` parses, a property of another
   API being none to the set.
@@ -117,8 +117,11 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   (`EventThread`, `NotReported` for Windows' 0) and time; it names no
   window facts or program. One macro, `event_kinds!`, writes `WinEvent`,
   `UiaEvent`, the fieldless `EventKind` and each kind's table row
-  (`EventKind::entry`), and a tell's `MergeKey` comes from its kind and
-  object. A UI Automation event is judged by its own
+  (`EventKind::entry`: its name, its `Teller`, the properties its tell
+  carries from the event's cache, and which waiting event a newer one
+  replaces, `Merge`), and a tell's `MergeKey` comes from its kind and
+  object. The interface event each kind comes from is the readers'
+  (`verbatim-reader-rules-rewrite`'s `event_source`). A UI Automation event is judged by its own
   `peer::window::TellWindow`, `Result<Option<Box<WindowFacts>>, NoAnswer>`:
   found, none, or why its walk had no answer; a focus is told only with its
   window found. A property change is a `PropertyChange`, whose value is a
@@ -156,8 +159,3 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   exception's `NTSTATUS`) or `Unknown`; `Unread` is the end of a child
   whose code Windows would not give.
 
-## The real-API matrix
-
-`matrix.txt`, beside this crate's sources, holds a row per batch step, read, event and act, each with a cell per interface ([the design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/scenarios.md#the-real-api-matrix)). Its rows mirror four lists: `peer::batch::OpKind::ALL`, which the steps' macro writes, so it holds every step; the model's property table, `PROPERTIES`; its event kinds, `EVENT_KINDS`; and its acts outside the batch, `act::Act::ALL`, which its macro writes. The acts are those the rewritten Core makes on Windows outside the batch: its `machinery/acts.rs` matches each `Effect` and `ShellWork` exhaustively to its act, or to none, and a unit test there holds every act to one an effect makes, so a new effect decides its row (Claude, 2026-12-07). A row is named by the variant's own name.
-
-The module `matrix` reads the file: `parse` turns it into `Row`s, each with its `RowKind`, its seven cells, each a `Status`, in `COLUMNS`' order and its `live:` headings, and `check` gives one line per problem: a line that does not parse, a member with no row, a row that is no member or is there twice, rows out of the lists' order, and a planned phase that is not among the phases given. A unit test runs `check` on the file with the phases the roadmap's index links to, each a file in `docs/roadmap/`, since `cargo xtask docs` holds every link to resolve; `cargo xtask ci` reads the rows for the test modules of [verbatim-api-matrix](verbatim-api-matrix.md) and the `live:` headings.

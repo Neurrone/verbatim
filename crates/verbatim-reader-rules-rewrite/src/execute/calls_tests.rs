@@ -3,10 +3,11 @@
 //! fails the test, as does one scripted and never made. Each test asserts
 //! its steps' outcomes whole.
 
+use crate::api_reads::{MsaaRead, msaa};
+use crate::event_source::{Source as KindSource, source};
 use verbatim_model::ThreadId;
-use verbatim_model::event_kind::Source as KindSource;
 use verbatim_model::objects::{HeldIds, MsaaIds, ProviderAnswer};
-use verbatim_model::property::{MsaaRead, PROPERTIES, PropertyId};
+use verbatim_model::property::{PROPERTIES, PropertyId};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::EventKind;
@@ -535,7 +536,7 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
     let (document, fruit) = (node(document), node(fruit));
     let mut asked = 0;
     for entry in PROPERTIES {
-        if entry.uia.is_some() {
+        if entry.apis.uia {
             let property = UiaProperty::of(entry.id).expect("read by UI Automation");
             let cache = cache_for(&[property]);
             let gone = Err::<ObjectId, _>(CallError::Gone);
@@ -549,17 +550,17 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
             );
             asked += 1;
         }
-        if entry.msaa.is_some_and(MsaaRead::calls_the_object) {
+        if msaa(entry.id).is_some_and(MsaaRead::calls_the_object) {
             place(reader.script(), IN_TREE, true);
             // A name or a value reads the role first, judged beside it.
-            if matches!(entry.msaa, Some(MsaaRead::Name | MsaaRead::Value)) {
+            if matches!(msaa(entry.id), Some(MsaaRead::Name | MsaaRead::Value)) {
                 let role = Ok::<_, CallError>(Value::I4(10));
                 reader.script().field(el("fruit"), Field::Role, role);
             }
             let gone = Err::<Value, _>(CallError::Gone);
             reader
                 .script()
-                .field(el("fruit"), first_field(entry.msaa), gone);
+                .field(el("fruit"), first_field(msaa(entry.id)), gone);
             let outcomes = reader.ask(vec![read(Subject::from(&fruit), vec![entry.id])]);
             assert_eq!(
                 format!("{outcomes:?}"),
@@ -657,7 +658,7 @@ fn first_field(read: Option<MsaaRead>) -> Field {
 fn no_event_kind_reads_its_sender_by_a_call() {
     let uia = EVENT_KINDS
         .iter()
-        .filter(|kind| matches!(kind.entry().source, KindSource::Uia(_)))
+        .filter(|kind| matches!(source(**kind), KindSource::Uia(_)))
         .filter(|kind| {
             !matches!(
                 kind,

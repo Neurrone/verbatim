@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 tracing.workspace = true
 verbatim-model = { package = "verbatim-model-old", path = "../verbatim-model-old" }
+verbatim-window-classes.workspace = true
 verbatim-text.workspace = true
 workspace-hack = { version = "0.1", path = "../../crates/workspace-hack" }
 

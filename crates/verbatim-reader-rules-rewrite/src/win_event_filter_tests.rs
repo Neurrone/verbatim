@@ -172,7 +172,10 @@ fn the_listener_hears_every_show_class_and_a_show_install_the_tooltips() {
         kind(&[WinEventKind::Show], TOOLTIP_CLASS, client),
         Some(WinEventKind::Show)
     );
-    for class in OTHER_SHOW_CLASSES {
+    for class in SHOW_CLASSES
+        .into_iter()
+        .filter(|class| *class != TOOLTIP_CLASS)
+    {
         assert_eq!(
             kind(LISTENER_SUBSCRIPTIONS, class, client),
             Some(WinEventKind::OtherShow),
@@ -209,7 +212,8 @@ fn delivered(kind: WinEventKind, event: u32) -> WinEvent {
 /// none of.
 #[test]
 fn the_hook_tells_only_the_hooks_kinds() {
-    use verbatim_model::event_kind::{Source, Teller};
+    use crate::event_source::{Source, source};
+    use verbatim_protocol::peer::Teller;
     let extra = [
         WinEventKind::ShellForeground,
         WinEventKind::OtherShow,
@@ -221,10 +225,9 @@ fn the_hook_tells_only_the_hooks_kinds() {
             continue;
         };
         told_any += 1;
-        let entry = told.entry();
-        assert_eq!(entry.teller, Teller::ListenerHook, "{kind:?}");
+        assert_eq!(told.entry().teller, Teller::ListenerHook, "{kind:?}");
         assert!(
-            matches!(entry.source, Source::WinEvent | Source::WinEventOfObject),
+            matches!(source(told), Source::WinEvent | Source::WinEventOfObject),
             "{kind:?}"
         );
     }
@@ -238,7 +241,7 @@ fn the_hook_tells_only_the_hooks_kinds() {
 /// kinds one normalized kind stands for are told apart by the raw id.
 #[test]
 fn each_hooked_event_is_told_as_its_own_kind() {
-    use verbatim_model::event_kind::EventKind;
+    use verbatim_protocol::peer::EventKind;
     let told = |kind, event| tell_kind(&delivered(kind, event));
     for (kind, event, told_as) in [
         (
@@ -250,11 +253,6 @@ fn each_hooked_event_is_told_as_its_own_kind() {
             WinEventKind::Foreground,
             EVENT_SYSTEM_FOREGROUND,
             EventKind::Foreground,
-        ),
-        (
-            WinEventKind::ShellForeground,
-            EVENT_SYSTEM_FOREGROUND,
-            EventKind::ShellForeground,
         ),
         (
             WinEventKind::MenuEnd,
@@ -350,8 +348,9 @@ fn each_hooked_event_is_told_as_its_own_kind() {
     }
 }
 
-/// The console's five, the text selection change and the csrss-scoped
-/// name change are told as nothing.
+/// The console's five, the text selection change, the csrss-scoped name
+/// change and the shell's foreground, which the listener's hook drops, are
+/// told as nothing.
 #[test]
 fn the_consoles_events_and_the_desktops_name_hook_are_told_as_nothing() {
     let told = |kind, event| tell_kind(&delivered(kind, event));
@@ -359,6 +358,7 @@ fn the_consoles_events_and_the_desktops_name_hook_are_told_as_nothing() {
         (WinEventKind::ConsoleUpdate, EVENT_CONSOLE_UPDATE_REGION),
         (WinEventKind::ConsoleCaret, EVENT_CONSOLE_CARET),
         (WinEventKind::DesktopName, EVENT_OBJECT_NAMECHANGE),
+        (WinEventKind::ShellForeground, EVENT_SYSTEM_FOREGROUND),
         (
             WinEventKind::TextSelectionChange,
             EVENT_OBJECT_TEXTSELECTIONCHANGED,

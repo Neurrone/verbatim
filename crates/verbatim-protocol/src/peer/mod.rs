@@ -54,6 +54,7 @@ pub use read::{PropertyRead, PropertyReads, Reading, SetMismatch};
 pub use set::{PropertySet, property_set, props};
 pub use subject::{Earlier, Named, Slot, Subject, SubjectSeal};
 pub use tell::{
-    Checked, EventKind, EventThread, HungTell, Kept, ListenerTell, MergeKey, Merged, OutpostTell,
-    PropertyChange, TerminalTell, Told, UiaEvent, UiaFocusTell, UiaTell, WinEvent, WinEventTell,
+    Checked, EventKind, EventThread, HungTell, Kept, ListenerTell, Merge, MergeKey, Merged,
+    OutpostTell, PropertyChange, Teller, TerminalTell, Told, UiaEvent, UiaFocusTell, UiaTell,
+    WinEvent, WinEventTell,
 };

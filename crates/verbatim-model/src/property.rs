@@ -1,6 +1,8 @@
 //! The property table: every property a reader reads for Core, declared
-//! once with its name, its type, how each interface reads it and its cost
-//! (ADR 0003, "Properties, event kinds and requests").
+//! once with its name, its type and which APIs can read it (ADR 0003,
+//! "Properties, event kinds and requests"). How each API reads a property
+//! is the readers' (`verbatim-reader-rules-rewrite`'s `api_reads`), which
+//! the compiler holds to agree with this table's `apis`.
 //!
 //! A read names a set of properties fixed at compile time: a struct that
 //! [`property_set!`](crate::property_set) declares, with one typed field
@@ -231,271 +233,39 @@ pub enum ValueKind {
     Probe,
 }
 
-/// How much a property costs to read, which the bulk-read gate judges: a
-/// read of many objects carries only cheap properties (architecture,
-/// "Bulk reads carry only cheap properties").
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Cost {
-    /// Read among many as cheaply as alone.
-    Cheap,
-    /// Read only for an object read alone, since for some objects the
-    /// application's own thread is asked for it.
-    Alone,
-}
-
-/// How UI Automation reads a property: the properties cached for it, by
-/// their UI Automation property ids, and how their values become the
-/// property's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UiaRead {
-    /// The UI Automation property ids cached, in the order the conversion
-    /// reads them: none for the runtime id, which is a call of its own.
-    pub cached: &'static [i32],
-    /// How the cached values become the property's value.
-    pub conversion: UiaConversion,
-}
-
-/// How cached UI Automation values become a property's value.
+/// Which APIs can read a property: a name-level fact, by which a read is
+/// typed by the API of the node it asks ([`PropertyEntry::apis`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum UiaConversion {
-    /// The one string, absent when empty.
-    Text,
-    /// The first of the strings that is not empty.
-    FirstText,
-    /// The access key, else the accelerator key.
-    Shortcut,
-    /// As [`Self::Shortcut`], of an element whose role is a list; absent
-    /// for any other.
-    ListShortcut,
-    /// The control type mapped to a [`Role`].
-    ControlTypeToRole,
-    /// The state properties and pattern availabilities mapped to a
-    /// [`StateSet`].
-    States,
-    /// The one integer, absent when zero, as a count.
-    Count,
-    /// The one boolean.
-    Flag,
-    /// The bounding rectangle.
-    Rect,
-    /// The native window handle, absent when zero.
-    Window,
-    /// The process id.
-    Process,
-    /// The runtime id, read by a call of its own, never from the cache,
-    /// since UI Automation answers it live.
-    RuntimeId,
-    /// The one double.
-    Number,
-    /// The grid item's row and column, made one-based.
-    Cell,
-    /// The grid's row and column counts.
-    TableCounts,
-    /// Read through the text pattern when the cached availability says
-    /// it has one, absent otherwise: the selection's text when it is not
-    /// empty, else the line at the caret, else the first line.
-    TextSummary,
-    /// A combo box's control type with no `Value` pattern, or a list whose
-    /// class name holds `LoopingSelector`.
-    ValueFromSelection,
-    /// Absent unless the text pattern is available or the automation id
-    /// is `SearchTextBox` or `TextBox`; then whether the controller-for
-    /// relation names any element.
-    Suggestions,
-    /// The class name of the native window handle's window, else of the
-    /// nearest ancestor's window the reader knows, by `GetClassName`.
-    NearestWindowClass,
-    /// NVDA's test for a classic .NET Framework Windows Forms combo box:
-    /// a combo box's control type, framework `WinForm`, its window's class
-    /// normalized to `COMBOBOX`, a provider description naming
-    /// `System.Windows.Forms, Version=4.0.0.0`, the `Value` pattern and no
-    /// `Selection` pattern; then its window's `GetComboBoxInfo` list.
-    WinFormsComboBoxList,
-    /// The automation id of the element's raw-view parent, read by a step
-    /// to the parent and its live `AutomationId`, absent when empty, never
-    /// from the element's own cache.
-    ParentAutomationId,
-    /// Whether the native window handle's window, else the nearest
-    /// ancestor's window the reader knows, is visible, by
-    /// `IsWindowVisible`.
-    NearestWindowShown,
-    /// Whether both booleans, the control and the content element's, are
-    /// true.
-    ControlAndContent,
+pub struct PropertyApis {
+    /// UI Automation reads it.
+    pub uia: bool,
+    /// MSAA reads it.
+    pub msaa: bool,
+    /// `IAccessible2` reads it. None does until `IAccessible2` is read
+    /// (milestone M7).
+    pub ia2: bool,
 }
 
-impl UiaConversion {
-    /// The kind of value it gives, which its entry's kind must be.
-    #[must_use]
-    pub const fn gives(self) -> ValueKind {
-        match self {
-            Self::Text
-            | Self::FirstText
-            | Self::Shortcut
-            | Self::ListShortcut
-            | Self::NearestWindowClass
-            | Self::ParentAutomationId => ValueKind::Text,
-            Self::ControlTypeToRole => ValueKind::Role,
-            Self::States => ValueKind::States,
-            Self::Count => ValueKind::Count,
-            Self::Flag
-            | Self::ValueFromSelection
-            | Self::Suggestions
-            | Self::NearestWindowShown
-            | Self::ControlAndContent => ValueKind::Flag,
-            Self::Rect => ValueKind::Rect,
-            Self::Window | Self::WinFormsComboBoxList => ValueKind::Window,
-            Self::Process => ValueKind::Process,
-            Self::RuntimeId => ValueKind::RuntimeId,
-            Self::Number => ValueKind::Number,
-            Self::Cell => ValueKind::Cell,
-            Self::TableCounts => ValueKind::TableCounts,
-            Self::TextSummary => ValueKind::TextSummary,
-        }
-    }
-
-    /// Whether the read can find no value while its element is there:
-    /// false for a read of the nearest window's facts from Windows, absent
-    /// only when that window is gone (`docs/design/rewrite/scenarios.md`,
-    /// "How each supported cell is tested").
-    #[must_use]
-    pub const fn can_miss(self) -> bool {
-        !matches!(self, Self::NearestWindowClass | Self::NearestWindowShown)
-    }
+impl PropertyApis {
+    /// UI Automation and MSAA.
+    pub const UIA_AND_MSAA: Self = Self {
+        uia: true,
+        msaa: true,
+        ia2: false,
+    };
+    /// UI Automation alone.
+    pub const UIA: Self = Self {
+        uia: true,
+        msaa: false,
+        ia2: false,
+    };
+    /// MSAA alone.
+    pub const MSAA: Self = Self {
+        uia: false,
+        msaa: true,
+        ia2: false,
+    };
 }
-
-/// How MSAA reads a property: an `IAccessible` call, or a read of the
-/// window the object is in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum MsaaRead {
-    /// `accName`.
-    Name,
-    /// `accRole`, mapped to a [`Role`].
-    Role,
-    /// `accValue`.
-    Value,
-    /// `accState`, mapped to a [`StateSet`].
-    State,
-    /// `accDescription`.
-    Description,
-    /// `accKeyboardShortcut`.
-    KeyboardShortcut,
-    /// `accKeyboardShortcut` of an object whose role is a list, its role
-    /// read first; absent for any other.
-    ListShortcut,
-    /// `accChildCount` of a generic client, its role read first; absent for
-    /// any other object.
-    ClientChildCount,
-    /// `accLocation`.
-    Location,
-    /// A fact of the window the object is in, read from the window alone,
-    /// so that it needs no object.
-    OfWindow(WindowRead),
-    /// The text of an edit control's window, by its messages: the
-    /// selection's text when it is not empty, else the line at the caret.
-    TextSummary,
-    /// A `SysTreeView32` item's children, counted by the control's
-    /// messages from its first child (`TVGN_CHILD`) through each next
-    /// sibling (`TVGN_NEXT`); absent for any other object.
-    TreeViewChildCount,
-    /// Whether the object or an ancestor up to the desktop has the focused
-    /// state, by `accState` up the `accParent` chain.
-    FocusedWithin,
-    /// The ids the object was reached at, with the child id it is held by:
-    /// no call.
-    Address,
-    /// A part of an item's place among its siblings and its level, for the
-    /// classes NVDA gives one: a list view's item and a tree view's item.
-    Place(PlacePart),
-}
-
-/// A part of an MSAA item's place ([`MsaaRead::Place`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum PlacePart {
-    /// Its place among its siblings, from 1.
-    Index,
-    /// How many siblings it has, itself included.
-    Total,
-    /// Its level in a tree, from 1.
-    Level,
-}
-
-/// A fact of an object's window that MSAA reads ([`MsaaRead::OfWindow`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum WindowRead {
-    /// The window the object is in, from `WindowFromAccessibleObject`.
-    Handle,
-    /// The window's process.
-    Process,
-    /// The window's class name.
-    Class,
-    /// Whether the window is visible, by `IsWindowVisible`.
-    Shown,
-    /// Whether the window has a system menu, by its style's `WS_SYSMENU`.
-    SystemMenu,
-    /// The window's provider probe, with its start.
-    Provider,
-}
-
-impl MsaaRead {
-    /// The kind of value it gives, which its entry's kind must be.
-    #[must_use]
-    pub const fn gives(self) -> ValueKind {
-        match self {
-            Self::Name
-            | Self::Value
-            | Self::Description
-            | Self::KeyboardShortcut
-            | Self::ListShortcut
-            | Self::OfWindow(WindowRead::Class) => ValueKind::Text,
-            Self::Role => ValueKind::Role,
-            Self::State => ValueKind::States,
-            Self::Location => ValueKind::Rect,
-            Self::OfWindow(WindowRead::Handle) => ValueKind::Window,
-            Self::OfWindow(WindowRead::Process) => ValueKind::Process,
-            Self::OfWindow(WindowRead::Shown | WindowRead::SystemMenu) | Self::FocusedWithin => {
-                ValueKind::Flag
-            }
-            Self::OfWindow(WindowRead::Provider) => ValueKind::Probe,
-            Self::TextSummary => ValueKind::TextSummary,
-            Self::TreeViewChildCount | Self::ClientChildCount | Self::Place(_) => ValueKind::Count,
-            Self::Address => ValueKind::MsaaAddress,
-        }
-    }
-
-    /// Whether the read can find no value while its object is there: false
-    /// for a read of the object's window from Windows or of the ids it was
-    /// reached at, so that each is absent only when its object or window is
-    /// gone (`docs/design/rewrite/scenarios.md`, "How each supported cell
-    /// is tested"). The provider probe can miss: its window may not answer
-    /// in time.
-    #[must_use]
-    pub const fn can_miss(self) -> bool {
-        !matches!(
-            self,
-            Self::OfWindow(
-                WindowRead::Handle | WindowRead::Class | WindowRead::Shown | WindowRead::SystemMenu
-            ) | Self::Address
-        )
-    }
-
-    /// Whether the read is a call to the object itself, so that it fails as
-    /// every such call does once the object has gone: false for a read of
-    /// its window from Windows, of the ids it was reached at, or by its
-    /// window's messages.
-    #[must_use]
-    pub const fn calls_the_object(self) -> bool {
-        !matches!(
-            self,
-            Self::OfWindow(_) | Self::Address | Self::TextSummary | Self::TreeViewChildCount
-        )
-    }
-}
-
-/// How `IAccessible2` reads a property. Empty until `IAccessible2` is read
-/// (milestone M7).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Ia2Read {}
 
 /// One property's entry: everything about it, declared in one place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -506,14 +276,8 @@ pub struct PropertyEntry {
     pub name: &'static str,
     /// The type of its value.
     pub kind: ValueKind,
-    /// How UI Automation reads it, `None` when it does not.
-    pub uia: Option<UiaRead>,
-    /// How MSAA reads it, `None` when it does not.
-    pub msaa: Option<MsaaRead>,
-    /// How `IAccessible2` reads it, `None` when it does not.
-    pub ia2: Option<Ia2Read>,
-    /// What it costs to read.
-    pub cost: Cost,
+    /// Which APIs can read it.
+    pub apis: PropertyApis,
     /// The setting that switches it, `None` for one every read that names
     /// it takes: a read leaves it out while its setting is off.
     pub detail: Option<NodeDetail>,
@@ -615,60 +379,11 @@ impl NodeDetailSet {
     }
 }
 
-/// UI Automation property ids, the numbers UI Automation's headers give
-/// them, so that this crate needs no Windows bindings.
-mod uia {
-    pub(super) const BOUNDING_RECTANGLE: i32 = 30001;
-    pub(super) const PROCESS_ID: i32 = 30002;
-    pub(super) const CONTROL_TYPE: i32 = 30003;
-    pub(super) const NAME: i32 = 30005;
-    pub(super) const ACCELERATOR_KEY: i32 = 30006;
-    pub(super) const ACCESS_KEY: i32 = 30007;
-    pub(super) const HAS_KEYBOARD_FOCUS: i32 = 30008;
-    pub(super) const IS_KEYBOARD_FOCUSABLE: i32 = 30009;
-    pub(super) const IS_ENABLED: i32 = 30010;
-    pub(super) const AUTOMATION_ID: i32 = 30011;
-    pub(super) const CLASS_NAME: i32 = 30012;
-    pub(super) const HELP_TEXT: i32 = 30013;
-    pub(super) const IS_CONTROL_ELEMENT: i32 = 30016;
-    pub(super) const IS_CONTENT_ELEMENT: i32 = 30017;
-    pub(super) const IS_PASSWORD: i32 = 30019;
-    pub(super) const NATIVE_WINDOW_HANDLE: i32 = 30020;
-    pub(super) const IS_REQUIRED_FOR_FORM: i32 = 30025;
-    pub(super) const IS_TEXT_PATTERN_AVAILABLE: i32 = 30040;
-    pub(super) const IS_VALUE_PATTERN_AVAILABLE: i32 = 30043;
-    pub(super) const VALUE_VALUE: i32 = 30045;
-    pub(super) const VALUE_IS_READ_ONLY: i32 = 30046;
-    pub(super) const RANGE_VALUE_VALUE: i32 = 30047;
-    pub(super) const GRID_ROW_COUNT: i32 = 30062;
-    pub(super) const GRID_COLUMN_COUNT: i32 = 30063;
-    pub(super) const GRID_ITEM_ROW: i32 = 30064;
-    pub(super) const GRID_ITEM_COLUMN: i32 = 30065;
-    pub(super) const EXPAND_COLLAPSE_STATE: i32 = 30070;
-    pub(super) const SELECTION_ITEM_IS_SELECTED: i32 = 30079;
-    pub(super) const TOGGLE_STATE: i32 = 30086;
-    pub(super) const FRAMEWORK_ID: i32 = 30024;
-    pub(super) const IS_SELECTION_PATTERN_AVAILABLE: i32 = 30037;
-    pub(super) const IS_DATA_VALID_FOR_FORM: i32 = 30103;
-    pub(super) const CONTROLLER_FOR: i32 = 30104;
-    pub(super) const PROVIDER_DESCRIPTION: i32 = 30107;
-    pub(super) const POSITION_IN_SET: i32 = 30152;
-    pub(super) const SIZE_OF_SET: i32 = 30153;
-    pub(super) const LEVEL: i32 = 30154;
-    pub(super) const FULL_DESCRIPTION: i32 = 30159;
-}
-
 const NAME: PropertyEntry = PropertyEntry {
     id: PropertyId::Name,
     name: "name",
     kind: ValueKind::Text,
-    uia: Some(UiaRead {
-        cached: &[uia::NAME],
-        conversion: UiaConversion::Text,
-    }),
-    msaa: Some(MsaaRead::Name),
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA_AND_MSAA,
     detail: None,
 };
 
@@ -676,13 +391,7 @@ const ROLE: PropertyEntry = PropertyEntry {
     id: PropertyId::Role,
     name: "role",
     kind: ValueKind::Role,
-    uia: Some(UiaRead {
-        cached: &[uia::CONTROL_TYPE],
-        conversion: UiaConversion::ControlTypeToRole,
-    }),
-    msaa: Some(MsaaRead::Role),
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA_AND_MSAA,
     detail: None,
 };
 
@@ -690,13 +399,7 @@ const VALUE: PropertyEntry = PropertyEntry {
     id: PropertyId::Value,
     name: "value",
     kind: ValueKind::Text,
-    uia: Some(UiaRead {
-        cached: &[uia::VALUE_VALUE],
-        conversion: UiaConversion::Text,
-    }),
-    msaa: Some(MsaaRead::Value),
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA_AND_MSAA,
     detail: None,
 };
 
@@ -704,24 +407,7 @@ const STATES: PropertyEntry = PropertyEntry {
     id: PropertyId::States,
     name: "states",
     kind: ValueKind::States,
-    uia: Some(UiaRead {
-        cached: &[
-            uia::HAS_KEYBOARD_FOCUS,
-            uia::IS_KEYBOARD_FOCUSABLE,
-            uia::IS_ENABLED,
-            uia::TOGGLE_STATE,
-            uia::EXPAND_COLLAPSE_STATE,
-            uia::SELECTION_ITEM_IS_SELECTED,
-            uia::IS_PASSWORD,
-            uia::IS_REQUIRED_FOR_FORM,
-            uia::IS_DATA_VALID_FOR_FORM,
-            uia::VALUE_IS_READ_ONLY,
-        ],
-        conversion: UiaConversion::States,
-    }),
-    msaa: Some(MsaaRead::State),
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA_AND_MSAA,
     detail: None,
 };
 
@@ -729,13 +415,7 @@ const DESCRIPTION: PropertyEntry = PropertyEntry {
     id: PropertyId::Description,
     name: "description",
     kind: ValueKind::Text,
-    uia: Some(UiaRead {
-        cached: &[uia::FULL_DESCRIPTION, uia::HELP_TEXT],
-        conversion: UiaConversion::FirstText,
-    }),
-    msaa: Some(MsaaRead::Description),
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA_AND_MSAA,
     detail: Some(NodeDetail::Description),
 };
 
@@ -743,13 +423,7 @@ const KEYBOARD_SHORTCUT: PropertyEntry = PropertyEntry {
     id: PropertyId::KeyboardShortcut,
     name: "keyboard shortcut",
     kind: ValueKind::Text,
-    uia: Some(UiaRead {
-        cached: &[uia::ACCESS_KEY, uia::ACCELERATOR_KEY],
-        conversion: UiaConversion::Shortcut,
-    }),
-    msaa: Some(MsaaRead::KeyboardShortcut),
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA_AND_MSAA,
     detail: Some(NodeDetail::KeyboardShortcut),
 };
 
@@ -757,13 +431,7 @@ const POSITION_IN_SET: PropertyEntry = PropertyEntry {
     id: PropertyId::PositionInSet,
     name: "position in set",
     kind: ValueKind::Count,
-    uia: Some(UiaRead {
-        cached: &[uia::POSITION_IN_SET],
-        conversion: UiaConversion::Count,
-    }),
-    msaa: Some(MsaaRead::Place(PlacePart::Index)),
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA_AND_MSAA,
     detail: Some(NodeDetail::Position),
 };
 
@@ -771,13 +439,7 @@ const SET_SIZE: PropertyEntry = PropertyEntry {
     id: PropertyId::SetSize,
     name: "set size",
     kind: ValueKind::Count,
-    uia: Some(UiaRead {
-        cached: &[uia::SIZE_OF_SET],
-        conversion: UiaConversion::Count,
-    }),
-    msaa: Some(MsaaRead::Place(PlacePart::Total)),
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA_AND_MSAA,
     detail: Some(NodeDetail::Position),
 };
 
@@ -785,13 +447,7 @@ const LEVEL: PropertyEntry = PropertyEntry {
     id: PropertyId::Level,
     name: "level",
     kind: ValueKind::Count,
-    uia: Some(UiaRead {
-        cached: &[uia::LEVEL],
-        conversion: UiaConversion::Count,
-    }),
-    msaa: Some(MsaaRead::Place(PlacePart::Level)),
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA_AND_MSAA,
     detail: Some(NodeDetail::Level),
 };
 
@@ -799,13 +455,7 @@ const RECT: PropertyEntry = PropertyEntry {
     id: PropertyId::Rect,
     name: "rectangle",
     kind: ValueKind::Rect,
-    uia: Some(UiaRead {
-        cached: &[uia::BOUNDING_RECTANGLE],
-        conversion: UiaConversion::Rect,
-    }),
-    msaa: Some(MsaaRead::Location),
-    ia2: None,
-    cost: Cost::Alone,
+    apis: PropertyApis::UIA_AND_MSAA,
     detail: None,
 };
 
@@ -813,13 +463,7 @@ const CLASS_NAME: PropertyEntry = PropertyEntry {
     id: PropertyId::ClassName,
     name: "class name",
     kind: ValueKind::Text,
-    uia: Some(UiaRead {
-        cached: &[uia::CLASS_NAME],
-        conversion: UiaConversion::Text,
-    }),
-    msaa: Some(MsaaRead::OfWindow(WindowRead::Class)),
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA_AND_MSAA,
     detail: None,
 };
 
@@ -827,13 +471,7 @@ const AUTOMATION_ID: PropertyEntry = PropertyEntry {
     id: PropertyId::AutomationId,
     name: "automation id",
     kind: ValueKind::Text,
-    uia: Some(UiaRead {
-        cached: &[uia::AUTOMATION_ID],
-        conversion: UiaConversion::Text,
-    }),
-    msaa: None,
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA,
     detail: None,
 };
 
@@ -841,13 +479,7 @@ const NATIVE_WINDOW: PropertyEntry = PropertyEntry {
     id: PropertyId::NativeWindow,
     name: "window",
     kind: ValueKind::Window,
-    uia: Some(UiaRead {
-        cached: &[uia::NATIVE_WINDOW_HANDLE],
-        conversion: UiaConversion::Window,
-    }),
-    msaa: Some(MsaaRead::OfWindow(WindowRead::Handle)),
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA_AND_MSAA,
     detail: None,
 };
 
@@ -855,13 +487,7 @@ const PROCESS: PropertyEntry = PropertyEntry {
     id: PropertyId::Process,
     name: "process",
     kind: ValueKind::Process,
-    uia: Some(UiaRead {
-        cached: &[uia::PROCESS_ID],
-        conversion: UiaConversion::Process,
-    }),
-    msaa: Some(MsaaRead::OfWindow(WindowRead::Process)),
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA_AND_MSAA,
     detail: None,
 };
 
@@ -869,13 +495,7 @@ const RUNTIME_ID: PropertyEntry = PropertyEntry {
     id: PropertyId::RuntimeId,
     name: "runtime id",
     kind: ValueKind::RuntimeId,
-    uia: Some(UiaRead {
-        cached: &[],
-        conversion: UiaConversion::RuntimeId,
-    }),
-    msaa: None,
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA,
     detail: None,
 };
 
@@ -883,13 +503,7 @@ const HAS_KEYBOARD_FOCUS: PropertyEntry = PropertyEntry {
     id: PropertyId::HasKeyboardFocus,
     name: "has keyboard focus",
     kind: ValueKind::Flag,
-    uia: Some(UiaRead {
-        cached: &[uia::HAS_KEYBOARD_FOCUS],
-        conversion: UiaConversion::Flag,
-    }),
-    msaa: None,
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA,
     detail: None,
 };
 
@@ -897,13 +511,7 @@ const HAS_TEXT_PATTERN: PropertyEntry = PropertyEntry {
     id: PropertyId::HasTextPattern,
     name: "has text pattern",
     kind: ValueKind::Flag,
-    uia: Some(UiaRead {
-        cached: &[uia::IS_TEXT_PATTERN_AVAILABLE],
-        conversion: UiaConversion::Flag,
-    }),
-    msaa: None,
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA,
     detail: None,
 };
 
@@ -911,13 +519,7 @@ const RANGE_VALUE: PropertyEntry = PropertyEntry {
     id: PropertyId::RangeValue,
     name: "range value",
     kind: ValueKind::Number,
-    uia: Some(UiaRead {
-        cached: &[uia::RANGE_VALUE_VALUE],
-        conversion: UiaConversion::Number,
-    }),
-    msaa: None,
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA,
     detail: None,
 };
 
@@ -925,13 +527,7 @@ const CELL: PropertyEntry = PropertyEntry {
     id: PropertyId::Cell,
     name: "cell",
     kind: ValueKind::Cell,
-    uia: Some(UiaRead {
-        cached: &[uia::GRID_ITEM_ROW, uia::GRID_ITEM_COLUMN],
-        conversion: UiaConversion::Cell,
-    }),
-    msaa: None,
-    ia2: None,
-    cost: Cost::Alone,
+    apis: PropertyApis::UIA,
     detail: Some(NodeDetail::Cell),
 };
 
@@ -939,13 +535,7 @@ const TABLE_COUNTS: PropertyEntry = PropertyEntry {
     id: PropertyId::TableCounts,
     name: "table counts",
     kind: ValueKind::TableCounts,
-    uia: Some(UiaRead {
-        cached: &[uia::GRID_ROW_COUNT, uia::GRID_COLUMN_COUNT],
-        conversion: UiaConversion::TableCounts,
-    }),
-    msaa: None,
-    ia2: None,
-    cost: Cost::Alone,
+    apis: PropertyApis::UIA,
     detail: None,
 };
 
@@ -953,13 +543,7 @@ const TEXT_SUMMARY: PropertyEntry = PropertyEntry {
     id: PropertyId::TextSummary,
     name: "text summary",
     kind: ValueKind::TextSummary,
-    uia: Some(UiaRead {
-        cached: &[uia::IS_TEXT_PATTERN_AVAILABLE],
-        conversion: UiaConversion::TextSummary,
-    }),
-    msaa: Some(MsaaRead::TextSummary),
-    ia2: None,
-    cost: Cost::Alone,
+    apis: PropertyApis::UIA_AND_MSAA,
     detail: None,
 };
 
@@ -967,17 +551,7 @@ const VALUE_FROM_SELECTION: PropertyEntry = PropertyEntry {
     id: PropertyId::ValueFromSelection,
     name: "value from selection",
     kind: ValueKind::Flag,
-    uia: Some(UiaRead {
-        cached: &[
-            uia::CONTROL_TYPE,
-            uia::CLASS_NAME,
-            uia::IS_VALUE_PATTERN_AVAILABLE,
-        ],
-        conversion: UiaConversion::ValueFromSelection,
-    }),
-    msaa: None,
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA,
     detail: None,
 };
 
@@ -985,17 +559,7 @@ const SUGGESTIONS: PropertyEntry = PropertyEntry {
     id: PropertyId::Suggestions,
     name: "suggestions",
     kind: ValueKind::Flag,
-    uia: Some(UiaRead {
-        cached: &[
-            uia::IS_TEXT_PATTERN_AVAILABLE,
-            uia::AUTOMATION_ID,
-            uia::CONTROLLER_FOR,
-        ],
-        conversion: UiaConversion::Suggestions,
-    }),
-    msaa: None,
-    ia2: None,
-    cost: Cost::Alone,
+    apis: PropertyApis::UIA,
     detail: None,
 };
 
@@ -1003,13 +567,7 @@ const HAS_VALUE_PATTERN: PropertyEntry = PropertyEntry {
     id: PropertyId::HasValuePattern,
     name: "has value pattern",
     kind: ValueKind::Flag,
-    uia: Some(UiaRead {
-        cached: &[uia::IS_VALUE_PATTERN_AVAILABLE],
-        conversion: UiaConversion::Flag,
-    }),
-    msaa: None,
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA,
     detail: None,
 };
 
@@ -1017,13 +575,7 @@ const WINDOW_CLASS: PropertyEntry = PropertyEntry {
     id: PropertyId::WindowClass,
     name: "window class",
     kind: ValueKind::Text,
-    uia: Some(UiaRead {
-        cached: &[uia::NATIVE_WINDOW_HANDLE],
-        conversion: UiaConversion::NearestWindowClass,
-    }),
-    msaa: Some(MsaaRead::OfWindow(WindowRead::Class)),
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA_AND_MSAA,
     detail: None,
 };
 
@@ -1031,20 +583,7 @@ const COMBO_BOX_LIST: PropertyEntry = PropertyEntry {
     id: PropertyId::ComboBoxList,
     name: "combo box list",
     kind: ValueKind::Window,
-    uia: Some(UiaRead {
-        cached: &[
-            uia::CONTROL_TYPE,
-            uia::FRAMEWORK_ID,
-            uia::NATIVE_WINDOW_HANDLE,
-            uia::PROVIDER_DESCRIPTION,
-            uia::IS_VALUE_PATTERN_AVAILABLE,
-            uia::IS_SELECTION_PATTERN_AVAILABLE,
-        ],
-        conversion: UiaConversion::WinFormsComboBoxList,
-    }),
-    msaa: None,
-    ia2: None,
-    cost: Cost::Alone,
+    apis: PropertyApis::UIA,
     detail: None,
 };
 
@@ -1052,14 +591,7 @@ const PARENT_AUTOMATION_ID: PropertyEntry = PropertyEntry {
     id: PropertyId::ParentAutomationId,
     name: "parent automation id",
     kind: ValueKind::Text,
-    // Read by a call to the parent, never from the element's cache.
-    uia: Some(UiaRead {
-        cached: &[uia::AUTOMATION_ID],
-        conversion: UiaConversion::ParentAutomationId,
-    }),
-    msaa: None,
-    ia2: None,
-    cost: Cost::Alone,
+    apis: PropertyApis::UIA,
     detail: None,
 };
 
@@ -1067,10 +599,7 @@ const CHILD_COUNT: PropertyEntry = PropertyEntry {
     id: PropertyId::ChildCount,
     name: "child count",
     kind: ValueKind::Count,
-    uia: None,
-    msaa: Some(MsaaRead::TreeViewChildCount),
-    ia2: None,
-    cost: Cost::Alone,
+    apis: PropertyApis::MSAA,
     detail: None,
 };
 
@@ -1078,10 +607,7 @@ const FOCUSED_WITHIN: PropertyEntry = PropertyEntry {
     id: PropertyId::FocusedWithin,
     name: "focused within",
     kind: ValueKind::Flag,
-    uia: None,
-    msaa: Some(MsaaRead::FocusedWithin),
-    ia2: None,
-    cost: Cost::Alone,
+    apis: PropertyApis::MSAA,
     detail: None,
 };
 
@@ -1089,10 +615,7 @@ const MSAA_ADDRESS: PropertyEntry = PropertyEntry {
     id: PropertyId::MsaaAddress,
     name: "msaa address",
     kind: ValueKind::MsaaAddress,
-    uia: None,
-    msaa: Some(MsaaRead::Address),
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::MSAA,
     detail: None,
 };
 
@@ -1100,13 +623,7 @@ const WINDOW_SHOWN: PropertyEntry = PropertyEntry {
     id: PropertyId::WindowShown,
     name: "window shown",
     kind: ValueKind::Flag,
-    uia: Some(UiaRead {
-        cached: &[uia::NATIVE_WINDOW_HANDLE],
-        conversion: UiaConversion::NearestWindowShown,
-    }),
-    msaa: Some(MsaaRead::OfWindow(WindowRead::Shown)),
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA_AND_MSAA,
     detail: None,
 };
 
@@ -1114,10 +631,7 @@ const SYSTEM_MENU: PropertyEntry = PropertyEntry {
     id: PropertyId::SystemMenu,
     name: "system menu",
     kind: ValueKind::Flag,
-    uia: None,
-    msaa: Some(MsaaRead::OfWindow(WindowRead::SystemMenu)),
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::MSAA,
     detail: None,
 };
 
@@ -1125,13 +639,7 @@ const IS_CONTENT: PropertyEntry = PropertyEntry {
     id: PropertyId::IsContent,
     name: "is content",
     kind: ValueKind::Flag,
-    uia: Some(UiaRead {
-        cached: &[uia::IS_CONTROL_ELEMENT, uia::IS_CONTENT_ELEMENT],
-        conversion: UiaConversion::ControlAndContent,
-    }),
-    msaa: None,
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA,
     detail: None,
 };
 
@@ -1139,10 +647,7 @@ const UIA_PROVIDER: PropertyEntry = PropertyEntry {
     id: PropertyId::UiaProvider,
     name: "uia provider",
     kind: ValueKind::Probe,
-    uia: None,
-    msaa: Some(MsaaRead::OfWindow(WindowRead::Provider)),
-    ia2: None,
-    cost: Cost::Alone,
+    apis: PropertyApis::MSAA,
     detail: None,
 };
 
@@ -1150,10 +655,7 @@ const CLIENT_CHILD_COUNT: PropertyEntry = PropertyEntry {
     id: PropertyId::ClientChildCount,
     name: "client child count",
     kind: ValueKind::Count,
-    uia: None,
-    msaa: Some(MsaaRead::ClientChildCount),
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::MSAA,
     detail: None,
 };
 
@@ -1161,13 +663,7 @@ const LIST_SHORTCUT: PropertyEntry = PropertyEntry {
     id: PropertyId::ListShortcut,
     name: "list shortcut",
     kind: ValueKind::Text,
-    uia: Some(UiaRead {
-        cached: &[uia::ACCESS_KEY, uia::ACCELERATOR_KEY, uia::CONTROL_TYPE],
-        conversion: UiaConversion::ListShortcut,
-    }),
-    msaa: Some(MsaaRead::ListShortcut),
-    ia2: None,
-    cost: Cost::Cheap,
+    apis: PropertyApis::UIA_AND_MSAA,
     detail: None,
 };
 
@@ -1746,24 +1242,6 @@ macro_rules! property_set {
 mod tests {
     use super::*;
 
-    /// Each entry's kind is the kind each of its reads gives, so that no
-    /// answer for it is malformed by the table itself.
-    #[test]
-    fn every_entry_is_of_the_kind_its_reads_give() {
-        let mismatched: Vec<_> = PROPERTIES
-            .iter()
-            .filter(|entry| {
-                let uia = entry
-                    .uia
-                    .is_some_and(|uia| uia.conversion.gives() != entry.kind);
-                let msaa = entry.msaa.is_some_and(|msaa| msaa.gives() != entry.kind);
-                uia || msaa
-            })
-            .map(|entry| entry.name)
-            .collect();
-        assert_eq!(mismatched, [""; 0]);
-    }
-
     crate::property_set! {
         /// A set for the tests.
         struct Focus {
@@ -1801,15 +1279,10 @@ mod tests {
     fn every_property_is_read_by_some_interface() {
         for entry in PROPERTIES {
             assert!(
-                entry.uia.is_some() || entry.msaa.is_some(),
+                entry.apis.uia || entry.apis.msaa,
                 "{} is read by no interface",
                 entry.name
             );
-            // Only the runtime id, a call of its own, caches nothing.
-            if let Some(read) = entry.uia {
-                let live = read.conversion == UiaConversion::RuntimeId;
-                assert_eq!(read.cached.is_empty(), live, "{}", entry.name);
-            }
         }
     }
 

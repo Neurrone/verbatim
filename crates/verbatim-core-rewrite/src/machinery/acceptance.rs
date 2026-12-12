@@ -11,16 +11,7 @@ use verbatim_model::property::PropertyId;
 use verbatim_model::window::ServingProcess;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::window::{Topmost, WindowFacts};
-
-/// The classes whose shows are accepted (`eventHandler.py` 505 to 513).
-const SHOW_CLASSES: [&str; 6] = [
-    "Frame Notification Bar",
-    "tooltips_class32",
-    "mscandui21.candidate",
-    "mscandui40.candidate",
-    "MSCandUIWindow_Candidate",
-    "TTrayAlert",
-];
+use verbatim_window_classes::SHOW_CLASSES;
 
 /// The parent class of a toast's window (517).
 const TOAST_PARENT: &str = "ToastChildWindowClass";

@@ -13,6 +13,7 @@ workspace = true
 tracing.workspace = true
 verbatim-faults = { workspace = true, optional = true }
 verbatim-model.workspace = true
+verbatim-window-classes.workspace = true
 # Its old-path modules, until they are ported or deleted with the old crates.
 verbatim-model-old.workspace = true
 verbatim-reader-rules.workspace = true

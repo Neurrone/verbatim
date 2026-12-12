@@ -33,8 +33,10 @@ deleted (Dickson, 2026-12-12).
 - [verbatim-model-old](verbatim-model-old.md) — the old product's share
   of the model: its requests, tells, batches, process messages and
   reducer inputs, deleted with the old crates.
+- [verbatim-window-classes](verbatim-window-classes.md) — NVDA's
+  window-class rules that Core and the readers both apply.
 - [verbatim-protocol](verbatim-protocol.md) — the messages between
-  Verbatim's processes, their references, and the real-API matrix.
+  Verbatim's processes and their references.
 - [verbatim-recording-line](verbatim-recording-line.md) — a recording's
   line format and the ids its lines name, beneath the protocol.
 - [verbatim-windows-calls](verbatim-windows-calls.md) — the API traits at

@@ -102,6 +102,9 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-outpost-logic-rewrite",
             "verbatim-listener-logic",
             "verbatim-listener-logic-rewrite",
+            // NVDA's window-class rules that Core and the readers both
+            // apply (Dickson, 2026-12-12).
+            "verbatim-window-classes",
         ],
     ),
     (

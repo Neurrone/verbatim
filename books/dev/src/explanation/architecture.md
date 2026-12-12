@@ -404,6 +404,12 @@ with its options and reasons.
 
 - **The normalized model** (roles, states, node identity, events, themes):
   [verbatim-model](../reference/crates/verbatim-model.md).
+  It holds names and vocabulary only (Dickson, 2026-12-12): NVDA's window
+  class rules that Core and the readers share are
+  [verbatim-window-classes](../reference/crates/verbatim-window-classes.md)'s,
+  how each API reads a property and the event each kind comes from are
+  the readers' ([verbatim-reader-rules-rewrite](../reference/crates/verbatim-reader-rules-rewrite.md)),
+  and the event kinds the protocol's.
 - **The rewrite's protocol, records and queue:** [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md)
   and [verbatim-core-rewrite](../reference/crates/verbatim-core-rewrite.md);
   how each NVDA pattern is written over it: [the porting guide](https://github.com/Neurrone/verbatim/blob/main/docs/porting/readme.md).

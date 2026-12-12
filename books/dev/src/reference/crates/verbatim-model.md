@@ -59,16 +59,10 @@ carry.
   (`FocusTextKind`: none, a field's, whose Enter is held too, or a
   terminal's), and which thread's keyboard layout translates its keys
   (`books/dev/src/explanation/architecture.md`, "Standing rules without a number").
-- `class`: NVDA's window class lists and its class name normalization,
-  written from NVDA's `UIAHandler/__init__.py` 96 to 143 and `NVDAObjects/window/__init__.py` 338 to 362 for Core and both readers. `normalize(class)`
-  replaces a name found in the class map (`CLASS_MAP`) by its target;
-  otherwise a Windows Forms name (`WindowsForms`, any digits, a dot, the
-  inner name up to the last `.app.`) or an `ATL:` name is reduced to its
-  inner name and looked up in the map; otherwise the name is kept.
-  `by_class(class, root_class)` is the verdict the lists give: a
-  normalized class in `GOOD` is UI Automation, then a window under one of
-  `SHELL_ROOTS` other than the Start button, then a normalized class in
-  `BAD` is MSAA, otherwise none.
+- `class`: `Class`, a window's class name as messages carry it, Windows'
+  empty name or a failed read being `Unnamed`, and `NonEmptyString`. NVDA's
+  rules over class names, which Core and the readers both apply, are
+  [verbatim-window-classes](verbatim-window-classes.md)'s.
 - `Role`, `State`, `StateSet`: the role vocabulary, with a counterpart for
   every role both backends' NVDA tables map that Verbatim speaks
   (`Role::ALL` lists them; `Role::Terminal` is NVDA's terminal role), the
@@ -176,30 +170,22 @@ tell, Core asks", which the protocol below carries.
 
 - `property`: the property table. `PropertyId` names each property once,
   and `PropertyId::entry` gives its `PropertyEntry`: its name, its value
-  type (`ValueKind`), how UI Automation reads it (`UiaRead`: the property
-  ids cached and their `UiaConversion`), how MSAA reads it (`MsaaRead`: a call on the object, or
-  `OfWindow`, a `WindowRead` of its window that needs no object),
-  how `IAccessible2` reads it (`Ia2Read`, empty until the browse phase), and its `Cost`
-  for the bulk-read gate. `PropertyId::named` finds an entry by name, for
+  type (`ValueKind`), and which APIs can read it (`PropertyApis`: UI
+  Automation, MSAA, `IAccessible2`), by which the protocol types a read
+  by the API of the node it asks. How each API reads a property, with
+  UI Automation's property ids and conversions, is the readers'
+  (`verbatim-reader-rules-rewrite`'s `api_reads`), which a check made as
+  that crate compiles holds to agree with `apis`. `PropertyId::named` finds an entry by name, for
   extensions. A read names a set fixed at compile time: the
   `property_set!` macro declares a struct with one field per property,
   typed by the property's marker in `props`, and its `PropertySet`
   implementation, whose `parse` turns an answer's `PropertyValues` into
   the struct once, at the boundary, refusing (`SetMismatch`) a missing,
   repeated, unasked or mistyped property.
-- `event_kind`: the event-kind table. `EventKind::entry` gives each kind's
-  `EventKindEntry`: its name, its `Teller` (the listener's hook, focus
-  handler or global group; an outpost's `Follow` group or its followed
-  terminal; the console host; or whichever reader hears the window's
-  event), its `Source` (the `WinEvent` constant, the UI Automation event
-  id, or for a progress bar's range value change, `UiaProgress`, the one
-  property's id), the properties its tell carries from the event's cache,
-  and what a newer event of the kind replaces (`Merge`), for the old
-  crates; the rewrite's kinds and table are the protocol's
-  (`verbatim_protocol::peer::EventKind`), which reuse `Teller`, `Source`
-  and `Merge`.
-- The old product's tells, batches, matcher and requests (`tell`,
-  `batch`, `matcher`, `request` and `hung`) are
+- The event kinds and their table are the protocol's
+  (`verbatim_protocol::peer::EventKind`, with `Teller` and `Merge`).
+- The old product's event kinds, tells, batches, matcher and requests
+  (`event_kind`, `tell`, `batch`, `matcher`, `request` and `hung`) are
   [verbatim-model-old](verbatim-model-old.md)'s. The terms a batch's
   steps share with the rewrite's peer batch stay here, in `steps`: a
   batch's bounds (`MAX_STEPS` and the other `MAX_*`), `Relation`, `View`,
@@ -226,8 +212,9 @@ for, as NVDA's watchdog waits (`docs/nvda/main-loop-and-watchdog.md`),
 rather than cut off. Each limit is longer than everything inside it plus a
 margin of a second, and a compile-time assertion states each nesting.
 
-- `UIA_TRANSACTION_TIMEOUT`, 10 seconds: one UIA request, set once per
-  process (re-exported by `verbatim-uia`).
+- `READER_CALL_LIMIT`, 10 seconds: one call of a reader's into an
+  application, which `verbatim-uia` sets as UI Automation's transaction
+  timeout (`UIA_TRANSACTION_TIMEOUT`) once per process.
 - `HANDLING_DEADLINE`, 11 seconds: one task, an outpost's program, the
   request and the margin. It bounds MSAA calls and window messages too,
   which have no limit of their own: a window found hung while one waits is

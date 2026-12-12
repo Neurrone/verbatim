@@ -1,11 +1,11 @@
 //! Window classes as NVDA judges them before reading a window: the verdict
-//! NVDA's class lists (`verbatim_model::class`) give a window
+//! NVDA's class lists (`verbatim_window_classes`) give a window
 //! ([`class_verdict`]), which every outpost's arbitrator and the focus
 //! listener judge by, so the two always agree, and the checks NVDA makes
 //! after a probe finds a provider. A function of class names alone: the
 //! names are read by the caller (`verbatim_win32::window::window_classes`).
 
-use verbatim_model::class::{BAD, GOOD, SHELL_ROOTS, normalize};
+use verbatim_window_classes::{BAD, GOOD, SHELL_ROOTS, normalize};
 
 /// The classification a window's class name yields before any probe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,7 +137,7 @@ pub struct WindowClasses {
     /// The window's own class, as Windows reports it.
     pub raw: String,
     /// The window's class normalized as NVDA normalizes it
-    /// (`verbatim_model::class::normalize`).
+    /// (`verbatim_window_classes::normalize`).
     pub normalized: String,
     /// The class of the window's root ancestor (itself, for a top-level
     /// window).
@@ -171,8 +171,8 @@ mod tests {
     /// The class verdict with NVDA's class lists, as both readers apply it.
     fn listed(classes: &WindowClasses) -> ClassVerdict {
         classify_with(
-            |class| verbatim_model::class::GOOD.contains(&class),
-            |class| verbatim_model::class::BAD.contains(&class),
+            |class| verbatim_window_classes::GOOD.contains(&class),
+            |class| verbatim_window_classes::BAD.contains(&class),
             classes,
         )
     }

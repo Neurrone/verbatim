@@ -1,7 +1,7 @@
 //! Per-window backend arbitration (decision D1).
 //!
 //! Mirrors NVDA's ladder, cheapest rung first, on the window's class name
-//! normalized as NVDA normalizes it (`verbatim_model::class::normalize`): a
+//! normalized as NVDA normalizes it (`verbatim_window_classes::normalize`): a
 //! config-overridable "good" class list forces UIA, and so does a Windows 11
 //! shell window, recognized by its root ancestor's class; a "bad" class list
 //! (seeded from NVDA's, where UIA implementations are known to interfere with
@@ -40,10 +40,10 @@ use std::time::Instant;
 
 use crate::outpost::lock::{Lock, LockGuard};
 
-use verbatim_model::class::{BAD, GOOD};
 use verbatim_reader_rules::class::{
     ClassVerdict, WindowClasses, classify_with, post_probe_check, provider_usable,
 };
+use verbatim_window_classes::{BAD, GOOD};
 
 /// A window's backend as [`decide`] judges it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

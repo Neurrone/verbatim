@@ -9,7 +9,8 @@
 
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{MsaaIds, objid};
-use verbatim_protocol::peer::{EventThread, Time, WinEvent as Told, WinEventTell};
+use verbatim_protocol::peer::{EventKind, EventThread, Time, WinEvent as Told, WinEventTell};
+use verbatim_window_classes::{SHOW_CLASSES, TOOLTIP_CLASS};
 use verbatim_windows_calls::api::{
     ClockApi, HookScope, Missed, MsaaCallback, WinEventApi, WinEventSink, WindowsApi,
 };
@@ -276,7 +277,7 @@ pub enum WinEventKind {
     /// window's is dropped at the hook. It is never [`WinEventKind::NameChange`].
     DesktopName,
     /// `EVENT_OBJECT_SHOW` from a window of one of NVDA's show classes
-    /// other than the tooltip's ([`OTHER_SHOW_CLASSES`]), for a client or
+    /// other than the tooltip's ([`is_other_show_class`]), for a client or
     /// custom object: only an install that asks for this kind receives
     /// it, as this kind, so that the focus listener tells Core every show
     /// NVDA accepts (`eventHandler.py` 506 to 515), while an outpost's
@@ -417,39 +418,32 @@ pub fn is_shell_foreground_class(class: &str) -> bool {
     matches!(class, "Progman" | "Shell_TrayWnd")
 }
 
-/// The window class of a standard tooltip, help balloons included.
-pub const TOOLTIP_CLASS: &str = "tooltips_class32";
-
-/// NVDA's show classes other than the tooltip's, whose shows it accepts
-/// (`eventHandler.py` 506 to 515): [`WinEventKind::OtherShow`].
-pub const OTHER_SHOW_CLASSES: [&str; 5] = [
-    "Frame Notification Bar",
-    "mscandui21.candidate",
-    "mscandui40.candidate",
-    "MSCandUIWindow_Candidate",
-    "TTrayAlert",
-];
+/// Whether `class` is one of NVDA's show classes other than the tooltip's
+/// (`verbatim_window_classes::SHOW_CLASSES`): [`WinEventKind::OtherShow`].
+#[must_use]
+pub fn is_other_show_class(class: &str) -> bool {
+    class != TOOLTIP_CLASS && SHOW_CLASSES.contains(&class)
+}
 
 /// The kind a tell of `event` names to Core (ADR 0003, "Properties, event
-/// kinds and requests"), from its kind: `None`
-/// for the kinds the listener tells nothing of, the console host's five,
-/// which its outpost keeps, a text selection change, and the desktop
-/// window's name change hooked for today's news of the desktop, which the
-/// desktop-wide name change tells.
+/// kinds and requests"), from its kind: `None` for the kinds the listener
+/// tells nothing of ([`told`]).
 #[must_use]
-pub fn tell_kind(event: &WinEvent) -> Option<verbatim_model::event_kind::EventKind> {
+pub fn tell_kind(event: &WinEvent) -> Option<EventKind> {
     told(event.kind)
 }
 
 /// The kind a tell names of an event of `kind`, the filter's: none for a
-/// kind told nothing of.
+/// kind told nothing of: the console host's five, which its outpost keeps,
+/// a text selection change, the desktop window's name change hooked for
+/// today's news of the desktop, which the desktop-wide name change tells,
+/// and Program Manager's or the taskbar's foreground, which the listener's
+/// hook drops as NVDA's does ([`listened`]).
 #[must_use]
-pub const fn told(kind: WinEventKind) -> Option<verbatim_model::event_kind::EventKind> {
-    use verbatim_model::event_kind::EventKind;
+pub const fn told(kind: WinEventKind) -> Option<EventKind> {
     Some(match kind {
         WinEventKind::Focus => EventKind::MsaaFocus,
         WinEventKind::Foreground => EventKind::Foreground,
-        WinEventKind::ShellForeground => EventKind::ShellForeground,
         WinEventKind::ValueChange => EventKind::ValueChange,
         WinEventKind::StateChange => EventKind::StateChange,
         WinEventKind::SelectionAdd => EventKind::SelectionAdd,
@@ -472,7 +466,8 @@ pub const fn told(kind: WinEventKind) -> Option<verbatim_model::event_kind::Even
         WinEventKind::TextSelectionChange
         | WinEventKind::ConsoleUpdate
         | WinEventKind::ConsoleCaret
-        | WinEventKind::DesktopName => return None,
+        | WinEventKind::DesktopName
+        | WinEventKind::ShellForeground => return None,
     })
 }
 
@@ -523,7 +518,7 @@ pub fn wanted_kind(
     if event == EVENT_OBJECT_SHOW
         && kinds.contains(&WinEventKind::OtherShow)
         && (id_object == objid::CLIENT || id_object == objid::WINDOW || id_object > 0)
-        && OTHER_SHOW_CLASSES.contains(&class().as_str())
+        && is_other_show_class(&class())
     {
         return Some(WinEventKind::OtherShow);
     }

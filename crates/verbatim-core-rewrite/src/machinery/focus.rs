@@ -17,7 +17,6 @@ pub(in crate::machinery) use with_focus::queue_object_with_focus;
 use std::convert::Infallible;
 use std::marker::PhantomData;
 
-use verbatim_model::class::by_classes;
 use verbatim_model::objects::{FollowGroup, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Backend, Role, State, UtteranceId};
@@ -39,6 +38,7 @@ use verbatim_protocol::peer::{NodeWindow, ProcessRun, ProgramOf, Told};
 use verbatim_protocol::peer::{PropertyRead, PropertyReads, SetMismatch};
 use verbatim_protocol::peer::{UiaFocusTell, UiaTell};
 use verbatim_protocol::peer::{property_set, props};
+use verbatim_window_classes::{UiaLists, by_classes};
 
 #[cfg(test)]
 pub(crate) use record::EntryFields;
@@ -248,18 +248,19 @@ fn caret_target(tell: &UiaFocusTell, facts: &WindowFacts) -> Result<CaretTarget,
 // to gather into `Checked`.
 fn native(tell: &UiaFocusTell) -> bool {
     let facts = &tell.window;
-    let api = by_classes(&facts.window.class, &facts.root.class).or_else(|| {
-        let probe = tell.checked.probe?;
-        let probe = Some(probe).filter(|probe| probe.window == facts.window.handle)?;
-        Some(probe.answer.backend())
-    });
+    let api =
+        by_classes(&facts.window.class, &facts.root.class, &UiaLists::DEFAULT).or_else(|| {
+            let probe = tell.checked.probe?;
+            let probe = Some(probe).filter(|probe| probe.window == facts.window.handle)?;
+            Some(probe.answer.backend())
+        });
     api == Some(Backend::Uia)
 }
 
 /// The API a told window's class decides, `None` when it decides none or
 /// the tell has no window.
 pub(in crate::machinery) fn class_backend(window: Option<&WindowFacts>) -> Option<Backend> {
-    window.and_then(|facts| by_classes(&facts.window.class, &facts.root.class))
+    window.and_then(|facts| by_classes(&facts.window.class, &facts.root.class, &UiaLists::DEFAULT))
 }
 
 /// A control of the line as read, before the commit names its program.

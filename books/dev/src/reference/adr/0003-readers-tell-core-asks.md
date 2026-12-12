@@ -49,7 +49,7 @@ Reason: NVDA's rules are defined on one order, which only Core has ([ADR 0002](0
 
 ### Properties, event kinds and requests (Dickson, 2026-11-13)
 
-- Properties and event kinds are each declared once. A property's entry gives its name, its type and how each interface reads it. A read names a set of properties fixed at compile time; the cached request and the remote program are built from that set, so every field a read needs is cached and costs nothing extra, and the compiler checks that a rule uses only what its read asked for. Extensions name entries of the same table at run time.
+- Properties and event kinds are each declared once. A property's entry gives its name, its type and which interfaces read it; how each reads it is the readers' own table, which a check made as the readers compile holds to the entry, so the model stays names and vocabulary (Dickson, 2026-12-12). A read names a set of properties fixed at compile time; the cached request and the remote program are built from that set, so every field a read needs is cached and costs nothing extra, and the compiler checks that a rule uses only what its read asked for. Extensions name entries of the same table at run time.
 - One request list is shared by Core's own features and the extension surface: properties of an object, navigation, find a descendant by property, and text reads. A new command adds no kind of request.
 
 Reason: today a new property touches about twenty files in five crates, and a new command adds a request variant with its dispatch; declared once, a property is one entry, and a command is its gesture and its handler.

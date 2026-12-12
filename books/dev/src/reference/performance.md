@@ -109,7 +109,7 @@ check at the median 1.3 µs, at the 99th percentile 2.0 µs, at most 48
 request is out or a window is watched.
 
 UIA's timeouts are `verbatim_uia::UIA_CONNECTION_TIMEOUT` and
-`verbatim_model::UIA_TRANSACTION_TIMEOUT`, set in every Verbatim
+`verbatim_uia::UIA_TRANSACTION_TIMEOUT`, the readers' call limit `verbatim_model::READER_CALL_LIMIT`, set in every Verbatim
 process; only an unanswered call is affected.
 
 ## Cold and steady state
