@@ -14,36 +14,36 @@
 # the messages column, the column of Windows' own window calls.
 
 step Read
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
   java: planned java
   office: not applicable, Office's object models are read for a document's text, not the accessibility tree
 
 step Test
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
   java: planned java
   office: not applicable, Office's object models are read for a document's text, not the accessibility tree
 
 step Related
-  uia: planned product
-  uia-remote: planned product
-  msaa: planned product
+  uia: planned events-objects
+  uia-remote: planned events-objects
+  msaa: planned events-objects
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
   java: planned java
   office: not applicable, Office's object models are read for a document's text, not the accessibility tree
 
 step Ancestors
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
   java: planned java
@@ -51,133 +51,133 @@ step Ancestors
   live: A new connection fails while another process's remote operation is queued
 
 step Descendants
-  uia: planned product
-  uia-remote: planned product
-  msaa: planned product
+  uia: planned events-objects
+  uia-remote: planned events-objects
+  msaa: planned events-objects
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
   java: planned java
   office: not applicable, Office's object models are read for a document's text, not the accessibility tree
 
 step IsOneOf
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
   java: planned java
   office: not applicable, Office's object models are read for a document's text, not the accessibility tree
 
 step Activate
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
   java: planned java
   office: not applicable, Office's object models are read for a document's text, not the accessibility tree
 
 step TakeFocus
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
   java: planned java
   office: not applicable, Office's object models are read for a document's text, not the accessibility tree
 
 step Caret
-  uia: planned product
-  uia-remote: planned product
+  uia: planned events-objects
+  uia-remote: planned events-objects
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
-  messages: planned product
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: planned office
+  office: planned office-word-outlook
 
 step ReadText
-  uia: planned product
-  uia-remote: planned product
+  uia: planned events-objects
+  uia-remote: planned events-objects
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
-  messages: planned product
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: planned office
+  office: planned office-word-outlook
 
 step ReadRange
-  uia: planned product
-  uia-remote: planned product
+  uia: planned events-objects
+  uia-remote: planned events-objects
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
-  messages: planned product
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: planned office
+  office: planned office-word-outlook
 
 step CompareSelection
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
-  messages: planned product
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: planned office
+  office: planned office-word-outlook
 
 step Select
-  uia: planned product
-  uia-remote: planned product
+  uia: planned events-objects
+  uia-remote: planned events-objects
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
-  messages: planned product
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: planned office
+  office: planned office-word-outlook
 
 step Locate
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
-  messages: planned product
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: planned office
+  office: planned office-word-outlook
 
 step MoveBySentence
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
-  messages: planned product
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: planned office
+  office: planned office-word-outlook
 
 step Visible
-  uia: planned product
-  uia-remote: planned product
+  uia: planned events-objects
+  uia-remote: planned events-objects
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
-  messages: planned product
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: planned office
+  office: planned office-word-outlook
 
 step Move
-  uia: planned product
-  uia-remote: planned product
+  uia: planned events-objects
+  uia-remote: planned events-objects
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
-  messages: planned product
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: planned office
+  office: planned office-word-outlook
 
 step FindText
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
-  messages: planned product
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: planned office
+  office: planned office-word-outlook
 
 step ReadColours
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
   msaa: not applicable, a terminal's colours are read through UI Automation's text
   messages: not applicable, a terminal's colours are read through UI Automation's text
@@ -186,16 +186,16 @@ step ReadColours
   office: not applicable, a terminal's screen, never an Office document
 
 step ComparePoints
-  uia: planned product
-  uia-remote: planned product
+  uia: planned events-objects
+  uia-remote: planned events-objects
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
-  messages: planned product
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: planned office
+  office: planned office-word-outlook
 
 ask Follow
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, an event registration, which no remote operation makes
   msaa: not applicable, the listener hears an MSAA object's events by its hook
   messages: not applicable, a step on the accessibility tree, which no window message walks
@@ -204,106 +204,106 @@ ask Follow
   office: not applicable, Office's object models are read for a document's text, not the accessibility tree
 
 read Name
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
-  messages: planned product
+  msaa: planned events-objects
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read Role
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read Value
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read States
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
-  messages: planned product
+  msaa: planned events-objects
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read Description
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read KeyboardShortcut
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read PositionInSet
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
-  messages: planned product
+  msaa: planned events-objects
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read SetSize
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
-  messages: planned product
+  msaa: planned events-objects
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read Level
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
-  messages: planned product
+  msaa: planned events-objects
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read Rect
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
-  messages: planned product
+  msaa: planned events-objects
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read ClassName
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, read from the object's window, not through IAccessible2
   java: not applicable, read from the object's window, not through the Java bridge
   office: not applicable, not an object model property
 
 read AutomationId
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
@@ -312,25 +312,25 @@ read AutomationId
   office: not applicable, not an object model property
 
 read NativeWindow
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, read from the object's window, not through IAccessible2
   java: not applicable, read from the object's window, not through the Java bridge
   office: not applicable, not an object model property
 
 read Process
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, read from the object's window, not through IAccessible2
   java: not applicable, read from the object's window, not through the Java bridge
   office: not applicable, not an object model property
 
 read RuntimeId
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
@@ -339,7 +339,7 @@ read RuntimeId
   office: not applicable, not an object model property
 
 read HasKeyboardFocus
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
@@ -348,7 +348,7 @@ read HasKeyboardFocus
   office: not applicable, not an object model property
 
 read HasTextPattern
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
@@ -357,7 +357,7 @@ read HasTextPattern
   office: not applicable, not an object model property
 
 read RangeValue
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
@@ -366,34 +366,34 @@ read RangeValue
   office: not applicable, not an object model property
 
 read Cell
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: planned product
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read TableCounts
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: planned product
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read TextSummary
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read ValueFromSelection
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
@@ -402,7 +402,7 @@ read ValueFromSelection
   office: not applicable, not an object model property
 
 read Suggestions
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
@@ -411,7 +411,7 @@ read Suggestions
   office: not applicable, not an object model property
 
 read HasValuePattern
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
@@ -420,16 +420,16 @@ read HasValuePattern
   office: not applicable, not an object model property
 
 read WindowClass
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, read from the object's window, not through IAccessible2
   java: not applicable, read from the object's window, not through the Java bridge
   office: not applicable, not an object model property
 
 read ComboBoxList
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
@@ -438,7 +438,7 @@ read ComboBoxList
   office: not applicable, not an object model property
 
 read ParentAutomationId
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
@@ -449,8 +449,8 @@ read ParentAutomationId
 read ChildCount
   uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  msaa: planned product
-  messages: planned product
+  msaa: planned events-objects
+  messages: planned events-objects
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
@@ -458,7 +458,7 @@ read ChildCount
 read FocusedWithin
   uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
@@ -467,23 +467,23 @@ read FocusedWithin
 read MsaaAddress
   uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, the ids MSAA reached the object at
   java: not applicable, the ids MSAA reached the object at
   office: not applicable, not an object model property
 
 read WindowShown
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, read from the object's window, not through IAccessible2
   java: not applicable, read from the object's window, not through the Java bridge
   office: not applicable, not an object model property
 
 read IsContent
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
@@ -494,7 +494,7 @@ read IsContent
 read SystemMenu
   uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, read from the object's window, not through IAccessible2
   java: not applicable, read from the object's window, not through the Java bridge
@@ -503,7 +503,7 @@ read SystemMenu
 read UiaProvider
   uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, a UI Automation property
   java: not applicable, a UI Automation property
@@ -512,9 +512,9 @@ read UiaProvider
   live: A new connection fails while another process's remote operation is queued
 
 read ListShortcut
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
@@ -523,7 +523,7 @@ read ListShortcut
 read ClientChildCount
   uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, read by MSAA, never by a window message
   ia2: planned browse
   java: planned java
@@ -550,7 +550,7 @@ event Foreground
 event MenuStart
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -559,7 +559,7 @@ event MenuStart
 event MenuEnd
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -568,7 +568,7 @@ event MenuEnd
 event PopupStart
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -577,7 +577,7 @@ event PopupStart
 event PopupEnd
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -586,7 +586,7 @@ event PopupEnd
 event SwitchEnd
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -595,7 +595,7 @@ event SwitchEnd
 event ScrollingStart
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -604,7 +604,7 @@ event ScrollingStart
 event DesktopSwitch
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -613,7 +613,7 @@ event DesktopSwitch
 event Alert
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -622,7 +622,7 @@ event Alert
 event NameChange
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -631,7 +631,7 @@ event NameChange
 event ValueChange
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -640,7 +640,7 @@ event ValueChange
 event StateChange
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -649,7 +649,7 @@ event StateChange
 event DescriptionChange
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -658,7 +658,7 @@ event DescriptionChange
 event Selection
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -667,7 +667,7 @@ event Selection
 event SelectionAdd
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -676,7 +676,7 @@ event SelectionAdd
 event SelectionRemove
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -685,7 +685,7 @@ event SelectionRemove
 event SelectionWithin
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -694,7 +694,7 @@ event SelectionWithin
 event Show
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -703,7 +703,7 @@ event Show
 event Hide
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -712,7 +712,7 @@ event Hide
 event Destroy
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -775,7 +775,7 @@ event Ia2PageChanged
 event ConsoleCaret
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -784,7 +784,7 @@ event ConsoleCaret
 event ConsoleUpdateRegion
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -793,7 +793,7 @@ event ConsoleUpdateRegion
 event ConsoleUpdateSimple
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -802,7 +802,7 @@ event ConsoleUpdateSimple
 event ConsoleUpdateScroll
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -811,14 +811,14 @@ event ConsoleUpdateScroll
 event ConsoleLayout
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
   office: not applicable, not an object model event
 
 event UiaMenuOpened
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, remote operations raise no events
   msaa: not applicable, a UI Automation event
   messages: not applicable, an event, never a window message
@@ -827,7 +827,7 @@ event UiaMenuOpened
   office: not applicable, not an object model event
 
 event UiaElementSelected
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, remote operations raise no events
   msaa: not applicable, a UI Automation event
   messages: not applicable, an event, never a window message
@@ -836,7 +836,7 @@ event UiaElementSelected
   office: not applicable, not an object model event
 
 event UiaWindowOpened
-  uia: planned extensions
+  uia: planned extension-host
   uia-remote: not applicable, remote operations raise no events
   msaa: not applicable, a UI Automation event
   messages: not applicable, an event, never a window message
@@ -845,7 +845,7 @@ event UiaWindowOpened
   office: not applicable, not an object model event
 
 event UiaNotification
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, remote operations raise no events
   msaa: not applicable, a UI Automation event
   messages: not applicable, an event, never a window message
@@ -854,7 +854,7 @@ event UiaNotification
   office: not applicable, not an object model event
 
 event UiaProgress
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, remote operations raise no events
   msaa: not applicable, a UI Automation event
   messages: not applicable, an event, never a window message
@@ -863,7 +863,7 @@ event UiaProgress
   office: not applicable, not an object model event
 
 event UiaPropertyChanged
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, remote operations raise no events
   msaa: not applicable, a UI Automation event
   messages: not applicable, an event, never a window message
@@ -872,7 +872,7 @@ event UiaPropertyChanged
   office: not applicable, not an object model event
 
 event UiaTextChanged
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, remote operations raise no events
   msaa: not applicable, a UI Automation event
   messages: not applicable, an event, never a window message
@@ -899,18 +899,18 @@ event UiaFocus
   office: not applicable, not an object model event
 
 event TerminalChanged
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a console's or a window's signal
   java: not applicable, the Java bridge reports through callbacks of its own
   office: not applicable, not an object model event
 
 event HungWindow
-  uia: planned product
+  uia: planned events-objects
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned product
+  msaa: planned events-objects
   messages: not applicable, an event, never a window message
   ia2: not applicable, a console's or a window's signal
   java: not applicable, the Java bridge reports through callbacks of its own

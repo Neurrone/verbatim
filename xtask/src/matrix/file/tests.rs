@@ -70,8 +70,12 @@ fn the_file_holds_each_member_of_the_four_lists_once_each_well_formed() {
 
 #[test]
 fn a_cell_that_is_no_kind_of_cell_fails_the_check() {
-    let broken = with_line(FILE, "  uia: planned product", "  uia: plan skeleton");
-    let at = line_of(FILE, "  uia: planned product");
+    let broken = with_line(
+        FILE,
+        "  uia: planned events-objects",
+        "  uia: plan skeleton",
+    );
+    let at = line_of(FILE, "  uia: planned events-objects");
     assert_eq!(
         check_with_phases(&broken),
         vec![
@@ -87,10 +91,10 @@ fn a_cell_that_is_no_kind_of_cell_fails_the_check() {
 fn a_cell_in_another_columns_place_fails_the_check() {
     let broken = with_line(
         FILE,
-        "  uia-remote: planned product",
+        "  uia-remote: planned events-objects",
         "  msaa: planned skeleton",
     );
-    let at = line_of(FILE, "  uia-remote: planned product");
+    let at = line_of(FILE, "  uia-remote: planned events-objects");
     assert_eq!(
         check_with_phases(&broken),
         vec![
