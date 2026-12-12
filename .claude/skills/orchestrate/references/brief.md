@@ -97,8 +97,8 @@ run of a trial:
 
 ## Commit rule
 
-Leave a change that needed a design uncommitted, for its review (`CLAUDE.md`,
-"How work is done"). Commit any other on main without signing
+Leave a change that needed a design uncommitted, for its review (`main-session.md`,
+"Once per batch"). Commit any other on main without signing
 (`git commit --no-gpg-sign`), because signing needs a YubiKey touch. End the
 message with the two attribution lines given here in the brief.
 

@@ -844,7 +844,7 @@ Each met the requirements less well; they are listed for the decision record the
 
 ## Fixes counted against the stop rule
 
-The stop rule counts a fix per finding that changes a mechanism's rules or states (CLAUDE.md, "When to stop"). The build carries these counts:
+The stop rule counts a fix per finding that changes a mechanism's rules or states (`.claude/skills/orchestrate/references/main-session.md`, "When a build stops"). The build carries these counts:
 
 - The caret wait's meeting with the drain reached its third fix in design and was replaced, by Dickson's direction, with NVDA's loop ported as written ("The caret wait, ported"). The port has had no fix.
 - The pump's timing: two fixes, the delayed request timed from the round's end and `By::At` holding its timer's ticket. A third stops the build.

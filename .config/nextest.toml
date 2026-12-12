@@ -18,7 +18,7 @@ nextest-version = "0.9.151"
 
 [profile.default]
 # A test that fails fails the run, the first time: a retry would hide a
-# race (`CLAUDE.md`, "Standing rules").
+# race (`CLAUDE.md`, "How work is done").
 retries = 0
 # Every test runs, so one run reports every failure.
 fail-fast = false

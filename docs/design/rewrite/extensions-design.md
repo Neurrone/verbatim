@@ -475,7 +475,7 @@ Data Core applies on the hot path with no call: `sleep-mode` (sleep mode stays a
 
 - An extension's strings are Fluent files under `locale/<language>/`, English the fallback, and the language follows Verbatim's interface language. Every user-facing text in a manifest (names, descriptions, command descriptions, setting labels) is a message id.
 - `speak(message)` takes text read from the application or a message id with arguments. Reason: a module's own words are then translatable without code changes.
-- A built-in's strings are in its own `locale/` folder, as an installed extension's are (Claude, 2026-12-03). A built-in that ports an NVDA behaviour uses NVDA's English text, so the comparison with NVDA's speech matches word for word, and NVDA's spoken vocabulary is matched for familiarity. NVDA's non-English translations are never imported (CLAUDE.md, NVDA provenance).
+- A built-in's strings are in its own `locale/` folder, as an installed extension's are (Claude, 2026-12-03). A built-in that ports an NVDA behaviour uses NVDA's English text, so the comparison with NVDA's speech matches word for word, and NVDA's spoken vocabulary is matched for familiarity. NVDA's non-English translations are never imported (CLAUDE.md, "NVDA provenance and tiers").
 - Translating speech is a different matter, the speech-text stage of section 9: it receives each utterance's text segments with their language tags and returns new ones.
 
 ## 16. The API as a public contract

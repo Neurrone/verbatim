@@ -12,7 +12,7 @@
 //!
 //! An inbox posts a packet with no pointer: the items wait on a channel,
 //! and the packet only wakes the port's thread, which drains the channel
-//! (`CLAUDE.md`, "Write no concurrency by hand").
+//! (`CLAUDE.md`, "Design principles").
 
 use std::collections::{BTreeMap, VecDeque};
 use std::convert::Infallible;

@@ -3,7 +3,7 @@
 Contributions are welcome, under Verbatim's licence, GPL version 3 or
 later (`LICENSE`). Two things to read before the first one:
 
-- The "NVDA provenance" section of `CLAUDE.md`: code ported from NVDA
+- The "NVDA provenance and tiers" section of `CLAUDE.md`: code ported from NVDA
   keeps NVDA's copyright and licence notice and names its source, and
   some crates may not depend on Windows.
 - The Development guide, `books/dev/`, starting with

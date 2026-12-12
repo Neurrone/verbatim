@@ -20,7 +20,7 @@ platforms = [
 
 # Every package depends on workspace-hack, including the vocabulary
 # ones, which must never depend on the Windows bindings (CLAUDE.md, "NVDA
-# provenance"). The windows-rs family is left out of it; those crates get
+# provenance and tiers"). The windows-rs family is left out of it; those crates get
 # their features from the one list in the root Cargo.toml.
 [final-excludes]
 third-party = [

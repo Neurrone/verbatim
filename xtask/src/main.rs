@@ -727,7 +727,7 @@ fn tiers_and_determinism(root: &std::path::Path, metadata: Result<&Value, &Strin
                 Ok(String::new())
             } else {
                 Err(format!(
-                    "the crate tiers are broken (see the NVDA provenance section of CLAUDE.md):\n  {}",
+                    "the crate tiers are broken (see the NVDA provenance and tiers section of CLAUDE.md):\n  {}",
                     offences.join("\n  ")
                 ))
             };

@@ -255,7 +255,7 @@ NVDA's speech, as expectation or as reference:
   - Each scenario stores Verbatim's expected speech, its snapshot, beside live NVDA's speech.
   - CI checks Verbatim against its snapshot exactly.
   - Each difference between the snapshot and NVDA's speech is explained by an entry in [the parity ledger](https://github.com/Neurrone/verbatim/blob/main/docs/parity/readme.md).
-  - Running each scenario with live NVDA for its reference supersedes `cargo xtask nvda compare`, which stays until that run is built and is deleted then ([the skeleton phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/skeleton.md), "Replaced and removed"); CLAUDE.md's line on compare mode then takes the wording given in the rewrite's design, "Scenarios and recordings" (approved 2026-12-03).
+  - Running each scenario with live NVDA for its reference supersedes `cargo xtask nvda compare`, which stays until that run is built and is deleted then ([the skeleton phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/skeleton.md), "Replaced and removed"); [the main session's guide](https://github.com/Neurrone/verbatim/blob/main/.claude/skills/orchestrate/references/main-session.md)'s line on compare mode then takes the wording given in the rewrite's design, "Scenarios and recordings" (approved 2026-12-03).
 
 A drift job, or NVDA as a scaffold:
 

@@ -30,7 +30,7 @@ Site numbers are those of the audit of NVDA's 39 object-tree traversals (section
   - The event thread 0 is a named case.
 - Approving the design for building: the walk kinds and the paused references (section 4); the typed references and the other splits by API and source (sections 3 and 7); section 18's WIT as the extension `read` interface; Core's shell watching program exits (section 7.3); no listener send timer; `verbatim-raw` into `verbatim-protocol` (section 2.1); `start` for a walk's starting node in Rust and WIT alike.
 - The replay build (`docs/design/recording.md` on branch `replay`, "The replay build's amendment"): the readers' decisions run in neutral code over raw API traits declared once by `api!` in `verbatim-raw`; it is landing now and touches the same reader files (section 12).
-- `CLAUDE.md`, "Design principles" and "The principles in code"; `REVIEW.md`, "Reviewing a design" (section 16 holds its tables).
+- `CLAUDE.md`, "Design principles", and `books/dev/src/explanation/principles-in-code.md`; `REVIEW.md`, "Reviewing a design" (section 16 holds its tables).
 
 ## 2. One type per concept
 

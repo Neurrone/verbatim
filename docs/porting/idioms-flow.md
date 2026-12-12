@@ -245,7 +245,7 @@ pub enum SayAllAtPress { NotRunning, Running(SayAllMode) }   // inputCore.py 571
 
 - NVDA: UI Automation's callback thread reads the focus, the last queued focus and pending events to drop or redirect before queueing. `UIAHandler/__init__.py:772`, 809 and 902.
 - Verbatim: the rules of the job's kind, which the reducer gives it ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules), rule 7), or a stamp under async rule 8; never a copy of Core's focus in a reader.
-- Trap: a listener-side copy of the focus is the readers' ancestry-cache failure CLAUDE.md cites.
+- Trap: a listener-side copy of the focus is the readers' ancestry-cache failure the design principles cite (`books/dev/src/explanation/principles-in-code.md`).
 
 ### Map shared between two threads with no owner
 

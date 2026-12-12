@@ -14,7 +14,7 @@ The skeleton item "A failed call into an application says why" (`docs/roadmap/sk
 ## 1. Rulings and old code
 
 - The roadmap item.
-- CLAUDE.md, "Coding Standards": no fallback that could only be a logic bug; a miss from outside parsed at the boundary into a type whose variants name it. "Design principles": parse rather than validate; one owner and one representation per fact.
+- CLAUDE.md, "Design principles": no fallback that could only be a logic bug; a miss from outside parsed at the boundary into a type whose variants name it; parse rather than validate; one owner and one representation per fact.
 - `docs/design/protocol.md` line 22 and change 7 (281): a refused "still there" check is no fact about the application (Claude, 2026-12-07); line 279: `Failed` is a call's failure, `NotThere` an object gone; change on text reads (378): `Chunks.chunks` is `NonEmpty`, a read with no unit fails. This design keeps the first ruling's point, that a refusal is no fact about the application, and stops sending the refusal at all (section 3, "Verbatim's own refusal").
 - `docs/porting/dont-translate.md`: a reshape the model forces is described in the doc comment that cites NVDA's lines.
 - The AsOf item (`docs/roadmap/skeleton.md` 76): kept facts are judged only through their owner. Section 10 checks this build against it.
@@ -134,7 +134,7 @@ const NAMED: &[(i32, &str)] = &[ /* UIA_E_TIMEOUT, UIA_E_ELEMENTNOTAVAILABLE, E_
 
 - `FailureCode`'s `Debug` writes the name and the hexadecimal code, `E_ACCESSDENIED (0x80070005)`, or the code alone for one not named. Every log line shows a code through it.
 - `AppFailure::of_code(code: i32) -> AppFailure`: `TimedOut` for `UIA_E_TIMEOUT`, `Code` for any other negative code, and `Unreadable` for zero or a positive code.
-- A success or zero code inside an error is `Unreadable`, not `Code`: the call reported a failure and named none, so there is no code to log, and `Code(0)` would be a valid-looking value standing for a miss (CLAUDE.md, "Coding Standards"). The `windows` crate makes such errors for a null out-parameter; `verbatim-uia` reads each one it knows as "none" before it reaches the readers (`client.rs` 119 no parent, 364 no children; `element.rs` 203 and 278 none found; `shape/by_id.rs` 156 a step reaching nothing), and `Error::from_win32()` with no last error set gives one (`probe.rs` 96 names that case). Any other reaching the decode is `Unreadable`.
+- A success or zero code inside an error is `Unreadable`, not `Code`: the call reported a failure and named none, so there is no code to log, and `Code(0)` would be a valid-looking value standing for a miss (CLAUDE.md, "Design principles"). The `windows` crate makes such errors for a null out-parameter; `verbatim-uia` reads each one it knows as "none" before it reaches the readers (`client.rs` 119 no parent, 364 no children; `element.rs` 203 and 278 none found; `shape/by_id.rs` 156 a step reaching nothing), and `Error::from_win32()` with no last error set gives one (`probe.rs` 96 names that case). Any other reaching the decode is `Unreadable`.
 - The gone codes stay where they are, per API, in the libraries' own predicates (`verbatim_uia::element_is_gone`, `verbatim-uia/src/com.rs` 41 to 53; `verbatim_ia2::is_gone`, `verbatim-ia2/src/acquire.rs` 67 to 75). Reason: unifying them would turn an MSAA `RPC_S_SERVER_UNAVAILABLE` from failed into gone, a change Core sees.
 
 ### The one decode

@@ -19,7 +19,7 @@ When an item of a phase's port list is checked off, its line in the phase file u
 
 "Ported 2026-12-05 09:10 to 13:40 UTC in a batch of 6; 142 lines against NVDA's 118 (1.2 times), tests 96; outside touches 1, spread 2 homes against NVDA's 2 files; 2 review rounds."
 
-- Start and end: the batch's, in UTC, from when its porter began reading NVDA's source to when its last review finding was resolved, with its number of items, because an item's time is the batch's over its items (`CLAUDE.md`, "How work is done").
+- Start and end: the batch's, in UTC, from when its porter began reading NVDA's source to when its last review finding was resolved, with its number of items, because an item's time is the batch's over its items (`.claude/skills/orchestrate/references/main-session.md`).
 - Lines: Verbatim's product code lines in the item's homes, without blank lines, comments and doc comments, against NVDA's code lines for the behaviour in the ranges the code cites, counted the same way. Test lines are counted apart; recordings and snapshots are data and are not counted.
 - Outside touches and spread, as [Where NVDA's code goes](map.md#measuring-a-change) defines them; the allowed touches are listed apart.
 - Review rounds: the reviews until one returned no must-fix finding.

@@ -47,7 +47,7 @@ use serde_json::Value;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
     /// The vocabulary every process speaks, which reaches only vocabulary
-    /// crates and not the Windows bindings (`CLAUDE.md`, "NVDA provenance").
+    /// crates and not the Windows bindings (`CLAUDE.md`, "NVDA provenance and tiers").
     Vocabulary,
     /// Core and the readers' reducers, which reach only vocabulary and
     /// logic crates and not the Windows bindings, so the replay runs them.

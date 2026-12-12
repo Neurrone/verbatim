@@ -2,7 +2,7 @@
 
 The extension host on Wasmtime, the interface, Core's side of a call, rules as data, hooks, commands, reload, the breaker, boundary enforcement, security and the install dialogs. Dickson decides the API's gaps during this work.
 
-Rules: [the extensions design](../design/rewrite/extensions-design.md), with its open questions on their recommended defaults until Dickson rules; [extension-api-additions.md](../design/rewrite/extension-api-additions.md); the `read` interface is [the typed protocol's](../design/typed-protocol.md) section 18; [extensions-first.md](../design/rewrite/extensions-first.md) draws the line between Core and built-ins; [the security model](../design/security-model.md). Built-ins may port NVDA's modules; the API crate and SDK are original code (CLAUDE.md, "NVDA provenance").
+Rules: [the extensions design](../design/rewrite/extensions-design.md), with its open questions on their recommended defaults until Dickson rules; [extension-api-additions.md](../design/rewrite/extension-api-additions.md); the `read` interface is [the typed protocol's](../design/typed-protocol.md) section 18; [extensions-first.md](../design/rewrite/extensions-first.md) draws the line between Core and built-ins; [the security model](../design/security-model.md). Built-ins may port NVDA's modules; the API crate and SDK are original code (CLAUDE.md, "NVDA provenance and tiers").
 
 Designs: the extension design restated against the skeleton as built, then audited item by item against what each built-in needs; every gap ("Gap:" on an item) goes to Dickson as one list, each with its consumers.
 
