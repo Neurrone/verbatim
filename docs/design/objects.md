@@ -10,7 +10,7 @@ The rewrite's step list is `crates/verbatim-protocol/src/peer/batch.rs` (the `st
 
 Executors: `crates/verbatim-reader-rules-rewrite/src/execute.rs` (one arm per step) and `node.rs` (`related`, `parent`); `crates/verbatim-reader-rules-rewrite/src/programs/table.rs` runs only the text steps in remote programs: "`Related` and `Descendants` run by calls until they gain rows" (its `PERF(port)` line 28). `Activate` and `Locate` reach `execute/text.rs`, which answers both as unsupported (217 to 233, "TODO(port): ... location ... and the default action").
 
-Old code: `old/verbatim-core/src/navigator.rs` did parent, first child, next and previous as one `Related` each, reading the announced set, and activate as one `Activate`; review of the navigator's text was `ReadRange` then `ReadText` at the caret. The old `verbatim-uia-rops/src/batch/` had `walk.rs` (a `Descendants` program, about 50 + 20 + the read's properties instructions per child, at most 60 children a run) and `object.rs` (`Read`, `Test`, `IsOneOf`, `Activate`, `Follow` by calls only; its `activate` refused an element with no action so that the dispatcher walked up the parents, 499 to 504). The old code had no simple review.
+Old code: legacy:old/verbatim-core/src/navigator.rs did parent, first child, next and previous as one `Related` each, reading the announced set, and activate as one `Activate`; review of the navigator's text was `ReadRange` then `ReadText` at the caret. The old `verbatim-uia-rops/src/batch/` had `walk.rs` (a `Descendants` program, about 50 + 20 + the read's properties instructions per child, at most 60 children a run) and `object.rs` (`Read`, `Test`, `IsOneOf`, `Activate`, `Follow` by calls only; its `activate` refused an element with no action so that the dispatcher walked up the parents, 499 to 504). The old code had no simple review.
 
 | Behaviour | NVDA (pinned source) | Existing step | Gap |
 |---|---|---|---|
@@ -452,7 +452,7 @@ Executor (fake platform, then the matrix): each row of "Executor changes", one c
 
 ## What the old navigator took in and gave out
 
-From `old/verbatim-core/src/navigator.rs`, its state (`state.rs` 116 to 210), and every other place that reads or writes `navigator` (`grep -rn navigator old/verbatim-core/src`).
+From legacy:old/verbatim-core/src/navigator.rs, its state (`state.rs` 116 to 210), and every other place that reads or writes `navigator` (`grep -rn navigator old/verbatim-core/src`).
 
 | Old input or output | Where | Maps to |
 |---|---|---|
@@ -473,8 +473,8 @@ From `old/verbatim-core/src/navigator.rs`, its state (`state.rs` 116 to 210), an
 | `Effect::CopyToClipboard`, with no confirmation | `navigator.rs` `report_object` | the clipboard's write, read back and confirmed as NVDA's |
 | What was spoken of the focus (`focus_read_spoken`) | `navigator.rs` `report_object`, `to_focus` | the focus's `Reported`, through the announcement's `speak` |
 | The desktop window's kept name | `navigator.rs` `report_object` | the `Desktop` behaviour |
-| The navigator's call counts | `crates/mockapp/tests/call_counts.rs` 1045, 1063, 2341 | the matrix rows of "Executor changes" |
-| End-to-end scenarios that navigate | `crates/verbatim-e2e/src/scenarios/object_navigation_over_uia.rs`, `review_dead_object.rs`, `system_information_tree.rs`, `crash_recovery.rs` | moved to the announcement port's build: they assert object speech, which is silent until then; they then run on the new Core with the old gestures' keys, and each scenario's expected speech is NVDA's |
+| The navigator's call counts | legacy:crates/mockapp/tests/call_counts.rs 1045, 1063, 2341 | the matrix rows of "Executor changes" |
+| End-to-end scenarios that navigate | legacy:crates/verbatim-e2e/src/scenarios/object_navigation_over_uia.rs, `review_dead_object.rs`, `system_information_tree.rs`, `crash_recovery.rs` | moved to the announcement port's build: they assert object speech, which is silent until then; they then run on the new Core with the old gestures' keys, and each scenario's expected speech is NVDA's |
 
 Not carried: the old navigator's refresh of a kept snapshot at each report (`navigator.rs` `report_object`), since the new record keeps no read and every command reads live, as NVDA's properties are.
 

@@ -17,8 +17,8 @@ behavior and update them too, because a commit that updates only the
 changed crate's own guide leaves those claims stale.
 
 The rewrite's crates and the crates both products share are in `crates/`.
-The old product's crates are in `old/`, so a search of `crates/` finds
-only the rewrite and porting reads `old/` on purpose; they stay workspace
+The old product's crates are in legacy:old/, so a search of `crates/` finds
+only the rewrite and porting reads legacy:old/ on purpose; they stay workspace
 members, built and tested, until their behaviours are ported and they are
 deleted.
 
@@ -30,9 +30,6 @@ deleted.
   says which reader objects it names.
 - [verbatim-model](verbatim-model.md) — the normalized tree, event, and
   identity vocabulary every other crate speaks.
-- [verbatim-model-old](verbatim-model-old.md) — the old product's share
-  of the model: its requests, tells, batches, process messages and
-  reducer inputs, deleted with the old crates.
 - [verbatim-window-classes](verbatim-window-classes.md) — NVDA's
   window-class rules that Core and the readers both apply.
 - [verbatim-protocol](verbatim-protocol.md) — the messages between
@@ -77,12 +74,8 @@ deleted.
   driver that runs a synthesizer in a host process (D18).
 - [verbatim-synth-host](verbatim-synth-host.md) — `verbatim-synth-host.exe`,
   one synthesizer in its own process.
-- [verbatim-core](verbatim-core.md) — the pure reducer, flight recorder,
-  and dump format.
 - [verbatim-core-rewrite](verbatim-core-rewrite.md) — the rewrite's Core: one
   queue of async jobs, its reducer, and the peers it asks.
-- [verbatim-replay](verbatim-replay.md) — a dump replayed through the
-  reducer, each input and its effects on one line (`cargo xtask replay`).
 - [verbatim-recording](verbatim-recording.md) — the run recording, Verbatim's
   recording of its own runs: its format, stamps, recorder, loader, finalizing
   and the merged order sealing writes.
@@ -90,9 +83,6 @@ deleted.
   `recording.sqlite`: sealing a folder into it, and reading it back.
 - [verbatim-scenario](verbatim-scenario.md) — the scenario file, the speech
   files beside it, and their checks.
-- [verbatim-reader-rules](verbatim-reader-rules.md) — what both readers
-  apply before reading: NVDA's class verdict, a dialog's own text, the
-  numbering of their messages, and the text protocol's reader side.
 - [verbatim-reader-rules-rewrite](verbatim-reader-rules-rewrite.md) — what
   the rewrite's readers share: the calls they make, the step executor, and the
   objects and messages of a reducer.
@@ -119,11 +109,6 @@ deleted.
   and joined once the guardian ends.
 - [verbatim-scenario-replay](verbatim-scenario-replay.md) — a recording
   replayed to the rewrite's Core, listener and outposts, with no desktop.
-- [verbatim-outpost-logic](verbatim-outpost-logic.md) — the outpost's
-  reducer, a pure state machine.
-- [verbatim-listener-logic](verbatim-listener-logic.md) — the focus
-  listener's read scheduler, menu end's grace, foreground watch and focus
-  vocabulary, pure.
 - [verbatim-api-matrix](verbatim-api-matrix.md) — the real-API matrix's
   tests, one module per supported cell.
 - [verbatim-faults](verbatim-faults.md) — fault points at the hand-offs
@@ -135,14 +120,6 @@ deleted.
   programs that run inside a provider's process, and the focus ancestry
   in one round trip.
 - [verbatim-ia2](verbatim-ia2.md) — the MSAA/IA2 client stack.
-- [verbatim-outpost](verbatim-outpost.md) — the per-application outpost
-  process.
-- [verbatim-listener](verbatim-listener.md) — the focus listener process
-  (D13).
-- [verbatim-supervisor](verbatim-supervisor.md) — Core's side of starting,
-  watching and ending the outposts and the listener.
-- [mockapp](mockapp.md) — scripted accessibility providers for
-  cross-process tests.
 - [verbatim-control](verbatim-control.md) — the control-plane protocol and
   server (D8).
 - [verbatim-inspect](verbatim-inspect.md) — the CLI client for a running
@@ -153,7 +130,6 @@ deleted.
   control tunnel.
 - [verbatim-e2e](verbatim-e2e.md) — the end-to-end scenario registry.
 - [verbatim-gui](verbatim-gui.md) — the wxWidgets GUI through a small C++ layer (D4).
-- [verbatim-app](verbatim-app.md) — `verbatim.exe`: wiring it all together.
 
 Two crates are stubs: `verbatim-ext` and `verbatim-ext-api`, the Wasm
 extension host and its WIT contract, which the extensions phase builds.

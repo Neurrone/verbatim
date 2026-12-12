@@ -6,7 +6,7 @@ NVDA is cited at its pinned commit `732d1ce2f`. A path with no prefix is under `
 
 ## Assessment
 
-- **Which control this is for.** The slice reaches one classic edit: the harness's Windows Forms text box (`crates/mockapp/text_box_form.cs` 33 to 36). NVDA reads it as `Edit`: `WindowsForms10.EDIT.app...` normalizes to `EDIT` and then to `Edit` (`NVDAObjects/window/__init__.py` 25, 351 to 358, 445). Windows 11 Notepad is `RichEditD2DPT` read through UI Automation (`appModules/notepad.py` 60 to 63), and this build does not touch it.
+- **Which control this is for.** The slice reaches one classic edit: the harness's Windows Forms text box (legacy:crates/mockapp/text_box_form.cs 33 to 36). NVDA reads it as `Edit`: `WindowsForms10.EDIT.app...` normalizes to `EDIT` and then to `Edit` (`NVDAObjects/window/__init__.py` 25, 351 to 358, 445). Windows 11 Notepad is `RichEditD2DPT` read through UI Automation (`appModules/notepad.py` 60 to 63), and this build does not touch it.
 - **What users hear.**
   - Today the rewrite answers every MSAA text step with `NoText` (`crates/verbatim-reader-rules-rewrite/src/execute/text.rs` 29 to 30). So in the text box, a caret key is sent and nothing is said, and the focus speech has no line.
   - After this build, both say what NVDA says (section 5).
@@ -170,13 +170,13 @@ The calls added to `crates/verbatim-reader-rules-rewrite/src/platform.rs` replac
 | `message(window, IntegerMessage, w, l)`, existing, with `IntegerMessage` gaining `EM_LINEFROMCHAR`, `EM_LINEINDEX`, `EM_LINELENGTH`, `EM_GETLINECOUNT` and `WM_GETTEXTLENGTH` | `send_message` with integers (window.rs 116 to 126) | the `LRESULT`, read by each caller as below |
 | `edit_selection(window)` | `EM_GETSEL` with two `DWORD`s of the worker's stack, which Windows marshals | `EditSelection` |
 | `window_text(window, length)` | `WM_GETTEXT` into a buffer of `length + 2` UTF-16 units, as NVDA sizes it | the units up to the count answered, at most `length + 1` |
-| `breaks(text, unit, at)` | Uniscribe's `ScriptBreak` over the line, as today's `crates/verbatim-ia2/src/uniscribe.rs`; it makes no call into the application | `Option<(u32, u32)>`, where `None` is NVDA's failed segmentation, which takes its fallback |
+| `breaks(text, unit, at)` | Uniscribe's `ScriptBreak` over the line, as today's legacy:crates/verbatim-ia2/src/uniscribe.rs; it makes no call into the application | `Option<(u32, u32)>`, where `None` is NVDA's failed segmentation, which takes its fallback |
 
 The states are read with the existing `field` call (section 3.2). `EM_SETSEL` and `EM_SCROLLCARET` join the allow-list with `Select`, in the review commands' build.
 
 How each answer is parsed, once, at the boundary:
 
-- **`EM_LINEFROMCHAR` and `EM_GETLINECOUNT`.** The low 32 bits of the answer, read as signed (old `int_answer`, `crates/verbatim-ia2/src/edit.rs` 490 to 500). A negative line fails the step `Failure::NoUnit`.
+- **`EM_LINEFROMCHAR` and `EM_GETLINECOUNT`.** The low 32 bits of the answer, read as signed (old `int_answer`, legacy:crates/verbatim-ia2/src/edit.rs 490 to 500). A negative line fails the step `Failure::NoUnit`.
 - **`EM_LINEINDEX`.** The answer parses into `LineStart { At(u32), NoSuchLine }`, where -1 is `NoSuchLine`. In the line rule, `NoSuchLine` fails the step `Failure::NoUnit`; this is a difference, listed in section 12.
 - **`EM_LINELENGTH` and `WM_GETTEXTLENGTH`.** The answer must fit a `u32`. One that does not is the application's answer the reader cannot use, so the step fails `Failure::Call(AppFailure::Unreadable)`. There is no `unwrap_or(0)`.
 - **Uniscribe.** `breaks` is recorded like any other call, so replay does not depend on the host's Uniscribe.
@@ -284,16 +284,16 @@ These rows of `crates/verbatim-protocol/matrix.txt` change:
 - `ComparePoints` becomes "not applicable, compared from offsets the reader holds, no call".
 - `read TextSummary` in the msaa column becomes `supported msaa::read_text_summary`.
 
-The tests run against mockapp's edit control (`crates/mockapp/src/edit.rs`) and against the real text box (`text_box_form.exe`):
+The tests run against mockapp's edit control (legacy:crates/mockapp/src/edit.rs) and against the real text box (`text_box_form.exe`):
 
-- **Steps.** `value`, `gone`, and `hang`. The hang uses mockapp's `hold-message EM_GETSEL` (`crates/mockapp/src/held_message.rs`), ending in the request's timeout outcome.
+- **Steps.** `value`, `gone`, and `hang`. The hang uses mockapp's `hold-message EM_GETSEL` (legacy:crates/mockapp/src/held_message.rs), ending in the request's timeout outcome.
 - **Single-message tests on the real text box**, one each:
   - `EM_LINEFROMCHAR` at the `\r` and at the `\n` of a line break;
   - `EM_LINEINDEX` past the last line answering -1;
   - `EM_LINELENGTH` taking an offset;
   - `EM_GETSEL`'s `DWORD`s past 65,535;
   - `WM_GETTEXT` of a text that grew after its length was read.
-- **Line ends.** The text box given "First\nThis" with a bare LF: `EM_GETLINECOUNT` and `EM_LINEFROMCHAR` at the LF and after it. The classic edit control breaks lines only at `\r\n`, which this row pins for the Windows Forms box. The scenario does not depend on it: `long-line.txt` is stored with LF (`.gitattributes`, `eol=lf`), and the text box fixture turns each LF into `\r\n` before the box reads the file (`crates/verbatim-e2e/src/scenario_file.rs` 136), as the old suite writes `\r\n` (`crates/verbatim-e2e/src/scenarios/caret_keys.rs` 60). So the box holds "First\r\nThis line…", has two lines, and Down Arrow says the second.
+- **Line ends.** The text box given "First\nThis" with a bare LF: `EM_GETLINECOUNT` and `EM_LINEFROMCHAR` at the LF and after it. The classic edit control breaks lines only at `\r\n`, which this row pins for the Windows Forms box. The scenario does not depend on it: `long-line.txt` is stored with LF (`.gitattributes`, `eol=lf`), and the text box fixture turns each LF into `\r\n` before the box reads the file (`crates/verbatim-e2e/src/scenario_file.rs` 136), as the old suite writes `\r\n` (legacy:crates/verbatim-e2e/src/scenarios/caret_keys.rs 60). So the box holds "First\r\nThis line…", has two lines, and Down Arrow says the second.
 
 These are the facts the unit tests' scripted answers rest on. Every test ends with its arena empty.
 
@@ -433,7 +433,7 @@ The old crates stay until the deletion build. This build deletes nothing and map
 
 | Old behaviour | Where | Mapped to |
 |---|---|---|
-| The edit API version from the class | `crates/verbatim-ia2/src/edit.rs` 93 to 102; `text.rs` 61 to 70 | the source choice (3.1) for `Edit`; rich edit in the product phase |
+| The edit API version from the class | legacy:crates/verbatim-ia2/src/edit.rs 93 to 102; `text.rs` 61 to 70 | the source choice (3.1) for `Edit`; rich edit in the product phase |
 | `EM_GETSEL` with pointers | `edit.rs` 191 to 206 | `Platform::edit_selection` |
 | `EM_SETSEL` and `EM_SCROLLCARET` | `edit.rs` 214 to 228 | `Select`, the review commands' build |
 | `EM_LINEFROMCHAR`, `EM_LINEINDEX`, `EM_LINELENGTH`, `EM_GETLINECOUNT`, `WM_GETTEXTLENGTH` | `edit.rs` 236 to 298 | `IntegerMessage` additions; the defaults `unwrap_or(0)` and `unwrap_or(1)` (262, 271, 297) become named failures |
@@ -444,14 +444,14 @@ The old crates stay until the deletion build. This build deletes nothing and map
 | The line, with the walk shortened | `text.rs` 397 to 450 | the exact line rule (section 8, the line walk) |
 | Words: `EM_FINDWORDBREAK`, or Uniscribe's `plain_word`; characters by Uniscribe | `text.rs` 486 to 524, 581 to 595; `uniscribe.rs` | the source's word and character units through `Platform::breaks` |
 | A password's stars from `ES_PASSWORD` | `edit.rs` 137 to 145, 450 to 457 | protected text from MSAA states, as NVDA reads it |
-| The text arms: `Move`, `Visible`, `FindText` and `ReadColours` refused | `old/verbatim-outpost/src/outpost/batch.rs` 1211 to 1217 | refused as before; `Move` with the review commands' build |
-| The edit anchors (`edit_call`, `put_edit`, `EditFacts`) | `old/verbatim-outpost/src/outpost/text_reads.rs` 141 to 210, 466 onward | `Held::EditPoint` and `Held::EditSelection` in the arena |
+| The text arms: `Move`, `Visible`, `FindText` and `ReadColours` refused | legacy:old/verbatim-outpost/src/outpost/batch.rs 1211 to 1217 | refused as before; `Move` with the review commands' build |
+| The edit anchors (`edit_call`, `put_edit`, `EditFacts`) | legacy:old/verbatim-outpost/src/outpost/text_reads.rs 141 to 210, 466 onward | `Held::EditPoint` and `Held::EditSelection` in the arena |
 | Which focus may have text, for MSAA an edit's client object | `text_reads.rs` 429 to 441 | the source choice, and the focus read's `TextSummary` |
-| `summary` and `focus_caret` | `crates/verbatim-ia2/src/text.rs` 201 to 216, 238 to 252 | `TextSummary` over the edit source |
-| `check`, the outpost watch's evidence | `crates/verbatim-ia2/src/text.rs` 217 to 236 | the caret job's passes over `Held::EditSelection` ([live focus](live-focus.md) step 5) |
-| `CompareSelection` and `MoveBySentence` on an edit | `crates/verbatim-ia2/src/text.rs` `TextStep::Compare` and `TextStep::Sentence` | the product phase (section 8, the selection) |
-| `TextProvider::EditMessages`: sentences, and the caret tell's value-change counting | `crates/verbatim-model/src/text.rs` 521 to 534; `old/verbatim-core/src/caret_tell.rs` 227 and 340; `text_facts.rs` 28 to 33 | the product phase's sentences and selection detection; the rewrite's `value_change` TODO (`crates/verbatim-core-rewrite/src/features/editable_text.rs`) |
-| Review moves sent as `ReadText` with a movement, since the edit source had no `Move` | `old/verbatim-core/src/review_text.rs` | `Move`, the review commands' build |
+| `summary` and `focus_caret` | legacy:crates/verbatim-ia2/src/text.rs 201 to 216, 238 to 252 | `TextSummary` over the edit source |
+| `check`, the outpost watch's evidence | legacy:crates/verbatim-ia2/src/text.rs 217 to 236 | the caret job's passes over `Held::EditSelection` ([live focus](live-focus.md) step 5) |
+| `CompareSelection` and `MoveBySentence` on an edit | legacy:crates/verbatim-ia2/src/text.rs `TextStep::Compare` and `TextStep::Sentence` | the product phase (section 8, the selection) |
+| `TextProvider::EditMessages`: sentences, and the caret tell's value-change counting | `crates/verbatim-model/src/text.rs` 521 to 534; legacy:old/verbatim-core/src/caret_tell.rs 227 and 340; `text_facts.rs` 28 to 33 | the product phase's sentences and selection detection; the rewrite's `value_change` TODO (`crates/verbatim-core-rewrite/src/features/editable_text.rs`) |
+| Review moves sent as `ReadText` with a movement, since the edit source had no `Move` | legacy:old/verbatim-core/src/review_text.rs | `Move`, the review commands' build |
 | The old capture's edit messages and sends with buffers, the world server's message read and its stale `EM_GETSEL` rule, and the world platform's `message` | deleted with the world server and the capture | the recording of each call's raw half and its replay (section 3.7) |
 | Tests: `verbatim-ia2` `edit.rs` 776 to 876 and `text.rs` 757 to 902; mockapp `tests/text.rs` `edit_notes` (107), 1119 to 1253 (`edit_control_text` through `runs_of_one_mark_are_words`) and `a_location_is_answered_from_where_the_provider_places_the_text` (1605); `tests/call_counts.rs` `edit_control_select_and_location_cost_exactly` (3911); `tests/window_messages.rs` 140 to 290 (`a_slow_edit_control_answers_its_selection` through `the_target_process_ending_during_a_message_is_gone`); `verbatim-core` `review_text_tests.rs` 437, `caret_tell_tests.rs`, `keys/caret_key_tests.rs`, `tests/text.rs`; `verbatim-outpost-logic` `tests/caret_watch/seam.rs` 233 | as listed | the line, word and character cases become section 6.1's unit tests. Message behaviour becomes section 6.2's matrix tests. The held `EM_GETSEL` becomes the matrix's `hang`. Review, selection, sentence and caret tell cases go with their behaviour to the review commands' build and the product phase. The call counts become the costs in section 4, measured. |
 | End-to-end: `text_box_editing`, `text_box_selection_keys`, `text_box_caret_keys`, `text_box_document_keys`, `text_box_page_keys`, `text_box_paragraph_keys`, `text_box_select_all_count`, `text_box_password`, `text_box_review_cursor`, `text_box_typed_words`, `text_box_review_words`, `text_box_say_all`, and the measures `measure_focus_text_box`, `measure_keys_text_box`, `measure_stale_caret_text_box`, `measure_held_repeat_text_box` | `crates/verbatim-e2e/src/registry.rs` 480 to 522, 581 to 597 | stay on the old app. Their behaviour beyond the slice moves to the rewrite with the product phase. `switching_windows` covers the slice. |

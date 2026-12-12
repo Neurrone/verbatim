@@ -1,7 +1,7 @@
 # verbatim-outpost-logic-rewrite
 
 The rewrite's outpost: one application's reader, as one reducer. It is built
-beside [verbatim-outpost-logic](verbatim-outpost-logic.md), whose name it takes
+beside verbatim-outpost-logic, whose name it takes
 when that one is deleted. Its parts are
 [verbatim-reader-rules-rewrite](verbatim-reader-rules-rewrite.md)'s.
 

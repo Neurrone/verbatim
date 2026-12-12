@@ -13,6 +13,6 @@ the settings host is exercised too.
 
 It is used only by those unit tests and by `VERBATIM_TEST_AUDIO=null`,
 under which `verbatim-app` registers it alongside the real synthesizers
-(see [verbatim-app](verbatim-app.md)). The end-to-end suite no longer
+(see verbatim-app). The end-to-end suite no longer
 selects it: every run, silent or audible, speaks through eSpeak NG, and a
 silent run differs only in playing through the silent real-time device.

@@ -1,6 +1,6 @@
 # ADR 0004: One definition of focus validity, decided in Core
 
-Status: decided, 2026-11-18, by Dickson, except the decisions marked "(Claude, 2026-11-18)", which were reported to him. [Focus validity](../../explanation/design/focus-validity.md) explains how it works today, and the crate guides of [verbatim-core](../crates/verbatim-core.md), [verbatim-outpost](../crates/verbatim-outpost.md), [verbatim-ia2](../crates/verbatim-ia2.md) and [verbatim-listener-logic](../crates/verbatim-listener-logic.md) describe the code. Every rule, with NVDA's source, is in [the parity entry for focus events](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-events.md).
+Status: decided, 2026-11-18, by Dickson, except the decisions marked "(Claude, 2026-11-18)", which were reported to him. [Focus validity](../../explanation/design/focus-validity.md) explains how it works today, and the crate guides of verbatim-core, verbatim-outpost, [verbatim-ia2](../crates/verbatim-ia2.md) and verbatim-listener-logic describe the code. Every rule, with NVDA's source, is in [the parity entry for focus events](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-events.md).
 
 This record rests on [ADR 0003](0003-readers-tell-core-asks.md): readers tell Core of each event, read only when Core asks, and Core holds every rule that decides what is spoken.
 

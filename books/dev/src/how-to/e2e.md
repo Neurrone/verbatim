@@ -1,12 +1,12 @@
 # The end-to-end suite
 
-How to run the end-to-end suite on this machine: the test-audio mode its runs use, the agent, `cargo xtask park`, the environment variables, what a run leaves behind, the measure and demo sets, and how a run is heard and recorded, and how to run it against an agent on another machine. The suite's code, its scenario registry, `Scenario`, the speech assertions and compare mode, is described in [the verbatim-e2e guide](../reference/crates/verbatim-e2e.md).
+How to run the end-to-end suite on this machine: the test-audio mode its runs use, the agent, `cargo xtask park`, the environment variables, what a run leaves behind, recording a test scenario's video, and how a run is heard and recorded, and how to run it against an agent on another machine. The suite's code, its scenario registry, `Scenario`, the speech assertions and compare mode, is described in [the verbatim-e2e guide](../reference/crates/verbatim-e2e.md).
 
 ## Test-audio mode
 
 `VERBATIM_TEST_AUDIO=null`, set in the environment before starting
-`verbatim.exe`, is a test-only escape hatch `verbatim-app`'s `run` checks at
-startup. It does two things together: registers the capture synthesizer
+Verbatim, is a test-only escape hatch Core's shell (`verbatim-core-shell`)
+checks at startup. It does two things together: registers the capture synthesizer
 (`verbatim-synth-capture`, id `capture`) alongside eSpeak NG and OneCore,
 and builds the audio mixer over `verbatim_audio::SilentDevice` instead of
 the real `WasapiDevice`. It does not change which synthesizer is
@@ -23,8 +23,8 @@ end-to-end suite does not select it; it serves unit tests and
 by-hand use under this variable. `SilentDevice` plays at real-time speed
 into silence: frames leave its queue at the rate a real device would play
 them, so the mixer reports each utterance's audio start and ending at the
-moments a listener would have heard them. `LatencyLedger` therefore still
-records a complete event-to-audio timeline with nothing audible, the
+moments a listener would have heard them. Core's latency lines therefore
+still give a complete event-to-audio timeline with nothing audible, the
 latency each run records still has something to measure, and every
 utterance still takes its real duration, so a test's speech is paced
 exactly as it would be on real hardware.
@@ -35,15 +35,10 @@ Every run, silent or audible, selects eSpeak NG, so silent and audible
 runs differ only in the device: the same synthesizer produces the same
 speech, played into silence or through the real device.
 
-A run on the old app also gets `VERBATIM_RECORD_AUDIO=<path to a WAV
-file>`, which has it record everything its mixer plays, as heard, into
-that file, with silence where nothing played so the file runs in step with
-the clock, and its start time (Unix milliseconds) in `<path>.start` beside
-it. A run on the rewrite records its speech through its own recording's
-`video` level instead, into a sound file in the recording's folder. Either
-works with either device, so a silent run records its speech too; see
-"Hearing and recording a run" below, and `WavRecorder` in [the
-verbatim-audio guide](../reference/crates/verbatim-audio.md).
+A run records its speech through its own recording's `video` level, into
+a sound file in the recording's folder. That works with either device, so
+a silent run records its speech too; see "Hearing and recording a run"
+below.
 
 ## Running the suite on this machine
 
@@ -95,16 +90,13 @@ its default, so no firewall prompt appears), then in a second terminal:
 
 ```
 $env:VERBATIM_E2E_ENDPOINT = '127.0.0.1:44001'
-cargo test -p verbatim-e2e -- --ignored --skip demo_ --skip measure_ --test-threads=1
+cargo test -p verbatim-e2e --test e2e -- --ignored --test-threads=1
 ```
 
 `--test-threads=1` is not optional: every live test in this crate launches
-a real `verbatim.exe` on the real desktop and injects real keystrokes, and
-`crates/verbatim-e2e/src/scenario.rs` enforces only one such instance at a
-time within the test process via a shared lock, but Windows itself has no
-notion of "only one verbatim.exe" — two scenarios running concurrently
-would each think they own an instance the other just replaced out from
-under it (`single_instance::acquire_replacing`'s own algorithm).
+a real Verbatim on the real desktop and injects real keystrokes, so two
+scenarios running at once would each drive the other's windows and hear
+the other's speech.
 Separate test processes are kept apart by the workspace's run lock,
 `target/e2e-run.lock`, which each run holds from before it clears its
 artifacts until it has archived them: a scenario started while another
@@ -119,8 +111,8 @@ run scenarios against the same desktop at once.
 below). Before the suite, the job closes a message box the runner
 image shows at logon, "System Properties"
 (`SystemPropertiesPerformance.exe`, "Windows created a temporary paging
-file..."), which stays all run and takes the foreground when Verbatim's
-settings dialog closes. Closing it prepares the environment, as installing
+file..."), which stays all run and takes the foreground whenever the
+window in front closes. Closing it prepares the environment, as installing
 ffmpeg does; it is the image's dialog, not the harness's.
 
 Every scenario starts from the same desktop, recorded or not: the harness
@@ -163,20 +155,24 @@ anyone who opens the machine's console.
 The suite always runs against a fixed, generated configuration, never
 whatever `settings.toml` a developer's own manual runs left behind.
 Concretely, in a local run, `Scenario::launch` first runs
-`cargo build -p verbatim-app -p verbatim-outpost -p verbatim-listener -p verbatim-synth-host -p mockapp -p verbatim-event-record`,
+`cargo build -p verbatim-guardian -p verbatim-core-shell -p verbatim-reader-windows -p verbatim-recorder -p verbatim-synth-host -p verbatim-event-record`,
 once per test binary, so
 a run can never stage an executable older than the source under test
 (`cargo test -p verbatim-e2e` alone builds only this crate and its
 libraries, not Verbatim's executables). That build is a no-op when
-nothing changed. It then copies `verbatim.exe`, `verbatim-outpost.exe`,
-`verbatim-listener.exe`, `verbatim-synth-host.exe`, `mockapp.exe` (the scripted application the
-spelling errors scenario reads), `verbatim-event-record.exe` (when present, for the event recorder's scenario), and the `espeak-ng-data` and `sounds`
-directories into
+nothing changed. It then copies `verbatim-guardian.exe`, which the
+harness launches, `verbatim-core-rewrite.exe`, `verbatim-outpost-rewrite.exe`,
+`verbatim-listener-rewrite.exe`, `verbatim-recorder.exe`,
+`verbatim-synth-host.exe`, `text_box_form.exe` (the Windows Forms text
+box, which this crate's build script compiles from
+`crates/verbatim-e2e/fixtures/text_box_form.cs`),
+`verbatim-event-record.exe` (when present), and the `espeak-ng-data` and
+`sounds` directories into
 `target/e2e-stage` under the workspace root (skipping a copy when the
 destination already matches byte-for-byte, file by file for the
 directories) and writes a fresh `settings.toml` there — `Settings::for_e2e`
 selecting eSpeak NG — before launching that staged copy.
-Your own `target/debug/verbatim.exe` and its `settings.toml` are never read
+Your own build's folder and its `settings.toml` are never read
 or mutated by a test run. A remote run stages nothing: the developer copied
 the stage to the other machine, and the fixed `settings.toml` is written
 there through the agent.
@@ -187,48 +183,28 @@ The harness reads these; set them in the terminal that runs `cargo test`.
 
 - `VERBATIM_E2E_ENDPOINT`: the agent's address, such as
   `127.0.0.1:44001`. Every live test fails without it.
-- `VERBATIM_E2E_VERBATIM_EXE`: the `verbatim.exe` whose folder a
-  scenario stages its binaries from, by default `target/debug/verbatim.exe`
-  under the workspace root (found from the crate's manifest directory, not
-  the working directory). Setting it skips the automatic build: the named
+- `VERBATIM_E2E_VERBATIM_EXE`: a path whose folder a scenario stages its
+  binaries from, by default `target/debug/verbatim.exe` under the
+  workspace root (found from the crate's manifest directory, not the
+  working directory); only its folder is read. Setting it skips the automatic build: the named
   binaries are staged as they are. The staged, fixed configuration is the
   same either way.
 - `VERBATIM_E2E_REMOTE=1`: a remote run, where the agent, Verbatim and its
   configuration are on another machine, and `VERBATIM_E2E_VERBATIM_EXE`
-  names the `verbatim.exe` there. Set by `cargo xtask e2e --endpoint`
+  names a path in the folder there. Set by `cargo xtask e2e --endpoint`
   ("Running against another machine" below). It skips the local staging;
   the fixed `settings.toml` is still written afresh for every scenario,
-  through the agent, so a scenario that changes a setting
-  (`windows_terminal_control_flood` lowers the flood limits) never leaves
-  it changed for the next.
+  through the agent, so a scenario never leaves a setting changed for the
+  next.
 - `VERBATIM_E2E_AUDIBLE=1`: an audible run, through the real audio
   device ("Hearing and recording a run" below).
 - `VERBATIM_E2E_RECORD`: the run's recording level. Unset or `video`
-  records the run with its screen and speech; `detailed` records a run on
-  the rewrite without the video, and is the same as `video` for a run on
-  the old app; `off` records nothing, which only the measure set uses. Any
-  other value fails the run.
-- `VERBATIM_E2E_RECORD_QUALITY=demo`: for a run on the old app, the
-  harness's capture at 30 frames a second, losslessly, encoded with a slow
-  preset once the scenario is over. A run on the rewrite has one encoding.
-- `VERBATIM_E2E_FFMPEG`: the ffmpeg executable on the agent's machine
-  that the harness runs, by default `ffmpeg` found on that machine's
-  `PATH`. Verbatim's recording process always runs the `ffmpeg` on its
-  own `PATH`.
+  records the run with its screen and speech; `detailed` records it
+  without the video; `off` records nothing. Any other value fails the run.
+  Verbatim's recording process runs the `ffmpeg` on its own `PATH`.
 - `VERBATIM_E2E_RUST_LOG`: passed to the Verbatim a scenario launches as
-  `RUST_LOG`, which its outposts and the focus listener inherit. Unset,
-  Verbatim logs with
-  `info,verbatim_outpost=debug,verbatim_listener=debug,verbatim_supervisor=debug,request_hop=debug,verbatim_uia::subscribe=debug,verbatim_uia::com=debug,verbatim_ia2::hook=debug`
-  (`DEFAULT_RUST_LOG`), so a failed run's artifacts hold the outposts'
-  debug lines: what each read and how long it took, what it released, and
-  what it reported; and, in every process, each UIA event's arrival ("UIA
-  event received") and each `WinEvent`'s with how long ago it was raised
-  ("WinEvent received"), so a delay before an event reached Verbatim
-  shows. That line also gives the raw event id (`event`, in hexadecimal),
-  which tells apart the console updates one kind stands for: 0x4002 for a
-  region, 0x4003 for a single cell, 0x4004 for a scroll, and 0x4005 for a
-  layout. These debug lines add no measurable latency. Set but empty,
-  Verbatim logs as its own configuration says.
+  `RUST_LOG`, which Core hands to its readers. Unset, Verbatim logs at
+  `info`; set but empty, Verbatim logs as its own configuration says.
 - `VERBATIM_E2E_SKIP_LOCAL_ONLY=1`: the run is not on a Windows 11
   desktop, so a local-only scenario run with it set fails ("Local-only
   scenarios" below). Unset, empty, or `0` runs them; any other value fails
@@ -244,8 +220,6 @@ to:
 
 - `VERBATIM_TEST_AUDIO=null`: test-audio mode (above), unless the run is
   audible.
-- `VERBATIM_RECORD_AUDIO`: for a run on the old app, the WAV file it
-  records everything it plays into, set on every run.
 - `VERBATIM_READY_EVENT`: the name of an event the agent created, which
   Verbatim sets once it is ready for input; the harness waits on it.
 - `VERBATIM_IGNORE_PIDS`: the Windows Terminal processes, and the console
@@ -256,19 +230,19 @@ to:
 
 The end-to-end test binary (`crates/verbatim-e2e/tests/e2e.rs`) has its
 own runner, built on `libtest-mimic` and taking libtest's command line,
-with one test per registered scenario named after it, so
+with one test per scenario file (`crates/**/scenarios/*.scenario`) named
+after the file's stem, so
 `cargo test -p verbatim-e2e --test e2e -- --ignored --exact <name> --test-threads=1`
 runs exactly that one scenario, the same selection
-`cargo xtask e2e <name>` makes. A scenario file runs the same way. After its
+`cargo xtask e2e <name>` makes. After its
 run, `cargo xtask scenario accept <name>` writes its snapshot from what
-Verbatim said. The registered scenarios, and what each asserts, are
-listed in [the verbatim-e2e guide](../reference/crates/verbatim-e2e.md), "The
-registry", and at the top of each module in
-`crates/verbatim-e2e/src/scenarios/`. Speech is asserted exactly
+Verbatim said. The scenario file's format is in
+`docs/design/rewrite/scenarios.md`, "The scenario file", and each file
+says at its top what it covers. Speech is asserted exactly
 (`books/dev/src/reference/testing.md`), and every scenario ends by asserting that nothing
 more was said.
 
-Each terminal scenario opens a window of its own titled
+Each Windows Terminal scenario opens a window of its own titled
 `verbatim-e2e-<name>-<token>`, found by that title, and closes it by the
 process the harness started, which owns it, so your own terminals are
 left alone, and runs its shell in a folder of the same name
@@ -305,9 +279,7 @@ directly, never `wt.exe` from `PATH`, with `-w new --size 120,30 new-tab
 --title <title> --suppressApplicationTitle` and the shell, Windows
 PowerShell started with `-NonInteractive` so that it prints no notice
 that it leaves PSReadLine out, which Windows Terminal could show after
-its window is announced (`books/dev/src/reference/crates/verbatim-e2e.md`); the console
-host's shell is started the same way, since its window takes the
-foreground as it is created, before the notice is printed. Before it
+its window is announced (`books/dev/src/reference/crates/verbatim-e2e.md`). Before it
 drives the window, it asserts that the process the agent launched owns
 the window, and that no other Windows Terminal process opened a window
 meanwhile. At cleanup it closes the windows of that copy's process,
@@ -318,25 +290,21 @@ Nothing else a run starts can reach your Windows Terminal either. Windows
 gives a console program started from a process without a console a new
 console, and hands that console to the default terminal application,
 which opens it in your Windows Terminal. So every program the agent
-starts without a console title, Verbatim, mockapp and ffmpeg among them,
+starts without a console title, Verbatim and ffmpeg among them,
 and every console program the harness itself runs, is started with no console
-window (`CREATE_NO_WINDOW`); the console host scenarios start
-`conhost.exe` explicitly. Every scenario fails if a window of a Windows
+window (`CREATE_NO_WINDOW`). Every scenario fails if a window of a Windows
 Terminal process the agent did not launch appears while it runs.
 
 **The Verbatim under test never reads your Windows Terminal**, since a
-stray UIA focus fact from it would start an outpost that calls into it,
+stray focus event from it would start an outpost that calls into it,
 and a Windows Terminal once crashed inside UI Automation while it was
 read. So the agent launches Verbatim with
 `ignore_foreign_terminals` (`AgentClient::launch_verbatim`): it lists
 every `WindowsTerminal.exe` process outside the agent's own jobs, and the
 `OpenConsole.exe` processes they host, holds each open for as long as it
 keeps the launch, and names their pids to Verbatim in
-`VERBATIM_IGNORE_PIDS`, separated by commas. Verbatim holds them open
-too, and ignores them entirely: its focus listener drops every fact from
-them before routing it, the supervisor never starts an outpost for one,
-and Core never asks one for its focus or takes a focus in one of their
-windows. The portable copy a terminal scenario launches is in the agent's
+`VERBATIM_IGNORE_PIDS`, separated by commas. Core holds them open too,
+and refuses every event of a window one of them serves. The portable copy a terminal scenario launches is in the agent's
 jobs, so it is read as usual. Every scenario fails if Verbatim's log
 folder holds an outpost log named for one of those processes. Nothing
 else sets the variable, so a Verbatim you start yourself ignores
@@ -353,15 +321,12 @@ Windows Terminal its image ships.
 
 ## Local-only scenarios
 
-Some scenarios are local-only, marked `.local_only("reason")` in the registry
-(`crates/verbatim-e2e/src/registry.rs`), because they cannot hold on
-GitHub's Windows Server runner. Each entry gives its reason
-in the method, with what would let it run there again, and
-[the known failures](https://github.com/Neurrone/verbatim/blob/main/docs/flaky-tests.md)
-say the same for each.
+Some scenarios are local-only, marked by a `local-only <reason>` line in
+their scenario file, because they cannot hold on GitHub's Windows Server
+runner. Each gives its reason, with what would let it run there again.
 
-The registry's `.local_only` is the one place this is recorded, and an
-entry cannot be marked without its reason. A
+That line is the one place this is recorded, and a scenario cannot be
+marked without its reason. A
 local-only scenario is part of the suite: every local run and every
 remote run includes it. CI's `e2e` job leaves them out of
 its groups (`cargo xtask e2e-plan` and `e2e-group` read it) and sets
@@ -371,7 +336,7 @@ from detecting the machine, so a local run cannot silently lose a
 scenario. Mark a new scenario local-only only when it needs what the
 runner's Windows Server lacks, such as Windows 11 Notepad, or fails there
 for a cause outside Verbatim, recorded in the known failures, and give the
-reason in `.local_only`.
+reason in its `local-only` line.
 
 `cargo xtask e2e --local-only` runs every local-only scenario of the
 suite, with any others named beside it; it is a selection, for a change
@@ -427,19 +392,15 @@ that ran it. Refresh it when the scenarios' durations change, such as
 after making them faster.
 
 The plan reads the suite from the source, since the Linux job builds
-neither the registry crate nor the test binary: the entries of
-`crates/verbatim-e2e/src/registry.rs` that its `suite!` constructor
-makes, less those marked `.local_only`, which the test binary builds its
-tests from, and the one test the binary adds outside the registry, the
-agent's session check. Each group then runs
-
-`cargo xtask e2e-group <index>/<count>`, which takes the scenarios from
+neither the registry crate nor the test binary: the scenario files the
+test binary builds its tests from, less those marked local-only, and the
+one test the binary adds outside them, the agent's session check. Each
+group then runs `cargo xtask e2e-group <index>/<count>`, which takes the scenarios from
 the test binary's own listing and the real registry, fails naming the
 difference when they are not the plan's, so a scenario is never dropped
 silently, and prints its share, one name a line, split as the plan split
 it: the longest first, each to the group with the least time so far, so
-the split depends only on the scenarios and the table. A unit test also
-checks the plan's reading of the registry against the registry itself.
+the split depends only on the scenarios and the table.
 
 Each group uploads, for passing and failing runs alike:
 
@@ -447,8 +408,8 @@ Each group uploads, for passing and failing runs alike:
   output and error logs, and nothing else.
 - `e2e-symbols-<group>`, only when one of the group's scenarios dumped
   Verbatim (a `verbatim-<pid>.dmp` in its directory): the job's
-  `verbatim.exe` and `verbatim.pdb`, which a debugger needs beside the
-  minidump ("Reading Verbatim's minidump").
+  executables and symbols, which a debugger needs beside the minidump
+  ("Reading Verbatim's minidump").
 - `e2e-<scenario>`: for each scenario the group ran, its whole directory,
   video included, so one scenario's run is downloaded alone; its
   `summary.txt` says whether it passed. No artifact holds every scenario.
@@ -471,25 +432,13 @@ is how its reason is tested on the runner. The job fails before
 any run when n is below 1 or the name does not list exactly one test,
 since a misspelt name runs nothing and passes.
 
-## Demonstrations
-
-The registry also holds demonstrations, its `demo` group
-(`demo_notepad_editing`, `demo_review_cursor`, `demo_say_all`,
-`demo_terminal_session`, and `demo_settings_dialog_keys`): scenarios
-written to be recorded as videos for `videos/demos`, showing a feature at
-a viewer's pace, so that each announcement is heard in full before the
-next action, typing included. They are never part of the suite: the
-suite's runs leave them out with `--skip demo_`. They follow the
-suite's rules otherwise, so a broken feature fails the recording rather
-than producing a misleading video. `demo_terminal_session` runs in the
-harness's portable Windows Terminal.
+## Recording a test scenario's video
 
 `cargo xtask demo <scenario> [--name <name>]` records one scenario on this
 machine: it builds and starts an agent of its own, from `CARGO_TARGET_DIR`
-when that is set, runs the scenario with `--include-ignored` at the
-`video` level, and copies the video, a run on the rewrite's
-`recording/video.mp4` or a run on the old app's `<scenario>.mp4`, to `videos/demos`
-for a demonstration or `videos/tests` for a test scenario
+when that is set, runs the scenario at the `video` level, and copies the
+run's `recording/video.mp4` to `videos/tests/<name>.mp4`, the name being
+the scenario's with hyphens for underscores unless `--name` gives one
 (`videos/readme.md` describes every video). Like any local run, it takes
 over the desktop.
 
@@ -564,9 +513,9 @@ losing any of them fails the run:
   started or not ended in time), or failed after the
   application-not-responding sound with one of the windows whose wait
   chains were read, a window not responding or the foreground window,
-  being Verbatim's own: one pair per process dumped, the old app's own
-  process, or for the rewrite Core's, then the listener's, then each
-  outpost's, never the guardian's, whose state says nothing of the wait.
+  being Verbatim's own: one pair per process dumped, Core's, then the
+  listener's, then each outpost's, never the guardian's, whose state says
+  nothing of the wait.
   Each holds the process's state, processor time and
   modules, one fact a line as in `launched-process-<pid>.txt` below, and
   its minidump, read once the wait chains and the machine's load above
@@ -617,28 +566,16 @@ losing any of them fails the run:
   `verbatim::latency` lines. When Verbatim did not become ready, the
   launch fails before any other artifact is collected, and the runner
   writes this file from the failed launch's error.
-- Every file of the launch's log directory, `logs\<Verbatim's pid>` next
-  to Verbatim's executable: `listener.log`, one
-  `outpost-<image>-<pid>.log` per application, Core's own as
-  `outpost-verbatim-<pid>.log`, and `synth-espeak.log`, plus
-  `synth-onecore.log` when OneCore was started.
-- `replaced-<pid>`, only for a scenario that started a second Verbatim
-  (`verbatim_lifecycle`): the replaced Verbatim's `stderr.log` and the
-  files of its log directory.
-- `flight-recorder.jsonl`: the reducer's flight recorder, taken before the
-  quit, so a passing run has it too. Against the rewrite's Core, which has
-  no input ring until its trace is built, `flight-recorder.txt` holds its
-  answer saying so in its place.
-- `focus.txt`: against the old app, its focus, the focus's ancestors and
-  the navigator. A run on the rewrite writes none: its recording holds
-  what Core decided.
-- `verbatim-audio.wav`: against the old app, everything it played.
-- `recording/`: against the rewrite, its recording's folder as the
-  recording process left it ("Hearing and recording a run" below), and
-  `recording-2/` for a second start's.
+- Every file of the launch's log directory, `logs\<pid>` next to the
+  launched executable, the listener's `listener.log` among them; a
+  scenario fails when it holds no `listener.log`.
+- `replaced-<pid>`, only for a scenario that started a second Verbatim:
+  the replaced Verbatim's `stderr.log` and the files of its log directory.
+- `recording/`: the recording's folder as the recording process left it
+  ("Hearing and recording a run" below), the video `video.mp4` among its
+  files, and `recording-2/` for a second start's.
 - Any crash dump written during the run ("Crash dumps" in
   [Troubleshooting](troubleshooting.md)).
-- When recorded, the video `<scenario name>.mp4` and ffmpeg's logs.
 
 The folder holds only the latest run; each run is also copied to
 `target/e2e-artifacts/history/<scenario name>/<UTC time>-<pass or fail>`,
@@ -655,7 +592,7 @@ scenario that ran, in the order they ran:
 
 `end-of-run summary, one line per scenario that ran:`
 
-`summary: conhost_typing pass 41.2s`
+`summary: notepad_caret pass 41.2s`
 
 Each line is `summary: `, the scenario's name, `pass` or `fail`, and its
 seconds with one decimal place followed by `s`, separated by single
@@ -678,16 +615,8 @@ sequences, escaped (`{:?}`), with the index of the first utterance that
 differs and the first character in it that differs; for any other
 failure, its panic's message; and any problem found after the body.
 Second, the failing step's trace: every line carrying its trace ID in
-Verbatim's log and the outposts', listener's and synthesizer host's logs,
-and every input in Core's flight recorder that carries it or that Core
-received from 3 seconds before the failing step began to the failure,
-whatever its trace, merged in time order, each prefixed with its file's
-name. The failure's time is read on Verbatim's clock, from the newest
-speech frame's stamp, so an agent's machine whose clock differs from this one's
-still shows the right inputs. The flight recorder's inputs are replayed
-and rendered on one line each, as `cargo xtask replay` prints them
-("Replaying a run"), each at the time it arrived; one of the failing
-step's trace is marked `(failing trace)` after the file's name. Third,
+Verbatim's log and every other log the run collected, merged in time
+order, each prefixed with its file's name. Third,
 the run's timeline up to
 the failure: each earlier step on one line (when it started, the input,
 and what was said), then the failing step in full, one entry per line,
@@ -757,8 +686,9 @@ with cdb ([Debugging other processes with cdb](debugging.md)):
 cdbX64.exe -z <scenario>\verbatim-<pid>.dmp -y "srv*<repository>\target\symbols*https://msdl.microsoft.com/download/symbols;<build>" -i "<build>" -c "~*k 40; q"
 ```
 
-- `<build>` is the folder holding the `verbatim.exe` and `verbatim.pdb`
-  of the build that ran: `target\debug` for a local run while nothing has
+- `<build>` is the folder holding the dumped process's executable and
+  its PDB, such as `verbatim-core-rewrite.exe` and
+  `verbatim_core_rewrite.pdb`, of the build that ran: `target\debug` for a local run while nothing has
   been rebuilt, and for a run on GitHub the downloaded `e2e-symbols-<group>`
   artifact of the same job (`gh run download <run> -n e2e-symbols-<group>`).
   The debugger needs the executable as well as the PDB, because a minidump
@@ -782,176 +712,10 @@ A scenario fails, after its body, for every line of an outpost's log on
 the `verbatim::remote_fallback` target: a remote operation that failed
 and was read by the classic calls instead, the line naming the program,
 its error and the window, or a window marked for classic reading
-(`artifacts::fallback_lines`). A scenario may expect one only with a
-reason, given by `ScenarioDef::expects_fallback` as `local_only` takes
-one; none does, since no scenario turns `uia.remote_operations` off. A
+(`artifacts::fallback_lines`). No scenario expects one. A
 fallback found this way is triaged and its cause fixed, not declared
 expected, because each fallback until then passed unseen behind speech
 that came out right.
-
-## Replaying a run
-
-`cargo xtask replay <flight-recorder.jsonl> [--from <line>] [--to <line>]`
-replays a run's `flight-recorder.jsonl` through Core's reducer, from the
-state the dump starts at, and prints one line per input: its line in the
-file, its kind and key fields (an event's kind and node, the source, the
-trace and the time), and the effects the replay produced, an utterance as
-the text Verbatim reports as queued. `--from` and `--to` choose the file
-lines printed; every input is still replayed, since each one's effects
-depend on those before it. The last line says how many inputs were
-replayed and how many differ: an input whose effect count is not the one
-the dump recorded is marked `(differs: the dump recorded N)`, which means
-the code changed since the run or the reducer is not deterministic, and
-the command then exits with a failure. Before the inputs it prints the
-commit the dump's build was made from and the commit the replay was
-itself built from, and a warning when they differ, either is unknown, or
-either build had uncommitted changes, such as "this replay was built from
-a different commit than the dump; effect counts may differ for that
-reason". It only reports this: it checks out and builds nothing. The format of a line is in
-[the crate's guide](../reference/crates/verbatim-replay.md), "The line". The
-command runs on Linux too, so a dump from a Windows run can be read
-anywhere.
-
-A dump replays with the code it is replayed with, so after a fix the
-same dump shows what the fixed reducer does with the run's inputs, and a
-dump worth keeping becomes a regression test as
-`old/verbatim-core/tests/replay_fixture.rs` shows.
-
-## The measure set
-
-The registry's `measure` group holds the measure set, the measurement
-workloads, whose figures are compared run against run
-([measuring.md](measuring.md)). They are measurement, not tests
-(`books/dev/src/reference/testing.md`): they assert Verbatim's startup speech and the
-desktop's, then collect every utterance without asserting it, and pass by
-completing. The figures come from Verbatim's latency ledger, the
-`verbatim::latency` lines at info in Verbatim's log (described in [inspect.md](inspect.md)),
-which every run keeps in its artifacts as `stderr.log`. Each scenario also
-writes `measure-truth.jsonl` to its artifacts directory: one JSON line per
-step, with what was typed or what each key removed, the harness numbers of
-its keys, and the speech collected around it.
-
-The scenarios, all named `measure_`:
-
-- `measure_focus_windows_terminal`: two Windows Terminal windows, brought
-  forward 20 times by turns as a taskbar button does.
-- `measure_focus_windows_terminal_tabs`: two tabs of one Windows Terminal
-  window, 20 switches with Control+Tab and Control+Shift+Tab.
-- `measure_focus_text_box`: two Windows Forms text boxes, brought forward
-  20 times by turns.
-- `measure_focus_new_application`: 12 newly started applications, each
-  with a fresh outpost, the Windows Forms text box (MSAA) and `mockapp`'s
-  text box (UIA) by turns, each closed before the next.
-- `measure_focus_return`: 20 returns from the Windows Forms text box to a
-  `mockapp` UIA window read by the listener, whose list's item has the
-  focus, each window brought forward as a taskbar button does. Each
-  return is read to the top, since the readers' last focus was emptied
-  when the text box came in front, and the scenario asserts each
-  window's speech.
-- `measure_focus_return_retitled`: the same returns, the `mockapp`
-  window given a new title (`set-title`) while the text box is in front,
-  so each return says the new title: it asserts the new title spoken.
-- `measure_focus_flood`: 20 bursts of `mockapp`'s `focus` commands over
-  ten buttons of one UIA window, each burst written at once, its speech
-  collected unasserted.
-- `measure_keys_text_box`: 20 Pause keys injected by Verbatim itself
-  through its control plane's `SendKeys` (the held-key re-injection
-  workload; Pause is not announced, so the ledger logs no line for them),
-  then three rounds of typing at 150 ms and 60 ms a character and
-  Backspace at 33 ms, in the Windows Forms text box, over 30 numbered
-  lines; then three rounds of the caret keys from the top (Right, Left,
-  Down and Up Arrow, ten each at 150 ms, then ten Down Arrows 30 ms
-  apart, the flight recorder dumped after each burst to `burst-<round>`),
-  and ten rounds of select then copy's first press over the top line's
-  first word followed at once by Right Arrow (the recorder dumped after
-  them to `select-then-right`).
-- `measure_keys_notepad`: the same typing, caret keys and select then
-  Right in Windows 11 Notepad, over the same lines. It needs Windows 11
-  Notepad, so it is not in the set `cargo xtask measure` runs by default
-  and is named with `--scenario`; it is not marked local-only, since the
-  measure set is not part of the suite.
-- `measure_keys_conhost` and `measure_keys_windows_terminal`: in each
-  terminal, three rounds of typing at 150 ms, ten Left and ten Right
-  Arrows at 150 ms, then Escape, and typing at 60 ms then Backspace at
-  33 ms; typing while a script prints a line every 50 ms; and five rounds
-  of typing a line that wraps onto a second row, then Escape.
-- `measure_stale_caret_text_box` and `measure_stale_caret_notepad`: ten
-  rounds of Control+Home, then Shift+Right Arrow and Right Arrow in one
-  batch, each round's flight recorder dumped to
-  `shift-right-then-right-<round>`; and `measure_stale_caret_conhost`: a
-  command that wraps onto a second row, then ten rounds of Home, say-all
-  from the caret heard through its first utterance, and Right Arrow, each
-  round's recorder dumped to `say-all-then-right-<round>`. They measure
-  the stale caret cases of [holding caret keys](../explanation/design/key-holding.md),
-  are not in the default set, and are named with `--scenario`.
-- `measure_held_repeat_text_box`: three times, Control+End in the
-  Windows Forms text box, then Right Arrow, which moves nothing there,
-  held about a second with auto-repeat through the agent's `RepeatKey`
-  (the press, 15 repeats from 500 ms, 33 ms apart, and the release at
-  995 ms), the release's time recorded in `measure-truth.jsonl` in
-  microseconds since the Unix epoch to compare with the times of
-  Verbatim's log; Verbatim may take up to 300 seconds to become idle
-  after it. It measures how long after the release the last repeat
-  reaches the application ([holding caret keys](../explanation/design/key-holding.md),
-  "A key held with auto-repeat"), is not in the default set, and is named
-  with `--scenario`.
-- `measure_speech_real`:
-  the speech path through the real synthesizer host and audio device, so
-  the ledger's host and device clock stages have figures: two Windows
-  Forms text boxes brought forward 20 times by turns, three rounds of
-  typing at 150 ms, caret keys and Backspace, and 20 rounds of the review
-  key that reads the current line, the same key on a long line followed
-  300 ms later by a caret key pressed while it is spoken, and Home. It
-  needs an audible run, `$env:VERBATIM_E2E_AUDIBLE = '1'`, and fails at
-  once without it, so a silent run of the whole set passes
-  `--skip measure_speech_real`. It runs where a real audio device exists:
-  this machine and bare metal, not GitHub's runners. It reports
-  distributions per stage, never a pass or fail.
-
-The agent paces the typing and Backspace with a high-resolution waitable
-timer (`SendKeysPaced` and `TypeTextPaced`); the pace is the workload, not
-a wait. Like the demonstrations, the measure set is never part of the
-suite: its `#[test]` wrappers are ignored and named `measure_`, so the
-suite's runs deselect them with `--skip measure_`.
-
-To run one locally, start the agent as for any local run, then, in a
-second terminal:
-
-```
-$env:VERBATIM_E2E_ENDPOINT = '127.0.0.1:44001'
-$env:VERBATIM_E2E_RECORD = 'off'
-cargo test -p verbatim-e2e --test e2e -- --ignored --exact measure_focus_text_box --test-threads=1
-```
-
-`VERBATIM_E2E_RECORD = 'off'` leaves out the recording, which a
-measurement does not need and whose encoding adds load. Run the whole set silently with
-`cargo test -p verbatim-e2e --test e2e -- --ignored measure_ --skip measure_speech_real --test-threads=1`,
-and `measure_speech_real` on its own in an audible run.
-
-Debug and release differ in where the time goes, so measure both. Debug is what a
-run stages by default: it builds the debug binaries and stages them from
-`target\debug`. For release, build every binary the run stages, then name
-the release `verbatim.exe` with `VERBATIM_E2E_VERBATIM_EXE`: the run then
-stages `verbatim.exe`, `verbatim-outpost.exe`, `verbatim-listener.exe`,
-`verbatim-synth-host.exe`, `mockapp.exe`, `espeak-ng-data` and `sounds`
-from that executable's folder
-and skips its own debug build. The agent can stay a debug build.
-
-```
-cargo build --release -p verbatim-app -p verbatim-outpost -p verbatim-listener -p verbatim-synth-host -p mockapp -p verbatim-event-record
-$env:VERBATIM_E2E_VERBATIM_EXE = "$PWD\target\release\verbatim.exe"
-cargo test -p verbatim-e2e --test e2e -- --ignored --exact measure_focus_text_box --test-threads=1
-```
-
-Remove the variable (`Remove-Item Env:VERBATIM_E2E_VERBATIM_EXE`) to go
-back to debug, and before `cargo xtask trace scenario` or `cargo xtask
-measure`, which refuse to start while it is set and take another build as
-`--verbatim-exe <path>`
-([measuring.md](measuring.md)). The stage is replaced file by file, so the two never mix.
-Both profiles write the same scenario folders under
-`target\e2e-artifacts`, so copy the artifacts away between a debug and a
-release run; the history under `target\e2e-artifacts\history` keeps each
-run too.
 
 ## Hearing and recording a run
 
@@ -963,13 +727,11 @@ How a run sounds, and whether it is recorded, are independent:
 - Every scenario is recorded, in every mode (a local run on a
   development machine, the CI `e2e` job, and a remote run),
   whenever ffmpeg can be started on the agent's machine. Set
-  `VERBATIM_E2E_RECORD=off` to turn recording off. A run on the rewrite is
-  recorded by Verbatim itself, its folder in
+  `VERBATIM_E2E_RECORD=off` to turn recording off. A run is recorded by
+  Verbatim itself, its folder in
   `target/e2e-artifacts/<scenario name>/recording/`, the video with its
-  speech as `video.mp4` there; a run on the old app is filmed by the
-  harness, its video in
-  `target/e2e-artifacts/<scenario name>/<scenario name>.mp4`; on the
-  machine running the tests, pass or fail.
+  speech as `video.mp4` there, on the machine running the tests, pass or
+  fail.
 
 Listening live and recording work together, over Remote Desktop or on a
 local machine, because the recording's audio does not come from any audio
@@ -985,14 +747,9 @@ desktop silently swallowing `SendInput` if gestures or keys stop landing
 after a session.
 
 Every run speaks through eSpeak NG, audible or not, so the speech
-assertions are the same in every mode. `menu_and_settings_dialog`'s
-voice-combo section expects eSpeak NG's default voice, "English (Great
-Britain)", and the voice listed after it, "English (Scotland)", both
-fixed by eSpeak NG's data — see that test's own module doc. Only
-`switch_to_onecore` depends on the machine: it needs some Microsoft
-OneCore voice installed, whichever one is the default.
+assertions are the same in every mode.
 
-**How a run on the rewrite is recorded**
+**How a run is recorded**
 (`crates/verbatim-e2e/src/run_recording.rs`). The launch names the level
 and an empty folder, `--record <level> --record-folder <run
 directory>\recording`, which the harness empties first; the guardian
@@ -1015,76 +772,10 @@ of the scenario's body, read on the performance counter and placed on the
 run's clock by the recording's header, or the guardian's last line where the body ends with Verbatim's own exit, since the video stops only after the guardian ends. `docs/design/recording.md` (sections 7.3 and 7.5) gives the
 recording process's own rules.
 
-**How a run on the old app is recorded** (`crates/verbatim-e2e/src/recording.rs`).
-`Scenario::launch` starts the agent's desktop capture through the agent
-(`verbatim-agent capture-desktop`, launched with the command
-`AGENT_SELF`) before it launches Verbatim, and launches Verbatim only
-once ffmpeg has its first frame (the evidence is ffmpeg's output file,
-which it creates only after logging that frame's time), so the video
-shows Verbatim start. The capture has to go through the agent for the
-same session-isolation reason the agent exists at all (see "The
-interactive-session rule" in [the tooling guide](readme.md)): it needs a
-real interactive desktop, which a PowerShell Direct or WinRM session
-never has. It duplicates the first output with DXGI Desktop Duplication
-and writes a raw frame to an ffmpeg child every frame interval, the
-newest the compositor presented or the last again when nothing changed,
-which ffmpeg encodes as fragmented MP4 into Verbatim's launch directory on
-the agent's machine (`target/e2e-stage` in a local run, the folder
-`--verbatim-dir` names in a remote one), a fragment starting at each
-keyframe, one a second. It does not use ffmpeg's `gdigrab`, whose GDI blit
-of the screen waits while the compositor renders: on a machine without 3D
-graphics that blit waits seconds while the console host draws a
-200-line flood, while duplication has no gap between frames over about
-80 milliseconds through the same floods. ffmpeg's own duplication
-sources need a Direct3D 11 device with video support, which the Microsoft
-Basic Render Driver lacks. The mouse pointer is not drawn. The capture is
-stopped with `q` on its standard input, which the agent gives it as a
-pipe (`stdin_piped` and `WriteStdin`): it closes ffmpeg's input, ffmpeg
-encodes every frame it was given and exits, and the harness waits for the
-capture to exit with code 0. Killing ffmpeg loses more than the fragment
-being written: the muxer holds every frame since the last keyframe in
-memory, and up to 32 KB of the fragment before that waits in a file
-buffer that is never flushed, so a killed capture loses its last one to
-two seconds and ends in a cut keyframe. The capture is killed with
-`KillProcess`, ffmpeg with it, only when it has not exited 15 seconds
-after being told to stop, and the scenario then fails. The launch also
-sets `VERBATIM_RECORD_AUDIO`, so Verbatim writes everything its mixer
-plays into a WAV file in the same directory, wherever that audio went: to
-speakers, to an RDP session's Remote Audio, or into silence on a machine
-with no audio device (where Verbatim plays silently in real time).
-
-At the end of every scenario, pass or fail, `registry::run` calls
-`Scenario::finish_recording`, which stops the capture, lines the audio up
-with the video from their two start times (the WAV's `.start` file, and
-the wall-clock time ffmpeg logs for the first frame), muxes them on the
-agent's machine into one MP4 with AAC audio, and copies it through the
-agent's `ReadFileChunk` request to the scenario's artifacts directory,
-with ffmpeg's logs (`recording-video.log`, `recording-mux.log`, and
-`recording-check.log`). It then checks the video: decoding it with
-`ffmpeg -v error -f null` must log nothing, the mux log must have no error
-and no corrupt packet (that ffmpeg exits 0 regardless), the frame count
-on the final stats line of `recording-video.log` must equal the number of
-frames in the video and its `time=`, the end of the last encoded frame,
-must match the end of the video's last frame within one frame, which
-catches a killed capture that lost fragments it had encoded; and the
-wall-clock time of the first frame plus the last frame's time must be at
-or after the moment `registry::run` recorded when the scenario's body
-ended. ffmpeg stamps each frame with the wall-clock time it reads it
-(`-use_wallclock_as_timestamps`), in a time base of the frame interval,
-and keeps every frame at its time (`-fps_mode passthrough -enc_time_base
-1:1000`), so the video keeps real time when a loaded machine makes the
-capture fall behind. A recording that fails the check fails the scenario,
-and its video is still copied, to be watched. The recording covers the
-scenario's launch, setup, body, and teardown, since setup and teardown are
-where a target application appears or closes. A recording that cannot
-start (no ffmpeg, or no desktop to duplicate) or cannot finish fails the
-scenario. Verbatim writes its audio file in every run, recording or not,
-so recording changes nothing about the run it records.
-
 A local run therefore needs ffmpeg on `PATH` to record
 (for example `winget install ffmpeg`, then a new terminal), or
-`VERBATIM_E2E_FFMPEG` naming it, or `VERBATIM_E2E_RECORD=off`, and so does
-a remote run on the other machine. The CI `e2e` job installs ffmpeg and
+`VERBATIM_E2E_RECORD=off`, and so does a remote run on the other
+machine. The CI `e2e` job installs ffmpeg and
 uploads every video in its scenario's artifact.
 
 The video needs a desktop that is being drawn. An RDP session that is
@@ -1117,7 +808,8 @@ firewall rule allowing TCP 44001 on that profile only (for example
 -Protocol TCP -LocalPort 44001 -Action Allow -Profile Private`, run once
 as an administrator). Copy into one folder there the folder a local
 `cargo xtask e2e` run stages, `target/e2e-stage` (Verbatim's binaries,
-mockapp, eSpeak NG's data, the sounds and Windows Terminal), and
+the Windows Forms text box, eSpeak NG's data, the sounds and Windows
+Terminal), and
 `verbatim-agent.exe`; start the agent in the signed-in session with
 `--bind-address` set to that machine's address. The agent has no
 authentication, injects real input and launches programs, so whoever

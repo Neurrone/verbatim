@@ -22,8 +22,8 @@ srv*<repository>\target\symbols*https://msdl.microsoft.com/download/symbols
 ```
 
 `target\symbols` is the cache `cargo xtask trace --symbol-server` also uses.
-Add your own builds' PDB folders after a semicolon, such as mockapp's
-`target\debug`. Windows DLLs then show real function names
+Add your own builds' PDB folders after a semicolon, such as
+`target\debug` for Verbatim's own processes. Windows DLLs then show real function names
 (`UIAutomationCore`, `combase`, `oleacc`, `user32`); a program without public
 symbols, such as Notepad or VS Code, shows module plus offset.
 
@@ -102,7 +102,6 @@ the log afterwards:
 
 ```
 bp UIAutomationCore!ChannelBasedServerConnection::OnData ".echo SRV_ONDATA; gc"
-bm /a mockapp!mockapp::uia::handler::*Navigate ".echo PROV_NAV; gc"
 bp UIAutomationCore!ComInvoker::CallTarget "r $t0=@$t0+1; .if (@$t0==1) {~.; k 30}; gc"
 bp USER32!DefWindowProcW ".if (@edx == 0xd) {.echo WM_GETTEXT; k 20}; gc"
 g
@@ -143,7 +142,7 @@ g
   a wildcard in `bm`. The PDB is named after the crate, so a copy of the
   program under another name needs the build's folder in the symbol path.
 - Each hit stops the target while its commands run, so timings under
-  breakpoints are the debugger's: a mockapp FindAll that takes 7 ms took 1.9
+  breakpoints are the debugger's: a FindAll that takes 7 ms took 1.9
   seconds with about 400 hits printing markers and short stacks. Print long
   stacks for a few hits, not every one.
 

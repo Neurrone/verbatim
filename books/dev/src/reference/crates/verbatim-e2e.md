@@ -14,8 +14,8 @@ this guide describes the code.
 ## Running, skipping, and failing
 
 - The suite is one test binary, `crates/verbatim-e2e/tests/e2e.rs`, which
-  builds a test from each scenario `registry::every` gives, the registry's
-  entries and then the scenario files, named after it, each calling
+  builds a test from each scenario `registry::every` gives, one per
+  scenario file, named after it, each calling
   `registry::run_named` with that name. The binary has its own `main`
   (`harness = false`), with `libtest-mimic` taking libtest's command line,
   so that after every test it prints the end-of-run summary
@@ -38,18 +38,13 @@ this guide describes the code.
   the precondition check that the agent runs in an interactive session on
   the `Default` input desktop, is a plain ignored test outside the
   registry and fails the same way.
-- A local-only scenario is marked by its entry's `.local_only("reason")`
-  alone, which cannot be written without the reason; the field,
+- A local-only scenario is marked by its file's `local-only <reason>`
+  line alone, which cannot be written without the reason; the field,
   `ScenarioDef::local_only`, holds it. It is the one record of a scenario
   taken off GitHub's runs. CI's `e2e` job leaves them out of its groups
-  (`cargo xtask e2e-plan` reads the method). A run with `SKIP_LOCAL_ONLY_ENV` (`VERBATIM_E2E_SKIP_LOCAL_ONLY`) set to `1`
+  (`cargo xtask e2e-plan` reads the files). A run with `SKIP_LOCAL_ONLY_ENV` (`VERBATIM_E2E_SKIP_LOCAL_ONLY`) set to `1`
   that runs one anyway fails. `skips` validates the variable: unset,
   empty, `0`, or `1`, anything else an error. Nothing detects the machine.
-- Demonstrations (the Demo group, `demo_` names) run only through
-  `cargo xtask demo`. The measure set (the Measure group, `measure_`
-  names) is measurement, not tests: run only by name or with
-  `cargo xtask measure`, and deselected from every suite run with
-  `--skip measure_`.
 - The workspace's run lock, `target/e2e-run.lock`, taken for each run,
   allows one live run at a time, in one test process or across several.
 - `registry::run` runs a scenario in either mode, against Verbatim or, in
@@ -64,17 +59,17 @@ this guide describes the code.
 `Scenario::launch_with` brings the desktop to the same state for every
 scenario, recorded or not, and recording changes nothing else:
 
-1. In a local run, builds the scenario's reader's packages, from one table
-   (`scenario::Images`, `OLD_APP` or `REWRITE`, chosen by the scenario's
-   `ReaderChoice` and by nothing else), with `verbatim-synth-host`,
-   `verbatim-event-record` and `mockapp` (unless `VERBATIM_E2E_VERBATIM_EXE`
-   names a build to stage, whose folder holds either reader), copies them, eSpeak NG's data, and the default
+1. In a local run, builds the reader's packages, from one table
+   (`scenario::Images`, `REWRITE`), with `verbatim-synth-host`,
+   `verbatim-event-record` and `verbatim-e2e`'s `text_box_form.exe`
+   (unless `VERBATIM_E2E_VERBATIM_EXE` names a build to stage), copies
+   them, eSpeak NG's data, and the default
    theme's sounds into `target/e2e-stage`, and writes
    `Settings::for_e2e`'s fixed settings, with the scenario's own change
    applied. In a remote run (`REMOTE_ENV`), nothing is staged: the
    developer copied the stage to the agent's machine (architecture
    section 14), and the settings are written through the agent beside the
-   reader in the folder that `VERBATIM_EXE_ENV` names there. The rewrite is
+   reader in the folder that `VERBATIM_EXE_ENV` names there. The reader is
    launched as its guardian, `verbatim-guardian.exe`; its Core counts as one
    of the children that must exit with code 0 before it does, and its
    readers log at info.
@@ -90,9 +85,8 @@ scenario, recorded or not, and recording changes nothing else:
    fails the launch. The agent then records every top-level window as the
    scenario's starting windows (`RecordWindows`), before the scenario
    opens anything.
-3. Opens the scenario's Windows 11 Notepad document, when its definition
-   names one (`ScenarioDef::document`, or a scenario file's Notepad
-   fixture: `Opened::Document`), and waits on window
+3. Opens the scenario's Windows 11 Notepad document, when its file's
+   Notepad fixture names one (`Opened::Document`), and waits on window
    events until it is in the foreground titled with the document; it
    fails if a Notepad window is already open, so the window and the
    process are the scenario's own. Opened before Verbatim starts, the
@@ -138,12 +132,13 @@ cleanup step that fails too is appended to the original error
 artifacts.
 
 Verbatim is launched with `RUST_LOG` set from `RUST_LOG_ENV`
-(`VERBATIM_E2E_RUST_LOG`), or `DEFAULT_RUST_LOG` when it is unset; the
+(`VERBATIM_E2E_RUST_LOG`), or the reader's own filter, `info`, when it is unset; the
 tooling guide lists the filter and what it logs.
 
 Every scenario then starts by asserting the startup speech exactly
 (`registry::startup_speech`): the start sound (Verbatim speaks no start
-message, as NVDA speaks none), then the desktop's announcement, as
+message, as NVDA speaks none), then, for a recorded run, the
+recording's announcement of its level, then the desktop's announcement, as
 `Scenario::desktop_speech` gives it: "Desktop list" and the focused
 desktop item, read independently by the agent through MSAA, its name,
 "not selected" when it is not, and its position and the item count, from
@@ -181,10 +176,10 @@ played at once for an event, which reads as `sound:` and its indication
 (`sound: exit`); a sound inside an utterance is named in its text.
 
 - `expect(texts)`: each heard in full, queued and ended within
-  `STEP_TIMEOUT` (75 seconds, a bound on a hang that covers the worst
-  step a slow application can make: four focus read deadlines and one
-  program's, which a compile-time assertion states; `IDLE_TIMEOUT` is the
-  same).
+  `REWRITE_BOUND` (40 seconds, a bound on a hang that covers the worst
+  step a slow application can make: three chains of asks under the
+  handling deadline, which a compile-time assertion states), the bound
+  Verbatim's becoming idle is waited for within too.
 - `expect_sequence(expected)`: the same, with each ending given:
   `heard(text)` or `cut_off(text)`, for a step whose speech is
   interrupted. An item may instead be an optional utterance
@@ -225,9 +220,7 @@ played at once for an event, which reads as `sound:` and its indication
 - `await_next_queued()` waits, within the step's timeout, until an
   utterance no assertion has matched is queued, without matching it: the
   evidence a scenario waits for before the agent reads state the
-  scenario fixes that utterance's expectation from, as the Settings
-  suggestions scenarios wait for the first suggestion before reading the
-  list. In compare mode it returns at once, since the step before waited
+  scenario fixes that utterance's expectation from. In compare mode it returns at once, since the step before waited
   for NVDA to be quiet.
 - `expect_nothing_more(after_input)`: ends every scenario. The collector
   sends `AwaitIdle` with the number of the last key the scenario
@@ -244,10 +237,10 @@ played at once for an event, which reads as `sound:` and its indication
   `Scenario::send_keys_expecting(keys, expected)` makes that check, sends
   the keys, and asserts `expected` with `expect_sequence`, for a step
   whose leading optional utterance may arrive before or after its keys.
-- `collect_only()` and `take_all_queued(after_input)`, for the measure set
-  only: the registry sets collect-only mode for a Measure scenario once
-  the startup speech and the desktop's announcement are asserted. From
-  then on every utterance is still read and kept on the timeline, but
+- `collect_only()` and `take_all_queued(after_input)`, for a scenario
+  file's live run, which sets collect-only mode as its setup begins and
+  holds all it heard to its snapshot (`take_collected`). From then on
+  every utterance is still read and kept on the timeline, but
   `require_all_asserted` and `expect_nothing_more` collect unmatched
   utterances instead of failing, and `expect_nothing_more` no longer
   waits for each utterance to end. `take_all_queued` returns everything
@@ -274,13 +267,8 @@ failure's point is the step under way when the body ended
 (`FailurePoint::now`), or at the end of the run for a problem found after
 the body. Once the logs are collected the run panics with the whole
 report (`FailurePoint::report`): the message, the failing step's trace
-with the flight recorder's inputs over the window `Artifacts` describes
-(`artifacts::failure_lines`, over `FailurePoint::window_us`),
-and the timeline. The window is on Verbatim's clock: the timeline keeps
-the newest speech frame's stamp with the instant it arrived
-(`Timeline::on_verbatim_clock`), and a moment of the harness's is that
-stamp moved by the time since, so the harness's own wall clock never
-enters it. The failing
+with its lines from the run's logs (`artifacts::failure_lines`),
+and the timeline. The failing
 step's trace ID is the one the speech frame of the utterance the
 assertion failed on carries; when it failed on none, an utterance never
 queued, it is the newest heard in the step. `latency_rows` gives one row
@@ -349,32 +337,21 @@ shorter (`compare::QuietPeriod`).
   mode a run is in. Each action that changes what is in front
   (`launch`, `bring_window_forward`, `bring_document_forward`,
   `open_folder`, `open_settings_page`, `run_handing_off`,
-  `close_launched`, `focus_by_automation_id`, and
-  `terminal::expect_prompt_read`'s writing of the file that lets the shell
-  show its first prompt) calls `Scenario::begin_action`, which in compare
+  `close_launched` and `focus_by_automation_id`) calls `Scenario::begin_action`, which in compare
   mode closes the step under way and starts one with the action as its
   input (`Timeline::push_action`), named by the action's kind with what
   it acted on as its detail; a normal run is unchanged by it.
   `send_gesture` presses a gesture's keys as in a normal run. What needs Verbatim itself (`status`,
   `subscribe_events`, `verbatim_children`, `end_verbatim_process`,
   `send_keys_from_verbatim`, and the checks after the body) is an error.
-  A wait on one of Verbatim's events has no NVDA equivalent, so
-  `terminal::expect_prompt_read`, `text_box::paste`
-  and `terminal_flood::watch_for_prompt` skip theirs in compare mode,
-  and the quiet period stands in.
 - Declared differences. `Scenario::deviates_from_nvda(file, entry)`,
   called after a step's input, records that the step deliberately differs
   from NVDA, as the parity entry headed `entry` in `file` records, such as
   `"docs/parity/review.md"` and `"Review cursor columns"`. In a normal run
-  it is a timeline note only. A unit test
-  (`every_declared_deviation_names_an_entry_of_the_parity_ledger`) reads
-  every call under `src/scenarios`, in the method and the function-call
-  form, and checks the entry is a `###` heading of that file; it fails on
-  a call whose file or entry is not a string literal, and does not see a
-  call made through a wrapper.
-- `ScenarioDef::compare`: compare mode runs a scenario whose entry says
+  it is a timeline note only.
+- `ScenarioDef::compare`: compare mode runs a scenario marked
   `Compare::Runs`, and refuses one marked `Compare::Refused`, giving its
-  reason.
+  reason; every scenario file is refused.
 - The run (`registry::run`, in its compare mode). It hears the desktop as an ordinary
   step, runs setup, the body and the end of the speech, the teardown and
   the cleanup, writes the timeline, the report, the foreground record and
@@ -408,8 +385,7 @@ keyboard hook decides and numbers them as a person's keys and the waits
 after it are ordered by its number. Pressed again within the
 multi-press timeout (`DEFAULT_MULTI_PRESS_TIMEOUT`) with no other key between, the same gesture
 counts as a second press, as a person's does; a step meant as a first
-press follows a different gesture or key, as `review_cursor` does before
-Verbatim+F10. For the measure set, `send_keys_paced(keys, interval_ms)` and
+press follows a different gesture or key. `send_keys_paced(keys, interval_ms)` and
 `type_text_paced(text, interval_ms)` inject one stroke or character every
 `interval_ms` through the agent, numbered like any other input, and
 return the first and last numbers; `repeat_key(key, delay_ms,
@@ -455,8 +431,7 @@ input methods above:
   `settled` lets a shell that titles its tab finish; and
   `start: Start::WithStdin { output_to }` makes the program's standard
   input a pipe `write_stdin(pid, line)` writes to and captures its output
-  into `output_to`, for a program driven by its standard input, such as
-  `mockapp`, which the scenarios launch through `scenarios/mockapp.rs`.
+  into `output_to`, for a program driven by its standard input.
 
   `require_absent(title)` fails when a window so titled is already open,
   for a program whose title is not the run's own, such as msinfo32;
@@ -477,8 +452,7 @@ input methods above:
 - `wait_for_agent_file` waits, on folder change notifications, for a file
   a script writes; `wait_for_window_in_front` waits on window events;
   `wait_for_event` waits for a launched process to set a named event
-  `create_event` made, such as the events `mockapp` sets as it prints a
-  line (`--line-events`).
+  `create_event` made.
 - State read independently of Verbatim, before the scenario fixes what it
   expects: `desktop_speech`, `key_toggled` (a lock key, which
   `restore_key_toggled` turns back once Verbatim has quit),
@@ -614,7 +588,7 @@ have exited with code 0 before Verbatim did; one the supervisor had to
 kill exits with `verbatim_process::KILLED_EXIT_CODE` and fails the run;
 and the synthesizer host, which ends with the job, must not have crashed
 on the way, its exit neither abnormal nor an exception code
-(`Scenario::outposts_shut_down_cleanly`; [verbatim-outpost](verbatim-outpost.md),
+(`Scenario::outposts_shut_down_cleanly`; verbatim-outpost,
 "Shutting down"). When crash dumps are configured
 (`vm/scripts/Enable-VerbatimCrashDumps.ps1`), the dumps that appeared in
 `CRASH_DUMP_FOLDER` during the run are copied into its artifacts, in
@@ -655,12 +629,9 @@ an outpost log named for one of them (`Scenario::collect_run_artifacts`).
 
 `registry::run_named` is what every scenario's test calls; its `run`
 does, in order: launch; assert the startup speech and the desktop; run
-setup and the body, which ends with `expect_nothing_more`; save the old
-app's focus (`collect_focus`, `focus.txt`, from the control plane's `DumpFocus`)
-and the flight recorder (`collect_flight_recorder`) while Verbatim is up,
-unless the body made it exit (`send_keys_exiting`), when neither is left
-to dump;
-check for unexpected exits; quit Verbatim and check that its outposts and
+setup and the body, which ends with `expect_nothing_more`; read the
+machine's load and dump the processes a failure calls for; release any
+key the body held; check for unexpected exits; quit Verbatim and check that its outposts and
 listener shut down cleanly; take the speech Verbatim sent: after a clean
 quit, every frame until the speech connection ends (`take_until_the_end`,
 bounded by the step timeout, its end not coming a problem of the run),
@@ -672,9 +643,8 @@ child's, that states a defect of Verbatim's own, a panic or a line
 logged to the `verbatim::defect` target (`artifacts::defect_lines`),
 such as an answer no request can have, and on every line of an
 outpost's log on the `verbatim::remote_fallback` target
-(`artifacts::fallback_lines`, unless `ScenarioDef::expects_fallback`
-gives a reason; `books/dev/src/how-to/e2e.md`, "Remote-operation fallbacks
-fail a scenario"), while a warning about an application misbehaving fails
+(`artifacts::fallback_lines`; `books/dev/src/how-to/e2e.md`,
+"Remote-operation fallbacks fail a scenario"), while a warning about an application misbehaving fails
 nothing;
 finish the recording; check that no Windows Terminal window the run did
 not open appeared; write `foreground.txt` and the summary, and archive
@@ -691,12 +661,8 @@ together with the body's own panic.
 `archive_run`, which copies each run into
 `history/<scenario>/<UTC time>-<pass or fail>`, keeping the newest 100,
 without the video, and `failure_lines`, every line carrying a trace ID in a
-run's collected logs, with the flight recorder's inputs that carry it or
-that Core received in a window, from the `RECORDER_WINDOW_US` (3
-seconds) before the failing step began to the failure, replayed and
-rendered with `verbatim-replay` (`failure_inputs`) as `cargo xtask
-replay` prints them, those of the trace marked `(failing trace)`, all
-in the order they arrived. xtask's
+run's collected logs, each prefixed with its file's name, in time
+order. xtask's
 commands that run a scenario as a subprocess call the same functions to
 find what it left. The files a run keeps are listed in
 the tooling guide's "What a run leaves behind"; losing any of them fails
@@ -718,211 +684,51 @@ the launch's job, ends a recorded guardian alone before its job, gives a
 second start its own folder, and expects the level's announcement after
 the start sound (`registry::startup_speech`).
 
-`recording` records a video of a run on the old app with its speech
-(decision D16), unless the level is `off`; `FFMPEG_ENV` names ffmpeg and `QUALITY_ENV` selects the demo
-quality. The tooling guide's "Hearing and recording a run" describes the
-capture, its stop, the mux and the check. In code: `start` launches the
-agent's desktop capture through the agent (the command
-`verbatim_agent::protocol::AGENT_SELF` with `capture-desktop`,
-[verbatim-agent](verbatim-agent.md)), which feeds ffmpeg with
-`capture_args`, and returns once ffmpeg has created its output file,
-within `FIRST_FRAME_TIMEOUT` (30 seconds). `stop` writes `q` to the
-capture's standard input (`WriteStdin`) and waits for it to exit with
-code 0 within `STOP_TIMEOUT` (15 seconds); the capture is killed only when
-that bound passes, and that is a failure. A scenario that panicked is
-stopped the same way, by `Scenario`'s `Drop`. `finish` takes the
-wall-clock time the scenario's body ended, which `registry::run` records,
-stops the capture, muxes it with the audio, copies the result back with
-ffmpeg's logs, and checks it (`verify`). `audio_path` and `audio_env` name
-the WAV file the old app records its audio into (`VERBATIM_RECORD_AUDIO`)
-on every run on it, recording or not, so recording changes nothing about
-its run.
-
 ## Scenario files
 
-`registry::every` gives the registered scenarios and then those of the scenario files ([verbatim-scenario](verbatim-scenario.md)), each a `ScenarioDef` whose `steps` is its file, so a file's live run is an ordinary run. Three modules run them:
+`registry::every` gives the scenarios of the scenario files ([verbatim-scenario](verbatim-scenario.md)), each a `ScenarioDef` made from its file (`ScenarioDef::of_file`), so a file's live run is an ordinary run. Three modules run them:
 
 - `scenario_file`: the fixtures, the steps and their evidence, the same for both readers, and the live run. `Windows::act` alone sends input, after checking that a window the fixtures opened, or a dialog of one, is in front; in a scenario with no fixture, or a `start body` one, a reader gesture is sent whatever is in front and other input once a window of the reader's own process is (`Scenario::await_own_window`, on the agent's `WindowCondition::ForegroundImage`). `start-reader` is the run's start, which comes just before it; a `start body` scenario's text box is opened by that start (`Opened::InFront`, `Scenario::launch_with`), in front with its box focused before the reader is launched, so the step asserts the startup focus; `quit-reader` sends `Quit` (`Scenario::send_quit`); `until exit` waits for the reader's process (`Scenario::reader_exit`), and that step's speech is taken to the connection's end (`Scenario::take_to_the_end`); `check exit-code` compares the code. In a live run each fixture's evidence and then Core's idle are waited for, and what was said on the way is discarded, so nothing before the first step is compared; each step takes speech until some world's snapshot is met or none can be (`more_to_come`), then until Verbatim is idle, and keeps the worlds whose snapshot it said whole (`kept_worlds`). The worlds that a step does not meet are out for the steps after it. In a recorded run on the rewrite, a `start-reader` step's speech must hold the recording's announcement heard in full right after the start sound, which is then taken out before the step is compared and kept, since it is the run's level and not the scenario's speech (`take_announcement`). What Verbatim said is kept as `said.txt`, and a scenario with no snapshot fails at its end.
 - `nvda_run`: one of NVDA's two runs, both of NVDA alone, chosen by `VERBATIM_E2E_NVDA_RUN`; `keep` writes the two runs' speech into the scenario's `nvda.txt`. A step has ended when its evidence holds, NVDA has been given its keys and its event, NVDA has done everything then queued and has no speech left, and it has said nothing for the step's settle time (`SETTLE`). Speech after that end fails the run, and so does a key NVDA ignored because it came while NVDA sent another on (`Log::check_keys`). `Run` owns NVDA, so dropping it, on any path, asks NVDA to exit; the run's cleanup ends NVDA if it has not exited.
-- `nvda_capture`: `Nvda` is NVDA on a new configuration folder, with the plugin `nvda/verbatimCapture.py` in its scratchpad, which sends what NVDA says and does as JSON Lines. NVDA is started through the scenario's agent (`Scenario::launch_unwindowed`): its slave is a launch of the run's, and the shell starts NVDA as the slave's child, in the slave's job, which the run checks as it starts NVDA (`nvda.exe` must join it), so the run's cleanup ends NVDA with that job whether it started, exited or not, and never finds it by its window. NVDA exits when the runner closes its half of the connection; one that does not, as with a message box open, is an error, and is ended with the job at cleanup.
+- `nvda_capture`: `Nvda` is NVDA on a new configuration folder, with the plugin `crates/verbatim-e2e/nvda/verbatimCapture.py` in its scratchpad, which sends what NVDA says and does as JSON Lines. NVDA is started through the scenario's agent (`Scenario::launch_unwindowed`): its slave is a launch of the run's, and the shell starts NVDA as the slave's child, in the slave's job, which the run checks as it starts NVDA (`nvda.exe` must join it), so the run's cleanup ends NVDA with that job whether it started, exited or not, and never finds it by its window. NVDA exits when the runner closes its half of the connection; one that does not, as with a message box open, is an error, and is ended with the job at cleanup.
 
 Tests of `nvda_run` play the plugin over a socket.
 
 ## The registry
 
-`ScenarioDef` is one named, grouped scenario: `name` (its test, its name on `cargo xtask e2e`, artifacts directory, and video name),
-`group`, `compare` (whether compare mode can run it), `settings` (a change to the fixed settings), `local_only` (the reason it runs only off GitHub's runner), `document`, and `steps`, its `setup`, `body` and `teardown`.
-An entry is one line, a constructor with its defaults: `suite!(module,
-compare)` for a scenario named after its module, whose `setup`, `body` and
-`teardown` it runs, `suite!("name", module::{setup, body, teardown},
-compare)` for one of several in a module, `demo!(module)` and
-`measure!("name", module::{...})`, each followed by the methods for what
-it changes, `.local_only("reason")`, `.settings(f)` and `.document(f)`.
-A suite entry says whether compare mode can run it: `Runs`, or
-`Refused("why")` for one that needs Verbatim itself, such as Verbatim's
-own GUI and lifecycle, or whose NVDA speech the comparison cannot judge,
-such as tones or a flood's middle. A demonstration and a measurement are
-always refused.
-`cargo xtask e2e-plan` reads the constructors from the source, since its
-Linux job builds neither this crate nor the test binary.
-
-`ScenarioState` is what setup hands the body and teardown: nothing, a
-target's pid, a window title, names, or a `Window` (the launch's pid, the
-window's title, how Verbatim announces the terminal's text area,
-`text_area`, and the folder of its files). `SCENARIOS` lists them in
-order; `find` looks one up. The group says which runs include a
-scenario: the suite (`Suite`), the demonstrations (`Demo`) or the measure
-set (`Measure`). Each scenario module under `src/scenarios/` documents
-exactly what it asserts; `books/dev/src/reference/test-coverage.md` maps
-each feature to its scenarios.
-
-- Demo: `demo_notepad_editing`, `demo_review_cursor`, `demo_say_all`,
-  `demo_terminal_session`, `demo_settings_dialog_keys`. Everything a
-  demonstration shows is covered by a test scenario.
-- Measure: the measure set in `scenarios/measure.rs`, workloads for
-  Verbatim's latency ledger that assert no speech after the desktop's and
-  write each step's ground truth to `measure-truth.jsonl`; the tooling
-  guide's "The measure set" describes each and how to run them.
+`ScenarioDef` is one named scenario, made from its file: `name` (the
+file's stem: its test, its name on `cargo xtask e2e`, its artifacts
+directory and its recording's name), `compare` (`Compare::Refused` for
+every file, since its file drives NVDA's recording runs instead),
+`local_only` (the reason it runs only off GitHub's runner) and `found`,
+what its file says. `find` looks one up by name.
 
 ### Shared setups
 
+`src/scenarios/` holds the harness's helpers for the files' fixtures:
+
 - `scenarios/text_box.rs`: the harness's Windows Forms text box, a window
   whose whole client area is one multi-line Win32 edit control, shown by
-  `text_box_form.exe`, which mockapp's build script compiles
-  ([mockapp](mockapp.md), "The Windows Forms and WPF programs"), as it
-  does `forms_password.exe` and `wpf_password.exe` for
-  `scenarios/password.rs`. It does not wrap,
+  `text_box_form.exe`, which this crate's build script compiles from
+  `crates/verbatim-e2e/fixtures/text_box_form.cs`. It does not wrap,
   its caret starts at the start of the text, and it is announced by the
   window's title, the box's name with "edit multi line", and the caret's
   line.
 - Notepad: each scenario's document is opened before Verbatim starts and
-  brought forward by the scenario, which sets the caret with keys it
-  asserts and saves what it edited. Typing is one character at a time,
-  each echo heard in full before the next, since a character typed while
-  an echo plays cuts it off. `notepad_spelling_errors` asserts nothing
-  about the spell checker's marks themselves, since Notepad raises no
-  event when it marks them, only the speech that follows each key.
-- `scenarios/terminal.rs`: each terminal scenario opens its terminal,
-  `open_windows_terminal` or `open_console_host`, and gets that one or
-  fails, with no fallback. Windows Terminal is the harness's portable copy
+  brought forward by the scenario.
+- `scenarios/terminal.rs`: a `windows-terminal` fixture opens its
+  terminal with `open_windows_terminal` and gets that one or fails, with
+  no fallback. Windows Terminal is the harness's portable copy
   (`windows_terminal`, below), its settings folder deleted, its
   `WindowsTerminal.exe` started directly, never `wt.exe`, with
   `-w new --size 120,30 new-tab --title <title> --suppressApplicationTitle`,
   through `Scenario::launch` with `owns_window`, which fails unless the
-  launched process owns the window. Each window is brought forward only
-  once its shell has written its process id. Every shell, in both
-  terminals, runs with `-NonInteractive`: with Verbatim running, Windows'
-  screen reader flag is set, and Windows PowerShell's interactive host
-  then prints a notice that it leaves `PSReadLine` out, which Windows
-  Terminal can show after its window is announced. The password prompt the
-  commands scenarios use is drawn by their script, since `Read-Host` fails
-  in a shell that is not interactive. The scenario also fails if any other
-  Windows Terminal process opened a window meanwhile
+  launched process owns the window. The window is brought forward only
+  once its shell has written its process id. The fixture also fails if
+  any other Windows Terminal process opened a window meanwhile
   (`Scenario::top_level_windows`, before and after), and the copy's
-  process must exit once its window closes. The console host opens with
-  `launch_console`; Windows reports a console window as its first
-  client's, the shell, so the scenario asserts the window's class is
-  `ConsoleWindowClass` and the shell is the launched console host's
-  child. The shell writes its process id, which must exit at cleanup.
-  Every body starts with `expect_prompt_read`, given the exact
-  announcement: Windows Terminal names its text area with the tab's title
-  ("\<title> terminal"), and the console host's has no name ("terminal").
-  A Windows Terminal window's body uses
-  `expect_windows_terminal_prompt_read(state, repeats)`, with
-  "\<title> terminal" also an optional utterance up to `repeats` times
-  before the one heard in full (`LAUNCH_REPEATS`); a second window in
-  the running Windows Terminal uses
-  `expect_second_windows_terminal_prompt_read(state)`, which also accepts
-  the repeats after it, each with or without its line, up to
-  `SECOND_WINDOW_REPEATS`, 2. `type_hearing(text, echo)` types one
-  character at a time: with `Echo::Shown`, the echo is what the terminal
-  shows, and a space at the end of a line cannot be told from padding
-  until something follows it, so a space is typed with the next character
-  and both echoes heard together; with `Echo::Typed` ("speak passwords"
-  on), each key is echoed as it is typed. Scripts wait for the scenario's
-  files through `FILE_SIGNALS`, on change notifications.
-
-### The terminal scenarios
-
-Each exists in both terminals unless named for one.
-
-- `_commands`: commands, typed echo, and a password prompt;
-  `_editing`: a command corrected with Backspace, punctuation echoed by
-  name, and the review cursor's current word down a column;
-  `_review_grid`: the review cursor down a column of a text table, then
-  following the caret after output written while it reviewed, then
-  stopping at a short row's last character, padding never being
-  reviewed; `_progress`: a line rewritten in place, spoken whole the first
-  time and then by the word that changed.
-- Typing (`scenarios/terminal_typing.rs`): a password typed into a script
-  that never shows it and rewrites its prompt's line after each key,
-  hearing only the count that changed; a character typed in the middle of
-  a command, echoed; Escape on a typed command, hearing the text it
-  removed.
-- Screens (`scenarios/terminal_screens.rs`): a line of forty words heard
-  whole; one line grown by ten words a key, hearing each key's words; and
-  a full-screen program on the alternate screen, its rows heard, changes
-  near the top and bottom, scrolling, and the screen closed.
-- Lists and pagers (`scenarios/terminal_lists.rs`,
-  `scenarios/terminal_pager.rs`): a selection list whose marker moves with
-  the caret, or is redrawn whole on each move, each move said once; a
-  pager on the alternate screen, moved down a line and back, each move
-  saying only the line it brought on, and closed over a shell screen with
-  history, that screen spoken again (`*_pager_history`).
-- Keys during output (`scenarios/terminal_key_timing.rs`): Control cuts
-  off everything still queued once the flood's last line is queued, and
-  lines written after it are spoken; Shift twice then pauses and resumes
-  a short output with nothing lost; and Verbatim+Alt+Up Arrow and
-  Verbatim+Alt+Down Arrow move between the commands entered, those the
-  flood carried above the rows Core keeps found by the outpost's search,
-  then after `cls`, which erases them in both terminals
-  (`*_control_flood`). Up Arrow then a character typed
-  once its line is heard says the recalled line and echoes the character,
-  and Up Arrow during a flood's speech cuts it and says the recalled line
-  (`*_line_key_flood`).
-- Floods: `_flood`, at the shipped limits, the suite's one check of
-  them, 2,000 lines heard as lines 1 to 30, "skipped 1941 lines" after the
-  skipped-lines sound, and lines 1,972 to 2,000 with the prompt, then a
-  flood cut off by Verbatim+5 and one with output reporting off. Every
-  other flood scenario lowers both limits through
-  `ScenarioDef::settings`, since what is heard takes time set by the
-  limits, not by the flood's size: to 10 (`terminal_flood::LOWERED`), or
-  to 15 (`terminal_flood::HALF`) where a large write must land while a
-  group plays or a 30-row screen must be heard whole; scripts that print
-  a group's worth of lines are written with the group's size, and every
-  count is computed from the same constants.
-  The acceptance floods (`scenarios/terminal_overflow.rs`,
-  `_scrollback_overflow_during_group`) print a group's worth of lines,
-  wait for a file the scenario writes while Shift holds speech paused on
-  the first, then write 12,000 lines, past the history; the scenario
-  resumes speech once the terminal shows the prompt after them, so the
-  write has landed before Core's ask at the group's last line, and they
-  are heard as the rest of the group, "skipped more than N lines", and the last 15, N
-  being the lines the terminal's buffer holds less the 15 last lines
-  (9,016 in Windows Terminal, 8,986 in the console host): the read at the
-  group's end reaches the document's start, so each terminal's provider
-  reads its whole document in that one read. The flood policy's counts
-  for the other kinds of flood are tested with the reading rules in
-  `old/verbatim-core/tests/terminal_floods.rs`. Outpost logs are collected in
-  chunks, since a flood's debug log can be larger than one read of the
-  agent's.
-- Windows and tabs (`scenarios/terminal_windows.rs`):
-  `windows_terminal_two_windows` renames its first window while the
-  second is in front;
-  `windows_terminal_tabs` opens a second tab from the command line
-  (`-w 0 new-tab`), switches with Control+Shift+Tab and Control+Tab,
-  types in each, and closes the second tab;
-  `*_leave_flood` leaves for a second window during a flood whose first
-  line is still playing when the switch lands (a slow switch fails as a
-  harness error), types in the second window, and returns, the rest of
-  the flood finished while away and not spoken. A second
-  Windows Terminal window or tab is handed to the harness's running copy,
-  which must own it; the tabs scenario turns `confirmCloseAllTabs` off.
-- Footers (`scenarios/terminal_status_bar.rs`): three lines written
-  above a footer, read with Verbatim+End before and after it changes. No
-  scenario floods above a footer that a read must find while output
-  arrives, because such a read can leave the footer out
-  (`books/dev/src/explanation/design/terminal-model.md`, "Limits").
+  process must exit once its window closes. `show_first_prompt` waits for
+  the shell's first prompt.
 
 ## Other modules
 

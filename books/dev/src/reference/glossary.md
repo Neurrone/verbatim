@@ -18,7 +18,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   request's window; the outpost's reducer starts a replacement, since a
   thread stuck in a hung application's COM call cannot be safely killed. If the call ever
   returns, the thread publishes nothing and exits. Recovery ladder rung
-  2's bounded garbage. [verbatim-outpost](crates/verbatim-outpost.md).
+  2's bounded garbage. verbatim-outpost.
 - **Adapter** — the engine-specific DLL a native synthesizer extension
   ships, implementing Verbatim's C ABI (the `SynthDriver` trait as C
   exports) and loading the engine; the synthesizer host loads only it.
@@ -32,7 +32,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   provider probe; the result is a **verdict**, kept by Core for half a
   second from the probe's start, and by an outpost only within one
   request.
-  [verbatim-outpost](crates/verbatim-outpost.md); NVDA's referee is in
+  verbatim-outpost; NVDA's referee is in
   [The UIA client](https://github.com/Neurrone/verbatim/blob/main/docs/nvda/uia.md).
 - **Ask** — a request from Core to a reader; every call into an application is made for one, and it gets exactly one answer.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
@@ -43,7 +43,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   an operation on a subject with an optional condition, answered with
   one outcome per step. Core builds one with `cx.batch`; each reader
   parses it once on arrival and refuses one that does not parse, whole.
-  [verbatim-model-old](crates/verbatim-model-old.md), "Tells, requests and batches".
+  verbatim-model-old, "Tells, requests and batches".
 - **Built-in** — a module folder shipped with Verbatim under
   `extensions/builtin/` (planned), loaded by the same host as an installed module
   but never bundled, listed, installed or disabled.
@@ -52,7 +52,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   pure stopping rules, such as a focus's walk or a caret read, run by an
   outpost's worker on copies of what it reads; its commits and result
   are posted back to the outpost's reducer.
-  [verbatim-outpost](crates/verbatim-outpost.md).
+  verbatim-outpost.
 - **Capability** — a group of host functions a module imports, derived
   from the component's imports and never declared; only the sentences
   naming something of the user's are shown at install.
@@ -66,18 +66,18 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   for the system's foreground window; events other than focus changes
   are accepted or dropped against it, while a focus is judged against
   the real foreground window as its outpost read it (D14).
-  [verbatim-core](crates/verbatim-core.md).
+  verbatim-core.
 - **Check thread** — the listener's thread, one per application whose UI Automation events it hears, that makes at each event's delivery, before its tell is sent, the calls NVDA's handler for that event makes, so that Core judges their results.
 - **Cold case** — a window arbitration has never seen: the first event
   for it resolves a real verdict with a provider probe on the worker.
-  [verbatim-outpost](crates/verbatim-outpost.md).
+  verbatim-outpost.
 - **Committed focus** — the focus Core has executed, NVDA's focus object; commands, the narrow rule and typed echo judge it.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
 - **Condition** — a step's test of one earlier step: matched (of a
   `Test`), found, or the negation of either. A condition on a skipped
   step skips its step too; on a refused, missing or failed one, the test
   is false and its negation true.
-  [verbatim-model-old](crates/verbatim-model-old.md), "Tells, requests and batches".
+  verbatim-model-old, "Tells, requests and batches".
 - **Control plane** — the one authenticated protocol (JSON over the
   control pipe) serving dev tooling now and remote support later
   (D8). [verbatim-control](crates/verbatim-control.md).
@@ -91,7 +91,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   spoken, both, or neither. [verbatim-model](crates/verbatim-model.md).
 - **Effect** — a reducer output: an instruction (Speak, Fetch,
   Activate…) the shell executes; the reducer itself does no I/O.
-  [verbatim-core](crates/verbatim-core.md).
+  verbatim-core.
 - **Entered ancestors** — the ancestors a new focus answer carries below
   the lowest common ancestor, which Core speaks as entered. [How focus works](../explanation/design/focus.md).
 - **Event queue** — Core's ordered queue of application events, keys, commands and entries Core makes itself; only its front entry may have a request out.
@@ -101,10 +101,10 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
 - **Fact** (focus fact) — one focus-relevant observation captured by
   the focus listener from an OS event's own payload and told to Core in
-  a tell. [verbatim-listener](crates/verbatim-listener.md).
+  a tell. verbatim-listener.
 - **Flight recorder** — the bounded ring buffer of reducer inputs,
   dumpable to a versioned JSON-lines file and deterministically
-  replayable. [verbatim-core](crates/verbatim-core.md).
+  replayable. verbatim-core.
 - **Focus ancestry** — Core's ordered list of the focus's ancestors and
   the focus, from the desktop down, that it speaks from and joins each
   new report against. [How focus works](../explanation/design/focus.md).
@@ -121,7 +121,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   its ancestors, the last selection, the navigator, and a pending
   navigation's start); Core sends each outpost its own, and the outpost
   keeps the live objects for exactly those and releases the rest.
-  [verbatim-outpost](crates/verbatim-outpost.md).
+  verbatim-outpost.
 - **Hook** — a function a module exports and the host calls, on the
   thread that holds the event, under an epoch deadline.
   [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
@@ -136,15 +136,15 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   a list, a state, all, any, not), evaluated in Rust on the values a
   reader read, lazily in its order; the node subset of the extension
   matcher grammar. `verbatim_model_old::matcher`.
-  [verbatim-model-old](crates/verbatim-model-old.md), "Tells, requests and batches".
+  verbatim-model-old, "Tells, requests and batches".
 - **Menu slot** — the one waiting entry of Core's event queue for MSAA
   menu start, menu end, popup start, popup end and switch end, which keeps
-  the newest (`old/verbatim-core/src/event_queue/limiter.rs`).
+  the newest (legacy:old/verbatim-core/src/event_queue/limiter.rs).
 - **Message position** — the count of messages carrying node ids an
   outpost has sent, kept the same way by the outpost and Core; Core
   acknowledges a position when it reports its held nodes, so the
   outpost knows which reported nodes Core has seen.
-  [verbatim-outpost](crates/verbatim-outpost.md).
+  verbatim-outpost.
 - **Outcome** — one of the ways an answer to a request ends: a result;
   refused, with a reason; not there; not responding; the reader ended or
   stopped; and, inside Core alone, no longer awaited. Core's rules branch
@@ -161,14 +161,14 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   [verbatim-model](crates/verbatim-model.md).
 - **Object store** — the outpost's monitor that owns node identity,
   the application objects it keeps, and releases a node only between
-  programs, when no program and no message can still name it. [verbatim-outpost](crates/verbatim-outpost.md).
+  programs, when no program and no message can still name it. verbatim-outpost.
 - **Operation** — one of the request list's twenty-one kinds of step:
   `Read`, `Test`, `Related`, `Ancestors`, `Descendants`, `IsOneOf`,
   `Activate`, `Follow`, `FocusRead`, `Caret`, `ReadText`, `ReadRange`,
   `CompareSelection`, `Select`, `Locate`, `MoveBySentence`,
   `WaitForCaret`, `Visible`, `Move`, `FindText` and `ReadColours`. A new behaviour writes a batch of them and adds no
   kind of request (ADR 0003).
-  [verbatim-model-old](crates/verbatim-model-old.md), "Tells, requests and batches".
+  verbatim-model-old, "Tells, requests and batches".
 - **Ordinary-calls executor** — `run_calls`: a batch's fusable
   operations run call by call through the backend's adapter, for the
   setting with remote operations off, a window marked for classic
@@ -178,14 +178,14 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   hooks, queries, and announcements (D9); also the binary
   `verbatim-outpost.exe` it runs. Each process generation has an
   **outpost id**, which every node id it issues carries.
-  [verbatim-outpost](crates/verbatim-outpost.md).
+  verbatim-outpost.
 - **Pending key** — a key Core has taken in for a terminal and not yet
   given to its reading rules, because no read or timer at or after the
-  key's time has come yet. [verbatim-core](crates/verbatim-core.md),
+  key's time has come yet. verbatim-core,
   "Core's terminal model".
 - **Presentable container** — an ancestor that qualifies for a
   focus-entry announcement under the NVDA-parity exclusion filter.
-  [verbatim-core](crates/verbatim-core.md); NVDA's rule is in
+  verbatim-core; NVDA's rule is in
   [Object model](https://github.com/Neurrone/verbatim/blob/main/docs/nvda/object-model.md).
 - **Program builder** — `run_batch`: one builder of UI Automation remote
   programs, which puts a run of a batch's consecutive fusable steps into
@@ -208,19 +208,19 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   chunk's start); a step whose referenced step is not done is skipped.
   In Core a reference is a handle typed by its result's kind and branded
   by its batch (`batch::Ref`).
-  [verbatim-model-old](crates/verbatim-model-old.md), "Tells, requests and batches".
+  verbatim-model-old, "Tells, requests and batches".
 - **Request table** — Core's record of every request it makes of a
   reader, from its asking to its one ending.
-  [verbatim-core](crates/verbatim-core.md), "Core's requests".
+  verbatim-core, "Core's requests".
 - **Responder** — a value that answers an asker once; answering
   consumes it, and dropping it unanswered answers "gone". It lives in a
   thread's shell, never in a pure reducer's state.
   [the ownership model](../explanation/design/ownership.md).
 - **Reducer** — the pure functional core: `reduce(state, input)`
-  returns the next state and effects, no I/O, no clocks. [verbatim-core](crates/verbatim-core.md).
+  returns the next state and effects, no I/O, no clocks. verbatim-core.
 - **Run** — MSAA focus and foreground tells merged into one entry of
   Core's event queue and tried newest first.
-  [verbatim-core](crates/verbatim-core.md), "One definition of a
+  verbatim-core, "One definition of a
   candidate's validity".
 - **Rule** — a module's declaration of the form "match this, do that",
   with a subject (window, event or node), a required id and a backend,
@@ -239,7 +239,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Speech key** — the key whose trace a terminal read's speech goes out
   under: the newest key given to the reading rules whose window holds
   the read, so a later key's cut treats that speech as the key's.
-  [verbatim-core](crates/verbatim-core.md), "Core's terminal model".
+  verbatim-core, "Core's terminal model".
 - **Speech reducer** — the reducer that owns everything said from
   Core's `Say` to the audio thread, and the speech settings, on its own
   thread in Core's process; each process of the rewrite has one reducer,
@@ -248,7 +248,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Starting point** — the text anchor a caret key's starting batch
   mints, held by the outpost, with the key's unit, word, line and
   selection read beside it, which the key's watch compares the caret with.
-  [verbatim-core](crates/verbatim-core.md), "The caret key on the event
+  verbatim-core, "The caret key on the event
   queue".
 - **Ancestors Core already knows** — the committed focus's ancestors, sent with a focus request. The reader's walk reads up the ancestor chain until it reaches one of them.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
@@ -257,7 +257,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   route to the outpost's own copy of an element the listener read, a
   window, the application's focus, or an earlier step's result. Each is
   resolved once per batch, at its first use.
-  [verbatim-model-old](crates/verbatim-model-old.md), "Tells, requests and batches".
+  verbatim-model-old, "Tells, requests and batches".
 - **Tell** — a message a reader sends Core when an event arrives, carrying what came with the event and reads of Windows' own state that cannot hang; a UI Automation event's tell also carries the results of its check thread's calls, and no other tell makes a call into the application.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
 - **Terminal snapshot** — one read of a terminal as its outpost sends it
@@ -296,7 +296,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Worker** — the one thread per outpost that takes entries from the
   intake queue in order and is the only thread that calls into the
   application; the outpost abandons and replaces it when Core cancels
-  its request for the foreground. [verbatim-outpost](crates/verbatim-outpost.md).
+  its request for the foreground. verbatim-outpost.
 - **Utterance** — the structured unit of speech (a sequence of spans
   plus source metadata) emitted by the reducer (D12).
   [verbatim-speech](crates/verbatim-speech.md).
@@ -305,9 +305,9 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   point until its bound: a batch whose first step is `WaitForCaret`.
   Each comparison is a **check**; the batch's later reads run in the
   poll that ends it.
-  [verbatim-outpost-logic](crates/verbatim-outpost-logic.md).
+  verbatim-outpost-logic.
 - **Wedge** — an outpost that is alive but no longer answering
   (missed pongs, called stuck) or accumulating parked workers; the
   generation record in Core ends it and its application is given the
   next outpost (rung 3).
-  [verbatim-supervisor](crates/verbatim-supervisor.md).
+  verbatim-supervisor.

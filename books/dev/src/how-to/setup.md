@@ -19,7 +19,7 @@ The `nvda` submodule is reference material and stays optional; the
 command above fetches only eSpeak NG. Building eSpeak NG also needs CMake
 on `PATH` (Visual Studio's own copy, or a standalone install); the
 `cmake` crate drives eSpeak NG's CMake build with Visual Studio's
-generator. The first build of `verbatim-gui` (and so of `verbatim-app`)
+generator. The first build of `verbatim-gui` (and so of `verbatim-core-shell`)
 also builds static wxWidgets 3.3.3 for the GUI: it downloads the release's
 source archive, checks its hash, and builds wxWidgets' base and core
 libraries with CMake, using Ninja on x64 when it is on `PATH`. That takes
@@ -48,7 +48,7 @@ new nextest release changes nothing until the pin is moved in both places.
 
 Cargo decides each dependency's features from the packages one command
 selects, so commands that select different packages (the whole workspace
-in `cargo xtask ci`, four binaries for every end-to-end scenario, one crate
+in `cargo xtask ci`, six packages for every end-to-end scenario, one crate
 for a quick `cargo test -p`) would build `syn` with different features.
 Each of those gives the `windows` crate, and everything built on it, a new
 identity, so `target\debug` would hold a full build per combination, which
@@ -118,7 +118,8 @@ depends on it by any kind of edge and every package that runs its
 program, and theirs in turn; the doctests run only when a reached package
 has a library. `cargo xtask check --commit <commit>` prints the plan for
 one commit's files and runs nothing. A package whose code starts another package's program declares it in its manifest,
-for example `[package.metadata.verbatim] runs = ["mockapp"]`, since no
+for example `[package.metadata.verbatim] runs = ["verbatim-core-rewrite", "verbatim-recorder"]`
+in the guardian's, since no
 cargo edge records it; the repository check "the programs each package
 runs" fails when a package names another's program as `<program>.exe`,
 alone or as the last part of a path, without declaring it, or declares a name that is no other package's
@@ -175,8 +176,7 @@ feature on, one package at a time, then the fault test targets;
 [the verbatim-faults guide](../reference/crates/verbatim-faults.md)), all for the host's
 own architecture into `target/debug`; no build names a target, so an ARM64
 machine checks ARM64. The fault step rebuilds the crates whose feature it
-turns on, and relinks `mockapp.exe`, the one executable it rewrites, which
-the end-to-end suite's own build relinks. On Linux, where the `ci-linux` job runs it on
+turns on. On Linux, where the `ci-linux` job runs it on
 `ubuntu-latest`, it runs the tier check, the scans and the
 documentation check, then Clippy and unit tests only for the crates in
 `LINUX_CRATES` (`xtask/src/main.rs`), the tests instrumented as the
@@ -184,9 +184,10 @@ unit level's coverage gate (`books/dev/src/how-to/coverage.md`, "The unit level'
 gate"), so the Linux job also installs cargo-llvm-cov.
 rustfmt and the workspace-hack checks run only on Windows, since they read
 source and metadata the same way on every host. On Linux xtask builds only
-its portable part, so `ci`, `docs`, `replay`, `scenario replay`, `e2e-plan` and `coverage`
-are its only commands there (`replay` runs the `verbatim-replay` binary, so xtask itself builds
-no Core); the
+its portable part, so `ci`, `docs`, `parity`, `scenario replay`,
+`recording print`, `recording open`, `e2e-plan`, `coverage` and
+`ownership` are its only commands there (`scenario replay` runs the
+`verbatim-scenario-replay` binary, so xtask itself builds no Core); the
 documentation-only `docs` job runs on Linux for that reason, as it builds
 less. To check xtask's Linux build from this machine, which has no Linux
 C compiler, run a check-only build, which produces no binary:
@@ -202,24 +203,15 @@ and reports a failed test once, with no retry (`.config/nextest.toml`).
 One set is left out of that run and run after it, one at a time
 (`.config/nextest.toml` names each test and why): the synthesizer host's
 `hosting` and `protocol`, which use the real Windows speech platform,
-`verbatim-audio`'s `mixer`, which failed under load, and the unit tests of
-`verbatim-agent`, `verbatim-ia2`, `verbatim-listener` and `verbatim-win32`,
-which make windows on the desktop the run was started from. The doctests,
+`verbatim-audio`'s `mixer`, which failed under load, the unit tests of
+`verbatim-agent`, `verbatim-ia2` and `verbatim-win32`, which make windows
+on the desktop the run was started from, and `verbatim-guardian`'s
+`guardian` (`SERIAL_TESTS` in `xtask/src/main.rs`). The doctests,
 which nextest does not run, come last, as `cargo test --workspace --doc`.
 The test binaries that run themselves as stand-in processes
 (`harness = false`) answer libtest's command line, which nextest uses to
-list their tests and run each one: mockapp's through its own runner
-(`crates/mockapp/tests/common/harness.rs`), which under nextest makes a
-desktop for each test, and the rest through `libtest-mimic`, which runs
-their tests one after another on the main thread under `cargo test`. On
-the 12-processor development machine, with nothing to rebuild, the two
-nextest steps take about 80 seconds (about 60 for the concurrent run, 21
-one at a time), the doctests 12 and the fault steps 20, and the whole of
-`ci` about 130, where the
-unit tests took 216 seconds one binary after another; the longest single
-tests take 10 to 12 seconds (`remote_ops`'s stalled provider, the
-outpost's corpus conversion, Core's generated cases, the synthesizer
-host's frozen host).
+list their tests and run each one, through `libtest-mimic`, which runs
+their tests one after another on the main thread under `cargo test`.
 
 The tier check (`xtask/src/tiers.rs`) reads `cargo metadata` once, with no
 platform filter, over normal and build edges, so a dependency gated on
@@ -230,8 +222,8 @@ path: a vocabulary crate that reaches a workspace crate of another
 tier, a logic crate that reaches a Windows or tool crate, either that
 reaches the `windows` or `windows-core` bindings by any path or reaches
 `windows-sys` or `winapi` through a workspace crate that names it
-directly, and a role's crate (the outpost's, the listener's or the
-supervisor's) that reaches another role's. `windows-sys` beneath
+directly, and a role's crate (the outpost's logic or the listener's
+logic) that reaches another role's. `windows-sys` beneath
 third-party libraries and the workspace-hack crate is allowed, since
 those libraries are cross-platform.
 
@@ -256,45 +248,37 @@ thread of its own:
   are not scanned, and tests are scanned like everything else: a test
   reads an element through a shape, declaring one in the shape module if
   none holds what it reads.
-- Owners' rules (`xtask/src/ownership.rs`), five rules over named
-  modules, each module allowed to `use` only its own allow-list:
-  - The pure rule: the listener's read scheduler
-    (`old/verbatim-listener-logic/src/schedule.rs`) fails on any name
-    of a thread, a lock, an atomic, an `Arc`, a channel, a clock read,
-    the file system, I/O, the environment, processes, the network, the
-    Windows bindings, or `unsafe`, imported or written in full; every
-    file of the outpost's reducer (`old/verbatim-outpost-logic/src/`),
-    its tests skipped, is held to the same list but `Arc`, with a lock's
-    method and a log added.
+- Owners' rules (`xtask/src/ownership.rs`), rules over named modules,
+  each module allowed to `use` only its own allow-list:
   - The hook rule: the modules whose code runs on the keyboard hook's
     thread (`crates/verbatim-input-windows/src/hook.rs`, `typed.rs` and
-    `ports.rs`, and `hook_thread` in
-    `crates/verbatim-input-windows/src/lib.rs`) may name nothing that
-    takes a lock, waits, logs, does I/O or dispatches sent messages.
+    `ports.rs`) may name nothing that takes a lock, waits, logs, does I/O
+    or dispatches sent messages.
+  - The hook start-up rule: the hook thread's start-up, `hook_thread` in
+    `crates/verbatim-input-windows/src/lib.rs`, is held to the hook rule,
+    but may report on a channel and log once before its loop, and may not
+    run a message loop of its own.
   - The audio rule: the audio thread's pass
     (`crates/verbatim-audio/src/mixer/run.rs`) may name nothing that takes
     a lock, waits, allocates, formats or logs.
-  - The rule of reads: the listener's event path (`on_win_event` in
-    `old/verbatim-listener/src/listener.rs`, `tell_win_event` in its
-    `listener/tells.rs`) may read Windows' state only through the event's
-    reads (`EventReads`), so its call-count test counts every read.
   - The determinism rule: every crate on a reducer's path keeps a
-    `clippy.toml` identical to `verbatim-core`'s, so Clippy rejects hash
-    collections, clocks, files, processes, the network, threads, the
-    environment and the platform's floating-point functions.
+    `clippy.toml` identical to `verbatim-core-rewrite`'s, so Clippy
+    rejects hash collections, clocks, files, processes, the network,
+    threads, the environment and the platform's floating-point
+    functions.
 
   Comments and strings are not scanned; it reads text, so the modules'
   own tests are the real check.
 - Shared state against its baseline (`xtask/src/shared_state.rs`), which
   holds CLAUDE.md's rule of one owner per fact: in every crate's `src`
-  folder, but the test harness, its agent, the stand-ins (`mockapp`,
-  `verbatim-term-sim`, `verbatim-test-console`,
+  folder, but the test harness, its agent, the stand-ins
+  (`verbatim-term-sim`, `verbatim-test-console`,
   `verbatim-synth-capture`), `verbatim-faults`, the developer tools
   (`verbatim-inspect`, `verbatim-event-record`, `verbatim-trace-waits`)
   and `workspace-hack`, it counts per file the fields and statics, a
   `thread_local!`'s among them, whose type names an atomic, `Cell`,
-  `RefCell`, `Mutex`, `RwLock`, `OnceLock`, `OnceCell`, `LazyLock` or the
-  outpost's `Lock`, test items and test files left out. Each count must
+  `RefCell`, `Mutex`, `RwLock`, `OnceLock`, `OnceCell`, `LazyLock`,
+  `Lock` or `CheckedLock`, test items and test files left out. Each count must
   equal `xtask/ownership-baseline/shared-state.txt`'s: a rise or a new
   file fails it, naming the file's declarations, and so does a fall until
   the baseline is lowered, so the count only tightens. A genuinely new
@@ -372,8 +356,9 @@ compilation state, and every test binary carries its own PDB holding
 everything it links. Two choices keep that down. Every crate is built
 with line tables only (above). The end-to-end suite is one test binary,
 `crates/verbatim-e2e/tests/e2e.rs`, rather than one per scenario, since
-each one linked the whole harness. Add a scenario to that file, never as
-a file of its own under `tests/`.
+each one linked the whole harness; it makes one test of each scenario
+file, so a new scenario is a scenario file, never a test file of its own
+under `tests/`.
 
 On x64, a clean build of everything `cargo xtask ci` and the suite
 build (`cargo build --workspace --all-targets` and

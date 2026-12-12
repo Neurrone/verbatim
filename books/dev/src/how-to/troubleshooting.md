@@ -53,14 +53,14 @@ on the development machine (`SPI_GETFOREGROUNDLOCKTIMEOUT` reads
 2147483647 ms). The rules:
 
 - The harness never relies on that right for a window it needs in front.
-  `Scenario::launch` (mockapp, the Windows Forms text box, the console
-  host, Windows Terminal) opens the window
+  `Scenario::launch` (the Windows Forms text box, Windows Terminal)
+  opens the window
   minimized and inactive (`SW_SHOWMINNOACTIVE`) and then restores it and
   sets it as the foreground, which works whatever input came last.
-- The console host is launched without the right (the launch's
-  `withhold_foreground`), because with it the window took the foreground
-  by itself before its shell had started, and the harness's own
-  bring-forward was then a repeat Verbatim did not announce.
+- A launch can be made without the right (the launch's
+  `withhold_foreground`), because with it a console window took the
+  foreground by itself before its shell had started, and the harness's
+  own bring-forward was then a repeat Verbatim did not announce.
 - File Explorer (`Scenario::open_folder`) is launched without it and is
   not opened minimized, because a folder window the shell opens minimized
   has no keyboard focus in its file list once restored, so arrow keys say
@@ -89,13 +89,12 @@ on the development machine (`SPI_GETFOREGROUNDLOCKTIMEOUT` reads
   agent, because synchronous `ShowWindow` calls blocked on a hung terminal
   window and failed its scenario in four of six runs; `SetForeground` then
   waits for the window to be in front.
-- A window a scenario brings forward while it answers nothing, as
-  `return_from_a_held_application`'s held mockapp window, is minimized
-  before it stops answering, so it comes forward by its own restore.
-  Restored behind another window, it could come forward only by the
-  right: refused, `SetForegroundWindow` still raises the window's
+- A window a scenario brings forward while it answers nothing is
+  minimized before it stops answering, so it comes forward by its own
+  restore. Restored behind another window, it could come forward only by
+  the right: refused, `SetForegroundWindow` still raises the window's
   foreground event, the reader's read of it is the call held, and the
-  window never handles the restore, which failed that scenario in four
+  window never handles the restore, which failed such a scenario in four
   runs of five once it ran after Verbatim's menu, whose injected Control
   tap (`crates/verbatim-gui/src/foreground.rs`) takes the right.
 - Every `SetForeground` logs a "bring forward steps" line at info, with
@@ -105,8 +104,7 @@ on the development machine (`SPI_GETFOREGROUNDLOCKTIMEOUT` reads
 - The harness never injects a key to take the foreground, and nobody
   taps keys by hand or from a script to fix a run, because a window that
   refuses the foreground is a failure the test must report. If the right
-  was lost by your own typing, run a scenario that sends keys first, such
-  as `lock_key_announcements`.
+  was lost by your own typing, run a scenario that sends keys first.
 
 **Notepad opens with tabs from its previous session, or a "Cannot find
 the file" dialog.** Windows 11 Notepad keeps the tabs of a window that
@@ -190,8 +188,8 @@ on `dwm.exe`, and a restarted Explorer hung at once (2026-12-07). Signing
 the session out from the Remote Desktop prompt cleared it.
 
 **Counting outpost crashes.** After each scenario the suite writes a line
-to stderr, for passing and failing scenarios alike, naming each outpost
-crash it saw, with its pid, its exit code (the exception code, such as
+to stderr, for passing and failing scenarios alike, naming each crash of
+Core, an outpost or the listener it saw, with its pid, its exit code (the exception code, such as
 `0xC0000005` for an access violation or `0xC0000409` for a fail-fast) and
 its dump, followed by the running total for the test process ("in this
 test run so far: 1 in 20 scenario(s)"); a full suite runs in one test
@@ -249,8 +247,8 @@ scenario opened that also holds your tabs, as above:
   window restored.
 
 **A gesture pressed just after launch does nothing, though the control
-plane answers `Ok`.** The control server starts before `verbatim-app`'s
-GUI thread is up, and before the focus listener and the outpost reading
+plane answers `Ok`.** The control server starts before Core's GUI can
+act on gestures, and before the focus listener and the outpost reading
 Verbatim's own windows are ready, so an early gesture's menu is never
 shown or never seen. Wait for `ready` in
 `StatusInfo`: `Scenario::launch` passes a named event in
@@ -266,10 +264,9 @@ closed pipe from a stop and from an error.
 
 **A provider probe answers "no" after about three seconds, and the focus
 is read through MSAA, spoken as "pane", or announced twice.** The
-outposts and the focus listener probe with the raw probe, one
-`WM_GETOBJECT` that waits at most 3 seconds, logged at debug as `raw
-probe` with its outcome (a timeout, a refusal, a gone window, or the
-window's answer) and then `arbitration probed` with its `elapsed_ms`. A
+readers probe with the raw probe, one `WM_GETOBJECT` that waits at most
+3 seconds, logged at debug as `raw probe` with its outcome (a timeout, a
+refusal, a gone window, or the window's answer). A
 "no" after about 3 seconds is the outcome `TimedOut`: the window's thread
 did not answer in time because the application was busy, starting up or
 hung. Look at the application, not at UIA, because the raw probe makes no
@@ -279,21 +276,19 @@ connection fails while another process's remote operation is queued" and
 "UiaHasServerSideProvider says no for a new conhost window while another
 process has an event handler") reaches it.
 
-**A window's title-bar information takes seconds during a parallel
-mockapp run.** The Desktop Window Manager does work for every top-level
-window made or destroyed anywhere in the session (on the development VM
-about 30 ms for a hidden one, 200 ms for a visible one, and 110 to 120 ms
-for every desktop made) and does it in turn, so anything that waits on
-it, such as `WM_GETTITLEBARINFOEX`, which the MSAA proxy sends, can wait
-seconds while `cargo test -p mockapp` runs in parallel (up to 13 s
-measured, against 35 ms idle). Reusing desktops per worker thread did not
-measurably shorten the waits. No test times or tightly bounds such a read
+**A window's title-bar information takes seconds while tests make
+windows in parallel.** The Desktop Window Manager does work for every
+top-level window made or destroyed anywhere in the session (on the
+development VM about 30 ms for a hidden one, 200 ms for a visible one,
+and 110 to 120 ms for every desktop made) and does it in turn, so
+anything that waits on it, such as `WM_GETTITLEBARINFOEX`, which the MSAA
+proxy sends, can wait seconds while tests that make windows and desktops
+run in parallel (up to 13 s measured, against 35 ms idle). No test times or tightly bounds such a read
 (`books/dev/src/reference/testing.md`, "Waits are for evidence"), because it would fail from
 load elsewhere in the session rather than from its own code.
 
 **Minimizing a console after a flood takes 30 to 45 seconds.** The
-Desktop Window Manager's backlog on the development VM; the failure it
-causes in `conhost_leave_flood` is in [the known failures](https://github.com/Neurrone/verbatim/blob/main/docs/flaky-tests.md).
+Desktop Window Manager's backlog on the development VM.
 
 **A scenario run soon after a flood fails its setup with "no window
 titled ... opened within 30s", the foreground being that very window,
@@ -303,18 +298,17 @@ waits on the manager's API port (`\Sessions\<n>\Windows\DwmApiPort`)
 before its first `ShowWindow`, for more than 30 seconds after a flood;
 Windows Terminal's window does not appear in that time either. The
 hidden window can hold the foreground, and the harness waits for a shown
-window. It affects any `conhost_` or `windows_terminal_` scenario run
-straight after a long flood such as `conhost_leave_flood`, recording
-on or off. The harness
+window. It affects any terminal scenario run straight after a long
+flood of output, recording on or off. The harness
 does not wait for the manager; instead, before a
 scenario's setup, wait until the counter `\Process(dwm)\% Processor Time`
 reads under 130 percent, for example with
 `(Get-Counter '\Process(dwm)\% Processor Time').CounterSamples.CookedValue`,
 because `Get-Process` cannot read the manager's protected process.
 
-**`cargo xtask trace scenario` and `cargo xtask measure` refuse to start
-while `VERBATIM_E2E_VERBATIM_EXE` is set.** Name the other build with
-`--verbatim-exe <path>` instead, because the commands once discarded the
+**`cargo xtask trace scenario` refuses to start while
+`VERBATIM_E2E_VERBATIM_EXE` is set.** Name the other build with
+`--verbatim-exe <path>` instead, because the command once discarded the
 variable silently, so a comparison of two builds measured the current
 build in both arms.
 
@@ -342,8 +336,9 @@ script is run by its author before it is handed over:
 - `Start-Process -PassThru` reports no exit code unless the script reads
   `$p.Handle` before the process exits.
 - A process's standard input writer in Windows PowerShell puts a
-  byte-order mark before the first line, which mockapp rejects as a
-  command; write an empty first line, or wrap the base stream in a UTF-8
+  byte-order mark before the first line, which a program reading commands
+  from its input takes as part of its first command; write an empty
+  first line, or wrap the base stream in a UTF-8
   writer without one.
 - A browser profile or an NVDA configuration copy can pass 260 characters
   in its paths; keep such folders short, under `%TEMP%\vbcap`, and delete

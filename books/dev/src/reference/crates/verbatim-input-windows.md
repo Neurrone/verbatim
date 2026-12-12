@@ -7,15 +7,11 @@ names, and the gesture tables carry no Windows dependency.
 
 Public API: `InputHook::start(config, map, ports, foreground)`,
 which installs `WH_KEYBOARD_LL` on a dedicated thread; drop
-uninstalls. `ports` is a `KeyPorts`, made with `KeyPorts::new(tables,
-commands, speech, last_key)` over the reducer's port (a `Poster` of any
-command type that converts from `KeyCommand`), the speech queue's port
-(a `Poster<QueueItem>`, so no inbox whose post takes a lock can be given,
-which a `compile_fail` doctest holds), and the `LastKey` the latency
-line reads; or, for the rewrite's Core, with `KeyPorts::to_core(core,
-speech, last_key)` over Core's ring (a `RingPoster<FromHook>`), the speech
-queue's port and the `LastKey` Core's latency ledger reads
-([Core's ports](#cores-ports)). The hook
+uninstalls. `ports` is a `KeyPorts`, made with `KeyPorts::to_core(core,
+speech, last_key)` over Core's ring (a `RingPoster` of `FromHook`), the
+speech queue's port (a `Poster<QueueItem>`, so no inbox whose post takes
+a lock can be given, which a `compile_fail` doctest holds) and the
+`LastKey` Core's latency ledger reads ([Core's ports](#cores-ports)). The hook
 thread takes nothing from another thread but the `WM_QUIT` that stops
 it: every input it numbers is a key. It hooks nothing else and sends
 nowhere but its ports (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"): what it
@@ -91,54 +87,30 @@ crate's own `KeyReport`s, in the order decided:
 - `Handled(n)`, when the last key event of an end-to-end harness's
   numbered key stroke (`verbatim_input::harness`, read from
   `dwExtraInfo`) has been decided, so everything the stroke caused was
-  reported before it. The control plane's idle waiters are ordered by
-  this mark: they go straight to the reducer's port and wait there for
-  the number they name.
+  reported before it. A harness's idle waiters are ordered by this mark.
 
 The speech effect posts `QueueItem::cancel_through` with the key's
-number to the speech queue's port and `QueueInput::SpeechCut` with the
-same number to the reducer's, or posts `QueueItem::toggle_pause`. Each report notes the key in `LastKey` (one atomic store of a
-time and a flag) and is turned into its `KeyCommand`s by lookups in the
-gesture table made when the hook starts (`verbatim_input::Tables`), on
-the hook thread, as NVDA translates a key on its hook's thread, and
-posted to the reducer's port in the order the hook decided them; a
-script action maps to its reducer command with
-`ScriptAction::review_command`. Both post through `Posts`, over the
-reducer's completion port and the speech queue's, neither of which takes
-a lock or waits: a post a port refuses while its taker is still there,
-which only a system out of memory does, is kept on the hook thread in
-that port's own queue, and every later post first posts both queues from
-their fronts, the speech queue's first, until a port refuses again. So
-no post overtakes a refused one to the same port, a key's cancel never
-waits behind an item for Core, and an item for Core waits while any
-cancel is kept, so that a key's `SpeechCut` never goes before its
-cancel. One whose port has closed is dropped. While posts succeed this
-adds one check of each empty queue, and no timer, lock or message. A
-kept post waits for the hook's next post, at the next key: the hook
-thread takes no work from another thread (the hook rule), so nothing
-tells it a port has room again. Each post is given its `Place` as it is
-made, its key's number and its number among that key's posts, a report
-of no key taking the last key's, and crosses stamped by it, since the
-hook writes no line (`docs/design/recording.md`, section 3.3). Unit tests refuse a post through the `KeyPostRefused` fault
-point ([verbatim-faults](verbatim-faults.md)). The one piece of the
-shell's code the hook thread runs is its command type's `From<KeyCommand>`
-conversion, a variant wrap, in a module of its own that the hook rule
-checks (`xtask/src/ownership.rs`), which finds every such conversion in
-the workspace and fails one outside the modules it checks.
+number to the speech queue's port, or posts `QueueItem::toggle_pause`.
+Each report of a key Core's latency ledger counts from notes it in
+`LastKey` (one atomic store of a time and a flag). The speech queue's
+posts and Core's go through `Posts`, neither of which takes a lock or
+waits: a post a port or ring refuses while its taker is still there is
+kept on the hook thread in that line's own queue, and every later post
+first posts both queues from their fronts, the speech queue's first,
+until a line refuses again. So no post overtakes a refused one to the
+same line, a key's cancel never waits behind an item for Core, and an
+item for Core waits while any cancel is kept. One whose line has closed
+is dropped. While posts succeed this adds one check of each empty
+queue, and no timer, lock or message. A kept post waits for the hook's
+next post, at the next key: the hook thread takes no work from another
+thread (the hook rule), so nothing tells it a line has room again. Each
+post is given its `Place` as it is made, its key's number and its number
+among that key's posts, a report of no key taking the last key's, and
+crosses stamped by it, since the hook writes no line
+(`docs/design/recording.md`, section 3.3). Unit tests refuse a post
+through the `KeyPostRefused` fault point
+([verbatim-faults](verbatim-faults.md)).
 
-Each key
-becomes a press of Core's event queue (`QueueInput::Press`), with its
-number: an observed caret key a `PressAction::CaretKey`, a held one with
-its stroke and the caret key its report carries; a clearing key
-`PressAction::Clearing`, then, unless it is Escape, a caret key with
-`CaretMotion::Other`; an editing chord `PressAction::EditingChord`, after
-`PressAction::Clearing` for Escape; a key passed that types no text a
-caret key with `CaretMotion::Other`; typed text `PressAction::Typed`, and a
-control character `PressAction::Control`; the menu's gesture `PressAction::Script`
-with `Script::ShowMenu`; the time and tray-list bindings
-`PressAction::Script` with `Script::ReportTime` and `Script::ShellList`;
-a review or object-navigation binding `PressAction::Command`. A lock
-key's gesture is `Input::ToggleKeyPressed`; an unbound gesture nothing; and `Handled` `KeyCommand::Handled`.
 `OWN_INPUT_TAG` is the `dwExtraInfo` Verbatim gives keys it injects for
 its own purposes (the GUI's Control tap that unlocks the foreground): the
 hook gives them to the machine as `KeySource::Own`, which still decides
@@ -147,9 +119,9 @@ gesture or typing to report, as NVDA ignores the keys it injects itself.
 
 ## Core's ports
 
-`KeyPorts::to_core` is the rewrite's form, which Core's shell installs
-([verbatim-core-shell](verbatim-core-shell.md)). Each key's report notes
-it in `LastKey`, as the old form does; `LastKey::read` parses it into a
+`KeyPorts::to_core` is the form Core's shell installs
+([verbatim-core-shell](verbatim-core-shell.md)). `LastKey::read` parses
+what the reports noted into a
 `SeenKey`, `NoneYet` or `Pressed { at, typed }`, since no key's time on
 the run's clock is zero. Each key's effect on
 speech is posted to the speech queue's port as above, then the key's
@@ -163,27 +135,24 @@ ordinary release is put nowhere, so it wakes no thread. The only report
 Core is told is `Handled(n)`, as `FromHook::Handled(n)`, behind
 everything the stroke caused; Core makes its own commands from each key,
 resolving it on its thread as it takes it, so no gesture table is looked
-up and no `KeyCommand` made on the hook thread, and no speech cut is
-posted to Core beside the speech queue's: the press carries its
-`KeySpeech`.
+up on the hook thread, and no speech cut is posted to Core beside the
+speech queue's: the press carries its `KeySpeech`.
 
 Core's ring is `verbatim_process::link`'s: a bounded single-writer ring
 whose push is wait-free (the `rtrb` crate's), each push followed by a
 wake with no pointer on Core's completion port, under a key of the ring's
-own. Its posts go through the same `Posts` as the speech queue's: an
-item a ring full because Core's thread has not drained it gives back is
-kept on the hook thread, as a refused port post is, and posted with the
-hook's next post; a key waits while its cancel is kept, and no cancel
-waits behind a kept key. A wake Windows refuses, which only a system out
+own. Its posts go through `Posts`, above: an item a ring full because Core's
+thread has not drained it gives back is kept on the hook thread and
+posted with the hook's next post. A wake Windows refuses, which only a system out
 of memory does, leaves its item in the ring, where the next item's wake
 brings it, since every drain takes all the ring holds
 ([verbatim-process](verbatim-process.md)); the ports then put
 `FromHook::WakeRefused` behind the item, once, and Core's shell logs it
 as a defect when it takes it, since the hook thread may not log. Until a
-later wake comes, Core does not see the key. The old app's form,
-`KeyPorts::new`, ignores the decision; the rewrite's ignores every report
-but `Handled`, and the hook translates no key for it
-(`Outlet::takes_typing`), since Core is told no typed text.
+later wake comes, Core does not see the key. The ports ignore every
+report but `Handled` and the notes in `LastKey`, and the hook translates
+no key for them (`Outlet::takes_typing`), since Core is told no typed
+text.
 
 ## Key records
 

@@ -754,7 +754,7 @@ Verbatim, today and after: per told event, the hook thread's callback (NVDA's on
 The replay build (branch `replay`) is landing the raw API traits and rewriting `verbatim-reader-rules-rewrite`'s `event.rs`, `node.rs`, `platform.rs` and `answers.rs`, `verbatim-reader-windows` and `verbatim-live`. Everything here touches those files, so the build starts when it lands, in three parts, each landing whole (memory "No gaps between builds"):
 
 1. Within the protocol split (`docs/roadmap/skeleton.md`): `verbatim-protocol` made from `verbatim-model`'s `peer/` and `cause.rs` with `verbatim-raw`'s API traits, call enums, `Recorded` and `Replayed` and its recording format, `verbatim-recording` depending on the protocol (section 2.1); the raw traits' typed arguments (section 2.3), `RawWindows` and `ProcessRaw` merged, and the other duplicates of section 2.2, with the five recordings made again: they change the recording's lines, which part 2's replays need.
-2. Core's references and the reader's objects, subjects, properties and matchers (section 3), the typed tells, the listener's fixes and the exit watch in Core's shell (section 7), with Core's drain taking the window facts and runs; every rule of the old `old/verbatim-reader-rules` is checked to be carried, each with a test.
+2. Core's references and the reader's objects, subjects, properties and matchers (section 3), the typed tells, the listener's fixes and the exit watch in Core's shell (section 7), with Core's drain taking the window facts and runs; every rule of the old legacy:old/verbatim-reader-rules is checked to be carried, each with a test.
 3. The walk kinds' first build (section 6) with site 4.
 
 Nothing starts before the replay build lands; this design's review runs meanwhile.

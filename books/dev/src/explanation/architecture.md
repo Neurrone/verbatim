@@ -31,12 +31,12 @@ Verbatim rebuilt on it ([the roadmap](https://github.com/Neurrone/verbatim/blob/
   readers' binaries ([verbatim-reader-windows](../reference/crates/verbatim-reader-windows.md))
   and the guardian ([verbatim-guardian](../reference/crates/verbatim-guardian.md)).
 - **What the product runs today:** `verbatim.exe`
-  ([verbatim-app](../reference/crates/verbatim-app.md)) links today's Core
-  ([verbatim-core](../reference/crates/verbatim-core.md)), whose interaction
+  (verbatim-app) links today's Core
+  (verbatim-core), whose interaction
   logic is a reducer on one thread, with the old readers
-  ([verbatim-outpost](../reference/crates/verbatim-outpost.md),
-  [verbatim-listener](../reference/crates/verbatim-listener.md)) and the
-  supervisor ([verbatim-supervisor](../reference/crates/verbatim-supervisor.md)).
+  (verbatim-outpost,
+  verbatim-listener) and the
+  supervisor (verbatim-supervisor).
   These crates and their guides are deleted in the commit where the last crate the
   rewrite keeps has moved onto the new ones, so main builds at every commit
   ([the skeleton phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/skeleton.md),
@@ -382,7 +382,7 @@ with its options and reasons.
   utterance and earcon is an effect of the reducer, and the shell's other
   threads turn what they learn into inputs, so all speech is ordered,
   cancellable and recorded in one place
-  ([verbatim-core](../reference/crates/verbatim-core.md), "What the shell
+  (verbatim-core, "What the shell
   learns").
 - **The control plane's local transport is a named pipe**, because its
   clients attach to a running Verbatim and are not its children; it is
@@ -436,7 +436,7 @@ with its options and reasons.
   over the normalized tree, built incrementally around the caret, serves
   all three ([the browse phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/browse.md)).
 - **Tracing and dumps:** the rewrite's trace ([the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
-  "The trace"); today's flight recorder is in [verbatim-core](../reference/crates/verbatim-core.md).
+  "The trace"); today's flight recorder is in verbatim-core.
 - **The control plane:** [verbatim-control](../reference/crates/verbatim-control.md)
   and [verbatim-inspect](../how-to/inspect.md).
 - **The GUI:** [verbatim-gui](../reference/crates/verbatim-gui.md).

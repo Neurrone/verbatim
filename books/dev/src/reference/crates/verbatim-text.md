@@ -74,7 +74,7 @@ memory and alignment (`books/dev/src/explanation/design/terminal-model.md`, "The
 "The rules in detail"), written from that design. It classifies and does
 not speak: the reading rules (`terminal_reading`, below) are built on its
 `Outcome`. Core's terminal model runs both on every read a focused
-terminal's outpost sends ([verbatim-core](verbatim-core.md), "Core's
+terminal's outpost sends (verbatim-core, "Core's
 terminal model").
 
 ### Public API

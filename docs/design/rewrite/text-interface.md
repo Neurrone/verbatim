@@ -82,7 +82,7 @@ Rules, each with its reason:
 - A range cut from a chunk the same batch reads costs no step. NVDA's new-line script expands to the line and sets its end to the caret (`editableText.py` 221 to 226); here the line's chunk carries the caret's offset, so the cut is made on the answer. `text` reads with `ReadRange` only when the range's two ends are not points of one chunk.
 - A comparison of two held positions on one anchor is made in Core by their offsets; any other comparison is the provider's, since only it knows its order (a UI Automation range compares only through `CompareEndpoints`).
 - `move_` moves from the range's start and collapses the range there: every move in the prototype's NVDA code is made on a collapsed range. NVDA code that moves an uncollapsed range is written `TODO(port): moves an uncollapsed range` until a phase needs it.
-- `move_end`'s delta is read from its answer. The read answers the unit holding the point and the units after it; the one point whose unit ends at the point itself is the text's end, where the read answers the last unit with the point at its end (`TextPoint::End`, `crates/verbatim-model/src/text.rs`; `read_units` in `old/verbatim-reader-rules/src/text/mod.rs`). So the delta is 0 when the first chunk's offset is its text's length, and otherwise the number of chunks read. Reason: NVDA's say-all ends on `delta <= 0` (`speech/sayAll.py` 271 to 272), and a read that always answered at least the last unit again would repeat it.
+- `move_end`'s delta is read from its answer. The read answers the unit holding the point and the units after it; the one point whose unit ends at the point itself is the text's end, where the read answers the last unit with the point at its end (`TextPoint::End`, `crates/verbatim-model/src/text.rs`; `read_units` in legacy:old/verbatim-reader-rules/src/text/mod.rs). So the delta is 0 when the first chunk's offset is its text's length, and otherwise the number of chunks read. Reason: NVDA's say-all ends on `delta <= 0` (`speech/sayAll.py` 271 to 272), and a read that always answered at least the last unit again would repeat it.
 - The batch condition `Test::NotAfter` stays for gating a later step of the same batch on a comparison (the terminal's mark search); `ComparePoints` is for a comparison Core decides on. Each has one job.
 - Where NVDA reads, decides, and reads again on one branch, both branches' reads go in the one batch when the second read needs no answer of the first beyond a point (NVDA's next-character script expands either the moved character or the old position, `globalCommands.py` 2351 to 2378). A read that depends on a value decided from an answer, which no condition or point can carry, is a second `cx.ask`, as the state idioms' walk pattern allows, under the loop rule above.
 - The lowering of an operation to its step and to the points it leaves is written once, in the model crate beside the steps, generic over how a held position is named, so Core's `TextInfo` and the extension interface's text calls cannot disagree.
@@ -158,7 +158,7 @@ Say-all, NVDA's `_TextReader` (`speech/sayAll.py` 217 to 446), is one `SayAllRea
 
 ## Backends
 
-Each object's text is answered by one source in its reader, a `TextSource` (today's trait in `old/verbatim-reader-rules/src/text/mod.rs`) whose algorithms both executors share; a new backend is a new source, never a new step.
+Each object's text is answered by one source in its reader, a `TextSource` (today's trait in legacy:old/verbatim-reader-rules/src/text/mod.rs) whose algorithms both executors share; a new backend is a new source, never a new step.
 
 | Backend | Source | NVDA | Phase |
 |---|---|---|---|
@@ -224,7 +224,7 @@ Removed:
 - The outpost's forgetting of anchors once 64 newer were minted for a node, and Core's separate list of held anchors (`HeldAnchors`): anchors are released by held views, one rule for every id, and a job's as it drops its answers.
 - The batch's `spare` field, which kept a caret key's starting point held while another request was out: the caret key's job has a reference to the point across its two requests.
 - Today's flat text answered in Core: the basic text's source answers it.
-- Today's review-text states beside the range (`ReviewText::Caret`, `Point`, `Flat` and `Unknown`, `old/verbatim-core/src/state.rs` 190 to 214): `Point::Object` and `Point::Text` replace them, with the column in `Column`.
+- Today's review-text states beside the range (`ReviewText::Caret`, `Point`, `Flat` and `Unknown`, legacy:old/verbatim-core/src/state.rs 190 to 214): `Point::Object` and `Point::Text` replace them, with the column in `Column`.
 - The callers of the wire's caret and selection points, each mapped to the plan: the caret's location (`caret_location.rs`), report current object's line at the caret (`navigator.rs`), say-all's start (`say_all.rs`) and the review presses (`review_text.rs`) become `Position::Caret`; the selection's text (`editing.rs`) becomes `Position::Selection`; the terminal model's (`terminal_model/review.rs`) goes with the model's review, which the provider's steps replace (the backends table).
 
 The design adds no lifecycle, no waiting state, no message, no timer and one copied fact: a range in a job is a value read for one decision, a range in a record is that record's own, and the column and the rebuild offset live only in the navigator's point: the anchor is the reader's handle to the review position, and the offset is a copy of that position taken at the press, replaced with the anchor and used only once the anchor is gone, when text edited above it may have moved it. It adds one state with rules, the navigator's point, in the table above.
@@ -254,7 +254,7 @@ The interface itself is about 0.67 times NVDA's (its 500 lines against about 750
 
 ## Steps
 
-The steps the interface uses, against today's (`old/verbatim-model-old/src/batch.rs`):
+The steps the interface uses, against today's (legacy:old/verbatim-model-old/src/batch.rs):
 
 - Covered by today's steps: `Caret`, `ReadText`, `ReadRange`, `Move`, `Select`, `Locate`, `Visible`, `FindText`, `CompareSelection`, `MoveBySentence`, `WaitForCaret`, `ReadColours`, and the condition `Test::NotAfter`.
 - New, approved:

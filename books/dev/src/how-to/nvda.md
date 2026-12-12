@@ -90,11 +90,11 @@ A step is a key to press, or one of these:
   `--front` to bring it forward as the harness does.
 - `--launch-minimized <program>`, with its `--arg`s, starts the program
   exactly as the end-to-end harness starts a terminal
-  (`Scenario::launch`) and mockapp, through the agent's
+  (`Scenario::launch`), through the agent's
   `launch_minimized_with_stdin`: its first window opens minimized and
   inactive (`SW_SHOWMINNOACTIVE`), the agent's right to the foreground is
-  not withheld, and its standard input is a pipe the agent holds, so
-  mockapp, which quits when its input closes, stays open until the
+  not withheld, and its standard input is a pipe the agent holds, so a
+  program that quits when its input closes stays open until the
   capture's agent ends. The harness then waits for the window's shell to write its
   process id and brings the window forward; `--wait-file <path>` waits,
   through the agent, for a file to exist, and `--front` brings the
@@ -126,9 +126,9 @@ A step is a key to press, or one of these:
   the agent's window events, for a window of that program with a title
   containing the text to take the foreground by itself, shown or not yet
   shown, and makes it the window the keys go to. It is how a key reaches
-  a dialog in front before its show, such as the Import a Theme file
-  dialog, which takes the foreground some time before it is shown, and
-  which no `--front` can name, since `--front` sees only shown windows.
+  a dialog in front before its show, such as a dialog that takes the
+  foreground some time before it is shown, and which no `--front` can
+  name, since `--front` sees only shown windows.
   The title is required, since without one the window already in front
   would match. The step notes the window it found and whether it was
   shown, and every key or character then sent to a window not yet shown
@@ -142,9 +142,9 @@ A step is a key to press, or one of these:
   with no wait for speech to settle between them; the speech after both
   is printed after the later one, timed from it, so speech queued between
   them has a negative time. For example, `enter --then --await-front
-  "verbatim.exe=Import a Theme" --then a` presses Enter on Import..., takes
-  the file dialog as the capture's window as soon as it is in front, and
-  types `a` into it before its show.
+  <image>=<title> --then a` presses Enter, takes the dialog it opens as
+  the capture's window as soon as it is in front, and types `a` into it
+  before its show.
 - `--open-menu` opens the menu of the Verbatim running on this machine
   through its control pipe (`OpenMenu`), as a click on its tray icon
   does, so that no key NVDA also uses is pressed: Verbatim+V pressed as
@@ -216,8 +216,8 @@ The options are:
 
 To record NVDA reading Verbatim's own GUI, run Verbatim with test audio so
 that it is silent (see "Test-audio mode" in [the end-to-end guide](e2e.md)), open
-its menu with `--open-menu`, and move through the menu and
-dialogs with plain keys, which both screen readers let through.
+its menu with `--open-menu`, and move through the menu with plain keys,
+which both screen readers let through.
 
 Captures are working material and are not kept: they serve exploratory
 testing and comparing what Verbatim says with what NVDA says.
@@ -270,7 +270,7 @@ To run it:
 
 1. Start NVDA, with the add-on installed, in the session you will run in,
    and close Verbatim.
-2. Run `cargo xtask nvda compare text_box_review_cursor`, for example.
+2. Run `cargo xtask nvda compare <scenario>`.
    `--agent <address>` names an agent already running in place of the
    one the command starts, and `--quiet-ms <ms>` sets the quiet period,
    by default 1000 and never less than 500.
@@ -381,24 +381,10 @@ character's phonetic word after the character. The quiet period and
 the text compared do not depend on the voice's rate. Check the pin
 before a series of comparisons, as before a capture.
 
-Some scenarios cannot be compared, and compare mode refuses them, saying
-why: one that ends Verbatim's own processes (`crash_recovery`), and one
-that starts a second Verbatim (`verbatim_lifecycle`); those that read Verbatim's status
-(`switch_to_onecore`, `second_application_and_verbatim_menu`); those
-that take speech until a given line or until Verbatim is idle
-(`rapid_tabbing_in_settings`, the `*_control_flood` scenarios); those that
-drive Verbatim's own menu and settings dialog, which do not exist without
-Verbatim (`menu_and_settings_dialog`,
-`settings_dialog_keys`, `theme_panel`, `terminal_settings_page`); those
-that write their go file while a group of lines is still being spoken
-(the `*_during_group` scenarios), since compare mode waits for NVDA to go
-quiet before each step, so NVDA hears the second part only after the
-group, and Verbatim's reading during a group is a declared difference
-(`docs/parity/terminals.md`, "The backlog"); and the demonstrations and
-the measure set. Where a scenario waits for one of
-Verbatim's events, such as Core receiving a terminal's caret on its
-prompt, compare mode has no such evidence and relies on the quiet period
-each assertion waits for instead.
+Compare mode refuses a scenario it cannot run, saying why. Every scenario
+file refuses it, since NVDA's runs of a scenario file are made by `cargo
+xtask scenario nvda` instead (above), so no scenario of the suite can be
+compared.
 
 ## Changing the add-on
 

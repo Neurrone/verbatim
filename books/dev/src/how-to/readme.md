@@ -5,7 +5,7 @@ to actually drive this project day to day. Where the architecture doc
 explains why something exists and the roadmap says when it lands, these
 guides say which command to type. The tools are `cargo xtask` (the
 standard check, measurement, traces, NVDA captures, and the end-to-end
-runs), `verbatim-inspect` against a running Verbatim, `mockapp`, and the
+runs), `verbatim-inspect` against a running Verbatim, and the
 end-to-end suite with its test agent. Read the rule below before
 running anything that launches Verbatim or injects input.
 
@@ -40,17 +40,14 @@ downstream.
   the documentation check (`cargo xtask docs`), and the build's disk use.
 - [Driving a running Verbatim with verbatim-inspect](inspect.md): the
   control plane's subcommands and the latency line.
-- [Running mockapp by hand](mockapp.md): `mockapp` against a fixture, and
-  which tests use the interactive desktop.
 - [Measuring](measuring.md): "Measuring performance", with `cargo xtask
-  measure`, `cargo xtask trace`, and what every measurement reports.
+  trace`, and what every measurement reports.
 - [The end-to-end suite](e2e.md): test-audio mode, running the suite on
   this machine, `cargo xtask park`, every environment variable, local-only
-  scenarios and demonstrations, what a run leaves behind and reading a
-  failure, replaying a run's flight recorder with `cargo xtask replay`,
-  the measure set, and hearing and recording a run.
+  scenarios, what a run leaves behind and reading a failure, and hearing
+  and recording a run.
 - [Code coverage](coverage.md): `cargo xtask coverage` for the unit and
-  mockapp tests on this machine, the CI workflow's coverage run, which
+  fault tests on this machine, the CI workflow's coverage run, which
   adds the end-to-end suite, its reports, and what the end-to-end level
   can and cannot show.
 - [Recording what NVDA says](nvda.md): the transcript add-on,

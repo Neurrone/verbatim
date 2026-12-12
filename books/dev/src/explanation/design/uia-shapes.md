@@ -4,7 +4,7 @@ Status: adopted and built. The mechanism, its types and the shapes that
 exist are described in `books/dev/src/reference/crates/verbatim-uia.md` ("The shape module",
 `NodeIdRegistry`), the remote programs' side in
 `books/dev/src/reference/crates/verbatim-uia-rops.md`, and the theme's gates in
-`books/dev/src/reference/crates/verbatim-outpost.md`. This document keeps the problem, the
+legacy:books/dev/src/reference/crates/verbatim-outpost.md. This document keeps the problem, the
 alternatives weighed, the reasons for the choices, and their limits.
 
 ## 1. Summary

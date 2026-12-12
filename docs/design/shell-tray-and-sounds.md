@@ -8,7 +8,7 @@ Two skeleton items (`docs/roadmap/skeleton.md` 59 and 96):
 Terms used here:
 
 - **Core's shell**: `crates/verbatim-core-shell`, the rewrite's Core process: Core's thread, which steps the reducer and applies its effects, and the process's main thread.
-- **The old app**: `old/verbatim-app` with today's Core (`old/verbatim-core`), still built and still what the end-to-end suite runs.
+- **The old app**: legacy:old/verbatim-app with today's Core (legacy:old/verbatim-core), still built and still what the end-to-end suite runs.
 - **Exit-only menu**: the menu the rewrite's shell shows, with the one item Exit; the old app keeps its full menu, Settings and Exit, until it is deleted.
 - **Quit source**: one of the four ways Core is asked to end: the menu's Exit, the control plane's `Quit`, the guardian's `stop_quit` and the guardian's `stop_replaced`.
 
@@ -40,7 +40,7 @@ Terms used here:
 
 ### 2.1 The start sound
 
-Entry: the old app's start (`old/verbatim-app/src/main.rs` 476 to 479) sends `Input::Started` to the reducer once the hook and the control server are up and before the GUI runs; the reducer's `started` (`old/verbatim-core/src/shell.rs` 134 to 138) returns `Effect::PlayEarcon(Earcon::Start)`; the reducer thread plays it with `SpeechManager::play_earcon` (`main.rs` 1676; `crates/verbatim-speech/src/manager.rs` 571 to 592), which plays the theme's sound on the earcon lane, reports `sound_played`, and queues the theme's words when the theme speaks the indication instead.
+Entry: the old app's start (legacy:old/verbatim-app/src/main.rs 476 to 479) sends `Input::Started` to the reducer once the hook and the control server are up and before the GUI runs; the reducer's `started` (legacy:old/verbatim-core/src/shell.rs 134 to 138) returns `Effect::PlayEarcon(Earcon::Start)`; the reducer thread plays it with `SpeechManager::play_earcon` (`main.rs` 1676; `crates/verbatim-speech/src/manager.rs` 571 to 592), which plays the theme's sound on the earcon lane, reports `sound_played`, and queues the theme's words when the theme speaks the indication instead.
 
 | Old input or output | What relies on it | In the rewrite |
 |---|---|---|
@@ -49,27 +49,27 @@ Entry: the old app's start (`old/verbatim-app/src/main.rs` 476 to 479) sends `In
 | The theme's choice of sound, words or nothing for `Indication::Start` (`crates/verbatim-model/src/theme.rs` 432) | users who changed the theme | the same: today's pipeline renders it (`SpeechStart::new` loads the configured theme, `crates/verbatim-core-shell/src/speech.rs` 77 to 105) |
 | `Frame::Sound { indication: "start" }` to speech subscribers, kept in the plane's history for the first subscriber (`crates/verbatim-control/src/server.rs` 147 to 153) | the harness's `startup_speech()` (`crates/verbatim-e2e/src/registry.rs` 613 to 621), asserted at every scenario's start | the same frame: `ToCoreEvents::sound_played` (`speech.rs` 385) posts it to the plane, which starts before speech so the frame is in its history (`CoreShell::start`, `shell.rs` 632 to 663) |
 | No start message spoken (NVDA speaks none, `nvda/source/core.py` 737 to 741) | the scenarios' startup speech | unchanged |
-| Test `the_start_and_error_sounds_play_their_earcons` (`old/verbatim-core/tests/shell.rs`) | the start sound's effect | `the_start_sound_is_played_before_the_first_step` (section 10) |
+| Test `the_start_and_error_sounds_play_their_earcons` (legacy:old/verbatim-core/tests/shell.rs) | the start sound's effect | `the_start_sound_is_played_before_the_first_step` (section 10) |
 | The error sound, `Earcon::Error`, from the same reducer function file | errors heard | not this design's: the logging design's part A (`docs/design/logging-latency.md` 57) |
 
 ### 2.2 The exit sound
 
-Entries: the menu's Exit (`menu_chosen`, `crates/verbatim-gui/src/lib.rs` 426 to 435, `exit_chosen` 971 to 976, raising `GuiEvent::QuitRequested`), the control plane's `Quit` (`main.rs` 2443, `request_shutdown`), and a replacing instance's `WM_QUIT` (`old/verbatim-app/src/single_instance.rs` 19 to 26, with the `Local\Verbatim.Replacing.<pid>` event). Each ends the GUI's loop; the main thread then (`main.rs` 520 to 584) drops the hook, starts the supervisor's shutdown on a thread, sends `ShellCommand::Exiting { replaced, heard }`, and waits up to `EXIT_SOUND_TIMEOUT`, 2 seconds (`main.rs` 587 to 590), for the exit sound. The reducer thread (`main.rs` 1371 to 1378) steps `Input::Exiting`, whose `exiting` (`old/verbatim-core/src/shell.rs` 140 to 151) is `StopSpeech` then `PlayEarcon(Exit)`, or nothing when replaced; the exit sound is played with `play_earcon_heard` (`main.rs` 1666 to 1675; `manager.rs` 594 to 632), whose `EarconHeard` the main thread waits on. After it, the old app settles speech and saves the settings within `EXIT_SAVE_TIMEOUT`, and joins the shutdown.
+Entries: the menu's Exit (`menu_chosen`, `crates/verbatim-gui/src/lib.rs` 426 to 435, `exit_chosen` 971 to 976, raising `GuiEvent::QuitRequested`), the control plane's `Quit` (`main.rs` 2443, `request_shutdown`), and a replacing instance's `WM_QUIT` (legacy:old/verbatim-app/src/single_instance.rs 19 to 26, with the `Local\Verbatim.Replacing.<pid>` event). Each ends the GUI's loop; the main thread then (`main.rs` 520 to 584) drops the hook, starts the supervisor's shutdown on a thread, sends `ShellCommand::Exiting { replaced, heard }`, and waits up to `EXIT_SOUND_TIMEOUT`, 2 seconds (`main.rs` 587 to 590), for the exit sound. The reducer thread (`main.rs` 1371 to 1378) steps `Input::Exiting`, whose `exiting` (legacy:old/verbatim-core/src/shell.rs 140 to 151) is `StopSpeech` then `PlayEarcon(Exit)`, or nothing when replaced; the exit sound is played with `play_earcon_heard` (`main.rs` 1666 to 1675; `manager.rs` 594 to 632), whose `EarconHeard` the main thread waits on. After it, the old app settles speech and saves the settings within `EXIT_SAVE_TIMEOUT`, and joins the shutdown.
 
 | Old input or output | What relies on it | In the rewrite |
 |---|---|---|
 | `replaced` read from the replacing event | no exit sound when replaced (parity, system.md 12) | `Leaving::Replaced` from the guardian's `stop_replaced` (section 4.2) |
 | The menu's Exit, the control plane's `Quit` | the exit sound at a quit | `Leaving::Quit` from each quit source, the guardian's `stop_quit` among them (section 4.2) |
 | `StopSpeech` then the exit sound | NVDA's order: speech ended, then `exit.wav` played synchronously (`nvda/source/core.py` 1138 to 1145) | `StopAllSpeech` then `Exit(Farewell::ExitSound)` (section 4.2) |
-| `SrState.exiting`: no input after `Exiting` does anything, so nothing is said after the exit sound (`old/verbatim-core/src/state.rs` 562 to 565) | `verbatim_lifecycle`'s "the exit sound is the last thing played" | by construction: applying `Effect::Exit` never returns (section 4.2) |
+| `SrState.exiting`: no input after `Exiting` does anything, so nothing is said after the exit sound (legacy:old/verbatim-core/src/state.rs 562 to 565) | `verbatim_lifecycle`'s "the exit sound is the last thing played" | by construction: applying `Effect::Exit` never returns (section 4.2) |
 | The wait for the sound, bounded by 2 seconds, with a warning when it is not heard and an info line when replaced | the sound heard before the process ends | the same bound and lines, in `CoreShell::exit` (section 4.2) |
 | `Frame::Sound { indication: "exit" }` | `Scenario::send_keys_exiting`'s `expect_last_at_the_end("sound: exit")` (`crates/verbatim-e2e/src/scenario.rs` 1200 to 1226) | the same frame, written before the plane finishes (section 4.2) |
 | Exit code 0 | the harness, the guardian (`Ended(Stopped)` means a quit) | `CoreEnd::Stopped`, as built |
 | Settle speech and save the settings within 2 seconds | settings changed just before exiting kept | not needed now: the rewrite's shell saves nothing (`ReadOnly`, `speech.rs` 277); the roadmap item "Who owns the settings and writes `settings.toml` in the rewrite" (`docs/roadmap/skeleton.md`) |
 | The outposts and listener shut down while the sound plays | clean ends of children | as built: the reducer's quit closes every child's pipe and the guardian waits out the generation (`crates/verbatim-core-rewrite/src/machinery/harness.rs` 531 to 545; guardian.md section 7) |
-| Test `exiting_cancels_speech_then_plays_the_exit_sound_and_nothing_follows` (`old/verbatim-core/tests/shell.rs` 90 to 110) | the order and the silence after | `a_quit_cuts_speech_then_exits_with_the_exit_sound` and `a_replacement_exits_with_no_sound` (section 10) |
+| Test `exiting_cancels_speech_then_plays_the_exit_sound_and_nothing_follows` (legacy:old/verbatim-core/tests/shell.rs 90 to 110) | the order and the silence after | `a_quit_cuts_speech_then_exits_with_the_exit_sound` and `a_replacement_exits_with_no_sound` (section 10) |
 | Test `shutdown_ignores_later_requests_and_results` (`crates/verbatim-gui/src/lifecycle.rs` 477) | the GUI's shutdown | kept unchanged |
-| End-to-end `verbatim_lifecycle` (`crates/verbatim-e2e/src/scenarios/verbatim_lifecycle.rs`) | start sound, replacement, menu Exit with the exit sound last, exit code 0 | the scenario file `verbatim_menu_exit.scenario` and the guardian's process tests (section 10) |
+| End-to-end `verbatim_lifecycle` (legacy:crates/verbatim-e2e/src/scenarios/verbatim_lifecycle.rs) | start sound, replacement, menu Exit with the exit sound last, exit code 0 | the scenario file `verbatim_menu_exit.scenario` and the guardian's process tests (section 10) |
 
 What the rewrite does today, which this replaces: the guardian's `stop_replaced` is taken as the same quit as `stop_quit` ("today's Core plays no exit sound, so a replacement's stop is the same quit", `crates/verbatim-core-shell/src/shell.rs` 1037 to 1044); the control plane's `Quit` and both stops step `ControlInput::Quit`, which closes every child's pipe and exits at the end of the step with `Effect::Exit`, silently (`harness.rs` 531 to 563); `CoreShell::exit` sets `exiting`, runs the test fault at exit, finishes the plane within `PLANE_FINISH` (1 second) and ends the process with `CoreEnd::Stopped` (`shell.rs` 674 to 692). What relies on it: the guardian's process tests `a_core_that_quits_ends_its_guardian` and `a_crash_as_core_exits_stops_verbatim` (`crates/verbatim-guardian/tests/guardian.rs`), the scenario replay's stop at `Effect::Exit` (`crates/verbatim-scenario-replay/src/lib.rs` 681), and the rewrite's tests of the quit (`crates/verbatim-core-rewrite/src/tests/control.rs` 279 to 334, `crates/verbatim-core-shell/src/control_tests.rs` 203). Each keeps passing with the new names (section 7).
 
@@ -258,7 +258,7 @@ A panic on the GUI thread is already Core's restart path: Core's panic hook runs
 
 - `src/lib.rs`: `Effect::Exit(_)` as `Exit` today; `Effect::ShowMenu` stops the replay as `Press` does, since no recording holds a menu yet.
 
-`old/verbatim-app`:
+legacy:old/verbatim-app:
 
 - `src/main.rs`: `GuiCommand::ShowMenu(Placement::CentreOfDesktop)` for its Verbatim+V (1684 to 1689) and `ShowMenu(Placement::Pointer)` for its `OpenMenu` (2435 to 2442).
 

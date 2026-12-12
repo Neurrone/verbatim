@@ -80,7 +80,7 @@ Public API:
   Verbatim it is the startup load and the file's format only: nothing
   shares it while Verbatim runs, and the app's saver thread writes the
   file whole with `from_settings` and `save_settings`, each section handed
-  to it by the one thread that owns it ([verbatim-app](verbatim-app.md)).
+  to it by the one thread that owns it (verbatim-app).
 
 - `themes` (a public module) — theme files, described under "Theme
   files" below: `LoadedTheme` (a theme, its directory, and its
@@ -198,6 +198,6 @@ target; `std::fs::rename` replaces on Windows).
 they are discoverable and hand-editable, but never touches existing files.
 A file that fails to load is an error from `load`; the app keeps it as
 `settings.toml.corrupted.bak` and starts on the defaults, as NVDA does
-([verbatim-app](verbatim-app.md)). The corollary: fields added to the schema later do not
+(verbatim-app). The corollary: fields added to the schema later do not
 appear in an existing file; they read as defaults until the file is
 regenerated or saved.

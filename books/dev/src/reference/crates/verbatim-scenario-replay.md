@@ -107,8 +107,9 @@ the hooked key its `take` names.
 
 ## Tests
 
-`tests/broken.rs` holds each check against a copy of mockapp_dialog's
-committed recording broken in the test: a changed answer fails on speech, a
+`tests/broken.rs` holds each check against a copy of `dialog_in_notepad`'s
+committed recording broken in the test, each test ignored until the
+scenarios are recorded in the current format: a changed answer fails on speech, a
 call the recording lacks is a miss, a dropped line fails to load, and two
 items taken out of order depart. The run-twice check's test is in
 `src/main.rs`.

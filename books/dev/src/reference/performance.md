@@ -14,24 +14,24 @@ locks, work that grows with the application, and work that takes
 milliseconds. A figure a test pins is written only in that test; an
 entry here names the test and says what it bounds.
 
-- `crates/mockapp/tests/call_counts.rs` pins every operation's calls by
+- legacy:crates/mockapp/tests/call_counts.rs pins every operation's calls by
   kind and its failed cached reads (a cached read of a property or
   pattern the cache request did not hold, which costs no call but makes
   UI Automation raise an error inside itself,
   `books/dev/src/explanation/design/uia-shapes.md`). No pinned operation
   makes a failed cached read.
-- `crates/mockapp/tests/instruction_limit.rs` pins remote programs'
+- legacy:crates/mockapp/tests/instruction_limit.rs pins remote programs'
   instruction counts.
 - `crates/verbatim-live/src/program/tests.rs` bounds the
   rewrite's programs: each kind of step's declared worst case in the
   emitter table holds what its costliest shapes build, and the contract
-  suite (`crates/verbatim-api-matrix/src/contract/`) checks each program run
+  suite (legacy:crates/verbatim-api-matrix/src/contract/) checks each program run
   against the worst cases of its steps.
 - An exact count is a ratchet: a change that adds a call fails CI, and a
   change that removes one lowers the number in the test. A provider
   cannot tell its callers apart, so each ratchet test runs alone in a
   process on a desktop of its own
-  (`books/dev/src/reference/crates/mockapp.md`).
+  (legacy:books/dev/src/reference/crates/mockapp.md).
 
 Every other figure is a measurement and gives its build, conditions and
 date. "This machine" is the development machine: x64, a QEMU virtual
@@ -323,7 +323,7 @@ decision 13).
 The focus is in a UIA child window whose top-level window's thread has
 hung (`a_hung_window_above_a_uia_focus_ends_the_listeners_walk`,
 `a_hung_window_above_a_focus_now_is_a_plain_window_remote` and
-`_classic`, in `crates/mockapp/tests/focus_reports.rs`). The walk ends
+`_classic`, in legacy:crates/mockapp/tests/focus_reports.rs). The walk ends
 with the one step into the hung window's element, as NVDA's does; the
 hung window receives only the `UiaRootObjectId` messages UIA's client
 side sends. Each window a UIA step reaches costs a hang check of a few
@@ -350,7 +350,7 @@ dialog read once it is shown").
 - The check costs nothing for a shown root and two MSAA calls for a
   hidden one
   (`the_check_costs_nothing_for_a_shown_root_and_two_calls_for_a_hidden_one`,
-  in `crates/verbatim-ia2/src/hidden_root_tests.rs`).
+  in legacy:crates/verbatim-ia2/src/hidden_root_tests.rs).
 - The added silence, from the foreground to the show, in the recordings
   of 2026-11-19: Notepad's Save As 15 to 32 ms, Verbatim's Import a
   Theme 93 to 221 ms, a message box 16 ms, the Run dialog 17 to 22 ms
@@ -486,7 +486,7 @@ before any call (NVDA's `shouldAcceptEvent`, `eventHandler.py` 481 to 599). A
 selection is read only inside a focused list or tab control, and a
 selection of the focus or an ancestor as a change of its state
 (`a_selection_beside_the_focus_says_nothing`, in
-`crates/mockapp/tests/msaa_events.rs`). A focus event NVDA treats as a
+legacy:crates/mockapp/tests/msaa_events.rs). A focus event NVDA treats as a
 duplicate reads only its role and `accFocus`. Bound: one property per
 event, one item per selection.
 
@@ -496,7 +496,7 @@ A search box whose ControllerFor relation names a list, and an item of
 the list selected: one remote operation whatever the number of
 controlled elements
 (`a_selected_result_is_found_only_inside_the_list_the_search_box_controls`,
-in `crates/mockapp/tests/controller_for.rs`). Bound: the controlled
+in legacy:crates/mockapp/tests/controller_for.rs). Bound: the controlled
 list's elements, walked inside the provider ("The instruction limit").
 
 ### A dialog's text
@@ -602,7 +602,7 @@ source full, is measured in release by
 
 A dump takes the recorder's lock, which the reducer takes for every
 input, only to clone one `Arc` per segment of the window, at most three
-(`FlightSnapshot`, in `books/dev/src/reference/crates/verbatim-core.md`,
+(`FlightSnapshot`, in legacy:books/dev/src/reference/crates/verbatim-core.md,
 "The flight recorder"); reading, serializing and writing run on the
 dumping thread after the lock is released.
 
@@ -664,7 +664,7 @@ each new entry with the previous line's until one matches, at most the
 product of the two lines' lengths. A focus step allocates in proportion
 to the focus's depth and no faster
 (`a_focus_step_allocates_no_more_than_in_proportion_to_the_ancestor_chain`,
-in `old/verbatim-core/tests/alloc.rs`). What Core last spoke of the
+in legacy:old/verbatim-core/tests/alloc.rs). What Core last spoke of the
 focus (`SpokenRecord`) is compared per focus change the same way, so the
 work grows with the depth of the application's focus line.
 
@@ -734,7 +734,7 @@ own desktop can give mockapp.
   support is unknown, the line once for it, and the line's annotation
   types before its stretches, so a line with nothing to read is not
   walked (`docs/parity/speech-audio.md`, "Which text attributes are
-  fetched"; the learning in `crates/mockapp/tests/text.rs`). A stretch
+  fetched"; the learning in legacy:crates/mockapp/tests/text.rs). A stretch
   whose attribute is "mixed" is read again by its words, and a mixed word
   by its characters, as NVDA does. Bound: the line's stretches, at most
   64 a span.
@@ -751,7 +751,7 @@ program ending after its act (`uia_text_requests_cost_exactly`,
 list's fallback rule). The language is read once a batch over its whole
 range, and line by line only when that read answers "mixed". When
 say-all reads the next batch is in
-`books/dev/src/reference/crates/verbatim-core.md`, "Say-all".
+legacy:books/dev/src/reference/crates/verbatim-core.md, "Say-all".
 
 ### A terminal output line
 
@@ -762,7 +762,7 @@ end, with the screen, the caret and its line, and sends it to Core
 (`books/dev/src/explanation/design/terminal-model.md`, "The read").
 
 - One UIA call per read (`new_output_is_said_line_by_line_remote`, in
-  `crates/mockapp/tests/terminal.rs`), its colours in the same program
+  legacy:crates/mockapp/tests/terminal.rs), its colours in the same program
   once a colour read has found the screen's size
   (`terminal_reader_colours_execute_exactly`,
   `colours_are_read_as_exact_runs_both_ways`,
@@ -851,7 +851,7 @@ cleared screen's output.
 Each read is aligned on the reducer
 (`books/dev/src/explanation/design/terminal-model.md`, "Where it runs").
 Measured through `reduce` by the ignored
-`old/verbatim-core/tests/terminal_cost.rs`, release, 120 by 30 with
+legacy:old/verbatim-core/tests/terminal_cost.rs, release, 120 by 30 with
 9,001 numbered rows, each read timed 31 times from a clone of the state
 before, medians in µs over both terminals (2026-11-26, three runs, and
 2026-11-27, one run, where marked):
@@ -996,7 +996,7 @@ A count is taken by running the program's counting form
 (`verbatim_uia_rops::counting`), which executes twice as many
 instructions, so only programs under half the limit can be counted. Each
 program is pinned at its worst case in
-`crates/mockapp/tests/instruction_limit.rs`:
+legacy:crates/mockapp/tests/instruction_limit.rs:
 
 - The focus ancestry and the outpost's path walk, at the depth limit of
   64.

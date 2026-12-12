@@ -295,7 +295,7 @@ is up, with the `verbatim_model::HIDDEN_FRAME_WINDOW_PROP` window property
 (`hidden_frame::mark`, `SetPropW`) and unstamped at shutdown
 (`hidden_frame::unmark`, `RemovePropW`) — the marker an outpost reads as a fact of each focus's window and Core
 judges, dropping a focus on the frame's own object
-([verbatim-core](verbatim-core.md)), so the frame's transit through real focus during the popup dance
+(verbatim-core), so the frame's transit through real focus during the popup dance
 below is never spoken as a nameless "Verbatim" window with role unknown.
 Closing the frame hides it; only shutdown destroys it. Verbatim+V's menu
 and the tray icon's have the same items: Settings and Exit in the old

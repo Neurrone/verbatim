@@ -5,7 +5,7 @@ built-in alternative to the default, eSpeak NG
 ([verbatim-synth-espeak](verbatim-synth-espeak.md)). Verbatim runs it inside the synthesizer host
 process (decision D18): [verbatim-synth-host](verbatim-synth-host.md)
 builds it when started with `--synth onecore`, and
-[verbatim-app](verbatim-app.md) registers OneCore through
+verbatim-app registers OneCore through
 [verbatim-synth-hosted](verbatim-synth-hosted.md).
 
 Public API: `OneCoreSynth::new()` and `ONECORE_ID`.

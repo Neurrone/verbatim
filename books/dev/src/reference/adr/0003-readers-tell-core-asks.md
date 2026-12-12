@@ -2,7 +2,7 @@
 
 Status: decided, 2026-11-13, by Dickson; the model and every ruling in it are his. [ADR 0007](0007-the-rewrite.md) amends it where it says so; [How focus works](../../explanation/design/focus.md) and the crate guides describe the code.
 
-This record keeps why Verbatim's readers stop reading on their own and read only when Core asks: the problem, the decisions with their reasons, the options weighed, and the limits accepted. The rules as built are in the crate guides, [Core's](../crates/verbatim-core.md) above all, and NVDA's behaviour beside each in [the parity ledger](https://github.com/Neurrone/verbatim/blob/main/docs/parity/readme.md); what each later phase must keep of this model is in its phase file, reached from [the roadmap](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap.md).
+This record keeps why Verbatim's readers stop reading on their own and read only when Core asks: the problem, the decisions with their reasons, the options weighed, and the limits accepted. The rules as built are in the crate guides, Core's above all, and NVDA's behaviour beside each in [the parity ledger](https://github.com/Neurrone/verbatim/blob/main/docs/parity/readme.md); what each later phase must keep of this model is in its phase file, reached from [the roadmap](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap.md).
 
 ## The problem
 
@@ -146,7 +146,7 @@ The listener's limiter makes no guess about the focus: it merges only waiting ev
 
 - Reader to Core: the tell, the listener's window destroyed, sent with the raising thread's process or none, apart from the tells so that none is dropped for its process (2026-11-19), the listener's foreground change, the answer, a window found hung, and the lifecycle messages (ready, pong, fault, target exited, spare ready, idle answer, exit handled, shutdown done).
 - Core to the listener: a request, a batch of the operations the listener runs (`Read` and `Ancestors` of an element it kept for a tell: this focus event with the ancestors Core already knows, answering a snapshot and the element's route, this menu opening, this toast's or alert's text; `Read` of an MSAA object at its event's address: the desktop's name, a classic progress bar's role, value, states and place), cancel, ping, shut down, application exited, idle query, and the told elements Core holds.
-- Core to an outpost: a request from the shared list, cancel, the objects Core holds, ping, shut down, assign, idle query. A request is a batch of the list's operations, which [verbatim-model-old](../crates/verbatim-model-old.md), "Tells, requests and batches", lists as they stand; focus reads, the move by sentence and the caret watch (`FocusRead`, `MoveBySentence`, `WaitForCaret`) are the three operations that keep a whole read in the outpost.
+- Core to an outpost: a request from the shared list, cancel, the objects Core holds, ping, shut down, assign, idle query. A request is a batch of the list's operations, which verbatim-model-old, "Tells, requests and batches", lists as they stand; focus reads, the move by sentence and the caret watch (`FocusRead`, `MoveBySentence`, `WaitForCaret`) are the three operations that keep a whole read in the outpost.
 
 The decision removed the routed facts, the marker and its companions, the hand-over, the live re-read, the key's note, the terminal's hold, cancel, shape and colours messages, the bar watch, the not-responding message, the settings pushed to outposts, and the forwarding of WinEvents to outposts.
 

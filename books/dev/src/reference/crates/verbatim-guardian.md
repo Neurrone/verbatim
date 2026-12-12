@@ -8,7 +8,7 @@ It holds the session's single instance, starts the rewrite's Core
 kill-on-close generation job, judges Core's exits and hangs, restarts it
 under the restart breaker, writes Core's dumps from outside, and follows
 the end of the session. It is named `verbatim-guardian.exe` while
-[verbatim-app](verbatim-app.md) builds `verbatim.exe` (Claude,
+verbatim-app builds `verbatim.exe` (Claude,
 2026-12-09). It is a Windows-specific crate and depends on
 `verbatim-model`, `verbatim-process`, `verbatim-win32`, `verbatim-i18n`
 and `tracing`: no COM, no UI Automation and no third-party native code.

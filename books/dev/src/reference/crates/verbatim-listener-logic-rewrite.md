@@ -2,7 +2,7 @@
 
 The rewrite's listener, which hears the events of every application, as one
 reducer. It is built beside
-[verbatim-listener-logic](verbatim-listener-logic.md), whose name it takes when
+verbatim-listener-logic, whose name it takes when
 that one is deleted. Its parts are
 [verbatim-reader-rules-rewrite](verbatim-reader-rules-rewrite.md)'s.
 

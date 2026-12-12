@@ -269,8 +269,7 @@ Public API:
     connection cannot press a key it already holds or release one it does
     not, and every key a connection holds is released when the connection
     ends, so a failed test or capture never leaves a modifier down.
-    `SendKeysPaced` and `TypeTextPaced`, for the
-    end-to-end measure set, inject one stroke or character every
+    `SendKeysPaced` and `TypeTextPaced` inject one stroke or character every
     `interval_ms`, timed by a high-resolution waitable timer (the private
     `pace` module): each is due a whole number of intervals after the
     first, so a late one does not delay the rest. Every name or character
@@ -300,12 +299,12 @@ Public API:
   thread.
   `stdin_piped` gives the child a pipe as its
   standard input, whose writing end the agent keeps with the launch for
-  `WriteStdin`: the recording stops its capture by writing `q` to it,
+  `WriteStdin`: a desktop capture is stopped by writing `q` to it,
   since killing ffmpeg cuts the end off its video. The command
   `AGENT_SELF` launches the agent's own executable,
-  wherever it was deployed: the recording launches it as
+  wherever it was deployed, such as
   `verbatim-agent capture-desktop --framerate <n> --ffmpeg <path> --
-  <ffmpeg output arguments>` (`capture`), a run on the old app's, which
+  <ffmpeg output arguments>` (`capture`), which
   duplicates the first output with DXGI Desktop Duplication on a plain
   Direct3D 11 device (`verbatim_win32::duplication`, which the recording
   process uses too) and
@@ -329,13 +328,13 @@ Public API:
   so their pids name no other process meanwhile, and answers their pids in
   `Launched`'s `ignored`. A
   launch without a `console_title` is started with `CREATE_NO_WINDOW`: a
-  console program, such as Verbatim, mockapp or ffmpeg, gets a
+  console program, such as Verbatim or ffmpeg, gets a
   console with no window (and a windowless console host process in its
   job), so Windows never hands its console to the default terminal
   application, which on a development machine is the user's own Windows
   Terminal; the flag changes nothing for a program with windows of its
-  own. Only the console host the console scenarios start explicitly
-  (`conhost.exe`, with a title) has a console window.
+  own. Only a console host started explicitly (`conhost.exe`, with a
+  title) has a console window.
 - `server::serve(listener, pipe_name)` — the TCP accept loop, one thread
   per connection; blocking, so callers needing to do other work run it on
   a background thread.

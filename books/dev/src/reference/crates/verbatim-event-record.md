@@ -1,6 +1,6 @@
 # verbatim-event-record
 
-An executable beside `verbatim.exe` that records what an application raises, through MSAA and UI Automation, as JSON Lines, so that a design can cite what a real application raises beside NVDA's capture. Most recordings are made without Verbatim running; running beside Verbatim works too. It changes nothing in Verbatim's processes. A tool crate (`xtask/src/tiers.rs`), Windows-only.
+An executable beside Verbatim's own that records what an application raises, through MSAA and UI Automation, as JSON Lines, so that a design can cite what a real application raises beside NVDA's capture. Most recordings are made without Verbatim running; running beside Verbatim works too. It changes nothing in Verbatim's processes. A tool crate (`xtask/src/tiers.rs`), Windows-only.
 
 ## Command line
 
@@ -48,7 +48,7 @@ Main waits on the stop key, the target's process handle, an early-end event and 
 
 ## Cost and limits
 
-The recorder adds no process, hook, pipe or message to Verbatim, and no work per key. It sets no budget. The desktop-wide focus handler costs every application 43 provider calls per UI Automation focus event, against 1 with the recorder absent, the same whether or not the application is the target (mockapp, 20 focus moves, with no other UI Automation client running, 2026-11-11).
+The recorder adds no process, hook, pipe or message to Verbatim, and no work per key. It sets no budget. The desktop-wide focus handler costs every application 43 provider calls per UI Automation focus event, against 1 with the recorder absent, the same whether or not the application is the target (a UI Automation stand-in application, 20 focus moves, with no other UI Automation client running, 2026-11-11).
 
 - While recording, a second process holds a desktop-wide UI Automation focus handler, so Verbatim's own focus can arrive late ([UIA defects](../uia-bugs.md), "Desktop-wide focus handlers in a second process deliver late"), and a failed new connection can make an outpost read a new window through MSAA, so speech during a recording can be wrong and not only late. Without Verbatim running there is neither effect.
 - For a window UI Automation proxies, some events appear only as MSAA lines. `ignore_win_events` stays as every client sets it; the recorder's added events keep UI Automation's mapping, so that the file shows what a client of such a window receives.

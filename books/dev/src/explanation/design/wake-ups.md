@@ -40,14 +40,14 @@ The items keep their numbers, since code and the crate guides cite them.
    outpost's worker and a listener's reading thread are abandoned only
    when Core cancels the request they run for the foreground, a message
    each acts on as it arrives, so a flood of short calls arms and wakes
-   nothing (`books/dev/src/reference/crates/verbatim-outpost.md`, "Inside an
-   outpost"; `books/dev/src/reference/crates/verbatim-listener.md`).
+   nothing (legacy:books/dev/src/reference/crates/verbatim-outpost.md, "Inside an
+   outpost"; legacy:books/dev/src/reference/crates/verbatim-listener.md).
 4. Core answered each outpost message with its list of held nodes
    (`NodesHeld`), a round trip per message in a terminal flood. Fixed: a
    changed list waits in the outpost's writer and goes in the same write
    as Core's next command to that outpost, or with the next ping, so it
    never costs a write of its own and is at most one ping interval late
-   (`books/dev/src/reference/crates/verbatim-app.md`).
+   (legacy:books/dev/src/reference/crates/verbatim-app.md).
 5. Every outpost message woke three threads before the reducer handled
    it. The transport removed the outpost's
    outbound thread and Core's per-outpost readers; what remains is
@@ -102,7 +102,7 @@ The items keep their numbers, since code and the crate guides cite them.
     whose window is already known to be read through UIA before it is
     queued, as NVDA drops it, keeping a console's updates and window
     destruction, which the worker uses for UIA windows too
-    (`books/dev/src/reference/crates/verbatim-outpost.md`, the event thread). The event
+    (legacy:books/dev/src/reference/crates/verbatim-outpost.md, the event thread). The event
     thread still wakes for each event (item 7).
 14. While typing, the outpost's worker wakes for each reply to its
     cross-process calls, from the application and from `ctfmon.exe`, the
@@ -135,7 +135,7 @@ outpost's watch checks the caret every 5 ms up to the key's bound: at most
 No outpost hooks a `WinEvent` but the console host's, which hooks only
 its console's update and caret events, scoped to its process: every other
 kind is the focus listener's, told to Core
-([verbatim-outpost](../../reference/crates/verbatim-outpost.md), "The
+(verbatim-outpost, "The
 console host's events"), so an outpost's event thread wakes for nothing in any other
 application.
 

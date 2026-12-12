@@ -15,7 +15,7 @@ Terms used here, besides the rewrite's design's "Terms" (reducer, worker, worker
 ## The problem
 
 - A panic in a reader's worker, or on its main thread, ends the reader at once in its panic hook, `ReaderEnd::Panicked`, while its other workers may be inside an application's call (`crates/verbatim-live/src/reader/shell.rs`, `install_panic_hook`); Core's own hook does the same for Core (`crates/verbatim-core-shell/src/main.rs`).
-- The listener's WinEvent procedure (`crates/verbatim-ia2/src/hook.rs`, `win_event_proc`) and the keyboard hook procedure (`crates/verbatim-input-windows/src/hook.rs`, `keyboard_hook`) catch nothing; only UI Automation's handlers do (`crates/verbatim-uia/src/com.rs`, `guarded`).
+- The listener's WinEvent procedure (legacy:crates/verbatim-ia2/src/hook.rs, `win_event_proc`) and the keyboard hook procedure (`crates/verbatim-input-windows/src/hook.rs`, `keyboard_hook`) catch nothing; only UI Automation's handlers do (`crates/verbatim-uia/src/com.rs`, `guarded`).
 - Windows removes a low-level keyboard hook that times out and tells nobody, and nothing counts how often it happens.
 - A UI Automation callback makes no call into an application only by convention: its platform can make live reads and walks, and one run-time filter keeps a calling property out of an event's cached set (`crates/verbatim-reader-rules-rewrite/src/event.rs`, `uia_cached`).
 - A native crash in a child ends it with no record but its exit code.

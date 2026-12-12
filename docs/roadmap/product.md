@@ -678,7 +678,7 @@ Each document that describes a mechanism this phase replaces is rewritten or del
 
 - [ ] `books/dev/src/reference/crates/verbatim-speech.md`: rewritten when the speech reducer replaces the priority lanes and shared locks.
 - [ ] `books/dev/src/reference/crates/verbatim-text.md`: its terminal reading moves to Core's terminal feature with the code.
-- [ ] `books/dev/src/reference/crates/mockapp.md`: its tests that drive Core removed area by area with the tests.
+- [ ] legacy:books/dev/src/reference/crates/mockapp.md: its tests that drive Core removed area by area with the tests.
 - [ ] `books/dev/src/explanation/architecture.md`: each section rewritten as the skeleton and product phases replace the mechanism it describes; its decisions of record stand until a decision record replaces them.
 - [ ] `books/dev/src/explanation/design/focus.md` and `focus-validity.md`: rewritten when the product phase ports focus and announcements onto the committed focus.
 - [ ] `books/dev/src/explanation/design/key-holding.md`: rewritten over the key line as the reducer's record and the caret key's two requests when the product phase ports the keys; its mechanism, one sender of every key with the 150 ms release, stays.

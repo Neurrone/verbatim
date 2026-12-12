@@ -2,10 +2,9 @@
 
 The normalized accessibility vocabulary, the one
 language every other crate speaks. No I/O; serde derives exist so the same
-types travel over the Core-outpost pipe, the control plane, and the flight
-recorder unchanged. What Core does with each type is in
-[verbatim-core-rewrite](verbatim-core-rewrite.md), and, for the types
-only today's Core uses, [verbatim-core](verbatim-core.md). Its API is in its rustdoc (`cargo doc
+types travel over the Core-outpost pipe and the control plane
+unchanged. What Core does with each type is in
+[verbatim-core-rewrite](verbatim-core-rewrite.md). Its API is in its rustdoc (`cargo doc
 -p verbatim-model --no-deps --open`); this guide holds the rules the types
 carry.
 
@@ -105,8 +104,6 @@ carry.
   this vocabulary crate; tests construct them with `KeySeq::new`.
   Every press carries it as `key_seq`.
   `KeySeq::NONE_YET` (zero) is the hook's start.
-- The old reducer's inputs and effects (`Input`, `Effect`, `Arrival`,
-  `Observed`) are [verbatim-model-old](verbatim-model-old.md)'s.
 - `Utterance`, `UtteranceSegment`, `SegmentContent`, `UtteranceSource`,
   `SpeechPriority`, `SpeechMark`, `Message`, `Phrase`, `SelectionText`,
   `TextFormat`: structured speech per decision D12. Segments are semantic
@@ -184,10 +181,8 @@ tell, Core asks", which the protocol below carries.
   repeated, unasked or mistyped property.
 - The event kinds and their table are the protocol's
   (`verbatim_protocol::peer::EventKind`, with `Teller` and `Merge`).
-- The old product's event kinds, tells, batches, matcher and requests
-  (`event_kind`, `tell`, `batch`, `matcher`, `request` and `hung`) are
-  [verbatim-model-old](verbatim-model-old.md)'s. The terms a batch's
-  steps share with the rewrite's peer batch stay here, in `steps`: a
+- The terms a batch's steps share with the protocol's peer batch are
+  here, in `steps`: a
   batch's bounds (`MAX_STEPS` and the other `MAX_*`), `Relation`, `View`,
   `Check`, `EffectTest`, and the results and refusals of reads of text
   (`RangeText`, `FoundText`, `Located` with its `TextOffset`, and
@@ -322,9 +317,7 @@ control plane's event stream; no reader sends them.
   nothing of it.
 - `TerminalSnapshot { node_id, snapshot }`: one full read of a focused
   terminal, the control plane's protocol version 5 event the test harness
-  waits on ([verbatim-core](verbatim-core.md), "Core's terminal model"),
-  which Core gives as `Effect::Observed` for each read it takes; no
-  outpost sends it. A `TerminalSnapshot` is whole by itself: its `text` from the read's start to the document's end, the
+  waits on; no outpost sends it. A `TerminalSnapshot` is whole by itself: its `text` from the read's start to the document's end, the
   `screen`, the document's `first_row` and the `caret_line`, each a
   `TerminalText`; the flags `from_start`, `shrank`, `at_document_start`
   and `alternate`; `caret_rows_to_end`, `caret_column`, and `above`;
@@ -360,7 +353,7 @@ operations:
   speaks the change in general terms when the node's text changed since
   the compared selection was read.
 - Every other read or move of text is a batch's text operation
-  (`verbatim_model_old::batch`): `ReadText` reads units from a point after a
+  (`verbatim_protocol::peer::batch`): `ReadText` reads units from a point after a
   movement, landing on the unit's start and answering how far it really
   went, a unit the provider lacks refused, never approximated (for
   `Sentence`, a provider with no sentence unit, UI Automation, refuses;

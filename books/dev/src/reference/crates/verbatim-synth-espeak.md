@@ -6,7 +6,7 @@ submodule, eSpeak NG master at commit `ba90c8e9`, GPL version 3 or later)
 and linked statically into this crate. Verbatim runs it only inside the
 synthesizer host process (decision D18), never in `verbatim.exe`:
 [verbatim-synth-host](verbatim-synth-host.md) builds it when started with
-`--synth espeak`, and [verbatim-app](verbatim-app.md) registers it
+`--synth espeak`, and verbatim-app registers it
 through [verbatim-synth-hosted](verbatim-synth-hosted.md). The driver is
 written from eSpeak NG's public C API (`speak_lib.h`). Its Rust
 dependencies are `verbatim-audio`, `verbatim-speech`, and `tracing`.

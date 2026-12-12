@@ -1,7 +1,7 @@
 # verbatim-reader-rules-rewrite
 
 What the rewrite's listener and outposts share, with no Windows call in it.
-It is built beside [verbatim-reader-rules](verbatim-reader-rules.md), whose
+It is built beside verbatim-reader-rules, whose
 name it takes when that one is deleted (Claude, 2026-12-04). The rules and
 their reasons are in
 [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),

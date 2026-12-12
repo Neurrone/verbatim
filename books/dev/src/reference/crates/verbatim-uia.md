@@ -43,8 +43,8 @@ listener make. Its remote operations are in `verbatim-uia-rops`
   never joins COM), and pins the multithreaded apartment
   (`CoIncrementMTAUsage`) so the setup is not undone, because a cache
   request built on one thread while the setup runs on another fails with
-  `E_FAIL` (mockapp's
-  `tests/uia_bugs/a_cache_request_fails_while_uias_first_time_setup_runs_on_another_thread.rs`).
+  `E_FAIL`
+  (`uia-facts/a-cache-request-fails-while-uias-first-time-setup-runs-on-another-thread/`).
   The setup is one state of the process, not done or done with the
   hold's cookie, and a setup that fails gives its hold back, so the next
   call's try takes only one. `release_mta_usage()` gives that hold back.
@@ -528,11 +528,10 @@ id (`Arrival`), and a panic in it is caught and logged (`guarded`).
   compiled into this crate's tests and under its `faults` feature, which
   also gives `kept_for_tests()`, how many closed or failed registrations
   the registering thread keeps for a failed removal
-  ([verbatim-faults](verbatim-faults.md); mockapp's `failure_paths`).
+  ([verbatim-faults](verbatim-faults.md)).
   Under the same conditions, each registration call whose time passed
   the connection timeout, the calls logged at warn level for it, reaches
-  the observation point `RegistrationCallPassedTimeout`, which mockapp's
-  `time_limits` tests count.
+  the observation point `RegistrationCallPassedTimeout`.
 - Every registration in a process is made by one registering thread with
   one client, created on the process's first registration, in the order
   asked, because Microsoft's guidance for UIA clients is that a client
@@ -554,7 +553,7 @@ id (`Arrival`), and a panic in it is caught and logged (`guarded`).
   `registering_thread_runs()` answers whether the thread runs.
 
 The outpost's and the focus listener's registrations, their parts and
-shapes, are described in `books/dev/src/reference/crates/verbatim-outpost.md`.
+shapes, are described in legacy:books/dev/src/reference/crates/verbatim-outpost.md.
 
 ## Provider checks and the process boundary
 
@@ -783,10 +782,8 @@ it needs more; `evict_element` takes a node's element out, returning it.
 The walks (`Uia::ancestors`, `ancestors_from`, `selected_node`,
 the shapes' `snapshot`, and `verbatim-uia-rops`'s tree dump)
 take an `Interning` (`&dyn Interning`: `id_for`, `id_for_element`) rather
-than the registry, which the outpost's object store implements to tag
-each node issued or looked up with the request that named it, and the
-registry implements untagged. Nodes stay until the outpost
-releases them with `retain`, which returns them as `Released`, to be
+than the registry, which the registry implements. Nodes stay until their
+holder releases them with `retain`, which returns them as `Released`, to be
 dropped once no lock is held, since releasing an element can call into
 its process. They are not dropped when their window is destroyed, since a
 runtime id has no documented structure naming its window, so a node Core

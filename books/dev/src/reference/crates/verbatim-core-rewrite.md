@@ -1,6 +1,6 @@
 # verbatim-core-rewrite
 
-The rewrite's Core, built beside [verbatim-core](verbatim-core.md), whose
+The rewrite's Core, built beside verbatim-core, whose
 name it takes when that one is deleted (Claude, 2026-12-04). It holds the
 machinery every feature stands on, the committed focus included, and the
 features built so far: the announcement, behaviours, the default event

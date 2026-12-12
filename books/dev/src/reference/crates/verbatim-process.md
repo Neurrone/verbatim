@@ -5,12 +5,13 @@ outposts, the focus listener, and synthesizer hosts (decision D18) with,
 so every kind of child is launched and contained the same way. It also
 reads the calling process's
 session, which Verbatim and the test agent check at startup. And it holds
-what every end of Core's children shares: the message layer over the
-transport, the launch arguments, the processes held open by handle, a
+what every end of Core's children shares: the transport, the launch
+arguments, the processes held open by handle, a
 child's start and end, and the alarm a thread waits on. It is a
-Windows-specific crate and depends on `verbatim-model`, `serde`,
-`serde_json`, `simdutf8`, `tracing`, `tracing-subscriber` and the Windows
-bindings.
+Windows-specific crate and depends on `verbatim-model`,
+`verbatim-protocol`, `verbatim-reader-rules-rewrite`,
+`verbatim-recording`, `verbatim-win32`, `rtrb`, `serde`, `serde_json`,
+`tracing`, `tracing-subscriber` and the Windows bindings.
 
 Public API:
 
@@ -187,8 +188,7 @@ Public API:
   for its write to Core and Core's next command.
 - `link` —
   the rewrite's transport between Core and its readers
-  (`docs/design/rewrite/design.md`, "Messages"), beside the old message
-  layer, which today's product still uses. `RootPort<T>` is one thread's
+  (`docs/design/rewrite/design.md`, "Messages"). `RootPort<T>` is one thread's
   completion port with an inbox: `inbox()` gives an `Inbox<T>`, cloned
   for every thread that posts, whose `send(item)` puts the item on a
   channel and then posts a packet with the inbox's key and no pointer;
@@ -372,44 +372,6 @@ Public API:
   serves the port until every write in flight has completed and the pipe
   is closed, so a child never exits with a write in flight, which its
   exit would cancel, cutting the frame.
-- `message` — the message layer of the private protocol between Core and
-  its children. The messages themselves, one enum per direction and role,
-  their kinds, their merging and the types they carry, are
-  `verbatim_model_old::protocol`'s
-  ([verbatim-model-old](verbatim-model-old.md), "The wire protocol"); this module re-exports none of them. It holds the
-  framing below and `peek`, which reads a frame's kind from its first
-  bytes (`message_kind`) as a `Peeked`, the variants the supervisor's
-  relay handles itself by name, so its frame handlers match it
-  exhaustively and a test pins every variant's name.
-
-  Each message is stamped as its write begins, by whichever thread writes
-  it: `written_at_us` on an outpost's or the listener's `Pong`, and
-  verbatim.exe's `sent_at_us` on a ping it writes.
-
-  Framing. Each message is one frame of `transport`, a `Content-Length`
-  header and compact JSON, through `write_message` and `read_message`,
-  for any type that implements `Message` (`put_frame` and `from_parts`):
-  the four direction enums, the outpost's with the raw section below.
-  `write_message` writes the whole frame in one `WriteFile`,
-  `encode_message` gives the bytes, `put_message` appends them to a
-  sender's buffer, and `decode_message` parses a frame's `Parts`. An
-  answer that carries large texts or colour runs has a raw section (the
-  private `message::raw` module): a batch's answer when a step
-  answered a trimmed `ReadRange`, a `Visible`, a `FindText` or a
-  `ReadColours`. Each text is
-  UTF-8 there and a range in the JSON, and colour runs are 16-byte
-  records of four little-endian `u32`s (column, length, foreground,
-  background), the JSON giving their range and each row's run count. The module converts while encoding, borrowing from the message,
-  and back while decoding, validating text with `simdutf8`; the model's
-  types know nothing of it. A range outside the section, invalid UTF-8,
-  records that do not fill their range, a section longer or shorter than
-  its ranges, or a section on any other message is a protocol error. For
-  example, a batch of one search with one match whose text is `abc` has
-  a header with `Raw-Length: 0000000003`, a body whose outcome is
-  `{"Result":{"Steps":[{"FindText":[{"to_end":3,"text":[0,3]}]}]}}`,
-  and then the bytes `abc`. `message_kind(body)` reads a frame's variant
-  name from its first bytes without parsing the rest; the relay reads it
-  on every outpost frame.
 - `arguments` — the launch arguments the supervisor gives its children,
   defined once for the end that builds them and the end that parses them,
   each with its command line (`command_line(Pipes)`) and its parse
@@ -572,12 +534,10 @@ The transport and the thread model it serves were decided by Dickson between 202
 - Both ends are overlapped, and no end in any process is wrapped in a `std::fs::File`, which aborts on an overlapped handle.
 - A named pipe with a zero buffer makes every write wait for its reader, so a buffer is always asked for: 64 KiB on the event pipes, 4 KiB on the host's PCM pipe, whose small buffer is the backpressure that paces synthesis.
 - On every end served by a completion port, an operation that completes at once is handled where it was issued (`FILE_SKIP_COMPLETION_PORT_ON_SUCCESS`, `FILE_SKIP_SET_EVENT_ON_HANDLE`), so it costs no wake.
-- Frames are JSON behind a text length header, as the Language Server Protocol's. Measured in a release build (2026-10-13), parsing and re-serializing a relayed focus read with 12 ancestors costs about 15 microseconds, too little to justify a second, binary encoding. The two kinds of message that carry far more data than anything else, a terminal's text and colours and a host's samples, put that bulk in the raw section, because as JSON strings it multiplied their size and the reducer's parse time. In a batch's answer, a raw step is in the body as `{"ReadRange":{"text":[start,length],...}}`, `{"Visible":{...,"text":[start,length],...}}`, `{"FindText":[{"to_end":n,"text":[start,length]}]}` or `{"ReadColours":{"raw":[start,length],"rows":[...]}}`, every other step as `{"Body":...}`; a PCM frame's body is `{"Pcm":{"utterance":7,"sample_rate":22050,"channels":1,"samples":[0,2646]}}`. The ranges must tile the raw section in order.
+- Frames are JSON behind a text length header, as the Language Server Protocol's. Measured in a release build (2026-10-13), parsing and re-serializing a relayed focus read with 12 ancestors costs about 15 microseconds, too little to justify a second, binary encoding. A message that carries far more data than anything else, such as a synthesizer host's samples, puts that bulk in the raw section, because as JSON strings it multiplied its size and its reader's parse time. The ranges in the body must tile the raw section in order.
 - One write per frame, so a frame never costs its reader a second wake; at most one write in flight per pipe, so frames never interleave; and the thread that produces a message writes it itself when no write is in flight, so in the common case no writer thread wakes. Producers writing inline has no precedent among the 21 Rust projects with multi-process communication surveyed; it is kept because it removes a wake on every message.
 - A started frame is never cancelled, and a child never exits with a write in flight, since exit cancels outstanding I/O. A frame cut part-way would make every later frame on a byte-mode pipe misread, and for a synthesizer host would look like a misbehaving host and cost a restart. A frame cut by the pipe's end is the pipe's end with a fault logged, never a message.
-- The order across processes is one arrival order: verbatim.exe's relay thread reads every outpost's pipe and posts each whole frame to the reducer's completion port, where keys, speech marks and commands are posted too. So an outpost's frame written before a key is reduced before that key however busy the reducer is, as NVDA queues UIA events as they come; and the pipes drain continuously, so the outposts' merge rules act only when the relay itself falls behind. The reducer reading the pipes itself would save one wake per outpost message, and was rejected for the order it would lose under load, the merging a busy reducer would cause, and pongs that would wait on the reducer. The cost is that a flood's backlog waits in verbatim.exe's memory, unbounded, in front of the reducer, which every backlog in this design does, the keyboard hook's included.
 - The scheduling policy (`scheduling`): a thread that only moves messages, microseconds per wake, runs at `Highest`, because a thread made ready at normal priority waits out a running normal-priority thread's quantum, about 31 ms on client Windows, which matched the measured tails of 2 to 30 ms. Measured on 2026-10-13, raising them took verbatim.exe's own stage's maximum from about 4 ms to under half a millisecond, with no change in wake-ups or processor time per key. Starvation is not a risk, since only threads that run for microseconds per wake are raised. Threads Verbatim does not own, such as UIA's callback threads, keep their priority and do no lasting work. The audio render thread is registered with MMCSS as its "Pro Audio" task, through the same `prioritize_role` (`ThreadPriority::ProAudio`). The power plan stays Balanced: only thread priorities are used. NVDA sets no thread priority, process priority, power-throttling state or timer resolution.
-- Every child is pinged every 3 seconds, idle or not; its I/O thread answers, and the relay reads the pong itself, so a stalled reducer never makes a healthy child look wedged.
 - The control plane keeps its own overlapped pipe code, off the path.
 
 Implementation notes, launching. `launch_with_ends` creates the job,

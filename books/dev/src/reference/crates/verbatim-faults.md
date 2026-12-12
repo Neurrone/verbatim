@@ -11,9 +11,9 @@ carry none.
 Public API:
 
 - `Fault` — each point, and the subject it passes: `RelayWake` (the item
-  the relay's mailbox sends), `KeyPostRefused` (the keyboard hook's post),
-  `SpeechPostRefused` (the id of an utterance the app's speech inbox posts),
-  `ThreadStart` (the outpost worker's `(name, generation)`),
+  a relay's mailbox sends), `KeyPostRefused` (the keyboard hook's post),
+  `SpeechPostRefused` (the id of an utterance a speech inbox posts),
+  `ThreadStart` (a worker's `(name, generation)`),
   `RemoveGroup` (`(registration, runtime id)`), `AddFocusHandler` and
   `RemoveFocusHandler` (`(registration, handler index)`);
   `ProgramStepFails`, `ProgramStops`, `ProgramOverruns` and
@@ -66,25 +66,22 @@ a condition variable notified at each firing. A subject of another type
 than the selector's never matches. Tests that arm points run one at a time
 in their binary, or select subjects no other test of the binary makes.
 
-Where the points are and who turns them on: the crates whose points
-another crate's tests reach have a `faults` feature, `verbatim-supervisor`,
-`verbatim-outpost`, `verbatim-uia`, `verbatim-uia-rops` and `verbatim-ia2`,
-and mockapp's `faults` feature turns on optional normal dependencies on
-the last four,
-since a feature cannot name a dev-dependency. Nothing turns a `faults`
-feature on but `cargo xtask faults`, which `cargo xtask ci` runs as its
-fault step on Windows: clippy of each of those crates, `verbatim-audio`
-and mockapp with the feature, one package at a time, then the fault test
-targets (`verbatim-supervisor`'s `fault_paths` and mockapp's
-`batch_faults`, `failure_paths`, `shutdown`, `time_limits` and `window_messages`), each declared with `required-features =
-["faults"]` so the ordinary steps skip it, mockapp's `executors_agree`, which runs its faulted cases alone when built with the feature, and `verbatim-audio`'s `mixer`,
-into `target/debug`. `verbatim-audio` is a vocabulary crate, so it cannot
+Where the points are and who turns them on: points are placed in
+`verbatim-uia` (its subscription, its pattern fetch and its raw probe)
+and `verbatim-input-windows` (the keyboard hook's posts, reached by its
+own unit tests). `verbatim-uia` has a `faults` feature, an optional
+normal dependency on this crate, since a feature cannot name a
+dev-dependency. The enum's other variants have no point placed. Nothing
+turns a `faults` feature on but `cargo xtask faults`, which `cargo xtask
+ci` runs as its fault step on Windows: clippy of `verbatim-audio` and
+`verbatim-uia` with the feature, one package at a time, then the fault
+test target, `verbatim-audio`'s `mixer`, into `target/debug`
+(`FAULT_CRATES` and `FAULT_TESTS` in `xtask/src/main.rs`). `verbatim-audio` is a vocabulary crate, so it cannot
 depend on this crate: its `faults` feature has no dependency and compiles
 its own observation point, a producer's wait for room
 ([verbatim-audio](verbatim-audio.md), `SourceControl`), and the three
 `mixer` tests that wait on it are compiled only with the feature, the
-others running in both steps. The points of `verbatim-app`'s hook and speech
-posts are `cfg(test)` only, reached by its own unit tests.
+others running in both steps.
 
 Tests: unit tests check that a point fires only for the subject and type
 selected and only as often as armed, that an observation point reached
@@ -93,4 +90,4 @@ test, and that a guard whose point never fired fails its test.
 
 ## Failure paths
 
-The rule for where fault points stand is `books/dev/src/reference/testing.md`'s. A fault point stands for the operation's failure, not for the system's state behind it. The failure paths themselves are described with their crates: a refused post in [verbatim-app](verbatim-app.md), a worker that cannot start in [verbatim-outpost](verbatim-outpost.md), and the debug-build lock check, which fails a call into an application made while one of the outpost's locks is held, in [verbatim-win32](verbatim-win32.md), `held_locks`.
+The rule for where fault points stand is `books/dev/src/reference/testing.md`'s. A fault point stands for the operation's failure, not for the system's state behind it. The failure paths themselves are described with their crates, such as the debug-build lock check, which fails a call into an application made while one of a reader's locks is held, in [verbatim-win32](verbatim-win32.md), `held_locks`.
