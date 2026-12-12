@@ -1443,7 +1443,7 @@ event handler	NVDAObjects/IAccessible/MSHTML.py	MSHTML.event_liveRegionChange	br
 event handler	NVDAObjects/IAccessible/MSHTML.py	V6ComboBox.event_valueChange	browse		
 event handler	NVDAObjects/IAccessible/__init__.py	IAccessible.event_IA2AttributeChange	browse		
 event handler	NVDAObjects/IAccessible/__init__.py	IAccessible.event_alert	product		
-event handler	NVDAObjects/IAccessible/__init__.py	IAccessible.event_caret	skeleton		
+event handler	NVDAObjects/IAccessible/__init__.py	IAccessible.event_caret	skeleton	core	prototype slice: a caret key
 event handler	NVDAObjects/IAccessible/__init__.py	IAccessible.event_selectionAdd	product		
 event handler	NVDAObjects/IAccessible/__init__.py	IAccessible.event_selectionRemove	product		
 event handler	NVDAObjects/IAccessible/__init__.py	IAccessible.event_selectionWithIn	product		
@@ -1484,7 +1484,7 @@ event handler	NVDAObjects/UIA/__init__.py	UIA.event_UIA_dropTargetEffect	product
 event handler	NVDAObjects/UIA/__init__.py	UIA.event_UIA_elementSelected	product		
 event handler	NVDAObjects/UIA/__init__.py	UIA.event_UIA_notification	product		
 event handler	NVDAObjects/UIA/__init__.py	UIA.event_UIA_systemAlert	product		
-event handler	NVDAObjects/UIA/__init__.py	UIA.event_gainFocus	skeleton		
+event handler	NVDAObjects/UIA/__init__.py	UIA.event_gainFocus	skeleton	core	prototype slice: focus
 event handler	NVDAObjects/UIA/__init__.py	UIA.event_loseFocus	product		
 event handler	NVDAObjects/UIA/__init__.py	UIA.event_valueChange	product		
 event handler	NVDAObjects/UIA/__init__.py	WpfTextView.event_nameChange	product		
@@ -1498,13 +1498,13 @@ event handler	NVDAObjects/UIA/winConsoleUIA.py	_NotificationsBasedWinTerminalUIA
 event handler	NVDAObjects/UIA/wordDocument.py	WordDocument.event_UIA_notification	office		
 event handler	NVDAObjects/UIA/wordDocument.py	WordDocument.event_textChange	office		
 event handler	NVDAObjects/__init__.py	NVDAObject.event_becomeNavigatorObject	product		
-event handler	NVDAObjects/__init__.py	NVDAObject.event_caret	skeleton		
+event handler	NVDAObjects/__init__.py	NVDAObject.event_caret	skeleton	core	prototype slice: a caret key
 event handler	NVDAObjects/__init__.py	NVDAObject.event_controllerForChange	product		
 event handler	NVDAObjects/__init__.py	NVDAObject.event_descriptionChange	product		
 event handler	NVDAObjects/__init__.py	NVDAObject.event_focusEntered	product		
 event handler	NVDAObjects/__init__.py	NVDAObject.event_focusExited	product		
 event handler	NVDAObjects/__init__.py	NVDAObject.event_foreground	product		
-event handler	NVDAObjects/__init__.py	NVDAObject.event_gainFocus	skeleton		
+event handler	NVDAObjects/__init__.py	NVDAObject.event_gainFocus	skeleton	core	prototype slice: focus
 event handler	NVDAObjects/__init__.py	NVDAObject.event_liveRegionChange	product		
 event handler	NVDAObjects/__init__.py	NVDAObject.event_loseFocus	product		
 event handler	NVDAObjects/__init__.py	NVDAObject.event_mouseMove	configurability		
@@ -1662,7 +1662,7 @@ event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEven
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: IA2.IA2_EVENT_TEXT_CARET_MOVED	product		
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_DESCRIPTIONCHANGE	product		
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_DESTROY	product		
-event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_FOCUS	skeleton		
+event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_FOCUS	skeleton	core	prototype slice: focus
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_HIDE	product		
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_LIVEREGIONCHANGED	browse		
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_LOCATIONCHANGE	product		
@@ -1676,7 +1676,7 @@ event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEven
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_VALUECHANGE	product		
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_SYSTEM_ALERT	product		
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_SYSTEM_DESKTOPSWITCH	product		
-event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_SYSTEM_FOREGROUND	skeleton		
+event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_SYSTEM_FOREGROUND	skeleton	core	prototype slice: focus
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_SYSTEM_MENUEND	product		
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_SYSTEM_MENUPOPUPEND	product		
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_SYSTEM_MENUPOPUPSTART	product		
@@ -2871,12 +2871,12 @@ gesture	editableText.py	EditableText.script_caret_moveByCharacter: kb:end	produc
 gesture	editableText.py	EditableText.script_caret_moveByCharacter: kb:home	product		
 gesture	editableText.py	EditableText.script_caret_moveByCharacter: kb:leftArrow	product		
 gesture	editableText.py	EditableText.script_caret_moveByCharacter: kb:rightArrow	product		
-gesture	editableText.py	EditableText.script_caret_moveByLine: kb:control+end	skeleton		
-gesture	editableText.py	EditableText.script_caret_moveByLine: kb:control+home	skeleton		
-gesture	editableText.py	EditableText.script_caret_moveByLine: kb:downArrow	skeleton		
-gesture	editableText.py	EditableText.script_caret_moveByLine: kb:pageDown	skeleton		
-gesture	editableText.py	EditableText.script_caret_moveByLine: kb:pageUp	skeleton		
-gesture	editableText.py	EditableText.script_caret_moveByLine: kb:upArrow	skeleton		
+gesture	editableText.py	EditableText.script_caret_moveByLine: kb:control+end	skeleton	core	prototype slice: a caret key
+gesture	editableText.py	EditableText.script_caret_moveByLine: kb:control+home	skeleton	core	prototype slice: a caret key
+gesture	editableText.py	EditableText.script_caret_moveByLine: kb:downArrow	skeleton	core	prototype slice: a caret key
+gesture	editableText.py	EditableText.script_caret_moveByLine: kb:pageDown	skeleton	core	prototype slice: a caret key
+gesture	editableText.py	EditableText.script_caret_moveByLine: kb:pageUp	skeleton	core	prototype slice: a caret key
+gesture	editableText.py	EditableText.script_caret_moveByLine: kb:upArrow	skeleton	core	prototype slice: a caret key
 gesture	editableText.py	EditableText.script_caret_moveByWord: kb:control+leftArrow	product		
 gesture	editableText.py	EditableText.script_caret_moveByWord: kb:control+rightArrow	product		
 gesture	editableText.py	EditableText.script_caret_nextParagraph: kb:control+downArrow	product		
@@ -3663,7 +3663,7 @@ script	editableText.py	EditableText.script_caret_backspaceWord	product
 script	editableText.py	EditableText.script_caret_deleteCharacter	product		
 script	editableText.py	EditableText.script_caret_deleteWord	product		
 script	editableText.py	EditableText.script_caret_moveByCharacter	product		
-script	editableText.py	EditableText.script_caret_moveByLine	skeleton		
+script	editableText.py	EditableText.script_caret_moveByLine	skeleton	core	prototype slice: a caret key
 script	editableText.py	EditableText.script_caret_moveByParagraph	product		
 script	editableText.py	EditableText.script_caret_moveByWord	product		
 script	editableText.py	EditableText.script_caret_newLine	product		
