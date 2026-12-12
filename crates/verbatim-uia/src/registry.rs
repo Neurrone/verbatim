@@ -197,18 +197,6 @@ impl NodeIdRegistry {
         id
     }
 
-    /// The kept node for `runtime_id`, if there is one, without issuing a
-    /// node.
-    #[must_use]
-    pub fn existing_id(&self, runtime_id: &[i32]) -> Option<NodeId> {
-        self.inner
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .by_runtime_id
-            .get(runtime_id)
-            .copied()
-    }
-
     /// Whether `node` is kept.
     #[must_use]
     pub fn holds(&self, node: NodeId) -> bool {
@@ -279,21 +267,6 @@ impl NodeIdRegistry {
             .nodes
             .get(&node)
             .and_then(|node| node.element.clone())
-    }
-
-    /// Takes the cached live element behind `node` out of the cache —
-    /// called when a resolved element turns out dead, so the next lookup
-    /// goes straight to the search fallback instead of retrying a corpse.
-    /// Returns it, for the caller to drop once no lock is held: releasing
-    /// an element can call into its process.
-    #[must_use]
-    pub fn evict_element(&self, node: NodeId) -> Option<Agile<Kept>> {
-        self.inner
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .nodes
-            .get_mut(&node)
-            .and_then(|node| node.element.take())
     }
 
     /// Takes the cached live element behind `node` out of the cache if it

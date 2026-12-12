@@ -1109,28 +1109,7 @@ uia_shape! {
     }
 }
 
-impl ComboBoxRefresh {
-    /// Whether NVDA takes the element for a classic .NET Framework Windows
-    /// Forms combo box, given its window's class normalized as NVDA
-    /// normalizes it (`window_class`): a combo box from the `WinForm`
-    /// framework in a `COMBOBOX` window, whose provider is version 4 of
-    /// `System.Windows.Forms`, with the `Value` pattern and without the
-    /// `Selection` pattern.
-    #[must_use]
-    pub fn is_net_framework_win_forms(&self, window_class: &str) -> bool {
-        self.control_type == Some(windows::Win32::UI::Accessibility::UIA_ComboBoxControlTypeId.0)
-            && self.value_available
-            && self.framework_id.as_deref() == Some("WinForm")
-            && window_class == "COMBOBOX"
-            && self
-                .provider_description
-                .as_deref()
-                .is_some_and(|description| {
-                    description.contains("System.Windows.Forms, Version=4.0.0.0")
-                })
-            && !self.selection_available
-    }
-}
+impl ComboBoxRefresh {}
 
 uia_shape! {
     /// An element refreshed for a `ControllerFor` change: whether it is

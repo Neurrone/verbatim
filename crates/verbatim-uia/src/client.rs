@@ -9,14 +9,14 @@
 
 use windows::Win32::Foundation::E_INVALIDARG;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
-use windows::Win32::System::Variant::{InitVariantFromInt32Array, VARIANT};
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation8, CoalesceEventsOptions_Enabled, ConnectionRecoveryBehaviorOptions_Enabled,
     IUIAutomation, IUIAutomation2, IUIAutomation6, IUIAutomationCacheRequest,
     IUIAutomationCondition, IUIAutomationElement, IUIAutomationInvokePattern,
     IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationTreeWalker,
     TreeScope_Children, UIA_InvokePatternId, UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID,
-    UIA_RuntimeIdPropertyId, UIA_SelectionItemPatternId, UIA_TogglePatternId,
+    UIA_SelectionItemPatternId, UIA_TogglePatternId,
 };
 
 use windows::core::Interface;
@@ -27,7 +27,7 @@ use crate::com::{CallFailure, init_mta};
 use crate::element::{ElementExt, current_selection, invoke, select, toggle};
 use crate::registry::Interning;
 use crate::shape::{
-    Ancestor, Cached, Direction, ElementValue, Live, Node, Request, SelectionContainer, Shape,
+    Ancestor, Cached, Direction, ElementValue, Live, Request, SelectionContainer, Shape,
 };
 use verbatim_win32::calls::count;
 
@@ -433,26 +433,6 @@ impl Uia {
         ))
     }
 
-    /// The element for a window handle as UIA serves it, its cache filled
-    /// by `request`, with no proxy rule: for a window with no provider,
-    /// whose element is UIA's own proxies, as a test or a check of such a
-    /// window reads it. Cross-process.
-    ///
-    /// # Errors
-    ///
-    /// Returns the COM error if the handle has no UIA element or the call fails.
-    pub fn any_window_element<S: crate::Shape>(
-        &self,
-        hwnd: isize,
-        request: &crate::Request<S>,
-    ) -> windows::core::Result<crate::Cached<S>> {
-        let (cache, gates) = request.parts();
-        Ok(crate::Cached::filled(
-            self.any_element_from_handle(hwnd, cache)?,
-            gates,
-        ))
-    }
-
     /// The element for the top-level window `hwnd`, its cache filled by
     /// `request`, found by descending its owner chain from the desktop's
     /// root in the raw view, since the raw view puts an owned window under
@@ -530,49 +510,6 @@ impl Uia {
                 .ElementFromHandle(verbatim_win32::window::hwnd(hwnd))
         }
         .map(Live::new)
-    }
-
-    /// The child of `parent` that `runtime_id` names, its cache filled by
-    /// `request`, or `Ok(None)` when no child of it has that runtime id:
-    /// one search of `parent`'s children. Cross-process; the outpost's
-    /// worker only, guarded by the caller's deadline.
-    ///
-    /// # Errors
-    ///
-    /// Returns the COM error if the condition cannot be made or the search
-    /// fails.
-    pub fn find_child_by_runtime_id<S: Shape>(
-        &self,
-        parent: &Live,
-        runtime_id: &[i32],
-        request: &Request<S>,
-    ) -> windows::core::Result<Option<Cached<S>>> {
-        let (cache, gates) = request.parts();
-        Ok(self
-            .child_by_runtime_id(parent.element(), runtime_id, cache)?
-            .map(|found| Cached::filled(found, gates)))
-    }
-
-    /// The child of `parent` that `runtime_id` names, rebuilt with `cache`;
-    /// `Ok(None)` when it is not there.
-    fn child_by_runtime_id(
-        &self,
-        parent: &IUIAutomationElement,
-        runtime_id: &[i32],
-        cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<Option<IUIAutomationElement>> {
-        if runtime_id.is_empty() {
-            return Ok(None);
-        }
-        // SAFETY: `InitVariantFromInt32Array` returns a VT_ARRAY | VT_I4
-        // VARIANT that owns its array; `windows`'s `VARIANT` frees it once,
-        // in its `Drop`, after `CreatePropertyCondition` has copied it into
-        // the condition. Nothing else may destroy the array: doing so as well
-        // was a double free, the heap corruption an outpost crash-loop traced
-        // to this spot under the M3 focus-enrichment query.
-        let variant = unsafe { InitVariantFromInt32Array(runtime_id) }?;
-        let condition = self.property_condition(UIA_RuntimeIdPropertyId, &variant)?;
-        parent.find_first_build_cache(TreeScope_Children, &condition, cache)
     }
 
     /// Walks the chain of ancestors of `element`, each read as an
@@ -779,28 +716,6 @@ impl Uia {
         chain_of(parents, |parent, chain| {
             take_ancestor_parts(parent, registry, stops, chain)
         })
-    }
-
-    /// The first selected child of a selection container, read as a
-    /// [`Node`] filled by `request` ([`selected`](Self::selected)), as a
-    /// snapshot. `Ok(None)` is every benign outcome: the element exposes
-    /// no selection pattern, or nothing is selected. A multiple selection
-    /// reports its first element; the reducer speaks one item.
-    /// Cross-process; the outpost's worker only, guarded by the caller's
-    /// deadline.
-    ///
-    /// # Errors
-    ///
-    /// As [`Uia::selected`].
-    pub fn selected_node(
-        &self,
-        container: &Live,
-        request: &Request<Node>,
-        registry: &dyn Interning,
-    ) -> windows::core::Result<Option<NodeSnapshot>> {
-        Ok(self
-            .selected(container, request)?
-            .map(|selected| selected.snapshot_in_table(registry)))
     }
 
     /// The first element of `container`'s current selection, its cache

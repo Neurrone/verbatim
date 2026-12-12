@@ -403,22 +403,6 @@ impl BlockingReader {
 }
 
 impl BlockingReader {
-    /// Reads into `buffer` as [`Read::read`] does, but waits at most
-    /// `timeout`: `None` when nothing came in that time, the read then
-    /// cancelled (a read may be; a write never is). The end of the pipe
-    /// reads as `Some(0)`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the read's error.
-    pub fn read_within(
-        &mut self,
-        buffer: &mut [u8],
-        timeout: std::time::Duration,
-    ) -> io::Result<Option<usize>> {
-        blocking_io(&self.pipe, &self.event, Io::Read(buffer), Some(timeout))
-    }
-
     /// How many bytes wait in the pipe, read by nobody yet: what a test
     /// that has had the writer's word that everything is written checks to
     /// know nothing more was said.
@@ -1436,12 +1420,6 @@ impl<B: Backlog> Sender<B> {
         } else {
             Err(SendError::Closed)
         }
-    }
-
-    /// Runs `inspect` on the backlog, under the sender's lock, so nothing is
-    /// sent or written meanwhile.
-    pub fn with_backlog<R>(&self, inspect: impl FnOnce(&mut B) -> R) -> R {
-        inspect(&mut self.lock().backlog)
     }
 
     /// Closes the sender: nothing more is taken, what waits is still

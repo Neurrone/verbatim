@@ -654,23 +654,6 @@ impl LatencyStageKind {
             Self::DeviceClock => "device clock",
         }
     }
-
-    /// Whether the stage is on the event side, before the speech queue;
-    /// the others are on the speech side.
-    #[must_use]
-    pub fn is_event_side(self) -> bool {
-        !matches!(
-            self,
-            Self::Synthesis
-                | Self::SynthRequest
-                | Self::ToHost
-                | Self::HostFirstChunk
-                | Self::HostReturn
-                | Self::LeadingSilence
-                | Self::MixerAndDevice
-                | Self::DeviceClock
-        )
-    }
 }
 
 /// Writes one frame or request as a single JSON line and flushes.

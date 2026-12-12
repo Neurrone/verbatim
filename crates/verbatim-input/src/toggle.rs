@@ -69,16 +69,6 @@ impl ToggleKey {
             Self::ScrollLock => LockKey::ScrollLock,
         }
     }
-
-    /// The toggle key of the lock `key`.
-    #[must_use]
-    pub fn of_lock_key(key: LockKey) -> Self {
-        match key {
-            LockKey::CapsLock => Self::CapsLock,
-            LockKey::NumLock => Self::NumLock,
-            LockKey::ScrollLock => Self::ScrollLock,
-        }
-    }
 }
 
 #[cfg(test)]

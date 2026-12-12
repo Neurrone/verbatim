@@ -838,21 +838,6 @@ impl TerminalReader {
         &mut self.memory
     }
 
-    /// Whether the caret's line, as the last read left it, holds input: a
-    /// key changed it since it appeared. Enter on such a line sets a
-    /// command mark ("Features and settings").
-    #[must_use]
-    pub fn caret_line_input(&self) -> bool {
-        let screen = &self.screen;
-        screen
-            .caret
-            .as_ref()
-            .and_then(|caret| caret.line.checked_sub(screen.skipped))
-            .and_then(|index| screen.rows.get(index))
-            .and_then(|row| row.line.as_ref())
-            .is_some_and(|line| line.input)
-    }
-
     /// The settings.
     #[must_use]
     pub fn settings(&self) -> Settings {
@@ -930,45 +915,12 @@ impl TerminalReader {
         self.idle()
     }
 
-    /// The newest key given before a read taken at `at_ms`, the last read
-    /// given: its names, and whether its window holds the read, so that the
-    /// read's speech is its answer ("Keys and their window").
-    #[must_use]
-    pub fn read_key(&self, at_ms: u64) -> Option<ReadKey> {
-        self.keys.newest().map(|newest| ReadKey {
-            tag: newest.tag,
-            answered: at_ms >= newest.at_ms && at_ms <= window_end(newest.at_ms),
-        })
-    }
-
-    /// When the newest key given reached the program.
-    fn newest_key_ms(&self) -> Option<u64> {
-        self.keys.newest().map(|newest| newest.at_ms)
-    }
-
     /// The interval before a key reaching the program at `at_ms`, from the
     /// newest key given before it.
     fn interval_before(&self, at_ms: u64) -> Option<u64> {
         self.keys
             .newest()
             .map(|newest| at_ms.saturating_sub(newest.at_ms))
-    }
-
-    /// When the keys' pause ends after a key reaching the program at
-    /// `at_ms`, given next ([`pause_end`]), with no upper bound.
-    #[must_use]
-    pub fn keys_pause_end(&self, at_ms: u64) -> u64 {
-        pause_end(at_ms, self.interval_before(at_ms))
-    }
-
-    /// The window of the newest key: of `pending_ms`, a key the caller holds
-    /// for a later read and so newer than any given, or else of the newest
-    /// key given, from its time to its window's end.
-    #[must_use]
-    pub fn key_window(&self, pending_ms: Option<u64>) -> Option<std::ops::RangeInclusive<u64>> {
-        pending_ms
-            .or_else(|| self.newest_key_ms())
-            .map(|key_ms| key_ms..=window_end(key_ms))
     }
 
     /// The timer came due at `now_ms`: what waited for the quiet period

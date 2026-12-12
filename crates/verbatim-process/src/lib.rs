@@ -61,7 +61,6 @@ pub mod clock;
 pub mod event;
 pub mod guardian;
 pub mod held;
-pub mod held_slot;
 pub mod instance;
 pub mod link;
 pub mod log;
@@ -718,14 +717,6 @@ const KEPT_LAUNCH_LOGS: usize = 10;
 #[must_use]
 pub fn launch_log_dir(exe_dir: &Path) -> PathBuf {
     exe_dir.join("logs").join(std::process::id().to_string())
-}
-
-/// Prepares this launch's log directory, best effort, as
-/// [`make_launch_logs`] does, warning when it could not be made.
-pub fn prepare_launch_logs(exe_dir: &Path) {
-    if let Err(error) = make_launch_logs(exe_dir) {
-        tracing::warn!(%error, "could not create this launch's log directory");
-    }
 }
 
 /// Makes this launch's log directory, [`launch_log_dir`]: empties it if an

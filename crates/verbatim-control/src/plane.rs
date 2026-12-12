@@ -39,12 +39,15 @@ use verbatim_protocol::peer::end::ChildEnd;
 const READ_SIZE: usize = 4096;
 
 /// What the plane answers a request for the trace of inputs, until the
-/// trace is built.
-pub const NO_RECORDER: &str = "no input ring in this build";
+/// logging and latency work rebuilds it: a feature not yet there, not a
+/// fault.
+pub const NO_RECORDER: &str =
+    "the input recorder dump is not yet rebuilt; it returns with the logging and latency work";
 
-/// What the plane answers a request for latency records, until logging and
-/// latency are built.
-pub const NO_LATENCY: &str = "no latency records in this build";
+/// What the plane answers a request for latency records, until the logging
+/// and latency work rebuilds them: a feature not yet there, not a fault.
+pub const NO_LATENCY: &str =
+    "latency records are not yet rebuilt; they return with the logging and latency work";
 
 /// What a client reads when Core drops its request unanswered.
 pub const ABANDONED: &str = "Core dropped the request unanswered";

@@ -2603,7 +2603,6 @@ name = "verbatim-uia-rops"
 version = "0.1.0"
 dependencies = [
  "verbatim-model",
- "verbatim-recording",
  "verbatim-uia",
  "verbatim-win32",
  "windows",

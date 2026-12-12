@@ -14,15 +14,10 @@
 use std::env::VarError;
 use std::fmt;
 use std::num::{NonZeroU64, ParseIntError};
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
-
-/// What time it is on the run's shared clock, in microseconds
-/// ([`now_us`]), for the stamp an observation is judged at: the shared
-/// clock unless a test sets its own.
-pub type ObservationClock = Arc<dyn Fn() -> u64 + Send + Sync>;
 
 /// The environment variable a launching process hands its offset on in.
 pub const OFFSET_VARIABLE: &str = "VERBATIM_CLOCK_OFFSET_US";

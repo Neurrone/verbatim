@@ -9,7 +9,7 @@
 //! the MSAA client and Core's supervisor all read windows through them.
 
 use std::ffi::c_void;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 use windows::Win32::Foundation::{
     CloseHandle, GetLastError, HWND, LPARAM, RECT, SetLastError, WIN32_ERROR,
@@ -18,14 +18,12 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
-use windows::Win32::UI::Controls::{COMBOBOXINFO, GetComboBoxInfo};
-use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::WindowsAndMessaging::{
-    ES_MULTILINE, EnumWindows, GA_PARENT, GA_ROOT, GA_ROOTOWNER, GET_ANCESTOR_FLAGS,
-    GET_WINDOW_CMD, GUITHREADINFO, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW,
-    GetDesktopWindow, GetForegroundWindow, GetGUIThreadInfo, GetPropW, GetTopWindow, GetWindow,
-    GetWindowLongPtrW, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId,
-    InternalGetWindowText, IsChild, IsHungAppWindow, IsWindow, IsWindowVisible, WS_EX_TOPMOST,
+    EnumWindows, GA_PARENT, GA_ROOT, GA_ROOTOWNER, GET_ANCESTOR_FLAGS, GET_WINDOW_CMD,
+    GUITHREADINFO, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetDesktopWindow,
+    GetForegroundWindow, GetGUIThreadInfo, GetPropW, GetWindow, GetWindowLongPtrW, GetWindowLongW,
+    GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText, IsChild, IsHungAppWindow,
+    IsWindow, IsWindowVisible, WS_EX_TOPMOST,
 };
 use windows::core::{BOOL, HSTRING, s, w};
 
@@ -79,14 +77,6 @@ pub fn window_is_visible(handle: isize) -> bool {
     unsafe { IsWindowVisible(hwnd(handle)) }.as_bool()
 }
 
-/// Whether `handle` is an enabled window; false for one that names no
-/// window.
-#[must_use]
-pub fn is_enabled(handle: isize) -> bool {
-    // SAFETY: IsWindowEnabled tolerates any handle.
-    unsafe { IsWindowEnabled(hwnd(handle)) }.as_bool()
-}
-
 /// Whether `child` is a window inside `parent` (`IsChild`).
 #[must_use]
 pub fn is_child(parent: isize, child: isize) -> bool {
@@ -121,22 +111,6 @@ pub fn class_name(handle: isize) -> Option<String> {
     buffer.get(..len).map(String::from_utf16_lossy)
 }
 
-/// The window of the drop-down list of combo box `handle`, by
-/// `GetComboBoxInfo`, which sends the combo box a message: a call into its
-/// application. `None` when the call fails or names no list.
-#[must_use]
-pub fn combo_box_list(handle: isize) -> Option<isize> {
-    let mut info = COMBOBOXINFO {
-        cbSize: u32::try_from(std::mem::size_of::<COMBOBOXINFO>()).ok()?,
-        ..COMBOBOXINFO::default()
-    };
-    // SAFETY: GetComboBoxInfo writes only the local structure, whose size
-    // it is given, and fails for a window that is no combo box.
-    unsafe { GetComboBoxInfo(hwnd(handle), &raw mut info) }.ok()?;
-    let list = handle_value(info.hwndList);
-    (list != 0).then_some(list)
-}
-
 /// The thread that owns `handle`, `None` for no window. Batch limits are
 /// counted per application UI thread, as NVDA counts them.
 #[must_use]
@@ -147,22 +121,6 @@ pub fn window_thread(handle: isize) -> Option<ThreadId> {
     // SAFETY: GetWindowThreadProcessId tolerates any handle, returning 0 for
     // an invalid one.
     ThreadId::new(unsafe { GetWindowThreadProcessId(hwnd(handle), None) })
-}
-
-/// Whether the window is a standard or rich edit control made multi-line
-/// (`ES_MULTILINE`), which NVDA's edit control class reports as the
-/// multi-line state. Any class with "edit" in its name counts, so the
-/// Windows Forms and rich edit classes do too.
-#[must_use]
-pub fn is_multiline_edit(handle: isize) -> bool {
-    if !window_class_name(handle)
-        .to_ascii_lowercase()
-        .contains("edit")
-    {
-        return false;
-    }
-    // An `i32` style bit always fits a pointer-sized style.
-    isize::try_from(ES_MULTILINE).is_ok_and(|multiline| style(handle) & multiline != 0)
 }
 
 /// The window's style (`GWL_STYLE`), zero for one that names no window.
@@ -186,17 +144,6 @@ pub fn rect(handle: isize) -> Option<RECT> {
 #[must_use]
 pub fn parent(handle: isize) -> Option<isize> {
     ancestor(handle, GA_PARENT)
-}
-
-/// The window's first child window in z-order (`GetTopWindow`), `None`
-/// for none.
-#[must_use]
-pub fn top_child(handle: isize) -> Option<isize> {
-    // SAFETY: GetTopWindow tolerates any handle.
-    unsafe { GetTopWindow(Some(hwnd(handle))) }
-        .ok()
-        .map(handle_value)
-        .filter(|&window| window != 0)
 }
 
 /// The window related to `handle` by `command` (`GetWindow`), `None` for
@@ -228,13 +175,6 @@ pub fn ancestor_raw(handle: isize, which: verbatim_windows_calls::api::Ancestor)
         Ancestor::RootOwner => GA_ROOTOWNER,
     };
     ancestor(handle, flags).unwrap_or(0)
-}
-
-/// `GetAncestor` of `handle` with the raw `GA_` flag `flags`: 0 for none,
-/// as Windows answers an unknown flag too.
-#[must_use]
-pub fn ancestor_by_flag(handle: isize, flags: u32) -> isize {
-    ancestor(handle, GET_ANCESTOR_FLAGS(flags)).unwrap_or(0)
 }
 
 /// `GetWindowThreadProcessId` of `handle`, raw: its thread and process,
@@ -405,19 +345,6 @@ fn parent_pid() -> Option<u32> {
     parent
 }
 
-/// Whether `handle` is Core's hidden main frame or a child window of it. The
-/// marker is set on the frame only, so a control hosted in its own child
-/// window inside the frame is caught through its top-level window. Core's
-/// hidden frame must never be announced: it transits real focus while
-/// Verbatim's menu and settings dialog open.
-#[must_use]
-pub fn window_belongs_to_hidden_frame(handle: isize) -> bool {
-    if window_is_hidden_frame(handle) {
-        return true;
-    }
-    top_level_of(handle).is_some_and(|root| root != handle && window_is_hidden_frame(root))
-}
-
 /// The system's foreground window, `None` when no window has the
 /// foreground.
 #[must_use]
@@ -425,21 +352,6 @@ pub fn foreground_window_handle() -> Option<isize> {
     // SAFETY: GetForegroundWindow has no preconditions.
     let front = unsafe { GetForegroundWindow() };
     (!front.0.is_null()).then(|| handle_value(front))
-}
-
-/// `target_pid`'s top-level window for a tree dump: the foreground window
-/// when it serves ([`served_by`]) and is not Core's hidden frame, else its
-/// first visible top-level window, skipping the hidden frame. Local calls
-/// only.
-#[must_use]
-pub fn main_window_of(target_pid: u32) -> Option<isize> {
-    foreground_window_handle()
-        .filter(|&front| served_by(front, target_pid) && !window_is_hidden_frame(front))
-        .or_else(|| {
-            top_level_windows(target_pid)
-                .into_iter()
-                .find(|&window| !window_is_hidden_frame(window) && window_is_visible(window))
-        })
 }
 
 /// `handle`'s top-level window (`GetAncestor` with `GA_ROOT`), `None` for
@@ -667,14 +579,6 @@ pub fn gui_thread(of: GuiOf) -> Option<GuiThread> {
     })
 }
 
-/// The window with the keyboard focus on `of`'s thread
-/// (`GetGUIThreadInfo`'s `hwndFocus`), `None` when it has none or the
-/// thread cannot be read. A local call.
-#[must_use]
-pub fn thread_focus_window(of: GuiOf) -> Option<isize> {
-    gui_thread(of)?.focus
-}
-
 /// Whether the window in front belongs to the same application as `handle`
 /// but another UI thread: the user has moved on from `handle` to a window
 /// that could answer reads a slow `handle` is holding up, in its outpost's
@@ -787,19 +691,6 @@ pub fn is_topmost(window: isize) -> bool {
 pub fn active_window() -> Option<isize> {
     gui_thread(GuiOf::Foreground)?.active
 }
-
-/// Reads the foreground window's handle. An outpost reads the system's
-/// (`GetForegroundWindow`); a test whose application cannot take the
-/// foreground on the desktop it runs on supplies its own
-/// (the outpost's and the focus reader's `set_foreground_reader`).
-pub type ForegroundReader = Arc<dyn Fn() -> isize + Send + Sync>;
-
-/// Whether a window can be read: each reader's one judge of it, which it
-/// asks at the moment of each decision. An outpost and the focus listener
-/// ask the system ([`readability`]); a test that cannot wait for Windows to
-/// judge an application hung supplies its own (the outpost's and the focus
-/// reader's `set_window_readability_reader`).
-pub type WindowReadabilityReader = Arc<dyn Fn(isize) -> Readability + Send + Sync>;
 
 /// Whether this process can open the input desktop now, NVDA's test after a
 /// desktop switch (`processDesktopSwitchWinEvent`): it can on the user's

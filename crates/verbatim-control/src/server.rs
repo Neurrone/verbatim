@@ -50,7 +50,6 @@ use tracing::warn;
 use verbatim_model::{
     Backend, NormalizedEvent, Pid, TraceId, UtteranceEnding, UtteranceId, WindowFacts,
 };
-use verbatim_protocol::peer::end::ChildEnd;
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL,
     LocalFree, WAIT_EVENT, WAIT_OBJECT_0,
@@ -77,8 +76,8 @@ use windows::Win32::System::Threading::{
 use windows::core::{HRESULT, PCWSTR, PWSTR};
 
 use crate::protocol::{
-    Frame, LatencyRecord, PIPE_NAME, PROTOCOL_VERSION, Program, ReplyPayload, Request,
-    RequestEnvelope, SnapshotFocus, StatusInfo, read_message, write_message,
+    Frame, LatencyRecord, PIPE_NAME, PROTOCOL_VERSION, ReplyPayload, Request, RequestEnvelope,
+    SnapshotFocus, StatusInfo, read_message, write_message,
 };
 use crate::send_keys;
 
@@ -1083,15 +1082,6 @@ impl ControlServer {
         })
     }
 
-    /// Whether any connection is subscribed via [`Request::SubscribeEvents`],
-    /// so a caller can skip copying an event nobody will receive.
-    #[must_use]
-    pub fn has_event_subscribers(&self) -> bool {
-        any_subscribed(&self.registry, |entry| {
-            entry.events_subscribed.load(Ordering::Relaxed)
-        })
-    }
-
     /// Whether any connection is subscribed via [`Request::SubscribeSpeech`],
     /// so a caller can skip copying an utterance's text nobody will receive.
     #[must_use]
@@ -1152,36 +1142,9 @@ impl ControlServer {
         self.fan_out_speech(&frame);
     }
 
-    /// Fans a [`Frame::SpeechStarted`] out to every speech subscriber.
-    pub fn broadcast_speech_started(&self, utterance: UtteranceId, at_ms: u64) {
-        let frame = Frame::SpeechStarted { utterance, at_ms };
-        self.fan_out_speech(&frame);
-    }
-
     /// Fans a [`Frame::SpeechEnded`] out to every speech subscriber.
     pub fn broadcast_speech_ended(&self, utterance: UtteranceId, ending: UtteranceEnding) {
         let frame = Frame::SpeechEnded { utterance, ending };
-        self.fan_out_speech(&frame);
-    }
-
-    /// Fans a [`Frame::OutpostEnded`] out to every connection subscribed
-    /// to events.
-    pub fn broadcast_outpost_ended(&self, program: Program, end: ChildEnd) {
-        let frame = Frame::OutpostEnded { program, end };
-        self.fan_out(&frame, |entry| {
-            entry.events_subscribed.load(Ordering::Relaxed)
-        });
-    }
-
-    /// Fans a [`Frame::Sound`] out to every speech subscriber.
-    pub fn broadcast_sound(&self, indication: String, at_ms: u64) {
-        let frame = Frame::Sound { indication, at_ms };
-        self.fan_out_speech(&frame);
-    }
-
-    /// Fans a [`Frame::SpeechPaused`] out to every speech subscriber.
-    pub fn broadcast_speech_paused(&self, paused: bool, at_ms: u64) {
-        let frame = Frame::SpeechPaused { paused, at_ms };
         self.fan_out_speech(&frame);
     }
 

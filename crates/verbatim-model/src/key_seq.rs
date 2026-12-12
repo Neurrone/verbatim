@@ -40,12 +40,6 @@ impl KeySeq {
     pub const fn get(self) -> u64 {
         self.0
     }
-
-    /// [`KeySeq::NONE_YET`], as a function.
-    #[must_use]
-    pub const fn none_yet() -> Self {
-        Self::NONE_YET
-    }
 }
 
 impl std::fmt::Display for KeySeq {

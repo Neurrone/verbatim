@@ -98,24 +98,7 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-impl Error {
-    /// The HRESULT behind the error, where there is one: a COM error's
-    /// code, or a failed run's extended error. A provider whose process has
-    /// gone gives `UIA_E_ELEMENTNOTAVAILABLE`; one that did not answer
-    /// within UIA's transaction timeout gives `UIA_E_TIMEOUT`.
-    #[must_use]
-    pub fn hresult(&self) -> Option<windows::core::HRESULT> {
-        match self {
-            Self::Unavailable(error)
-            | Self::Import(error)
-            | Self::Execute(error)
-            | Self::Uia(error)
-            | Self::ResultType { error, .. } => Some(error.code()),
-            Self::Failed(failure) => Some(failure.extended_error),
-            Self::Unsupported(_) | Self::MissingResult(_) => None,
-        }
-    }
-}
+impl Error {}
 
 impl From<windows::core::Error> for Error {
     fn from(error: windows::core::Error) -> Self {

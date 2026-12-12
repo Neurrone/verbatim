@@ -14,7 +14,6 @@
 //! and a process that later reuses the pid of one that exited is never
 //! ignored by mistake.
 
-use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 
 use crate::ExitRead;
@@ -83,13 +82,6 @@ impl Target {
                 Ok(target)
             }
         }
-    }
-
-    /// The process's executable name without its extension, lower-cased,
-    /// as [`stem_of`] reads it. `None` when it cannot be read.
-    #[must_use]
-    pub fn image_stem(&self) -> Option<String> {
-        stem_of(HANDLE(self.process.as_raw_handle()))
     }
 
     /// Whether the process is known to have exited: one whose wait fails

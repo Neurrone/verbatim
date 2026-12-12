@@ -375,14 +375,22 @@ fn a_status_reply_carries_the_active_synthesizer_once_speech_has_started() {
     }
 }
 
-/// What the plane answers itself, until what each needs is built.
+/// What the plane answers itself, until the logging and latency work
+/// rebuilds what each needs: an error that says the feature is not yet
+/// rebuilt, so it does not read as a fault.
 #[test]
 fn requests_not_built_are_answered_with_their_errors() {
     let rig = Rig::new();
     let mut client = rig.client();
     let cases = [
-        (Request::Latency { last_n: 3 }, NO_LATENCY),
-        (Request::DumpRecorder, NO_RECORDER),
+        (
+            Request::Latency { last_n: 3 },
+            "latency records are not yet rebuilt; they return with the logging and latency work",
+        ),
+        (
+            Request::DumpRecorder,
+            "the input recorder dump is not yet rebuilt; it returns with the logging and latency work",
+        ),
     ];
     for (id, (request, message)) in (2..).zip(cases) {
         client.send(id, request);

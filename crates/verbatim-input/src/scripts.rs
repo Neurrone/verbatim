@@ -14,7 +14,7 @@
 //! The one gesture table, [`crate::Tables`], is built from these lists.
 
 pub use verbatim_model::KeyboardLayout;
-use verbatim_model::{CaretKey, CaretMotion, GestureId, ReviewCommand};
+use verbatim_model::{CaretKey, CaretMotion, GestureId};
 
 /// Every M3 command a gesture can bind to, abstractly — the vocabulary
 /// object navigation, review-cursor text reading, the time-and-date command,
@@ -119,57 +119,7 @@ pub enum ScriptAction {
     NextCommand,
 }
 
-impl ScriptAction {
-    /// The reducer command this action runs, or `None` for the actions the
-    /// shell's router handles itself (speak time, the tray list). The two
-    /// vocabularies stay separate, the input crate owning key scripts and
-    /// the model owning reducer commands; this is where they meet.
-    #[must_use]
-    pub const fn review_command(self) -> Option<ReviewCommand> {
-        Some(match self {
-            Self::ReportCurrentObject => ReviewCommand::ReportObject,
-            Self::MoveToParent => ReviewCommand::Parent,
-            Self::MoveToNextSibling => ReviewCommand::NextSibling,
-            Self::MoveToPreviousSibling => ReviewCommand::PreviousSibling,
-            Self::MoveToFirstChild => ReviewCommand::FirstChild,
-            Self::MoveReviewCursorToFocus => ReviewCommand::ToFocus,
-            Self::ActivateCurrentObject => ReviewCommand::Activate,
-            Self::ReviewTop => ReviewCommand::ReviewTop,
-            Self::ReviewPreviousLine => ReviewCommand::ReviewPreviousLine,
-            Self::ReviewCurrentLine => ReviewCommand::ReviewCurrentLine,
-            Self::ReviewNextLine => ReviewCommand::ReviewNextLine,
-            Self::ReviewPreviousWord => ReviewCommand::ReviewPreviousWord,
-            Self::ReviewCurrentWord => ReviewCommand::ReviewCurrentWord,
-            Self::ReviewNextWord => ReviewCommand::ReviewNextWord,
-            Self::ReviewStartOfLine => ReviewCommand::ReviewStartOfLine,
-            Self::ReviewPreviousCharacter => ReviewCommand::ReviewPreviousCharacter,
-            Self::ReviewCurrentCharacter => ReviewCommand::ReviewCurrentCharacter,
-            Self::ReviewNextCharacter => ReviewCommand::ReviewNextCharacter,
-            Self::ReviewEndOfLine => ReviewCommand::ReviewEndOfLine,
-            Self::ReviewBottom => ReviewCommand::ReviewBottom,
-            Self::ReviewPreviousPage => ReviewCommand::ReviewPreviousPage,
-            Self::ReviewNextPage => ReviewCommand::ReviewNextPage,
-            Self::ReviewSelectionStart => ReviewCommand::ReviewSelectionStart,
-            Self::ReviewSelectionEnd => ReviewCommand::ReviewSelectionEnd,
-            Self::SayAllFromReview => ReviewCommand::SayAllFromReview,
-            Self::SayAllFromCaret => ReviewCommand::SayAllFromCaret,
-            Self::SetStartMarker => ReviewCommand::SetStartMarker,
-            Self::MoveToStartMarker => ReviewCommand::MoveToStartMarker,
-            Self::SelectThenCopy => ReviewCommand::SelectThenCopy,
-            Self::ToggleFollowCaret => ReviewCommand::ToggleFollowCaret,
-            Self::ToggleTypedCharacters => ReviewCommand::ToggleTypedCharacters,
-            Self::ToggleTypedWords => ReviewCommand::ToggleTypedWords,
-            Self::ToggleReportNewOutput => ReviewCommand::ToggleReportNewOutput,
-            Self::ReportCaretLocation => ReviewCommand::ReportCaretLocation,
-            Self::ReportReviewLocation => ReviewCommand::ReportReviewLocation,
-            Self::ReportFocus => ReviewCommand::ReportFocus,
-            Self::ReportStatusBar => ReviewCommand::ReportStatusBar,
-            Self::PreviousCommand => ReviewCommand::PreviousCommandMark,
-            Self::NextCommand => ReviewCommand::NextCommandMark,
-            Self::SpeakTime | Self::ShowTrayList => return None,
-        })
-    }
-}
+impl ScriptAction {}
 
 /// One raw `(gesture identifier, action)` pair before parsing, so the tables
 /// below read as plain data.

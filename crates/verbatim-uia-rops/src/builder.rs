@@ -45,7 +45,7 @@ use windows::Win32::UI::Accessibility::{IUIAutomationElement, IUIAutomationTextR
 use windows::core::GUID;
 
 use crate::instruction::{Instruction, OperandId, TypeTest};
-use crate::opcode::{Comparison, NavigationDirection, PointProperty, RectProperty};
+use crate::opcode::{Comparison, NavigationDirection};
 use crate::operation::{Import, Operation};
 
 /// The types a register can hold, as marker types for [`Reg`].
@@ -103,8 +103,8 @@ pub mod kind {
 }
 
 use kind::{
-    Any, Array, Bool, CacheRequest, Char, Double, Element, Guid, Int, Point, Rect, Str, StringMap,
-    TextPattern, TextRange, Uint,
+    Any, Array, Bool, Char, Double, Element, Guid, Int, Point, Rect, Str, TextPattern, TextRange,
+    Uint,
 };
 
 /// The kinds that order: integers, doubles, and characters.
@@ -423,12 +423,6 @@ impl Builder {
         self.produce(|result| Instruction::NewInt { result, value })
     }
 
-    /// A new unsigned integer variable.
-    #[track_caller]
-    pub fn new_uint(&mut self, value: u32) -> Reg<Uint> {
-        self.produce(|result| Instruction::NewUint { result, value })
-    }
-
     /// A new boolean variable.
     #[track_caller]
     pub fn new_bool(&mut self, value: bool) -> Reg<Bool> {
@@ -472,28 +466,9 @@ impl Builder {
         })
     }
 
-    /// A new, empty array.
-    #[track_caller]
-    pub fn new_array(&mut self) -> Reg<Array> {
-        self.produce(|result| Instruction::NewArray { result })
-    }
-
-    /// A new, empty string map.
-    #[track_caller]
-    pub fn new_string_map(&mut self) -> Reg<StringMap> {
-        self.produce(|result| Instruction::NewStringMap { result })
-    }
-
     /// A new null, which an element or text range register can be set to.
     #[track_caller]
     pub fn new_null(&mut self) -> Reg<Any> {
-        self.produce(|result| Instruction::NewNull { result })
-    }
-
-    /// A new null element, for a register that may be given an element
-    /// later.
-    #[track_caller]
-    pub fn new_null_element(&mut self) -> Reg<Element> {
         self.produce(|result| Instruction::NewNull { result })
     }
 
@@ -501,12 +476,6 @@ impl Builder {
     #[track_caller]
     pub fn new_guid(&mut self, value: GUID) -> Reg<Guid> {
         self.produce(|result| Instruction::NewGuid { result, value })
-    }
-
-    /// A new, empty cache request.
-    #[track_caller]
-    pub fn new_cache_request(&mut self) -> Reg<CacheRequest> {
-        self.produce(|result| Instruction::NewCacheRequest { result })
     }
 
     // General instructions.
@@ -647,33 +616,6 @@ impl Builder {
         });
     }
 
-    /// `target -= value`.
-    #[track_caller]
-    pub fn subtract_assign<K: Numeric>(&mut self, target: Reg<K>, value: Reg<K>) {
-        self.emit(Instruction::Subtract {
-            target: target.id,
-            value: value.id,
-        });
-    }
-
-    /// `target *= value`.
-    #[track_caller]
-    pub fn multiply_assign<K: Numeric>(&mut self, target: Reg<K>, value: Reg<K>) {
-        self.emit(Instruction::Multiply {
-            target: target.id,
-            value: value.id,
-        });
-    }
-
-    /// `target /= value`.
-    #[track_caller]
-    pub fn divide_assign<K: Numeric>(&mut self, target: Reg<K>, value: Reg<K>) {
-        self.emit(Instruction::Divide {
-            target: target.id,
-            value: value.id,
-        });
-    }
-
     // Booleans.
 
     /// `!value`.
@@ -705,82 +647,9 @@ impl Builder {
         })
     }
 
-    /// Negates `target` in place.
-    #[track_caller]
-    pub fn not_assign(&mut self, target: Reg<Bool>) {
-        self.emit(Instruction::InPlaceBoolNot { target: target.id });
-    }
-
-    /// `target = target && value`.
-    #[track_caller]
-    pub fn and_assign(&mut self, target: Reg<Bool>, value: Reg<Bool>) {
-        self.emit(Instruction::InPlaceBoolAnd {
-            target: target.id,
-            value: value.id,
-        });
-    }
-
-    /// `target = target || value`.
-    #[track_caller]
-    pub fn or_assign(&mut self, target: Reg<Bool>, value: Reg<Bool>) {
-        self.emit(Instruction::InPlaceBoolOr {
-            target: target.id,
-            value: value.id,
-        });
-    }
-
     // Points and rectangles.
 
-    /// One coordinate of a point.
-    #[track_caller]
-    pub fn point_property(&mut self, point: Reg<Point>, property: PointProperty) -> Reg<Double> {
-        self.produce(|result| Instruction::GetPointProperty {
-            result,
-            target: point.id,
-            property,
-        })
-    }
-
-    /// One part of a rectangle.
-    #[track_caller]
-    pub fn rect_property(&mut self, rect: Reg<Rect>, property: RectProperty) -> Reg<Double> {
-        self.produce(|result| Instruction::GetRectProperty {
-            result,
-            target: rect.id,
-            property,
-        })
-    }
-
     // Arrays.
-
-    /// Appends `value` to `array`.
-    #[track_caller]
-    pub fn array_append<K>(&mut self, array: Reg<Array>, value: Reg<K>) {
-        self.emit(Instruction::ArrayAppend {
-            target: array.id,
-            value: value.id,
-        });
-    }
-
-    /// Sets the item at `index`.
-    #[track_caller]
-    pub fn array_set_at<I: Index, K>(&mut self, array: Reg<Array>, index: Reg<I>, value: Reg<K>) {
-        self.emit(Instruction::ArraySetAt {
-            target: array.id,
-            index: index.id,
-            value: value.id,
-        });
-    }
-
-    /// Removes the item at `index`, returning it.
-    #[track_caller]
-    pub fn array_remove_at<I: Index>(&mut self, array: Reg<Array>, index: Reg<I>) -> Reg<Any> {
-        self.produce(|result| Instruction::ArrayRemoveAt {
-            result,
-            target: array.id,
-            index: index.id,
-        })
-    }
 
     /// The item at `index`.
     #[track_caller]
@@ -803,82 +672,7 @@ impl Builder {
 
     // String maps.
 
-    /// Inserts or replaces the entry for `key`.
-    #[track_caller]
-    pub fn map_insert<K>(&mut self, map: Reg<StringMap>, key: Reg<Str>, value: Reg<K>) {
-        self.emit(Instruction::StringMapInsert {
-            target: map.id,
-            key: key.id,
-            value: value.id,
-        });
-    }
-
-    /// Removes the entry for `key`, returning what the platform reports.
-    #[track_caller]
-    pub fn map_remove(&mut self, map: Reg<StringMap>, key: Reg<Str>) -> Reg<Any> {
-        self.produce(|result| Instruction::StringMapRemove {
-            result,
-            target: map.id,
-            key: key.id,
-        })
-    }
-
-    /// Whether the map has an entry for `key`.
-    #[track_caller]
-    pub fn map_has_key(&mut self, map: Reg<StringMap>, key: Reg<Str>) -> Reg<Bool> {
-        self.produce(|result| Instruction::StringMapHasKey {
-            result,
-            target: map.id,
-            key: key.id,
-        })
-    }
-
-    /// The entry for `key`; the run fails if there is none.
-    #[track_caller]
-    pub fn map_lookup(&mut self, map: Reg<StringMap>, key: Reg<Str>) -> Reg<Any> {
-        self.produce(|result| Instruction::StringMapLookup {
-            result,
-            target: map.id,
-            key: key.id,
-        })
-    }
-
-    /// The number of entries.
-    #[track_caller]
-    pub fn map_size(&mut self, map: Reg<StringMap>) -> Reg<Uint> {
-        self.produce(|result| Instruction::StringMapSize {
-            result,
-            target: map.id,
-        })
-    }
-
     // Strings.
-
-    /// The character at `index`.
-    #[track_caller]
-    pub fn string_get_at<I: Index>(&mut self, string: Reg<Str>, index: Reg<I>) -> Reg<Char> {
-        self.produce(|result| Instruction::StringGetAt {
-            result,
-            target: string.id,
-            index: index.id,
-        })
-    }
-
-    /// `length` characters from `index`.
-    #[track_caller]
-    pub fn substring<I: Index>(
-        &mut self,
-        string: Reg<Str>,
-        index: Reg<I>,
-        length: Reg<I>,
-    ) -> Reg<Str> {
-        self.produce(|result| Instruction::StringSubstr {
-            result,
-            target: string.id,
-            index: index.id,
-            length: length.id,
-        })
-    }
 
     /// `left` followed by `right`.
     #[track_caller]
@@ -887,15 +681,6 @@ impl Builder {
             result,
             left: left.id,
             right: right.id,
-        })
-    }
-
-    /// The string's length in UTF-16 code units.
-    #[track_caller]
-    pub fn string_size(&mut self, string: Reg<Str>) -> Reg<Uint> {
-        self.produce(|result| Instruction::StringSize {
-            result,
-            target: string.id,
         })
     }
 
@@ -943,100 +728,7 @@ impl Builder {
         })
     }
 
-    /// Adds a property to a cache request.
-    #[track_caller]
-    pub fn cache_request_add_property(&mut self, request: Reg<CacheRequest>, property: i32) {
-        let property = self.int(property);
-        self.emit(Instruction::CacheRequestAddProperty {
-            target: request.id,
-            property: property.id,
-        });
-    }
-
-    /// Adds a pattern to a cache request.
-    #[track_caller]
-    pub fn cache_request_add_pattern(&mut self, request: Reg<CacheRequest>, pattern: i32) {
-        let pattern = self.int(pattern);
-        self.emit(Instruction::CacheRequestAddPattern {
-            target: request.id,
-            pattern: pattern.id,
-        });
-    }
-
-    /// Fills `element`'s cache from `request`, inside the provider; the
-    /// element read back from the results carries the cache.
-    #[track_caller]
-    pub fn populate_cache(&mut self, element: Reg<Element>, request: Reg<CacheRequest>) {
-        self.emit(Instruction::PopulateCache {
-            target: element.id,
-            cache_request: request.id,
-        });
-    }
-
-    /// A metadata value of an element's property.
-    #[track_caller]
-    pub fn get_metadata_value(
-        &mut self,
-        element: Reg<Element>,
-        property: Reg<Int>,
-        metadata: Reg<Int>,
-    ) -> Reg<Any> {
-        self.produce(|result| Instruction::GetMetadataValue {
-            result,
-            target: element.id,
-            property: property.id,
-            metadata: metadata.id,
-        })
-    }
-
     // GUIDs and extensions.
-
-    /// The integer id registered for a GUID of `identifier_type` (UIA's
-    /// `AutomationIdentifierType`).
-    #[track_caller]
-    pub fn lookup_id(&mut self, guid: Reg<Guid>, identifier_type: i32) -> Reg<Int> {
-        self.produce(|result| Instruction::LookupId {
-            result,
-            guid: guid.id,
-            identifier_type,
-        })
-    }
-
-    /// The GUID registered for an integer id of `identifier_type`.
-    #[track_caller]
-    pub fn lookup_guid(&mut self, id: Reg<Int>, identifier_type: i32) -> Reg<Guid> {
-        self.produce(|result| Instruction::LookupGuid {
-            result,
-            id: id.id,
-            identifier_type,
-        })
-    }
-
-    /// Calls a provider extension on `target` with `arguments`, which the
-    /// extension may write.
-    #[track_caller]
-    pub fn call_extension<K>(
-        &mut self,
-        target: Reg<K>,
-        extension: Reg<Guid>,
-        arguments: &[Reg<Any>],
-    ) {
-        self.emit(Instruction::CallExtension {
-            target: target.id,
-            extension: extension.id,
-            arguments: arguments.iter().map(|argument| argument.id).collect(),
-        });
-    }
-
-    /// Whether `target` supports a provider extension.
-    #[track_caller]
-    pub fn is_extension_supported<K>(&mut self, target: Reg<K>, extension: Reg<Guid>) -> Reg<Bool> {
-        self.produce(|result| Instruction::IsExtensionSupported {
-            result,
-            target: target.id,
-            extension: extension.id,
-        })
-    }
 
     // Text patterns.
 
@@ -1087,21 +779,6 @@ impl Builder {
         })
     }
 
-    /// The caret, a collapsed range, from a `TextPattern2`; `is_active` is
-    /// set to whether the text has the keyboard focus.
-    #[track_caller]
-    pub fn text_pattern2_get_caret_range(
-        &mut self,
-        pattern: Reg<TextPattern>,
-        is_active: Reg<Bool>,
-    ) -> Reg<TextRange> {
-        self.produce(|result| Instruction::TextPattern2GetCaretRange {
-            result,
-            target: pattern.id,
-            is_active: is_active.id,
-        })
-    }
-
     // Text ranges.
 
     /// A copy of the range.
@@ -1110,20 +787,6 @@ impl Builder {
         self.produce(|result| Instruction::TextRangeClone {
             result,
             target: range.id,
-        })
-    }
-
-    /// Whether two ranges span the same text.
-    #[track_caller]
-    pub fn text_range_compare(
-        &mut self,
-        range: Reg<TextRange>,
-        other: Reg<TextRange>,
-    ) -> Reg<Bool> {
-        self.produce(|result| Instruction::TextRangeCompare {
-            result,
-            target: range.id,
-            other: other.id,
         })
     }
 
@@ -1154,42 +817,6 @@ impl Builder {
         });
     }
 
-    /// The first sub-range with `attribute` equal to `value`, or null.
-    #[track_caller]
-    pub fn text_range_find_attribute(
-        &mut self,
-        range: Reg<TextRange>,
-        attribute: Reg<Int>,
-        value: Reg<Any>,
-        backward: Reg<Bool>,
-    ) -> Reg<TextRange> {
-        self.produce(|result| Instruction::TextRangeFindAttribute {
-            result,
-            target: range.id,
-            attribute: attribute.id,
-            value: value.id,
-            backward: backward.id,
-        })
-    }
-
-    /// The first sub-range containing `text`, or null.
-    #[track_caller]
-    pub fn text_range_find_text(
-        &mut self,
-        range: Reg<TextRange>,
-        text: Reg<Str>,
-        backward: Reg<Bool>,
-        ignore_case: Reg<Bool>,
-    ) -> Reg<TextRange> {
-        self.produce(|result| Instruction::TextRangeFindText {
-            result,
-            target: range.id,
-            text: text.id,
-            backward: backward.id,
-            ignore_case: ignore_case.id,
-        })
-    }
-
     /// A text attribute's value over the range.
     #[track_caller]
     pub fn text_range_get_attribute_value(
@@ -1201,24 +828,6 @@ impl Builder {
             result,
             target: range.id,
             attribute: attribute.id,
-        })
-    }
-
-    /// The range's bounding rectangles.
-    #[track_caller]
-    pub fn text_range_get_bounding_rectangles(&mut self, range: Reg<TextRange>) -> Reg<Array> {
-        self.produce(|result| Instruction::TextRangeGetBoundingRectangles {
-            result,
-            target: range.id,
-        })
-    }
-
-    /// The element enclosing the range.
-    #[track_caller]
-    pub fn text_range_get_enclosing_element(&mut self, range: Reg<TextRange>) -> Reg<Element> {
-        self.produce(|result| Instruction::TextRangeGetEnclosingElement {
-            result,
-            target: range.id,
         })
     }
 
@@ -1248,24 +857,6 @@ impl Builder {
         })
     }
 
-    /// Moves one endpoint by `count` units; the number actually moved.
-    #[track_caller]
-    pub fn text_range_move_endpoint_by_unit(
-        &mut self,
-        range: Reg<TextRange>,
-        endpoint: Reg<Int>,
-        unit: Reg<Int>,
-        count: Reg<Int>,
-    ) -> Reg<Int> {
-        self.produce(|result| Instruction::TextRangeMoveEndpointByUnit {
-            result,
-            target: range.id,
-            endpoint: endpoint.id,
-            unit: unit.id,
-            count: count.id,
-        })
-    }
-
     /// Moves one endpoint to an endpoint of `other`.
     #[track_caller]
     pub fn text_range_move_endpoint_by_range(
@@ -1287,42 +878,6 @@ impl Builder {
     #[track_caller]
     pub fn text_range_select(&mut self, range: Reg<TextRange>) {
         self.emit(Instruction::TextRangeSelect { target: range.id });
-    }
-
-    /// Adds the range to the selection.
-    #[track_caller]
-    pub fn text_range_add_to_selection(&mut self, range: Reg<TextRange>) {
-        self.emit(Instruction::TextRangeAddToSelection { target: range.id });
-    }
-
-    /// Removes the range from the selection.
-    #[track_caller]
-    pub fn text_range_remove_from_selection(&mut self, range: Reg<TextRange>) {
-        self.emit(Instruction::TextRangeRemoveFromSelection { target: range.id });
-    }
-
-    /// Scrolls the range into view.
-    #[track_caller]
-    pub fn text_range_scroll_into_view(&mut self, range: Reg<TextRange>, align_to_top: Reg<Bool>) {
-        self.emit(Instruction::TextRangeScrollIntoView {
-            target: range.id,
-            align_to_top: align_to_top.id,
-        });
-    }
-
-    /// The elements embedded in the range.
-    #[track_caller]
-    pub fn text_range_get_children(&mut self, range: Reg<TextRange>) -> Reg<Array> {
-        self.produce(|result| Instruction::TextRangeGetChildren {
-            result,
-            target: range.id,
-        })
-    }
-
-    /// Shows the range's context menu.
-    #[track_caller]
-    pub fn text_range_show_context_menu(&mut self, range: Reg<TextRange>) {
-        self.emit(Instruction::TextRangeShowContextMenu { target: range.id });
     }
 
     // Control flow.

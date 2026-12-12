@@ -274,13 +274,7 @@ pub enum LineStyle {
     Other,
 }
 
-impl LineStyle {
-    /// Whether there is a line.
-    #[must_use]
-    pub const fn is_drawn(self) -> bool {
-        !matches!(self, Self::None)
-    }
-}
+impl LineStyle {}
 
 /// The bullet of a list item: UIA's bullet styles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -532,13 +526,7 @@ pub enum TextProvider {
     EditMessages,
 }
 
-impl TextProvider {
-    /// Whether the provider has a sentence unit: UI Automation has none.
-    #[must_use]
-    pub const fn has_sentences(self) -> bool {
-        matches!(self, Self::EditMessages)
-    }
-}
+impl TextProvider {}
 
 /// A formatting attribute a text read may fetch, one per attribute the
 /// theme switches (`books/dev/src/reference/crates/verbatim-core.md`, "Formatting").
@@ -821,14 +809,6 @@ impl CaretMotion {
             self,
             Self::Backspace | Self::BackspaceWord | Self::Delete | Self::DeleteWord
         )
-    }
-
-    /// Whether a change of the unit at the caret is evidence of the key:
-    /// Delete and Control+Delete, which change the text without moving the
-    /// caret.
-    #[must_use]
-    pub const fn compares_unit(self) -> bool {
-        matches!(self, Self::Delete | Self::DeleteWord)
     }
 
     /// The unit spoken after the motion: the character for character keys,

@@ -21,9 +21,6 @@ use windows::Win32::UI::Accessibility::{IUIAutomationElement, IUIAutomationTextR
 use windows::core::{IInspectable, Interface};
 use windows_collections::IVector;
 
-use verbatim_recording::raw::{F64Bits, Operand, Raw};
-use verbatim_recording::utf16::Utf16;
-
 use crate::builder::{Emitted, Reg, kind};
 use crate::error::{Error, Failure};
 use crate::instruction::{Instruction, OperandId};
@@ -374,48 +371,6 @@ impl Operation {
         &self.program.results
     }
 
-    /// What a run answered, raw, for a recording's `answer` line
-    /// (`docs/design/recording.md`, section 3.1): the run's status, its
-    /// extended error, and each operand asked back that the run produced,
-    /// with its id, read raw a second time from the same result, so the
-    /// typed reads are unchanged; or the code of the call that failed. An
-    /// element or a range is named by `object`, which gives it its
-    /// recording id.
-    pub fn raw_answer(
-        &self,
-        run: &Result<Outcome, Error>,
-        object: &mut dyn FnMut(OperandId, Received) -> Raw,
-    ) -> Raw {
-        let code = |error: &windows::core::Error| Raw::Hresult(error.code().0);
-        match run {
-            Ok(outcome) => Raw::List(vec![
-                Raw::Int(0),
-                Raw::Hresult(0),
-                outcome.raw_operands(self.results(), object),
-            ]),
-            Err(Error::Failed(failure)) => Raw::List(vec![
-                Raw::Int(i64::from(failure.status.value())),
-                Raw::Hresult(failure.extended_error.0),
-                failure.partial.raw_operands(self.results(), object),
-            ]),
-            Err(Error::Unsupported(opcode)) => Raw::List(vec![
-                Raw::Str(Utf16::from("unsupported")),
-                Raw::Int(i64::from(opcode.code())),
-            ]),
-            Err(Error::MissingResult(operand)) => Raw::List(vec![
-                Raw::Str(Utf16::from("missing result")),
-                Raw::Uint(u64::from(operand.0)),
-            ]),
-            Err(
-                Error::Unavailable(error)
-                | Error::Import(error)
-                | Error::Execute(error)
-                | Error::Uia(error)
-                | Error::ResultType { error, .. },
-            ) => code(error),
-        }
-    }
-
     /// The number of instructions.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -587,18 +542,6 @@ pub mod work {
         static CHECKED: Cell<u64> = const { Cell::new(0) };
     }
 
-    /// How many programs this thread has built ([`crate::Builder::finish`]).
-    #[must_use]
-    pub fn programs_built() -> u64 {
-        BUILT.with(Cell::get)
-    }
-
-    /// How many opcodes this thread's runs have checked the support of.
-    #[must_use]
-    pub fn support_checks() -> u64 {
-        CHECKED.with(Cell::get)
-    }
-
     pub(crate) fn built() {
         BUILT.with(|built| built.set(built.get().saturating_add(1)));
     }
@@ -677,30 +620,6 @@ pub enum Received {
 }
 
 impl Outcome {
-    /// Each of `operands` the run produced, with its id, read raw.
-    fn raw_operands(
-        &self,
-        operands: &[OperandId],
-        object: &mut dyn FnMut(OperandId, Received) -> Raw,
-    ) -> Raw {
-        let mut read = Vec::new();
-        for &operand in operands {
-            let raw = match self.result.HasOperand(operand_id(operand)) {
-                Ok(false) => continue,
-                Ok(true) => match self.result.GetOperand(operand_id(operand)) {
-                    Ok(value) => raw_inspectable(&value, &mut |received| object(operand, received)),
-                    // A null value comes back as a null pointer, which
-                    // `windows` reports as an error carrying no failure code.
-                    Err(error) if error.code().is_ok() => Raw::Null,
-                    Err(error) => Raw::Hresult(error.code().0),
-                },
-                Err(error) => Raw::Hresult(error.code().0),
-            };
-            read.push(Raw::List(vec![Raw::Uint(u64::from(operand.0)), raw]));
-        }
-        Raw::List(read)
-    }
-
     /// Whether the run produced a value for `reg` (it was requested, and
     /// the run reached the instruction that set it).
     ///
@@ -909,96 +828,6 @@ impl Value {
         }
         Ok(Self::Other(raw))
     }
-}
-
-/// A returned object, raw: a property value as its `PropertyType` and its
-/// payload as stored, read only by the getter of its own type; a vector of
-/// these; an element or a range as `object` names it; a failed read of its
-/// type or size as its `HRESULT`; and an object of any other interface as
-/// [`Raw::Unrecognized`] (`docs/design/recording.md`, section 3.1).
-fn raw_inspectable(value: &IInspectable, object: &mut dyn FnMut(Received) -> Raw) -> Raw {
-    if let Ok(property) = value.cast::<IPropertyValue>() {
-        let code = |error: windows::core::Error| Raw::Hresult(error.code().0);
-        let kind = match property.Type() {
-            Ok(kind) => kind,
-            Err(error) => return code(error),
-        };
-        let v = match kind {
-            PropertyType::Boolean => property.GetBoolean().map_or_else(code, Raw::Bool),
-            PropertyType::Int32 => property
-                .GetInt32()
-                .map_or_else(code, |value| Raw::Int(i64::from(value))),
-            PropertyType::UInt32 => property
-                .GetUInt32()
-                .map_or_else(code, |value| Raw::Uint(u64::from(value))),
-            PropertyType::Int64 => property.GetInt64().map_or_else(code, Raw::Int),
-            PropertyType::UInt64 => property.GetUInt64().map_or_else(code, Raw::Uint),
-            PropertyType::Double => property
-                .GetDouble()
-                .map_or_else(code, |value| Raw::Float(F64Bits::of(value))),
-            PropertyType::Single => property
-                .GetSingle()
-                .map_or_else(code, |value| Raw::Float(F64Bits::of(f64::from(value)))),
-            PropertyType::Char16 => property
-                .GetChar16()
-                .map_or_else(code, |value| Raw::Uint(u64::from(value))),
-            PropertyType::String => property
-                .GetString()
-                .map_or_else(code, |text| Raw::Str(Utf16::new(text.to_vec()))),
-            PropertyType::Point => property.GetPoint().map_or_else(code, |point| {
-                Raw::List(vec![
-                    Raw::Float(F64Bits::of(f64::from(point.X))),
-                    Raw::Float(F64Bits::of(f64::from(point.Y))),
-                ])
-            }),
-            PropertyType::Rect => property.GetRect().map_or_else(code, |rect| {
-                Raw::List(
-                    [rect.X, rect.Y, rect.Width, rect.Height]
-                        .into_iter()
-                        .map(|edge| Raw::Float(F64Bits::of(f64::from(edge))))
-                        .collect(),
-                )
-            }),
-            PropertyType::Int32Array => {
-                let mut array = windows::core::Array::<i32>::new();
-                property.GetInt32Array(&mut array).map_or_else(code, |()| {
-                    Raw::List(
-                        array
-                            .iter()
-                            .map(|item| Raw::Int(i64::from(*item)))
-                            .collect(),
-                    )
-                })
-            }
-            _ => Raw::Null,
-        };
-        return Raw::Operand(Box::new(Operand {
-            property_type: kind.0,
-            v,
-        }));
-    }
-    if let Ok(vector) = value.cast::<IVector<IInspectable>>() {
-        let size = match vector.Size() {
-            Ok(size) => size,
-            Err(error) => return Raw::Hresult(error.code().0),
-        };
-        return Raw::List(
-            (0..size)
-                .map(|index| match vector.GetAt(index) {
-                    Ok(item) => raw_inspectable(&item, object),
-                    Err(error) if error.code().is_ok() => Raw::Null,
-                    Err(error) => Raw::Hresult(error.code().0),
-                })
-                .collect(),
-        );
-    }
-    if let Ok(element) = value.cast::<IUIAutomationElement>() {
-        return object(Received::Element(element));
-    }
-    if let Ok(range) = value.cast::<IUIAutomationTextRange>() {
-        return object(Received::TextRange(range));
-    }
-    Raw::Unrecognized
 }
 
 /// How a register's kind is read back into Rust.
