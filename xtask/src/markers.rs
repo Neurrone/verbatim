@@ -1,7 +1,7 @@
 //! The `cargo xtask ci` count of the port markers (`docs/porting/markers.md`,
-//! "Markers"), on every host: it prints how many `TODO(port)` and
-//! `PERF(port)` markers each crate under `crates/` holds, and fails on a
-//! malformed one.
+//! "Markers"), on every host: it reports how many `TODO(port)` and
+//! `PERF(port)` markers each crate under `crates/` holds, the total on its
+//! step's line and each crate's in its log, and fails on a malformed one.
 //!
 //! A marker is `TODO(port): ` or `PERF(port): ` followed by its reason,
 //! opening a line comment (`// `, `/// ` or `//! `). A mention of a marker in
@@ -31,9 +31,10 @@ enum Found {
     Malformed(&'static str),
 }
 
-/// Runs the count over the crates under `root`: prints the count per crate,
-/// and returns each malformed marker as the error, one line each.
-pub fn check(root: &Path) -> Result<(), String> {
+/// Runs the count over the crates under `root`: returns the count per
+/// crate, its total last ([`report`]), or each malformed marker as the
+/// error, one line each, followed by the count.
+pub fn check(root: &Path) -> Result<String, String> {
     let mut files = Vec::new();
     crate::waits::collect_crate_files(root, &mut files)?;
     files.sort();
@@ -64,11 +65,11 @@ pub fn check(root: &Path) -> Result<(), String> {
             }
         }
     }
-    print!("{}", report(&counts));
+    let count = report(&counts);
     if malformed.is_empty() {
-        Ok(())
+        Ok(count)
     } else {
-        Err(malformed.trim_end().to_owned())
+        Err(format!("{malformed}{count}"))
     }
 }
 
@@ -231,7 +232,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             check(&root),
-            Err("crates/verbatim-a/src/lib.rs:3: malformed port marker: not written `TODO(port)` (docs/porting/markers.md)".to_owned())
+            Err("crates/verbatim-a/src/lib.rs:3: malformed port marker: not written `TODO(port)` (docs/porting/markers.md)\n  verbatim-a: 1 TODO(port), 0 PERF(port)\n  total: 1 TODO(port), 0 PERF(port)\n".to_owned())
         );
     }
 }

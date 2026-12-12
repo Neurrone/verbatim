@@ -125,7 +125,7 @@ alone or as the last part of a path, without declaring it, or declares a name th
 program.
 
 `check` prints the reached packages first, then runs the repository
-checks below and these steps, printing each one's time:
+checks below and these steps:
 
 - rustfmt, Clippy and Clippy of the rewrite's Core without its `sim` feature
   (when Core is reached) as `ci` runs them, which check only what changed,
@@ -135,6 +135,14 @@ checks below and these steps, printing each one's time:
   `ci` built is built again;
 - the doctests as `ci` runs them;
 - the fault steps of the reached crates with a `faults` feature.
+
+`check` and `ci` print one line per step: its name, passed or failed,
+and its time. A failed step also prints the tests that failed, or else
+its first error with its file and line, and the path of its log: every
+step writes its whole output to a file of its own in target\logs, named
+after the step and overwritten each run. Where the `GITHUB_ACTIONS`
+environment variable is set, as on GitHub's runners, a failed step's
+whole log is printed too.
 
 A builder also runs `cargo xtask selfcheck` (`xtask/src/selfcheck.rs`)
 before handing a branch back. It reads the same change as `check`, with
@@ -412,8 +420,14 @@ every worktree uses them.
 - If a copied crate fails to load, the main tree was building it during
   the copy: run `cargo clean -p <crate>`.
 - Build incrementally, as the main tree does, and never mix the two
-  settings in one `target`, since cargo keeps a full copy of each; delete
-  the worktree's `target` once its work lands.
+  settings in one `target`, since cargo keeps a full copy of each.
+- `cargo xtask clean-targets` deletes the `target` of every worktree whose
+  work is on main, its branch's tip (or a detached HEAD) being on `main`
+  or `origin/main`, or whose branch no longer exists. It keeps the main worktree's, the one it
+  runs from, a locked worktree's (`git worktree lock`; Claude Code locks
+  each agent's), and any worktree with commits not on main, deletes no
+  worktree, branch or other file, and prints the space it freed;
+  `--dry-run` lists what it would delete.
 - Git removes a worktree that has a submodule only with
   `git worktree remove --force`, which also deletes its `target`.
 - On a 16 GB machine, build with `-j 4`, and never build while end-to-end

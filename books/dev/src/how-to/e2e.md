@@ -668,7 +668,7 @@ no line.
 
 ## Reading a failure
 
-Match a failure to [the known failures](https://github.com/Neurrone/verbatim/blob/main/docs/flaky-tests.md) before rerunning it or debugging it.
+Match a failure to [the known failures](https://github.com/Neurrone/verbatim/blob/main/docs/flaky-tests.md) before rerunning it or debugging it. `cargo xtask flaky <run-id>` does the matching for a GitHub Actions run: it reads the run's failed logs with `gh run view <run-id> --log-failed` and prints `known: <name>: <entry heading>` for each failed test or scenario an entry names, by the exact name the entry gives in backticks in its heading or a top-level item other than How, Cause and Fix, `new: <name>` for one no entry names, and `unnamed: <job>` for a failed job whose log names no test. It changes nothing.
 
 Once the run's logs are collected, every failure prints three things,
 once, where the scenario failed, so that a run cut off later, such as a

@@ -1,0 +1,469 @@
+//! `cargo xtask clean-targets [--dry-run]`: deletes the build folder,
+//! `target`, of every git worktree whose work is on main, and says how much
+//! space each freed (`books/dev/src/how-to/setup.md`, "Worktrees").
+//!
+//! A worktree's work is on main when its branch's tip, or its HEAD when
+//! it has no branch, is an ancestor of `main` or of `origin/main`; a
+//! worktree whose branch no longer exists is cleaned too. Every other worktree is kept: the main one,
+//! the one this command runs from, a locked one (an agent's, or the build
+//! worktree's, whose warm `target` is kept), one whose folder is gone, and
+//! one with a commit on main from neither. Nothing outside a `target`
+//! folder is deleted, and no worktree or branch is.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+/// One worktree, as `git worktree list --porcelain` gives it.
+#[derive(Debug, PartialEq, Eq)]
+struct Worktree {
+    path: PathBuf,
+    /// The commit it has checked out; a bare repository has none.
+    head: Option<String>,
+    /// Its branch's full name, `refs/heads/...`; a detached HEAD has none.
+    branch: Option<String>,
+    /// Why it is locked, empty when no reason was given; `None` when it is
+    /// not locked.
+    locked: Option<String>,
+    /// Whether git says its folder is gone.
+    prunable: bool,
+}
+
+/// The worktrees `porcelain`, `git worktree list --porcelain`'s output,
+/// lists, the main one first, as git lists it.
+fn parse(porcelain: &str) -> Vec<Worktree> {
+    let mut worktrees = Vec::new();
+    for block in porcelain.split("\n\n") {
+        let mut worktree: Option<Worktree> = None;
+        for line in block.lines() {
+            let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+            if key == "worktree" {
+                worktree = Some(Worktree {
+                    path: PathBuf::from(value),
+                    head: None,
+                    branch: None,
+                    locked: None,
+                    prunable: false,
+                });
+                continue;
+            }
+            let Some(worktree) = worktree.as_mut() else {
+                continue;
+            };
+            match key {
+                "HEAD" => worktree.head = Some(value.to_owned()),
+                "branch" => worktree.branch = Some(value.to_owned()),
+                "locked" => worktree.locked = Some(value.to_owned()),
+                "prunable" => worktree.prunable = true,
+                // `bare` and `detached` leave the fields above unset, which
+                // is what they mean.
+                "bare" | "detached" => {}
+                unknown => eprintln!(
+                    "xtask clean-targets: git's worktree list has a line this command does not know, ignored: {unknown}"
+                ),
+            }
+        }
+        worktrees.extend(worktree);
+    }
+    worktrees
+}
+
+/// What to do with a worktree's `target`.
+#[derive(Debug, PartialEq, Eq)]
+enum Verdict {
+    /// Its work is on main: delete its `target`.
+    Clean,
+    /// Keep it, for this reason.
+    Keep(String),
+}
+
+/// The verdict on the worktree `worktree`, not the main one: `current` is
+/// whether this command runs from it, and `on_main` whether a commit is an
+/// ancestor of main.
+fn verdict(
+    root: &Path,
+    worktree: &Worktree,
+    current: bool,
+    on_main: &impl Fn(&str) -> Result<bool, String>,
+) -> Result<Verdict, String> {
+    if current {
+        return Ok(Verdict::Keep("this command runs from it".to_owned()));
+    }
+    if let Some(reason) = &worktree.locked {
+        return Ok(Verdict::Keep(
+            format!("locked {reason}").trim_end().to_owned(),
+        ));
+    }
+    if worktree.prunable {
+        return Ok(Verdict::Keep("its folder is gone".to_owned()));
+    }
+    let commit = match (&worktree.branch, &worktree.head) {
+        (Some(branch), _) => match resolve(root, branch)? {
+            Some(tip) => tip,
+            // Its build output is all that is judged, and nothing is left
+            // to keep it for.
+            None => return Ok(Verdict::Clean),
+        },
+        (None, Some(head)) => head.clone(),
+        (None, None) => return Ok(Verdict::Keep("it has no commit checked out".to_owned())),
+    };
+    if on_main(&commit)? {
+        Ok(Verdict::Clean)
+    } else {
+        Ok(Verdict::Keep(format!(
+            "{} has commits not on main",
+            worktree.branch.as_deref().unwrap_or("its HEAD")
+        )))
+    }
+}
+
+/// The commit `name` names, or `None` when it names none.
+fn resolve(root: &Path, name: &str) -> Result<Option<String>, String> {
+    let (code, out) = git(root, &["rev-parse", "--verify", "--quiet", name])?;
+    match code {
+        0 => Ok(Some(out.trim().to_owned())),
+        1 => Ok(None),
+        other => Err(format!("git rev-parse {name} exited with {other}")),
+    }
+}
+
+/// Runs git in `root`; returns its exit code and what it printed.
+fn git(root: &Path, git_args: &[&str]) -> Result<(i32, String), String> {
+    let output = Command::new("git")
+        .args(git_args)
+        .current_dir(root)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .output()
+        .map_err(|error| format!("could not run git: {error}"))?;
+    let code = output
+        .status
+        .code()
+        .ok_or_else(|| format!("git {} was ended by a signal", git_args.join(" ")))?;
+    Ok((code, String::from_utf8_lossy(&output.stdout).into_owned()))
+}
+
+/// The bytes of every file under `folder`, not following links.
+fn size(folder: &Path) -> std::io::Result<u64> {
+    let mut total = 0;
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_symlink() {
+            // A link is deleted, not what it points at, so frees nothing.
+        } else if kind.is_dir() {
+            total += size(&entry.path())?;
+        } else {
+            total += entry.metadata()?.len();
+        }
+    }
+    Ok(total)
+}
+
+/// `bytes` in gigabytes, to a tenth.
+fn gigabytes(bytes: u64) -> String {
+    // Tenths of a gigabyte, so the division is exact enough in integers.
+    let tenths = bytes / 100_000_000;
+    format!("{}.{} GB", tenths / 10, tenths % 10)
+}
+
+/// Runs the command.
+pub fn run(rest: &[String]) -> ExitCode {
+    let dry_run = match rest {
+        [] => false,
+        [flag] if flag == "--dry-run" => true,
+        _ => {
+            eprintln!("usage: cargo xtask clean-targets [--dry-run]");
+            return ExitCode::from(2);
+        }
+    };
+    let root = crate::workspace_root();
+    match clean(root, dry_run) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            eprintln!("xtask clean-targets: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Deletes, or with `dry_run` lists, the `target` of each worktree whose
+/// work is on main; returns whether every deletion succeeded.
+fn clean(root: &Path, dry_run: bool) -> Result<bool, String> {
+    let (code, listing) = git(root, &["worktree", "list", "--porcelain"])?;
+    if code != 0 {
+        return Err(format!("git worktree list exited with {code}"));
+    }
+    let mains: Vec<String> = ["refs/heads/main", "refs/remotes/origin/main"]
+        .into_iter()
+        .map(|name| resolve(root, name))
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .flatten()
+        .collect();
+    if mains.is_empty() {
+        return Err("neither main nor origin/main exists".to_owned());
+    }
+    let on_main = |commit: &str| -> Result<bool, String> {
+        for main in &mains {
+            let (code, _) = git(root, &["merge-base", "--is-ancestor", commit, main])?;
+            match code {
+                0 => return Ok(true),
+                1 => {}
+                other => return Err(format!("git merge-base exited with {other}")),
+            }
+        }
+        Ok(false)
+    };
+    let here = fs::canonicalize(root).map_err(|error| format!("{}: {error}", root.display()))?;
+    let mut freed = 0;
+    let mut succeeded = true;
+    // The first is the main worktree, whose `target` is never deleted.
+    for worktree in parse(&listing).iter().skip(1) {
+        let shown = worktree.path.display();
+        let current = fs::canonicalize(&worktree.path).is_ok_and(|path| path == here);
+        let reason = match verdict(root, worktree, current, &on_main)? {
+            Verdict::Keep(reason) => reason,
+            Verdict::Clean => {
+                let target = worktree.path.join("target");
+                let is_folder = fs::symlink_metadata(&target)
+                    .is_ok_and(|data| data.is_dir() && !data.file_type().is_symlink());
+                if !is_folder {
+                    println!("{shown}: on main, no target folder");
+                    continue;
+                }
+                let bytes = size(&target)
+                    .map_err(|error| format!("could not measure {}: {error}", target.display()))?;
+                if dry_run {
+                    println!("would delete {}: {}", target.display(), gigabytes(bytes));
+                    freed += bytes;
+                    continue;
+                }
+                match fs::remove_dir_all(&target) {
+                    Ok(()) => {
+                        println!("deleted {}: {}", target.display(), gigabytes(bytes));
+                        freed += bytes;
+                    }
+                    Err(error) => {
+                        match size(&target) {
+                            Ok(left) => {
+                                println!(
+                                    "could not delete all of {} ({error}): {} freed, {} left",
+                                    target.display(),
+                                    gigabytes(bytes.saturating_sub(left)),
+                                    gigabytes(left)
+                                );
+                                freed += bytes.saturating_sub(left);
+                            }
+                            Err(measure) => println!(
+                                "could not delete all of {} ({error}), nor measure what is left ({measure})",
+                                target.display()
+                            ),
+                        }
+                        succeeded = false;
+                    }
+                }
+                continue;
+            }
+        };
+        println!("kept {shown}: {reason}");
+    }
+    let verb = if dry_run { "would free" } else { "freed" };
+    println!("xtask clean-targets: {verb} {}", gigabytes(freed));
+    Ok(succeeded)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each block is one worktree, with its branch, a detached HEAD, a
+    /// lock with or without its reason, and a gone folder read as git
+    /// writes them.
+    #[test]
+    fn the_porcelain_listing_is_read_block_by_block() {
+        let listing = "\
+worktree F:/v
+HEAD aaa
+branch refs/heads/main
+
+worktree F:/v/.claude/worktrees/agent-1
+HEAD bbb
+branch refs/heads/worktree-agent-1
+locked claude agent agent-1 (pid 11604)
+
+worktree F:/v/build
+HEAD ccc
+detached
+locked
+
+worktree F:/gone
+HEAD ddd
+branch refs/heads/gone
+prunable gitdir file points to non-existent location
+
+";
+        let worktrees = parse(listing);
+        assert_eq!(
+            worktrees,
+            [
+                Worktree {
+                    path: PathBuf::from("F:/v"),
+                    head: Some("aaa".to_owned()),
+                    branch: Some("refs/heads/main".to_owned()),
+                    locked: None,
+                    prunable: false,
+                },
+                Worktree {
+                    path: PathBuf::from("F:/v/.claude/worktrees/agent-1"),
+                    head: Some("bbb".to_owned()),
+                    branch: Some("refs/heads/worktree-agent-1".to_owned()),
+                    locked: Some("claude agent agent-1 (pid 11604)".to_owned()),
+                    prunable: false,
+                },
+                Worktree {
+                    path: PathBuf::from("F:/v/build"),
+                    head: Some("ccc".to_owned()),
+                    branch: None,
+                    locked: Some(String::new()),
+                    prunable: false,
+                },
+                Worktree {
+                    path: PathBuf::from("F:/gone"),
+                    head: Some("ddd".to_owned()),
+                    branch: Some("refs/heads/gone".to_owned()),
+                    locked: None,
+                    prunable: true,
+                },
+            ]
+        );
+    }
+
+    /// Runs git in `root`, failing the test if git fails.
+    fn run_git(root: &Path, git_args: &[&str]) {
+        let (code, _) = git(root, git_args).expect("git runs");
+        assert_eq!(code, 0, "git {}", git_args.join(" "));
+    }
+
+    /// In a real repository: a merged branch's worktree and a deleted
+    /// branch's are cleaned; a
+    /// branch ahead of main, a detached HEAD ahead of it, a locked
+    /// worktree and the current one are kept.
+    #[test]
+    fn only_work_on_main_unlocked_and_elsewhere_is_cleaned() {
+        let temp = verbatim_test_temp::TempFolder::new("xtask-clean-targets");
+        let root = temp.path().join("main");
+        fs::create_dir_all(&root).expect("make the repository's folder");
+        run_git(&root, &["init", "--quiet", "--initial-branch=main"]);
+        run_git(&root, &["config", "user.email", "clean@example.invalid"]);
+        run_git(&root, &["config", "user.name", "clean"]);
+        run_git(&root, &["config", "commit.gpgsign", "false"]);
+        run_git(&root, &["commit", "--quiet", "--allow-empty", "-m", "base"]);
+        run_git(&root, &["branch", "merged"]);
+        run_git(&root, &["branch", "ahead"]);
+        run_git(&root, &["branch", "deleted"]);
+        run_git(
+            &root,
+            &["commit", "--quiet", "--allow-empty", "-m", "main moves on"],
+        );
+        let tree = |name: &str| temp.path().join(name);
+        for (name, args) in [
+            ("merged", vec!["merged"]),
+            ("ahead", vec!["ahead"]),
+            ("locked", vec!["-b", "locked"]),
+            ("detached", vec!["--detach", "main"]),
+            ("deleted", vec!["deleted"]),
+        ] {
+            let path = tree(name).to_string_lossy().into_owned();
+            let mut command = vec!["worktree", "add", "--quiet", path.as_str()];
+            command.extend(args);
+            run_git(&root, &command);
+        }
+        run_git(
+            &tree("ahead"),
+            &["commit", "--quiet", "--allow-empty", "-m", "ahead"],
+        );
+        run_git(
+            &tree("detached"),
+            &["commit", "--quiet", "--allow-empty", "-m", "own"],
+        );
+        let locked = tree("locked").to_string_lossy().into_owned();
+        run_git(&root, &["worktree", "lock", "--reason", "build", &locked]);
+        // A branch deleted under its worktree, which is cleaned.
+        run_git(&root, &["update-ref", "-d", "refs/heads/deleted"]);
+
+        let (_, listing) = git(&root, &["worktree", "list", "--porcelain"]).expect("git runs");
+        let main = resolve(&root, "refs/heads/main")
+            .expect("git runs")
+            .expect("main");
+        let on_main = |commit: &str| -> Result<bool, String> {
+            let (code, _) = git(&root, &["merge-base", "--is-ancestor", commit, &main])?;
+            Ok(code == 0)
+        };
+        let mut verdicts: Vec<(String, Verdict)> = parse(&listing)
+            .iter()
+            .skip(1)
+            .map(|worktree| {
+                let name = worktree
+                    .path
+                    .file_name()
+                    .expect("a worktree has a name")
+                    .to_string_lossy()
+                    .into_owned();
+                let verdict = verdict(&root, worktree, false, &on_main).expect("git runs");
+                (name, verdict)
+            })
+            .collect();
+        // git lists worktrees in no order this test relies on.
+        verdicts.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(
+            verdicts,
+            [
+                (
+                    "ahead".to_owned(),
+                    Verdict::Keep("refs/heads/ahead has commits not on main".to_owned())
+                ),
+                ("deleted".to_owned(), Verdict::Clean),
+                (
+                    "detached".to_owned(),
+                    Verdict::Keep("its HEAD has commits not on main".to_owned())
+                ),
+                (
+                    "locked".to_owned(),
+                    Verdict::Keep("locked build".to_owned())
+                ),
+                ("merged".to_owned(), Verdict::Clean),
+            ]
+        );
+        let merged = parse(&listing)
+            .into_iter()
+            .find(|worktree| worktree.path.ends_with("merged"))
+            .expect("the merged worktree");
+        let merged = &merged;
+        assert_eq!(
+            verdict(&root, merged, true, &on_main).expect("git runs"),
+            Verdict::Keep("this command runs from it".to_owned())
+        );
+
+        // The whole command deletes only the cleaned worktrees' `target`
+        // folders, and with `--dry-run` nothing.
+        let names = ["main", "merged", "ahead", "locked", "detached", "deleted"];
+        for name in names {
+            let target = tree(name).join("target").join("debug");
+            fs::create_dir_all(&target).expect("make a target folder");
+            fs::write(target.join("built"), "1234").expect("write a build");
+        }
+        assert!(clean(&root, true).expect("the dry run runs"));
+        for name in names {
+            assert!(tree(name).join("target").exists(), "{name}");
+        }
+        assert!(clean(&root, false).expect("the cleaning runs"));
+        for name in names {
+            let cleaned = name == "merged" || name == "deleted";
+            assert_eq!(!tree(name).join("target").exists(), cleaned, "{name}");
+            assert!(tree(name).join(".git").exists(), "{name}");
+        }
+    }
+}

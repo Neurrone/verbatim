@@ -28,8 +28,8 @@ use std::time::Instant;
 
 use crate::reach::{self, Plan, Reach, Whole, Workspace};
 use crate::{
-    SERIAL_TESTS, Step, args, cargo, ci_after_metadata, nextest_step, repository_checks, run_steps,
-    tiers, without_the_sim_feature,
+    SERIAL_TESTS, Step, args, cargo, ci_after_metadata, logs_folder, nextest_step,
+    repository_checks, run_steps, tiers, without_the_sim_feature,
 };
 
 /// The commit a change is measured from, unless `--base` names another.
@@ -131,13 +131,16 @@ pub fn run(rest: &[String]) -> ExitCode {
     }
 
     let mut failed = repository_checks("check", root, Ok(&metadata));
-    failed.extend(run_steps("check", &steps, cargo));
-    println!("xtask check: took {:.1} s", started.elapsed().as_secs_f64());
+    failed.extend(run_steps("check", &logs_folder(root), &steps, cargo));
+    let took = started.elapsed().as_secs_f64();
     if failed.is_empty() {
-        println!("xtask check: all steps passed");
+        println!("xtask check: all steps passed ({took:.1} s)");
         ExitCode::SUCCESS
     } else {
-        eprintln!("xtask check: failed steps: {}", failed.join(", "));
+        eprintln!(
+            "xtask check: failed steps ({took:.1} s): {}",
+            failed.join(", ")
+        );
         ExitCode::FAILURE
     }
 }

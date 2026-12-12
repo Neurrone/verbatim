@@ -1,0 +1,288 @@
+//! What a failed step's output names: the tests that failed, under
+//! cargo-nextest or libtest, or else the first compiler or rustfmt error
+//! with its file and line. `ci` and `check` print it for a failed step
+//! (`run_steps` in `xtask/src/main.rs`), and `cargo xtask flaky` reads the
+//! failed tests of a GitHub Actions run with it (`xtask/src/flaky.rs`).
+
+/// The statuses cargo-nextest gives a test that did not pass, at the start
+/// of its line: `FAIL [   0.004s] (12/300) <binary> <test>`.
+const NEXTEST_FAILURES: &[&str] = &[
+    "FAIL",
+    "TIMEOUT",
+    "ABORT",
+    "SIGSEGV",
+    "SIGABRT",
+    "SIGILL",
+    "SIGBUS",
+    "SIGKILL",
+    "SIGTERM",
+    "LEAK-FAIL",
+];
+
+/// A test a run reports as failed.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum FailedTest {
+    /// cargo-nextest's: its test binary, such as `verbatim-agent` or
+    /// `mockapp::remote_ops`, and the test's name within it.
+    Nextest { binary: String, test: String },
+    /// libtest's, under `cargo test`, by the one name it gives.
+    Libtest(String),
+}
+
+impl std::fmt::Display for FailedTest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Nextest { binary, test } => write!(f, "{binary} {test}"),
+            Self::Libtest(name) => f.write_str(name),
+        }
+    }
+}
+
+/// `line` with its terminal colour codes taken out: the escape character's
+/// own, and the `^[` GitHub's logs write in its place.
+pub(crate) fn plain(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while !rest.is_empty() {
+        let start = if rest.starts_with('\u{1b}') {
+            Some(1)
+        } else if rest.starts_with("^[") {
+            Some(2)
+        } else {
+            None
+        };
+        if let Some(skip) = start
+            && rest[skip..].starts_with('[')
+        {
+            let code = &rest[skip + 1..];
+            let digits = code
+                .find(|c: char| !(c.is_ascii_digit() || c == ';'))
+                .unwrap_or(code.len());
+            if code[digits..].starts_with(['m', 'K']) {
+                rest = &code[digits + 1..];
+                continue;
+            }
+        }
+        let mut chars = rest.chars();
+        if let Some(c) = chars.next() {
+            out.push(c);
+        }
+        rest = chars.as_str();
+    }
+    out
+}
+
+/// Every test `text`, a test run's output with its colour codes taken out,
+/// names as failed, each once, in the order first named: a cargo-nextest
+/// failure from its status line, and a libtest one from its closing
+/// `failures:` list.
+pub(crate) fn failed_tests(text: &str) -> Vec<FailedTest> {
+    let mut failed: Vec<FailedTest> = Vec::new();
+    let mut add = |name: FailedTest| {
+        if !failed.contains(&name) {
+            failed.push(name);
+        }
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let mut at = 0;
+    while at < lines.len() {
+        let line = lines[at];
+        if let Some(name) = nextest_failure(line) {
+            add(name);
+        } else if line == "failures:" {
+            // libtest prints two `failures:` blocks: the first holds each
+            // test's output under a `---- <name> ----` line, after a blank
+            // line; the second lists the names, four spaces in, up to a
+            // blank line.
+            let names = lines[at + 1..]
+                .iter()
+                .take_while(|next| next.starts_with("    ") && !next.trim().is_empty());
+            for name in names {
+                add(FailedTest::Libtest(name.trim().to_owned()));
+                at += 1;
+            }
+        }
+        at += 1;
+    }
+    failed
+}
+
+/// The test a cargo-nextest line reports as failed.
+fn nextest_failure(line: &str) -> Option<FailedTest> {
+    let line = line.trim_start();
+    let status = NEXTEST_FAILURES
+        .iter()
+        .find(|status| line.starts_with(&format!("{status} [")))?;
+    let after_time = line[status.len()..].split_once(']')?.1.trim_start();
+    // A counter, `(12/300)`, comes before the binary in newer versions.
+    let named = match after_time.strip_prefix('(') {
+        Some(counted) => counted.split_once(')')?.1.trim_start(),
+        None => after_time,
+    };
+    let (binary, test) = named.split_once(' ')?;
+    let test = test.trim();
+    (!binary.is_empty() && !test.is_empty()).then(|| FailedTest::Nextest {
+        binary: binary.to_owned(),
+        test: test.to_owned(),
+    })
+}
+
+/// The first error `text`, a cargo step's output with its colour codes
+/// taken out, reports: a compiler or Clippy error with the file and line
+/// of its `-->` line, a rustfmt difference with its file and line, or the
+/// first line that starts with `error`.
+pub(crate) fn first_error(text: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    for (at, line) in lines.iter().enumerate() {
+        if line.starts_with("Diff in ") {
+            return Some(line.trim_end_matches(':').to_owned());
+        }
+        if line.starts_with("error") {
+            // The compiler's location follows its message within a few
+            // lines, before the next diagnostic starts.
+            let location = lines[at + 1..]
+                .iter()
+                .take_while(|next| !next.starts_with("error") && !next.starts_with("warning"))
+                .find_map(|next| next.trim_start().strip_prefix("--> "));
+            return Some(match location {
+                Some(location) => format!("{line} at {location}"),
+                None => (*line).to_owned(),
+            });
+        }
+    }
+    None
+}
+
+/// What a failed cargo step's output, `log`, names, one line each: its
+/// failed tests, or else its first error, or nothing when it names
+/// neither.
+pub(crate) fn summary(log: &str) -> Vec<String> {
+    let text: String = log.lines().map(|line| plain(line) + "\n").collect();
+    let tests = failed_tests(&text);
+    if tests.is_empty() {
+        first_error(&text).into_iter().collect()
+    } else {
+        tests
+            .into_iter()
+            .map(|test| format!("failed test: {test}"))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Both forms of a colour code are taken out, and nothing else.
+    #[test]
+    fn colour_codes_are_taken_out() {
+        assert_eq!(
+            plain("^[[31;1m        FAIL^[[0m [ 2.2s] \u{1b}[35;1mbin\u{1b}[0m t ^[x [y"),
+            "        FAIL [ 2.2s] bin t ^[x [y"
+        );
+    }
+
+    /// A nextest run reports each failure twice, once as it ends and once
+    /// in the summary, with or without a counter; each is named once.
+    #[test]
+    fn nextest_failures_are_named_once_with_their_binary() {
+        let text = "\
+        PASS [   0.024s] (  48/4304) verbatim-app::bin/verbatim tests::a_failed_utterance
+        FAIL [   2.247s] (135/306) verbatim-guardian::guardian a_squatter_is_ended
+    test a_squatter_is_ended ... FAILED
+    failures:
+        a_squatter_is_ended
+     TIMEOUT [  60.001s] verbatim-agent process::tests::a_child_ends
+     Summary [  59.220s] 306 tests run: 304 passed, 2 failed, 0 skipped
+        FAIL [   2.247s] (135/306) verbatim-guardian::guardian a_squatter_is_ended
+error: test run failed
+";
+        assert_eq!(
+            failed_tests(text),
+            [
+                FailedTest::Nextest {
+                    binary: "verbatim-guardian::guardian".to_owned(),
+                    test: "a_squatter_is_ended".to_owned(),
+                },
+                FailedTest::Nextest {
+                    binary: "verbatim-agent".to_owned(),
+                    test: "process::tests::a_child_ends".to_owned(),
+                },
+            ]
+        );
+    }
+
+    /// libtest's names come from its closing list, which a doctest's name
+    /// with spaces in it reaches whole; its first `failures:` block, of
+    /// output, names nothing.
+    #[test]
+    fn libtest_failures_are_read_from_its_closing_list() {
+        let text = "\
+test conhost_marker_list ... recording saved
+FAILED
+test windows_terminal_marker_list ... ok
+
+failures:
+
+---- conhost_marker_list ----
+its report is printed above, where it failed
+
+failures:
+    conhost_marker_list
+    src/lib.rs - Thing::new (line 12)
+
+test result: FAILED. 18 passed; 2 failed; 0 ignored
+";
+        assert_eq!(
+            failed_tests(text),
+            [
+                FailedTest::Libtest("conhost_marker_list".to_owned()),
+                FailedTest::Libtest("src/lib.rs - Thing::new (line 12)".to_owned()),
+            ]
+        );
+    }
+
+    /// A compiler error is given with the location its `-->` line names,
+    /// a rustfmt difference with its own, and neither is taken from a
+    /// later diagnostic.
+    #[test]
+    fn the_first_error_carries_its_file_and_line() {
+        let compiler = "\
+    Checking xtask v0.1.0
+warning: unused import
+  --> xtask/src/a.rs:1:5
+error[E0308]: mismatched types
+   |
+  --> xtask/src/check.rs:10:5
+error: could not compile `xtask`
+";
+        assert_eq!(
+            first_error(compiler).as_deref(),
+            Some("error[E0308]: mismatched types at xtask/src/check.rs:10:5")
+        );
+        assert_eq!(
+            first_error("Diff in F:\\v\\xtask\\src\\a.rs:12:\n-x\n+y\n").as_deref(),
+            Some("Diff in F:\\v\\xtask\\src\\a.rs:12")
+        );
+        assert_eq!(
+            first_error("error: no location\nerror[E1]: next\n  --> a.rs:1:1\n").as_deref(),
+            Some("error: no location")
+        );
+        assert_eq!(first_error("all fine\n"), None);
+    }
+
+    /// A step's summary names its failed tests when it has any, and its
+    /// first error otherwise.
+    #[test]
+    fn the_summary_prefers_the_failed_tests() {
+        assert_eq!(
+            summary("error: test run failed\n\u{1b}[31m  FAIL\u{1b}[0m [ 1.0s] xtask tests::x\n"),
+            ["failed test: xtask tests::x"]
+        );
+        assert_eq!(
+            summary("error: could not compile `x`\n"),
+            ["error: could not compile `x`"]
+        );
+        assert_eq!(summary("finished\n"), Vec::<String>::new());
+    }
+}

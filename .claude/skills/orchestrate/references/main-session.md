@@ -32,7 +32,7 @@ The end-to-end suite runs against this machine, or another one through `--endpoi
 
 The `orchestrate` skill (`.claude/skills/orchestrate/`) holds the procedure for planning and delegating work; its `references/` folder holds the brief template every subagent brief is written from.
 
-Work lands on main with no pull requests unless asked: a lane in a worktree rebases onto `origin/main`, runs `cargo xtask ci`, and pushes with `git push origin HEAD:main`. When a scenario is added, removed or changes length, run `cargo xtask e2e-durations` once its GitHub run finishes and commit the table.
+Work lands on main with no pull requests unless asked: a lane in a worktree rebases onto `origin/main`, runs `cargo xtask ci`, and pushes with `git push origin HEAD:main`. Once work lands, the main session runs `cargo xtask clean-targets`, which deletes the `target` of every unlocked worktree whose work is on main, so the build worktree is kept locked (`git worktree lock`). When a scenario is added, removed or changes length, run `cargo xtask e2e-durations` once its GitHub run finishes and commit the table.
 
 ## `cargo xtask ci` in full
 

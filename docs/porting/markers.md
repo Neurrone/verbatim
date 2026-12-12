@@ -4,7 +4,7 @@ Part of [the porting guide](readme.md). How a porter flags what it could not por
 
 ## Markers
 
-Flag rather than guess: a flagged gap is found and fixed, a guess becomes a bug with a citation. `cargo xtask ci` prints the count of each marker per crate, and fails on one not written as below: opening a line comment, in this case and spacing, with its reason after the colon. A mention in backticks is not a marker.
+Flag rather than guess: a flagged gap is found and fixed, a guess becomes a bug with a citation. `cargo xtask ci` prints the total of each marker and logs its count per crate, and fails on one not written as below: opening a line comment, in this case and spacing, with its reason after the colon. A mention in backticks is not a marker.
 
 - `// TODO(port): <what is missing and why>` where a part cannot be ported with confidence: NVDA's logic is unclear, a step or extension import does not exist, an API the design has not decided, or a record shape the state plan does not give. Port everything around it.
 - `// PERF(port): <NVDA's idiom> left plain; measure` where NVDA used a performance idiom (a cache, a time-bounded memo, a batched prefetch beyond one batch) and the port uses the plain form. A `PERF(port)` stays until a measurement either shows a budget missed, and the idiom is added as its idiom entry says, or shows it not needed, and the marker goes.

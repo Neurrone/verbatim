@@ -27,7 +27,8 @@
 //!
 //! On Windows `ci` ends with the fault step, [`faults`]. Every step runs
 //! whichever fails before it, and `ci` fails at the end naming each step
-//! that failed. The tier check and the scans, which build nothing, run at
+//! that failed. Each step prints one line, and its whole output goes to
+//! `target/logs` ([`run_steps`]). The tier check and the scans, which build nothing, run at
 //! once, each on a thread of its own ([`repository_checks`]).
 //!
 //! `e2e-plan`, on every host, prints how many groups the CI `e2e` job
@@ -53,6 +54,11 @@
 //! `check` is the fast local check: `ci`'s steps over only the packages a
 //! branch's change reaches, or the whole of `ci` when a build setting
 //! changed. See `xtask/src/check.rs` and `xtask/src/reach.rs`.
+//!
+//! `clean-targets` deletes the `target` folder of each worktree whose work
+//! is on main, and `flaky` matches a GitHub Actions run's failed tests to
+//! the known failures. See `xtask/src/clean_targets.rs` and
+//! `xtask/src/flaky.rs`.
 //!
 //! `selfcheck` is the builder's self-check over the same change: the
 //! patterns the rules name that no Clippy lint catches, and merge-conflict
@@ -128,7 +134,10 @@
     clippy::unwrap_used
 )]
 
+use std::collections::BTreeMap;
 use std::env;
+use std::fs::File;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::str;
 use std::time::{Duration, Instant};
@@ -153,6 +162,7 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 mod copies;
 mod coverage;
 mod docs;
+mod failures;
 mod items;
 mod markers;
 mod matrix;
@@ -182,6 +192,8 @@ mod agent;
 #[cfg(windows)]
 mod check;
 #[cfg(windows)]
+mod clean_targets;
+#[cfg(windows)]
 mod conformance;
 #[cfg(windows)]
 mod contain;
@@ -189,6 +201,8 @@ mod contain;
 mod demo;
 #[cfg(windows)]
 mod durations;
+#[cfg(windows)]
+mod flaky;
 #[cfg(windows)]
 mod group;
 #[cfg(windows)]
@@ -285,6 +299,10 @@ fn main() -> ExitCode {
         #[cfg(windows)]
         Some("selfcheck") => selfcheck::run(&args[1..]),
         #[cfg(windows)]
+        Some("clean-targets") => clean_targets::run(&args[1..]),
+        #[cfg(windows)]
+        Some("flaky") => flaky::run(&args[1..]),
+        #[cfg(windows)]
         Some("faults") => faults(),
         #[cfg(windows)]
         Some("park") => park::run(),
@@ -367,6 +385,14 @@ fn usage() {
     #[cfg(windows)]
     eprintln!(
         "  selfcheck  the builder's self-check over the same change as check: exact hits (merge-conflict markers in any tracked file, catch-all error arms, missing backticked paths, dated amendment notes, arrows in prose) fail it; prompts are printed to fix or answer (cargo xtask selfcheck [--base <commit>]; xtask/src/selfcheck.rs)"
+    );
+    #[cfg(windows)]
+    eprintln!(
+        "  clean-targets  delete the target folder of each worktree whose branch is on main, unless it is locked, and print the space freed (cargo xtask clean-targets [--dry-run]; xtask/src/clean_targets.rs)"
+    );
+    #[cfg(windows)]
+    eprintln!(
+        "  flaky  match a GitHub Actions run's failed tests and scenarios to docs/flaky-tests.md by exact name, changing nothing (cargo xtask flaky <run-id>; xtask/src/flaky.rs)"
     );
     #[cfg(windows)]
     eprintln!(
@@ -560,9 +586,10 @@ fn ci_after_metadata(root: &std::path::Path, metadata: Result<&Value, &String>) 
     } else {
         other_host_steps()
     };
-    failed.extend(run_steps("ci", &steps, cargo));
+    let logs = logs_folder(root);
+    failed.extend(run_steps("ci", &logs, &steps, cargo));
     #[cfg(windows)]
-    failed.extend(run_steps("ci", &fault_steps(), cargo));
+    failed.extend(run_steps("ci", &logs, &fault_steps(), cargo));
     // On another host the unit tests run instrumented, as the coverage
     // gate (`xtask/src/coverage.rs`).
     #[cfg(not(windows))]
@@ -583,9 +610,9 @@ fn ci_after_metadata(root: &std::path::Path, metadata: Result<&Value, &String>) 
     }
 }
 
-/// One of the repository checks: its name and what it found, `Err` holding
-/// the findings.
-type Finding = (&'static str, Result<(), String>);
+/// One of the repository checks: its name and what it found, `Ok` holding
+/// what a passed check reports, empty for most, and `Err` the findings.
+type Finding = (&'static str, Result<String, String>);
 
 /// A repository check's finding, with how long the check took.
 type Timed = (Finding, Duration);
@@ -595,9 +622,11 @@ type Timed = (Finding, Duration);
 /// `check`) on the workspace at `root` with its `cargo metadata`: the
 /// crate tiers, then the determinism rule over the crates they cover, on
 /// one thread, since the rule needs them, and every other scan on its own.
-/// Each check's result and time are printed in a fixed order once all have
-/// ended, so the output does not depend on which ended first; returns the
-/// name of each check that failed.
+/// Each check prints one line, its name, passed or failed and its time, in
+/// a fixed order once all have ended, so the output does not depend on
+/// which ended first; a failed one also prints its first finding and the
+/// path of its log under `target/logs`, which holds all of them. Returns
+/// the name of each check that failed.
 fn repository_checks(
     command_name: &str,
     root: &std::path::Path,
@@ -605,7 +634,7 @@ fn repository_checks(
 ) -> Vec<&'static str> {
     type Check<'a> = Box<dyn FnOnce() -> Vec<Timed> + Send + 'a>;
     let one = |name: &'static str, check: fn(&std::path::Path) -> Result<(), String>| -> Check {
-        Box::new(move || vec![timed(name, || check(root))])
+        Box::new(move || vec![timed(name, || check(root).map(|()| String::new()))])
     };
     let checks: Vec<Check> = vec![
         Box::new(move || tiers_and_determinism(root, metadata)),
@@ -614,6 +643,7 @@ fn repository_checks(
                 metadata
                     .map_err(Clone::clone)
                     .and_then(|metadata| reach::check_runs(root, metadata))
+                    .map(|()| String::new())
             })]
         }),
         one("waits in test code", waits::check),
@@ -622,7 +652,7 @@ fn repository_checks(
         one("shared state against its baseline", shared_state::check),
         one("sealed records", sealing::check),
         one("the real-API matrix's test modules", matrix::check),
-        one("port markers", markers::check),
+        Box::new(move || vec![timed("port markers", || markers::check(root))]),
         one(
             "uia-facts' copies of the main workspace's settings",
             |root| {
@@ -654,7 +684,6 @@ fn repository_checks(
             }
         }),
     ];
-    let started = Instant::now();
     let ended: Vec<Vec<Timed>> = std::thread::scope(|scope| {
         let running: Vec<_> = checks.into_iter().map(|check| scope.spawn(check)).collect();
         running
@@ -665,18 +694,51 @@ fn repository_checks(
             })
             .collect()
     });
+    let logs = logs_folder(root);
+    if let Err(error) = std::fs::create_dir_all(&logs) {
+        eprintln!(
+            "xtask {command_name}: could not make {}: {error}",
+            logs.display()
+        );
+    }
     let mut failed = Vec::new();
     for ((name, result), took) in ended.into_iter().flatten() {
-        println!("xtask {command_name}: {name} ({:.1} s)", took.as_secs_f64());
-        if let Err(error) = result {
-            eprintln!("xtask {command_name}: step failed: {name}\n{error}");
-            failed.push(name);
+        let took = took.as_secs_f64();
+        let log = logs.join(log_name(name, 1, 1));
+        let whole = match &result {
+            Ok(report) => report.clone(),
+            Err(error) => format!("{error}\n"),
+        };
+        let written = std::fs::write(&log, &whole);
+        match (result, written) {
+            // A report's last line is its total; the rest is in the log.
+            (Ok(report), Ok(())) => match report.lines().next_back() {
+                Some(total) => println!(
+                    "xtask {command_name}: {name}: passed ({took:.1} s): {}",
+                    total.trim()
+                ),
+                None => println!("xtask {command_name}: {name}: passed ({took:.1} s)"),
+            },
+            (Ok(report), Err(error)) => println!(
+                "xtask {command_name}: {name}: passed ({took:.1} s), but its log could not be written ({error}):\n{report}"
+            ),
+            (Err(error), written) => {
+                println!("xtask {command_name}: {name}: failed ({took:.1} s)");
+                // A check's findings each name their file and line; the
+                // first is printed.
+                let first = error.lines().find(|line| !line.trim().is_empty());
+                let details: Vec<String> = first.map(str::to_owned).into_iter().collect();
+                match written {
+                    Ok(()) => print_failure(&details, &log, &whole),
+                    // The findings have no file to go to, so all are printed.
+                    Err(write) => println!(
+                        "  its log could not be written ({write}), so here is all of it:\n{whole}"
+                    ),
+                }
+                failed.push(name);
+            }
         }
     }
-    println!(
-        "xtask {command_name}: the repository checks took {:.1} s",
-        started.elapsed().as_secs_f64()
-    );
     failed
 }
 
@@ -689,7 +751,7 @@ fn tiers_and_determinism(root: &std::path::Path, metadata: Result<&Value, &Strin
     match tiers {
         Ok((covered, offences)) => {
             let tiers = if offences.is_empty() {
-                Ok(())
+                Ok(String::new())
             } else {
                 Err(format!(
                     "the crate tiers are broken (see the NVDA provenance section of CLAUDE.md):\n  {}",
@@ -699,7 +761,7 @@ fn tiers_and_determinism(root: &std::path::Path, metadata: Result<&Value, &Strin
             vec![
                 (("crate tiers", tiers), took),
                 timed("determinism of the crates on a reducer's path", || {
-                    ownership::determinism(root, &covered)
+                    ownership::determinism(root, &covered).map(|()| String::new())
                 }),
             ]
         }
@@ -708,42 +770,124 @@ fn tiers_and_determinism(root: &std::path::Path, metadata: Result<&Value, &Strin
 }
 
 /// `check`'s finding under `name`, with how long it took.
-fn timed(name: &'static str, check: impl FnOnce() -> Result<(), String>) -> Timed {
+fn timed(name: &'static str, check: impl FnOnce() -> Result<String, String>) -> Timed {
     let started = Instant::now();
     let result = check();
     ((name, result), started.elapsed())
 }
 
+/// Where `ci` and `check` write each step's whole output, one file a step,
+/// overwritten each run: `target/logs` under the workspace at `root`.
+fn logs_folder(root: &Path) -> PathBuf {
+    root.join("target").join("logs")
+}
+
+/// A step's log's file name: its name with every run of characters other
+/// than letters and digits made one `-`, and its `number` of `count` when
+/// more than one step has the name.
+fn log_name(name: &str, number: usize, count: usize) -> String {
+    let mut slug = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c.to_ascii_lowercase());
+        } else if !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    let slug = slug.trim_matches('-');
+    if count > 1 {
+        format!("{slug}-{number}.log")
+    } else {
+        format!("{slug}.log")
+    }
+}
+
+/// Whether the run is GitHub Actions', which sets `GITHUB_ACTIONS`: its
+/// log then also carries each failed step's whole output.
+fn on_github() -> bool {
+    env::var_os("GITHUB_ACTIONS").is_some()
+}
+
+/// Prints a failed step's `details`, one line each, the path of its whole
+/// output, `log`, and on GitHub Actions that output, `whole`.
+fn print_failure(details: &[String], log: &Path, whole: &str) {
+    for detail in details {
+        println!("  {detail}");
+    }
+    println!("  full log: {}", log.display());
+    if on_github() {
+        println!("{whole}");
+    }
+}
+
 /// Runs each of `steps` in turn as `command_name`'s, through `run`, which
-/// returns why a step failed, going on after a failure, and prints each
-/// step's time; returns the name of each step that failed.
+/// writes the step's whole output to the log file it is given, under
+/// `logs`, and returns why the step failed; goes on after a failure. Each
+/// step prints one line, its name, passed or failed and its time, and a
+/// failed one also what its log names ([`failures::summary`]) and the
+/// log's path. Returns the name of each step that failed.
 fn run_steps(
     command_name: &str,
+    logs: &Path,
     steps: &[Step],
-    mut run: impl FnMut(&[String]) -> Result<(), String>,
+    mut run: impl FnMut(&[String], &Path) -> Result<(), String>,
 ) -> Vec<&'static str> {
     let mut failed = Vec::new();
-    for (name, cargo_args) in steps {
-        println!("xtask {command_name}: {name}");
-        let started = Instant::now();
-        let result = run(cargo_args);
-        println!(
-            "xtask {command_name}: {name} took {:.1} s",
-            started.elapsed().as_secs_f64()
+    if let Err(error) = std::fs::create_dir_all(logs) {
+        eprintln!(
+            "xtask {command_name}: could not make {}: {error}",
+            logs.display()
         );
-        if let Err(error) = result {
-            eprintln!("xtask {command_name}: step failed: {name} ({error})");
-            failed.push(*name);
+        return steps.iter().map(|(name, _)| *name).collect();
+    }
+    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+    for (name, cargo_args) in steps {
+        let count = steps.iter().filter(|(other, _)| other == name).count();
+        let number = {
+            let seen = seen.entry(name).or_insert(0);
+            *seen += 1;
+            *seen
+        };
+        let label = if count > 1 {
+            format!("{name} ({number} of {count})")
+        } else {
+            (*name).to_owned()
+        };
+        let log = logs.join(log_name(name, number, count));
+        print!("xtask {command_name}: {label}: ");
+        // The line ends when the step does; its start shows what runs.
+        std::io::Write::flush(&mut std::io::stdout()).ok();
+        let started = Instant::now();
+        let result = run(cargo_args, &log);
+        let took = started.elapsed().as_secs_f64();
+        match result {
+            Ok(()) => println!("passed ({took:.1} s)"),
+            Err(error) => {
+                println!("failed ({took:.1} s): {error}");
+                let whole = std::fs::read(&log).map_or_else(
+                    |read| format!("its log could not be read: {read}"),
+                    |bytes| String::from_utf8_lossy(&bytes).into_owned(),
+                );
+                print_failure(&failures::summary(&whole), &log, &whole);
+                failed.push(*name);
+            }
         }
     }
     failed
 }
 
-/// Runs cargo with `cargo_args`, failing when it cannot start or exits
-/// with failure.
-fn cargo(cargo_args: &[String]) -> Result<(), String> {
+/// Runs cargo with `cargo_args`, its output and errors both written to
+/// `log`, failing when it cannot start or exits with failure.
+fn cargo(cargo_args: &[String], log: &Path) -> Result<(), String> {
+    let file =
+        File::create(log).map_err(|error| format!("could not write {}: {error}", log.display()))?;
+    let errors = file
+        .try_clone()
+        .map_err(|error| format!("could not share {}: {error}", log.display()))?;
     let status = Command::new(env!("CARGO"))
         .args(cargo_args)
+        .stdout(file)
+        .stderr(errors)
         .status()
         .map_err(|error| format!("could not run cargo: {error}"))?;
     if status.success() {
@@ -835,7 +979,12 @@ fn fault_test_steps(prefix: &[&str]) -> Vec<Step> {
 /// `cargo xtask faults`: the fault step on its own.
 #[cfg(windows)]
 fn faults() -> ExitCode {
-    let failed = run_steps("faults", &fault_steps(), cargo);
+    let failed = run_steps(
+        "faults",
+        &logs_folder(workspace_root()),
+        &fault_steps(),
+        cargo,
+    );
     if failed.is_empty() {
         println!("xtask faults: all steps passed");
         ExitCode::SUCCESS
@@ -967,17 +1116,20 @@ fn without_the_sim_feature() -> Step {
 mod tests {
     use super::*;
 
-    /// A failed step neither stops the run nor hides a later failure.
+    /// A failed step neither stops the run nor hides a later failure, and
+    /// each step, a repeated name's each time, writes a log of its own.
     #[test]
     fn every_step_runs_after_one_fails() {
+        let temp = verbatim_test_temp::TempFolder::new("xtask-run-steps");
         let steps: Vec<Step> = vec![
             ("rustfmt", args(&["fmt"])),
-            ("clippy", args(&["clippy"])),
-            ("unit tests", args(&["nextest"])),
+            ("fault clippy", args(&["clippy"])),
+            ("fault clippy", args(&["nextest"])),
         ];
         let mut ran = Vec::new();
-        let failed = run_steps("ci", &steps, |cargo_args| {
+        let failed = run_steps("ci", temp.path(), &steps, |cargo_args, log| {
             ran.push(cargo_args[0].clone());
+            std::fs::write(log, &cargo_args[0]).expect("write the log");
             if cargo_args[0] == "nextest" {
                 Ok(())
             } else {
@@ -985,7 +1137,28 @@ mod tests {
             }
         });
         assert_eq!(ran, ["fmt", "clippy", "nextest"]);
-        assert_eq!(failed, ["rustfmt", "clippy"]);
+        assert_eq!(failed, ["rustfmt", "fault clippy"]);
+        for (file, text) in [
+            ("rustfmt.log", "fmt"),
+            ("fault-clippy-1.log", "clippy"),
+            ("fault-clippy-2.log", "nextest"),
+        ] {
+            assert_eq!(
+                std::fs::read_to_string(temp.path().join(file)).expect("the step's log"),
+                text
+            );
+        }
+    }
+
+    /// A log's name is its step's, lower case, with one `-` for each run of
+    /// other characters, numbered when the name repeats.
+    #[test]
+    fn a_logs_name_is_its_steps() {
+        assert_eq!(
+            log_name("uia-facts' copies of the main workspace's settings", 1, 1),
+            "uia-facts-copies-of-the-main-workspace-s-settings.log"
+        );
+        assert_eq!(log_name("fault tests", 3, 8), "fault-tests-3.log");
     }
 
     /// Both hosts lint the rewrite's Core with `sim` off, which no other
