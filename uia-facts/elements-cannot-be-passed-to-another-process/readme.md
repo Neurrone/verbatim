@@ -10,7 +10,7 @@ The process that receives a UIA event is the only one that can read its element,
 
 ## Method
 
-The kept CI tests, in `crates/mockapp/tests/uia_bugs/elements_cannot_be_passed_to_another_process.rs`, cover E-marshal and P3's removal and exit: `an_element_marshaled_for_another_process_cannot_be_unmarshaled_there`, `an_element_marshaled_for_another_apartment_cannot_be_unmarshaled_in_another_process`, `an_object_passed_to_another_process_works_until_a_call_passes_it_an_element` and `a_kept_sender_is_read_live_until_its_provider_removes_it`. They hold a sender briefly; the program covers P3's long pauses, which no test may make.
+The kept CI tests, in legacy:crates/mockapp/tests/uia_bugs/elements_cannot_be_passed_to_another_process.rs, cover E-marshal and P3's removal and exit: `an_element_marshaled_for_another_process_cannot_be_unmarshaled_there`, `an_element_marshaled_for_another_apartment_cannot_be_unmarshaled_in_another_process`, `an_object_passed_to_another_process_works_until_a_call_passes_it_an_element` and `a_kept_sender_is_read_live_until_its_provider_removes_it`. They hold a sender briefly; the program covers P3's long pauses, which no test may make.
 
 - `kept`: the program registers the focus event in an event handler group on the provider program's window, subtree scope, as P3's prototype did. The provider moves its focus to node 5 and raises the event; the program keeps the sender and reads it live (`CurrentName`, `CurrentHasKeyboardFocus`, `CurrentProcessId`) 0.6 and 28 s after the event. The pauses are deliberate: the fact is about how long a kept sender lasts. P3 read at 31 and 152 s; the program reads at 28 s, the longest pause its run time allows, which narrows the claim it checks to 28 s.
 

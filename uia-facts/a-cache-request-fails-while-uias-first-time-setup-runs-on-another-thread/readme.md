@@ -10,7 +10,7 @@ In a process where UIA has not been used yet, while UIA's first-time setup runs 
 
 ## Method
 
-The kept CI test, `clients_created_at_once_in_a_fresh_process_all_build_cache_requests` in `crates/mockapp/tests/uia_bugs/a_cache_request_fails_while_uias_first_time_setup_runs_on_another_thread.rs`, shows that the workaround holds. The program shows the fault itself, with no workaround.
+The kept CI test, `clients_created_at_once_in_a_fresh_process_all_build_cache_requests` in legacy:crates/mockapp/tests/uia_bugs/a_cache_request_fails_while_uias_first_time_setup_runs_on_another_thread.rs, shows that the workaround holds. The program shows the fault itself, with no workaround.
 
 - `race`: 50 runs. Each run starts 4 fresh client processes at once (the `race` role). In each, six threads of the multithreaded apartment wait at a barrier, then each makes a client object with support's `uia::client()` and calls `CreateCacheRequest`; a thread whose call failed calls it again 50 ms later. A run fails when any of its 24 first calls failed, as the CI test fails.
 

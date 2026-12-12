@@ -12,7 +12,7 @@ The records show the fault only with three or more client threads each connectin
 
 ## What Verbatim relies on
 
-Its processes end themselves with `TerminateProcess` once shut down, so the detach code never runs: outposts and the listener (`books/dev/src/explanation/architecture.md`, "Containment and ending"), and the mockapp test runner (`crates/mockapp/tests/common/harness.rs`). A proper teardown does not prevent the fault. Making connections one at a time does, but would put one lock across every thread that connects, so ending without the detach code is what avoids it.
+Its processes end themselves with `TerminateProcess` once shut down, so the detach code never runs: outposts and the listener (`books/dev/src/explanation/architecture.md`, "Containment and ending"), and the mockapp test runner (legacy:crates/mockapp/tests/common/harness.rs). A proper teardown does not prevent the fault. Making connections one at a time does, but would put one lock across every thread that connects, so ending without the detach code is what avoids it.
 
 ## Method
 

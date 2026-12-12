@@ -6,11 +6,11 @@ Both UIA timeouts are settings of the client process, not of a client object: th
 
 ## What Verbatim relies on
 
-`set_process_timeouts` inside `ensure_ready` (`crates/verbatim-uia/src/client.rs`), which sets both timeouts once per process, and every deadline built from `CONNECTION_TIMEOUT` and `TRANSACTION_TIMEOUT` (`crates/verbatim-model/src/limits.rs`, which Core's waits and the outposts' tasks take, and `old/verbatim-supervisor/src/retire.rs`). If the timeouts became per client object, Verbatim's other client objects would run on UIA's defaults (a 20-second transaction timeout) and those deadlines would abandon calls still waiting.
+`set_process_timeouts` inside `ensure_ready` (`crates/verbatim-uia/src/client.rs`), which sets both timeouts once per process, and every deadline built from `CONNECTION_TIMEOUT` and `TRANSACTION_TIMEOUT` (`crates/verbatim-model/src/limits.rs`, which Core's waits and the outposts' tasks take, and legacy:old/verbatim-supervisor/src/retire.rs). If the timeouts became per client object, Verbatim's other client objects would run on UIA's defaults (a 20-second transaction timeout) and those deadlines would abandon calls still waiting.
 
 ## Method
 
-The kept CI tests, in `crates/mockapp/tests/uia_bugs/the_connection_timeout_applies_to_the_whole_process.rs`, read the timeouts back: `timeouts_set_through_one_client_are_read_by_another` (E1), `the_first_client_in_a_process_has_verbatims_timeouts` and `making_a_client_keeps_the_timeouts_another_set`. The program shows what no test can, since it is a timed wait: that the value read back is the one a call waits by.
+The kept CI tests, in legacy:crates/mockapp/tests/uia_bugs/the_connection_timeout_applies_to_the_whole_process.rs, read the timeouts back: `timeouts_set_through_one_client_are_read_by_another` (E1), `the_first_client_in_a_process_has_verbatims_timeouts` and `making_a_client_keeps_the_timeouts_another_set`. The program shows what no test can, since it is a timed wait: that the value read back is the one a call waits by.
 
 Each trial starts a new provider program, its one UIA window's UI thread busy until released. Client object A, on the main thread, sets the connection timeout; client object B, made on another thread, sets another; then A reads the busy window (`ElementFromHandle`, then `CurrentName`), which fails at the connection timeout in force.
 

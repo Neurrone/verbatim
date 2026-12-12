@@ -8,11 +8,11 @@ UI Automation's copy of an element's runtime id lapses (`books/dev/src/reference
 
 ## What Verbatim relies on
 
-D13's contract that the listener's callbacks make no cross-process call (the module comment of `old/verbatim-listener/src/listener.rs`: building a fact is local memory reads, plus `GetRuntimeId`, a local read on a cached element); the follower's group comparison (`crates/verbatim-uia/src/subscribe.rs`); and the lapse's workaround, reading the runtime id just before a registration. If any of these calls began calling the provider, a hung application would block the listener's callbacks and every focus with them.
+D13's contract that the listener's callbacks make no cross-process call (the module comment of legacy:old/verbatim-listener/src/listener.rs: building a fact is local memory reads, plus `GetRuntimeId`, a local read on a cached element); the follower's group comparison (`crates/verbatim-uia/src/subscribe.rs`); and the lapse's workaround, reading the runtime id just before a registration. If any of these calls began calling the provider, a hung application would block the listener's callbacks and every focus with them.
 
 ## Method
 
-The kept CI test `uia_event_registrations_cost_exactly` (`crates/mockapp/tests/call_counts.rs`) pins the warm registration costs, the runtime id read first. The program covers what needs pauses or a second application, which a test may not make.
+The kept CI test `uia_event_registrations_cost_exactly` (legacy:crates/mockapp/tests/call_counts.rs) pins the warm registration costs, the runtime id read first. The program covers what needs pauses or a second application, which a test may not make.
 
 Every count is of the provider program's own calls (its log's `call` entries) that start between a call's start and its return, against one UIA window (`WS_OVERLAPPEDWINDOW`, so UIA's proxies build its title bar); the client process's timeouts are 2,000 and 5,000 ms.
 

@@ -6,11 +6,11 @@ A UIA call on an element already obtained waits the transaction timeout, and eac
 
 ## What Verbatim relies on
 
-The time limits nested around the transaction timeout (`crates/verbatim-model/src/limits.rs`), the outpost's walk budget (`old/verbatim-outpost/src/outpost/read.rs`), and the supervisor's 20-second retirement bound (`old/verbatim-supervisor/src/retire.rs`). If waits lengthened, or a remote operation's bound changed, those deadlines would fire early or late.
+The time limits nested around the transaction timeout (`crates/verbatim-model/src/limits.rs`), the outpost's walk budget (legacy:old/verbatim-outpost/src/outpost/read.rs), and the supervisor's 20-second retirement bound (legacy:old/verbatim-supervisor/src/retire.rs). If waits lengthened, or a remote operation's bound changed, those deadlines would fire early or late.
 
 ## Method
 
-The kept CI test `a_stalled_provider_holds_execute_until_the_transaction_timeout` (`crates/mockapp/tests/remote_ops.rs`) shows that a remote operation is bounded as one transaction. The program covers plain calls, which needs timed waits a test may not make.
+The kept CI test `a_stalled_provider_holds_execute_until_the_transaction_timeout` (legacy:crates/mockapp/tests/remote_ops.rs) shows that a remote operation is bounded as one transaction. The program covers plain calls, which needs timed waits a test may not make.
 
 Every case runs against the provider program with one UIA window, the elements fetched before the provider holds node 1's `GetPropertyValue`, the connection timeout 2,000 ms unless named.
 

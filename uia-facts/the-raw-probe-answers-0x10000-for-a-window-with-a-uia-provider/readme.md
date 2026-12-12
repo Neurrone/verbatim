@@ -10,7 +10,7 @@ A window with a UIA provider of its own answers `WM_GETOBJECT` with wParam 0 and
 
 ## Method
 
-The kept CI tests, `crates/mockapp/tests/arbitration.rs`, check the probe against mockapp's two backends. The program checks it, through Verbatim's own `verbatim_uia::raw_probe`, and `UiaHasServerSideProvider` beside it, on targets mockapp cannot stand for:
+The kept CI tests, legacy:crates/mockapp/tests/arbitration.rs, check the probe against mockapp's two backends. The program checks it, through Verbatim's own `verbatim_uia::raw_probe`, and `UiaHasServerSideProvider` beside it, on targets mockapp cannot stand for:
 
 - `targets`: the provider program's UIA window, its window with its own `IAccessible` and no UIA provider, and its plain Win32 window; and a console host started directly (`conhost.exe cmd.exe`) on a desktop of the program's own, probed once its window has answered a `WM_NULL`, so that it has pumped and no new window's fault applies. Judged: each target's pair of answers against its expected pair (deterministic); a disagreement between the two probes is a difference.
 
