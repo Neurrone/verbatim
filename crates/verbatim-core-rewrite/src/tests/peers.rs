@@ -65,7 +65,7 @@ fn an_answer_from_a_peer_the_request_did_not_go_to_is_dropped() {
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let number = rig.last(APP);
     rig.late().answers(OTHER, number, activated()).nothing();
-    assert_eq!(rig.decided(), ["late 8"]);
+    assert_eq!(rig.decided(), ["Late(RequestNumber(8))"]);
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
 }
 
@@ -84,7 +84,13 @@ fn a_request_waiting_for_its_reader_is_answered_at_the_readers_start_deadline() 
     ];
     assert_eq!(rig.pass(verbatim_model::HANDLING_DEADLINE), given_up);
     assert_eq!(rig.ready(APP), ["assign 40"]);
-    assert_eq!(rig.decided(), ["ended Listener 2", "ended 40 4"]);
+    assert_eq!(
+        rig.decided(),
+        [
+            "Ended(Listener, PeerGeneration(RequestNumber(2)))",
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(4)))"
+        ]
+    );
 }
 
 /// A peer that fails is run again at once, then after a wait that doubles.
@@ -102,7 +108,14 @@ fn a_peer_that_fails_before_its_ready_ends_what_waited_and_is_run_again() {
         rig.pass(just_under(Duration::from_secs(wait))).nothing();
         assert_eq!(rig.pass(Duration::from_micros(1)), again);
     }
-    assert_eq!(rig.decided(), ["ended 40 4", "ended 40 6", "ended 40 7"]);
+    assert_eq!(
+        rig.decided(),
+        [
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(4)))",
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(7)))"
+        ]
+    );
 }
 
 #[test]
@@ -140,9 +153,9 @@ fn a_peer_served_while_its_replacement_waits_is_run_once_the_wait_ends() {
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 4",
-            "exited 4 Deliberate(PipeClosed)",
-            "ended 40 6"
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(4)))",
+            "Exited(PeerGeneration(RequestNumber(4)), Deliberate(PipeClosed))",
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
@@ -184,24 +197,24 @@ fn a_peer_run_again_waits_at_most_30_seconds_and_a_minute_up_starts_the_count_ag
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 6",
-            "exited 6 Deliberate(PipeClosed)",
-            "ended 40 10",
-            "exited 10 Deliberate(PipeClosed)",
-            "ended 40 12",
-            "exited 12 Deliberate(PipeClosed)",
-            "ended 40 16",
-            "exited 16 Deliberate(PipeClosed)",
-            "ended 40 20",
-            "exited 20 Deliberate(PipeClosed)",
-            "ended 40 28",
-            "exited 28 Deliberate(PipeClosed)",
-            "ended 40 40",
-            "exited 40 Deliberate(PipeClosed)",
-            "ended 40 62",
-            "exited 62 Deliberate(PipeClosed)",
-            "ended 40 84",
-            "exited 84 Deliberate(PipeClosed)"
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
+            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))",
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(10)))",
+            "Exited(PeerGeneration(RequestNumber(10)), Deliberate(PipeClosed))",
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(12)))",
+            "Exited(PeerGeneration(RequestNumber(12)), Deliberate(PipeClosed))",
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(16)))",
+            "Exited(PeerGeneration(RequestNumber(16)), Deliberate(PipeClosed))",
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(20)))",
+            "Exited(PeerGeneration(RequestNumber(20)), Deliberate(PipeClosed))",
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(28)))",
+            "Exited(PeerGeneration(RequestNumber(28)), Deliberate(PipeClosed))",
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(40)))",
+            "Exited(PeerGeneration(RequestNumber(40)), Deliberate(PipeClosed))",
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(62)))",
+            "Exited(PeerGeneration(RequestNumber(62)), Deliberate(PipeClosed))",
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(84)))",
+            "Exited(PeerGeneration(RequestNumber(84)), Deliberate(PipeClosed))"
         ]
     );
     assert_eq!(
@@ -257,7 +270,10 @@ fn a_new_generation_starts_afresh() {
     assert_eq!(rig.peers[&new].held, held);
     assert_eq!(
         rig.decided(),
-        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
+        [
+            "Ended(Listener, PeerGeneration(RequestNumber(2)))",
+            "Exited(PeerGeneration(RequestNumber(2)), Deliberate(PipeClosed))"
+        ]
     );
 }
 
@@ -287,19 +303,20 @@ fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
         told,
         r#"[Happened { kind: UiaElementSelected, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(2))") }]"#
     );
-    let watch = format!(
-        "watch {} ended Unanswered(ReaderEnded)",
-        super::number(watch)
-    );
+    let watch = format!("WatchEnded({watch:?}, Unanswered(ReaderEnded))");
     let logged = [
-        "ended Listener 2",
-        "exited 2 Deliberate(PipeClosed)",
-        "ended 40 6",
+        "Ended(Listener, PeerGeneration(RequestNumber(2)))",
+        "Exited(PeerGeneration(RequestNumber(2)), Deliberate(PipeClosed))",
+        "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
         &watch,
     ];
     assert_eq!(
         rig.decided(),
-        [&logged[..], &["exited 6 Deliberate(PipeClosed)"]].concat()
+        [
+            &logged[..],
+            &["Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))"]
+        ]
+        .concat()
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
@@ -320,13 +337,12 @@ fn a_readers_end_ends_its_follow_once() {
             rig.step(Input::Outpost(outpost, late)),
             ["open 40", "launch Outpost"]
         );
-        let follow = super::number(follow);
-        let ended = format!("watch {follow} ended Unanswered(ReaderEnded)");
-        let late = format!("late {follow}");
+        let ended = format!("WatchEnded({follow:?}, Unanswered(ReaderEnded))");
+        let late = format!("Late({follow:?})");
         let logged = [
-            "ended 40 4",
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(4)))",
             &ended,
-            "exited 4 Deliberate(PipeClosed)",
+            "Exited(PeerGeneration(RequestNumber(4)), Deliberate(PipeClosed))",
             &late,
         ];
         assert_eq!(rig.decided(), logged, "told {told}");
@@ -373,7 +389,10 @@ fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
     }
     assert_eq!(
         rig.decided(),
-        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
+        [
+            "Ended(Listener, PeerGeneration(RequestNumber(2)))",
+            "Exited(PeerGeneration(RequestNumber(2)), Deliberate(PipeClosed))"
+        ]
     );
 }
 
@@ -402,7 +421,10 @@ fn a_probed_peer_that_stays_silent_is_ended_and_run_again() {
     );
     assert_eq!(
         rig.decided(),
-        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
+        [
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(4)))",
+            "Exited(PeerGeneration(RequestNumber(4)), Deliberate(PipeClosed))"
+        ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
@@ -412,11 +434,11 @@ fn a_probed_peer_whose_answer_is_malformed_is_ended() {
     // What each pass logs, in order.
     let mut each_logged = [
         &[
-            "malformed 4 Some(Kind)",
-            "ended 40 4",
-            "exited 4 Deliberate(PipeClosed)",
+            "Malformed(PeerGeneration(RequestNumber(4)), Some(Kind))",
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(4)))",
+            "Exited(PeerGeneration(RequestNumber(4)), Deliberate(PipeClosed))",
         ] as &[&str],
-        &["ended 40 4", "exited 4 Deliberate(PipeClosed)"] as &[&str],
+        &["Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(4)))", "Exited(PeerGeneration(RequestNumber(4)), Deliberate(PipeClosed))"] as &[&str],
     ]
     .into_iter();
     let mut each_ended = [
@@ -453,7 +475,10 @@ fn a_probed_peer_that_sends_a_message_is_waited_for_again() {
     assert_eq!(rig.pass(Duration::from_micros(1)), did);
     assert_eq!(
         rig.decided(),
-        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
+        [
+            "Ended(Listener, PeerGeneration(RequestNumber(2)))",
+            "Exited(PeerGeneration(RequestNumber(2)), Deliberate(PipeClosed))"
+        ]
     );
 }
 
@@ -462,12 +487,12 @@ fn a_peer_is_ended_for_its_vitals() {
     // What each pass logs, in order.
     let mut each_logged = [
         &[],
-        &["ended 40 4", "exited 4 Deliberate(PipeClosed)"] as &[&str],
-        &["ended 40 4", "exited 4 Deliberate(PipeClosed)"] as &[&str],
+        &["Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(4)))", "Exited(PeerGeneration(RequestNumber(4)), Deliberate(PipeClosed))"] as &[&str],
+        &["Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(4)))", "Exited(PeerGeneration(RequestNumber(4)), Deliberate(PipeClosed))"] as &[&str],
         &[
-            "malformed 4 Some(Kind)",
-            "ended 40 4",
-            "exited 4 Deliberate(PipeClosed)",
+            "Malformed(PeerGeneration(RequestNumber(4)), Some(Kind))",
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(4)))",
+            "Exited(PeerGeneration(RequestNumber(4)), Deliberate(PipeClosed))",
         ] as &[&str],
     ]
     .into_iter();
@@ -510,9 +535,9 @@ fn an_applications_exit_lets_go_of_its_outpost() {
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 6",
-            "exited 6 Deliberate(PipeClosed)",
-            "not opened 40 10 Gone"
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
+            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))",
+            "NotOpened(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(10)), Gone)"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
@@ -535,7 +560,11 @@ fn a_message_of_an_ended_generation_is_dropped() {
     rig.step(Input::Outpost(outpost, answer)).nothing();
     assert_eq!(
         rig.decided(),
-        ["ended 40 4", "exited 4 Deliberate(PipeClosed)", "late 6"]
+        [
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(4)))",
+            "Exited(PeerGeneration(RequestNumber(4)), Deliberate(PipeClosed))",
+            "Late(RequestNumber(6))"
+        ]
     );
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let held = &rig.peers[&rig.generation(APP)].held;
@@ -635,7 +664,10 @@ fn each_listener_is_asked_its_registration_once() {
     rig.pass(Duration::from_mins(1)).nothing();
     assert_eq!(
         rig.decided(),
-        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
+        [
+            "Ended(Listener, PeerGeneration(RequestNumber(2)))",
+            "Exited(PeerGeneration(RequestNumber(2)), Deliberate(PipeClosed))"
+        ]
     );
 }
 
@@ -775,7 +807,10 @@ fn a_program_told_of_as_its_listener_ends_is_watched_as_its_record_is_made() {
     assert_eq!(starts(&mut rig), opening());
     assert_eq!(
         rig.decided(),
-        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
+        [
+            "Ended(Listener, PeerGeneration(RequestNumber(2)))",
+            "Exited(PeerGeneration(RequestNumber(2)), Deliberate(PipeClosed))"
+        ]
     );
 }
 
@@ -907,7 +942,12 @@ fn a_frame_of_an_ending_child_is_dropped() {
         rig.step(Input::PipeEnded(outpost)),
         ["close gone", "say ReaderEnded"]
     );
-    assert_eq!(rig.decided(), ["ended 40 4"]);
+    assert_eq!(
+        rig.decided(),
+        [
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(4)))"
+        ]
+    );
     let answer = fixtures::outpost(fixtures::ended(number, activated()));
     rig.step(Input::Outpost(outpost, answer)).nothing();
     assert_eq!(rig.decided(), [""; 0]);
@@ -927,9 +967,9 @@ fn a_late_launch_is_ended() {
     assert_eq!(
         rig.decided(),
         [
-            "ended Listener 2",
-            "ended 40 4",
-            "exited 4 Deliberate(PipeClosed)"
+            "Ended(Listener, PeerGeneration(RequestNumber(2)))",
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(4)))",
+            "Exited(PeerGeneration(RequestNumber(4)), Deliberate(PipeClosed))"
         ]
     );
 }
@@ -1063,7 +1103,10 @@ fn the_listener_ending_under_a_plain_focus_retakes_nothing() {
     assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
     assert_eq!(
         rig.decided(),
-        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
+        [
+            "Ended(Listener, PeerGeneration(RequestNumber(2)))",
+            "Exited(PeerGeneration(RequestNumber(2)), Deliberate(PipeClosed))"
+        ]
     );
     assert!(super::focus::held(&mut rig).detached);
     assert_eq!(
@@ -1072,7 +1115,10 @@ fn the_listener_ending_under_a_plain_focus_retakes_nothing() {
     );
     assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
     assert_eq!(rig.ready(APP), ["assign 40"]);
-    let ended = ["ended 40 6", "exited 6 Deliberate(PipeClosed)"];
+    let ended = [
+        "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
+        "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))",
+    ];
     assert_eq!(rig.decided(), ended);
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
     assert!(super::focus::held(&mut rig).detached);

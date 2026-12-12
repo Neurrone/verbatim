@@ -201,7 +201,7 @@ fn a_command_during_a_passs_read_ends_the_wait_silently() {
         unheld(&mut rig, says("command")),
         ["say command", "cancel 40 Withdrawn"]
     );
-    let aborted = format!("aborted {}", read.0.get());
+    let aborted = format!("Aborted({read:?})");
     let gave_up = "gave up caret after waiting: GaveUp(Key(Withdrawn))";
     assert_eq!(rig.decided(), [aborted.as_str(), gave_up]);
     assert!(rig.idle());
@@ -294,7 +294,7 @@ fn a_ui_automation_focus_that_is_not_native_leaves_the_wait_running() {
     };
     rig.heard(ListenerTell::UiaFocus(tell)).nothing();
     // It is refused as not native, on the tell's own trace.
-    assert_eq!(rig.decided(), ["refused NotNative"]);
+    assert_eq!(rig.decided(), ["Refused(NotNative)"]);
     assert_eq!(rig.answer(APP, unmoved()), [PASS]);
 }
 

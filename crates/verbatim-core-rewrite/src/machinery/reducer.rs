@@ -378,6 +378,60 @@ pub enum Decision {
     Defect(Defect),
 }
 
+/// How loud a decision is in Core's log (`docs/design/logging-latency.md`,
+/// section 3.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Severity {
+    /// A defect of Verbatim's own, written on the defect target.
+    Defect,
+    /// A reader or the system misbehaving.
+    Warn,
+    /// A lifecycle.
+    Info,
+    /// A decision about requests and entries.
+    Debug,
+    /// An executed entry.
+    Trace,
+}
+
+impl Decision {
+    /// How loud this decision is.
+    #[must_use]
+    pub const fn severity(&self) -> Severity {
+        match self {
+            Self::Defect(_) | Self::Malformed(..) => Severity::Defect,
+            Self::ManyHeld(..) => Severity::Warn,
+            // Once per start or return to the user's desktop.
+            Self::Ended(..) | Self::NotOpened(..) | Self::Exited(..) | Self::NoObject(_) => {
+                Severity::Info
+            }
+            Self::Entry { .. } | Self::Runs { .. } => Severity::Trace,
+            Self::Late(_)
+            | Self::Untaken(_)
+            | Self::Replaced(_)
+            | Self::WatchEnded(..)
+            | Self::Aborted(..)
+            | Self::Left(_)
+            | Self::GaveUp(..)
+            | Self::NotFocused(_)
+            | Self::Unmade { .. }
+            | Self::Refocused(_)
+            | Self::Unusable(_)
+            | Self::Refused(_)
+            | Self::Dropped(_)
+            | Self::Repeat
+            | Self::Skipped
+            | Self::Faked
+            // NVDA's `debugWarning` (`eventHandler.py` 405 to 406).
+            | Self::NoForeground(_)
+            | Self::NoDialogText(_)
+            // NVDA's limiter logs its cap at debug
+            // (`IAccessibleHandler/orderedWinEventLimiter.py` 104 to 105).
+            | Self::Capped => Severity::Debug,
+        }
+    }
+}
+
 /// Why a dialog is said without its text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NoDialogText {

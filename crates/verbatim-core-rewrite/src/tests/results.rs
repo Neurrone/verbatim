@@ -187,7 +187,13 @@ fn lets_go() -> Job {
 #[test]
 fn a_ticket_dropped_before_its_job_starts_cancels_the_result() {
     // What each pass logs, in order.
-    let mut each_logged = [&["late 12"] as &[&str], &["late 12"] as &[&str], &[], &[]].into_iter();
+    let mut each_logged = [
+        &["Late(RequestNumber(12))"] as &[&str],
+        &["Late(RequestNumber(12))"] as &[&str],
+        &[],
+        &[],
+    ]
+    .into_iter();
     for of in EACH {
         let mut rig = rig();
         let asked = awaits(&mut rig, of, 0, first);
@@ -243,7 +249,13 @@ fn a_ticket_put_in_anothers_place_cancels_the_older_result() {
 #[test]
 fn a_result_that_no_record_keeps_is_cancelled() {
     // What each pass logs, in order.
-    let mut each_logged = [&["late 12"] as &[&str], &["late 12"] as &[&str], &[], &[]].into_iter();
+    let mut each_logged = [
+        &["Late(RequestNumber(12))"] as &[&str],
+        &["Late(RequestNumber(12))"] as &[&str],
+        &[],
+        &[],
+    ]
+    .into_iter();
     for of in EACH {
         let mut rig = rig();
         let cancelled = matches!(of, Of::Call | Of::Watch).then_some("cancel 40 Withdrawn");

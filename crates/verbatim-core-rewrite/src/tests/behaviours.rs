@@ -83,38 +83,12 @@ pub(super) fn commits_line(
 /// asked, each passing.
 fn entries(rig: &mut Rig) -> Vec<&'static str> {
     let ran = std::mem::take(&mut rig.ran).into_iter();
-    ran.map(|decision| match decision {
-        Decision::Entry { entry, outcome, .. } => {
-            assert_eq!(outcome, Ran::Verdict(Verdict::Pass), "{entry}");
-            entry
-        }
-        other @ (Decision::Late(_)
-        | Decision::Malformed(..)
-        | Decision::Untaken(_)
-        | Decision::Replaced(_)
-        | Decision::WatchEnded(..)
-        | Decision::Aborted(..)
-        | Decision::Left(_)
-        | Decision::GaveUp(..)
-        | Decision::NotFocused(_)
-        | Decision::Ended(..)
-        | Decision::NotOpened(..)
-        | Decision::Exited(..)
-        | Decision::ManyHeld(..)
-        | Decision::Runs { .. }
-        | Decision::Unmade { .. }
-        | Decision::Refocused(_)
-        | Decision::Unusable(_)
-        | Decision::Refused(_)
-        | Decision::NoObject(_)
-        | Decision::NoForeground(_)
-        | Decision::Dropped(_)
-        | Decision::Capped
-        | Decision::Repeat
-        | Decision::Skipped
-        | Decision::Faked
-        | Decision::NoDialogText(_)
-        | Decision::Defect(_)) => panic!("only entries: {other:?}"),
+    ran.map(|decision| {
+        let Decision::Entry { entry, outcome, .. } = decision else {
+            panic!("only entries: {decision:?}");
+        };
+        assert_eq!(outcome, Ran::Verdict(Verdict::Pass), "{entry}");
+        entry
     })
     .collect()
 }
@@ -340,35 +314,11 @@ fn a_focused_edit_fields_value_change_skips_the_default() {
     let overridden = Ran::Verdict(Verdict::stop(Because::Overridden(Is::EditableText)));
     let ran: Vec<_> = ran
         .into_iter()
-        .map(|decision| match decision {
-            Decision::Entry { entry, outcome, .. } => (entry, outcome),
-            other @ (Decision::Late(_)
-            | Decision::Malformed(..)
-            | Decision::Untaken(_)
-            | Decision::Replaced(_)
-            | Decision::WatchEnded(..)
-            | Decision::Aborted(..)
-            | Decision::Left(_)
-            | Decision::GaveUp(..)
-            | Decision::NotFocused(_)
-            | Decision::Ended(..)
-            | Decision::NotOpened(..)
-            | Decision::Exited(..)
-            | Decision::ManyHeld(..)
-            | Decision::Runs { .. }
-            | Decision::Unmade { .. }
-            | Decision::Refocused(_)
-            | Decision::Unusable(_)
-            | Decision::Refused(_)
-            | Decision::NoObject(_)
-            | Decision::NoForeground(_)
-            | Decision::Dropped(_)
-            | Decision::Capped
-            | Decision::Repeat
-            | Decision::Skipped
-            | Decision::Faked
-            | Decision::NoDialogText(_)
-            | Decision::Defect(_)) => panic!("only entries: {other:?}"),
+        .map(|decision| {
+            let Decision::Entry { entry, outcome, .. } = decision else {
+                panic!("only entries: {decision:?}");
+            };
+            (entry, outcome)
         })
         .collect();
     let pass = || Ran::Verdict(Verdict::Pass);
@@ -465,7 +415,7 @@ fn an_entered_dialogs_text_is_read_in_the_focus_job_as_its_description() {
     let (_, did, read, decisions) = dialog_walked(8, Vec::new());
     assert_eq!(did, asked);
     assert!(read.contains("description: Ok(None)"), "{read}");
-    assert_eq!(decisions, ["no dialog text NotTheWindows"]);
+    assert_eq!(decisions, ["NoDialogText(NotTheWindows)"]);
 }
 
 /// A focus on button 5 entering dialog 4, whose window's walk is answered

@@ -477,35 +477,22 @@ impl Rig {
             }
             Effect::Log(traced, decision) => {
                 self.traces.push(traced);
-                match decision {
-                    Decision::Defect(defect) => assert_eq!(self.defects.pop(), Some(defect)),
+                // A list's run, a defect and a missing foreground each go to
+                // their own record; every other decision is a line a test reads.
+                if let Decision::Defect(defect) = decision {
+                    assert_eq!(self.defects.pop(), Some(defect));
+                } else if let Decision::NoForeground(why) = decision {
+                    self.no_foreground.push(why);
+                } else if matches!(
+                    decision,
                     Decision::Entry { .. }
-                    | Decision::Runs { .. }
-                    | Decision::Unmade { .. }
-                    | Decision::Refocused(_) => self.ran.push(decision),
-                    Decision::Late(_)
-                    | Decision::Malformed(..)
-                    | Decision::Untaken(_)
-                    | Decision::Replaced(_)
-                    | Decision::WatchEnded(..)
-                    | Decision::Aborted(..)
-                    | Decision::Left(_)
-                    | Decision::GaveUp(..)
-                    | Decision::NotFocused(_)
-                    | Decision::Ended(..)
-                    | Decision::NotOpened(..)
-                    | Decision::Exited(..)
-                    | Decision::ManyHeld(..)
-                    | Decision::Unusable(_)
-                    | Decision::Refused(_)
-                    | Decision::NoObject(_)
-                    | Decision::Dropped(_)
-                    | Decision::Capped
-                    | Decision::Repeat
-                    | Decision::Skipped
-                    | Decision::Faked
-                    | Decision::NoDialogText(_) => self.decisions.push(decision),
-                    Decision::NoForeground(why) => self.no_foreground.push(why),
+                        | Decision::Runs { .. }
+                        | Decision::Unmade { .. }
+                        | Decision::Refocused(_)
+                ) {
+                    self.ran.push(decision);
+                } else {
+                    self.decisions.push(decision);
                 }
                 return None;
             }
@@ -1253,57 +1240,18 @@ impl Drop for Ledger {
     }
 }
 
-/// A request's number, as a line shows it.
-fn number(number: RequestNumber) -> u64 {
-    number.0.get()
-}
-
-/// A decision Core logged, as a line: a peer by its name, a job that gave
-/// up by its name and whether it had waited, with no line of code.
+/// A decision Core logged, as a line: its `Debug` text, but a job that
+/// gave up by its name and whether it had waited, with no line of code.
 fn decision(decision: &Decision) -> String {
-    let generation = |generation: &PeerGeneration| number(generation.0);
-    let peer_name = |peer: &Peer| match peer {
-        Peer::Outpost(run) => run.pid.0.to_string(),
-        Peer::Listener | Peer::UnassignedOutpost => format!("{peer:?}"),
-    };
-    match decision {
-        Decision::Late(of) => format!("late {}", number(*of)),
-        Decision::Malformed(by, why) => format!("malformed {} {why:?}", generation(by)),
-        Decision::Untaken(of) => format!("untaken {}", number(*of)),
-        Decision::Replaced(teller) => format!("replaced {teller:?}"),
-        Decision::WatchEnded(of, end) => format!("watch {} ended {end:?}", number(*of)),
-        Decision::Aborted(of) => format!("aborted {}", number(*of)),
-        Decision::Left(of) => format!("left {}", number(*of)),
-        Decision::GaveUp(job, waited, why) => {
-            let waited = if waited.is_some() {
-                " after waiting"
-            } else {
-                ""
-            };
-            format!("gave up {job}{waited}: {why:?}")
-        }
-        Decision::NotFocused(kept) => format!("not focused {kept:?}"),
-        Decision::Ended(peer, by) => format!("ended {} {}", peer_name(peer), generation(by)),
-        Decision::NotOpened(peer, by, why) => {
-            format!("not opened {} {} {why:?}", peer_name(peer), generation(by))
-        }
-        Decision::Exited(by, end) => format!("exited {} {end:?}", generation(by)),
-        Decision::ManyHeld(by, count) => format!("many held {} {count}", generation(by)),
-        Decision::Unusable(property) => format!("unusable {property:?}"),
-        Decision::Refused(why) => format!("refused {why:?}"),
-        Decision::NoObject(why) => format!("no object {why:?}"),
-        Decision::NoForeground(why) => format!("no foreground {why:?}"),
-        Decision::Dropped(why) => format!("dropped {why:?}"),
-        Decision::Capped => "capped".to_owned(),
-        Decision::Repeat => "repeat".to_owned(),
-        Decision::Skipped => "skipped".to_owned(),
-        Decision::Faked => "faked".to_owned(),
-        Decision::NoDialogText(why) => format!("no dialog text {why:?}"),
-        Decision::Entry { .. }
-        | Decision::Runs { .. }
-        | Decision::Unmade { .. }
-        | Decision::Refocused(_)
-        | Decision::Defect(_) => panic!("{decision:?} is a list's run or a defect"),
+    if let Decision::GaveUp(job, waited, why) = decision {
+        let waited = if waited.is_some() {
+            " after waiting"
+        } else {
+            ""
+        };
+        format!("gave up {job}{waited}: {why:?}")
+    } else {
+        format!("{decision:?}")
     }
 }
 
@@ -2021,7 +1969,10 @@ fn an_outpost_ending_no_test_read_fails_at_the_rigs_end() {
     rig.step(Input::Exited(outpost, closed)).nothing();
     assert_eq!(
         rig.decided(),
-        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
+        [
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(4)))",
+            "Exited(PeerGeneration(RequestNumber(4)), Deliberate(PipeClosed))"
+        ]
     );
 }
 

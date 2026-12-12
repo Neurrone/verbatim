@@ -137,9 +137,9 @@ fn the_end_of_the_focuss_reader_drops_the_review_position() {
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 6",
-            "watch 10 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)"
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
+            "WatchEnded(RequestNumber(10), Unanswered(ReaderEnded))",
+            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);

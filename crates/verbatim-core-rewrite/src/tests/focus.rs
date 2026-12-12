@@ -381,8 +381,8 @@ fn a_focus_that_is_not_accepted_is_dropped_unread() {
         kept: [(fixtures::sent(1, 1), Ok(true))].into_iter().collect(),
     };
     let refused = [
-        (4, unfocused, "refused NoKeyboardFocus"),
-        (1, repeated, "refused Repeat"),
+        (4, unfocused, "Refused(NoKeyboardFocus)"),
+        (1, repeated, "Refused(Repeat)"),
     ];
     for (number, checked, logged) in refused {
         let mut rig = Rig::listening_with(&[APP]);
@@ -477,9 +477,9 @@ fn a_question_about_a_node_of_a_closed_reader_is_not_there_before_and_after_its_
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 6",
-            "watch 10 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)"
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
+            "WatchEnded(RequestNumber(10), Unanswered(ReaderEnded))",
+            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
@@ -509,9 +509,9 @@ fn the_end_of_the_focuss_reader_detaches_it_and_keeps_its_line() {
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 6",
-            "watch 10 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)"
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
+            "WatchEnded(RequestNumber(10), Unanswered(ReaderEnded))",
+            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
@@ -550,9 +550,9 @@ fn after_a_detach_a_focus_in_the_same_window_meets_the_kept_ancestors() {
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 6",
-            "watch 10 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)"
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
+            "WatchEnded(RequestNumber(10), Unanswered(ReaderEnded))",
+            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
@@ -587,9 +587,9 @@ fn a_detached_focus_is_attached_again_silently_at_its_programs_new_outpost() {
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 6",
-            "watch 10 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)"
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
+            "WatchEnded(RequestNumber(10), Unanswered(ReaderEnded))",
+            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
@@ -636,7 +636,10 @@ fn a_focus_committed_as_its_outpost_ends_is_attached_at_the_new_outpost() {
     assert_eq!(reacted(&mut rig), []);
     assert_eq!(
         rig.decided(),
-        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
+        [
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
+            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))"
+        ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
@@ -647,14 +650,14 @@ fn a_detached_focus_another_element_replaced_stays_detached() {
     // What each pass logs, in order.
     let mut each_logged = [
         &[
-            "ended 40 6",
-            "watch 10 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)",
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
+            "WatchEnded(RequestNumber(10), Unanswered(ReaderEnded))",
+            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))",
         ] as &[&str],
         &[
-            "ended 40 6",
-            "watch 10 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)",
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
+            "WatchEnded(RequestNumber(10), Unanswered(ReaderEnded))",
+            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))",
         ] as &[&str],
     ]
     .into_iter();
@@ -776,13 +779,13 @@ fn a_reattach_answered_after_another_commit_changes_nothing() {
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 6",
-            "watch 12 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)",
-            "ended 50 8",
-            "watch 28 ended Unanswered(ReaderEnded)",
-            "exited 8 Deliberate(PipeClosed)",
-            "late 16"
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
+            "WatchEnded(RequestNumber(12), Unanswered(ReaderEnded))",
+            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))",
+            "Ended(Outpost(ProcessRun { pid: Pid(50), created: 1 }), PeerGeneration(RequestNumber(8)))",
+            "WatchEnded(RequestNumber(28), Unanswered(ReaderEnded))",
+            "Exited(PeerGeneration(RequestNumber(8)), Deliberate(PipeClosed))",
+            "Late(RequestNumber(16))"
         ]
     );
     assert_eq!(
@@ -795,8 +798,8 @@ fn a_reattach_answered_after_another_commit_changes_nothing() {
 fn the_end_of_another_reader_leaves_the_focus_as_it_was() {
     // What each pass logs, in order.
     let mut each_logged = [
-        &["ended Listener 2", "exited 2 Deliberate(PipeClosed)"] as &[&str],
-        &["ended 50 8", "exited 8 Deliberate(PipeClosed)"] as &[&str],
+        &["Ended(Listener, PeerGeneration(RequestNumber(2)))", "Exited(PeerGeneration(RequestNumber(2)), Deliberate(PipeClosed))"] as &[&str],
+        &["Ended(Outpost(ProcessRun { pid: Pid(50), created: 1 }), PeerGeneration(RequestNumber(8)))", "Exited(PeerGeneration(RequestNumber(8)), Deliberate(PipeClosed))"] as &[&str],
     ]
     .into_iter();
     let mut each_ended = [&[], &["50 Deliberate(PipeClosed)"] as &[&str]].into_iter();
@@ -854,7 +857,10 @@ fn the_end_of_the_readers_run_leaves_an_unfound_focus_as_it_was() {
     assert_eq!(held(&mut rig), before);
     assert_eq!(
         rig.decided(),
-        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
+        [
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
+            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))"
+        ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
@@ -977,10 +983,10 @@ fn a_late_result_for_a_detached_focus_is_dropped_and_logged() {
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 6",
-            "watch 10 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)",
-            "not focused Late(Probe)"
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
+            "WatchEnded(RequestNumber(10), Unanswered(ReaderEnded))",
+            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))",
+            "NotFocused(Late(Probe))"
         ]
     );
     assert_eq!(held(&mut rig), detached);
@@ -1062,9 +1068,9 @@ fn each_commit_is_numbered_one_more_than_the_last() {
     assert_eq!(
         rig.decided(),
         [
-            "ended 40 6",
-            "watch 10 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)"
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
+            "WatchEnded(RequestNumber(10), Unanswered(ReaderEnded))",
+            "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
@@ -1212,9 +1218,9 @@ fn a_detach_keeps_the_generation_and_a_reattach_bumps_it() {
     assert!(!rig.read(|core| core.focus().detached()));
     assert_eq!(judged(&mut rig, &one), (true, false));
     let ended = [
-        "ended 40 6",
-        "watch 10 ended Unanswered(ReaderEnded)",
-        "exited 6 Deliberate(PipeClosed)",
+        "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(6)))",
+        "WatchEnded(RequestNumber(10), Unanswered(ReaderEnded))",
+        "Exited(PeerGeneration(RequestNumber(6)), Deliberate(PipeClosed))",
     ];
     assert_eq!(rig.decided(), ended);
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
@@ -1323,12 +1329,12 @@ fn the_arrival_chains_checks_run_in_order() {
     let cases: [(ListenerTell, &str); 3] = [
         (
             foreign(focus_of(1, 1, Some(repeated()))),
-            "refused NotNative",
+            "Refused(NotNative)",
         ),
-        (behind(focus_of(1, 1, Some(repeated()))), "refused Repeat"),
+        (behind(focus_of(1, 1, Some(repeated()))), "Refused(Repeat)"),
         (
             behind(focus_of(4, 1, Some(unfocused()))),
-            "refused Acceptance(Unrelated)",
+            "Refused(Acceptance(Unrelated))",
         ),
     ];
     for (tell, logged) in cases {

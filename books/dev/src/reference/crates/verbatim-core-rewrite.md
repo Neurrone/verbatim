@@ -130,7 +130,9 @@ which the shell completes with the time it applies it
 
 Each `Effect::Log` names the trace it is about, `Traced::Of`, or
 `Traced::OutOfTurn` for a decision no job's turn made (a watch's, a
-dump's, a held view's). `Queue::replace` hands back the replaced entries'
+dump's, a held view's), and `Decision::severity` gives the `Severity` the
+shell logs it at, written beside the `Decision` enum so that a new decision
+is classed where it is declared. `Queue::replace` hands back the replaced entries'
 traces, each logged as replaced on its own trace.
 
 ## Requests and late results

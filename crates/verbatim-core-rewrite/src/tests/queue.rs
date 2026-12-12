@@ -59,7 +59,7 @@ fn a_newer_event_takes_the_last_place() {
     assert_eq!(told(&rig), names(&rig, &[2]));
     assert_eq!(
         rig.decided(),
-        ["replaced Listener(PeerGeneration(RequestNumber(2)))"]
+        ["Replaced(Listener(PeerGeneration(RequestNumber(2))))"]
     );
 }
 

@@ -1,81 +1,28 @@
-//! The levels at which Core's shell writes the reducer's decisions and its
-//! children's ends (`docs/design/logging-latency.md`, section 3.4): a
-//! defect of Verbatim's own on the defect target, which fails an end-to-end
-//! scenario; a lifecycle at info; Core's decisions about requests and
-//! entries at debug; its executed entries at trace.
+//! How Core's shell writes the reducer's decisions, each at its severity
+//! (`Decision::severity`), and its children's ends
+//! (`docs/design/logging-latency.md`, section 3.4): a defect of Verbatim's
+//! own on the defect target, which fails an end-to-end scenario.
 
-use verbatim_core_rewrite::{Decision, Traced};
+use verbatim_core_rewrite::{Decision, Severity, Traced};
 use verbatim_model::DEFECT_TARGET;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::end::ChildEnd;
 
-/// How loud a decision is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Level {
-    /// A defect, on the defect target.
-    Defect,
-    /// A reader or the system misbehaving.
-    Warn,
-    /// A lifecycle.
-    Info,
-    /// A decision about requests and entries.
-    Debug,
-    /// An executed entry.
-    Trace,
-}
-
-/// The level of `decision`.
-#[must_use]
-pub const fn level(decision: &Decision) -> Level {
-    match decision {
-        Decision::Defect(_) | Decision::Malformed(..) => Level::Defect,
-        Decision::ManyHeld(..) => Level::Warn,
-        // Once per start or return to the user's desktop.
-        Decision::Ended(..)
-        | Decision::NotOpened(..)
-        | Decision::Exited(..)
-        | Decision::NoObject(_) => Level::Info,
-        Decision::Entry { .. } | Decision::Runs { .. } => Level::Trace,
-        Decision::Late(_)
-        | Decision::Untaken(_)
-        | Decision::Replaced(_)
-        | Decision::WatchEnded(..)
-        | Decision::Aborted(..)
-        | Decision::Left(_)
-        | Decision::GaveUp(..)
-        | Decision::NotFocused(_)
-        | Decision::Unmade { .. }
-        | Decision::Refocused(_)
-        | Decision::Unusable(_)
-        | Decision::Refused(_)
-        | Decision::Dropped(_)
-        | Decision::Repeat
-        | Decision::Skipped
-        | Decision::Faked
-        // NVDA's `debugWarning` (`eventHandler.py` 405 to 406).
-        | Decision::NoForeground(_)
-        | Decision::NoDialogText(_)
-        // NVDA's limiter logs its cap at debug
-        // (`IAccessibleHandler/orderedWinEventLimiter.py` 104 to 105).
-        | Decision::Capped => Level::Debug,
-    }
-}
-
-/// Writes `decision` at its level, with the trace it is about as `trace=`,
-/// none for a decision out of any job's turn.
+/// Writes `decision` at its severity, with the trace it is about as
+/// `trace=`, none for a decision out of any job's turn.
 pub fn decision(traced: Traced, decision: &Decision) {
     let trace = match traced {
         Traced::Of(trace) => Some(trace.get()),
         Traced::OutOfTurn => None,
     };
-    match level(decision) {
-        Level::Defect => {
+    match decision.severity() {
+        Severity::Defect => {
             tracing::error!(target: DEFECT_TARGET, trace, ?decision, "Core found a defect");
         }
-        Level::Warn => tracing::warn!(trace, ?decision, "Core decided"),
-        Level::Info => tracing::info!(trace, ?decision, "Core decided"),
-        Level::Debug => tracing::debug!(trace, ?decision, "Core decided"),
-        Level::Trace => tracing::trace!(trace, ?decision, "Core decided"),
+        Severity::Warn => tracing::warn!(trace, ?decision, "Core decided"),
+        Severity::Info => tracing::info!(trace, ?decision, "Core decided"),
+        Severity::Debug => tracing::debug!(trace, ?decision, "Core decided"),
+        Severity::Trace => tracing::trace!(trace, ?decision, "Core decided"),
     }
 }
 
@@ -98,20 +45,26 @@ pub fn child_end(generation: PeerGeneration, end: ChildEnd) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Level, end_is_defect, level};
-    use verbatim_core_rewrite::{Decision, Defect};
+    use super::end_is_defect;
+    use verbatim_core_rewrite::{Decision, Defect, Severity};
     use verbatim_protocol::peer::PeerGeneration;
     use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 
     #[test]
-    fn decisions_and_ends_take_their_levels() {
+    fn decisions_and_ends_take_their_severities() {
         let generation = PeerGeneration(verbatim_protocol::peer::fixtures::request(1));
-        assert_eq!(level(&Decision::Defect(Defect::StrayWait)), Level::Defect);
-        assert_eq!(level(&Decision::Malformed(generation, None)), Level::Defect);
-        assert_eq!(level(&Decision::ManyHeld(generation, 9)), Level::Warn);
+        assert_eq!(
+            Decision::Defect(Defect::StrayWait).severity(),
+            Severity::Defect
+        );
+        assert_eq!(
+            Decision::Malformed(generation, None).severity(),
+            Severity::Defect
+        );
+        assert_eq!(Decision::ManyHeld(generation, 9).severity(), Severity::Warn);
         let exited = Decision::Exited(generation, ChildEnd::EndedByCore);
-        assert_eq!(level(&exited), Level::Info);
-        assert_eq!(level(&Decision::Refocused(None)), Level::Debug);
+        assert_eq!(exited.severity(), Severity::Info);
+        assert_eq!(Decision::Refocused(None).severity(), Severity::Debug);
         assert!(!end_is_defect(ChildEnd::Deliberate(ReaderEnd::PipeClosed)));
         assert!(!end_is_defect(ChildEnd::Deliberate(ReaderEnd::ProgramGone)));
         assert!(!end_is_defect(ChildEnd::EndedByCore));

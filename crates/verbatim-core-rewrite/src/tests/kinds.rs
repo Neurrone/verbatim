@@ -153,7 +153,7 @@ fn a_caret_watch_with_reads_after_it_is_ended_by_a_command() {
     );
     let did = ["say Err(Withdrawn)", "say command", "cancel 40 Withdrawn"];
     assert_eq!(unheld(&mut rig, says("command")), did);
-    assert_eq!(rig.decided(), ["aborted 9"]);
+    assert_eq!(rig.decided(), ["Aborted(RequestNumber(9))"]);
 }
 
 /// As NVDA does, it names the command, whichever came first.
@@ -170,7 +170,7 @@ fn a_command_is_named_before_a_focus() {
         "ask Listener Read Ancestors",
     ];
     assert_eq!(rig.answer(APP, caret_read()), did);
-    assert_eq!(rig.decided(), ["aborted 11"]);
+    assert_eq!(rig.decided(), ["Aborted(RequestNumber(11))"]);
 }
 
 #[test]
@@ -196,7 +196,7 @@ fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
         "say command",
     ];
     assert_eq!(rig.answer(APP, activated()), did);
-    assert_eq!(rig.decided(), ["aborted 10"]);
+    assert_eq!(rig.decided(), ["Aborted(RequestNumber(10))"]);
 }
 
 #[test]

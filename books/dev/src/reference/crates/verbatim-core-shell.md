@@ -232,7 +232,7 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
   and its process, or `Gone`.
 - `Log(traced, decision)`: at the levels of
   [logging and latency](https://github.com/Neurrone/verbatim/blob/main/docs/design/logging-latency.md),
-  section 3.4 (`log::level`), with the trace it is about as `trace=`, or
+  section 3.4 (`Decision::severity`), with the trace it is about as `trace=`, or
   none for a decision out of any job's turn.
 - `Ready`: logged at info, and the harness's ready event set, when it
   named one.

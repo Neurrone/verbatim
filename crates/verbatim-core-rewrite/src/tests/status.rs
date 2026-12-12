@@ -64,7 +64,10 @@ fn the_status_lists_a_programs_outpost_in_each_state() {
     assert_eq!(outposts(&rig), [(APP.run(), Starting(None))]);
     assert_eq!(
         rig.decided(),
-        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
+        [
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(4)))",
+            "Exited(PeerGeneration(RequestNumber(4)), Deliberate(PipeClosed))"
+        ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
@@ -83,7 +86,10 @@ fn an_outpost_exited_behind_a_waiting_job_is_listed_restarting() {
     assert_eq!(outposts(&rig), listed);
     assert_eq!(
         rig.decided(),
-        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
+        [
+            "Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(4)))",
+            "Exited(PeerGeneration(RequestNumber(4)), Deliberate(PipeClosed))"
+        ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
@@ -121,7 +127,7 @@ fn a_programs_outpost_is_told_ended_at_its_exit() {
         assert_eq!(rig.ended(), [""; 0], "{end:?}");
         rig.step(Input::Exited(outpost, end)).nothing();
         assert_eq!(rig.ended(), [format!("40 {end:?}")], "{end:?}");
-        let logged = ["ended 40 4".to_owned(), format!("exited 4 {end:?}")];
+        let logged = ["Ended(Outpost(ProcessRun { pid: Pid(40), created: 1 }), PeerGeneration(RequestNumber(4)))".to_owned(), format!("Exited(PeerGeneration(RequestNumber(4)), {end:?})")];
         assert_eq!(rig.decided(), logged, "{end:?}");
         let gone = end == ChildEnd::Deliberate(ReaderEnd::ProgramGone);
         let listed: &[_] = if gone {
@@ -145,8 +151,8 @@ fn an_unassigned_outposts_end_is_not_told() {
     assert_eq!(
         rig.decided(),
         [
-            "ended UnassignedOutpost 5",
-            "exited 5 Deliberate(PipeClosed)"
+            "Ended(UnassignedOutpost, PeerGeneration(RequestNumber(5)))",
+            "Exited(PeerGeneration(RequestNumber(5)), Deliberate(PipeClosed))"
         ]
     );
 }
