@@ -13,6 +13,7 @@ use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{State, StateSet, WindowHandle};
 use verbatim_protocol::peer::batch::{Ancestry, Done, NodeRead, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{AppFailure, NoAnswer, PropertyRead, PropertyReads};
 use verbatim_protocol::peer::{FromListener, ProcessKey, Tell, Told, fixtures};
@@ -195,7 +196,7 @@ fn probed(rig: &mut Rig, answer: ProviderAnswer, began_us: u64) -> Did {
         id: PropertyId::UiaProvider,
         value: Ok(Some(PropertyValue::Probe(probe))),
     };
-    let read = fixtures::node_read(50, WINDOW, PropertyReads(vec![answer]));
+    let read = fixtures::msaa_read(50, WINDOW, PropertyReads(vec![answer]));
     answers(rig, vec![Done::Read(read)])
 }
 
@@ -594,7 +595,7 @@ fn a_provider_read_answered_without_its_probe_ends_the_job_and_writes_no_verdict
             id: PropertyId::UiaProvider,
             value,
         };
-        let read = fixtures::node_read(50, WINDOW, PropertyReads(vec![missing]));
+        let read = fixtures::msaa_read(50, WINDOW, PropertyReads(vec![missing]));
         answers(&mut rig, vec![Done::Read(read)]).nothing();
         assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
         assert_eq!(rig.decided(), ["refused Unread(Unanswered(Malformed))"]);
@@ -1043,12 +1044,13 @@ fn a_walks_probe_is_written_though_its_job_ends_before_reading_it() {
     use super::pump::found_104;
     use crate::probe::Nothing;
     use crate::{Cx, Ended};
-    use verbatim_protocol::peer::batch::{Missing, Sealed, Subject};
+    use verbatim_protocol::peer::batch::Missing;
     use verbatim_protocol::peer::step;
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
-            let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
+            let read =
+                step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
             let found = cx.ask(&super::at(APP, 1), read.with_node()).await?;
             match cx.focus_now(found.node).await {
                 Err(Ended::Refocused(_)) => Ok(()),
@@ -1104,7 +1106,7 @@ fn an_answer_that_does_not_parse_writes_no_probe() {
         id: PropertyId::UiaProvider,
         value: Ok(Some(PropertyValue::Probe(probe))),
     };
-    let read = fixtures::node_read(50, WINDOW, PropertyReads(vec![answer]));
+    let read = fixtures::msaa_read(50, WINDOW, PropertyReads(vec![answer]));
     let extra = super::walk(Vec::new(), WalkEnd::Top);
     answers(&mut rig, vec![Done::Read(read), extra]).nothing();
     assert_eq!(

@@ -347,7 +347,8 @@ impl<E: Debug> Crew<E, FromListener> {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, Sealed, Subject};
+    use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet};
+    use verbatim_protocol::peer::fixtures::focus_subject;
     use verbatim_protocol::peer::fixtures::{request, text};
     use verbatim_protocol::peer::{CancelReason, FromOutpost};
 
@@ -364,8 +365,8 @@ mod tests {
 
     fn run(number: u64) -> Run {
         let read = Read {
-            subject: Subject::Focus(Sealed::fixture()),
-            set: Vec::new(),
+            subject: focus_subject(),
+            set: ReadSet::new(),
         };
         let batch = Batch::new(vec![Op::Read(BatchStep::boxed(read))]).expect("one step");
         Run::new(request(number), None, batch)

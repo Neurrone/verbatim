@@ -62,7 +62,7 @@ fn contract() {
     };
     let first = |node: &dyn Fn() -> _| vec![caret(node())];
     let outcomes = check_after(&app, first, |node, before| {
-        caret_pass(&node(), &baseline(&before[0]))
+        caret_pass(node, &baseline(&before[0]))
     });
     assert_eq!(
         orders(&outcomes),

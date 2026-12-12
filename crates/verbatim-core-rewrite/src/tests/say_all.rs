@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use verbatim_model::{KeySeq, UtteranceId};
 use verbatim_protocol::peer::batch::WalkEnd;
-use verbatim_protocol::peer::step::{Activate, Caret};
+use verbatim_protocol::peer::step::Caret;
 
 use super::Did;
 use super::{APP, Rig, caret_read, says};
@@ -33,10 +33,12 @@ pub(super) fn reading(rig: &mut Rig) -> Did {
     let asked = rig.probe(|mut cx: Cx| async move {
         let focus = cx.read(|core| core.focus().node()).expect("a focus");
         let mut question = focus.plan();
-        let caret = question.about(|subject| Caret {
-            subject,
-            char_offset: false,
-        });
+        let caret = question
+            .about_text(|subject| Caret {
+                subject,
+                char_offset: false,
+            })
+            .expect("the focus has a text");
         let mut got = cx.ask_focus(question).await?;
         let at = got.get(caret)?.caret;
         let reader = HeldRange::collapsed(TextPos::new(at, 0));
@@ -106,13 +108,13 @@ fn a_commit_leaves_say_all_reading_its_kept_node() {
         rig.probe(|mut cx: Cx| async move {
             let node = cx.read(|core| core.features.say_all.node().map(KeptNode::plan));
             let mut plan = node.expect("say-all reads");
-            plan.about(|subject| Activate { subject });
+            plan.about(verbatim_protocol::peer::step::Read::<crate::probe::Nothing>::of);
             let (about, plan) = plan.asked();
             let asked = cx.ask(about, plan).await;
             cx.say(format!("{:?}", asked.map(|_| ())));
             Ok(())
         }),
-        ["ask 40 Activate"]
+        ["ask 40 Read"]
     );
     assert_eq!(rig.named, super::ids(&[101]));
 }
@@ -130,7 +132,7 @@ fn a_question_about_its_node_once_the_reader_ended_is_answered_not_there_unsent(
         rig.probe(|mut cx: Cx| async move {
             let node = cx.read(|core| core.features.say_all.node().map(KeptNode::plan));
             let mut plan = node.expect("say-all reads");
-            plan.about(|subject| Activate { subject });
+            plan.about(verbatim_protocol::peer::step::Read::<crate::probe::Nothing>::of);
             let (about, plan) = plan.asked();
             let asked = cx.ask(about, plan).await;
             cx.say(format!("{:?}", asked.map(|_| ())));
@@ -186,10 +188,12 @@ fn at_its_last_unit_say_all_finishes_while_its_utterances_are_unspoken() {
         rig.probe(|mut cx: Cx| async move {
             let focus = cx.read(|core| core.focus().node()).expect("a focus");
             let mut question = focus.plan();
-            let caret = question.about(|subject| Caret {
-                subject,
-                char_offset: false,
-            });
+            let caret = question
+                .about_text(|subject| Caret {
+                    subject,
+                    char_offset: false,
+                })
+                .expect("the focus has a text");
             let mut got = cx.ask_focus(question).await?;
             let reader = HeldRange::collapsed(TextPos::new(got.get(caret)?.caret, 0));
             let node = focus.keep();
@@ -405,10 +409,12 @@ fn in_one_call_that_starts_say_all_and_speaks_the_stack_is_told_first() {
         rig.probe(|mut cx: Cx| async move {
             let focus = cx.read(|core| core.focus().node()).expect("a focus");
             let mut question = focus.plan();
-            let caret = question.about(|subject| Caret {
-                subject,
-                char_offset: false,
-            });
+            let caret = question
+                .about_text(|subject| Caret {
+                    subject,
+                    char_offset: false,
+                })
+                .expect("the focus has a text");
             let mut got = cx.ask_focus(question).await?;
             let reader = HeldRange::collapsed(TextPos::new(got.get(caret)?.caret, 0));
             let node = focus.keep();

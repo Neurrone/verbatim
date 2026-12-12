@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
+use verbatim_model::DEFECT_TARGET;
 use verbatim_model::class::Class;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::ElementKey;
@@ -18,7 +19,7 @@ use verbatim_model::{Pid, Role, WindowHandle};
 use verbatim_protocol::peer::window::{Active, Facet, InFront, TellWindow, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
     AppFailure, Id, MergeKey, Merged, NoAnswer, NodeWindow, Payload, ProcessKey, Program,
-    ProgramOf, PropertyRead, PropertyReads, Reading, ServedBy, Tell, Time, Told,
+    ProgramOf, PropertyRead, PropertyReads, Reading, ServedBy, Tell, Time, Told, UiaProperty,
 };
 
 use crate::arena::{Lent, Names};
@@ -225,14 +226,32 @@ const PROCESS_ID: UiaPropertyId = UiaPropertyId(30002);
 
 /// The properties of an event of `kind` its callback reads from the
 /// event's cache, with `changed`, the property whose change it tells.
-fn uia_cached(kind: EventKind, changed: Option<PropertyId>) -> (Vec<PropertyId>, Vec<PropertyId>) {
+fn uia_cached(
+    kind: EventKind,
+    changed: Option<PropertyId>,
+) -> (Vec<UiaProperty>, Vec<UiaProperty>) {
     // The check worker reads the parent's id, which is a call.
     let cached = kind.entry().cached.iter().copied();
-    let cached: Vec<_> = cached
-        .filter(|id| *id != PropertyId::ParentAutomationId)
+    let cached = cached.filter(|id| *id != PropertyId::ParentAutomationId);
+    let cached: Vec<_> = cached.filter_map(uia_property).collect();
+    let all = cached
+        .iter()
+        .copied()
+        .chain(changed.and_then(uia_property))
         .collect();
-    let all = cached.iter().copied().chain(changed).collect();
     (cached, all)
+}
+
+/// `id` as UI Automation reads it. The event table names only properties
+/// UI Automation reads for a UI Automation event, so one it has no read of
+/// is a defect of the table, logged and not read.
+fn uia_property(id: PropertyId) -> Option<UiaProperty> {
+    let property = UiaProperty::of(id);
+    if property.is_none() {
+        tracing::error!(target: DEFECT_TARGET, ?id,
+            "a UI Automation event names a property UI Automation does not read");
+    }
+    property
 }
 
 /// The cache request of an event of `kind` that tells a change of
@@ -356,8 +375,9 @@ fn property_changed<P: Apis>(
     let value = match value {
         // A failed property keeps its kind, logged as it was read.
         _ if property == PropertyId::States => {
+            let states = uia_property(property).into_iter().collect::<Vec<_>>();
             let mut states =
-                values::read_element(platform, sender, nearest, &[property]).map_err(not_heard)?;
+                values::read_element(platform, sender, nearest, &states).map_err(not_heard)?;
             states.0.pop().map_or(Ok(None), |states| states.value)
         }
         // A new value of a type no reader reads is told as unread.

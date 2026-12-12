@@ -4,7 +4,8 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::PropertyId;
 use verbatim_process::clock;
-use verbatim_protocol::peer::batch::{Batch, Op, Read, Redirect, StepOutcome, Subject};
+use verbatim_protocol::peer::MsaaNodeRef;
+use verbatim_protocol::peer::batch::{Batch, Op, Read, ReadSet, Redirect, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{FromListener, Worked};
 use verbatim_reader_rules_rewrite::arena::Names;
@@ -26,11 +27,8 @@ fn reads() -> Job<crate::reader::platform::Element, FromListener> {
     };
     let read = || {
         Op::from(Read {
-            subject: Subject::Msaa {
-                ids,
-                redirect: Redirect::No,
-            },
-            set: vec![PropertyId::Name],
+            subject: Subject::<MsaaNodeRef>::event(ids, Redirect::No).into(),
+            set: ReadSet::of(&[PropertyId::Name]),
         })
     };
     let batch = Batch::new(vec![read(), read()]).expect("a batch");

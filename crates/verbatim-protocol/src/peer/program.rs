@@ -236,6 +236,15 @@ impl<T> NonEmpty<T> {
         })
     }
 
+    /// `first`, then `rest`.
+    #[must_use]
+    pub fn of(first: T, rest: impl IntoIterator<Item = T>) -> Self {
+        Self {
+            first,
+            rest: rest.into_iter().collect(),
+        }
+    }
+
     /// The one item of a list of one.
     #[must_use]
     pub const fn one(first: T) -> Self {

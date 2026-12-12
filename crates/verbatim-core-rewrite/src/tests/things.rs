@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::{HANDLING_DEADLINE, Pid, WindowHandle};
-use verbatim_protocol::peer::batch::Sealed;
 use verbatim_protocol::peer::{
     FromListener, Id, Keeper, NodeRef, NodeWindow, PeerGeneration, ProcessKey, ProcessRun,
     ProgramOf, ServedBy, Tell, TokenRef, Told, fixtures, step,
@@ -181,7 +180,9 @@ fn a_question_about_a_window_that_hangs_ends() {
     let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
-            let subject = verbatim_protocol::peer::batch::Subject::Focus(Sealed::fixture());
+            let subject = verbatim_protocol::peer::fixtures::focus_subject::<
+                verbatim_protocol::peer::NodeRef,
+            >();
             let read = step::Read::<Nothing>::of(subject);
             let got = cx.ask(&at(APP, 1), read).await;
             cx.say(format!("{:?}", got.map(|_read| ())));

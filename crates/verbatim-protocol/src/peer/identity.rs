@@ -65,12 +65,13 @@ impl Identity {
     /// properties gives it follows from the API its reference names, so
     /// that an identity's kind is the reference's, never held beside it. A
     /// UI Automation element is told by its runtime id, an MSAA object by
-    /// its address, and a plain window by neither.
+    /// its address, and a plain window by neither; the property of another
+    /// API is not asked of it.
     ///
     /// # Errors
     ///
-    /// [`Malformed::Properties`] unless `values` answer both of its
-    /// properties, or the one of another API answers a value.
+    /// [`Malformed::Properties`] unless `values` answer its API's property,
+    /// and no other's.
     pub(super) fn take(
         node: &NodeRef,
         values: &mut PropertyReads,
@@ -79,21 +80,26 @@ impl Identity {
             let place = values.0.iter().position(|answer| answer.id == id);
             place.map(|place| values.0.remove(place).value)
         });
-        let (runtime_id, held) = match node {
-            NodeRef::Uia(_) => (Self::read(runtime_id)?, Self::none(held)?),
-            NodeRef::Msaa(_) => (Self::none(runtime_id)?, Self::read(held)?),
-            NodeRef::Window(_) => (Self::none(runtime_id)?, Self::none(held)?),
-        };
-        Ok(match (runtime_id, held) {
-            (Some(PropertyValue::RuntimeId(id)), None) => ElementKey::of(id).map(Self::element),
-            (None, Some(PropertyValue::MsaaAddress(HeldIds { event, held_child }))) => {
-                event.map(|ids| {
-                    let held_child = Some(held_child);
-                    Self(Which::Object { ids, held_child })
-                })
+        Ok(match (node, runtime_id, held) {
+            (NodeRef::Uia(_), runtime_id @ Some(_), None) => match Self::read(runtime_id)? {
+                Some(PropertyValue::RuntimeId(id)) => ElementKey::of(id).map(Self::element),
+                Some(_) => return Err(Malformed::Properties),
+                None => None,
+            },
+            (NodeRef::Msaa(_), None, held @ Some(_)) => match Self::read(held)? {
+                Some(PropertyValue::MsaaAddress(HeldIds { event, held_child })) => {
+                    event.map(|ids| {
+                        let held_child = Some(held_child);
+                        Self(Which::Object { ids, held_child })
+                    })
+                }
+                Some(_) => return Err(Malformed::Properties),
+                None => None,
+            },
+            (NodeRef::Window(_), None, None) => None,
+            (NodeRef::Uia(_) | NodeRef::Msaa(_) | NodeRef::Window(_), _, _) => {
+                return Err(Malformed::Properties);
             }
-            (None, None) => None,
-            (Some(_) | None, Some(_)) | (Some(_), None) => return Err(Malformed::Properties),
         })
     }
 
@@ -107,15 +113,6 @@ impl Identity {
                 Ok(None)
             }
             None => Err(Malformed::Properties),
-        }
-    }
-
-    /// The read of the identity property of an API the node is not of,
-    /// which answers none.
-    fn none(answered: Option<Reading>) -> Result<Option<PropertyValue>, Malformed> {
-        match Self::read(answered)? {
-            None => Ok(None),
-            Some(_) => Err(Malformed::Properties),
         }
     }
 

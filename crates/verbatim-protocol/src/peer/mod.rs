@@ -10,13 +10,16 @@ mod failure;
 pub mod fixtures;
 mod identity;
 pub mod ids;
+pub mod matcher;
 pub mod message;
 pub mod plan;
 pub mod position;
 mod program;
+pub mod properties;
 mod read;
 pub mod set;
 pub mod step;
+pub mod subject;
 pub mod tell;
 pub mod window;
 
@@ -32,6 +35,7 @@ pub use ids::{
     Object, PeerGeneration, PlainMsaaNodeRef, Reference, SeenRef, Sent, TextNodeRef, TokenRef,
     UiaNodeRef, WindowNodeRef, WorkerId,
 };
+pub use matcher::Matcher;
 pub use message::{
     Answer, Ask, Assignment, Backwards, Cancel, CancelReason, Follow, FromListener, FromOutpost,
     Handled, HeldView, ListenerAsk, ListenerResult, Outcome, OutpostAsk, OutpostResult,
@@ -43,6 +47,10 @@ pub use position::{Counted, Position, WINDOW};
 pub use program::{
     AppName, Executable, NodeWindow, NonEmpty, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy,
 };
+pub use properties::{
+    CommonProperty, Ia2Property, MsaaProperty, NodeApi, NotOfApi, ReadSet, UiaProperty,
+};
 pub use read::{PropertyRead, PropertyReads, Reading, SetMismatch};
 pub use set::{PropertySet, property_set, props};
+pub use subject::{Earlier, Named, Slot, Subject, SubjectSeal};
 pub use tell::{Checked, Kept, MergeKey, Merged, Payload, Tell, Told};

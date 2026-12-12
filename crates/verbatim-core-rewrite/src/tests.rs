@@ -52,10 +52,10 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::stroke::SentTransition;
 use verbatim_model::{KeySeq, Pid, ReaderSettings, SegmentContent, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::batch::{
-    Activate, Ancestry, CaretAt, Done, NodeRead, Op, Results, Sealed, StepOutcome, Subject, Vitals,
-    WalkEnd,
+    Activate, Ancestry, CaretAt, Done, NodeRead, Op, Results, StepOutcome, Subject, Vitals, WalkEnd,
 };
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::fixtures::{Of, Side};
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::window::WindowFacts;
@@ -1053,7 +1053,8 @@ impl Rig {
     /// the tests of the focus job drive it with [`first`] and [`gains`].
     fn focus_app(&mut self) {
         let asked = self.probe(|mut cx| async move {
-            let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
+            let read =
+                step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
             let found = cx.ask(&at(APP, 1), read.with_node()).await?;
             let Found { node, window, .. } = found;
             cx.watch(&node, FollowGroup::Base, probe::watched)
@@ -1381,7 +1382,7 @@ fn commit(cx: &mut Cx, node: NodeRef) {
 fn plan() -> (Plan, verbatim_protocol::peer::Handle<Activate>) {
     let mut plan = Plan::new();
     let activate = plan.add(Activate {
-        subject: Subject::Focus(Sealed::fixture()),
+        subject: focus_subject(),
     });
     (plan, activate)
 }
@@ -1430,9 +1431,11 @@ fn reply(from: PeerGeneration, rig: &Rig, number: RequestNumber, reply: Reply) -
     let listener = rig.reducer.serving(Peer::Listener) == Some(from);
     match (listener, reply) {
         (true, Reply::Steps(outcome)) => {
+            let outcome = fixtures::answered_as_read(outcome);
             fixtures::listener(fixtures::ended(number, outcome)).into()
         }
         (false, Reply::Steps(outcome)) => {
+            let outcome = fixtures::answered_as_read(outcome);
             fixtures::outpost(fixtures::ended(number, outcome)).into()
         }
         (true, Reply::Pong(vitals)) => {
@@ -1609,8 +1612,10 @@ fn control(number: u64, window: u64) -> NodeRead {
     identified(number, window, control_of(number, []))
 }
 
-/// `read` as of the MSAA object `ids`: an MSAA node with no runtime id, and
-/// its address, holding the child the event named.
+/// `read` as of the MSAA object `ids`: an MSAA node with its address,
+/// holding the child the event named. Its runtime id, which a reader does
+/// not ask of an MSAA object, is dropped as it is answered
+/// ([`fixtures::answered_as_read`]).
 fn addressed(mut read: NodeRead, ids: MsaaIds) -> NodeRead {
     read.node = NodeRef::Msaa(MsaaNodeRef::Plain(PlainMsaaNodeRef::sent(
         read.node.id(),
@@ -1620,13 +1625,10 @@ fn addressed(mut read: NodeRead, ids: MsaaIds) -> NodeRead {
         event: Some(ids),
         held_child: ids.child,
     };
-    for answer in &mut read.values.0 {
-        if answer.id == PropertyId::RuntimeId {
-            answer.value = Ok(None);
-        } else if answer.id == PropertyId::MsaaAddress {
-            answer.value = Ok(Some(PropertyValue::MsaaAddress(held)));
-        }
-    }
+    read.values.0.push(PropertyRead {
+        id: PropertyId::MsaaAddress,
+        value: Ok(Some(PropertyValue::MsaaAddress(held))),
+    });
     read
 }
 
@@ -1824,10 +1826,12 @@ async fn baseline(cx: &mut Cx) -> BaselineRef {
         .read(|core| core.focus().node())
         .expect("a focus is committed");
     let mut question = focus.plan();
-    let caret = question.about(|subject| step::Caret {
-        subject,
-        char_offset: false,
-    });
+    let caret = question
+        .about_text(|subject| step::Caret {
+            subject,
+            char_offset: false,
+        })
+        .expect("the focus has a text");
     let mut found = cx.ask_focus(question).await.expect("answered");
     found.get(caret).expect("read").held
 }
@@ -1845,7 +1849,7 @@ fn caret_read() -> Outcome<Results> {
 }
 
 /// A read of the caret of `subject`.
-const fn caret_step(subject: Subject) -> step::Caret {
+const fn caret_step(subject: Subject<verbatim_protocol::peer::TextNodeRef>) -> step::Caret {
     step::Caret {
         subject,
         char_offset: false,
@@ -1861,7 +1865,9 @@ async fn watch(cx: &mut Cx, _from: BaselineRef) {
                 .read(|core| core.focus().node())
                 .expect("a focus is committed");
             let mut question = focus.plan();
-            let caret = question.about(caret_step);
+            let caret = question
+                .about_text(caret_step)
+                .expect("the focus has a text");
             match cx.caret_pass(question).await {
                 Ok(mut got) => format!("{:?}", got.get(caret).map(|_at| ())),
                 Err(why) => format!("{why:?}"),

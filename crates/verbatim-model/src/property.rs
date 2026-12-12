@@ -144,7 +144,7 @@ pub enum PropertyId {
 impl PropertyId {
     /// This property's entry in the table.
     #[must_use]
-    pub fn entry(self) -> &'static PropertyEntry {
+    pub const fn entry(self) -> &'static PropertyEntry {
         match self {
             Self::Name => &NAME,
             Self::Role => &ROLE,

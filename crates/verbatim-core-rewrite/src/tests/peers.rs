@@ -7,9 +7,10 @@ use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::peer::batch::{
-    MOST_ABANDONED, Malformed, Missing, Results, Sealed, StepOutcome, Subject,
+    MOST_ABANDONED, Malformed, Missing, Results, StepOutcome, Subject,
 };
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{
     FromListener, Id, Keeper, Outcome, PeerGeneration, ProcessKey, fixtures, step,
@@ -353,7 +354,11 @@ fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
                 let token = cx.read(|core| core.features.probe.elements().to_vec());
                 let token = token[0].0.clone();
                 let activate = verbatim_protocol::peer::step::Activate {
-                    subject: Subject::Token(token, Sealed::fixture()),
+                    subject: Subject::<verbatim_protocol::peer::UiaNodeRef>::token(
+                        token,
+                        verbatim_protocol::peer::SubjectSeal::fixture(),
+                    )
+                    .into(),
                 };
                 let got = cx
                     .ask(crate::machinery::thing::Thing::plain(), activate)
@@ -1058,7 +1063,7 @@ fn an_exit_with_no_pipes_end_before_it_ends_the_child() {
 fn a_watch_of_a_plain_windows_node_is_never_sent() {
     let mut rig = Rig::listening_with(&[]);
     let asked = rig.probe(|mut cx| async move {
-        let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
+        let read = step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
         let found = cx
             .ask(crate::machinery::thing::Thing::plain(), read.with_node())
             .await?;
@@ -1092,7 +1097,7 @@ fn a_watch_of_a_plain_windows_node_is_never_sent() {
 fn the_listener_ending_under_a_plain_focus_retakes_nothing() {
     let mut rig = Rig::listening_with(&[APP]);
     let asked = rig.probe(|mut cx| async move {
-        let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
+        let read = step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
         let found = cx
             .ask(crate::machinery::thing::Thing::plain(), read.with_node())
             .await?;

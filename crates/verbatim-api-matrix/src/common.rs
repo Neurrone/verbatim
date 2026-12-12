@@ -15,14 +15,17 @@ use verbatim_live::reader::worker::{Done, Lease, ToWorker, spawn};
 use verbatim_model::WindowHandle;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::request::{FollowGroup, MsaaIds};
-use verbatim_model::{Backend, Role, State, StateSet, TextDetails, TextUnit};
+use verbatim_model::{Role, State, StateSet, TextDetails, TextUnit};
 use verbatim_protocol::peer::Follow;
 use verbatim_protocol::peer::batch::{
-    Ancestors, Batch, Caret, ComparePoints, Done as StepDone, Op, Point, PointOf, Read, ReadText,
-    Redirect, Related, Relation, SelectionEdge, StepOutcome, StepPlace, Subject, WalkEnd,
+    Ancestors, Batch, Caret, ComparePoints, Done as StepDone, Earlier, Op, Point, PointOf, Read,
+    ReadSet, ReadText, Redirect, Related, Relation, SelectionEdge, StepOutcome, StepPlace, Subject,
+    WalkEnd,
 };
 use verbatim_protocol::peer::fixtures::request;
-use verbatim_protocol::peer::ids::{BaselineRef, NamesIds, NodeRef};
+use verbatim_protocol::peer::ids::{
+    BaselineRef, MsaaNodeRef, NamesIds, NodeRef, TextNodeRef, UiaNodeRef,
+};
 use verbatim_protocol::peer::{FromOutpost, PropertyRead, RequestNumber};
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
@@ -515,11 +518,59 @@ pub enum Api {
 }
 
 impl Api {
-    const fn backend(self) -> Backend {
+    /// `window`'s own object through this API.
+    fn window(self, window: WindowHandle) -> Subject<NodeRef> {
         match self {
-            Self::Uia => Backend::Uia,
-            Self::Msaa => Backend::Msaa,
+            Self::Uia => Subject::<UiaNodeRef>::window(window).into(),
+            Self::Msaa => Subject::<MsaaNodeRef>::window(window).into(),
         }
+    }
+}
+
+/// How a step names a child the matrix reached: under UI Automation the
+/// first node an earlier list step answered, or the element the worker
+/// keeps; under MSAA the object by its ids. Each makes a new subject per
+/// step, of any node, a text's or an act's; a text step is asked only of
+/// an element.
+#[derive(Clone, Debug)]
+pub enum Reached {
+    /// The first node of the answer of the step at this place.
+    Item(StepPlace),
+    /// An element the worker keeps.
+    Element(UiaNodeRef),
+    /// An MSAA object, by its ids.
+    Object(MsaaIds),
+}
+
+impl Reached {
+    /// A subject naming it as an element, for a text step or an act.
+    ///
+    /// # Panics
+    ///
+    /// When it is an MSAA object, which has no text a step reads.
+    #[must_use]
+    pub fn text(&self) -> Subject<TextNodeRef> {
+        match self {
+            Self::Item(place) => Subject::earlier(Earlier::fixture(*place, Some(0))),
+            Self::Element(node) => Subject::from(node),
+            Self::Object(ids) => panic!("a text step of the MSAA object {ids:?}"),
+        }
+    }
+}
+
+impl From<Reached> for Subject<NodeRef> {
+    fn from(reached: Reached) -> Self {
+        match reached {
+            Reached::Item(place) => Self::earlier(Earlier::fixture(place, Some(0))),
+            Reached::Element(node) => Subject::<UiaNodeRef>::from(&node).into(),
+            Reached::Object(ids) => Subject::<MsaaNodeRef>::event(ids, Redirect::No).into(),
+        }
+    }
+}
+
+impl From<Reached> for Subject<TextNodeRef> {
+    fn from(reached: Reached) -> Self {
+        reached.text()
     }
 }
 
@@ -571,73 +622,58 @@ pub fn batch(steps: Vec<Op>) -> Batch {
     Batch::new(steps).expect("a batch the model accepts")
 }
 
-/// The steps that reach `child`, and the subject that names it after them:
+/// The steps that reach `child`, and how a step names it after them:
 /// under UI Automation the window's first child, then its next siblings;
 /// under MSAA the client area's child id, with no step.
-pub fn reach(app: &MockApp, child: Child) -> (Vec<Op>, Subject) {
+pub fn reach(app: &MockApp, child: Child) -> (Vec<Op>, Reached) {
     let (child_id, siblings) = child.place();
     match app.api {
         Api::Msaa => (
             Vec::new(),
-            Subject::Msaa {
-                ids: MsaaIds {
-                    window: app.window(),
-                    object: CLIENT,
-                    child: child_id,
-                },
-                redirect: Redirect::No,
-            },
+            Reached::Object(MsaaIds {
+                window: app.window(),
+                object: CLIENT,
+                child: child_id,
+            }),
         ),
         Api::Uia => {
             let first = Op::from(Related {
                 subject: window(app),
                 relation: Relation::FirstChild,
-                set: Vec::new(),
+                set: ReadSet::new(),
             });
             let mut steps = vec![first];
             for of in 0..siblings {
                 steps.push(Op::from(Related {
-                    subject: item(of),
+                    subject: Reached::Item(StepPlace(of)).into(),
                     relation: Relation::NextSibling,
-                    set: Vec::new(),
+                    set: ReadSet::new(),
                 }));
             }
-            (steps, item(siblings))
+            (steps, Reached::Item(StepPlace(siblings)))
         }
     }
 }
 
-/// The node a list step at `place` answered first.
-const fn item(place: u8) -> Subject {
-    Subject::Item {
-        of: StepPlace(place),
-        index: 0,
-    }
-}
-
-/// The window's own object, hidden as it is.
-pub const fn window(app: &MockApp) -> Subject {
-    Subject::Window {
-        window: app.window(),
-        backend: app.api.backend(),
-        visible: false,
-    }
+/// The window's own object, through its API.
+pub fn window(app: &MockApp) -> Subject<NodeRef> {
+    app.api.window(app.window())
 }
 
 /// A read of `subject`'s `set`.
-pub fn read(subject: Subject, set: &[PropertyId]) -> Op {
+pub fn read(subject: impl Into<Subject<NodeRef>>, set: &[PropertyId]) -> Op {
     Op::from(Read {
-        subject,
-        set: set.to_vec(),
+        subject: subject.into(),
+        set: ReadSet::of(set),
     })
 }
 
 /// The step to `subject`'s `relation`, reading each node's name.
-pub fn related(subject: Subject, relation: Relation) -> Op {
+pub fn related(subject: impl Into<Subject<NodeRef>>, relation: Relation) -> Op {
     Op::from(Related {
-        subject,
+        subject: subject.into(),
         relation,
-        set: vec![PropertyId::Name],
+        set: ReadSet::of(&[PropertyId::Name]),
     })
 }
 
@@ -670,14 +706,14 @@ pub fn answer_alone(op: Op) -> StepOutcome {
 
 /// A walk up from `subject` to the top, reading each ancestor's name and
 /// role.
-pub fn ancestors(subject: Subject) -> Op {
+pub fn ancestors(subject: impl Into<Subject<NodeRef>>) -> Op {
     Op::from(Ancestors {
-        subject,
+        subject: subject.into(),
         until: Vec::new(),
         depth: 4,
         include_subject: false,
         verdicts: Vec::new(),
-        set: vec![PropertyId::Name, PropertyId::Role],
+        set: ReadSet::of(&[PropertyId::Name, PropertyId::Role]),
     })
 }
 
@@ -715,7 +751,7 @@ pub fn on_platform<T: Send + 'static>(
 
 /// What `op` answers for `child`, reached by [`reach`], the worker's
 /// arena empty after.
-pub fn answer(app: &MockApp, child: Child, op: impl FnOnce(Subject) -> Op) -> StepOutcome {
+pub fn answer(app: &MockApp, child: Child, op: impl FnOnce(Reached) -> Op) -> StepOutcome {
     let mut reader = Reader::new();
     let (mut steps, subject) = reach(app, child);
     steps.push(op(subject));
@@ -732,21 +768,18 @@ pub fn property(app: &MockApp, child: Child, id: PropertyId) -> Option<PropertyV
 }
 
 /// The MSAA object of child id `child` of `window`'s client area.
-pub const fn msaa_child(window: WindowHandle, child: i32) -> Subject {
-    Subject::Msaa {
-        ids: MsaaIds {
-            window,
-            object: CLIENT,
-            child,
-        },
-        redirect: Redirect::No,
-    }
+pub const fn msaa_child(window: WindowHandle, child: i32) -> Reached {
+    Reached::Object(MsaaIds {
+        window,
+        object: CLIENT,
+        child,
+    })
 }
 
 /// The value the read of `id` of `subject` gives, after `steps`.
 pub fn property_after(
     mut steps: Vec<Op>,
-    subject: Subject,
+    subject: impl Into<Subject<NodeRef>>,
     id: PropertyId,
 ) -> Option<PropertyValue> {
     let mut reader = Reader::new();
@@ -772,7 +805,7 @@ pub fn reached(
     app: &MockApp,
     child: Child,
     run: impl FnOnce(Vec<Op>) -> Vec<StepOutcome>,
-) -> (Subject, Vec<StepOutcome>) {
+) -> (Reached, Vec<StepOutcome>) {
     let (steps, subject) = reach(app, child);
     if steps.is_empty() {
         return (subject, Vec::new());
@@ -780,7 +813,12 @@ pub fn reached(
     let outcomes = run(steps);
     let subject = match outcomes.last() {
         Some(StepOutcome::Done(StepDone::Related(nodes))) => match nodes.as_slice() {
-            [node] => Subject::Node(node.node.clone()),
+            [node] => match &node.node {
+                NodeRef::Uia(element) => Reached::Element(element.clone()),
+                other @ (NodeRef::Msaa(_) | NodeRef::Window(_)) => {
+                    panic!("{child:?} was reached as {other:?}, not an element")
+                }
+            },
             nodes => panic!("{child:?} was reached as {nodes:?}"),
         },
         other => panic!("{child:?} was not reached: {other:?}"),
@@ -791,7 +829,7 @@ pub fn reached(
 /// What `op` answers for `child` once it has gone where it stands: its
 /// parent still lists it, and every call on it fails as on an object
 /// that is gone. The worker's arena is empty after.
-pub fn after_gone(app: &mut MockApp, child: Child, op: impl FnOnce(Subject) -> Op) -> StepOutcome {
+pub fn after_gone(app: &mut MockApp, child: Child, op: impl FnOnce(Reached) -> Op) -> StepOutcome {
     let mut reader = Reader::new();
     let (subject, mut kept) = reached(app, child, |steps| reader.keep(steps));
     app.apply(&format!("disconnect {}", child.id()));
@@ -815,11 +853,11 @@ pub fn after_gone(app: &mut MockApp, child: Child, op: impl FnOnce(Subject) -> O
 pub fn hung(
     app: &mut MockApp,
     child: Child,
-    op: impl Fn(Subject) -> Op,
+    op: impl Fn(Reached) -> Op,
 ) -> (String, Option<StepOutcome>) {
     let (held, outcome) = abandoned(app, child, |_, subject| {
         let mut steps = vec![read(desktop_client(), &[PropertyId::Name])];
-        steps.extend((0..9).map(|_| op(again(&subject))));
+        steps.extend((0..9).map(|_| op(subject.clone())));
         Job::Steps(Run::new(request(2), None, batch(steps)))
     });
     let Outcome::Abandoned(run) = outcome else {
@@ -847,7 +885,7 @@ pub fn hung(
 pub fn abandoned(
     app: &mut MockApp,
     child: Child,
-    job: impl FnOnce(&dyn Fn(Job) -> Outcome, Subject) -> Job,
+    job: impl FnOnce(&dyn Fn(Job) -> Outcome, Reached) -> Job,
 ) -> (String, Outcome) {
     let (lease, leased) = Lease::new();
     let (to, jobs) = mpsc::channel();
@@ -893,45 +931,22 @@ pub fn abandoned(
 
 /// The desktop window's client object, which a read makes no call into
 /// mockapp for.
-fn desktop_client() -> Subject {
-    Subject::Msaa {
-        ids: MsaaIds {
-            window: WindowHandle::from(verbatim_win32::window::desktop_window()),
-            object: CLIENT,
-            child: 0,
-        },
-        redirect: Redirect::No,
-    }
-}
-
-/// `subject` again, for another step: a node or an MSAA object, as
-/// [`reached`] names a child.
-pub fn again(subject: &Subject) -> Subject {
-    match subject {
-        Subject::Node(node) => Subject::Node(node.clone()),
-        Subject::Msaa { ids, .. } => Subject::Msaa {
-            ids: *ids,
-            redirect: Redirect::No,
-        },
-        other @ (Subject::Token(..)
-        | Subject::Window { .. }
-        | Subject::Plain(_)
-        | Subject::Focus(_)
-        | Subject::Result(_)
-        | Subject::Item { .. }) => {
-            panic!("a child is reached as a node or an MSAA object, not {other:?}")
-        }
-    }
+fn desktop_client() -> Reached {
+    Reached::Object(MsaaIds {
+        window: WindowHandle::from(verbatim_win32::window::desktop_window()),
+        object: CLIENT,
+        child: 0,
+    })
 }
 
 /// One pass of a caret key's wait on `subject`'s text, as Core's caret job
 /// asks it: the caret, then where the selection's start and end lie against
 /// the selection `from` held before the key, then the caret's line.
-pub fn caret_pass(subject: &Subject, from: &BaselineRef) -> Vec<Op> {
+pub fn caret_pass(subject: &dyn Fn() -> Subject<TextNodeRef>, from: &BaselineRef) -> Vec<Op> {
     let caret_at = |of| Point::Of(StepPlace(0), of);
     let compared = |of, end| {
         Op::from(ComparePoints {
-            subject: again(subject),
+            subject: subject(),
             point: caret_at(of),
             than: Point::Baseline {
                 baseline: from.clone(),
@@ -940,11 +955,11 @@ pub fn caret_pass(subject: &Subject, from: &BaselineRef) -> Vec<Op> {
         })
     };
     vec![
-        caret(again(subject)),
+        caret(subject()),
         compared(PointOf::SelectionStart, SelectionEdge::Start),
         compared(PointOf::SelectionEnd, SelectionEdge::End),
         Op::from(ReadText {
-            subject: again(subject),
+            subject: subject(),
             at: caret_at(PointOf::Caret),
             movement: None,
             unit: TextUnit::Line,
@@ -998,27 +1013,23 @@ impl Taskbar {
     }
 
     /// Its window's own object through `api`.
-    pub const fn subject(&self, api: Api) -> Subject {
-        Subject::Window {
-            window: self.window,
-            backend: api.backend(),
-            visible: true,
-        }
+    pub fn subject(&self, api: Api) -> Subject<NodeRef> {
+        api.window(self.window)
     }
 }
 
 /// The caret of `subject`'s text, with its character offset.
-pub fn caret(subject: Subject) -> Op {
+pub fn caret(subject: impl Into<Subject<TextNodeRef>>) -> Op {
     Op::from(Caret {
-        subject,
+        subject: subject.into(),
         char_offset: true,
     })
 }
 
 /// The first two lines of `subject`'s text.
-pub fn lines(subject: Subject) -> Op {
+pub fn lines(subject: impl Into<Subject<TextNodeRef>>) -> Op {
     Op::from(ReadText {
-        subject,
+        subject: subject.into(),
         at: Point::Start,
         movement: None,
         unit: TextUnit::Line,
@@ -1126,12 +1137,12 @@ pub const FOLLOW: u64 = 5;
 /// Automation [`reached`] names a node already.
 pub fn node_of(
     run: &mut dyn FnMut(Vec<Op>) -> Vec<StepOutcome>,
-    subject: &Subject,
+    subject: &Reached,
 ) -> (NodeRef, Vec<StepOutcome>) {
-    if let Subject::Node(node) = subject {
-        return (node.clone(), Vec::new());
+    if let Reached::Element(node) = subject {
+        return (node.clone().into(), Vec::new());
     }
-    let outcomes = run(vec![read(again(subject), &[PropertyId::Name])]);
+    let outcomes = run(vec![read(subject.clone(), &[PropertyId::Name])]);
     let node = match outcomes.last() {
         Some(StepOutcome::Done(StepDone::Read(read))) => read.node.clone(),
         other => panic!("{subject:?} was not read: {other:?}"),

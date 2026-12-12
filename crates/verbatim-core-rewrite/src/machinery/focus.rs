@@ -25,11 +25,14 @@ use verbatim_model::{Backend, Role, State, UtteranceId};
 use verbatim_protocol::peer::NoAnswer;
 use verbatim_protocol::peer::PropertySet;
 use verbatim_protocol::peer::Tell;
-use verbatim_protocol::peer::batch::{MAX_DEPTH, Redirect, Subject, WalkEnd};
+use verbatim_protocol::peer::batch::{MAX_DEPTH, Redirect, StepRefusal, Subject, WalkEnd};
 use verbatim_protocol::peer::batch::{Point, PointOf, StepPlace};
 use verbatim_protocol::peer::plan::{Prepared, completion, focus_of, of_msaa_event};
-use verbatim_protocol::peer::step::{Ancestors, Found, Line, Read as ReadStep, Step};
+use verbatim_protocol::peer::step::{Ancestors, Found, GivesNodes, Line, Read as ReadStep, Step};
 use verbatim_protocol::peer::window::WindowFacts;
+use verbatim_protocol::peer::{
+    ActionNodeRef, Earlier, MsaaNodeRef, TextNodeRef, UiaNodeRef, WindowNodeRef,
+};
 use verbatim_protocol::peer::{
     Answers, Asks, Handle, Identity, NoPlace, NodeRef, NotRead, Plan, Unanswered,
 };
@@ -571,9 +574,40 @@ macro_rules! about_focus {
             /// another question works against this, and no review allows it
             /// (`books/dev/src/reference/crates/verbatim-core-rewrite.md`,
             /// "The focus").
-            pub fn about<S: Step>(&mut self, step: impl FnOnce(Subject) -> S) -> Handle<S> {
+            pub fn about<S: Step>(
+                &mut self,
+                step: impl FnOnce(Subject<NodeRef>) -> S,
+            ) -> Handle<S> {
                 let subject = self.focus.subject();
                 self.$plan.add(step(subject))
+            }
+
+            /// Adds a step about the focus's text, as [`about`](Self::about).
+            ///
+            /// # Errors
+            ///
+            /// The refusal a reader answers a text step of a node with no
+            /// text a step reads ([`text_subject`]), and no step is added.
+            pub fn about_text<S: Step>(
+                &mut self,
+                step: impl FnOnce(Subject<TextNodeRef>) -> S,
+            ) -> Result<Handle<S>, StepFailed> {
+                let subject = text_subject(self.focus.node_ref())?;
+                Ok(self.$plan.add(step(subject)))
+            }
+
+            /// Adds a step acting on the focus, as [`about`](Self::about).
+            ///
+            /// # Errors
+            ///
+            /// The refusal a reader answers an act on a node with no action
+            /// ([`action_subject`]), and no step is added.
+            pub fn about_action<S: Step>(
+                &mut self,
+                step: impl FnOnce(Subject<ActionNodeRef>) -> S,
+            ) -> Result<Handle<S>, StepFailed> {
+                let subject = action_subject(self.focus.node_ref())?;
+                Ok(self.$plan.add(step(subject)))
             }
 
             /// Adds a step that names something else, such as an earlier
@@ -597,8 +631,11 @@ macro_rules! about_focus {
             /// # Errors
             ///
             /// As `place`.
-            pub fn result<S>(&self, handle: &Handle<S>) -> Result<Subject, NoPlace> {
-                self.$plan.result(handle)
+            pub fn earlier<S: GivesNodes>(
+                &self,
+                handle: &Handle<S>,
+            ) -> Result<Earlier<S::Node>, NoPlace> {
+                self.$plan.earlier(handle)
             }
 
             /// A point of what the step of `handle` answers.
@@ -620,6 +657,37 @@ macro_rules! about_focus {
 }
 
 about_focus!(FocusPlan, plan);
+
+/// The subject of a text step about `node`. Only a UI Automation element
+/// has a text a step reads; an MSAA object is refused as a reader refuses
+/// a text step of one, and a plain window, which has no object, as a reader
+/// refuses any step that needs one.
+///
+/// # Errors
+///
+/// That refusal.
+pub(crate) fn text_subject(node: &NodeRef) -> Result<Subject<TextNodeRef>, StepFailed> {
+    match node {
+        NodeRef::Uia(node) => Ok(Subject::<TextNodeRef>::from(node)),
+        NodeRef::Msaa(_) => Err(StepFailed::Refused(StepRefusal::NoText)),
+        NodeRef::Window(_) => Err(StepFailed::Refused(StepRefusal::Unsupported)),
+    }
+}
+
+/// The subject of an act on `node`: a UI Automation element or an MSAA
+/// object. A plain window, which has no object, is refused as a reader
+/// refuses an act on one.
+///
+/// # Errors
+///
+/// That refusal.
+pub(crate) fn action_subject(node: &NodeRef) -> Result<Subject<ActionNodeRef>, StepFailed> {
+    match node {
+        NodeRef::Uia(node) => Ok(Subject::<UiaNodeRef>::from(node).into()),
+        NodeRef::Msaa(node) => Ok(Subject::<MsaaNodeRef>::from(node).into()),
+        NodeRef::Window(_) => Err(StepFailed::Refused(StepRefusal::Unsupported)),
+    }
+}
 
 impl FocusNode {
     /// A question about the focus.
@@ -655,9 +723,22 @@ impl KeptNode {
 impl KeptPlan {
     /// Adds a step about the node: `step` is given a subject naming it, a
     /// new one for each step.
-    pub fn about<S: Step>(&mut self, step: impl FnOnce(Subject) -> S) -> Handle<S> {
-        let subject = Subject::from(&self.node);
+    pub fn about<S: Step>(&mut self, step: impl FnOnce(Subject<NodeRef>) -> S) -> Handle<S> {
+        let subject = Subject::<NodeRef>::from(&self.node);
         self.plan.add(step(subject))
+    }
+
+    /// Adds a step about the node's text, as [`about`](Self::about).
+    ///
+    /// # Errors
+    ///
+    /// As [`FocusPlan::about_text`].
+    pub fn about_text<S: Step>(
+        &mut self,
+        step: impl FnOnce(Subject<TextNodeRef>) -> S,
+    ) -> Result<Handle<S>, StepFailed> {
+        let subject = text_subject(&self.node)?;
+        Ok(self.plan.add(step(subject)))
     }
 
     /// Adds a step that names something else, such as an earlier step's
@@ -1086,11 +1167,7 @@ pub(in crate::machinery) async fn window_api(
     // malformed. A probe that timed out answers "no provider", as NVDA's
     // cancelled check does (`docs/parity/backends.md`, "The UIA provider
     // probe").
-    let subject = Subject::Window {
-        window: handle,
-        backend: Backend::Msaa,
-        visible: false,
-    };
+    let subject = Subject::<MsaaNodeRef>::window(handle);
     let read = cx
         .ask(about.clone(), ReadStep::<ProviderRead>::of(subject))
         .await?;
@@ -1233,10 +1310,9 @@ async fn object_in_foreground(cx: &mut Cx) -> Option<Found<()>> {
             let about = Thing::in_window(&window, program);
             match window_api(cx, &about, (handle, Some(facts.as_ref()))).await {
                 Ok(backend) => {
-                    let subject = Subject::Window {
-                        window: handle,
-                        backend,
-                        visible: false,
+                    let subject: Subject<NodeRef> = match backend {
+                        Backend::Uia => Subject::<UiaNodeRef>::window(handle).into(),
+                        Backend::Msaa => Subject::<MsaaNodeRef>::window(handle).into(),
                     };
                     (about, subject)
                 }
@@ -1255,7 +1331,10 @@ async fn object_in_foreground(cx: &mut Cx) -> Option<Found<()>> {
                 stands_for: _,
             }
             | FocusWindowRead::Hung(window),
-        ) => (Thing::plain(), Subject::Plain(window)),
+        ) => (
+            Thing::plain(),
+            Subject::<WindowNodeRef>::plain(window).into(),
+        ),
         Ok(FocusWindowRead::Gone) => {
             cx.with(false, |shared| {
                 shared.log(Decision::NoForeground(NoObject::Gone));
@@ -1433,20 +1512,13 @@ async fn read_dialogs(
         // checked below.
         let (subject, include_subject) =
             match (node, unnamed.identity.as_ref().and_then(Identity::msaa_ids)) {
-                (Some(node), _) => (Subject::from(*node), false),
+                (Some(node), _) => (Subject::<NodeRef>::from(*node), false),
                 (None, Some(ids)) => (
-                    Subject::Msaa {
-                        ids,
-                        redirect: Redirect::No,
-                    },
+                    Subject::<MsaaNodeRef>::event(ids, Redirect::No).into(),
                     false,
                 ),
                 (None, None) => (
-                    Subject::Window {
-                        window: unnamed.window.handle,
-                        backend: Backend::Uia,
-                        visible: false,
-                    },
+                    Subject::<UiaNodeRef>::window(unnamed.window.handle).into(),
                     true,
                 ),
             };

@@ -418,9 +418,9 @@
 //!     let On::Focus(handle) = on else { return Ok(Verdict::Pass) };
 //!     let Some(node) = handle.node() else { return Ok(Verdict::Pass) };
 //!     let mut t = node.plan();
-//!     let caret = t.about(|subject| Caret { subject, char_offset: false });
+//!     let caret = t.about_text(|subject| Caret { subject, char_offset: false })?;
 //!     let at = t.point(&caret, PointOf::Caret)?;
-//!     let line = t.about(|subject| ReadText {
+//!     let line = t.about_text(|subject| ReadText {
 //!         subject,
 //!         at,
 //!         unit: TextUnit::Line,
@@ -430,7 +430,7 @@
 //!         whole: false,
 //!         trim: false,
 //!         char_offset: false,
-//!     });
+//!     })?;
 //!     let mut got = cx.ask_focus(t).await?;
 //!     cx.say(got.get(line)?.chunks.into_last().text);
 //!     Ok(Verdict::Pass)
@@ -584,8 +584,10 @@
 //!
 //! fn act(cx: &mut Cx, focus: &FocusNode) {
 //!     let mut asked = focus.plan();
-//!     asked.about(|subject| Activate { subject });
-//!     cx.call_focus(asked, probe::answered).keep_for(FocusSlot::Probe);
+//!     // A plain window has no action, and is not asked.
+//!     if asked.about_action(|subject| Activate { subject }).is_ok() {
+//!         cx.call_focus(asked, probe::answered).keep_for(FocusSlot::Probe);
+//!     }
 //! }
 //! # }
 //! ```
@@ -620,14 +622,15 @@
 //! use verbatim_core_rewrite::{CaretStart, Cx, FocusNode, GaveUp, Silent, Span};
 //! use verbatim_core_rewrite::{has_caret_moved, read_caret};
 //! use verbatim_protocol::peer::batch::{EffectTest, Point, PointOf, Subject};
+//! use verbatim_protocol::peer::TextNodeRef;
 //! use verbatim_protocol::peer::step::{Caret, ReadText};
 //! use verbatim_model::{TextDetails, TextUnit};
 //!
-//! fn caret(subject: Subject) -> Caret {
+//! fn caret(subject: Subject<TextNodeRef>) -> Caret {
 //!     Caret { subject, char_offset: false }
 //! }
 //!
-//! fn read(subject: Subject, at: Point, unit: TextUnit) -> ReadText {
+//! fn read(subject: Subject<TextNodeRef>, at: Point, unit: TextUnit) -> ReadText {
 //!     ReadText {
 //!         subject,
 //!         at,
@@ -643,9 +646,9 @@
 //!
 //! async fn arrow(mut cx: Cx, on: FocusNode, unit: TextUnit) -> Result<(), GaveUp> {
 //!     let mut start = on.plan();
-//!     let from = start.about(caret);
+//!     let from = start.about_text(caret)?;
 //!     let at = start.point(&from, PointOf::Caret)?;
-//!     let line = start.about(|subject| read(subject, at, TextUnit::Line));
+//!     let line = start.about_text(|subject| read(subject, at, TextUnit::Line))?;
 //!     let mut got = cx.ask_focus(start).await?;
 //!     let (from, mut lines) = (got.get(from)?, got.get(line)?);
 //!     let line = lines.chunks.into_last();
@@ -670,7 +673,7 @@
 //!         return Ok(());
 //!     };
 //!     let mut question = on.plan();
-//!     let text = question.about(|subject| read(subject, at.point(), unit));
+//!     let text = question.about_text(|subject| read(subject, at.point(), unit))?;
 //!     let chunk = cx.ask_focus(question).await?.get(text)?.chunks.into_last();
 //!     cx.say([Span::text(&chunk.text)]);
 //!     Ok(())

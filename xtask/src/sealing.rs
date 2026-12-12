@@ -354,7 +354,7 @@ fn reads_ids(path: &str, line: usize, text: &str) -> Option<String> {
     let ids = words(text).any(|word| ["RuntimeId", "runtime_id"].contains(&word));
     let instead = if ids || text.contains(".id()") {
         "compare objects with `Identity::is`"
-    } else if text.contains("Sealed::fixture") {
+    } else if text.contains("SubjectSeal::fixture") {
         "name the focus through `FocusPlan::about`, and an event's element through `cx.read_event`"
     } else if text.contains(".watch(") {
         "only Core watches: take the focus's items in `features::focus_told`"
@@ -699,7 +699,7 @@ mod tests {
             ),
             (
                 "enum Stage",
-                "fn of(token: TokenRef) -> Subject {\n    Subject::Token(token, Sealed::fixture())\n}\nenum Stage",
+                "fn of(token: TokenRef) -> Subject<UiaNodeRef> {\n    Subject::token(token, SubjectSeal::fixture())\n}\nenum Stage",
                 6,
                 "name the focus through `FocusPlan::about`",
             ),

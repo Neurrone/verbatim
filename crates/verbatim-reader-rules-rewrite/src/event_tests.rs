@@ -232,7 +232,9 @@ fn a_hooks_win_event_is_heard_when_the_filter_keeps_it() {
 #[test]
 fn a_states_change_is_told_with_the_states_read_from_the_cache() {
     let mut script = scripted();
-    for id in crate::values::cache_for(&[PropertyId::States]) {
+    let states =
+        verbatim_protocol::peer::UiaProperty::of(PropertyId::States).expect("a common property");
+    for id in crate::values::cache_for(&[states]) {
         // `UIA_IsEnabledPropertyId`.
         let value = if id.0 == 30010 {
             Value::Bool(false)
@@ -258,4 +260,24 @@ fn a_states_change_is_told_with_the_states_read_from_the_cache() {
         "{states:?}"
     );
     assert!(script.world().done(), "{script:?}");
+}
+
+/// The event table names, for a UI Automation event, only properties UI
+/// Automation reads, so no event's cache logs the table's defect; a
+/// property it has no read of is logged as one, and not read.
+#[test]
+fn a_ui_automation_events_cache_names_only_what_it_reads() {
+    use verbatim_model::event_kind::{EVENT_KINDS, Source};
+    let uia = EVENT_KINDS
+        .iter()
+        .filter(|entry| matches!(entry.source, Source::Uia(_)));
+    let ((), lines) = crate::scripted::logged(|| {
+        for entry in uia {
+            drop(super::uia_cache(entry.kind, Some(PropertyId::Name)));
+        }
+    });
+    assert_eq!(lines, []);
+    let (read, lines) = crate::scripted::logged(|| super::uia_property(PropertyId::ChildCount));
+    assert_eq!(read, None);
+    assert_eq!(lines, [(true, tracing::Level::ERROR)]);
 }

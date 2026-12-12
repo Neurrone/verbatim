@@ -22,16 +22,16 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::WindowHandle;
-use verbatim_model::matcher::Matcher;
-use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::NodeWindow;
 use verbatim_protocol::peer::batch::Point;
 use verbatim_protocol::peer::batch::{
     Ancestry, Batch, Descendant, Descended, Done, Holds, Missing, NodeRead, Op, Order, StepOutcome,
-    StepPlace, StepRefusal, Subject, Tested, Verdict, View, Walk, WalkEnd, When, Windows,
+    StepPlace, StepRefusal, Tested, Verdict, View, Walk, WalkEnd, When, Windows,
 };
-use verbatim_protocol::peer::{Failure, Follow, Id, NamesIds, NodeRef, PropertyReads};
+use verbatim_protocol::peer::{
+    Failure, Follow, Id, Matcher, Named, NamesIds, NodeApi, NodeRef, PropertyReads, ReadSet,
+};
 
 use crate::arena::{self, Arena, Held, HeldObject, Names, Node, NotHeld, WindowNode};
 use crate::event::named_programs;
@@ -466,7 +466,7 @@ impl<P: Apis> Segment<'_, P> {
     pub fn import(
         &mut self,
         platform: &mut Platform<P>,
-        subject: &Subject,
+        subject: Named<'_>,
     ) -> Result<Imported<P>, Unfound> {
         self.one(platform, subject).map(Imported).map_err(Unfound)
     }
@@ -575,7 +575,7 @@ impl<P: Apis> Segment<'_, P> {
     }
 
     /// Gives `subject` the keyboard focus, by its own API's call.
-    fn take_focus(&mut self, platform: &mut Platform<P>, subject: &Subject) -> Answered<()> {
+    fn take_focus(&mut self, platform: &mut Platform<P>, subject: Named<'_>) -> Answered<()> {
         let node = self.one(platform, subject)?;
         match node.object() {
             Object::Uia(element) => platform.set_focus(element)?,
@@ -590,14 +590,14 @@ impl<P: Apis> Segment<'_, P> {
         }
         Ok(match op {
             Op::Read(step) => {
-                let subject = self.one_reached(platform, &step.subject)?;
+                let subject = self.one_reached(platform, step.subject.named())?;
                 Done::Read(self.read(platform, subject, &step.set, found)?)
             }
             Op::Test(step) => {
-                let subject = self.one_reached(platform, &step.subject)?;
-                let set = step.matcher.properties();
+                let subject = self.one_reached(platform, step.subject.named())?;
+                let set = step.matcher.reads();
                 let node = self.read(platform, subject, &set, found)?;
-                let matched = matches(&step.matcher, &node.values)?;
+                let matched = matches(&step.matcher, NodeApi::of(&node.node), &node.values)?;
                 found.holds = matched;
                 Done::Test(Tested { matched, node })
             }
@@ -605,13 +605,13 @@ impl<P: Apis> Segment<'_, P> {
                 // A plain window has none it reads, the approved difference of
                 // `docs/parity/focus-events.md`, "Reads of the focus NVDA
                 // makes itself".
-                let node = match self.one_reached(platform, &step.subject)? {
+                let node = match self.one_reached(platform, step.subject.named())? {
                     Reached::Plain(..) => return Ok(Done::Related(Vec::new())),
                     reached @ (Reached::Node(_) | Reached::Window(_)) => {
                         self.fetch(platform, reached)?
                     }
                 };
-                let cache = cache_for(&step.set);
+                let cache = cache_for(&step.set.of_uia());
                 // A parent it reads takes no verdict, and keeps no probe.
                 let mut crossing = self.crossing(&[]);
                 let nodes =
@@ -621,7 +621,7 @@ impl<P: Apis> Segment<'_, P> {
             }
             Op::Ancestors(step) => self.ancestors(platform, step, found)?,
             Op::Descendants(step) => {
-                let reached = self.reached(platform, &step.subject)?;
+                let reached = self.reached(platform, step.subject.named())?;
                 let objects = reached.into_iter().filter(|reached| match reached {
                     // A plain window has none it reads, as for `Related`.
                     Reached::Plain(..) => false,
@@ -666,7 +666,7 @@ impl<P: Apis> Segment<'_, P> {
                 })
             }
             Op::IsOneOf(step) => {
-                let which = match self.one_reached(platform, &step.subject)? {
+                let which = match self.one_reached(platform, step.subject.named())? {
                     Reached::Plain(window, _) => self.plain_one_of(window.handle, step)?,
                     reached @ (Reached::Node(_) | Reached::Window(_)) => {
                         let node = self.fetch(platform, reached)?;
@@ -676,7 +676,9 @@ impl<P: Apis> Segment<'_, P> {
                 found.holds = which.is_some();
                 Done::IsOneOf(which)
             }
-            Op::TakeFocus(step) => Done::TakeFocus(self.take_focus(platform, &step.subject)?),
+            Op::TakeFocus(step) => {
+                Done::TakeFocus(self.take_focus(platform, step.subject.named())?)
+            }
             op @ (Op::Activate(_)
             | Op::Caret(_)
             | Op::ReadText(_)
@@ -763,7 +765,7 @@ impl<P: Apis> Segment<'_, P> {
         }
     }
 
-    fn one(&mut self, platform: &mut Platform<P>, subject: &Subject) -> Answered<Node<P>> {
+    fn one(&mut self, platform: &mut Platform<P>, subject: Named<'_>) -> Answered<Node<P>> {
         let first = self.subjects(platform, subject)?.into_iter().next();
         first.ok_or(Unanswered::NotThere(Missing::Object))
     }
@@ -772,7 +774,7 @@ impl<P: Apis> Segment<'_, P> {
     fn one_reached(
         &mut self,
         platform: &mut Platform<P>,
-        subject: &Subject,
+        subject: Named<'_>,
     ) -> Answered<Reached<P>> {
         let first = self.reached(platform, subject)?.into_iter().next();
         first.ok_or(Unanswered::NotThere(Missing::Object))
@@ -782,7 +784,7 @@ impl<P: Apis> Segment<'_, P> {
     fn subjects(
         &mut self,
         platform: &mut Platform<P>,
-        subject: &Subject,
+        subject: Named<'_>,
     ) -> Answered<Vec<Node<P>>> {
         let reached = self.reached(platform, subject)?;
         reached
@@ -807,42 +809,42 @@ impl<P: Apis> Segment<'_, P> {
     fn reached(
         &mut self,
         platform: &mut Platform<P>,
-        subject: &Subject,
+        subject: Named<'_>,
     ) -> Answered<Vec<Reached<P>>> {
         let found = match subject {
-            Subject::Node(name) => {
-                let held = self.arena.node(name, self.names);
+            Named::Node(name) => {
+                let held = self.arena.node(&name, self.names);
                 return Ok(vec![reach(&mut self.finder(platform), held)?]);
             }
-            Subject::Token(name, _) => {
+            Named::Token(name) => {
                 let held = self.arena.object(name.id(), self.names);
                 return Ok(vec![reach(&mut self.finder(platform), held)?]);
             }
-            Subject::Result(of) => {
-                let nodes = self.earlier(*of)?.nodes.iter();
+            Named::Earlier { place, item: None } => {
+                let nodes = self.earlier(place)?.nodes.iter();
                 return nodes.map(|id| self.kept(*id)).collect();
             }
-            Subject::Item { of, index } => {
-                let nodes = &self.earlier(*of)?.nodes;
-                let id = usize::try_from(*index)
-                    .ok()
-                    .and_then(|index| nodes.get(index));
+            Named::Earlier {
+                place,
+                item: Some(item),
+            } => {
+                let nodes = &self.earlier(place)?.nodes;
+                let id = usize::try_from(item).ok().and_then(|item| nodes.get(item));
                 let id = *id.ok_or(Unanswered::NotThere(Missing::Object))?;
                 return Ok(vec![self.kept(id)?]);
             }
-            Subject::Msaa { ids, redirect } => self
+            Named::MsaaEvent { ids, redirect } => {
+                self.finder(platform).msaa(ids, redirect).map(Reached::Node)
+            }
+            Named::UiaWindow(window) => self.finder(platform).uia_window(window).map(Reached::Node),
+            Named::MsaaWindow(window) => self
                 .finder(platform)
-                .msaa(*ids, *redirect)
-                .map(Reached::Node),
-            Subject::Window {
-                window,
-                backend,
-                visible,
-            } => self.finder(platform).window(*window, *backend, *visible),
-            Subject::Focus(_) => self.finder(platform).focus().map(Reached::Node),
-            Subject::Plain(window) => self
+                .msaa_window(window)
+                .map(Reached::Window),
+            Named::Focus => self.finder(platform).focus().map(Reached::Node),
+            Named::Plain(window) => self
                 .finder(platform)
-                .plain(*window)
+                .plain(window)
                 .map(|(window, now)| Reached::Plain(window, now)),
         };
         Ok(vec![found?])
@@ -862,7 +864,7 @@ impl<P: Apis> Segment<'_, P> {
         &mut self,
         platform: &mut Platform<P>,
         reached: Reached<P>,
-        set: &[PropertyId],
+        set: &ReadSet<NodeRef>,
         found: &mut Found,
     ) -> Answered<NodeRead> {
         let mut node = match reached {
@@ -875,12 +877,12 @@ impl<P: Apis> Segment<'_, P> {
                         PlainRead::Gone => PlainFacts::GONE,
                     },
                 };
-                let values = values::read_plain(platform, window.handle, &facts, set)?;
+                let values = values::read_plain(platform, window.handle, &facts, set.commons())?;
                 return Ok(self.read_plain(window, values, found));
             }
             Reached::Node(node) => node,
             Reached::Window(window) => {
-                if let Some(facts) = WindowSet::of(set) {
+                if let Some(facts) = WindowSet::of(&set.of_msaa()) {
                     let source = Source::Window(&facts);
                     let values = values::read(platform, window.window.handle, source)?;
                     return Ok(self.read_window(window, values, found));
@@ -888,7 +890,7 @@ impl<P: Apis> Segment<'_, P> {
                 self.finder(platform).client(&window)?
             }
         };
-        node.refresh(|element| platform.refresh(element, &cache_for(set)))?;
+        node.refresh(|element| platform.refresh(element, &cache_for(&set.of_uia())))?;
         self.read_cached(platform, node, set, found)
     }
 
@@ -899,7 +901,7 @@ impl<P: Apis> Segment<'_, P> {
         step: &verbatim_protocol::peer::batch::Ancestors,
         found: &mut Found,
     ) -> Answered<Done> {
-        let node = match self.one_reached(platform, &step.subject)? {
+        let node = match self.one_reached(platform, step.subject.named())? {
             Reached::Plain(window, _) => {
                 let end = self.finder(platform).plain_end(window.handle);
                 return Ok(Done::Ancestors(Ancestry {
@@ -910,7 +912,7 @@ impl<P: Apis> Segment<'_, P> {
             }
             reached @ (Reached::Node(_) | Reached::Window(_)) => self.fetch(platform, reached)?,
         };
-        let cache = cache_for(&step.set);
+        let cache = cache_for(&step.set.of_uia());
         let walk = (step.until.as_slice(), step.depth, step.include_subject);
         let mut crossing = self.crossing(&step.verdicts);
         let (nodes, end) = self
@@ -930,7 +932,7 @@ impl<P: Apis> Segment<'_, P> {
         &mut self,
         platform: &mut Platform<P>,
         nodes: Vec<Node<P>>,
-        set: &[PropertyId],
+        set: &ReadSet<NodeRef>,
         found: &mut Found,
     ) -> Answered<Vec<NodeRead>> {
         let nodes = nodes.into_iter();
@@ -943,7 +945,7 @@ impl<P: Apis> Segment<'_, P> {
         &mut self,
         platform: &mut Platform<P>,
         node: Node<P>,
-        set: &[PropertyId],
+        set: &ReadSet<NodeRef>,
         found: &mut Found,
     ) -> Answered<NodeRead> {
         let source = Source::Object(node.object(), set);
@@ -1024,19 +1026,20 @@ impl<P: Apis> Segment<'_, P> {
             return Ok(());
         }
         down.visited = down.visited.saturating_add(1);
-        let mut wanted = down.set.to_vec();
+        let mut wanted = down.set.clone();
         for matcher in walk.matcher.iter().chain(&walk.prune).chain(&walk.descend) {
-            wanted.extend(matcher.properties());
+            wanted = wanted.with(&matcher.reads());
         }
-        let cache = cache_for(&wanted);
+        let cache = cache_for(&wanted.of_uia());
         if at.depth == 0 {
             node.refresh(|element| platform.refresh(element, &cache))?;
         }
         let source = Source::Object(node.object(), &wanted);
         let values = values::read(platform, node.window.handle, source)?;
+        let api = arena::api(&node);
         if at.depth > 0
             && let Some(prune) = &walk.prune
-            && matches(prune, &values)?
+            && matches(prune, api, &values)?
         {
             return Ok(());
         }
@@ -1045,7 +1048,7 @@ impl<P: Apis> Segment<'_, P> {
             ..at
         };
         let matched = match &walk.matcher {
-            Some(matcher) => matches(matcher, &values)?,
+            Some(matcher) => matches(matcher, api, &values)?,
             None => true,
         };
         if matched && (at.depth > 0 || walk.include_subject) {
@@ -1063,7 +1066,7 @@ impl<P: Apis> Segment<'_, P> {
         }
         let descends = match (&walk.descend, at.depth) {
             (None, _) | (Some(_), 0) => true,
-            (Some(descend), _) => matches(descend, &values)?,
+            (Some(descend), _) => matches(descend, api, &values)?,
         };
         if at.depth < walk.depth && descends {
             let crossing = down.crossing.as_mut();
@@ -1144,8 +1147,8 @@ impl<P: Apis> Segment<'_, P> {
 /// value for it, as NVDA's getters empty a failed read. The read was made
 /// for the matcher, with every property it names, so one missing is a
 /// defect.
-fn matches(matcher: &Matcher, values: &PropertyReads) -> Answered<bool> {
-    matcher.evaluate(&mut |id| {
+fn matches(matcher: &Matcher, api: NodeApi, values: &PropertyReads) -> Answered<bool> {
+    matcher.evaluate(api, &mut |id| {
         let Some(answer) = values.answer(id) else {
             tracing::error!(target: DEFECT_TARGET, ?id, "a matcher's property was not read");
             return Err(Unanswered::Failed(Failure::Defect));
@@ -1160,7 +1163,7 @@ fn matches(matcher: &Matcher, values: &PropertyReads) -> Answered<bool> {
 /// A walk down the tree, with how far it has come.
 struct Down<'a> {
     walk: &'a Walk,
-    set: &'a [PropertyId],
+    set: &'a ReadSet<NodeRef>,
     visited: u32,
     /// The nodes visited that have an identity, by it.
     seen: BTreeSet<Visited>,

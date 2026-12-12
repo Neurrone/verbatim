@@ -13,10 +13,11 @@ use super::failure::StepFailed;
 use super::identity::Identity;
 use super::ids::NodeRef;
 use super::program::NodeWindow;
+use super::properties::{NodeApi, ReadSet};
+use super::read::{PropertyRead, PropertyReads, answers_in_order};
 use super::set::PropertySet;
 use verbatim_model::ActionName;
 use verbatim_model::objects::Probe;
-use verbatim_model::property::PropertyId;
 
 pub use super::batch::{
     Activate, Caret, ComparePoints, CompareSelection, FindText, IsOneOf, Locate, Move,
@@ -78,11 +79,34 @@ pub trait Step: Sized + sealed::Sealed {
     }
 }
 
+/// A step whose answer holds nodes, references of type `Node`, which a
+/// later step can name as its subject ([`Plan::earlier`](super::Plan::earlier)).
+pub trait GivesNodes: Step {
+    /// The type of reference its nodes are.
+    type Node;
+}
+
 /// A step with a condition: it answers `None` when that does not hold.
 #[derive(Debug)]
 pub struct If<S>(pub(super) S);
 
 impl<S> sealed::Sealed for If<S> {}
+
+impl<S: GivesNodes> GivesNodes for If<S> {
+    type Node = S::Node;
+}
+
+impl GivesNodes for Test {
+    type Node = NodeRef;
+}
+
+impl<S: PropertySet> GivesNodes for Read<S> {
+    type Node = NodeRef;
+}
+
+impl<S: PropertySet> GivesNodes for ReadNode<S> {
+    type Node = NodeRef;
+}
 
 impl<S: Step> Step for If<S> {
     type Answer = Option<S::Answer>;
@@ -148,14 +172,14 @@ plain! {
 /// The object whose properties the set `S` reads.
 #[derive(Debug)]
 pub struct Read<S> {
-    subject: batch::Subject,
+    subject: batch::Subject<NodeRef>,
     set: PhantomData<fn() -> S>,
 }
 
 impl<S> Read<S> {
     /// Reads `subject`.
     #[must_use]
-    pub fn of(subject: impl Into<batch::Subject>) -> Self {
+    pub fn of(subject: impl Into<batch::Subject<NodeRef>>) -> Self {
         Self {
             subject: subject.into(),
             set: PhantomData,
@@ -229,9 +253,9 @@ impl<S: PropertySet> Step for ReadNode<S> {
 }
 
 /// The properties asked of a node a step answers: the set's, then those of
-/// its identity.
-fn with_identity<S: PropertySet>() -> Vec<PropertyId> {
-    [S::PROPERTIES, &Identity::PROPERTIES].concat()
+/// its identity, each in the list of the APIs that read it.
+fn with_identity<S: PropertySet>() -> ReadSet<NodeRef> {
+    ReadSet::of(&[S::PROPERTIES, &Identity::PROPERTIES].concat())
 }
 
 /// A node a step found, with the set it read.
@@ -248,13 +272,35 @@ pub struct Found<S, N = NodeRef> {
 }
 
 impl<S: PropertySet> Found<S> {
+    /// The node `read` answers, its properties those the set asks of a
+    /// node of its API: one its API has no read for was not asked, and is
+    /// none to the set.
     fn parse(mut read: NodeRead) -> Result<Self, Malformed> {
         let identity = Identity::take(&read.node, &mut read.values)?;
+        let api = NodeApi::of(&read.node);
+        let asked = ReadSet::of(S::PROPERTIES).asked_of(api);
+        let values = answers_in_order(&asked, read.values);
+        let mut values: Vec<_> = values
+            .map_err(|_mismatch| Malformed::Properties)?
+            .into_iter()
+            .map(Some)
+            .collect();
+        let mut answers = Vec::with_capacity(S::PROPERTIES.len());
+        for &id in S::PROPERTIES {
+            let value = match asked.iter().position(|each| *each == id) {
+                Some(place) => values
+                    .get_mut(place)
+                    .and_then(Option::take)
+                    .ok_or(Malformed::Properties)?,
+                None => Ok(None),
+            };
+            answers.push(PropertyRead { id, value });
+        }
         Ok(Self {
             node: read.node,
             window: read.window,
             identity,
-            read: S::parse(read.values).map_err(|_mismatch| Malformed::Properties)?,
+            read: S::parse(PropertyReads(answers)).map_err(|_mismatch| Malformed::Properties)?,
         })
     }
 }
@@ -284,13 +330,17 @@ macro_rules! walks {
             #[derive(Debug)]
             pub struct $step<S> {
                 /// Where it starts.
-                pub subject: batch::Subject,
+                pub subject: batch::Subject<NodeRef>,
                 $( $(#[$field_doc])* pub $field: $type, )+
                 /// The properties of each node.
                 pub set: PhantomData<fn() -> S>,
             }
 
             impl<S> sealed::Sealed for $step<S> {}
+
+            impl<S: PropertySet> GivesNodes for $step<S> {
+                type Node = NodeRef;
+            }
 
             impl<S: PropertySet> Step for $step<S> {
                 type Answer = $answer;

@@ -8,16 +8,17 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use super::batch::{
-    Batch, Guard, Known, Malformed, Op, Point, PointOf, Redirect, Results, Sealed, StepOutcome,
-    StepPlace, Subject, Verdict, Windows,
+    Batch, Guard, Known, Malformed, Op, Point, PointOf, Redirect, Results, StepOutcome, StepPlace,
+    Verdict, Windows,
 };
 use super::failure::{Failure, NotRead, StepFailed, Unanswered};
-use super::ids::TokenRef;
+use super::ids::{MsaaNodeRef, TokenRef, UiaNodeRef, WindowNodeRef};
 use super::set::PropertySet;
 use super::step::sealed::Sealed as Closed;
-use super::step::{Ancestors, Found, Heard, If, Line, Read, Step};
+use super::step::{Ancestors, Found, GivesNodes, Heard, If, Line, Read, Step};
+use super::subject::{Earlier, Subject, SubjectSeal};
+use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
-use verbatim_model::{Backend, WindowHandle};
 
 /// A step's answer, of its own type, or why it has none.
 type Parsed = Result<Box<dyn Any + Send>, StepFailed>;
@@ -91,13 +92,29 @@ impl Plan {
         Ok(StepPlace(place))
     }
 
-    /// What the step of `handle` answers, as a later step's subject.
+    /// What the step of `handle` answers, every node of it, as a later
+    /// step's subject, typed by the references its answer holds.
     ///
     /// # Errors
     ///
     /// As [`place`](Self::place).
-    pub fn result<S>(&self, handle: &Handle<S>) -> Result<Subject, NoPlace> {
-        self.place(handle).map(Subject::Result)
+    pub fn earlier<S: GivesNodes>(&self, handle: &Handle<S>) -> Result<Earlier<S::Node>, NoPlace> {
+        self.place(handle).map(|place| Earlier::new(place, None))
+    }
+
+    /// The node at `item` of the list the step of `handle` answers, as a
+    /// later step's subject; a step that answers fewer has none there.
+    ///
+    /// # Errors
+    ///
+    /// As [`place`](Self::place).
+    pub fn item<S: GivesNodes>(
+        &self,
+        handle: &Handle<S>,
+        item: u32,
+    ) -> Result<Earlier<S::Node>, NoPlace> {
+        self.place(handle)
+            .map(|place| Earlier::new(place, Some(item)))
     }
 
     /// A point of what the step of `handle` answers.
@@ -369,7 +386,7 @@ pub fn of_event<S: PropertySet, A: PropertySet>(
     until: Vec<Known>,
     depth: u32,
 ) -> Prepared<Heard<S, A>, NotRead> {
-    let subject = || Subject::Token(token.clone(), Sealed::new());
+    let subject = || Subject::<UiaNodeRef>::token(token.clone(), SubjectSeal::new()).into();
     let mut plan = Plan::new();
     let element = plan.add(Read::<S>::of(subject()).with_node());
     let line = plan.add(Ancestors::<A> {
@@ -414,13 +431,10 @@ pub fn completion<S: PropertySet, A: PropertySet>(
     depth: u32,
 ) -> Prepared<Completed<S, A>> {
     let mut plan = Plan::new();
-    let focus = plan.add(Read::<S>::of(Subject::Focus(Sealed::new())).with_node());
+    let focus =
+        plan.add(Read::<S>::of(Subject::<UiaNodeRef>::focus(SubjectSeal::new())).with_node());
     let line = plan.add(Ancestors::<A> {
-        subject: Subject::Window {
-            window,
-            backend: Backend::Msaa,
-            visible: false,
-        },
+        subject: Subject::<MsaaNodeRef>::window(window).into(),
         until,
         depth,
         include_subject: true,
@@ -450,7 +464,7 @@ pub fn of_msaa_event<S: PropertySet>(
     ids: MsaaIds,
     redirect: Redirect,
 ) -> Prepared<Found<S>, NotRead> {
-    Read::<S>::of(Subject::Msaa { ids, redirect })
+    Read::<S>::of(Subject::<MsaaNodeRef>::event(ids, redirect))
         .with_node()
         .prepare()
 }
@@ -460,14 +474,16 @@ pub fn of_msaa_event<S: PropertySet>(
 /// section 8.5).
 #[must_use]
 pub fn of_plain<S: PropertySet>(window: WindowHandle) -> Prepared<Found<S>, NotRead> {
-    Read::<S>::of(Subject::Plain(window)).with_node().prepare()
+    Read::<S>::of(Subject::<WindowNodeRef>::plain(window))
+        .with_node()
+        .prepare()
 }
 
 /// The read of the program's focused object, with its node, which may not be
 /// the one a focus event names.
 #[must_use]
 pub fn focus_of<S: PropertySet>() -> Prepared<Found<S>, NotRead> {
-    Read::<S>::of(Subject::Focus(Sealed::new()))
+    Read::<S>::of(Subject::<UiaNodeRef>::focus(SubjectSeal::new()))
         .with_node()
         .prepare()
 }

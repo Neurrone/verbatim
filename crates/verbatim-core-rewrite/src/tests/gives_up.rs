@@ -31,7 +31,9 @@ async fn waits(mut cx: Cx) -> Result<(), GaveUp> {
     let _ = from;
     cx.send_caret_key()?;
     let mut question = focus.plan();
-    let caret = question.about(caret_step);
+    let caret = question
+        .about_text(caret_step)
+        .expect("the focus has a text");
     cx.caret_pass(question).await?.get(caret)?;
     cx.blocking(Clipboard::read()).await?;
     cx.say("went on");

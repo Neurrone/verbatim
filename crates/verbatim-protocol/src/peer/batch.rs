@@ -15,17 +15,19 @@ use verbatim_names_ids::NamesIds;
 
 use super::failure::{AppFailure, Failure, NoAnswer};
 use super::ids::{
-    AnchorRef, BaselineRef, NamesIds, NodeRef, SeenRef, TokenRef, UiaNodeRef, names_no_ids,
+    ActionNodeRef, AnchorRef, BaselineRef, NamesIds, NodeRef, SeenRef, TextNodeRef, names_no_ids,
 };
+pub use super::matcher::Matcher;
 use super::message::Time;
 use super::program::{NodeWindow, NonEmpty};
+pub use super::properties::ReadSet;
 use super::read::PropertyReads;
+pub use super::subject::{Earlier, Named, Subject, SubjectSeal};
 pub use verbatim_model::batch::{
     Check, EffectTest, FoundText, Located, MAX_DEPTH, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_NODES,
     MAX_STEPS, MAX_UNITS, MAX_WHOLE_UNITS, RangeText, Relation, StepRefusal, View,
 };
-use verbatim_model::matcher::Matcher;
-use verbatim_model::objects::{MsaaIds, Probe, RuntimeId};
+use verbatim_model::objects::{Probe, RuntimeId};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{
     ActionName, Backend, EditSelection, FormatRun, LanguageRun, MAX_CHUNK_BYTES,
@@ -37,49 +39,8 @@ use verbatim_model::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct StepPlace(pub u8);
 
-/// How a step names its object.
-#[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub enum Subject {
-    /// A node.
-    Node(NodeRef),
-    /// An element the reader kept for a tell. Only the read of an event's
-    /// element writes one ([`of_event`](super::plan::of_event)).
-    Token(TokenRef, #[serde(skip, default = "Sealed::new")] Sealed),
-    /// An MSAA object, with or without NVDA's redirect of a focus event.
-    Msaa {
-        /// Its ids.
-        ids: MsaaIds,
-        /// Which redirect applies.
-        redirect: Redirect,
-    },
-    /// A window's own object.
-    Window {
-        /// The window.
-        window: WindowHandle,
-        /// The backend it is read through.
-        backend: Backend,
-        /// Whether a hidden one is not there.
-        visible: bool,
-    },
-    /// A window as NVDA's plain `Window`, read with calls to Windows alone,
-    /// by the focus listener's plain slot (`docs/design/live-focus.md`,
-    /// section 8.5).
-    Plain(WindowHandle),
-    /// The program's focused object, which may not be the one an event names.
-    /// Only the read of it writes one ([`focus_of`](super::plan::focus_of)).
-    Focus(#[serde(skip, default = "Sealed::new")] Sealed),
-    /// What an earlier step answered: one node, or every node of a list.
-    Result(StepPlace),
-    /// One node of an earlier step's list.
-    Item {
-        /// The earlier step.
-        of: StepPlace,
-        /// The node's place in its list.
-        index: u32,
-    },
-}
-
-/// Whether a [`Subject::Msaa`] is read with NVDA's redirect of a focus event.
+/// Whether an MSAA event's subject ([`Subject::event`]) is read with
+/// NVDA's redirect of a focus event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Redirect {
     /// None: the object the ids name.
@@ -107,70 +68,6 @@ pub struct Verdict {
     pub window: WindowHandle,
     /// Its API.
     pub backend: Backend,
-}
-
-/// The proof that a [`Subject::Focus`] or [`Subject::Token`] was written by
-/// one of the model's own reads, which name the program's focus or an
-/// event's element for Core alone. Nothing else makes one:
-///
-/// ```compile_fail
-/// use verbatim_protocol::peer::batch::{Sealed, Subject};
-///
-/// let _ = Subject::Focus(Sealed(()));
-/// ```
-///
-/// ```compile_fail
-/// use verbatim_protocol::peer::batch::Subject;
-/// use verbatim_protocol::peer::step::Read;
-///
-/// let _ = Read::<()>::of(Subject::Focus);
-/// ```
-///
-/// ```compile_fail
-/// use verbatim_protocol::peer::batch::Sealed;
-///
-/// let _: Sealed = Default::default();
-/// ```
-///
-/// A node is named by its reference:
-///
-/// ```
-/// use verbatim_protocol::peer::{NodeRef, step::Read};
-///
-/// fn read(node: &NodeRef) -> Read<()> {
-///     Read::of(node)
-/// }
-/// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Sealed(());
-
-impl Sealed {
-    /// Made only by the model's reads, and by serde, which never sends it.
-    pub(super) const fn new() -> Self {
-        Self(())
-    }
-
-    /// One for a test or a replay. A feature's file that names it fails
-    /// the sealing check (`xtask/src/sealing.rs`).
-    #[cfg(any(test, feature = "fixtures"))]
-    #[must_use]
-    pub const fn fixture() -> Self {
-        Self(())
-    }
-}
-
-names_no_ids!(Sealed);
-
-impl From<&NodeRef> for Subject {
-    fn from(node: &NodeRef) -> Self {
-        Self::Node(node.clone())
-    }
-}
-
-impl From<&UiaNodeRef> for Subject {
-    fn from(element: &UiaNodeRef) -> Self {
-        Self::Node(NodeRef::Uia(element.clone()))
-    }
 }
 
 /// An ancestor Core already knows, at which a walk up the tree stops.
@@ -377,30 +274,30 @@ steps! {
     /// The subject's properties.
     Read [Condition] {
         /// The object.
-        subject: Subject,
+        subject: Subject<NodeRef>,
         /// The properties.
-        set: Vec<PropertyId>,
+        set: ReadSet<NodeRef>,
     } => NodeRead,
     /// Whether the subject matches.
     Test [Condition] {
         /// The object.
-        subject: Subject,
+        subject: Subject<NodeRef>,
         /// The test.
         matcher: Matcher,
     } => Tested,
     /// The objects one step away from the subject.
     Related [Condition] {
         /// The object.
-        subject: Subject,
+        subject: Subject<NodeRef>,
         /// Which way.
         relation: Relation,
         /// The properties of each.
-        set: Vec<PropertyId>,
+        set: ReadSet<NodeRef>,
     } => Vec<NodeRead>,
     /// The subject's ancestors, nearest first.
     Ancestors [Condition] {
         /// The object.
-        subject: Subject,
+        subject: Subject<NodeRef>,
         /// Where the walk stops; empty walks to the top.
         until: Vec<Known>,
         /// The most ancestors, at most [`MAX_DEPTH`].
@@ -410,29 +307,29 @@ steps! {
         /// Core's standing verdicts on the windows the walk may cross.
         verdicts: Vec<Verdict>,
         /// The properties of each.
-        set: Vec<PropertyId>,
+        set: ReadSet<NodeRef>,
     } => Ancestry,
     /// The subject's descendants, in tree order.
     Descendants [Condition] {
         /// Where the walk starts.
-        subject: Subject,
+        subject: Subject<NodeRef>,
         /// How it walks.
         walk: Walk,
         /// The properties of each.
-        set: Vec<PropertyId>,
+        set: ReadSet<NodeRef>,
     } => Descended,
     /// Which of the nodes Core names the subject is, by its place among
     /// them.
     IsOneOf [Condition] {
         /// The object.
-        subject: Subject,
+        subject: Subject<NodeRef>,
         /// The nodes, at least one.
         candidates: Candidates,
     } => Option<u32>,
     /// The subject's default action.
     Activate [Condition] {
         /// The object.
-        subject: Subject,
+        subject: Subject<ActionNodeRef>,
     } => Option<ActionName>,
     /// Give the subject the keyboard focus: UI Automation's `SetFocus`,
     /// or MSAA's `accSelect` with `SELFLAG_TAKEFOCUS`, as NVDA's `setFocus`
@@ -440,19 +337,19 @@ steps! {
     /// other.
     TakeFocus [Condition] {
         /// The object.
-        subject: Subject,
+        subject: Subject<ActionNodeRef>,
     } => (),
     /// The caret and the selection.
     Caret [TextCondition] {
         /// The text subject.
-        subject: Subject,
+        subject: Subject<TextNodeRef>,
         /// Whether the caret's character offset is answered.
         char_offset: bool,
     } => CaretAt,
     /// Units of text from a point.
     ReadText [TextCondition] {
         /// The text subject.
-        subject: Subject,
+        subject: Subject<TextNodeRef>,
         /// Where it starts.
         at: Point,
         /// How it moves first, if at all.
@@ -474,7 +371,7 @@ steps! {
     /// The text between two points.
     ReadRange [TextCondition] {
         /// The text subject.
-        subject: Subject,
+        subject: Subject<TextNodeRef>,
         /// One end.
         start: Point,
         /// The other end.
@@ -487,7 +384,7 @@ steps! {
     /// How the selection an earlier [`Caret`] read differs from another.
     CompareSelection [TextCondition] {
         /// The text subject.
-        subject: Subject,
+        subject: Subject<TextNodeRef>,
         /// The earlier one.
         before: Before,
         /// The [`Caret`].
@@ -497,7 +394,7 @@ steps! {
     /// Answers when the selection began.
     Select [TextCondition] {
         /// The text subject.
-        subject: Subject,
+        subject: Subject<TextNodeRef>,
         /// One end.
         start: Point,
         /// The other end.
@@ -508,14 +405,14 @@ steps! {
     /// Where a point is.
     Locate [TextCondition] {
         /// The text subject.
-        subject: Subject,
+        subject: Subject<TextNodeRef>,
         /// The point.
         at: Point,
     } => Located,
     /// Move the caret by sentence.
     MoveBySentence [TextCondition] {
         /// The text subject.
-        subject: Subject,
+        subject: Subject<TextNodeRef>,
         /// The starting point.
         from: AnchorRef,
         /// Forward, or else back.
@@ -527,12 +424,12 @@ steps! {
     /// none.
     Visible [TextCondition] {
         /// The text subject.
-        subject: Subject,
+        subject: Subject<TextNodeRef>,
     } => VisibleText,
     /// Move a point by units.
     Move [TextCondition] {
         /// The text subject.
-        subject: Subject,
+        subject: Subject<TextNodeRef>,
         /// Where it starts.
         at: Point,
         /// By how many of which unit.
@@ -543,7 +440,7 @@ steps! {
     /// Search the text from a point, the nearest match first.
     FindText [TextCondition] {
         /// The text subject.
-        subject: Subject,
+        subject: Subject<TextNodeRef>,
         /// Where it starts.
         at: Point,
         /// The text sought, with no line break.
@@ -563,7 +460,7 @@ steps! {
     /// A terminal's colours, by its screen's rows.
     ReadColours [TextCondition] {
         /// The text subject.
-        subject: Subject,
+        subject: Subject<TextNodeRef>,
         /// The [`Visible`] of the screen.
         screen: StepPlace,
         /// The [`ReadText`] of its top line, whose length is a row's.
@@ -572,7 +469,7 @@ steps! {
     /// Whether a point lies before, at or after another.
     ComparePoints [TextCondition] {
         /// The text subject.
-        subject: Subject,
+        subject: Subject<TextNodeRef>,
         /// The point.
         point: Point,
         /// The other.
@@ -588,7 +485,7 @@ steps! {
 /// use verbatim_protocol::peer::NodeRef;
 ///
 /// fn none(node: &NodeRef) -> IsOneOf {
-///     IsOneOf { subject: Subject::Node(node.clone()), equal: None, at_address: Vec::new() }
+///     IsOneOf { subject: Subject::from(node), equal: None, at_address: Vec::new() }
 /// }
 /// ```
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
@@ -1016,13 +913,13 @@ pub trait Conditioned: Sized {
 /// with no text compares no points,
 ///
 /// ```compile_fail,E0308
-/// use verbatim_protocol::peer::batch::{BatchStep, Holds, Point, Read, Subject, TextCondition};
+/// use verbatim_protocol::peer::batch::{BatchStep, Holds, Point, Read, ReadSet, Subject, TextCondition};
 /// use verbatim_protocol::peer::NodeRef;
 ///
 /// fn read(node: &NodeRef) -> BatchStep<Read> {
 ///     let test = Holds::NotAfter { point: Point::Start, than: Point::End };
 ///     let when = TextCondition { test, negated: false };
-///     let step = Read { subject: Subject::Node(node.clone()), set: Vec::new() };
+///     let step = Read { subject: Subject::from(node), set: ReadSet::new() };
 ///     BatchStep { step, when: Some(when) }
 /// }
 /// ```
@@ -1031,12 +928,58 @@ pub trait Conditioned: Sized {
 ///
 /// ```
 /// use verbatim_protocol::peer::batch::{BatchStep, Holds, Point, Subject, TextCondition, Visible};
-/// use verbatim_protocol::peer::NodeRef;
+/// use verbatim_protocol::peer::UiaNodeRef;
 ///
-/// fn visible(node: &NodeRef) -> BatchStep<Visible> {
+/// fn visible(node: &UiaNodeRef) -> BatchStep<Visible> {
 ///     let test = Holds::NotAfter { point: Point::Start, than: Point::End };
 ///     let when = TextCondition { test, negated: false };
-///     BatchStep { step: Visible { subject: Subject::Node(node.clone()) }, when: Some(when) }
+///     BatchStep { step: Visible { subject: Subject::from(node) }, when: Some(when) }
+/// }
+/// ```
+///
+/// A text step, or an act, takes no plain window, which has neither a text
+/// nor an action:
+///
+/// ```compile_fail,E0277
+/// use verbatim_protocol::peer::batch::{Subject, Visible};
+/// use verbatim_protocol::peer::WindowNodeRef;
+/// use verbatim_model::WindowHandle;
+///
+/// fn visible(window: WindowHandle) -> Visible {
+///     Visible { subject: Subject::<WindowNodeRef>::plain(window).into() }
+/// }
+/// ```
+///
+/// ```compile_fail,E0277
+/// use verbatim_protocol::peer::batch::{Activate, Subject};
+/// use verbatim_protocol::peer::WindowNodeRef;
+/// use verbatim_model::WindowHandle;
+///
+/// fn activate(window: WindowHandle) -> Activate {
+///     Activate { subject: Subject::<WindowNodeRef>::plain(window).into() }
+/// }
+/// ```
+///
+/// ```compile_fail,E0277
+/// use verbatim_protocol::peer::batch::{Subject, TakeFocus};
+/// use verbatim_protocol::peer::WindowNodeRef;
+/// use verbatim_model::WindowHandle;
+///
+/// fn take_focus(window: WindowHandle) -> TakeFocus {
+///     TakeFocus { subject: Subject::<WindowNodeRef>::plain(window).into() }
+/// }
+/// ```
+///
+/// A UI Automation or MSAA window's own object is one, read through its
+/// API:
+///
+/// ```
+/// use verbatim_protocol::peer::batch::{Activate, Subject};
+/// use verbatim_protocol::peer::MsaaNodeRef;
+/// use verbatim_model::WindowHandle;
+///
+/// fn activate(window: WindowHandle) -> Activate {
+///     Activate { subject: Subject::<MsaaNodeRef>::window(window).into() }
 /// }
 /// ```
 #[derive(Debug, Serialize, Deserialize)]
@@ -1122,6 +1065,9 @@ pub enum Malformed {
     /// A walk down the tree names a parent that is not an earlier node
     /// under the same start, or its starts go back.
     Tree,
+    /// A subject is in a sealed form its slot's type of reference has no
+    /// constructor for.
+    Subject,
 }
 
 impl std::fmt::Display for Malformed {
@@ -1133,6 +1079,7 @@ impl std::fmt::Display for Malformed {
             Self::Kind => "an answer is not of its request's kind",
             Self::Properties => "an answer's properties are not its step's",
             Self::Tree => "a walk down the tree names a parent out of its place",
+            Self::Subject => "a subject is in a form its step does not take",
         })
     }
 }
@@ -1243,30 +1190,30 @@ impl Op {
         }
     }
 
-    /// Its subject, `None` for a step that names no object.
+    /// What its subject names, `None` for a step that names no object.
     #[must_use]
-    pub fn subject(&self) -> Option<&Subject> {
+    pub fn subject(&self) -> Option<Named<'_>> {
         Some(match self {
-            Self::Read(step) => &step.subject,
-            Self::Test(step) => &step.subject,
-            Self::Related(step) => &step.subject,
-            Self::Ancestors(step) => &step.subject,
-            Self::Descendants(step) => &step.subject,
-            Self::IsOneOf(step) => &step.subject,
-            Self::Activate(step) => &step.subject,
-            Self::TakeFocus(step) => &step.subject,
-            Self::Caret(step) => &step.subject,
-            Self::ReadText(step) => &step.subject,
-            Self::ReadRange(step) => &step.subject,
-            Self::CompareSelection(step) => &step.subject,
-            Self::Select(step) => &step.subject,
-            Self::Locate(step) => &step.subject,
-            Self::MoveBySentence(step) => &step.subject,
-            Self::Visible(step) => &step.subject,
-            Self::Move(step) => &step.subject,
-            Self::FindText(step) => &step.subject,
-            Self::ReadColours(step) => &step.subject,
-            Self::ComparePoints(step) => &step.subject,
+            Self::Read(step) => step.subject.named(),
+            Self::Test(step) => step.subject.named(),
+            Self::Related(step) => step.subject.named(),
+            Self::Ancestors(step) => step.subject.named(),
+            Self::Descendants(step) => step.subject.named(),
+            Self::IsOneOf(step) => step.subject.named(),
+            Self::Activate(step) => step.subject.named(),
+            Self::TakeFocus(step) => step.subject.named(),
+            Self::Caret(step) => step.subject.named(),
+            Self::ReadText(step) => step.subject.named(),
+            Self::ReadRange(step) => step.subject.named(),
+            Self::CompareSelection(step) => step.subject.named(),
+            Self::Select(step) => step.subject.named(),
+            Self::Locate(step) => step.subject.named(),
+            Self::MoveBySentence(step) => step.subject.named(),
+            Self::Visible(step) => step.subject.named(),
+            Self::Move(step) => step.subject.named(),
+            Self::FindText(step) => step.subject.named(),
+            Self::ReadColours(step) => step.subject.named(),
+            Self::ComparePoints(step) => step.subject.named(),
         })
     }
 
@@ -1324,8 +1271,8 @@ impl Op {
                 }
             },
         };
-        if let Some(Subject::Result(of) | Subject::Item { of, .. }) = self.subject() {
-            holds &= kind(*of).is_some_and(OpKind::gives_nodes);
+        if let Some(Named::Earlier { place, .. }) = self.subject() {
+            holds &= kind(place).is_some_and(OpKind::gives_nodes);
         }
         match self {
             Op::ReadColours(step) => {

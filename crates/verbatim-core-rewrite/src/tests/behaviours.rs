@@ -127,7 +127,9 @@ fn counts(rig: &mut Rig, count: u32) -> Did {
         id: PropertyId::ChildCount,
         value: Ok(Some(PropertyValue::Count(count))),
     }];
-    let read = fixtures::node_read(101, 1, PropertyReads(values));
+    // A tree view's item is an MSAA object, the one API that reads a
+    // child count.
+    let read = fixtures::msaa_read(101, 1, PropertyReads(values));
     let steps = vec![StepOutcome::Done(Done::Read(read))];
     rig.answer(APP, super::answered(steps))
 }

@@ -9,7 +9,8 @@ use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::peer::PropertyReads;
-use verbatim_protocol::peer::batch::{Sealed, Subject};
+use verbatim_protocol::peer::batch::Subject;
+use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{
     NotRead, Outcome, Plan, ProcessKey, RequestNumber, Tell, Told, Unanswered, fixtures, step,
@@ -49,7 +50,8 @@ pub(super) async fn copy(mut cx: Cx) -> Result<(), GaveUp> {
 fn focus_of(rig: &mut Rig, app: AppOutpost, window: u64) -> Did {
     let run = app.run();
     let asked = rig.probe(move |mut cx: Cx| async move {
-        let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture())).with_node();
+        let read = step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>())
+            .with_node();
         let found = cx.ask(&at(app, window), read).await;
         let Found { node, window, .. } = found.expect("read");
         cx.watch(&node, FollowGroup::Base, probe::watched)
@@ -506,7 +508,8 @@ fn only_a_request_with_a_window_or_blocking_work_is_checked() {
     rig.listening();
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
-            let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
+            let read =
+                step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
             let _ = cx.ask(crate::machinery::thing::Thing::plain(), read).await;
             Ok(())
         }),
@@ -789,7 +792,11 @@ fn asks_of(rig: &mut Rig, which: usize) {
         rig.probe(move |mut cx: Cx| async move {
             let elements = cx.read(|core| core.features.probe.elements().to_vec());
             let element = &elements[which].0;
-            let subject = Subject::Token(element.clone(), Sealed::fixture());
+            let subject = Subject::<verbatim_protocol::peer::UiaNodeRef>::token(
+                element.clone(),
+                verbatim_protocol::peer::SubjectSeal::fixture(),
+            )
+            .into();
             let _ = cx.ask(element, step::Activate { subject }).await;
             Ok(())
         }),
@@ -803,7 +810,11 @@ fn calls_of(rig: &mut Rig) {
         rig.does(|cx| {
             let elements = cx.read(|core| core.features.probe.elements().to_vec());
             let element = &elements[0].0;
-            let subject = Subject::Token(element.clone(), Sealed::fixture());
+            let subject = Subject::<verbatim_protocol::peer::UiaNodeRef>::token(
+                element.clone(),
+                verbatim_protocol::peer::SubjectSeal::fixture(),
+            )
+            .into();
             let mut plan = Plan::new();
             plan.add(step::Activate { subject });
             cx.call(element, plan, probe::answered)
@@ -973,7 +984,11 @@ fn a_slow_read_in_the_listener_stops_no_other_programs() {
         rig.probe(|mut cx: Cx| async move {
             let elements = cx.read(|core| core.features.probe.elements().to_vec());
             let element = &elements[1].0;
-            let subject = Subject::Token(element.clone(), Sealed::fixture());
+            let subject = Subject::<verbatim_protocol::peer::UiaNodeRef>::token(
+                element.clone(),
+                verbatim_protocol::peer::SubjectSeal::fixture(),
+            )
+            .into();
             let read = cx.ask(element, step::Activate { subject }).await;
             cx.say(format!("{}", read.is_ok()));
             Ok(())

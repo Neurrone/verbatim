@@ -11,7 +11,10 @@ use verbatim_model::property::{
 };
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
-use verbatim_protocol::peer::{AppFailure, PropertyRead, PropertyReads};
+use verbatim_protocol::peer::{
+    AppFailure, CommonProperty, MsaaProperty, NodeRef, PropertyRead, PropertyReads, ReadSet,
+    UiaProperty,
+};
 use verbatim_windows_calls::api::msaa::IntegerMessage;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
@@ -138,15 +141,16 @@ const fn rule_reads(id: PropertyId, conversion: UiaConversion) -> &'static [UiaP
     }
 }
 
-/// The UI Automation properties cached to answer `set`.
+/// The UI Automation properties cached to answer `set`: each property's
+/// entry names the several ids its conversion reads, so the cache is made
+/// from the entries, never one id per property.
 #[must_use]
-pub fn cache_for(set: &[PropertyId]) -> Vec<UiaPropertyId> {
+pub fn cache_for(set: &[UiaProperty]) -> Vec<UiaPropertyId> {
     let mut cache = vec![uia::NATIVE_WINDOW];
-    for id in set {
-        if let Some(read) = id.entry().uia {
-            cache.extend(read.cached.iter().copied().map(UiaPropertyId));
-            cache.extend_from_slice(rule_reads(*id, read.conversion));
-        }
+    for property in set {
+        let read = property.read();
+        cache.extend(read.cached.iter().copied().map(UiaPropertyId));
+        cache.extend_from_slice(rule_reads(property.id(), read.conversion));
     }
     cache.sort_unstable();
     cache.dedup();
@@ -155,9 +159,9 @@ pub fn cache_for(set: &[PropertyId]) -> Vec<UiaPropertyId> {
 
 /// What a read reads from: an object, or a window alone.
 pub enum Source<'a, P: Apis> {
-    /// `set` of an object, a UI Automation one's from its cache
-    /// ([`cache_for`]).
-    Object(&'a Object<P>, &'a [PropertyId]),
+    /// `set` of an object, what it asks of the object's API, a UI
+    /// Automation one's from its cache ([`cache_for`]).
+    Object(&'a Object<P>, &'a ReadSet<NodeRef>),
     /// A set of a window's own facts, which needs no object.
     Window(&'a WindowSet),
 }
@@ -191,7 +195,8 @@ pub fn read<P: Apis>(
                 calls: Calls::Made,
                 role: None,
             };
-            answers(set.iter().map(|&id| (id, id)), |id| uia.read(id))
+            let set = set.of_uia();
+            answers(set.into_iter().map(|p| (p.id(), p)), |p| uia.read(p))
         }
         // One reader for the whole set, so that a field two of its
         // properties judge is read once.
@@ -204,13 +209,12 @@ pub fn read<P: Apis>(
                 state_field: None,
                 place: None,
             };
-            answers(set.iter().map(|&id| (id, id)), |id| msaa.read(id))
+            let set = set.of_msaa();
+            answers(set.into_iter().map(|p| (p.id(), p)), |p| msaa.read(p))
         }
-        Source::Window(set) => answers(set.0.iter().copied(), |fact| {
-            fact.map_or(Ok(None), |fact| match fact {
-                WindowAnswer::Fact(fact) => read_window(platform, window, fact),
-                WindowAnswer::Address => Ok(Some(client_address(window))),
-            })
+        Source::Window(set) => answers(set.0.iter().copied(), |fact| match fact {
+            WindowAnswer::Fact(fact) => read_window(platform, window, fact),
+            WindowAnswer::Address => Ok(Some(client_address(window))),
         }),
     };
     read.map_err(CallError::from)
@@ -221,7 +225,8 @@ pub fn read<P: Apis>(
 /// 190 to 194, 299 to 306): its name its text, none when empty; the window
 /// role; invisible and unavailable from its style; its window's facts as a
 /// window's own object reads them, but no provider probe, so no
-/// `WM_GETOBJECT` is sent; and no other property.
+/// `WM_GETOBJECT` is sent; and no other property. It is asked the common
+/// properties alone, those both APIs read.
 ///
 /// # Errors
 ///
@@ -230,9 +235,9 @@ pub fn read_plain<P: Apis>(
     platform: &mut Platform<P>,
     window: WindowHandle,
     facts: &PlainFacts,
-    set: &[PropertyId],
+    set: impl IntoIterator<Item = CommonProperty>,
 ) -> Call<PropertyReads> {
-    let read = answers(set.iter().map(|&id| (id, id)), |id| {
+    let read = answers(set.into_iter().map(|p| (p.id(), p.id())), |id| {
         Ok(match id {
             PropertyId::Name => {
                 (!facts.text.is_empty()).then(|| PropertyValue::Text(facts.text.clone()))
@@ -252,7 +257,6 @@ pub fn read_plain<P: Apis>(
             PropertyId::Process => read_window(platform, window, WindowRead::Process)?,
             PropertyId::WindowClass => read_window(platform, window, WindowRead::Class)?,
             PropertyId::WindowShown => read_window(platform, window, WindowRead::Shown)?,
-            PropertyId::SystemMenu => read_window(platform, window, WindowRead::SystemMenu)?,
             PropertyId::Value
             | PropertyId::Description
             | PropertyId::KeyboardShortcut
@@ -261,14 +265,15 @@ pub fn read_plain<P: Apis>(
             | PropertyId::Level
             | PropertyId::Rect
             | PropertyId::ClassName
-            | PropertyId::AutomationId
+            | PropertyId::TextSummary
+            | PropertyId::ListShortcut => None,
+            PropertyId::AutomationId
             | PropertyId::RuntimeId
             | PropertyId::HasKeyboardFocus
             | PropertyId::HasTextPattern
             | PropertyId::RangeValue
             | PropertyId::Cell
             | PropertyId::TableCounts
-            | PropertyId::TextSummary
             | PropertyId::ValueFromSelection
             | PropertyId::Suggestions
             | PropertyId::HasValuePattern
@@ -278,9 +283,13 @@ pub fn read_plain<P: Apis>(
             | PropertyId::FocusedWithin
             | PropertyId::MsaaAddress
             | PropertyId::IsContent
+            | PropertyId::SystemMenu
             | PropertyId::UiaProvider
-            | PropertyId::ListShortcut
-            | PropertyId::ClientChildCount => None,
+            | PropertyId::ClientChildCount => {
+                tracing::error!(target: DEFECT_TARGET, ?id,
+                    "a common property's id is one only one API reads");
+                return Err(CallError::Defect);
+            }
         })
     });
     read.map_err(CallError::from)
@@ -299,7 +308,7 @@ pub fn read_element<P: Apis>(
     platform: &mut Platform<P>,
     element: &P::Element,
     nearest: Nearest,
-    set: &[PropertyId],
+    set: &[UiaProperty],
 ) -> Result<PropertyReads, Unread> {
     let mut uia = Uia {
         platform,
@@ -308,7 +317,7 @@ pub fn read_element<P: Apis>(
         calls: Calls::CacheOnly,
         role: None,
     };
-    answers(set.iter().map(|&id| (id, id)), |id| uia.read(id))
+    answers(set.iter().map(|&p| (p.id(), p)), |p| uia.read(p))
 }
 
 /// An element's nearest window, as the reader that reads it knows it.
@@ -381,10 +390,10 @@ fn answers<T>(
 }
 
 /// A set read through MSAA of a window's own object whose every property
-/// is a fact of the window, the object's address, or has no MSAA read, so
-/// that it needs no object. An empty set needs none.
+/// is a fact of the window or the object's address, so that it needs no
+/// object. An empty set needs none.
 #[derive(Debug)]
-pub struct WindowSet(Vec<(PropertyId, Option<WindowAnswer>)>);
+pub struct WindowSet(Vec<(PropertyId, WindowAnswer)>);
 
 /// How a window's own object answers a property with no object.
 #[derive(Clone, Copy, Debug)]
@@ -413,12 +422,23 @@ fn client_address(window: WindowHandle) -> PropertyValue {
 impl WindowSet {
     /// `set`'s facts, `None` when a property in it needs the object.
     #[must_use]
-    pub fn of(set: &[PropertyId]) -> Option<Self> {
-        let facts = set.iter().map(|&id| match id.entry().msaa {
-            None => Some((id, None)),
-            Some(MsaaRead::OfWindow(fact)) => Some((id, Some(WindowAnswer::Fact(fact)))),
-            Some(MsaaRead::Address) => Some((id, Some(WindowAnswer::Address))),
-            Some(_) => None,
+    pub fn of(set: &[MsaaProperty]) -> Option<Self> {
+        let facts = set.iter().map(|&property| match property.read() {
+            MsaaRead::OfWindow(fact) => Some((property.id(), WindowAnswer::Fact(fact))),
+            MsaaRead::Address => Some((property.id(), WindowAnswer::Address)),
+            MsaaRead::Name
+            | MsaaRead::Role
+            | MsaaRead::Value
+            | MsaaRead::State
+            | MsaaRead::Description
+            | MsaaRead::KeyboardShortcut
+            | MsaaRead::ListShortcut
+            | MsaaRead::ClientChildCount
+            | MsaaRead::Location
+            | MsaaRead::TextSummary
+            | MsaaRead::TreeViewChildCount
+            | MsaaRead::FocusedWithin
+            | MsaaRead::Place(_) => None,
         });
         facts.collect::<Option<_>>().map(Self)
     }
@@ -553,10 +573,8 @@ impl<P: Apis> Uia<'_, P> {
         Ok((first, second))
     }
 
-    fn read(&mut self, id: PropertyId) -> Call<Option<PropertyValue>> {
-        let Some(entry) = id.entry().uia else {
-            return Ok(None);
-        };
+    fn read(&mut self, property: UiaProperty) -> Call<Option<PropertyValue>> {
+        let (id, entry) = (property.id(), property.read());
         // The one conversion that reads nothing from the cache.
         if entry.conversion == UiaConversion::RuntimeId {
             return Ok(self.runtime_id()?.map(PropertyValue::RuntimeId));
@@ -1270,11 +1288,8 @@ impl<P: Apis> Msaa<'_, P> {
         Ok(Some(count.max(0).unsigned_abs()))
     }
 
-    fn read(&mut self, id: PropertyId) -> Call<Option<PropertyValue>> {
-        let Some(read) = id.entry().msaa else {
-            return Ok(None);
-        };
-        Ok(match read {
+    fn read(&mut self, property: MsaaProperty) -> Call<Option<PropertyValue>> {
+        Ok(match property.read() {
             MsaaRead::OfWindow(fact) => read_window(self.platform, self.window, fact)?,
             MsaaRead::Name => {
                 if self.in_named_combo_box()? {

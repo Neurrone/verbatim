@@ -2,18 +2,22 @@
 //! imports once.
 
 use verbatim_model::{TextDetails, TextMovement, TextUnit};
-use verbatim_protocol::peer::TokenRef;
 use verbatim_protocol::peer::batch::{
-    self, BatchStep, Holds, Op, OpKind, Point, Sealed, Subject, TextCondition,
+    self, BatchStep, Earlier, Holds, Op, OpKind, Point, Subject, SubjectSeal, TextCondition,
 };
-use verbatim_protocol::peer::fixtures::{self, sent};
+use verbatim_protocol::peer::fixtures::{focus_subject, sent};
+use verbatim_protocol::peer::{TokenRef, UiaNodeRef};
 use verbatim_windows_calls::api::uia::TextUnit as RangeUnit;
 
 use super::{Fused, fusable, movable, movement, same};
 use verbatim_windows_calls::api::program::{Movement, Reading};
 
-fn node(number: u64) -> Subject {
-    Subject::from(&fixtures::node(number, 1))
+/// UI Automation node `number`, the subject of a slot of type `R`.
+fn node<R>(number: u64) -> Subject<R>
+where
+    Subject<UiaNodeRef>: Into<Subject<R>>,
+{
+    Subject::<UiaNodeRef>::node(sent(number, 1)).into()
 }
 
 fn caret() -> batch::Caret {
@@ -162,24 +166,25 @@ fn a_program_moves_by_ui_automations_units_and_the_document() {
 
 #[test]
 fn subjects_are_the_same_text_only_when_surely_so() {
+    let same =
+        |one: &Subject<UiaNodeRef>, other: &Subject<UiaNodeRef>| same(&one.named(), &other.named());
     assert!(same(&node(7), &node(7)));
     assert!(!same(&node(7), &node(8)));
-    let token = |number| Subject::Token(sent::<TokenRef>(number, 1), Sealed::fixture());
+    let token =
+        |number| Subject::<UiaNodeRef>::token(sent::<TokenRef>(number, 1), SubjectSeal::fixture());
     assert!(same(&token(7), &token(7)));
     assert!(!same(&token(7), &token(8)));
     // A node and a token of one number are different objects.
     assert!(!same(&node(7), &token(7)));
-    let result = |of| Subject::Result(batch::StepPlace(of));
+    let result = |of| Subject::earlier(Earlier::fixture(batch::StepPlace(of), None));
     assert!(same(&result(1), &result(1)));
     assert!(!same(&result(1), &result(2)));
-    let item = |of, index| Subject::Item {
-        of: batch::StepPlace(of),
-        index,
-    };
+    let item = |of, index| Subject::earlier(Earlier::fixture(batch::StepPlace(of), Some(index)));
     assert!(same(&item(1, 0), &item(1, 0)));
     assert!(!same(&item(1, 0), &item(1, 1)));
     assert!(!same(&item(1, 0), &item(2, 0)));
+    // All of a step's answer is not one item of it.
+    assert!(!same(&result(1), &item(1, 0)));
     // A focus may be another object at each step's read.
-    let focus = || Subject::Focus(Sealed::fixture());
-    assert!(!same(&focus(), &focus()));
+    assert!(!same(&focus_subject(), &focus_subject()));
 }

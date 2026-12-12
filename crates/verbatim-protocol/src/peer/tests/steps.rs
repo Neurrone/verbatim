@@ -5,17 +5,18 @@ use super::super::batch::{
     Activate, Ancestors, Batch, BatchStep, Before, Candidates, Caret, Check, ComparePoints,
     CompareSelection, Condition, Descendants, FindText, Holds, IsOneOf, ListenerBatch, Locate,
     MAX_DEPTH, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_NODES, MAX_UNITS, MAX_WHOLE_UNITS, Malformed,
-    Move, MoveBySentence, Op, Point, PointOf, Read, ReadColours, ReadRange, ReadText, Related,
-    Sealed, Select, StepHolds, StepPlace, Subject, TakeFocus, Test, TextCondition, Through, View,
+    Move, MoveBySentence, Op, Point, PointOf, Read, ReadColours, ReadRange, ReadSet, ReadText,
+    Related, Select, StepHolds, StepPlace, Subject, TakeFocus, Test, TextCondition, Through, View,
     Visible, Walk, Windows,
 };
 use std::num::NonZeroU8;
 
+use super::super::batch::Earlier;
 use super::super::fixtures::{node, sent};
-use super::super::{AnchorRef, BaselineRef};
+use super::super::{AnchorRef, BaselineRef, Matcher, UiaNodeRef};
 use verbatim_model::batch::Relation;
-use verbatim_model::matcher::Matcher;
-use verbatim_model::{TextDetails, TextMovement, TextUnit};
+use verbatim_model::property::props;
+use verbatim_model::{Role, TextDetails, TextMovement, TextUnit, WindowHandle};
 
 // The places of the steps [`earlier`] gives.
 const READ: StepPlace = StepPlace(0);
@@ -24,6 +25,19 @@ const VISIBLE: StepPlace = StepPlace(2);
 const TEXT: StepPlace = StepPlace(3);
 const MOVE: StepPlace = StepPlace(4);
 const BARRIER: StepPlace = StepPlace(5);
+
+/// A window's element, a subject any step takes.
+fn element<R>() -> Subject<R>
+where
+    Subject<UiaNodeRef>: Into<Subject<R>>,
+{
+    Subject::<UiaNodeRef>::window(WindowHandle(1)).into()
+}
+
+/// Every node the step at `of` answered.
+const fn result<R>(of: StepPlace) -> Subject<R> {
+    Subject::earlier(Earlier::fixture(of, None))
+}
 
 /// The anchor the steps name.
 fn anchor() -> AnchorRef {
@@ -35,7 +49,7 @@ fn baseline() -> BaselineRef {
     sent(8, 1)
 }
 
-fn read_text(subject: Subject, at: Point, count: u16, whole: bool) -> ReadText {
+fn read_text(subject: Subject<UiaNodeRef>, at: Point, count: u16, whole: bool) -> ReadText {
     ReadText {
         subject,
         at,
@@ -49,7 +63,7 @@ fn read_text(subject: Subject, at: Point, count: u16, whole: bool) -> ReadText {
     }
 }
 
-const fn moved(subject: Subject, at: Point) -> Move {
+const fn moved(subject: Subject<UiaNodeRef>, at: Point) -> Move {
     Move {
         subject,
         at,
@@ -61,7 +75,7 @@ const fn moved(subject: Subject, at: Point) -> Move {
     }
 }
 
-const fn caret(subject: Subject) -> Caret {
+const fn caret(subject: Subject<UiaNodeRef>) -> Caret {
     Caret {
         subject,
         char_offset: false,
@@ -82,7 +96,7 @@ const fn walk(depth: u32, limit: u32, nodes: u32) -> Walk {
     }
 }
 
-fn find(subject: Subject, at: Point, read: u8, limit: u8, calls: u8) -> FindText {
+fn find(subject: Subject<UiaNodeRef>, at: Point, read: u8, limit: u8, calls: u8) -> FindText {
     let at_least_one = |count| NonZeroU8::new(count).expect("a count of one or more");
     let (limit, calls) = (at_least_one(limit), at_least_one(calls));
     FindText {
@@ -100,18 +114,17 @@ fn find(subject: Subject, at: Point, read: u8, limit: u8, calls: u8) -> FindText
 /// One step of each kind that answers something a later step may name, and
 /// a barrier, which answers nothing one may.
 fn earlier() -> Vec<Op> {
-    let focus = || Subject::Focus(Sealed::fixture());
     vec![
         Read {
-            subject: focus(),
-            set: Vec::new(),
+            subject: element(),
+            set: ReadSet::new(),
         }
         .into(),
-        caret(focus()).into(),
-        Visible { subject: focus() }.into(),
-        read_text(focus(), Point::Start, 1, false).into(),
-        moved(focus(), Point::Start).into(),
-        TakeFocus { subject: focus() }.into(),
+        caret(element()).into(),
+        Visible { subject: element() }.into(),
+        read_text(element(), Point::Start, 1, false).into(),
+        moved(element(), Point::Start).into(),
+        TakeFocus { subject: element() }.into(),
     ]
 }
 
@@ -123,62 +136,67 @@ fn after_them(op: Op) -> Result<Batch, Malformed> {
 
 /// Every kind of step with a subject, its subject the answer of `of`.
 fn with_subject(of: StepPlace) -> Vec<Op> {
-    let subject = || Subject::Result(of);
     let mut steps = vec![
         Read {
-            subject: subject(),
-            set: Vec::new(),
+            subject: result(of),
+            set: ReadSet::new(),
         }
         .into(),
         Test {
-            subject: subject(),
-            matcher: Matcher::All(Vec::new()),
+            subject: result(of),
+            matcher: Matcher::is::<props::Role>(Role::Button),
         }
         .into(),
         Related {
-            subject: subject(),
+            subject: result(of),
             relation: Relation::Parent,
-            set: Vec::new(),
+            set: ReadSet::new(),
         }
         .into(),
         Ancestors {
-            subject: subject(),
+            subject: result(of),
             until: Vec::new(),
             depth: 1,
             include_subject: false,
             verdicts: Vec::new(),
-            set: Vec::new(),
+            set: ReadSet::new(),
         }
         .into(),
         Descendants {
-            subject: subject(),
+            subject: result(of),
             walk: walk(1, 1, 1),
-            set: Vec::new(),
+            set: ReadSet::new(),
         }
         .into(),
         IsOneOf {
-            subject: subject(),
+            subject: result(of),
             candidates: Candidates::Equal(node(9, 1), Vec::new()),
         }
         .into(),
-        Activate { subject: subject() }.into(),
-        caret(subject()).into(),
+        Activate {
+            subject: result(of),
+        }
+        .into(),
+        caret(result(of)).into(),
         CompareSelection {
-            subject: subject(),
+            subject: result(of),
             before: Before::Baseline(baseline()),
             after: CARET,
         }
         .into(),
         MoveBySentence {
-            subject: subject(),
+            subject: result(of),
             from: anchor(),
             forward: true,
             details: TextDetails::NONE,
         }
         .into(),
-        Visible { subject: subject() }.into(),
+        Visible {
+            subject: result(of),
+        }
+        .into(),
         ReadColours {
-            subject: subject(),
+            subject: result(of),
             screen: VISIBLE,
             top: TEXT,
         }
@@ -191,9 +209,8 @@ fn with_subject(of: StepPlace) -> Vec<Op> {
 /// Every kind of step with points, each with `point` in one place and
 /// `other` in the rest.
 fn with_points(of: StepPlace, point: &Point, other: &Point) -> Vec<Op> {
-    let subject = || Subject::Result(of);
     let range = |start, end, through| ReadRange {
-        subject: subject(),
+        subject: result(of),
         start,
         end,
         through,
@@ -202,27 +219,27 @@ fn with_points(of: StepPlace, point: &Point, other: &Point) -> Vec<Op> {
     let (point, other) = (|| point.clone(), || other.clone());
     let past = |start, end| Some(Through { start, end });
     vec![
-        read_text(subject(), point(), 1, false).into(),
+        read_text(result(of), point(), 1, false).into(),
         range(point(), other(), None).into(),
         range(other(), point(), None).into(),
         range(other(), other(), past(point(), other())).into(),
         range(other(), other(), past(other(), point())).into(),
         Select {
-            subject: subject(),
+            subject: result(of),
             start: other(),
             end: point(),
             through: None,
         }
         .into(),
         Locate {
-            subject: subject(),
+            subject: result(of),
             at: point(),
         }
         .into(),
-        moved(subject(), point()).into(),
-        find(subject(), point(), 1, 1, 1).into(),
+        moved(result(of), point()).into(),
+        find(result(of), point(), 1, 1, 1).into(),
         ComparePoints {
-            subject: subject(),
+            subject: result(of),
             point: other(),
             than: point(),
         }
@@ -274,7 +291,7 @@ fn each_point_comes_from_one_kind_of_step() {
     ] {
         for place in [CARET, VISIBLE, TEXT, MOVE] {
             let locate = Locate {
-                subject: Subject::Focus(Sealed::fixture()),
+                subject: element(),
                 at: Point::Of(place, point),
             };
             let made = after_them(locate.into()).is_ok();
@@ -287,7 +304,7 @@ fn each_point_comes_from_one_kind_of_step() {
 fn a_comparison_and_a_colour_read_name_the_steps_they_need() {
     let compare = |before, after| {
         let op = CompareSelection {
-            subject: Subject::Focus(Sealed::fixture()),
+            subject: element(),
             before,
             after,
         };
@@ -295,7 +312,7 @@ fn a_comparison_and_a_colour_read_name_the_steps_they_need() {
     };
     let colours = |screen, top| {
         let op = ReadColours {
-            subject: Subject::Focus(Sealed::fixture()),
+            subject: element(),
             screen,
             top,
         };
@@ -317,9 +334,7 @@ fn a_condition_tests_an_earlier_answer_that_can_hold() {
             test,
             negated: false,
         });
-        let step = Visible {
-            subject: Subject::Focus(Sealed::fixture()),
-        };
+        let step = Visible { subject: element() };
         after_them(BatchStep { step, when }.into()).err()
     };
     let refused = Some(Malformed::StepNamed);
@@ -338,9 +353,7 @@ fn a_condition_tests_an_earlier_answer_that_can_hold() {
             test,
             negated: false,
         });
-        let step = Activate {
-            subject: Subject::Focus(Sealed::fixture()),
-        };
+        let step = Activate { subject: element() };
         let found = after_them(BatchStep { step, when }.into()).err();
         assert_eq!(found, expected, "{on:?} {check:?}, with no text");
     }
@@ -360,26 +373,25 @@ fn a_condition_tests_an_earlier_answer_that_can_hold() {
 /// Each step at a bound is taken, and past it refused.
 #[test]
 fn a_step_past_a_bound_is_refused() {
-    let focus = || Subject::Focus(Sealed::fixture());
     let ancestors = |depth| {
         Op::from(Ancestors {
-            subject: focus(),
+            subject: element(),
             until: Vec::new(),
             depth,
             include_subject: false,
             verdicts: Vec::new(),
-            set: Vec::new(),
+            set: ReadSet::new(),
         })
     };
     let descendants = |walk| {
         Op::from(Descendants {
-            subject: focus(),
+            subject: element(),
             walk,
-            set: Vec::new(),
+            set: ReadSet::new(),
         })
     };
-    let text = |count, whole| Op::from(read_text(focus(), Point::Start, count, whole));
-    let finds = |read, limit, calls| Op::from(find(focus(), Point::Start, read, limit, calls));
+    let text = |count, whole| Op::from(read_text(element(), Point::Start, count, whole));
+    let finds = |read, limit, calls| Op::from(find(element(), Point::Start, read, limit, calls));
     for (at, past) in [
         (ancestors(MAX_DEPTH), ancestors(MAX_DEPTH + 1)),
         (
@@ -412,13 +424,7 @@ fn a_step_past_a_bound_is_refused() {
 /// change 3).
 #[test]
 fn a_listeners_batch_travels_as_its_batch() {
-    let read = Batch::new(vec![
-        Visible {
-            subject: Subject::Focus(Sealed::fixture()),
-        }
-        .into(),
-    ])
-    .unwrap();
+    let read = Batch::new(vec![Visible { subject: element() }.into()]).unwrap();
     let text = serde_json::to_string(&read).unwrap();
     let listener = ListenerBatch::from(read);
     assert_eq!(serde_json::to_string(&listener).unwrap(), text);

@@ -10,7 +10,7 @@ use std::any::Any;
 use verbatim_model::event_kind::EventKind;
 use verbatim_protocol::peer::PropertyReads;
 use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
-use verbatim_protocol::peer::batch::{Sealed, Subject};
+use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::{RequestNumber, fixtures, step};
 
 use super::Did;
@@ -55,14 +55,16 @@ fn passed(default: &'static str) -> [Decision; 4] {
 async fn asks(cx: &mut Cx, _on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
     let focus = cx.read(|core| core.focus().node()).expect("a focus");
     let mut asked = focus.plan();
-    asked.about(|subject| step::Activate { subject });
+    asked
+        .about_action(|subject| step::Activate { subject })
+        .expect("the focus has an action");
     cx.ask_focus(asked).await.map_err(GaveUp::from)?;
     Ok(Verdict::Pass)
 }
 
 /// Finds the application's focused node, then executes a focus on it.
 async fn refocuses(cx: &mut Cx, _on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
-    let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
+    let read = step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
     let found = cx.ask(&super::at(APP, 1), read.with_node()).await;
     let found = found.map_err(GaveUp::from)?;
     match cx.focus_now(found.node).await? {}
@@ -432,7 +434,8 @@ fn a_focus_after_an_executed_first_focus_stops_at_its_line() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
-            let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
+            let read =
+                step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
             let found = cx.ask(&super::at(APP, 1), read.with_node()).await?;
             match cx.focus_now(found.node).await {
                 Err(Ended::Refocused(_)) => Ok(()),
@@ -465,7 +468,8 @@ fn an_executed_focus_whose_walk_read_no_line_commits_it_alone() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
-            let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
+            let read =
+                step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
             let found = cx.ask(&super::at(APP, 1), read.with_node()).await?;
             match cx.focus_now(found.node).await {
                 Err(Ended::Refocused(_)) => Ok(()),

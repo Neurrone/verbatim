@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::FollowGroup;
-use verbatim_protocol::peer::batch::{Batch, Op, PointOf, StepOutcome, StepPlace, Subject};
+use verbatim_protocol::peer::Named;
+use verbatim_protocol::peer::batch::{Batch, Op, PointOf, StepOutcome, StepPlace};
 use verbatim_protocol::peer::{Failure, Id, NamesIds, RequestNumber, Time};
 
 use crate::event::Programs;
@@ -135,7 +136,7 @@ impl Run {
         let steps = self.batch.steps().iter();
         steps
             .into_iter()
-            .any(|op| matches!(op.subject(), Some(Subject::Plain(_))))
+            .any(|op| matches!(op.subject(), Some(Named::Plain(_))))
     }
 
     /// Its next step, `None` once every one has an outcome.
@@ -340,7 +341,8 @@ mod tests {
     #[test]
     fn an_owner_is_noted_only_for_a_run_that_reads_owners() {
         use verbatim_model::Pid;
-        use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, Sealed, Subject};
+        use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet};
+        use verbatim_protocol::peer::fixtures::focus_subject;
         use verbatim_protocol::peer::fixtures::request;
         use verbatim_protocol::peer::{ProcessKey, ProcessRun};
 
@@ -352,8 +354,8 @@ mod tests {
         });
         let focus = || {
             Op::Read(BatchStep::boxed(Read {
-                subject: Subject::Focus(Sealed::fixture()),
-                set: Vec::new(),
+                subject: focus_subject(),
+                set: ReadSet::new(),
             }))
         };
         let batch = || Batch::new(vec![focus()]).expect("a well-formed batch");

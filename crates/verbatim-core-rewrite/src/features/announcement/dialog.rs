@@ -7,12 +7,10 @@
 
 use std::marker::PhantomData;
 
-use verbatim_model::matcher::Matcher;
-use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet};
 use verbatim_protocol::peer::batch::{MAX_DEPTH, MAX_NODES, Subject, View, Walk, Windows};
 use verbatim_protocol::peer::step::{Branch, Descendants, NodePlace, Tree};
-use verbatim_protocol::peer::{property_set, props};
+use verbatim_protocol::peer::{Matcher, NodeRef, NonEmpty, property_set, props};
 
 use crate::machinery::failure::OrEmpty as _;
 
@@ -49,13 +47,15 @@ const CONTAINERS: [Role; 5] = [
 /// the tree's first node, for a subject named by its window, whose identity
 /// Core checks.
 #[must_use]
-pub fn walk(subject: Subject, include_subject: bool) -> Descendants<ChildRead> {
-    let role = |role: Role| PropertyValue::Role(role);
-    let descend = Matcher::All(vec![
-        Matcher::IsAnyOf(PropertyId::Role, CONTAINERS.map(role).to_vec()),
-        Matcher::Not(Box::new(Matcher::HasState(State::Invisible))),
-        Matcher::Not(Box::new(Matcher::HasState(State::Disabled))),
-    ]);
+pub fn walk(subject: Subject<NodeRef>, include_subject: bool) -> Descendants<ChildRead> {
+    let [first, rest @ ..] = CONTAINERS;
+    let descend = Matcher::all(NonEmpty::of(
+        Matcher::is_any_of::<props::Role>(NonEmpty::of(first, rest)),
+        [
+            !Matcher::HasState(State::Invisible),
+            !Matcher::HasState(State::Disabled),
+        ],
+    ));
     Descendants {
         subject,
         walk: Walk {

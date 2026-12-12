@@ -4,10 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_protocol::peer::NodeWindow;
 use verbatim_protocol::peer::{
     Ia2NodeRef, Id, Keeper, MsaaNodeRef, NodeRef, PlainMsaaNodeRef, UiaNodeRef, WindowNodeRef,
 };
+use verbatim_protocol::peer::{NodeApi, NodeWindow};
 
 use crate::crew::WorkerId;
 use crate::ids::KeptNode;
@@ -351,6 +351,15 @@ pub(crate) fn reference<P: Apis>(held: &HeldObject<P>) -> fn(Id, Option<NodeWind
         },
         HeldObject::Window(_) => plain_msaa,
         HeldObject::Plain(_) => |id, window| NodeRef::Window(WindowNodeRef::sent(id, window)),
+    }
+}
+
+/// The API that reads `node`, as its reference names it ([`reference`]).
+pub(crate) fn api<P: Apis>(node: &Node<P>) -> NodeApi {
+    match node.object() {
+        Object::Uia(_) => NodeApi::Uia,
+        Object::Msaa(object) if object.is_ia2() => NodeApi::Ia2,
+        Object::Msaa(_) => NodeApi::Msaa,
     }
 }
 

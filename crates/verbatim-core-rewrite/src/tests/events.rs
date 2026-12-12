@@ -100,11 +100,14 @@ async fn fails(_cx: &mut Cx, _on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
 fn a_handler_naming_another_plans_step_gives_up_as_a_defect() {
     #[expect(clippy::unused_async, reason = "a script is a list's handler")]
     async fn misnames(_cx: &mut Cx, _on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
-        let (_, other) = plan();
+        let mut other = verbatim_protocol::peer::Plan::new();
+        let read = other.add(step::Read::<crate::probe::Nothing>::of(
+            verbatim_protocol::peer::fixtures::focus_subject::<verbatim_protocol::peer::NodeRef>(),
+        ));
         let (mut plan, _) = plan();
-        plan.add(step::Activate {
-            subject: plan.result(&other)?,
-        });
+        plan.add(step::Read::<crate::probe::Nothing>::of(
+            verbatim_protocol::peer::Subject::earlier(plan.earlier(&read)?),
+        ));
         Ok(Verdict::Pass)
     }
     let mut rig = rig(&[|cx, on, data| Box::pin(misnames(cx, on, data))]);

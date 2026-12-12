@@ -177,7 +177,7 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
 #[cfg(test)]
 mod tests {
     use verbatim_protocol::peer::batch::{Batch, Subject, Visible};
-    use verbatim_protocol::peer::fixtures::{node, request, text};
+    use verbatim_protocol::peer::fixtures::{request, sent, text};
     use verbatim_protocol::peer::{CancelReason, FromOutpost};
 
     use super::{Effect, Reader};
@@ -191,7 +191,7 @@ mod tests {
         let mut reader = Reader::default();
         let slot = reader.crew.open();
         for number in [1, 2] {
-            let subject = Subject::Node(node(1, 1));
+            let subject = Subject::node(sent::<verbatim_protocol::peer::UiaNodeRef>(1, 1));
             let steps = vec![Visible { subject }.into()];
             let batch = Batch::new(steps).expect("a batch");
             let run = Run::new(request(number), None, batch);

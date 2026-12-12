@@ -12,7 +12,7 @@ use verbatim_model::{Compared, TextDetails, TextUnit, had_effect};
 use verbatim_protocol::peer::batch::Order;
 use verbatim_protocol::peer::batch::{EffectTest, Point, PointOf, SelectionEdge};
 use verbatim_protocol::peer::step::{Caret, ComparePoints, ReadText};
-use verbatim_protocol::peer::{BaselineRef, StepFailed, Unanswered};
+use verbatim_protocol::peer::{BaselineRef, StepFailed, Subject, TextNodeRef, Unanswered};
 
 use super::cx::Cx;
 use super::drain::Drain;
@@ -211,23 +211,30 @@ struct Pass {
 /// The ask's failure that ends the wait.
 async fn pass(cx: &mut Cx, on: &FocusNode, start: &CaretStart) -> Result<Pass, GaveUp> {
     let mut plan = on.plan();
-    let caret = plan.about(caret_of);
+    // A focus with no text a step reads has no caret to find, as the
+    // reader's refusal of the read finds none.
+    let Ok(caret) = plan.about_text(caret_of) else {
+        return Ok(Pass {
+            at: None,
+            moved: false,
+        });
+    };
     let compare = |plan: &mut FocusPlan, of, end| -> Result<_, GaveUp> {
         let point = plan.point(&caret, of)?;
         let than = Point::Baseline {
             baseline: start.baseline.clone(),
             end,
         };
-        Ok(plan.about(|subject| ComparePoints {
+        Ok(plan.about_text(|subject| ComparePoints {
             subject,
             point,
             than,
-        }))
+        })?)
     };
     let first = compare(&mut plan, PointOf::SelectionStart, SelectionEdge::Start)?;
     let last = compare(&mut plan, PointOf::SelectionEnd, SelectionEdge::End)?;
     let line_at = plan.point(&caret, PointOf::Caret)?;
-    let line = plan.about(|subject| read(subject, line_at, TextUnit::Line));
+    let line = plan.about_text(|subject| read(subject, line_at, TextUnit::Line))?;
     let mut got = match cx.caret_pass(plan).await {
         Ok(got) => got,
         // The pass found nothing: the element is gone or the user left it;
@@ -298,7 +305,11 @@ async fn pass(cx: &mut Cx, on: &FocusNode, start: &CaretStart) -> Result<Pass, G
 /// The ask's failure that ends the wait.
 pub async fn read_caret(cx: &mut Cx, on: &FocusNode) -> Result<Option<CaretAt>, KeyEffect> {
     let mut plan = on.plan();
-    let caret = plan.about(caret_of);
+    // A focus with no text a step reads has no caret, as the reader's
+    // refusal of the read finds none.
+    let Ok(caret) = plan.about_text(caret_of) else {
+        return Ok(None);
+    };
     match cx.caret_pass(plan).await {
         Ok(mut got) => Ok(got.get(caret).ok().map(|now| CaretAt(now.held))),
         Err(KeyEffect::Unanswered(Unanswered::NotThere | Unanswered::Left)) => Ok(None),
@@ -314,7 +325,7 @@ pub async fn read_caret(cx: &mut Cx, on: &FocusNode) -> Result<Option<CaretAt>, 
 }
 
 /// The caret of `subject`.
-const fn caret_of(subject: verbatim_protocol::peer::batch::Subject) -> Caret {
+const fn caret_of(subject: Subject<TextNodeRef>) -> Caret {
     Caret {
         subject,
         char_offset: false,
@@ -322,11 +333,7 @@ const fn caret_of(subject: verbatim_protocol::peer::batch::Subject) -> Caret {
 }
 
 /// One `unit` of `subject`'s text from `at`.
-const fn read(
-    subject: verbatim_protocol::peer::batch::Subject,
-    at: Point,
-    unit: TextUnit,
-) -> ReadText {
+const fn read(subject: Subject<TextNodeRef>, at: Point, unit: TextUnit) -> ReadText {
     ReadText {
         subject,
         at,

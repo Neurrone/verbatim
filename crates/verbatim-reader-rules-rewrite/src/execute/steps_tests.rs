@@ -16,12 +16,14 @@ use verbatim_model::window::ServingProcess;
 use verbatim_protocol::peer::Follow;
 use verbatim_protocol::peer::batch::{
     Ancestors, Ancestry, BatchStep, Candidates, Caret, Check, Chunks, Condition as When, Descended,
-    Done, Holds, IsOneOf, Missing, Move, NodeRead, Op, Point, PointOf, Read, Redirect, Related,
-    Relation, Sealed, Select, StepHolds, StepOutcome, StepPlace, Subject, TextCondition, Verdict,
-    Visible, WalkEnd,
+    Done, Earlier, Holds, IsOneOf, Missing, Move, NodeRead, Op, Point, PointOf, Read, ReadSet,
+    Redirect, Related, Relation, Select, StepHolds, StepOutcome, StepPlace, Subject, TextCondition,
+    Verdict, Visible, WalkEnd,
 };
+use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::{
     AnchorRef, Id, Keeper, MsaaNodeRef, NodeRef, NonEmpty, PlainMsaaNodeRef, Time, UiaNodeRef,
+    WindowNodeRef,
 };
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
 
@@ -42,9 +44,24 @@ use verbatim_windows_calls::object::ObjectId;
 
 use verbatim_protocol::peer::{AppFailure, FailureCode, FromOutpost};
 
+/// A matcher that holds of no node a test walks: none is in window 1.
+fn holds_of_none() -> verbatim_protocol::peer::Matcher {
+    verbatim_protocol::peer::Matcher::is::<verbatim_model::property::props::NativeWindow>(
+        WindowHandle(1),
+    )
+}
+
+/// The element `node` names, which a test read through UI Automation.
+fn element(node: &NodeRef) -> Subject<UiaNodeRef> {
+    match node {
+        NodeRef::Uia(element) => Subject::from(element),
+        NodeRef::Msaa(_) | NodeRef::Window(_) => panic!("{node:?} is not an element"),
+    }
+}
+
 /// The focus read with nothing asked of it.
 fn focus() -> Op {
-    read(Subject::Focus(Sealed::fixture()), Vec::new())
+    read(focus_subject(), Vec::new())
 }
 
 /// Scripts the read of the focus, Notepad's document, `first` of its
@@ -129,10 +146,10 @@ fn a_walk_that_fails_at_its_first_parent_logs_the_failure_once() {
         up,
     );
     let steps = vec![
-        read(Subject::Focus(Sealed::fixture()), Vec::new()),
+        read(focus_subject(), Vec::new()),
         Op::Ancestors(BatchStep::boxed(Ancestors {
-            subject: Subject::Result(StepPlace(0)),
-            set: Vec::new(),
+            subject: Subject::earlier(Earlier::fixture(StepPlace(0), None)),
+            set: ReadSet::new(),
             until: Vec::new(),
             depth: 8,
             include_subject: false,
@@ -238,10 +255,10 @@ fn a_focus_is_read_with_its_ancestors() {
     script.caches("desktop", UiaPropertyId(30011), &Value::Absent);
     let set = vec![PropertyId::Name, PropertyId::Role];
     let outcomes = reader.ask(vec![
-        read(Subject::Focus(Sealed::fixture()), set.clone()),
+        read(focus_subject(), set.clone()),
         Op::Ancestors(BatchStep::boxed(Ancestors {
-            subject: Subject::Result(StepPlace(0)),
-            set,
+            subject: Subject::earlier(Earlier::fixture(StepPlace(0), None)),
+            set: ReadSet::of(&set),
             until: Vec::new(),
             depth: 8,
             include_subject: false,
@@ -285,7 +302,7 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
         Ok::<_, CallError>(Some(Vec::<ObjectId>::new())),
     );
     let caret = Op::Caret(BatchStep::boxed(verbatim_protocol::peer::batch::Caret {
-        subject: Subject::Focus(Sealed::fixture()),
+        subject: focus_subject(),
         char_offset: true,
     }));
     let outcomes = reader.ask(vec![caret]);
@@ -332,10 +349,7 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
     );
     script.attribute(el("line"), CULTURE, Ok::<_, CallError>(Value::I4(2057)));
     script.locale(2057, Some("en-GB"));
-    let summary = read(
-        Subject::Focus(Sealed::fixture()),
-        vec![PropertyId::TextSummary],
-    );
+    let summary = read(focus_subject(), vec![PropertyId::TextSummary]);
     let outcomes = reader.ask(vec![summary]);
     let line = "PropertyReads([PropertyRead { id: TextSummary, value: \
                 Ok(Some(TextSummary(Line(\"one two\\r\")))) }])";
@@ -357,9 +371,9 @@ fn the_programs_focus_is_read_through_ui_automation_with_no_hung_check() {
         &Value::Text("Text editor".to_owned()),
     );
     let set = vec![PropertyId::Name, PropertyId::MsaaAddress];
-    let outcomes = reader.ask(vec![read(Subject::Focus(Sealed::fixture()), set)]);
-    let read = "PropertyReads([PropertyRead { id: Name, value: Ok(Some(Text(\"Text editor\"))) }, \
-                PropertyRead { id: MsaaAddress, value: Ok(None) }])";
+    let outcomes = reader.ask(vec![read(focus_subject(), set)]);
+    // An MSAA object's address is not asked of an element.
+    let read = "PropertyReads([PropertyRead { id: Name, value: Ok(Some(Text(\"Text editor\"))) }])";
     assert_eq!(values(&outcomes), read);
 }
 
@@ -371,11 +385,7 @@ fn a_window_that_is_not_there_is_no_object() {
     reader
         .script()
         .window(WindowHandle(99), None::<crate::platform::WindowFacts>);
-    let window = Subject::Window {
-        window: WindowHandle(99),
-        backend: Backend::Msaa,
-        visible: false,
-    };
+    let window = Subject::<MsaaNodeRef>::window(WindowHandle(99)).into();
     let outcomes = reader.ask(vec![read(window, Vec::new())]);
     assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
 }
@@ -388,7 +398,7 @@ fn a_window_that_is_not_there_is_no_object() {
 fn an_act_past_its_due_time_fails() {
     let select = || {
         Op::Select(BatchStep::boxed(Select {
-            subject: Subject::Focus(Sealed::fixture()),
+            subject: focus_subject(),
             start: Point::End,
             end: Point::End,
             through: None,
@@ -483,13 +493,9 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
     script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
     place(script, pane, false);
     let first_child = Op::Related(BatchStep::boxed(Related {
-        subject: Subject::Window {
-            window: WindowHandle(34),
-            backend: Backend::Uia,
-            visible: false,
-        },
+        subject: Subject::<UiaNodeRef>::window(WindowHandle(34)).into(),
         relation: Relation::FirstChild,
-        set: Vec::new(),
+        set: ReadSet::new(),
     }));
     let outcomes = reader.ask(vec![first_child]);
     let [StepOutcome::Done(Done::Related(reached))] = outcomes.as_slice() else {
@@ -554,13 +560,9 @@ fn a_ui_automation_child_that_is_another_windows_root_changes_api() {
     );
     place(script, (WindowHandle(35), "Edit", NOTEPAD), false);
     let first_child = Op::Related(BatchStep::boxed(Related {
-        subject: Subject::Window {
-            window: WindowHandle(34),
-            backend: Backend::Uia,
-            visible: false,
-        },
+        subject: Subject::<UiaNodeRef>::window(WindowHandle(34)).into(),
         relation: Relation::FirstChild,
-        set: Vec::new(),
+        set: ReadSet::new(),
     }));
     let outcomes = reader.ask(vec![first_child]);
     let [StepOutcome::Done(Done::Related(reached))] = outcomes.as_slice() else {
@@ -590,7 +592,7 @@ fn a_reference_to_what_is_not_kept_here_is_not_there_and_as_another_sort_a_defec
     focuses_document(reader.script(), false, &[NATIVE_WINDOW]);
     let outcomes = reader.ask(vec![
         read(Subject::from(&elsewhere), Vec::new()),
-        read_text(Subject::Focus(Sealed::fixture()), place),
+        read_text(focus_subject(), place),
         focus(),
     ]);
     let document_read = read_of(0, 31);
@@ -644,7 +646,7 @@ fn a_reference_to_what_is_not_kept_here_is_not_there_and_as_another_sort_a_defec
         Endpoint::End,
         Ok::<_, CallError>(el("end")),
     );
-    let line = reader.ask(vec![read_text(Subject::from(&document), Point::Start)]);
+    let line = reader.ask(vec![read_text(element(&document), Point::Start)]);
     let [StepOutcome::Done(Done::ReadText(line))] = line.as_slice() else {
         panic!("{line:?}");
     };
@@ -660,7 +662,7 @@ fn a_reference_to_what_is_not_kept_here_is_not_there_and_as_another_sort_a_defec
     )));
     let wrong = reader.ask(vec![
         read(Subject::from(&place_as_node), Vec::new()),
-        read_text(Subject::from(&document), node_as_place),
+        read_text(element(&document), node_as_place),
         read(Subject::from(&element_as_msaa), Vec::new()),
     ]);
     assert_eq!(
@@ -742,10 +744,7 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
         child: 0,
     };
     let in_list = (WindowHandle(52), "SysListView32", NOTEPAD);
-    let subject = |redirect| Subject::Msaa {
-        ids: list,
-        redirect,
-    };
+    let subject = |redirect| Subject::<MsaaNodeRef>::event(list, redirect).into();
     let set = || vec![PropertyId::Name, PropertyId::MsaaAddress];
     let mut reader = Reader::new();
     let script = reader.script();
@@ -820,14 +819,15 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
     };
     let kept = node(kept);
     let is = |child, equal: bool| {
-        let subject = Subject::Msaa {
-            ids: MsaaIds {
+        let subject = Subject::<MsaaNodeRef>::event(
+            MsaaIds {
                 window: WindowHandle(33),
                 object: -4,
                 child,
             },
-            redirect: Redirect::No,
-        };
+            Redirect::No,
+        )
+        .into();
         let candidates = if equal {
             Candidates::Equal(kept.clone(), Vec::new())
         } else {
@@ -941,10 +941,7 @@ fn two_msaa_objects_whose_windows_cannot_be_read_are_not_judged_one() {
         child: 5,
     };
     let step = Op::IsOneOf(BatchStep::boxed(IsOneOf {
-        subject: Subject::Msaa {
-            ids,
-            redirect: Redirect::No,
-        },
+        subject: Subject::<MsaaNodeRef>::event(ids, Redirect::No).into(),
         candidates: Candidates::Equal(kept, Vec::new()),
     }));
     let at = HeldIds {
@@ -1146,17 +1143,22 @@ fn an_empty_parent_goes_on_from_the_window_above() {
 
 /// A walk up from the edit box's client object, reading `set`, with Core's
 /// `verdicts`.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "each test writes its read's list in place"
+)]
 fn walk_from_box(set: Vec<PropertyId>, verdicts: Vec<Verdict>) -> Op {
     Op::Ancestors(BatchStep::boxed(Ancestors {
-        subject: Subject::Msaa {
-            ids: MsaaIds {
+        subject: Subject::<MsaaNodeRef>::event(
+            MsaaIds {
                 window: BOX.0,
                 object: -4,
                 child: 0,
             },
-            redirect: Redirect::No,
-        },
-        set,
+            Redirect::No,
+        )
+        .into(),
+        set: ReadSet::of(&set),
         until: Vec::new(),
         depth: 8,
         include_subject: false,
@@ -1275,7 +1277,7 @@ fn texts(chunks: &Chunks) -> Vec<&str> {
 }
 
 /// A caret read of `subject`.
-fn caret(subject: Subject) -> Op {
+fn caret(subject: Subject<UiaNodeRef>) -> Op {
     Op::Caret(BatchStep::boxed(Caret {
         subject,
         char_offset: true,
@@ -1384,10 +1386,14 @@ fn the_line_at_the_caret_is_read_from_the_lines_start() {
     );
     let first = StepPlace(0);
     let line = read_text(
-        Subject::Result(first),
+        Subject::earlier(Earlier::fixture(first, None)),
         Point::Of(StepPlace(1), PointOf::Caret),
     );
-    let outcomes = reader.ask(vec![focus(), caret(Subject::Result(first)), line]);
+    let outcomes = reader.ask(vec![
+        focus(),
+        caret(Subject::earlier(Earlier::fixture(first, None))),
+        line,
+    ]);
     let [
         StepOutcome::Done(Done::Read(_)),
         StepOutcome::Done(Done::Caret(start)),
@@ -1471,7 +1477,7 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
         Endpoint::End,
         Ok::<_, CallError>(el("rdocument_8_8")),
     );
-    let outcomes = reader.ask(vec![read_text(Subject::from(&node), Point::Start)]);
+    let outcomes = reader.ask(vec![read_text(element(&node), Point::Start)]);
     let [StepOutcome::Done(Done::ReadText(line))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
     };
@@ -1585,7 +1591,7 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
         Ok::<_, CallError>(el("rdocument_16_16")),
     );
     let next_word = Op::Move(BatchStep::boxed(Move {
-        subject: Subject::from(&node),
+        subject: element(&node),
         at: Point::Held {
             anchor: start,
             offset: 4,
@@ -1597,7 +1603,7 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
         char_offset: true,
     }));
     let moved = Point::Of(StepPlace(0), PointOf::Moved);
-    let outcomes = reader.ask(vec![next_word, read_text(Subject::from(&node), moved)]);
+    let outcomes = reader.ask(vec![next_word, read_text(element(&node), moved)]);
     let [
         StepOutcome::Done(Done::Move(moved)),
         StepOutcome::Done(Done::ReadText(line)),
@@ -1803,7 +1809,7 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
         Endpoint::End,
         Ok::<_, CallError>(el("rdocument_8_8")),
     );
-    let mut lines = read_text(Subject::from(&node), Point::Start);
+    let mut lines = read_text(element(&node), Point::Start);
     if let Op::ReadText(read) = &mut lines {
         read.count = 8;
     }
@@ -1837,7 +1843,7 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
     script.now(Time(3_100_000));
     script.select(el("rdocument_16_16"), Ok::<_, CallError>(()));
     let select = Op::Select(BatchStep::boxed(Select {
-        subject: Subject::from(&node),
+        subject: element(&node),
         start: point.clone(),
         end: point,
         through: None,
@@ -1923,17 +1929,13 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     script.desktop(Some(WindowHandle(10)));
 
     let window = read(
-        Subject::Window {
-            window: WindowHandle(40),
-            backend: Backend::Uia,
-            visible: true,
-        },
+        Subject::<UiaNodeRef>::window(WindowHandle(40)).into(),
         Vec::new(),
     );
     let child = Op::Related(BatchStep::boxed(Related {
-        subject: Subject::Result(StepPlace(0)),
+        subject: Subject::earlier(Earlier::fixture(StepPlace(0), None)),
         relation: Relation::FirstChild,
-        set: Vec::new(),
+        set: ReadSet::new(),
     }));
     let outcomes = reader.ask(vec![window, child]);
     let [_, StepOutcome::Done(Done::Related(screen))] = outcomes.as_slice() else {
@@ -1944,7 +1946,7 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     };
     let visible = || {
         Op::Visible(BatchStep::boxed(Visible {
-            subject: Subject::from(&screen.node),
+            subject: element(&screen.node),
         }))
     };
     let script = reader.script();
@@ -2246,7 +2248,7 @@ fn a_step_is_skipped_for_its_condition_alone() {
     let when_caret = |test, negated| {
         let when = Some(TextCondition { test, negated });
         let step = Caret {
-            subject: Subject::Focus(Sealed::fixture()),
+            subject: focus_subject(),
             char_offset: true,
         };
         Op::from(BatchStep { step, when })
@@ -2255,13 +2257,10 @@ fn a_step_is_skipped_for_its_condition_alone() {
     let caret_of = |step| Point::Of(StepPlace(step), PointOf::Caret);
     let read_step = |subject| Read {
         subject,
-        set: Vec::new(),
+        set: ReadSet::new(),
     };
-    let focus_read = || read_step(Subject::Focus(Sealed::fixture()));
-    let none = Subject::Item {
-        of: StepPlace(0),
-        index: 9,
-    };
+    let focus_read = || read_step(focus_subject());
+    let none = Subject::earlier(Earlier::fixture(StepPlace(0), Some(9)));
     let mut reader = Reader::new();
     let script = reader.script();
     focuses_document(script, true, &[]);
@@ -2313,7 +2312,7 @@ fn a_step_is_skipped_for_its_condition_alone() {
         TextLength::Whole,
         Ok::<_, CallError>(units("")),
     );
-    let outcomes = reader.ask(vec![caret(Subject::Focus(Sealed::fixture()))]);
+    let outcomes = reader.ask(vec![caret(focus_subject())]);
     let [StepOutcome::Done(Done::Caret(start))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
     };
@@ -2334,12 +2333,22 @@ fn a_step_is_skipped_for_its_condition_alone() {
         (when(focus_read(), found(1), false), skipped()),
         (when(focus_read(), found(1), true), focus_read_as(3)),
         // Each names the answer of a step that was not run.
-        (read(Subject::Result(StepPlace(2)), Vec::new()), not_there()),
         (
-            when(read_step(Subject::Result(StepPlace(2))), found(0), false),
+            read(
+                Subject::earlier(Earlier::fixture(StepPlace(2), None)),
+                Vec::new(),
+            ),
             not_there(),
         ),
-        (caret(Subject::Focus(Sealed::fixture())), caret_at(4, 5)),
+        (
+            when(
+                read_step(Subject::earlier(Earlier::fixture(StepPlace(2), None))),
+                found(0),
+                false,
+            ),
+            not_there(),
+        ),
+        (caret(focus_subject()), caret_at(4, 5)),
         (when_caret(Holds::Step(found(1)), false), skipped()),
         (
             when_caret(order(caret_of(7), Point::End), false),
@@ -2428,7 +2437,7 @@ fn a_pass_compares_with_the_held_selections_ends() {
         TextLength::Whole,
         Ok::<_, CallError>(units("one two\r")),
     );
-    let first = Subject::Result(StepPlace(0));
+    let first = Subject::earlier(Earlier::fixture(StepPlace(0), None));
     let outcomes = reader.ask(vec![focus(), caret(first)]);
     let [
         StepOutcome::Done(Done::Read(focused)),
@@ -2437,7 +2446,7 @@ fn a_pass_compares_with_the_held_selections_ends() {
     else {
         panic!("{outcomes:?}");
     };
-    let subject = || Subject::from(&focused.node);
+    let subject = || element(&focused.node);
     let compared = |point, than| {
         Op::ComparePoints(BatchStep::boxed(ComparePoints {
             subject: subject(),
@@ -2497,12 +2506,8 @@ fn a_pass_compares_with_the_held_selections_ends() {
 fn a_step_that_fails_partway_releases_what_it_had_kept() {
     let options = || {
         Op::Descendants(BatchStep::boxed(Descendants {
-            subject: Subject::Window {
-                window: WindowHandle(34),
-                backend: Backend::Uia,
-                visible: false,
-            },
-            set: Vec::new(),
+            subject: Subject::<UiaNodeRef>::window(WindowHandle(34)).into(),
+            set: ReadSet::new(),
             walk: DescendantWalk {
                 depth: 2,
                 view: View::Control,
@@ -2755,18 +2760,14 @@ fn a_walk_descends_only_below_the_nodes_its_matcher_holds_of() {
     );
     script.desktop(Some(WindowHandle(10)));
     let walk = Op::Descendants(BatchStep::boxed(Descendants {
-        subject: Subject::Window {
-            window: WindowHandle(34),
-            backend: Backend::Uia,
-            visible: false,
-        },
-        set: Vec::new(),
+        subject: Subject::<UiaNodeRef>::window(WindowHandle(34)).into(),
+        set: ReadSet::new(),
         walk: DescendantWalk {
             depth: 2,
             view: View::Control,
             matcher: None,
             prune: None,
-            descend: Some(verbatim_model::matcher::Matcher::Any(Vec::new())),
+            descend: Some(holds_of_none()),
             include_subject: true,
             limit: 8,
             nodes: 8,
@@ -2849,18 +2850,14 @@ fn a_walk_down_ends_at_its_node_cap_keeping_what_it_read() {
     );
     script.desktop(Some(WindowHandle(10)));
     let walk = Op::Descendants(BatchStep::boxed(Descendants {
-        subject: Subject::Window {
-            window: WindowHandle(34),
-            backend: Backend::Uia,
-            visible: false,
-        },
-        set: Vec::new(),
+        subject: Subject::<UiaNodeRef>::window(WindowHandle(34)).into(),
+        set: ReadSet::new(),
         walk: DescendantWalk {
             depth: 2,
             view: View::Control,
             matcher: None,
             prune: None,
-            descend: Some(verbatim_model::matcher::Matcher::Any(Vec::new())),
+            descend: Some(holds_of_none()),
             include_subject: true,
             limit: 1,
             nodes: 1,
@@ -2952,18 +2949,14 @@ fn a_walk_down_ends_at_a_node_it_has_visited() {
     );
     script.desktop(Some(WindowHandle(10)));
     let walk = Op::Descendants(BatchStep::boxed(Descendants {
-        subject: Subject::Window {
-            window: WindowHandle(34),
-            backend: Backend::Uia,
-            visible: false,
-        },
-        set: Vec::new(),
+        subject: Subject::<UiaNodeRef>::window(WindowHandle(34)).into(),
+        set: ReadSet::new(),
         walk: DescendantWalk {
             depth: 2,
             view: View::Control,
             matcher: None,
             prune: None,
-            descend: Some(verbatim_model::matcher::Matcher::Any(Vec::new())),
+            descend: Some(holds_of_none()),
             include_subject: true,
             limit: 8,
             nodes: 8,
@@ -2995,7 +2988,7 @@ fn identified(script: &mut Script, names: &[&'static str]) {
     }
 }
 
-fn read_text(subject: Subject, at: Point) -> Op {
+fn read_text(subject: Subject<UiaNodeRef>, at: Point) -> Op {
     use verbatim_model::{TextDetails, TextUnit};
     use verbatim_protocol::peer::batch::ReadText;
     Op::ReadText(BatchStep::boxed(ReadText {
@@ -3024,10 +3017,7 @@ fn a_focus_chain_follows_acc_focus_to_its_end_and_stops_on_a_repeat() {
         object: -4,
         child: 0,
     };
-    let subject = || Subject::Msaa {
-        ids: client,
-        redirect: Redirect::FocusChain,
-    };
+    let subject = || Subject::<MsaaNodeRef>::event(client, Redirect::FocusChain).into();
     // Every object here is held by the client's ids, with no identity.
     let held = HeldIds {
         event: Some(client),
@@ -3114,10 +3104,10 @@ fn a_plain_window_is_read_with_calls_to_windows_alone() {
         place(script, (window, class, NOTEPAD), true);
         let set = vec![PropertyId::Name, PropertyId::Role, PropertyId::States];
         let steps = vec![
-            read(Subject::Plain(window), set),
+            read(Subject::<WindowNodeRef>::plain(window).into(), set),
             Op::Ancestors(BatchStep::boxed(Ancestors {
-                subject: Subject::Result(StepPlace(0)),
-                set: Vec::new(),
+                subject: Subject::earlier(Earlier::fixture(StepPlace(0), None)),
+                set: ReadSet::new(),
                 until: Vec::new(),
                 depth: 8,
                 include_subject: false,
@@ -3167,7 +3157,10 @@ fn a_plain_windows_steps_end_as_nvdas_plain_window() {
     let script = reader.script();
     script.plain(WindowHandle(50), PlainRead::Gone);
     let set = vec![PropertyId::Name, PropertyId::States];
-    let outcomes = reader.ask(vec![read(Subject::Plain(window), set.clone())]);
+    let outcomes = reader.ask(vec![read(
+        Subject::<WindowNodeRef>::plain(window).into(),
+        set.clone(),
+    )]);
     assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
 
     let script = reader.script();
@@ -3181,18 +3174,18 @@ fn a_plain_windows_steps_end_as_nvdas_plain_window() {
     script.ancestor(WindowHandle(50), Ancestor::Parent, Some(WindowHandle(60)));
     script.desktop(Some(DESKTOP));
     script.plain(WindowHandle(50), PlainRead::Gone);
-    let it = || Subject::Result(StepPlace(0));
+    let it = || Subject::earlier(Earlier::fixture(StepPlace(0), None));
     let unknown = NodeRef::Uia(UiaNodeRef::sent(Id::mint(Keeper::Root, 77), None));
     let steps = vec![
-        read(Subject::Plain(window), set.clone()),
+        read(Subject::<WindowNodeRef>::plain(window).into(), set.clone()),
         Op::Related(BatchStep::boxed(Related {
             subject: it(),
             relation: Relation::FirstChild,
-            set: Vec::new(),
+            set: ReadSet::new(),
         })),
         Op::Descendants(BatchStep::boxed(Descendants {
             subject: it(),
-            set: Vec::new(),
+            set: ReadSet::new(),
             walk: DescendantWalk {
                 depth: 2,
                 view: View::Control,
@@ -3211,14 +3204,31 @@ fn a_plain_windows_steps_end_as_nvdas_plain_window() {
         })),
         Op::Ancestors(BatchStep::boxed(Ancestors {
             subject: it(),
-            set: Vec::new(),
+            set: ReadSet::new(),
             until: Vec::new(),
             depth: 8,
             include_subject: false,
             verdicts: Vec::new(),
         })),
         read(it(), set),
-        caret(it()),
+        // A text step's earlier answer that names a plain window is
+        // refused as it runs.
+        caret(Subject::earlier(Earlier::fixture(StepPlace(0), None))),
+        // A walk up that answered no node found nothing a later step's
+        // condition holds of.
+        Op::from(BatchStep {
+            step: Read {
+                subject: it(),
+                set: ReadSet::new(),
+            },
+            when: Some(When {
+                test: StepHolds {
+                    on: StepPlace(4),
+                    check: Check::Found,
+                },
+                negated: false,
+            }),
+        }),
     ];
     let outcomes = reader.ask(steps);
     let shown: Vec<String> = outcomes
@@ -3253,6 +3263,7 @@ fn a_plain_windows_steps_end_as_nvdas_plain_window() {
             "walk 0 PlainFrom(WindowHandle(60))",
             gone.as_str(),
             "Refused(Unsupported)",
+            "Skipped",
         ]
     );
 }
@@ -3280,12 +3291,9 @@ fn msaa_related(child: i32, relation: Relation, steps: impl FnOnce(&mut Script))
     place(script, (WindowHandle(52), "SysListView32", NOTEPAD), true);
     steps(script);
     let related = Op::Related(BatchStep::boxed(Related {
-        subject: Subject::Msaa {
-            ids: list,
-            redirect: Redirect::No,
-        },
+        subject: Subject::<MsaaNodeRef>::event(list, Redirect::No).into(),
         relation,
-        set: vec![PropertyId::MsaaAddress],
+        set: ReadSet::of(&[PropertyId::MsaaAddress]),
     }));
     let outcomes = reader.ask(vec![related]);
     assert!(
@@ -3404,15 +3412,16 @@ fn an_msaa_relation_is_one_navigation_from_the_objects_child_id() {
 /// it may cross is read through MSAA.
 fn walk_down_form(windows: Windows) -> Op {
     Op::Descendants(BatchStep::boxed(Descendants {
-        subject: Subject::Msaa {
-            ids: MsaaIds {
+        subject: Subject::<MsaaNodeRef>::event(
+            MsaaIds {
                 window: FORM.0,
                 object: -4,
                 child: 0,
             },
-            redirect: Redirect::No,
-        },
-        set: Vec::new(),
+            Redirect::No,
+        )
+        .into(),
+        set: ReadSet::new(),
         walk: DescendantWalk {
             depth: 1,
             view: View::Control,
@@ -3692,12 +3701,8 @@ fn a_walk_down_reads_a_child_element_in_its_own_windows_api() {
         backend: Backend::Uia,
     };
     let walk = Op::Descendants(BatchStep::boxed(Descendants {
-        subject: Subject::Window {
-            window: WindowHandle(34),
-            backend: Backend::Uia,
-            visible: false,
-        },
-        set: Vec::new(),
+        subject: Subject::<UiaNodeRef>::window(WindowHandle(34)).into(),
+        set: ReadSet::new(),
         walk: DescendantWalk {
             depth: 1,
             view: View::Control,

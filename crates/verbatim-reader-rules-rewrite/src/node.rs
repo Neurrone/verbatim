@@ -699,30 +699,21 @@ impl<P: Apis> Finder<'_, P> {
         self.node(Object::Uia(element))
     }
 
-    /// A window's own object. One read through MSAA is not fetched until a
-    /// step needs it.
-    pub(crate) fn window(
-        &mut self,
-        window: WindowHandle,
-        backend: Backend,
-        visible: bool,
-    ) -> Call<Reached<P>> {
-        let facts = self.platform.window(window).ok_or(CallError::Gone)?;
-        if visible && !facts.visible {
-            return Err(CallError::Gone);
-        }
-        Ok(match backend {
-            Backend::Uia => {
-                let element = self
-                    .platform
-                    .window_element(window, &[uia::NATIVE_WINDOW])?;
-                Reached::Node(self.node_in(Object::Uia(element), window)?)
-            }
-            Backend::Msaa => {
-                let (window, class) = place(self.platform, self.reads, window)?;
-                Reached::Window(WindowNode { window, class })
-            }
-        })
+    /// A window's own element; not there when no window has its handle.
+    pub(crate) fn uia_window(&mut self, window: WindowHandle) -> Call<Node<P>> {
+        self.platform.window(window).ok_or(CallError::Gone)?;
+        let element = self
+            .platform
+            .window_element(window, &[uia::NATIVE_WINDOW])?;
+        self.node_in(Object::Uia(element), window)
+    }
+
+    /// A window's own MSAA object, not fetched until a step needs it; not
+    /// there when no window has its handle.
+    pub(crate) fn msaa_window(&mut self, window: WindowHandle) -> Call<WindowNode> {
+        self.platform.window(window).ok_or(CallError::Gone)?;
+        let (window, class) = place(self.platform, self.reads, window)?;
+        Ok(WindowNode { window, class })
     }
 
     /// `window` as NVDA's plain `Window`: its place, served by no program;

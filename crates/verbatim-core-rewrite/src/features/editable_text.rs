@@ -3,6 +3,7 @@
 //! (`editableText.py` 165 to 192 and 267 to 276, its gestures 388 to 403).
 
 use verbatim_model::{Message, TextDetails, TextUnit};
+use verbatim_protocol::peer::TextNodeRef;
 use verbatim_protocol::peer::batch::{EffectTest, Point, PointOf, Subject};
 use verbatim_protocol::peer::step::{Caret, ReadText};
 
@@ -120,9 +121,9 @@ fn caret_job(focus: &OnFocus<'_>, press: Pressed, unit: TextUnit) -> Option<supe
 async fn caret(mut cx: Cx, job: Job) -> Result<(), GaveUp> {
     let Job { on, unit, press } = job;
     let mut start = on.plan();
-    let from = start.about(caret_of);
+    let from = start.about_text(caret_of)?;
     let at = start.point(&from, PointOf::Caret)?;
-    let line = start.about(|subject| read(subject, at, TextUnit::Line));
+    let line = start.about_text(|subject| read(subject, at, TextUnit::Line))?;
     // A caret that cannot be read: the key goes as the job ends (182 to 185).
     let mut got = cx.ask_focus(start).await?;
     let (from, lines) = (got.get(from)?, got.get(line)?);
@@ -183,7 +184,7 @@ async fn post_moved(
         return Ok(());
     }
     let mut question = on.plan();
-    let text = question.about(|subject| read(subject, at.point(), unit));
+    let text = question.about_text(|subject| read(subject, at.point(), unit))?;
     let mut got = cx.ask_focus(question).await?;
     let chunk = got.get(text)?.chunks.into_last();
     cx.say([spoken(&chunk.text, unit)]);
@@ -204,7 +205,7 @@ pub async fn value_change(_cx: &mut Cx, _on: &On, _change: &ValueChange) -> Resu
 }
 
 /// The caret of `subject`.
-const fn caret_of(subject: Subject) -> Caret {
+const fn caret_of(subject: Subject<TextNodeRef>) -> Caret {
     Caret {
         subject,
         char_offset: false,
@@ -212,7 +213,7 @@ const fn caret_of(subject: Subject) -> Caret {
 }
 
 /// One `unit` of `subject`'s text from `at`.
-const fn read(subject: Subject, at: Point, unit: TextUnit) -> ReadText {
+const fn read(subject: Subject<TextNodeRef>, at: Point, unit: TextUnit) -> ReadText {
     ReadText {
         subject,
         at,

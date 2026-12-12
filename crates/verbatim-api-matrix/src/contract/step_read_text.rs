@@ -16,11 +16,16 @@ use verbatim_model::{TextDetails, TextMovement, TextUnit};
 use verbatim_protocol::peer::batch::{
     Caret, Done, Op, Point, PointOf, ReadText, StepOutcome, StepPlace, Subject,
 };
+use verbatim_protocol::peer::ids::TextNodeRef;
 
 use super::check;
 use crate::common::{Api, MockApp};
 
-fn read(subject: Subject, at: Point, (unit, count, whole): (TextUnit, u16, bool)) -> ReadText {
+fn read(
+    subject: Subject<TextNodeRef>,
+    at: Point,
+    (unit, count, whole): (TextUnit, u16, bool),
+) -> ReadText {
     ReadText {
         subject,
         at,

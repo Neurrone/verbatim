@@ -8,7 +8,7 @@ use std::time::Duration;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::{KeySeq, SegmentContent, SpeechMark, State, UtteranceId};
-use verbatim_protocol::peer::batch::{Sealed, Subject};
+use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::{Outcome, RequestNumber, fixtures, step};
 
 use super::Did;
@@ -505,7 +505,9 @@ fn another_node_in_the_records_place_ends_the_watch_of_the_last() {
     let mut rig = rig();
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
-            let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture())).with_node();
+            let read =
+                step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>())
+                    .with_node();
             let found = cx.ask(&at(APP, 1), read).await?;
             commit(&mut cx, found.node);
             Ok(())

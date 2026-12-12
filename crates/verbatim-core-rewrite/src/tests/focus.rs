@@ -866,7 +866,9 @@ fn keeps_a_call(rig: &mut Rig) {
         rig.does(|cx| {
             let focus = cx.read(|core| core.focus().node()).expect("a focus");
             let mut asked = focus.plan();
-            asked.about(|subject| step::Activate { subject });
+            asked
+                .about_action(|subject| step::Activate { subject })
+                .expect("the focus has an action");
             cx.call_focus(asked, probe::answered)
                 .keep_for(FocusSlot::Probe);
         }),
@@ -919,7 +921,9 @@ fn a_late_result_for_an_older_commit_is_dropped_and_logged() {
             let older = cx.read(|core| core.focus().node()).expect("a focus");
             cx.change(|core| core.commit_focus_fixture(None, fixtures::window(1)));
             let mut asked = older.plan();
-            asked.about(|subject| step::Activate { subject });
+            asked
+                .about_action(|subject| step::Activate { subject })
+                .expect("the focus has an action");
             cx.call_focus(asked, probe::answered)
                 .keep_for(FocusSlot::Probe);
         }),
@@ -964,7 +968,9 @@ fn a_late_result_for_a_detached_focus_is_dropped_and_logged() {
     // The question waits for the reader.
     rig.does(move |cx| {
         let mut asked = focus.plan();
-        asked.about(|subject| step::Activate { subject });
+        asked
+            .about_action(|subject| step::Activate { subject })
+            .expect("the focus has an action");
         cx.call_focus(asked, probe::answered)
             .keep_for(FocusSlot::Probe);
     })
@@ -1368,4 +1374,25 @@ fn a_focus_whose_window_read_broke_the_readers_rule_is_logged() {
     rig.heard(tell).nothing();
     assert_eq!(held(&mut rig), before);
     assert_eq!(rig.decided(), ["dropped ReaderBroke"]);
+}
+
+/// A text step about a node whose API reads no text, and an act on a node
+/// with no action, are refused as a reader refuses them, never written: an
+/// MSAA object has no text and a plain window neither text nor action.
+#[test]
+fn a_step_about_a_text_or_action_its_node_lacks_is_refused_unwritten() {
+    use crate::machinery::focus::{action_subject, text_subject};
+    let element = fixtures::node(1, 1);
+    let object = fixtures::msaa_node(2, 1);
+    let window = verbatim_protocol::peer::NodeRef::Window(fixtures::sent(3, 1));
+    assert!(text_subject(&element).is_ok());
+    let refused = |node| format!("{:?}", text_subject(node));
+    assert_eq!(refused(&object), "Err(Refused(NoText))");
+    assert_eq!(refused(&window), "Err(Refused(Unsupported))");
+    let acts = [&element, &object, &window].map(|node| action_subject(node).is_ok());
+    assert_eq!(acts, [true, true, false]);
+    assert_eq!(
+        format!("{:?}", action_subject(&window)),
+        "Err(Refused(Unsupported))"
+    );
 }

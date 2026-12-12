@@ -32,9 +32,10 @@ use verbatim_model::objects::WindowRelation;
 use verbatim_model::objects::{MsaaIds, Probe, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::batch::{
-    Batch, BatchStep, Done, ListenerBatch, Missing, NodeRead, Op, Read, Results, Sealed,
-    StepOutcome, Subject, Vitals,
+    Batch, BatchStep, Done, ListenerBatch, Missing, NodeRead, Op, Read, ReadSet, Results,
+    StepOutcome, Subject, SubjectSeal, Vitals,
 };
+use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::fixtures::{self, request, text};
 use verbatim_protocol::peer::window::{Active, Facet, InFront, TellWindow, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
@@ -721,8 +722,12 @@ fn first_event(key: ProcessKey) -> [Did; 4] {
 /// A read of `token`.
 fn read(token: &TokenRef) -> Op {
     Op::Read(BatchStep::boxed(Read {
-        subject: Subject::Token(token.clone(), Sealed::fixture()),
-        set: Vec::new(),
+        subject: Subject::<verbatim_protocol::peer::UiaNodeRef>::token(
+            token.clone(),
+            SubjectSeal::fixture(),
+        )
+        .into(),
+        set: ReadSet::new(),
     }))
 }
 
@@ -1429,8 +1434,8 @@ fn a_destruction_is_told_with_why_its_window_was_not_read() {
 fn it_reads_only_what_it_heard() {
     let mut listening = Listening::started(&[]);
     let focus = Op::Read(BatchStep::boxed(Read {
-        subject: Subject::Focus(Sealed::fixture()),
-        set: Vec::new(),
+        subject: focus_subject(),
+        set: ReadSet::new(),
     }));
     listening.steps(2, vec![focus]);
     assert_eq!(listening.did(), [ended(2, Outcome::Refused)]);
@@ -1807,8 +1812,8 @@ fn an_element_dropped_on_its_way_fails_its_step() {
 fn a_plain_read_runs_on_the_plain_worker() {
     let mut listening = Listening::started(&[]);
     let plain = Op::Read(BatchStep::boxed(Read {
-        subject: Subject::Plain(WindowHandle(10)),
-        set: Vec::new(),
+        subject: Subject::<verbatim_protocol::peer::WindowNodeRef>::plain(WindowHandle(10)).into(),
+        set: ReadSet::new(),
     }));
     listening.steps(2, vec![plain]);
     assert_eq!(listening.did(), [Did::Gave(PLAIN, Given::Steps(2))]);
@@ -1834,8 +1839,8 @@ fn a_plain_read_is_answered_while_an_applications_worker_is_stuck() {
     assert_eq!(listening.did(), [Did::Gave(READING, Given::Steps(2))]);
     let mut stuck = listening.steps_job(READING, 2, &[root(0)]);
     let plain = Op::Read(BatchStep::boxed(Read {
-        subject: Subject::Plain(WindowHandle(10)),
-        set: Vec::new(),
+        subject: Subject::<verbatim_protocol::peer::WindowNodeRef>::plain(WindowHandle(10)).into(),
+        set: ReadSet::new(),
     }));
     listening.steps(3, vec![plain]);
     assert_eq!(listening.did(), [Did::Gave(PLAIN, Given::Steps(3))]);

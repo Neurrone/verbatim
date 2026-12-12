@@ -7,9 +7,9 @@
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::batch::{
-    BatchStep, Caret, ComparePoints, Missing, Op, Order, Point, ReadRange, Sealed, StepOutcome,
-    Subject,
+    BatchStep, Caret, ComparePoints, Missing, Op, Order, Point, ReadRange, StepOutcome,
 };
+use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_windows_calls::api::program::{
     CaretAnswer, Ends, ProgramAnswer, ProgramFailure, Shape, Shapes, Spot, StepAnswer, StepRead,
 };
@@ -24,7 +24,7 @@ use crate::scripted::{Script, el, logged};
 /// A caret read of the focus, counting the characters before it.
 fn caret() -> Op {
     Op::Caret(BatchStep::boxed(Caret {
-        subject: Subject::Focus(Sealed::fixture()),
+        subject: focus_subject(),
         char_offset: true,
     }))
 }
@@ -138,7 +138,7 @@ fn a_window_whose_provider_runs_no_program_is_read_by_calls_from_then_on() {
 /// line without its end's spaces when `trim`.
 fn whole_text(trim: bool) -> Op {
     Op::ReadRange(BatchStep::boxed(ReadRange {
-        subject: Subject::Focus(Sealed::fixture()),
+        subject: focus_subject(),
         start: Point::Start,
         end: Point::End,
         through: None,
@@ -149,7 +149,7 @@ fn whole_text(trim: bool) -> Op {
 /// Whether the focus's start lies before its end, read as one program.
 fn start_than_end() -> Op {
     Op::ComparePoints(BatchStep::boxed(ComparePoints {
-        subject: Subject::Focus(Sealed::fixture()),
+        subject: focus_subject(),
         point: Point::Start,
         than: Point::End,
     }))

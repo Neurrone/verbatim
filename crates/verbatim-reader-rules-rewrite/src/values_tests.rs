@@ -9,7 +9,9 @@ use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
-use verbatim_protocol::peer::{AppFailure, PropertyRead, PropertyReads};
+use verbatim_protocol::peer::{
+    AppFailure, MsaaProperty, NodeRef, PropertyRead, PropertyReads, ReadSet, UiaProperty,
+};
 use verbatim_windows_calls::api::msaa::IntegerMessage;
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
@@ -21,6 +23,22 @@ use crate::platform::{Access, Ancestor, Condition, Field};
 use crate::platform::{CallError, Value, WindowFacts};
 use crate::scripted::{Apis, Scripted, el, scripted};
 use verbatim_windows_calls::object::ObjectId;
+
+/// `ids` as UI Automation reads them, each one it has a read of.
+fn of_uia(ids: &[PropertyId]) -> Vec<UiaProperty> {
+    let each = ids
+        .iter()
+        .map(|&id| UiaProperty::of(id).expect("a UI Automation property"));
+    each.collect()
+}
+
+/// `ids` as MSAA reads them, each one it has a read of.
+fn of_msaa(ids: &[PropertyId]) -> Vec<MsaaProperty> {
+    let each = ids
+        .iter()
+        .map(|&id| MsaaProperty::of(id).expect("an MSAA property"));
+    each.collect()
+}
 
 /// The window the elements and objects are read in.
 const WINDOW: WindowHandle = WindowHandle(0x100);
@@ -85,7 +103,8 @@ fn readings(
     script: &mut Scripted,
     set: &[PropertyId],
 ) -> Vec<Result<Option<PropertyValue>, AppFailure>> {
-    let reads = read_element(script, &el("e"), Nearest::Known(WINDOW), set).expect("a read");
+    let set = of_uia(set);
+    let reads = read_element(script, &el("e"), Nearest::Known(WINDOW), &set).expect("a read");
     reads.0.into_iter().map(|read| read.value).collect()
 }
 
@@ -130,7 +149,7 @@ fn facts(class: &str, visible: bool) -> WindowFacts {
 fn a_cache_holds_the_native_window_and_what_each_property_reads() {
     assert_eq!(cache_for(&[]), [uia::NATIVE_WINDOW]);
     assert_eq!(
-        cache_for(&[PropertyId::Name, PropertyId::Value]),
+        cache_for(&of_uia(&[PropertyId::Name, PropertyId::Value])),
         [
             uia::CONTROL_TYPE,
             uia::NAME,
@@ -143,7 +162,7 @@ fn a_cache_holds_the_native_window_and_what_each_property_reads() {
             uia::RANGE_MAXIMUM
         ]
     );
-    let mut states = cache_for(&[PropertyId::States]);
+    let mut states = cache_for(&of_uia(&[PropertyId::States]));
     states.retain(|property| [uia::IS_OFFSCREEN, uia::IS_DIALOG].contains(property));
     assert_eq!(states, [uia::IS_OFFSCREEN, uia::IS_DIALOG]);
 }
@@ -604,7 +623,7 @@ fn a_call_made_on_what_is_gone_or_refused_fails_the_whole_read() {
                 &mut script,
                 &el("e"),
                 Nearest::Known(WINDOW),
-                &[PropertyId::Suggestions]
+                &of_uia(&[PropertyId::Suggestions])
             ),
             Err(unread)
         );
@@ -621,7 +640,7 @@ fn a_runtime_id_is_read_live_and_one_that_failed_is_no_identity() {
             &mut script,
             &el("e"),
             Nearest::Known(WINDOW),
-            &[PropertyId::RuntimeId],
+            &of_uia(&[PropertyId::RuntimeId]),
         )
     };
     let value = |value| {
@@ -665,7 +684,7 @@ fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() 
             &mut script,
             &el("e"),
             Nearest::Known(WINDOW),
-            &[PropertyId::WindowClass]
+            &of_uia(&[PropertyId::WindowClass])
         ),
         Err(Unread::Gone)
     );
@@ -676,7 +695,7 @@ fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() 
             &mut script,
             &el("e"),
             Nearest::Unread,
-            &[PropertyId::WindowClass, PropertyId::WindowShown],
+            &of_uia(&[PropertyId::WindowClass, PropertyId::WindowShown]),
         ),
         Err(Unread::Defect)
     );
@@ -741,7 +760,7 @@ fn suggestion(parent: &str, control: i32) -> Vec<Result<Option<PropertyValue>, A
         .world()
         .caches("p", uia::AUTOMATION_ID, &text(parent));
     let object = Object::Uia(el("e"));
-    let set = [PropertyId::Role, PropertyId::States];
+    let set = ReadSet::of(&[PropertyId::Role, PropertyId::States]);
     let reads = read(&mut script, WINDOW, Source::Object(&object, &set)).expect("a read");
     reads.0.into_iter().map(|read| read.value).collect()
 }
@@ -795,7 +814,8 @@ fn msaa(
     set: &[PropertyId],
 ) -> Vec<Result<Option<PropertyValue>, AppFailure>> {
     let object = Object::Msaa(script.world().object_of(el("o")));
-    let reads = read(script, WINDOW, Source::Object(&object, set)).expect("a read");
+    let set = ReadSet::<NodeRef>::of(set);
+    let reads = read(script, WINDOW, Source::Object(&object, &set)).expect("a read");
     reads.0.into_iter().map(|read| read.value).collect()
 }
 
@@ -941,16 +961,13 @@ fn an_msaa_objects_texts_and_location_are_its_fields() {
     );
 }
 
+/// A text summary, which MSAA has no read of yet, is none, read with no
+/// call. A property MSAA reads nothing for at all is never asked of it:
+/// the set holds only MSAA's ([`super::Source::Object`]).
 #[test]
-fn an_msaa_property_with_no_msaa_read_has_no_value() {
+fn an_msaa_text_summary_has_no_value() {
     let mut script = scripted();
-    assert_eq!(
-        msaa(
-            &mut script,
-            &[PropertyId::AutomationId, PropertyId::TextSummary]
-        ),
-        [Ok(None), Ok(None)]
-    );
+    assert_eq!(msaa(&mut script, &[PropertyId::TextSummary]), [Ok(None)]);
 }
 
 #[test]
@@ -1023,7 +1040,7 @@ fn a_tree_view_items_child_count_walks_its_children_by_message() {
         read(
             &mut script,
             WINDOW,
-            Source::Object(&object, &[PropertyId::ChildCount])
+            Source::Object(&object, &ReadSet::of(&[PropertyId::ChildCount]))
         ),
         Err(CallError::Gone)
     );
@@ -1096,11 +1113,12 @@ fn an_msaa_objects_address_and_window_facts_need_no_field() {
                 PropertyId::ClassName,
             ]
         ),
+        // The common properties first, then MSAA's own.
         [
-            Ok(Some(PropertyValue::MsaaAddress(ids))),
             Ok(Some(PropertyValue::Window(WINDOW))),
             Ok(Some(PropertyValue::Process(Pid(9000)))),
             Ok(Some(shown("Button"))),
+            Ok(Some(PropertyValue::MsaaAddress(ids))),
         ]
     );
 }
@@ -1114,7 +1132,7 @@ fn a_window_gone_fails_a_read_of_its_facts() {
         PropertyId::WindowShown,
         PropertyId::Process,
     ] {
-        let set = WindowSet::of(&[id]).expect("the window's facts");
+        let set = WindowSet::of(&of_msaa(&[id])).expect("the window's facts");
         let mut script = scripted();
         script
             .world()
@@ -1129,13 +1147,12 @@ fn a_window_gone_fails_a_read_of_its_facts() {
 
 #[test]
 fn a_window_set_is_only_of_the_windows_own_facts() {
-    assert!(WindowSet::of(&[PropertyId::Name]).is_none());
-    let set = WindowSet::of(&[
+    assert!(WindowSet::of(&of_msaa(&[PropertyId::Name])).is_none());
+    let set = WindowSet::of(&of_msaa(&[
         PropertyId::NativeWindow,
         PropertyId::WindowShown,
         PropertyId::MsaaAddress,
-        PropertyId::AutomationId,
-    ])
+    ]))
     .expect("the window's facts");
     let mut script = scripted();
     script
@@ -1159,7 +1176,6 @@ fn a_window_set_is_only_of_the_windows_own_facts() {
                 }),
                 held_child: 0
             }))),
-            Ok(None),
         ]
     );
 }
@@ -1169,7 +1185,7 @@ fn a_window_set_is_only_of_the_windows_own_facts() {
 /// rule, which asks it too, holds them all.
 #[test]
 fn a_propertys_cache_holds_what_its_rule_reads() {
-    let cache = super::cache_for(&[PropertyId::ValueFromSelection]);
+    let cache = super::cache_for(&of_uia(&[PropertyId::ValueFromSelection]));
     for read in super::ROLE {
         assert!(cache.contains(read), "{read} in {cache:?}");
         assert!(super::STATES.contains(read), "{read} in the states rule's");

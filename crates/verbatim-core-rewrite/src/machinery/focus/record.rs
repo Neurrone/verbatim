@@ -1225,8 +1225,13 @@ impl FocusNode {
     }
 
     /// A subject naming the focus's node, new for each step.
-    pub(super) fn subject(&self) -> Subject {
-        Subject::from(&self.open(&SEAL).node)
+    pub(super) fn subject(&self) -> Subject<NodeRef> {
+        Subject::<NodeRef>::from(&self.open(&SEAL).node)
+    }
+
+    /// The focus's node, for a step that takes a narrower subject.
+    pub(super) fn node_ref(&self) -> &NodeRef {
+        &self.open(&SEAL).node
     }
 
     /// What a question about it is about.

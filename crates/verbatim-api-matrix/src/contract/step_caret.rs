@@ -1,11 +1,12 @@
 //! `step Caret` as a remote program: a selection, and a caret with none.
 
 use verbatim_protocol::peer::batch::{Caret, Done, Op, StepOutcome, Subject};
+use verbatim_protocol::peer::ids::TextNodeRef;
 
 use super::check;
 use crate::common::{Api, MockApp};
 
-fn caret(subject: Subject) -> Op {
+fn caret(subject: Subject<TextNodeRef>) -> Op {
     Op::from(Caret {
         subject,
         char_offset: true,

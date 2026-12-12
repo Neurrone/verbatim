@@ -27,7 +27,8 @@ pub mod table;
 use std::fmt;
 
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
-use verbatim_protocol::peer::batch::{self, Op, Point, PointOf, Subject, When};
+use verbatim_protocol::peer::Named;
+use verbatim_protocol::peer::batch::{self, Op, Point, PointOf, When};
 use verbatim_windows_calls::api::program::{
     Ends, Movement, Of, ProgramAnswer, ProgramFailure, Reading, Shape, Shapes, Spot,
 };
@@ -124,7 +125,7 @@ pub fn next<A: Apis>(platform: &mut Platform<A>, segment: &mut Segment<'_, A>) -
     let Some(subject) = fusable(step).map(|(fused, _)| fused.subject()) else {
         return Some(Next::Calls(first));
     };
-    let Ok(of) = segment.import(platform, subject) else {
+    let Ok(of) = segment.import(platform, subject.clone()) else {
         return Some(Next::Calls(first));
     };
     let Object::Uia(element) = of.object() else {
@@ -141,7 +142,7 @@ pub fn next<A: Apis>(platform: &mut Platform<A>, segment: &mut Segment<'_, A>) -
         let Some((fused, row)) = fusable(step) else {
             break;
         };
-        if !(plan.shapes.is_empty() || same(subject, fused.subject())) {
+        if !(plan.shapes.is_empty() || same(&subject, &fused.subject())) {
             break;
         }
         if !plan.takes(platform, segment, &of, row, &fused) {
@@ -235,15 +236,15 @@ pub(crate) enum Fused<'a> {
 
 impl<'a> Fused<'a> {
     /// The text the step is of.
-    const fn subject(&self) -> &'a Subject {
+    fn subject(&self) -> Named<'a> {
         match self {
-            Self::Caret(caret) => &caret.subject,
-            Self::ReadText { read, .. } => &read.subject,
-            Self::ReadRange(read) => &read.subject,
-            Self::Select(select) => &select.subject,
-            Self::Visible(visible) => &visible.subject,
-            Self::Move { moved, .. } => &moved.subject,
-            Self::ComparePoints(compare) => &compare.subject,
+            Self::Caret(caret) => caret.subject.named(),
+            Self::ReadText { read, .. } => read.subject.named(),
+            Self::ReadRange(read) => read.subject.named(),
+            Self::Select(select) => select.subject.named(),
+            Self::Visible(visible) => visible.subject.named(),
+            Self::Move { moved, .. } => moved.subject.named(),
+            Self::ComparePoints(compare) => compare.subject.named(),
         }
     }
 }
@@ -315,18 +316,17 @@ pub(crate) fn movement(movement: verbatim_model::TextMovement) -> Option<Movemen
 
 /// Whether two steps' subjects are surely the same text, which the
 /// program then imports once.
-pub(crate) fn same(one: &Subject, other: &Subject) -> bool {
+pub(crate) fn same(one: &Named<'_>, other: &Named<'_>) -> bool {
     match (one, other) {
-        (Subject::Node(one), Subject::Node(other)) => one.id() == other.id(),
-        (Subject::Token(one, _), Subject::Token(other, _)) => one.id() == other.id(),
-        (Subject::Result(one), Subject::Result(other)) => one == other,
+        (Named::Node(one), Named::Node(other)) => one.id() == other.id(),
+        (Named::Token(one), Named::Token(other)) => one.id() == other.id(),
         (
-            Subject::Item { of, index },
-            Subject::Item {
-                of: other_of,
-                index: other_index,
+            Named::Earlier { place, item },
+            Named::Earlier {
+                place: other_place,
+                item: other_item,
             },
-        ) => of == other_of && index == other_index,
+        ) => place == other_place && item == other_item,
         // A focus or a window may be read anew by each step's calls.
         _ => false,
     }

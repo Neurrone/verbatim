@@ -454,6 +454,12 @@ impl From<UiaNodeRef> for NodeRef {
     }
 }
 
+impl From<Ia2NodeRef> for NodeRef {
+    fn from(node: Ia2NodeRef) -> Self {
+        Self::Msaa(MsaaNodeRef::Ia2(node))
+    }
+}
+
 impl From<WindowNodeRef> for NodeRef {
     fn from(node: WindowNodeRef) -> Self {
         Self::Window(node)
@@ -566,7 +572,6 @@ names_no_ids!(
     verbatim_model::TextUnit,
     verbatim_model::WindowHandle,
     verbatim_model::event_kind::EventKind,
-    verbatim_model::matcher::Matcher,
     verbatim_model::property::PropertyId,
     super::read::PropertyReads,
     super::failure::NoAnswer,

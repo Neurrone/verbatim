@@ -11,8 +11,9 @@ use verbatim_model::objects::FollowGroup;
 use verbatim_model::{HANDLING_DEADLINE, UtteranceId};
 use verbatim_protocol::peer::PropertyReads;
 use verbatim_protocol::peer::batch::{
-    Candidates, Done, MAX_NODES, Malformed, Relation, Results, Sealed, StepOutcome, Subject,
+    Candidates, Done, MAX_NODES, Malformed, Relation, Results, StepOutcome, Subject,
 };
+use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::{
     Checked, Id, Keeper, NoPlace, NodeRef, NotRead, Outcome, Plan, RequestNumber,
     ToAssignedOutpost, Unanswered, WINDOW, fixtures, step,
@@ -50,16 +51,24 @@ async fn node(cx: &mut Cx) -> NodeRef {
 
 /// Has `app` read a node.
 async fn node_of(cx: &mut Cx, app: AppOutpost) -> NodeRef {
-    let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture())).with_node();
+    let read =
+        step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>()).with_node();
     let found = cx.ask(&at(app, 1), read).await;
     found.expect("read").node
 }
 
 /// The act on `node`.
 fn act(node: &NodeRef) -> step::Activate {
-    step::Activate {
-        subject: node.into(),
-    }
+    let subject = match node {
+        NodeRef::Uia(element) => {
+            Subject::<verbatim_protocol::peer::UiaNodeRef>::from(element).into()
+        }
+        NodeRef::Msaa(object) => {
+            Subject::<verbatim_protocol::peer::MsaaNodeRef>::from(object).into()
+        }
+        NodeRef::Window(_) => panic!("a plain window has no action"),
+    };
+    step::Activate { subject }
 }
 
 /// The application's record request, answered by the probe's record.
@@ -663,7 +672,8 @@ fn dropping_a_whole_answer_frees_what_it_brought() {
         rig.probe(|mut cx: Cx| async move {
             let mut plan = Plan::new();
             for _ in 0..2 {
-                let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
+                let read =
+                    step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
                 plan.add(read.with_node());
             }
             let answers = cx.ask(&at(APP, 1), plan).await;
@@ -700,7 +710,9 @@ fn an_object_stays_while_a_job_uses_it_though_its_record_replaced_it() {
             let second = node(&mut cx).await;
             commit(&mut cx, second);
             let mut question = first.plan();
-            question.about(|subject| step::Activate { subject });
+            question
+                .about_action(|subject| step::Activate { subject })
+                .expect("the focus has an action");
             let _ = cx.ask_focus(question).await;
             Ok(())
         }),
@@ -728,7 +740,11 @@ fn one_question_names_the_elements_of_two_events() {
             let mut plan = Plan::new();
             for element in &elements {
                 plan.add(step::Activate {
-                    subject: Subject::Token(element.0.clone(), Sealed::fixture()),
+                    subject: Subject::<verbatim_protocol::peer::UiaNodeRef>::token(
+                        element.0.clone(),
+                        verbatim_protocol::peer::SubjectSeal::fixture(),
+                    )
+                    .into(),
                 });
             }
             let _ = cx.ask(&elements[0].0, plan).await;
@@ -772,7 +788,7 @@ fn a_question_can_mention_another_readers_object() {
             let first = node(&mut cx).await;
             let second = node_of(&mut cx, OTHER).await;
             let which = step::IsOneOf {
-                subject: Subject::Focus(Sealed::fixture()),
+                subject: focus_subject(),
                 candidates: Candidates::Equal(first, vec![second]),
             };
             let _ = cx.ask(&at(OTHER, 1), which).await;
@@ -797,7 +813,11 @@ fn a_question_about_the_desktop_is_judged_by_what_its_own_reader_keeps() {
             let mut plan = Plan::new();
             plan.add(act(&node));
             plan.add(step::Activate {
-                subject: Subject::Token(elements[0].0.clone(), Sealed::fixture()),
+                subject: Subject::<verbatim_protocol::peer::UiaNodeRef>::token(
+                    elements[0].0.clone(),
+                    verbatim_protocol::peer::SubjectSeal::fixture(),
+                )
+                .into(),
             });
             let _ = cx.ask(crate::machinery::thing::Thing::plain(), plan).await;
             Ok(())
@@ -877,7 +897,7 @@ fn core_logs_once_for_each_run_of_a_reader_that_it_holds_too_many_objects() {
             let mut held = Vec::new();
             for read in 0..7 {
                 let related = step::Related::<Nothing> {
-                    subject: Subject::Focus(Sealed::fixture()),
+                    subject: focus_subject(),
                     relation: Relation::ControllerFor,
                     set: PhantomData,
                 };
@@ -919,11 +939,14 @@ fn a_step_naming_another_plans_is_never_sent() {
     let mut rig = Rig::with(&[APP]);
     rig.defects = vec![Defect::Plan(PlanFault::no_place(NoPlace::OtherPlan))];
     rig.probe(|mut cx: Cx| async move {
-        let (_, other) = plan();
+        let mut other = Plan::new();
+        let read = other.add(step::Read::<crate::probe::Nothing>::of(
+            verbatim_protocol::peer::fixtures::focus_subject::<NodeRef>(),
+        ));
         let (mut plan, _) = plan();
-        plan.add(step::Activate {
-            subject: plan.result(&other)?,
-        });
+        plan.add(step::Read::<crate::probe::Nothing>::of(
+            verbatim_protocol::peer::Subject::earlier(plan.earlier(&read)?),
+        ));
         let got = cx.ask(&at(APP, 1), plan).await;
         cx.say(format!("{:?}", got.map(|_answers| ())));
         Ok(())
@@ -1094,7 +1117,9 @@ fn a_records_answer_brings_its_ids() {
     let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.does(|cx| {
-            let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture())).with_node();
+            let read =
+                step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>())
+                    .with_node();
             cx.call(&at(APP, 1), read, probe::found)
                 .keep(|core, read| core.features.probe.keep_read(read));
         }),

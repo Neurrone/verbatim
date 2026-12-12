@@ -268,7 +268,7 @@ fn the_desktops_item_at_startup_says_the_desktop_list_then_the_item_and_its_plac
     rig.read.take().expect("the probe was asked");
     let probe = super::probe(9, ProviderAnswer::NoProvider, rig.now.0);
     let probe = has(PropertyId::UiaProvider, PropertyValue::Probe(probe));
-    let probe = fixtures::node_read(50, 9, PropertyReads(vec![probe]));
+    let probe = fixtures::msaa_read(50, 9, PropertyReads(vec![probe]));
     let did = super::msaa::answers(&mut rig, vec![Done::Read(probe)]);
     assert_eq!(did, ["ask 40 Read"]);
     let asked = rig.read.take().expect("a read was asked");

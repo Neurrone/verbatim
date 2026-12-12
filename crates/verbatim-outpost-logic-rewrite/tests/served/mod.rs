@@ -16,9 +16,10 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::peer::batch::{
-    Batch, BatchStep, Chunk, Chunks, Done, NodeRead, Op, Read, Results, Sealed, StepOutcome,
+    Batch, BatchStep, Chunk, Chunks, Done, NodeRead, Op, Read, ReadSet, Results, StepOutcome,
     Subject, Vitals,
 };
+use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::fixtures::{RUN, ended, outpost, program, request, tell, window};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
@@ -72,16 +73,16 @@ pub fn reference<R: Sent>(id: Id) -> R {
 /// Reads the focus for a reference to it alone.
 pub fn focus() -> Op {
     Op::Read(BatchStep::boxed(Read {
-        subject: Subject::Focus(Sealed::fixture()),
-        set: Vec::new(),
+        subject: focus_subject(),
+        set: ReadSet::new(),
     }))
 }
 
 /// Reads `subject` for a reference to it alone.
-pub fn read(subject: impl Into<Subject>) -> Op {
+pub fn read(subject: impl Into<Subject<NodeRef>>) -> Op {
     Op::Read(BatchStep::boxed(Read {
         subject: subject.into(),
-        set: Vec::new(),
+        set: ReadSet::new(),
     }))
 }
 

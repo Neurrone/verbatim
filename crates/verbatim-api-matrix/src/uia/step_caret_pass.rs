@@ -9,8 +9,8 @@ use verbatim_protocol::peer::fixtures::request;
 use verbatim_reader_rules_rewrite::run::Run;
 
 use crate::common::{
-    Api, Child, Job, MockApp, Outcome, Reader, abandoned, again, baseline, batch, caret,
-    caret_pass, reached,
+    Api, Child, Job, MockApp, Outcome, Reader, abandoned, baseline, batch, caret, caret_pass,
+    reached,
 };
 
 /// Where a pass found the selection's start and end against the held one.
@@ -33,12 +33,12 @@ fn value() {
     let mut app = MockApp::start(Api::Uia);
     let mut reader = Reader::new();
     let (subject, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
-    let mut held = reader.keep(vec![caret(again(&subject))]);
+    let mut held = reader.keep(vec![caret(subject.clone())]);
     let from = baseline(&held[0]);
-    let mut unmoved = reader.keep(caret_pass(&subject, &from));
+    let mut unmoved = reader.keep(caret_pass(&|| subject.text(), &from));
     assert_eq!(orders(&unmoved), [Order::Same, Order::Same], "{unmoved:?}");
     app.apply("caret notes 3");
-    let mut moved = reader.keep(caret_pass(&subject, &from));
+    let mut moved = reader.keep(caret_pass(&|| subject.text(), &from));
     assert_eq!(orders(&moved), [Order::After, Order::After], "{moved:?}");
     let StepOutcome::Done(Done::ReadText(line)) = &moved[3] else {
         panic!("{moved:?}");
@@ -55,10 +55,10 @@ fn gone() {
     let mut app = MockApp::start(Api::Uia);
     let mut reader = Reader::new();
     let (subject, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
-    let mut held = reader.keep(vec![caret(again(&subject))]);
+    let mut held = reader.keep(vec![caret(subject.clone())]);
     let from = baseline(&held[0]);
     app.apply("disconnect notes");
-    let mut passed = reader.keep(caret_pass(&subject, &from));
+    let mut passed = reader.keep(caret_pass(&|| subject.text(), &from));
     assert!(
         matches!(passed[0], StepOutcome::Refused(StepRefusal::NoText)),
         "{passed:?}"
@@ -76,7 +76,7 @@ fn hang() {
         let job = Job::Steps(Run::new(
             request(1),
             None,
-            batch(vec![caret(again(&subject))]),
+            batch(vec![caret(subject.clone())]),
         ));
         let at = match run(job) {
             Outcome::Ran(run) => run.finish(),
@@ -84,7 +84,7 @@ fn hang() {
                 panic!("the caret's job gave {other:?}")
             }
         };
-        let pass = batch(caret_pass(&subject, &baseline(&at[0])));
+        let pass = batch(caret_pass(&|| subject.text(), &baseline(&at[0])));
         Job::Steps(Run::new(request(2), None, pass))
     });
     assert_eq!(held, "FragmentRoot");

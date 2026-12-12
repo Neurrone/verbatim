@@ -140,8 +140,12 @@ fn a_caret_watch_with_reads_after_it_is_ended_by_a_command() {
             let _ = from;
             cx.send_caret_key()?;
             let mut question = focus.plan();
-            question.about(caret_step);
-            question.about(|subject| step::Visible { subject });
+            question
+                .about_text(caret_step)
+                .expect("the focus has a text");
+            question
+                .about_text(|subject| step::Visible { subject })
+                .expect("the focus has a text");
             let ended = cx.caret_pass(question).await;
             cx.say(format!("{:?}", ended.map(|_answers| ())));
             Ok(())

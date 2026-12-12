@@ -32,10 +32,12 @@ fn review(rig: &mut Rig) -> &'static str {
 fn stores_a_range(rig: &mut Rig, focus: FocusNode) -> Did {
     let asked = rig.probe(|mut cx: Cx| async move {
         let mut question = focus.plan();
-        let caret = question.about(|subject| Caret {
-            subject,
-            char_offset: false,
-        });
+        let caret = question
+            .about_text(|subject| Caret {
+                subject,
+                char_offset: false,
+            })
+            .expect("the focus has a text");
         let mut got = cx.ask_focus(question).await?;
         let range = HeldRange::collapsed(TextPos::new(got.get(caret)?.caret, 0));
         cx.review_to(

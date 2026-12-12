@@ -4,22 +4,24 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
 
-use super::batch::{NodeRead, Results, StepOutcome};
-use super::identity::Identity;
-use super::ids::{Id, Keeper, MsaaNodeRef, NamesIds, NodeRef, Sent};
+use super::batch::{Done, NodeRead, Results, StepOutcome};
+use super::ids::{Id, Keeper, MsaaNodeRef, NamesIds, NodeRef, Sent, UiaNodeRef};
 use super::message::{
     Answer, FromListener, FromOutpost, Handled, HeldView, ListenerResult, Outcome, OutpostResult,
     RequestNumber, Spent, Time, Worked,
 };
 use super::position::{Counted, Position, WINDOW};
 use super::program::{AppName, NodeWindow, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy};
+use super::properties::{NodeApi, ReadSet};
 use super::read::{PropertyRead, PropertyReads};
+use super::subject::{Subject, SubjectSeal};
 use super::window::{Active, Facet, InFront, Topmost, WindowFacts};
 use super::{Payload, Tell, Told};
 use verbatim_model::ThreadId;
 use verbatim_model::class::Class;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::objects::{ElementKey, WindowRelation};
+use verbatim_model::property::PropertyId;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 
@@ -101,19 +103,115 @@ pub fn msaa_node(number: u64, handle: u64) -> NodeRef {
     NodeRef::Msaa(MsaaNodeRef::Plain(sent(number, handle)))
 }
 
-/// The read of node `number` in window `handle`, which has no identity.
+/// The read of UI Automation node `number` in window `handle`, which has no
+/// identity: its runtime id, the one identity property its API is asked,
+/// was read as none.
 #[must_use]
 pub fn node_read(number: u64, handle: u64, mut values: PropertyReads) -> NodeRead {
-    let none = |id| PropertyRead {
-        id,
+    values.0.push(PropertyRead {
+        id: PropertyId::RuntimeId,
         value: Ok(None),
-    };
-    values.0.extend(Identity::PROPERTIES.map(none));
+    });
     NodeRead {
         node: node(number, handle),
         window: window(handle),
         values,
     }
+}
+
+/// The read of plain MSAA object `number` in window `handle`, which has no
+/// identity: its address, the one identity property its API is asked, was
+/// read as none.
+#[must_use]
+pub fn msaa_read(number: u64, handle: u64, mut values: PropertyReads) -> NodeRead {
+    values.0.push(PropertyRead {
+        id: PropertyId::MsaaAddress,
+        value: Ok(None),
+    });
+    NodeRead {
+        node: msaa_node(number, handle),
+        window: window(handle),
+        values,
+    }
+}
+
+/// `read` as a reader answers it: of the values a test gave, only those
+/// asked of a node of its reference's API, with its identity's property,
+/// so that a test may give a set's values once whichever API it answers.
+#[must_use]
+pub fn as_answered(mut read: NodeRead) -> NodeRead {
+    keep_asked(&mut read);
+    read
+}
+
+/// Keeps of `read`'s values those a reader answers ([`as_answered`]).
+fn keep_asked(read: &mut NodeRead) {
+    let api = NodeApi::of(&read.node);
+    let identity = match api {
+        NodeApi::Uia => Some(PropertyId::RuntimeId),
+        NodeApi::Msaa | NodeApi::Ia2 => Some(PropertyId::MsaaAddress),
+        NodeApi::Window => None,
+    };
+    read.values.0.retain(|answer| {
+        Some(answer.id) == identity
+            || ReadSet::<NodeRef>::of(&[answer.id]).asked_of(api) == [answer.id]
+    });
+}
+
+/// `outcome` with each node read as a reader answers it ([`as_answered`]).
+#[must_use]
+pub fn answered_as_read(mut outcome: Outcome<Results>) -> Outcome<Results> {
+    if let Outcome::Result(Results { steps }) = &mut outcome {
+        for step in steps {
+            match step {
+                StepOutcome::Done(done) => done_as_read(done),
+                StepOutcome::Refused(_)
+                | StepOutcome::NotThere(_)
+                | StepOutcome::Failed(_)
+                | StepOutcome::Skipped => {}
+            }
+        }
+    }
+    outcome
+}
+
+/// Keeps of each node read `done` holds the values a reader answers.
+fn done_as_read(done: &mut Done) {
+    match done {
+        Done::Read(read) => keep_asked(read),
+        Done::Test(tested) => keep_asked(&mut tested.node),
+        Done::Related(reads) => reads.iter_mut().for_each(keep_asked),
+        Done::Ancestors(ancestry) => ancestry.ancestors.iter_mut().for_each(keep_asked),
+        Done::Descendants(descended) => {
+            for each in &mut descended.nodes {
+                keep_asked(&mut each.node);
+            }
+        }
+        Done::IsOneOf(_)
+        | Done::Activate(_)
+        | Done::TakeFocus(())
+        | Done::Caret(_)
+        | Done::ReadText(_)
+        | Done::ReadRange(_)
+        | Done::CompareSelection(_)
+        | Done::Select(_)
+        | Done::Locate(_)
+        | Done::MoveBySentence(_)
+        | Done::Visible(_)
+        | Done::Move(_)
+        | Done::FindText(_)
+        | Done::ReadColours(_)
+        | Done::ComparePoints(_) => {}
+    }
+}
+
+/// The program's focus, as the subject of a slot of type `R`.
+#[must_use]
+pub fn focus_subject<R>() -> Subject<R>
+where
+    Subject<UiaNodeRef>: Into<Subject<R>>,
+{
+    Subject::<UiaNodeRef>::focus(SubjectSeal::fixture()).into()
 }
 
 /// The result of `number`: one step's outcome.

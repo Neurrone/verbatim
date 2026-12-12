@@ -178,12 +178,12 @@ impl<P: Apis> Segment<'_, P> {
     ) -> Answered<(Node<P>, Raw<P::Range>)> {
         Ok(match op {
             Op::Caret(step) => {
-                let node = self.one(platform, &step.subject)?;
+                let node = self.one(platform, step.subject.named())?;
                 let read = Self::caret(platform, &node, step.char_offset)?;
                 (node, Raw::Caret(read))
             }
             Op::ReadText(step) => {
-                let node = self.one(platform, &step.subject)?;
+                let node = self.one(platform, step.subject.named())?;
                 let mut at = self.point(platform, &node, &step.at)?;
                 let mut text = text_of(platform, &node)?;
                 let mut moved = 0;
@@ -208,14 +208,14 @@ impl<P: Apis> Segment<'_, P> {
                 (node, Raw::ReadText(read))
             }
             Op::ReadRange(step) => {
-                let node = self.one(platform, &step.subject)?;
+                let node = self.one(platform, step.subject.named())?;
                 let ends = (&step.start, &step.end, step.through.as_ref());
                 let range = self.range(platform, &node, ends)?;
                 let (text, truncated) = text_of(platform, &node)?.range(&range)?;
                 (node, Raw::ReadRange { text, truncated })
             }
             Op::Select(step) => {
-                let node = self.one(platform, &step.subject)?;
+                let node = self.one(platform, step.subject.named())?;
                 let ends = (&step.start, &step.end, step.through.as_ref());
                 let range = self.range(platform, &node, ends)?;
                 let began = platform.now();
@@ -226,12 +226,12 @@ impl<P: Apis> Segment<'_, P> {
                 (node, Raw::Select(began))
             }
             Op::Visible(step) => {
-                let node = self.one(platform, &step.subject)?;
+                let node = self.one(platform, step.subject.named())?;
                 let read = Self::visible(platform, &node)?;
                 (node, Raw::Visible(read))
             }
             Op::Move(step) => {
-                let node = self.one(platform, &step.subject)?;
+                let node = self.one(platform, step.subject.named())?;
                 let from = self.point(platform, &node, &step.at)?;
                 let mut text = text_of(platform, &node)?;
                 let (to, moved) = text.moved(&from, step.movement)?;
@@ -246,7 +246,7 @@ impl<P: Apis> Segment<'_, P> {
                 (node, Raw::Move(read))
             }
             Op::ComparePoints(step) => {
-                let node = self.one(platform, &step.subject)?;
+                let node = self.one(platform, step.subject.named())?;
                 let points = (&step.point, &step.than);
                 let order = self.compare(platform, &node, points)?;
                 (node, Raw::ComparePoints(order))

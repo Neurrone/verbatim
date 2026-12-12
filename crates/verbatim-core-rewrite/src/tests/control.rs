@@ -570,7 +570,7 @@ fn a_tree_dump_walks_the_focus_top_level_window_through_its_programs_outpost() {
     assert_eq!(
         rig.descended.as_deref(),
         Some(
-            "Window { window: WindowHandle(2), backend: Uia, visible: false } Walk { depth: 64, view: Raw, matcher: None, prune: None, descend: None, include_subject: true, limit: 4096, nodes: 4096, windows: Raw }"
+            "UiaWindow(WindowHandle(2)) Walk { depth: 64, view: Raw, matcher: None, prune: None, descend: None, include_subject: true, limit: 4096, nodes: 4096, windows: Raw }"
         )
     );
     let tree = descended(vec![dumped(1, None), dumped(2, Some(0))], true);

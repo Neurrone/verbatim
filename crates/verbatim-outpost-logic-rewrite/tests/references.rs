@@ -27,7 +27,7 @@ use served::{
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::{TextDetails, TextUnit};
 use verbatim_protocol::peer::batch::{
-    BatchStep, Done, Op, Point, ReadText, StepOutcome, StepPlace, Subject,
+    BatchStep, Done, Earlier, Op, Point, ReadText, StepOutcome, StepPlace, Subject,
 };
 use verbatim_protocol::peer::{CancelReason, UiaNodeRef};
 
@@ -55,7 +55,7 @@ fn filled() -> (Served, UiaNodeRef) {
 fn an_answer_gives_core_the_ids_it_names() {
     let mut served = Served::new(0);
     let line_read = Op::ReadText(BatchStep::boxed(ReadText {
-        subject: Subject::Result(StepPlace(0)),
+        subject: Subject::earlier(Earlier::fixture(StepPlace(0), None)),
         at: Point::Start,
         movement: None,
         unit: TextUnit::Line,

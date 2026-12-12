@@ -8,14 +8,16 @@ use verbatim_model::event_kind::{EVENT_KINDS, Source as KindSource};
 use verbatim_model::objects::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::property::{MsaaRead, PROPERTIES, PropertyId};
 use verbatim_model::window::ServingProcess;
-use verbatim_model::{Backend, Pid, WindowHandle};
+use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::batch::{
-    Ancestors, Batch, BatchStep, Candidates, Done, IsOneOf, Known, Op, Read, Redirect, Related,
-    Relation, Sealed, StepOutcome, StepPlace, Subject,
+    Ancestors, Batch, BatchStep, Candidates, Check, Condition, Done, Earlier, IsOneOf, Known, Op,
+    Read, ReadSet, Redirect, Related, Relation, StepHolds, StepOutcome, StepPlace, Subject,
 };
+use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{
     AppFailure, AppName, FromOutpost, MsaaNodeRef, NodeRef, ProcessKey, ProcessRun, Program, Time,
+    UiaProperty,
 };
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
@@ -201,30 +203,32 @@ pub(super) fn node(done: &Done) -> NodeRef {
 }
 
 /// The tree's window read through MSAA.
-pub(super) const fn tree() -> Subject {
-    Subject::Window {
-        window: TREE,
-        backend: Backend::Msaa,
-        visible: false,
-    }
+pub(super) fn tree() -> Subject<NodeRef> {
+    Subject::<MsaaNodeRef>::window(TREE).into()
 }
 
-pub(super) const fn fruit() -> Subject {
-    Subject::Msaa {
-        ids: MsaaIds {
+pub(super) fn fruit() -> Subject<NodeRef> {
+    Subject::<MsaaNodeRef>::event(
+        MsaaIds {
             window: TREE,
             object: -4,
             child: 5,
         },
-        redirect: Redirect::No,
-    }
+        Redirect::No,
+    )
+    .into()
 }
 
-pub(super) fn read(subject: Subject, set: Vec<PropertyId>) -> Op {
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "each test writes its read's list in place"
+)]
+pub(super) fn read(subject: Subject<NodeRef>, set: Vec<PropertyId>) -> Op {
+    let set = ReadSet::of(&set);
     Op::Read(BatchStep::boxed(Read { subject, set }))
 }
 
-pub(super) fn is_one_of(subject: Subject, known: NodeRef) -> Op {
+pub(super) fn is_one_of(subject: Subject<NodeRef>, known: NodeRef) -> Op {
     Op::IsOneOf(BatchStep::boxed(IsOneOf {
         subject,
         candidates: Candidates::Equal(known, Vec::new()),
@@ -298,10 +302,7 @@ fn a_node_is_sent_under_its_objects_api() {
         .ia2(el("folders"), Ok(Some(el("folders' ia2"))));
     script.object_window(el("folders"), Ok::<_, CallError>(TREE));
     place(script, IN_TREE, false);
-    let folders = Subject::Msaa {
-        ids: client,
-        redirect: Redirect::No,
-    };
+    let folders = Subject::<MsaaNodeRef>::event(client, Redirect::No).into();
     let outcomes = reader.ask(vec![read(fruit(), Vec::new()), read(folders, Vec::new())]);
     let nodes: Vec<NodeRef> = outcomes
         .iter()
@@ -393,9 +394,9 @@ fn a_fetch_for_a_step_on_a_window_kept_in_its_batch_answers_its_error() {
             Err::<ObjectId, _>(error),
         );
         let first_child = Op::Related(BatchStep::boxed(Related {
-            subject: Subject::Result(StepPlace(0)),
+            subject: Subject::earlier(Earlier::fixture(StepPlace(0), None)),
             relation: Relation::FirstChild,
-            set: Vec::new(),
+            set: ReadSet::new(),
         }));
         let outcomes = reader.ask(vec![read(tree(), Vec::new()), first_child]);
         let [StepOutcome::Done(_), child] = outcomes.as_slice() else {
@@ -424,18 +425,19 @@ fn a_kept_window_whose_handle_was_reused_is_gone_with_no_fetch() {
     script.object_window(el("folders"), Ok::<_, CallError>(TREE));
     place(script, (TREE, "SysTreeView32", REUSER), true);
     replaces_tree(script, REUSER);
-    let client = Subject::Msaa {
-        ids: MsaaIds {
+    let client = Subject::<MsaaNodeRef>::event(
+        MsaaIds {
             window: TREE,
             object: -4,
             child: 0,
         },
-        redirect: Redirect::No,
-    };
+        Redirect::No,
+    )
+    .into();
     let outcomes = reader.ask(vec![is_one_of(client, tree.clone())]);
     assert_eq!(format!("{outcomes:?}"), "[Done(IsOneOf(None))]");
     place(reader.script(), (TREE, "SysTreeView32", REUSER), true);
-    let outcomes = reader.ask(vec![read(Subject::Node(tree), Vec::new())]);
+    let outcomes = reader.ask(vec![read(Subject::node(tree), Vec::new())]);
     assert_eq!(format!("{outcomes:?}"), "[NotThere(Id)]");
 }
 
@@ -487,9 +489,7 @@ fn a_windows_provider_and_identity_are_read_with_no_object() {
                    held_child: 0 }))) }";
     let probe = "PropertyRead { id: UiaProvider, value: Ok(Some(Probe(Probe { \
                  window: WindowHandle(33), thread: ThreadId(8124), answer: NoProvider, began_us: 0 }))) }";
-    let unfetched_values = format!(
-        "PropertyReads([{probe}, PropertyRead {{ id: RuntimeId, value: Ok(None) }}, {address}])"
-    );
+    let unfetched_values = format!("PropertyReads([{probe}, {address}])");
     assert_eq!(values(&unfetched), unfetched_values);
     let name = "PropertyRead { id: Name, value: Ok(Some(Text(\"Folders\"))) }";
     assert_eq!(
@@ -524,7 +524,7 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
     script.refresh(el("document"), &[UiaPropertyId(30020)], document);
     reader.fetches_fruit(false);
     let kept = reader.ask(vec![
-        read(Subject::Focus(Sealed::fixture()), Vec::new()),
+        read(focus_subject(), Vec::new()),
         read(fruit(), Vec::new()),
     ]);
     let [StepOutcome::Done(document), StepOutcome::Done(fruit)] = kept.as_slice() else {
@@ -534,7 +534,8 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
     let mut asked = 0;
     for entry in PROPERTIES {
         if entry.uia.is_some() {
-            let cache = cache_for(&[entry.id]);
+            let property = UiaProperty::of(entry.id).expect("read by UI Automation");
+            let cache = cache_for(&[property]);
             let gone = Err::<ObjectId, _>(CallError::Gone);
             reader.script().refresh(el("document"), &cache, gone);
             let outcomes = reader.ask(vec![read(Subject::from(&document), vec![entry.id])]);
@@ -587,13 +588,13 @@ fn a_runtime_id_whose_call_failed_is_no_identity() {
         place(script, IN_EDIT, true);
         let document = Ok::<_, CallError>(el("document"));
         script.refresh(el("document"), &[UiaPropertyId(30020)], document);
-        let kept = reader.ask(vec![read(Subject::Focus(Sealed::fixture()), Vec::new())]);
+        let kept = reader.ask(vec![read(focus_subject(), Vec::new())]);
         let [StepOutcome::Done(document)] = kept.as_slice() else {
             panic!("{kept:?}");
         };
         let document = node(document);
         let set = vec![PropertyId::RuntimeId, PropertyId::Name];
-        let cache = cache_for(&set);
+        let cache = cache_for(&ReadSet::<NodeRef>::of(&set).of_uia());
         let script = reader.script();
         let refreshed = Ok::<_, CallError>(el("document"));
         script.refresh(el("document"), &cache, refreshed);
@@ -612,7 +613,7 @@ fn a_runtime_id_whose_call_failed_is_no_identity() {
         };
         assert_eq!(
             format!("{:?}", read.values),
-            r#"PropertyReads([PropertyRead { id: RuntimeId, value: Ok(None) }, PropertyRead { id: Name, value: Ok(Some(Text("fruit"))) }])"#,
+            r#"PropertyReads([PropertyRead { id: Name, value: Ok(Some(Text("fruit"))) }, PropertyRead { id: RuntimeId, value: Ok(None) }])"#,
             "{error:?}"
         );
         assert_eq!(lines.len(), lines_logged, "{error:?}: {lines:?}");
@@ -696,14 +697,15 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
     );
     script.object_window(el("folders"), Ok::<_, CallError>(TREE));
     place(script, IN_TREE, true);
-    let client = Subject::Msaa {
-        ids: MsaaIds {
+    let client = Subject::<MsaaNodeRef>::event(
+        MsaaIds {
             window: TREE,
             object: -4,
             child: 0,
         },
-        redirect: Redirect::No,
-    };
+        Redirect::No,
+    )
+    .into();
     let outcomes = reader.ask(vec![read(client, Vec::new())]);
     let [StepOutcome::Done(client)] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
@@ -747,14 +749,29 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
     }
     let walk = Ancestors {
         subject: fruit(),
-        set: Vec::new(),
+        set: ReadSet::new(),
         until: vec![Known::Node(client), Known::Node(tree)],
         depth: 8,
         include_subject: false,
         verdicts: Vec::new(),
     };
-    let outcomes = reader.ask(vec![Op::Ancestors(BatchStep::boxed(walk))]);
-    let ended = "[Done(Ancestors(Ancestry { ancestors: [], end: Met(0), probes: [] }))]";
+    // A walk that met a node Core knows found it, with no node read, so a
+    // later step whose condition is that it found none is skipped.
+    let unless_met = Op::from(BatchStep {
+        step: Read {
+            subject: super::calls_tests::tree(),
+            set: ReadSet::new(),
+        },
+        when: Some(Condition {
+            test: StepHolds {
+                on: StepPlace(0),
+                check: Check::Found,
+            },
+            negated: true,
+        }),
+    });
+    let outcomes = reader.ask(vec![Op::Ancestors(BatchStep::boxed(walk)), unless_met]);
+    let ended = "[Done(Ancestors(Ancestry { ancestors: [], end: Met(0), probes: [] })), Skipped]";
     assert_eq!(format!("{outcomes:?}"), ended);
 }
 
