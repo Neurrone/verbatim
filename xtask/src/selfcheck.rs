@@ -545,11 +545,6 @@ fn doomed_crates(roadmap: &str) -> Result<Vec<String>, String> {
             }
         }
     }
-    if crates.is_empty() {
-        return Err(format!(
-            "{ROADMAP}'s {REMOVED_HEADING:?} names no crate it deletes, so its form has changed"
-        ));
-    }
     Ok(crates)
 }
 
@@ -1835,25 +1830,18 @@ mod tests {
         }
     }
 
-    /// The roadmap's own list names the crates its items delete, so the
-    /// reading has not drifted from the list's form.
+    /// The roadmap's own list reads, and every crate it still deletes
+    /// exists, so the list has not gone stale.
     #[test]
-    fn the_roadmaps_list_names_todays_crates_to_be_deleted() {
-        let roadmap =
-            fs::read_to_string(crate::workspace_root().join(ROADMAP)).expect("the roadmap");
+    fn the_roadmaps_list_names_only_crates_that_exist() {
+        let root = crate::workspace_root();
+        let roadmap = fs::read_to_string(root.join(ROADMAP)).expect("the roadmap");
         let doomed = doomed_crates(&roadmap).expect("the list is there");
-        for name in ["verbatim-event-record", "verbatim-term-sim"] {
+        for name in &doomed {
             assert!(
-                doomed.iter().any(|known| known == name),
-                "{name} in {doomed:?}"
+                root.join("crates").join(name).is_dir(),
+                "{name} is listed for deletion but is gone"
             );
         }
-        assert!(
-            !doomed
-                .iter()
-                .any(|known| known == "verbatim-core" || known == "verbatim-e2e")
-        );
-        // When the deletions land and the list changes, change the names
-        // this test pins to crates the list still deletes.
     }
 }

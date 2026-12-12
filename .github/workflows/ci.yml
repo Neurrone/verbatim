@@ -79,7 +79,10 @@ jobs:
           # quitting early ends `git diff` on a broken pipe, which read a large
           # code change as documentation only.
           changed=$(git diff --name-only "$base" "$GITHUB_SHA")
-          if grep -qvE '(\.md$|^docs/|^books/|^uia-facts/)' <<< "$changed"; then
+          # The roadmap and the port list are read by xtask's checks, so
+          # they count as code.
+          if grep -qvE '(\.md$|^docs/|^books/|^uia-facts/)' <<< "$changed" \
+            || grep -qE '^docs/(roadmap|porting)/' <<< "$changed"; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
