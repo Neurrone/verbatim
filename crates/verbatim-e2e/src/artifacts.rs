@@ -1,12 +1,10 @@
 //! Host-side artifacts one scenario run leaves behind under
-//! [`artifacts_root`]: a [`ScenarioSummary`], the interleaved
-//! [`crate::timeline::Timeline`] and Verbatim's captured stderr log, and a
-//! reducer flight-recorder dump — all on every run, pass or fail. See
+//! [`artifacts_root`]: a [`ScenarioSummary`], and the interleaved
+//! [`crate::timeline::Timeline`] and Verbatim's captured stderr log, on
+//! every run, pass or fail. See
 //! [`crate::scenario::Scenario::collect_run_artifacts`] for the timeline and
-//! stderr pair, [`crate::scenario::Scenario::collect_flight_recorder`] for the
-//! flight-recorder dump (taken before the clean quit so a passing run captures
-//! it too), and [`crate::registry`] for where [`ScenarioSummary::write`] is
-//! called.
+//! stderr pair, and [`crate::registry`] for where [`ScenarioSummary::write`]
+//! is called.
 //!
 //! The commands that run scenarios as subprocesses (`cargo xtask e2e`,
 //! `demo` and `nvda`) call the same [`artifacts_root`] and
@@ -32,8 +30,8 @@ pub const ARTIFACTS_DIR_ENV: &str = "VERBATIM_E2E_ARTIFACTS_DIR";
 /// File name [`ScenarioSummary::write`] writes, inside [`scenario_dir`].
 const SUMMARY_FILE_NAME: &str = "summary.txt";
 
-/// The root directory every scenario's artifacts (summary, and on failure,
-/// the timeline/stderr/flight-recorder trio) are written under:
+/// The root directory every scenario's artifacts (summary, timeline and
+/// stderr log) are written under:
 /// [`ARTIFACTS_DIR_ENV`] when set, otherwise `target/e2e-artifacts` under the
 /// workspace root (computed from this crate's own manifest directory, so it
 /// does not depend on the caller's working directory — the same pattern
@@ -318,30 +316,16 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     (year, month, day)
 }
 
-/// How long before the failing step began the flight recorder's inputs
-/// are shown in a failure's report whatever their trace, in microseconds:
-/// an application's answer under another trace is often what decided the
-/// failing step.
-pub const RECORDER_WINDOW_US: u64 = 3_000_000;
-
 /// The lines a failure's report shows from the run's logs collected into
 /// `dir`, in time order: every line carrying `trace` in Verbatim's
 /// captured log and the outposts', listener's and synthesizer host's logs
 /// (every `.log` file, [`lines_carrying`]), each prefixed with its file's
-/// name; and from Core's flight recorder (`flight-recorder.jsonl`), each
-/// input carrying `trace` and every input Core received in `window_us`
-/// (from and to, in microseconds on Verbatim's clock), replayed and
-/// rendered on one line ([`recorder_lines`]). With no window, as when
-/// Verbatim's clock is unknown, only the inputs carrying `trace` are.
+/// name.
 ///
 /// # Errors
 ///
 /// Returns an error if `dir` or a file in it cannot be read.
-pub fn failure_lines(
-    dir: &Path,
-    trace: Option<TraceId>,
-    window_us: Option<(u64, u64)>,
-) -> io::Result<Vec<String>> {
+pub fn failure_lines(dir: &Path, trace: Option<TraceId>) -> io::Result<Vec<String>> {
     let mut sources = Vec::new();
     let mut found = Vec::new();
     for entry in fs::read_dir(dir)? {
@@ -349,10 +333,7 @@ pub fn failure_lines(
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             continue;
         };
-        if name == FLIGHT_RECORDER_FILE {
-            let text = String::from_utf8_lossy(&fs::read(&path)?).into_owned();
-            found.extend(recorder_lines(&text, trace, window_us));
-        } else if path.extension().and_then(|extension| extension.to_str()) == Some("log") {
+        if path.extension().and_then(|extension| extension.to_str()) == Some("log") {
             let text = String::from_utf8_lossy(&fs::read(&path)?).into_owned();
             sources.push((name.to_owned(), text));
         }
@@ -365,65 +346,16 @@ pub fn failure_lines(
     Ok(found.into_iter().map(|(.., line)| line).collect())
 }
 
-/// The flight recorder's file in a run's artifacts.
-pub const FLIGHT_RECORDER_FILE: &str = "flight-recorder.jsonl";
-
-/// In its place, the rewrite's Core's answer that it has no input ring
-/// until its trace is built: a note, not a problem.
-pub const FLIGHT_RECORDER_NOTE_FILE: &str = "flight-recorder.txt";
-
 /// A line found for a failure's report: its time in microseconds, its
 /// file's place, its line's place in the file, and its text.
 type Found = (Option<u64>, usize, usize, String);
-
-/// The inputs of the flight-recorder dump `text` that carry `trace` or
-/// that arrived in `window_us`, each replayed and rendered on one line,
-/// marked `failing trace` for one carrying it, as
-/// `verbatim_replay::failure_inputs` gives them
-/// (`books/dev/src/reference/crates/verbatim-replay.md`), prefixed with the file's name. A
-/// dump that cannot be read is one line saying why.
-fn recorder_lines(text: &str, trace: Option<TraceId>, window_us: Option<(u64, u64)>) -> Vec<Found> {
-    let contents = match verbatim_core::dump::read_dump(&mut text.as_bytes()) {
-        Ok(contents) => contents,
-        Err(error) => {
-            return vec![(
-                None,
-                0,
-                0,
-                format!("{FLIGHT_RECORDER_FILE}: could not be read: {error}"),
-            )];
-        }
-    };
-    let renderer = verbatim_replay::Renderer::new(&sounds_dir());
-    let replayed = verbatim_replay::replay_dump(&contents);
-    // With no window, one no time falls in: an empty range.
-    let (from_us, to_us) = window_us.unwrap_or((u64::MAX, 0));
-    verbatim_replay::failure_inputs(&replayed, &renderer, trace, from_us, to_us)
-        .into_iter()
-        .map(|shown| {
-            (
-                Some(shown.time_us),
-                0,
-                shown.line,
-                format!("{FLIGHT_RECORDER_FILE}: {}", shown.text),
-            )
-        })
-        .collect()
-}
-
-/// The repository's sound files, which the built-in default theme plays,
-/// so a rendered utterance names a sound as the suite hears it.
-fn sounds_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sounds")
-}
 
 /// Every line of `sources` (each a file's name and text) carrying
 /// `trace` as a field, `trace_id=` or `trace=`, with terminal colour
 /// codes removed, with its time: a log line's leading UTC timestamp. A
 /// line without a time of its own (a log message's continuation) takes the
 /// time of the line before it in its file, so it stays after that line.
-/// Each file's place is its index in `sources` plus one, after the flight
-/// recorder's.
+/// Each file's place is its index in `sources`.
 fn lines_carrying(trace: TraceId, sources: &[(String, String)]) -> Vec<Found> {
     let trace = trace.to_string();
     let mut found = Vec::new();
@@ -433,7 +365,7 @@ fn lines_carrying(trace: TraceId, sources: &[(String, String)]) -> Vec<Found> {
             let line = without_colours(raw);
             time = line_time_us(&line).or(time);
             if carries_trace(&line, &trace) {
-                found.push((time, order + 1, index, format!("{name}: {line}")));
+                found.push((time, order, index, format!("{name}: {line}")));
             }
         }
     }
@@ -584,55 +516,6 @@ mod tests {
 
     use super::*;
 
-    /// 2026-10-09T10:00:00Z, in milliseconds since the Unix epoch.
-    const TEN_O_CLOCK_MS: u64 = 1_791_540_000_000;
-
-    /// A dump of `arrivals`, each with the effect count reducing it gives,
-    /// from a new state.
-    fn dump_of(arrivals: Vec<verbatim_model_old::Arrival>) -> String {
-        let mut state = verbatim_core::SrState::new();
-        let mut runtime = verbatim_core::Runtime::default();
-        let recorded: Vec<verbatim_core::RecordedInput> = arrivals
-            .into_iter()
-            .map(|arrival| verbatim_core::RecordedInput {
-                effect_count: verbatim_core::reduce(&mut state, &mut runtime, &arrival).len(),
-                arrival,
-            })
-            .collect();
-        let mut out = Vec::new();
-        verbatim_core::dump::write_dump(
-            &mut out,
-            "0.1.0",
-            verbatim_core::UNKNOWN_COMMIT,
-            false,
-            "2026-10-09T10:00:05Z",
-            &verbatim_core::SrState::new(),
-            &recorded,
-        )
-        .expect("writes the dump");
-        String::from_utf8(out).expect("a dump is UTF-8")
-    }
-
-    /// A key typing `text` at `at_ms`, as the hook reports it to the
-    /// event queue.
-    fn typed(trace: TraceId, text: &str, at_ms: u64) -> verbatim_model_old::Arrival {
-        verbatim_model_old::Arrival {
-            at_us: at_ms * 1_000,
-            input: verbatim_model_old::Input::Queue {
-                trace_id: trace,
-                input: verbatim_model_old::request::QueueInput::Press(Box::new(
-                    verbatim_model_old::request::Press {
-                        key_seq: verbatim_model::KeySeq::new(1),
-                        pressed_at_us: at_ms * 1_000,
-                        action: verbatim_model_old::request::PressAction::Typed {
-                            text: text.to_owned(),
-                        },
-                    },
-                )),
-            },
-        }
-    }
-
     /// The lines Verbatim's GUI logs around a native message box, coloured
     /// as a terminal colours them, are read by title, in order.
     #[test]
@@ -648,15 +531,13 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_shows_its_trace_s_lines_and_the_recorder_s_window_in_time_order() {
+    fn a_failure_shows_its_trace_s_lines_in_time_order() {
         let trace = TraceId::mint();
         let other = TraceId::mint();
         let dir = temp_dir("failure-lines");
         fs::create_dir_all(&dir).expect("creates the directory");
-        // The window is 09:59:57 to the failure at 10:00:00. Each line
-        // carrying the trace, and each input received in the window, is
-        // shown; the other trace's
-        // lines and its inputs before then, or after the failure, are not.
+        // Each line carrying the trace is shown, and the other trace's
+        // lines are not.
         fs::write(
             dir.join("stderr.log"),
             format!(
@@ -673,33 +554,9 @@ mod tests {
             ),
         )
         .expect("writes");
-        fs::write(
-            dir.join(FLIGHT_RECORDER_FILE),
-            dump_of(vec![
-                typed(other, "a", TEN_O_CLOCK_MS - 5_000),
-                typed(trace, "b", TEN_O_CLOCK_MS - 4_000),
-                typed(other, "c", TEN_O_CLOCK_MS - 2_000),
-                verbatim_model_old::Arrival {
-                    at_us: (TEN_O_CLOCK_MS - 1_000) * 1_000,
-                    input: verbatim_model_old::Input::Tick,
-                },
-                typed(other, "d", TEN_O_CLOCK_MS + 1_000),
-            ]),
-        )
-        .expect("writes");
         fs::write(dir.join("timeline.txt"), format!("trace_id={trace}\n")).expect("writes");
 
-        let window = Some((
-            TEN_O_CLOCK_MS * 1_000 - RECORDER_WINDOW_US,
-            TEN_O_CLOCK_MS * 1_000,
-        ));
-        let lines = failure_lines(&dir, Some(trace), window).expect("reads the logs");
-        let typed_at = |line: usize, trace: TraceId, text: &str, at_ms: u64| {
-            let at_us = at_ms * 1_000;
-            format!(
-                "{line}: at_us {at_us}, Queue trace {trace}, input Press pressed_at_us {at_us}, action Typed text \"{text}\", key_seq 1. 1 effect: Queue"
-            )
-        };
+        let lines = failure_lines(&dir, Some(trace)).expect("reads the logs");
         assert_eq!(
             lines,
             [
@@ -707,19 +564,7 @@ mod tests {
                     "stderr.log: 2026-10-09T09:59:55.500000Z  INFO verbatim: gesture trace_id={trace}"
                 ),
                 format!(
-                    "flight-recorder.jsonl: (failing trace) {}",
-                    typed_at(4, trace, "b", TEN_O_CLOCK_MS - 4_000)
-                ),
-                format!(
-                    "flight-recorder.jsonl: {}",
-                    typed_at(5, other, "c", TEN_O_CLOCK_MS - 2_000)
-                ),
-                format!(
                     "outpost-conhost-7.log: 2026-10-09T09:59:58.200000Z DEBUG verbatim_outpost: a watch is open trace={trace}"
-                ),
-                format!(
-                    "flight-recorder.jsonl: 6: at_us {}, Tick. 0 effects",
-                    (TEN_O_CLOCK_MS - 1_000) * 1_000
                 ),
             ]
         );

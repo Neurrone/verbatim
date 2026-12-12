@@ -1,10 +1,7 @@
-//! The terms a batch of steps shares between Verbatim's two products: a
-//! batch's bounds, the relations and views a walk takes, a condition's
-//! check, and the results and refusals of reads of text. The rewrite's
-//! peer batch (`crates/verbatim-protocol/src/peer/batch.rs`) re-exports
-//! them, and the old product's batch (`old/verbatim-model-old/src/batch.rs`)
-//! names them; `Op` and the other old names in these comments are that
-//! batch's.
+//! The terms a batch of steps uses: a batch's bounds, the relations and
+//! views a walk takes, a condition's check, and the results and refusals
+//! of reads of text. The peer batch
+//! (`crates/verbatim-protocol/src/peer/batch.rs`) re-exports them.
 
 use serde::{Deserialize, Serialize};
 

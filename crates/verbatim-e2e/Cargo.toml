@@ -10,7 +10,7 @@ license.workspace = true
 # edge records: a change to one reaches this package in `cargo xtask
 # check` (`xtask/src/reach.rs`).
 [package.metadata.verbatim]
-runs = ["mockapp", "verbatim", "verbatim-agent", "verbatim-core-rewrite", "verbatim-event-record", "verbatim-guardian", "verbatim-listener", "verbatim-listener-rewrite", "verbatim-outpost", "verbatim-outpost-rewrite", "verbatim-recorder", "verbatim-synth-host"]
+runs = ["verbatim-agent", "verbatim-core-rewrite", "verbatim-event-record", "verbatim-guardian", "verbatim-listener-rewrite", "verbatim-outpost-rewrite", "verbatim-recorder", "verbatim-synth-host"]
 
 [dependencies]
 verbatim-test-temp.workspace = true
@@ -23,14 +23,8 @@ tracing.workspace = true
 verbatim-agent.workspace = true
 verbatim-config.workspace = true
 verbatim-control.workspace = true
-# A failure's report replays the flight recorder's dump and renders its
-# inputs as `cargo xtask replay` does (artifacts.rs).
-verbatim-core.workspace = true
-verbatim-replay.workspace = true
 # TraceId, which speech.rs's paced waits match utterance completions by.
 verbatim-model.workspace = true
-# Its old-path modules, until they are ported or deleted with the old crates.
-verbatim-model-old.workspace = true
 # The exit code Verbatim's supervisor kills a child with, which the check
 # that every outpost shut down cleanly names.
 verbatim-process.workspace = true

@@ -46,8 +46,9 @@ fn text_of(folder: &Folder) -> String {
     text
 }
 
-/// mockapp's UI Automation dialog, recorded on the rewrite.
-static SEALED: LazyLock<Folder> = LazyLock::new(|| sealed("focus/scenarios/mockapp_dialog"));
+/// Notepad's Open dialog, whose held Tab stops at its Cancel button,
+/// recorded on the rewrite.
+static SEALED: LazyLock<Folder> = LazyLock::new(|| sealed("focus/scenarios/dialog_in_notepad"));
 
 /// [`SEALED`] as text.
 static RECORDING: LazyLock<String> = LazyLock::new(|| text_of(&SEALED));

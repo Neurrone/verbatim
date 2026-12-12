@@ -7,7 +7,6 @@
 # Recorded in the old format, recording.jsonl:
 dialog_in_notepad
 explorer_focus
-mockapp_dialog
 quit_with_the_verbatim_menu_open
 verbatim_menu_exit
 # Never recorded:

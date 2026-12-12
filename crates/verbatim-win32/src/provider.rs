@@ -302,7 +302,6 @@ mod tests {
     use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 
     use super::*;
-    use crate::window_facts::node_window;
     use verbatim_test_console::Console;
 
     #[test]
@@ -317,20 +316,6 @@ mod tests {
             assert_eq!(console_host_of(owner), Some(console.host));
             assert!(
                 matches!(serving(&SystemReads, console.window, None), Serving::Process(pid) if pid == Pid(console.host))
-            );
-        });
-    }
-
-    /// A node read in a console window names the console host as the
-    /// process its requests go to, so object navigation's next step is
-    /// asked of the console host's outpost, which holds the node, and not
-    /// of the client's (second 2 of the audit).
-    #[test]
-    fn a_node_in_a_console_window_names_its_console_host_not_its_client() {
-        Console::with(|console| {
-            assert_eq!(
-                node_window(&SystemReads, console.window).process,
-                Some(Pid(console.host))
             );
         });
     }

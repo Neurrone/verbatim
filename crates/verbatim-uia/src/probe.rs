@@ -36,14 +36,11 @@
 //!
 //! 1. The unit tests below for [`raw_probe_verdict`]: a timeout, a refusal,
 //!    a dead window, an answer of 0, `0x10000` and another nonzero answer.
-//! 2. Mockapp's arbitration tests (`crates/mockapp/tests/arbitration.rs`):
-//!    a UI Automation window answers `0x10000`, a window with no provider
-//!    answers 0, and a stalled window is asked with one message and is a
-//!    "no"; the fault point `RawProbeTimesOut`, placed before the message,
+//! 2. The fault point `RawProbeTimesOut`, placed before the message,
 //!    makes a probe time out for a test.
 //! 3. Before the switch, both probes were compared on the windows of real
 //!    applications, and agreed on every window answering 0 or `0x10000`.
-//! 4. The fault itself is not a test: a mockapp version needs a window
+//! 4. The fault itself is not a test: a test of it needs a window
 //!    stalled before its first pump and another process holding a tooltip
 //!    handler, and the fault came in at most a third of trials, which is
 //!    not deterministic.

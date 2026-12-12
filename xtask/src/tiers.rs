@@ -64,9 +64,6 @@ pub const TIERS: &[(Tier, &[&str])] = &[
         Tier::Vocabulary,
         &[
             "verbatim-model",
-            // The old product's share of the model, deleted with the old
-            // crates.
-            "verbatim-model-old",
             "verbatim-protocol",
             "verbatim-windows-calls",
             "verbatim-recording-line",
@@ -93,14 +90,10 @@ pub const TIERS: &[(Tier, &[&str])] = &[
     (
         Tier::Logic,
         &[
-            "verbatim-core",
             "verbatim-core-rewrite",
             "verbatim-core-shell-logic",
-            "verbatim-reader-rules",
             "verbatim-reader-rules-rewrite",
-            "verbatim-outpost-logic",
             "verbatim-outpost-logic-rewrite",
-            "verbatim-listener-logic",
             "verbatim-listener-logic-rewrite",
             // NVDA's window-class rules that Core and the readers both
             // apply.
@@ -112,7 +105,6 @@ pub const TIERS: &[(Tier, &[&str])] = &[
         &[
             // The real-API matrix's tests.
             "verbatim-api-matrix",
-            "verbatim-app",
             "verbatim-audio-wasapi",
             "verbatim-control",
             // The rewrite's Core process: its reducer served by its shell.
@@ -127,13 +119,11 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-guardian",
             "verbatim-ia2",
             "verbatim-input-windows",
-            "verbatim-listener",
             // The one door to Windows of the readers and Core's shell: the
             // API traits over Windows, the readers' Windows half and the
             // processes' starts (`docs/design/recording.md`, "The replay
             // build's amendment"), in no role, as the readers' binaries.
             "verbatim-live",
-            "verbatim-outpost",
             "verbatim-process",
             // The rewrite's two reader binaries, in no role, so that it may
             // reach both roles' logic crates for their executables while
@@ -142,7 +132,6 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             // The recording process: a run recording's folder, its video,
             // finalizing and sealing (`docs/design/recording.md` 7.3).
             "verbatim-recorder",
-            "verbatim-supervisor",
             "verbatim-synth-capture",
             "verbatim-synth-espeak",
             "verbatim-synth-host",
@@ -157,12 +146,10 @@ pub const TIERS: &[(Tier, &[&str])] = &[
         Tier::Tool,
         &[
             "xtask",
-            "mockapp",
             "verbatim-agent",
             "verbatim-e2e",
             "verbatim-event-record",
             "verbatim-inspect",
-            "verbatim-replay",
             "verbatim-scenario",
             "verbatim-scenario-replay",
             "verbatim-term-sim",
@@ -175,17 +162,8 @@ pub const TIERS: &[(Tier, &[&str])] = &[
 
 /// The roles' crates, each role's apart from every other's.
 pub const ROLES: &[&[&str]] = &[
-    &[
-        "verbatim-outpost",
-        "verbatim-outpost-logic",
-        "verbatim-outpost-logic-rewrite",
-    ],
-    &[
-        "verbatim-listener",
-        "verbatim-listener-logic",
-        "verbatim-listener-logic-rewrite",
-    ],
-    &["verbatim-supervisor"],
+    &["verbatim-outpost-logic-rewrite"],
+    &["verbatim-listener-logic-rewrite"],
 ];
 
 /// The crate that is the readers' and Core's shell's only door to Windows
@@ -211,10 +189,7 @@ const OUTSIDE: &str = "outside the amendment, not yet behind an API";
 /// The crates besides the doors that depend on [`LIVE`], each with why: a
 /// test tool that runs its calls against real applications, never a crate
 /// a process ships.
-pub const LIVE_TESTED_BY: &[(&str, &str)] = &[(
-    "verbatim-api-matrix",
-    "runs the readers' platform over Live against real applications",
-)];
+pub const LIVE_TESTED_BY: &[(&str, &str)] = &[];
 
 /// The doors: the readers' binaries and Core's shell. Only they, and
 /// [`LIVE_TESTED_BY`], depend on [`LIVE`].
@@ -309,11 +284,8 @@ pub fn is_raw_windows_binding(name: &str) -> bool {
 /// on no reducer's path and so is listed by hand. With what they reach they are the crates the
 /// determinism rule covers ([`covered`]).
 pub const REDUCERS: &[&str] = &[
-    "verbatim-core",
     "verbatim-core-rewrite",
-    "verbatim-outpost-logic",
     "verbatim-outpost-logic-rewrite",
-    "verbatim-listener-logic",
     "verbatim-listener-logic-rewrite",
     "verbatim-input",
 ];

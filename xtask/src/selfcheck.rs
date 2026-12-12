@@ -1842,11 +1842,7 @@ mod tests {
         let roadmap =
             fs::read_to_string(crate::workspace_root().join(ROADMAP)).expect("the roadmap");
         let doomed = doomed_crates(&roadmap).expect("the list is there");
-        for name in [
-            "verbatim-core",
-            "verbatim-outpost-logic",
-            "verbatim-supervisor",
-        ] {
+        for name in ["verbatim-event-record", "verbatim-term-sim"] {
             assert!(
                 doomed.iter().any(|known| known == name),
                 "{name} in {doomed:?}"
@@ -1855,7 +1851,7 @@ mod tests {
         assert!(
             !doomed
                 .iter()
-                .any(|known| known == "verbatim-app" || known == "verbatim-e2e")
+                .any(|known| known == "verbatim-core" || known == "verbatim-e2e")
         );
         // When the deletions land and the list changes, change the names
         // this test pins to crates the list still deletes.

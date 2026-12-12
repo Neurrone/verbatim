@@ -1,5 +1,4 @@
-//! Milestone M2 end-to-end suite, restructured in milestone M3 Track B into
-//! a scenario registry.
+//! The end-to-end suite: the scenario files run against a real Verbatim.
 //!
 //! This crate is dev-only: it drives a real, running Verbatim (and target
 //! applications such as Notepad) through the test agent
@@ -8,15 +7,14 @@
 //! library so the suite's one test binary, `tests/e2e.rs`, and the xtask
 //! commands that plan and record scenarios can read it.
 //!
-//! [`registry`] is the entry point for the restructuring: every live
-//! scenario is a named, grouped [`registry::ScenarioDef`] — setup, body,
-//! teardown — instead of logic living only inside a `#[test]` function.
-//! [`registry::run_named`] is what each scenario's test in
-//! `crates/verbatim-e2e/tests/e2e.rs` calls. [`recording`]
-//! records each scenario's video, with Verbatim's audio. [`artifacts`] is the host-side
-//! artifacts (a summary, the timeline, Verbatim's logs, Core's focus, and
-//! a flight-recorder dump, kept for every run) both sides of that process
-//! boundary agree on without any argument passing between them.
+//! [`registry`] is the entry point: every live scenario is a named
+//! [`registry::ScenarioDef`] made from its scenario file
+//! ([`scenario_file`]). [`registry::run_named`] is what each scenario's
+//! test in `crates/verbatim-e2e/tests/e2e.rs` calls. [`run_recording`]
+//! collects and checks the recording Verbatim makes of each run.
+//! [`artifacts`] is the host-side artifacts (a summary, the timeline and
+//! Verbatim's logs, kept for every run) both sides of that process boundary
+//! agree on without any argument passing between them.
 //!
 //! Every live scenario needs an already-running agent to connect to. None
 //! of them start one: `cargo test` and `cargo xtask ci` must stay green
@@ -29,12 +27,12 @@
 //! stays a plain ignored test outside the registry, failing the same
 //! way without [`endpoint`].
 //!
-//! Local verification: build `verbatim-app` and `verbatim-agent` (debug),
+//! Local verification: build `verbatim-agent` (debug),
 //! start the agent, which listens on loopback by default (its default port,
 //! `verbatim_agent::protocol::DEFAULT_PORT`, is deliberately not in the
 //! 47000s — see that constant's doc comment for why), export
 //! `VERBATIM_E2E_ENDPOINT=127.0.0.1:44001`, and run
-//! `cargo test -p verbatim-e2e -- --ignored --skip demo_ --skip measure_ --test-threads=1`. Tests run strictly
+//! `cargo test -p verbatim-e2e -- --ignored --test-threads=1`. Tests run strictly
 //! serially by design (documented on [`scenario::Scenario`]): this suite
 //! launches a real Verbatim on the developer's live desktop, and
 //! `--test-threads=1` is how both a local run and CI honor that.
@@ -64,7 +62,6 @@ pub mod compare;
 pub mod nvda;
 mod nvda_capture;
 pub mod nvda_run;
-pub mod recording;
 pub mod registry;
 pub mod run_recording;
 pub mod run_summary;

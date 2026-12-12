@@ -22,12 +22,25 @@ use windows::Win32::UI::WindowsAndMessaging::{
     TranslateMessage, WINEVENT_OUTOFCONTEXT, WM_QUIT,
 };
 
-use verbatim_process::scheduling::prioritize_role;
+use windows::Win32::System::SystemInformation::GetTickCount;
+
+use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_win32::window::handle_value;
 use verbatim_windows_calls::api::{MsaaCallback, WinEventSink};
 
-use crate::event_clock;
-use crate::event_thread::EVENT_THREAD_PRIORITY;
+/// The `WinEvent` thread's priority: it only moves each event on, for
+/// microseconds per wake. The event recorder's `WinEvent` thread runs at it
+/// too.
+pub const EVENT_THREAD_PRIORITY: ThreadPriority = ThreadPriority::Highest;
+
+/// The clock `WinEvent`s are stamped with: milliseconds since the system
+/// started, `GetTickCount`, which advances in ticks of about 15.6
+/// milliseconds and wraps after 49.7 days.
+#[must_use]
+pub fn event_clock() -> u32 {
+    // SAFETY: GetTickCount has no preconditions.
+    unsafe { GetTickCount() }
+}
 
 thread_local! {
     /// This thread's hooks' sinks, by each hook's handle: the one record

@@ -57,12 +57,10 @@ use verbatim_agent::protocol::{
 };
 use verbatim_config::{ConfigStore, Settings};
 use verbatim_control::client::{Client as ControlClient, ok_or_error};
-use verbatim_control::plane::NO_RECORDER;
-use verbatim_control::protocol::{Frame, ReplyPayload, Request, SnapshotFocus, StatusInfo};
+use verbatim_control::protocol::{Frame, ReplyPayload, Request, StatusInfo};
 
 use crate::agent_client::{AgentClient, Launched as AgentLaunch};
 use crate::artifacts::OutpostCrash;
-use crate::recording::Recording;
 use crate::run_recording::RunFolder;
 use crate::speech::{Expected, SpeechCollector};
 use crate::timeline::Timeline;
@@ -72,9 +70,7 @@ use crate::{ENDPOINT_ENV, endpoint};
 /// [`crate::artifacts::scenario_dir`] names.
 const TIMELINE_FILE_NAME: &str = "timeline.txt";
 const STDERR_FILE_NAME: &str = "stderr.log";
-const FOCUS_FILE_NAME: &str = "focus.txt";
 const LATENCY_FILE_NAME: &str = "latency.csv";
-const AUDIO_FILE_NAME: &str = "verbatim-audio.wav";
 /// The wait chains recorded when a window did not open or take the
 /// foreground in time
 /// ([`window_wait_chains`]), one chain a line.
@@ -174,9 +170,7 @@ const QUIT_TIMEOUT: Duration = Duration::from_secs(30);
 /// before it exits, and its synthesizer host ends with its job at once.
 const JOB_EMPTY_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// The executables of one reader the harness launches
-/// (`docs/design/live-focus.md`, step 7), chosen by a scenario's
-/// [`ReaderChoice`] and by nothing else, until the old app is deleted.
+/// The executables of the reader the harness launches, [`REWRITE`].
 #[derive(Debug, PartialEq, Eq)]
 pub struct Images {
     /// The process the harness launches, with `settings.toml` beside it.
@@ -202,18 +196,6 @@ pub struct Images {
     pub bound: Duration,
 }
 
-/// The old app, `verbatim.exe`, with its supervisor's outposts and focus
-/// listener.
-pub const OLD_APP: Images = Images {
-    launched: "verbatim.exe",
-    children: &["verbatim-outpost.exe", "verbatim-listener.exe"],
-    beside: &[],
-    own_windows: "verbatim.exe",
-    packages: &["verbatim-app", "verbatim-outpost", "verbatim-listener"],
-    filter: DEFAULT_RUST_LOG,
-    bound: crate::speech::OLD_APP_BOUND,
-};
-
 /// The rewrite's Core.
 const REWRITE_CORE: &str = "verbatim-core-rewrite.exe";
 /// The rewrite's listener, which Core starts.
@@ -224,9 +206,8 @@ const REWRITE_OUTPOST: &str = "verbatim-outpost-rewrite.exe";
 /// The rewrite: the guardian, which starts Core in its generation job,
 /// and Core's outposts and listener, under Core. Core counts as one of the
 /// guardian's children, so it must exit with code 0 before the guardian
-/// does. The readers log at info: the old filter's debug directives name
-/// the old readers' crates, and the rewrite's are not yet chosen
-/// (`docs/design/logging-latency.md`, 3.6).
+/// does. The readers log at info: their debug directives are not yet
+/// chosen (`docs/design/logging-latency.md`, 3.6).
 pub const REWRITE: Images = Images {
     launched: "verbatim-guardian.exe",
     children: &[REWRITE_CORE, REWRITE_OUTPOST, REWRITE_LISTENER],
@@ -241,56 +222,6 @@ pub const REWRITE: Images = Images {
     filter: "info",
     bound: crate::speech::REWRITE_BOUND,
 };
-
-/// Which reader a scenario launches.
-pub use verbatim_scenario::scenario::Reader as ReaderChoice;
-
-/// The reader `cargo xtask measure` and `cargo xtask trace scenario` ask
-/// every scenario of their run to launch, `old` or `rewrite`, in place of
-/// the one it declares (`docs/design/live-focus.md`, step 7): the explicit
-/// ask by which the same scenario measures both.
-pub const READER_ENV: &str = "VERBATIM_E2E_READER";
-
-/// The reader `asked` names, as [`READER_ENV`] and `--reader` give it, or
-/// `None` when it names neither.
-#[must_use]
-pub fn reader_asked(asked: &str) -> Option<ReaderChoice> {
-    match asked {
-        "old" => Some(ReaderChoice::OldApp),
-        "rewrite" => Some(ReaderChoice::Rewrite),
-        _ => None,
-    }
-}
-
-/// The reader a scenario declaring `declared` launches: the one
-/// [`READER_ENV`] asks for when it is set, else `declared`.
-///
-/// # Panics
-///
-/// When [`READER_ENV`] names no reader.
-#[must_use]
-pub fn reader_of(declared: ReaderChoice) -> ReaderChoice {
-    match std::env::var(READER_ENV) {
-        Err(std::env::VarError::NotPresent) => declared,
-        Ok(asked) => reader_asked(&asked)
-            .unwrap_or_else(|| panic!("{READER_ENV}={asked:?} names no reader: old or rewrite")),
-        Err(std::env::VarError::NotUnicode(asked)) => {
-            panic!(
-                "{READER_ENV}={} names no reader: old or rewrite",
-                asked.display()
-            )
-        }
-    }
-}
-
-/// The images of `reader`.
-#[must_use]
-pub const fn images(reader: ReaderChoice) -> &'static Images {
-    match reader {
-        ReaderChoice::OldApp => &OLD_APP,
-        ReaderChoice::Rewrite => &REWRITE,
-    }
-}
 
 impl Images {
     /// Whether `image` is one of its [`Images::children`].
@@ -374,23 +305,9 @@ pub fn is_audible() -> bool {
 /// scenario launches, in `RUST_LOG`'s syntax: [`Scenario::launch`] passes
 /// it to Verbatim as `RUST_LOG`, which its outposts inherit, so a run can
 /// log what it does not by default (the terminal reads' timings, at debug
-/// on `verbatim_outpost`). Unset, Verbatim logs with
-/// [`DEFAULT_RUST_LOG`]; set but empty, as its own configuration says.
+/// on an outpost). Unset, Verbatim logs with its reader's filter
+/// ([`Images`]); set but empty, as its own configuration says.
 pub const RUST_LOG_ENV: &str = "VERBATIM_E2E_RUST_LOG";
-
-/// The tracing filter every scenario's Verbatim logs with unless
-/// [`RUST_LOG_ENV`] says otherwise: everything at info, and the outposts'
-/// and the focus listener's debug lines, their logic crates' among them,
-/// since a directive matches its target as a prefix, and the supervisor's,
-/// so a failed run's artifacts say
-/// what each outpost read and when, what it released, and what the listener
-/// reported, not only what the flight recorder kept; every move of a UIA
-/// subscription, with each call it made and its result
-/// (`books/dev/src/reference/adr/0001-focus.md`, "Focus-following subscriptions"); and the arrival
-/// of every
-/// UIA event and `WinEvent` in each process, a `WinEvent` with how long
-/// ago it was raised, so a delay before an event reached Verbatim shows.
-pub const DEFAULT_RUST_LOG: &str = "info,verbatim_outpost=debug,verbatim_listener=debug,verbatim_supervisor=debug,request_hop=debug,verbatim_uia::subscribe=debug,verbatim_uia::com=debug,verbatim_ia2::hook=debug";
 
 /// One application a scenario launched, for cleanup.
 struct Launched {
@@ -488,10 +405,8 @@ pub struct Scenario {
     files: Vec<String>,
     stderr_log_path: String,
     run_dir: String,
-    recording: Option<Recording>,
-    /// Each recorded launch on the rewrite's folder, by the guardian's
-    /// process id, in launch order: the recording's own, in place of
-    /// [`Scenario::recording`] (`docs/design/recording.md`, section 7.5).
+    /// Each recorded launch's folder, by the guardian's process id, in
+    /// launch order (`docs/design/recording.md`, section 7.5).
     run_folders: Vec<(u32, RunFolder)>,
     /// The number of the last key or character the scenario injected.
     last_input: Option<u64>,
@@ -664,7 +579,6 @@ struct Started {
     speech: SpeechCollector,
     timeline: Timeline,
     stderr_log_path: String,
-    recording: Option<Recording>,
     run_folder: Option<(u32, RunFolder)>,
     dumps_before: Option<Vec<String>>,
 }
@@ -709,9 +623,8 @@ impl Scenario {
     pub fn launch_with(
         configure: Option<fn(&mut Settings)>,
         before: Option<Opened>,
-        reader: ReaderChoice,
     ) -> io::Result<Self> {
-        Self::start(configure, before, images(reader), None)
+        Self::start(configure, before, &REWRITE, None)
     }
 
     /// [`Scenario::launch_with`] in compare mode ([`crate::compare`]): the
@@ -730,9 +643,8 @@ impl Scenario {
     pub fn compare_with(
         configure: Option<fn(&mut Settings)>,
         before: Option<Opened>,
-        reader: ReaderChoice,
     ) -> io::Result<Self> {
-        Self::start(configure, before, images(reader), Some(connect_nvda))
+        Self::start(configure, before, &REWRITE, Some(connect_nvda))
     }
 
     /// [`Scenario::compare_with`] for a recording run ([`crate::nvda_run`]),
@@ -742,8 +654,8 @@ impl Scenario {
     /// # Errors
     ///
     /// As [`Scenario::launch_with`], before Verbatim's launch.
-    pub(crate) fn recording_with(before: Option<Opened>, reader: ReaderChoice) -> io::Result<Self> {
-        Self::start(None, before, images(reader), Some(connect_nothing))
+    pub(crate) fn recording_with(before: Option<Opened>) -> io::Result<Self> {
+        Self::start(None, before, &REWRITE, Some(connect_nothing))
     }
 
     /// The agent, for what only a scenario file's run asks of it.
@@ -863,16 +775,12 @@ impl Scenario {
                 open_in_front(&mut agent, &run_dir, folder, text_box, &mut opened)?;
             }
             if let Some((speech, timeline, nvda)) = nvda {
-                if crate::recording::enabled() {
-                    println!("compare mode records no video");
-                }
                 return Ok(Started {
                     reader: Reader::Nvda(nvda),
                     ignored: Vec::new(),
                     speech,
                     timeline,
                     stderr_log_path: String::new(),
-                    recording: None,
                     run_folder: None,
                     dumps_before: None,
                 });
@@ -881,32 +789,15 @@ impl Scenario {
 
             let ready_event = ready_event_name();
             agent.create_event(&ready_event)?;
-            // A run on the rewrite is recorded by Verbatim, in a folder the
-            // launch names; a run on the old app by the harness's capture.
-            let rewrite = *images == REWRITE;
+            // A run is recorded by Verbatim, in a folder the launch names.
             let level = crate::run_recording::level();
-            let folder = if rewrite {
-                RunFolder::new(&run_dir, "recording", level)
-            } else {
-                None
-            };
+            let folder = RunFolder::new(&run_dir, "recording", level);
             if let Some(folder) = &folder {
                 folder.empty(&mut agent)?;
             }
             let arguments = folder.as_ref().map_or_else(Vec::new, RunFolder::arguments);
-            let mut recording = if !rewrite && crate::recording::enabled() {
-                Some(Recording::start(&mut agent, &run_dir).map_err(|error| {
-                    io::Error::other(format!("the recording could not start: {error}"))
-                })?)
-            } else {
-                None
-            };
-
             let mut env: Vec<(String, String)> =
                 vec![(READY_EVENT_ENV.to_owned(), ready_event.clone())];
-            if !rewrite {
-                env.push(crate::recording::audio_env(&run_dir));
-            }
             if !is_audible() {
                 env.push(("VERBATIM_TEST_AUDIO".to_owned(), "null".to_owned()));
             }
@@ -919,13 +810,7 @@ impl Scenario {
                 agent.launch_verbatim(&exe_str, &arguments, &run_dir, &env, &stderr_path);
             let (verbatim_pid, ignored) = match launched {
                 Ok((launched, ignored)) => (launched.pid, ignored),
-                Err(mut error) => {
-                    if let Some(recording) = &mut recording {
-                        let stopped = recording.stop(&mut agent);
-                        error = with_cleanup(error, "stopping the recording", stopped);
-                    }
-                    return Err(error);
-                }
+                Err(error) => return Err(error),
             };
             let waited = ready_timeout(folder.as_ref());
             let ready = agent.wait_for_event(&ready_event, verbatim_pid, waited);
@@ -966,10 +851,6 @@ impl Scenario {
                             None
                         }
                     };
-                    if let Some(recording) = &mut recording {
-                        let stopped = recording.stop(&mut agent);
-                        error = with_cleanup(error, "stopping the recording", stopped);
-                    }
                     return Err(StartFailure::error(&error, stderr_log));
                 }
             };
@@ -985,7 +866,6 @@ impl Scenario {
                 speech,
                 timeline,
                 stderr_log_path: stderr_path,
-                recording,
                 run_folder: folder.map(|folder| (verbatim_pid, folder)),
                 dumps_before,
             })
@@ -1010,7 +890,6 @@ impl Scenario {
             files: Vec::new(),
             stderr_log_path: started.stderr_log_path,
             run_dir,
-            recording: started.recording,
             run_folders: started.run_folder.into_iter().collect(),
             last_input: None,
             expected_exits: Vec::new(),
@@ -1094,18 +973,14 @@ impl Scenario {
 
     /// Verbatim's process id; `None` in compare mode.
     /// The processes to dump of the Verbatim launched as `launched`, in
-    /// order: the old app's own process; for the rewrite, Core's, whose
-    /// state holds the wait, then the listener and each outpost Core
-    /// started, never the guardian, whose state says nothing of the wait
-    /// (`docs/design/live-focus.md`, section 13.8).
+    /// order: Core's, whose state holds the wait, then the listener and
+    /// each outpost Core started, never the guardian, whose state says
+    /// nothing of the wait (`docs/design/live-focus.md`, section 13.8).
     ///
     /// # Errors
     ///
     /// The agent cannot list the processes.
     fn dumped_processes(&mut self, launched: u32) -> io::Result<Vec<u32>> {
-        if *self.images != REWRITE {
-            return Ok(vec![launched]);
-        }
         let guardian = self.agent.child_processes(launched)?;
         let Some(core) = rewrite_core(&guardian) else {
             return Ok(Vec::new());
@@ -3036,14 +2911,11 @@ impl Scenario {
             .map(|(_, folder)| folder.clone())
     }
 
-    /// What a recorded run on the rewrite says of its recording at each
-    /// start, after the start sound (`docs/design/recording.md`, section
-    /// 7.6); nothing for a run on the old app or an unrecorded one.
+    /// What a recorded run says of its recording at each start, after the
+    /// start sound (`docs/design/recording.md`, section 7.6); nothing for
+    /// an unrecorded one.
     #[must_use]
     pub fn recording_announcement(&self) -> Option<&'static str> {
-        if *self.images != REWRITE {
-            return None;
-        }
         match crate::run_recording::level() {
             crate::run_recording::Level::Off => None,
             crate::run_recording::Level::Detailed => Some("Recording enabled"),
@@ -3051,13 +2923,6 @@ impl Scenario {
                 Some("Recording with screen and audio capture enabled")
             }
         }
-    }
-
-    /// Whether the run writes `focus.txt`: a run on the old app only, since
-    /// a run on the rewrite is recorded instead.
-    #[must_use]
-    pub fn writes_focus_report(&self) -> bool {
-        *self.images == OLD_APP
     }
 
     /// The Windows Terminal windows shown during the run by a process the
@@ -3071,90 +2936,6 @@ impl Scenario {
     /// Returns an error if the agent cannot be asked.
     pub fn foreign_terminal_windows(&mut self) -> io::Result<Vec<WindowInfo>> {
         self.agent.take_foreign_terminal_windows()
-    }
-
-    /// Saves Core's focus, its ancestors, and the navigator object into
-    /// `dir` as `focus.txt`, while Verbatim is up.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails or the file cannot be written.
-    pub fn collect_focus(&mut self, dir: &Path) -> io::Result<()> {
-        let control = self.control_client("save the focus of")?;
-        let report = match control.request(Request::DumpFocus)? {
-            Frame::Reply {
-                payload: ReplyPayload::Focus(report),
-                ..
-            } => report,
-            // The old app's, in version 5's shape.
-            Frame::Reply {
-                payload: ReplyPayload::FocusSnapshots(report),
-                ..
-            } => {
-                fs::create_dir_all(dir)?;
-                return fs::write(dir.join(FOCUS_FILE_NAME), snapshot_focus_text(&report));
-            }
-            other @ (Frame::Reply { .. }
-            | Frame::Error { .. }
-            | Frame::Event { .. }
-            | Frame::Speech { .. }
-            | Frame::SpeechStarted { .. }
-            | Frame::SpeechEnded { .. }
-            | Frame::OutpostEnded { .. }
-            | Frame::Sound { .. }
-            | Frame::SpeechPaused { .. }) => {
-                return Err(io::Error::other(format!(
-                    "unexpected reply to DumpFocus: {other:?}"
-                )));
-            }
-        };
-        let mut text = format!("focus:\n{:?}\n\npending, front first:\n", report.focus);
-        for entry in &report.pending {
-            let _ = writeln!(text, "{entry:?}");
-        }
-        let _ = write!(text, "\nasked:\n{:?}\n\nheld ids:\n", report.asked);
-        for held in &report.held {
-            let _ = writeln!(text, "{held:?}");
-        }
-        fs::create_dir_all(dir)?;
-        fs::write(dir.join(FOCUS_FILE_NAME), text)
-    }
-
-    /// Dumps the reducer flight recorder into `dir`, while Verbatim is up.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the dump cannot be made, read, or written.
-    pub fn collect_flight_recorder(&mut self, dir: &Path) -> io::Result<()> {
-        fs::create_dir_all(dir)?;
-        let control = self.control_client("dump the flight recorder of")?;
-        let path = match control.request(Request::DumpRecorder)? {
-            Frame::Reply {
-                payload: ReplyPayload::DumpRecorder { path },
-                ..
-            } => path,
-            // The rewrite's Core has no input ring until its trace is built:
-            // its answer is kept as a note, not a problem.
-            Frame::Error { message, .. } if message == NO_RECORDER => {
-                let note = crate::artifacts::FLIGHT_RECORDER_NOTE_FILE;
-                return fs::write(dir.join(note), format!("{message}\n"));
-            }
-            other @ (Frame::Reply { .. }
-            | Frame::Error { .. }
-            | Frame::Event { .. }
-            | Frame::Speech { .. }
-            | Frame::SpeechStarted { .. }
-            | Frame::SpeechEnded { .. }
-            | Frame::OutpostEnded { .. }
-            | Frame::Sound { .. }
-            | Frame::SpeechPaused { .. }) => {
-                return Err(io::Error::other(format!(
-                    "unexpected reply to DumpRecorder: {other:?}"
-                )));
-            }
-        };
-        let bytes = self.agent.read_file(&path)?;
-        fs::write(dir.join(crate::artifacts::FLIGHT_RECORDER_FILE), bytes)
     }
 
     /// For a body that failed after Verbatim played the
@@ -3369,14 +3150,6 @@ impl Scenario {
                 self.stderr_log_path
             )),
         }
-        // A run on the rewrite records no tap of its own beside the
-        // recording's folder (`docs/design/recording.md`, section 7.5).
-        if *self.images == OLD_APP {
-            let audio = crate::recording::audio_path(&self.run_dir);
-            if let Err(error) = self.agent.copy_file(&audio, &dir.join(AUDIO_FILE_NAME)) {
-                problems.push(format!("could not copy Verbatim's audio {audio}: {error}"));
-            }
-        }
         match self.pid("collect the logs of") {
             Ok(pid) => problems.extend(self.collect_outpost_logs(pid, dir, expected_fallback)),
             Err(error) => problems.push(error.to_string()),
@@ -3548,24 +3321,18 @@ impl Scenario {
             .collect())
     }
 
-    /// Finishes this run's video and saves it, with Verbatim's audio, to
-    /// `to`, checking that it reaches `body_end_ms`, when the scenario's
-    /// body ended, in milliseconds since the Unix epoch. Does nothing when
-    /// the run is not recording.
+    /// Copies each recorded launch's folder into `artifacts` and checks it,
+    /// the current launch's video reaching `body_end_counter`, the
+    /// performance counter when the scenario's body ended. Does nothing
+    /// when the run is not recorded.
     ///
     /// # Errors
     ///
-    /// Returns an error if the video cannot be finished or saved, or fails
-    /// its check.
-    pub fn finish_recording(
-        &mut self,
-        to: &Path,
-        body_end_ms: u64,
-        body_end_counter: i64,
-    ) -> io::Result<()> {
+    /// Returns an error naming each folder that could not be collected, or
+    /// that fails its check.
+    pub fn finish_recording(&mut self, artifacts: &Path, body_end_counter: i64) -> io::Result<()> {
         let folders = std::mem::take(&mut self.run_folders);
         let current = self.verbatim_pid();
-        let artifacts = to.parent().unwrap_or_else(|| Path::new("."));
         let mut problems = Vec::new();
         for (pid, folder) in &folders {
             let name = folder.path.rsplit('\\').next().unwrap_or("recording");
@@ -3577,11 +3344,6 @@ impl Scenario {
         if !problems.is_empty() {
             return Err(io::Error::other(problems.join("; ")));
         }
-        let Some(mut recording) = self.recording.take() else {
-            return Ok(());
-        };
-        recording.finish(&mut self.agent, to, body_end_ms)?;
-        println!("recording saved to {}", to.display());
         Ok(())
     }
 
@@ -4050,9 +3812,7 @@ impl Drop for Scenario {
     /// A scenario dropped without its cleanup having run, which happens
     /// only when the run panicked before reaching it: Verbatim is asked to
     /// quit, or, with no connection to ask or when it does not exit, ended
-    /// by its process id, what the scenario opened is closed, and the
-    /// capture is stopped as [`Recording::stop`] stops it, so its file is
-    /// complete. Anything that will not close is printed; the run has
+    /// by its process id, and what the scenario opened is closed. Anything that will not close is printed; the run has
     /// already failed.
     fn drop(&mut self) {
         if let Reader::Verbatim(run) = &mut self.reader
@@ -4084,11 +3844,6 @@ impl Drop for Scenario {
             for problem in self.clean_up() {
                 eprintln!("cleanup after a failed run: {problem}");
             }
-        }
-        if let Some(recording) = &mut self.recording
-            && let Err(error) = recording.stop(&mut self.agent)
-        {
-            eprintln!("could not stop the recording: {error}");
         }
     }
 }
@@ -4806,9 +4561,9 @@ fn verbatim_stderr_log_path(exe_dir: &Path) -> io::Result<String> {
         .ok_or_else(|| io::Error::other("stderr log path is not valid UTF-8"))
 }
 
-/// The packages whose binaries a scenario runs whichever reader it
-/// launches: the synthesizer host, mockapp and the event recorder.
-pub const SHARED_PACKAGES: [&str; 3] = ["verbatim-synth-host", "mockapp", "verbatim-event-record"];
+/// The packages whose binaries a scenario runs beside the reader's own:
+/// the synthesizer host and the event recorder.
+pub const SHARED_PACKAGES: [&str; 2] = ["verbatim-synth-host", "verbatim-event-record"];
 
 /// Builds the reader's [`Images::packages`] and [`SHARED_PACKAGES`] (debug
 /// profile, the default source build [`verbatim_exe_path`] resolves to)
@@ -4825,14 +4580,8 @@ pub const SHARED_PACKAGES: [&str; 3] = ["verbatim-synth-host", "mockapp", "verba
 ///
 /// Returns an error if cargo cannot be launched or the build fails.
 fn build_default_source_binaries(images: &Images) -> io::Result<()> {
-    static OLD_APP_BUILT: OnceLock<Result<(), String>> = OnceLock::new();
-    static REWRITE_BUILT: OnceLock<Result<(), String>> = OnceLock::new();
-    let outcome = if *images == REWRITE {
-        &REWRITE_BUILT
-    } else {
-        &OLD_APP_BUILT
-    };
-    outcome
+    static BUILT: OnceLock<Result<(), String>> = OnceLock::new();
+    BUILT
         .get_or_init(|| {
             // Cargo sets CARGO for the processes it runs, tests included.
             use std::os::windows::process::CommandExt as _;
@@ -4864,18 +4613,16 @@ fn build_default_source_binaries(images: &Images) -> io::Result<()> {
         .map_err(io::Error::other)
 }
 
-/// Copies `verbatim.exe`, `verbatim-outpost.exe`, `verbatim-listener.exe`
-/// and the rest of [`STAGED_BINARIES`] from `source_dir` (the
-/// directory [`verbatim_exe_path`] resolved â€” the ordinary build output, or
-/// [`VERBATIM_EXE_ENV`]'s override directory) into the fixed staging
-/// directory `target/e2e-stage` under the workspace root, and returns that
-/// staging directory.
+/// Copies the reader's images and the rest of [`Images::staged`] from
+/// `source_dir` (the directory [`verbatim_exe_path`] resolved: the
+/// ordinary build output, or [`VERBATIM_EXE_ENV`]'s override directory)
+/// into the fixed staging directory `target/e2e-stage` under the workspace
+/// root, and returns that staging directory.
 ///
-/// The outpost and listener binaries must come along, not just
-/// `verbatim.exe`: `verbatim_supervisor::Supervisor::new` resolves both next
-/// to whatever `verbatim.exe` is actually running as
-/// (`std::env::current_exe`), so once the launched copy lives in the staging
-/// directory, they must live there too or the supervisor cannot find them.
+/// Core, the readers and the recorder must come along, not just the
+/// guardian: each process finds the next beside its own executable
+/// (`std::env::current_exe`), so once the launched copy lives in the
+/// staging directory, they must live there too.
 ///
 /// A file already staged with matching contents is left alone rather than
 /// re-copied (see [`files_match`]) â€” the common case in a tight edit-test
@@ -4906,17 +4653,10 @@ pub fn stage_directory() -> PathBuf {
 
 /// The executables a run needs beside the reader's own
 /// ([`Images::staged`]): the reader finds the synthesizer host next to
-/// itself, and a scenario reading scripted text launches `mockapp`, and
-/// one reading a Windows Forms or WPF window the program mockapp's build
-/// script compiles for it, from the run's directory
+/// itself, and a scenario reading a text box launches the Windows Forms
+/// window this crate's build script compiles, from the run's directory
 /// ([`Scenario::run_directory`]).
-const SHARED_STAGED: [&str; 5] = [
-    "verbatim-synth-host.exe",
-    "mockapp.exe",
-    "text_box_form.exe",
-    "forms_password.exe",
-    "wpf_password.exe",
-];
+const SHARED_STAGED: [&str; 2] = ["verbatim-synth-host.exe", "text_box_form.exe"];
 
 /// Staged when present, so that `VERBATIM_E2E_VERBATIM_EXE` can name a
 /// folder built from a commit older than it: only the event recorder's
@@ -6651,22 +6391,6 @@ mod minimize_tests {
     }
 }
 
-/// The old app's focus report as `focus.txt` holds it: the focus, its
-/// ancestors outermost first, and the navigator object, each as its `Debug`
-/// text or "(none)".
-fn snapshot_focus_text(report: &SnapshotFocus) -> String {
-    let describe = |node: &verbatim_model::NodeSnapshot| format!("{node:?}");
-    let none = || "(none)".to_owned();
-    let focus = report.focus.as_ref().map_or_else(none, describe);
-    let mut text = format!("focus:\n{focus}\n\nancestors, outermost first:\n");
-    for ancestor in &report.ancestors {
-        let _ = writeln!(text, "{}", describe(ancestor));
-    }
-    let navigator = report.navigator.as_ref().map_or_else(none, describe);
-    let _ = writeln!(text, "\nnavigator:\n{navigator}");
-    text
-}
-
 #[cfg(test)]
 mod tests {
     use verbatim_test_temp::TempFolder;
@@ -6737,13 +6461,6 @@ mod tests {
             [
                 "verbatim-core-rewrite.exe process 1 was still running when Verbatim exited, and ended with its job"
             ]
-        );
-        // The old app's images are not the rewrite's.
-        assert_eq!(
-            shut_down_problems(&clean, 9, &[], &OLD_APP),
-            [format!(
-                "none of Verbatim's own child processes exited: {clean:?}"
-            )]
         );
     }
 
@@ -6922,15 +6639,8 @@ mod tests {
     fn copy_into_stage_copies_missing_and_skips_unchanged_and_recopies_changed() {
         let source_dir = temp_dir("stage-source");
         let stage_dir = temp_dir("stage-destination");
-        fs::write(source_dir.join("verbatim.exe"), b"verbatim v1").expect("seed verbatim.exe");
-        fs::write(source_dir.join("verbatim-outpost.exe"), b"outpost v1")
-            .expect("seed verbatim-outpost.exe");
-        fs::write(source_dir.join("verbatim-listener.exe"), b"listener v1")
-            .expect("seed verbatim-listener.exe");
-        fs::write(source_dir.join("verbatim-synth-host.exe"), b"host v1")
-            .expect("seed verbatim-synth-host.exe");
-        for name in &SHARED_STAGED[1..] {
-            fs::write(source_dir.join(name), name).expect("seed a harness program");
+        for name in REWRITE.staged() {
+            fs::write(source_dir.join(name), name).expect("seed a staged program");
         }
         fs::create_dir_all(source_dir.join(ESPEAK_DATA).join("voices"))
             .expect("seed the eSpeak NG data directory");
@@ -6942,23 +6652,17 @@ mod tests {
         fs::create_dir_all(source_dir.join(SOUNDS)).expect("seed the sounds folder");
         fs::write(source_dir.join(SOUNDS).join("exit.wav"), b"sound").expect("seed a sound");
 
-        copy_into_stage(&source_dir, &stage_dir, &OLD_APP).expect("first copy");
+        copy_into_stage(&source_dir, &stage_dir, &REWRITE).expect("first copy");
         assert_eq!(
             fs::read(stage_dir.join(SOUNDS).join("exit.wav")).expect("read the staged sound"),
             b"sound"
         );
-        assert_eq!(
-            fs::read(stage_dir.join("verbatim.exe")).expect("read staged verbatim.exe"),
-            b"verbatim v1"
-        );
-        assert_eq!(
-            fs::read(stage_dir.join("verbatim-outpost.exe")).expect("read staged outpost"),
-            b"outpost v1"
-        );
-        assert_eq!(
-            fs::read(stage_dir.join("verbatim-listener.exe")).expect("read staged listener"),
-            b"listener v1"
-        );
+        for name in REWRITE.staged() {
+            assert_eq!(
+                fs::read(stage_dir.join(name)).expect("read a staged program"),
+                name.as_bytes()
+            );
+        }
         assert_eq!(
             fs::read(stage_dir.join(ESPEAK_DATA).join("voices").join("en"))
                 .expect("read the staged eSpeak NG data"),
@@ -6970,31 +6674,30 @@ mod tests {
         // rather than leaving it (the hash-skip path only applies when the
         // bytes already match).
         fs::write(
-            stage_dir.join("verbatim.exe"),
+            stage_dir.join(REWRITE.launched),
             b"stale, must be overwritten",
         )
         .expect("simulate an out-of-date staged copy");
-        copy_into_stage(&source_dir, &stage_dir, &OLD_APP)
+        copy_into_stage(&source_dir, &stage_dir, &REWRITE)
             .expect("second copy overwrites the mismatch");
         assert_eq!(
-            fs::read(stage_dir.join("verbatim.exe")).expect("read staged verbatim.exe"),
-            b"verbatim v1",
+            fs::read(stage_dir.join(REWRITE.launched)).expect("read the staged guardian"),
+            REWRITE.launched.as_bytes(),
             "a changed destination must be copied over again, not left stale"
         );
     }
 
     #[test]
-    fn copy_into_stage_errors_when_the_outpost_binary_is_missing() {
+    fn copy_into_stage_errors_when_the_core_binary_is_missing() {
         let source_dir = temp_dir("stage-missing-source");
         let stage_dir = temp_dir("stage-missing-destination");
-        // Only verbatim.exe, not the outpost: the supervisor resolves the
-        // outpost next to whatever verbatim.exe is running as, so both must
-        // be staged together or the launched copy cannot find it.
-        fs::write(source_dir.join("verbatim.exe"), b"verbatim").expect("seed verbatim.exe");
+        // Only the guardian, not Core: the guardian starts Core from its
+        // own folder, so both must be staged together.
+        fs::write(source_dir.join(REWRITE.launched), b"guardian").expect("seed the guardian");
 
-        let error = copy_into_stage(&source_dir, &stage_dir, &OLD_APP)
-            .expect_err("a missing verbatim-outpost.exe must be an error, not a silent skip");
-        assert!(error.to_string().contains("verbatim-outpost.exe"));
+        let error = copy_into_stage(&source_dir, &stage_dir, &REWRITE)
+            .expect_err("a missing Core must be an error, not a silent skip");
+        assert!(error.to_string().contains(REWRITE_CORE));
     }
 
     #[test]

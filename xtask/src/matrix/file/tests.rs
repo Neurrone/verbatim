@@ -70,12 +70,8 @@ fn the_file_holds_each_member_of_the_four_lists_once_each_well_formed() {
 
 #[test]
 fn a_cell_that_is_no_kind_of_cell_fails_the_check() {
-    let broken = with_line(
-        FILE,
-        "  uia: supported uia::step_read",
-        "  uia: plan skeleton",
-    );
-    let at = line_of(FILE, "  uia: supported uia::step_read");
+    let broken = with_line(FILE, "  uia: planned product", "  uia: plan skeleton");
+    let at = line_of(FILE, "  uia: planned product");
     assert_eq!(
         check_with_phases(&broken),
         vec![
@@ -91,17 +87,17 @@ fn a_cell_that_is_no_kind_of_cell_fails_the_check() {
 fn a_cell_in_another_columns_place_fails_the_check() {
     let broken = with_line(
         FILE,
-        "  uia-remote: supported contract",
+        "  uia-remote: planned product",
         "  msaa: planned skeleton",
     );
-    let at = line_of(FILE, "  uia-remote: supported contract");
+    let at = line_of(FILE, "  uia-remote: planned product");
     assert_eq!(
         check_with_phases(&broken),
         vec![
             format!(
-                "matrix.txt:{at}: row `step Caret` has `msaa: planned skeleton` where its `uia-remote` cell goes"
+                "matrix.txt:{at}: row `step Related` has `msaa: planned skeleton` where its `uia-remote` cell goes"
             ),
-            "matrix.txt: no row `step Caret`".to_owned(),
+            "matrix.txt: no row `step Related`".to_owned(),
         ]
     );
 }

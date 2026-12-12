@@ -106,10 +106,8 @@ pub(crate) fn is_test_file(relative: &Path) -> bool {
         || path.split('/').any(|part| part == "tests")
 }
 
-/// The folders that hold the workspace's crates: `crates` the rewrite's
-/// and the shared ones, `old` the old product's, which stay apart until
-/// their behaviours are ported and they are deleted.
-pub(crate) const CRATE_FOLDERS: [&str; 2] = ["crates", "old"];
+/// The folders that hold the workspace's crates.
+pub(crate) const CRATE_FOLDERS: [&str; 1] = ["crates"];
 
 /// Every `.rs` file of every crate under `root`, in each of
 /// [`CRATE_FOLDERS`].

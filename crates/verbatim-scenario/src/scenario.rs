@@ -6,7 +6,6 @@ use std::fmt;
 
 use verbatim_input::keys::vk_from_name;
 
-use crate::mockapp::Mode;
 use crate::text;
 
 /// What stands for this run's token in a window's title.
@@ -24,8 +23,6 @@ pub struct Scenario {
     pub local_only: Option<String>,
     /// Whether NVDA runs it for its reference speech.
     pub reference: Reference,
-    /// Which reader it launches, until the old app is deleted.
-    pub reader: Reader,
     /// Whether the reader starts before the body, or as its first step.
     pub start: Start,
     /// Its fixtures, in the order they run.
@@ -44,17 +41,6 @@ pub enum Reference {
     Nvda,
     /// It does not, for this reason: `reference none <reason>`.
     None(String),
-}
-
-/// Which reader a scenario launches, until the old app is deleted
-/// (`docs/design/live-focus.md`, step 7): one value per scenario, so no
-/// scenario runs on both unless a tool is asked to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reader {
-    /// The old app, `verbatim.exe`: the default.
-    OldApp,
-    /// The rewrite, started by its guardian: `reader rewrite`.
-    Rewrite,
 }
 
 /// When the reader starts.
@@ -117,9 +103,6 @@ pub enum Fixture {
     /// File Explorer on a folder of empty files named as those in this
     /// folder beside the scenario.
     ExplorerFolder(String),
-    /// mockapp over UI Automation in one of its scripted modes, whose
-    /// fixture file the files' check reads ([`crate::mockapp::Tree`]).
-    Mockapp(Mode),
 }
 
 impl Fixture {
@@ -131,7 +114,6 @@ impl Fixture {
             Self::TextBox(_) => "text-box",
             Self::WindowsTerminal => "windows-terminal",
             Self::ExplorerFolder(_) => "explorer-folder",
-            Self::Mockapp(_) => "mockapp",
         }
     }
 
@@ -153,7 +135,6 @@ impl Fixture {
             ("explorer-folder", Some(("files", folder))) => {
                 Ok(Self::ExplorerFolder(folder.to_owned()))
             }
-            ("mockapp", Some(("mode", mode))) => Mode::parse(mode).map(Self::Mockapp),
             _ if written == "windows-terminal" => Ok(Self::WindowsTerminal),
             _ => Err(format!("{written:?} is no fixture with its argument")),
         }
@@ -392,7 +373,6 @@ impl Scenario {
             parity: Vec::new(),
             local_only: None,
             reference: Reference::Nvda,
-            reader: Reader::OldApp,
             start: Start::BeforeBody,
             fixtures: Vec::new(),
             steps: Vec::new(),
@@ -568,11 +548,6 @@ impl Scenario {
                 }
                 _ => return Err(format!("{rest:?} is not nvda or none with a reason")),
             },
-            "reader" if self.reader != Reader::OldApp => {
-                return Err("this field comes once".to_owned());
-            }
-            "reader" if rest == "rewrite" => self.reader = Reader::Rewrite,
-            "reader" => return Err(format!("{rest:?} is no reader but rewrite")),
             "start" if rest == "body" && self.start == Start::BeforeBody => {
                 self.start = Start::InBody;
             }
@@ -601,10 +576,7 @@ impl Scenario {
             Fixture::Notepad(Text::File(file))
             | Fixture::TextBox(Text::File(file))
             | Fixture::ExplorerFolder(file) => Some(file.as_str()),
-            Fixture::Notepad(_)
-            | Fixture::TextBox(_)
-            | Fixture::WindowsTerminal
-            | Fixture::Mockapp(_) => None,
+            Fixture::Notepad(_) | Fixture::TextBox(_) | Fixture::WindowsTerminal => None,
         })
     }
 }
@@ -626,7 +598,6 @@ fixture notepad text=words.txt
 fixture text-box text="a b"
 fixture explorer-folder files=folder
 fixture windows-terminal
-fixture mockapp mode=owned_dialog
 
 body
 type " a"
@@ -655,7 +626,6 @@ hold tab 3
                 Fixture::TextBox(Text::Inline("a b".to_owned())),
                 Fixture::ExplorerFolder("folder".to_owned()),
                 Fixture::WindowsTerminal,
-                Fixture::Mockapp(Mode::parse("owned_dialog").unwrap()),
             ]
         );
         assert_eq!(
@@ -688,7 +658,6 @@ hold tab 3
     }
 
     const MENU: &str = "reference none Verbatim's own menu
-reader rewrite
 start body
 
 body
@@ -708,7 +677,6 @@ check exit-code 0
             scenario.reference,
             Reference::None("Verbatim's own menu".to_owned())
         );
-        assert_eq!(scenario.reader, Reader::Rewrite);
         assert_eq!(scenario.start, Start::InBody);
         assert_eq!(scenario.steps[0].action, Action::StartReader);
         assert_eq!(scenario.steps[2].action, Action::QuitReader);
@@ -723,8 +691,8 @@ check exit-code 0
         );
         let plain = Scenario::parse("plain", "body\npress a\n  until handled").expect("parses");
         assert_eq!(
-            (plain.reference, plain.reader, plain.start, plain.check),
-            (Reference::Nvda, Reader::OldApp, Start::BeforeBody, None)
+            (plain.reference, plain.start, plain.check),
+            (Reference::Nvda, Start::BeforeBody, None)
         );
     }
 
@@ -732,11 +700,7 @@ check exit-code 0
     fn the_readers_own_verbs_are_refused_out_of_their_place() {
         let refused = [
             (
-                "reader old\nbody\npress a\n  until handled",
-                "line 1: \"old\" is no reader but rewrite",
-            ),
-            (
-                "reader rewrite\nreader rewrite",
+                "reference none r\nreference none r",
                 "line 2: this field comes once",
             ),
             (

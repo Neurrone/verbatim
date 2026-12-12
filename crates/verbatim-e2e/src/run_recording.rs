@@ -17,7 +17,10 @@ use verbatim_recording::video::VideoEnd;
 use verbatim_recording_db::{DATABASE, load, video_of};
 
 use crate::agent_client::AgentClient;
-use crate::recording::RECORD_ENV;
+
+/// The run's recording level: unset or `video`, `detailed`, or `off`
+/// ([`level`]).
+pub const RECORD_ENV: &str = "VERBATIM_E2E_RECORD";
 
 /// The recording process's finishing has no bound of its own, so the harness's wait for `recorder.jsonl` is derived from
 /// the run's length: the join ran at 23.8 to 32.8 times real time over the

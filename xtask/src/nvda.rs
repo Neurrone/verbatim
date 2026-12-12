@@ -873,9 +873,9 @@ fn run_step(
                     agent.launch_process(program, args, None, &[], None)?;
                 }
                 LaunchKind::Minimized => {
-                    // With its standard input a pipe the agent holds, as
-                    // the harness launches mockapp, which quits when its
-                    // input closes: when the capture's agent ends.
+                    // With its standard input a pipe the agent holds, so
+                    // that a program which quits when its input closes
+                    // quits when the capture's agent ends.
                     let output = std::env::temp_dir().join("verbatim-capture-stderr.txt");
                     agent.launch_minimized_with_stdin(program, args, &output.to_string_lossy())?;
                 }

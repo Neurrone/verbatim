@@ -18,7 +18,7 @@
 //!   Core's state without bound.
 //! - A unit the provider does not support is refused, never approximated
 //!   silently, and movement stops at the document's ends: a read of text
-//!   (`verbatim_model_old::batch::Chunks`) reports how far it really moved.
+//!   reports how far it really moved.
 //! - Text carries its language in [`LanguageRun`]s, so speech can switch
 //!   voices and word segmentation can follow the language.
 
@@ -46,10 +46,10 @@ pub const MAX_RANGE_BYTES: usize = 1024 * 1024;
 /// it fits one frame. A larger selection fails its read, logged.
 pub const MAX_SUMMARY_JSON_BYTES: usize = 16 * 1024 * 1024;
 
-/// The most units one read of text (`verbatim_model_old::batch::Op::ReadText`) reads.
+/// The most units one read of text reads.
 pub const MAX_READ_AHEAD: u8 = 32;
 
-/// A read of several units (`verbatim_model_old::batch::Op::ReadText`) stops adding units once the text it read
+/// A read of several units stops adding units once the text it read
 /// reaches this many UTF-16 code units (as the providers count text, so at
 /// most three times as many UTF-8 bytes), so a batch of long units stays
 /// bounded; it always carries at least one.
@@ -64,8 +64,7 @@ pub const MAX_READ_AHEAD_TEXT: usize = 32 * 1024;
 /// every anchor Core holds (sent to the outpost alongside the held
 /// nodes) and may forget any other
 /// once it has minted 64 newer ones for the node; a request naming a
-/// forgotten anchor is answered not there
-/// (`verbatim_model_old::batch::Missing::Anchor`).
+/// forgotten anchor is answered not there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct TextAnchor(pub u64);
 
@@ -666,7 +665,7 @@ impl TextDetails {
     };
 }
 
-/// The answer to `verbatim_model_old::batch::Op::MoveBySentence`.
+/// The answer to a move by sentence.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SentenceMoved {
     /// The caret moved to this sentence, in this line.

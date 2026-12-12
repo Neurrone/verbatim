@@ -435,8 +435,8 @@ fn expect_tray_outcome(guardian: &mut Guardian) {
     }
 }
 
-/// A GUI loop that ends without Core asking, here on a `WM_QUIT` posted to
-/// Core's hidden frame as a replacing old app posts it, ends Core with
+/// A GUI loop that ends without Core asking, here on a `WM_QUIT` another
+/// program posted to Core's hidden frame, ends Core with
 /// `Panicked`'s code after its defect line is written, and Core restarts.
 #[test]
 fn a_gui_loop_that_ends_unasked_restarts_core_with_its_line() {

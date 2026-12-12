@@ -24,11 +24,10 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::System::Variant::{VARIANT, VT_DISPATCH, VT_EMPTY, VT_I4};
 use windows::Win32::UI::Accessibility::{
-    AccessibleChildren, AccessibleObjectFromEvent, AccessibleObjectFromWindow,
-    CLSID_AccPropServices, IAccIdentity, IAccPropServices, IAccessible, WindowFromAccessibleObject,
+    AccessibleChildren, AccessibleObjectFromEvent, CLSID_AccPropServices, IAccIdentity,
+    IAccPropServices, IAccessible, WindowFromAccessibleObject,
 };
-use windows::Win32::UI::WindowsAndMessaging::OBJID_CLIENT;
-use windows::core::{AgileReference, GUID, IUnknown, Interface};
+use windows::core::{GUID, IUnknown, Interface};
 
 use verbatim_model::{CallKind, Rect};
 
@@ -81,56 +80,6 @@ impl Accessible {
         Self { object, child }
     }
 
-    /// The object named by a `WinEvent` address, at the child id
-    /// `AccessibleObjectFromEvent` answers, or `None` if it cannot be
-    /// acquired.
-    ///
-    /// `AccessibleObjectFromEvent` always answers the child as a `VT_I4`; any
-    /// other form would be read as `CHILDID_SELF`.
-    pub(crate) fn from_event(hwnd: isize, id_object: i32, id_child: i32) -> Option<Self> {
-        let mut object: Option<IAccessible> = None;
-        let mut child = VARIANT::default();
-        count(CallKind::Msaa).ok()?;
-        // SAFETY: both out-parameters are locals this call initializes; a
-        // stale or invalid address makes it fail rather than misbehave.
-        unsafe {
-            AccessibleObjectFromEvent(
-                verbatim_win32::window::hwnd(hwnd),
-                id_object.cast_unsigned(),
-                id_child.cast_unsigned(),
-                &raw mut object,
-                &raw mut child,
-            )
-        }
-        .ok()?;
-        let child = match related(&child) {
-            Related::Child(child) => child,
-            Related::Nothing | Related::Object(_) | Related::Other => CHILDID_SELF,
-        };
-        Some(Self::new(object?, child))
-    }
-
-    /// The client object of the window `hwnd` (`OBJID_CLIENT`), at
-    /// `CHILDID_SELF`, or `None` if it cannot be acquired.
-    pub(crate) fn client_of_window(hwnd: isize) -> Option<Self> {
-        let mut object: Option<IAccessible> = None;
-        count(CallKind::Msaa).ok()?;
-        // SAFETY: the out-pointer is a local `Option<IAccessible>`, which is
-        // null-pointer-optimized, so it has the layout of the interface
-        // pointer the call writes for `IAccessible::IID`, or leaves null; an
-        // invalid handle makes the call fail.
-        unsafe {
-            AccessibleObjectFromWindow(
-                verbatim_win32::window::hwnd(hwnd),
-                OBJID_CLIENT.0.cast_unsigned(),
-                &IAccessible::IID,
-                (&raw mut object).cast::<*mut c_void>(),
-            )
-        }
-        .ok()?;
-        object.map(|object| Self::new(object, CHILDID_SELF))
-    }
-
     /// The same object at another child id.
     #[must_use]
     pub fn with_child(&self, child: i32) -> Self {
@@ -143,15 +92,6 @@ impl Accessible {
         self.child
     }
 
-    /// An agile reference to the object, for the registry to keep. Not a
-    /// counted call.
-    #[track_caller]
-    pub(crate) fn agile(&self) -> Option<AgileReference<IAccessible>> {
-        // Making one can call into the object's process.
-        verbatim_win32::held_locks::check("an agile reference");
-        AgileReference::new(&self.object).ok()
-    }
-
     /// The address of the object's canonical `IUnknown`, which identifies
     /// the COM object while a reference to it is held. Not a counted call:
     /// COM answers `IUnknown` locally.
@@ -161,86 +101,6 @@ impl Accessible {
             .cast::<IUnknown>()
             .ok()
             .map(|unknown| unknown.as_raw().addr())
-    }
-
-    /// `accName`, or `None` when the read fails.
-    pub(crate) fn name(&self) -> Option<String> {
-        count(CallKind::Msaa).ok()?;
-        // SAFETY: a live interface and an integer child `VARIANT`.
-        unsafe { self.object.get_accName(&child_variant(self.child)) }
-            .ok()
-            .map(|text| text.to_string())
-    }
-
-    /// `accValue`, or `None` when the read fails.
-    pub(crate) fn value(&self) -> Option<String> {
-        count(CallKind::Msaa).ok()?;
-        // SAFETY: a live interface and an integer child `VARIANT`.
-        unsafe { self.object.get_accValue(&child_variant(self.child)) }
-            .ok()
-            .map(|text| text.to_string())
-    }
-
-    /// `accDescription`, or `None` when the read fails.
-    pub(crate) fn description(&self) -> Option<String> {
-        count(CallKind::Msaa).ok()?;
-        // SAFETY: a live interface and an integer child `VARIANT`.
-        unsafe { self.object.get_accDescription(&child_variant(self.child)) }
-            .ok()
-            .map(|text| text.to_string())
-    }
-
-    /// `accKeyboardShortcut`, or `None` when the read fails.
-    pub(crate) fn keyboard_shortcut(&self) -> Option<String> {
-        count(CallKind::Msaa).ok()?;
-        // SAFETY: a live interface and an integer child `VARIANT`.
-        unsafe {
-            self.object
-                .get_accKeyboardShortcut(&child_variant(self.child))
-        }
-        .ok()
-        .map(|text| text.to_string())
-    }
-
-    /// `accDefaultAction`, the default action's name, or `None` when the
-    /// read fails.
-    pub(crate) fn default_action(&self) -> Option<String> {
-        count(CallKind::Msaa).ok()?;
-        // SAFETY: a live interface and an integer child `VARIANT`.
-        unsafe { self.object.get_accDefaultAction(&child_variant(self.child)) }
-            .ok()
-            .map(|text| text.to_string())
-    }
-
-    /// `accDoDefaultAction`.
-    pub(crate) fn do_default_action(&self) -> windows::core::Result<()> {
-        count(CallKind::Msaa)?;
-        // SAFETY: a live interface and an integer child `VARIANT`.
-        unsafe { self.object.accDoDefaultAction(&child_variant(self.child)) }
-    }
-
-    /// `accRole` as the raw MSAA role number, or `None` when the read fails
-    /// or answers a string role.
-    pub(crate) fn role(&self) -> Option<i32> {
-        count(CallKind::Msaa).ok()?;
-        // SAFETY: a live interface and an integer child `VARIANT`.
-        let role = unsafe { self.object.get_accRole(&child_variant(self.child)) }.ok()?;
-        // A string role does not convert; the `VARIANT`'s own `Drop`
-        // (`VariantClear`) frees it.
-        i32::try_from(&role).ok()
-    }
-
-    /// `accState` as the raw MSAA state word, or `None` when the read fails.
-    pub(crate) fn state(&self) -> Option<i32> {
-        count(CallKind::Msaa).ok()?;
-        // SAFETY: a live interface and an integer child `VARIANT`.
-        let state = unsafe { self.object.get_accState(&child_variant(self.child)) }.ok()?;
-        i32::try_from(&state).ok()
-    }
-
-    /// `accLocation`, in screen coordinates, or `None` when the call fails.
-    pub(crate) fn location(&self) -> Option<Rect> {
-        self.location_read().ok()
     }
 
     /// `accLocation`, in screen coordinates, or the error the call
@@ -300,13 +160,6 @@ impl Accessible {
         unsafe { self.object.accChildCount() }
     }
 
-    /// Up to `max` of the object's children from the first, never more
-    /// than [`MAX_CHILDREN`], through `AccessibleChildren`, or the call's
-    /// error when it fails.
-    pub(crate) fn children(&self, max: usize) -> windows::core::Result<Vec<Related>> {
-        self.children_from(0, max)
-    }
-
     /// Up to `max` of the object's children from place `start`, never more
     /// than [`MAX_CHILDREN`], through `AccessibleChildren`, or the call's
     /// error when it fails.
@@ -344,29 +197,6 @@ impl Accessible {
         // SAFETY: a live interface; the method takes no other arguments.
         let focus = unsafe { self.object.accFocus() }?;
         Ok(related(&focus))
-    }
-
-    /// `accChild`: the object of its own that child `child` of this object
-    /// has, or `None` when it has none, as a simple child has not, or the
-    /// call fails. Two calls when it answers one: the call and the
-    /// counted `QueryInterface` for `IAccessible`.
-    pub(crate) fn child_object(&self, child: i32) -> Option<Self> {
-        count(CallKind::Msaa).ok()?;
-        // SAFETY: a live interface and an integer child `VARIANT`.
-        let dispatch = unsafe { self.object.get_accChild(&child_variant(child)) }.ok()?;
-        Related::Object(Some(dispatch)).object()
-    }
-
-    /// The window that owns the object (`WindowFromAccessibleObject`), or
-    /// `None` when the call fails or finds no window, as it does for an
-    /// object none of whose ancestors says which window it is in.
-    pub(crate) fn window(&self) -> Option<isize> {
-        let mut hwnd = HWND::default();
-        count(CallKind::Msaa).ok()?;
-        // SAFETY: a live interface and a local out-parameter, read only on
-        // success.
-        unsafe { WindowFromAccessibleObject(&self.object, Some(&raw mut hwnd)) }.ok()?;
-        (!hwnd.0.is_null()).then_some(handle_value(hwnd))
     }
 
     /// The object's `IAccessible2`, as NVDA's `normalizeIAccessible` asks
@@ -615,7 +445,7 @@ impl Accessible {
 /// Whether `error` says the object or its process has gone.
 #[must_use]
 pub fn is_gone(error: &windows::core::Error) -> bool {
-    crate::acquire::disconnected(error)
+    verbatim_windows_calls::gone::msaa_gone(error.code().0)
 }
 
 /// The window, object id and child id `identity`, an identity string,
@@ -654,12 +484,6 @@ pub fn address_of(identity: &[u8]) -> windows::core::Result<Option<(isize, i32, 
     }))
 }
 
-/// [`address_of`] in the old acquire's form, `None` also when oleacc's
-/// services could not be made: it goes with the old crates.
-pub(crate) fn decompose(identity: &[u8]) -> Option<(isize, i32, i32)> {
-    address_of(identity).ok().flatten()
-}
-
 /// What an MSAA method that names another object answered (`accNavigate`,
 /// `accFocus`, and each entry of `AccessibleChildren`).
 #[derive(Debug)]
@@ -692,21 +516,6 @@ impl Related {
             },
             Self::Other => Reached::Other,
         })
-    }
-
-    /// The object this names as an `IAccessible` at `CHILDID_SELF`, or
-    /// `None` when it names no object, a null one, or one that is not an
-    /// `IAccessible`, or the query failed: the old acquire's form, which
-    /// goes with the old crates. Asking for `IAccessible` is a counted
-    /// `QueryInterface`, made only for a non-null object.
-    pub(crate) fn object(&self) -> Option<Accessible> {
-        let Self::Object(Some(dispatch)) = self else {
-            return None;
-        };
-        match cast_remote::<IAccessible>(dispatch) {
-            Cast::Is(object) => Some(Accessible::new(object, CHILDID_SELF)),
-            Cast::IsNot | Cast::Failed(_) => None,
-        }
     }
 }
 
@@ -772,18 +581,4 @@ fn related(value: &VARIANT) -> Related {
     } else {
         Related::Other
     }
-}
-
-/// Joins this thread to the multithreaded apartment, for a test that holds
-/// MSAA objects.
-#[cfg(test)]
-pub(crate) fn join_mta() {
-    // SAFETY: the reserved argument is none; a thread already in an
-    // apartment gets an error, which leaves it where it is.
-    let _ = unsafe {
-        windows::Win32::System::Com::CoInitializeEx(
-            None,
-            windows::Win32::System::Com::COINIT_MULTITHREADED,
-        )
-    };
 }

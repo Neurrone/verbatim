@@ -6,26 +6,8 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
-# The workspace programs this package's code starts, which no cargo
-# edge records: a change to one reaches this package in `cargo xtask
-# check` (`xtask/src/reach.rs`).
-[package.metadata.verbatim]
-runs = ["mockapp"]
-
 [dependencies]
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
-
-[dev-dependencies]
-serde_json.workspace = true
-verbatim-model.workspace = true
-verbatim-protocol = { workspace = true, features = ["fixtures"] }
-verbatim-reader-rules-rewrite.workspace = true
-verbatim-live.workspace = true
-verbatim-recording.workspace = true
-verbatim-uia-rops.workspace = true
-verbatim-win32.workspace = true
-verbatim-windows-calls.workspace = true
-windows.workspace = true
 
 [lints]
 workspace = true

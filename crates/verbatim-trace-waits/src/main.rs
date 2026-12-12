@@ -16,7 +16,8 @@
 //!   is one ready wait.
 //!
 //! It prints, for every thread of the processes named (by default
-//! `verbatim.exe`, `verbatim-outpost.exe`, `verbatim-listener.exe` and
+//! `verbatim-guardian.exe`, `verbatim-core-rewrite.exe`,
+//! `verbatim-outpost-rewrite.exe`, `verbatim-listener-rewrite.exe` and
 //! `verbatim-synth-host.exe`),
 //! its process, id and name, how many times it was woken (readied from a
 //! wait), its time on a processor (from a context switch giving it one to
@@ -1414,10 +1415,11 @@ fn symbol_options(args: &mut Vec<String>) -> (Vec<String>, Option<server::Server
 }
 
 /// The processes reported when none is named: Verbatim's.
-const DEFAULT_PROCESSES: [&str; 4] = [
-    "verbatim.exe",
-    "verbatim-outpost.exe",
-    "verbatim-listener.exe",
+const DEFAULT_PROCESSES: [&str; 5] = [
+    "verbatim-guardian.exe",
+    "verbatim-core-rewrite.exe",
+    "verbatim-outpost-rewrite.exe",
+    "verbatim-listener-rewrite.exe",
     "verbatim-synth-host.exe",
 ];
 

@@ -12,8 +12,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::hooks::{Heard, Hook, RawEvent, Sink, spawn_hook_thread};
+use verbatim_ia2::EVENT_THREAD_PRIORITY;
 use verbatim_ia2::event_clock;
-use verbatim_ia2::event_thread::EVENT_THREAD_PRIORITY;
 use verbatim_process::report_error;
 use verbatim_uia::{Registration, Scope, UIA_CONNECTION_TIMEOUT, Uia, WindowLookup};
 use verbatim_win32::window::{
@@ -404,7 +404,7 @@ fn focus_sink(target: Target, arrivals: Arc<Arrivals>) -> EventSink {
             raw.hwnd,
             None,
         )
-        .old_process()
+        .process()
         .map(|pid| pid.0);
         let in_target = match target {
             Target::Process(pid) => provider == Some(pid),

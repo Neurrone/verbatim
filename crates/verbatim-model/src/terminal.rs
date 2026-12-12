@@ -1,8 +1,7 @@
 //! A terminal's reads (`books/dev/src/explanation/design/terminal-model.md`, "Where it runs"):
 //! the outpost reads a focused terminal and sends each read to Core as a
 //! [`TerminalSnapshot`], and Core's terminal model aligns it and applies
-//! the reading rules; Core asks for the reads it needs
-//! (`verbatim_model_old::TerminalScope`).
+//! the reading rules; Core asks for the reads it needs.
 
 use serde::{Deserialize, Serialize};
 
@@ -161,8 +160,8 @@ pub struct TerminalColourRun {
 /// `lines`, `ends_with_break` when its text ends with a line break: each
 /// line as many rows as its length takes, at least one, and the empty line
 /// after a last line break no row, while a blank last row, empty once its
-/// padding is trimmed, is one. An executor counts the rows of a
-/// `verbatim_model_old::batch::Op::ReadColours` so.
+/// padding is trimmed, is one. An executor counts the rows of a read of
+/// colours so.
 #[must_use]
 pub fn screen_rows(lines: impl IntoIterator<Item = u32>, ends_with_break: bool, width: u32) -> u32 {
     if width == 0 {

@@ -1,5 +1,4 @@
-//! Small helpers for the MSAA client: building child-id `VARIANT`s and
-//! tidying the text that `IAccessible` reads answer.
+//! Small helpers for the MSAA client: building child-id `VARIANT`s.
 
 use std::mem::ManuallyDrop;
 
@@ -24,19 +23,4 @@ pub fn child_variant(child_id: i32) -> VARIANT {
             }),
         },
     }
-}
-
-/// A name, description, or other text an `IAccessible` read answered, with
-/// the empty string mapped to `None` so absent names and values stay
-/// faithful.
-#[must_use]
-pub fn non_empty(text: Option<String>) -> Option<String> {
-    text.filter(|text| !text.is_empty())
-}
-
-/// [`non_empty`] for a name or value, which NVDA also treats as absent
-/// when it is only whitespace.
-#[must_use]
-pub fn visible_text(text: Option<String>) -> Option<String> {
-    text.filter(|text| !text.trim().is_empty())
 }

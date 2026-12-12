@@ -84,10 +84,7 @@ fn parse(args: &[String]) -> Result<(Vec<String>, u32, Option<Remote>), String> 
         } else if arg == "--local-only" {
             scenarios.extend(
                 verbatim_e2e::registry::every()
-                    .filter(|def| {
-                        def.local_only.is_some()
-                            && def.group == verbatim_e2e::registry::Group::Suite
-                    })
+                    .filter(|def| def.local_only.is_some())
                     .map(|def| def.name.to_owned()),
             );
         } else if arg.starts_with('-') {
@@ -279,11 +276,11 @@ mod tests {
         assert!(parse(&args(&["--runs", "2"])).is_err());
         let (local, _, _) = parse(&args(&["--local-only"])).unwrap();
         assert!(
-            local.iter().any(|name| name == "notepad_editing"),
+            local.iter().any(|name| name == "notepad_caret"),
             "{local:?}"
         );
         assert!(
-            !local.iter().any(|name| name == "text_box_editing"),
+            !local.iter().any(|name| name == "verbatim_menu_exit"),
             "{local:?}"
         );
         assert!(parse(&args(&["a", "--runs", "0"])).is_err());

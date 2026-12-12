@@ -45,7 +45,7 @@
 //!
 //! A package whose code starts another package's program, which no cargo
 //! edge records, declares it in its manifest, `[package.metadata.verbatim]
-//! runs = ["mockapp"]`, with the program's binary target name; a reached
+//! runs = ["verbatim-synth-host"]`, with the program's binary target name; a reached
 //! package reaches every package that runs one of its programs.
 //! [`undeclared_runs`] holds the declarations to the code: a string
 //! literal `<program>.exe` naming another package's program must be
@@ -483,7 +483,7 @@ pub fn with_folders<'a>(files: impl IntoIterator<Item = &'a str>) -> BTreeSet<St
 
 /// The programs another member owns that `sources`, `package`'s files,
 /// name as `<program>.exe` in a string literal, alone or as the last part
-/// of a path (`r"{dir}\mockapp.exe"`).
+/// of a path (`r"{dir}\verbatim-synth-host.exe"`).
 pub fn named_programs(
     workspace: &Workspace,
     package: &str,

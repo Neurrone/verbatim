@@ -2,9 +2,8 @@
 //! cargo-llvm-cov (`books/dev/src/how-to/coverage.md`). It runs on every host.
 //!
 //! With no arguments it runs the instrumented tests level by level, the
-//! unit tests and then, on Windows, mockapp's tests, each through
-//! cargo-nextest with the filters and one-at-a-time runs `cargo xtask ci`
-//! uses, then the fault tests as `ci`'s fault step runs them (on another
+//! unit tests, on Windows through cargo-nextest with the filters and
+//! one-at-a-time runs `cargo xtask ci` uses, then the fault tests as `ci`'s fault step runs them (on another
 //! host, the unit tests of [`LINUX_CRATES`] through `cargo test`, as `ci`
 //! runs them there). Each level's profiles are
 //! reported on their own: an HTML report in `target/coverage/<level>/html`
@@ -27,7 +26,7 @@
 //! [`GATE_PERCENT`].
 //!
 //! `coverage merge <dir>` reads the lcov files of a coverage run's levels
-//! from `<dir>`, `unit.lcov`, `mockapp.lcov`, `faults.lcov` and every
+//! from `<dir>`, `unit.lcov`, `faults.lcov` and every
 //! end-to-end group's `e2e-<group>.lcov`, and writes the end-to-end level's `e2e.lcov`, all
 //! levels' `merged.lcov`, `summary.txt` with each level's line coverage,
 //! `e2e-only.txt`, the files with lines only the end-to-end level reaches,
@@ -36,7 +35,7 @@
 //! from the levels that are there.
 //!
 //! The profile runtime writes a process's profile as it exits; the
-//! outposts, the listener and mockapp's test runner end with
+//! outposts and the listener end with
 //! `TerminateProcess`, and write theirs first through
 //! `verbatim_process::child::write_coverage_profile`.
 
@@ -62,7 +61,7 @@ pub const LLVM_COV_VERSION: &str = "0.9.1";
 const HARNESS_FILES: &str = r"(crates[\\/]verbatim-(e2e|agent)|xtask)[\\/]";
 
 /// The levels `coverage merge` reads, in their order in the summary.
-const LEVELS: [&str; 4] = ["unit", "mockapp", "faults", "e2e"];
+const LEVELS: [&str; 3] = ["unit", "faults", "e2e"];
 
 /// One level of tests: its name and the cargo steps that run its tests.
 struct Level {
@@ -112,43 +111,25 @@ fn output_dir() -> PathBuf {
 #[cfg(windows)]
 const COVERED_NEXTEST: &[&str] = &["llvm-cov", "nextest", "--no-report"];
 
-/// The levels on Windows: the unit tests, every test but mockapp's, and
-/// mockapp's tests, each through the same nextest runs as `cargo xtask
-/// ci`'s, limited to the level's package, then the fault tests, last
-/// because their `faults` build replaces binaries, such as `mockapp.exe`,
-/// whose file names do not change with a feature, and so would leave an
-/// earlier level's profiles with no binary to match.
+/// The levels on Windows: the unit tests, through the same nextest runs
+/// as `cargo xtask ci`'s, then the fault tests, last because their
+/// `faults` build replaces binaries whose file names do not change with a
+/// feature, and so would leave an earlier level's profiles with no binary
+/// to match.
 #[cfg(windows)]
 fn levels() -> Vec<Level> {
-    let level = |scope: &str, filter: &str| format!("({scope}) & ({filter})");
-    let unit = "not package(mockapp)";
-    let mockapp = "package(mockapp)";
     vec![
         Level {
             name: "unit",
             steps: vec![
-                nextest_step(
-                    "unit tests",
-                    COVERED_NEXTEST,
-                    &level(unit, &unit_test_filter()),
-                    false,
-                ),
+                nextest_step("unit tests", COVERED_NEXTEST, &unit_test_filter(), false),
                 nextest_step(
                     "unit tests that run one at a time",
                     COVERED_NEXTEST,
-                    &level(unit, SERIAL_TESTS),
+                    SERIAL_TESTS,
                     true,
                 ),
             ],
-        },
-        Level {
-            name: "mockapp",
-            steps: vec![nextest_step(
-                "mockapp tests",
-                COVERED_NEXTEST,
-                &level(mockapp, &unit_test_filter()),
-                false,
-            )],
         },
         Level {
             name: "faults",
@@ -556,7 +537,6 @@ fn merge(dir: &Path) -> Result<(), String> {
         }
     };
     let unit = read_level("unit.lcov")?;
-    let mockapp = read_level("mockapp.lcov")?;
     let faults = read_level("faults.lcov")?;
     let mut groups: Vec<String> = read_dir(dir)?
         .iter()
@@ -579,7 +559,7 @@ fn merge(dir: &Path) -> Result<(), String> {
         Some(e2e)
     };
     let mut below = Lines::new();
-    for lines in [&unit, &mockapp, &faults].into_iter().flatten() {
+    for lines in [&unit, &faults].into_iter().flatten() {
         add(&mut below, lines);
     }
     let mut merged = below.clone();
@@ -587,7 +567,7 @@ fn merge(dir: &Path) -> Result<(), String> {
     add(&mut merged, &e2e_lines);
     write(&dir.join("e2e.lcov"), &to_lcov(&e2e_lines))?;
     write(&dir.join("merged.lcov"), &to_lcov(&merged))?;
-    let summary = merge_summary(&[&unit, &mockapp, &faults, &e2e], &merged);
+    let summary = merge_summary(&[&unit, &faults, &e2e], &merged);
     write(&dir.join("summary.txt"), &summary)?;
     write(&dir.join("e2e-only.txt"), &e2e_only(&e2e_lines, &below))?;
     write(&dir.join("unreached.txt"), &unreached(&merged))?;
@@ -603,7 +583,7 @@ fn merge(dir: &Path) -> Result<(), String> {
 /// The summary of a merge: a line for each of [`LEVELS`], in order, its
 /// coverage or, for one that is `None`, that it is missing, then the
 /// merged line.
-pub fn merge_summary(levels: &[&Option<Lines>; 4], merged: &Lines) -> String {
+pub fn merge_summary(levels: &[&Option<Lines>; 3], merged: &Lines) -> String {
     let mut summary = String::new();
     for (name, lines) in LEVELS.iter().zip(levels) {
         match lines {
@@ -850,9 +830,8 @@ mod tests {
         let unit = Some(lines(&[("a.rs", &[(1, 1), (2, 0)])]));
         let merged = lines(&[("a.rs", &[(1, 1), (2, 0)])]);
         assert_eq!(
-            merge_summary(&[&unit, &None, &None, &None], &merged),
+            merge_summary(&[&unit, &None, &None], &merged),
             "unit: 50.0% of lines (1 of 2)\n\
-             mockapp: missing, so not in the merged level\n\
              faults: missing, so not in the merged level\n\
              e2e: missing, so not in the merged level\n\
              merged: 50.0% of lines (1 of 2)\n"
@@ -962,7 +941,7 @@ mod tests {
             .filter(|name| !LINUX_CRATES.contains(name))
             .collect();
         assert_eq!(missing, Vec::<&str>::new());
-        assert_eq!(gate_crates().len(), 25);
+        assert_eq!(gate_crates().len(), 20);
     }
 
     #[test]

@@ -22,9 +22,10 @@
 //!   `books/dev/src/reference/uia-bugs.md`.
 //! - The contract suite's check: each kind of step the outposts' emitter
 //!   table runs as a program (`kind: OpKind::<Kind>,` in its rows) has its
-//!   row's `uia-remote` cell `supported contract`, and each such cell's
-//!   kind is in the table; and each has the case `contract` in the
-//!   module `contract::step_<kind>` of the matrix crate.
+//!   row's `uia-remote` cell `supported contract` or `planned <phase>`, and
+//!   each `supported contract` cell's kind is in the table and has the
+//!   case `contract` in the module `contract::step_<kind>` of the matrix
+//!   crate.
 //!
 //! The rows themselves, against the lists they mirror and the phase files,
 //! are [`file`]'s unit test's.
@@ -230,13 +231,17 @@ fn scan(
         let row = rows
             .iter()
             .find(|row| row.kind == RowKind::Step && &row.name == kind);
-        let contract = row
+        let cell = row
             .zip(contract_column)
-            .is_some_and(|(row, column)| row.cells.get(column) == Some(&Status::SupportedContract));
-        if !contract {
-            problems.push(format!(
-                "{TABLE}: `{kind}` runs as a program, but its row's `uia-remote` cell is not `supported contract`"
-            ));
+            .and_then(|(row, column)| row.cells.get(column));
+        match cell {
+            Some(Status::SupportedContract) => {}
+            Some(Status::Planned { .. }) => continue,
+            Some(Status::Supported { .. } | Status::NotApplicable { .. }) | None => {
+                problems.push(format!(
+                    "{TABLE}: `{kind}` runs as a program, but its row's `uia-remote` cell is neither `supported contract` nor planned"
+                ));
+            }
         }
         let module = contract_module(kind);
         let held = modules.get(&module).map(|source| tests(source).0);
@@ -635,7 +640,7 @@ mod tests {
     }
 
     /// A kind the emitter table runs as a program needs its row's
-    /// `uia-remote` cell `supported contract` and its case; a
+    /// `uia-remote` cell `supported contract` with its case, or planned; a
     /// `supported contract` cell needs its kind in the table.
     #[test]
     fn a_kind_of_the_emitter_table_needs_its_contract_case() {
@@ -672,10 +677,25 @@ fn contract() {}
             },
         )];
         assert_eq!(
-            scan(&planned, &held, &[], &kinds),
-            vec![format!(
-                "{TABLE}: `ComparePoints` runs as a program, but its row's `uia-remote` cell is not `supported contract`"
-            )]
+            scan(&planned, &modules(&[]), &[], &kinds),
+            Vec::<String>::new()
+        );
+        let absent = [remote(
+            "ComparePoints",
+            Status::NotApplicable {
+                reason: "none".to_owned(),
+            },
+        )];
+        assert_eq!(
+            scan(&absent, &modules(&[]), &[], &kinds),
+            vec![
+                format!(
+                    "{TABLE}: `ComparePoints` runs as a program, but its row's `uia-remote` cell is neither `supported contract` nor planned"
+                ),
+                format!(
+                    "{TABLE}: `ComparePoints` runs as a program, but module `contract::step_compare_points` of {CRATE} has no case `contract`"
+                ),
+            ]
         );
         assert_eq!(
             scan(&rows, &held, &[], &[]),

@@ -6,7 +6,7 @@
 //!
 //! The scenarios are the e2e test binary's own listing (`cargo test -p
 //! verbatim-e2e --test e2e -- --ignored --list`) less those the registry
-//! places in the `Demo` or `Measure` group or marks `local_only`. The
+//! marks local-only. The
 //! command fails, naming the difference, when that list is not the one the
 //! planner read from the source, so a scenario is never dropped silently;
 //! it then assigns the list as the planner does.
@@ -14,7 +14,7 @@
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 
-use verbatim_e2e::registry::{self, Group};
+use verbatim_e2e::registry;
 
 use crate::plan;
 
@@ -148,34 +148,14 @@ fn list_tests() -> Result<Vec<String>, String> {
 }
 
 /// Whether the test `name` is part of the CI suite by the real registry:
-/// not a demonstration, not in the measure set, and not local-only. A test
-/// the registry does not hold is.
+/// not local-only. A test the registry does not hold is.
 fn in_suite(name: &str) -> bool {
-    registry::find(name).is_none_or(|def| def.local_only.is_none() && def.group == Group::Suite)
+    registry::find(name).is_none_or(|def| def.local_only.is_none())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_planners_reading_of_the_registry_is_the_registry() {
-        let source = std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../crates/verbatim-e2e/src/registry.rs"
-        ))
-        .expect("the registry's source");
-        let planned = plan::registry_entries(&source).expect("the planner reads the registry");
-        let registered: Vec<plan::Entry> = registry::SCENARIOS
-            .iter()
-            .map(|def| plan::Entry {
-                name: def.name.to_string(),
-                group: format!("{:?}", def.group),
-                local_only: def.local_only.is_some(),
-            })
-            .collect();
-        assert_eq!(planned, registered);
-    }
 
     #[test]
     fn a_suite_unlike_the_planners_fails_naming_the_difference() {
@@ -189,11 +169,9 @@ mod tests {
     }
 
     #[test]
-    fn the_suite_leaves_out_demonstrations_measurements_and_local_only_scenarios() {
-        assert!(!in_suite("demo_say_all"));
-        assert!(!in_suite("measure_focus_text_box"));
-        assert!(!in_suite("notepad_editing"));
-        assert!(in_suite("conhost_typing"));
+    fn the_suite_leaves_out_local_only_scenarios() {
+        assert!(!in_suite("notepad_caret"));
+        assert!(in_suite("verbatim_menu_exit"));
         assert!(in_suite("agent_reports_an_interactive_window_station"));
     }
 

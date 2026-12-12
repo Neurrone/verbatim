@@ -159,9 +159,8 @@ impl ProfileName {
     }
 }
 
-/// The executable that hosts Verbatim's own windows: `verbatim-app`'s
-/// binary, `verbatim.exe` (`old/verbatim-app/Cargo.toml`, `[[bin]]`),
-/// in which `verbatim-gui` runs. NVDA's is `nvda`
+/// The executable that hosts Verbatim's own windows, `verbatim.exe`, in
+/// which `verbatim-gui` runs. NVDA's is `nvda`
 /// (`appModuleHandler.py` 150 to 153).
 const VERBATIM: &str = "verbatim";
 

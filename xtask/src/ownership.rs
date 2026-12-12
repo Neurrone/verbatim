@@ -1,15 +1,6 @@
-//! The `cargo xtask ci` checks that the owners keep their rules, by two
-//! rules over named modules:
+//! The `cargo xtask ci` checks that the owners keep their rules, by rules
+//! over named modules:
 //!
-//! - The pure rule (`books/dev/src/explanation/design/ownership.md`):
-//!   a module whose transitions are replayed in tests may name nothing that
-//!   blocks, shares, spawns, reads a clock or calls out of the process.
-//!   The outpost's reducer is held to it as a directory, every file in it
-//!   (`books/dev/src/explanation/design/ownership.md`),
-//!   with an allow-list of its own: the module's own items, the model,
-//!   Core's focus rules, `std`'s ordered collections and `VecDeque`,
-//!   `cmp`, `mem`, `Arc` and `Duration`; its `#[cfg(test)]` modules, inline or in files of their
-//!   own, are skipped.
 //! - The hook rule (`books/dev/src/explanation/design/ownership.md`): the modules whose code runs on the keyboard hook's
 //!   thread may name nothing that takes a lock, waits, logs, does I/O or
 //!   dispatches sent messages, and nothing that would have the thread take
@@ -17,23 +8,16 @@
 //!   keys. Their test modules, which collect reports under a lock, are
 //!   skipped. The hook thread's start-up in `lib.rs`, `hook_thread`, is
 //!   read alone by the same rule, but may report on a channel and log once
-//!   before the loop, and may not run a message loop of its own. The
-//!   hook's commands are turned into a shell's on the hook thread, so
-//!   every `From<KeyCommand>` impl in the workspace must be in a module
-//!   the rule checks whole.
+//!   before the loop, and may not run a message loop of its own.
 //! - The audio rule (`books/dev/src/explanation/design/ownership.md`): the module of the audio thread's pass may
 //!   name nothing that takes a lock, waits, allocates, formats or logs, and
 //!   may use only atomics, `Arc`, time, `VecDeque`, `rtrb` and the audio
 //!   crate's own device, record and store types. A method that allocates
 //!   inside an allowed type is a review rule, held by the mixer's
 //!   allocation test.
-//! - The rule of reads: the listener's event path, `on_win_event` and
-//!   `tell_win_event`, may read Windows' state only through the event's
-//!   reads (`EventReads`), so its call-count test counts every read.
-//!
 //! - The determinism rule (`books/dev/src/reference/testing.md`, "The crates on a reducer's path"), over every crate on a reducer's path, which the tier
 //!   check derives from the dependency graph ([`determinism`]): each keeps
-//!   a `clippy.toml` identical to `verbatim-core`'s, with which Clippy
+//!   a `clippy.toml` identical to `verbatim-core-rewrite`'s, with which Clippy
 //!   rejects hash collections, clocks, files, processes, the network, threads, the environment, a
 //!   minted trace id and the platform's floating-point functions; nothing
 //!   silences those lints but an `expect` in a listed exception; and the
@@ -67,40 +51,10 @@ struct Checked {
     within: Option<&'static str>,
 }
 
-/// The modules checked: the listener's read scheduler and the outpost's
-/// reducer, by the pure rule, the hook thread's modules, by the hook rule,
-/// the hook thread's body in `lib.rs`, by the hook thread's start-up rule,
-/// the audio thread's pass, by the audio rule, and the listener's event
-/// path, by its rule of reads.
-const CHECKED: [Checked; 10] = [
-    Checked {
-        path: "old/verbatim-listener-logic/src/schedule.rs",
-        allowed: &[
-            "std::collections::BTreeMap",
-            "std::collections::BTreeSet",
-            "std::collections::VecDeque",
-            "std::num::NonZeroUsize",
-            "std::time::Duration",
-            "verbatim_model",
-            "verbatim_reader_rules",
-            // The listener's data types, and the idle time the check
-            // threads share.
-            "crate::focus",
-            "crate::check_threads",
-            // The module's own tests.
-            "super",
-        ],
-        forbidden: &[&FORBIDDEN],
-        skip_tests: false,
-        within: None,
-    },
-    Checked {
-        path: "old/verbatim-outpost-logic/src/",
-        allowed: &REDUCER_ALLOWED,
-        forbidden: &[&REDUCER_FORBIDDEN],
-        skip_tests: true,
-        within: None,
-    },
+/// The modules checked: the hook thread's modules, by the hook rule, the
+/// hook thread's body in `lib.rs`, by the hook thread's start-up rule, and
+/// the audio thread's pass, by the audio rule.
+const CHECKED: [Checked; 5] = [
     Checked {
         path: "crates/verbatim-input-windows/src/hook.rs",
         allowed: &HOOK_ALLOWED,
@@ -123,32 +77,11 @@ const CHECKED: [Checked; 10] = [
         within: None,
     },
     Checked {
-        path: "old/verbatim-app/src/key_commands.rs",
-        allowed: &KEY_COMMANDS_ALLOWED,
-        forbidden: &[&HOOK_FORBIDDEN, &HOOK_LOOP_FORBIDDEN],
-        skip_tests: true,
-        within: None,
-    },
-    Checked {
         path: "crates/verbatim-input-windows/src/lib.rs",
         allowed: &[],
         forbidden: &[&HOOK_FORBIDDEN, &["GetMessageW"]],
         skip_tests: true,
         within: Some("hook_thread"),
-    },
-    Checked {
-        path: "old/verbatim-listener/src/listener.rs",
-        allowed: &[],
-        forbidden: &[&EVENT_PATH_FORBIDDEN],
-        skip_tests: true,
-        within: Some("on_win_event"),
-    },
-    Checked {
-        path: "old/verbatim-listener/src/listener/tells.rs",
-        allowed: &[],
-        forbidden: &[&EVENT_PATH_FORBIDDEN],
-        skip_tests: true,
-        within: Some("tell_win_event"),
     },
     Checked {
         path: "crates/verbatim-audio/src/mixer/run.rs",
@@ -157,55 +90,6 @@ const CHECKED: [Checked; 10] = [
         skip_tests: false,
         within: None,
     },
-];
-
-/// What the outpost's reducer may `use`: the module's own items, by
-/// `self`, `super` from a file inside it (never `super::super`, which is
-/// forbidden) or the module's full path; the model; Core's focus rules; the
-/// rules both readers share; and the parts of `std` the design names.
-const REDUCER_ALLOWED: [&str; 13] = [
-    "self",
-    "super",
-    "crate",
-    "verbatim_model",
-    "verbatim_core::focus_rules",
-    "verbatim_reader_rules",
-    "std::collections::BTreeMap",
-    "std::collections::BTreeSet",
-    "std::collections::VecDeque",
-    "std::cmp",
-    "std::mem",
-    "std::sync::Arc",
-    "std::time::Duration",
-];
-
-/// What the outpost's reducer may not name: the pure rule's list, but
-/// `Arc`, which it may share immutable snapshots by, and `thread`, a field
-/// of the model's `NodeWindow`, for which the thread module's paths and
-/// its spawn and sleep stand; with the clock read as `Instant` at all, a
-/// lock by its method, a log, and a way out of the module.
-const REDUCER_FORBIDDEN: [&str; 21] = [
-    "thread::",
-    "spawn",
-    "sleep",
-    "Mutex",
-    "RwLock",
-    "Condvar",
-    "lock",
-    "Atomic",
-    "mpsc",
-    "Instant",
-    "SystemTime",
-    "std::fs",
-    "std::io",
-    "std::env",
-    "std::process",
-    "std::net",
-    "windows::",
-    "unsafe",
-    "Responder",
-    "tracing",
-    "super::super",
 ];
 
 /// What the audio thread's pass may `use`.
@@ -291,11 +175,6 @@ const HOOK_ALLOWED: [&str; 19] = [
     "super",
 ];
 
-/// What the app's conversion of the hook's commands may `use`: the two
-/// types it converts between.
-const KEY_COMMANDS_ALLOWED: [&str; 2] =
-    ["verbatim_input_windows::KeyCommand", "crate::ShellCommand"];
-
 /// What the hook thread's modules and its start-up may not name:
 /// identifiers, matched whole, and paths, matched as written. The private
 /// message ranges and the other loops that take messages are forbidden:
@@ -335,72 +214,10 @@ const HOOK_FORBIDDEN: [&str; 22] = [
 /// each once, before the loop takes a key.
 const HOOK_LOOP_FORBIDDEN: [&str; 3] = ["mpsc", "std::io", "tracing"];
 
-/// What the listener's event path may not name: every read of Windows'
-/// state goes through the event's reads (`EventReads`), so that its
-/// call-count test,
-/// `a_flood_events_window_facts_are_read_once`, counts every read.
-const EVENT_PATH_FORBIDDEN: [&str; 11] = [
-    "verbatim_win32::",
-    "verbatim_ia2::window",
-    "window_class_name(",
-    "window_pid(",
-    "window_hung(",
-    "front_window(",
-    "in_foreground(",
-    "readers.reading()",
-    "SystemReads",
-    " process_of_thread(",
-    "(process_of_thread(",
-];
-
-/// What a pure module may not name: identifiers, matched whole, and paths,
-/// matched as written. A responder answers its asker when it is dropped,
-/// so one held in a pure module would answer as a replay drops its state
-/// (`books/dev/src/explanation/design/ownership.md`).
-const FORBIDDEN: [&str; 17] = [
-    "thread",
-    "Mutex",
-    "Condvar",
-    "Atomic",
-    "Arc",
-    "mpsc",
-    "Instant::now",
-    "SystemTime",
-    "std::fs",
-    "std::io",
-    "std::env",
-    "std::process",
-    "std::net",
-    "windows::",
-    "unsafe",
-    "Responder",
-    "MarkerOwed",
-];
-
 /// Runs the check from the workspace root `root`, returning the findings
 /// as the error.
 pub fn check(root: &Path) -> Result<(), String> {
     let mut report = String::new();
-    let mut files = Vec::new();
-    crate::waits::collect_crate_files(root, &mut files)?;
-    for file in files {
-        let source =
-            fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
-        let relative = file
-            .strip_prefix(root)
-            .map_err(|error| format!("{}: {error}", file.display()))?
-            .to_string_lossy()
-            .replace('\\', "/");
-        if is_hook_module(&relative) {
-            continue;
-        }
-        for line in key_command_conversions(&source) {
-            let _ = writeln!(
-                report,
-                "  {relative}:{line}: converts the hook's commands outside the hook rule's modules"
-            );
-        }
-    }
     for checked in &CHECKED {
         for (path, source) in sources(root, checked.path)? {
             for finding in findings(&source, checked) {
@@ -412,42 +229,9 @@ pub fn check(root: &Path) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "a checked module names something outside its rule (the pure rule, books/dev/src/explanation/design/ownership.md; the hook rule, books/dev/src/explanation/design/ownership.md):\n{report}"
+            "a checked module names something outside its rule (books/dev/src/explanation/design/ownership.md):\n{report}"
         ))
     }
-}
-
-/// Whether the file at `relative` (from the workspace root, with `/`) is
-/// one of the modules the hook rule checks whole.
-fn is_hook_module(relative: &str) -> bool {
-    CHECKED.iter().any(|checked| {
-        checked.within.is_none()
-            && checked.path == relative
-            && checked.forbidden.first() == Some(&&HOOK_FORBIDDEN[..])
-    })
-}
-
-/// The lines of `source`, numbered from 1, that implement a conversion
-/// from the hook's commands (`From<KeyCommand>`, by any path), which runs
-/// on the hook thread.
-fn key_command_conversions(source: &str) -> Vec<usize> {
-    source
-        .lines()
-        .enumerate()
-        .filter(|(_, line)| {
-            let code: String = strip_strings(&strip_comments(line))
-                .split_whitespace()
-                .collect();
-            code.contains("impl")
-                && code.split("From<").skip(1).any(|after| {
-                    after
-                        .split('>')
-                        .next()
-                        .is_some_and(|named| named.ends_with("KeyCommand"))
-                })
-        })
-        .map(|(index, _)| index + 1)
-        .collect()
 }
 
 /// The sources `path` names under `root`, each with its path: the file, or,
@@ -644,17 +428,12 @@ fn expand(tree: &str) -> Vec<String> {
 /// The files that may `expect` `clippy::disallowed_types` and
 /// `clippy::disallowed_methods`, with a reason, and no other file of a
 /// covered crate may (`books/dev/src/reference/testing.md`, "The crates on a reducer's path"): the
-/// two cost measurements, which time with `Instant`;
-/// the replay fixtures' tests, which read their files; the mint's own test;
+/// cost measurement, which times with `Instant`; the mint's own test;
 /// and the conformance corpus's reader and its test. The rule of whole
 /// modules excepts them too, but for the mint's test, which names no module.
 /// [`RIGS`] may `expect` the two lints as well.
-const EXCEPTIONS: [&str; 8] = [
+const EXCEPTIONS: [&str; 4] = [
     "crates/verbatim-text/tests/terminal_cost.rs",
-    "old/verbatim-core/tests/terminal_cost.rs",
-    "old/verbatim-core/tests/replay_fixture.rs",
-    "old/verbatim-core/tests/replay_validity.rs",
-    "old/verbatim-core/tests/replay_announcements.rs",
     MINT_TEST,
     "crates/verbatim-term-sim/src/conformance.rs",
     "crates/verbatim-term-sim/tests/conformance.rs",
@@ -1011,21 +790,6 @@ fn names_call(code: &str, forbidden: &str) -> bool {
 mod tests {
     use super::*;
 
-    const ALLOWED: [&str; 3] = [
-        "std::collections",
-        "std::time::Duration",
-        "crate::focus_read",
-    ];
-
-    /// A module checked by the pure rule, allowed [`ALLOWED`].
-    const PURE: Checked = Checked {
-        path: "pure.rs",
-        allowed: &ALLOWED,
-        forbidden: &[&FORBIDDEN],
-        skip_tests: false,
-        within: None,
-    };
-
     /// A module checked by the hook rule.
     const HOOK: Checked = Checked {
         path: "hook.rs",
@@ -1051,23 +815,6 @@ mod tests {
             findings(source, &HOOK),
             ["1: names `Mutex`", "2: names `lock`"]
         );
-    }
-
-    #[test]
-    fn a_conversion_of_the_hooks_commands_is_found_by_any_path() {
-        let source = "// impl From<KeyCommand> for Said {}
-impl From<KeyCommand> for ShellCommand {
-impl From<verbatim_input_windows::KeyCommand> for Other {
-impl From<KeyCommandish> for Unrelated {
-";
-        assert_eq!(key_command_conversions(source), [2, 3]);
-    }
-
-    #[test]
-    fn only_the_hook_rules_whole_modules_may_convert_the_hooks_commands() {
-        assert!(is_hook_module("old/verbatim-app/src/key_commands.rs"));
-        assert!(!is_hook_module("old/verbatim-app/src/main.rs"));
-        assert!(!is_hook_module("crates/verbatim-input-windows/src/lib.rs"));
     }
 
     #[test]
@@ -1107,41 +854,6 @@ fn after() { GetMessageW(); }
         );
     }
 
-    #[test]
-    fn a_use_outside_the_allow_list_is_found() {
-        let source =
-            "use std::collections::{HashMap, VecDeque};\nuse std::time::{Duration, Instant};\n";
-        assert_eq!(findings(source, &PURE), ["2: uses `std::time::Instant`"]);
-    }
-
-    #[test]
-    fn a_renamed_use_is_judged_by_its_path() {
-        let source = "use std::fmt::Write as _;\nuse std::collections::HashMap as Map;\n";
-        assert_eq!(findings(source, &PURE), ["1: uses `std::fmt::Write`"]);
-    }
-
-    #[test]
-    fn a_use_over_several_lines_is_read_whole() {
-        let source = "use crate::focus_read::{\n    Judged,\n    Meta,\n};\nuse crate::outpost::{\n    alarm::Alarm,\n};\n";
-        assert_eq!(
-            findings(source, &PURE),
-            ["5: uses `crate::outpost::alarm::Alarm`"]
-        );
-    }
-
-    #[test]
-    fn a_forbidden_name_is_found_imported_or_written_in_full() {
-        let source = "fn a() {\n    let now = std::time::Instant::now();\n    let shared = Arc::new(0);\n    let count = AtomicU64::new(0);\n}\n";
-        assert_eq!(
-            findings(source, &PURE),
-            [
-                "2: names `Instant::now`",
-                "3: names `Arc`",
-                "4: names `Atomic`"
-            ]
-        );
-    }
-
     /// The audio thread's pass.
     const AUDIO: Checked = Checked {
         path: "run.rs",
@@ -1158,36 +870,6 @@ fn after() { GetMessageW(); }
             findings(source, &AUDIO),
             ["1: names `Mutex`", "2: names `vec!`", "3: names `format!`"]
         );
-    }
-
-    /// The outpost's reducer, by its own allow-list.
-    const REDUCER: Checked = Checked {
-        path: "reducer/",
-        allowed: &REDUCER_ALLOWED,
-        forbidden: &[&REDUCER_FORBIDDEN],
-        skip_tests: true,
-        within: None,
-    };
-
-    #[test]
-    fn a_lock_a_clock_and_a_way_out_of_the_reducer_are_found() {
-        let source = "use std::sync::Mutex;\nuse super::super::shell::Shell;\nfn step(at: Instant) {\n    let held = state.lock();\n}\n";
-        assert_eq!(
-            findings(source, &REDUCER),
-            [
-                "1: names `Mutex`",
-                "2: names `super::super`",
-                "3: names `Instant`",
-                "4: names `lock`",
-                "1: uses `std::sync::Mutex`",
-            ]
-        );
-    }
-
-    #[test]
-    fn the_reducers_own_items_and_the_model_are_allowed() {
-        let source = "use std::sync::Arc;\nuse std::time::Duration;\nuse super::entry::Entry;\nuse verbatim_model::request::NodeWindow;\nfn raiser(window: NodeWindow) -> u32 {\n    window.thread\n}\n";
-        assert_eq!(findings(source, &REDUCER), Vec::<String>::new());
     }
 
     /// A test module in a file of its own ends at its declaration, and a
@@ -1211,12 +893,6 @@ fn after() { GetMessageW(); }
                 "mod later {}",
             ]
         );
-    }
-
-    #[test]
-    fn comments_and_strings_and_longer_words_are_not_findings() {
-        let source = "// a reading thread waits on a Mutex\nfn a() -> &'static str {\n    let threads = 2;\n    \"the thread ended\"\n}\n";
-        assert_eq!(findings(source, &PURE), Vec::<String>::new());
     }
 
     /// A covered crate's code: a silencing attribute is found, by group or
@@ -1264,7 +940,7 @@ fn after() { GetMessageW(); }
     fn a_path_in_a_forbidden_module_of_std_is_found() {
         let source = "use std::{fs, time::Duration};\nfn a() {\n    let at = std::time::Instant::now();\n    let zero = std::time::Duration::ZERO;\n    let me = ::std::process::id();\n}\n";
         assert_eq!(
-            determinism_findings("old/verbatim-core/src/a.rs", source),
+            determinism_findings("crates/verbatim-core-rewrite/src/a.rs", source),
             [
                 "1: uses `std::fs`",
                 "3: names `std::time::Instant::now`",
@@ -1272,7 +948,7 @@ fn after() { GetMessageW(); }
             ]
         );
         assert_eq!(
-            determinism_findings("old/verbatim-core/tests/terminal_cost.rs", source),
+            determinism_findings("crates/verbatim-text/tests/terminal_cost.rs", source),
             Vec::<String>::new()
         );
     }
@@ -1291,7 +967,7 @@ fn after() { GetMessageW(); }
             ]
         );
         assert_eq!(
-            determinism_findings("old/verbatim-core/src/a.rs", source),
+            determinism_findings("crates/verbatim-core-rewrite/src/a.rs", source),
             [
                 "1: uses `std::env`",
                 "1: names `std::env`",
@@ -1307,7 +983,7 @@ fn after() { GetMessageW(); }
     fn the_calls_that_read_hidden_state_are_found() {
         let source = "proptest! {}\nfn a() {\n    let on = tracing::enabled!(Level::INFO);\n    let config = Config::default();\n    let theme = ThemeConfig::default();\n    let runner = TestRunner::new(ProptestConfig::with_cases(64));\n    let other = TestRunner::default();\n}\n";
         assert_eq!(
-            determinism_findings("old/verbatim-core/src/a.rs", source),
+            determinism_findings("crates/verbatim-core-rewrite/src/a.rs", source),
             [
                 "1: names `proptest!`",
                 "3: names `enabled!`",

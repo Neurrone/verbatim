@@ -9,9 +9,6 @@ license.workspace = true
 [dependencies]
 tracing.workspace = true
 verbatim-model.workspace = true
-# Its old-path modules, until they are ported or deleted with the old crates.
-verbatim-model-old.workspace = true
-verbatim-reader-rules.workspace = true
 verbatim-recording.workspace = true
 verbatim-windows-calls.workspace = true
 windows.workspace = true

@@ -30,7 +30,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, HSTRING, s, w};
 
 use verbatim_model::HIDDEN_FRAME_WINDOW_PROP;
-use verbatim_reader_rules::class::WindowClasses;
 
 use crate::provider::{served_by, serving};
 use crate::window_facts::{Owner, SystemReads};
@@ -136,15 +135,6 @@ pub fn combo_box_list(handle: isize) -> Option<isize> {
     unsafe { GetComboBoxInfo(hwnd(handle), &raw mut info) }.ok()?;
     let list = handle_value(info.hwndList);
     (list != 0).then_some(list)
-}
-
-/// `handle`'s classes as the class verdict judges them: its own, normalized
-/// as NVDA normalizes it, and its root ancestor's. An invalid handle has
-/// no root, whose class reads as empty, as an invalid handle's own does.
-#[must_use]
-pub fn window_classes(handle: isize) -> WindowClasses {
-    let root = top_level_of(handle).map_or_else(String::new, window_class_name);
-    WindowClasses::new(&window_class_name(handle), &root)
 }
 
 /// The thread that owns `handle`, `None` for no window. Batch limits are
@@ -842,7 +832,7 @@ mod tests {
     };
     use windows::core::w;
 
-    use verbatim_reader_rules::CONSOLE_WINDOW_CLASS;
+    use crate::window_facts::CONSOLE_WINDOW_CLASS;
 
     use super::*;
 
@@ -1016,52 +1006,5 @@ mod tests {
                 "a console window being read is its console host's"
             );
         });
-    }
-}
-
-/// The window reads in the old protocol's forms, 0 for no window or thread:
-/// only the old crates read them, and they go with those crates.
-pub mod old {
-    use super::GuiOf;
-
-    /// [`super::window_thread`], 0 for none.
-    #[must_use]
-    pub fn window_thread(handle: isize) -> u32 {
-        super::window_thread(handle).map_or(0, verbatim_model::ThreadId::get)
-    }
-
-    /// [`super::parent`], 0 for none.
-    #[must_use]
-    pub fn parent(handle: isize) -> isize {
-        super::parent(handle).unwrap_or(0)
-    }
-
-    /// [`super::top_level_of`], 0 for none.
-    #[must_use]
-    pub fn top_level_of(handle: isize) -> isize {
-        super::top_level_of(handle).unwrap_or(0)
-    }
-
-    /// [`super::root_owner_of`], 0 for none.
-    #[must_use]
-    pub fn root_owner_of(handle: isize) -> isize {
-        super::root_owner_of(handle).unwrap_or(0)
-    }
-
-    /// [`super::foreground_window_handle`], 0 for none.
-    #[must_use]
-    pub fn foreground_window_handle() -> isize {
-        super::foreground_window_handle().unwrap_or(0)
-    }
-
-    /// [`super::thread_focus_window`] of thread `thread`, the foreground's
-    /// for 0, as Windows reads it.
-    #[must_use]
-    pub fn thread_focus_window(thread: u32) -> Option<isize> {
-        let of = match verbatim_model::ThreadId::new(thread) {
-            Some(thread) => GuiOf::Thread(thread),
-            None => GuiOf::Foreground,
-        };
-        super::thread_focus_window(of)
     }
 }

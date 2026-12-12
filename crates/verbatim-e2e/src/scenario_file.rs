@@ -12,18 +12,19 @@ use std::time::Duration;
 
 use verbatim_model::UtteranceEnding;
 use verbatim_scenario::files::{self, Found};
-use verbatim_scenario::mockapp;
 use verbatim_scenario::scenario::{Action, Check, Evidence, Fixture, Keys, Start, Step, Text};
 use verbatim_scenario::speech::{self, Both, Expected, Line, Steps, listed};
 
 use crate::artifacts;
-use crate::registry::ScenarioState;
-use crate::scenario::ReaderChoice;
 use crate::scenario::{
     Document, Opened, Scenario, TextBox, WINDOW_TIMEOUT, harness_marker, run_token, workspace_root,
 };
-use crate::scenarios::measure::{REPEAT_DELAY_MS, REPEAT_INTERVAL_MS};
-use crate::scenarios::{self, terminal, text_box};
+use crate::scenarios::{terminal, text_box};
+
+/// Windows' default keyboard auto-repeat: the first repeat 500 ms after the
+/// press, then about 30 a second.
+const REPEAT_DELAY_MS: u32 = 500;
+const REPEAT_INTERVAL_MS: u32 = 33;
 use crate::speech::Heard;
 
 /// What Verbatim said in a live run, in the snapshot's layout, in its
@@ -83,8 +84,7 @@ pub(crate) fn opened(found: &'static Found) -> io::Result<Option<Opened>> {
                 })),
                 Fixture::Notepad(_)
                 | Fixture::WindowsTerminal
-                | Fixture::ExplorerFolder(_)
-                | Fixture::Mockapp(_) => Err(io::Error::other(format!(
+                | Fixture::ExplorerFolder(_) => Err(io::Error::other(format!(
                     "a start body scenario's fixture is a text box, which the parser holds it to, not {}",
                     fixture.name()
                 ))),
@@ -93,10 +93,7 @@ pub(crate) fn opened(found: &'static Found) -> io::Result<Option<Opened>> {
     }
     let text = fixtures.iter().find_map(|fixture| match fixture {
         Fixture::Notepad(text) => Some(text),
-        Fixture::TextBox(_)
-        | Fixture::WindowsTerminal
-        | Fixture::ExplorerFolder(_)
-        | Fixture::Mockapp(_) => None,
+        Fixture::TextBox(_) | Fixture::WindowsTerminal | Fixture::ExplorerFolder(_) => None,
     });
     text.map(|text| {
         Ok(Opened::Document(Document {
@@ -113,10 +110,9 @@ pub(crate) fn opened(found: &'static Found) -> io::Result<Option<Opened>> {
 fn window_name(found: &Found, fixture: &Fixture) -> String {
     match fixture {
         Fixture::Notepad(_) => found.scenario.name.clone(),
-        Fixture::TextBox(_)
-        | Fixture::WindowsTerminal
-        | Fixture::ExplorerFolder(_)
-        | Fixture::Mockapp(_) => format!("{}-{}", found.scenario.name, fixture.name()),
+        Fixture::TextBox(_) | Fixture::WindowsTerminal | Fixture::ExplorerFolder(_) => {
+            format!("{}-{}", found.scenario.name, fixture.name())
+        }
     }
 }
 
@@ -126,8 +122,8 @@ fn window_name(found: &Found, fixture: &Fixture) -> String {
 pub(crate) enum Opener {
     /// NVDA, in its reference runs.
     Nvda,
-    /// Verbatim, the old app or the rewrite.
-    Verbatim(ReaderChoice),
+    /// Verbatim.
+    Verbatim,
 }
 
 /// The rewrite's speech of Notepad's text editor until the text build says
@@ -174,13 +170,11 @@ fn open_one(
             match opener {
                 // NVDA says a text's name, role and caret line in one
                 // utterance (`speech/speech.py`, `getObjectSpeech`).
-                Opener::Nvda | Opener::Verbatim(ReaderChoice::OldApp) => {
-                    hear(scenario, first_line(&text_of(found, text)?))
-                }
+                Opener::Nvda => hear(scenario, first_line(&text_of(found, text)?)),
                 // The rewrite says the focus as `docs/design/live-focus.md`,
                 // section 7, expects, without the caret line, which the
                 // text build adds and with it removes this arm.
-                Opener::Verbatim(ReaderChoice::Rewrite) => hear(scenario, NOTEPAD_FOCUS),
+                Opener::Verbatim => hear(scenario, NOTEPAD_FOCUS),
             }
         }
         Fixture::TextBox(text) => {
@@ -188,22 +182,13 @@ fn open_one(
             text_box::open(scenario, name, text_box::BOX_NAME, &text)?;
             // As Notepad's.
             match opener {
-                Opener::Nvda | Opener::Verbatim(ReaderChoice::OldApp) => {
-                    hear(scenario, first_line(&text))
-                }
-                Opener::Verbatim(ReaderChoice::Rewrite) => {
-                    hear(scenario, &format!("{} edit", text_box::BOX_NAME))
-                }
+                Opener::Nvda => hear(scenario, first_line(&text)),
+                Opener::Verbatim => hear(scenario, &format!("{} edit", text_box::BOX_NAME)),
             }
         }
         Fixture::WindowsTerminal => {
-            let state = terminal::open_windows_terminal(scenario, name, &[])?;
-            let ScenarioState::Window {
-                title, directory, ..
-            } = &state
-            else {
-                return Err(io::Error::other("a terminal fixture opens a window"));
-            };
+            let terminal::TerminalWindow { title, directory } =
+                &terminal::open_windows_terminal(scenario, name, &[])?;
             // NVDA says the window as its focus enters it, and the terminal,
             // which has the same name (`NVDAObjects/__init__.py`,
             // `event_focusEntered` and `event_gainFocus`).
@@ -230,18 +215,6 @@ fn open_one(
             // (`NVDAObjects/UIA/__init__.py`, `UIItem`), after any
             // placeholder that had the focus before it.
             hear(scenario, first)
-        }
-        Fixture::Mockapp(mode) => {
-            let titled = mockapp::Tree::load(&workspace_root(), mode)
-                .map_err(io::Error::other)?
-                .titled(&harness_marker(name))
-                .map_err(io::Error::other)?;
-            scenarios::mockapp::open_without_input(scenario, name, &titled.json, "uia")?;
-            // NVDA says the window as its focus enters it, then the focused
-            // element (`NVDAObjects/__init__.py`, `event_focusEntered` and
-            // `event_gainFocus`), which is the window itself where the
-            // fixture focuses its root.
-            hear(scenario, &titled.focused)
         }
     }
 }
@@ -456,7 +429,7 @@ impl Live {
         // open, then for Core to be idle; nothing said before the first step
         // is compared, so no race of the start's or the fixtures' speech is
         // part of the snapshot (`docs/design/rewrite/scenarios.md`).
-        let opener = Opener::Verbatim(crate::scenario::reader_of(found.scenario.reader));
+        let opener = Opener::Verbatim;
         let windows = open(found, opener, scenario, &mut |scenario, text| {
             loop {
                 let _ = scenario.speech().take_collected();

@@ -14,9 +14,9 @@
 # the messages column, the column of Windows' own window calls.
 
 step Read
-  uia: supported uia::step_read
+  uia: planned product
   uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
-  msaa: supported msaa::step_read
+  msaa: planned product
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
   java: planned java
@@ -34,16 +34,16 @@ step Test
 step Related
   uia: planned product
   uia-remote: planned product
-  msaa: supported msaa::step_related
+  msaa: planned product
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
   java: planned java
   office: not applicable, Office's object models are read for a document's text, not the accessibility tree
 
 step Ancestors
-  uia: supported uia::step_ancestors
+  uia: planned product
   uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
-  msaa: supported msaa::step_ancestors
+  msaa: planned product
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
   java: planned java
@@ -87,8 +87,8 @@ step TakeFocus
   office: not applicable, Office's object models are read for a document's text, not the accessibility tree
 
 step Caret
-  uia: supported uia::step_caret
-  uia-remote: supported contract
+  uia: planned product
+  uia-remote: planned product
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -96,8 +96,8 @@ step Caret
   office: planned office
 
 step ReadText
-  uia: supported uia::step_read_text
-  uia-remote: supported contract
+  uia: planned product
+  uia-remote: planned product
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -106,7 +106,7 @@ step ReadText
 
 step ReadRange
   uia: planned product
-  uia-remote: supported contract
+  uia-remote: planned product
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -124,7 +124,7 @@ step CompareSelection
 
 step Select
   uia: planned product
-  uia-remote: supported contract
+  uia-remote: planned product
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -151,7 +151,7 @@ step MoveBySentence
 
 step Visible
   uia: planned product
-  uia-remote: supported contract
+  uia-remote: planned product
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -160,7 +160,7 @@ step Visible
 
 step Move
   uia: planned product
-  uia-remote: supported contract
+  uia-remote: planned product
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -186,8 +186,8 @@ step ReadColours
   office: not applicable, a terminal's screen, never an Office document
 
 step ComparePoints
-  uia: supported uia::step_caret_pass
-  uia-remote: supported contract
+  uia: planned product
+  uia-remote: planned product
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -195,7 +195,7 @@ step ComparePoints
   office: planned office
 
 ask Follow
-  uia: supported uia::ask_follow
+  uia: planned product
   uia-remote: not applicable, an event registration, which no remote operation makes
   msaa: not applicable, the listener hears an MSAA object's events by its hook
   messages: not applicable, a step on the accessibility tree, which no window message walks
@@ -204,45 +204,45 @@ ask Follow
   office: not applicable, Office's object models are read for a document's text, not the accessibility tree
 
 read Name
-  uia: supported uia::read_name
+  uia: planned product
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: supported msaa::read_name
+  msaa: planned product
   messages: planned product
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read Role
-  uia: supported uia::read_role
+  uia: planned product
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: supported msaa::read_role
+  msaa: planned product
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read Value
-  uia: supported uia::read_value
+  uia: planned product
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: supported msaa::read_value
+  msaa: planned product
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read States
-  uia: supported uia::read_states
+  uia: planned product
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: supported msaa::read_states
+  msaa: planned product
   messages: planned product
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read Description
-  uia: supported uia::read_description
+  uia: planned product
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: supported msaa::read_description
+  msaa: planned product
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
@@ -260,7 +260,7 @@ read KeyboardShortcut
 read PositionInSet
   uia: planned product
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: supported msaa::read_position_in_set
+  msaa: planned product
   messages: planned product
   ia2: planned browse
   java: planned java
@@ -269,7 +269,7 @@ read PositionInSet
 read SetSize
   uia: planned product
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: supported msaa::read_set_size
+  msaa: planned product
   messages: planned product
   ia2: planned browse
   java: planned java
@@ -278,7 +278,7 @@ read SetSize
 read Level
   uia: planned product
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: supported msaa::read_level
+  msaa: planned product
   messages: planned product
   ia2: planned browse
   java: planned java
@@ -348,7 +348,7 @@ read HasKeyboardFocus
   office: not applicable, not an object model property
 
 read HasTextPattern
-  uia: supported uia::read_has_text_pattern
+  uia: planned product
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
@@ -420,9 +420,9 @@ read HasValuePattern
   office: not applicable, not an object model property
 
 read WindowClass
-  uia: supported uia::read_window_class
+  uia: planned product
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: supported msaa::read_window_class
+  msaa: planned product
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, read from the object's window, not through IAccessible2
   java: not applicable, read from the object's window, not through the Java bridge
@@ -503,7 +503,7 @@ read SystemMenu
 read UiaProvider
   uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  msaa: supported msaa::read_uia_provider
+  msaa: planned product
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, a UI Automation property
   java: not applicable, a UI Automation property
@@ -523,7 +523,7 @@ read ListShortcut
 read ClientChildCount
   uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  msaa: supported msaa::read_client_child_count
+  msaa: planned product
   messages: not applicable, read by MSAA, never by a window message
   ia2: planned browse
   java: planned java

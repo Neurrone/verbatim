@@ -1,10 +1,10 @@
 //! Workspace automation, invoked as `cargo xtask <command>`.
 //!
-//! xtask builds on every host, but only `ci`, `docs`, `parity`, `replay`,
-//! `scenario replay`, `e2e-plan` and `coverage` exist on all of them; every
-//! other command, with its module and dependencies, exists on Windows alone
-//! (`#[cfg(windows)]`), and on another host it gets the usage text, which
-//! lists only those eight.
+//! xtask builds on every host, but only `ci`, `docs`, `parity`,
+//! `recording`, `scenario replay`, `e2e-plan`, `coverage` and `ownership`
+//! exist on all of them; every other command, with its module and
+//! dependencies, exists on Windows alone (`#[cfg(windows)]`), and on
+//! another host it gets the usage text, which lists only those.
 //!
 //! `ci` is the standard check for both local runs and GitHub Actions, so
 //! the two cannot drift. On every host it runs the check of the crate
@@ -71,9 +71,8 @@
 //! command turns a `faults` feature on, so the ordinary steps build and
 //! lint exactly the shipped configuration.
 //!
-//! `demo` records one end-to-end scenario on this machine as a video for
-//! the repository's `videos` folder: a test scenario's in `videos/tests`,
-//! a demonstration's in `videos/demos`. See `xtask/src/demo.rs`.
+//! `demo` records one end-to-end scenario on this machine as a video in
+//! the repository's `videos/tests` folder. See `xtask/src/demo.rs`.
 //!
 //! `nvda` builds the NVDA transcript add-on, captures what NVDA speaks, and
 //! compares an end-to-end scenario with NVDA (`books/dev/src/how-to/nvda.md`).
@@ -101,11 +100,6 @@
 //! short utterance, and reports how long each took, so a CI job pays the
 //! platform's cold first synthesis before the tests that start synthesizer
 //! hosts in parallel.
-//!
-//! `regenerate-terminal-conformance-expectations` records what the real
-//! console host and Windows Terminal answer to the simulated terminal's
-//! corpus, running `conformance-player` in each. See
-//! `xtask/src/conformance.rs`.
 //!
 //! `record-terminal-streams` records what real programs write to a
 //! terminal, from the recipes beside that corpus, as streams of it. See
@@ -194,8 +188,6 @@ mod check;
 #[cfg(windows)]
 mod clean_targets;
 #[cfg(windows)]
-mod conformance;
-#[cfg(windows)]
 mod contain;
 #[cfg(windows)]
 mod demo;
@@ -232,13 +224,11 @@ mod trace;
 /// must build on Linux, which GitHub's `ci-linux` job proves.
 const LINUX_CRATES: &[&str] = &[
     "verbatim-model",
-    "verbatim-model-old",
     "verbatim-protocol",
     "verbatim-windows-calls",
     "verbatim-recording-line",
     "verbatim-names-ids",
     "verbatim-window-classes",
-    "verbatim-core",
     "verbatim-core-rewrite",
     "verbatim-speech",
     "verbatim-config",
@@ -250,13 +240,9 @@ const LINUX_CRATES: &[&str] = &[
     "verbatim-recording-db",
     "verbatim-core-shell-logic",
     "verbatim-ext-api",
-    "verbatim-reader-rules",
     "verbatim-reader-rules-rewrite",
-    "verbatim-outpost-logic",
     "verbatim-outpost-logic-rewrite",
-    "verbatim-listener-logic",
     "verbatim-listener-logic-rewrite",
-    "verbatim-replay",
     "verbatim-scenario",
     "verbatim-scenario-replay",
     "xtask",
@@ -281,7 +267,6 @@ fn main() -> ExitCode {
         Some("ci") => ci(),
         Some("docs") => docs::run(),
         Some("parity") => parity::run(&args[1..]),
-        Some("replay") => replay::run("verbatim-replay", &args[1..]),
         Some("scenario") if args.get(1).is_some_and(|verb| verb == "replay") => {
             replay::run("verbatim-scenario-replay", &args[2..])
         }
@@ -309,7 +294,6 @@ fn main() -> ExitCode {
         #[cfg(windows)]
         Some("trace") => trace::run(&args[1..]),
         #[cfg(windows)]
-        Some("measure") => perf::measure(&args[1..]),
         #[cfg(windows)]
         Some("demo") => demo::run(&args[1..]),
         #[cfg(windows)]
@@ -326,10 +310,6 @@ fn main() -> ExitCode {
         Some("windows-terminal") => windows_terminal(),
         #[cfg(windows)]
         Some("warm-speech") => warm_speech(),
-        #[cfg(windows)]
-        Some("regenerate-terminal-conformance-expectations") => conformance::regenerate(&args[1..]),
-        #[cfg(windows)]
-        Some("conformance-player") => conformance::player(&args[1..]),
         #[cfg(windows)]
         Some("record-terminal-streams") => record::run(&args[1..]),
         _ => {
@@ -355,7 +335,7 @@ fn usage() {
         "  e2e-plan  print the CI e2e job's matrix of groups, sized by xtask/e2e-durations.txt (--coverage for a coverage run's instrumented build)"
     );
     eprintln!(
-        "  coverage  line coverage of the unit, mockapp and fault tests into target/coverage; report <name> <profiles> and merge <dir> for a coverage run (books/dev/src/how-to/coverage.md)"
+        "  coverage  line coverage of the unit and fault tests into target/coverage; report <name> <profiles> and merge <dir> for a coverage run (books/dev/src/how-to/coverage.md)"
     );
     eprintln!(
         "  docs  check that the documents' links and backticked repository paths exist, that docs/readme.md indexes every document under docs, and that each book under books lists its pages and links nothing outside itself"
@@ -365,9 +345,6 @@ fn usage() {
     );
     eprintln!(
         "  ownership  check shared state against xtask/ownership-baseline/shared-state.txt, as ci does; --update-baseline rewrites it from the code"
-    );
-    eprintln!(
-        "  replay  replay a flight-recorder dump through Core's reducer and print each input with its effects (cargo xtask replay <flight-recorder.jsonl> [--from <line>] [--to <line>])"
     );
     eprintln!(
         "  recording print  write a sealed recording's lines as JSON Lines, for jq (cargo xtask recording print <recording.sqlite or its folder>)"
@@ -400,7 +377,7 @@ fn usage() {
     );
     #[cfg(windows)]
     eprintln!(
-        "  demo  record one scenario on this machine as a video in videos/tests, or a demonstration in videos/demos (cargo xtask demo <scenario> [--name <name>])"
+        "  demo  record one scenario on this machine as a video in videos/tests (cargo xtask demo <scenario> [--name <name>])"
     );
     #[cfg(windows)]
     eprintln!(
@@ -417,10 +394,6 @@ fn usage() {
     #[cfg(windows)]
     eprintln!(
         "  trace  WPR traces of the CPU's scheduling: start, stop, waits <trace.etl>, or scenario <name> to trace a window inside one scenario and read it (books/dev/src/how-to/measuring.md)"
-    );
-    #[cfg(windows)]
-    eprintln!(
-        "  measure  run the measure set on this machine and report each latency stage's distribution (cargo xtask measure [--release | --verbatim-exe <path>]; books/dev/src/how-to/measuring.md)"
     );
     #[cfg(windows)]
     eprintln!(
@@ -899,31 +872,14 @@ fn cargo(cargo_args: &[String], log: &Path) -> Result<(), String> {
 
 /// The crates with a `faults` feature, each linted with it on.
 #[cfg(windows)]
-const FAULT_CRATES: &[&str] = &[
-    "verbatim-audio",
-    "verbatim-uia",
-    "verbatim-uia-rops",
-    "verbatim-ia2",
-    "verbatim-outpost",
-    "verbatim-supervisor",
-    "mockapp",
-];
+const FAULT_CRATES: &[&str] = &["verbatim-audio", "verbatim-uia"];
 
 /// The fault test targets, each its package's and its name: test targets
 /// with `required-features = ["faults"]`, which the ordinary steps skip,
 /// and `verbatim-audio`'s `mixer`, whose tests that wait on the mixer's
 /// observation point are compiled only with the feature.
 #[cfg(windows)]
-const FAULT_TESTS: &[(&str, &str)] = &[
-    ("verbatim-audio", "mixer"),
-    ("verbatim-supervisor", "fault_paths"),
-    ("mockapp", "batch_faults"),
-    ("mockapp", "executors_agree"),
-    ("mockapp", "failure_paths"),
-    ("mockapp", "shutdown"),
-    ("mockapp", "time_limits"),
-    ("mockapp", "window_messages"),
-];
+const FAULT_TESTS: &[(&str, &str)] = &[("verbatim-audio", "mixer")];
 
 /// The fault step's cargo invocations: clippy of each of [`FAULT_CRATES`]
 /// with its `faults` feature, one package at a time so no feature reaches
@@ -1008,7 +964,7 @@ const SERIAL_TESTS: &str = concat!(
     "binary_id(verbatim-synth-host::hosting) | binary_id(verbatim-synth-host::protocol)",
     " | binary_id(verbatim-audio::mixer)",
     " | binary_id(verbatim-agent) | binary_id(verbatim-ia2)",
-    " | binary_id(verbatim-listener) | binary_id(verbatim-win32)",
+    " | binary_id(verbatim-win32)",
     " | binary_id(verbatim-guardian::guardian)",
 );
 

@@ -69,26 +69,12 @@ use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 use crate::compare::CompareStep;
 use crate::timeline::Timeline;
 
-/// How long a run on the old app waits for each expected utterance to be
-/// queued, then for each to end, and for Verbatim to become idle: a bound
-/// on a hang, not a latency expectation. A step that passes waits only for
-/// its evidence; the bound covers the worst step a slow application can
-/// make: an application's events held behind its listener read's marker
-/// for three focus read deadlines, its report's, and one outpost program
-/// queued behind the released marker.
-pub const OLD_APP_BOUND: Duration = Duration::from_secs(75);
-
-/// The longest a step on the old app can wait before its speech: four
-/// focus read deadlines and one program's handling deadline, 63 seconds.
-const OLD_APP_WORST_STEP: Duration = verbatim_model::FOCUS_READ_DEADLINE
-    .saturating_mul(4)
-    .saturating_add(verbatim_model::HANDLING_DEADLINE);
-
-// The old app's waits hold the longest a step can wait before its speech.
-const _: () = assert!(OLD_APP_BOUND.as_micros() > OLD_APP_WORST_STEP.as_micros());
-
-/// The same bound for a run on the rewrite, whose jobs each run their asks
-/// as one chain under one handling deadline from its start
+/// How long a run waits for each expected utterance to be queued, then for
+/// each to end, and for Verbatim to become idle: a bound on a hang, not a
+/// latency expectation. A step that passes waits only for its evidence; the
+/// bound covers the worst step a slow application can make. Each of the
+/// rewrite's jobs runs its asks as one chain under one handling deadline
+/// from its start
 /// (`docs/design/live-focus.md`, section 13.8): an MSAA step's worst is the
 /// job running when its event arrives, the drain's chain and the drawn
 /// focus's own, three chains; a UI Automation focus's, the listener's
@@ -343,8 +329,6 @@ pub struct FailurePoint {
     /// The failing step's entries on the timeline
     /// ([`Timeline::current_step`]).
     pub step: Range<usize>,
-    /// When it failed.
-    pub failed_at: Instant,
 }
 
 impl FailurePoint {
@@ -356,36 +340,12 @@ impl FailurePoint {
         Self {
             trace: timeline.last_trace_in(step.clone()),
             step,
-            failed_at: Instant::now(),
         }
     }
 
-    /// The flight recorder's inputs the report shows whatever their trace,
-    /// in microseconds on Verbatim's clock: from
-    /// [`crate::artifacts::RECORDER_WINDOW_US`] before the failing step
-    /// began to the failure, so a step that timed out shows its own
-    /// inputs. `None` before any frame stamped on Verbatim's clock has
-    /// arrived ([`Timeline::on_verbatim_clock`]).
-    #[must_use]
-    pub fn window_us(&self, timeline: &Timeline) -> Option<(u64, u64)> {
-        let failed = timeline.on_verbatim_clock(self.failed_at)?;
-        let began = timeline
-            .step_began(&self.step)
-            .and_then(|began| timeline.on_verbatim_clock(began))
-            .map_or(failed, |began| began.min(failed));
-        Some((
-            began
-                .saturating_mul(1_000)
-                .saturating_sub(crate::artifacts::RECORDER_WINDOW_US),
-            failed.saturating_mul(1_000),
-        ))
-    }
-
     /// The failure as printed: `message`; `trace_lines`, every log line
-    /// carrying the failing step's trace and the flight recorder's inputs
-    /// around the failure, in time order
-    /// ([`crate::artifacts::failure_lines`], over [`Self::window_us`]), or
-    /// why they could not be read; and `timeline` with each earlier step on
+    /// carrying the failing step's trace, in time order
+    /// ([`crate::artifacts::failure_lines`]), or why they could not be read; and `timeline` with each earlier step on
     /// one line and the failing step in full.
     #[must_use]
     pub fn report(
@@ -402,38 +362,20 @@ impl FailurePoint {
             },
             |trace| format!("the failing step's trace, {trace}"),
         );
-        let received = if self.window_us(timeline).is_some() {
-            RECEIVED
-        } else {
-            "received by Verbatim's clock, which is unknown since no speech frame arrived"
-        };
         match trace_lines {
             Err(error) => {
                 let _ = writeln!(out, "{trace}; the logs could not be read: {error}");
             }
             Ok([]) if self.trace.is_some() => {
-                let _ = writeln!(
-                    out,
-                    "{trace}; no log line carries it, and no input in Core's flight recorder carries it or was {received}"
-                );
+                let _ = writeln!(out, "{trace}; no log line carries it");
             }
             Ok([]) => {
-                let _ = writeln!(
-                    out,
-                    "{trace}; no input in Core's flight recorder was {received}"
-                );
+                let _ = writeln!(out, "{trace}");
             }
             Ok(lines) => {
                 let _ = writeln!(
                     out,
-                    "{trace}; {}, replayed, in time order:",
-                    if self.trace.is_some() {
-                        format!(
-                            "the lines carrying it in Verbatim's log and the outposts' logs, and the inputs in Core's flight recorder carrying it or {received}"
-                        )
-                    } else {
-                        format!("the inputs in Core's flight recorder {received}")
-                    }
+                    "{trace}; the lines carrying it in Verbatim's log and the outposts' logs, in time order:"
                 );
                 for line in lines {
                     let _ = writeln!(out, "{line}");
@@ -448,9 +390,6 @@ impl FailurePoint {
         out
     }
 }
-
-/// Which of the flight recorder's inputs a report shows by their time.
-const RECEIVED: &str = "received from 3 seconds before the failing step began to the failure";
 
 /// One frame, as the collector reads it.
 enum Absorbed {
@@ -477,7 +416,7 @@ pub struct SpeechCollector {
     /// The scenario's shared action-and-speech log (see [`crate::timeline`]).
     timeline: Timeline,
     /// How long an assertion or the idle wait waits: the reader's bound,
-    /// [`OLD_APP_BOUND`] or [`REWRITE_BOUND`], outside unit tests.
+    /// [`REWRITE_BOUND`], outside unit tests.
     step_timeout: Duration,
     /// Utterances read and not yet matched by an assertion, oldest first.
     pending: VecDeque<Utterance>,
@@ -589,7 +528,7 @@ impl SpeechCollector {
         sink: Box<dyn RequestSink>,
         timeline: Timeline,
     ) -> io::Result<Self> {
-        let mut collector = Self::from_source(source, sink, timeline, OLD_APP_BOUND)?;
+        let mut collector = Self::from_source(source, sink, timeline, REWRITE_BOUND)?;
         collector.compare_mode();
         Ok(collector)
     }
@@ -2791,35 +2730,6 @@ mod tests {
     }
 
     #[test]
-    fn a_launch_line_with_no_repeat_before_it_is_refused() {
-        let mut speech = collector(vec![
-            queued(1, "title window"),
-            queued(2, "blank"),
-            queued(3, "title terminal"),
-            queued(4, "blank"),
-            ended(1, UtteranceEnding::Completed),
-            ended(2, UtteranceEnding::Cancelled),
-            ended(3, UtteranceEnding::Completed),
-            ended(4, UtteranceEnding::Completed),
-        ]);
-        speech.expect_sequence(&launch());
-        speech.expect_nothing_more(None);
-        let payload = catch_unwind(AssertUnwindSafe(|| {
-            crate::scenarios::terminal::require_launch_blank_after_repeat(
-                speech.optional_outcomes(),
-                "title terminal",
-            );
-        }))
-        .expect_err("the launch is refused");
-        assert_eq!(
-            payload.downcast_ref::<String>().map(String::as_str),
-            Some(
-                "\"blank\" was said before the terminal heard in full with no repeat of \"title terminal\" before it"
-            )
-        );
-    }
-
-    #[test]
     fn other_text_in_an_optional_utterance_s_place_fails() {
         let mut speech = collector(vec![
             queued(1, "Working on it"),
@@ -3071,7 +2981,7 @@ mod tests {
                  actual:   [\"stray\"]\n\
                  first difference: utterance 0, character 1: expected \"second\", got \"stray\"\n\
                  \n\
-                 the failing step's trace, {stray}; the lines carrying it in Verbatim's log and the outposts' logs, and the inputs in Core's flight recorder carrying it or received from 3 seconds before the failing step began to the failure, replayed, in time order:\n\
+                 the failing step's trace, {stray}; the lines carrying it in Verbatim's log and the outposts' logs, in time order:\n\
                  stderr.log: 2026-10-09T10:00:00.300000Z  INFO verbatim: gesture trace_id={stray}\n\
                  \n\
                  timeline, each earlier step on one line and the failing step in full:\n\
@@ -3097,7 +3007,7 @@ mod tests {
         assert_eq!(
             trace_lines_in(&failed.point.report(&failed.message, &timeline, Ok(&[]))),
             [format!(
-                "the failing step's trace, {heard_first}; no log line carries it, and no input in Core's flight recorder carries it or was received from 3 seconds before the failing step began to the failure"
+                "the failing step's trace, {heard_first}; no log line carries it"
             )]
         );
 
@@ -3114,7 +3024,7 @@ mod tests {
         assert_eq!(
             trace_lines_in(&failed.point.report(&failed.message, &timeline, Ok(&[]))),
             [
-                "the failing step's trace: none, since the step heard nothing that carries a trace ID; no input in Core's flight recorder was received from 3 seconds before the failing step began to the failure"
+                "the failing step's trace: none, since the step heard nothing that carries a trace ID"
             ]
         );
     }

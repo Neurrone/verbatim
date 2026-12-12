@@ -91,7 +91,7 @@ pub(crate) fn resolve(selector: &Selector) -> Result<Target, String> {
                 ));
             }
             let pid = serving(&SystemReads, *hwnd, None)
-                .old_process()
+                .process()
                 .map(|pid| pid.0)
                 .ok_or_else(|| {
                     format!(
@@ -204,9 +204,7 @@ fn root_facts(window: isize) -> Option<RootFacts> {
         root,
         owners,
         class: window_class_name(root),
-        process: serving(&SystemReads, root, None)
-            .old_process()
-            .map(|pid| pid.0),
+        process: serving(&SystemReads, root, None).process().map(|pid| pid.0),
     })
 }
 

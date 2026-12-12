@@ -4,7 +4,6 @@
 # ends on Core's report: UI Automation gives a popup menu's owner's menu bar,
 # "Application", as the focus, never the item.
 reference none Verbatim's own menu, which NVDA has no counterpart of
-reader rewrite
 start body
 fixture text-box text="alpha"
 

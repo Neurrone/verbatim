@@ -201,8 +201,7 @@ pub struct WindowFacts {
 }
 
 /// What the keyboard hook needs to know of the foreground window, decided
-/// by Core from the foreground report the focus listener sent
-/// (`verbatim_model_old::request::ForegroundReport`) and
+/// by Core from the foreground report the focus listener sent, and
 /// read by the hook from a lock-free snapshot (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"). The
 /// hook applies it only while `window` is still the foreground window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -561,7 +560,7 @@ impl Percent {
     }
 }
 
-/// What a `verbatim_model_old::request::PressAction::Script` runs.
+/// What a gesture's script runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Script {
     /// Open the Verbatim menu.
@@ -573,7 +572,7 @@ pub enum Script {
     ShellList,
 }
 
-/// A window the reducer asks the GUI to show (`verbatim_model_old::Effect::Show`).
+/// A window the reducer asks the GUI to show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GuiRequest {
     /// The Verbatim menu.

@@ -5,7 +5,8 @@
 //! transition's inputs, feeds it to the pure [`DecisionMachine`], which
 //! decides it whole, carries out the verdict, returning `1` to swallow or
 //! calling `CallNextHookEx` to pass, and hands what each key caused to
-//! [`KeyPorts`], which turns it into the reducer's commands and posts them.
+//! [`KeyPorts`], which puts each key Core takes something from in Core's
+//! ring.
 //! The code that runs on the thread is in the `hook` and `ports` modules;
 //! this one holds what other threads call: [`InputHook`], and Core's view
 //! the thread reads ([`ForegroundView`]).
@@ -23,9 +24,10 @@
 //! - It runs the pure decision machine, which does no I/O and takes
 //!   microseconds against the gesture map it owns.
 //! - It reports through one concrete type, [`KeyPorts`], never a callback,
-//!   so no code that blocks can be handed to it: it looks keys up in fixed
-//!   tables and posts to completion ports, the reducer's and the speech
-//!   queue's, whose post never waits and takes no lock; a backlog waits in memory in front of the reducer, as the
+//!   so no code that blocks can be handed to it: it puts keys in Core's
+//!   ring and posts to the speech queue's completion port, neither of
+//!   which waits or takes a lock; a backlog waits in memory in front of
+//!   Core, as the
 //!   communication design keeps every backlog
 //!   (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way").
 //! - It touches no lock, and makes no call that dispatches sent messages,
@@ -80,7 +82,7 @@ mod records;
 pub use records::KeyRecords;
 mod typed;
 
-pub use ports::{KeyCommand, KeyPorts, LastKey, SeenKey};
+pub use ports::{KeyPorts, LastKey, SeenKey};
 
 use std::io;
 use std::sync::{Arc, mpsc};
@@ -275,9 +277,9 @@ impl InputHook {
     /// owns.
     /// `ports` carries out each key press's effect on speech (cancel, or
     /// pause and resume), before anything the press caused is reported, so
-    /// speech it causes is never the speech it cancels, and then turns
-    /// everything each key caused into the reducer's commands and posts
-    /// them, on the hook thread ([`KeyPorts`]). `foreground` is Core's
+    /// speech it causes is never the speech it cancels, and then hands
+    /// Core each key it takes something from, on the hook thread
+    /// ([`KeyPorts`]). `foreground` is Core's
     /// view of the window in front ([`ForegroundView`]).
     ///
     /// # Errors

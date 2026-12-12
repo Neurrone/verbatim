@@ -404,7 +404,7 @@ mod tests {
         let manifest = steps(
             &reach(
                 &[("verbatim-audio", "crates/verbatim-audio/src/lib.rs")],
-                &["verbatim-audio", "mockapp"],
+                &["verbatim-audio", "verbatim-uia"],
             ),
             &libraries,
         );
@@ -417,7 +417,7 @@ mod tests {
             .collect();
         assert_eq!(
             fault_packages,
-            BTreeSet::from(["verbatim-audio", "mockapp"])
+            BTreeSet::from(["verbatim-audio", "verbatim-uia"])
         );
         assert_eq!(named(&manifest, "fault clippy").len(), 2);
 

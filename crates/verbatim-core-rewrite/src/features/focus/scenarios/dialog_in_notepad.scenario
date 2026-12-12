@@ -3,7 +3,6 @@
 # the address bar's controls report focus varies from run to run, in NVDA too.
 parity docs/parity/focus-announcement.md#text-on-focus
 parity docs/parity/focus-context.md#a-dialogs-text
-reader rewrite
 local-only its caret steps await the rewrite's caret speech, the text build's (docs/roadmap/product.md, UIATextInfo)
 fixture notepad text="alpha beta"
 
