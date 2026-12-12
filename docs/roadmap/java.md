@@ -1,16 +1,12 @@
 # Java Access Bridge
 
-The Java Access Bridge is a reader of its own: Verbatim reads Swing and other Java applications through the 64-bit bridge's C interface and its event callbacks, mapped into the same model as UI Automation and MSAA. It unblocks the javaw and Eclipse application modules in the extensions phase.
+The Java Access Bridge is a reader of its own: Verbatim reads Swing and other Java applications through the 64-bit bridge's C interface and its event callbacks, mapped into the same model as UI Automation and MSAA. It unblocks the javaw and Eclipse application modules in the extension host.
 
 NVDA's behaviour is described in [Java Access Bridge](../nvda/java-access-bridge.md).
 
 ## Rules that apply
 
-- [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
 - [The state plan](../porting/state.md): the planned records this phase builds (the Java reader's reducer, not yet shaped); a record the plan lacks is shaped there first.
-- [The rewrite's design](../design/rewrite/design.md): "Core's state", "Core's queue and its async rules", "What Core may ask", "Verification, end to end", "What lives in Core and what in extensions", "Source organization" and "How the port is run".
-- [ADR 0007: The rewrite](../../books/dev/src/reference/adr/0007-the-rewrite.md): "What lives in Core and what in extensions", "How the source is organized" and "Verification".
-- CLAUDE.md, "Who decides": the items below marked as waiting for Dickson are his; work on everything else goes on.
 
 ## Designs needed before building
 
@@ -24,34 +20,34 @@ NVDA's behaviour is described in [Java Access Bridge](../nvda/java-access-bridge
 
 ## NVDA's items
 
-Every row of the port list in this phase (15 rows), one item per behaviour, with key bindings grouped onto their command. A disposition names where the behaviour goes; "Verbatim: not yet" is replaced by the feature's home once built.
+Every row of the port list in this phase (15 rows), one item per behaviour, with key bindings grouped onto their command. Each item's placement, Core or a built-in extension, is in the port list's rulings.
 
 ### Java Access Bridge events
 
-- [ ] Event `gainFocus` handled by `<module>` in `JABHandler`. NVDA: `nvda/source/JABHandler.py:983`. Disposition: Core; Java Access Bridge events. Verbatim: not yet.
-- [ ] Event `nameChange` handled by `<module>` in `JABHandler`. NVDA: `nvda/source/JABHandler.py:1034`. Disposition: Core; Java Access Bridge events. Verbatim: not yet.
-- [ ] Event `descriptionChange` handled by `<module>` in `JABHandler`. NVDA: `nvda/source/JABHandler.py:1061`. Disposition: Core; Java Access Bridge events. Verbatim: not yet.
-- [ ] Event `valueChange` handled by `<module>` in `JABHandler`. NVDA: `nvda/source/JABHandler.py:1088`. Disposition: Core; Java Access Bridge events. Verbatim: not yet.
-- [ ] Event `stateChange` handled by `<module>` in `JABHandler`. NVDA: `nvda/source/JABHandler.py:1109`. Disposition: Core; Java Access Bridge events. Verbatim: not yet.
-- [ ] Event `caret` handled by `<module>` in `JABHandler`. NVDA: `nvda/source/JABHandler.py:1147`. Disposition: Core; Java Access Bridge events. Verbatim: not yet.
-- [ ] Event `enterJavaWindow` handled by `<module>` in `JABHandler`. NVDA: `nvda/source/JABHandler.py:1162`. Disposition: Core; Java Access Bridge events. Verbatim: not yet.
+- [ ] Event `gainFocus` handled by `<module>` in `JABHandler`. `nvda/source/JABHandler.py:983`.
+- [ ] Event `nameChange` handled by `<module>` in `JABHandler`. `nvda/source/JABHandler.py:1034`.
+- [ ] Event `descriptionChange` handled by `<module>` in `JABHandler`. `nvda/source/JABHandler.py:1061`.
+- [ ] Event `valueChange` handled by `<module>` in `JABHandler`. `nvda/source/JABHandler.py:1088`.
+- [ ] Event `stateChange` handled by `<module>` in `JABHandler`. `nvda/source/JABHandler.py:1109`.
+- [ ] Event `caret` handled by `<module>` in `JABHandler`. `nvda/source/JABHandler.py:1147`.
+- [ ] Event `enterJavaWindow` handled by `<module>` in `JABHandler`. `nvda/source/JABHandler.py:1162`.
 
 ### Java objects and the application module
 
 - [ ] A Java object's editable state counted for typed-character echo "only in edit controls" (`nvda/source/NVDAObjects/JAB/__init__.py:100`, `nvda/source/speech/speech.py:1438`).
-- [ ] Event `gainFocus` handled by `JAB` in `NVDAObjects`. NVDA: `nvda/source/NVDAObjects/JAB/__init__.py:689`. Disposition: Core; Java Access Bridge backend. Verbatim: not yet.
-- [ ] Class `__init__.JavaVMRoot` (bases: IAccessible; selected by: (self.event_objectID == winUser.OBJID_CLIENT and JABHandler.isJavaWindow(self.windowHandle)) [NVDAObjects/I). NVDA: `nvda/source/NVDAObjects/IAccessible/__init__.py:2354`. Disposition: Core; Java window root. Verbatim: not yet.
-- [ ] Class `__init__.JABTextInfo` (bases: textInfos.offsets.OffsetsTextInfo). NVDA: `nvda/source/NVDAObjects/JAB/__init__.py:128`. Disposition: Core; Java Access Bridge backend. Verbatim: not yet.
-- [ ] Class `__init__.JAB` (bases: Window; selected by: always [NVDAObjects/JAB/__init__.py:235 findOverlayClasses]). NVDA: `nvda/source/NVDAObjects/JAB/__init__.py:234`. Disposition: Core; Java Access Bridge backend. Verbatim: not yet. Its relations and position (`docs/design/typed-protocol.md`, sections A5 and site 22; `nvda/source/NVDAObjects/JAB/__init__.py:466` to 497, 507 to 545): parent from the context, siblings by `indexInParent` against the parent's `childrenCount`, and a list, tree or tab item's position from the same index and count.
-- [ ] Class `__init__.ComboBox` (bases: JAB; selected by: (role == 'combo box') [NVDAObjects/JAB/__init__.py:235 findOverlayClasses]). NVDA: `nvda/source/NVDAObjects/JAB/__init__.py:700`. Disposition: Core; Java Access Bridge backend. Verbatim: not yet.
-- [ ] Class `__init__.Table` (bases: JAB; selected by: (role == 'table') [NVDAObjects/JAB/__init__.py:235 findOverlayClasses]). NVDA: `nvda/source/NVDAObjects/JAB/__init__.py:729`. Disposition: Core; Java Access Bridge backend. Verbatim: not yet.
-- [ ] Class `__init__.TableCell` (bases: JAB; selected by: (self._hasTableParent()) [NVDAObjects/JAB/__init__.py:235 findOverlayClasses] ; _staticMap[('QWidget', oleacc.ROLE_). NVDA: `nvda/source/NVDAObjects/JAB/__init__.py:748`. Disposition: Core; Java Access Bridge backend. Verbatim: not yet.
-- [ ] App module `javaw` (executables: javaw). NVDA: `nvda/source/appModules/javaw.py:1`. Disposition: Core; names Java applications for the extension host, which extensions build on. Verbatim: not yet.
+- [ ] Event `gainFocus` handled by `JAB` in `NVDAObjects`. `nvda/source/NVDAObjects/JAB/__init__.py:689`.
+- [ ] Class `__init__.JavaVMRoot` (bases: IAccessible; selected by: (self.event_objectID == winUser.OBJID_CLIENT and JABHandler.isJavaWindow(self.windowHandle)) [NVDAObjects/I). `nvda/source/NVDAObjects/IAccessible/__init__.py:2354`.
+- [ ] Class `__init__.JABTextInfo` (bases: textInfos.offsets.OffsetsTextInfo). `nvda/source/NVDAObjects/JAB/__init__.py:128`.
+- [ ] Class `__init__.JAB` (bases: Window; selected by: always [NVDAObjects/JAB/__init__.py:235 findOverlayClasses]). `nvda/source/NVDAObjects/JAB/__init__.py:234`. Its relations and position (`docs/design/typed-protocol.md`, sections A5 and site 22; `nvda/source/NVDAObjects/JAB/__init__.py:466` to 497, 507 to 545): parent from the context, siblings by `indexInParent` against the parent's `childrenCount`, and a list, tree or tab item's position from the same index and count.
+- [ ] Class `__init__.ComboBox` (bases: JAB; selected by: (role == 'combo box') [NVDAObjects/JAB/__init__.py:235 findOverlayClasses]). `nvda/source/NVDAObjects/JAB/__init__.py:700`.
+- [ ] Class `__init__.Table` (bases: JAB; selected by: (role == 'table') [NVDAObjects/JAB/__init__.py:235 findOverlayClasses]). `nvda/source/NVDAObjects/JAB/__init__.py:729`.
+- [ ] Class `__init__.TableCell` (bases: JAB; selected by: (self._hasTableParent()) [NVDAObjects/JAB/__init__.py:235 findOverlayClasses] ; _staticMap[('QWidget', oleacc.ROLE_). `nvda/source/NVDAObjects/JAB/__init__.py:748`.
+- [ ] App module `javaw` (executables: javaw). `nvda/source/appModules/javaw.py:1`.
 
 ### NVDA mechanisms behind the items
 
-- [ ] Bridge functions loaded and fixed up, with queued releases of bridge contexts. NVDA: `nvda/source/JABHandler.py:337`, `nvda/source/JABHandler.py:551`. Disposition: port to the Java bridge reader. Verbatim: not yet.
-- [ ] A bridge context's window handle found for arbitration with the other readers. NVDA: `nvda/source/JABHandler.py:595`. Disposition: port to the Java bridge reader. Verbatim: not yet.
+- [ ] Bridge functions loaded and fixed up, with queued releases of bridge contexts. `nvda/source/JABHandler.py:337`, `nvda/source/JABHandler.py:551`.
+- [ ] A bridge context's window handle found for arbitration with the other readers. `nvda/source/JABHandler.py:595`.
 
 ## Verbatim's own work
 
@@ -76,4 +72,4 @@ Parity: 0 of 18 NVDA items in scope done.
 
 Verbatim's own: 0 of 1 done.
 
-Out of scope: 0 rows of this phase (no discontinued application, add-on store or usage statistics row falls in it).
+Out of scope: 0 rows.

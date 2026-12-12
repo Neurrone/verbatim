@@ -6,11 +6,7 @@ NVDA's behaviour is described in [Maths](../nvda/math.md).
 
 ## Rules that apply
 
-- [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
 - [The state plan](../porting/state.md): the planned records this phase builds (`Maths`); a record the plan lacks is shaped there first.
-- [The rewrite's design](../design/rewrite/design.md): "Core's state", "Core's queue and its async rules", "What Core may ask", "Verification, end to end", "What lives in Core and what in extensions", "Source organization" and "How the port is run".
-- [ADR 0007: The rewrite](../../books/dev/src/reference/adr/0007-the-rewrite.md): "What lives in Core and what in extensions", "How the source is organized" and "Verification".
-- CLAUDE.md, "Who decides": the items below marked as waiting for Dickson are his; work on everything else goes on.
 
 ## Designs needed before building
 
@@ -29,73 +25,73 @@ NVDA's behaviour is described in [Maths](../nvda/math.md).
 
 ## NVDA's items
 
-Every row of the port list in this phase (143 rows), one item per behaviour, with key bindings grouped onto their command. A disposition names where the behaviour goes; "Verbatim: not yet" is replaced by the feature's home once built.
+Every row of the port list in this phase (143 rows), one item per behaviour, with key bindings grouped onto their command. Each item's placement, Core or a built-in extension, is in the port list's rulings.
 
 ### Interaction and navigation
 
-- [ ] Command `interactWithMath`: Begins interaction with math content (NVDA: `kb:NVDA+alt+m`). NVDA: `nvda/source/globalCommands.py:4825`. Disposition: Core; maths interaction. Verbatim: not yet.
-- [ ] Command `exit`: Exit math interaction (NVDA: `kb:escape`). NVDA: `nvda/source/mathPres/__init__.py:170`. Disposition: Core; maths presentation. Verbatim: not yet.
-- [ ] Event `loseFocus` handled by `MathInteractionNVDAObject` in `mathPres`. NVDA: `nvda/source/mathPres/__init__.py:173`. Disposition: Core; maths presentation. Verbatim: not yet.
-- [ ] Event `gainFocus` handled by `MathCATInteraction` in `mathPres`. NVDA: `nvda/source/mathPres/MathCAT/MathCAT.py:129`. Disposition: built-in extension; MathCAT, a maths provider. Verbatim: not yet.
-- [ ] Command `rawdataToClip`: Copy navigation focus to clipboard (NVDA: `kb:control+c`). NVDA: `nvda/source/mathPres/MathCAT/MathCAT.py:252`. Disposition: built-in extension; MathCAT, a maths provider. Verbatim: not yet.
-- [ ] Command `movePrevious`: Move to previous item in math (NVDA: `kb:leftArrow`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:22`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `moveNext`: Move to next item in math (NVDA: `kb:rightArrow`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:28`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `zoomOut`: Zoom out in math (NVDA: `kb:upArrow`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:34`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `zoomIn`: Zoom in in math (NVDA: `kb:downArrow`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:40`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `moveCellPrevious`: Move to previous table cell or digit in math (NVDA: `kb:control+leftArrow`, `kb:control+alt+leftArrow`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:46`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `moveCellNext`: Move to next table cell or digit in math (NVDA: `kb:control+rightArrow`, `kb:control+alt+rightArrow`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:52`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `moveCellUp`: Move to cell or digit above in math (NVDA: `kb:control+upArrow`, `kb:control+alt+upArrow`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:58`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `moveCellDown`: Move to cell or digit below in math (NVDA: `kb:control+downArrow`, `kb:control+alt+downArrow`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:64`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `readPrevious`: Read previous item in math (NVDA: `kb:shift+leftArrow`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:70`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `readNext`: Read next item in math (NVDA: `kb:shift+rightArrow`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:77`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `toggleZoomLockUp`: Change math navigation mode to larger (NVDA: `kb:shift+upArrow`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:84`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `toggleZoomLockDown`: Change math navigation mode to smaller (NVDA: `kb:shift+downArrow`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:90`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `describePrevious`: Describe previous item in math (NVDA: `kb:control+shift+leftArrow`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:96`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `describeNext`: Describe next item in math (NVDA: `kb:control+shift+rightArrow`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:103`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `zoomOutAll`: Zoom out all the way in math (NVDA: `kb:control+shift+upArrow`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:110`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `zoomInAll`: Zoom in all the way in math (NVDA: `kb:control+shift+downArrow`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:116`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `whereAmI`: Report current position in math (NVDA: `kb:enter`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:122`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `whereAmIAll`: Report global position in math (NVDA: `kb:control+enter`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:129`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `readCurrent`: Read current item in math (NVDA: `kb:space`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:136`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `readCellCurrent`: Read current table cell in math (NVDA: `kb:control+space`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:143`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `toggleSpeakMode`: Toggle math speech mode between read and describe (NVDA: `kb:shift+space`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:150`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `describeCurrent`: Describe current item in math (NVDA: `kb:control+shift+space`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:156`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `moveStart`: Move to start of math expression (NVDA: `kb:home`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:163`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `moveLineStart`: Move to start of line in math (NVDA: `kb:control+home`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:169`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `moveColumnStart`: Move to start of column in math (NVDA: `kb:shift+home`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:175`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `moveEnd`: Move to end of math expression (NVDA: `kb:end`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:181`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `moveLineEnd`: Move to end of line in math (NVDA: `kb:control+end`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:187`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `moveColumnEnd`: Move to end of column in math (NVDA: `kb:shift+end`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:193`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Command `moveLastLocation`: Move back to last position in math (NVDA: `kb:backspace`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:199`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Commands `moveTo0` to `moveTo9`: Jump to placemarker N in math, for placemarkers 1 to 10 (NVDA: `kb:0`, `kb:1`, `kb:2`, `kb:3`, `kb:4`, `kb:5`, `kb:6`, `kb:7`, `kb:8`, `kb:9`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:212`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Commands `setPlacemarker0` to `setPlacemarker9`: Set placemarker N in math, for placemarkers 1 to 10 (NVDA: `kb:control+0`, `kb:control+1`, `kb:control+2`, `kb:control+3`, `kb:control+4`, `kb:control+5`, `kb:control+6`, `kb:control+7`, `kb:control+8`, `kb:control+9`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:218`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Commands `read0` to `read9`: Read placemarker N in math, for placemarkers 1 to 10 (NVDA: `kb:shift+0`, `kb:shift+1`, `kb:shift+2`, `kb:shift+3`, `kb:shift+4`, `kb:shift+5`, `kb:shift+6`, `kb:shift+7`, `kb:shift+8`, `kb:shift+9`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:224`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
-- [ ] Commands `describe0` to `describe9`: Describe placemarker N in math, for placemarkers 1 to 10 (NVDA: `kb:control+shift+0`, `kb:control+shift+1`, `kb:control+shift+2`, `kb:control+shift+3`, `kb:control+shift+4`, `kb:control+shift+5`, `kb:control+shift+6`, `kb:control+shift+7`, `kb:control+shift+8`, `kb:control+shift+9`). NVDA: `nvda/source/mathPres/MathCAT/navCommands.py:231`. Disposition: built-in extension; MathCAT navigation. Verbatim: not yet.
+- [ ] Command `interactWithMath`: Begins interaction with math content. `nvda/source/globalCommands.py:4825`.
+- [ ] Command `exit`: Exit math interaction. `nvda/source/mathPres/__init__.py:170`.
+- [ ] Event `loseFocus` handled by `MathInteractionNVDAObject` in `mathPres`. `nvda/source/mathPres/__init__.py:173`.
+- [ ] Event `gainFocus` handled by `MathCATInteraction` in `mathPres`. `nvda/source/mathPres/MathCAT/MathCAT.py:129`.
+- [ ] Command `rawdataToClip`: Copy navigation focus to clipboard. `nvda/source/mathPres/MathCAT/MathCAT.py:252`.
+- [ ] Command `movePrevious`: Move to previous item in math. `nvda/source/mathPres/MathCAT/navCommands.py:22`.
+- [ ] Command `moveNext`: Move to next item in math. `nvda/source/mathPres/MathCAT/navCommands.py:28`.
+- [ ] Command `zoomOut`: Zoom out in math. `nvda/source/mathPres/MathCAT/navCommands.py:34`.
+- [ ] Command `zoomIn`: Zoom in in math. `nvda/source/mathPres/MathCAT/navCommands.py:40`.
+- [ ] Command `moveCellPrevious`: Move to previous table cell or digit in math. `nvda/source/mathPres/MathCAT/navCommands.py:46`.
+- [ ] Command `moveCellNext`: Move to next table cell or digit in math. `nvda/source/mathPres/MathCAT/navCommands.py:52`.
+- [ ] Command `moveCellUp`: Move to cell or digit above in math. `nvda/source/mathPres/MathCAT/navCommands.py:58`.
+- [ ] Command `moveCellDown`: Move to cell or digit below in math. `nvda/source/mathPres/MathCAT/navCommands.py:64`.
+- [ ] Command `readPrevious`: Read previous item in math. `nvda/source/mathPres/MathCAT/navCommands.py:70`.
+- [ ] Command `readNext`: Read next item in math. `nvda/source/mathPres/MathCAT/navCommands.py:77`.
+- [ ] Command `toggleZoomLockUp`: Change math navigation mode to larger. `nvda/source/mathPres/MathCAT/navCommands.py:84`.
+- [ ] Command `toggleZoomLockDown`: Change math navigation mode to smaller. `nvda/source/mathPres/MathCAT/navCommands.py:90`.
+- [ ] Command `describePrevious`: Describe previous item in math. `nvda/source/mathPres/MathCAT/navCommands.py:96`.
+- [ ] Command `describeNext`: Describe next item in math. `nvda/source/mathPres/MathCAT/navCommands.py:103`.
+- [ ] Command `zoomOutAll`: Zoom out all the way in math. `nvda/source/mathPres/MathCAT/navCommands.py:110`.
+- [ ] Command `zoomInAll`: Zoom in all the way in math. `nvda/source/mathPres/MathCAT/navCommands.py:116`.
+- [ ] Command `whereAmI`: Report current position in math. `nvda/source/mathPres/MathCAT/navCommands.py:122`.
+- [ ] Command `whereAmIAll`: Report global position in math. `nvda/source/mathPres/MathCAT/navCommands.py:129`.
+- [ ] Command `readCurrent`: Read current item in math. `nvda/source/mathPres/MathCAT/navCommands.py:136`.
+- [ ] Command `readCellCurrent`: Read current table cell in math. `nvda/source/mathPres/MathCAT/navCommands.py:143`.
+- [ ] Command `toggleSpeakMode`: Toggle math speech mode between read and describe. `nvda/source/mathPres/MathCAT/navCommands.py:150`.
+- [ ] Command `describeCurrent`: Describe current item in math. `nvda/source/mathPres/MathCAT/navCommands.py:156`.
+- [ ] Command `moveStart`: Move to start of math expression. `nvda/source/mathPres/MathCAT/navCommands.py:163`.
+- [ ] Command `moveLineStart`: Move to start of line in math. `nvda/source/mathPres/MathCAT/navCommands.py:169`.
+- [ ] Command `moveColumnStart`: Move to start of column in math. `nvda/source/mathPres/MathCAT/navCommands.py:175`.
+- [ ] Command `moveEnd`: Move to end of math expression. `nvda/source/mathPres/MathCAT/navCommands.py:181`.
+- [ ] Command `moveLineEnd`: Move to end of line in math. `nvda/source/mathPres/MathCAT/navCommands.py:187`.
+- [ ] Command `moveColumnEnd`: Move to end of column in math. `nvda/source/mathPres/MathCAT/navCommands.py:193`.
+- [ ] Command `moveLastLocation`: Move back to last position in math. `nvda/source/mathPres/MathCAT/navCommands.py:199`.
+- [ ] Commands `moveTo0` to `moveTo9`: Jump to placemarker N in math, for placemarkers 1 to 10. `nvda/source/mathPres/MathCAT/navCommands.py:212`.
+- [ ] Commands `setPlacemarker0` to `setPlacemarker9`: Set placemarker N in math, for placemarkers 1 to 10. `nvda/source/mathPres/MathCAT/navCommands.py:218`.
+- [ ] Commands `read0` to `read9`: Read placemarker N in math, for placemarkers 1 to 10. `nvda/source/mathPres/MathCAT/navCommands.py:224`.
+- [ ] Commands `describe0` to `describe9`: Describe placemarker N in math, for placemarkers 1 to 10. `nvda/source/mathPres/MathCAT/navCommands.py:231`.
 
 ### Settings panel
 
-- [ ] Settings panel `MathSettingsPanel`, titled "Math". NVDA: `nvda/source/gui/settingsDialogs.py:2782`. Disposition: port to the MathCAT built-in extension; settings panel. Verbatim: not yet.
+- [ ] Settings panel `MathSettingsPanel`, titled "Math". `nvda/source/gui/settingsDialogs.py:2782`.
 
 ### Maths settings
 
 Each item is one section of NVDA's `math` configuration, whose values MathCAT reads as its preferences.
 
-- [ ] Settings section `math.speech`: `impairment`, `language`, `verbosity`, `mathRate`, `pauseFactor`, `speechSound`, `subjectArea`, `chemistry`, `mathSpeak`. NVDA: `nvda/source/config/configSpec.py:406`. Disposition: port to the MathCAT built-in extension; maths setting. Rows: 9, through `nvda/source/config/configSpec.py:421`. Verbatim: not yet.
-- [ ] Settings section `math.speech.speechOverrides`: `capitalLetters`, `leftParen`, `rightParen`. NVDA: `nvda/source/config/configSpec.py:425`. Disposition: port to the MathCAT built-in extension; maths setting. Rows: 3, through `nvda/source/config/configSpec.py:429`. Verbatim: not yet.
-- [ ] Settings section `math.speech.ClearSpeak`: `capitalLetters`, `absoluteValue`, `fractions`, `exponents`, `roots`, `functions`, `trig`, `log`, `impliedTimes`, `paren`, `matrix`, `multiLineLabel`, `multiLineOverview`, `multiLinePausesBetweenColumns`, `sets`, `multSymbolX`, `multSymbolDot`, `triangleSymbol`, `ellipses`, `verticalLine`, `setMemberSymbol`, `prime`, `combinationPermutation`, `bar`. NVDA: `nvda/source/config/configSpec.py:434`. Disposition: port to the MathCAT built-in extension; maths setting. Rows: 24, through `nvda/source/config/configSpec.py:480`. Verbatim: not yet.
-- [ ] Settings section `math.__many__`: `speechStyle`. NVDA: `nvda/source/config/configSpec.py:485`. Disposition: port to the MathCAT built-in extension; maths setting. Rows: 1, through `nvda/source/config/configSpec.py:485`. Verbatim: not yet.
-- [ ] Settings section `math.navigation`: `navMode`, `resetNavMode`, `overview`, `resetOverview`, `navVerbosity`, `autoZoomOut`, `copyAs`. NVDA: `nvda/source/config/configSpec.py:488`. Disposition: port to the MathCAT built-in extension; maths setting. Rows: 7, through `nvda/source/config/configSpec.py:499`. Verbatim: not yet.
-- [ ] Settings section `math.braille`: `brailleCode`, `brailleNavHighlight`, `useSpacesAroundAllOperators`. NVDA: `nvda/source/config/configSpec.py:503`. Disposition: port to the MathCAT built-in extension; maths setting. Rows: 3, through `nvda/source/config/configSpec.py:507`. Verbatim: not yet.
-- [ ] Settings section `math.braille.nemeth`: `sansSerif`, `bold`, `doubleStruck`, `script`, `italic`. NVDA: `nvda/source/config/configSpec.py:513`. Disposition: port to the MathCAT built-in extension; maths setting. Rows: 5, through `nvda/source/config/configSpec.py:517`. Verbatim: not yet.
-- [ ] Settings section `math.braille.UEB`: `startMode`, `useSpacesAroundAllOperators`, `doubleStruck`, `fraktur`, `sansSerif`, `greekVariant`. NVDA: `nvda/source/config/configSpec.py:521`. Disposition: port to the MathCAT built-in extension; maths setting. Rows: 6, through `nvda/source/config/configSpec.py:532`. Verbatim: not yet.
-- [ ] Settings section `math.braille.vietnam`: `useDropNumbers`, `doubleStruck`, `fraktur`, `sansSerif`, `greekVariant`. NVDA: `nvda/source/config/configSpec.py:536`. Disposition: port to the MathCAT built-in extension; maths setting. Rows: 5, through `nvda/source/config/configSpec.py:547`. Verbatim: not yet.
-- [ ] Settings section `math.braille.LaTeX`: `useShortName`. NVDA: `nvda/source/config/configSpec.py:551`. Disposition: port to the MathCAT built-in extension; maths setting. Rows: 1, through `nvda/source/config/configSpec.py:551`. Verbatim: not yet.
-- [ ] Settings section `math.other`: `decimalSeparators`, `blockSeparators`, `decimalSeparator`, `useWordNativeMath`. NVDA: `nvda/source/config/configSpec.py:556`. Disposition: port to the MathCAT built-in extension; maths setting. Rows: 4, through `nvda/source/config/configSpec.py:563`. Verbatim: not yet.
+- [ ] Settings section `math.speech`: `impairment`, `language`, `verbosity`, `mathRate`, `pauseFactor`, `speechSound`, `subjectArea`, `chemistry`, `mathSpeak`. `nvda/source/config/configSpec.py:406`. Rows: 9, through `nvda/source/config/configSpec.py:421`.
+- [ ] Settings section `math.speech.speechOverrides`: `capitalLetters`, `leftParen`, `rightParen`. `nvda/source/config/configSpec.py:425`. Rows: 3, through `nvda/source/config/configSpec.py:429`.
+- [ ] Settings section `math.speech.ClearSpeak`: `capitalLetters`, `absoluteValue`, `fractions`, `exponents`, `roots`, `functions`, `trig`, `log`, `impliedTimes`, `paren`, `matrix`, `multiLineLabel`, `multiLineOverview`, `multiLinePausesBetweenColumns`, `sets`, `multSymbolX`, `multSymbolDot`, `triangleSymbol`, `ellipses`, `verticalLine`, `setMemberSymbol`, `prime`, `combinationPermutation`, `bar`. `nvda/source/config/configSpec.py:434`. Rows: 24, through `nvda/source/config/configSpec.py:480`.
+- [ ] Settings section `math.__many__`: `speechStyle`. `nvda/source/config/configSpec.py:485`. Rows: 1, through `nvda/source/config/configSpec.py:485`.
+- [ ] Settings section `math.navigation`: `navMode`, `resetNavMode`, `overview`, `resetOverview`, `navVerbosity`, `autoZoomOut`, `copyAs`. `nvda/source/config/configSpec.py:488`. Rows: 7, through `nvda/source/config/configSpec.py:499`.
+- [ ] Settings section `math.braille`: `brailleCode`, `brailleNavHighlight`, `useSpacesAroundAllOperators`. `nvda/source/config/configSpec.py:503`. Rows: 3, through `nvda/source/config/configSpec.py:507`.
+- [ ] Settings section `math.braille.nemeth`: `sansSerif`, `bold`, `doubleStruck`, `script`, `italic`. `nvda/source/config/configSpec.py:513`. Rows: 5, through `nvda/source/config/configSpec.py:517`.
+- [ ] Settings section `math.braille.UEB`: `startMode`, `useSpacesAroundAllOperators`, `doubleStruck`, `fraktur`, `sansSerif`, `greekVariant`. `nvda/source/config/configSpec.py:521`. Rows: 6, through `nvda/source/config/configSpec.py:532`.
+- [ ] Settings section `math.braille.vietnam`: `useDropNumbers`, `doubleStruck`, `fraktur`, `sansSerif`, `greekVariant`. `nvda/source/config/configSpec.py:536`. Rows: 5, through `nvda/source/config/configSpec.py:547`.
+- [ ] Settings section `math.braille.LaTeX`: `useShortName`. `nvda/source/config/configSpec.py:551`. Rows: 1, through `nvda/source/config/configSpec.py:551`.
+- [ ] Settings section `math.other`: `decimalSeparators`, `blockSeparators`, `decimalSeparator`, `useWordNativeMath`. `nvda/source/config/configSpec.py:556`. Rows: 4, through `nvda/source/config/configSpec.py:563`.
 
 ### NVDA mechanisms behind the items
 
-- [ ] MathML taken from a text position and handed to the provider, with the document's language inserted. NVDA: `nvda/source/mathPres/__init__.py:201`, `nvda/source/mathPres/__init__.py:260`. Disposition: Core. Verbatim: not yet.
-- [ ] Maths spoken inline in reading, through the provider's speech for the MathML. NVDA: `nvda/source/mathPres/MathCAT/MathCAT.py:378`. Disposition: built-in extension, called from Core's speech. Verbatim: not yet.
+- [ ] MathML taken from a text position and handed to the provider, with the document's language inserted. `nvda/source/mathPres/__init__.py:201`, `nvda/source/mathPres/__init__.py:260`.
+- [ ] Maths spoken inline in reading, through the provider's speech for the MathML. `nvda/source/mathPres/MathCAT/MathCAT.py:378`.
 
 ## Verbatim's own work
 
@@ -107,7 +103,7 @@ Each item is one section of NVDA's `math` configuration, whose values MathCAT re
 
 - Recordings: MathML in a browser document read inline, then interacted with by subexpression; Verbatim's speech is compared with live NVDA's MathCAT speech in the same scenarios ([ADR 0008](../../books/dev/src/reference/adr/0008-verification-without-recordings-of-nvda.md)).
 - The engine's answers are recorded as inputs, so replays need no engine.
-- Live end-to-end: MathML in Edge, and Word's native maths once the office phase supports Word.
+- Live end-to-end: MathML in Edge, and Word's native maths once Office's second set supports Word.
 - Matrix cells: the MathML property reads by IAccessible2 and UI Automation.
 
 ## Exit
@@ -123,4 +119,4 @@ Parity: 0 of 52 NVDA items in scope done.
 
 Verbatim's own: 0 of 3 done.
 
-Out of scope: 0 rows of this phase (no discontinued application, add-on store or usage statistics row falls in it).
+Out of scope: 0 rows.

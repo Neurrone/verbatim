@@ -1,0 +1,83 @@
+# Review, navigation and say-all
+
+The review cursor, object navigation, the navigator and say-all. These commands stay in Core.
+
+Rules: NVDA's behaviour in [review modes](../nvda/review-modes.md) and [speech](../nvda/speech.md); [the review parity entry](../parity/review.md).
+
+## The work
+
+### NVDA's review and navigation
+
+- [ ] `reviewMode_next`: Switches to the next review mode (e.g. object, document or screen) and positions the review position at the point of the navigator object. `nvda/source/globalCommands.py:1455`. Traversal: typed-protocol site 12.
+- [ ] `reviewMode_previous`: Switches to the previous review mode (e.g. object, document or screen) and positions the review position at the point of the navigator object. `nvda/source/globalCommands.py:1476`.
+- [ ] `toggleSimpleReviewMode`: Toggles simple review mode on and off. `nvda/source/globalCommands.py:1493`. Traversal: typed-protocol site 14.
+- [ ] `navigatorObject_current`: Reports the current navigator object. Pressing twice spells this information, and pressing three times Copies name and value of this object to the clipboard. `nvda/source/globalCommands.py:1515`. Legacy: "Report current object". The second and third presses read the selection or the caret's line only for an edit field, a document or a terminal, where NVDA reads them for any object with a text interface (`nvda/source/globalCommands.py:1530` to 1557; `docs/parity/review.md`, "Report current object pressed again").
+- [ ] `reportReviewCursorLocation`: Reports information about the location of the text at the review cursor, or location of the navigator object if there is no text under review cursor. `nvda/source/globalCommands.py:1584`. Legacy: "Review location".
+- [ ] `reportCurrentNavigatorObjectLocation`: Reports information about the location of the current navigator object. `nvda/source/globalCommands.py:1595`.
+- [ ] `navigatorObject_currentDimensions`: Reports information about the location of the text or object at the review cursor. Pressing twice may provide further detail. `nvda/source/globalCommands.py:1635`. Legacy: "Review location".
+- [ ] `navigatorObject_toFocus`: Sets the navigator object to the current focus, and the review cursor to the position of the caret inside it, if possible. `nvda/source/globalCommands.py:1668`. Legacy: "To focus".
+- [ ] `navigatorObject_moveFocus`: Pressed once sets the keyboard focus to the navigator object, pressed twice sets the system caret to the position of the review cursor. `nvda/source/globalCommands.py:1694`.
+- [ ] `navigatorObject_parent`: Moves the navigator object to the object containing it. `nvda/source/globalCommands.py:1738`. Legacy: "Parent". Traversal: typed-protocol site 15.
+- [ ] `navigatorObject_next`: Moves the navigator object to the next object. `nvda/source/globalCommands.py:1769`. Legacy: "Next sibling". Traversal: typed-protocol site 15.
+- [ ] `navigatorObject_previous`: Moves the navigator object to the previous object. `nvda/source/globalCommands.py:1799`. Legacy: "Previous sibling". Traversal: typed-protocol site 15.
+- [ ] `navigatorObject_firstChild`: Moves the navigator object to the first object inside it. `nvda/source/globalCommands.py:1828`. Legacy: "First child". Traversal: typed-protocol site 15.
+- [ ] `review_activate`: Performs the default action on the current navigator object (example: presses it if it is a button). `nvda/source/globalCommands.py:1862`. Legacy: "Activate". Traversal: typed-protocol site 10.
+- [ ] `review_top`: Moves the review cursor to the top line of the current navigator object and speaks it. `nvda/source/globalCommands.py:1913`. Legacy: "Top".
+- [ ] `review_previousLine`: Moves the review cursor to the previous line of the current navigator object and speaks it. `nvda/source/globalCommands.py:1939`. Legacy: "Previous line".
+- [ ] `review_currentLine`: Reports the line of the current navigator object where the review cursor is situated. If this key is pressed twice, the current line will be spelled. Pressing three times will spell the line using character descriptions. `nvda/source/globalCommands.py:1975`. Legacy: "Current line".
+- [ ] `review_nextLine`: Moves the review cursor to the next line of the current navigator object and speaks it. `nvda/source/globalCommands.py:2001`. Legacy: "Next line".
+- [ ] `review_previousPage`: Moves the review cursor to the previous page of the current navigator object and speaks it. `nvda/source/globalCommands.py:2040`. Legacy: "Review previous and next page".
+- [ ] `review_nextPage`: Moves the review cursor to the next page of the current navigator object and speaks it. `nvda/source/globalCommands.py:2074`. Legacy: "Review previous and next page".
+- [ ] `review_bottom`: Moves the review cursor to the bottom line of the current navigator object and speaks it. `nvda/source/globalCommands.py:2112`. Legacy: "Bottom".
+- [ ] `review_previousWord`: Moves the review cursor to the previous word of the current navigator object and speaks it. `nvda/source/globalCommands.py:2137`. Legacy: "Previous word".
+- [ ] `review_currentWord`: Speaks the word of the current navigator object where the review cursor is situated. Pressing twice spells the word. Pressing three times spells the word using character descriptions. Local layouts generated. `nvda/source/globalCommands.py:2173`. Legacy: "Current word".
+- [ ] `review_nextWord`: Moves the review cursor to the next word of the current navigator object and speaks it. `nvda/source/globalCommands.py:2199`. Legacy: "Next word".
+- [ ] `review_startOfLine`: Moves the review cursor to the first character of the line where it is situated in the current navigator object and speaks it. `nvda/source/globalCommands.py:2238`. Legacy: "Start of line".
+- [ ] `review_previousCharacter`: Moves the review cursor to the previous character of the current navigator object and speaks it. `nvda/source/globalCommands.py:2266`. Legacy: "Previous character".
+- [ ] `review_currentCharacter`: Reports the character of the current navigator object where the review cursor is situated. Pressing twice reports a description or example of that character. Pressing three times reports the numeric value of the character in decimal and hexadecimal. Local layouts generated. `nvda/source/globalCommands.py:2306`. Legacy: "Current character".
+- [ ] `review_nextCharacter`: Moves the review cursor to the next character of the current navigator object and speaks it. `nvda/source/globalCommands.py:2351`. Legacy: "Next character".
+- [ ] `review_endOfLine`: Moves the review cursor to the last character of the line where it is situated in the current navigator object and speaks it. `nvda/source/globalCommands.py:2389`. Legacy: "End of line".
+- [ ] `review_startOfSelection`: Moves the review cursor to the first character of the selection, and speaks it. `nvda/source/globalCommands.py:2417`. Legacy: "Selection start and end".
+- [ ] `review_endOfSelection`: Moves the review cursor to the last character of the selection, and speaks it. `nvda/source/globalCommands.py:2445`. Legacy: "Selection start and end".
+- [ ] `review_currentSymbol`: Reports the symbol where the review cursor is positioned. Pressed twice, shows the symbol and the text used to speak it in browse mode. `nvda/source/globalCommands.py:2482`.
+- [ ] `review_sayAll`: Reads from the review cursor up to the end of the current text, moving the review cursor as it goes. `nvda/source/globalCommands.py:2649`. Legacy: "Say all from review".
+- [ ] `sayAll`: Reads from the system caret up to the end of the text, moving the caret as it goes. `nvda/source/globalCommands.py:2661`. Legacy: "Say all from caret".
+- [ ] `readStatusLine`: Reads the current application status bar. `nvda/source/globalCommands.py:3038`.
+- [ ] `spellStatusLine`: Spells the current application status bar. `nvda/source/globalCommands.py:3056`.
+- [ ] `copyStatusLine`: Copies content of the status bar of current application to the clipboard. `nvda/source/globalCommands.py:3073`.
+- [ ] `reviewCursorToStatusLine`: Reads the current application status bar and moves navigator object into it. `nvda/source/globalCommands.py:3090`. Traversal: typed-protocol site 7.
+- [ ] `reportStatusLine`: Reads the current application status bar. If pressed twice, spells the information. If pressed three times, copies the status bar to the clipboard. `nvda/source/globalCommands.py:3111`. Legacy: "Report status bar". Traversal: typed-protocol site 7.
+- [ ] `toggleCaretMovesReviewCursor`: Toggles on and off the movement of the review cursor due to the caret moving. `nvda/source/globalCommands.py:3391`. Legacy: "Follow caret toggle".
+- [ ] `toggleFocusMovesNavigatorObject`: Toggles on and off the movement of the navigator object due to focus changes. `nvda/source/globalCommands.py:3408`.
+- [ ] `review_markStartForCopy`: Marks the current position of the review cursor as the start of text to be selected or copied. `nvda/source/globalCommands.py:4139`. Legacy: "Set start marker".
+- [ ] `review_moveToStartMarkedForCopy`: Move the review cursor to the position marked as the start of text to be selected or copied. `nvda/source/globalCommands.py:4157`. Legacy: "Move to start marker".
+- [ ] `review_copy`: If pressed once, the text from the previously set start marker up to and including the current position of the review cursor is selected. If pressed twice, the text is copied to the clipboard. `nvda/source/globalCommands.py:4190`. Legacy: "Select then copy".
+- [ ] `navigatorObject_nextInFlow`: Moves to the next object in a flattened view of the object navigation hierarchy. Local layouts generated. `nvda/source/globalCommands.py:4616`. Traversal: typed-protocol site 16.
+- [ ] `navigatorObject_previousInFlow`: Moves to the previous object in a flattened view of the object navigation hierarchy. Local layouts generated. `nvda/source/globalCommands.py:4654`. Traversal: typed-protocol site 16.
+- [ ] Local layouts for `review_currentLine` (its command is above): `kb(laptop):shift+NVDA+ز` (ar), `kb(laptop):NVDA+shift+.` (fa), `kb(laptop):nvda+shift+;` (fr), `kb(laptop):NVDA+shift+ю` (ru), `kb(laptop):NVDA+shift+ю` (uk); the `gestures.ini` file of each NVDA locale folder. port: key layouts are matched for familiarity. Generated.
+- [ ] Setting `reviewCursor.simpleReviewMode`, `boolean(default=True)`. `nvda/source/config/configSpec.py:295`. port: review cursor. Generated.
+- [ ] Setting `reviewCursor.followFocus`, `boolean(default=True)`. `nvda/source/config/configSpec.py:296`. port: review cursor. Generated.
+- [ ] Setting `reviewCursor.followCaret`, `boolean(default=True)`. `nvda/source/config/configSpec.py:297`. port: review cursor. Legacy: "Follow caret toggle". Generated.
+
+### Verbatim's work
+
+- [ ] The review cursor on objects that no longer exist: review commands read live from the application; a gone answer for the navigator's node re-seeds it from the focus, or says "No navigator object" when the dead node is the focus; held MSAA nodes are forgotten with their window; in both terminals a reviewed line stays on its text as new output is written below it (once the history is full, staying on the same row is acceptable); flat review's current-line command does not move the review position; object navigation from a node whose element is gone says what NVDA says ("No next", "No objects inside", or the window for a parent step, `nvda/source/NVDAObjects/UIA/__init__.py:2136`), settled against a capture.
+
+### The old product's features
+
+- [ ] Re-add: Review, object navigation and say-all as the old product bound them, desktop and laptop keys: report current object, parent, siblings, first child, move to focus, activate, the review cursor by line, word and character, top, bottom, line ends and pages, selection start and end, the start marker with select then copy, the follow-caret toggle (Verbatim+6), review cursor location, the review column kept down a text table, status bar, say-all from review and caret by sentence, paragraph or line, keeping the display on, and "No navigator object" on a dead object, with the old product's tests from `legacy` where a test of the port does not already cover them: scenarios `review_dead_object`, `notepad_review_cursor`, `text_box_review_cursor`, `notepad_say_all`, `notepad_review_words`, `text_box_review_words`, `text_box_say_all`, `object_navigation_over_uia`, `system_information_tree`, `demo_review_cursor`, `demo_say_all`; tests `legacy:old/verbatim-core/src/flat_review_tests.rs`, `legacy:old/verbatim-core/src/navigator_tests.rs`, `legacy:old/verbatim-core/src/review_text_tests.rs`, `legacy:old/verbatim-core/src/say_all_tests.rs`.
+
+## Verification
+
+- Scenarios: the review cursor and say-all in Notepad and the text box, object navigation over UI Automation and System Information's tree, and the navigator on a dead object.
+
+## Exit
+
+- The review and say-all scenarios match NVDA.
+- Every item checked or ruled; each difference from NVDA's speech has its parity entry; the area's NVDA reference runs retired once its NVDA items are built.
+
+## Progress
+
+Parity: 0 of 50 NVDA items in scope done.
+
+Out of scope: 0 rows.

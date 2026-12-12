@@ -1,0 +1,105 @@
+# Terminals
+
+Terminal reading rebuilt on NVDA's loop in Core, with Verbatim's own terminal features, on the console host and Windows Terminal.
+
+Rules: [the terminal rebuild study](../design/terminal-rebuild.md), [the terminal model](../../books/dev/src/explanation/design/terminal-model.md) and [the terminals parity entry](../parity/terminals.md).
+
+Designs: the rebuild on NVDA's loop, with its state table, one adversarial review and Dickson's approval. It decides the `owed` field's shape (Claude's), how the monitor learns that one Windows Terminal tab has ended, and how what an outpost sends Core about a terminal's text is kept small in the run recording.
+
+Waiting for Dickson:
+
+- Removing exact skip counts and memory across focus changes; reading only the last two screens; the two edge differences from NVDA (a read begun before a key and answered after it is spoken; a read out when the focus moves is dropped).
+- Whether a key's ownership of output rests on firmer evidence than its time window ([the evidence](../../experiments/a-redraw-in-a-keys-window-is-spoken-as-its-answer/readme.md)); and Windows Terminal's typed "." shown 472 ms late and spoken "." rather than echoed "dot" (Claude, 2026-11-04, pending Dickson's acceptance).
+
+## The work
+
+### NVDA's terminals
+
+- [ ] Class `EnhancedLegacyWinConsole`: a legacy console with enhanced typed character support. `nvda/source/NVDAObjects/IAccessible/winConsole.py:15`.
+- [ ] Class `LegacyWinConsole`: a legacy console read without UI Automation. `nvda/source/NVDAObjects/IAccessible/winConsole.py:26`.
+- [ ] Class `ConsoleUIATextInfo`: the console host's text, with its range quirks. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:39`. Legacy: "Console windows".
+- [ ] Class `ConsoleUIATextInfoWorkaroundEndInclusive`: the older console host's end-inclusive ranges. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:130`. Legacy: "Console windows".
+- [ ] Class `consoleUIAWindow`: the console window around the console's text. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:356`. Legacy: "Console windows".
+- [ ] Class `WinConsoleUIA`: a console read through UI Automation. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:361`. Legacy: "Console windows".
+- [ ] Class `_WinTerminalUIATextInfo`: Windows Terminal's text. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:450`. Legacy: "Terminals".
+- [ ] Class `_DiffBasedWinTerminalUIA`: Windows Terminal read by comparing its text. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:463`. Legacy: "Terminals".
+- [ ] Class `_NotificationsBasedWinTerminalUIA`: Windows Terminal read from its notifications. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:479`.
+- [ ] Class `WinConsole`: a legacy console window. `nvda/source/NVDAObjects/window/winConsole.py:16`.
+- [ ] `toggleReportDynamicContentChanges`: Toggles on and off the reporting of dynamic content changes, such as new text in dos console windows. `nvda/source/globalCommands.py:3374`. Legacy: "Report new output".
+- [ ] `Terminal.event_gainFocus`: speaks the newly focused object. `nvda/source/NVDAObjects/behaviors.py:519`. Legacy: "Focus announcement".
+- [ ] `Terminal.event_loseFocus`: ends what was kept for the focus that left. `nvda/source/NVDAObjects/behaviors.py:523`.
+- [ ] `LiveText.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:420`. Legacy: "Terminals: New output and floods".
+- [ ] `Terminal.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:532`. Legacy: "Terminals: New output and floods".
+- [ ] `EnhancedTermTypedCharSupport.event_typedCharacter`: echoes a typed character and word. `nvda/source/NVDAObjects/behaviors.py:572`. Legacy: "Typed character echo".
+- [ ] `EnhancedTermTypedCharSupport.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:591`. Legacy: "Terminals: New output and floods".
+- [ ] `EnhancedTermTypedCharSupport.flush_queuedChars`: Enter, Tab and the like in a terminal: speaks the typed characters held back. `nvda/source/NVDAObjects/behaviors.py:605`. Legacy: "Typing in terminals".
+- [ ] `WinConsoleUIA.event_UIA_notification`: speaks a UI Automation notification. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:431`. Legacy: "UIA notifications".
+- [ ] `_DiffBasedWinTerminalUIA.event_UIA_notification`: speaks a UI Automation notification. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:474`. Legacy: "UIA notifications".
+- [ ] `_NotificationsBasedWinTerminalUIA.event_UIA_notification`: speaks a UI Automation notification. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:494`. Legacy: "UIA notifications".
+- [ ] `WinConsole.event_becomeNavigatorObject`: runs when the object becomes the navigator. `nvda/source/NVDAObjects/window/winConsole.py:48`.
+- [ ] `WinConsole.event_gainFocus`: speaks the newly focused object. `nvda/source/NVDAObjects/window/winConsole.py:59`. Legacy: "Focus announcement".
+- [ ] `WinConsole.event_loseFocus`: ends what was kept for the focus that left. `nvda/source/NVDAObjects/window/winConsole.py:66`.
+- [ ] `WinConsole.event_nameChange`: speaks a changed name. `nvda/source/NVDAObjects/window/winConsole.py:71`. Legacy: "Focus announcement".
+- [ ] `WinConsole.caret_backspaceCharacter`: Backspace: speaks the character erased. `nvda/source/NVDAObjects/window/winConsole.py:77`. Legacy: "Backspace and Delete".
+- [ ] `WinConsole.close`: Alt+F4 in a console window: closes it. `nvda/source/NVDAObjects/window/winConsole.py:84`. Legacy: "Console windows".
+- [ ] `WinConsole.flush_queuedChars`: Enter, Tab and the like in a terminal: speaks the typed characters held back. `nvda/source/NVDAObjects/window/winConsole.py:107`. Legacy: "Typing in terminals".
+- [ ] Setting `terminals.speakPasswords`, `boolean(default=false)`. `nvda/source/config/configSpec.py:316`. port: terminal setting. Legacy: "Terminal settings". Generated.
+- [ ] Setting `terminals.keyboardSupportInLegacy`, `boolean(default=True)`. `nvda/source/config/configSpec.py:317`. port: terminal setting. Generated.
+- [ ] Setting `terminals.diffAlgo`, `option("auto", "dmp", "difflib", default="auto")`. `nvda/source/config/configSpec.py:318`. covered: Verbatim's terminal model (parity/terminals.md). Legacy: "Terminals". Generated.
+- [ ] Setting `terminals.wtStrategy`, `featureFlag(optionsEnum="WindowsTerminalStrategyFlag", behaviorOfDefault="diffing")`. `nvda/source/config/configSpec.py:319`. covered: Verbatim's terminal model (parity/terminals.md). Legacy: "Terminals". Generated.
+
+### Verbatim's own features
+
+- [ ] Previous and next command in a terminal (Verbatim+Alt+Up, Verbatim+Alt+Down).
+- [ ] Report status bar on a terminal's status rows (Verbatim+End).
+- [ ] The terminal's own reading features: keys owning the changes they cause, lists and colours (fzf, tig, Microsoft Edit), holding reads while speech waits during a flood, an unfinished word held, volatile rows.
+
+### Verbatim's work
+
+- [ ] Terminal reading in Core's `features/terminal/` on NVDA's loop (`nvda/source/NVDAObjects/behaviors.py:372` to 636, with `diffHandler.py` and `NVDAObjects/UIA/winConsoleUIA.py`): wait for a change, read, compare with the one previous text, queue the inserted lines' speech. Core keeps the one previous text, at most one read out and whether a change was told since it began; the outpost reads at Core's request and keeps nothing; the inserted lines join the event queue with the queue's own fence.
+- [ ] The rebuild's structural rules: the reading lives in the facts of the committed focus's `Terminal` behaviour, so no second reset path exists; the terminal stores no fence, cut time, spoken flag or follow token and asks the queue at its entry's turn; every answer and queue policy names the terminal's case with no catch-all; reading never waits on speech, nor speech on reading.
+- [ ] Before the build: a recording confirming the screen ends at the document's end in both terminals, and NVDA captures for every expectation that moves to NVDA's speech.
+- [ ] The skip count exact where that is easy and cheap, otherwise an estimate.
+- [ ] The comparison of an old and a new screen bounded below quadratic time (U5), with generated invariant tests: it gives back the new screen exactly.
+- [ ] The cases each scenario or test pins: a lost read answered by one whole-document read; Enter erasing a grey suggestion not speaking the input line again; Up Arrow then "e" typed before the recalled line is read; Backspace erasing "o", Control+Backspace erasing "tw", and tab completion; a caret ahead of the typing; a trimmed caret line taller than the kept screen; late colours; a review command's history read placed by its start.
+- [ ] The console host's say-all repeating one row: a unit that does not contain its point taken as the end of the text, judged by a unit test, a mockapp provider whose expansion clamps, and a console host step from a fresh NVDA capture.
+- [ ] A console host write that leaves the cursor in place raises no text change: confirmed on the installed build, then NVDA followed, which has the same gap.
+- [ ] An unsettled terminal read with nothing queued behind it is retried, so an empty new console says "blank".
+- [ ] Windows Terminal raising no `TextChanged` for a typed character: settled with at most 20 runs and a second, independent UI Automation client listening.
+- [ ] A key Windows Terminal takes for itself (Control+Shift+Tab) opens no caret watch that waits on its tab switcher.
+- [ ] `conhost_long_lines` hearing "r" after Enter, `conhost_typing` missing a typed "o", and Windows Terminal's launch focus without "window": each cause found ([the known failures](../flaky-tests.md)).
+- [ ] The hosted end-to-end failures of `windows_terminal_two_windows` and `windows_terminal_leave_flood` root-caused from GitHub's run logs; `line_key_flood`, which once read a half-written line, repeated on GitHub's runner; the "hellook1" heard in the recorded hand streams explained.
+- [ ] A console window read through MSAA: NVDA's legacy console overlay with the terminal role (`nvda/source/NVDAObjects/IAccessible/__init__.py:731`) where Verbatim says "pane". The legacy console stays in scope: conhost is still reachable on Windows 11 (Win+R, `conhost`), and NVDA uses its legacy console when the console's UI Automation level is below formatted or its setting forces it (`nvda/source/UIAHandler/utils.py:337`).
+- [ ] The console host's line feed confirmed with a recording: its default output mode turns a bare line feed into a carriage return and line feed.
+- [ ] An outpost crash inside UI Automation's saved-event delivery (`ProtobufHelper::GetCacheResponse` reading a null element reference): its kept dump read and the cause found.
+- [ ] A stuck flood console is cleaned up when its scenario ends.
+- [ ] End-to-end scenarios: cargo's build bar below its output; the landing rule's keys; Control+W, Control+U and Control+K; tab completion; suggestions; a completion list; menu completion; history search; output while typing; pasting; slow echo; a spinner with a message; several progress lines; resizing; a list shown by colour; a checkbox list; a refreshing full-screen script; fzf-like filtering; the review cursor kept through a footer redraw and moved with its text through a scroll; output just after the focus with an interactive shell; the console host's real password prompt; and Pi in both modes. Then real command-line programs that stream at up to 60 frames a second, in each way programs stream, replacing Verbatim's hand-written streaming program `verbatim-stream-test`, and a case no real program produces goes to Dickson, with a footer, a header and a middle status row, speaking the streamed text once, in order, with no word split, whatever the reads' timing.
+- [ ] Pi's regular mode in the moving-by-command and status bar scenarios once Pi is installed; an fzf recording once Dickson installs it; Pi resized once a recording can capture a resize; htop dropped.
+- [ ] The measurements in [performance](../../books/dev/src/reference/performance.md) for typing, a 20,000-line flood, a Pi stream at its recorded pace, a clock ticking once a second and a full-screen program refreshing rows: processor time, wake-ups, change-to-speech time and memory.
+- [ ] [The terminals parity entry](../parity/terminals.md) and the terminal model's explanation brought in line.
+
+### Moved from the skeleton
+
+- [ ] Terminal reading moved from `verbatim-text` into Core, with `books/dev/src/reference/crates/verbatim-text.md` and `books/dev/src/explanation/design/terminal-model.md` rewritten.
+- [ ] The terminal monitor record.
+- [ ] `verbatim-term-sim` and `record-terminal-streams` kept until recordings cover them, their guide rewritten.
+- [ ] Terminal alignment in less than quadratic time.
+
+### The old product's features
+
+- [ ] Re-add: Terminals as the old product had them: new output with the flood policy (lines spoken in full, last lines, a cut line), typing echo waiting for the terminal, Control, Shift and line keys while output plays, command marks (Verbatim+Alt+Up and Down), the review cursor over the rows, full-screen programs, long and growing lines, progress lines, marker lists, pagers, the status bar, windows and tabs, reading past the history, report new output (Verbatim+5), clearing keys, and the conformance corpus with its `cargo xtask` commands, with the old product's tests from `legacy` where a test of the port does not already cover them: scenarios `windows_terminal_commands`, `conhost_commands`, `windows_terminal_flood`, `conhost_flood`, `windows_terminal_control_flood`, `conhost_control_flood`, `windows_terminal_line_key_flood`, `conhost_line_key_flood`, `windows_terminal_leave_flood`, `conhost_leave_flood`, `windows_terminal_two_windows`, `windows_terminal_tabs`, `windows_terminal_scrollback_overflow_during_group`, `conhost_scrollback_overflow_during_group`, `windows_terminal_editing`, `conhost_editing`, `windows_terminal_review_grid`, `conhost_review_grid`, `windows_terminal_progress`, `conhost_progress`, `windows_terminal_typing`, `conhost_typing`, `windows_terminal_long_lines`, `conhost_long_lines`, `windows_terminal_full_screen`, `conhost_full_screen`, `windows_terminal_marker_list`, `conhost_marker_list`, `windows_terminal_pager_history`, `conhost_pager_history`, `windows_terminal_status_bar`, `conhost_status_bar`, `demo_terminal_session`; tests `legacy:old/verbatim-core/tests/terminal_answerers.rs`, `legacy:old/verbatim-core/tests/terminal_cost.rs`, `legacy:old/verbatim-core/tests/terminal_floods.rs`, `legacy:old/verbatim-core/tests/terminal_reading.rs`, `legacy:old/verbatim-core/tests/terminal_support/mod.rs`, `legacy:old/verbatim-core/tests/terminal_support/steps.rs`, `legacy:old/verbatim-core/tests/terminal_transcripts.rs`, `legacy:old/verbatim-core/src/terminal/commands.rs`, `legacy:old/verbatim-core/src/terminal/items.rs`, `legacy:old/verbatim-core/src/terminal/reader.rs`, `legacy:old/verbatim-core/src/terminal/reading_tests.rs`, `legacy:old/verbatim-core/src/terminal/tests.rs`, `legacy:old/verbatim-core/src/terminal_model/tests.rs`, `legacy:old/verbatim-core/tests/fixtures/terminal_transcripts`, `legacy:xtask/src/conformance.rs`.
+
+## Verification
+
+- Scenarios on the console host and Windows Terminal for the cases above, recorded and replayed.
+
+## Exit
+
+- The terminal scenarios pass on both console hosts.
+- Every item checked or ruled; each difference from NVDA's speech has its parity entry; the area's NVDA reference runs retired once its NVDA items are built.
+
+## Progress
+
+Parity: 0 of 34 NVDA items in scope done.
+
+Out of scope: 0 rows.

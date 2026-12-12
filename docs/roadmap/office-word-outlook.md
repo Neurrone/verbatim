@@ -1,0 +1,83 @@
+# Office: Word and Outlook
+
+Microsoft Word and Outlook with Office's shared controls.
+
+Rules: NVDA's behaviour in [Office's object models](../nvda/office-com.md).
+
+Designs: the Office object-model bridge: how a module reaches Word's object model, bounded by the application boundary and gated by a capability, choosing per application between UI Automation, the object model called from a reader, and the injection helper, each one's cost measured on the event and speech path. Which process runs the calls is Dickson's.
+
+## The work
+
+### Office's shared controls
+
+- [ ] Office dialogs' SDM controls: focus refused when they are not focused (`nvda/source/NVDAObjects/IAccessible/msOffice.py:19`).
+- [ ] Single controls wrapped in their own command bar toolbar read as the control alone (`nvda/source/NVDAObjects/IAccessible/msOffice.py:87`, `nvda/source/NVDAObjects/IAccessible/msOffice.py:92`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2895`). Traversal: typed-protocol site 2.
+- [ ] Office XP to 2003 toolbars with broken navigation walked by their children (`nvda/source/NVDAObjects/IAccessible/msOffice.py:110`). Traversal: typed-protocol section A2.
+- [ ] Command bar list items in colour palettes named by their colour (`nvda/source/NVDAObjects/IAccessible/msOffice.py:144`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2916`).
+- [ ] The Symbol dialog's grid: the selected symbol read from its static text, and the arrows, Home and End speak it (`nvda/source/NVDAObjects/IAccessible/msOffice.py:179`). Traversal: typed-protocol site 25.
+- [ ] Office status bars read as status bars (`nvda/source/NVDAObjects/IAccessible/msOffice.py:204`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2896`).
+- [ ] Ribbon sections read as groupings (`nvda/source/NVDAObjects/IAccessible/msOffice.py:227`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2897`).
+- [ ] NetUI dialog clients read as dialogs (`nvda/source/NVDAObjects/IAccessible/__init__.py:2372`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2914`).
+- [ ] Office's NetUI placeholder menu item bouncing focus to its menu (up at most 4 parents), and NetUI drop-down anchors named from their previous sibling (`nvda/source/NVDAObjects/UIA/__init__.py:2893` to 2919).
+- [ ] Office 2010's unnamed drop-down anchors named, and a dead placeholder menu item's focus bounced to its menu (`nvda/source/NVDAObjects/UIA/__init__.py:2895`, `nvda/source/NVDAObjects/UIA/__init__.py:2905`).
+- [ ] Office hyperlink types named (`nvda/source/NVDAObjects/window/_msOffice.py:9`).
+
+### Microsoft Word
+
+The module `winword` (`nvda/source/appModules/winword.py:1`, `nvda/source/appModules/winword.py:57`, `nvda/source/appModules/winword.py:58`); built-in, by the object-model bridge design.
+
+- [ ] Word's document through MSAA and the object model: the document object, its caret event, braille and review kept in step after edits (`nvda/source/NVDAObjects/IAccessible/winword.py:30`, `nvda/source/NVDAObjects/IAccessible/winword.py:53`, `nvda/source/NVDAObjects/IAccessible/winword.py:501`).
+- [ ] Word's document text: characters, words, lines, paragraphs and format fields read from the object model, with its colour, underline, outline level and case values named (`nvda/source/NVDAObjects/window/winword.py:89`, `nvda/source/NVDAObjects/window/winword.py:157`, `nvda/source/NVDAObjects/window/winword.py:284`, `nvda/source/NVDAObjects/window/winword.py:358`, `nvda/source/NVDAObjects/window/winword.py:379`, `nvda/source/NVDAObjects/window/winword.py:827`, `nvda/source/NVDAObjects/window/winword.py:851`). Gap: the text provider hook.
+- [ ] Word's document object for the window classes `_WwG` and `_WwN`, Tab not trapped in `_WwN` (`nvda/source/NVDAObjects/window/winword.py:1665`, `nvda/source/NVDAObjects/window/winword.py:2199`).
+- [ ] Word documents and Excel spreadsheets (`EXCEL7`) read through their object models rather than UI Automation when the injection helper can be loaded, unless the user forces UI Automation, as NVDA's window choice does (`nvda/source/UIAHandler/__init__.py:1296`).
+- [ ] Word through UI Automation: its document, its text with custom attributes and expand states, its document node, and its title not repeated (`nvda/source/NVDAObjects/UIA/wordDocument.py:53`, `nvda/source/NVDAObjects/UIA/wordDocument.py:63`, `nvda/source/NVDAObjects/UIA/wordDocument.py:479`, `nvda/source/NVDAObjects/UIA/wordDocument.py:1027`, `nvda/source/NVDAObjects/UIA/wordDocument.py:1047`).
+- [ ] Word's UIA text changes keeping braille current, and its notifications of edit functions spoken (`nvda/source/NVDAObjects/UIA/wordDocument.py:1055`, `nvda/source/NVDAObjects/UIA/wordDocument.py:1068`).
+- [ ] Word's UIA document takes the system caret's events as no caret event, which Chinese input methods flood (NVDA's rule in `IAccessibleHandler`); until then Verbatim handles them as a caret event on every UIA focus.
+- [ ] Word's backend chosen by NVDA's setting "use UI Automation to access Microsoft Word document controls" (`nvda/source/config/configSpec.py:308`).
+- [ ] Word browse mode: the document as a browse document with the object model's text, Control+Alt and the arrows moving by table row and column, Tab trapped, and Page Up and Down left to Word (`nvda/source/NVDAObjects/window/winword.py:1476`, `nvda/source/NVDAObjects/window/winword.py:1489`, `nvda/source/NVDAObjects/window/winword.py:1624`, `nvda/source/NVDAObjects/window/winword.py:1628`, `nvda/source/NVDAObjects/window/winword.py:1632`, `nvda/source/NVDAObjects/window/winword.py:1636`). Gap: browse documents supplied by a module.
+- [ ] Word UIA browse mode: odd editable fields around inner fields ignored, and Tab (`nvda/source/NVDAObjects/UIA/wordDocument.py:950`, `nvda/source/NVDAObjects/UIA/wordDocument.py:973`).
+- [ ] Word's elements list and quick navigation by headings, links, comments, fields, revisions, charts, spelling errors, references, footnotes, endnotes, graphics and tables (`nvda/source/NVDAObjects/window/winword.py:530` to 817, `nvda/source/NVDAObjects/window/winword.py:2223`).
+- [ ] Word UIA's elements list and quick navigation by annotations, revisions, references, comments and their replies (`nvda/source/NVDAObjects/UIA/wordDocument.py:72`, `nvda/source/NVDAObjects/UIA/wordDocument.py:88`, `nvda/source/NVDAObjects/UIA/wordDocument.py:97`, `nvda/source/NVDAObjects/UIA/wordDocument.py:141`, `nvda/source/NVDAObjects/UIA/wordDocument.py:188`, `nvda/source/NVDAObjects/UIA/wordDocument.py:408`, `nvda/source/NVDAObjects/UIA/wordDocument.py:432`).
+- [ ] Set column header and set row header (Verbatim+Shift+C, Verbatim+Shift+R), twice forgetting it (`nvda/source/NVDAObjects/IAccessible/winword.py:248`, `nvda/source/NVDAObjects/IAccessible/winword.py:300`, `nvda/source/NVDAObjects/UIA/wordDocument.py:1183`, `nvda/source/NVDAObjects/UIA/wordDocument.py:1194`).
+- [ ] Report the comment at the caret (Verbatim+Alt+C), twice in a browseable message (`nvda/source/NVDAObjects/IAccessible/winword.py:353`, `nvda/source/NVDAObjects/UIA/wordDocument.py:1154`).
+- [ ] Table navigation in the document (Control+Alt with the arrows) and moving by cell (Alt+Home, End, Page Up, Page Down) (`nvda/source/NVDAObjects/IAccessible/winword.py:449`, `nvda/source/NVDAObjects/IAccessible/winword.py:455`, `nvda/source/NVDAObjects/IAccessible/winword.py:461`, `nvda/source/NVDAObjects/IAccessible/winword.py:467`, `nvda/source/NVDAObjects/window/winword.py:1665`).
+- [ ] Next and previous paragraph (Control+Down, Control+Up) without counting the document's characters; Control+Page Up and Down moving by line (`nvda/source/NVDAObjects/IAccessible/winword.py:474`, `nvda/source/NVDAObjects/IAccessible/winword.py:485`, `nvda/source/NVDAObjects/window/winword.py:1665`).
+- [ ] Spelling check error fields read with the error and its suggestion (`nvda/source/NVDAObjects/IAccessible/winword.py:524`).
+- [ ] The protected document pane bouncing focus to its document (`nvda/source/NVDAObjects/IAccessible/winword.py:567`, `nvda/source/NVDAObjects/IAccessible/winword.py:578`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2915`).
+- [ ] Formatting commands that speak the new state: bold, italic, underline, caps, change case, alignment, left indent, superscript and subscript, outline level, font size, line spacing, paragraph spacing, nonprinting characters (`nvda/source/NVDAObjects/window/winword.py:1758`, 1776, 1794, 1823, 1846, 1874, 1899, 1915, 1981, 1998, 2012, 2110, 2131), with the bindings of the Aragonese, Arabic, Catalan, Danish, German, Spanish, Colombian Spanish, Finnish, French, Galician, Italian, Brazilian and European Portuguese, Russian, Turkish and Ukrainian layouts and their unbindings (`nvda/source/locale/<language>/gestures.ini`).
+- [ ] Moving a paragraph up or down (Alt+Shift+Up, Down), with its new neighbours spoken (`nvda/source/NVDAObjects/window/winword.py:1939`, `nvda/source/NVDAObjects/window/winword.py:1955`).
+- [ ] Tab in the document: in a table the new cell, otherwise the new indent (`nvda/source/NVDAObjects/window/winword.py:2031`).
+- [ ] Selection with Alt+Shift+Home, End, Page Up, Page Down, F8 and Shift+F8 spoken (`nvda/source/NVDAObjects/window/winword.py:2186` to 2191).
+- [ ] Word's own document class with Control+Shift+B, A and W bound to bold, caps and underline (`nvda/source/appModules/winword.py:74`).
+- [ ] Track changes, view type, and collapsing or expanding a heading, each speaking the new state (Control+Shift+E, Control+Alt+O and P, Alt+Shift with minus, equals and the numpad keys), with the French, Italian, Brazilian and European Portuguese layouts' bindings (`nvda/source/appModules/winword.py:30`, `nvda/source/appModules/winword.py:86`, `nvda/source/appModules/winword.py:99`, `nvda/source/appModules/winword.py:126`).
+- [ ] Word gaining and losing the foreground, for its view state (`nvda/source/appModules/winword.py:62`, `nvda/source/appModules/winword.py:66`).
+
+### Microsoft Outlook
+
+The module `outlook` (`nvda/source/appModules/outlook.py:1`, `nvda/source/appModules/outlook.py:113`, `nvda/source/appModules/outlook.py:216`); built-in.
+
+- [ ] The plain text message control's parents cleaned up, and other initial fix-ups (`nvda/source/appModules/outlook.py:186`).
+- [ ] Check boxes in rule lists toggled by Space with the new state spoken (`nvda/source/appModules/outlook.py:276`, 277).
+- [ ] The message list on Outlook 2010: UI Automation's rows used when available (`nvda/source/appModules/outlook.py:286`, 297).
+- [ ] Address book entries moved by the arrows, Home and End (`nvda/source/appModules/outlook.py:314`, 315, 329).
+- [ ] Contact fields: focus put back when the auto-complete list closes or an item is confirmed (`nvda/source/appModules/outlook.py:332`, 334, 341).
+- [ ] Auto-complete items spoken when selected (`nvda/source/appModules/outlook.py:349`, 350).
+- [ ] The calendar: time slots and appointments announced (`nvda/source/appModules/outlook.py:372`, 453, 456).
+- [ ] UI Automation grid rows in the message list read in Outlook's column order (`nvda/source/appModules/outlook.py:524`).
+- [ ] The mail viewer as a browse document for read-only messages, where Tab is safe (`nvda/source/appModules/outlook.py:685`, 690, 694, 699, 748). Gap: browse documents supplied by a module.
+- [ ] Message documents through MSAA and UI Automation, read-only once sent, Tab, Control+Shift+A for change case, with the Finnish, French, Italian and European Portuguese layouts' bindings (`nvda/source/appModules/outlook.py:729`, 731, 740, 769).
+- [ ] Date picker buttons and cells without a value repeating the name (`nvda/source/appModules/outlook.py:779`, 784).
+
+## Verification
+
+- Live scenarios for Word (typing, caret keys, tables, formatting commands, browse mode, comments) and Outlook (the message list, reading, composing with auto-complete, the calendar); the bridge's calls measured for Word's caret keys.
+
+## Exit
+
+- Every item checked or ruled; each difference from NVDA's speech has its parity entry; the area's NVDA reference runs retired once its NVDA items are built.
+
+## Progress
+
+Parity: 0 of 46 NVDA items in scope done.
+
+Out of scope: 0 rows.

@@ -6,11 +6,7 @@ NVDA's behaviour is described in [Audio](../nvda/audio.md) and [Sonification](..
 
 ## Rules that apply
 
-- [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
 - [The state plan](../porting/state.md): the planned records this phase builds (the sound split, not yet shaped); a record the plan lacks is shaped there first.
-- [The rewrite's design](../design/rewrite/design.md): "Core's state", "Core's queue and its async rules", "What Core may ask", "Verification, end to end", "What lives in Core and what in extensions", "Source organization" and "How the port is run".
-- [ADR 0007: The rewrite](../../books/dev/src/reference/adr/0007-the-rewrite.md): "What lives in Core and what in extensions", "How the source is organized" and "Verification".
-- CLAUDE.md, "Who decides": the items below marked as waiting for Dickson are his; work on everything else goes on.
 
 ## Designs needed before building
 
@@ -24,30 +20,30 @@ NVDA's behaviour is described in [Audio](../nvda/audio.md) and [Sonification](..
 
 ## NVDA's items
 
-Every row of the port list in this phase (11 rows), one item per behaviour, with key bindings grouped onto their command. A disposition names where the behaviour goes; "Verbatim: not yet" is replaced by the feature's home once built.
+Every row of the port list in this phase (11 rows), one item per behaviour, with key bindings grouped onto their command. Each item's placement, Core or a built-in extension, is in the port list's rulings.
 
 ### Mouse audio coordinates
 
-- [ ] Command `toggleMouseAudioCoordinates`: Toggles beeps that report mouse coordinates as the mouse moves. NVDA: `nvda/source/globalCommands.py:3166`. Disposition: Core; mouse position as stereo tones. Verbatim: not yet.
-- [ ] Setting `mouse.audioCoordinatesOnMouseMove`, `boolean(default=False)`. NVDA: `nvda/source/config/configSpec.py:157`. Disposition: port to the speech reducer's settings; mouse position as stereo tones. Verbatim: not yet.
-- [ ] Setting `mouse.audioCoordinates_detectBrightness`, `boolean(default=False)`. NVDA: `nvda/source/config/configSpec.py:158`. Disposition: port to the speech reducer's settings; mouse position as stereo tones. Verbatim: not yet.
-- [ ] Setting `mouse.audioCoordinates_blurFactor`, `integer(default=3)`. NVDA: `nvda/source/config/configSpec.py:159`. Disposition: port to the speech reducer's settings; mouse position as stereo tones. Verbatim: not yet.
-- [ ] Setting `mouse.audioCoordinates_minVolume`, `float(default=0.1)`. NVDA: `nvda/source/config/configSpec.py:160`. Disposition: port to the speech reducer's settings; mouse position as stereo tones; Verbatim's themes have no mouse tones. Verbatim: not yet.
-- [ ] Setting `mouse.audioCoordinates_maxVolume`, `float(default=1.0)`. NVDA: `nvda/source/config/configSpec.py:161`. Disposition: port to the speech reducer's settings; mouse position as stereo tones; Verbatim's themes have no mouse tones. Verbatim: not yet.
-- [ ] Setting `mouse.audioCoordinates_minPitch`, `integer(default=220)`. NVDA: `nvda/source/config/configSpec.py:162`. Disposition: port to the speech reducer's settings; mouse position as stereo tones; Verbatim's themes have no mouse tones. Verbatim: not yet.
-- [ ] Setting `mouse.audioCoordinates_maxPitch`, `integer(default=880)`. NVDA: `nvda/source/config/configSpec.py:163`. Disposition: port to the speech reducer's settings; mouse position as stereo tones; Verbatim's themes have no mouse tones. Verbatim: not yet.
+- [ ] Command `toggleMouseAudioCoordinates`: Toggles beeps that report mouse coordinates as the mouse moves. `nvda/source/globalCommands.py:3166`.
+- [ ] Setting `mouse.audioCoordinatesOnMouseMove`, `boolean(default=False)`. `nvda/source/config/configSpec.py:157`. Generated.
+- [ ] Setting `mouse.audioCoordinates_detectBrightness`, `boolean(default=False)`. `nvda/source/config/configSpec.py:158`. Generated.
+- [ ] Setting `mouse.audioCoordinates_blurFactor`, `integer(default=3)`. `nvda/source/config/configSpec.py:159`. Generated.
+- [ ] Setting `mouse.audioCoordinates_minVolume`, `float(default=0.1)`. `nvda/source/config/configSpec.py:160`. Generated.
+- [ ] Setting `mouse.audioCoordinates_maxVolume`, `float(default=1.0)`. `nvda/source/config/configSpec.py:161`. Generated.
+- [ ] Setting `mouse.audioCoordinates_minPitch`, `integer(default=220)`. `nvda/source/config/configSpec.py:162`. Generated.
+- [ ] Setting `mouse.audioCoordinates_maxPitch`, `integer(default=880)`. `nvda/source/config/configSpec.py:163`. Generated.
 
 ### Sound split
 
-- [ ] Command `cycleSoundSplit`: Cycles through sound split modes (NVDA: `kb:NVDA+alt+s`). NVDA: `nvda/source/globalCommands.py:5417`. Disposition: Core; sound split places speech and sounds by channel. Verbatim: not yet.
-- [ ] Setting `audio.soundSplitState`, `integer(default=0)`. NVDA: `nvda/source/config/configSpec.py:69`. Disposition: port to the speech reducer's settings; sound split places speech and sounds by channel. Verbatim: not yet.
-- [ ] Setting `audio.includedSoundSplitModes`, `int_list(default=list(0, 2, 3))`. NVDA: `nvda/source/config/configSpec.py:70`. Disposition: port to the speech reducer's settings; sound split places speech and sounds by channel. Verbatim: not yet.
+- [ ] Command `cycleSoundSplit`: Cycles through sound split modes. `nvda/source/globalCommands.py:5417`.
+- [ ] Setting `audio.soundSplitState`, `integer(default=0)`. `nvda/source/config/configSpec.py:69`. Generated.
+- [ ] Setting `audio.includedSoundSplitModes`, `int_list(default=list(0, 2, 3))`. `nvda/source/config/configSpec.py:70`. Generated.
 
 ### NVDA mechanisms behind the items
 
-- [ ] Sound split applied to every audio session, new sessions included, by setting channel volumes; Verbatim's own output panned to its side. NVDA: `nvda/source/audio/soundSplit.py:184`, `nvda/source/audio/soundSplit.py:127`. Disposition: port. Verbatim: not yet.
-- [ ] Volumes restored when sound split is turned off or Verbatim exits. NVDA: `nvda/source/audio/soundSplit.py:227`. Disposition: port. Verbatim: not yet.
-- [ ] Mouse audio coordinates: a tone at each mouse move, pitch by height, pan by horizontal place, volume by brightness when detection is on. NVDA: `nvda/source/mouseHandler.py:74`, `nvda/source/mouseHandler.py:215`. Disposition: port to Core's mouse feature. Verbatim: not yet.
+- [ ] Sound split applied to every audio session, new sessions included, by setting channel volumes; Verbatim's own output panned to its side. `nvda/source/audio/soundSplit.py:184`, `nvda/source/audio/soundSplit.py:127`.
+- [ ] Volumes restored when sound split is turned off or Verbatim exits. `nvda/source/audio/soundSplit.py:227`.
+- [ ] Mouse audio coordinates: a tone at each mouse move, pitch by height, pan by horizontal place, volume by brightness when detection is on. `nvda/source/mouseHandler.py:74`, `nvda/source/mouseHandler.py:215`.
 
 ## Verbatim's own work
 
@@ -76,4 +72,4 @@ Parity: 0 of 14 NVDA items in scope done.
 
 Verbatim's own: 0 of 4 done.
 
-Out of scope: 0 rows of this phase (no discontinued application, add-on store or usage statistics row falls in it).
+Out of scope: 0 rows.

@@ -1,16 +1,12 @@
 # Magnifier
 
-NVDA's magnifier, in scope: full-screen, docked, lens and fixed views, zoom, panning, colour filters, and tracking of the focus, the mouse, the review cursor and the navigator object. It runs on the overlay component the curtain phase builds, and depends on location reads for tracking.
+NVDA's magnifier, in scope: full-screen, docked, lens and fixed views, zoom, panning, colour filters, and tracking of the focus, the mouse, the review cursor and the navigator object. It runs on the overlay component the screen curtain piece builds, and depends on location reads for tracking.
 
 NVDA's behaviour is in its source, `nvda/source/_magnifier/`; no description of it exists in `docs/nvda/` yet.
 
 ## Rules that apply
 
-- [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
 - [The state plan](../porting/state.md): the planned records this phase builds (the overlay's rectangles); a record the plan lacks is shaped there first.
-- [The rewrite's design](../design/rewrite/design.md): "Core's state", "Core's queue and its async rules", "What Core may ask", "Verification, end to end", "What lives in Core and what in extensions", "Source organization" and "How the port is run".
-- [ADR 0007: The rewrite](../../books/dev/src/reference/adr/0007-the-rewrite.md): "What lives in Core and what in extensions", "How the source is organized" and "Verification".
-- CLAUDE.md, "Who decides": the items below marked as waiting for Dickson are his; work on everything else goes on.
 
 ## Designs needed before building
 
@@ -23,65 +19,65 @@ NVDA's behaviour is in its source, `nvda/source/_magnifier/`; no description of 
 
 ## NVDA's items
 
-Every row of the port list in this phase (51 rows), one item per behaviour, with key bindings grouped onto their command. A disposition names where the behaviour goes; "Verbatim: not yet" is replaced by the feature's home once built.
+Every row of the port list in this phase (51 rows), one item per behaviour, with key bindings grouped onto their command. Each item's placement, Core or a built-in extension, is in the port list's rulings.
 
 ### Views
 
-- [ ] Event `gainFocus` handled by `FullScreenMagnifier` in `_magnifier`. NVDA: `nvda/source/_magnifier/fullscreenMagnifier.py:63`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
+- [ ] Event `gainFocus` handled by `FullScreenMagnifier` in `_magnifier`. `nvda/source/_magnifier/fullscreenMagnifier.py:63`.
 
 ### Commands
 
-- [ ] Command `activateMagnifierSettingsDialog`: Shows NVDA's magnifier settings (NVDA: `kb:NVDA+control+w`). NVDA: `nvda/source/globalCommands.py:3701`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Command `toggleMagnifier`: Toggle the magnifier on and off (NVDA: `kb:NVDA+shift+w`). NVDA: `nvda/source/globalCommands.py:5130`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Command `zoomIn`: Increase the magnification level (NVDA: `kb:NVDA+shift+=`); keyboard layout overrides: bs `kb:nvda+shift+plus`, ca `kb:NVDA+-`, da `kb:NVDA+shift+plus`, de `kb:nvda+shift+plus`, es `kb:NVDA+-`, fi `kb:NVDA+shift+plus`, gl `kb:NVDA+-`, hr `kb:nvda+shift+plus`, it `kb:nvda+shift+plus`, ja `kb:NVDA+shift+;`, sr `kb:nvda+shift+plus`, sv `kb:NVDA+shift+plus`, tr `kb:nvda+shift+*`. NVDA: `nvda/source/globalCommands.py:5144`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Command `zoomOut`: Decrease the magnification level (NVDA: `kb:NVDA+shift+-`); keyboard layout overrides: bs `kb:nvda+shift+'`, fr `kb:nvda+shift+)`, hr `kb:nvda+shift+'`, sr `kb:nvda+shift+'`. NVDA: `nvda/source/globalCommands.py:5158`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Command `cycleFilters`: Cycle through the color filters (NVDA: `kb:NVDA+shift+i`). NVDA: `nvda/source/globalCommands.py:5297`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Command `showEntireScreenOverview`: Temporarily show an overview of the entire screen (NVDA: `kb:NVDA+shift+l`). NVDA: `nvda/source/globalCommands.py:5389`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
+- [ ] Command `activateMagnifierSettingsDialog`: Shows NVDA's magnifier settings. `nvda/source/globalCommands.py:3701`.
+- [ ] Command `toggleMagnifier`: Toggle the magnifier on and off. `nvda/source/globalCommands.py:5130`.
+- [ ] Command `zoomIn`: Increase the magnification level; keyboard layout overrides: bs `kb:nvda+shift+plus`, ca `kb:NVDA+-`, da `kb:NVDA+shift+plus`, de `kb:nvda+shift+plus`, es `kb:NVDA+-`, fi `kb:NVDA+shift+plus`, gl `kb:NVDA+-`, hr `kb:nvda+shift+plus`, it `kb:nvda+shift+plus`, ja `kb:NVDA+shift+;`, sr `kb:nvda+shift+plus`, sv `kb:NVDA+shift+plus`, tr `kb:nvda+shift+*`. `nvda/source/globalCommands.py:5144`.
+- [ ] Command `zoomOut`: Decrease the magnification level; keyboard layout overrides: bs `kb:nvda+shift+'`, fr `kb:nvda+shift+)`, hr `kb:nvda+shift+'`, sr `kb:nvda+shift+'`. `nvda/source/globalCommands.py:5158`.
+- [ ] Command `cycleFilters`: Cycle through the color filters. `nvda/source/globalCommands.py:5297`.
+- [ ] Command `showEntireScreenOverview`: Temporarily show an overview of the entire screen. `nvda/source/globalCommands.py:5389`.
 
 ### Panning
 
-- [ ] Command `panLeft`: Pan the magnified view left (NVDA: `kb:nvda+alt+leftArrow`). NVDA: `nvda/source/globalCommands.py:5172`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Command `panRight`: Pan the magnified view right (NVDA: `kb:nvda+alt+rightArrow`). NVDA: `nvda/source/globalCommands.py:5186`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Command `panUp`: Pan the magnified view up (NVDA: `kb:nvda+alt+upArrow`). NVDA: `nvda/source/globalCommands.py:5200`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Command `panDown`: Pan the magnified view down (NVDA: `kb:nvda+alt+downArrow`). NVDA: `nvda/source/globalCommands.py:5214`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Command `panToLeftEdge`: Pan the magnified view to left edge (NVDA: `kb:nvda+shift+alt+leftArrow`). NVDA: `nvda/source/globalCommands.py:5228`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Command `panToRightEdge`: Pan the magnified view to right edge (NVDA: `kb:nvda+shift+alt+rightArrow`). NVDA: `nvda/source/globalCommands.py:5242`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Command `panToTopEdge`: Pan the magnified view to top edge (NVDA: `kb:nvda+shift+alt+upArrow`). NVDA: `nvda/source/globalCommands.py:5256`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Command `panToBottomEdge`: Pan the magnified view to bottom edge (NVDA: `kb:nvda+shift+alt+downArrow`). NVDA: `nvda/source/globalCommands.py:5270`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Command `moveMouseToView`: Moves the mouse cursor to the center of the magnified view. NVDA: `nvda/source/globalCommands.py:5283`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
+- [ ] Command `panLeft`: Pan the magnified view left. `nvda/source/globalCommands.py:5172`.
+- [ ] Command `panRight`: Pan the magnified view right. `nvda/source/globalCommands.py:5186`.
+- [ ] Command `panUp`: Pan the magnified view up. `nvda/source/globalCommands.py:5200`.
+- [ ] Command `panDown`: Pan the magnified view down. `nvda/source/globalCommands.py:5214`.
+- [ ] Command `panToLeftEdge`: Pan the magnified view to left edge. `nvda/source/globalCommands.py:5228`.
+- [ ] Command `panToRightEdge`: Pan the magnified view to right edge. `nvda/source/globalCommands.py:5242`.
+- [ ] Command `panToTopEdge`: Pan the magnified view to top edge. `nvda/source/globalCommands.py:5256`.
+- [ ] Command `panToBottomEdge`: Pan the magnified view to bottom edge. `nvda/source/globalCommands.py:5270`.
+- [ ] Command `moveMouseToView`: Moves the mouse cursor to the center of the magnified view. `nvda/source/globalCommands.py:5283`.
 
 ### Tracking
 
-- [ ] Command `toggleFollowMouse`: Toggle magnifier mouse tracking. NVDA: `nvda/source/globalCommands.py:5310`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Command `toggleFollowSystemFocus`: Toggle magnifier system focus tracking. NVDA: `nvda/source/globalCommands.py:5323`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Command `toggleFollowReview`: Toggle magnifier review cursor tracking. NVDA: `nvda/source/globalCommands.py:5336`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Command `toggleFollowNavigatorObject`: Toggle magnifier navigator object tracking. NVDA: `nvda/source/globalCommands.py:5349`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Command `toggleAllFollow`: Toggle all magnifier tracking settings. NVDA: `nvda/source/globalCommands.py:5362`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Command `cycleTrackingModes`: Cycle through tracking modes. NVDA: `nvda/source/globalCommands.py:5375`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
+- [ ] Command `toggleFollowMouse`: Toggle magnifier mouse tracking. `nvda/source/globalCommands.py:5310`.
+- [ ] Command `toggleFollowSystemFocus`: Toggle magnifier system focus tracking. `nvda/source/globalCommands.py:5323`.
+- [ ] Command `toggleFollowReview`: Toggle magnifier review cursor tracking. `nvda/source/globalCommands.py:5336`.
+- [ ] Command `toggleFollowNavigatorObject`: Toggle magnifier navigator object tracking. `nvda/source/globalCommands.py:5349`.
+- [ ] Command `toggleAllFollow`: Toggle all magnifier tracking settings. `nvda/source/globalCommands.py:5362`.
+- [ ] Command `cycleTrackingModes`: Cycle through tracking modes. `nvda/source/globalCommands.py:5375`.
 
 ### Settings
 
-- [ ] Setting `magnifier.enabled`, `boolean(default=false)`. NVDA: `nvda/source/config/configSpec.py:123`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Setting `magnifier.magnifiedView`, `string(default="fullscreen")`. NVDA: `nvda/source/config/configSpec.py:124`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Setting `magnifier.zoom`, `integer(min=100, max=5000, default=200)`. NVDA: `nvda/source/config/configSpec.py:125`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Setting `magnifier.filter`, `string(default="normal")`. NVDA: `nvda/source/config/configSpec.py:126`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Setting `magnifier.followMouse`, `boolean(default=True)`. NVDA: `nvda/source/config/configSpec.py:127`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Setting `magnifier.followSystemFocus`, `boolean(default=True)`. NVDA: `nvda/source/config/configSpec.py:128`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Setting `magnifier.followReviewCursor`, `boolean(default=True)`. NVDA: `nvda/source/config/configSpec.py:129`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Setting `magnifier.followNavigatorObject`, `boolean(default=True)`. NVDA: `nvda/source/config/configSpec.py:130`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Setting `magnifier.panStep`, `integer(min=1, max=100, default=10)`. NVDA: `nvda/source/config/configSpec.py:131`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Setting `magnifier.fullscreenMode`, `string(default="center")`. NVDA: `nvda/source/config/configSpec.py:132`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
-- [ ] Setting `debugLog.magnifier`, `boolean(default=False)`. NVDA: `nvda/source/config/configSpec.py:354`. Disposition: port; placement decided by the magnifier design; logging category. Verbatim: not yet.
-- [ ] Settings panel `MagnifierPanel`, titled "Magnifier". NVDA: `nvda/source/gui/settingsDialogs.py:6178`. Disposition: port; placement decided by the magnifier design; NVDA's magnifier. Verbatim: not yet.
+- [ ] Setting `magnifier.enabled`, `boolean(default=false)`. `nvda/source/config/configSpec.py:123`. Generated.
+- [ ] Setting `magnifier.magnifiedView`, `string(default="fullscreen")`. `nvda/source/config/configSpec.py:124`. Generated.
+- [ ] Setting `magnifier.zoom`, `integer(min=100, max=5000, default=200)`. `nvda/source/config/configSpec.py:125`. Generated.
+- [ ] Setting `magnifier.filter`, `string(default="normal")`. `nvda/source/config/configSpec.py:126`. Generated.
+- [ ] Setting `magnifier.followMouse`, `boolean(default=True)`. `nvda/source/config/configSpec.py:127`. Generated.
+- [ ] Setting `magnifier.followSystemFocus`, `boolean(default=True)`. `nvda/source/config/configSpec.py:128`. Generated.
+- [ ] Setting `magnifier.followReviewCursor`, `boolean(default=True)`. `nvda/source/config/configSpec.py:129`. Generated.
+- [ ] Setting `magnifier.followNavigatorObject`, `boolean(default=True)`. `nvda/source/config/configSpec.py:130`. Generated.
+- [ ] Setting `magnifier.panStep`, `integer(min=1, max=100, default=10)`. `nvda/source/config/configSpec.py:131`. Generated.
+- [ ] Setting `magnifier.fullscreenMode`, `string(default="center")`. `nvda/source/config/configSpec.py:132`. Generated.
+- [ ] Setting `debugLog.magnifier`, `boolean(default=False)`. `nvda/source/config/configSpec.py:354`. Generated.
+- [ ] Settings panel `MagnifierPanel`, titled "Magnifier". `nvda/source/gui/settingsDialogs.py:6178`.
 
 ### NVDA mechanisms behind the items
 
-- [ ] The magnifier's lifecycle: created for the configured view, started, stopped and its view changed. NVDA: `nvda/source/_magnifier/__init__.py:25`, `nvda/source/_magnifier/__init__.py:104`, `nvda/source/_magnifier/__init__.py:145`. Disposition: port. Verbatim: not yet.
-- [ ] The full-screen view, centred, edge or relative to the tracked point. NVDA: `nvda/source/_magnifier/fullscreenMagnifier.py:35`. Disposition: port. Verbatim: not yet.
-- [ ] The docked view. NVDA: `nvda/source/_magnifier/dockedMagnifier.py:14`. Disposition: port. Verbatim: not yet.
-- [ ] The lens view. NVDA: `nvda/source/_magnifier/lensMagnifier.py:14`. Disposition: port. Verbatim: not yet.
-- [ ] The fixed view. NVDA: `nvda/source/_magnifier/fixedMagnifier.py:14`. Disposition: port. Verbatim: not yet.
-- [ ] Zoom, pan and filter state shared by every view. NVDA: `nvda/source/_magnifier/magnifier.py:47`. Disposition: port. Verbatim: not yet.
+- [ ] The magnifier's lifecycle: created for the configured view, started, stopped and its view changed. `nvda/source/_magnifier/__init__.py:25`, `nvda/source/_magnifier/__init__.py:104`, `nvda/source/_magnifier/__init__.py:145`.
+- [ ] The full-screen view, centred, edge or relative to the tracked point. `nvda/source/_magnifier/fullscreenMagnifier.py:35`.
+- [ ] The docked view. `nvda/source/_magnifier/dockedMagnifier.py:14`.
+- [ ] The lens view. `nvda/source/_magnifier/lensMagnifier.py:14`.
+- [ ] The fixed view. `nvda/source/_magnifier/fixedMagnifier.py:14`.
+- [ ] Zoom, pan and filter state shared by every view. `nvda/source/_magnifier/magnifier.py:47`.
 
 ## Verbatim's own work
 
@@ -105,4 +101,4 @@ Parity: 0 of 40 NVDA items in scope done.
 
 Verbatim's own: 0 of 0 done.
 
-Out of scope: 0 rows of this phase (no discontinued application, add-on store or usage statistics row falls in it).
+Out of scope: 0 rows.

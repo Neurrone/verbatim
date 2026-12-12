@@ -1,0 +1,74 @@
+# Office: Excel, PowerPoint and LibreOffice
+
+Microsoft Excel with its charts, PowerPoint, and LibreOffice, over the object-model bridge built for Word.
+
+## The work
+
+### Microsoft Excel
+
+The module `excel` (`nvda/source/appModules/excel.py:1`, `nvda/source/appModules/excel.py:103`, `nvda/source/appModules/excel.py:121`); built-in, by the object-model bridge design.
+
+- [ ] The cell edit window: redirected to the UIA cell edit element when it is not readable, and its MSAA focus ignored when Excel is read through UI Automation (`nvda/source/appModules/excel.py:25`, `nvda/source/appModules/excel.py:51`). Its display-model reading waits for `display-model`.
+- [ ] The broken data validation drop-down list read, and focus put back on Enter, Space or Escape (`nvda/source/appModules/excel.py:61`, `nvda/source/appModules/excel.py:97`).
+- [ ] Excel through UI Automation: its custom properties and annotation types registered, its objects, cells (duplicate focus from selecting dropped), worksheet (its grid element replaced on each scroll), tables (focus leaving a table spoken), and the old formula bar's focus suppressed (`nvda/source/NVDAObjects/UIA/excel.py:33`, 88, 103, 110, 547, 578, 590, 593).
+- [ ] The UIA cell edit control's typed characters spoken, since it raises no text change (`nvda/source/NVDAObjects/UIA/excel.py:568`, `nvda/source/NVDAObjects/UIA/excel.py:571`).
+- [ ] Cell appearance (Verbatim+O) in a browseable message, and the cell's note or comment thread (Verbatim+Alt+C), through UI Automation (`nvda/source/NVDAObjects/UIA/excel.py:200`, `nvda/source/NVDAObjects/UIA/excel.py:509`).
+- [ ] Excel's backend chosen by NVDA's setting "use UI Automation to access Microsoft Excel spreadsheet controls when available" (`nvda/source/config/configSpec.py:302`).
+- [ ] Excel through the object model: the base of every Excel object, the window bouncing focus to the active cell and its caret, the worksheet (`nvda/source/NVDAObjects/window/excel.py:782`, 887, 901, 908).
+- [ ] Cells through the object model: text with conditional formatting, its states, merged cells, alignment and international settings named (`nvda/source/NVDAObjects/window/excel.py:72`, 88, 169, 1340, 1450, 1610, 2170).
+- [ ] Excel browse mode: the sheet as a browse document starting in focus mode, arrows and Control with the arrows moving by cell, row and column, and the elements list (`nvda/source/NVDAObjects/window/excel.py:579`, 657, 661, 665, 669, 673, 677, 681, 685, 745, 753).
+- [ ] Quick navigation by charts, comments, formulas, sheets and form controls, through the object model and through cell info (`nvda/source/NVDAObjects/window/excel.py:331` to 559, 1478 to 1602, 2318, 2412).
+- [ ] Formatting toggles speaking the new state: bold, italic, underline, strikethrough (Control+B, I, U, 5 and Control+2 to 4), with the Catalan, Spanish, Finnish, French, Galician, Italian, European Portuguese and Turkish layouts' bindings and unbindings (`nvda/source/NVDAObjects/window/excel.py:1287`, 1301, 1315, 1329).
+- [ ] Selection and active cell changes spoken: the arrows with Shift and Control, Tab, Enter, and the French and Italian layouts' bindings (`nvda/source/NVDAObjects/window/excel.py:908`).
+- [ ] Open a cell's drop-down (Alt+Down), set column and row headers (Verbatim+Shift+C, R), report and edit a cell's note (Verbatim+Alt+C, Shift+F2) in an edit dialog (`nvda/source/NVDAObjects/window/excel.py:775`, 1645, 1677, 1708, 1930, 1953). Traversal: typed-protocol site 39.
+- [ ] Typing in a protected cell refused with a message (`nvda/source/NVDAObjects/window/excel.py:1855`).
+- [ ] The selection read as a range (`nvda/source/NVDAObjects/window/excel.py:2015`).
+- [ ] Data validation drop-downs: items read, focus spoken, selection changed by the arrows, closed by Escape, Enter or Space (`nvda/source/NVDAObjects/window/excel.py:2068`, 2098, 2155, 2159).
+- [ ] Form controls: their actions on Enter and Space, list boxes and drop-downs moved by the arrows, scroll bars by the arrows and Page keys (`nvda/source/NVDAObjects/window/excel.py:2181`, 2306, 2497, 2536, 2549, 2572, 2589, 2596, 2607, 2650, 2654, 2658, 2662).
+
+### Office charts
+
+- [ ] Charts in Excel and PowerPoint: the chart object, its element list moved by the arrows, Enter or Space entering it, Escape leaving it (`nvda/source/NVDAObjects/window/_msOfficeChart.py:498`, 531, 536, 549, 642, 648).
+- [ ] Chart elements read with their details: series, points, axes and their titles, trend lines, chart title, chart and plot areas, legend with entries and keys, data table (`nvda/source/NVDAObjects/window/_msOfficeChart.py:376`, 661, 734, 817, 942, 1009, 1033, 1095, 1117, 1147, 1180, 1198, 1234, 1256).
+- [ ] Report the element with extra information (Verbatim+D), its colour (Verbatim+F), and a series' colour (Verbatim+5) (`nvda/source/NVDAObjects/window/_msOfficeChart.py:429`, 432, 788).
+
+### Microsoft PowerPoint
+
+The module `powerpnt` (`nvda/source/appModules/powerpnt.py:1`, `nvda/source/appModules/powerpnt.py:1605`, `nvda/source/appModules/powerpnt.py:1720`); built-in, by the object-model bridge design.
+
+- [ ] The object model fetched from the document window, and its application events received (`nvda/source/appModules/powerpnt.py:57`, 77, 283).
+- [ ] The document window bouncing focus to the selected slide, shape or text frame; Tab, Shift+Tab and the arrows changing the selection (`nvda/source/appModules/powerpnt.py:306`).
+- [ ] The outline pane, slides, masters and their base object, Escape changing the selection (`nvda/source/appModules/powerpnt.py:505`, 510, 529, 537, 540, 559, 583).
+- [ ] Shapes read with their position and overlap, moved by the arrows with their new place spoken, Enter or F2 into their text (`nvda/source/appModules/powerpnt.py:588`).
+- [ ] Chart shapes: Enter or Space interacts with the chart (`nvda/source/appModules/powerpnt.py:1027`, 1053).
+- [ ] Tables and their cells with row and column counts (`nvda/source/appModules/powerpnt.py:1259`, 1273).
+- [ ] Text frames, table cell text frames (Tab and arrows into the next cell) and notes, their text from the object model, and Backspace spoken (`nvda/source/appModules/powerpnt.py:1062`, 1304, 1333, 1340, 1352). Gap: the text provider hook.
+- [ ] The slide show as a browse document, notes mode toggled (Control+Shift+S), slides changed by Space, Enter, Backspace and Page keys, focus on the show handled (`nvda/source/appModules/powerpnt.py:1357`, 1416, 1427, 1434, 1467, 1471, 1476, 1489). Gap: browse documents supplied by a module.
+
+### LibreOffice
+
+The module `soffice` (`nvda/source/appModules/soffice.py:1`, `nvda/source/appModules/soffice.py:586`, `nvda/source/appModules/soffice.py:587`); built-in.
+
+- [ ] Text with formatting read from IAccessible2's attribute strings, and the helper methods (`nvda/source/appModules/soffice.py:33`, 54). Gap: the text provider hook.
+- [ ] Text fields: value changes spoken after a formatting command (`nvda/source/appModules/soffice.py:245`, 257).
+- [ ] Table cells without redundant states and row and column numbers; IAccessible2 table cells speaking selection added and removed (`nvda/source/appModules/soffice.py:269`, 302, 305, 314).
+- [ ] Tables speaking selection within them (`nvda/source/appModules/soffice.py:377`, 378).
+- [ ] Toolbar toggle buttons' new state spoken after a formatting command (`nvda/source/appModules/soffice.py:384`, 385). Traversal: typed-protocol site 37.
+- [ ] Paragraphs without redundant information (`nvda/source/appModules/soffice.py:405`).
+- [ ] The document: its text with the page and position, and formatting commands (Control+0 to 5, Control+B, I, U and the rest) announcing what changed, with the Catalan, Spanish, French and Italian layouts' bindings (`nvda/source/appModules/soffice.py:434`, 451, 562). Traversal: typed-protocol site 32.
+- [ ] Word processor documents recognised (`nvda/source/appModules/soffice.py:610`).
+- [ ] LibreOffice's status bar found by a pre-order search below the foreground, depth 5, through dialogs, frames and panes only (`nvda/source/appModules/soffice.py:621` to 644).
+
+## Verification
+
+- Live scenarios for Excel (cells, selection, formatting, notes, charts, drop-downs), PowerPoint (slides, shapes, text frames, the slide show), and LibreOffice Writer and Calc; the bridge's calls measured for Excel's cell moves.
+
+## Exit
+
+- Every item checked or ruled; each difference from NVDA's speech has its parity entry; the area's NVDA reference runs retired once its NVDA items are built.
+
+## Progress
+
+Parity: 0 of 37 NVDA items in scope done.
+
+Out of scope: 0 rows.

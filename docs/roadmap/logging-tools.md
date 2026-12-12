@@ -1,0 +1,72 @@
+# Logging and support tools
+
+User-facing logging, the log viewer and its commands, the speech viewer, and the support tools beside them.
+
+Rules: NVDA's behaviour in [logging](../nvda/logging.md); [the security model](../design/security-model.md), L3.
+
+Designs: logging's user-facing levels and categories, logging to a file over the in-memory ring, and the tracing spans, standard error and panic dumps brought into one log.
+
+## The work
+
+### Own work
+
+- [ ] User-facing log levels and categories, logging to a file, and one log for tracing, standard error and panic dumps.
+- [ ] The log viewer readable with Verbatim at every level and category.
+- [ ] Commands to open the log viewer, report the most recent error and cycle the log level at run time.
+- [ ] The in-memory log ring and a minimal log viewer window, built during the extension host piece so that module failures and rule provenance can be read; the Verbatim+F1 focus report is `navigatorObject_devInfo` below.
+- [ ] The installer carries the recorder, so a user can record what an application raises while Verbatim runs.
+- [ ] No content in logs at default levels ([security model](../design/security-model.md), L3), tested by scanning a full suite run's logs for planted text.
+
+### Logging, the log viewer and support tools
+
+- [ ] **`navigatorObject_devInfo`**: Logs information about the current navigator object which is useful to developers and activates the log viewer so the information can be examined. `nvda/source/globalCommands.py:3278`.
+- [ ] **`log_markStartThenCopy`**: Mark the current end of the log as the start of the fragment to be copied to clipboard by pressing again. `nvda/source/globalCommands.py:3304`.
+- [ ] **`openUserConfigurationDirectory`**: Opens NVDA configuration directory for the current user. `nvda/source/globalCommands.py:3334`.
+- [ ] **Setting `general.loggingLevel`**: default string(default="INFO"). `nvda/source/config/configSpec.py:29`. Legacy: tracing and the flight recorder only. Generated.
+- [ ] **Setting `debugLog.hwIo`**: default boolean(default=false). `nvda/source/config/configSpec.py:336`. Generated.
+- [ ] **Setting `debugLog.MSAA`**: default boolean(default=false). `nvda/source/config/configSpec.py:337`. Generated.
+- [ ] **Setting `debugLog.UIA`**: default boolean(default=false). `nvda/source/config/configSpec.py:338`. Generated.
+- [ ] **Setting `debugLog.audioDucking`**: default boolean(default=false). `nvda/source/config/configSpec.py:339`. Generated.
+- [ ] **Setting `debugLog.timeSinceInput`**: default boolean(default=false). `nvda/source/config/configSpec.py:342`. Generated.
+- [ ] **Setting `debugLog.speech`**: default boolean(default=false). `nvda/source/config/configSpec.py:344`. Generated.
+- [ ] **Setting `debugLog.speechManager`**: default boolean(default=false). `nvda/source/config/configSpec.py:345`. Generated.
+- [ ] **Setting `debugLog.synthDriver`**: default boolean(default=false). `nvda/source/config/configSpec.py:346`. Generated.
+- [ ] **Setting `debugLog.nvwave`**: default boolean(default=false). `nvda/source/config/configSpec.py:347`. Generated.
+- [ ] **Setting `debugLog.annotations`**: default boolean(default=false). `nvda/source/config/configSpec.py:348`. Generated.
+- [ ] **Setting `debugLog.events`**: default boolean(default=false). `nvda/source/config/configSpec.py:349`. Generated.
+- [ ] **Setting `debugLog.bdDetect`**: default boolean(default=False). `nvda/source/config/configSpec.py:353`. Generated.
+- [ ] **Setting `featureFlag.playErrorSound`**: default integer(0, 2, default=0). `nvda/source/config/configSpec.py:372`. Generated.
+- [ ] **Dialog `LogViewer`** `nvda/source/gui/logViewer.py:19`.
+- [ ] **Menu item "View log"** `nvda/source/gui/__init__.py:679`.
+- [ ] **Menu item "Refresh F5"** `nvda/source/gui/logViewer.py:51`.
+- [ ] **Menu item "Save as Ctrl+S"** `nvda/source/gui/logViewer.py:54`.
+- [ ] **Menu item "Exit"** `nvda/source/gui/logViewer.py:58`.
+- [ ] **Menu item "Log"** `nvda/source/gui/logViewer.py:61`.
+
+### Speech viewer
+
+- [ ] **`toggleSpeechViewer`**: Toggles the NVDA Speech viewer, a floating window that allows you to view all the text that NVDA is currently speaking. `nvda/source/globalCommands.py:3786`.
+- [ ] **Setting `speechViewer.showSpeechViewerAtStartup`**: default boolean(default=false). `nvda/source/config/configSpec.py:168`. Generated.
+- [ ] **Setting `speechViewer.autoPositionWindow`**: default boolean(default=True). `nvda/source/config/configSpec.py:169`. Generated.
+- [ ] **Setting `speechViewer.x`**: default integer(). `nvda/source/config/configSpec.py:173`. Generated.
+- [ ] **Setting `speechViewer.y`**: default integer(). `nvda/source/config/configSpec.py:174`. Generated.
+- [ ] **Setting `speechViewer.width`**: default integer(). `nvda/source/config/configSpec.py:175`. Generated.
+- [ ] **Setting `speechViewer.height`**: default integer(). `nvda/source/config/configSpec.py:176`. Generated.
+- [ ] **Setting `speechViewer.displays`**: default string_list(). `nvda/source/config/configSpec.py:177`. Generated.
+- [ ] **Dialog `SpeechViewerFrame`** `nvda/source/speechViewer.py:21`.
+- [ ] **Menu item "Speech viewer"** `nvda/source/gui/__init__.py:682`.
+
+### The old product's features
+
+- [ ] Re-add: The flight recorder's successor for support: a dump of recent inputs written to `dumps` on a panic or on request (the old `DumpRecorder` command), its commit stamp, the replay of a dump (`cargo xtask replay`), and an outpost attached by hand to a running application (`--attach <pid>`), with the old product's tests from `legacy` where a test of the port does not already cover them: tests `legacy:old/verbatim-app/src/flight_dump.rs`, `legacy:old/verbatim-core/src/dump.rs`, `legacy:old/verbatim-core/src/flight_recorder.rs`, `legacy:old/verbatim-core/src/recorder.rs`, `legacy:old/verbatim-replay/src/lib.rs`, `legacy:old/verbatim-replay/src/main.rs`.
+
+## Exit
+
+- A user reproduces a bug, opens the log viewer and reads what happened without developer tooling.
+- Every item checked or ruled; each difference from NVDA's speech has its parity entry; the area's NVDA reference runs retired once its NVDA items are built.
+
+## Progress
+
+Parity: 0 of 33 NVDA items in scope done.
+
+Out of scope: 0 rows.

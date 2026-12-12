@@ -1,0 +1,105 @@
+# IAccessible2 and the injection helper
+
+IAccessible2's reads and ids, then the injection helper, out of process first and then in process, for Firefox and Chromium. The helper's design is written when this piece starts.
+
+Rules: NVDA's behaviour in [IAccessible2](../nvda/ia2.md) and [process injection](../nvda/process-injection.md); [the security model](../design/security-model.md), X8.
+
+Designs:
+
+- IAccessible2 reads: interface acquisition from an event's `IAccessible`, proxy and stub marshalling from Rust, IAccessible2 roles and states preferred over MSAA's, and unique ids as identities.
+- The injection helper: IAccessible2 call batching and document acceleration, its architecture matrix for x64, ARM64 and x86 applications, antivirus and signing. In-process access is what makes browsing fast enough, so it is scheduled, not gated on a measurement. The helper talks only to its outpost, which hands it its channel and treats what it sends as untrusted.
+
+Waiting for Dickson:
+
+- The helper as a trust boundary: how it reaches every application without the global hook X8 forbids (NVDA loads it by one, `nvda/nvdaHelper/remote/injection.cpp:322`), and whether it runs in Verbatim's own process for composed text in its dialogs.
+- How long an application may wait on Verbatim when the helper loads or tells, a budget (NVDA's thread waits up to 10 seconds at its first focus, `nvda/nvdaHelper/remote/injection.cpp:274`).
+- Each new batch step for IAccessible2.
+
+## The work
+
+### First
+
+- [ ] One `objects!` list writing the `Objects` trait (`crates/verbatim-windows-calls/src/api.rs`) and its implementations, with a one-line form for implementations that hold no accessibility objects, so a new object kind touches about 2 files instead of 13; built before the first IAccessible2 interface after `IAccessible2` itself.
+
+### Browse mode's own work
+
+- [ ] Firefox and Chromium (Edge, Chrome) read through IAccessible2 as the primary source, with a UI Automation comparison where relevant.
+- [ ] IAccessible2 unique ids as identities for objects named by events.
+- [ ] The injection helper in its two stages, out-of-process then in-process, with its architecture matrix and signing.
+- [ ] Events from a windowless embedded Chromium document accepted when the keyboard focus is on its Chrome embedding window, as NVDA's acceptance rule does (`nvda/source/eventHandler.py:567`).
+- [ ] Chromium documents read through IAccessible2 rather than UI Automation when the injection helper can be loaded, as NVDA's window choice does (`nvda/source/UIAHandler/__init__.py:1321`).
+- [ ] The helper loaded narrowly, handed its channel, version-checked and treated as hostile ([security model](../design/security-model.md), X8), tested with a mismatched helper and malformed messages.
+
+### IAccessible2, Firefox and Chromium
+
+- [ ] **`event_treeInterceptor_gainFocus` on `CompoundDocument`**: the browse mode document gains the focus. `nvda/source/compoundDocuments.py:535`.
+- [ ] **`event_caret` on `CompoundDocument`**: the caret moved. `nvda/source/compoundDocuments.py:550`.
+- [ ] **`event_gainFocus` on `CompoundDocument`**: what is said and done when it gains the focus. `nvda/source/compoundDocuments.py:560`.
+- [ ] **`event_focusEntered` on `CompoundDocument`**: the focus entered it. `nvda/source/compoundDocuments.py:566`.
+- [ ] **`event_stateChange` on `CompoundDocument`**: a state changed. `nvda/source/compoundDocuments.py:569`.
+- [ ] **`event_selection` on `CompoundDocument`**: the selection changed. `nvda/source/compoundDocuments.py:572`.
+- [ ] **`event_selectionAdd` on `CompoundDocument`**: an item was added to the selection. `nvda/source/compoundDocuments.py:575`.
+- [ ] **`event_selectionRemove` on `CompoundDocument`**: an item was removed from the selection. `nvda/source/compoundDocuments.py:578`.
+- [ ] **`event_IA2AttributeChange` on `IAccessible`**: an IAccessible2 object attribute changed. `nvda/source/NVDAObjects/IAccessible/__init__.py:1459`.
+- [ ] **`event_IA2AttributeChange` on `Ia2Web`**: an IAccessible2 object attribute changed. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:236`.
+- [ ] **`event_loseFocus` on `Editor`**: what is done when it loses the focus. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:324`.
+- [ ] **`event_stateChange` on `Gecko_ia2`**: a state changed. `nvda/source/virtualBuffers/gecko_ia2.py:577`.
+- [ ] **`event_scrollingStart` on `Gecko_ia2`**: the page scrolled to a target, such as a same-page link. `nvda/source/virtualBuffers/gecko_ia2.py:582`.
+- [ ] **Event source `documentLoadComplete`**: IA2.IA2_EVENT_DOCUMENT_LOAD_COMPLETE raises event_documentLoadComplete. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:60`.
+- [ ] **Event source `IA2AttributeChange`**: IA2.IA2_EVENT_OBJECT_ATTRIBUTE_CHANGED raises event_IA2AttributeChange. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:61`.
+- [ ] **Event source `pageChange`**: IA2.IA2_EVENT_PAGE_CHANGED raises event_pageChange. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:62`.
+- [ ] **`ChromeVBuf | super().treeInterceptorClass` in `chromium`** `nvda/source/NVDAObjects/IAccessible/chromium.py:99`, `nvda/source/NVDAObjects/IAccessible/chromium.py:98`.
+- [ ] **`super().treeInterceptorClass | virtualBuffers.gecko_ia2.Gecko_ia2` in `mozilla`** `nvda/source/NVDAObjects/IAccessible/mozilla.py:190`, `nvda/source/NVDAObjects/IAccessible/mozilla.py:172`.
+- [ ] **`ChromeVBufTextInfo` in `chromium`**: a kind of GeckoVBufTextInfo. `nvda/source/NVDAObjects/IAccessible/chromium.py:43`.
+- [ ] **`ChromeVBuf` in `chromium`**: a kind of GeckoVBuf. `nvda/source/NVDAObjects/IAccessible/chromium.py:79`.
+- [ ] **`ComboboxListItem` in `chromium`**: a kind of IAccessible. `nvda/source/NVDAObjects/IAccessible/chromium.py:122`.
+- [ ] **`ToggleButton` in `chromium`**: a kind of ia2Web.Ia2Web. `nvda/source/NVDAObjects/IAccessible/chromium.py:134`.
+- [ ] **`PresentationalList` in `chromium`**: a kind of ia2Web.Ia2Web. `nvda/source/NVDAObjects/IAccessible/chromium.py:142`.
+- [ ] **`Figure` in `chromium`**: a kind of ia2Web.Ia2Web. `nvda/source/NVDAObjects/IAccessible/chromium.py:158`.
+- [ ] **`EditorTextInfo` in `chromium`**: a kind of ia2Web.MozillaCompoundTextInfo. `nvda/source/NVDAObjects/IAccessible/chromium.py:163`.
+- [ ] **`Editor` in `chromium`**: a kind of ia2Web.Editor. `nvda/source/NVDAObjects/IAccessible/chromium.py:176`.
+- [ ] **`MozillaCompoundTextInfo` in `ia2TextMozilla`**: a kind of CompoundTextInfo. `nvda/source/NVDAObjects/IAccessible/ia2TextMozilla.py:45`.
+- [ ] **`IA2WebAnnotationTarget` in `ia2Web`**: a kind of AnnotationTarget. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:42`.
+- [ ] **`IA2WebAnnotation` in `ia2Web`**: a kind of AnnotationOrigin. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:59`.
+- [ ] **`Ia2Web` in `ia2Web`**: a kind of IAccessible. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:108`.
+- [ ] **`Document` in `ia2Web`**: a kind of Ia2Web. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:257`.
+- [ ] **`Application` in `ia2Web`**: a kind of Document. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:264`.
+- [ ] **`BlockQuote` in `ia2Web`**: a kind of Ia2Web. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:268`.
+- [ ] **`Treegrid` in `ia2Web`**: a kind of Ia2Web. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:272`.
+- [ ] **`Article` in `ia2Web`**: a kind of Ia2Web. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:276`.
+- [ ] **`Region` in `ia2Web`**: a kind of Ia2Web. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:280`.
+- [ ] **`Figure` in `ia2Web`**: a kind of Ia2Web. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:284`.
+- [ ] **`Editor` in `ia2Web`**: a kind of Ia2Web, DocumentWithTableNavigation. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:288`. Traversal: typed-protocol site 21.
+- [ ] **`EditorChunk` in `ia2Web`**: a kind of Ia2Web. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:332`.
+- [ ] **`Math` in `ia2Web`**: a kind of Ia2Web. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:336`. Traversal: typed-protocol site 27.
+- [ ] **`Switch` in `ia2Web`**: a kind of Ia2Web. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:458`.
+- [ ] **`MozAnnotationTarget` in `mozilla`**: a kind of AnnotationTarget. `nvda/source/NVDAObjects/IAccessible/mozilla.py:26`.
+- [ ] **`MozAnnotation` in `mozilla`**: a kind of AnnotationOrigin. `nvda/source/NVDAObjects/IAccessible/mozilla.py:58`.
+- [ ] **`Mozilla` in `mozilla`**: a kind of ia2Web.Ia2Web. `nvda/source/NVDAObjects/IAccessible/mozilla.py:93`. Traversal: typed-protocol site 26.
+- [ ] **`EmbeddedObject` in `mozilla`**: a kind of Mozilla. `nvda/source/NVDAObjects/IAccessible/mozilla.py:198`.
+- [ ] **`GeckoPluginWindowRoot` in `mozilla`**: a kind of WindowRoot. `nvda/source/NVDAObjects/IAccessible/mozilla.py:208`.
+- [ ] **`TextLeaf` in `mozilla`**: a kind of Mozilla. `nvda/source/NVDAObjects/IAccessible/mozilla.py:236`.
+- [ ] **`Gecko_ia2_TextInfo` in `gecko_ia2`**: a kind of VirtualBufferTextInfo. `nvda/source/virtualBuffers/gecko_ia2.py:47`.
+- [ ] **`Gecko_ia2` in `gecko_ia2`**: a kind of VirtualBuffer. `nvda/source/virtualBuffers/gecko_ia2.py:281`.
+- [ ] **`_Ia2Selection` in `gecko_ia2`** `nvda/source/virtualBuffers/gecko_ia2.py:801`.
+
+### Corrections to the NVDA documents
+
+- [ ] [Process injection](../nvda/process-injection.md), lines 52 to 53: the helper registers one in-context hook for every event of the process (`nvda/nvdaHelper/remote/injection.cpp:159`), features registering callbacks in a table (`nvda/nvdaHelper/remote/inProcess.cpp:78`).
+- [ ] Process injection, lines 54 to 56: the IAccessible2 proxies are registered unconditionally on each UI thread at its first focus or foreground event, except in suspendable and AppContainer processes (`nvda/nvdaHelper/remote/IA2Support.cpp:98`, `nvda/nvdaHelper/remote/IA2Support.cpp:147`).
+- [ ] Process injection, lines 108 to 109: injection does cross into an AppContainer; the helper loads there and only then skips the IAccessible2 proxies (`nvda/nvdaHelper/remote/IA2Support.cpp:130`, `nvda/nvdaHelper/remote/IA2Support.cpp:164`).
+- [ ] [IAccessible2](../nvda/ia2.md), lines 59 to 62: the in-process hook's events are misdescribed.
+
+## Verification
+
+- Matrix cells: the IAccessible2 column for every batch step, read, event and action (text, hypertext, relations, attributes, unique ids); Firefox and Chrome focus and caret scenarios.
+
+## Exit
+
+- Firefox's and Chrome's focus and caret are read through IAccessible2 with the helper loaded.
+
+## Progress
+
+Parity: 0 of 52 NVDA items in scope done.
+
+Out of scope: 0 rows.

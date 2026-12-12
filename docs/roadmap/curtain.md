@@ -6,11 +6,7 @@ NVDA's behaviour is described in [The vision framework](../nvda/vision.md).
 
 ## Rules that apply
 
-- [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
 - [The state plan](../porting/state.md): the planned records this phase builds (the screen curtain's record and the overlay's rectangles); a record the plan lacks is shaped there first.
-- [The rewrite's design](../design/rewrite/design.md): "Core's state", "Core's queue and its async rules", "What Core may ask", "Verification, end to end", "What lives in Core and what in extensions", "Source organization" and "How the port is run".
-- [ADR 0007: The rewrite](../../books/dev/src/reference/adr/0007-the-rewrite.md): "What lives in Core and what in extensions", "How the source is organized" and "Verification".
-- CLAUDE.md, "Who decides": the items below marked as waiting for Dickson are his; work on everything else goes on.
 
 ## Designs needed before building
 
@@ -26,38 +22,38 @@ NVDA's behaviour is described in [The vision framework](../nvda/vision.md).
 
 ## NVDA's items
 
-Every row of the port list in this phase (17 rows), one item per behaviour, with key bindings grouped onto their command. A disposition names where the behaviour goes; "Verbatim: not yet" is replaced by the feature's home once built.
+Every row of the port list in this phase (17 rows), one item per behaviour, with key bindings grouped onto their command. Each item's placement, Core or a built-in extension, is in the port list's rulings.
 
 ### Screen curtain
 
-- [ ] Command `activatePrivacyAndSecuritySettings`: Shows NVDA's privacy and security settings. NVDA: `nvda/source/globalCommands.py:3533`. Disposition: port to Core; screen curtain and vision. Verbatim: not yet.
-- [ ] Command `toggleScreenCurtain`: Toggles the state of the screen curtain, enable to make the screen black or disable to show the contents of the screen. Pressed once, screen curtain is enabled until you restart NVDA. Pressed twice, screen curtain is enabled until you disable it (NVDA: `kb:NVDA+control+escape`). NVDA: `nvda/source/globalCommands.py:4973`. Disposition: port to Core; screen curtain and vision. Verbatim: not yet.
-- [ ] Command `reportScreenCurtainState`: Reports the state of the screen curtain. NVDA: `nvda/source/globalCommands.py:5099`. Disposition: port to Core; screen curtain and vision. Verbatim: not yet.
-- [ ] Setting `screenCurtain.enabled`, `boolean(default=false)`. NVDA: `nvda/source/config/configSpec.py:566`. Disposition: port to Core; screen curtain setting. Verbatim: not yet.
-- [ ] Setting `screenCurtain.warnOnLoad`, `boolean(default=true)`. NVDA: `nvda/source/config/configSpec.py:567`. Disposition: port to Core; screen curtain setting. Verbatim: not yet.
-- [ ] Setting `screenCurtain.playToggleSounds`, `boolean(default=true)`. NVDA: `nvda/source/config/configSpec.py:568`. Disposition: port to Core; screen curtain setting. Verbatim: not yet.
-- [ ] Settings panel `PrivacyAndSecuritySettingsPanel`, titled "Privacy and Security". NVDA: `nvda/source/gui/settingsDialogs.py:6419`. Disposition: port to Core; settings panel. Verbatim: not yet.
-- [ ] Window `WarnOnLoadDialog`. NVDA: `nvda/source/screenCurtain/_screenCurtain.py:59`. Disposition: port to Core; screen curtain. Verbatim: not yet.
+- [ ] Command `activatePrivacyAndSecuritySettings`: Shows NVDA's privacy and security settings. `nvda/source/globalCommands.py:3533`.
+- [ ] Command `toggleScreenCurtain`: Toggles the state of the screen curtain, enable to make the screen black or disable to show the contents of the screen. Pressed once, screen curtain is enabled until you restart NVDA. Pressed twice, screen curtain is enabled until you disable it. `nvda/source/globalCommands.py:4973`.
+- [ ] Command `reportScreenCurtainState`: Reports the state of the screen curtain. `nvda/source/globalCommands.py:5099`.
+- [ ] Setting `screenCurtain.enabled`, `boolean(default=false)`. `nvda/source/config/configSpec.py:566`. Generated.
+- [ ] Setting `screenCurtain.warnOnLoad`, `boolean(default=true)`. `nvda/source/config/configSpec.py:567`. Generated.
+- [ ] Setting `screenCurtain.playToggleSounds`, `boolean(default=true)`. `nvda/source/config/configSpec.py:568`. Generated.
+- [ ] Settings panel `PrivacyAndSecuritySettingsPanel`, titled "Privacy and Security". `nvda/source/gui/settingsDialogs.py:6419`.
+- [ ] Window `WarnOnLoadDialog`. `nvda/source/screenCurtain/_screenCurtain.py:59`.
 
 ### Vision framework and settings
 
-- [ ] Command `activateVisionSettingsDialog`: Shows NVDA's vision settings. NVDA: `nvda/source/globalCommands.py:3542`. Disposition: port to Core; screen curtain and vision. Verbatim: not yet.
-- [x] Vision provider `AutoGuiTestProvider`. NVDA: `nvda/source/visionEnhancementProviders/_exampleProvider_autoGui.py:128`. Not applicable: NVDA's example provider for its tests.
-- [ ] Setting `vision.__many__.enabled`, `boolean(default=false)`. NVDA: `nvda/source/config/configSpec.py:119`. Disposition: port to Core; vision provider setting. Verbatim: not yet.
-- [ ] Setting `debugLog.vision`, `boolean(default=false)`. NVDA: `nvda/source/config/configSpec.py:343`. Disposition: port to Core; logging category. Verbatim: not yet.
-- [ ] Settings panel `VisionSettingsPanel`, titled "Vision". NVDA: `nvda/source/gui/settingsDialogs.py:5909`. Disposition: port to Core; settings panel. Verbatim: not yet.
-- [ ] Settings panel `VisionProviderSubPanel_Settings`. NVDA: `nvda/source/gui/settingsDialogs.py:6041`. Disposition: port to Core; settings panel. Verbatim: not yet.
-- [ ] Settings panel `VisionProviderSubPanel_Wrapper`. NVDA: `nvda/source/gui/settingsDialogs.py:6071`. Disposition: port to Core; settings panel. Verbatim: not yet.
+- [ ] Command `activateVisionSettingsDialog`: Shows NVDA's vision settings. `nvda/source/globalCommands.py:3542`.
+- [x] Vision provider `AutoGuiTestProvider`. `nvda/source/visionEnhancementProviders/_exampleProvider_autoGui.py:128`. Not applicable: NVDA's example provider for its tests.
+- [ ] Setting `vision.__many__.enabled`, `boolean(default=false)`. `nvda/source/config/configSpec.py:119`. Generated.
+- [ ] Setting `debugLog.vision`, `boolean(default=false)`. `nvda/source/config/configSpec.py:343`. Generated.
+- [ ] Settings panel `VisionSettingsPanel`, titled "Vision". `nvda/source/gui/settingsDialogs.py:5909`.
+- [ ] Settings panel `VisionProviderSubPanel_Settings`. `nvda/source/gui/settingsDialogs.py:6041`.
+- [ ] Settings panel `VisionProviderSubPanel_Wrapper`. `nvda/source/gui/settingsDialogs.py:6071`.
 
 ### Focus highlight
 
-- [ ] Vision provider `NVDAHighlighter`. NVDA: `nvda/source/visionEnhancementProviders/NVDAHighlighter.py:478`. Disposition: built-in extension, or Core if it cannot be one; focus highlight. Verbatim: not yet.
-- [ ] Settings panel `NVDAHighlighterGuiPanel`. NVDA: `nvda/source/visionEnhancementProviders/NVDAHighlighter.py:344`. Disposition: port to Core; settings panel. Verbatim: not yet.
+- [ ] Vision provider `NVDAHighlighter`. `nvda/source/visionEnhancementProviders/NVDAHighlighter.py:478`.
+- [ ] Settings panel `NVDAHighlighterGuiPanel`. `nvda/source/visionEnhancementProviders/NVDAHighlighter.py:344`.
 
 ### NVDA mechanisms behind the items
 
-- [ ] The curtain is a full-screen magnifier transform with black output, applied through the Magnification API and removed on exit and on failure. NVDA: `nvda/source/screenCurtain/_screenCurtain.py:151`. Disposition: port to Core. Verbatim: not yet.
-- [ ] The highlight window: a transparent, click-through topmost window drawing a style per context (focus, navigator, browse caret), refreshed on a timer. NVDA: `nvda/source/visionEnhancementProviders/NVDAHighlighter.py:77`, `nvda/source/visionEnhancementProviders/NVDAHighlighter.py:46`. Disposition: built-in extension or Core, as Dickson rules. Verbatim: not yet.
+- [ ] The curtain is a full-screen magnifier transform with black output, applied through the Magnification API and removed on exit and on failure. `nvda/source/screenCurtain/_screenCurtain.py:151`.
+- [ ] The highlight window: a transparent, click-through topmost window drawing a style per context (focus, navigator, browse caret), refreshed on a timer. `nvda/source/visionEnhancementProviders/NVDAHighlighter.py:77`, `nvda/source/visionEnhancementProviders/NVDAHighlighter.py:46`.
 
 ## Verbatim's own work
 
@@ -83,4 +79,4 @@ Parity: 0 of 18 NVDA items in scope done, with 1 more ruled not applicable.
 
 Verbatim's own: 0 of 2 done.
 
-Out of scope: 0 rows of this phase (no discontinued application, add-on store or usage statistics row falls in it).
+Out of scope: 0 rows.

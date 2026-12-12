@@ -1,0 +1,72 @@
+# Resilience and security
+
+Hung and flooding applications, outpost retirement on evidence, and the security fixes that need no piece of their own.
+
+Rules: [the security model](../design/security-model.md) and [containment](../design/containment.md).
+
+Designs: outpost retirement, the states of Core's child records for retirement on evidence, backoff and the listener's restart.
+
+## The work
+
+### Verbatim's work
+
+- [ ] NVDA's watchdog's triggers for a main thread stuck in a call: no focused window, an unacknowledged system menu, and the long wait for the window classes it counts safe (`nvda/source/watchdog.py:206`, `nvda/source/watchdog.py:60`).
+
+### Hung and flooding applications
+
+- [ ] A UI Automation call cannot be cancelled (`CoCancelCall` ends none), so the readers keep abandonment and Core's due time.
+- [ ] The event rates real applications reach measured first (a terminal's output, bursts of notifications), then a flood of about 10,000 UI Automation events a second, which stops UI Automation's delivery thread in the receiving process, detected in the listener and in an outpost.
+- [ ] Waiting UI Automation tells coalesced in transit, as NVDA's limiter does (`nvda/nvdaHelper/local/UIAEventLimiter/rateLimitedEventHandler.cpp:30`, keyed as `eventRecord.h`): "Copying 1 of 3" then "Copying 2 of 3" raised while the queue is busy says only the second.
+- [ ] The listener's cost per event measured.
+- [ ] The listener held by a focus event naming the long-running `hung-msaa` window twice as long as by a new one: the cause found.
+- [ ] A new console host window that stays hidden and not responding during an outpost's first call: what holds its thread found from the wait chains.
+- [ ] An application named by a handle rather than a process id, a bound on outposts, and the background flood cap as a background class of the event queue (U7 to U9), tested by the hostile mockapp mode with a notification flood and a provider that hangs or crashes mid-call, asserting the exact speech, that another application keeps speaking within a stated time, and that memory stays under its cap.
+
+### Outpost retirement
+
+- [ ] At most one outpost serves an application at any time: the replacement starts only once the old process has exited, the old one killed 1 second after its shutdown message; a unit test checks it.
+- [ ] An outpost ends only when its application exits, when it fails or stops answering, or when Verbatim exits, never for being idle (confirmed 2026-11-16); outposts' memory is bounded without idle retirement.
+- [ ] Core learns an application's exit once, from its own shell's wait on the program's run, since the shell already waits on its children and lives as long as Core (`docs/design/typed-protocol.md`, section 7.3).
+- [ ] Retirement only on evidence that the fault is Verbatim's: an outpost that looks stuck checks itself with a fresh worker making one cheap call; only if that sticks does a one-shot check process make the same call; the check answering while the outpost is stuck means retire, the check stuck too means the application is at fault, and the outpost's threads are capped while it waits. Both observations are taken at the same time, so an application that recovers between them never gets a healthy outpost retired.
+- [ ] Backoff that does not reset for a repeated failure of the same reason, and restarts stopping after a number of same-reason failures until the application comes to the foreground.
+- [ ] Caps on the threads an outpost can abandon while an application is hung.
+- [ ] The listener restarted with a backoff, and a listener whose WinEvent hook or UI Automation registration failed detected as blind rather than reported ready.
+- [ ] A bound on what waits for a busy child.
+- [ ] A mockapp test failing an outpost during a held remote operation, checking what its replacement reads.
+
+### Security
+
+From [the security model](../design/security-model.md), with the mitigation ids in brackets; each with the test that proves it, built as a few large builds with one design and review each.
+
+- [ ] Developer mode: said at startup, never reaching secure screens; the control protocol's developer endpoint only in developer mode (C1, C1a); the extension developer folder and debug-level logging only in developer mode (C7, L3). Test: with developer mode off, every developer method is refused and the developer folder is not watched.
+- [ ] The control pipe named per session and user, a pipe failure that never stops startup, and clients that check the server they reach (C2). Test: Verbatim starts and speaks while another session holds the old pipe name and while a Low-integrity process holds every pipe name it can create, and a client refuses a server that is not Verbatim.
+- [ ] Size limits on the control pipe's and configuration's readers, and no fallback to the current directory (C3). Test: an oversized line and an oversized or malformed settings file each give the stated outcome.
+- [ ] Keys injected from a lower integrity level never trigger gestures and are never held or re-sent (C5). Test: a gesture injected from Low integrity does nothing, and one injected at the user's level runs.
+- [ ] Theme import's name check refusing reserved device names and names ending in a dot or space, writing relative to the staging folder's handle (X13). Test: a corpus of packages with `..`, drives, reserved names, trailing dots, alternate streams and a planted junction writes nothing outside the theme's folder.
+- [ ] Characters typed into protected fields recorded as stars (L2). Test: after a scenario types known text into a password field and a forced native crash, no log, dump, trace or crash file holds the text.
+- [ ] COM unmarshalling hardened with `EOAC_NO_CUSTOM_MARSHAL`, and the write-restricted token for outposts, which also stops an outpost writing into the user's other processes (X7). Test: mockapp and Notepad scenarios pass under both, and an object naming a custom unmarshaler is refused.
+- [ ] The per-process mitigations applied at each child's start: control-flow guard, strict handle checks, the image load policy, the extension hosts' job limits, control-flow guard and shadow stacks at link time; never the Microsoft-only image policy for synthesizer hosts or outposts, and no extension-point policy for Core while the GUI is in Core. Test: each process's mitigations, read back from it, equal its stated list on x64 and ARM64.
+- [ ] Pinned DLL search (X2): each executable calls `SetDefaultDllDirectories` with the system and application folders before anything else loads. Test: a DLL planted beside a portable copy is not loaded.
+- [ ] `cargo deny` in `cargo xtask ci` (X10).
+
+### Moved from the skeleton
+
+- [ ] The hook's removal measured in real use.
+
+### The old product's features
+
+- [ ] Re-add: Hung applications, floods and recovery as the old product had them: the not-responding sound and the live hang check, a menu closed over a hung window, the return from a held application, an MSAA flood not holding another window's focus, liveness pings with replacement of a missed outpost or listener, the shutdown fallback through the job, an outpost's target exiting, and the outpost lock check's test child (`VERBATIM_LOCK_CHECK_CHILD`), with the old product's tests from `legacy` where a test of the port does not already cover them: scenarios `crash_recovery`, `verbatim_lifecycle`, `msaa_flood_then_focus`, `return_from_a_held_application`, `menu_end_over_a_hung_window`; tests `legacy:old/verbatim-core/tests/hung_menu_end.rs`, `legacy:old/verbatim-core/tests/hung_theme_dialog.rs`, `legacy:old/verbatim-outpost/tests/target_exit.rs`, `legacy:old/verbatim-supervisor/tests/arrival_order.rs`, `legacy:old/verbatim-supervisor/tests/common/mod.rs`, `legacy:old/verbatim-supervisor/tests/fault_paths.rs`, `legacy:old/verbatim-supervisor/tests/idle_round.rs`, `legacy:old/verbatim-supervisor/tests/ignored_process.rs`, `legacy:old/verbatim-supervisor/tests/listener_destroyed.rs`, `legacy:old/verbatim-supervisor/tests/shutdown_fallback.rs`, `legacy:old/verbatim-supervisor/tests/spares.rs`, `legacy:old/verbatim-supervisor/tests/target_gone.rs`, `legacy:old/verbatim-app/src/hang_check.rs`, `legacy:old/verbatim-app/src/idle.rs`, `legacy:old/verbatim-core/src/supervisor/policy.rs`, `legacy:old/verbatim-model-old/src/hung.rs`, `legacy:old/verbatim-outpost/src/outpost/lock.rs`, `legacy:old/verbatim-supervisor/src/lib.rs`, `legacy:old/verbatim-supervisor/src/relay.rs`, `legacy:old/verbatim-supervisor/src/writer.rs`, `legacy:old/verbatim-core/tests/fixtures/hung_theme_dialog`.
+
+## Verification
+
+- Each mitigation's own test, named on its item; the hostile mockapp mode for floods and hangs.
+
+## Exit
+
+- Each mitigation has its test.
+
+## Progress
+
+Parity: 0 of 1 NVDA items in scope done.
+
+Out of scope: 0 rows.

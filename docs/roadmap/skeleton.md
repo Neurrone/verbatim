@@ -19,12 +19,11 @@ Waiting for Dickson:
 - Logging and latency's part B, the control plane's `Latency` request (its design, section 9).
 - Containment's and the guardian's open points, at the guardian's walkthrough before containment's build.
 - The outcome-rule form where NVDA's outcomes depend on thread order, revisited with worked examples.
-- Whether the API matrix's cases run against real applications (the matrix item below).
 - The real-use loop, an option not decided.
 
 ## Order of the remaining work
 
-1. The API matrix's cases against real applications.
+1. Mockapp restored as the API matrix's scripted provider.
 2. The scenarios recorded in the current format, and their replay in CI.
 3. Live focus's caret-wait measurements, and event acceptance's leftovers.
 4. The walk kinds' part 3, with the focus line as site 1.
@@ -43,24 +42,24 @@ Waiting for Dickson:
 - [x] The listener walks a kept element's ancestors by plain calls. Built: 13642c7f6.
 - [x] A followed element's events judged by NVDA's window (`docs/parity/backends.md`). Built: 7564454eb.
 - [ ] The protocol as [its design](../design/protocol.md) has it.
-  - [x] Changes 1 to 4, 5 but its hook view part, 6 to 10, 12, 13, 15, 17 and 19. Built: listed in 4a33ceb56.
-  - [x] Change 18, the guardian ending a dead Core's generation first. Built: 10a0a53b3.
-  - [x] Change 20, `Worked`, `Spent` and each entry's `Cause`. Built: eb9aab1b7.
-  - [ ] Change 16's rest: `Cached`, so a tell's cached values are parsed once (`machinery/what.rs` judges them at use), and `SpeechMark` in `SpeechProgress` (a `u32` today).
-  - [ ] Change 5's hook view integrity, `InFront::App` without `integrity`, and a foreground asking for its owner's outpost.
+ - [x] Changes 1 to 4, 5 but its hook view part, 6 to 10, 12, 13, 15, 17 and 19. Built: listed in 4a33ceb56.
+ - [x] Change 18, the guardian ending a dead Core's generation first. Built: 10a0a53b3.
+ - [x] Change 20, `Worked`, `Spent` and each entry's `Cause`. Built: eb9aab1b7.
+ - [ ] Change 16's rest: `Cached`, so a tell's cached values are parsed once (`machinery/what.rs` judges them at use), and `SpeechMark` in `SpeechProgress` (a `u32` today).
+ - [ ] Change 5's hook view integrity, `InFront::App` without `integrity`, and a foreground asking for its owner's outpost.
 - [x] The keyboard hook and `verbatim-speech` wired into the shells, with the window-reading rules and key tests as unit tests. Built: 74aeedce2.
 - [x] The start and exit sounds from the new shell. Built with the shell.
 - [x] The tests' rework: reader rules as pure functions, reducers tested by their messages, rigs failing on anything unchecked. Built: 414836f9d and d36d5c0a0.
 - [x] The control plane in the new Core, protocol version 6, with `DumpTree` (`Owner::Control`). Built: 82b9b6464 and fd40307dd.
 - [ ] The walk kinds in place of `Related`, `Ancestors` and `Descendants`, built in [the typed protocol](../design/typed-protocol.md)'s three parts (its section 12).
-  - [x] Part 1, within the protocol split below.
-  - [x] Part 2: typed references, subjects, read sets and tells; program exits watched by Core's shell; the old reader rules carried with tests.
-  - [ ] Part 3: the walk kinds' first build with site 4; every read-only traversal of NVDA's (the audit's sites 1 to 39), resumable at its cap.
-  - [ ] The dialog text walk uncapped (`MAX_NODES` in `crates/verbatim-protocol/src/peer/batch.rs` today), with rules U2 and U3 of the security model and the dialog's parity entry updated.
+ - [x] Part 1, within the protocol split below.
+ - [x] Part 2: typed references, subjects, read sets and tells; program exits watched by Core's shell; the old reader rules carried with tests.
+ - [ ] Part 3: the walk kinds' first build with site 4; every read-only traversal of NVDA's (the audit's sites 1 to 39), resumable at its cap.
+ - [ ] The dialog text walk uncapped (`MAX_NODES` in `crates/verbatim-protocol/src/peer/batch.rs` today), with rules U2 and U3 of the security model and the dialog's parity entry updated.
 - [ ] The protocol split into `verbatim-protocol` and typed protocol part 1. Built: dfaa6fc6a, 742e1b619, 52db4a15b, 12b92c828, 4d1d3ee48, d3fdbc2c8, a4ced3e25 and 6c52a5be4.
-  - [ ] The control protocol on the protocol crate's types, not its own `FocusEntry` and `ServedBy`, with its serialized form pinned by a test.
-  - [ ] The focus report's ancestors without their values, read through `DumpTree` instead.
-  - [ ] A reference only Core holds, parsed once from the wire's form, with a short design first.
+ - [ ] The control protocol on the protocol crate's types, not its own `FocusEntry` and `ServedBy`, with its serialized form pinned by a test.
+ - [ ] The focus report's ancestors without their values, read through `DumpTree` instead.
+ - [ ] A reference only Core holds, parsed once from the wire's form, with a short design first.
 - [ ] The phase-end architecture review of what changed since the layout audit, which is held and decided ([architecture](../../books/dev/src/explanation/architecture.md)).
 - [x] The layout's first moves: `verbatim-windows-calls`, Core's features as NVDA's objects, one tree-view rule, WinEvent table and `OBJID` module. Built (Claude, 2026-12-12).
 - [x] The model reduced to names only, with `verbatim-window-classes`. Built: f96037bf6.
@@ -83,9 +82,9 @@ Waiting for Dickson:
 ### Logging and latency
 
 - [ ] Logging and latency ([its design](../design/logging-latency.md)). Part A built (Claude, 2026-12-10); part B waits for Dickson, and the control plane answers `Latency` as not yet rebuilt.
-  - [ ] Logging on `tracing-appender` and spans, in place of the hand-written writer thread; a run with dropped lines fails end to end (sections 3.3, 3.4 and 3.7).
-  - [ ] One trace id from the input's first process: `Tell` carries the reader's trace and Core adopts it (section 3.7).
-  - [ ] The 1-second silence across a Core restart measured, a goal and not enforced ([the guardian](../design/guardian.md), section 6).
+ - [ ] Logging on `tracing-appender` and spans, in place of the hand-written writer thread; a run with dropped lines fails end to end (sections 3.3, 3.4 and 3.7).
+ - [ ] One trace id from the input's first process: `Tell` carries the reader's trace and Core adopts it (section 3.7).
+ - [ ] The 1-second silence across a Core restart measured, a goal and not enforced ([the guardian](../design/guardian.md), section 6).
 
 ### Recording and replay
 
@@ -96,18 +95,18 @@ Waiting for Dickson:
 - [x] NVDA's tooling reshaped: NVDA runs twice alone for `nvda.txt`. Built on the replay branch (Claude, 2026-12-11).
 - [x] The replay runner's tests, each check shown failing on a broken recording (`crates/verbatim-scenario-replay/tests/broken.rs`).
 - [ ] The replay over Verbatim's recordings. `ReplayPlatform` over the raw traits is built (eab3bc553), but no scenario replays yet and replay is not in CI: all 12 scenarios are in `crates/verbatim-scenario-replay/awaiting-recording.txt`, 4 recorded in the old format and 8 never.
-  - [ ] Every scenario recorded in the current format, the awaiting list emptied, and scenario replay run by `cargo xtask ci`.
-  - [ ] Held keys, cut speech and caret watches replayed.
-  - [ ] The leak check; the run-twice check is built (`replay_twice`).
-  - [ ] The runner's markers written to their own file and merged in sealing, which refuses `markers.jsonl` today ([the recording](../design/recording.md), section 6.3).
-  - [ ] `Bench::result`'s answered-once check tested or removed.
-  - [ ] The tests deleted with NVDA's recordings returned: the element-valued property check and the speech length test from a real recording.
+ - [ ] Every scenario recorded in the current format, the awaiting list emptied, and scenario replay run by `cargo xtask ci`.
+ - [ ] Held keys, cut speech and caret watches replayed.
+ - [ ] The leak check; the run-twice check is built (`replay_twice`).
+ - [ ] The runner's markers written to their own file and merged in sealing, which refuses `markers.jsonl` today ([the recording](../design/recording.md), section 6.3).
+ - [ ] `Bench::result`'s answered-once check tested or removed.
+ - [ ] The tests deleted with NVDA's recordings returned: the element-valued property check and the speech length test from a real recording.
 - [ ] The cost of recording per event at the worst case, a terminal flood or a busy page, measured when a scenario makes one.
 - [ ] The trace: always on in every reducer, a 64 MiB ring, a dump that never blocks a reducer (design.md, "The trace").
-  - [ ] `DumpRecorder` served, and the trace written beside the guardian's dump of Core.
-  - [ ] The build's commit in every trace dump.
-  - [ ] A dump replayed across all processes, kept as a replay test.
-  - [ ] The end-to-end harness collecting Core's dumps and each crashed child's trace window.
+ - [ ] `DumpRecorder` served, and the trace written beside the guardian's dump of Core.
+ - [ ] The build's commit in every trace dump.
+ - [ ] A dump replayed across all processes, kept as a replay test.
+ - [ ] The end-to-end harness collecting Core's dumps and each crashed child's trace window.
 - [x] The test corpus kept current by a one-way converter per format change. Built: 179fbdf45.
 
 ### Core and the slice
@@ -122,7 +121,7 @@ Waiting for Dickson:
 - [x] `AsOf<Owner, T>` for a fact one record owns and other code keeps (`machinery/as_of.rs`). Built: 79e8b9c45.
 - [x] Out-of-turn input as NVDA: a key's cut, say-all's stop, Shift's pause, a desktop switch ending a caret wait. Built: 5d5fee098, 4efc37a53 and 4aa7ddbb2.
 - [ ] Live focus spoken ([its design](../design/live-focus.md)). Built: kept facts, NVDA's pump, waits and startup, focus speech (79e8b9c45, e128177b7, 4efc37a53, 4aa7ddbb2, 3ae575e8e).
-  - [ ] The caret wait's measurements, none recorded yet ([jobs and pump](../design/jobs-and-pump.md), "The measurements").
+ - [ ] The caret wait's measurements, none recorded yet ([jobs and pump](../design/jobs-and-pump.md), "The measurements").
 - [ ] Event acceptance as NVDA's `shouldAcceptEvent` (`nvda/source/eventHandler.py` 481 to 599). Built: `machinery/acceptance.rs`. Remaining: the windowless Chromium rule, which needs a design, and the Windows Forms combo box.
 - [x] The foreground record, NVDA's foreground object (`nvda/source/eventHandler.py:402`). Built: `machinery/foreground.rs`, 3ae575e8e.
 - [x] The last queued focus, NVDA's `lastQueuedFocusObject` (`nvda/source/eventHandler.py:173`). Built: `machinery/queue/last_focus.rs`, e128177b7.
@@ -145,35 +144,35 @@ Waiting for Dickson:
 - [x] The guardian ([design](../design/guardian.md)): start and restart, single instance, hang detection, the breaker, dumps from outside. Built: 6aa4a9085.
 - [x] The guardian refuses a non-interactive session.
 - [ ] Containment ([design](../design/containment.md)): every edge contained, a native-exception handler in each child, `CacheReads` for UI Automation callbacks, `Vitals.stalled` removed, the containment scan in ci.
-  - [ ] Core's one panic path releasing the keys the hook holds.
-  - [ ] The control plane's `InjectFault`, in place of `VERBATIM_TEST_FAULT`.
-  - [ ] Core's memory cap, its value measured.
-  - [ ] MSAA calls stuck in an application cancelled through COM.
-  - [ ] The panicking input written as a one-line dump.
-  - [ ] `MayBlock` passed through the blocking calls that need it.
-  - [ ] The hook thread's panic through the restart path.
+ - [ ] Core's one panic path releasing the keys the hook holds.
+ - [ ] The control plane's `InjectFault`, in place of `VERBATIM_TEST_FAULT`.
+ - [ ] Core's memory cap, its value measured.
+ - [ ] MSAA calls stuck in an application cancelled through COM.
+ - [ ] The panicking input written as a one-line dump.
+ - [ ] `MayBlock` passed through the blocking calls that need it.
+ - [ ] The hook thread's panic through the restart path.
 - [ ] Containment's and the guardian's tests: a panic or throw at each kind of edge; raw input changing nothing in the Alt menu scenario; a native crash in each child leaving its trace window and no Windows Error Reporting entry; each injected Core fault speaking the focus again; the breaker on the third crash in 120 seconds; a Low-integrity process unable to stop Verbatim; wake-ups and processor time before and after.
 - [ ] One 1-second step limit, judged from the busy stamp by the guardian (built) and by the hook's bypass; a legitimate overrun reported.
 - [ ] After a restart, the first focus read's stated outcome shown by a test; the wait for the old generation is built (10a0a53b3, a84ac587f).
 - [x] The panic-free lints workspace-wide, `unsafe_code` denied outside the wrapper crates. Built: e5dd4b73e and 45efb00f7.
 - [ ] The compile-time hardening ([lints and unsafe](../design/lints-and-unsafe.md), section 3).
-  - [x] Per-reader result types. Built: 42d96e9ab.
-  - [x] `UnopenedElement`, opened only with its thread's `MayBlock`. Built: 98a8ad4a9 and fdfaf1b56.
-  - [x] The `Kept` token. Built: a0bf0103b.
-  - [x] Typestates for asks, launches, jobs and pipe writers. Built: 55d537164 and ab46173b0.
-  - [x] The simulator retired into Core's rig and scenario replay. Built: c538215ff.
-  - [x] Handles held as `OwnedHandle`. Built: c6195c583.
-  - [x] An overlapped operation in flight as `InFlight`. Built: a1a666722.
-  - [x] A debug build aborting at a COM release on a thread with no COM. Built: b3ea9894f.
-  - [x] `CheckedLock`, counted as shared state. Built: fd145c5ce.
-  - [x] The hook's callback type, the audio device made on its thread, the launch token dropped, two thread markers. Built: e9c74195f, 18b9809e8, 05825f8b9 and d8d633564.
-  - [x] `verbatim-text`'s `proven` module removed. Built: c43479a1e.
-  - [x] Clippy's `wildcard_enum_match_arm` denied. Built: 3e10e681b.
-  - [x] The self-check's four new prompts. Built: 9ea1d99d5.
-  - [x] Every crate's public fields audited and their real issues fixed. Built: a339ce860.
-  - [x] Core's rig in domain terms. Built: a339ce860.
-  - [x] The renames: `Reducer`, `DropStaleSpeech`, `StopAllSpeech`, `latest_key`. Built: 5edd7ad7f and 56241cb8d.
-  - [ ] Every other bug-only path removed, the audio mixer's fallbacks among them.
+ - [x] Per-reader result types. Built: 42d96e9ab.
+ - [x] `UnopenedElement`, opened only with its thread's `MayBlock`. Built: 98a8ad4a9 and fdfaf1b56.
+ - [x] The `Kept` token. Built: a0bf0103b.
+ - [x] Typestates for asks, launches, jobs and pipe writers. Built: 55d537164 and ab46173b0.
+ - [x] The simulator retired into Core's rig and scenario replay. Built: c538215ff.
+ - [x] Handles held as `OwnedHandle`. Built: c6195c583.
+ - [x] An overlapped operation in flight as `InFlight`. Built: a1a666722.
+ - [x] A debug build aborting at a COM release on a thread with no COM. Built: b3ea9894f.
+ - [x] `CheckedLock`, counted as shared state. Built: fd145c5ce.
+ - [x] The hook's callback type, the audio device made on its thread, the launch token dropped, two thread markers. Built: e9c74195f, 18b9809e8, 05825f8b9 and d8d633564.
+ - [x] `verbatim-text`'s `proven` module removed. Built: c43479a1e.
+ - [x] Clippy's `wildcard_enum_match_arm` denied. Built: 3e10e681b.
+ - [x] The self-check's four new prompts. Built: 9ea1d99d5.
+ - [x] Every crate's public fields audited and their real issues fixed. Built: a339ce860.
+ - [x] Core's rig in domain terms. Built: a339ce860.
+ - [x] The renames: `Reducer`, `DropStaleSpeech`, `StopAllSpeech`, `latest_key`. Built: 5edd7ad7f and 56241cb8d.
+ - [ ] Every other bug-only path removed, the audio mixer's fallbacks among them.
 - [ ] The shared safe wrappers for the calls still made under a crate-level `unsafe` allow (design, section 5).
 - [ ] Bounds on walks, lists and strings applications control (U2 to U4), tested against a hostile provider.
 - [ ] Generated tests and a fuzz target in CI for each parser (X12).
@@ -190,7 +189,8 @@ Waiting for Dickson:
 
 ### Verification tooling
 
-- [ ] The API matrix's cases against real applications, Notepad, File Explorer and Settings, since the deletion left every cell planned and its check loosened; a CI job with a desktop runs them, on ARM64 too (Claude, 2026-12-12).
+- [ ] Mockapp restored from `legacy` as the API matrix's scripted provider, ported to the new model, with the matrix's checks and `verbatim-uia`'s failure-path tests.
+  - Legacy tests, fixtures and tools it brings back: `event_recorder_records_mockapp`, `mockapp_dialog`; `legacy:crates/mockapp/tests/arbitration.rs`, `legacy:crates/mockapp/tests/batch.rs`, `legacy:crates/mockapp/tests/batch_faults.rs`, `legacy:crates/mockapp/tests/batch_readers.rs`, `legacy:crates/mockapp/tests/call_counts.rs`, `legacy:crates/mockapp/tests/caret_watch.rs`, `legacy:crates/mockapp/tests/child_cleanup.rs`, `legacy:crates/mockapp/tests/combo_box.rs`, `legacy:crates/mockapp/tests/common/batch.rs`, `legacy:crates/mockapp/tests/common/core_driver.rs`, `legacy:crates/mockapp/tests/common/harness.rs`, `legacy:crates/mockapp/tests/common/mod.rs`, `legacy:crates/mockapp/tests/common/outpost.rs`, `legacy:crates/mockapp/tests/common/tree_view.rs`, `legacy:crates/mockapp/tests/common/window_steps.rs`, `legacy:crates/mockapp/tests/compare_points.rs`, `legacy:crates/mockapp/tests/controller_for.rs`, `legacy:crates/mockapp/tests/dead_objects.rs`, `legacy:crates/mockapp/tests/events.rs`, `legacy:crates/mockapp/tests/executors_agree.rs`, `legacy:crates/mockapp/tests/failure_paths.rs`, `legacy:crates/mockapp/tests/find_text.rs`, `legacy:crates/mockapp/tests/focus_paths_agree.rs`, `legacy:crates/mockapp/tests/focus_reports.rs`, `legacy:crates/mockapp/tests/idle_barrier.rs`, `legacy:crates/mockapp/tests/instruction_limit.rs`, `legacy:crates/mockapp/tests/listener_replays.rs`, `legacy:crates/mockapp/tests/msaa_events.rs`, `legacy:crates/mockapp/tests/msaa_tree.rs`, `legacy:crates/mockapp/tests/native_controls.rs`, `legacy:crates/mockapp/tests/object_equality.rs`, `legacy:crates/mockapp/tests/remote_ops.rs`, `legacy:crates/mockapp/tests/shutdown.rs`, `legacy:crates/mockapp/tests/slow_application.rs`, `legacy:crates/mockapp/tests/terminal.rs`, `legacy:crates/mockapp/tests/terminal_reader.rs`, `legacy:crates/mockapp/tests/terminal_reading.rs`, `legacy:crates/mockapp/tests/terminal_window.rs`, `legacy:crates/mockapp/tests/text.rs`, `legacy:crates/mockapp/tests/time_limits.rs`, `legacy:crates/mockapp/tests/uia_bugs/a_cache_request_fails_while_uias_first_time_setup_runs_on_another_thread.rs`, `legacy:crates/mockapp/tests/uia_bugs/a_hung_window_named_in_a_system_focus_event_holds_a_processs_uia_events.rs`, `legacy:crates/mockapp/tests/uia_bugs/a_registration_that_times_out_reports_success.rs`, `legacy:crates/mockapp/tests/uia_bugs/elements_cannot_be_passed_to_another_process.rs`, `legacy:crates/mockapp/tests/uia_bugs/focus_events_cannot_be_limited_to_one_application.rs`, `legacy:crates/mockapp/tests/uia_bugs/main.rs`, `legacy:crates/mockapp/tests/uia_bugs/support.rs`, `legacy:crates/mockapp/tests/uia_bugs/the_connection_timeout_applies_to_the_whole_process.rs`, `legacy:crates/mockapp/tests/uia_tree.rs`, `legacy:crates/mockapp/tests/watch_checks.rs`, `legacy:crates/mockapp/tests/window_messages.rs`, `legacy:crates/mockapp/tests/window_names.rs`, `legacy:crates/mockapp/src/fixture.rs`, `legacy:crates/mockapp/src/stdin.rs`, `legacy:crates/mockapp/src/tree.rs`, `legacy:crates/verbatim-api-matrix/src/contract/step_caret.rs`, `legacy:crates/verbatim-api-matrix/src/contract/step_compare_points.rs`, `legacy:crates/verbatim-api-matrix/src/contract/step_move.rs`, `legacy:crates/verbatim-api-matrix/src/contract/step_read_range.rs`, `legacy:crates/verbatim-api-matrix/src/contract/step_read_text.rs`, `legacy:crates/verbatim-api-matrix/src/contract/step_select.rs`, `legacy:crates/verbatim-api-matrix/src/contract/step_visible.rs`, `legacy:crates/verbatim-api-matrix/src/msaa/read_client_child_count.rs`, `legacy:crates/verbatim-api-matrix/src/msaa/read_description.rs`, `legacy:crates/verbatim-api-matrix/src/msaa/read_level.rs`, `legacy:crates/verbatim-api-matrix/src/msaa/read_name.rs`, `legacy:crates/verbatim-api-matrix/src/msaa/read_position_in_set.rs`, `legacy:crates/verbatim-api-matrix/src/msaa/read_role.rs`, `legacy:crates/verbatim-api-matrix/src/msaa/read_set_size.rs`, `legacy:crates/verbatim-api-matrix/src/msaa/read_states.rs`, `legacy:crates/verbatim-api-matrix/src/msaa/read_uia_provider.rs`, `legacy:crates/verbatim-api-matrix/src/msaa/read_value.rs`, `legacy:crates/verbatim-api-matrix/src/msaa/read_window_class.rs`, `legacy:crates/verbatim-api-matrix/src/msaa/step_ancestors.rs`, `legacy:crates/verbatim-api-matrix/src/msaa/step_read.rs`, `legacy:crates/verbatim-api-matrix/src/msaa/step_related.rs`, `legacy:crates/verbatim-api-matrix/src/uia/ask_follow.rs`, `legacy:crates/verbatim-api-matrix/src/uia/read_description.rs`, `legacy:crates/verbatim-api-matrix/src/uia/read_has_text_pattern.rs`, `legacy:crates/verbatim-api-matrix/src/uia/read_name.rs`, `legacy:crates/verbatim-api-matrix/src/uia/read_role.rs`, `legacy:crates/verbatim-api-matrix/src/uia/read_states.rs`, `legacy:crates/verbatim-api-matrix/src/uia/read_value.rs`, `legacy:crates/verbatim-api-matrix/src/uia/read_window_class.rs`, `legacy:crates/verbatim-api-matrix/src/uia/step_ancestors.rs`, `legacy:crates/verbatim-api-matrix/src/uia/step_caret.rs`, `legacy:crates/verbatim-api-matrix/src/uia/step_caret_pass.rs`, `legacy:crates/verbatim-api-matrix/src/uia/step_read.rs`, `legacy:crates/verbatim-api-matrix/src/uia/step_read_text.rs`, `legacy:crates/mockapp/tests/fixtures`, `legacy:crates/mockapp/tests/fixtures/replays`, `legacy:crates/verbatim-api-matrix/fixtures`, `legacy:crates/mockapp`.
 - [x] The matrix's file, its build check and the remote-program contract suite's check. Built: 451853a6f and the commits after it.
 - [ ] The scenario file's step ends saved as markers, which the runner's markers item builds. Built: the file, fixtures, reference and `nvda.txt` ([`verbatim-scenario`'s guide](../../books/dev/src/reference/crates/verbatim-scenario.md)).
 - [ ] A scenario expecting silence after a key waits for evidence that its effects are raised.
@@ -200,6 +200,7 @@ Waiting for Dickson:
 - [ ] Each moved scenario checked for timing races, fixed by waiting for evidence.
 - [ ] Every scenario live on every push; 10 of the 12 are local-only today.
 - [ ] CI's jobs for the rewrite: a Linux replay job and `e2e-plan` walking feature folders.
+- [ ] The effects that are Windows calls run by one function the shell and the replay both call, removing the replay's second copy of the shell's rules (`serve::Shell::apply`, `Ready`, `ShowMenu`).
 - [ ] The checks print one greppable line per failure.
 - [ ] One startup and exit scenario, the only place startup speech is asserted.
 - [x] A Verbatim on another machine driven through the agent's network address (`VERBATIM_E2E_ENDPOINT`).
@@ -212,7 +213,7 @@ Waiting for Dickson:
 - [x] `TODO(port)` and `PERF(port)` markers counted in CI. Built: 257463929.
 - [x] `cargo xtask check`. Built: fafb6e083 and da84cf7ab.
 - [x] `cargo xtask selfcheck`. Built: 527305853.
-- [ ] The measure of a change: outside touches and spread against NVDA's files for the same behaviour.
+- [ ] The measure of a change: the crates and modules it touches outside its feature, and its spread against NVDA's files for the same behaviour; files are not counted, since the 1,000-line split raises file counts.
 - [ ] The two worked examples built and measured against the 2-times target.
 
 ### The prototype
@@ -264,23 +265,6 @@ Each kept crate is checked for unwritable invalid states, no value standing for 
 - [ ] `NVDAObject.event_caret`, with `Edit.event_caret`'s drop of an unchanged selection ([classic edit](../design/classic-edit.md), section 8). `nvda/source/NVDAObjects/__init__.py:1424`.
 - [ ] `IAccessible.event_caret`. `nvda/source/NVDAObjects/IAccessible/__init__.py:2068`.
 
-## Moved to later phases
-
-Not skeleton work; stage 2 of the roadmap's rewrite places each in its phase.
-
-- Events and objects: `msg!` phrases with the generated English file, and `verbatim-i18n`'s ids converted to them; sleep mode as a field of the application's record.
-- Speech reducer: `verbatim-speech`'s lanes and locks replaced; the settings owner's apply step; audio-driver stalls measured on its audio thread.
-- Extension host and API: built-ins under `extensions/builtin/<module>/` with their `locale/` folders; `verbatim-ext` and `verbatim-ext-api` replaced, with `books/extensions/` and the extension install dialog's page.
-- Synthesizers: `verbatim-synth-espeak` and `verbatim-synth-onecore` as extensions, with their guides.
-- Terminals: terminal reading moved from `verbatim-text` into Core; the terminal monitor record; `verbatim-term-sim` and `record-terminal-streams` until recordings cover them; terminal alignment in less than quadratic time.
-- Resilience and security: the hook's removal measured in real use.
-- Verbatim's own windows and everyday settings: protocol change 14, the GUI's rewiring; the old app's Windows shims (clipboard, date and time, strokes, session lock, screen-reader flag, error sound) re-added from `legacy`.
-- Configurability's localization: the guardian's message box in the interface language.
-- Every phase that re-adds an old feature: the regression list ([the regression cases](../porting/regressions/readme.md)) and the ten fixes with no row (de8f50cb5, ed6a539a3, 3ebb7be05, c60ae1e35, 6869fcf28, 5b4d1ad83, b842c487b, f2ff96d86, b85340dfb, 08252555d) as that feature's tests.
-- Documents rewritten with their mechanisms: the guides of `verbatim-i18n`, `verbatim-e2e`, `verbatim-uia` and `verbatim-term-sim`; `listener-without-connections.md`, `ownership.md`, `uia-shapes.md` and `wake-ups.md` under `books/dev/src/explanation/design/`; `books/dev/src/how-to/nvda.md` and `e2e.md`; the glossary; `docs/flaky-tests.md`.
-- Harness upkeep, for the end-to-end guide or `docs/flaky-tests.md`: folder windows opened without minimizing one left behind; the agent's bring-forward fast path; a fresh runner's first start speaking the Start button; an agent mouse request; `cargo xtask trace scenario` honouring `CARGO_TARGET_DIR`; ARM64X symbol lookup in `verbatim-trace-waits`.
-- Standing tracks' housekeeping: a new worktree's first build made faster now the old crates are gone.
-
 ## Verification
 
 - Scenarios: a focus change, an outpost generation ending and an application exiting, three runs each; the startup and exit scenario; a caret key in Notepad, run with live NVDA, then Verbatim live, recorded and replayed.
@@ -295,4 +279,4 @@ Not skeleton work; stage 2 of the roadmap's rewrite places each in its phase.
 
 Parity: 6 of 11 NVDA items in scope done.
 
-Out of scope: 0 rows of this phase fall under the rulings of 2026-12-03 (discontinued applications' modules, the add-on store, usage statistics).
+Out of scope: 0 rows.

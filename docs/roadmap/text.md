@@ -1,0 +1,122 @@
+# Text, editing and native lists
+
+The text interface's product half: classic edit, rich edit and UI Automation text, caret and selection speech, and native lists, trees and tables.
+
+Rules: [the text interface](../design/rewrite/text-interface.md) and [classic edit](../design/classic-edit.md); NVDA's behaviour in [text infos](../nvda/text-infos.md) and [editable text and terminals](../nvda/editable-text-and-terminals.md).
+
+## The work
+
+### Native lists, trees and tables
+
+- [ ] Class `ListViewWindowStyle`: the list view's window style flags. `nvda/source/NVDAObjects/IAccessible/sysListView32.py:71`.
+- [ ] Class `List`: a native list view (SysListView32), read through its window messages and their structures `LVITEM`, `LVITEM64`, `LVCOLUMN`, `LVCOLUMN64` and `AutoFreeBSTR` (`nvda/source/NVDAObjects/IAccessible/sysListView32.py:132` to 210). `nvda/source/NVDAObjects/IAccessible/sysListView32.py:228`. Legacy: "Native controls".
+- [ ] Class `GroupingItem`: a list view group header. `nvda/source/NVDAObjects/IAccessible/sysListView32.py:396`. Legacy: "Native controls".
+- [ ] Class `ListItemWithoutColumnSupport`: a list view item read without columns. `nvda/source/NVDAObjects/IAccessible/sysListView32.py:443`. Legacy: "Native controls".
+- [ ] Class `ListItem`: a list view item read by column. `nvda/source/NVDAObjects/IAccessible/sysListView32.py:473`. Chosen by 4 class map entries (`nvda/source/NVDAObjects/IAccessible/__init__.py`, lines 2862 to 2886). Legacy: "Selection and controlled lists".
+- [ ] Class `TreeView`: a native tree view (SysTreeView32). `nvda/source/NVDAObjects/IAccessible/sysTreeView32.py:37`. Legacy: "Tree view navigation".
+- [ ] Class `TreeViewItem`: a native tree view item, level and position read by messages. `nvda/source/NVDAObjects/IAccessible/sysTreeView32.py:46`. Chosen by 2 class map entries (`nvda/source/NVDAObjects/IAccessible/__init__.py`, lines 2867 to 2868). Legacy: "Tree view navigation".
+- [ ] Class `BrokenCommctrl5Item`: a tree item from the broken common controls 5. `nvda/source/NVDAObjects/IAccessible/sysTreeView32.py:229`. Legacy: "Tree view navigation".
+- [ ] Class `SysListViewList`: a native list view through UI Automation. `nvda/source/NVDAObjects/UIA/sysListView32.py:32`. Legacy: "Native controls".
+- [ ] Class `SysListViewItem`: a native list view item through UI Automation. `nvda/source/NVDAObjects/UIA/sysListView32.py:35`. Legacy: "Native controls".
+- [ ] `RowWithFakeNavigation.moveToNextColumn`: Moves the navigator object to the next column. `nvda/source/NVDAObjects/behaviors.py:743`. Legacy: "Table cells (announcement only; no column commands)".
+- [ ] `RowWithFakeNavigation.moveToPreviousColumn`: Moves the navigator object to the previous column. `nvda/source/NVDAObjects/behaviors.py:762`. Legacy: "Table cells (announcement only; no column commands)".
+- [ ] `RowWithFakeNavigation.moveToNextRow`: Moves the navigator object and focus to the next row. `nvda/source/NVDAObjects/behaviors.py:795`. Legacy: "Table cells (announcement only; no column commands)".
+- [ ] `RowWithFakeNavigation.moveToPreviousRow`: Moves the navigator object and focus to the previous row. `nvda/source/NVDAObjects/behaviors.py:804`. Legacy: "Table cells (announcement only; no column commands)".
+- [ ] `RowWithFakeNavigation.moveToFirstColumn`: Moves the navigator object to the first column. `nvda/source/NVDAObjects/behaviors.py:815`. Legacy: "Table cells (announcement only; no column commands)".
+- [ ] `RowWithFakeNavigation.moveToLastColumn`: Moves the navigator object to the last column. `nvda/source/NVDAObjects/behaviors.py:829`. Legacy: "Table cells (announcement only; no column commands)".
+- [ ] `RowWithFakeNavigation.moveToFirstRow`: Moves the navigator object and focus to the first row. `nvda/source/NVDAObjects/behaviors.py:846`. Legacy: "Table cells (announcement only; no column commands)".
+- [ ] `RowWithFakeNavigation.moveToLastRow`: Moves the navigator object and focus to the last row. `nvda/source/NVDAObjects/behaviors.py:857`. Legacy: "Table cells (announcement only; no column commands)".
+- [ ] `List.event_gainFocus`: speaks the newly focused object. `nvda/source/NVDAObjects/IAccessible/sysListView32.py:254`. Legacy: "Focus announcement".
+- [ ] `GroupingItem.collapseOrExpand`: Left and Right on a list view group: collapses or expands it and speaks the state. `nvda/source/NVDAObjects/IAccessible/sysListView32.py:434`, `nvda/source/NVDAObjects/IAccessible/sysListView32.py:409`. Legacy: "Native controls".
+- [ ] `ListItemWithoutColumnSupport.event_stateChange`: speaks a changed state. `nvda/source/NVDAObjects/IAccessible/sysListView32.py:468`. Legacy: "State changes".
+- [ ] `TreeViewItem.event_stateChange`: speaks a changed state. `nvda/source/NVDAObjects/IAccessible/sysTreeView32.py:216`. Legacy: "State changes".
+
+### NVDA's text and editing
+
+- [ ] Class `Scintilla`: a Scintilla editor, read through its window messages. `nvda/source/NVDAObjects/IAccessible/scintilla.py:11`. Chosen by 2 class map entries (`nvda/source/NVDAObjects/IAccessible/__init__.py`, lines 2891 to 2892).
+- [ ] Class `EditTextInfo`: Edit and RichEdit text read through window messages. `nvda/source/NVDAObjects/window/edit.py:166`. Its window-message structures: `PointLStruct`, `CharRangeStruct`, `TextRangeStruct`, `CharFormat2WStruct`, `CharFormat2AStruct`, `getTextExStruct`, `getTextLengthExStruct` (`nvda/source/NVDAObjects/window/edit.py:56`, `nvda/source/NVDAObjects/window/edit.py:63`, `nvda/source/NVDAObjects/window/edit.py:70`, `nvda/source/NVDAObjects/window/edit.py:91`, `nvda/source/NVDAObjects/window/edit.py:116`, `nvda/source/NVDAObjects/window/edit.py:121`, `nvda/source/NVDAObjects/window/edit.py:131`). Legacy: "Native controls' window messages".
+- [ ] Class `ITextDocumentTextInfo`: RichEdit text read through its own object model (`ITextDocument`). `nvda/source/NVDAObjects/window/edit.py:669`.
+- [ ] Class `EditBase`: the base of Edit controls. `nvda/source/NVDAObjects/window/edit.py:1021`. Legacy: "Native controls' window messages".
+- [ ] Class `Edit`: a classic Edit control. `nvda/source/NVDAObjects/window/edit.py:1037`. Chosen by 26 class map entries (`nvda/source/NVDAObjects/window/__init__.py`, lines 445 to 488). Legacy: "Native controls' window messages".
+- [ ] Class `RichEdit`: a RichEdit 1 control. `nvda/source/NVDAObjects/window/edit.py:1087`. Chosen by 2 class map entries (`nvda/source/NVDAObjects/window/__init__.py`, lines 458 to 471). Legacy: "Native controls' window messages".
+- [ ] Class `RichEdit20`: a RichEdit 2 control. `nvda/source/NVDAObjects/window/edit.py:1103`. Chosen by 14 class map entries (`nvda/source/NVDAObjects/window/__init__.py`, lines 449 to 489). Legacy: "Native controls' window messages".
+- [ ] Class `RichEdit30`: a RichEdit 3 control. `nvda/source/NVDAObjects/window/edit.py:1107`. Legacy: "Native controls' window messages".
+- [ ] Class `RichEdit50`: a RichEdit 5 control. `nvda/source/NVDAObjects/window/edit.py:1111`. Chosen by 2 class map entries (`nvda/source/NVDAObjects/window/__init__.py`, lines 479 to 487). Legacy: "Native controls' window messages".
+- [ ] Class `UnidentifiedEdit`: an edit control of unknown kind. `nvda/source/NVDAObjects/window/edit.py:1115`.
+- [ ] Class `ScintillaTextInfo`: Scintilla's text read through its window messages. `nvda/source/NVDAObjects/window/scintilla.py:69`. Its window-message structures: `CharacterRangeStruct` (`nvda/source/NVDAObjects/window/scintilla.py:62`).
+- [ ] Class `Scintilla`: a Scintilla editor, read through its window messages. `nvda/source/NVDAObjects/window/scintilla.py:324`.
+- [ ] `EditableText.caret_newLine`: Enter in a text field: speaks the new line once the caret moves. `nvda/source/editableText.py:208`, `nvda/source/NVDAObjects/behaviors.py:252`, `nvda/source/NVDAObjects/behaviors.py:253`. Legacy: "Enter in a text field".
+- [ ] `EditableText.caret_moveByCharacter`: Left, Right, Home and End: moves the caret and speaks the character. `nvda/source/editableText.py:272`. Legacy: "Caret keys".
+- [ ] `EditableText.caret_moveByWord`: Control+Left and Control+Right: moves the caret and speaks the word. `nvda/source/editableText.py:275`. Legacy: "Caret keys".
+- [ ] `EditableText.caret_moveByParagraph`: moves the caret by paragraph and speaks it. `nvda/source/editableText.py:278`. Legacy: "Caret keys".
+- [ ] `EditableText.caret_previousSentence`: Alt+Up: moves to the previous sentence and speaks it. `nvda/source/editableText.py:283`. Legacy: "Moving by sentence".
+- [ ] `EditableText.caret_nextSentence`: Alt+Down: moves to the next sentence and speaks it. `nvda/source/editableText.py:288`. Legacy: "Moving by sentence".
+- [ ] `EditableText.caret_backspaceCharacter`: Backspace: speaks the character erased. `nvda/source/editableText.py:323`. Legacy: "Backspace and Delete".
+- [ ] `EditableText.caret_backspaceWord`: Control+Backspace: speaks the word erased. `nvda/source/editableText.py:326`. Legacy: "Backspace and Delete".
+- [ ] `EditableText.caret_deleteCharacter`: Delete: speaks the character now at the caret. `nvda/source/editableText.py:344`. Legacy: "Backspace and Delete".
+- [ ] `EditableText.caret_deleteWord`: Control+Delete: speaks the word now at the caret. `nvda/source/editableText.py:347`. Legacy: "Backspace and Delete".
+- [ ] `EditableText.caret_previousParagraph`: Control+Up: moves to the previous paragraph and speaks it. `nvda/source/editableText.py:377`. Legacy: "Caret keys".
+- [ ] `EditableText.caret_nextParagraph`: Control+Down: moves to the next paragraph and speaks it. `nvda/source/editableText.py:382`. Legacy: "Caret keys".
+- [ ] `EditableTextWithoutAutoSelectDetection.caret_changeSelection`: Shift with a movement key: speaks what was selected and unselected. Local layouts generated. `nvda/source/editableText.py:480`, `nvda/source/editableText.py:514`. Legacy: "Selecting with Shift".
+- [ ] `reportCurrentLine`: Reports the current line under the application cursor. Pressing this key twice will spell the current line. Pressing three times will spell the line using character descriptions. `nvda/source/globalCommands.py:308`.
+- [ ] `reportCurrentSelection`: Announces the current selection in edit controls and documents. Pressing twice spells this information. Pressing three times spells it using character descriptions. Pressing four times shows it in a browsable message. `nvda/source/globalCommands.py:427`.
+- [ ] `reportCaretLocation`: Reports information about the location of the text at the caret, or location of the currently focused object if there is no caret. `nvda/source/globalCommands.py:1608`. Legacy: "Caret location (with ".Not supported" and "No caret" where NVDA falls back)".
+- [ ] `reportFocusObjectLocation`: Reports information about the location of the currently focused object. `nvda/source/globalCommands.py:1622`.
+- [ ] `caretPos_currentDimensions`: Reports information about the location of the text or object at the position of system caret. Pressing twice may provide further detail. `nvda/source/globalCommands.py:1653`. Legacy: "Caret location".
+- [ ] `EditableTextBase.event_typedCharacter`: echoes a typed character and word. `nvda/source/NVDAObjects/behaviors.py:303`. Legacy: "Typed character echo".
+- [ ] `EditableTextWithAutoSelectDetection.event_gainFocus`: speaks the newly focused object. `nvda/source/NVDAObjects/behaviors.py:338`. Legacy: "Focus announcement".
+- [ ] `EditableTextWithAutoSelectDetection.event_loseFocus`: ends what was kept for the focus that left. `nvda/source/NVDAObjects/behaviors.py:342`.
+- [ ] `EditableTextWithAutoSelectDetection.event_caret`: speaks the caret's movement. `nvda/source/NVDAObjects/behaviors.py:346`. Legacy: "Caret keys".
+- [ ] `EditableTextWithAutoSelectDetection.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:351`. Legacy: "Terminals: New output and floods".
+- [ ] `EditableTextWithAutoSelectDetection.event_textInsert`: text inserted. `nvda/source/NVDAObjects/behaviors.py:354`.
+- [ ] `EditableTextWithAutoSelectDetection.event_textRemove`: text removed. `nvda/source/NVDAObjects/behaviors.py:357`.
+- [ ] `Edit.event_caret`: speaks the caret's movement. `nvda/source/NVDAObjects/window/edit.py:1068`. Legacy: "Caret keys".
+- [ ] `Edit.event_valueChange`: speaks a changed value. `nvda/source/NVDAObjects/window/edit.py:1083`. Legacy: "Value changes and sliders".
+- [ ] Setting `documentNavigation.wordSegmentationStandard`, `featureFlag(optionsEnum="WordNavigationUnitFlag", behaviorOfDefault="Auto")`. `nvda/source/config/configSpec.py:291`. port: the settings package (M4.3's): word segmentation standard. Generated.
+
+### Verbatim's work
+
+- [ ] The text interface built from its design, and every caret, selection, review and say-all read moved onto it.
+- [ ] A rich edit control read through its own object model (`ITextDocument`) as NVDA reads it whenever it can get the model (`nvda/source/NVDAObjects/window/edit.py:1041`): its paragraphs for Control+Up and Control+Down, its sentences for Alt+Up, Alt+Down and say-all, its embedded objects named, its alignment and links ([text](../parity/text.md), "TextInfo-equivalent layer").
+- [ ] Formatting in classic edit controls, plain and rich, as NVDA reads it.
+- [ ] Formatting in review commands and say-all.
+- [ ] NVDA's negative for an attribute that disappears ("no bold", `nvda/source/speech/speech.py:2909`).
+- [ ] Formatting raising caret events of its own, each told and read once.
+- [ ] Where NVDA's say-all starts, settled from NVDA's speech log before any say-all expectation changes.
+- [ ] Notepad's Find box (Control+F) matched to NVDA's capture: "Popup window", then "Find edit selected beta" as one utterance, then the notification; settled with a capture that does not depend on the text Notepad remembers.
+- [ ] A selection change spoken as NVDA orders it: every text selected, then every text unselected (`nvda/source/speech/speech.py:1367`).
+- [ ] A classic edit control's caret event whose selection offsets equal the last one's dropped, as NVDA's (`nvda/source/NVDAObjects/window/edit.py:1068`).
+- [ ] Scintilla's rule that a caret being shown or hidden is not a caret event (`shouldAcceptShowHideCaretEvent`, `nvda/source/NVDAObjects/IAccessible/scintilla.py:15`).
+- [ ] The remote caret program leaves out its two comparisons of the old and new selections' ends when the old selection is known at build time to hold nothing.
+- [ ] Location commands fall back as NVDA's: report caret location gives the text's start with no caret, the focus object's location with no text location ("Object edges positioned 20.0 percent from left edge of screen, ...", `nvda/source/NVDAObjects/__init__.py:650`), and "No location information" with neither; report review cursor location falls back to the navigator object's location the same way; NVDA's navigator and focus object location commands come with it, with NVDA's gestures. The wording is taken from an NVDA capture on a button and on a field with no caret first.
+- [ ] The spelling check after a word ends, NVDA's 50 ms (`nvda/source/NVDAObjects/behaviors.py:260`), a request a record owns, reading later than NVDA's.
+- [ ] Alt+Up and Alt+Down speaking the line when the application moves the caret, settled by a capture.
+- [ ] Control+Delete over a selection and Control+V in the Windows Forms text box, each a scenario step, as NVDA speaks them.
+- [ ] A double-click inside a word says the word selected.
+- [ ] The selection keys in a control with no automatic selection detection, speaking the selection as NVDA's script does (`EditableTextWithoutAutoSelectDetection`, `nvda/source/editableText.py:468`).
+- [ ] [The text parity entries](../parity/text.md) brought in line as each feature lands.
+- [ ] [NVDA's speech](../nvda/speech.md) corrected where it says say-all detects a changed document.
+
+### NVDA's tests worth porting
+
+- [ ] The 27 spelling tests of `nvda/tests/unit/test_speech.py` (exact speech sequences with character mode, capital pitch, beeps, "cap", normalization, ligatures and decomposed characters), with capitals and spelling.
+- [ ] The 16 sentence-end tests of `nvda/tests/unit/test_sentenceHelper.py`, Western and full-width, with sentence navigation and say-all by sentence; the offset tests of `nvda/tests/unit/test_textInfos.py` that apply, across surrogate pairs.
+
+### The old product's features
+
+- [ ] Re-add: Text and editing as the old product had them: paragraph and sentence moves, deleting keys speaking what they deleted, new lines, selection keys and their counts, editing chords, password fields, formatting and spelling errors at the caret, line breaks named, a focused field's caret line, caret tells, and colour names, with the old product's tests from `legacy` where a test of the port does not already cover them: scenarios `notepad_editing`, `text_box_editing`, `notepad_selection_keys`, `text_box_selection_keys`, `notepad_caret_keys`, `text_box_caret_keys`, `notepad_document_keys`, `text_box_document_keys`, `notepad_page_keys`, `text_box_page_keys`, `notepad_paragraph_keys`, `text_box_paragraph_keys`, `notepad_select_all_count`, `text_box_select_all_count`, `text_box_password`, `wpf_password`, `spelling_errors`, `notepad_spelling_errors`, `demo_notepad_editing`; tests `legacy:old/verbatim-core/tests/support/caret_batches.rs`, `legacy:old/verbatim-core/tests/support/text_batches.rs`, `legacy:old/verbatim-core/tests/text.rs`, `legacy:old/verbatim-core/src/caret_location_tests.rs`, `legacy:old/verbatim-core/src/caret_tell_tests.rs`, `legacy:old/verbatim-core/src/details.rs`, `legacy:old/verbatim-core/src/editing.rs`, `legacy:old/verbatim-core/src/text.rs`, `legacy:old/verbatim-core/src/text_facts_tests.rs`, `legacy:old/verbatim-outpost/src/outpost/text_reads.rs`, `legacy:old/verbatim-outpost/src/text/color.rs`, `legacy:old/verbatim-outpost/src/text/trim/tests.rs`, `legacy:old/verbatim-outpost/src/text/uia.rs`, `legacy:old/verbatim-outpost-logic/src/text.rs`, `legacy:old/verbatim-reader-rules/src/numbered.rs`, `legacy:old/verbatim-reader-rules/src/text/tests.rs`.
+
+## Verification
+
+- Scenarios in Notepad, WordPad and the Windows Forms text box for every caret key, selection and line, and the native list, tree and table controls; matrix cells for Edit, RichEdit with `ITextDocument`, Scintilla, and the list view and tree view messages.
+
+## Exit
+
+- Caret, selection and line speech match NVDA in Notepad, WordPad and the Windows Forms text box.
+- Every item checked or ruled; each difference from NVDA's speech has its parity entry; the area's NVDA reference runs retired once its NVDA items are built.
+
+## Progress
+
+Parity: 0 of 70 NVDA items in scope done.
+
+Out of scope: 0 rows.

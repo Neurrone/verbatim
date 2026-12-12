@@ -1,16 +1,12 @@
 # Extension console and scripted modules
 
-The console takes the place of NVDA's Python console: an interactive interpreter that is itself an extension, compiled to Wasm and evaluating against exactly the extension API every extension uses, so anything the console can do an extension can. Convenience aliases in NVDA's console style (the focused object, the navigator object) are pre-bound over the same calls. A scripted module is the same interpreter loaded with a module's script, with TypeScript by type erasure, and sits in a module folder as a component does. It depends on the extensions phase.
+The console takes the place of NVDA's Python console: an interactive interpreter that is itself an extension, compiled to Wasm and evaluating against exactly the extension API every extension uses, so anything the console can do an extension can. Convenience aliases in NVDA's console style (the focused object, the navigator object) are pre-bound over the same calls. A scripted module is the same interpreter loaded with a module's script, with TypeScript by type erasure, and sits in a module folder as a component does. It depends on the extension host.
 
 NVDA's behaviour is described in [The Python console](../nvda/python-console.md).
 
 ## Rules that apply
 
-- [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
 - [The state plan](../porting/state.md): the planned records this phase builds (the console's extension instance and its host lane); a record the plan lacks is shaped there first.
-- [The rewrite's design](../design/rewrite/design.md): "Core's state", "Core's queue and its async rules", "What Core may ask", "Verification, end to end", "What lives in Core and what in extensions", "Source organization" and "How the port is run".
-- [ADR 0007: The rewrite](../../books/dev/src/reference/adr/0007-the-rewrite.md): "What lives in Core and what in extensions", "How the source is organized" and "Verification".
-- CLAUDE.md, "Who decides": the items below marked as waiting for Dickson are his; work on everything else goes on.
 
 ## Designs needed before building
 
@@ -25,24 +21,24 @@ NVDA's behaviour is described in [The Python console](../nvda/python-console.md)
 
 ## NVDA's items
 
-Every row of the port list in this phase (14 rows), one item per behaviour, with key bindings grouped onto their command. A disposition names where the behaviour goes; "Verbatim: not yet" is replaced by the feature's home once built.
+Every row of the port list in this phase (14 rows), one item per behaviour, with key bindings grouped onto their command. Each item's placement, Core or a built-in extension, is in the port list's rulings.
 
 ### The console
 
-- [ ] Command `clearOutput`: Clear the output pane (NVDA: `kb:control+l`). NVDA: `nvda/source/appModules/nvda.py:71`. Disposition: port to the console extension; the extension console's window keeps the commands of NVDA's console window. Verbatim: not yet.
-- [ ] Command `moveToNextResult`: Move to the next result (NVDA: `kb:alt+downArrow`). NVDA: `nvda/source/appModules/nvda.py:89`. Disposition: port to the console extension; the extension console's window keeps the commands of NVDA's console window. Verbatim: not yet.
-- [ ] Command `moveToPrevResult`: Move to the previous result (NVDA: `kb:alt+upArrow`). NVDA: `nvda/source/appModules/nvda.py:99`. Disposition: port to the console extension; the extension console's window keeps the commands of NVDA's console window. Verbatim: not yet.
-- [ ] Command `selectToResultEnd`: Select until the end of the current result (NVDA: `kb:alt+downArrow+shift`). NVDA: `nvda/source/appModules/nvda.py:109`. Disposition: port to the console extension; the extension console's window keeps the commands of NVDA's console window. Verbatim: not yet.
-- [ ] Command `selectToResultStart`: Select until the start of the current result (NVDA: `kb:alt+shift+upArrow`). NVDA: `nvda/source/appModules/nvda.py:119`. Disposition: port to the console extension; the extension console's window keeps the commands of NVDA's console window. Verbatim: not yet.
-- [ ] Command `activatePythonConsole`: Activates the NVDA Python Console, primarily useful for development (NVDA: `kb:NVDA+control+z`). NVDA: `nvda/source/globalCommands.py:3759`. Disposition: port to the console extension; opens the extension console, which takes the Python console's place. Verbatim: not yet.
-- [ ] `nvda` chooses `NvdaPythonConsoleUIOutputClear` (selected when: (self.isNvdaPythonConsoleUIInputCtrl(obj))). NVDA: `nvda/source/appModules/nvda.py:247`. Disposition: port to the console extension; the extension console's window keeps the commands of NVDA's console window. Verbatim: not yet.
-- [ ] `nvda` chooses `NvdaPythonConsoleUIOutputClear` (selected when: (self.isNvdaPythonConsoleUIOutputCtrl(obj))). NVDA: `nvda/source/appModules/nvda.py:247`. Disposition: port to the console extension; the extension console's window keeps the commands of NVDA's console window. Verbatim: not yet.
-- [ ] `nvda` chooses `NvdaPythonConsoleUIOutputCtrl` (selected when: (self.isNvdaPythonConsoleUIOutputCtrl(obj))). NVDA: `nvda/source/appModules/nvda.py:247`. Disposition: port to the console extension; the extension console's window keeps the commands of NVDA's console window. Verbatim: not yet.
-- [ ] Class `nvda.NvdaPythonConsoleUIOutputClear` (bases: ScriptableObject; selected by: (self.isNvdaPythonConsoleUIInputCtrl(obj)) [appModules/nvda.py:247 chooseNVDAObjectOverlayClasses] ; (). NVDA: `nvda/source/appModules/nvda.py:61`. Disposition: port to the console extension; the extension console's window keeps the commands of NVDA's console window. Verbatim: not yet.
-- [ ] Class `nvda.NvdaPythonConsoleUIOutputCtrl` (bases: ScriptableObject; selected by: (self.isNvdaPythonConsoleUIOutputCtrl(obj)) [appModules/nvda.py:247 chooseNVDAObjectOverlayClasses]). NVDA: `nvda/source/appModules/nvda.py:79`. Disposition: port to the console extension; the extension console's window keeps the commands of NVDA's console window. Verbatim: not yet.
-- [ ] Setting `development.enableScratchpadDir`, `boolean(default=false)`. NVDA: `nvda/source/config/configSpec.py:366`. Disposition: port to the console extension; scratchpad: the scripted modules. Verbatim: not yet.
-- [ ] Window `ConsoleUI`. NVDA: `nvda/source/pythonConsole.py:299`. Disposition: port to the console extension; opens the extension console, which takes the Python console's place. Verbatim: not yet.
-- [ ] Menu item "Python console". NVDA: `nvda/source/gui/__init__.py:710`. Disposition: port to the console extension; opens the extension console, which takes the Python console's place. Verbatim: not yet.
+- [ ] Command `clearOutput`: Clear the output pane. `nvda/source/appModules/nvda.py:71`.
+- [ ] Command `moveToNextResult`: Move to the next result. `nvda/source/appModules/nvda.py:89`.
+- [ ] Command `moveToPrevResult`: Move to the previous result. `nvda/source/appModules/nvda.py:99`.
+- [ ] Command `selectToResultEnd`: Select until the end of the current result. `nvda/source/appModules/nvda.py:109`.
+- [ ] Command `selectToResultStart`: Select until the start of the current result. `nvda/source/appModules/nvda.py:119`.
+- [ ] Command `activatePythonConsole`: Activates the NVDA Python Console, primarily useful for development. `nvda/source/globalCommands.py:3759`.
+- [ ] `nvda` chooses `NvdaPythonConsoleUIOutputClear` (selected when: (self.isNvdaPythonConsoleUIInputCtrl(obj))). `nvda/source/appModules/nvda.py:247`.
+- [ ] `nvda` chooses `NvdaPythonConsoleUIOutputClear` (selected when: (self.isNvdaPythonConsoleUIOutputCtrl(obj))). `nvda/source/appModules/nvda.py:247`.
+- [ ] `nvda` chooses `NvdaPythonConsoleUIOutputCtrl` (selected when: (self.isNvdaPythonConsoleUIOutputCtrl(obj))). `nvda/source/appModules/nvda.py:247`.
+- [ ] Class `nvda.NvdaPythonConsoleUIOutputClear` (bases: ScriptableObject; selected by: (self.isNvdaPythonConsoleUIInputCtrl(obj)) [appModules/nvda.py:247 chooseNVDAObjectOverlayClasses] ; (). `nvda/source/appModules/nvda.py:61`.
+- [ ] Class `nvda.NvdaPythonConsoleUIOutputCtrl` (bases: ScriptableObject; selected by: (self.isNvdaPythonConsoleUIOutputCtrl(obj)) [appModules/nvda.py:247 chooseNVDAObjectOverlayClasses]). `nvda/source/appModules/nvda.py:79`.
+- [ ] Setting `development.enableScratchpadDir`, `boolean(default=false)`. `nvda/source/config/configSpec.py:366`. Generated.
+- [ ] Window `ConsoleUI`. `nvda/source/pythonConsole.py:299`.
+- [ ] Menu item "Python console". `nvda/source/gui/__init__.py:710`.
 
 ## Verbatim's own work
 
@@ -69,4 +65,4 @@ Parity: 0 of 14 NVDA items in scope done.
 
 Verbatim's own: 0 of 3 done.
 
-Out of scope: 0 rows of this phase (no discontinued application, add-on store or usage statistics row falls in it).
+Out of scope: 0 rows.
