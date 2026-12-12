@@ -4,11 +4,13 @@
 //!
 //! A worktree's work is on main when its branch's tip, or its HEAD when
 //! it has no branch, is an ancestor of `main` or of `origin/main`; a
-//! worktree whose branch no longer exists is cleaned too. Every other worktree is kept: the main one,
-//! the one this command runs from, a locked one (an agent's, or the build
+//! worktree whose branch no longer exists is cleaned too. Every other
+//! worktree is kept: the main one and the one this command runs from, also
+//! through a link to either's folder, a locked one (an agent's, or the build
 //! worktree's, whose warm `target` is kept), one whose folder is gone, and
 //! one with a commit on main from neither. Nothing outside a `target`
-//! folder is deleted, and no worktree or branch is.
+//! folder is deleted, no worktree or branch is, and a `target` that is a
+//! link is left alone.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -77,18 +79,14 @@ enum Verdict {
     Keep(String),
 }
 
-/// The verdict on the worktree `worktree`, not the main one: `current` is
-/// whether this command runs from it, and `on_main` whether a commit is an
-/// ancestor of main.
+/// The verdict on the worktree `worktree`, whose folder is neither the
+/// main worktree's nor the current one's ([`shared_folder`]): `on_main`
+/// says whether a commit is an ancestor of main.
 fn verdict(
     root: &Path,
     worktree: &Worktree,
-    current: bool,
     on_main: &impl Fn(&str) -> Result<bool, String>,
 ) -> Result<Verdict, String> {
-    if current {
-        return Ok(Verdict::Keep("this command runs from it".to_owned()));
-    }
     if let Some(reason) = &worktree.locked {
         return Ok(Verdict::Keep(
             format!("locked {reason}").trim_end().to_owned(),
@@ -114,6 +112,21 @@ fn verdict(
             "{} has commits not on main",
             worktree.branch.as_deref().unwrap_or("its HEAD")
         )))
+    }
+}
+
+/// Why the worktree at `path` must be kept because its folder, through any
+/// link, is the main worktree's, `main`, or the one this command runs
+/// from, `here`, both canonical: `None` when it is neither, or when its
+/// folder cannot be read, which the verdict's gone-folder rule then meets.
+fn shared_folder(path: &Path, main: &Path, here: &Path) -> Option<&'static str> {
+    let path = fs::canonicalize(path).ok()?;
+    if path == main {
+        Some("its folder is the main worktree's")
+    } else if path == here {
+        Some("this command runs from it")
+    } else {
+        None
     }
 }
 
@@ -217,14 +230,27 @@ fn clean(root: &Path, dry_run: bool) -> Result<bool, String> {
         }
         Ok(false)
     };
-    let here = fs::canonicalize(root).map_err(|error| format!("{}: {error}", root.display()))?;
+    let worktrees = parse(&listing);
+    let canonical = |path: &Path| {
+        fs::canonicalize(path).map_err(|error| format!("{}: {error}", path.display()))
+    };
+    let here = canonical(root)?;
+    let main = canonical(
+        &worktrees
+            .first()
+            .ok_or("git listed no worktree, not even the main one")?
+            .path,
+    )?;
     let mut freed = 0;
     let mut succeeded = true;
     // The first is the main worktree, whose `target` is never deleted.
-    for worktree in parse(&listing).iter().skip(1) {
+    for worktree in worktrees.iter().skip(1) {
         let shown = worktree.path.display();
-        let current = fs::canonicalize(&worktree.path).is_ok_and(|path| path == here);
-        let reason = match verdict(root, worktree, current, &on_main)? {
+        if let Some(reason) = shared_folder(&worktree.path, &main, &here) {
+            println!("kept {shown}: {reason}");
+            continue;
+        }
+        let reason = match verdict(root, worktree, &on_main)? {
             Verdict::Keep(reason) => reason,
             Verdict::Clean => {
                 let target = worktree.path.join("target");
@@ -348,9 +374,9 @@ prunable gitdir file points to non-existent location
     }
 
     /// In a real repository: a merged branch's worktree and a deleted
-    /// branch's are cleaned; a
-    /// branch ahead of main, a detached HEAD ahead of it, a locked
-    /// worktree and the current one are kept.
+    /// branch's are cleaned; a branch ahead of main, a detached HEAD ahead
+    /// of it and a locked worktree are kept, and a `target` that is a
+    /// junction is left with what it points at.
     #[test]
     fn only_work_on_main_unlocked_and_elsewhere_is_cleaned() {
         let temp = verbatim_test_temp::TempFolder::new("xtask-clean-targets");
@@ -412,7 +438,7 @@ prunable gitdir file points to non-existent location
                     .expect("a worktree has a name")
                     .to_string_lossy()
                     .into_owned();
-                let verdict = verdict(&root, worktree, false, &on_main).expect("git runs");
+                let verdict = verdict(&root, worktree, &on_main).expect("git runs");
                 (name, verdict)
             })
             .collect();
@@ -437,16 +463,6 @@ prunable gitdir file points to non-existent location
                 ("merged".to_owned(), Verdict::Clean),
             ]
         );
-        let merged = parse(&listing)
-            .into_iter()
-            .find(|worktree| worktree.path.ends_with("merged"))
-            .expect("the merged worktree");
-        let merged = &merged;
-        assert_eq!(
-            verdict(&root, merged, true, &on_main).expect("git runs"),
-            Verdict::Keep("this command runs from it".to_owned())
-        );
-
         // The whole command deletes only the cleaned worktrees' `target`
         // folders, and with `--dry-run` nothing.
         let names = ["main", "merged", "ahead", "locked", "detached", "deleted"];
@@ -455,6 +471,17 @@ prunable gitdir file points to non-existent location
             fs::create_dir_all(&target).expect("make a target folder");
             fs::write(target.join("built"), "1234").expect("write a build");
         }
+        // A worktree on main whose `target` is a junction to a folder
+        // elsewhere: the junction is kept, and so is what it points at.
+        let linked = tree("linked").to_string_lossy().into_owned();
+        run_git(
+            &root,
+            &["worktree", "add", "--quiet", "--detach", &linked, "main"],
+        );
+        let elsewhere = temp.path().join("elsewhere");
+        fs::create_dir_all(&elsewhere).expect("make the junction's folder");
+        fs::write(elsewhere.join("built"), "1234").expect("write a build");
+        junction(&tree("linked").join("target"), &elsewhere);
         assert!(clean(&root, true).expect("the dry run runs"));
         for name in names {
             assert!(tree(name).join("target").exists(), "{name}");
@@ -465,5 +492,54 @@ prunable gitdir file points to non-existent location
             assert_eq!(!tree(name).join("target").exists(), cleaned, "{name}");
             assert!(tree(name).join(".git").exists(), "{name}");
         }
+        assert!(
+            fs::symlink_metadata(tree("linked").join("target")).is_ok(),
+            "the junction is kept"
+        );
+        assert_eq!(
+            fs::read_to_string(elsewhere.join("built")).expect("the junction's folder survives"),
+            "1234"
+        );
+    }
+
+    /// Makes `link` a directory junction to `folder`, which needs no
+    /// privilege.
+    fn junction(link: &Path, folder: &Path) {
+        let status = Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(link)
+            .arg(folder)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .expect("run mklink");
+        assert!(status.success(), "mklink /J {}", link.display());
+    }
+
+    /// A worktree whose folder is a link to the main worktree's, or to the
+    /// current one's, is kept; any other is judged.
+    #[test]
+    fn a_folder_linked_to_the_main_or_current_worktree_is_kept() {
+        let temp = verbatim_test_temp::TempFolder::new("xtask-clean-targets-shared");
+        let main = temp.path().join("main");
+        let here = temp.path().join("here");
+        let other = temp.path().join("other");
+        for folder in [&main, &here, &other] {
+            fs::create_dir_all(folder).expect("make a folder");
+        }
+        junction(&temp.path().join("to-main"), &main);
+        junction(&temp.path().join("to-here"), &here);
+        let main = fs::canonicalize(&main).expect("canonical main");
+        let here = fs::canonicalize(&here).expect("canonical here");
+        assert_eq!(
+            shared_folder(&temp.path().join("to-main"), &main, &here),
+            Some("its folder is the main worktree's")
+        );
+        assert_eq!(
+            shared_folder(&temp.path().join("to-here"), &main, &here),
+            Some("this command runs from it")
+        );
+        assert_eq!(shared_folder(&other, &main, &here), None);
     }
 }

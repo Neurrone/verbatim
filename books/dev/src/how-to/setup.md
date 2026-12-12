@@ -427,7 +427,9 @@ every worktree uses them.
   runs from, a locked worktree's (`git worktree lock`; Claude Code locks
   each agent's), and any worktree with commits not on main, deletes no
   worktree, branch or other file, and prints the space it freed;
-  `--dry-run` lists what it would delete.
+  `--dry-run` lists what it would delete. An unlocked worktree whose
+  branch is still at main's tip, such as a fresh lane's with no commits,
+  counts as merged, so a lane keeps its worktree locked while it builds.
 - Git removes a worktree that has a submodule only with
   `git worktree remove --force`, which also deletes its `target`.
 - On a 16 GB machine, build with `-j 4`, and never build while end-to-end
