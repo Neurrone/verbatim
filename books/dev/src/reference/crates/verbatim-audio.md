@@ -237,7 +237,7 @@ its waker or a deadline of its own, so an idle mixer never wakes to
 look. The pass takes no lock, waits on nothing else, and allocates and
 frees nothing. `cargo xtask ci` holds the pass's module, `mixer/run.rs`,
 to the audio rule (`xtask/src/ownership.rs`); the store it calls,
-`mixer/store.rs`, is held by the allocation test, which counts the audio
+`mixer/store.rs` and its folder, is held by the allocation test, which counts the audio
 thread's allocations and frees. The recovery path, which opens the
 device, logs and may allocate, is its own module (`mixer/recover.rs`).
 
@@ -270,7 +270,7 @@ the drain that empties a full ring takes all of it, so held-back events
 go out without waiting for the next period, and at shutdown the audio
 thread waits for that wake with no time limit.
 
-The store (`mixer/store.rs`). The audio thread takes a record from a lane
+The store (`mixer/store.rs` and its folder). The audio thread takes a record from a lane
 only when its store has room for it: 64 utterances tracked and 1,024
 pending events per source, 64 voices, and the samples of a source's
 capacity (a 40 ms buffer and 40 ms ahead) at the largest format the mixer
@@ -429,7 +429,7 @@ then. It is used when a machine has no audio device (GitHub's hosted
 runners have none), by the mixer in place of a device that failed to
 open, and by `verbatim-app` under `VERBATIM_TEST_AUDIO=null`.
 
-Tests: `tests/mixer.rs` drives the mixer against a scripted device and
+Tests: `tests/mixer/` drives the mixer against a scripted device and
 covers completion only after the last frame plays, marks, utterances
 without audio, cancellation sparing later utterances, an utterance
 registered under a generation before a cancel ending cancelled unheard

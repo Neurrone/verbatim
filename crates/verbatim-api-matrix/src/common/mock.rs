@@ -1,0 +1,217 @@
+//! A running mockapp: started, told what to show, and closed.
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::process::{ChildStdin, Command, Stdio};
+use std::sync::{MutexGuard, mpsc};
+
+use verbatim_model::WindowHandle;
+
+use super::reader::Api;
+use super::{HOST_CLASS, WAIT, turn};
+
+/// A mockapp over the matrix's fixture (`fixtures/focus.json`), its window
+/// hidden: ended when dropped, so a failed test leaves no window behind.
+pub struct MockApp {
+    child: std::process::Child,
+    stdin: ChildStdin,
+    lines: mpsc::Receiver<String>,
+    window: WindowHandle,
+    pub(super) api: Api,
+    _turn: MutexGuard<'static, ()>,
+}
+
+impl MockApp {
+    /// Starts mockapp's provider for `api`, and waits until it answers.
+    /// It holds the matrix's turn until dropped.
+    ///
+    /// # Panics
+    ///
+    /// When mockapp is not built beside this test, or does not start.
+    pub fn start(api: Api) -> Self {
+        Self::start_over(api, "focus.json")
+    }
+
+    /// The same over the fixture of real Win32 controls
+    /// (`fixtures/native.json`): a list view of three items and a tree
+    /// view whose first item is expanded, read by MSAA through comctl32's
+    /// own implementation and the controls' messages.
+    pub fn start_native() -> Self {
+        Self::start_over(Api::Msaa, "native.json")
+    }
+
+    /// The same over a host whose client area answers MSAA's client role
+    /// and has no children (`fixtures/client.json`), as a generic client
+    /// such as a hidden frame does (`docs/design/live-focus.md`, section
+    /// 13.7).
+    pub fn start_client() -> Self {
+        Self::start_over(Api::Msaa, "client.json")
+    }
+
+    fn start_over(api: Api, fixture: &str) -> Self {
+        let turn = turn();
+        let exe = mockapp_exe();
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("fixtures")
+            .join(fixture);
+        let mut child = Command::new(&exe)
+            .arg("--fixture")
+            .arg(fixture)
+            .arg("--backend")
+            .arg(match api {
+                Api::Uia => "uia",
+                Api::Msaa => "msaa",
+            })
+            .arg("--title")
+            .arg("Matrix Window")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .unwrap_or_else(|error| panic!("mockapp ({}) did not start: {error}", exe.display()));
+        let stdin = child.stdin.take().expect("mockapp's stdin is piped");
+        let stdout = child.stdout.take().expect("mockapp's stdout is piped");
+        let (lines, read) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { return };
+                if lines.send(line.trim().to_owned()).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut app = Self {
+            child,
+            stdin,
+            lines: read,
+            window: WindowHandle(0),
+            api,
+            _turn: turn,
+        };
+        app.expect("ready");
+        let windows = verbatim_win32::window::top_level_windows(app.child.id());
+        let hosts: Vec<isize> = windows
+            .iter()
+            .copied()
+            .filter(|window| verbatim_win32::window::window_class_name(*window) == HOST_CLASS)
+            .collect();
+        let [window] = hosts.as_slice() else {
+            panic!("mockapp has the host windows {hosts:?} among {windows:?}, not one");
+        };
+        app.window = WindowHandle::from(*window);
+        if api == Api::Msaa {
+            // The client area answers as Windows' own does, with the
+            // window object as its parent, as every real one does.
+            app.apply("client-identity");
+        }
+        app
+    }
+
+    /// Its window.
+    pub const fn window(&self) -> WindowHandle {
+        self.window
+    }
+
+    /// The child window of the class `class` in its window, among its
+    /// children from the top of their order.
+    pub fn native(&self, class: &str) -> WindowHandle {
+        use verbatim_win32::window::{related, window_class_name};
+        use windows::Win32::UI::WindowsAndMessaging::{GW_CHILD, GW_HWNDNEXT};
+        let mut child = related(isize::from(self.window), GW_CHILD);
+        while let Some(window) = child {
+            if window_class_name(window) == class {
+                return WindowHandle::from(window);
+            }
+            child = related(window, GW_HWNDNEXT);
+        }
+        panic!("mockapp made no {class} window");
+    }
+
+    /// Applies a stdin command, which mockapp must acknowledge as applied.
+    pub fn apply(&mut self, command: &str) {
+        self.write(command);
+        self.expect("applied");
+    }
+
+    /// Holds the next provider call made to mockapp until [`Self::release`].
+    pub fn hold(&mut self) {
+        self.apply("hold");
+    }
+
+    /// Waits for the call [`Self::hold`] holds to begin: the evidence that
+    /// a client is in it. Returns the provider method held.
+    pub fn held(&self) -> String {
+        let line = self.line();
+        line.strip_prefix("held ").map_or_else(
+            || panic!("mockapp said {line:?}, not a held call"),
+            str::to_owned,
+        )
+    }
+
+    /// Lets the held call go on.
+    pub fn release(&mut self) {
+        self.apply("release");
+    }
+
+    /// Has mockapp make a hidden top-level window of the system's `STATIC`
+    /// class on a thread of its own, which UI Automation reads through its
+    /// own proxy for the class, not through mockapp's provider, and gives
+    /// its handle.
+    pub fn thread_window(&mut self) -> isize {
+        self.write("thread-window");
+        let line = self.line();
+        line.strip_prefix("thread-window ")
+            .and_then(|handle| handle.parse().ok())
+            .unwrap_or_else(|| panic!("mockapp said {line:?}, not its thread's window"))
+    }
+
+    /// Destroys `window`, one [`Self::thread_window`] made, as its close
+    /// button does, once mockapp says it is gone.
+    pub fn close(&mut self, window: isize) {
+        self.apply(&format!("close-thread-window {window}"));
+    }
+
+    fn write(&mut self, line: &str) {
+        writeln!(self.stdin, "{line}")
+            .and_then(|()| self.stdin.flush())
+            .unwrap_or_else(|error| panic!("mockapp did not take {line:?}: {error}"));
+    }
+
+    fn line(&self) -> String {
+        self.lines
+            .recv_timeout(WAIT)
+            .unwrap_or_else(|error| panic!("mockapp said nothing within {WAIT:?}: {error}"))
+    }
+
+    fn expect(&self, expected: &str) {
+        let line = self.line();
+        assert_eq!(line, expected, "mockapp's line");
+    }
+}
+
+impl Drop for MockApp {
+    fn drop(&mut self) {
+        let killed = self.child.kill();
+        let ended = self.child.wait();
+        if !std::thread::panicking() {
+            killed.unwrap_or_else(|error| panic!("mockapp could not be ended: {error}"));
+            ended.unwrap_or_else(|error| panic!("mockapp could not be reaped: {error}"));
+        }
+    }
+}
+
+/// mockapp's executable, in the nearest folder above this test's own that
+/// holds one: the profile's folder, where `cargo build -p mockapp` builds
+/// it.
+fn mockapp_exe() -> PathBuf {
+    let test = std::env::current_exe().expect("the test's own path");
+    test.ancestors()
+        .map(|folder| folder.join("mockapp.exe"))
+        .find(|exe| exe.is_file())
+        .unwrap_or_else(|| {
+            panic!(
+                "no mockapp.exe above {}: run `cargo build -p mockapp` first",
+                test.display()
+            )
+        })
+}

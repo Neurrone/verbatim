@@ -1,0 +1,624 @@
+//! The plane's thread: its connections, each one's reads and writes, and its
+//! end.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+use std::{io, mem};
+
+use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unsent, Woke, WriterState};
+use verbatim_process::overlapped::{
+    Completion, Connects, InFlight, PipeIo, PortFile, Reads, Started,
+};
+
+use super::posting::{Answer, Answered, Audience, Broadcast, Responder, Ticket, ToPlane};
+use super::{ABANDONED, CoreSink, Forwarded, NO_LATENCY, NO_RECORDER, READ_SIZE, SynthName};
+use crate::protocol::{Frame, ReplyPayload, Request, RequestEnvelope, StatusInfo};
+use crate::send_keys;
+use crate::server::{
+    OUTBOUND_QUEUE_DEPTH, STARTUP_HISTORY_LIMIT, SecurityDescriptor, negotiate_protocol_version,
+    pipe_handle,
+};
+
+/// The plane's records, its thread's alone.
+pub(super) struct Plane {
+    pub(super) port: RootPort<ToPlane>,
+    pub(super) name: String,
+    pub(super) security: SecurityDescriptor,
+    pub(super) inbox: Inbox<ToPlane>,
+    pub(super) accepting: Accepting,
+    /// Keyed by the port key of the connection's file, which is never
+    /// given twice.
+    pub(super) connections: BTreeMap<usize, Connection>,
+    pub(super) history: History,
+    pub(super) life: Life,
+    pub(super) core: CoreSink,
+    pub(super) synth: Synth,
+}
+
+/// Where the active synthesizer is read from.
+pub(super) enum Synth {
+    /// Speech has not started: a `Status` reply names none.
+    NotStarted,
+    Started(SynthName),
+}
+
+/// The pipe instance waiting for its client.
+pub(super) enum Accepting {
+    Pending {
+        file: PortFile,
+        connect: InFlight<PortFile, Connects>,
+    },
+    Stopped,
+}
+
+/// The speech frames posted before the first speech subscription, for it.
+pub(super) enum History {
+    Keeping(Vec<Frame>),
+    Dropped,
+}
+
+pub(super) enum Life {
+    Serving,
+    Finishing,
+}
+
+/// One client's connection: its read and its writer, one record, so
+/// neither outlives the other.
+pub(super) struct Connection {
+    /// The handle the reads go through; the writer holds a duplicate.
+    file: PortFile,
+    reading: Reading,
+    writer: PipeWriter,
+    /// Bytes read after the last whole line.
+    bytes: Vec<u8>,
+    session: Session,
+    events: bool,
+    speech: bool,
+    /// Frames written to it, for its end's log line.
+    frames: u64,
+}
+
+enum Reading {
+    InFlight(InFlight<PortFile, Reads>),
+    /// Its client ended, its read failed, or the plane stopped it.
+    Ended,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Session {
+    /// Before `Hello`.
+    Greeting,
+    /// No request out: the next line is parsed.
+    Serving,
+    /// A request out to Core: the next line waits.
+    Answering { to: u64 },
+    /// `Quit` was sent; the connection's end answers it, and no further
+    /// line is read.
+    Quitting,
+    /// It is closing: a malformed line, a first request not `Hello`, or a
+    /// subscriber fallen behind. Nothing more is parsed or written.
+    Closing,
+}
+
+impl Plane {
+    pub(super) fn run(&mut self) {
+        loop {
+            match self.port.wait(None) {
+                Ok(Woke::Io(completion)) => self.completed(&completion),
+                Ok(Woke::Inbox(items)) => {
+                    for item in items {
+                        self.take(item);
+                    }
+                }
+                // No wait has a timeout, so none runs out; but the port
+                // says so, and nothing is to be done.
+                Ok(Woke::Due) => {}
+                Err(error) => {
+                    tracing::error!(%error, "the control plane's port wait failed");
+                    (self.core)(Forwarded::PlaneFailed(error));
+                    return;
+                }
+            }
+            if self.finished() {
+                return;
+            }
+        }
+    }
+
+    /// Whether the plane is finishing and nothing is left: then it says
+    /// so, and its thread returns.
+    fn finished(&mut self) -> bool {
+        if !self.connections.is_empty() || matches!(self.accepting, Accepting::Pending { .. }) {
+            return false;
+        }
+        matches!(self.life, Life::Finishing)
+    }
+
+    /// Waits for a client on the instance `file`.
+    pub(super) fn accept(&mut self, file: PortFile) {
+        match PipeIo::new(0).connect(&file) {
+            Started::Pending(connect) => self.accepting = Accepting::Pending { file, connect },
+            Started::Done(..) => {
+                self.accepting = Accepting::Stopped;
+                self.connected(file);
+            }
+            Started::Failed(_, error) => {
+                tracing::error!(%error, "the control pipe's instance could not wait for a client; accepting stops");
+                self.accepting = Accepting::Stopped;
+            }
+        }
+    }
+
+    /// A client connected to `file`: a new instance waits for the next
+    /// client first, then `file` becomes a connection. In that order
+    /// because the connection's first read can complete at once, with a
+    /// request the client wrote as it opened, and be answered before this
+    /// returns: a client that opens its next connection on that answer
+    /// would otherwise find no instance waiting, and be refused with
+    /// `ERROR_PIPE_BUSY`.
+    fn connected(&mut self, file: PortFile) {
+        self.listen();
+        match file.duplicate() {
+            Ok(written) => {
+                let key = file.key();
+                let mut connection = Connection {
+                    file,
+                    reading: Reading::Ended,
+                    writer: PipeWriter::new(written),
+                    bytes: Vec::new(),
+                    session: Session::Greeting,
+                    events: false,
+                    speech: false,
+                    frames: 0,
+                };
+                connection.read(PipeIo::new(READ_SIZE));
+                self.connections.insert(key, connection);
+                self.serve(key);
+            }
+            Err(error) => {
+                tracing::error!(%error, "a control connection's handle could not be duplicated; it is closed");
+            }
+        }
+    }
+
+    /// Makes a new instance for the next client.
+    fn listen(&mut self) {
+        if matches!(self.life, Life::Finishing) {
+            return;
+        }
+        let made = pipe_handle(&self.name, &self.security, false)
+            .and_then(|handle| self.port.associate(handle));
+        match made {
+            Ok(file) => self.accept(file),
+            Err(error) => {
+                tracing::error!(%error, "a control pipe instance could not be made; accepting stops");
+            }
+        }
+    }
+
+    fn completed(&mut self, completion: &Completion) {
+        if let Accepting::Pending { file, .. } = &self.accepting
+            && file.key() == completion.key
+        {
+            let Accepting::Pending { file, connect } =
+                mem::replace(&mut self.accepting, Accepting::Stopped)
+            else {
+                return;
+            };
+            match connect.complete(&file, completion) {
+                Ok((_, Ok(_))) if matches!(self.life, Life::Serving) => self.connected(file),
+                Ok((_, Ok(_))) => drop(file),
+                Ok((_, Err(error))) => {
+                    tracing::debug!(%error, "a control pipe instance's wait for a client ended");
+                    drop(file);
+                    self.listen();
+                }
+                Err(connect) => self.accepting = Accepting::Pending { file, connect },
+            }
+            return;
+        }
+        let key = completion.key;
+        let Some(connection) = self.connections.get_mut(&key) else {
+            tracing::debug!(key, "a completion for a control connection that has ended");
+            return;
+        };
+        if connection.writer.owns(completion) {
+            if let Err(error) = connection.writer.complete(completion) {
+                tracing::debug!(%error, "a control connection's write failed");
+            }
+        } else if let Reading::InFlight(read) =
+            mem::replace(&mut connection.reading, Reading::Ended)
+        {
+            match read.complete(&connection.file, completion) {
+                Ok((slot, Ok(moved))) if moved > 0 => {
+                    connection.took(&slot);
+                    if matches!(self.life, Life::Serving) && connection.session != Session::Closing
+                    {
+                        connection.read(slot);
+                    }
+                }
+                Ok((_, ended)) => {
+                    if let Err(error) = ended {
+                        tracing::debug!(%error, "a control connection's read ended");
+                    }
+                    connection.writer.close();
+                }
+                Err(read) => connection.reading = Reading::InFlight(read),
+            }
+            self.serve(key);
+        } else {
+            tracing::error!(
+                key,
+                "a control connection's completion is neither its read's nor its write's"
+            );
+        }
+        self.reap(key);
+    }
+
+    /// Drops the connection `key` once it has ended: its read ended and
+    /// its writer closed or failed.
+    fn reap(&mut self, key: usize) {
+        let ended = self.connections.get(&key).is_some_and(|connection| {
+            matches!(connection.reading, Reading::Ended)
+                && matches!(
+                    connection.writer.state(),
+                    WriterState::Closed | WriterState::Failed
+                )
+        });
+        if ended && let Some(connection) = self.connections.remove(&key) {
+            tracing::debug!(frames = connection.frames, "a control connection ended");
+        }
+    }
+
+    fn take(&mut self, item: ToPlane) {
+        match item {
+            ToPlane::Broadcast(Broadcast { frame, audience }) => self.broadcast(&frame, audience),
+            ToPlane::Answer { ticket, answered } => self.answered(ticket, answered),
+            ToPlane::Synthesizer(name) => self.synth = Synth::Started(name),
+            ToPlane::Finish => self.finish(),
+        }
+    }
+
+    fn finish(&mut self) {
+        if let Accepting::Pending { file, connect } = &self.accepting {
+            connect.cancel(file);
+        }
+        for connection in self.connections.values_mut() {
+            if let Reading::InFlight(read) = &connection.reading {
+                read.cancel(&connection.file);
+            }
+            connection.writer.close();
+        }
+        self.life = Life::Finishing;
+        let keys: Vec<usize> = self.connections.keys().copied().collect();
+        for key in keys {
+            self.reap(key);
+        }
+    }
+
+    fn broadcast(&mut self, frame: &Frame, audience: Audience) {
+        if matches!(self.life, Life::Finishing) {
+            tracing::debug!("a frame posted after the control plane began to finish is dropped");
+            return;
+        }
+        let line = match line_of(frame) {
+            Ok(line) => line,
+            Err(error) => {
+                tracing::error!(%error, "a control frame could not be encoded");
+                return;
+            }
+        };
+        if audience == Audience::Speech
+            && let History::Keeping(frames) = &mut self.history
+        {
+            frames.push(frame.clone());
+            if frames.len() >= STARTUP_HISTORY_LIMIT {
+                tracing::debug!(
+                    "the startup speech history is full with no subscriber; it is no longer kept"
+                );
+                self.history = History::Dropped;
+            }
+        }
+        for connection in self.connections.values_mut() {
+            let wants = match audience {
+                Audience::Speech => connection.speech,
+                Audience::Events => connection.events,
+            };
+            if !wants || connection.session == Session::Closing {
+                continue;
+            }
+            if connection.writer.queued() >= OUTBOUND_QUEUE_DEPTH {
+                tracing::warn!(
+                    frames = connection.frames,
+                    "a control subscriber fell {OUTBOUND_QUEUE_DEPTH} frames behind; it is dropped"
+                );
+                connection.close();
+                continue;
+            }
+            connection.write(line.clone());
+        }
+        let keys: Vec<usize> = self.connections.keys().copied().collect();
+        for key in keys {
+            self.reap(key);
+        }
+    }
+
+    fn answered(&mut self, ticket: Ticket, answered: Answered) {
+        if matches!(self.life, Life::Finishing) {
+            tracing::debug!("an answer posted after the control plane began to finish is dropped");
+            return;
+        }
+        let Some(connection) = self.connections.get_mut(&ticket.connection) else {
+            tracing::debug!("an answer for a control connection that has ended is dropped");
+            return;
+        };
+        match connection.session {
+            Session::Answering { to } if to == ticket.request => {}
+            Session::Closing => {
+                tracing::debug!("an answer for a control connection that is closing is dropped");
+                return;
+            }
+            session @ (Session::Greeting
+            | Session::Serving
+            | Session::Answering { .. }
+            | Session::Quitting) => {
+                tracing::error!(
+                    ?session,
+                    request = ticket.request,
+                    "an answer for a request the control connection is not waiting on"
+                );
+                return;
+            }
+        }
+        let to = ticket.request;
+        let frame = match answered {
+            Answered::Given(Answer::Status(status)) => Frame::Reply {
+                to,
+                payload: ReplyPayload::Status(StatusInfo {
+                    pid: status.pid,
+                    version: status.version,
+                    active_synth: match &self.synth {
+                        Synth::NotStarted => None,
+                        Synth::Started(name) => Some((name.0)()),
+                    },
+                    outposts: status.outposts,
+                    ready: status.ready,
+                }),
+            },
+            Answered::Given(Answer::Reply(payload)) => Frame::Reply { to, payload },
+            Answered::Given(Answer::Error(message)) => Frame::Error { to, message },
+            Answered::Abandoned => Frame::Error {
+                to,
+                message: ABANDONED.to_owned(),
+            },
+        };
+        connection.session = Session::Serving;
+        connection.send(&frame);
+        self.serve(ticket.connection);
+        self.reap(ticket.connection);
+    }
+
+    /// Parses the connection's whole lines while its session takes them.
+    fn serve(&mut self, key: usize) {
+        loop {
+            let Some(connection) = self.connections.get_mut(&key) else {
+                return;
+            };
+            if !matches!(connection.session, Session::Greeting | Session::Serving) {
+                return;
+            }
+            let Some(line) = connection.line() else {
+                return;
+            };
+            let envelope: RequestEnvelope = match serde_json::from_slice(&line) {
+                Ok(envelope) => envelope,
+                Err(error) => {
+                    tracing::warn!(%error, "malformed control-plane request; closing connection");
+                    connection.close();
+                    return;
+                }
+            };
+            self.request(key, envelope);
+        }
+    }
+
+    fn request(&mut self, key: usize, envelope: RequestEnvelope) {
+        let inbox = self.inbox.clone();
+        let Some(connection) = self.connections.get_mut(&key) else {
+            return;
+        };
+        let to = envelope.id;
+        let reply = |payload| Frame::Reply { to, payload };
+        let error = |message: &str| Frame::Error {
+            to,
+            message: message.to_owned(),
+        };
+        if connection.session == Session::Greeting {
+            if let Request::Hello { protocol_version } = envelope.request {
+                connection.session = Session::Serving;
+                connection.send(&reply(ReplyPayload::Hello {
+                    protocol_version: negotiate_protocol_version(protocol_version),
+                }));
+            } else {
+                connection.send(&error("first request on a connection must be Hello"));
+                connection.close();
+            }
+            return;
+        }
+        let responder = || {
+            Responder::new(
+                inbox.clone(),
+                Ticket {
+                    connection: key,
+                    request: to,
+                },
+            )
+        };
+        let forwarded = match envelope.request {
+            Request::Hello { protocol_version } => {
+                connection.send(&reply(ReplyPayload::Hello {
+                    protocol_version: negotiate_protocol_version(protocol_version),
+                }));
+                return;
+            }
+            Request::SubscribeEvents => {
+                connection.events = true;
+                connection.send(&reply(ReplyPayload::Ok));
+                return;
+            }
+            Request::SubscribeSpeech => {
+                connection.send(&reply(ReplyPayload::Ok));
+                let earlier = match mem::replace(&mut self.history, History::Dropped) {
+                    History::Keeping(frames) => frames,
+                    History::Dropped => Vec::new(),
+                };
+                tracing::info!(
+                    replayed = earlier.len(),
+                    "speech subscribed on a control connection"
+                );
+                for frame in &earlier {
+                    connection.send(frame);
+                }
+                connection.speech = true;
+                return;
+            }
+            Request::SendKeys { keys } => {
+                let frame = match send_keys::parse_all(&keys) {
+                    Ok(combos) => match send_keys::inject(&combos) {
+                        Ok(()) => reply(ReplyPayload::Ok),
+                        Err(failed) => error(&failed.to_string()),
+                    },
+                    Err(message) => error(&message),
+                };
+                connection.send(&frame);
+                return;
+            }
+            Request::OpenMenu => {
+                connection.session = Session::Answering { to };
+                Forwarded::OpenMenu(responder())
+            }
+            Request::Latency { .. } => {
+                connection.send(&error(NO_LATENCY));
+                return;
+            }
+            Request::DumpRecorder => {
+                connection.send(&error(NO_RECORDER));
+                return;
+            }
+            Request::DumpFocus => {
+                connection.session = Session::Answering { to };
+                Forwarded::DumpFocus(responder())
+            }
+            Request::Quit => {
+                connection.session = Session::Quitting;
+                Forwarded::Quit
+            }
+            Request::Status => {
+                connection.session = Session::Answering { to };
+                Forwarded::Status(responder())
+            }
+            Request::AwaitIdle {
+                after_input,
+                timeout_ms,
+            } => {
+                connection.session = Session::Answering { to };
+                Forwarded::AwaitIdle {
+                    after: after_input,
+                    within: Duration::from_millis(timeout_ms),
+                    reply: responder(),
+                }
+            }
+            Request::DumpTree { locations } => {
+                connection.session = Session::Answering { to };
+                Forwarded::DumpTree {
+                    locations,
+                    reply: responder(),
+                }
+            }
+        };
+        (self.core)(forwarded);
+    }
+}
+
+impl Connection {
+    /// Reads on with `slot`, taking what completes at once, until a read
+    /// waits or the connection's read ends.
+    fn read(&mut self, mut slot: PipeIo) {
+        loop {
+            match slot.read(&self.file) {
+                Started::Done(done, moved) if moved > 0 => {
+                    self.took(&done);
+                    slot = done;
+                }
+                Started::Done(..) => {
+                    self.reading = Reading::Ended;
+                    self.writer.close();
+                    return;
+                }
+                Started::Pending(read) => {
+                    self.reading = Reading::InFlight(read);
+                    return;
+                }
+                Started::Failed(_, error) => {
+                    tracing::debug!(%error, "a control connection's read ended");
+                    self.reading = Reading::Ended;
+                    self.writer.close();
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Keeps the bytes `slot` read.
+    fn took(&mut self, slot: &PipeIo) {
+        match slot.data() {
+            Ok(data) => self.bytes.extend_from_slice(data),
+            Err(error) => tracing::error!(%error, "a control connection's read"),
+        }
+    }
+
+    /// The next whole line, without its newline.
+    fn line(&mut self) -> Option<Vec<u8>> {
+        let end = self.bytes.iter().position(|&byte| byte == b'\n')?;
+        let mut line: Vec<u8> = self.bytes.drain(..=end).collect();
+        line.pop();
+        Some(line)
+    }
+
+    fn send(&mut self, frame: &Frame) {
+        match line_of(frame) {
+            Ok(line) => self.write(line),
+            Err(error) => tracing::error!(%error, "a control frame could not be encoded"),
+        }
+    }
+
+    fn write(&mut self, line: Vec<u8>) {
+        match self.writer.send(line) {
+            Ok(()) => self.frames = self.frames.saturating_add(1),
+            Err(Unsent::Failed(error)) => {
+                tracing::debug!(%error, "a control connection's write failed");
+                self.close();
+            }
+            Err(Unsent::Ended) => {
+                tracing::debug!("a frame for a control connection that is closing is dropped");
+            }
+        }
+    }
+
+    /// Stops it: its read is cancelled and its writer closed, after the
+    /// frames it has queued.
+    fn close(&mut self) {
+        self.session = Session::Closing;
+        if let Reading::InFlight(read) = &self.reading {
+            read.cancel(&self.file);
+        }
+        self.writer.close();
+    }
+}
+
+/// `frame` as one JSON line.
+fn line_of(frame: &Frame) -> io::Result<Vec<u8>> {
+    let mut line = serde_json::to_vec(frame).map_err(io::Error::other)?;
+    line.push(b'\n');
+    Ok(line)
+}

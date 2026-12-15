@@ -1,0 +1,84 @@
+//! What an API reached: an element, a window, or a child by its number.
+
+use verbatim_model::objects::MsaaIds;
+use verbatim_protocol::peer::batch::{Earlier, Redirect, StepPlace, Subject};
+use verbatim_protocol::peer::ids::{MsaaNodeRef, NodeRef, TextNodeRef, UiaNodeRef};
+
+/// How a step names a child the matrix reached: under UI Automation the
+/// first node an earlier list step answered, or the element the worker
+/// keeps; under MSAA the object by its ids. Each makes a new subject per
+/// step, of any node, a text's or an act's; a text step is asked only of
+/// an element.
+#[derive(Clone, Debug)]
+pub enum Reached {
+    /// The first node of the answer of the step at this place.
+    Item(StepPlace),
+    /// An element the worker keeps.
+    Element(UiaNodeRef),
+    /// An MSAA object, by its ids.
+    Object(MsaaIds),
+}
+
+impl Reached {
+    /// A subject naming it as an element, for a text step or an act.
+    ///
+    /// # Panics
+    ///
+    /// When it is an MSAA object, which has no text a step reads.
+    #[must_use]
+    pub fn text(&self) -> Subject<TextNodeRef> {
+        match self {
+            Self::Item(place) => Subject::earlier(Earlier::fixture(*place, Some(0))),
+            Self::Element(node) => Subject::from(node),
+            Self::Object(ids) => panic!("a text step of the MSAA object {ids:?}"),
+        }
+    }
+}
+
+impl From<Reached> for Subject<NodeRef> {
+    fn from(reached: Reached) -> Self {
+        match reached {
+            Reached::Item(place) => Self::earlier(Earlier::fixture(place, Some(0))),
+            Reached::Element(node) => Subject::<UiaNodeRef>::from(&node).into(),
+            Reached::Object(ids) => Subject::<MsaaNodeRef>::event(ids, Redirect::No).into(),
+        }
+    }
+}
+
+impl From<Reached> for Subject<TextNodeRef> {
+    fn from(reached: Reached) -> Self {
+        reached.text()
+    }
+}
+
+/// A child of the fixture's window, in its order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Child {
+    /// The text field, named, described, with two lines of text.
+    Notes,
+    /// The slider, valued.
+    Level,
+    /// The group, with no name, value, description or state.
+    Bare,
+}
+
+impl Child {
+    /// Its id in the fixture.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Notes => "notes",
+            Self::Level => "level",
+            Self::Bare => "bare",
+        }
+    }
+
+    /// Its MSAA child id, and how many siblings UI Automation's title bar
+    /// element and the fixture's earlier children put before it.
+    pub const fn place(self) -> (i32, u8) {
+        match self {
+            Self::Notes => (1, 1),
+            Self::Level => (2, 2),
+            Self::Bare => (3, 3),
+        }
+    }
+}

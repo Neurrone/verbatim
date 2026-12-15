@@ -1,0 +1,395 @@
+//! The server over a real connection.
+
+use std::io::BufReader;
+use std::net::{TcpListener, TcpStream};
+use std::thread;
+
+use base64::Engine as _;
+use verbatim_control::client::{Client as ControlClient, ok_or_error};
+use verbatim_control::protocol::{
+    Frame as ControlFrame, ReplyPayload as ControlReplyPayload, Request as ControlRequest,
+    StatusInfo, read_message, write_message,
+};
+use verbatim_control::server::{ControlServer, ServerHandlers};
+use verbatim_model::Pid;
+
+use super::*;
+use crate::protocol::{KillOutcome, KillReach, ProcessState, RequestEnvelope};
+
+/// Starts an agent listening on an ephemeral loopback port, pointed at
+/// `pipe_name`, and returns its address. The accept loop runs on a
+/// background thread for the life of the test process (there is no
+/// shutdown hook, matching the other in-process server tests in this
+/// workspace, which rely on process exit to reclaim the thread).
+fn start_agent(pipe_name: &str) -> std::net::SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("binds an ephemeral port");
+    let addr = listener.local_addr().expect("has a local address");
+    let pipe_name = pipe_name.to_owned();
+    thread::spawn(move || serve(&listener, &pipe_name));
+    addr
+}
+
+/// A minimal agent-protocol client for tests: writes a `RequestEnvelope`
+/// and reads back one `Frame`, tracking correlation ids itself.
+struct TestClient {
+    stream: TcpStream,
+    reader: BufReader<TcpStream>,
+    next_id: u64,
+}
+
+impl TestClient {
+    fn connect(addr: std::net::SocketAddr) -> Self {
+        let stream = TcpStream::connect(addr).expect("connects to the agent");
+        let reader = BufReader::new(stream.try_clone().expect("clones the stream"));
+        Self {
+            stream,
+            reader,
+            next_id: 1,
+        }
+    }
+
+    fn request(&mut self, request: Request) -> Frame {
+        let id = self.next_id;
+        self.next_id += 1;
+        write_message(&mut self.stream, &RequestEnvelope { id, request })
+            .expect("writes a request");
+        read_message(&mut self.reader)
+            .expect("reads a reply")
+            .expect("connection stays open")
+    }
+
+    /// Asserts that the agent closed the connection: the next read
+    /// finds its end.
+    fn assert_closed(&mut self) {
+        let next: Option<Frame> = read_message(&mut self.reader).expect("reads to the end");
+        assert_eq!(next, None, "the agent closes the connection");
+    }
+
+    fn hello(&mut self) {
+        let frame = self.request(Request::Hello {
+            protocol_version: AGENT_PROTOCOL_VERSION,
+        });
+        assert_eq!(frame, hello_reply());
+    }
+}
+
+/// The agent's answer to a connection's first request, a Hello.
+fn hello_reply() -> Frame {
+    Frame::Reply {
+        to: 1,
+        payload: ReplyPayload::Hello {
+            protocol_version: AGENT_PROTOCOL_VERSION,
+        },
+    }
+}
+
+#[test]
+fn first_request_must_be_hello() {
+    let addr = start_agent(r"\\.\pipe\verbatim-agent-test-unused-a");
+    let mut client = TestClient::connect(addr);
+    let frame = client.request(Request::SessionInfo);
+    assert_eq!(
+        frame,
+        Frame::Error {
+            to: 1,
+            message: "first request on a connection must be Hello".to_owned(),
+        }
+    );
+    client.assert_closed();
+}
+
+#[test]
+fn malformed_request_gets_an_error_frame_before_the_close() {
+    use std::io::Write as _;
+
+    let addr = start_agent(r"\\.\pipe\verbatim-agent-test-unused-f");
+    let mut client = TestClient::connect(addr);
+    client.hello();
+
+    client
+        .stream
+        .write_all(b"this is not json\n")
+        .expect("writes the malformed line");
+    let frame: Frame = read_message(&mut client.reader)
+        .expect("reads a frame")
+        .expect("an error frame arrives before the connection closes");
+    match frame {
+        Frame::Error { to, message } => {
+            assert_eq!(to, 0, "an unparseable envelope has no id to correlate to");
+            assert_eq!(
+                message,
+                "malformed request: expected ident at line 1 column 2"
+            );
+        }
+        other @ Frame::Reply { .. } => panic!("expected an error frame, got {other:?}"),
+    }
+}
+
+/// The machine's load is read over the wire, sampled over the
+/// interval asked for.
+#[test]
+fn the_runner_s_load_is_read_over_the_wire() {
+    let addr = start_agent(r"\\.\pipe\verbatim-agent-test-unused-load");
+    let mut client = TestClient::connect(addr);
+    client.hello();
+    let frame = client.request(Request::RunnerLoad {
+        interval_ms: 200,
+        timeout_ms: 20_000,
+    });
+    let Frame::Reply {
+        to: 2,
+        payload: ReplyPayload::RunnerLoad(load),
+    } = frame
+    else {
+        panic!("expected the load, got {frame:?}");
+    };
+    let processor = load.processor.expect("the processor use is read");
+    assert!(processor.interval_ms >= 200, "{processor:?}");
+    load.memory.expect("the memory is read");
+    load.disk.expect("the disks' queue is read");
+}
+
+#[test]
+fn hello_version_mismatch_is_refused() {
+    let addr = start_agent(r"\\.\pipe\verbatim-agent-test-unused-b");
+    let mut client = TestClient::connect(addr);
+    let frame = client.request(Request::Hello {
+        protocol_version: AGENT_PROTOCOL_VERSION + 1,
+    });
+    assert_eq!(
+        frame,
+        Frame::Error {
+            to: 1,
+            message: format!(
+                "agent speaks protocol version {AGENT_PROTOCOL_VERSION}, \
+                     client offered {}",
+                AGENT_PROTOCOL_VERSION + 1
+            ),
+        }
+    );
+    client.assert_closed();
+}
+
+#[test]
+fn launch_kill_wait_lifecycle_over_the_wire() {
+    let _launching = crate::process::LAUNCHING
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let addr = start_agent(r"\\.\pipe\verbatim-agent-test-unused-c");
+    let mut client = TestClient::connect(addr);
+    client.hello();
+
+    let launch_reply = client.request(Request::LaunchProcess {
+        command: "powershell".to_owned(),
+        args: vec![
+            "-NoProfile".to_owned(),
+            "-Command".to_owned(),
+            "Wait-Event".to_owned(),
+        ],
+        working_dir: None,
+        env: vec![],
+        stderr_to: None,
+        console_title: None,
+        minimized: false,
+        withhold_foreground: false,
+        ignore_foreign_terminals: false,
+        stdin_piped: false,
+    });
+    let Frame::Reply {
+        payload: ReplyPayload::Launched { pid, .. },
+        ..
+    } = launch_reply
+    else {
+        panic!("expected a Launched reply, got {launch_reply:?}");
+    };
+
+    let kill_reply = client.request(Request::KillProcess {
+        pid,
+        reach: KillReach::Job,
+    });
+    assert_eq!(
+        kill_reply,
+        Frame::Reply {
+            to: 3,
+            payload: ReplyPayload::Killed(KillOutcome::Terminated),
+        }
+    );
+
+    let wait_reply = client.request(Request::WaitForExit {
+        pid,
+        timeout_ms: 30_000,
+    });
+    assert_eq!(
+        wait_reply,
+        Frame::Reply {
+            to: 4,
+            payload: ReplyPayload::ProcessStatus(ProcessState::Exited { exit_code: Some(1) }),
+        }
+    );
+}
+
+#[test]
+fn session_info_over_the_wire() {
+    let addr = start_agent(r"\\.\pipe\verbatim-agent-test-unused-d");
+    let mut client = TestClient::connect(addr);
+    client.hello();
+    let frame = client.request(Request::SessionInfo);
+    // The agent runs in this process, so its session is this process's,
+    // read here for the expected reply.
+    assert_eq!(
+        frame,
+        Frame::Reply {
+            to: 2,
+            payload: ReplyPayload::SessionInfo(
+                crate::session::current().expect("reads this process's session")
+            ),
+        }
+    );
+}
+
+/// A line break is a named key, never typed text, so the request fails
+/// before any key is sent; nothing reaches the desktop the test runs on.
+#[test]
+fn type_text_refuses_text_it_cannot_type_over_the_wire() {
+    let addr = start_agent(r"\\.\pipe\verbatim-agent-test-unused-h");
+    let mut client = TestClient::connect(addr);
+    client.hello();
+    let frame = client.request(Request::TypeText {
+        text: "echo\n".to_owned(),
+    });
+    let message = "'\\n' is a control character; send named keys with SendKeys";
+    assert_eq!(
+        frame,
+        Frame::Error {
+            to: 2,
+            message: message.to_owned(),
+        }
+    );
+}
+
+#[test]
+fn read_file_over_the_wire() {
+    let addr = start_agent(r"\\.\pipe\verbatim-agent-test-unused-e");
+    let folder = verbatim_test_temp::TempFolder::new("agent-server");
+    let path = folder.join("file.txt");
+    std::fs::write(&path, b"over the wire").expect("writes the temp file");
+
+    let mut client = TestClient::connect(addr);
+    client.hello();
+    let frame = client.request(Request::ReadFile {
+        path: path.to_str().expect("utf8 path").to_owned(),
+    });
+    let Frame::Reply {
+        payload: ReplyPayload::FileContents { data_base64 },
+        ..
+    } = frame
+    else {
+        panic!("expected a FileContents reply, got {frame:?}");
+    };
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(data_base64)
+        .expect("valid base64");
+    assert_eq!(decoded, b"over the wire");
+}
+
+/// End to end: an agent tunnels a real control-plane connection to a
+/// stub `ControlServer`. Exercises the full handoff — the agent
+/// protocol's `Hello`/`OpenControlTunnel` on a raw `TcpStream`, then
+/// the same stream handed to `verbatim_control::client::Client` to
+/// complete the control protocol's own `Hello` and a `Status` request
+/// against stub handlers.
+#[test]
+fn tunnel_reaches_a_real_control_server() {
+    let pipe_name = r"\\.\pipe\verbatim-agent-test-tunnel";
+    let handlers = ServerHandlers {
+        status: Box::new(|| StatusInfo {
+            pid: Pid(4242),
+            version: "test".to_owned(),
+            active_synth: None,
+            outposts: Vec::new(),
+            ready: true,
+        }),
+        open_menu: Box::new(|| Ok(())),
+        latency: Box::new(|_| Vec::new()),
+        dump_tree: Box::new(|_| Err("not exercised".to_owned())),
+        dump_recorder: Box::new(|| Err("not exercised".to_owned())),
+        quit: Box::new(|| {}),
+        await_idle: Box::new(|_, _| Ok(())),
+        dump_focus: Box::new(|| Err("not exercised".to_owned())),
+    };
+    let control_server =
+        ControlServer::start_on(pipe_name, handlers).expect("starts the control server");
+
+    let addr = start_agent(pipe_name);
+
+    // Raw TcpStream first: complete the agent protocol's Hello and
+    // OpenControlTunnel by hand, exactly as a real E2E client would,
+    // since `verbatim_control::client::Client` speaks a different
+    // protocol and must not be used for this half of the handshake.
+    let mut stream = TcpStream::connect(addr).expect("connects to the agent");
+    {
+        let mut reader = BufReader::new(stream.try_clone().expect("clones the stream"));
+        write_message(
+            &mut stream,
+            &RequestEnvelope {
+                id: 1,
+                request: Request::Hello {
+                    protocol_version: AGENT_PROTOCOL_VERSION,
+                },
+            },
+        )
+        .expect("writes agent Hello");
+        let hello: Frame = read_message(&mut reader).expect("reads").expect("not EOF");
+        assert_eq!(hello, hello_reply());
+
+        write_message(
+            &mut stream,
+            &RequestEnvelope {
+                id: 2,
+                request: Request::OpenControlTunnel,
+            },
+        )
+        .expect("writes OpenControlTunnel");
+        let tunnel_reply: Frame = read_message(&mut reader).expect("reads").expect("not EOF");
+        assert_eq!(
+            tunnel_reply,
+            Frame::Reply {
+                to: 2,
+                payload: ReplyPayload::TunnelReady,
+            }
+        );
+        // `reader`'s BufReader is dropped here having consumed exactly
+        // the two reply lines; the underlying socket has no buffered
+        // bytes left unread, so handing the bare `stream` to `Client`
+        // next is safe.
+    }
+
+    let mut control_client =
+        ControlClient::from_tcp_stream(stream).expect("completes the control Hello");
+    let status_reply = ok_or_error(
+        control_client
+            .request(ControlRequest::Status)
+            .expect("sends Status through the tunnel"),
+    )
+    .expect("not an error");
+    match status_reply {
+        ControlFrame::Reply {
+            payload: ControlReplyPayload::Status(status),
+            ..
+        } => assert_eq!(status.pid, Pid(4242)),
+        other @ (ControlFrame::Reply { .. }
+        | ControlFrame::Error { .. }
+        | ControlFrame::Event { .. }
+        | ControlFrame::Speech { .. }
+        | ControlFrame::SpeechStarted { .. }
+        | ControlFrame::SpeechEnded { .. }
+        | ControlFrame::OutpostEnded { .. }
+        | ControlFrame::Sound { .. }
+        | ControlFrame::SpeechPaused { .. }) => {
+            panic!("unexpected reply to Status: {other:?}")
+        }
+    }
+
+    drop(control_client);
+    drop(control_server);
+}

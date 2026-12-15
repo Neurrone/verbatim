@@ -14,8 +14,9 @@ use std::time::{Duration, Instant};
 use rtrb::RingBuffer;
 use verbatim_model::{TraceId, UtteranceId};
 
+use super::builder::audio_loop;
 use super::run::Pass;
-use super::{MixerBuilder, OUTBOUND, audio_loop, recover, source_capacity};
+use super::{MixerBuilder, OUTBOUND, recover, source_capacity};
 use crate::fallback::Fallback;
 use std::num::{NonZeroU16, NonZeroU32};
 
