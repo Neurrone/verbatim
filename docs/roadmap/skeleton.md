@@ -17,7 +17,7 @@ Waiting for Dickson:
 
 - Every new batch step (design.md, "What Core may ask").
 - Logging and latency's part B, the control plane's `Latency` request (its design, section 9).
-- Containment's and the guardian's open points, at the guardian's walkthrough before containment's build.
+- Containment's section 5.1, rewritten over today's API traits; the rest of containment and the guardian was walked through and approved on 2026-12-15.
 - The outcome-rule form where NVDA's outcomes depend on thread order, revisited with worked examples.
 - The real-use loop, an option not decided.
 
@@ -31,7 +31,7 @@ Each step comes before what is built on it, and everything that changes what a r
 4. Tells and logging: logging's spans, then `Cached` with the one trace id, and `SpeechMark`.
 5. The control plane: the focus report's ancestors, then the control protocol's types with its serialized form pinned, then the event stream, whose frames carry the trace id.
 6. The caret wait's measurements, then classic edit text, whose read per pass they decide.
-7. Input and containment: `verbatim-input`'s check, the hook's changes, then the rest of containment, with `InjectFault` before its tests.
+7. Input and containment: `verbatim-input`'s check, the hook's changes, then the trace, which is a crashed child's evidence, then the rest of containment, with `InjectFault` before its tests.
 8. Recording and replay: the effects run by one function, the runner's markers, the replay of held keys, cut speech and caret watches; then the scenarios recorded, and their replay in CI.
 9. The settings owner's saver thread, and the rest in the sections' order.
 
@@ -151,7 +151,7 @@ Each step comes before what is built on it, and everything that changes what a r
 - [x] The guardian refuses a non-interactive session.
 - [ ] Containment ([design](../design/containment.md)): every edge contained, a native-exception handler in each child, `CacheReads` for UI Automation callbacks, `Vitals.stalled` removed, the containment scan in ci.
  - [ ] Core's one panic path releasing the keys the hook holds.
- - [ ] The control plane's `InjectFault`, in place of `VERBATIM_TEST_FAULT`.
+ - [ ] The control plane's `InjectFault`, in place of `VERBATIM_TEST_FAULT`, refused by a release build (approved 2026-12-15).
  - [ ] The readers' 200 MiB memory cap removed, with `memory_cap` in `verbatim-process` and its guides, since no process is capped now.
  - [ ] MSAA calls stuck in an application cancelled through COM.
  - [ ] The panicking input written as a one-line dump.
