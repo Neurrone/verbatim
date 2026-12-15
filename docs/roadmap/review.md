@@ -69,6 +69,7 @@ Rules: NVDA's behaviour in [review modes](../nvda/review-modes.md) and [speech](
 
 ## Verification
 
+- Recorded here for the first time, since they use this piece's commands: `review_word`, `say_all_in_notepad`, `say_all_stopped`, and `fast_keys_in_notepad`, which also uses the typed character echo of [text](text.md).
 - Scenarios: the review cursor and say-all in Notepad and the text box, object navigation over UI Automation and System Information's tree, and the navigator on a dead object.
 
 ## Exit

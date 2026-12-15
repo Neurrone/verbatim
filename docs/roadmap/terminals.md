@@ -91,6 +91,7 @@ Waiting for Dickson:
 
 ## Verification
 
+- Recorded here for the first time, since they use this piece's output and review: `terminal_in_use` and `terminal_output`.
 - Scenarios on the console host and Windows Terminal for the cases above, recorded and replayed.
 
 ## Exit
