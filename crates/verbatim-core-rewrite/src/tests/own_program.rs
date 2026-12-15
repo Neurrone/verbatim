@@ -10,7 +10,9 @@ use verbatim_model::{Role, State, StateSet};
 use verbatim_protocol::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy};
 
-use super::{APP, Did, OWN, Rig, addressed, control_of, finds, focuses, has, identified};
+use super::inputs::{addressed, control_of, finds, focuses, has, identified};
+use super::rig::{Did, Rig};
+use super::{APP, OWN};
 use crate::Peer;
 
 /// Control 1, focused in window 1 of process `run`, read as `role` with
@@ -41,10 +43,10 @@ fn commits(read: NodeRead) -> Did {
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(super::walk(Vec::new(), WalkEnd::Top)),
+        StepOutcome::Done(super::inputs::walk(Vec::new(), WalkEnd::Top)),
     ];
     assert_eq!(
-        rig.answer(Peer::Listener, super::answered(steps)),
+        rig.answer(Peer::Listener, super::inputs::answered(steps)),
         ["ask 40 Read"]
     );
     finds(&mut rig, 1, 1)
@@ -68,7 +70,7 @@ fn an_invisible_control_of_unknown_role_is_silent_only_in_verbatims_own_program(
     let invisible = StateSet::new().with(State::Invisible);
     let silent = commits(in_process(OWN, Role::Unknown, invisible));
     assert_eq!(silent, committed(&[]));
-    let other = commits(in_process(super::run(50), Role::Unknown, invisible));
+    let other = commits(in_process(super::rig::run(50), Role::Unknown, invisible));
     assert_eq!(other, committed(&["say c1"]));
     let visible = commits(in_process(OWN, Role::Unknown, StateSet::new()));
     assert_eq!(visible, committed(&["say c1"]));
@@ -80,7 +82,7 @@ fn an_invisible_control_of_unknown_role_is_silent_only_in_verbatims_own_program(
 fn a_popup_menu_of_verbatims_own_program_is_named_verbatim() {
     let own = commits(in_process(OWN, Role::Menu, StateSet::new()));
     assert_eq!(own, committed(&["say Verbatim Menu"]));
-    let other = commits(in_process(super::run(50), Role::Menu, StateSet::new()));
+    let other = commits(in_process(super::rig::run(50), Role::Menu, StateSet::new()));
     assert_eq!(other, committed(&["say c1 Menu"]));
 }
 
@@ -128,5 +130,8 @@ fn verbatims_childless_frame_is_a_generic_client_and_silent() {
     };
     assert_eq!(commits(frame(OWN, 0)), committed(&[]));
     assert_eq!(commits(frame(OWN, 2)), committed(&["say c1"]));
-    assert_eq!(commits(frame(super::run(50), 0)), committed(&["say c1"]));
+    assert_eq!(
+        commits(frame(super::rig::run(50), 0)),
+        committed(&["say c1"])
+    );
 }

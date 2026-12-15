@@ -11,10 +11,13 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::{Outcome, RequestNumber, step};
 
-use super::Did;
+use super::effects::{at, commit, plan};
 use super::front::focus;
+use super::inputs::{activated, says, unheld};
 use super::requests::found;
-use super::{APP, OTHER, Rig, activated, at, commit, plan, says, unheld};
+use super::rig::Did;
+use super::rig::Rig;
+use super::{APP, OTHER};
 use crate::probe::{self, Job, Nothing, Woke};
 use crate::{Core, Cx, Effect, Input, Peer, Span, Speech, SpeechProgress, Ticket, Unkept};
 
@@ -94,7 +97,7 @@ fn ends(rig: &mut Rig, utterance: u64) {
 /// The watch `watch` tells an event of `kind`.
 #[track_caller]
 fn tells(rig: &mut Rig, watch: RequestNumber, kind: EventKind) -> Did {
-    rig.followed(APP, watch, super::follow_change(kind, 7))
+    rig.followed(APP, watch, super::inputs::follow_change(kind, 7))
 }
 
 /// The result of `of` comes: of the request `asked`, or of the utterance

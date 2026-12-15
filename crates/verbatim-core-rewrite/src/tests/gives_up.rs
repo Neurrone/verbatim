@@ -7,12 +7,14 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{Missing, StepOutcome, StepRefusal};
 use verbatim_protocol::peer::{Outcome, StepFailed, Unanswered};
 
-use super::TIMED_OUT;
+use super::inputs::TIMED_OUT;
 
-use super::{
-    APP, Did, OTHER, Rig, activated, ask, at, baseline, caret_key, caret_read, caret_step, plan,
-    says, unheld, watches,
+use super::effects::{at, plan};
+use super::inputs::{
+    activated, ask, baseline, caret_key, caret_read, caret_step, says, unheld, watches,
 };
+use super::rig::{Did, Rig};
+use super::{APP, OTHER};
 use crate::machinery::keys::RELEASE_AFTER;
 use crate::machinery::reducer::CHECK;
 use crate::probe::Job;
@@ -73,7 +75,7 @@ fn waiting(on: On) -> Rig {
 #[track_caller]
 fn step(rig: &mut Rig, outcome: StepOutcome) -> Did {
     let steps = vec![outcome];
-    rig.answer(APP, super::answered(steps))
+    rig.answer(APP, super::inputs::answered(steps))
 }
 
 #[track_caller]
@@ -165,7 +167,7 @@ const UNANSWERED: [(Fails, End, Said); 14] = [
         Fails::Request(Unanswered::Malformed),
         |rig| {
             let steps = Vec::new();
-            rig.answer(APP, super::answered(steps))
+            rig.answer(APP, super::inputs::answered(steps))
         },
         NEXT,
     ),
@@ -312,7 +314,7 @@ fn a_job_that_gives_up_at_any_wait_sends_its_key_once_and_says_nothing() {
             let mut rig = waiting(from);
             let ended = end(&mut rig);
             let next = ended.and(rig.step(Input::Probe(says("next"))));
-            let gave_up = super::lines(&[Decision::GaveUp("probe", at, *why)]);
+            let gave_up = super::effects::lines(&[Decision::GaveUp("probe", at, *why)]);
             let (before, after) = logged(group, place);
             let logged = [before, &[gave_up[0].as_str()], after].concat();
             // The outpost whose reader ended is logged as ended once it exits.
@@ -348,7 +350,7 @@ fn a_job_that_never_waited_gives_up_at_no_place() {
     rig.probe(move |_cx| async move { Err(failed) }).nothing();
     assert_eq!(
         rig.decided(),
-        super::lines(&[Decision::GaveUp("probe", None, failed)])
+        super::effects::lines(&[Decision::GaveUp("probe", None, failed)])
     );
 }
 
@@ -416,7 +418,7 @@ fn sending_a_key_fails_only_when_it_will_never_be_sent() {
             let why = GaveUp::from(crate::NeverSent);
             assert_eq!(
                 rig.decided(),
-                super::lines(&[Decision::GaveUp("probe", None, why)])
+                super::effects::lines(&[Decision::GaveUp("probe", None, why)])
             );
         } else {
             assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"], "{key:?}");

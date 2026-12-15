@@ -8,7 +8,9 @@ use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
 use verbatim_protocol::peer::{NoAnswer, ProcessKey, PropertyReads, fixtures};
 
-use super::{APP, Did, Rig, finds, focuses, gains, hears, identified};
+use super::APP;
+use super::inputs::{finds, focuses, gains, hears, identified};
+use super::rig::{Did, Rig};
 use crate::Peer;
 use crate::machinery::work::FocusWindowRead;
 
@@ -26,7 +28,7 @@ fn in_front() -> FocusWindowRead {
 fn reads_in_front(rig: &mut Rig, number: u64) -> Did {
     let read = identified(number, 1, PropertyReads::default());
     let steps = [StepOutcome::Done(Done::Read(read))];
-    rig.answer(APP, super::answered(steps))
+    rig.answer(APP, super::inputs::answered(steps))
 }
 
 /// Control 3 focused alone, with window 1 in front, whose focused element
@@ -129,7 +131,7 @@ fn the_foreground_steps_run_when_the_walk_reaches_the_desktop_or_the_top_level_w
     ];
     for (case, window, end, steps) in cases {
         let mut rig = Rig::listening_with(&[APP]);
-        super::first(&mut rig);
+        super::inputs::first(&mut rig);
         let mut did = focuses(&mut rig, 4, window);
         did.push(hears(&mut rig, 4, window, &[], end));
         did.push(finds(&mut rig, 4, window));
@@ -175,7 +177,7 @@ fn a_plain_window_in_front_is_read_by_the_listener() {
             "ask Listener Read",
         ];
         assert_eq!(did, read, "{front:?}");
-        let did = rig.answer(Peer::Listener, super::node_found(5));
+        let did = rig.answer(Peer::Listener, super::inputs::node_found(5));
         assert_eq!(did, ["stop all speech", "say c3"], "{front:?}");
     }
 }
@@ -199,19 +201,19 @@ fn a_walk_to_the_desktop_under_a_line_cut_at_a_process_boundary_is_deeper() {
         read
     };
     let mut did = focuses(&mut rig, 1, 5);
-    let walk = super::walk(Vec::new(), WalkEnd::ProcessBoundary);
+    let walk = super::inputs::walk(Vec::new(), WalkEnd::ProcessBoundary);
     let steps = vec![
-        StepOutcome::Done(Done::Read(in_child(super::control(1, 5)))),
+        StepOutcome::Done(Done::Read(in_child(super::inputs::control(1, 5)))),
         StepOutcome::Done(walk),
     ];
-    did.push(rig.answer(crate::Peer::Listener, super::answered(steps)));
+    did.push(rig.answer(crate::Peer::Listener, super::inputs::answered(steps)));
     let mut found = in_child(identified(1, 5, PropertyReads::default()));
     found.node = in_child_node(&found, 101);
     did.push(rig.answer(
         APP,
-        super::answered(vec![StepOutcome::Done(Done::Read(found))]),
+        super::inputs::answered(vec![StepOutcome::Done(Done::Read(found))]),
     ));
-    assert_eq!(did, super::FOUND);
+    assert_eq!(did, super::inputs::FOUND);
     // Control 4 in the top-level window 1, its walk at the desktop.
     let mut did = focuses(&mut rig, 4, 1);
     did.push(hears(&mut rig, 4, 1, &[], WalkEnd::Top));

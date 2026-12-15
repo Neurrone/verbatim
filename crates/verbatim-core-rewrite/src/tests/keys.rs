@@ -12,8 +12,11 @@ use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::{ListenerTell, WinEvent};
 use verbatim_protocol::peer::{Time, fixtures, step};
 
-use super::Did;
-use super::{APP, OTHER, Rig, activated, ask, at, says};
+use super::effects::at;
+use super::inputs::{activated, ask, says};
+use super::rig::Did;
+use super::rig::Rig;
+use super::{APP, OTHER};
 use crate::probe::{self, Job};
 use crate::{Cx, Defect, Input, KeySpeech, KeyState, Peer, Press};
 
@@ -59,11 +62,11 @@ pub(super) fn press(rig: &mut Rig, key: u16, job: Job) -> Did {
 /// watch.
 fn caret() -> Job {
     Job::new("caret", |mut cx: Cx| async move {
-        let _ = cx.ask(&at(APP, 1), super::plan().0).await;
+        let _ = cx.ask(&at(APP, 1), super::effects::plan().0).await;
         let state = cx.key_state();
         let state = state.expect("it is held");
         let _ = cx.send_key();
-        cx.call(&at(OTHER, 1), super::plan().0, probe::answered)
+        cx.call(&at(OTHER, 1), super::effects::plan().0, probe::answered)
             .keep(|core, call| core.features.probe.keep_call(Some(call)));
         cx.say(format!("{state:?}"));
         Ok(())
@@ -200,7 +203,7 @@ fn pumps() -> Job {
 /// Ends without passing its key.
 fn returns() -> Job {
     Job::new("returns", |mut cx: Cx| async move {
-        let _ = cx.ask(&at(APP, 1), super::plan().0).await;
+        let _ = cx.ask(&at(APP, 1), super::effects::plan().0).await;
         Ok(())
     })
 }

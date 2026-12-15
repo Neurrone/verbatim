@@ -13,24 +13,26 @@ use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::{RequestNumber, fixtures, step};
 
-use super::Did;
+use super::APP;
 use super::focus::{Held, entered, gained, held, live_said};
-use super::{APP, Rig, activated, unheld};
-use super::{control, finds, first, focuses, hears, joined, reacted};
+use super::inputs::{activated, unheld};
+use super::inputs::{control, finds, first, focuses, hears, joined, reacted};
+use super::rig::Did;
+use super::rig::Rig;
 use crate::probe::{self, EntryScript, Job, Nothing};
 use crate::{Cx, Decision, Ended, GaveUp, Input, On, Outcome as Ran, Verdict};
 
 /// The application tells an item of the focus's watch `watch`.
 #[track_caller]
 pub(super) fn item(rig: &mut Rig, watch: RequestNumber, kind: EventKind) -> Did {
-    rig.followed(APP, watch, super::follow_change(kind, 7))
+    rig.followed(APP, watch, super::inputs::follow_change(kind, 7))
 }
 
 /// The kinds of the focus's watch's items run, in order.
 pub(super) fn watched(rig: &mut Rig) -> Vec<EventKind> {
     let core = rig.reducer.core();
     let watched = core.features.probe.watched().iter();
-    watched.map(super::change_named).collect()
+    watched.map(super::inputs::change_named).collect()
 }
 
 /// What the entry `entry` of the first event of a job came to.
@@ -64,7 +66,7 @@ async fn asks(cx: &mut Cx, _on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
 /// Finds the application's focused node, then executes a focus on it.
 async fn refocuses(cx: &mut Cx, _on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
     let read = step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
-    let found = cx.ask(&super::at(APP, 1), read.with_node()).await;
+    let found = cx.ask(&super::effects::at(APP, 1), read.with_node()).await;
     let found = found.map_err(GaveUp::from)?;
     match cx.focus_now(found.node).await? {}
 }
@@ -85,7 +87,7 @@ const FAILS: EntryScript = |cx, on, data| Box::pin(fails(cx, on, data));
 fn executes(rig: &mut Rig, number: u64, ancestors: &[u64], end: WalkEnd) -> Did {
     let mut read = control(number, 1);
     read.node = fixtures::node(number + 100, 1);
-    let ancestry = super::walk(
+    let ancestry = super::inputs::walk(
         ancestors.iter().map(|each| control(*each, 1)).collect(),
         end,
     );
@@ -93,7 +95,7 @@ fn executes(rig: &mut Rig, number: u64, ancestors: &[u64], end: WalkEnd) -> Did 
         StepOutcome::Done(Done::Read(read)),
         StepOutcome::Done(ancestry),
     ];
-    rig.answer(APP, super::answered(steps))
+    rig.answer(APP, super::inputs::answered(steps))
 }
 
 /// The committed focus is control 1, found and watched; the focus on control
@@ -127,7 +129,7 @@ fn a_focus_inside_the_committed_focus_first_runs_only_that_focuss_waiting_watch_
     assert_eq!(finds(&mut rig, 4, 1), joined(&[], "c4")[2..].to_vec());
     assert_eq!(reacted(&mut rig), [gained(4, true)]);
     let listener = rig.generation(crate::Peer::Listener);
-    let element = format!("{:?} of {listener:?}", super::ids(&[3])[0]);
+    let element = format!("{:?} of {listener:?}", super::inputs::ids(&[3])[0]);
     let show = probe::Happened::new(EventKind::UiaWindowOpened, Some(element));
     assert_eq!(rig.reducer.core().features.probe.told(), [show]);
 }
@@ -245,7 +247,7 @@ fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
     let read = fixtures::node_read(104, 1, PropertyReads::default());
     let steps = vec![StepOutcome::Done(Done::Read(read))];
     assert_eq!(
-        rig.answer(APP, super::answered(steps)),
+        rig.answer(APP, super::inputs::answered(steps)),
         ["ask 40 Read Ancestors"]
     );
     // The executed focus, control 4 inside control 1, commits; the old
@@ -281,8 +283,8 @@ fn a_pump_inside_a_commands_flush_leaves_its_round_so_a_later_key_runs_after_it(
     first(&mut rig);
     let watch = rig.last(APP);
     let command = Job::new("command", |mut cx: Cx| async move {
-        let (plan, _) = super::plan();
-        let _ = cx.ask(&super::at(APP, 1), plan).await;
+        let (plan, _) = super::effects::plan();
+        let _ = cx.ask(&super::effects::at(APP, 1), plan).await;
         cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
         cx.say("command");
         Ok(())
@@ -296,7 +298,7 @@ fn a_pump_inside_a_commands_flush_leaves_its_round_so_a_later_key_runs_after_it(
     );
     // A key pressed after the command's pump began is not of its round; the
     // value change that arrives then is of the focus's watch.
-    unheld(&mut rig, super::says("later")).nothing();
+    unheld(&mut rig, super::inputs::says("later")).nothing();
     item(&mut rig, watch, EventKind::ValueChange).nothing();
     // The focus job's pump reaches past the key to run the value change, and
     // gives the command its round back as it resumes.
@@ -318,7 +320,7 @@ fn a_pump_inside_a_commands_flush_leaves_its_round_so_a_later_key_runs_after_it(
 pub(super) fn found_104(rig: &mut Rig) -> Did {
     let read = fixtures::node_read(104, 1, PropertyReads::default());
     let steps = vec![StepOutcome::Done(Done::Read(read))];
-    rig.answer(APP, super::answered(steps))
+    rig.answer(APP, super::inputs::answered(steps))
 }
 
 #[test]
@@ -438,7 +440,9 @@ fn a_focus_after_an_executed_first_focus_stops_at_its_line() {
         rig.probe(|mut cx: Cx| async move {
             let read =
                 step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
-            let found = cx.ask(&super::at(APP, 1), read.with_node()).await?;
+            let found = cx
+                .ask(&super::effects::at(APP, 1), read.with_node())
+                .await?;
             match cx.focus_now(found.node).await {
                 Err(Ended::Refocused(_)) => Ok(()),
                 Err(Ended::GaveUp(why)) => Err(why),
@@ -472,7 +476,9 @@ fn an_executed_focus_whose_walk_read_no_line_commits_it_alone() {
         rig.probe(|mut cx: Cx| async move {
             let read =
                 step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
-            let found = cx.ask(&super::at(APP, 1), read.with_node()).await?;
+            let found = cx
+                .ask(&super::effects::at(APP, 1), read.with_node())
+                .await?;
             match cx.focus_now(found.node).await {
                 Err(Ended::Refocused(_)) => Ok(()),
                 Err(Ended::GaveUp(why)) => Err(why),
@@ -488,7 +494,7 @@ fn an_executed_focus_whose_walk_read_no_line_commits_it_alone() {
         StepOutcome::Done(Done::Read(read)),
         StepOutcome::NotThere(missing),
     ];
-    let did = rig.answer(APP, super::answered(steps));
+    let did = rig.answer(APP, super::inputs::answered(steps));
     assert_eq!(
         did,
         [
@@ -518,10 +524,13 @@ fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_
         ["ask Listener Read Ancestors"]
     );
     assert_eq!(
-        super::hears(&mut rig, 7, 9, &[], WalkEnd::Top),
+        super::inputs::hears(&mut rig, 7, 9, &[], WalkEnd::Top),
         ["ask 40 Read"]
     );
-    assert_eq!(super::finds(&mut rig, 7, 9), super::msaa::committed("c7"));
+    assert_eq!(
+        super::inputs::finds(&mut rig, 7, 9),
+        super::msaa::committed("c7")
+    );
     let watch = rig.last(APP);
     assert_eq!(msaa_focus(&mut rig, client(3), "Edit"), ["ask 40 Read"]);
     drawn(&mut rig, 21, client(3));
@@ -530,26 +539,26 @@ fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_
     let met = || {
         vec![
             Done::Read(object(21, client(3), true)),
-            super::walk(Vec::new(), WalkEnd::Met(0)),
+            super::inputs::walk(Vec::new(), WalkEnd::Met(0)),
         ]
     };
     assert_eq!(super::msaa::answers(&mut rig, met()), ["ask 40 Read"]);
     let read = fixtures::node_read(104, 9, PropertyReads::default());
     let steps = vec![StepOutcome::Done(Done::Read(read))];
     assert_eq!(
-        rig.answer(APP, super::answered(steps)),
+        rig.answer(APP, super::inputs::answered(steps)),
         ["ask 40 Read Ancestors"]
     );
     let mut executed = control(22, 9);
     executed.node = fixtures::node(122, 9);
     let executed = vec![
         StepOutcome::Done(Done::Read(executed)),
-        StepOutcome::Done(super::walk(Vec::new(), WalkEnd::Met(0))),
+        StepOutcome::Done(super::inputs::walk(Vec::new(), WalkEnd::Met(0))),
     ];
     // The executed focus meets the line too, and commits with no pump; the
     // drawn focus's commit is stale, and it reads its line again.
     assert_eq!(
-        rig.answer(APP, super::answered(executed)),
+        rig.answer(APP, super::inputs::answered(executed)),
         [
             "ask 40 Follow",
             "say c22",

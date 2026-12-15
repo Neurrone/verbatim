@@ -6,7 +6,9 @@ use std::time::Duration;
 
 use verbatim_protocol::peer::EventKind;
 
-use super::{APP, Rig, activated, ask, ids, says};
+use super::APP;
+use super::inputs::{activated, ask, ids, says};
+use super::rig::Rig;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::{self, Happened, Job};
 use crate::{Defect, Input, Peer};
@@ -192,7 +194,7 @@ fn a_pump_waits_for_the_requests_of_the_jobs_it_runs() {
     let dump = rig.reducer.dump();
     let front = dump.front().expect("a job runs");
     assert_eq!(front.job(), "holding");
-    assert_eq!(front.at().file(), super::RIG_FILE, "{front:?}");
+    assert_eq!(front.at().file(), super::inputs::RIG_FILE, "{front:?}");
     let [paused] = dump.paused() else {
         panic!("one is paused");
     };
@@ -230,7 +232,7 @@ fn a_job_that_asks_after_its_pump_waits_at_its_ask() {
     assert_eq!(front.job(), "probe");
     assert_eq!(
         front.at().file(),
-        super::RIG_FILE,
+        super::inputs::RIG_FILE,
         "it waits in `ask`: {front:?}"
     );
     assert_eq!(dump.paused(), []);

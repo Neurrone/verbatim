@@ -6,7 +6,10 @@ use std::sync::mpsc::{Sender, channel};
 
 use verbatim_protocol::peer::Time;
 
-use super::{APP, Rig, activated, ask, at, plan, says};
+use super::APP;
+use super::effects::{at, plan};
+use super::inputs::{activated, ask, says};
+use super::rig::Rig;
 use crate::{Core, Cx, Defect};
 
 /// Uses its context as it is dropped, and tells that it did.
@@ -87,7 +90,7 @@ fn what_a_job_says_as_it_is_let_go_of_is_fenced_as_its_own() {
         std::future::pending().await
     });
     rig.defects = vec![Defect::StrayWait];
-    assert_eq!(super::unheld(&mut rig, job), ["say dropped"]);
+    assert_eq!(super::inputs::unheld(&mut rig, job), ["say dropped"]);
     assert_eq!(rig.latest_key, verbatim_model::KeySeq::new(9));
 }
 
@@ -242,7 +245,7 @@ mod sim {
     /// (`docs/design/live-focus.md`, "Kept facts").
     fn across_a_commit(judge: fn(&Cx, &FocusHandle)) -> Vec<Defect> {
         let mut rig = Rig::listening_with(&[APP]);
-        super::super::first(&mut rig);
+        crate::tests::inputs::first(&mut rig);
         let probed = rig.probe(move |mut cx| async move {
             let kept = cx.read(|core| core.focus().focus_handle());
             let kept = kept.expect("a focus is committed");
@@ -253,17 +256,17 @@ mod sim {
             Ok(())
         });
         assert_eq!(probed, ["ask 40 Activate"]);
-        super::super::focuses(&mut rig, 4, 1).nothing();
+        crate::tests::inputs::focuses(&mut rig, 4, 1).nothing();
         assert_eq!(
             rig.answer(APP, activated()),
             ["ask Listener Read Ancestors"]
         );
-        let walked = super::super::hears(&mut rig, 4, 1, &[], WalkEnd::Met(1));
+        let walked = crate::tests::inputs::hears(&mut rig, 4, 1, &[], WalkEnd::Met(1));
         assert_eq!(walked, ["ask 40 Read"]);
-        let mut read = super::super::identified(4, 1, PropertyReads::default());
+        let mut read = crate::tests::inputs::identified(4, 1, PropertyReads::default());
         read.node = fixtures::node(104, 1);
         let steps = vec![StepOutcome::Done(Done::Read(read))];
-        let answer = super::super::answered(steps);
+        let answer = crate::tests::inputs::answered(steps);
         let answer = fixtures::outpost(fixtures::ended(rig.last(APP), answer));
         let answer = Input::Outpost(rig.generation(APP), answer);
         logged(rig.reducer.step(answer, rig.now))

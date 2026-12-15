@@ -14,9 +14,10 @@ use verbatim_protocol::peer::{
     FromListener, NonEmpty, ProcessKey, Program, ProgramOf, ServedBy, fixtures,
 };
 
-use super::Did;
-use super::{APP, Rig};
-use super::{control, finds, focuses};
+use super::APP;
+use super::inputs::{control, finds, focuses};
+use super::rig::Did;
+use super::rig::Rig;
 use crate::commands::{Pressed, Resolved, SayAllAtPress, SayAllMode, SkimReading};
 use crate::features::editable_text;
 use crate::machinery::settings::{
@@ -50,7 +51,7 @@ const VERBATIM: Owner = (60, "verbatim");
 /// `owner` as its reader read it.
 fn program((pid, name): Owner) -> Program {
     Program {
-        key: ProcessKey::Run(super::run(pid)),
+        key: ProcessKey::Run(super::rig::run(pid)),
         name: AppName::of(name),
     }
 }
@@ -67,7 +68,7 @@ pub(super) fn words(echo: TypingEcho) -> Profile {
 /// The listener tells of process `pid`'s run, which Core has it watch.
 #[track_caller]
 fn process(rig: &mut Rig, pid: u32) {
-    let told = rig.tells(FromListener::Process(ProcessKey::Run(super::run(pid))));
+    let told = rig.tells(FromListener::Process(ProcessKey::Run(super::rig::run(pid))));
     assert_eq!(told, [format!("watch {pid} created 1")]);
 }
 
@@ -75,7 +76,7 @@ fn process(rig: &mut Rig, pid: u32) {
 /// the listener.
 #[track_caller]
 fn exited(rig: &mut Rig, pid: u32) {
-    let exited = rig.step(Input::ProgramExited(super::run(pid)));
+    let exited = rig.step(Input::ProgramExited(super::rig::run(pid)));
     assert_eq!(exited, [format!("exited Listener {pid}")]);
 }
 
@@ -99,9 +100,9 @@ pub(super) fn commit(rig: &mut Rig, number: u64, owners: &[Owner]) -> Did {
         .map(|(at, owner)| in_process(number * 10 + at, *owner));
     let steps = vec![
         StepOutcome::Done(Done::Read(in_process(number, owners[0]))),
-        StepOutcome::Done(super::walk(ancestors.collect(), WalkEnd::Top)),
+        StepOutcome::Done(super::inputs::walk(ancestors.collect(), WalkEnd::Top)),
     ];
-    did.push(rig.answer(Peer::Listener, super::answered(steps)));
+    did.push(rig.answer(Peer::Listener, super::inputs::answered(steps)));
     did.push(finds(rig, number, 1));
     did
 }
@@ -370,10 +371,10 @@ fn a_console_window_is_named_after_its_client_not_its_host() {
     read.window.program = ProgramOf::Owner(program((71, "cmd")));
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(super::walk(Vec::new(), WalkEnd::Top)),
+        StepOutcome::Done(super::inputs::walk(Vec::new(), WalkEnd::Top)),
     ];
     assert_eq!(
-        rig.answer(Peer::Listener, super::answered(steps)),
+        rig.answer(Peer::Listener, super::inputs::answered(steps)),
         ["ask 40 Read"]
     );
     assert_eq!(
@@ -447,10 +448,10 @@ fn a_program_whose_name_was_not_read_enters_none() {
     });
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(super::walk(vec![ancestor], WalkEnd::Top)),
+        StepOutcome::Done(super::inputs::walk(vec![ancestor], WalkEnd::Top)),
     ];
     assert_eq!(
-        rig.answer(Peer::Listener, super::answered(steps)),
+        rig.answer(Peer::Listener, super::inputs::answered(steps)),
         ["ask 40 Read"]
     );
     assert_eq!(
@@ -796,14 +797,14 @@ fn a_caret_command_leaves_say_all_to_read_on_when_the_profile_lets_it_skim() {
         );
         let steps = vec![caret(), line("alpha")];
         assert_eq!(
-            rig.answer(APP, super::answered(steps)),
+            rig.answer(APP, super::inputs::answered(steps)),
             ["keys held 1", super::caret::PASS]
         );
         let moved = rig.answer(APP, super::caret::moved());
         if let Some(said) = said {
             assert_eq!(moved, ["ask 40 ReadText"], "{skim:?}");
             let steps = vec![line("beta")];
-            assert_eq!(rig.answer(APP, super::answered(steps)), [said]);
+            assert_eq!(rig.answer(APP, super::inputs::answered(steps)), [said]);
         } else {
             moved.nothing();
         }

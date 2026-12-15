@@ -8,10 +8,11 @@ use std::time::Duration;
 use verbatim_model::stroke::Modifier;
 use verbatim_model::{GestureId, KeySeq, Role};
 
-use super::Did;
+use super::APP;
 use super::behaviours::{commits_line, control};
 use super::keys::press;
-use super::{APP, Rig};
+use super::rig::Did;
+use super::rig::Rig;
 use crate::commands::{
     AfterSayAll, Chord, Command, Emulated, Flags, Gate, Help, Layer, LineNode, Refused, Remap,
     RemapTo, Resolved, SayAllAtPress, SayAllMode, Scope, Session, SkimReading, Sleep, UserMap,
@@ -482,7 +483,10 @@ fn an_emulation_runs_the_command_its_gesture_resolves_to_at_its_turn() {
 #[test]
 fn a_chord_is_never_sent_once_its_key_was_dropped() {
     let mut rig = Rig::with(&[APP]);
-    assert_eq!(rig.probe(|cx| super::ask(cx, APP, 1)), ["ask 40 Activate"]);
+    assert_eq!(
+        rig.probe(|cx| super::inputs::ask(cx, APP, 1)),
+        ["ask 40 Activate"]
+    );
     press(
         &mut rig,
         1,
@@ -495,7 +499,7 @@ fn a_chord_is_never_sent_once_its_key_was_dropped() {
     .nothing();
     rig.step(Input::KeysReset).nothing();
     assert_eq!(
-        rig.answer(APP, super::activated()),
+        rig.answer(APP, super::inputs::activated()),
         [
             "say Ok(None)",
             &format!("say {:?}", Err::<(), _>(NeverSent))

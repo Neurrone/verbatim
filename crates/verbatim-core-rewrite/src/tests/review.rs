@@ -8,10 +8,12 @@ use verbatim_model::TextUnit;
 use verbatim_protocol::peer::batch::WalkEnd;
 use verbatim_protocol::peer::step::Caret;
 
-use super::Did;
+use super::APP;
+use super::inputs::{caret_read, ids};
+use super::inputs::{first, gains, joined};
+use super::rig::Did;
+use super::rig::Rig;
 use super::settings::{caret, line};
-use super::{APP, Rig, caret_read, ids};
-use super::{first, gains, joined};
 use crate::commands::{Pressed, Resolved, SayAllAtPress};
 use crate::features::editable_text;
 use crate::machinery::settings::FollowCaret;
@@ -104,7 +106,7 @@ fn a_range_for_an_older_commit_is_dropped_and_logged_and_a_follow_unlogged() {
     assert_eq!(review(&mut rig), "unset");
     assert_eq!(
         rig.decided(),
-        super::lines(&[Decision::NotFocused(NotKept::Review)])
+        super::effects::lines(&[Decision::NotFocused(NotKept::Review)])
     );
     assert!(!holds_anchor(&mut rig));
     // The newer commit's range, then an unset for the older: left, unlogged.
@@ -166,12 +168,15 @@ fn after_a_caret_key(follows: bool) -> &'static str {
     );
     let steps = vec![caret(), line("alpha")];
     assert_eq!(
-        rig.answer(APP, super::answered(steps)),
+        rig.answer(APP, super::inputs::answered(steps)),
         ["keys held 1", super::caret::PASS]
     );
     assert_eq!(rig.answer(APP, super::caret::moved()), ["ask 40 ReadText"]);
     let steps = vec![line("beta")];
-    assert_eq!(rig.answer(APP, super::answered(steps)), ["say beta"]);
+    assert_eq!(
+        rig.answer(APP, super::inputs::answered(steps)),
+        ["say beta"]
+    );
     assert!(rig.idle());
     review(&mut rig)
 }

@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use verbatim_protocol::peer::EventKind;
 
-use super::{APP, Rig, activated, ask, says, unheld};
+use super::APP;
+use super::inputs::{activated, ask, says, unheld};
+use super::rig::Rig;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::tickets::after;
 use crate::probe::Job;

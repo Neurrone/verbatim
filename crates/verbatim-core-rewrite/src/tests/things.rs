@@ -9,8 +9,11 @@ use verbatim_protocol::peer::{
     TokenRef, Told, UiaEvent, UiaNodeRef, UiaTell, fixtures, step,
 };
 
-use super::Did;
-use super::{APP, OTHER, Rig, activated, ask, at, just_under, plan};
+use super::effects::{at, just_under, plan};
+use super::inputs::{activated, ask};
+use super::rig::Did;
+use super::rig::Rig;
+use super::{APP, OTHER};
 use crate::machinery::event::Event;
 use crate::machinery::reducer::CHECK;
 use crate::probe::Nothing;
@@ -44,7 +47,7 @@ fn told(reader: PeerGeneration, object: Told) -> UiaTell {
     let tell = UiaTell {
         element: object,
         window: Ok(Some(facts)),
-        process: ProcessKey::Run(super::run(50)),
+        process: ProcessKey::Run(super::rig::run(50)),
         ..fixtures::uia(UiaEvent::ElementSelected, 1)
     };
     let checked = fixtures::checked();
@@ -66,7 +69,7 @@ fn node(reader: PeerGeneration, sent: UiaNodeRef) -> UiaNodeRef {
         node: sent,
         cached: PropertyReads::default(),
         window: Ok(None),
-        process: ProcessKey::Run(super::run(50)),
+        process: ProcessKey::Run(super::rig::run(50)),
         at: Time(0),
     };
     let tell = Box::new(OutpostTell::Terminal(tell));
@@ -275,7 +278,7 @@ fn a_programs_exit_ends_its_outpost_and_answers_it_as_not_there() {
     );
     assert_eq!(
         rig.decided(),
-        super::lines(&[Decision::Ended(APP.peer(), outpost)])
+        super::effects::lines(&[Decision::Ended(APP.peer(), outpost)])
     );
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
     rig.step(Input::Exited(outpost, closed)).nothing();
@@ -364,7 +367,7 @@ fn a_reader_that_hangs_as_it_starts_is_ended_and_run_again() {
         Decision::Ended(Peer::Listener, started[0]),
         Decision::Ended(APP.peer(), started[1]),
     ];
-    assert_eq!(rig.decided(), super::lines(&ended));
+    assert_eq!(rig.decided(), super::effects::lines(&ended));
 }
 
 /// A reader launched that does not answer its first `Ping` by its deadline

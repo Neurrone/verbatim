@@ -1,0 +1,235 @@
+//! A focus whose read or walk fails, or that is not accepted.
+
+use verbatim_model::property::PropertyId;
+use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::{Checked, ListenerTell, Outcome, fixtures};
+
+use super::{gained, held, stops_at};
+use crate::Peer;
+use crate::tests::APP;
+use crate::tests::inputs::{
+    TIMED_OUT, control, finds, first, focus_tell, focuses, hears, ids, reacted,
+};
+use crate::tests::rig::{Did, Rig};
+
+/// The request unanswered, the element's read failed, or the element read and
+/// its walk failed. The last focus accepted is unchanged too, so the same
+/// element is read again, and the listener keeps nothing the job read.
+#[test]
+fn a_focus_whose_read_fails_leaves_the_record_as_it_was() {
+    // What each pass logs, in order.
+    let mut each_logged = [
+        &["gave up focus after waiting: GaveUp(Unanswered(NotThere))"] as &[&str],
+        &["gave up focus after waiting: GaveUp(Step(Failed(Call(TimedOut))))"] as &[&str],
+    ]
+    .into_iter();
+    // A walk that failed after its element's read is the walk that read no
+    // line, which commits (`a_walk_that_read_no_line_commits_by_its_failure`).
+    let failures: [fn(&mut Rig) -> Did; 2] = [
+        |rig| rig.answer(Peer::Listener, Outcome::NotThere),
+        |rig| {
+            let steps = vec![
+                StepOutcome::Failed(TIMED_OUT),
+                StepOutcome::Failed(TIMED_OUT),
+            ];
+            rig.answer(Peer::Listener, crate::tests::inputs::answered(steps))
+        },
+    ];
+    for fails in failures {
+        let mut rig = Rig::listening_with(&[APP]);
+        first(&mut rig);
+        let mut before = held(&mut rig);
+        assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
+        fails(&mut rig).nothing();
+        // The focus became the last queued focus as it joined, as NVDA's
+        // `lastQueuedFocusObject` does, whatever its handling came to.
+        before.queued = ids(&[4]).first().copied();
+        assert_eq!(held(&mut rig), before);
+        assert_eq!(reacted(&mut rig), []);
+        // The ping that `kept` sends to learn what the listener keeps.
+        assert_eq!(rig.kept(Peer::Listener), ids(&[4]));
+        assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
+        assert_eq!(rig.until, Some(stops_at(&[1, 2, 3])));
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
+    }
+}
+
+#[test]
+fn a_focus_whose_find_ends_unanswered_leaves_the_record_as_it_was() {
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    let mut before = held(&mut rig);
+    assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
+    assert_eq!(hears(&mut rig, 4, 1, &[], WalkEnd::Met(1)), ["ask 40 Read"]);
+    rig.answer(APP, Outcome::NotResponding).nothing();
+    before.queued = ids(&[4]).first().copied();
+    assert_eq!(held(&mut rig), before);
+    assert_eq!(reacted(&mut rig), []);
+    assert_eq!(
+        rig.decided(),
+        ["gave up focus after waiting: GaveUp(Unanswered(NotResponding))"]
+    );
+}
+
+/// A focus whose keyboard focus read had no answer is not known to lack
+/// the focus: it is read as any other, whatever why.
+#[test]
+fn a_focus_whose_keyboard_focus_read_failed_is_read() {
+    use verbatim_protocol::peer::{AppFailure, NoAnswer};
+    let whys = [
+        NoAnswer::Gone,
+        NoAnswer::Failed(AppFailure::Unreadable),
+        NoAnswer::Defect,
+    ];
+    for why in whys {
+        let mut rig = Rig::listening_with(&[APP]);
+        first(&mut rig);
+        let checked = Checked {
+            worked: fixtures::worked(0, 0, 0),
+            probe: None,
+            keyboard_focus: Some(Err(why)),
+            kept: std::iter::empty().collect(),
+        };
+        let tell = focus_tell(4, 1, Some(checked));
+        assert_eq!(rig.heard(tell), ["ask Listener Read Ancestors"], "{why:?}");
+    }
+}
+
+/// A focus whose name read failed is said as one with no name: Core
+/// empties the failure, which the reader logged as it took it.
+#[test]
+fn a_focus_whose_name_read_failed_is_said_unnamed() {
+    use verbatim_protocol::peer::AppFailure;
+    let mut reported = Vec::new();
+    for name in [Ok(None), Err(AppFailure::TimedOut)] {
+        let mut rig = Rig::listening_with(&[APP]);
+        let mut read = crate::tests::inputs::control(1, 1);
+        for answer in &mut read.values.0 {
+            if answer.id == PropertyId::Name {
+                answer.value = name.clone();
+            }
+        }
+        let ancestry =
+            crate::tests::inputs::walk(vec![crate::tests::inputs::control(2, 1)], WalkEnd::Top);
+        let steps = vec![
+            StepOutcome::Done(Done::Read(read)),
+            StepOutcome::Done(ancestry),
+        ];
+        let mut did = crate::tests::inputs::focuses(&mut rig, 1, 1);
+        did.push(rig.answer(Peer::Listener, crate::tests::inputs::answered(steps)));
+        did.push(crate::tests::inputs::finds(&mut rig, 1, 1));
+        // With no name and no role, the focus says nothing.
+        assert_eq!(did, crate::tests::inputs::FOUND[..5], "{name:?}");
+        let held = held(&mut rig);
+        reported.push(held.line[0].reported.clone());
+    }
+    let unnamed = "Reported { name: Was(None), value: Was(None), states: Was(StateSet(0)), description: Was(None) }";
+    assert_eq!(reported, [unnamed; 2]);
+}
+
+/// It never has its focus, or is a repeat of the last queued focus: each
+/// refusal is logged on the tell's own trace.
+#[test]
+fn a_focus_that_is_not_accepted_is_dropped_unread() {
+    let unfocused = Checked {
+        worked: fixtures::worked(0, 0, 0),
+        probe: None,
+        keyboard_focus: Some(Ok(false)),
+        kept: std::iter::empty().collect(),
+    };
+    let repeated = Checked {
+        worked: fixtures::worked(0, 0, 0),
+        probe: None,
+        keyboard_focus: None,
+        kept: [(fixtures::sent(1, 1), Ok(true))].into_iter().collect(),
+    };
+    let refused = [
+        (4, unfocused, "refused NoKeyboardFocus"),
+        (1, repeated, "refused Repeat"),
+    ];
+    for (number, checked, logged) in refused {
+        let mut rig = Rig::listening_with(&[APP]);
+        first(&mut rig);
+        let before = held(&mut rig);
+        let tell = focus_tell(number, 1, Some(checked));
+        assert_eq!(rig.heard(tell), [""; 0], "{number}");
+        assert_eq!(held(&mut rig), before);
+        assert_eq!(reacted(&mut rig), []);
+        assert_eq!(rig.decided(), [logged]);
+    }
+}
+
+/// A tell whose cached caret value has the wrong kind broke the
+/// listener's rule: the focus is dropped, a defect, not judged as if the
+/// value were absent.
+#[test]
+fn a_focus_whose_cached_class_name_has_the_wrong_kind_is_dropped() {
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    let before = held(&mut rig);
+    let mut tell = crate::tests::inputs::focus_of(4, 1, None);
+    let class = tell
+        .cached
+        .0
+        .iter_mut()
+        .find(|read| read.id == PropertyId::ClassName);
+    class.expect("a focus's tell caches its class name").value =
+        Ok(Some(verbatim_model::property::PropertyValue::Flag(true)));
+    rig.defects.push(crate::Defect::Uncached);
+    assert_eq!(rig.heard(ListenerTell::UiaFocus(tell)), [""; 0]);
+    assert_eq!(held(&mut rig), before);
+    assert_eq!(rig.decided(), [""; 0]);
+}
+
+/// The listener reads the focus on control 4, and its ancestors step fails
+/// with `failed`: the walk read no line.
+#[track_caller]
+pub(in crate::tests) fn reads_no_line(rig: &mut Rig, failed: StepOutcome) -> Did {
+    let steps = vec![StepOutcome::Done(Done::Read(control(4, 1))), failed];
+    rig.answer(Peer::Listener, crate::tests::inputs::answered(steps))
+}
+
+/// A walk that read no line is resolved by its failure
+/// (`docs/design/live-focus.md`, section 6.4, step 1): the parent read with
+/// nothing found commits the focus with no ancestors, as NVDA's chain goes
+/// on to the desktop; a due passed ends the job with nothing committed; a
+/// broken rule ends it logged.
+#[test]
+fn a_walk_that_read_no_line_commits_by_its_failure() {
+    use verbatim_protocol::peer::Failure;
+    use verbatim_protocol::peer::batch::Missing;
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
+    let gone = StepOutcome::NotThere(Missing::Object);
+    assert_eq!(reads_no_line(&mut rig, gone), ["ask 40 Read"]);
+    // Met nothing: the old focus's speech is dropped, the foreground steps
+    // run while the old watch is withdrawn, and the line is the focus alone.
+    let cut = [
+        "ask 40 Follow",
+        "drop stale 1",
+        "work FocusWindow(Foreground)",
+        "cancel 40 Withdrawn",
+        "stop all speech",
+        "say c4",
+    ];
+    assert_eq!(finds(&mut rig, 4, 1), cut);
+    let line = held(&mut rig).line;
+    assert_eq!(line.len(), 1);
+    assert_eq!(reacted(&mut rig), [gained(4, true)]);
+    // The approved loss logs nothing; the broken rule is the job's failure.
+    let gave_up: &[&str] = &["gave up focus after waiting: GaveUp(Step(Failed(Defect)))"];
+    for (failure, logged) in [
+        (Failure::PastDue, &[] as &[&str]),
+        (Failure::Defect, gave_up),
+    ] {
+        let mut rig = Rig::listening_with(&[APP]);
+        first(&mut rig);
+        let before = held(&mut rig);
+        assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
+        reads_no_line(&mut rig, StepOutcome::Failed(failure)).nothing();
+        assert_eq!(reacted(&mut rig), []);
+        assert_eq!(held(&mut rig).line, before.line);
+        assert_eq!(rig.decided(), logged);
+    }
+}

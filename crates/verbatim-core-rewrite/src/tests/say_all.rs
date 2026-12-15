@@ -9,9 +9,11 @@ use verbatim_model::{KeySeq, UtteranceId};
 use verbatim_protocol::peer::batch::WalkEnd;
 use verbatim_protocol::peer::step::Caret;
 
-use super::Did;
-use super::{APP, Rig, caret_read, says};
-use super::{first, gains, joined};
+use super::APP;
+use super::inputs::{caret_read, says};
+use super::inputs::{first, gains, joined};
+use super::rig::Did;
+use super::rig::Rig;
 use crate::commands::{
     Command, Flags, Gate, Help, Refused, Resolved, SayAllAtPress, SayAllMode, Scope, Session,
     SkimReading, Sleep, UserMap, resolve_in,
@@ -116,7 +118,7 @@ fn a_commit_leaves_say_all_reading_its_kept_node() {
         }),
         ["ask 40 Read"]
     );
-    assert_eq!(rig.named, super::ids(&[101]));
+    assert_eq!(rig.named, super::inputs::ids(&[101]));
 }
 
 #[test]

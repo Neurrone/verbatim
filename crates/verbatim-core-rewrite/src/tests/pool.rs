@@ -6,7 +6,9 @@ use std::time::Duration;
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::{PeerGeneration, fixtures};
 
-use super::{APP, Rig, ask};
+use super::APP;
+use super::inputs::ask;
+use super::rig::Rig;
 use crate::{AppOutpost, Input, Peer};
 
 /// The pool's outposts that are up, oldest first.
@@ -37,7 +39,7 @@ fn a_program_opened_while_the_pool_starts_is_launched_its_own() {
     let mut rig = Rig::pooled();
     rig.hold_pool = true;
     for pid in [50, 60] {
-        let run = AppOutpost::of(super::run(pid));
+        let run = AppOutpost::of(super::rig::run(pid));
         rig.up(run);
     }
     assert_eq!(rig.reducer.pool(), (2, 0));
@@ -64,7 +66,7 @@ fn an_unassigned_outpost_that_ends_is_replaced_after_its_exit_and_the_backoff() 
     assert_eq!(rig.reducer.pool(), (2, 2));
     let again = pooled(&rig)[0];
     assert_eq!(rig.step(Input::PipeEnded(again)), ["close unassigned"]);
-    rig.pass(super::just_under(Duration::from_secs(1)))
+    rig.pass(super::effects::just_under(Duration::from_secs(1)))
         .nothing();
     assert_eq!(rig.pass(Duration::from_micros(1)), ["launch Outpost"]);
     assert_eq!(rig.reducer.pool(), (2, 2));
@@ -129,7 +131,10 @@ fn core_is_not_ready_while_any_fact_is_missing() {
     rig.change(commit).nothing();
     assert_eq!(super::peers::starts(&mut rig), super::peers::opening());
     let ready = ["work FocusWindow(Focus)", "ready"];
-    assert_eq!(rig.answer(Peer::Listener, super::registered()), ready);
+    assert_eq!(
+        rig.answer(Peer::Listener, super::inputs::registered()),
+        ready
+    );
 }
 
 /// With every other fact true, Core is not ready while fewer than two
@@ -176,10 +181,13 @@ fn a_ping_unanswered_at_assign_is_taken_after_it() {
     // Written before its `Assign`, read after it: neither malformed nor
     // late.
     assert_eq!(rig.decided(), [""; 0]);
-    let answer = super::reply(oldest, &rig, ping.1, super::vitals(false, 0));
+    let answer = super::effects::reply(oldest, &rig, ping.1, super::inputs::vitals(false, 0));
     rig.sending(oldest, answer);
     rig.done().nothing();
     assert_eq!(rig.decided(), [""; 0]);
     assert!(rig.defects.is_empty(), "{:?}", rig.defects);
-    assert_eq!(rig.answer(APP, super::activated()), ["say Ok(None)"]);
+    assert_eq!(
+        rig.answer(APP, super::inputs::activated()),
+        ["say Ok(None)"]
+    );
 }

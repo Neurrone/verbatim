@@ -15,10 +15,12 @@ use verbatim_protocol::peer::window::Facet;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{AppFailure, NoAnswer, PropertyRead, PropertyReads};
 
-use super::Did;
+use super::APP;
 use super::events::states_now;
-use super::{APP, Rig, control_of, has};
-use super::{finds, focuses, identified};
+use super::inputs::{control_of, has};
+use super::inputs::{finds, focuses, identified};
+use super::rig::Did;
+use super::rig::Rig;
 use crate::features::focus_text;
 use crate::machinery::events::Because;
 use crate::machinery::events::Outcome as Ran;
@@ -67,10 +69,10 @@ pub(super) fn commits_line(
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(super::walk(ancestors, WalkEnd::Top)),
+        StepOutcome::Done(super::inputs::walk(ancestors, WalkEnd::Top)),
     ];
     assert_eq!(
-        rig.answer(Peer::Listener, super::answered(steps)),
+        rig.answer(Peer::Listener, super::inputs::answered(steps)),
         ["ask 40 Read"]
     );
     assert_eq!(finds(&mut rig, 1, 1), super::msaa::committed(said));
@@ -104,7 +106,7 @@ fn counts(rig: &mut Rig, count: u32) -> Did {
     // child count.
     let read = fixtures::msaa_read(101, 1, PropertyReads(values));
     let steps = vec![StepOutcome::Done(Done::Read(read))];
-    rig.answer(APP, super::answered(steps))
+    rig.answer(APP, super::inputs::answered(steps))
 }
 
 const WITH_COUNT: [&str; 6] = [
@@ -179,7 +181,7 @@ fn a_focused_edit_field_holds_the_caret_keys() {
 /// of window 1.
 fn addressed(read: NodeRead, object: i32, child: i32) -> NodeRead {
     let window = WindowHandle(1);
-    super::addressed(
+    super::inputs::addressed(
         read,
         MsaaIds {
             window,
@@ -200,10 +202,10 @@ fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
     let read = addressed(control(1, role, class, None), object, child);
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(super::walk(Vec::new(), WalkEnd::Top)),
+        StepOutcome::Done(super::inputs::walk(Vec::new(), WalkEnd::Top)),
     ];
     assert_eq!(
-        rig.answer(Peer::Listener, super::answered(steps)),
+        rig.answer(Peer::Listener, super::inputs::answered(steps)),
         ["ask 40 Read"]
     );
     // The application finds the object, reading nothing more of it.
@@ -211,7 +213,7 @@ fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
     found.node = fixtures::msaa_node(101, 1);
     let steps = vec![StepOutcome::Done(Done::Read(found))];
     assert_eq!(
-        rig.answer(APP, super::answered(steps)),
+        rig.answer(APP, super::inputs::answered(steps)),
         super::msaa::object_committed(&format!("c1 {role:?}"))
     );
     rig
@@ -356,7 +358,7 @@ fn an_entered_list_says_its_shortcut_and_the_focus_its_own() {
             has(PropertyId::KeyboardShortcut, text("Alt+S")),
         ],
     );
-    let list = super::answers::<crate::features::EnteredRead>([
+    let list = super::inputs::answers::<crate::features::EnteredRead>([
         has(PropertyId::Name, text("c4")),
         has(PropertyId::Role, PropertyValue::Role(Role::List)),
         has(PropertyId::ListShortcut, text("Alt+L")),
@@ -364,9 +366,12 @@ fn an_entered_list_says_its_shortcut_and_the_focus_its_own() {
     let mut did = focuses(&mut rig, 5, 1);
     let steps = vec![
         StepOutcome::Done(Done::Read(identified(5, 1, focus))),
-        StepOutcome::Done(super::walk(vec![identified(4, 1, list)], WalkEnd::Met(0))),
+        StepOutcome::Done(super::inputs::walk(
+            vec![identified(4, 1, list)],
+            WalkEnd::Met(0),
+        )),
     ];
-    did.push(rig.answer(Peer::Listener, super::answered(steps)));
+    did.push(rig.answer(Peer::Listener, super::inputs::answered(steps)));
     did.push(finds(&mut rig, 5, 1));
     let said = "say c5 Button Alt+ S";
     let joined = [
@@ -429,19 +434,22 @@ fn dialog_walked(root: u64, probes: Vec<Probe>) -> (Rig, Did, String, Vec<String
         5,
         [has(PropertyId::Role, PropertyValue::Role(Role::Button))],
     );
-    let dialog = super::answers::<crate::features::EnteredRead>([
+    let dialog = super::inputs::answers::<crate::features::EnteredRead>([
         has(PropertyId::Name, text("Open")),
         has(PropertyId::Role, PropertyValue::Role(Role::Dialog)),
     ]);
     let mut did = focuses(&mut rig, 5, 1);
     let steps = vec![
         StepOutcome::Done(Done::Read(identified(5, 1, focus))),
-        StepOutcome::Done(super::walk(vec![identified(4, 1, dialog)], WalkEnd::Met(0))),
+        StepOutcome::Done(super::inputs::walk(
+            vec![identified(4, 1, dialog)],
+            WalkEnd::Met(0),
+        )),
     ];
-    did.push(rig.answer(Peer::Listener, super::answered(steps)));
+    did.push(rig.answer(Peer::Listener, super::inputs::answered(steps)));
     did.push(finds(&mut rig, 5, 1));
     let child = |number: u64, role: Role, name: &str, parent: Option<u32>| {
-        let values = super::answers::<crate::features::announcement::dialog::ChildRead>([
+        let values = super::inputs::answers::<crate::features::announcement::dialog::ChildRead>([
             has(PropertyId::Name, text(name)),
             has(PropertyId::Role, PropertyValue::Role(role)),
         ]);
@@ -461,7 +469,7 @@ fn dialog_walked(root: u64, probes: Vec<Probe>) -> (Rig, Did, String, Vec<String
         complete: true,
         probes,
     }));
-    did.push(rig.answer(APP, super::answered([walked])));
+    did.push(rig.answer(APP, super::inputs::answered([walked])));
     let read = super::focus::held(&mut rig).line[1].read.clone();
     let decided = rig.decided();
     (rig, did, read, decided)
@@ -473,7 +481,7 @@ fn dialog_walked(root: u64, probes: Vec<Probe>) -> (Rig, Did, String, Vec<String
 /// (`docs/design/live-focus.md`, section 13.5).
 #[test]
 fn a_dialog_walks_probe_is_written_as_its_answer_arrives() {
-    let probe = super::probe(9, verbatim_model::objects::ProviderAnswer::NoProvider, 0);
+    let probe = super::inputs::probe(9, verbatim_model::objects::ProviderAnswer::NoProvider, 0);
     let (mut rig, did, _, _) = dialog_walked(4, vec![probe]);
     let asked = [
         "ask Listener Read Ancestors",
@@ -490,7 +498,7 @@ fn a_dialog_walks_probe_is_written_as_its_answer_arrives() {
         "{sent}"
     );
     assert_eq!(
-        super::focuses(&mut rig, 6, 1),
+        super::inputs::focuses(&mut rig, 6, 1),
         ["ask Listener Read Ancestors"]
     );
     assert_eq!(

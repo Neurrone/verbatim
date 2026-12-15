@@ -12,8 +12,9 @@ use verbatim_protocol::peer::{
     ListenerTell, Outcome, ProcessKey, PropertyRead, WinEvent, fixtures,
 };
 
+use super::APP;
 use super::drain::{SWITCHED, answers_object, under_top};
-use super::{APP, Did, Rig};
+use super::rig::{Did, Rig};
 use crate::machinery::work::{FocusWindowRead, WorkDone};
 use crate::{Input, Peer};
 
@@ -196,13 +197,13 @@ fn a_word_document_with_the_focus_at_startup_ignores_msaa_caret_events() {
             PropertyValue::Text("_WwG".to_owned()),
         ),
     ];
-    let given = given.map(|(id, value)| super::has(id, value));
-    let candidate = super::answers::<crate::features::CandidateRead>(given.clone());
-    let candidate = super::identified(20, 9, candidate);
+    let given = given.map(|(id, value)| super::inputs::has(id, value));
+    let candidate = super::inputs::answers::<crate::features::CandidateRead>(given.clone());
+    let candidate = super::inputs::identified(20, 9, candidate);
     let asked = super::msaa::answers(&mut rig, vec![Done::Read(candidate)]);
     assert_eq!(asked, ["ask 40 Read Ancestors"]);
-    let read = super::identified(20, 9, super::control_of(20, given));
-    let walk = super::walk(Vec::new(), WalkEnd::Top);
+    let read = super::inputs::identified(20, 9, super::inputs::control_of(20, given));
+    let walk = super::inputs::walk(Vec::new(), WalkEnd::Top);
     let did = super::msaa::answers(&mut rig, vec![Done::Read(read), walk]);
     assert_eq!(
         did,
@@ -268,7 +269,7 @@ fn the_desktops_item_at_startup_says_the_desktop_list_then_the_item_and_its_plac
         value: Ok(Some(value)),
     };
     rig.read.take().expect("the probe was asked");
-    let probe = super::probe(9, ProviderAnswer::NoProvider, rig.now.0);
+    let probe = super::inputs::probe(9, ProviderAnswer::NoProvider, rig.now.0);
     let probe = has(PropertyId::UiaProvider, PropertyValue::Probe(probe));
     let probe = fixtures::msaa_read(50, 9, PropertyReads(vec![probe]));
     let did = super::msaa::answers(&mut rig, vec![Done::Read(probe)]);
@@ -287,23 +288,26 @@ fn the_desktops_item_at_startup_says_the_desktop_list_then_the_item_and_its_plac
         .with(State::Focused)
         .with(State::Selectable)
         .with(State::Selected);
-    let item = super::answers::<ControlRead>([
+    let item = super::inputs::answers::<ControlRead>([
         has(PropertyId::Name, text("Recycle Bin")),
         has(PropertyId::Role, PropertyValue::Role(Role::ListItem)),
         has(PropertyId::States, PropertyValue::States(focused)),
         has(PropertyId::PositionInSet, PropertyValue::Count(3)),
         has(PropertyId::SetSize, PropertyValue::Count(5)),
     ]);
-    let item = super::addressed(fixtures::node_read(20, 9, item), ids);
-    let list = super::answers::<ControlRead>([
+    let item = super::inputs::addressed(fixtures::node_read(20, 9, item), ids);
+    let list = super::inputs::answers::<ControlRead>([
         has(PropertyId::Name, text("Desktop")),
         has(PropertyId::Role, PropertyValue::Role(Role::List)),
     ]);
-    let list = super::addressed(
+    let list = super::inputs::addressed(
         fixtures::node_read(21, 9, list),
         super::drain::ids(9, -4, 0),
     );
-    let line = vec![Done::Read(item), super::walk(vec![list], WalkEnd::Top)];
+    let line = vec![
+        Done::Read(item),
+        super::inputs::walk(vec![list], WalkEnd::Top),
+    ];
     assert_eq!(
         super::msaa::answers(&mut rig, line),
         [
@@ -338,9 +342,9 @@ fn plain_candidate(handle: u64, class: &str) -> Outcome<Results> {
             value: Ok(Some(PropertyValue::Text(class.to_owned()))),
         },
     ];
-    let values = super::answers::<crate::features::CandidateRead>(values);
-    let read = super::plain(fixtures::node_read(1, handle, values));
-    super::answered(vec![StepOutcome::Done(Done::Read(read))])
+    let values = super::inputs::answers::<crate::features::CandidateRead>(values);
+    let read = super::inputs::plain(fixtures::node_read(1, handle, values));
+    super::inputs::answered(vec![StepOutcome::Done(Done::Read(read))])
 }
 
 /// Window `handle` read plain by the listener, of class `class` and with
@@ -361,13 +365,13 @@ fn plain_read(handle: u64, class: &str, text: &str) -> Outcome<Results> {
             value: Ok(Some(PropertyValue::Text(class.to_owned()))),
         },
     ];
-    let values = super::answers::<crate::features::ControlRead>(values);
-    let read = super::plain(fixtures::node_read(1, handle, values));
+    let values = super::inputs::answers::<crate::features::ControlRead>(values);
+    let read = super::inputs::plain(fixtures::node_read(1, handle, values));
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(super::walk(Vec::new(), WalkEnd::Top)),
+        StepOutcome::Done(super::inputs::walk(Vec::new(), WalkEnd::Top)),
     ];
-    super::answered(steps)
+    super::inputs::answered(steps)
 }
 
 /// The desktop window and a ghost in front are read plain by the focus

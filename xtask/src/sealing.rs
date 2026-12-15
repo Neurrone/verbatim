@@ -772,6 +772,63 @@ enum Stage",
         }
     }
 
+    /// A part of a file of the machinery or of Core's shell keeps what the
+    /// file itself may hold open, and opens no more.
+    #[test]
+    fn a_part_of_a_file_opens_no_more_than_the_file() {
+        let field = |visibility: &str| format!("    {visibility} stage");
+        for (path, visibility, open) in [
+            ("machinery/reducer/calls.rs", "pub(super)", false),
+            (
+                "machinery/reducer/calls.rs",
+                "pub(in crate::machinery)",
+                false,
+            ),
+            (
+                "machinery/focus/record/line.rs",
+                "pub(in crate::machinery::focus)",
+                false,
+            ),
+            ("machinery/reducer/calls.rs", "pub(crate)", true),
+            (
+                "machinery/reducer/calls.rs",
+                "pub(in crate::machinery_of)",
+                true,
+            ),
+            (
+                "machinery/reducer/calls.rs",
+                "pub(in crate::features)",
+                true,
+            ),
+            ("features/focus.rs", "pub(in crate::machinery)", true),
+            ("shell/devices.rs", "pub(super)", false),
+            ("shell/devices.rs", "pub(crate)", true),
+            ("menu.rs", "pub(super)", true),
+        ] {
+            let file = format!("crates/core/src/{path}");
+            let found = found_in(&file, &FOCUS.replacen("    stage", &field(visibility), 1));
+            let says = format!("{file}:2: `Focus.stage` is open");
+            assert_eq!(
+                found.len(),
+                usize::from(open),
+                "{path} {visibility}: {found:?}"
+            );
+            assert!(
+                found.iter().all(|line| line.starts_with(&says)),
+                "{found:?}"
+            );
+        }
+        for (path, open) in [
+            ("machinery/reducer/decisions.rs", true),
+            ("machinery/reducer.rs", false),
+            ("machinery/reducer/arrivals.rs", false),
+        ] {
+            let decision = format!("{FOCUS}pub enum Decision {{\n    Dropped(u8),\n}}\n");
+            let found = found_in(&format!("crates/core/src/{path}"), &decision);
+            assert_eq!(found.is_empty(), open, "{path}: {found:?}");
+        }
+    }
+
     /// The rules that let the machinery do what no other folder does hold in
     /// each of the others, in its files and in the one that declares it.
     #[test]
@@ -915,7 +972,11 @@ enum Stage",
             ),
             ("cx.rs", "pub struct Judging(());\n"),
             (
-                "reducer.rs",
+                "focus/record/kept_facts.rs",
+                "fn open(_: &super::Seal, _: &Judging) {\n    let _ = super::SEAL;\n}\n",
+            ),
+            (
+                "reducer/reports.rs",
                 "fn report(core: &Core) {\n    core.focus.control_report();\n}\n",
             ),
             ("focus.rs", ""),
@@ -970,6 +1031,18 @@ enum Stage",
                 "pub struct Seal(());\nconst SEAL: Seal = Seal(());\npub(super) fn seal() -> &'static Seal {\n    &SEAL\n}\n",
                 3,
                 "a record module's visible item lends no `Seal`",
+            ),
+            (
+                "focus/record/kept_facts.rs",
+                "pub(in crate::machinery::focus) fn seal() -> &'static Seal {\n    &SEAL\n}\n",
+                1,
+                "a record module's visible item lends no `Seal`",
+            ),
+            (
+                "reducer.rs",
+                "fn number(core: &Core) {\n    let _ = core.focus.control_report();\n}\n",
+                2,
+                "only the reducer reads the focus's control report",
             ),
             (
                 "focus.rs",

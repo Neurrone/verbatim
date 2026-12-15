@@ -1,0 +1,645 @@
+//! What a test reads of an effect and of a decision: its name.
+
+use std::collections::BTreeSet;
+use std::fmt;
+use std::sync::mpsc::channel;
+use std::time::Duration;
+
+use verbatim_model::objects::FollowGroup;
+use verbatim_model::stroke::SentTransition;
+use verbatim_model::{SegmentContent, UtteranceId, WindowHandle};
+use verbatim_protocol::peer::batch::{Activate, Op, Results, Vitals};
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::fixtures::{self, focus_subject};
+use verbatim_protocol::peer::{
+    Answer, Ask, FromListener, FromOutpost, HeldView, ListenerAsk, ListenerResult, NamesIds,
+    NodeRef, NodeWindow, Outcome, OutpostAsk, OutpostResult, PeerGeneration, Plan, ProcessKey,
+    ProcessRun, ProgramOf, RequestNumber, ServedBy, Spent, ToAssignedOutpost, ToListener,
+    ToUnassignedOutpost,
+};
+
+use super::inputs::{reasons, vitals, watched};
+use super::rig::{Did, Rig, number, stray};
+use super::{APP, CHILD, INTEGRITY, OTHER, OWN};
+use crate::machinery::settings::{ProfileName, Stack};
+use crate::probe::{self, Job};
+use crate::{
+    AppOutpost, Core, Cx, Decision, Effect, GaveUp, Input, Integrity, Leaving, Peer, Speech,
+    ToChild,
+};
+
+impl Rig {
+    pub(super) fn effect(&mut self, effect: Effect) -> Option<String> {
+        Some(match effect {
+            Effect::Send(sending) => {
+                let (to, message, judged) = sending.into_parts();
+                return self.sent(to, message, judged);
+            }
+            effect @ (Effect::ClosePipe(_)
+            | Effect::Launch(..)
+            | Effect::Open(..)
+            | Effect::EndChild(_)) => self.child(effect),
+            Effect::Watch(runs) => format!("watch {}", watched(&runs)),
+            Effect::StopAllSpeech => "stop all speech".to_owned(),
+            Effect::Ready => "ready".to_owned(),
+            Effect::Answer(answer) => {
+                let said = format!("answer {}", answer.shown());
+                answer.give();
+                said
+            }
+            Effect::AnswerAfterSpeech(answer) => {
+                answer.give();
+                "answer idle after speech".to_owned()
+            }
+            Effect::ShowMenu => "show menu".to_owned(),
+            Effect::Exit(Leaving::Quit) => "exit with the exit sound".to_owned(),
+            Effect::Exit(Leaving::Replaced) => "exit silently".to_owned(),
+            Effect::OutpostEnded(run, end) => {
+                self.outposts_ended.push((run, end));
+                return None;
+            }
+            Effect::DropStaleSpeech(utterances) => dropped_stale(&utterances),
+            Effect::Profiles(stack) => profiles(&stack),
+            Effect::Say(_, latest_key, speech, unsaid) => {
+                self.latest_key = latest_key;
+                self.unsaid.push(unsaid);
+                format!("say {}", text(&speech))
+            }
+            Effect::Press(chord) => format!("press {chord:?}"),
+            Effect::SendKeys(keys) => {
+                let keys = keys.iter().map(|key| match key {
+                    SentTransition::Held(held) => {
+                        format!("held {}", held.stroke.vk)
+                    }
+                    SentTransition::Deferred { stroke, pressed } => {
+                        format!("{} {}", if *pressed { "down" } else { "up" }, stroke.vk)
+                    }
+                });
+                format!("keys {}", keys.collect::<Vec<_>>().join(", "))
+            }
+            Effect::Check(windows) => {
+                let checked = windows.iter().map(|(number, _)| *number);
+                self.checked.push(checked.collect());
+                let unanswered = self.asked_of.replace(windows);
+                assert_eq!(unanswered, None, "the last check is answered");
+                return None;
+            }
+            Effect::Work(work) => {
+                let number = work.number();
+                let work = work.work();
+                let foreground = crate::ShellWork::FocusWindow(crate::StartWindow::Foreground);
+                if let (true, Some(read)) = (*work == foreground, self.in_front.clone()) {
+                    let done = crate::WorkDone::FocusWindow(read);
+                    self.shell.push_back(Input::worked(number, Some(done)));
+                } else {
+                    self.work = Some(number);
+                }
+                format!("work {work:?}")
+            }
+            Effect::AbandonWork(number) => {
+                assert_eq!(self.work, Some(number), "the work begun last");
+                "abandon work".to_owned()
+            }
+            Effect::Log(traced, decision) => {
+                self.traces.push(traced);
+                // A list's run, a defect and a missing foreground each go to
+                // their own record; every other decision is a line a test reads.
+                if let Decision::Defect(defect) = decision {
+                    assert_eq!(self.defects.pop(), Some(defect));
+                } else if let Decision::NoForeground(why) = decision {
+                    self.no_foreground.push(why);
+                } else if matches!(
+                    decision,
+                    Decision::Entry { .. }
+                        | Decision::Runs { .. }
+                        | Decision::Unmade { .. }
+                        | Decision::Refocused(_)
+                ) {
+                    self.ran.push(decision);
+                } else {
+                    self.decisions.push(decision);
+                }
+                return None;
+            }
+        })
+    }
+
+    /// What Core's shell does of a message to a child: the child reads it
+    /// by its side of the protocol, a ping or a listener's first `Barrier`
+    /// it answers by itself unless it is silent or deaf, and the rest is a
+    /// line.
+    fn sent(
+        &mut self,
+        to: PeerGeneration,
+        message: ToChild,
+        judged: Option<WindowHandle>,
+    ) -> Option<String> {
+        let peer = self.name(to);
+        let side = self.peers.entry(to).or_default();
+        let read = match &message {
+            ToChild::Listener(ToListener::Cancel(cancel))
+            | ToChild::Assigned(ToAssignedOutpost::Cancel(cancel)) => {
+                let cancelled: Vec<_> =
+                    cancel.cancelled.iter().map(|(number, _)| *number).collect();
+                side.read(&cancel.held, None, &cancelled)
+            }
+            ToChild::Listener(ToListener::HeldView(held))
+            | ToChild::Assigned(ToAssignedOutpost::HeldView(held)) => side.read(held, None, &[]),
+            ToChild::Unassigned(ToUnassignedOutpost::Handled(handled)) => {
+                side.handled(*handled);
+                Ok(())
+            }
+            ToChild::Listener(ToListener::Ask(_) | ToListener::Exited(_))
+            | ToChild::Unassigned(
+                ToUnassignedOutpost::Assign(_) | ToUnassignedOutpost::Ping { .. },
+            )
+            | ToChild::Assigned(ToAssignedOutpost::Ask(_)) => Ok(()),
+        };
+        read.expect("the protocol's rules are kept");
+        Some(match message {
+            ToChild::Listener(ToListener::Ask(mut ask)) => {
+                let asked = match &ask.ask {
+                    ListenerAsk::Steps(batch) => self.steps(batch.steps()),
+                    ListenerAsk::Ping => Asked::Ping,
+                    ListenerAsk::Barrier if self.registering.insert(to) => Asked::Registration,
+                    ListenerAsk::Barrier => Asked::Barrier,
+                };
+                return self.ask(to, &peer, &mut ask, listener_names, &asked, judged);
+            }
+            ToChild::Assigned(ToAssignedOutpost::Ask(mut ask)) => {
+                let asked = match &ask.ask {
+                    OutpostAsk::Steps(batch) => self.steps(batch.steps()),
+                    OutpostAsk::Follow(_) => Asked::Follow,
+                    OutpostAsk::Ping => Asked::Ping,
+                    OutpostAsk::Barrier => Asked::Barrier,
+                };
+                return self.ask(to, &peer, &mut ask, outpost_names, &asked, judged);
+            }
+            ToChild::Unassigned(ToUnassignedOutpost::Ping {
+                number,
+                deadline,
+                handled,
+            }) => {
+                let mut ping = Ask {
+                    number,
+                    deadline,
+                    held: HeldView {
+                        handled,
+                        ids: BTreeSet::new(),
+                    },
+                    ask: (),
+                };
+                return self.ask(to, &peer, &mut ping, |unit| unit, &Asked::Ping, judged);
+            }
+            ToChild::Listener(ToListener::Cancel(cancel))
+            | ToChild::Assigned(ToAssignedOutpost::Cancel(cancel)) => {
+                format!("cancel {peer} {}", reasons(&cancel))
+            }
+            ToChild::Listener(ToListener::HeldView(_))
+            | ToChild::Assigned(ToAssignedOutpost::HeldView(_))
+            | ToChild::Unassigned(ToUnassignedOutpost::Handled(_)) => format!("held view {peer}"),
+            ToChild::Unassigned(ToUnassignedOutpost::Assign(assigned)) => {
+                format!("assign {}", assigned.program.pid.0)
+            }
+            ToChild::Listener(ToListener::Exited(run)) => format!("exited {peer} {}", run.pid.0),
+        })
+    }
+
+    /// A request asked of `to`, its `asked`, which names `names`: its side
+    /// opens it; a ping or a listener's first `Barrier` it answers by itself
+    /// unless it is silent or deaf, and the rest is a line.
+    fn ask<A>(
+        &mut self,
+        to: PeerGeneration,
+        peer: &str,
+        ask: &mut Ask<A>,
+        names: fn(&mut A) -> &mut dyn NamesIds,
+        asked: &Asked,
+        judged: Option<WindowHandle>,
+    ) -> Option<String> {
+        let side = self.peers.entry(to).or_default();
+        side.read(&ask.held, Some((ask.number, names(&mut ask.ask))), &[])
+            .expect("the protocol's rules are kept");
+        let answered = match asked {
+            Asked::Registration if !self.deaf.contains(&to) => Some(Reply::Idle),
+            Asked::Ping if !self.silent.contains(&to) => Some(vitals(false, 0)),
+            Asked::Steps(_)
+            | Asked::Registration
+            | Asked::Ping
+            | Asked::Follow
+            | Asked::Barrier => None,
+        };
+        if let Some(answered) = answered {
+            let said = reply(to, self, ask.number, answered);
+            self.owed.push((to, said));
+            return None;
+        }
+        self.named.clear();
+        names(&mut ask.ask).names_ids(&mut |named| self.named.push(named.id()));
+        self.judged = judged;
+        self.deadlines.push(ask.deadline);
+        self.asked.push((to, ask.number));
+        Some(format!("ask {peer} {asked}"))
+    }
+
+    /// Steps asked, as the rig shows them; the last walks up and down the
+    /// tree are noted.
+    fn steps(&mut self, steps: &[Op]) -> Asked {
+        for step in steps {
+            if let Op::Ancestors(walk) = step {
+                self.until = Some(format!("{:?}", walk.until));
+                self.verdicts = Some(format!("{:?}", walk.verdicts));
+            }
+            if let Op::Read(read) = step {
+                self.read = Some(format!("{read:?}"));
+            }
+            if let Op::Descendants(walk) = step {
+                self.descended = Some(format!("{:?} {:?}", walk.subject, walk.walk));
+            }
+        }
+        let kinds = steps.iter().map(Op::kind);
+        let kinds: Vec<_> = kinds.map(|kind| format!("{kind:?}")).collect();
+        Asked::Steps(kinds.join(" "))
+    }
+
+    pub(super) fn name(&self, generation: PeerGeneration) -> String {
+        let peers = [Peer::Listener, APP.peer(), OTHER.peer(), Peer::Outpost(OWN)];
+        let peer = peers
+            .into_iter()
+            .find(|peer| self.reducer.serving(*peer) == Some(generation));
+        match peer {
+            Some(Peer::Outpost(run)) => run.pid.0.to_string(),
+            Some(peer) => format!("{peer:?}"),
+            None if self.pooled.contains(&generation) => "unassigned".to_owned(),
+            None => "gone".to_owned(),
+        }
+    }
+
+    /// What Core's shell does of an effect on a child: its pipe closed, the
+    /// child exits, unless it lingers; a program opened is opened, unless it
+    /// is to be found gone.
+    fn child(&mut self, effect: Effect) -> String {
+        match effect {
+            Effect::ClosePipe(open) => {
+                let peer = open.close();
+                if !self.lingering.contains(&peer) {
+                    let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
+                    self.shell.push_back(Input::Exited(peer, closed));
+                }
+                format!("close {}", self.name(peer))
+            }
+            Effect::Launch(ticket, kind) => {
+                let generation = ticket.generation();
+                let own = self.reducer.serving(Peer::Outpost(OWN)) == Some(generation);
+                let pooled = self.reducer.pooled(generation);
+                if pooled {
+                    self.pooled.insert(generation);
+                }
+                if own || (pooled && !self.hold_pool) {
+                    self.shell
+                        .push_back(Input::Launched(ticket.launched(stray), CHILD));
+                } else {
+                    self.launches.insert(generation, ticket);
+                }
+                format!("launch {kind:?}")
+            }
+            Effect::Open(generation, run) => {
+                let opened = if self.unopenable.contains(&run.pid.0) {
+                    Input::Unopened(generation, crate::Unopened::Gone)
+                } else {
+                    Input::Opened(generation, run, Integrity::Level(INTEGRITY))
+                };
+                self.shell.push_back(opened);
+                format!("open {}", run.pid.0)
+            }
+            Effect::EndChild(peer) => format!("end {}", self.name(peer)),
+            effect @ (Effect::Send(..)
+            | Effect::Watch(_)
+            | Effect::Say(..)
+            | Effect::Profiles(_)
+            | Effect::StopAllSpeech
+            | Effect::DropStaleSpeech(_)
+            | Effect::SendKeys(_)
+            | Effect::Press(_)
+            | Effect::Check(_)
+            | Effect::Work(..)
+            | Effect::AbandonWork(_)
+            | Effect::Ready
+            | Effect::OutpostEnded(..)
+            | Effect::Answer(_)
+            | Effect::AnswerAfterSpeech(_)
+            | Effect::ShowMenu
+            | Effect::Exit(_)
+            | Effect::Log(..)) => panic!("{effect:?} is no effect on a child"),
+        }
+    }
+
+    /// Queues a probe that runs `script`.
+    #[track_caller]
+    pub(super) fn probe<F: Future<Output = Result<(), GaveUp>> + 'static>(
+        &mut self,
+        script: impl FnOnce(Cx) -> F + Send + 'static,
+    ) -> Did {
+        self.step(Input::Probe(Job::new("probe", script)))
+    }
+
+    /// Runs a probe that only changes Core's records.
+    #[track_caller]
+    pub(super) fn change(&mut self, change: impl FnOnce(&mut Core) + Send + 'static) -> Did {
+        self.does(move |cx| cx.change(change))
+    }
+
+    /// Runs a probe that only reads Core's records, and does nothing else.
+    #[track_caller]
+    pub(super) fn read<T: Send + 'static>(
+        &mut self,
+        read: impl FnOnce(&mut Core) -> T + Send + 'static,
+    ) -> T {
+        let (made, result) = channel();
+        let did = self.does(move |cx| {
+            cx.change(move |core| {
+                let _ = made.send(read(core));
+            });
+        });
+        did.nothing();
+        result.try_recv().expect("the read was made")
+    }
+}
+
+/// A decision Core logged, as a line: a peer by its name, a job that gave
+/// up by its name and whether it had waited, with no line of code.
+pub(super) fn decision(decision: &Decision) -> String {
+    let generation = |generation: &PeerGeneration| number(generation.0);
+    let peer_name = |peer: &Peer| match peer {
+        Peer::Outpost(run) => run.pid.0.to_string(),
+        Peer::Listener | Peer::UnassignedOutpost => format!("{peer:?}"),
+    };
+    match decision {
+        Decision::Late(of) => format!("late {}", number(*of)),
+        Decision::Malformed(by, why) => format!("malformed {} {why:?}", generation(by)),
+        Decision::Untaken(of) => format!("untaken {}", number(*of)),
+        Decision::Replaced(teller) => format!("replaced {teller:?}"),
+        Decision::WatchEnded(of, end) => format!("watch {} ended {end:?}", number(*of)),
+        Decision::Aborted(of) => format!("aborted {}", number(*of)),
+        Decision::Left(of) => format!("left {}", number(*of)),
+        Decision::GaveUp(job, waited, why) => {
+            let waited = if waited.is_some() {
+                " after waiting"
+            } else {
+                ""
+            };
+            format!("gave up {job}{waited}: {why:?}")
+        }
+        Decision::NotFocused(kept) => format!("not focused {kept:?}"),
+        Decision::Ended(peer, by) => format!("ended {} {}", peer_name(peer), generation(by)),
+        Decision::NotOpened(peer, by, why) => {
+            format!("not opened {} {} {why:?}", peer_name(peer), generation(by))
+        }
+        Decision::Exited(by, end) => format!("exited {} {end:?}", generation(by)),
+        Decision::ManyHeld(by, count) => format!("many held {} {count}", generation(by)),
+        Decision::Unusable(property) => format!("unusable {property:?}"),
+        Decision::Refused(why) => format!("refused {why:?}"),
+        Decision::NoObject(why) => format!("no object {why:?}"),
+        Decision::NoForeground(why) => format!("no foreground {why:?}"),
+        Decision::Dropped(why) => format!("dropped {why:?}"),
+        Decision::Capped => "capped".to_owned(),
+        Decision::Repeat => "repeat".to_owned(),
+        Decision::Skipped => "skipped".to_owned(),
+        Decision::Faked => "faked".to_owned(),
+        Decision::NoDialogText(why) => format!("no dialog text {why:?}"),
+        Decision::Entry { .. }
+        | Decision::Runs { .. }
+        | Decision::Unmade { .. }
+        | Decision::Refocused(_)
+        | Decision::Defect(_) => panic!("{decision:?} is a list's run or a defect"),
+    }
+}
+
+/// An outpost Core said ended, as a line: its program's process and why.
+pub(super) fn outpost_ended((run, end): &(ProcessRun, ChildEnd)) -> String {
+    format!("{} {end:?}", run.pid.0)
+}
+
+/// Decisions a test expects, as [`Rig::decided`] gives them.
+pub(super) fn lines(decisions: &[Decision]) -> Vec<String> {
+    decisions.iter().map(decision).collect()
+}
+
+/// The stack told to speech, as a line.
+pub(super) fn profiles(stack: &Stack) -> String {
+    let names = stack.names().iter().map(ProfileName::as_str);
+    format!("profiles {}", names.collect::<Vec<_>>().join(" "))
+}
+
+/// The longest time shorter than `time`.
+pub(super) fn just_under(time: Duration) -> Duration {
+    time.saturating_sub(Duration::from_micros(1))
+}
+
+/// Dropping stale speech, as a line.
+fn dropped_stale(utterances: &[UtteranceId]) -> String {
+    let ids = utterances.iter().map(|it| it.0.to_string());
+    format!("drop stale {}", ids.collect::<Vec<_>>().join(" "))
+}
+
+pub(super) fn text(speech: &Speech) -> String {
+    let pieces = speech.segments().iter().filter_map(|segment| {
+        let piece = match &segment.content {
+            // Text is said as written, joined to the text beside it.
+            SegmentContent::Text(text) => return Some((true, text.clone())),
+            SegmentContent::Label(text)
+            | SegmentContent::Value(text)
+            | SegmentContent::Description(text)
+            | SegmentContent::Shortcut(text)
+            | SegmentContent::SpelledCapital(text)
+            | SegmentContent::Character(text)
+            | SegmentContent::CharacterDescription(text) => text.clone(),
+            SegmentContent::Phrase(phrase) => format!("{phrase:?}"),
+            SegmentContent::Message(message) => format!("{message:?}"),
+            SegmentContent::Role(role) => format!("{role:?}"),
+            SegmentContent::State(state) => format!("{state:?}"),
+            SegmentContent::NegatedState(state) => format!("not {state:?}"),
+            SegmentContent::Position { position, set_size } => match set_size {
+                Some(size) => format!("{position} of {size}"),
+                None => format!("{position}"),
+            },
+            SegmentContent::Level(level) => format!("level {level}"),
+            SegmentContent::Row(row) => format!("row {row}"),
+            SegmentContent::Column(column) => format!("column {column}"),
+            SegmentContent::Mark(_) | SegmentContent::Format(_) => return None,
+        };
+        Some((false, piece))
+    });
+    // Each part of the speech but text is a word of its own.
+    let mut said = String::new();
+    let mut last_text = true;
+    for (is_text, piece) in pieces.filter(|(_, piece)| !piece.is_empty()) {
+        if !(said.is_empty() || is_text && last_text) {
+            said.push(' ');
+        }
+        said.push_str(&piece);
+        last_text = is_text;
+    }
+    said
+}
+
+/// Window `handle` of `app`'s application.
+pub(super) fn at(app: AppOutpost, handle: u64) -> NodeWindow {
+    let run = app.run();
+    NodeWindow {
+        process: ServedBy::Process(ProcessKey::Run(run)),
+        program: ProgramOf::Owner(fixtures::program(run)),
+        ..fixtures::window(handle)
+    }
+}
+
+/// Watches `node`, of window 1, and commits it as the focus through the
+/// fixture writer, as the focus job would.
+pub(super) fn commit(cx: &mut Cx, node: NodeRef) {
+    cx.watch(&node, FollowGroup::Base, probe::watched)
+        .keep(move |core, watch| {
+            core.commit_focus_fixture(Some((node, watch)), fixtures::window(1));
+        });
+}
+
+/// A batch of one step.
+pub(super) fn plan() -> (Plan, verbatim_protocol::peer::Handle<Activate>) {
+    let mut plan = Plan::new();
+    let activate = plan.add(Activate {
+        subject: focus_subject(),
+    });
+    (plan, activate)
+}
+
+/// What a scripted child writes, of its pair's.
+#[derive(Debug)]
+pub(super) enum Said {
+    /// The listener's.
+    Listener(FromListener),
+    /// An outpost's.
+    Outpost(FromOutpost),
+}
+
+impl From<FromListener> for Said {
+    fn from(message: FromListener) -> Self {
+        Self::Listener(message)
+    }
+}
+
+impl From<FromOutpost> for Said {
+    fn from(message: FromOutpost) -> Self {
+        Self::Outpost(message)
+    }
+}
+
+/// What a scripted child answers a request with, of whichever pair.
+#[derive(Debug)]
+pub(super) enum Reply {
+    /// The steps' outcome, or the ending of any request.
+    Steps(Outcome<Results>),
+    /// How it is.
+    Pong(Vitals),
+    /// It is idle.
+    Idle,
+}
+
+impl From<Outcome<Results>> for Reply {
+    fn from(outcome: Outcome<Results>) -> Self {
+        Self::Steps(outcome)
+    }
+}
+
+/// `reply` to the request `number`, as the child `from` writes it: the
+/// listener, if it is the rig's listener, or else an outpost.
+pub(super) fn reply(from: PeerGeneration, rig: &Rig, number: RequestNumber, reply: Reply) -> Said {
+    let listener = rig.reducer.serving(Peer::Listener) == Some(from);
+    match (listener, reply) {
+        (true, Reply::Steps(outcome)) => {
+            let outcome = fixtures::answered_as_read(outcome);
+            fixtures::listener(fixtures::ended(number, outcome)).into()
+        }
+        (false, Reply::Steps(outcome)) => {
+            let outcome = fixtures::answered_as_read(outcome);
+            fixtures::outpost(fixtures::ended(number, outcome)).into()
+        }
+        (true, Reply::Pong(vitals)) => {
+            listened(number, Outcome::Result(ListenerResult::Pong(vitals)))
+        }
+        (false, Reply::Pong(vitals)) => {
+            let outcome = Outcome::Result(OutpostResult::Pong(vitals));
+            FromOutpost::Answer(Answer {
+                number,
+                outcome,
+                spent: Spent::NoWorker,
+            })
+            .into()
+        }
+        (true, Reply::Idle) => listened(number, Outcome::Result(ListenerResult::Idle)),
+        (false, Reply::Idle) => {
+            let outcome = Outcome::Result(OutpostResult::Idle);
+            FromOutpost::Answer(Answer {
+                number,
+                outcome,
+                spent: Spent::NoWorker,
+            })
+            .into()
+        }
+    }
+}
+
+/// The listener's answer `outcome` to the request `number`.
+pub(super) fn listened(number: RequestNumber, outcome: Outcome<ListenerResult>) -> Said {
+    FromListener::Answer(Answer {
+        number,
+        outcome,
+        spent: Spent::NoWorker,
+    })
+    .into()
+}
+
+/// What a listener's ask names.
+fn listener_names(ask: &mut ListenerAsk) -> &mut dyn NamesIds {
+    match ask {
+        ListenerAsk::Steps(batch) => batch,
+        // Nothing, a value of no size, which leaks nothing.
+        ListenerAsk::Ping | ListenerAsk::Barrier => Box::leak(Box::new(())),
+    }
+}
+
+/// What an outpost's ask names.
+fn outpost_names(ask: &mut OutpostAsk) -> &mut dyn NamesIds {
+    match ask {
+        OutpostAsk::Steps(batch) => batch,
+        OutpostAsk::Follow(follow) => follow,
+        OutpostAsk::Ping | OutpostAsk::Barrier => Box::leak(Box::new(())),
+    }
+}
+
+/// What Core asked, as the rig shows it.
+#[derive(Debug)]
+enum Asked {
+    /// Steps, by their kinds.
+    Steps(String),
+    /// A follow.
+    Follow,
+    /// How the child is.
+    Ping,
+    /// A listener's first `Barrier`, which follows its desktop
+    /// registration.
+    Registration,
+    /// Whether it is idle: a line, which the test answers in its turn
+    /// behind what it has that reader say first, as a reader's pipe orders
+    /// them.
+    Barrier,
+}
+
+impl fmt::Display for Asked {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Steps(kinds) => formatter.write_str(kinds),
+            Self::Follow => formatter.write_str("Follow"),
+            Self::Ping => formatter.write_str("Ping"),
+            Self::Registration | Self::Barrier => formatter.write_str("Barrier"),
+        }
+    }
+}

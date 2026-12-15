@@ -12,8 +12,10 @@ use verbatim_model::objects::ProviderAnswer;
 use verbatim_protocol::peer::{AppFailure, Failure, Outcome, fixtures};
 use verbatim_protocol::peer::{ListenerTell, UiaFocusTell};
 
+use super::APP;
+use super::inputs::{says, unheld};
+use super::rig::Rig;
 use super::settings::{caret, line};
-use super::{APP, Rig, says, unheld};
 use crate::Input;
 use crate::commands::{Pressed, Resolved, SayAllAtPress};
 use crate::features::editable_text;
@@ -46,7 +48,7 @@ pub(super) const PASS: &str = "ask 40 Caret ComparePoints ComparePoints ReadText
 fn waiting() -> Rig {
     let mut rig = pressed();
     assert_eq!(
-        rig.answer(APP, super::answered(vec![caret(), line("alpha")])),
+        rig.answer(APP, super::inputs::answered(vec![caret(), line("alpha")])),
         ["keys held 1", PASS]
     );
     rig
@@ -56,7 +58,7 @@ fn waiting() -> Rig {
 /// the key, and the caret's line.
 fn pass(start: Order, end: Order, text: &str) -> Outcome<Results> {
     let compared = |order| StepOutcome::Done(Done::ComparePoints(order));
-    super::answered(vec![caret(), compared(start), compared(end), line(text)])
+    super::inputs::answered(vec![caret(), compared(start), compared(end), line(text)])
 }
 
 /// A pass that found the caret moved to the line "beta".
@@ -79,7 +81,7 @@ fn a_caret_that_moved_says_the_new_line() {
         ["ask 40 ReadText"]
     );
     assert_eq!(
-        rig.answer(APP, super::answered(vec![line("beta")])),
+        rig.answer(APP, super::inputs::answered(vec![line("beta")])),
         ["say beta"]
     );
     assert_eq!(rig.decided(), [""; 0]);
@@ -110,7 +112,7 @@ fn each_kind_of_evidence_ends_the_wait() {
 #[test]
 fn a_failed_comparison_is_no_move_and_a_refused_one_is() {
     let compared = |outcome| {
-        super::answered(vec![
+        super::inputs::answered(vec![
             caret(),
             outcome,
             StepOutcome::Done(Done::ComparePoints(Order::Same)),
@@ -155,7 +157,7 @@ fn a_caret_that_never_moves_is_read_until_the_timeout_and_its_line_said() {
     assert_eq!(passes, 14);
     assert_eq!(rig.now.since(began), Ok(100_000));
     assert_eq!(
-        rig.answer(APP, super::answered(vec![line("alpha")])),
+        rig.answer(APP, super::inputs::answered(vec![line("alpha")])),
         ["say alpha"]
     );
     assert!(rig.idle());
@@ -182,7 +184,10 @@ fn a_caret_that_cannot_be_read_sends_the_key_and_says_nothing() {
     // The edit field is gone, so neither its caret nor its line is there.
     let gone = || StepOutcome::NotThere(Missing::Object);
     let steps = vec![gone(), gone()];
-    assert_eq!(rig.answer(APP, super::answered(steps)), ["keys held 1"]);
+    assert_eq!(
+        rig.answer(APP, super::inputs::answered(steps)),
+        ["keys held 1"]
+    );
     assert_eq!(
         rig.decided(),
         ["gave up caret after waiting: GaveUp(Step(NotThere))"]
@@ -239,11 +244,11 @@ fn a_focus_during_the_wait_is_seen_at_the_next_pass_and_the_line_said() {
     rig.tell(EventKind::UiaFocus, 1).nothing();
     assert_eq!(rig.answer(APP, unmoved()), ["ask 40 Caret"]);
     assert_eq!(
-        rig.answer(APP, super::answered(vec![caret()])),
+        rig.answer(APP, super::inputs::answered(vec![caret()])),
         ["ask 40 ReadText"]
     );
     assert_eq!(
-        rig.answer(APP, super::answered(vec![line("beta")])),
+        rig.answer(APP, super::inputs::answered(vec![line("beta")])),
         ["say beta", "ask Listener Read Ancestors"]
     );
 }
@@ -286,10 +291,10 @@ fn a_caret_event_counts_only_within_60_ms() {
 #[test]
 fn a_ui_automation_focus_that_is_not_native_leaves_the_wait_running() {
     let mut rig = waiting();
-    let probe = super::probe(9, ProviderAnswer::NoProvider, rig.now.0);
+    let probe = super::inputs::probe(9, ProviderAnswer::NoProvider, rig.now.0);
     let tell = UiaFocusTell {
         window: fixtures::window_of_class(9, "Undecided"),
-        checked: super::checked(Some(probe)),
+        checked: super::inputs::checked(Some(probe)),
         ..fixtures::focus(7)
     };
     rig.heard(ListenerTell::UiaFocus(tell)).nothing();
@@ -310,7 +315,7 @@ fn a_caret_wait_keeps_idle_back_through_its_sleeps_and_passes() {
     assert_eq!(rig.pass(Duration::from_millis(10)), [PASS]);
     assert_eq!(rig.answer(APP, moved()), ["ask 40 ReadText"]);
     assert_eq!(super::control::answered(&answers), None);
-    let said = rig.answer(APP, super::answered(vec![line("beta")]));
+    let said = rig.answer(APP, super::inputs::answered(vec![line("beta")]));
     let round = ["say beta", "ask Listener Barrier", "ask 40 Barrier"];
     assert_eq!(said, round);
     assert_eq!(super::control::answered(&answers), None);
@@ -333,6 +338,6 @@ fn control_pressed_during_the_wait_queues_a_cut_and_ends_nothing() {
     let passes = Resolved::Refused(crate::commands::Refused::Passes);
     rig.step(Input::Pressed(control, passes)).nothing();
     assert_eq!(rig.answer(APP, moved()), ["ask 40 ReadText"]);
-    let said = rig.answer(APP, super::answered(vec![line("beta")]));
+    let said = rig.answer(APP, super::inputs::answered(vec![line("beta")]));
     assert_eq!(said, ["say beta"]);
 }

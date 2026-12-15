@@ -443,7 +443,7 @@ const EXCEPTIONS: [&str; 4] = [
 /// unasserted unless the test already failed, since a second panic would
 /// abort every test (Claude, 2026-12-07).
 const RIGS: [&str; 5] = [
-    "crates/verbatim-core-rewrite/src/tests.rs",
+    "crates/verbatim-core-rewrite/src/tests/rig.rs",
     "crates/verbatim-outpost-logic-rewrite/tests/served/mod.rs",
     "crates/verbatim-listener-logic-rewrite/tests/protocol/rig.rs",
     "crates/verbatim-reader-rules-rewrite/src/rig.rs",
@@ -992,7 +992,7 @@ fn after() { GetMessageW(); }
     }
 
     /// A reducer rig may name whether its thread is panicking, and no other
-    /// path of a forbidden module.
+    /// path of a forbidden module; a file beside the rig may name neither.
     #[test]
     fn a_rig_names_only_whether_its_thread_is_panicking() {
         let source = "use std::env;\nfn a() {\n    let failed = std::thread::panicking();\n    let at = std::time::Instant::now();\n}\n";
@@ -1004,15 +1004,21 @@ fn after() { GetMessageW(); }
                 "4: names `std::time::Instant::now`"
             ]
         );
-        assert_eq!(
-            determinism_findings("crates/verbatim-core-rewrite/src/a.rs", source),
-            [
-                "1: uses `std::env`",
-                "1: names `std::env`",
-                "3: names `std::thread::panicking`",
-                "4: names `std::time::Instant::now`"
-            ]
-        );
+        for path in [
+            "crates/verbatim-core-rewrite/src/a.rs",
+            "crates/verbatim-core-rewrite/src/tests/effects.rs",
+            "crates/verbatim-listener-logic-rewrite/tests/protocol/main.rs",
+        ] {
+            assert_eq!(
+                determinism_findings(path, source),
+                [
+                    "1: uses `std::env`",
+                    "1: names `std::env`",
+                    "3: names `std::thread::panicking`",
+                    "4: names `std::time::Instant::now`"
+                ]
+            );
+        }
     }
 
     /// `proptest!`, `tracing`'s `enabled!` and a default `proptest`

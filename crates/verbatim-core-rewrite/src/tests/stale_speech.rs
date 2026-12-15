@@ -15,9 +15,11 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
 
-use super::Did;
-use super::{APP, Rig, control_of, has};
-use super::{JOINED, control, finds, focuses, gains, identified};
+use super::APP;
+use super::inputs::{JOINED, control, finds, focuses, gains, identified};
+use super::inputs::{control_of, has};
+use super::rig::Did;
+use super::rig::Rig;
 use crate::probe::{self, EntryScript};
 use crate::{
     Cx, Decision, Ended, Entered, FocusHandle, Gained, Input, NotKept, On, Peer, SpeechProgress,
@@ -264,7 +266,7 @@ fn empty_speech_and_speech_about_a_control_the_focus_left_are_not_said() {
     rig.does(move |cx| cx.say_about(&older, "late")).nothing();
     assert_eq!(
         rig.decided(),
-        super::lines(&[Decision::NotFocused(NotKept::Speech)])
+        super::effects::lines(&[Decision::NotFocused(NotKept::Speech)])
     );
     assert_eq!(kept(&rig), (3, 3));
 }
@@ -286,9 +288,9 @@ fn unidentified(number: u64) -> NodeRead {
 fn hears_read(rig: &mut Rig, read: NodeRead, ancestors: Vec<NodeRead>, end: WalkEnd) -> Did {
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(super::walk(ancestors, end)),
+        StepOutcome::Done(super::inputs::walk(ancestors, end)),
     ];
-    rig.answer(Peer::Listener, super::answered(steps))
+    rig.answer(Peer::Listener, super::inputs::answered(steps))
 }
 
 /// A control with no identity is never current: nothing can show the new
@@ -334,7 +336,7 @@ fn menu_control(number: u64, role: Role, msaa: bool) -> NodeRead {
     }
     let object = -i32::try_from(number).expect("a small number");
     let window = WindowHandle(1);
-    super::addressed(
+    super::inputs::addressed(
         read,
         MsaaIds {
             window,

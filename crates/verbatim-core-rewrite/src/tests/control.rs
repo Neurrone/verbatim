@@ -14,7 +14,10 @@ use verbatim_protocol::peer::batch::{
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::{NodeWindow, Outcome, RequestNumber, ServedBy, fixtures};
 
-use super::{APP, CHILD, OTHER, Reply as Said, Rig, answers, ask, has, identified, says};
+use super::effects::Reply as Said;
+use super::inputs::{answers, ask, has, identified, says};
+use super::rig::Rig;
+use super::{APP, CHILD, OTHER};
 use crate::machinery::dump::DumpRead;
 use crate::machinery::reducer::SILENT_FOR;
 use crate::probe;
@@ -366,7 +369,10 @@ fn the_focus_report_names_the_request_the_front_awaits() {
             .collect::<Vec<_>>(),
         ["probe"]
     );
-    assert_eq!(rig.answer(APP, super::activated()), ["say Ok(None)"]);
+    assert_eq!(
+        rig.answer(APP, super::inputs::activated()),
+        ["say Ok(None)"]
+    );
     assert_eq!(rig.reducer.focus_report().asked(), None);
 }
 
@@ -574,7 +580,7 @@ fn dumped(number: u64, parent: Option<u32>) -> Descendant {
 
 /// A walk's answer of `nodes`.
 fn descended(nodes: Vec<Descendant>, complete: bool) -> Outcome<Results> {
-    super::answered([StepOutcome::Done(Done::Descendants(Descended {
+    super::inputs::answered([StepOutcome::Done(Done::Descendants(Descended {
         nodes,
         complete,
         probes: Vec::new(),
@@ -641,7 +647,7 @@ fn a_tree_dump_with_locations_gives_each_nodes_location() {
         height: 40,
     };
     let node = |number: u64, parent, left| {
-        let values = super::answers::<DumpReadAt>([
+        let values = super::inputs::answers::<DumpReadAt>([
             has(PropertyId::Name, PropertyValue::Text(format!("n{number}"))),
             has(PropertyId::Rect, PropertyValue::Rect(rect(left))),
         ]);
@@ -736,7 +742,7 @@ fn each_ending_of_a_tree_dump_gives_its_answer() {
     let refused = StepOutcome::Refused(StepRefusal::Unsupported);
     let endings = [
         (
-            super::answered([refused]),
+            super::inputs::answered([refused]),
             "Err(NotRead(Step(Refused(Unsupported))))",
         ),
         // A whole request refused broke the protocol, a defect.

@@ -1,9 +1,11 @@
 //! The peers' links: their starts, their ends, and how Core judges that
 //! each lives.
 
+mod exits;
+mod registration;
+
 use std::time::Duration;
 
-use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{
@@ -12,19 +14,18 @@ use verbatim_protocol::peer::batch::{
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::step::Found;
-use verbatim_protocol::peer::{
-    FromListener, Id, Keeper, Outcome, PeerGeneration, ProcessKey, fixtures, step,
-};
+use verbatim_protocol::peer::{FromListener, Id, Keeper, Outcome, ProcessKey, fixtures, step};
 
-use super::Did;
+use super::effects::{Reply, at, just_under, plan};
+use super::inputs::{activated, ask, says, vitals};
 use super::requests::watch_node;
-use super::{
-    APP, OTHER, Reply, Rig, activated, ask, at, just_under, plan, registered, says, vitals,
-};
-use crate::machinery::reducer::{PROBED_FOR, SHUTDOWN_LIMIT, SILENT_FOR, TERMINATED_BOUND};
+use super::rig::Did;
+use super::rig::Rig;
+use super::{APP, OTHER};
+use crate::machinery::reducer::{PROBED_FOR, SILENT_FOR};
 use crate::machinery::tickets::{Wake, after};
 use crate::probe::{self, Nothing};
-use crate::{Decision, Defect, Input, Peer};
+use crate::{Decision, Input, Peer};
 
 #[test]
 fn a_request_to_a_starting_peer_is_sent_at_its_ready() {
@@ -289,7 +290,7 @@ fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
     );
     let watch = format!(
         "watch {} ended Unanswered(ReaderEnded)",
-        super::number(watch)
+        super::rig::number(watch)
     );
     let logged = [
         "ended Listener 2",
@@ -310,7 +311,7 @@ fn a_readers_end_ends_its_follow_once() {
         let mut rig = Rig::new();
         let follow = watch_node(&mut rig);
         if told {
-            let tell = super::follow_change(EventKind::NameChange, 7);
+            let tell = super::inputs::follow_change(EventKind::NameChange, 7);
             rig.followed(APP, follow, tell).nothing();
         }
         let outpost = rig.generation(APP);
@@ -320,7 +321,7 @@ fn a_readers_end_ends_its_follow_once() {
             rig.step(Input::Outpost(outpost, late)),
             ["open 40", "launch Outpost"]
         );
-        let follow = super::number(follow);
+        let follow = super::rig::number(follow);
         let ended = format!("watch {follow} ended Unanswered(ReaderEnded)");
         let late = format!("late {follow}");
         let logged = [
@@ -346,7 +347,7 @@ fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
     // The listener ends a question that names nothing of its own.
     let steps = vec![StepOutcome::NotThere(Missing::Id)];
     for (outcome, said) in [
-        (super::answered(steps), "say Err(Step(NotThere))"),
+        (super::inputs::answered(steps), "say Err(Step(NotThere))"),
         (Outcome::NotThere, "say Err(Unanswered(NotThere))"),
     ] {
         assert_eq!(
@@ -554,7 +555,7 @@ fn a_starting_peer_whose_start_is_answered_malformed_is_ended_and_run_again() {
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
     assert_eq!(
         rig.decided(),
-        super::lines(&[
+        super::effects::lines(&[
             Decision::Malformed(outpost, Some(Malformed::Kind)),
             Decision::Ended(APP.peer(), outpost),
             Decision::Exited(outpost, closed),
@@ -594,7 +595,7 @@ fn a_time_that_has_come_is_asked_for_again() {
     assert_eq!(rig.reducer.next_due().map(Wake::at), Some(due));
     assert_eq!(
         rig.decided(),
-        super::lines(&[
+        super::effects::lines(&[
             Decision::Ended(APP.peer(), outpost),
             Decision::Exited(outpost, closed)
         ])
@@ -617,168 +618,6 @@ pub(super) fn starts(rig: &mut Rig) -> Did {
     rig.ready(Peer::Listener)
 }
 
-const RESTARTS: [&str; 2] = ["close gone", "launch Listener"];
-
-#[test]
-fn each_listener_is_asked_its_registration_once() {
-    let mut rig = Rig::new();
-    assert_eq!(starts(&mut rig), opening());
-    let deadline = Some(after(rig.now, HANDLING_DEADLINE));
-    assert_eq!(rig.deadlines.last(), Some(&deadline));
-    assert_eq!(
-        rig.step(Input::PipeEnded(rig.generation(Peer::Listener))),
-        ["close gone"]
-    );
-    assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
-    assert_eq!(starts(&mut rig), opening());
-    rig.answer(Peer::Listener, registered()).nothing();
-    rig.pass(Duration::from_mins(1)).nothing();
-    assert_eq!(
-        rig.decided(),
-        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
-    );
-}
-
-/// What the reducer logs as it ends the listener `listener` to run it again:
-/// first that its answer was `malformed`, when it was.
-fn run_again(listener: PeerGeneration, malformed: bool) -> Vec<Decision> {
-    let logged = Decision::Malformed(listener, Some(Malformed::Kind));
-    let ended = [
-        Decision::Ended(Peer::Listener, listener),
-        Decision::Exited(listener, ChildEnd::Deliberate(ReaderEnd::PipeClosed)),
-    ];
-    malformed
-        .then_some(logged)
-        .into_iter()
-        .chain(ended)
-        .collect()
-}
-
-/// Each way that a request ends without a result.
-fn endings() -> [Outcome<Results>; 4] {
-    [
-        Outcome::NotThere,
-        Outcome::NotResponding,
-        Outcome::Refused,
-        Outcome::Ended,
-    ]
-}
-
-/// A listener that does not answer its first `Barrier` `Idle` is ended,
-/// as one whose desktop registration failed is: nothing is heard without
-/// it (`docs/design/protocol.md`, change 4).
-#[test]
-fn a_listener_whose_registration_is_not_answered_is_run_again_once() {
-    let missing = vec![StepOutcome::NotThere(Missing::Object)];
-    let wrong = [Vec::new(), missing].map(super::answered);
-    let wrong = wrong.into_iter().chain([activated()]).map(Reply::from);
-    let wrong = wrong.chain([vitals(false, 0)]);
-    let answers = endings()
-        .into_iter()
-        .map(Reply::from)
-        .chain(wrong)
-        .map(Some);
-    for outcome in answers.chain([None]) {
-        let label = format!("{outcome:?}");
-        let mut rig = Rig::new();
-        assert_eq!(starts(&mut rig), opening(), "{label}");
-        let listener = rig.generation(Peer::Listener);
-        let wrong = matches!(
-            outcome,
-            Some(Reply::Steps(Outcome::Result(_)) | Reply::Pong(_))
-        );
-        let ended = match outcome {
-            Some(outcome) => rig.answer(Peer::Listener, outcome),
-            None => rig.pass(just_under(HANDLING_DEADLINE)),
-        };
-        let passed = ended.and(rig.pass(Duration::from_micros(1)));
-        assert_eq!(
-            rig.decided(),
-            super::lines(&run_again(listener, wrong)),
-            "{label}"
-        );
-        assert_eq!(passed, RESTARTS, "{label}");
-        assert_eq!(starts(&mut rig), opening(), "{label}");
-        rig.answer(Peer::Listener, registered()).nothing();
-        rig.pass(Duration::from_mins(1)).nothing();
-    }
-}
-
-#[test]
-fn a_registration_answered_just_in_time_ends_nothing() {
-    let mut rig = Rig::new();
-    assert_eq!(starts(&mut rig), opening());
-    rig.pass(just_under(HANDLING_DEADLINE)).nothing();
-    rig.answer(Peer::Listener, registered()).nothing();
-    rig.pass(HANDLING_DEADLINE).nothing();
-}
-
-/// The listener tells of it, before its first event, and Core has it
-/// watch it.
-#[track_caller]
-fn tells_of(rig: &mut Rig, pid: u32) {
-    let item = FromListener::Process(ProcessKey::Run(super::run(pid)));
-    assert_eq!(rig.tells(item), [format!("watch {pid} created 1")]);
-}
-
-/// A run is watched once, by Core's shell, whatever listener told of it:
-/// a new listener is asked no watch, and a run's exit is stepped as it
-/// comes (`docs/design/protocol.md`, change 4).
-#[test]
-fn a_new_listener_is_asked_no_watch_of_the_programs_core_holds() {
-    let mut rig = Rig::new();
-    let exits = |rig: &mut Rig, pid| {
-        let exited = rig.step(Input::ProgramExited(super::run(pid)));
-        assert_eq!(exited, [format!("exited Listener {pid}")]);
-    };
-    rig.listening();
-    tells_of(&mut rig, 60);
-    tells_of(&mut rig, 70);
-    exits(&mut rig, 60);
-    let first_listener = rig.generation(Peer::Listener);
-    assert_eq!(rig.step(Input::PipeEnded(first_listener)), ["close gone"]);
-    assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
-    assert_eq!(starts(&mut rig), opening());
-    exits(&mut rig, 70);
-    assert_eq!(
-        rig.read(|core| core.applications.records()),
-        ["7 created 1"]
-    );
-    let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
-    assert_eq!(
-        rig.decided(),
-        super::lines(&[
-            Decision::Ended(Peer::Listener, first_listener),
-            Decision::Exited(first_listener, closed),
-        ])
-    );
-}
-
-/// A program told of just before its listener ends, whose record is made
-/// in turn behind a job that waits, is watched as the record is made,
-/// whatever listener runs then.
-#[test]
-fn a_program_told_of_as_its_listener_ends_is_watched_as_its_record_is_made() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    let item = FromListener::Process(ProcessKey::Run(super::run(60)));
-    rig.tells(item).nothing();
-    assert_eq!(
-        rig.step(Input::PipeEnded(rig.generation(Peer::Listener))),
-        ["close gone"]
-    );
-    assert_eq!(
-        rig.answer(APP, activated()),
-        ["say Ok(None)", "watch 60 created 1"]
-    );
-    assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
-    assert_eq!(starts(&mut rig), opening());
-    assert_eq!(
-        rig.decided(),
-        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
-    );
-}
-
 /// Each pair writes its own messages, and an outpost's events name a
 /// follow: a listener's message from an outpost, or an event naming a
 /// request that is no follow, is a broken message, logged and taken by
@@ -786,38 +625,21 @@ fn a_program_told_of_as_its_listener_ends_is_watched_as_its_record_is_made() {
 #[test]
 fn a_message_its_pair_or_request_does_not_carry_is_refused() {
     let mut rig = Rig::listening_with(&[APP]);
-    super::first(&mut rig);
+    super::inputs::first(&mut rig);
     assert_eq!(rig.decided(), [""; 0]);
     let outpost = rig.generation(super::APP);
-    let process = FromListener::Process(ProcessKey::Run(super::run(77)));
+    let process = FromListener::Process(ProcessKey::Run(super::rig::run(77)));
     rig.step(Input::Listener(outpost, process)).nothing();
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let call = rig.last(APP);
-    let tell = super::follow_change(EventKind::NameChange, 7);
+    let tell = super::inputs::follow_change(EventKind::NameChange, 7);
     rig.followed(APP, call, tell).nothing();
     let malformed = Decision::Malformed(outpost, Some(Malformed::Kind));
-    assert_eq!(rig.decided(), super::lines(&[malformed.clone(), malformed]));
-    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
-}
-
-/// The listener's message that is no answer is taken while its child
-/// starts, before its first `Ping`'s answer, and counted
-/// (`docs/design/protocol.md`, sequence 14).
-#[test]
-fn a_starting_listeners_process_is_taken_and_counted() {
-    let mut rig = Rig::new();
-    let listener = rig.generation(Peer::Listener);
-    rig.silent.insert(listener);
-    assert_eq!(rig.ready(Peer::Listener), ["ask Listener Ping"]);
-    let told = FromListener::Process(ProcessKey::Run(super::run(60)));
-    assert_eq!(rig.tells(told), ["watch 60 created 1"]);
-    rig.answer(Peer::Listener, vitals(false, 0)).nothing();
-    let held = &rig.peers[&listener].held;
-    let second = verbatim_protocol::peer::Position(std::num::NonZeroU64::new(2).expect("2"));
     assert_eq!(
-        held.handled,
-        verbatim_protocol::peer::Handled::Through(second)
+        rig.decided(),
+        super::effects::lines(&[malformed.clone(), malformed])
     );
+    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
 }
 
 /// How far Core has handled a new generation's messages once it is up: its
@@ -825,60 +647,6 @@ fn a_starting_listeners_process_is_taken_and_counted() {
 fn through_its_probe() -> verbatim_protocol::peer::Handled {
     let first = verbatim_protocol::peer::Position(std::num::NonZeroU64::MIN);
     verbatim_protocol::peer::Handled::Through(first)
-}
-
-/// A peer's end has two halves: its pipe's end answers its requests at
-/// once, and its run again waits for its child's exit, so the address is
-/// empty when the next child starts (`docs/design/protocol.md`, change 1).
-#[test]
-fn a_peers_run_again_waits_for_its_childs_exit() {
-    let mut rig = Rig::listening_with(&[APP]);
-    let outpost = rig.generation(APP);
-    rig.lingering.insert(outpost);
-    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    assert_eq!(
-        rig.step(Input::PipeEnded(outpost)),
-        ["close gone", "say ReaderEnded"]
-    );
-    rig.pass(just_under(SHUTDOWN_LIMIT)).nothing();
-    let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
-    rig.step(Input::Exited(outpost, closed)).nothing();
-    assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
-    assert_eq!(
-        rig.decided(),
-        super::lines(&[
-            Decision::Ended(APP.peer(), outpost),
-            Decision::Exited(outpost, closed)
-        ])
-    );
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
-}
-
-/// An ending child that does not exit is ended at the shutdown limit, and
-/// dropped at the bound after it; its late exit changes nothing.
-#[test]
-fn a_child_that_never_exits_is_ended_then_dropped_and_its_late_exit_changes_nothing() {
-    let mut rig = Rig::listening_with(&[APP]);
-    let outpost = rig.generation(APP);
-    rig.lingering.insert(outpost);
-    assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
-    rig.pass(just_under(SHUTDOWN_LIMIT)).nothing();
-    assert_eq!(rig.pass(Duration::from_micros(1)), ["end gone"]);
-    rig.pass(just_under(TERMINATED_BOUND)).nothing();
-    rig.defects.push(Defect::NeverExited(outpost));
-    let again = ["open 40", "launch Outpost"];
-    assert_eq!(rig.pass(Duration::from_micros(1)), again);
-    assert_eq!(rig.ready(APP), ["assign 40"]);
-    let next = rig.generation(APP);
-    rig.step(Input::Exited(outpost, ChildEnd::EndedByCore))
-        .nothing();
-    assert_eq!(rig.generation(APP), next);
-    let late = Decision::Exited(outpost, ChildEnd::EndedByCore);
-    assert_eq!(
-        rig.decided(),
-        super::lines(&[Decision::Ended(APP.peer(), outpost), late])
-    );
-    assert_eq!(rig.defects, []);
 }
 
 /// A starting child is asked only its first `Ping`, so an answer to any other
@@ -893,105 +661,7 @@ fn a_starting_childs_answer_to_another_request_is_malformed() {
     let other = fixtures::outpost(fixtures::ended(fixtures::request(77), activated()));
     rig.step(Input::Outpost(outpost, other)).nothing();
     let malformed = Decision::Malformed(outpost, Some(Malformed::Kind));
-    assert_eq!(rig.decided(), super::lines(&[malformed]));
-}
-
-/// What an ending child sends after its pipe was closed is dropped unread.
-#[test]
-fn a_frame_of_an_ending_child_is_dropped() {
-    let mut rig = Rig::with(&[APP]);
-    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    let (outpost, number) = (rig.generation(APP), rig.last(APP));
-    rig.lingering.insert(outpost);
-    assert_eq!(
-        rig.step(Input::PipeEnded(outpost)),
-        ["close gone", "say ReaderEnded"]
-    );
-    assert_eq!(rig.decided(), ["ended 40 4"]);
-    let answer = fixtures::outpost(fixtures::ended(number, activated()));
-    rig.step(Input::Outpost(outpost, answer)).nothing();
-    assert_eq!(rig.decided(), [""; 0]);
-}
-
-/// A process launched for a generation Core gave up at its start deadline
-/// is ended unwritten, its pipe closed.
-#[test]
-fn a_late_launch_is_ended() {
-    let mut rig = Rig::new();
-    assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
-    let late = rig.generation(APP);
-    let given_up = ["launch Listener", "open 40", "launch Outpost"];
-    assert_eq!(rig.pass(HANDLING_DEADLINE), given_up);
-    let launched = rig.launched(late);
-    assert_eq!(rig.step(launched), ["close gone", "end gone"]);
-    assert_eq!(
-        rig.decided(),
-        [
-            "ended Listener 2",
-            "ended 40 4",
-            "exited 4 Deliberate(PipeClosed)"
-        ]
-    );
-}
-
-/// Each way a child exits is logged; one that found Core's message
-/// malformed is a defect of Core's, and one whose program is gone takes the
-/// `Gone` path, with no run again.
-#[test]
-fn each_childs_end_is_logged_and_a_gone_program_is_forgotten() {
-    for (end, again) in [
-        (ChildEnd::Deliberate(ReaderEnd::PipeClosed), true),
-        (ChildEnd::Deliberate(ReaderEnd::Malformed), true),
-        (ChildEnd::Crashed(0xC000_0005), true),
-        (ChildEnd::Unknown(7), true),
-        (ChildEnd::Deliberate(ReaderEnd::ProgramGone), false),
-    ] {
-        let mut rig = Rig::listening_with(&[APP]);
-        let outpost = rig.generation(APP);
-        rig.lingering.insert(outpost);
-        assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
-        if end == ChildEnd::Deliberate(ReaderEnd::Malformed) {
-            rig.defects.push(Defect::WroteMalformed(outpost));
-        }
-        rig.step(Input::Exited(outpost, end)).nothing();
-        let runs: &[&str] = if again {
-            &["open 40", "launch Outpost"]
-        } else {
-            &[]
-        };
-        assert_eq!(rig.pass(Duration::ZERO), runs, "{end:?}");
-        assert_eq!(
-            rig.reducer.core().peers().wants(APP.peer()),
-            again,
-            "{end:?}"
-        );
-        let logged = [
-            Decision::Ended(APP.peer(), outpost),
-            Decision::Exited(outpost, end),
-        ];
-        assert_eq!(rig.decided(), super::lines(&logged), "{end:?}");
-        assert_eq!(rig.defects, [], "{end:?}");
-        assert_eq!(rig.ended(), [format!("40 {end:?}")], "{end:?}");
-    }
-}
-
-/// An exit stepped while the child is up, with no pipe's end before it,
-/// ends its record alone: its pipe is closed for the shell, and it is run
-/// again, as after a pipe's end.
-#[test]
-fn an_exit_with_no_pipes_end_before_it_ends_the_child() {
-    let mut rig = Rig::listening_with(&[APP]);
-    let outpost = rig.generation(APP);
-    rig.lingering.insert(outpost);
-    let end = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
-    assert_eq!(rig.step(Input::Exited(outpost, end)), ["close gone"]);
-    assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
-    let logged = [
-        Decision::Exited(outpost, end),
-        Decision::Ended(APP.peer(), outpost),
-    ];
-    assert_eq!(rig.decided(), super::lines(&logged));
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
+    assert_eq!(rig.decided(), super::effects::lines(&[malformed]));
 }
 
 /// The listener takes no follow, which is the outposts' alone
@@ -1013,12 +683,12 @@ fn a_watch_of_a_plain_windows_node_is_never_sent() {
         Ok(())
     });
     assert_eq!(asked, ["ask Listener Read"]);
-    let read = super::plain(fixtures::node_read(
+    let read = super::inputs::plain(fixtures::node_read(
         9,
         1,
         verbatim_protocol::peer::PropertyReads::default(),
     ));
-    let read = super::answered(vec![StepOutcome::Done(
+    let read = super::inputs::answered(vec![StepOutcome::Done(
         verbatim_protocol::peer::batch::Done::Read(read),
     )]);
     rig.answer(Peer::Listener, read).nothing();
@@ -1047,12 +717,12 @@ fn the_listener_ending_under_a_plain_focus_retakes_nothing() {
         Ok(())
     });
     assert_eq!(asked, ["ask Listener Read"]);
-    let read = super::plain(fixtures::node_read(
+    let read = super::inputs::plain(fixtures::node_read(
         9,
         1,
         verbatim_protocol::peer::PropertyReads::default(),
     ));
-    let read = super::answered(vec![StepOutcome::Done(
+    let read = super::inputs::answered(vec![StepOutcome::Done(
         verbatim_protocol::peer::batch::Done::Read(read),
     )]);
     rig.answer(Peer::Listener, read).nothing();

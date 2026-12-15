@@ -16,10 +16,11 @@ use verbatim_protocol::peer::{
     NotRead, Outcome, Plan, ProcessKey, RequestNumber, Told, Unanswered, fixtures, step,
 };
 
-use super::Did;
-use super::{
-    APP, OTHER, Rig, activated, ask, at, caret_key, caret_read, just_under, plan, says, watches,
-};
+use super::effects::{at, just_under, plan};
+use super::inputs::{activated, ask, caret_key, caret_read, says, watches};
+use super::rig::Did;
+use super::rig::Rig;
+use super::{APP, OTHER};
 use crate::machinery::reducer::CHECK;
 use crate::probe::{self, Job, Nothing, Woke};
 use crate::{AppOutpost, Clipboard, Cx, Decision, GaveUp, Input, Peer, WatchEnd, WorkDone};
@@ -766,7 +767,7 @@ fn a_withdrawn_request_is_forgotten_once_its_call_has_returned() {
 /// The listener tells of an element of `program` in window `window`.
 fn hears(rig: &mut Rig, program: u32, window: u64) {
     let tell = UiaTell {
-        process: ProcessKey::Run(super::run(program)),
+        process: ProcessKey::Run(super::rig::run(program)),
         element: Told::Element {
             token: fixtures::sent(window, window),
             runtime_id: fixtures::element_key(&[42]),
@@ -853,7 +854,7 @@ fn the_listener_forgets_a_withdrawn_request_by_program() {
         asks_of(&mut rig, 1);
         rig.answer(Peer::Listener, activated()).nothing();
         if exits {
-            let exited = rig.step(Input::ProgramExited(super::run(60)));
+            let exited = rig.step(Input::ProgramExited(super::rig::run(60)));
             assert_eq!(exited, ["exited Listener 60"]);
         }
         asks_of(&mut rig, 0);
@@ -903,7 +904,7 @@ fn an_outpost_that_ends_a_watch_is_kept() {
     assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
     rig.answer(APP, Outcome::Ended).nothing();
     let ended = Decision::WatchEnded(rig.last(APP), WatchEnd::Followed);
-    assert_eq!(rig.decided(), super::lines(&[ended]));
+    assert_eq!(rig.decided(), super::effects::lines(&[ended]));
     assert_eq!(rig.woke(), []);
 }
 

@@ -6,11 +6,12 @@ use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::{PeerGeneration, UiaTell, fixtures, step};
 
-use super::Did;
-use super::{
-    APP, Rig, activated, ask, baseline, caret_key, caret_read, caret_step, says, unheld, watch,
-    watches,
+use super::APP;
+use super::inputs::{
+    activated, ask, baseline, caret_key, caret_read, caret_step, says, unheld, watch, watches,
 };
+use super::rig::Did;
+use super::rig::Rig;
 use crate::machinery::kinds::{Kind, Teller};
 use crate::probe::Job;
 use crate::{Clipboard, Cx, Decision, GaveUp, Input, Peer};
@@ -66,7 +67,7 @@ fn a_waiting_job_is_replaced_by_a_newer_event_alone() {
             if let (Kind::Event(..), Kind::Event(..)) = (older, newer) {
                 assert_eq!(
                     (waiting, logged),
-                    (1, super::lines(&[Decision::Replaced(listener)]))
+                    (1, super::effects::lines(&[Decision::Replaced(listener)]))
                 );
             } else {
                 assert_eq!((waiting, logged), (2, vec![]), "{older:?}, {newer:?}");
@@ -106,7 +107,10 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
             let after = rig.reducer.dump();
             if withdraws && name == "caret watch" {
                 let ended = before.awaited().expect("it awaits the watch");
-                assert_eq!(rig.decided(), super::lines(&[Decision::Aborted(ended)]));
+                assert_eq!(
+                    rig.decided(),
+                    super::effects::lines(&[Decision::Aborted(ended)])
+                );
                 let did = ["say Withdrawn", "say command", "cancel 40 Withdrawn"];
                 assert_eq!(arrived, did, "{name}, {kind:?}");
                 assert!(rig.idle());

@@ -8,7 +8,9 @@ use verbatim_protocol::peer::ProcessRun;
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures;
 
-use super::{APP, CHILD, OTHER, OWN, Rig, ask, vitals};
+use super::inputs::{ask, vitals};
+use super::rig::Rig;
+use super::{APP, CHILD, OTHER, OWN};
 use crate::OutpostState::{Ready, Restarting, Starting};
 use crate::probe::Job;
 use crate::{Cx, Input, OutpostState};

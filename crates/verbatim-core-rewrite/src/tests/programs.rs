@@ -10,16 +10,18 @@ use verbatim_protocol::peer::{
     FromListener, NodeWindow, ProcessKey, ProcessRun, ServedBy, fixtures,
 };
 
+use super::APP;
+use super::inputs::ask;
 use super::peers::{opening, starts};
+use super::rig::Rig;
 use super::settings::{NOTEPAD, commit, committed, with_programs, words};
-use super::{APP, Rig, ask};
 use crate::{AppOutpost, Input, Peer};
 
 /// Process 40's run created at `created`.
 fn run(created: u64) -> ProcessRun {
     ProcessRun {
         created,
-        ..super::run(40)
+        ..super::rig::run(40)
     }
 }
 

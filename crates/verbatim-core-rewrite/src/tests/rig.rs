@@ -1,0 +1,602 @@
+//! The rig: a reducer whose every effect a test reads, its steps, and the checks
+//! at its end.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fmt;
+use std::panic::Location;
+use std::rc::Rc;
+use std::time::Duration;
+
+use verbatim_model::objects::FollowGroup;
+use verbatim_model::{KeySeq, Pid, ReaderSettings, WindowHandle};
+use verbatim_protocol::peer::end::ChildEnd;
+use verbatim_protocol::peer::fixtures::{self, Of, Side, focus_subject};
+use verbatim_protocol::peer::step::{self, Found};
+use verbatim_protocol::peer::{
+    FromListener, Id, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Time,
+};
+
+use super::effects::{Said, at, decision, outpost_ended};
+use super::inputs::{node_found, vitals};
+use super::{APP, OWN, WATCHES_OWN};
+use crate::machinery::reducer::SILENT_FOR;
+use crate::machinery::tickets::{Wake, after};
+use crate::probe::{self, Nothing};
+use crate::{AppOutpost, Decision, Defect, InUse, Input, LaunchTicket, Peer, Reducer};
+
+/// The run of process `pid`, created first: every run a test names but
+/// where two runs of one process are told apart.
+pub(super) const fn run(pid: u32) -> ProcessRun {
+    ProcessRun {
+        pid: Pid(pid),
+        created: 1,
+    }
+}
+
+/// Core with its shell and its peers scripted.
+pub(super) struct Rig {
+    pub(super) reducer: Reducer,
+    pub(super) now: Time,
+    pub(super) peers: BTreeMap<PeerGeneration, Side>,
+    /// Every request sent, in order.
+    pub(super) asked: Vec<(PeerGeneration, RequestNumber)>,
+    /// What the step under way has done so far.
+    did: Vec<String>,
+    /// The steps whose effects went unasserted, which the rig's end fails.
+    unasserted: Ledger,
+    /// The decisions logged and not yet read, which the rig's end fails
+    /// on: every one but a list's run.
+    pub(super) decisions: Vec<Decision>,
+    /// Each program whose outpost Core said ended, with why, in order, not
+    /// yet read, which the rig's end fails on.
+    pub(super) outposts_ended: Vec<(ProcessRun, ChildEnd)>,
+    /// What the events' lists ran, in order.
+    pub(super) ran: Vec<Decision>,
+    /// The defects a test expects, the next last, which the rig's end fails
+    /// on if any never came.
+    pub(super) defects: Vec<Defect>,
+    /// Whether the next message a peer sends answers or follows a request
+    /// that has ended, as a test says ([`Rig::late`]).
+    late: bool,
+    /// The peers that answer no ping by themselves.
+    pub(super) silent: BTreeSet<PeerGeneration>,
+    /// The listeners that do not answer by themselves the `Barrier` that
+    /// follows their desktop registration, which is shown.
+    pub(super) deaf: BTreeSet<PeerGeneration>,
+    /// The listeners asked that `Barrier` already: every later one is the
+    /// harness's.
+    pub(super) registering: BTreeSet<PeerGeneration>,
+    /// What the others have yet to answer.
+    pub(super) owed: Vec<(PeerGeneration, Said)>,
+    /// What Core's shell has yet to step, the first first.
+    pub(super) shell: VecDeque<Input>,
+    /// The programs whose opening the shell finds gone.
+    pub(super) unopenable: BTreeSet<u32>,
+    /// The children whose exit the shell does not step by itself once their
+    /// pipe is closed.
+    pub(super) lingering: BTreeSet<PeerGeneration>,
+    /// The outposts launched with no program, whose launch the shell steps
+    /// by itself unless `hold_pool`.
+    pub(super) pooled: BTreeSet<PeerGeneration>,
+    /// The launches the shell has not stepped, by their generations.
+    pub(super) launches: BTreeMap<PeerGeneration, LaunchTicket>,
+    /// Whether the shell leaves the pool's launches unstepped.
+    pub(super) hold_pool: bool,
+    /// What the last batch sent names, and the window it is judged by.
+    pub(super) named: Vec<Id>,
+    pub(super) judged: Option<WindowHandle>,
+    /// Each request's deadline, in the order sent.
+    pub(super) deadlines: Vec<Option<Time>>,
+    /// Where the last walk up the tree asked for stops.
+    pub(super) until: Option<String>,
+    /// The last walk down the tree asked: its subject and its walk.
+    pub(super) descended: Option<String>,
+    /// The verdicts the last walk sent was given.
+    pub(super) verdicts: Option<String>,
+    /// The last read step asked, as it shows.
+    pub(super) read: Option<String>,
+    /// The requests each check asked about.
+    pub(super) checked: Vec<Vec<RequestNumber>>,
+    /// The check the shell has yet to answer.
+    pub(super) asked_of: Option<Vec<(RequestNumber, WindowHandle)>>,
+    /// The windows that are hung.
+    pub(super) hung: Vec<WindowHandle>,
+    /// The last blocking work.
+    pub(super) work: Option<RequestNumber>,
+    /// Whether the shell answers no check by itself.
+    pub(super) stalled: bool,
+    /// The last utterance's `latest_key`.
+    pub(super) latest_key: KeySeq,
+    /// What each utterance's saying job handed speech, in order.
+    pub(super) unsaid: Vec<crate::Unsaid>,
+    /// The trace of each decision logged, in order.
+    pub(super) traces: Vec<crate::Traced>,
+    /// The last step's time, which the next may not precede, as no clock's
+    /// can.
+    stepped: Time,
+    /// What is in use.
+    pub(super) front: Option<InUse>,
+    /// What the shell answers the foreground steps' read of the window in
+    /// front with, at once; `None` leaves the work begun for the test to
+    /// answer.
+    pub(super) in_front: Option<crate::machinery::work::FocusWindowRead>,
+    /// Each foreground steps' read that gave no object, in order.
+    pub(super) no_foreground: Vec<crate::machinery::reducer::NoObject>,
+}
+
+impl Rig {
+    /// Core as it starts, whose shell finds its own program gone as it
+    /// opens it, so that no outpost of its own runs and it keeps no outposts
+    /// with no program: the tests of anything but the pool and readiness
+    /// see only the children they run.
+    pub(super) fn new() -> Self {
+        let mut rig = Self::starting();
+        rig.unopenable.insert(OWN.pid.0);
+        let did = ["launch Listener", "open 7", WATCHES_OWN];
+        assert_eq!(rig.step(Input::Time), did);
+        let own = Decision::NotOpened(
+            Peer::Outpost(OWN),
+            PeerGeneration(fixtures::request(3)),
+            crate::Unopened::Gone,
+        );
+        assert_eq!(std::mem::take(&mut rig.decisions), [own]);
+        rig
+    }
+
+    /// The same, with each of `apps`' outposts up, in order.
+    #[track_caller]
+    pub(super) fn with(apps: &[AppOutpost]) -> Self {
+        let mut rig = Self::new();
+        for app in apps {
+            rig.up(*app);
+        }
+        rig
+    }
+
+    /// The same, with the listener up before the outposts.
+    #[track_caller]
+    pub(super) fn listening_with(apps: &[AppOutpost]) -> Self {
+        let mut rig = Self::new();
+        rig.listening();
+        for app in apps {
+            rig.up(*app);
+            rig.records(*app);
+        }
+        rig
+    }
+
+    /// Core records `app`'s program, as the listener's `Process` or the
+    /// drain's read of one of its windows records it, and has its exit
+    /// watched.
+    #[track_caller]
+    fn records(&mut self, app: AppOutpost) {
+        let process = FromListener::Process(ProcessKey::Run(app.run()));
+        let watched = format!("watch {} created {}", app.run().pid.0, app.run().created);
+        assert_eq!(self.tells(process), [watched]);
+    }
+
+    /// Core as it starts, its own outpost and its two outposts with no
+    /// program up, each ready as it is launched.
+    pub(super) fn pooled() -> Self {
+        let mut rig = Self::starting();
+        let did = [
+            "launch Listener",
+            "open 7",
+            WATCHES_OWN,
+            "launch Outpost",
+            "assign 7",
+            "launch Outpost",
+            "launch Outpost",
+        ];
+        assert_eq!(rig.step(Input::Time), did);
+        assert_eq!(rig.reducer.pool(), (2, 2));
+        rig
+    }
+
+    fn starting() -> Self {
+        Self {
+            reducer: Reducer::new(Time(0), &ReaderSettings::default(), OWN),
+            now: Time(0),
+            peers: BTreeMap::new(),
+            asked: Vec::new(),
+            did: Vec::new(),
+            unasserted: Ledger::default(),
+            decisions: Vec::new(),
+            outposts_ended: Vec::new(),
+            ran: Vec::new(),
+            defects: Vec::new(),
+            late: false,
+            silent: BTreeSet::new(),
+            deaf: BTreeSet::new(),
+            registering: BTreeSet::new(),
+            owed: Vec::new(),
+            shell: VecDeque::new(),
+            unopenable: BTreeSet::new(),
+            lingering: BTreeSet::new(),
+            pooled: BTreeSet::new(),
+            launches: BTreeMap::new(),
+            hold_pool: false,
+            named: Vec::new(),
+            judged: None,
+            deadlines: Vec::new(),
+            until: None,
+            descended: None,
+            verdicts: None,
+            read: None,
+            checked: Vec::new(),
+            asked_of: None,
+            hung: Vec::new(),
+            work: None,
+            stalled: false,
+            latest_key: KeySeq::NONE_YET,
+            unsaid: Vec::new(),
+            traces: Vec::new(),
+            stepped: Time(0),
+            front: None,
+            in_front: Some(crate::machinery::work::FocusWindowRead::Gone),
+            no_foreground: Vec::new(),
+        }
+    }
+
+    /// What the step under way did.
+    #[track_caller]
+    pub(super) fn done(&mut self) -> Did {
+        Did {
+            lines: std::mem::take(&mut self.did),
+            asserted: Cell::new(false),
+            at: Location::caller(),
+            unasserted: Rc::clone(&self.unasserted.0),
+        }
+    }
+
+    /// Hands Core `input`.
+    #[track_caller]
+    pub(super) fn step(&mut self, input: Input) -> Did {
+        self.run(input);
+        self.done()
+    }
+
+    /// Hands Core `input`, as part of the step under way.
+    ///
+    /// # Panics
+    ///
+    /// When the step dropped a launched child's open pipe undischarged
+    /// ([`stray`]).
+    pub(super) fn run(&mut self, input: Input) {
+        assert!(self.now >= self.stepped, "a step earlier than the last");
+        self.stepped = self.now;
+        let strayed = STRAYED.get();
+        for effect in self.reducer.step(input, self.now) {
+            if let Some(line) = self.effect(effect) {
+                self.did.push(line);
+            }
+        }
+        // The count is modular by intent: only its change is read.
+        let dropped = STRAYED.get().wrapping_sub(strayed);
+        assert_eq!(
+            dropped, 0,
+            "Core dropped a launched child's open pipe undischarged"
+        );
+        while let Some((peer, said)) = self.owed.pop() {
+            self.sending(peer, said);
+        }
+        while let Some(input) = self.shell.pop_front() {
+            self.run(input);
+        }
+        if !self.stalled {
+            self.answer_check();
+        }
+    }
+
+    /// The shell answers the check asked of it.
+    pub(super) fn answer_check(&mut self) {
+        if let Some(windows) = self.asked_of.take() {
+            let hung = windows.into_iter();
+            let hung = hung.filter(|(_, window)| self.hung.contains(window));
+            let hung = hung.map(|(number, _)| number).collect();
+            self.run(Input::Checked(hung, self.front));
+        }
+    }
+
+    /// Lets time pass, waking Core when it asked. Only a peer run again at
+    /// once, after the wake that ended it, wakes it twice at one time.
+    #[track_caller]
+    pub(super) fn pass(&mut self, time: Duration) -> Did {
+        self.passing(time);
+        self.done()
+    }
+
+    /// Lets time pass, as part of the step under way.
+    fn passing(&mut self, time: Duration) {
+        let end = after(self.now, time);
+        let mut woken = None;
+        while let Some(at) = self
+            .reducer
+            .next_due()
+            .map(Wake::at)
+            .filter(|at| *at <= end)
+        {
+            assert!(at >= self.now, "a wake in the past");
+            self.now = at;
+            let did = self.did.len();
+            self.run(Input::Time);
+            if woken.replace(at) == Some(at) {
+                let mut did = self.did[did..].iter();
+                let served = did.any(|it| it.starts_with("open ") || it.starts_with("launch "));
+                // A due's job asks for a pump, whose timer is later.
+                let later = self.reducer.next_due().is_none_or(|due| due.at() > at);
+                assert!(served || later, "a needless wake");
+            }
+        }
+        self.now = end;
+    }
+
+    /// `from` sends `said`, as part of the step under way: of a request
+    /// still open unless the test said it is late ([`Self::late`]).
+    #[track_caller]
+    pub(super) fn sending(&mut self, from: PeerGeneration, said: Said) {
+        let side = self.peers.entry(from).or_default();
+        let late = std::mem::take(&mut self.late);
+        let (open, input) = match said {
+            Said::Listener(mut message) => {
+                let of = Of::listener(&message);
+                (side.send(&mut message, of), Input::Listener(from, message))
+            }
+            Said::Outpost(mut message) => {
+                let of = Of::outpost(&message);
+                (side.send(&mut message, of), Input::Outpost(from, message))
+            }
+        };
+        assert_eq!(
+            open, !late,
+            "a message of a request open only when the test does not call it late"
+        );
+        self.run(input);
+    }
+
+    /// The next message a peer sends answers or follows a request that has
+    /// ended, as one crossing Core's cancel does.
+    pub(super) fn late(&mut self) -> &mut Self {
+        self.late = true;
+        self
+    }
+
+    /// The decisions logged since this was last asked, every one but a
+    /// list's run, each as a line ([`decision`]).
+    pub(super) fn decided(&mut self) -> Vec<String> {
+        let decisions = std::mem::take(&mut self.decisions);
+        decisions.iter().map(decision).collect()
+    }
+
+    /// The outposts Core said ended since this was last asked, each as a
+    /// line ([`outpost_ended`]).
+    pub(super) fn ended(&mut self) -> Vec<String> {
+        let ended = std::mem::take(&mut self.outposts_ended);
+        ended.iter().map(outpost_ended).collect()
+    }
+
+    /// The generation that serves `peer`.
+    pub(super) fn generation(&self, peer: impl Into<Peer>) -> PeerGeneration {
+        self.reducer.serving(peer.into()).expect("it is served")
+    }
+
+    /// The ids `peer` keeps, as of a message sent to it now.
+    #[track_caller]
+    pub(super) fn kept(&mut self, peer: impl Into<Peer>) -> Vec<Id> {
+        let peer = peer.into();
+        let to = self.generation(peer);
+        self.silent.insert(to);
+        self.passing(SILENT_FOR);
+        self.answering(peer, vitals(false, 0));
+        self.asked.pop();
+        self.silent.remove(&to);
+        let did = self.done();
+        assert_eq!(did, [format!("ask {} Ping", self.name(to))]);
+        self.keeps(peer)
+    }
+
+    /// The ids `peer` keeps, as of the last message sent to it.
+    pub(super) fn keeps(&self, peer: impl Into<Peer>) -> Vec<Id> {
+        let kept = &self.peers[&self.generation(peer)].kept;
+        kept.keys().copied().collect()
+    }
+
+    /// What woke the probe's record, since this was last asked.
+    #[track_caller]
+    pub(super) fn woke(&mut self) -> Vec<crate::probe::Woke> {
+        self.read(|core| core.features.probe.take_woke())
+    }
+
+    /// Commits a focus on node 9 of the application, in window 1, found and
+    /// watched, through the fixture writer: the focus a caret key acts on.
+    /// The tests of the jobs that run after a focus start from it, so that
+    /// what they assert does not depend on the focus job's reads and speech;
+    /// the tests of the focus job drive it with [`first`](super::inputs::first) and [`gains`](super::inputs::gains).
+    pub(super) fn focus_app(&mut self) {
+        let asked = self.probe(|mut cx| async move {
+            let read =
+                step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
+            let found = cx.ask(&at(APP, 1), read.with_node()).await?;
+            let Found { node, window, .. } = found;
+            cx.watch(&node, FollowGroup::Base, probe::watched)
+                .keep(move |core, watch| core.commit_focus_fixture(Some((node, watch)), window));
+            Ok(())
+        });
+        assert_eq!(asked, ["ask 40 Read"]);
+        assert_eq!(self.answer(APP, node_found(9)), ["ask 40 Follow"]);
+    }
+
+    /// Whether no job runs or waits.
+    pub(super) fn idle(&self) -> bool {
+        let dump = self.reducer.dump();
+        dump.front().is_none() && dump.waiting() == 0 && dump.paused().is_empty()
+    }
+}
+
+impl Drop for Rig {
+    /// The test's end: every decision and outpost ending was read, and
+    /// every defect expected came.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test that already failed is not failed again: a second panic would abort every test"
+    )]
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            return;
+        }
+        let decisions: Vec<_> = self.decisions.iter().map(decision).collect();
+        let ended: Vec<_> = self.outposts_ended.iter().map(outpost_ended).collect();
+        let unread = (decisions, ended, &self.defects);
+        assert!(
+            unread.0.is_empty() && unread.1.is_empty() && unread.2.is_empty(),
+            "decisions, outpost endings and expected defects no test read: {unread:#?}"
+        );
+    }
+}
+
+/// The effects of a step of the [`Rig`], each as a line, in order, which a
+/// test asserts (`books/dev/src/reference/testing.md`, "Reducer tests
+/// assert every effect an input produces"). A step dropped with effects no
+/// assertion read is noted in the rig's [`Ledger`], which fails the test
+/// at the rig's end.
+#[must_use = "a step's effects are asserted"]
+pub(super) struct Did {
+    pub(super) lines: Vec<String>,
+    asserted: Cell<bool>,
+    /// The test's line that made the step.
+    at: &'static Location<'static>,
+    unasserted: Rc<RefCell<Vec<String>>>,
+}
+
+impl Did {
+    /// Asserts the step did nothing.
+    #[track_caller]
+    pub(super) fn nothing(self) {
+        assert_eq!(self, [""; 0]);
+    }
+
+    /// This step's effects followed by `then`'s, to be asserted together.
+    pub(super) fn and(self, then: Did) -> Did {
+        self.asserted.set(true);
+        then.asserted.set(true);
+        let mut lines = self.lines.clone();
+        lines.extend_from_slice(&then.lines);
+        drop(then);
+        Did {
+            lines,
+            asserted: Cell::new(false),
+            at: self.at,
+            unasserted: Rc::clone(&self.unasserted),
+        }
+    }
+
+    /// Adds `then`'s effects after this step's, to be asserted together.
+    pub(super) fn push(&mut self, then: Did) {
+        then.asserted.set(true);
+        self.lines.extend_from_slice(&then.lines);
+        drop(then);
+    }
+
+    /// Whether the step did exactly `expected`; it counts as asserted.
+    fn is(&self, expected: &[&str]) -> bool {
+        self.asserted.set(true);
+        self.lines
+            .iter()
+            .map(String::as_str)
+            .eq(expected.iter().copied())
+    }
+}
+
+thread_local! {
+    /// How many launched children's open pipes were dropped undischarged on
+    /// this thread ([`stray`]).
+    static STRAYED: Cell<u64> = const { Cell::new(0) };
+}
+
+/// The rig's [`crate::Open`] drop hook: counts the drop, which the step
+/// under way fails on ([`Rig::run`]). A test's end drops what Core holds, as
+/// Core's process ends without closing its pipes, and is not checked.
+pub(super) fn stray(_: PeerGeneration) {
+    // The count is modular by intent: only whether it moved is read.
+    STRAYED.set(STRAYED.get().wrapping_add(1));
+}
+
+impl Drop for Did {
+    fn drop(&mut self) {
+        if self.asserted.get() {
+            return;
+        }
+        if self.lines.is_empty() {
+            return;
+        }
+        let line = format!("{}: {:?}", self.at, self.lines);
+        self.unasserted.borrow_mut().push(line);
+    }
+}
+
+impl fmt::Debug for Did {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.lines.fmt(f)
+    }
+}
+
+impl<const N: usize> PartialEq<[&str; N]> for Did {
+    fn eq(&self, expected: &[&str; N]) -> bool {
+        self.is(expected)
+    }
+}
+
+impl<const N: usize> PartialEq<[String; N]> for Did {
+    fn eq(&self, expected: &[String; N]) -> bool {
+        self.is(&expected.iter().map(String::as_str).collect::<Vec<_>>())
+    }
+}
+
+impl PartialEq<Vec<String>> for Did {
+    fn eq(&self, expected: &Vec<String>) -> bool {
+        self.is(&expected.iter().map(String::as_str).collect::<Vec<_>>())
+    }
+}
+
+impl PartialEq<[&str]> for Did {
+    fn eq(&self, expected: &[&str]) -> bool {
+        self.is(expected)
+    }
+}
+
+impl PartialEq<&[&str]> for Did {
+    fn eq(&self, expected: &&[&str]) -> bool {
+        self.is(expected)
+    }
+}
+
+impl PartialEq<Vec<&str>> for Did {
+    fn eq(&self, expected: &Vec<&str>) -> bool {
+        self.is(expected)
+    }
+}
+
+/// The steps of a rig whose effects no assertion read, which fail the test
+/// at the rig's end.
+#[derive(Default)]
+struct Ledger(Rc<RefCell<Vec<String>>>);
+
+impl Drop for Ledger {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test that already failed is not failed again: a second panic would abort every test"
+    )]
+    fn drop(&mut self) {
+        let unasserted = self.0.borrow();
+        assert!(
+            std::thread::panicking() || unasserted.is_empty(),
+            "steps whose effects no assertion read: {unasserted:#?}"
+        );
+    }
+}
+
+/// A request's number, as a line shows it.
+pub(super) fn number(number: RequestNumber) -> u64 {
+    number.0.get()
+}

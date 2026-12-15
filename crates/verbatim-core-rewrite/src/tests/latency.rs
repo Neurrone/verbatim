@@ -12,8 +12,10 @@ use verbatim_protocol::peer::{
 };
 use verbatim_protocol::peer::{ListenerTell, UiaEvent, UiaTell};
 
+use super::APP;
+use super::inputs::{activated, ask};
 use super::keys::held;
-use super::{APP, Did, Rig, activated, ask};
+use super::rig::{Did, Rig};
 use crate::commands::Resolved;
 use crate::machinery::tickets::after;
 use crate::probe::{self, Job};
@@ -174,7 +176,7 @@ fn a_job_queued_by_a_job_carries_its_trace() {
     wait(&mut rig, 1_000);
     let did = rig.probe(|mut cx: Cx| async move {
         cx.say("first");
-        cx.queue(super::says("second"));
+        cx.queue(super::inputs::says("second"));
         Ok(())
     });
     let joined = rig.now;
@@ -212,7 +214,7 @@ fn each_input_that_queues_begins_its_own_trace() {
 fn an_item_stepped_while_a_job_awaits_begins_its_own_trace() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    let item = FromListener::Process(ProcessKey::Run(super::run(60)));
+    let item = FromListener::Process(ProcessKey::Run(super::rig::run(60)));
     rig.tells(item).nothing();
     let did = answered_with(&mut rig, Spent::NoWorker);
     assert_eq!(did, ["say Ok(None)", "watch 60 created 1"]);
@@ -288,7 +290,7 @@ fn a_drain_counts_the_time_it_ran_other_jobs() {
 fn a_marks_result_begins_a_trace_from_the_mark() {
     let mut rig = Rig::new();
     let did = rig.does(|cx| {
-        let marked = crate::Speech::at_mark(super::says("at mark")).then("text");
+        let marked = crate::Speech::at_mark(super::inputs::says("at mark")).then("text");
         cx.say_marked(marked)
             .keep(|core, ticket| core.features.probe.keep_call(Some(ticket)));
     });
