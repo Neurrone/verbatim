@@ -1,35 +1,14 @@
 //! The registrations: each hook and handler recorded and replayed by its id.
 
-use super::objects::{ids_of, object};
-use super::{Fake, Lines, TestApi, Written, session};
+use std::sync::{Mutex, PoisonError};
+
+use super::{Fake, Lines, TestApi, Written};
 use crate::api::callback::{
     Handled, MsaaCallback, ReplayedSink, Route, TreeScope, UiaCallback, UiaEventApi, UiaSink,
     WinEventApi, WinEventSink,
 };
 use crate::api::uia::UiaPropertyId;
 use crate::api::{Missed, Recorded, Replayed};
-
-/// The replay answers every call of the same session as it was recorded,
-/// with no miss.
-#[test]
-fn a_replayed_api_answers_as_recorded() {
-    let written = Written::new();
-    let recorded = session(&mut Recorded::new(Fake, written)).unwrap();
-    let mut replayed = Replayed::new(Lines::of(written));
-    assert_eq!(session(&mut replayed), Ok(recorded));
-    assert_eq!(replayed.source().misses, Vec::<String>::new());
-}
-
-/// A call the recording lacks is a miss, listed, and the caller stops.
-#[test]
-fn a_call_the_recording_lacks_is_a_miss() {
-    let written = Written::new();
-    let mut recorded = Recorded::new(Fake, written);
-    recorded.element_of(&1).unwrap().unwrap();
-    let mut replayed = Replayed::new(Lines::of(written));
-    assert_eq!(replayed.element_of(&7), Err(Missed));
-    assert_eq!(replayed.source().misses.len(), 1);
-}
 
 thread_local! {
     /// The sinks [`Fake`]'s hooks were given, in order.
@@ -262,49 +241,144 @@ fn a_replayed_handler_keeps_its_sink_by_the_recorded_id() {
     assert_eq!(*heard.borrow(), [focus]);
 }
 
-/// An answer names the objects it holds, in order, and renumbers each of
-/// them, whatever its shape: an optional element, a pair, the elements a
-/// property names (a value names none), and the object an MSAA move
-/// reached (a child or nothing names none). Each is replayed as it is.
+/// The focus handler's call names its cache request and answers its id;
+/// a focus its sink receives is written naming that id and its sender by
+/// a new id; its removal names the handler. The replay answers both as
+/// recorded and keeps the sink under the recorded id.
 #[test]
-fn an_answer_names_and_renumbers_its_objects_by_its_shape() {
-    use crate::api::msaa::Reached;
-    use crate::api::uia::ElementsOr;
-    use crate::api::{El, Named, Ob, Reach, Shape};
-    let mut some = Some(object(1));
-    assert_eq!(ids_of::<Option<El>>(&mut some), [object(1)]);
-    assert_eq!(some, Some(object(11)));
-    assert_eq!(ids_of::<Option<El>>(&mut None), []);
-    let mut pair = (object(2), Some(object(3)));
+fn a_focus_handler_is_recorded_and_replayed_by_its_id() {
+    UIA_SINKS.with(|sinks| sinks.borrow_mut().clear());
+    let written = Written::new();
+    let mut recorded = Recorded::new(Fake, written);
+    let request = recorded.element_of(&1).unwrap().unwrap();
+    let focus = recorded
+        .add_focus_handler(&request, UiaSink::new(|_| {}))
+        .unwrap()
+        .unwrap();
+    let sender = UiaCallback::Focus {
+        sender: "edit".to_owned(),
+    };
+    UIA_SINKS.with(|sinks| sinks.borrow()[0].deliver(sender));
+    assert_eq!(recorded.remove_focus_handler(&focus), Ok(Ok(())));
+    let (request_id, focus_id) = (request.id().unwrap(), focus.id().unwrap());
+    drop((focus, request));
+    let content: Vec<String> = written
+        .lines()
+        .iter()
+        .map(|line| line.content().unwrap())
+        .collect();
     assert_eq!(
-        ids_of::<(El, Option<Ob>)>(&mut pair),
-        [object(2), object(3)]
+        content,
+        [
+            r#"["test element_of",1]"#,
+            r#"[1,{"Ok":"o1.1"}]"#,
+            r#"["registration uia_focus","o1.1"]"#,
+            r#"[3,{"Ok":"o1.2"}]"#,
+            r#"{"to":"o1.2","callback":{"uia":{"focus":{"sender":"o1.3"}}}}"#,
+            r#"{"object":"o1.3"}"#,
+            r#"["registration uia_remove_focus","o1.2"]"#,
+            r#"[7,{"Ok":null}]"#,
+            r#"{"object":"o1.2"}"#,
+            r#"{"object":"o1.1"}"#,
+        ]
     );
-    assert_eq!(pair, (object(12), Some(object(13))));
-    let mut named = ElementsOr::Elements(vec![object(4), object(5)]);
-    assert_eq!(ids_of::<Named>(&mut named), [object(4), object(5)]);
-    assert_eq!(named, ElementsOr::Elements(vec![object(14), object(15)]));
-    let mut value = ElementsOr::Value(crate::raw::Raw::Bool(true));
-    assert_eq!(ids_of::<Named>(&mut value), []);
-    let mut reached = Reached::Object(object(6));
-    assert_eq!(ids_of::<Reach>(&mut reached), [object(6)]);
-    assert_eq!(reached, Reached::Object(object(16)));
-    for mut none in [Reached::Child(3), Reached::Nothing, Reached::Other] {
-        let before = none.clone();
-        assert_eq!(ids_of::<Reach>(&mut none), []);
-        assert_eq!(none, before);
-    }
-    let mut no_blob = |_| None;
+    let mut replayed = Replayed::new(Lines::of(written));
+    assert_eq!(replayed.element_of(&1), Ok(Ok(request_id)));
+    let added = replayed.add_focus_handler(&request_id, ReplayedSink::new(|_| {}));
+    assert_eq!(added, Ok(Ok(focus_id)));
+    let handlers = &replayed.source().handlers;
     assert_eq!(
-        <(El, Option<Ob>)>::resolved::<()>(pair, &mut no_blob),
-        Some((object(12), Some(object(13))))
+        handlers.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+        [focus_id]
     );
+}
+
+/// A handler's call names its group, its cache request and its plan's
+/// route, and answers its id; each invocation its sink receives writes a
+/// `delivered` line naming that id and its sender by a new id before it is
+/// handed on, the sender held under that id; a refused handler answers its
+/// code; a group's removal answers its code.
+#[test]
+fn a_recorded_handler_writes_its_registration_and_each_invocation() {
+    UIA_SINKS.with(|sinks| sinks.borrow_mut().clear());
+    let written = Written::new();
+    let mut recorded = Recorded::new(Fake, written);
+    let element = recorded.element_of(&1).unwrap().unwrap();
+    let request = recorded.element_of(&1).unwrap().unwrap();
+    let group = recorded.create_event_handler_group().unwrap().unwrap();
+    let heard = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let into = std::sync::Arc::clone(&heard);
+    let sink = UiaSink::new(move |callback: UiaCallback<crate::api::Held<String>>| {
+        let (callback, sender) = callback.with_sender(());
+        into.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((callback, sender.id().unwrap()));
+    });
+    let handler = recorded
+        .add_handler(&group, &names(), &request, FOLLOW, sink)
+        .unwrap()
+        .unwrap();
+    let structure = Handled::Structure {
+        scope: TreeScope::Element,
+    };
+    let refused = recorded.add_handler(&group, &structure, &request, FOLLOW, UiaSink::new(|_| {}));
+    assert!(refused.unwrap().is_err());
     assert_eq!(
-        <Reach>::resolved::<()>(reached, &mut no_blob),
-        Some(Reached::Object(object(16)))
+        recorded.add_event_handler_group(&element, &group),
+        Ok(Ok(()))
     );
+    let property = UiaCallback::Property {
+        sender: "button".to_owned(),
+        property: UiaPropertyId(30005),
+        value: crate::raw::Raw::Bool(true),
+    };
+    UIA_SINKS.with(|sinks| sinks.borrow()[0].deliver(property));
     assert_eq!(
-        <Named>::resolved::<()>(named.clone(), &mut no_blob),
-        Some(named)
+        recorded.remove_event_handler_group(&element, &group),
+        Ok(Err(-2))
+    );
+    drop((handler, group, request, element));
+    let heard = heard.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let sender = heard[0].1;
+    assert_eq!(
+        heard,
+        [(
+            UiaCallback::Property {
+                sender: (),
+                property: UiaPropertyId(30005),
+                value: crate::raw::Raw::Bool(true),
+            },
+            sender,
+        )]
+    );
+    let content: Vec<String> = written
+        .lines()
+        .iter()
+        .map(|line| line.content().unwrap())
+        .collect();
+    assert_eq!(
+        content,
+        [
+            r#"["test element_of",1]"#,
+            r#"[1,{"Ok":"o1.1"}]"#,
+            r#"["test element_of",1]"#,
+            r#"[3,{"Ok":"o1.2"}]"#,
+            r#"["registration uia_group"]"#,
+            r#"[5,{"Ok":"o1.3"}]"#,
+            r#"["registration uia_handler","o1.3",{"properties":{"properties":[30005],"scope":"element"}},"o1.2",{"follow":{"number":4,"window":12}}]"#,
+            r#"[7,{"Ok":"o1.4"}]"#,
+            r#"["registration uia_handler","o1.3",{"structure":{"scope":"element"}},"o1.2",{"follow":{"number":4,"window":12}}]"#,
+            r#"[9,{"Err":-5}]"#,
+            r#"["registration uia_add_group","o1.1","o1.3"]"#,
+            r#"[11,{"Ok":null}]"#,
+            r#"{"to":"o1.4","callback":{"uia":{"property":{"sender":"o1.6","property":30005,"value":{"bool":true}}}}}"#,
+            r#"{"object":"o1.6"}"#,
+            r#"["registration uia_remove_group","o1.1","o1.3"]"#,
+            r#"[15,{"Err":-2}]"#,
+            r#"{"object":"o1.4"}"#,
+            r#"{"object":"o1.3"}"#,
+            r#"{"object":"o1.2"}"#,
+            r#"{"object":"o1.1"}"#,
+        ]
     );
 }

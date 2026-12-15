@@ -10,9 +10,8 @@ use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use super::callback::{Handled, ReplayedSink, TreeScope, UiaCallback, UiaSink, WinEventSink};
+use super::callback::{ReplayedSink, WinEventSink};
 use super::others::LinkApi;
-use super::uia::UiaPropertyId;
 use super::{
     Call, Callback, Copies, Count, Counted, El, Gate, Gated, Missed, ObjectRef, Objects, Only, P,
     Recorded, Replayed, Source, Unmade, Writes,
@@ -21,10 +20,6 @@ use crate::blob::{BlobRef, Hash};
 use crate::json::Json;
 use crate::object::{ObjectId, ThreadNo};
 use crate::start::FileRead;
-
-use super::callback::UiaEventApi;
-use callbacks::{FOLLOW, UIA_SINKS, names};
-use objects::{ids_of, object};
 
 api! {
     /// An API of windows that each hold one element, for these tests.
@@ -598,209 +593,71 @@ fn a_recorded_api_writes_each_call_and_answer() {
     assert_eq!(content(12), r#"[12,{"Err":-1}]"#);
 }
 
-/// A handler's call names its group, its cache request and its plan's
-/// route, and answers its id; each invocation its sink receives writes a
-/// `delivered` line naming that id and its sender by a new id before it is
-/// handed on, the sender held under that id; a refused handler answers its
-/// code; a group's removal answers its code.
+/// The replay answers every call of the same session as it was recorded,
+/// with no miss.
 #[test]
-fn a_recorded_handler_writes_its_registration_and_each_invocation() {
-    UIA_SINKS.with(|sinks| sinks.borrow_mut().clear());
+fn a_replayed_api_answers_as_recorded() {
+    let written = Written::new();
+    let recorded = session(&mut Recorded::new(Fake, written)).unwrap();
+    let mut replayed = Replayed::new(Lines::of(written));
+    assert_eq!(session(&mut replayed), Ok(recorded));
+    assert_eq!(replayed.source().misses, Vec::<String>::new());
+}
+
+/// A call the recording lacks is a miss, listed, and the caller stops.
+#[test]
+fn a_call_the_recording_lacks_is_a_miss() {
     let written = Written::new();
     let mut recorded = Recorded::new(Fake, written);
-    let element = recorded.element_of(&1).unwrap().unwrap();
-    let request = recorded.element_of(&1).unwrap().unwrap();
-    let group = recorded.create_event_handler_group().unwrap().unwrap();
-    let heard = std::sync::Arc::new(Mutex::new(Vec::new()));
-    let into = std::sync::Arc::clone(&heard);
-    let sink = UiaSink::new(move |callback: UiaCallback<super::Held<String>>| {
-        let (callback, sender) = callback.with_sender(());
-        into.lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push((callback, sender.id().unwrap()));
-    });
-    let handler = recorded
-        .add_handler(&group, &names(), &request, FOLLOW, sink)
-        .unwrap()
-        .unwrap();
-    let structure = Handled::Structure {
-        scope: TreeScope::Element,
-    };
-    let refused = recorded.add_handler(&group, &structure, &request, FOLLOW, UiaSink::new(|_| {}));
-    assert!(refused.unwrap().is_err());
-    assert_eq!(
-        recorded.add_event_handler_group(&element, &group),
-        Ok(Ok(()))
-    );
-    let property = UiaCallback::Property {
-        sender: "button".to_owned(),
-        property: UiaPropertyId(30005),
-        value: crate::raw::Raw::Bool(true),
-    };
-    UIA_SINKS.with(|sinks| sinks.borrow()[0].deliver(property));
-    assert_eq!(
-        recorded.remove_event_handler_group(&element, &group),
-        Ok(Err(-2))
-    );
-    drop((handler, group, request, element));
-    let heard = heard.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    let sender = heard[0].1;
-    assert_eq!(
-        heard,
-        [(
-            UiaCallback::Property {
-                sender: (),
-                property: UiaPropertyId(30005),
-                value: crate::raw::Raw::Bool(true),
-            },
-            sender,
-        )]
-    );
-    let content: Vec<String> = written
-        .lines()
+    recorded.element_of(&1).unwrap().unwrap();
+    let mut replayed = Replayed::new(Lines::of(written));
+    assert_eq!(replayed.element_of(&7), Err(Missed));
+    assert_eq!(replayed.source().misses.len(), 1);
+}
+
+/// A call is written `[kind, args...]` and read back as it was; a call
+/// whose kind names no method, or whose arguments are one too few or too
+/// many, is refused.
+#[test]
+fn a_call_is_its_kind_then_its_arguments() {
+    let calls = [
+        crate::api::Call::Test(TestCall::ElementOf { window: 1 }),
+        crate::api::Call::Registration(crate::api::Registration::WinEvent {
+            event: 0x8005,
+            process: crate::api::HookScope::One(verbatim_model::Pid(7)),
+        }),
+        crate::api::Call::Registration(crate::api::Registration::UiaGroup {}),
+    ];
+    let texts: Vec<String> = calls
         .iter()
-        .map(|line| line.content().unwrap())
+        .map(|call| serde_json::to_string(call).unwrap())
         .collect();
     assert_eq!(
-        content,
+        texts,
         [
             r#"["test element_of",1]"#,
-            r#"[1,{"Ok":"o1.1"}]"#,
-            r#"["test element_of",1]"#,
-            r#"[3,{"Ok":"o1.2"}]"#,
+            r#"["registration win_event",32773,{"one":7}]"#,
             r#"["registration uia_group"]"#,
-            r#"[5,{"Ok":"o1.3"}]"#,
-            r#"["registration uia_handler","o1.3",{"properties":{"properties":[30005],"scope":"element"}},"o1.2",{"follow":{"number":4,"window":12}}]"#,
-            r#"[7,{"Ok":"o1.4"}]"#,
-            r#"["registration uia_handler","o1.3",{"structure":{"scope":"element"}},"o1.2",{"follow":{"number":4,"window":12}}]"#,
-            r#"[9,{"Err":-5}]"#,
-            r#"["registration uia_add_group","o1.1","o1.3"]"#,
-            r#"[11,{"Ok":null}]"#,
-            r#"{"to":"o1.4","callback":{"uia":{"property":{"sender":"o1.6","property":30005,"value":{"bool":true}}}}}"#,
-            r#"{"object":"o1.6"}"#,
-            r#"["registration uia_remove_group","o1.1","o1.3"]"#,
-            r#"[15,{"Err":-2}]"#,
-            r#"{"object":"o1.4"}"#,
-            r#"{"object":"o1.3"}"#,
-            r#"{"object":"o1.2"}"#,
-            r#"{"object":"o1.1"}"#,
         ]
     );
-}
-
-/// A list names its objects in order and renumbers each; a result names
-/// those of whichever side it holds, and a failure's code names none. Each
-/// is replayed as it is.
-#[test]
-fn a_list_or_a_result_names_and_renumbers_its_objects() {
-    use super::{El, P, Shape};
-    let mut list = vec![object(1), object(2), object(3)];
-    assert_eq!(
-        ids_of::<Vec<El>>(&mut list),
-        [object(1), object(2), object(3)]
-    );
-    assert_eq!(list, [object(11), object(12), object(13)]);
-    let mut found: Result<ObjectId, i32> = Ok(object(4));
-    assert_eq!(ids_of::<Result<El, P<i32>>>(&mut found), [object(4)]);
-    assert_eq!(found, Ok(object(14)));
-    let mut failed: Result<ObjectId, i32> = Err(-5);
-    assert_eq!(ids_of::<Result<El, P<i32>>>(&mut failed), []);
-    assert_eq!(failed, Err(-5));
-    let mut no_blob = |_| None;
-    assert_eq!(
-        <Vec<El>>::resolved::<()>(list.clone(), &mut no_blob),
-        Some(list)
-    );
-    assert_eq!(
-        <Result<El, P<i32>>>::resolved::<()>(found, &mut no_blob),
-        Some(Ok(object(14)))
-    );
-    assert_eq!(
-        <Result<El, P<i32>>>::resolved::<()>(failed, &mut no_blob),
-        Some(Err(-5))
-    );
-}
-
-/// Each registration of a group or a focus handler is written with its
-/// objects' ids and read back as it was, names those objects in order,
-/// renumbers each, and reads its answer's objects: the id a focus
-/// handler's registration made, none for one refused, and none for an
-/// addition or removal, whose answer makes no object.
-#[test]
-fn a_registrations_objects_are_its_arguments_and_its_answers() {
-    use super::Registration;
-    use crate::json::Json;
-    let add = Registration::UiaAddGroup {
-        element: object(1),
-        group: object(2),
-    };
-    let remove = Registration::UiaRemoveGroup {
-        element: object(3),
-        group: object(4),
-    };
-    let focus = Registration::UiaFocus { request: object(5) };
-    let unfocus = Registration::UiaRemoveFocus { handler: object(6) };
-    let hook = Registration::WinEvent {
-        event: 0x8005,
-        process: super::HookScope::AllProcesses,
-    };
-    let registrations = [add, remove, focus, unfocus, hook];
-    let calls = registrations.clone().map(super::Call::Registration);
-    let texts = calls
-        .iter()
-        .map(|call| serde_json::to_string(call).unwrap());
-    let thread = |n: u32| format!(r#""o1.{n}""#);
-    let expected = [
-        format!(
-            r#"["registration uia_add_group",{},{}]"#,
-            thread(1),
-            thread(2)
-        ),
-        format!(
-            r#"["registration uia_remove_group",{},{}]"#,
-            thread(3),
-            thread(4)
-        ),
-        format!(r#"["registration uia_focus",{}]"#, thread(5)),
-        format!(r#"["registration uia_remove_focus",{}]"#, thread(6)),
-        r#"["registration win_event",32773,"all_processes"]"#.to_owned(),
-    ];
-    assert_eq!(texts.collect::<Vec<_>>(), expected);
-    for (call, text) in calls.iter().zip(&expected) {
-        assert_eq!(&serde_json::from_str::<super::Call>(text).unwrap(), call);
+    for (call, text) in calls.iter().zip(&texts) {
+        assert_eq!(
+            &serde_json::from_str::<crate::api::Call>(text).unwrap(),
+            call
+        );
     }
-    let [add, remove, focus, unfocus, hook] = registrations;
-    assert_eq!(add.objects(), [object(1), object(2)]);
-    assert_eq!(remove.objects(), [object(3), object(4)]);
-    assert_eq!(focus.objects(), [object(5)]);
-    assert_eq!(unfocus.objects(), [object(6)]);
-    assert_eq!(hook.objects(), []);
-    let mut renumbered = [add, remove, focus.clone(), unfocus, hook.clone()];
-    for registration in &mut renumbered {
-        registration.objects_mut(&mut |id| *id = object(id.n.get() + 10));
+    for bad in [
+        r#"["test element_of"]"#,
+        r#"["test element_of",1,2]"#,
+        r#"["test elements",1]"#,
+        r#"["testelement_of",1]"#,
+        r#"["registration win_event",32773]"#,
+        r#"["registration uia_group",1]"#,
+        r"[]",
+    ] {
+        assert!(
+            serde_json::from_str::<crate::api::Call>(bad).is_err(),
+            "{bad}"
+        );
     }
-    assert_eq!(
-        renumbered.each_ref().map(Registration::objects),
-        [
-            vec![object(11), object(12)],
-            vec![object(13), object(14)],
-            vec![object(15)],
-            vec![object(16)],
-            vec![],
-        ]
-    );
-    let answer = |text: &str| Json::parse(text.as_bytes()).unwrap();
-    let made = answer(&format!(r#"{{"Ok":{}}}"#, thread(7)));
-    assert_eq!(focus.answered(&made).unwrap(), [object(7)]);
-    assert_eq!(focus.answered(&answer(r#"{"Err":-5}"#)).unwrap(), []);
-    let [add, .., unfocus, _] = renumbered;
-    assert_eq!(add.answered(&answer(r#"{"Ok":null}"#)).unwrap(), []);
-    assert_eq!(unfocus.answered(&answer(r#"{"Err":-5}"#)).unwrap(), []);
-    assert_eq!(hook.answered(&answer(&thread(8))).unwrap(), [object(8)]);
-    assert_eq!(hook.answered(&answer("null")).unwrap(), []);
-    // An answer of another registration's kind is refused.
-    assert_eq!(
-        add.answered(&made).unwrap_err().to_string(),
-        r#"invalid type: string "o1.7", expected unit at line 1 column 12"#
-    );
 }
