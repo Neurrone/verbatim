@@ -6,7 +6,7 @@ With the client's connection recovery on, a registration that timed out during a
 
 ## What Verbatim relies on
 
-`Follower::close`'s second removal of a group a move failed to remove (`crates/verbatim-uia/src/subscribe.rs`), and the unbuilt proposals `books/dev/src/reference/uia-bugs.md` describes, which need a safe time to remove a timed-out registration. If a removal during the gap began to succeed, the second removal would find nothing to remove, which is not wrong.
+`Follower::close`'s second removal of a group a move failed to remove (`crates/verbatim-uia/src/subscribe/follower.rs`), and the unbuilt proposals `books/dev/src/reference/uia-bugs.md` describes, which need a safe time to remove a timed-out registration. If a removal during the gap began to succeed, the second removal would find nothing to remove, which is not wrong.
 
 ## Method
 

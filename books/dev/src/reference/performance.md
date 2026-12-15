@@ -936,7 +936,7 @@ added. The programs' instruction counts are pinned
 ### The terminal memory's cost, estimated
 
 Core keeps a terminal memory (`TerminalMemory`,
-`crates/verbatim-text/src/terminal_rows.rs`) and the reading rules'
+`crates/verbatim-text/src/terminal_rows/memory.rs`) and the reading rules'
 per-row state for every terminal it has read, at most 16. Once a read is
 handled only the screen, the rows written below it and the screen above
 are kept (`TerminalMemory::trim`), so the memory does not grow. Measured

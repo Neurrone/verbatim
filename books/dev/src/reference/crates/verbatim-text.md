@@ -285,7 +285,7 @@ terminal's reads in Core". The alignment's lookups by row hash are
 
 ### Tests
 
-`src/terminal_rows/tests.rs` drives the memory with
+`src/terminal_rows/tests.rs`, with its folder, drives the memory with
 [verbatim-term-sim](verbatim-term-sim.md), reading as the outpost does,
 one case of the design each, asserted whole: output, scrolls and
 rotations, footers, redrawn regions, wrapped lines, clears and reprints,
@@ -455,8 +455,8 @@ the rules ask for is the quiet-period timer, while something waits for it.
 
 ### Tests
 
-`src/terminal_reading/tests.rs` drives the rules with `verbatim-term-sim`,
-reading as the outpost does at given times with keys as they reach the
+`src/terminal_reading/tests.rs`, with its folder, drives the rules with
+`verbatim-term-sim`, reading as the outpost does at given times with keys as they reach the
 program, one rule or one case of the design's "Evidence" each, asserting
 the whole step. Further tests check that a read without colours in a key's
 window defers the suggestion and emphasis to the next read with colours;

@@ -56,7 +56,7 @@ A rewrite with `skip` or `take` counts as removal only where the index provably 
 
 The terminal alignment's two tables, what each row of a read and of the last read became, write no row by an index another function gave: the kept pairs, in order in both reads, are taken in one pass that makes the tables, each later step writes the row its own check found free, and `align::pair` takes its candidates with the rows they write and returns them paired, walking its steps in order.
 
-One site cannot be removed in safe Rust, and gets a mechanism instead: **`Text`** (`crates/verbatim-text/src/terminal_rows.rs`), an `Arc<str>` with a range into it, which is self-referential: it keeps one checked slice in `as_str`, and `prefix` enforces character boundaries, so `Text`'s invariant is enforced where it is made.
+One site cannot be removed in safe Rust, and gets a mechanism instead: **`Text`** (`crates/verbatim-text/src/terminal_rows/text.rs`), an `Arc<str>` with a range into it, which is self-referential: it keeps one checked slice in `as_str`, and `prefix` enforces character boundaries, so `Text`'s invariant is enforced where it is made.
 
 ## 4. Latent bugs to fix
 

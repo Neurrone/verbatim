@@ -6,7 +6,7 @@ In a process where UIA has not been used yet, while UIA's first-time setup runs 
 
 ## What Verbatim relies on
 
-`ensure_ready` (`crates/verbatim-uia/src/client.rs`): every client creation and the provider probe first wait for UIA's first-time setup, which creates a client and builds a cache request once, under a lock, on a thread of its own. If the fault were fixed, the wait is harmless.
+`ensure_ready` (`crates/verbatim-uia/src/client/setup.rs`): every client creation and the provider probe first wait for UIA's first-time setup, which creates a client and builds a cache request once, under a lock, on a thread of its own. If the fault were fixed, the wait is harmless.
 
 ## Method
 

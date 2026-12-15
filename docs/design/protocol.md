@@ -305,7 +305,7 @@ The subscription frame `OutpostEnded { program, end }`, which the crash-recovery
 
 ### Change 10: the registering worker removed
 
-The reader's registering worker exists to wait: `Registration::open` blocks until the registration thread answers (`subscribe.rs` 806 to 830), as does `close_key`.
+The reader's registering worker exists to wait: `Registration::open` blocks until the registration thread answers (`subscribe/registration.rs`), as does `close_key`.
 
 - The reducer's effects gain `Register(number, Registering)` and `Unregister(number)`, and its inputs `Registered(number, Call<()>)`. The shell sends each to the registration thread without waiting: `verbatim-uia` gains a form of `Registration::open` taking a reply token, which the thread fulfils by posting to the main thread's port, and whose drop posts the failure, so a registration has one answer path. The shell starts the registration thread before the reducer runs; the listener's start registrations (change 4) are its first commands.
 - The follow's element travels in the `UnopenedElement` from the reading worker that opened the follow to the registration thread, which makes the agile reference. The main thread makes no UI Automation call and releases no COM object.
