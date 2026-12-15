@@ -1,0 +1,234 @@
+//! The phrases Verbatim composes: a report's message, a table's size, a
+//! selection, a typing echo, and an offset's percentage.
+
+use crate::locale::loader;
+use crate::messages;
+use crate::names::character_name;
+
+/// The localized wording of a fixed reader message — a navigation edge and
+/// its siblings — used by the speech pipeline when it renders
+/// `SegmentContent::Message` spans. Wording matches NVDA's.
+#[must_use]
+pub fn message_text(message: verbatim_model::Message) -> String {
+    use verbatim_model::Message;
+    let loader = loader();
+    match message {
+        Message::NoNextObject => i18n_embed_fl::fl!(loader, "message-no-next-object"),
+        Message::NoPreviousObject => i18n_embed_fl::fl!(loader, "message-no-previous-object"),
+        Message::NoContainingObject => i18n_embed_fl::fl!(loader, "message-no-containing-object"),
+        Message::NoObjectsInside => i18n_embed_fl::fl!(loader, "message-no-objects-inside"),
+        Message::Desktop => i18n_embed_fl::fl!(loader, "message-desktop"),
+        Message::Top => i18n_embed_fl::fl!(loader, "message-top"),
+        Message::Bottom => i18n_embed_fl::fl!(loader, "message-bottom"),
+        Message::Left => i18n_embed_fl::fl!(loader, "message-left"),
+        Message::Right => i18n_embed_fl::fl!(loader, "message-right"),
+        Message::Blank => i18n_embed_fl::fl!(loader, "message-blank"),
+        Message::MoveToFocus => i18n_embed_fl::fl!(loader, "message-move-to-focus"),
+        Message::NoNavigatorObject => i18n_embed_fl::fl!(loader, "message-no-navigator-object"),
+        Message::NoFocus => i18n_embed_fl::fl!(loader, "message-no-focus"),
+        Message::Activate => i18n_embed_fl::fl!(loader, "message-activate"),
+        Message::NoAction => i18n_embed_fl::fl!(loader, "message-no-action"),
+        Message::Invoke => i18n_embed_fl::fl!(loader, "message-invoke"),
+        Message::Space => i18n_embed_fl::fl!(loader, "message-space"),
+        Message::StartMarked => i18n_embed_fl::fl!(loader, "message-start-marked"),
+        Message::NoStartMarker => i18n_embed_fl::fl!(loader, "message-no-start-marker"),
+        Message::NoStatusBarInformation => {
+            i18n_embed_fl::fl!(loader, "message-no-status-bar-information")
+        }
+        Message::NoStatusLineFound => i18n_embed_fl::fl!(loader, "message-no-status-line-found"),
+        Message::PressTwiceToCopy => i18n_embed_fl::fl!(loader, "message-press-twice-to-copy"),
+        Message::CaretMovesReview => i18n_embed_fl::fl!(loader, "message-caret-moves-review"),
+        Message::CaretDoesNotMoveReview => {
+            i18n_embed_fl::fl!(loader, "message-caret-does-not-move-review")
+        }
+        Message::NotSupported => i18n_embed_fl::fl!(loader, "message-not-supported"),
+        Message::CannotSelect => i18n_embed_fl::fl!(loader, "message-cannot-select"),
+        Message::NoCaret => i18n_embed_fl::fl!(loader, "message-no-caret"),
+        Message::SecureDesktop => i18n_embed_fl::fl!(loader, "message-secure-desktop"),
+        Message::ReportNewOutputOn => i18n_embed_fl::fl!(loader, "message-report-new-output-on"),
+        Message::ReportNewOutputOff => {
+            i18n_embed_fl::fl!(loader, "message-report-new-output-off")
+        }
+        Message::TerminalLineCut => i18n_embed_fl::fl!(loader, "message-terminal-line-cut"),
+        Message::SelectionRemoved => i18n_embed_fl::fl!(loader, "message-selection-removed"),
+        Message::UnableToCopy => i18n_embed_fl::fl!(loader, "clipboard-copy-failed"),
+        Message::DialogRequiresResponse => {
+            i18n_embed_fl::fl!(loader, "message-dialog-requires-response")
+        }
+        Message::RecordingEnabled => i18n_embed_fl::fl!(loader, "recording-enabled"),
+        Message::RecordingVideoEnabled => i18n_embed_fl::fl!(loader, "recording-video-enabled"),
+        Message::RecordingVideoFailed => i18n_embed_fl::fl!(loader, "recording-video-failed"),
+        Message::RecordingFailed => i18n_embed_fl::fl!(loader, "recording-failed"),
+    }
+}
+
+/// "3 rows", or "1 row".
+fn row_count_text(rows: u32) -> String {
+    let loader = loader();
+    if rows == 1 {
+        i18n_embed_fl::fl!(loader, "phrase-table-row")
+    } else {
+        i18n_embed_fl::fl!(loader, "phrase-table-rows", count = rows.to_string())
+    }
+}
+
+/// "2 columns", or "1 column".
+fn column_count_text(columns: u32) -> String {
+    let loader = loader();
+    if columns == 1 {
+        i18n_embed_fl::fl!(loader, "phrase-table-column")
+    } else {
+        i18n_embed_fl::fl!(loader, "phrase-table-columns", count = columns.to_string())
+    }
+}
+
+/// NVDA's "with 3 rows and 2 columns", with one count when the other is 0.
+fn table_counts(rows: u32, columns: u32) -> String {
+    let loader = loader();
+    match (rows, columns) {
+        (0, columns) => i18n_embed_fl::fl!(
+            loader,
+            "phrase-table-counts-one",
+            counts = column_count_text(columns)
+        ),
+        (rows, 0) => i18n_embed_fl::fl!(
+            loader,
+            "phrase-table-counts-one",
+            counts = row_count_text(rows)
+        ),
+        (rows, columns) => i18n_embed_fl::fl!(
+            loader,
+            "phrase-table-counts",
+            rows = row_count_text(rows),
+            columns = column_count_text(columns)
+        ),
+    }
+}
+
+/// The localized wording of a reader message with values in it
+/// (`SegmentContent::Phrase`), used by the speech pipeline when it renders
+/// utterances. Wording matches NVDA's.
+#[must_use]
+pub fn phrase_text(phrase: &verbatim_model::Phrase) -> String {
+    use verbatim_model::Phrase;
+    let loader = loader();
+    match phrase {
+        Phrase::Selected(text) => {
+            i18n_embed_fl::fl!(loader, "phrase-selected", text = selection_text(text))
+        }
+        Phrase::Unselected(text) => {
+            i18n_embed_fl::fl!(loader, "phrase-unselected", text = selection_text(text))
+        }
+        Phrase::SelectedInstead(text) => i18n_embed_fl::fl!(
+            loader,
+            "phrase-selected-instead",
+            text = selection_text(text)
+        ),
+        Phrase::Preselected(text) => {
+            i18n_embed_fl::fl!(loader, "phrase-preselected", text = selection_text(text))
+        }
+        Phrase::Positioned { x, y } => i18n_embed_fl::fl!(
+            loader,
+            "phrase-positioned",
+            x = x.to_string(),
+            y = y.to_string()
+        ),
+        Phrase::OffsetPositioned {
+            offset,
+            length,
+            point,
+        } => {
+            let percent = offset_percent(*offset, *length);
+            match point {
+                Some((x, y)) => i18n_embed_fl::fl!(
+                    loader,
+                    "phrase-offset-percent-at",
+                    percent = percent,
+                    x = x.to_string(),
+                    y = y.to_string()
+                ),
+                None => i18n_embed_fl::fl!(loader, "phrase-offset-percent", percent = percent),
+            }
+        }
+        Phrase::SpeakTypedCharacters(mode) => i18n_embed_fl::fl!(
+            loader,
+            "phrase-speak-typed-characters",
+            mode = typing_echo_name(*mode)
+        ),
+        Phrase::SpeakTypedWords(mode) => i18n_embed_fl::fl!(
+            loader,
+            "phrase-speak-typed-words",
+            mode = typing_echo_name(*mode)
+        ),
+        Phrase::TableCounts { rows, columns } => table_counts(*rows, *columns),
+        Phrase::SkippedLines(1) => {
+            i18n_embed_fl::fl!(loader, "phrase-skipped-line", count = "1")
+        }
+        Phrase::SkippedLines(count) => {
+            i18n_embed_fl::fl!(loader, "phrase-skipped-lines", count = count.to_string())
+        }
+        Phrase::SkippedUncountedLines => {
+            i18n_embed_fl::fl!(loader, "phrase-skipped-uncounted-lines")
+        }
+        Phrase::SkippedMoreThanLines(1) => {
+            i18n_embed_fl::fl!(loader, "phrase-skipped-more-than-line", count = "1")
+        }
+        Phrase::SkippedMoreThanLines(count) => i18n_embed_fl::fl!(
+            loader,
+            "phrase-skipped-more-than-lines",
+            count = count.to_string()
+        ),
+        Phrase::SkippedAboutLines(1) => {
+            i18n_embed_fl::fl!(loader, "phrase-skipped-about-line", count = "1")
+        }
+        Phrase::SkippedAboutLines(count) => i18n_embed_fl::fl!(
+            loader,
+            "phrase-skipped-about-lines",
+            count = count.to_string()
+        ),
+        Phrase::Items(1) => i18n_embed_fl::fl!(loader, "phrase-item", count = "1"),
+        Phrase::Items(count) => {
+            i18n_embed_fl::fl!(loader, "phrase-items", count = count.to_string())
+        }
+        Phrase::LockKeyState { key, on } => messages::toggle_key_state(*key, *on),
+        Phrase::CopiedToClipboard(text) => messages::clipboard_copied(text),
+        Phrase::ShellItemGone(name) => crate::t!("tray-list-gone", name = name),
+        Phrase::ShellItemUnclickable(name) => crate::t!("tray-list-unclickable", name = name),
+        Phrase::ShellItemClickFailed(name) => crate::t!("tray-list-failed", name = name),
+    }
+}
+
+/// How far through a text of `length` units `offset` is, as a whole
+/// percentage: computed in floating point and rounded half to even, as
+/// NVDA words the place, and an empty text taken as one unit long.
+fn offset_percent(offset: u32, length: u32) -> String {
+    let percent = f64::from(offset) / f64::from(length.max(1)) * 100.0;
+    format!("{percent:.0}")
+}
+
+/// The spoken form of text named in a selection announcement: the text, a
+/// lone character by its name, or a count of characters.
+fn selection_text(text: &verbatim_model::SelectionText) -> String {
+    use verbatim_model::SelectionText;
+    match text {
+        SelectionText::Text(text) => text.clone(),
+        SelectionText::Character(character) => {
+            character_name(character, None).unwrap_or_else(|| character.clone())
+        }
+        SelectionText::Characters(count) => {
+            i18n_embed_fl::fl!(loader(), "phrase-characters", count = count.to_string())
+        }
+    }
+}
+
+/// The localized name of a typing echo choice, as its toggle announces it.
+#[must_use]
+pub fn typing_echo_name(mode: verbatim_model::TypingEcho) -> String {
+    use verbatim_model::TypingEcho;
+    let loader = loader();
+    match mode {
+        TypingEcho::Off => i18n_embed_fl::fl!(loader, "typing-echo-off"),
+        TypingEcho::EditControls => i18n_embed_fl::fl!(loader, "typing-echo-edit-controls"),
+        TypingEcho::Always => i18n_embed_fl::fl!(loader, "typing-echo-always"),
+    }
+}

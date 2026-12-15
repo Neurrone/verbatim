@@ -44,7 +44,7 @@ crates/verbatim-gui/src/lib.rs 2
 # which the settings and list dialogs call back into on the GUI thread
 # during their nested loops; it goes with the old app.
 crates/verbatim-gui/src/pages.rs 6
-crates/verbatim-i18n/src/lib.rs 1
+crates/verbatim-i18n/src/locale.rs 1
 # reason: each hook's sink by its handle, on the thread that set it, the
 # one record the hook procedure reads, as Windows gives it no context of
 # its own; it copies no fact.
@@ -136,7 +136,9 @@ crates/verbatim-scenario-replay/src/reader.rs 2
 crates/verbatim-scenario-replay/src/world.rs 2
 crates/verbatim-speech/src/driver.rs 1
 crates/verbatim-speech/src/host.rs 2
-crates/verbatim-speech/src/manager.rs 4
+crates/verbatim-speech/src/manager.rs 2
+crates/verbatim-speech/src/manager/observer.rs 1
+crates/verbatim-speech/src/manager/synth.rs 1
 crates/verbatim-speech/src/theme.rs 1
 crates/verbatim-synth-espeak/src/lib.rs 1
 crates/verbatim-synth-host/src/lib.rs 3

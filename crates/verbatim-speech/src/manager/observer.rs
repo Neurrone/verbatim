@@ -1,0 +1,159 @@
+//! What waits for an earcon or a queued utterance, and the observer that tells
+//! it.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
+
+use crossbeam_channel::{Receiver, Sender};
+use verbatim_model::{Indication, TraceId, UtteranceEnding, UtteranceId};
+
+use crate::driver::{IndexMark, SynthTiming};
+use crate::events::SpeechEvents;
+
+/// An event reported by [`SpeechManager::play_earcon_heard`](super::SpeechManager::play_earcon_heard), to wait on
+/// until it has been heard. Sendable, so one thread can play it and another
+/// wait.
+pub struct EarconHeard {
+    pub(super) ended: Receiver<UtteranceId>,
+    pub(super) waiting: Vec<UtteranceId>,
+    pub(super) waiters: Arc<Waiters>,
+}
+
+impl EarconHeard {
+    /// Waits until the event's sound has played to its end and its words,
+    /// if any, have been spoken, or until `deadline`. Returns `false` when
+    /// the deadline passed first.
+    #[must_use]
+    pub fn wait_until(self, deadline: Instant) -> bool {
+        let heard = self
+            .waiting
+            .iter()
+            .all(|_| self.ended.recv_deadline(deadline).is_ok());
+        for id in &self.waiting {
+            self.waiters.forget(*id);
+        }
+        heard
+    }
+}
+
+/// Utterances someone waits to end, each with where to say it has.
+#[derive(Default)]
+pub(super) struct Waiters(Mutex<HashMap<UtteranceId, Sender<UtteranceId>>>);
+
+impl Waiters {
+    /// Says on `ended` when `utterance` ends.
+    pub(super) fn wait_for(&self, utterance: UtteranceId, ended: Sender<UtteranceId>) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(utterance, ended);
+    }
+
+    /// Stops waiting for `utterance`.
+    fn forget(&self, utterance: UtteranceId) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&utterance);
+    }
+
+    /// `utterance` has ended: tells whoever waits for it. Cheap, as the
+    /// mixer's delivery thread calls it.
+    pub(super) fn ended(&self, utterance: UtteranceId) {
+        let waiter = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&utterance);
+        if let Some(waiter) = waiter {
+            let _ = waiter.send(utterance);
+        }
+    }
+}
+
+/// The observer the pipeline reports to: the configured one, with every
+/// ending also passed to the [`Waiters`].
+pub(super) struct Observer {
+    pub(super) inner: Arc<dyn SpeechEvents>,
+    pub(super) waiters: Arc<Waiters>,
+}
+
+impl SpeechEvents for Observer {
+    fn utterance_queued(&self, utterance: UtteranceId, trace_id: TraceId, text: &str, at: Instant) {
+        self.inner.utterance_queued(utterance, trace_id, text, at);
+    }
+
+    fn audio_started(&self, utterance: UtteranceId, trace_id: TraceId, clocked: bool, at: Instant) {
+        self.inner.audio_started(utterance, trace_id, clocked, at);
+    }
+
+    fn audio_heard(&self, utterance: UtteranceId, trace_id: TraceId, at: Instant) {
+        self.inner.audio_heard(utterance, trace_id, at);
+    }
+
+    fn synthesis_started(&self, utterance: UtteranceId, trace_id: TraceId, at: Instant) {
+        self.inner.synthesis_started(utterance, trace_id, at);
+    }
+
+    fn synthesizer_audio(&self, utterance: UtteranceId, trace_id: TraceId, at: Instant) {
+        self.inner.synthesizer_audio(utterance, trace_id, at);
+    }
+
+    fn synth_timing(&self, utterance: UtteranceId, trace_id: TraceId, timing: SynthTiming) {
+        self.inner.synth_timing(utterance, trace_id, timing);
+    }
+
+    fn audio_to_mixer(&self, utterance: UtteranceId, trace_id: TraceId, at: Instant) {
+        self.inner.audio_to_mixer(utterance, trace_id, at);
+    }
+
+    fn mark_reached(
+        &self,
+        utterance: UtteranceId,
+        trace_id: TraceId,
+        mark: IndexMark,
+        at: Instant,
+    ) {
+        self.inner.mark_reached(utterance, trace_id, mark, at);
+    }
+
+    fn sound_played(&self, indication: Indication, at: Instant) {
+        self.inner.sound_played(indication, at);
+    }
+
+    fn speech_paused(&self, paused: bool, at: Instant) {
+        self.inner.speech_paused(paused, at);
+    }
+
+    fn utterance_ended(
+        &self,
+        utterance: UtteranceId,
+        trace_id: TraceId,
+        ending: &UtteranceEnding,
+        at: Instant,
+    ) {
+        self.inner.utterance_ended(utterance, trace_id, ending, at);
+        self.waiters.ended(utterance);
+    }
+
+    fn marks_cancelled(
+        &self,
+        utterance: UtteranceId,
+        trace_id: TraceId,
+        marks: &[IndexMark],
+        at: Instant,
+    ) {
+        self.inner.marks_cancelled(utterance, trace_id, marks, at);
+    }
+
+    fn marks_failed(
+        &self,
+        utterance: UtteranceId,
+        trace_id: TraceId,
+        marks: &[IndexMark],
+        at: Instant,
+    ) {
+        self.inner.marks_failed(utterance, trace_id, marks, at);
+    }
+}

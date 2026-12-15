@@ -1,0 +1,215 @@
+//! The properties as types, one marker per entry of the table.
+
+use super::{Number, Probe, Property, PropertyId, PropertyValue};
+use crate::{CellPosition, Pid, StateSet, WindowHandle};
+
+macro_rules! marker {
+    ($(#[$doc:meta])* $marker:ident, $value:ty, $variant:ident) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug)]
+        pub struct $marker;
+
+        impl Property for $marker {
+            const ID: PropertyId = PropertyId::$marker;
+            type Value = $value;
+
+            fn take(value: PropertyValue) -> Option<$value> {
+                match value {
+                    PropertyValue::$variant(value) => Some(value),
+                    _ => None,
+                }
+            }
+
+            fn give(value: $value) -> PropertyValue {
+                PropertyValue::$variant(value)
+            }
+        }
+    };
+}
+
+marker!(
+    /// [`PropertyId::Name`].
+    Name,
+    String,
+    Text
+);
+marker!(
+    /// [`PropertyId::Role`].
+    Role,
+    crate::Role,
+    Role
+);
+marker!(
+    /// [`PropertyId::Value`].
+    Value,
+    String,
+    Text
+);
+marker!(
+    /// [`PropertyId::States`].
+    States,
+    StateSet,
+    States
+);
+marker!(
+    /// [`PropertyId::Description`].
+    Description,
+    String,
+    Text
+);
+marker!(
+    /// [`PropertyId::KeyboardShortcut`].
+    KeyboardShortcut,
+    String,
+    Text
+);
+marker!(
+    /// [`PropertyId::PositionInSet`].
+    PositionInSet,
+    u32,
+    Count
+);
+marker!(
+    /// [`PropertyId::SetSize`].
+    SetSize,
+    u32,
+    Count
+);
+marker!(
+    /// [`PropertyId::Level`].
+    Level,
+    u32,
+    Count
+);
+marker!(
+    /// [`PropertyId::Rect`].
+    Rect,
+    crate::Rect,
+    Rect
+);
+marker!(
+    /// [`PropertyId::ClassName`].
+    ClassName,
+    String,
+    Text
+);
+marker!(
+    /// [`PropertyId::AutomationId`].
+    AutomationId,
+    String,
+    Text
+);
+marker!(
+    /// [`PropertyId::NativeWindow`].
+    NativeWindow,
+    WindowHandle,
+    Window
+);
+marker!(
+    /// [`PropertyId::Process`].
+    Process,
+    Pid,
+    Process
+);
+marker!(
+    /// [`PropertyId::HasKeyboardFocus`].
+    HasKeyboardFocus,
+    bool,
+    Flag
+);
+marker!(
+    /// [`PropertyId::HasTextPattern`].
+    HasTextPattern,
+    bool,
+    Flag
+);
+marker!(
+    /// [`PropertyId::HasValuePattern`].
+    HasValuePattern,
+    bool,
+    Flag
+);
+marker!(
+    /// [`PropertyId::RangeValue`].
+    RangeValue,
+    Number,
+    Number
+);
+marker!(
+    /// [`PropertyId::Cell`].
+    Cell,
+    CellPosition,
+    Cell
+);
+marker!(
+    /// [`PropertyId::TableCounts`].
+    TableCounts,
+    crate::TableCounts,
+    TableCounts
+);
+marker!(
+    /// [`PropertyId::TextSummary`].
+    TextSummary,
+    super::TextSummary,
+    TextSummary
+);
+marker!(
+    /// [`PropertyId::WindowClass`].
+    WindowClass,
+    String,
+    Text
+);
+marker!(
+    /// [`PropertyId::ChildCount`].
+    ChildCount,
+    u32,
+    Count
+);
+marker!(
+    /// [`PropertyId::ValueFromSelection`].
+    ValueFromSelection,
+    bool,
+    Flag
+);
+marker!(
+    /// [`PropertyId::FocusedWithin`].
+    FocusedWithin,
+    bool,
+    Flag
+);
+marker!(
+    /// [`PropertyId::WindowShown`].
+    WindowShown,
+    bool,
+    Flag
+);
+marker!(
+    /// [`PropertyId::IsContent`].
+    IsContent,
+    bool,
+    Flag
+);
+marker!(
+    /// [`PropertyId::SystemMenu`].
+    SystemMenu,
+    bool,
+    Flag
+);
+marker!(
+    /// [`PropertyId::UiaProvider`].
+    UiaProvider,
+    Probe,
+    Probe
+);
+marker!(
+    /// [`PropertyId::ListShortcut`].
+    ListShortcut,
+    String,
+    Text
+);
+marker!(
+    /// [`PropertyId::ClientChildCount`].
+    ClientChildCount,
+    u32,
+    Count
+);
