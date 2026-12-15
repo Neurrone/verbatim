@@ -6,9 +6,16 @@ use verbatim_recording::recorder::{Recorder, Stamped};
 use serde::Deserialize;
 use verbatim_protocol::peer::RequestNumber;
 
+use super::read_set::Pipe;
+use super::read_set::handed;
 use super::*;
 use crate::overlapped::{End, Flow, pipe};
 use crate::transport::{BlockingReader, BlockingWriter, read_frame};
+use std::os::windows::io::OwnedHandle;
+use std::sync::mpsc;
+use std::time::Duration;
+use std::time::Instant;
+use verbatim_protocol::peer::PeerGeneration;
 
 /// How long a test waits for what it is owed before it fails.
 const BOUND: Duration = Duration::from_secs(10);

@@ -11,7 +11,7 @@ use super::super::{
     ActionNodeRef, Matcher, MsaaNodeRef, Named, NodeRef, NonEmpty, Subject, TextNodeRef,
     UiaNodeRef, WindowNodeRef,
 };
-use super::msaa;
+use super::identity::msaa;
 use verbatim_model::property::{PropertyId, PropertyValue, props};
 use verbatim_model::{Role, State, StateSet, WindowHandle};
 

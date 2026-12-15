@@ -1,0 +1,119 @@
+//! The files a launched child's standard output and error go to.
+
+use std::fs;
+use std::os::windows::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_APPEND_DATA, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    OPEN_ALWAYS,
+};
+use windows::core::PCWSTR;
+
+use crate::launch::close_handle;
+use crate::log;
+
+/// How many Verbatim launches keep their log directories: this one and the
+/// newest earlier ones.
+const KEPT_LAUNCH_LOGS: usize = 10;
+
+/// The directory this Verbatim launch's child logs go to:
+/// `logs\<Verbatim's pid>` next to the executables in `exe_dir`. One
+/// directory per launch, so the end-to-end harness collects exactly one
+/// launch's logs and a reused application pid never appends to an older
+/// application's log. A later Verbatim that reuses this pid finds no writer
+/// left in the directory, because every child sits in a kill-on-close job
+/// and dies with the Verbatim that started it.
+#[must_use]
+pub fn launch_log_dir(exe_dir: &Path) -> PathBuf {
+    exe_dir.join("logs").join(std::process::id().to_string())
+}
+
+/// Makes this launch's log directory, [`launch_log_dir`]: empties it if an
+/// earlier process with the same pid left one, and removes all but the
+/// newest [`KEPT_LAUNCH_LOGS`] launch directories (by the time a file was
+/// last created in each), along with any log the earlier layout left
+/// directly in `logs`. Removal is partial for a launch that is still
+/// running: the log files its processes hold open stay, and a later launch
+/// removes them.
+///
+/// # Errors
+///
+/// The error of a directory that could not be created; a failed removal
+/// is passed over.
+pub fn make_launch_logs(exe_dir: &Path) -> std::io::Result<PathBuf> {
+    let own = launch_log_dir(exe_dir);
+    let _ = fs::remove_dir_all(&own);
+    fs::create_dir_all(&own)?;
+    let Ok(entries) = fs::read_dir(exe_dir.join("logs")) else {
+        return Ok(own);
+    };
+    let mut launches = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if path != own {
+                let modified = entry.metadata().and_then(|metadata| metadata.modified());
+                launches.push((modified.ok(), path));
+            }
+        } else if path.extension().is_some_and(|extension| extension == "log") {
+            let _ = fs::remove_file(&path);
+        }
+    }
+    launches.sort_by_key(|launch| std::cmp::Reverse(launch.0));
+    for (_, path) in launches.into_iter().skip(KEPT_LAUNCH_LOGS - 1) {
+        let _ = fs::remove_dir_all(path);
+    }
+    Ok(own)
+}
+
+/// Opens (creating if needed) the log file a spawned child's output is
+/// redirected into, returning an append-mode handle, not yet inheritable,
+/// or `None`
+/// if the logs directory or file could not be created, since logging is
+/// diagnostics and must never fail a spawn. `file_stem` names the file
+/// inside this launch's log folder ([`log::launch_folder`]): the one the
+/// guardian made, none when it could not, and for a process with no
+/// guardian [`launch_log_dir`], where the end-to-end harness reads it.
+/// Append mode so a crashed child's log and its replacement's both survive
+/// in one file.
+pub(super) fn child_log_handle(exe_path: &Path, file_stem: &str) -> Option<HANDLE> {
+    let dir = log::launch_folder(exe_path.parent()?)?;
+    if let Err(error) = std::fs::create_dir_all(&dir) {
+        tracing::warn!(%error, "could not create the child logs directory");
+        return None;
+    }
+    let path = dir.join(format!("{file_stem}.log"));
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: `wide` is a NUL-terminated path alive across the call; no
+    // security attributes, so the handle is not inheritable; append-mode
+    // writes are atomic at end of file, so concurrent writers do not
+    // interleave.
+    let handle = unsafe {
+        CreateFileW(
+            PCWSTR(wide.as_ptr()),
+            FILE_APPEND_DATA.0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            None,
+            OPEN_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL,
+            None,
+        )
+    };
+    match handle {
+        Ok(handle) if !handle.is_invalid() => Some(handle),
+        Ok(handle) => {
+            close_handle(handle);
+            None
+        }
+        Err(error) => {
+            tracing::warn!(%error, "could not open a child log file");
+            None
+        }
+    }
+}

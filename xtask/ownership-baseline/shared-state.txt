@@ -81,9 +81,9 @@ crates/verbatim-process/src/guardian/window.rs 3
 # the hand-off itself, and the writer owns the lines (logging-latency
 # design 3.1).
 crates/verbatim-process/src/log.rs 5
-crates/verbatim-process/src/overlapped.rs 1
+crates/verbatim-process/src/overlapped/new_pipe.rs 1
 crates/verbatim-process/src/port_queue.rs 3
-crates/verbatim-process/src/transport.rs 1
+crates/verbatim-process/src/transport/sender.rs 1
 # reason: a test's workers all call the one replayed Windows, and count
 # their new connections to it together.
 crates/verbatim-reader-rules-rewrite/src/bench.rs 1

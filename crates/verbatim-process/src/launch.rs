@@ -1,0 +1,424 @@
+//! Launching a contained child: the job it starts in, its command line and
+//! its process, with the handles it inherits listed.
+
+use std::ffi::{OsStr, OsString, c_void};
+use std::io;
+use std::os::windows::ffi::OsStrExt;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle};
+use std::path::Path;
+
+use verbatim_win32::process::QueryHandle;
+use windows::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
+use windows::Win32::System::JobObjects::{
+    CreateJobObjectW, JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    SetInformationJobObject, TerminateJobObject,
+};
+use windows::Win32::System::Threading::{
+    CREATE_NO_WINDOW, CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
+    InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
+    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST, PROCESS_CREATION_FLAGS,
+    PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW, UpdateProcThreadAttribute,
+};
+use windows::core::PWSTR;
+
+use crate::inherited::{set_inheritable, to_io};
+use crate::launch_logs::child_log_handle;
+use crate::{ChildSpec, Contained, arguments, usize_from};
+
+/// The child's ends of two pipes the caller made, for
+/// [`launch_with_ends`]: typically the other ends of
+/// [`overlapped::pipe`](crate::overlapped::pipe)s, whose Verbatim ends the caller keeps.
+pub struct ChildEnds {
+    /// The end the child reads commands from.
+    pub commands: OwnedHandle,
+    /// The end the child writes messages to.
+    pub messages: OwnedHandle,
+}
+
+/// Launches a contained child as `spec` describes, over pipes the caller
+/// made: the child inherits `ends`, and the caller keeps its own ends of
+/// those pipes, overlapped or synchronous as it made them. The ends are
+/// closed here once the child has inherited them, whether or not the spawn
+/// succeeded, so the child's exit is seen as the end of the stream on the
+/// caller's end.
+///
+/// # Errors
+///
+/// Returns the error of whichever step failed: creating the job or
+/// spawning the process.
+pub fn launch_with_ends(spec: &ChildSpec<'_>, ends: ChildEnds) -> io::Result<Contained> {
+    let (job, process, pid) = launch_in_job(spec, ends, JobEnd::KillOnClose)?;
+    Ok(Contained {
+        job,
+        process,
+        pid,
+        #[cfg(coverage)]
+        kill_on_drop: true,
+    })
+}
+
+/// A child launched by [`launch_kept`]: its job, which does not kill on
+/// close, and its process. Dropping it lets the child run; its owner ends
+/// it with [`Kept::terminate`].
+#[derive(Debug)]
+pub struct Kept {
+    /// The child's job, holding its memory cap.
+    pub job: OwnedHandle,
+    /// The process handle, with every access its creator has.
+    pub process: QueryHandle,
+    /// The process's id.
+    pub pid: u32,
+}
+
+impl Kept {
+    /// Ends every process in the child's job with `code`, without waiting
+    /// for them to end.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error if the job cannot be terminated.
+    pub fn terminate(&self, code: u32) -> io::Result<()> {
+        // SAFETY: the job handle this value owns, open for its life.
+        unsafe { TerminateJobObject(HANDLE(self.job.as_raw_handle()), code) }
+            .map_err(io::Error::other)
+    }
+}
+
+/// Launches a child as [`launch_with_ends`] does, but in a job that does
+/// not kill on close, so that the child outlives the handles its launcher
+/// holds: Core's shell ends a child by closing its pipe, or by
+/// [`Kept::terminate`] (`docs/design/protocol.md`, change 1).
+///
+/// # Errors
+///
+/// Returns the error of whichever step failed: creating the job or
+/// spawning the process.
+pub fn launch_kept(spec: &ChildSpec<'_>, ends: ChildEnds) -> io::Result<Kept> {
+    let (job, process, pid) = launch_in_job(spec, ends, JobEnd::Kept)?;
+    Ok(Kept { job, process, pid })
+}
+
+/// What closing a child's job does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum JobEnd {
+    /// Kills the child.
+    KillOnClose,
+    /// Leaves it running.
+    Kept,
+    /// Kills every process of a generation, and lets a process break away
+    /// only when it asks to: the guardian's snapshot of Core asks, so that
+    /// its clone of Core's address space is no process of the generation
+    /// (`docs/design/guardian.md`, section 9).
+    Generation,
+}
+
+/// Launches `spec` over `ends` in a job of its own, and returns the job,
+/// the process and its id.
+fn launch_in_job(
+    spec: &ChildSpec<'_>,
+    ends: ChildEnds,
+    end: JobEnd,
+) -> io::Result<(OwnedHandle, QueryHandle, u32)> {
+    let child_in = HANDLE(ends.commands.into_raw_handle());
+    let child_out = HANDLE(ends.messages.into_raw_handle());
+    match create_job(spec.memory_cap, end) {
+        Ok(job) => spawn_contained(spec, job, [child_in, child_out])
+            .map(|(job, process, pid)| (job, QueryHandle::from(process), pid)),
+        Err(error) => {
+            close_handle(child_in);
+            close_handle(child_out);
+            Err(error)
+        }
+    }
+}
+
+/// Spawns `spec`'s executable in `job`, inheriting `pipe_ends` (the end it
+/// reads commands from, then the end it writes messages to), which are
+/// closed here whatever the outcome.
+fn spawn_contained(
+    spec: &ChildSpec<'_>,
+    job: OwnedHandle,
+    pipe_ends: [HANDLE; 2],
+) -> io::Result<(OwnedHandle, OwnedHandle, u32)> {
+    let [child_in, child_out] = pipe_ends;
+    let arguments = (spec.arguments)(
+        child_in.0.expose_provenance(),
+        child_out.0.expose_provenance(),
+    );
+    let command_line = command_line(spec.exe, &arguments);
+    // Best-effort: a failed log open leaves the child unredirected, never
+    // unspawned.
+    let log = child_log_handle(spec.exe, spec.log_stem);
+    let spawned = spawn_in_job(&command_line, &job, pipe_ends, log);
+    if let Some(log) = log {
+        // The child inherited its own copy; drop ours whether or not the
+        // spawn succeeded.
+        close_handle(log);
+    }
+    // The child has inherited its pipe ends; close ours so end of stream is
+    // seen when it exits.
+    close_handle(child_in);
+    close_handle(child_out);
+    let spawned = spawned?;
+    // SAFETY: `spawned.process` is a valid process handle we now own.
+    let process = unsafe { OwnedHandle::from_raw_handle(spawned.process.0) };
+    Ok((job, process, spawned.pid))
+}
+
+/// A job that ends every process in it once its handle closes: the
+/// recording process's for its ffmpeg, so that ffmpeg never outlives it
+/// (`docs/design/recording.md`, section 7.3).
+#[derive(Debug)]
+pub struct KillOnClose(OwnedHandle);
+
+impl KillOnClose {
+    /// A new job.
+    ///
+    /// # Errors
+    ///
+    /// The job could not be made.
+    pub fn new() -> io::Result<Self> {
+        create_job(None, JobEnd::KillOnClose).map(Self)
+    }
+
+    /// Puts `child` in the job, which a child that starts no process of
+    /// its own needs no suspended start for.
+    ///
+    /// # Errors
+    ///
+    /// The assignment failed.
+    pub fn assign(&self, child: &std::process::Child) -> io::Result<()> {
+        use std::os::windows::io::AsRawHandle as _;
+        let process = HANDLE(child.as_raw_handle());
+        // SAFETY: the job this value owns and the child's live process
+        // handle, both open for the call.
+        unsafe {
+            windows::Win32::System::JobObjects::AssignProcessToJobObject(
+                HANDLE(self.0.as_raw_handle()),
+                process,
+            )
+        }
+        .map_err(to_io)
+    }
+}
+
+/// Creates a job object that kills on close or not, as `end` says, and,
+/// when given, a per-process memory cap.
+pub(super) fn create_job(memory_cap: Option<usize>, end: JobEnd) -> io::Result<OwnedHandle> {
+    // SAFETY: CreateJobObjectW with null attributes and name creates an
+    // unnamed job; the returned handle is validated before use.
+    let job = unsafe { CreateJobObjectW(None, PWSTR::null()).map_err(to_io)? };
+    if job.is_invalid() {
+        return Err(io::Error::other(
+            "CreateJobObjectW returned an invalid handle",
+        ));
+    }
+    // SAFETY: `job` is a valid job handle we now own; owned from here, it
+    // is closed on every path below.
+    let job = unsafe { OwnedHandle::from_raw_handle(job.0) };
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    // In a build instrumented for coverage a closed job kills nothing, so
+    // the children Verbatim leaves running as it exits end when their
+    // pipes close, and write their profiles (`books/dev/src/how-to/coverage.md`);
+    // every drop of a `Contained` still ends its child.
+    let kill = if cfg!(coverage) {
+        JOB_OBJECT_LIMIT(0)
+    } else {
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    };
+    limits.BasicLimitInformation.LimitFlags = match end {
+        JobEnd::Kept => JOB_OBJECT_LIMIT(0),
+        JobEnd::KillOnClose => kill,
+        JobEnd::Generation => kill | JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+    };
+    if let Some(cap) = memory_cap {
+        limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+        limits.ProcessMemoryLimit = cap;
+    }
+    // SAFETY: `limits` is a correctly sized JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    // matching the information class.
+    unsafe {
+        SetInformationJobObject(
+            HANDLE(job.as_raw_handle().cast::<c_void>()),
+            JobObjectExtendedLimitInformation,
+            (&raw const limits).cast(),
+            u32::try_from(size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()).unwrap_or(0),
+        )
+        .map_err(to_io)?;
+    }
+    Ok(job)
+}
+
+/// The command line that starts `exe` with `arguments`: the executable
+/// quoted, then the arguments as given, each already quoted
+/// ([`arguments::quote`]).
+#[must_use]
+pub fn command_line(exe: &Path, arguments: &OsStr) -> OsString {
+    let mut line = arguments::quote(exe.as_os_str());
+    line.push(" ");
+    line.push(arguments);
+    line
+}
+
+/// The handle and id a spawned process yields.
+pub(super) struct Spawned {
+    pub(super) process: HANDLE,
+    pub(super) pid: u32,
+}
+
+/// Creates the child inside `job`. The child inherits only the handles
+/// named in a `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`:
+/// its two pipe ends, `pipe_ends`, and,
+/// when `log` is `Some`, the log file its standard output and error are
+/// redirected to (its standard input too, harmlessly — a child reads its
+/// command pipe, never stdin).
+fn spawn_in_job(
+    command_line: &OsStr,
+    job: &OwnedHandle,
+    pipe_ends: [HANDLE; 2],
+    log: Option<HANDLE>,
+) -> io::Result<Spawned> {
+    let mut inherited = pipe_ends.to_vec();
+    inherited.extend(log);
+    spawn_listed(
+        command_line,
+        Some(job),
+        &inherited,
+        log.map(|log| [log; 3]),
+        CREATE_NO_WINDOW,
+    )
+}
+
+/// Creates a process from `command_line` inside `job`, or, given none, in
+/// the jobs this process is in alone, inheriting exactly `inherited`,
+/// which are made inheritable for the `CreateProcessW` call alone, with
+/// `standard` as its standard input, output and error when given (each of
+/// them among `inherited`), and `flags`.
+pub(super) fn spawn_listed(
+    command_line: &OsStr,
+    job: Option<&OwnedHandle>,
+    inherited: &[HANDLE],
+    standard: Option<[HANDLE; 3]>,
+    flags: PROCESS_CREATION_FLAGS,
+) -> io::Result<Spawned> {
+    let mut command: Vec<u16> = command_line
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let inherited = inherited.to_vec();
+    let jobs: Vec<HANDLE> = job
+        .map(|job| HANDLE(job.as_raw_handle().cast::<c_void>()))
+        .into_iter()
+        .collect();
+
+    // Size, allocate, and fill the attribute list naming the inherited
+    // handles.
+    let mut size = 0usize;
+    // SAFETY: the first call only reports the size needed; its failure with
+    // "insufficient buffer" is expected.
+    unsafe {
+        let _ = InitializeProcThreadAttributeList(None, 2, None, &raw mut size);
+    }
+    // The list holds pointer-sized fields, so its buffer is allocated in
+    // `usize`s, which aligns it for them.
+    let mut buffer = vec![0usize; size.div_ceil(size_of::<usize>())];
+    let attributes = LPPROC_THREAD_ATTRIBUTE_LIST(buffer.as_mut_ptr().cast());
+    // SAFETY: `buffer` is at least `size` bytes, as the first call asked
+    // for, aligned for a pointer, and outlives every use of `attributes`
+    // below, which ends with the delete.
+    unsafe {
+        InitializeProcThreadAttributeList(Some(attributes), 2, None, &raw mut size)
+            .map_err(to_io)?;
+    }
+    let result = (|| {
+        // SAFETY: `attributes` is initialized; `inherited` outlives the
+        // CreateProcessW call that reads it, and its size is given.
+        unsafe {
+            UpdateProcThreadAttribute(
+                attributes,
+                0,
+                usize_from(PROC_THREAD_ATTRIBUTE_HANDLE_LIST),
+                Some(inherited.as_ptr().cast()),
+                size_of_val(inherited.as_slice()),
+                None,
+                None,
+            )
+        }
+        .map_err(to_io)?;
+        if !jobs.is_empty() {
+            // SAFETY: as above, for `jobs`, one handle.
+            unsafe {
+                UpdateProcThreadAttribute(
+                    attributes,
+                    0,
+                    usize_from(PROC_THREAD_ATTRIBUTE_JOB_LIST),
+                    Some(jobs.as_ptr().cast()),
+                    size_of_val(jobs.as_slice()),
+                    None,
+                    None,
+                )
+            }
+            .map_err(to_io)?;
+        }
+        let mut startup = STARTUPINFOEXW::default();
+        startup.StartupInfo.cb = u32::try_from(size_of::<STARTUPINFOEXW>()).unwrap_or(0);
+        startup.lpAttributeList = attributes;
+        if let Some([input, output, error]) = standard {
+            startup.StartupInfo.dwFlags |= STARTF_USESTDHANDLES;
+            startup.StartupInfo.hStdInput = input;
+            startup.StartupInfo.hStdOutput = output;
+            startup.StartupInfo.hStdError = error;
+        }
+        let mut info = PROCESS_INFORMATION::default();
+        // The handle list names only inheritable handles, so the child's
+        // handles are inheritable for this call alone.
+        if let Err(error) = set_inheritable(&inherited, true) {
+            let _ = set_inheritable(&inherited, false);
+            return Err(error);
+        }
+        // SAFETY: `command` is a NUL-terminated writable UTF-16 buffer; the
+        // startup information is correctly sized and carries the attribute
+        // list; bInheritHandles is true, restricted by that list.
+        let created = unsafe {
+            CreateProcessW(
+                None,
+                Some(PWSTR(command.as_mut_ptr())),
+                None,
+                None,
+                true,
+                flags | EXTENDED_STARTUPINFO_PRESENT,
+                None,
+                None,
+                (&raw const startup).cast(),
+                &raw mut info,
+            )
+        };
+        // Best effort: the caller closes these handles next anyway.
+        let _ = set_inheritable(&inherited, false);
+        created.map_err(to_io)?;
+        close_handle(info.hThread);
+        Ok(Spawned {
+            process: info.hProcess,
+            pid: info.dwProcessId,
+        })
+    })();
+    // SAFETY: `attributes` was initialized above (a failed initialization
+    // returned before here) and is no longer used.
+    unsafe {
+        DeleteProcThreadAttributeList(attributes);
+    }
+    result
+}
+
+/// Closes a raw handle we own, ignoring invalid ones.
+pub(super) fn close_handle(handle: HANDLE) {
+    if handle.is_invalid() || handle == INVALID_HANDLE_VALUE {
+        return;
+    }
+    // SAFETY: `handle` is a valid handle we own and are done with.
+    unsafe {
+        let _ = windows::Win32::Foundation::CloseHandle(handle);
+    }
+}

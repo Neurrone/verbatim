@@ -472,7 +472,7 @@ impl GuardianLink {
             &section, &started, &exiting, &wanted, &taken, &quit, &replaced,
         ];
         let raw_all: Vec<HANDLE> = all.iter().map(|handle| raw(handle)).collect();
-        crate::set_inheritable(&raw_all, false).map_err(LinkMiss::Unmapped)?;
+        crate::inherited::set_inheritable(&raw_all, false).map_err(LinkMiss::Unmapped)?;
         let view = View::map(&section).map_err(LinkMiss::Unmapped)?;
         // Core's page lives as long as Core's process.
         let view: &'static View = Box::leak(Box::new(view));

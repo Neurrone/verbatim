@@ -39,8 +39,8 @@ use windows::Win32::System::Threading::{
 use windows::core::{BOOL, PWSTR};
 
 use super::raw;
+use crate::launch::{JobEnd, create_job, spawn_listed};
 use crate::overlapped::win32_error;
-use crate::{JobEnd, create_job, spawn_listed};
 
 /// The system's time now, as a `FILETIME`'s 100-nanosecond count, the unit
 /// of a process's creation time: what a launch records just before it
@@ -577,7 +577,7 @@ pub unsafe fn take_inherited(value: usize) -> io::Result<OwnedHandle> {
         .map_err(win32_error)?;
     // SAFETY: an open handle, which the caller promises nothing else owns.
     let owned = unsafe { OwnedHandle::from_raw_handle(handle.0) };
-    crate::set_inheritable(&[handle], false)?;
+    crate::inherited::set_inheritable(&[handle], false)?;
     Ok(owned)
 }
 

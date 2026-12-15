@@ -1,0 +1,383 @@
+//! The table of the kinds of event: each kind's name, who tells it, what its
+//! tell carries and how it merges, with the events and the kinds it generates.
+
+use serde::{Deserialize, Serialize};
+use verbatim_model::property::PropertyId;
+use verbatim_model::{NotificationKind, NotificationProcessing, Percent};
+
+use super::PropertyChange;
+
+// Every UI Automation kind whose element can be outside the focus line
+// caches its role and whether it has a text pattern, from NVDA's base cache
+// request (`UIAHandler/__init__.py` 61 to 74), which that control's
+// behaviours are chosen from; the caret and text changes, heard only on the
+// focus, whose behaviours the focus line keeps, cache neither (Claude,
+// 2026-12-05).
+
+/// What a UI Automation focus or menu opening carries: what Core's
+/// native-element test, its overrides and its rules for an application's
+/// elements read. The parent's automation id is the check thread's read,
+/// present only for the task switcher's item.
+pub(super) const UIA_FOCUS_CACHED: &[PropertyId] = &[
+    PropertyId::Name,
+    PropertyId::Role,
+    PropertyId::ClassName,
+    PropertyId::AutomationId,
+    PropertyId::NativeWindow,
+    PropertyId::Process,
+    PropertyId::HasTextPattern,
+    PropertyId::ParentAutomationId,
+];
+
+/// What an element's selection carries.
+const ELEMENT_SELECTED_CACHED: &[PropertyId] = &[
+    PropertyId::Name,
+    PropertyId::Role,
+    PropertyId::States,
+    PropertyId::ClassName,
+    PropertyId::NativeWindow,
+    PropertyId::Process,
+    PropertyId::HasTextPattern,
+];
+
+/// What a window's opening carries: the name, which a toast is spoken by
+/// (Claude, 2026-11-22).
+const WINDOW_OPENED_CACHED: &[PropertyId] = &[
+    PropertyId::Name,
+    PropertyId::ClassName,
+    PropertyId::NativeWindow,
+    PropertyId::Role,
+    PropertyId::HasTextPattern,
+];
+
+/// What a notification and a progress bar's change carry.
+const ANNOUNCED_CACHED: &[PropertyId] = &[
+    PropertyId::ClassName,
+    PropertyId::AutomationId,
+    PropertyId::NativeWindow,
+    PropertyId::Process,
+    PropertyId::Role,
+    PropertyId::HasTextPattern,
+];
+
+/// What a followed property's change carries: the Value pattern's presence
+/// decides whether a told range value is the control's value, as only a
+/// control with no Value pattern has its range value as its value.
+const PROPERTY_CHANGED_CACHED: &[PropertyId] = &[
+    PropertyId::HasTextPattern,
+    PropertyId::Role,
+    PropertyId::HasValuePattern,
+];
+
+/// Who tells Core of a kind of event (ADR 0003, "Who holds what": each
+/// kind of event has exactly one teller, so no event reaches Core twice by
+/// two routes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Teller {
+    /// The focus listener's desktop-wide `WinEvent` hook.
+    ListenerHook,
+    /// The focus listener's UI Automation focus handler.
+    ListenerFocusHandler,
+    /// The focus listener's UI Automation global event group.
+    ListenerGlobalGroup,
+    /// An outpost's UI Automation group on the objects Core names in
+    /// `Follow`.
+    OutpostFollowGroup,
+    /// A console host's outpost, which keeps the console's five events.
+    ConsoleHost,
+    /// An outpost, of the terminal Core names in `Follow`.
+    OutpostTerminal,
+    /// The reader that hears the window's event: the focus listener, or an
+    /// outpost under a follow.
+    AnyReader,
+}
+
+/// Which waiting event a newer one of the same kind replaces, at a reader
+/// as in Core's queue. NVDA keeps the older of two, and the newer is kept
+/// here (`docs/parity/backends.md`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Merge {
+    /// None: each is spoken, or ends something, by itself.
+    Never,
+    /// One of the same object, and of the same property for a property's
+    /// change.
+    Object,
+    /// One of the same window.
+    Window,
+}
+
+/// One kind's entry: everything Core and the readers share about it,
+/// declared in one place. The interface event each kind comes from is the
+/// readers' (`verbatim-reader-rules-rewrite`'s `registration::source`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EventKindEntry {
+    /// Its name, as an extension names it.
+    pub name: &'static str,
+    /// Who tells it.
+    pub teller: Teller,
+    /// The properties its tell carries, read from the event's cache with
+    /// no call. Empty for a `WinEvent`, which carries only its arguments.
+    pub cached: &'static [PropertyId],
+    /// Which waiting event a newer one replaces.
+    pub merge: Merge,
+}
+
+/// Declares the `WinEvent`s, the UI Automation events and the kinds told
+/// by tells of their own, and generates from them the fieldless
+/// [`EventKind`], its table row and each event's `kind()`, so the table
+/// and the tells cannot disagree.
+macro_rules! event_kinds {
+    (
+        win: {
+            $(
+                $(#[$wdoc:meta])*
+                $wvar:ident $({ $($wfield:ident : $wty:ty),* $(,)? })?
+                    => $wkind:ident [$wname:literal, $wteller:ident, $wmerge:ident]
+            ),* $(,)?
+        }
+        uia: {
+            $(
+                $(#[$udoc:meta])*
+                $uvar:ident $({ $($ufield:ident : $uty:ty),* $(,)? })? $(($utuple:ty))?
+                    => $ukind:ident [$uname:literal, $uteller:ident, $ucached:expr, $umerge:ident]
+            ),* $(,)?
+        }
+        own: {
+            $(
+                $(#[$odoc:meta])*
+                $okind:ident [$oname:literal, $oteller:ident, $ocached:expr, $omerge:ident]
+            ),* $(,)?
+        }
+    ) => {
+        /// A `WinEvent`, by its kind, with what its kind brings: the
+        /// hook's own arguments, nothing read for it but the input
+        /// desktop's opening at a switch.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum WinEvent {
+            $(
+                $(#[$wdoc])*
+                $wvar $({ $(
+                    #[allow(missing_docs)]
+                    $wfield: $wty
+                ),* })?,
+            )*
+        }
+
+        /// A UI Automation event other than a focus, with what its kind
+        /// brings.
+        #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum UiaEvent {
+            $(
+                $(#[$udoc])*
+                $uvar $({ $(
+                    #[allow(missing_docs)]
+                    $ufield: $uty
+                ),* })? $(($utuple))?,
+            )*
+        }
+
+        /// One kind of event, generated from the tells, never sent: each
+        /// tell's kind, by which Core's table, merges and logs name it.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub enum EventKind {
+            $( $(#[$wdoc])* $wkind, )*
+            $( $(#[$udoc])* $ukind, )*
+            $( $(#[$odoc])* $okind, )*
+        }
+
+        impl WinEvent {
+            /// Its kind.
+            #[must_use]
+            pub const fn kind(&self) -> EventKind {
+                match self {
+                    $( Self::$wvar { .. } => EventKind::$wkind, )*
+                }
+            }
+        }
+
+        impl UiaEvent {
+            /// Its kind.
+            #[must_use]
+            pub const fn kind(&self) -> EventKind {
+                match self {
+                    $( Self::$uvar { .. } => EventKind::$ukind, )*
+                }
+            }
+        }
+
+        impl EventKind {
+            /// This kind's entry in the table.
+            #[must_use]
+            pub const fn entry(self) -> &'static EventKindEntry {
+                match self {
+                    $(
+                        Self::$wkind => {
+                            const ENTRY: EventKindEntry = EventKindEntry {
+                                name: $wname,
+                                teller: Teller::$wteller,
+                                cached: &[],
+                                merge: Merge::$wmerge,
+                            };
+                            &ENTRY
+                        }
+                    )*
+                    $(
+                        Self::$ukind => {
+                            const ENTRY: EventKindEntry = EventKindEntry {
+                                name: $uname,
+                                teller: Teller::$uteller,
+                                cached: $ucached,
+                                merge: Merge::$umerge,
+                            };
+                            &ENTRY
+                        }
+                    )*
+                    $(
+                        Self::$okind => {
+                            const ENTRY: EventKindEntry = EventKindEntry {
+                                name: $oname,
+                                teller: Teller::$oteller,
+                                cached: $ocached,
+                                merge: Merge::$omerge,
+                            };
+                            &ENTRY
+                        }
+                    )*
+                }
+            }
+        }
+
+        /// Every kind, in [`EventKind`]'s order.
+        pub const EVENT_KINDS: &[EventKind] = &[
+            $( EventKind::$wkind, )*
+            $( EventKind::$ukind, )*
+            $( EventKind::$okind, )*
+        ];
+    };
+}
+
+event_kinds! {
+    win: {
+        /// An MSAA focus.
+        Focus => MsaaFocus ["focus", ListenerHook, Never],
+        /// A window came to the foreground.
+        Foreground => Foreground ["foreground", ListenerHook, Never],
+        /// A menu started.
+        MenuStart => MenuStart ["menu start", ListenerHook, Never],
+        /// A menu ended.
+        MenuEnd => MenuEnd ["menu end", ListenerHook, Never],
+        /// A popup menu started.
+        PopupStart => PopupStart ["popup start", ListenerHook, Never],
+        /// A popup menu ended.
+        PopupEnd => PopupEnd ["popup end", ListenerHook, Never],
+        /// The task switcher ended.
+        SwitchEnd => SwitchEnd ["switch end", ListenerHook, Never],
+        /// A scroll began.
+        ScrollingStart => ScrollingStart ["scrolling start", ListenerHook, Never],
+        /// The input desktop changed, and whether the new one can be opened:
+        /// the user's, not a secure one.
+        DesktopSwitch { input_desktop_open: bool }
+            => DesktopSwitch ["desktop switch", ListenerHook, Never],
+        /// An MSAA alert.
+        Alert => Alert ["alert", ListenerHook, Never],
+        /// An object's name changed.
+        NameChange => NameChange ["name change", ListenerHook, Object],
+        /// An object's value changed.
+        ValueChange => ValueChange ["value change", ListenerHook, Object],
+        /// An object's states changed.
+        StateChange => StateChange ["state change", ListenerHook, Object],
+        /// An object's description changed.
+        DescriptionChange
+            => DescriptionChange ["description change", ListenerHook, Object],
+        /// An object was selected.
+        Selection => Selection ["selection", ListenerHook, Object],
+        /// An object was added to a selection.
+        SelectionAdd => SelectionAdd ["selection add", ListenerHook, Object],
+        /// An object was removed from a selection.
+        SelectionRemove => SelectionRemove ["selection remove", ListenerHook, Object],
+        /// The selection within a container changed.
+        SelectionWithin => SelectionWithin ["selection within", ListenerHook, Object],
+        /// An object was shown.
+        Show => Show ["show", ListenerHook, Object],
+        /// An object was hidden.
+        Hide => Hide ["hide", ListenerHook, Object],
+        /// A window was destroyed: told only of a window's own object.
+        Destroy => Destroy ["destroy", ListenerHook, Never],
+        /// The system caret moved, or was shown again after a move.
+        SystemCaret => SystemCaret ["system caret", ListenerHook, Object],
+        /// A live region changed.
+        LiveRegionChange
+            => LiveRegionChange ["live region change", ListenerHook, Object],
+        /// An `IAccessible2` text's caret moved.
+        Ia2CaretMoved => Ia2CaretMoved ["IAccessible2 caret moved", ListenerHook, Object],
+        /// An `IAccessible2` document finished loading.
+        Ia2DocumentLoadComplete
+            => Ia2DocumentLoadComplete ["IAccessible2 document load complete", ListenerHook, Never],
+        /// An `IAccessible2` object's attributes changed.
+        Ia2AttributeChanged
+            => Ia2AttributeChanged ["IAccessible2 attribute changed", ListenerHook, Object],
+        /// An `IAccessible2` document's page changed.
+        Ia2PageChanged
+            => Ia2PageChanged ["IAccessible2 page changed", ListenerHook, Object],
+        /// The console's caret moved.
+        ConsoleCaret => ConsoleCaret ["console caret", ConsoleHost, Object],
+        /// A region of the console's screen changed.
+        ConsoleUpdateRegion
+            => ConsoleUpdateRegion ["console update region", ConsoleHost, Object],
+        /// One character of the console's screen changed.
+        ConsoleUpdateSimple
+            => ConsoleUpdateSimple ["console update simple", ConsoleHost, Object],
+        /// The console's screen scrolled.
+        ConsoleUpdateScroll
+            => ConsoleUpdateScroll ["console update scroll", ConsoleHost, Object],
+        /// The console's layout changed.
+        ConsoleLayout => ConsoleLayout ["console layout", ConsoleHost, Object],
+    }
+    uia: {
+        /// A UI Automation menu opened.
+        MenuOpened => UiaMenuOpened ["UI Automation menu opened", ListenerGlobalGroup, UIA_FOCUS_CACHED, Never],
+        /// A UI Automation element was selected.
+        ElementSelected => UiaElementSelected ["UI Automation element selected",
+            ListenerGlobalGroup,
+            ELEMENT_SELECTED_CACHED, Object],
+        /// A UI Automation window opened, a toast candidate.
+        WindowOpened => UiaWindowOpened ["UI Automation window opened", ListenerGlobalGroup, WINDOW_OPENED_CACHED, Never],
+        /// A UI Automation notification, with its text, kind, processing
+        /// and activity id.
+        Notification {
+            text: String,
+            kind: NotificationKind,
+            processing: NotificationProcessing,
+            activity: String,
+        } => UiaNotification ["UI Automation notification", ListenerGlobalGroup, ANNOUNCED_CACHED, Never],
+        /// A UI Automation progress bar's range value changed, anywhere on
+        /// the desktop, as its event's cache gave it: its percentage, and
+        /// the centre of its rectangle, by which its last percentage is
+        /// kept, `None` when it reports none.
+        Progress { percent: Percent, place: Option<(i32, i32)> }
+            => UiaProgress ["UI Automation progress", ListenerGlobalGroup, ANNOUNCED_CACHED, Object],
+        /// A property of a followed UI Automation element changed, to the
+        /// value it carries.
+        PropertyChanged(PropertyChange) => UiaPropertyChanged ["UI Automation property changed",
+            OutpostFollowGroup,
+            PROPERTY_CHANGED_CACHED, Object],
+        /// The text of a followed UI Automation element changed.
+        TextChanged => UiaTextChanged ["UI Automation text changed", OutpostFollowGroup, &[], Object],
+        /// The text selection of a followed UI Automation element changed:
+        /// its caret moved.
+        TextSelectionChanged => UiaTextSelectionChanged
+            ["UI Automation text selection changed", OutpostFollowGroup, &[], Object],
+    }
+    own: {
+        /// A UI Automation focus.
+        UiaFocus ["UI Automation focus", ListenerFocusHandler, UIA_FOCUS_CACHED, Never],
+        /// A change signal of the terminal `Follow` names: Windows
+        /// Terminal's text-changed or caret event of the terminal's
+        /// element, or one of the console host's five console events of its
+        /// console window.
+        TerminalChanged ["terminal changed", OutpostTerminal, &[],
+            Object],
+        /// A UI Automation event came from a window that does not respond.
+        HungWindow ["hung window", AnyReader, &[], Window],
+    }
+}

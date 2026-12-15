@@ -1,0 +1,214 @@
+//! A call of any API, as its line in a recording holds it.
+
+use std::fmt::Debug;
+
+use serde::de::{self, SeqAccess, Visitor};
+use serde::ser::SerializeSeq;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use super::WindowsCall;
+use super::callback::Registration;
+use super::msaa::MsaaCall;
+use super::others::{FilesCall, MenuCall, ProcessCall, ShellCall};
+use super::replay::Copies;
+#[cfg(test)]
+use super::tests;
+use super::uia::UiaCall;
+use crate::blob::Hash;
+use crate::json::Json;
+use crate::object::ObjectId;
+
+/// A call of any API, as its `call` line holds it: `[kind, args...]`,
+/// the kind its API's name and its method's, such as `"uia focused"`, and
+/// the arguments in the method's order (`docs/design/recording.md`,
+/// section 6.5).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Call {
+    /// A call of [`WindowsApi`](super::WindowsApi).
+    Windows(WindowsCall),
+    /// A call of [`UiaApi`].
+    Uia(UiaCall),
+    /// A call of [`MsaaApi`].
+    Msaa(MsaaCall),
+    /// A call of [`ProcessApi`].
+    Process(ProcessCall),
+    /// A call of [`FilesApi`].
+    Files(FilesCall),
+    /// A call of [`MenuApi`].
+    Menu(MenuCall),
+    /// A call of [`ShellApi`].
+    Shell(ShellCall),
+    /// A registration, which takes a sink for its callbacks.
+    Registration(Registration),
+    /// A call of the test API.
+    #[cfg(test)]
+    Test(tests::TestCall),
+}
+
+impl Call {
+    /// Its kind: its API's name and its method's, as its line writes it.
+    #[must_use]
+    pub fn kind(&self) -> String {
+        let (api, method) = match self {
+            Self::Windows(call) => ("windows", call.method()),
+            Self::Uia(call) => ("uia", call.method()),
+            Self::Msaa(call) => ("msaa", call.method()),
+            Self::Process(call) => ("process", call.method()),
+            Self::Files(call) => ("files", call.method()),
+            Self::Menu(call) => ("menu", call.method()),
+            Self::Shell(call) => ("shell", call.method()),
+            Self::Registration(call) => ("registration", call.method()),
+            #[cfg(test)]
+            Self::Test(call) => ("test", call.method()),
+        };
+        format!("{api} {method}")
+    }
+
+    /// The objects its arguments name.
+    #[must_use]
+    pub fn objects(&self) -> Vec<ObjectId> {
+        match self {
+            Self::Windows(call) => call.objects(),
+            Self::Uia(call) => call.objects(),
+            Self::Msaa(call) => call.objects(),
+            Self::Process(call) => call.objects(),
+            Self::Files(call) => call.objects(),
+            Self::Menu(call) => call.objects(),
+            Self::Shell(call) => call.objects(),
+            Self::Registration(registration) => registration.objects(),
+            #[cfg(test)]
+            Self::Test(call) => call.objects(),
+        }
+    }
+
+    /// The call with each object named by the reference it was first
+    /// received as, following `copies`, so that a call on a clone matches
+    /// the replay's call on the object it was cloned from.
+    #[must_use]
+    pub fn by_origin(&self, copies: &Copies) -> Self {
+        let mut call = self.clone();
+        call.objects_mut(&mut |id: &mut ObjectId| *id = copies.origin(*id));
+        call
+    }
+
+    /// Changes each object its arguments name by `change`.
+    pub fn objects_mut(&mut self, change: &mut dyn FnMut(&mut ObjectId)) {
+        match self {
+            Self::Windows(call) => call.objects_mut(change),
+            Self::Uia(call) => call.objects_mut(change),
+            Self::Msaa(call) => call.objects_mut(change),
+            Self::Process(call) => call.objects_mut(change),
+            Self::Files(call) => call.objects_mut(change),
+            Self::Menu(call) => call.objects_mut(change),
+            Self::Shell(call) => call.objects_mut(change),
+            Self::Registration(registration) => registration.objects_mut(change),
+            #[cfg(test)]
+            Self::Test(call) => call.objects_mut(change),
+        }
+    }
+
+    /// The objects `answer`, its recorded answer, gives.
+    ///
+    /// # Errors
+    ///
+    /// The answer is not of the call's answer type.
+    pub fn answered(&self, answer: &Json) -> Result<Vec<ObjectId>, serde_json::Error> {
+        match self {
+            Self::Windows(call) => call.answered(answer),
+            Self::Uia(call) => call.answered(answer),
+            Self::Msaa(call) => call.answered(answer),
+            Self::Process(call) => call.answered(answer),
+            Self::Files(call) => call.answered(answer),
+            Self::Menu(call) => call.answered(answer),
+            Self::Shell(call) => call.answered(answer),
+            Self::Registration(registration) => registration.answered(answer),
+            #[cfg(test)]
+            Self::Test(call) => call.answered(answer),
+        }
+    }
+
+    /// The blobs `answer`, its recorded answer, names: the loader's
+    /// enumerator (section 6.6). A registration's answer names none.
+    ///
+    /// # Errors
+    ///
+    /// The answer is not of the call's answer type.
+    pub fn answered_blobs(&self, answer: &Json) -> Result<Vec<Hash>, serde_json::Error> {
+        match self {
+            Self::Windows(call) => call.answered_blobs(answer),
+            Self::Uia(call) => call.answered_blobs(answer),
+            Self::Msaa(call) => call.answered_blobs(answer),
+            Self::Process(call) => call.answered_blobs(answer),
+            Self::Files(call) => call.answered_blobs(answer),
+            Self::Menu(call) => call.answered_blobs(answer),
+            Self::Shell(call) => call.answered_blobs(answer),
+            Self::Registration(_) => Ok(Vec::new()),
+            #[cfg(test)]
+            Self::Test(call) => call.answered_blobs(answer),
+        }
+    }
+}
+
+impl Serialize for Call {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut seq = serializer.serialize_seq(None)?;
+        seq.serialize_element(&self.kind())?;
+        match self {
+            Self::Windows(call) => call.write_args(&mut seq)?,
+            Self::Uia(call) => call.write_args(&mut seq)?,
+            Self::Msaa(call) => call.write_args(&mut seq)?,
+            Self::Process(call) => call.write_args(&mut seq)?,
+            Self::Files(call) => call.write_args(&mut seq)?,
+            Self::Menu(call) => call.write_args(&mut seq)?,
+            Self::Shell(call) => call.write_args(&mut seq)?,
+            Self::Registration(call) => call.write_args(&mut seq)?,
+            #[cfg(test)]
+            Self::Test(call) => call.write_args(&mut seq)?,
+        }
+        seq.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for Call {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_seq(CallVisitor)
+    }
+}
+
+/// Reads a call's kind, then its arguments by the method the kind names.
+struct CallVisitor;
+
+impl<'de> Visitor<'de> for CallVisitor {
+    type Value = Call;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a call: its kind, then its arguments")
+    }
+
+    fn visit_seq<Q: SeqAccess<'de>>(self, mut seq: Q) -> Result<Call, Q::Error> {
+        let kind: String = seq
+            .next_element()?
+            .ok_or_else(|| de::Error::custom("a call names no kind"))?;
+        let Some((api, method)) = kind.split_once(' ') else {
+            return Err(de::Error::custom(format!(
+                "{kind:?} names no API and method"
+            )));
+        };
+        let call = match api {
+            "windows" => WindowsCall::read_args(method, &mut seq)?.map(Call::Windows),
+            "uia" => UiaCall::read_args(method, &mut seq)?.map(Call::Uia),
+            "msaa" => MsaaCall::read_args(method, &mut seq)?.map(Call::Msaa),
+            "process" => ProcessCall::read_args(method, &mut seq)?.map(Call::Process),
+            "files" => FilesCall::read_args(method, &mut seq)?.map(Call::Files),
+            "menu" => MenuCall::read_args(method, &mut seq)?.map(Call::Menu),
+            "shell" => ShellCall::read_args(method, &mut seq)?.map(Call::Shell),
+            "registration" => Registration::read_args(method, &mut seq)?.map(Call::Registration),
+            #[cfg(test)]
+            "test" => tests::TestCall::read_args(method, &mut seq)?.map(Call::Test),
+            _ => None,
+        };
+        // `serde_json` refuses an element left unread, so a call with more
+        // arguments than its method takes.
+        call.ok_or_else(|| de::Error::custom(format!("{kind:?} is no call's kind")))
+    }
+}
