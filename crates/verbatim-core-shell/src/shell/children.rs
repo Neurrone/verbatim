@@ -1,0 +1,428 @@
+//! The children of Core: each one's pipe, its writes, its launch, its exit and
+//! its end.
+
+use std::os::windows::io::OwnedHandle;
+use std::time::Instant;
+
+use verbatim_control::plane::Finished;
+use verbatim_core_rewrite::{Input, LaunchTicket, Leaving, ToChild};
+use verbatim_core_shell_logic::{ExitRead, RunOpened};
+use verbatim_live::core_shell::door::guardian::{ExitingSignal, StampReader, StampWriter};
+use verbatim_live::core_shell::door::link::{PipeWriter, ReadControl, Woke, encode};
+use verbatim_live::core_shell::door::process::{
+    ExitWait, Exiting, RunState, end_without_detach, run_state,
+};
+use verbatim_model::{DEFECT_TARGET, Pid};
+use verbatim_protocol::peer::end::{ChildEnd, CoreEnd, ENDED_BY_CORE};
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
+use verbatim_windows_calls::api::MenuEnded;
+
+use super::devices::{Devices, Heard};
+use super::to_core::{Exit, FromChild, Item, ToCore, Writer, pipe_places, write};
+use super::{CoreShell, EXIT_LIMIT, PLANE_FINISH};
+use crate::launch::Resources;
+use crate::table::Closed;
+use crate::windows::Windows;
+
+/// What Core's shell writes for its guardian: the busy stamp of Core's
+/// thread, and the exiting event (`docs/design/guardian.md`, sections 2.1
+/// and 6).
+#[derive(Debug)]
+pub struct Watched {
+    pub(super) stamp: StampWriter,
+    exiting: ExitTold,
+}
+
+/// Who Core's exit is told to.
+#[derive(Debug)]
+enum ExitTold {
+    /// The guardian, through its event.
+    Guardian(ExitingSignal),
+    /// No one: a shell tested with no guardian.
+    Unwatched,
+}
+
+impl Watched {
+    /// The guardian's: its stamp and its exiting event.
+    #[must_use]
+    pub const fn by_guardian(stamp: StampWriter, exiting: ExitingSignal) -> Self {
+        Self {
+            stamp,
+            exiting: ExitTold::Guardian(exiting),
+        }
+    }
+
+    /// No guardian's, for a shell tested alone, with a reader of its stamp.
+    #[must_use]
+    pub fn unwatched() -> (Self, StampReader) {
+        let (stamp, reader) = StampWriter::private();
+        (
+            Self {
+                stamp,
+                exiting: ExitTold::Unwatched,
+            },
+            reader,
+        )
+    }
+}
+
+/// A program's run Core had the shell watch for its exit.
+pub(super) enum ProgramWatch {
+    /// It runs: the wait on Windows' thread pool, which holds the process
+    /// open and posts its exit.
+    Waiting(ExitWait),
+    /// Its exit is posted, and not yet stepped.
+    Told,
+}
+
+impl<W: Windows, D: Devices> CoreShell<W, D> {
+    /// Carries out Core's exit, in order: the guardian is told Core is
+    /// exiting, so that it judges only its exiting limit; the GUI is asked
+    /// to end; the exit sound is played and waited for, unless Core is
+    /// replaced, and then the GUI's end, each bounded by [`EXIT_LIMIT`] from
+    /// the exit's start ([`EXIT_LIMIT`] says how); the control plane writes what
+    /// was posted to it, the `sound: exit` frame among it, up to its bound;
+    /// the log's writer drains; and the process ends with Core's code for a
+    /// quit. Nothing is applied after it.
+    pub(super) fn exit(&mut self, leaving: Leaving) -> ! {
+        if let ExitTold::Guardian(exiting) = &self.watched.exiting
+            && let Err(error) = exiting.set()
+        {
+            tracing::error!(target: DEFECT_TARGET, %error, "Core could not tell its guardian it is exiting");
+        }
+        self.fault.at_exit(&mut self.acts);
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "a clock reading plus two seconds stays in the clock's range"
+        )]
+        let deadline = Instant::now() + EXIT_LIMIT;
+        let ending = self.devices.end_menu(EXIT_LIMIT);
+        match leaving {
+            Leaving::Quit => {
+                if self.devices.farewell(deadline) == Heard::NotHeard {
+                    tracing::warn!(bound = ?EXIT_LIMIT, "the exit sound was not heard by its bound");
+                }
+            }
+            Leaving::Replaced => tracing::info!("Core is replaced, and plays no exit sound"),
+        }
+        match self.devices.menu_ended(ending) {
+            MenuEnded::Gone => {}
+            MenuEnded::TimedOut => {
+                tracing::warn!(bound = ?EXIT_LIMIT, "the GUI did not end by its bound");
+            }
+        }
+        self.await_exits(deadline);
+        match self.plane.finish(PLANE_FINISH) {
+            Finished::Done => {}
+            Finished::TimedOut => {
+                tracing::warn!(bound = ?PLANE_FINISH, "the control plane did not finish writing by its bound");
+            }
+            Finished::Gone => tracing::warn!("the control plane had already ended"),
+        }
+        tracing::info!("Core has quit; the process ends");
+        verbatim_live::core_shell::door::run::finish(verbatim_recording::recorder::quit());
+        end_without_detach(CoreEnd::Stopped.code())
+    }
+
+    /// Waits, until `deadline`, for the exits of the readers whose pipes
+    /// Core's quit closed, and records each as it comes, so that a
+    /// recording holds every reader's exit code.
+    /// Anything else Core's inbox brings now is too late to step, and is
+    /// taken and dropped; a reader still running at the deadline is left to its
+    /// guardian, as before (`docs/design/guardian.md`, section 7).
+    fn await_exits(&mut self, deadline: Instant) {
+        while self.table.awaiting() {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                tracing::warn!(bound = ?EXIT_LIMIT, "a reader had not exited by Core's exit bound");
+                return;
+            }
+            let woke = match self.port.wait(Some(left)) {
+                Ok(woke) => woke,
+                Err(error) => {
+                    tracing::warn!(%error, "Core's wait for its readers' exits failed");
+                    return;
+                }
+            };
+            let Woke::Inbox(items) = woke else {
+                continue;
+            };
+            for item in items {
+                let ToCore::Item(item) = item else {
+                    continue;
+                };
+                // Taken, so that the recording shows what Core's inbox gave
+                // it after its last step.
+                let Item::Exited(Exit(generation)) = self.recorder.take(item) else {
+                    continue;
+                };
+                let read = self
+                    .table
+                    .exited(generation, |child| self.windows.exit_code(Pid(child.pid)));
+                // Core has stepped its last: the exit is logged, not stepped.
+                drop(exit_input(generation, read));
+            }
+        }
+    }
+
+    /// Sends a message to a child, unless the request's window is hung.
+    pub(super) fn send(
+        &mut self,
+        generation: PeerGeneration,
+        message: &ToChild,
+        window: Option<verbatim_model::WindowHandle>,
+        inline: &mut Vec<Input>,
+    ) {
+        if let (Some(number), Some(window)) = (message.asks(), window)
+            && self.windows.hung(window)
+        {
+            inline.push(Input::RefusedHung(number));
+            return;
+        }
+        let encoded = match message {
+            ToChild::Listener(message) => encode(message),
+            ToChild::Unassigned(message) => encode(message),
+            ToChild::Assigned(message) => encode(message),
+        };
+        let frame = match encoded {
+            Ok(frame) => frame,
+            Err(error) => {
+                tracing::error!(target: DEFECT_TARGET, ?generation, %error,
+                    "a message of Core's could not be encoded");
+                return;
+            }
+        };
+        match self.table.writer(generation) {
+            Some(writer) => write(self.recorder, writer, generation, frame),
+            None => {
+                tracing::error!(target: DEFECT_TARGET, ?generation,
+                    "a message for a child with no open pipe");
+            }
+        }
+    }
+
+    /// Closes a child's pipe, which its launch opened, stops reading it,
+    /// and waits for its exit: a wait that cannot start ends the child, and
+    /// its exit comes as [`Item::Unwaited`].
+    pub(super) fn close_pipe(&mut self, generation: PeerGeneration) {
+        let inbox = self.inbox.clone();
+        let closed = self.table.close(generation, |child| {
+            let exit = Exit(generation);
+            let waited = child.process.try_clone().and_then(|process| {
+                ExitWait::start(Exiting::from(process), move || {
+                    let _ = inbox.send(Item::Exited(exit.clone()));
+                })
+            });
+            match waited {
+                Ok(wait) => Some(wait),
+                Err(error) => {
+                    tracing::warn!(?generation, %error,
+                        "a child's exit cannot be awaited; it is ended");
+                    if let Err(error) = child.terminate(ENDED_BY_CORE) {
+                        tracing::error!(target: DEFECT_TARGET, ?generation, %error, "a child could not be ended");
+                    }
+                    None
+                }
+            }
+        });
+        match closed {
+            Closed::Waiting => {}
+            // Refused only as the process ends.
+            Closed::Ended => drop(self.inbox.send(Item::Unwaited(generation))),
+            // Its `Open` was made as its entry was, and is taken here.
+            Closed::NotOpen => {
+                tracing::error!(target: DEFECT_TARGET, ?generation,
+                    "a close of a child with no open pipe");
+                return;
+            }
+        }
+        if self.io.send(ReadControl::Close(generation)).is_err() {
+            tracing::error!(target: DEFECT_TARGET, ?generation,
+                "the I/O thread has gone");
+        }
+    }
+
+    /// Ends a child's process with Core's code.
+    pub(super) fn end_child(&self, generation: PeerGeneration) {
+        let ended = self
+            .table
+            .child(generation)
+            .map(|child| child.terminate(ENDED_BY_CORE));
+        match ended {
+            Some(Ok(())) => {}
+            Some(Err(error)) => {
+                tracing::error!(target: DEFECT_TARGET, ?generation, %error, "a child could not be ended");
+            }
+            None => tracing::warn!(?generation, "an end of a child no longer held"),
+        }
+    }
+
+    /// Ends a child whose open pipe Core dropped undischarged, as Core ends
+    /// one: its pipe closed, its exit awaited, and its process ended. Core,
+    /// which holds the child no more, takes its exit as one of a
+    /// generation it does not hold.
+    pub(super) fn strayed(&mut self, generation: PeerGeneration) -> Vec<Input> {
+        self.close_pipe(generation);
+        self.end_child(generation);
+        Vec::new()
+    }
+
+    /// Opens a program for its outpost, inline, unless the harness names it
+    /// to be ignored: by the one rule for "ended" over Core's recorded
+    /// process calls, then its integrity level read on the same process.
+    pub(super) fn open(&mut self, generation: PeerGeneration, run: ProcessRun) -> Input {
+        let opened = self.ignored.open_run(&mut self.windows, run);
+        match opened {
+            RunOpened::Ignored => {
+                tracing::debug!(?generation, ?run, "an ignored program is not opened");
+            }
+            RunOpened::Refused => {
+                tracing::debug!(?generation, ?run, "a program refused its opening");
+            }
+            RunOpened::Failed(code) => {
+                tracing::warn!(?generation, ?run, code, "a program could not be opened");
+            }
+            RunOpened::Running(_) | RunOpened::Gone | RunOpened::Missed => {}
+        }
+        opened.input(generation, run)
+    }
+
+    /// Holds a launched child's resources, has the I/O thread read its
+    /// pipe, and says it launched: then, if its writing end could not join
+    /// Core's port, that its pipe ended.
+    pub(super) fn launched(&mut self, ticket: LaunchTicket, resources: Resources) -> Vec<Input> {
+        let inbox = self.inbox.clone();
+        let open = ticket.launched(move |generation| {
+            tracing::error!(target: DEFECT_TARGET, ?generation,
+                "a launched child's open pipe was dropped undischarged; the child is ended");
+            // Core's thread has gone only as the process ends.
+            let _ = inbox.send(Item::Strayed(generation));
+        });
+        let generation = open.generation();
+        let (commands, messages, child, kind) = resources.into_parts();
+        let pid = Pid(child.pid);
+        let (to_child, to_core) = pipe_places(self.recorder, kind, child.pid, generation).unzip();
+        let writer = match self.port.associate(commands) {
+            Ok(file) => Writer::Pipe(PipeWriter::new(file), to_child),
+            Err(error) => {
+                tracing::warn!(?generation, %error, "a child's pipe could not join Core's port");
+                Writer::Broken
+            }
+        };
+        let joined = matches!(writer, Writer::Pipe(..));
+        self.table.insert(generation, writer, child);
+        if !joined {
+            drop::<OwnedHandle>(messages);
+            // Refused only as the process ends.
+            drop(self.inbox.send(Item::Unjoined(generation)));
+            return vec![Input::Launched(open, pid)];
+        }
+        if self
+            .io
+            .send(ReadControl::Open(
+                generation,
+                messages,
+                FromChild::decode(kind),
+                to_core,
+            ))
+            .is_err()
+        {
+            tracing::error!(target: DEFECT_TARGET, ?generation, "the I/O thread has gone");
+        }
+        vec![Input::Launched(open, pid)]
+    }
+
+    /// Watches `run` for its exit, posted as [`Item::ProgramExited`]: at
+    /// once for a run that has ended by the one rule for "ended", or whose
+    /// id names a later process; otherwise by a wait on Windows' thread
+    /// pool. A run watched already is not watched again; one that cannot be
+    /// opened is not watched, and its exit is never told, as an
+    /// `Unopenable` program's is not (`docs/design/protocol.md`, change 4).
+    pub(super) fn watch(&mut self, run: ProcessRun) {
+        if self.programs.contains_key(&run) {
+            return;
+        }
+        let exiting = match run_state(run) {
+            RunState::Runs(process) => Exiting::from(process),
+            RunState::Ended => {
+                self.programs.insert(run, ProgramWatch::Told);
+                // Refused only as the process ends.
+                drop(self.inbox.send(Item::ProgramExited(run)));
+                return;
+            }
+            RunState::Refused => {
+                tracing::debug!(pid = run.pid.0, "a program to watch cannot be opened now");
+                return;
+            }
+            RunState::Failed(code) => {
+                tracing::warn!(
+                    pid = run.pid.0,
+                    code,
+                    "a program to watch could not be opened"
+                );
+                return;
+            }
+        };
+        let inbox = self.inbox.clone();
+        match ExitWait::start(exiting, move || {
+            let _ = inbox.send(Item::ProgramExited(run));
+        }) {
+            Ok(wait) => {
+                self.programs.insert(run, ProgramWatch::Waiting(wait));
+            }
+            // A failure of Windows' pool, such as no memory, outside
+            // Verbatim's code: the run is not watched, and Core runs on.
+            Err(error) => {
+                tracing::error!(target: DEFECT_TARGET, pid = run.pid.0, %error,
+                    "a program's exit cannot be waited for; it is not watched");
+            }
+        }
+    }
+
+    /// Takes a watched run's exit: its watch ends, its wait, which holds
+    /// the process open, kept until the exit is stepped.
+    pub(super) fn program_exited(&mut self, run: ProcessRun) -> Vec<Input> {
+        match self.programs.remove(&run) {
+            Some(ProgramWatch::Waiting(wait)) => self.stepped_exits.push(wait),
+            Some(ProgramWatch::Told) => {}
+            None => {
+                tracing::error!(target: DEFECT_TARGET, pid = run.pid.0,
+                    "an exit of a program not watched");
+                return Vec::new();
+            }
+        }
+        vec![Input::ProgramExited(run)]
+    }
+
+    /// Takes a closing child's exit: its code read through Core's recorded
+    /// process calls while its handle is held, and parsed once.
+    pub(super) fn exited(&mut self, exit: &Exit) -> Vec<Input> {
+        let Exit(generation) = *exit;
+        let read = self
+            .table
+            .exited(generation, |child| self.windows.exit_code(Pid(child.pid)));
+        exit_input(generation, read)
+    }
+}
+
+/// The input of a closing child's exit, given what was read of its code:
+/// `None` when no child of the generation awaited its exit.
+pub(super) fn exit_input(generation: PeerGeneration, read: Option<ExitRead>) -> Vec<Input> {
+    match read {
+        Some(ExitRead::Code(code)) => {
+            let end = ChildEnd::parse(code);
+            crate::log::child_end(generation, end);
+            vec![Input::Exited(generation, end)]
+        }
+        Some(read @ (ExitRead::Unopened(_) | ExitRead::Unread(_) | ExitRead::Missed)) => {
+            tracing::error!(target: DEFECT_TARGET, ?generation, ?read,
+                    "a child's exit code could not be read");
+            vec![Input::Exited(generation, read.end())]
+        }
+        None => {
+            tracing::error!(target: DEFECT_TARGET, ?generation,
+                    "an exit for no closing child");
+            Vec::new()
+        }
+    }
+}

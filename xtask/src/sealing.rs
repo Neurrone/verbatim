@@ -4,12 +4,12 @@
 //!
 //! - A struct's fields are private. The fields of Core's two roots are
 //!   their records, which features name ([`ROOTS`]), and the reducer is one
-//!   module in several files, so a field may be `pub(super)` in
-//!   [`MACHINERY`]. So no struct literal of a record compiles outside its
+//!   module in several files, as Core's shell is, so a field may be
+//!   `pub(super)` in [`MACHINERY`] and [`SHELL`]. So no struct literal of a record compiles outside its
 //!   module, and no flag is set from outside. A property set's macro seals
 //!   the fields it declares.
 //! - An enum that carries data is private to its module, or in
-//!   [`MACHINERY`] to the reducer, unless it is one [`OPEN`] lists.
+//!   those folders to the reducer or the shell, unless it is one [`OPEN`] lists.
 //! - Each record of the roots carries the `NotSend` marker.
 //! - A module has at most one `fixture`.
 //! - Core mints no id and makes no reference.
@@ -48,6 +48,10 @@ const SEALED: &[&str] = &["verbatim-core-rewrite", "verbatim-core-shell"];
 
 /// The folder of the reducer's own files.
 const MACHINERY: &str = "/src/machinery/";
+
+/// The folder of the modules of Core's shell (`shell.rs`), which is one
+/// module in several files as the reducer is.
+const SHELL: &str = "/src/shell/";
 
 /// Core's folders outside the machinery, each with the file that declares
 /// it, whose code takes what the machinery lends it.
@@ -116,7 +120,7 @@ const OPEN: &[(&str, &[&str])] = &[
     // The messages Core's shell's threads, the launch threads, the I/O
     // thread and the exit waits' callbacks, post to Core's thread
     // (Claude, 2026-12-08).
-    ("shell.rs", &["FromChild", "Item", "ToCore"]),
+    ("to_core.rs", &["FromChild", "Item", "ToCore"]),
     // What a wait of Core's shell brings, and why Core's loop stopped, pass
     // from the loop to the shell and to Core's end, which ends the process
     // by it (Claude, 2026-12-09); what thread of Core's was lost passes
@@ -165,7 +169,7 @@ const OPEN: &[(&str, &[&str])] = &[
     ("status.rs", &["OutpostState"]),
     ("record.rs", &["Committed"]),
     ("control.rs", &["Control", "Read"]),
-    ("shell.rs", &["Unstarted"]),
+    ("start.rs", &["Unstarted"]),
 ];
 
 /// The record modules of the owners of kept facts, each the one file that
@@ -537,8 +541,9 @@ fn findings(sources: &BTreeMap<String, String>) -> Vec<String> {
     for (path, source) in sources {
         let code = product_code(source);
         let machinery = path.contains(MACHINERY);
+        let one_module = machinery || path.contains(SHELL);
         let sealed =
-            |visibility: &str| visibility.is_empty() || (machinery && visibility == "pub(super)");
+            |visibility: &str| visibility.is_empty() || (one_module && visibility == "pub(super)");
         for item in items(&code) {
             let declared = code.iter().enumerate().find_map(|(line, text)| {
                 let (visibility, rest) = visibility(text);

@@ -1,0 +1,259 @@
+//! What reaches Core's thread: the messages each of the shell's threads posts
+//! to Core's inbox, and each pipe's writer.
+
+use std::num::NonZeroU32;
+
+use verbatim_control::plane::Responder;
+use verbatim_core_rewrite::{ChildKind, Input, LaunchTicket};
+use verbatim_core_shell_logic::inbox;
+use verbatim_input::FromHook;
+use verbatim_live::core_shell::door::link::{
+    Arrived, Completion, Decode, Inbox, PipeWriter, Unposted, Unsent, decode,
+};
+use verbatim_model::DEFECT_TARGET;
+use verbatim_protocol::peer::{FromListener, FromOutpost, PeerGeneration};
+use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
+use verbatim_recording::recorder::{Recorder, Stamped};
+
+use crate::Lost;
+use crate::launch::Resources;
+use crate::table::Settles;
+
+/// A child's message, of its pair's, written in a recording as the pair
+/// writes it.
+#[derive(Debug, serde::Serialize)]
+#[serde(untagged)]
+pub enum FromChild {
+    /// The listener's.
+    Listener(FromListener),
+    /// An outpost's, in either of its states.
+    Outpost(FromOutpost),
+}
+
+impl FromChild {
+    /// How a child of `kind` has its frames decoded, as its pair's, on the
+    /// I/O thread as each is read (`docs/design/protocol.md`, change 16).
+    pub(super) fn decode(kind: ChildKind) -> Decode<Self> {
+        match kind {
+            ChildKind::Listener => |parts| decode(parts).map(Self::Listener),
+            ChildKind::Outpost => |parts| decode(parts).map(Self::Outpost),
+        }
+    }
+
+    /// The reducer's input of it, from `generation`.
+    pub(super) fn input(self, generation: PeerGeneration) -> Input {
+        match self {
+            Self::Listener(message) => Input::Listener(generation, message),
+            Self::Outpost(message) => Input::Outpost(generation, message),
+        }
+    }
+}
+
+/// What other threads send Core's thread, with its live parts. Each but
+/// `Arrived` crosses stamped by the `send` line its sender writes, which
+/// Core's `take` names (`docs/design/recording.md`, section 3.3); a
+/// message the I/O thread read is stamped by its `receive` line instead.
+/// Its form is the one the replay reads ([`inbox::Item`]).
+pub type Item = inbox::Item<Live>;
+
+/// The live parts of Core's inbox items.
+#[derive(Debug)]
+pub enum Live {}
+
+impl inbox::Parts for Live {
+    type Arrived = Arrived<FromChild>;
+    type Ticket = LaunchTicket;
+    type Launched = Resources;
+    type Exit = Exit;
+    type Lost = Lost;
+    type Reply = Responder;
+}
+
+/// A closing child's exit, as its exit wait posts it: only the close that
+/// starts the wait makes one, so no other path tells an exit.
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct Exit(pub(super) PeerGeneration);
+
+/// What arrives in Core's inbox: an item to take, or the end of the shell
+/// I/O thread.
+#[derive(Debug)]
+pub enum ToCore {
+    /// An item Core's thread takes in turn, stamped.
+    Item(Stamped<Item>),
+    /// What the I/O thread read, stamped by its `receive` line.
+    Arrived(Arrived<FromChild>),
+    /// The shell I/O thread's wait failed, and nothing reads the children's
+    /// pipes: Core's wait fails with it, so that both failed waits end the
+    /// process on one path (`docs/design/guardian.md`).
+    IoFailed(std::io::Error),
+    /// The control plane's wait failed, and nothing serves the control
+    /// pipe: Core's wait fails with it, as at the I/O thread's.
+    PlaneFailed(std::io::Error),
+}
+
+/// Core's inbox with the process's recorder, which writes each item's
+/// `send` line on the sending thread and stamps it, so that no item is
+/// posted unrecorded and no sender reads a process-wide recorder
+/// (`docs/design/recording.md`, "How the compiler enforces it").
+#[derive(Clone, Debug)]
+pub struct CoreInbox {
+    inbox: Inbox<ToCore>,
+    recorder: &'static Recorder,
+}
+
+impl CoreInbox {
+    /// Posts to `inbox`, writing through `recorder`.
+    #[must_use]
+    pub fn new(inbox: Inbox<ToCore>, recorder: &'static Recorder) -> Self {
+        Self { inbox, recorder }
+    }
+
+    /// Sends `item`, written in a `send` line on this thread and stamped
+    /// by it; an arrival is stamped already, by its `receive` line.
+    ///
+    /// # Errors
+    ///
+    /// As [`Inbox::send`].
+    pub fn send(&self, item: Item) -> Result<(), Unposted<ToCore>> {
+        self.inbox.send(match item {
+            Item::Arrived(arrived) => ToCore::Arrived(arrived),
+            item @ (Item::Launched(..)
+            | Item::LaunchFailed(_)
+            | Item::Exited(_)
+            | Item::ProgramExited(_)
+            | Item::Unwaited(_)
+            | Item::Unjoined(_)
+            | Item::Strayed(_)
+            | Item::Spoke(_)
+            | Item::Hooked
+            | Item::Control(_)
+            | Item::Stop(_)
+            | Item::ReleaseHeldKeys(_)
+            | Item::Quit
+            | Item::ErrorLogged) => ToCore::Item(self.recorder.send(item)),
+        })
+    }
+
+    /// The inbox itself, for what is not an item: an arrival's reader and
+    /// a failed wait.
+    #[must_use]
+    pub fn inbox(&self) -> &Inbox<ToCore> {
+        &self.inbox
+    }
+
+    /// The process's recorder.
+    #[must_use]
+    pub fn recorder(&self) -> &'static Recorder {
+        self.recorder
+    }
+}
+
+impl From<Arrived<FromChild>> for ToCore {
+    fn from(arrived: Arrived<FromChild>) -> Self {
+        Self::Arrived(arrived)
+    }
+}
+
+/// What a wait of Core's thread brought, taken in turn.
+#[derive(Debug)]
+pub struct Woken(pub(super) Waking);
+
+/// What a wait brought.
+#[derive(Debug)]
+pub(super) enum Waking {
+    /// An item of the inbox.
+    Item(Item),
+    /// A write's completion.
+    Io(Completion),
+    /// What the keyboard hook told, in the order it decided keys.
+    Hooked(FromHook),
+    /// The wake asked for is due.
+    Due,
+    /// The sleep's timer went off, its wake due.
+    Slept,
+}
+
+/// A child's writer, as its entry holds it.
+#[derive(Debug)]
+pub(super) enum Writer {
+    /// Its pipe, on Core's port, with the places of Core's messages on it
+    /// while Core records.
+    Pipe(PipeWriter, Option<Places>),
+    /// No pipe to write: its end could not join Core's port, and the
+    /// child's pipe was taken as ended, or a write to it failed, and its
+    /// failed writer, which holds no write, was dropped. Each later
+    /// message is dropped, since the child's end reaches the reducer by its
+    /// pipe's read end.
+    Broken,
+}
+
+impl Settles for Writer {
+    fn close(&mut self) {
+        match self {
+            Self::Pipe(writer, _) => writer.close(),
+            Self::Broken => {}
+        }
+    }
+
+    fn settled(&self) -> bool {
+        match self {
+            Self::Pipe(writer, _) => writer.state().ended(),
+            Self::Broken => true,
+        }
+    }
+}
+
+/// The places of each direction of the pipe of the child of `generation`,
+/// a `kind` with process `pid`, Core's own then the child's, while Core
+/// records (`docs/design/recording.md`, section 3.12).
+pub(super) fn pipe_places(
+    recorder: &Recorder,
+    kind: ChildKind,
+    pid: u32,
+    generation: PeerGeneration,
+) -> Option<(Places, Places)> {
+    let core = recorder.id()?.generation()?;
+    let Some(pid) = NonZeroU32::new(pid) else {
+        tracing::error!(target: DEFECT_TARGET, ?generation, "a launched child has process id 0");
+        return None;
+    };
+    let child = LogId::Reader {
+        role: match kind {
+            ChildKind::Listener => ReaderRole::Listener,
+            ChildKind::Outpost => ReaderRole::Outpost,
+        },
+        pid,
+        generation: core,
+        peer: generation.0.0,
+    };
+    let place = |dir| Places::new(PipeId { child, dir });
+    Some((place(Dir::ToChild), place(Dir::ToCore)))
+}
+
+/// Writes `frame` to a child's writer. A write that fails leaves it
+/// `Broken`, so that no message is given to a failed writer, which would
+/// take it for a defect of Core's.
+pub(super) fn write(
+    recorder: &Recorder,
+    writer: &mut Writer,
+    generation: PeerGeneration,
+    frame: Vec<u8>,
+) {
+    let Writer::Pipe(pipe, places) = writer else {
+        return;
+    };
+    if let Some(places) = places {
+        recorder.pipe_send(places.next_place());
+    }
+    match pipe.send(frame) {
+        // `Ended` is logged as a defect by the writer: the table gives no
+        // closed writer.
+        Ok(()) | Err(Unsent::Ended) => {}
+        // The pipe's end, read by the I/O thread, is the one path by
+        // which the child's end reaches the reducer.
+        Err(Unsent::Failed(error)) => {
+            tracing::debug!(?generation, %error, "a write to a child failed");
+            *writer = Writer::Broken;
+        }
+    }
+}

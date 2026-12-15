@@ -1,0 +1,425 @@
+//! One generation of Core: starting it, ending it, and what follows its end.
+
+use std::io;
+use std::num::NonZeroU32;
+use std::time::Duration;
+
+use verbatim_model::DEFECT_TARGET;
+use verbatim_process::ExitRead;
+use verbatim_process::guardian::job::{Access, GenerationJob, InJob, JobList, ProcessHandle};
+use verbatim_process::guardian::page::CoreLink;
+use verbatim_protocol::peer::end::{CoreEnd, CoreExit, ENDED_BY_GUARDIAN, SHUTDOWN_LIMIT};
+use verbatim_recording::line::GenerationLine;
+use verbatim_recording::recorder::{Observed, Recorder};
+
+use super::dumps::{Dump, snapshot};
+use super::{Crash, End, Guardian, Instance, Next, Phase, Process};
+use crate::logic::{
+    After, Asked, CRASH_EXIT_BOUND, Extensions, Generation, GenerationEvent, GenerationGone,
+    GenerationWait, Judging, Opened, Progress, STARTUP_LIMIT, Then, after_generation, judge_exit,
+};
+use crate::recording::write_exit;
+
+/// One Core: its process, its link, its generation's job and its
+/// judgement.
+#[derive(Debug)]
+pub(super) struct CoreRun {
+    pub(super) process: ProcessHandle,
+    pub(super) pid: u32,
+    /// Its generation, the guardian's count of the Cores it started.
+    generation: NonZeroU32,
+    pub(super) link: CoreLink,
+    job: GenerationJob,
+    pub(super) judging: Judging,
+    pub(super) crash: Crash,
+}
+
+/// A dead Core's generation: its job, the wait for it, and the dump to
+/// write once the next Core has started.
+#[derive(Debug)]
+pub(super) struct DeadGeneration {
+    job: GenerationJob,
+    pub(super) wait: GenerationWait<Process>,
+    dump: Option<Dump>,
+}
+
+/// The generation's job as the generation wait reaches it.
+struct JobView<'a>(&'a GenerationJob, &'a Recorder);
+
+impl Generation for JobView<'_> {
+    type Process = Process;
+
+    fn list(&self) -> Option<Vec<u32>> {
+        match self.0.processes() {
+            JobList::Read(pids) => Some(pids),
+            JobList::Failed(error) => {
+                tracing::error!(target: DEFECT_TARGET, %error, "the generation's processes could not be listed");
+                None
+            }
+        }
+    }
+
+    fn open(&self, pid: u32) -> Opened<Process> {
+        let handle = match ProcessHandle::open(pid, Access::Watch) {
+            Ok(handle) => handle,
+            Err(error) => {
+                tracing::warn!(pid, %error, "a process of the generation could not be opened; it is not waited on");
+                return Opened::Passed;
+            }
+        };
+        match self.0.holds(&handle) {
+            InJob::Yes => Opened::Process(Process { handle }),
+            InJob::No => Opened::Passed,
+            InJob::Unknown(error) => {
+                tracing::error!(target: DEFECT_TARGET, pid, %error, "whether a process is in the generation could not be read");
+                Opened::Passed
+            }
+        }
+    }
+
+    fn terminate(&self) {
+        if let Err(error) = self.0.terminate(ENDED_BY_GUARDIAN) {
+            tracing::error!(target: DEFECT_TARGET, %error, "the generation's job could not be ended");
+        }
+    }
+
+    fn exited(&self, pid: u32, process: &Process) {
+        match process.handle.exit() {
+            ExitRead::Exited(code) => {
+                tracing::info!(pid, image = ?process.handle.image().ok(), code, "a process of the old generation exited");
+                if let Some(pid) = NonZeroU32::new(pid) {
+                    write_exit(self.1, pid, &process.handle, code);
+                }
+            }
+            exit @ (ExitRead::Running | ExitRead::WaitFailed(_)) => {
+                tracing::error!(target: DEFECT_TARGET, pid, ?exit, "a process woke the wait but is not read as exited");
+            }
+            ExitRead::Unread(error) => {
+                tracing::warn!(pid, %error, "a process of the old generation exited; its code is unread");
+            }
+        }
+    }
+
+    fn left(&self, pid: u32, process: &Process) {
+        tracing::error!(target: DEFECT_TARGET, pid, image = ?process.handle.image().ok(),
+            "a process of the old generation outlived its bound; the next Core starts beside it");
+    }
+}
+
+impl Guardian<'_> {
+    /// Core's process exited: its code judged, and its generation waited
+    /// out. A Core that set `exiting` before it exited began a quit, which
+    /// is judged as asked whether or not the wait saw `exiting` first: the
+    /// wait gives the lowest of the handles signalled, so a Core that set
+    /// `exiting` and exited while the guardian was busy wakes it as an
+    /// exit.
+    pub(super) fn core_exited(&mut self, phase: Phase, instance: &Instance, now: Duration) -> Next {
+        let (core, asked) = match phase {
+            Phase::Stopping { core, then, .. } => (core, Asked::Stop(then)),
+            Phase::Starting { core, .. } | Phase::Running { core } => {
+                let asked = if core.link.exiting.is_set() {
+                    tracing::info!(pid = core.pid, "Core is exiting");
+                    Asked::Stop(Then::Exit)
+                } else {
+                    Asked::Unasked
+                };
+                (core, asked)
+            }
+            phase @ (Phase::Ending { .. }
+            | Phase::AwaitingSession { .. }
+            | Phase::AwaitingRecorder { .. }) => {
+                return Next::Go(phase);
+            }
+        };
+        let exit = match core.process.exit() {
+            ExitRead::Exited(exit_code) => {
+                if let Some(pid) = NonZeroU32::new(core.pid) {
+                    write_exit(self.options.recording.log(), pid, &core.process, exit_code);
+                }
+                CoreExit::parse(exit_code)
+            }
+            ExitRead::Unread(error) => {
+                tracing::error!(target: DEFECT_TARGET, %error, "Core's exit code could not be read");
+                CoreExit::Unread
+            }
+            // Its handle is signalled only at its exit; were it to run, the
+            // generation's wait ends it with the rest.
+            exit @ (ExitRead::Running | ExitRead::WaitFailed(_)) => {
+                tracing::error!(target: DEFECT_TARGET, ?exit, "Core's process woke the wait but is not read as exited");
+                CoreExit::Unread
+            }
+        };
+        let counted = self.breaker.history().len();
+        let then = judge_exit(asked, exit, self.session, &mut self.breaker, now);
+        if exit == CoreExit::Ended(CoreEnd::Stopped) {
+            tracing::info!(pid = core.pid, ?then, "Core exited");
+        } else {
+            tracing::error!(target: DEFECT_TARGET, pid = core.pid, ?exit, ?then, "Core exited abnormally");
+        }
+        self.tripped(counted, then);
+        let why = format!("{exit:?}, then {then:?}");
+        self.options.recording.log().observe(|| {
+            Observed::Generation(GenerationLine::End {
+                n: core.generation,
+                why,
+            })
+        });
+        let CoreRun {
+            job, crash, link, ..
+        } = core;
+        drop(link);
+        let dump = match crash {
+            Crash::Clear => None,
+            Crash::Snapshotted { dump, .. } => dump,
+        };
+        match GenerationWait::after_exit(
+            &JobView(&job, self.options.recording.log()),
+            now,
+            SHUTDOWN_LIMIT,
+        ) {
+            Progress::Gone(gone) => self.generation_gone(gone, then, dump, instance, now),
+            Progress::Waiting(wait) => Next::Go(Phase::Ending {
+                generation: DeadGeneration { job, wait, dump },
+                then,
+            }),
+        }
+    }
+
+    /// Logs the breaker's third, if this judgement counted it.
+    fn tripped(&self, counted: usize, then: Then) {
+        if then == Then::Exit && self.breaker.history().len() > counted {
+            tracing::error!(target: DEFECT_TARGET, exits = ?self.breaker.history(),
+                "Core ended abnormally three times within 120 seconds; Verbatim stops");
+        }
+    }
+
+    /// Snapshots Core at its crash handshake and answers it.
+    pub(super) fn snapshot_wanted(phase: Phase, now: Duration) -> io::Result<Phase> {
+        let mut phase = phase;
+        let core = match &mut phase {
+            Phase::Starting { core, .. }
+            | Phase::Running { core }
+            | Phase::Stopping { core, .. } => core,
+            Phase::Ending { .. }
+            | Phase::AwaitingSession { .. }
+            | Phase::AwaitingRecorder { .. } => {
+                return Ok(phase);
+            }
+        };
+        let record = core.link.crash();
+        tracing::error!(target: DEFECT_TARGET, pid = core.pid, ?record, "Core crashed; it is snapshotted");
+        // A record Core did not write whole is logged above; the dump is
+        // written without its exception.
+        let dump = snapshot((&core.process, core.pid), record.ok(), "crash");
+        core.link.snapshot_taken.set()?;
+        core.crash = Crash::Snapshotted {
+            dump,
+            end_by: now.saturating_add(CRASH_EXIT_BOUND),
+        };
+        Ok(phase)
+    }
+
+    /// Ends a Core, hung or replaced as it starts: snapshots a hung one
+    /// unless it was, terminates it, judges its end and waits out its
+    /// generation, its own exit first.
+    pub(super) fn end_core(
+        &mut self,
+        core: CoreRun,
+        asked: Asked,
+        why: End,
+        now: Duration,
+    ) -> Phase {
+        let CoreRun {
+            process,
+            pid,
+            generation,
+            link,
+            job,
+            crash,
+            ..
+        } = core;
+        let dump = match (crash, why) {
+            (Crash::Snapshotted { dump, .. }, End::Hung(_) | End::Replaced) => dump,
+            (Crash::Clear, End::Hung(reason)) => snapshot((&process, pid), None, reason),
+            (Crash::Clear, End::Replaced) => None,
+        };
+        drop(link);
+        if let Err(error) = process.terminate(ENDED_BY_GUARDIAN) {
+            tracing::error!(target: DEFECT_TARGET, %error, "Core could not be ended");
+        }
+        let counted = self.breaker.history().len();
+        let then = judge_exit(
+            asked,
+            CoreExit::EndedByGuardian,
+            self.session,
+            &mut self.breaker,
+            now,
+        );
+        match why {
+            End::Hung(reason) => {
+                tracing::error!(target: DEFECT_TARGET, pid, reason, exit = ?CoreExit::EndedByGuardian, ?then,
+                    "Core exited abnormally");
+            }
+            End::Replaced => {
+                tracing::info!(
+                    pid,
+                    ?then,
+                    "a starting Core was ended for the launch that replaces it"
+                );
+            }
+        }
+        self.tripped(counted, then);
+        let ended = match why {
+            End::Hung(reason) => format!("hung at {reason}, then {then:?}"),
+            End::Replaced => format!("replaced as it started, then {then:?}"),
+        };
+        self.options.recording.log().observe(|| {
+            Observed::Generation(GenerationLine::End {
+                n: generation,
+                why: ended,
+            })
+        });
+        let wait = GenerationWait::after_ending(Process { handle: process }, pid, now);
+        Phase::Ending {
+            generation: DeadGeneration { job, wait, dump },
+            then,
+        }
+    }
+
+    /// Moves a dead generation's wait.
+    pub(super) fn step_generation(
+        &mut self,
+        generation: DeadGeneration,
+        then: Then,
+        event: GenerationEvent,
+        instance: &Instance,
+        now: Duration,
+    ) -> Next {
+        let DeadGeneration { job, wait, dump } = generation;
+        match wait.step(
+            &JobView(&job, self.options.recording.log()),
+            event,
+            now,
+            SHUTDOWN_LIMIT,
+        ) {
+            Progress::Waiting(wait) => Next::Go(Phase::Ending {
+                generation: DeadGeneration { job, wait, dump },
+                then,
+            }),
+            Progress::Gone(gone) => {
+                drop(job);
+                self.generation_gone(gone, then, dump, instance, now)
+            }
+        }
+    }
+
+    /// The one rule at a generation's end, then the dump written, after
+    /// the next Core's start so that its writing does not delay the start.
+    fn generation_gone(
+        &mut self,
+        gone: GenerationGone,
+        then: Then,
+        dump: Option<Dump>,
+        instance: &Instance,
+        now: Duration,
+    ) -> Next {
+        let next = self.after_gone(gone, then, instance, now);
+        if let Some(dump) = dump {
+            self.write_dump(dump);
+        }
+        next
+    }
+
+    /// The one rule with the old generation gone (section 3.3): a launch
+    /// taking over makes the guardian exit; else `then` decides, a restart
+    /// held while the session may be ending.
+    pub(super) fn after_gone(
+        &mut self,
+        gone: GenerationGone,
+        then: Then,
+        instance: &Instance,
+        now: Duration,
+    ) -> Next {
+        let handing_over = matches!(instance, Instance::HandingOver { .. });
+        match after_generation(handing_over, then, self.session) {
+            After::Exit => {
+                tracing::info!(
+                    handing_over,
+                    "the old generation is gone; the guardian exits"
+                );
+                Next::Exit(gone)
+            }
+            After::Start => self.start_core(gone, now),
+            After::AwaitSession => {
+                tracing::info!("the session may be ending; the restart waits for it");
+                Next::Go(Phase::AwaitingSession { gone })
+            }
+        }
+    }
+
+    /// Starts a Core in a new generation job.
+    pub(super) fn start_core(&mut self, gone: GenerationGone, now: Duration) -> Next {
+        let extensions = self.breaker.extensions(now);
+        let Some(generation) = self.generations.checked_add(1).and_then(NonZeroU32::new) else {
+            tracing::error!(target: DEFECT_TARGET, "the guardian's count of generations ran out; Verbatim exits");
+            return Next::Exit(gone);
+        };
+        self.generations = generation.get();
+        let recording = self.options.recording.for_generation(generation);
+        let started = (|| {
+            let link = CoreLink::new()?;
+            let job = GenerationJob::create(None)?;
+            let mut arguments = std::ffi::OsString::from(format!("--guardian {}", link.argument()));
+            if extensions == Extensions::Off {
+                arguments.push(" --extensions-off");
+            }
+            arguments.push(recording.arguments());
+            let (process, pid) = job.start(&self.options.core, &arguments, &link.inherited())?;
+            Ok::<_, io::Error>(CoreRun {
+                process,
+                pid,
+                generation,
+                link,
+                job,
+                judging: Judging::Off,
+                crash: Crash::Clear,
+            })
+        })();
+        match started {
+            Ok(core) => {
+                tracing::info!(
+                    pid = core.pid,
+                    generation,
+                    ?extensions,
+                    ?recording,
+                    "Core is starting"
+                );
+                match (NonZeroU32::new(core.pid), core.process.created()) {
+                    (Some(pid), Ok(created)) => self.options.recording.log().observe(|| {
+                        Observed::Generation(GenerationLine::Start {
+                            n: generation,
+                            pid,
+                            created,
+                        })
+                    }),
+                    (None, _) => tracing::warn!(
+                        "Core's process id reads as 0; its generation's start is not recorded"
+                    ),
+                    (Some(_), Err(error)) => tracing::warn!(
+                        %error,
+                        "Core's creation time is unread; its generation's start is not recorded"
+                    ),
+                }
+                let GenerationGone { .. } = gone;
+                Next::Go(Phase::Starting {
+                    core,
+                    deadline: now.saturating_add(STARTUP_LIMIT),
+                })
+            }
+            Err(error) => {
+                tracing::error!(%error, core = %self.options.core.display(), "Core could not be started; Verbatim exits");
+                Next::Exit(gone)
+            }
+        }
+    }
+}

@@ -1,4 +1,4 @@
-//! MSAA's and IAccessible2's calls.
+//! MSAA's calls and `IAccessible2`'s.
 
 use std::convert::Infallible;
 

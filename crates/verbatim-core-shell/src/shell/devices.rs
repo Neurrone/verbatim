@@ -1,0 +1,339 @@
+//! The devices Core's effects reach: the keyboard hook, speech, the menu and
+//! the control plane, attached or left out.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use verbatim_control::plane::PlaneInbox;
+use verbatim_core_rewrite::IdleAnswer;
+use verbatim_gui::MenuHandle;
+use verbatim_input::FromHook;
+use verbatim_input_windows::{InputHook, KeyRecords, LastKey};
+use verbatim_live::core_shell::door::link::{Completion, RingTaker, RootPort, port_queue};
+use verbatim_model::Earcon;
+use verbatim_recording::recorder::{Recorder, Stamped};
+use verbatim_windows_calls::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted, Recorded};
+
+use super::to_core::{CoreInbox, Item, ToCore};
+use crate::keys::{KeysStart, RING_KEYS};
+use crate::latency::Ledger;
+use crate::menu::{Gui, GuiEnding};
+use crate::speech::{Speech, SpeechEffect, SpeechStart};
+
+/// Whether the exit sound was heard to its end by the exit's deadline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use]
+pub enum Heard {
+    /// It was.
+    Heard,
+    /// The deadline came first: a stalled device, or a lane that refused it.
+    NotHeard,
+}
+
+/// The keyboard hook and speech, as Core's shell holds them: [`Attached`]
+/// in Verbatim, and none in a test of the shell's other work.
+pub trait Devices {
+    /// An end asked of the GUI, which its wait takes.
+    type MenuEnding;
+
+    /// Carries out one of Core's speech effects.
+    fn speak(&self, effect: SpeechEffect);
+
+    /// What the hook told, when `completion` is its ring's wake; `None`
+    /// for any other completion.
+    fn keys(&mut self, completion: &Completion) -> Option<Vec<FromHook>>;
+
+    /// Gives `answer` once speech has taken everything said before it.
+    fn after_speech(&self, answer: IdleAnswer);
+
+    /// Stops the keyboard hook, at a quit, so that no key joins Core's key
+    /// line after it; the keys already in Core's ring are still taken.
+    fn stop_keys(&mut self);
+
+    /// Plays `earcon` outside any utterance, as the theme gives it: the
+    /// start sound as Core starts, the error sound for an error logged.
+    fn play(&mut self, earcon: Earcon);
+
+    /// Plays the exit sound and waits until it has been heard, or `until`.
+    fn farewell(&mut self, until: Instant) -> Heard;
+
+    /// Asks the GUI to pop Verbatim's menu, as `at` says.
+    fn show_menu(&mut self, at: MenuAt) -> MenuPosted;
+
+    /// Asks the GUI to end, its end to be waited for up to `within` by
+    /// [`Devices::menu_ended`], which takes the end this gives.
+    fn end_menu(&mut self, within: Duration) -> Self::MenuEnding;
+
+    /// Waits for the GUI's end `ending`, until its bound.
+    fn menu_ended(&mut self, ending: Self::MenuEnding) -> MenuEnded;
+}
+
+/// The GUI's menu calls, each recorded: a shell's devices hold one.
+#[derive(Debug)]
+struct Menu(Recorded<Gui>);
+
+impl Menu {
+    /// The GUI behind `menu`, its calls recorded to `recorder`.
+    fn new(menu: MenuHandle, recorder: &'static Recorder) -> Self {
+        Self(Recorded::new(Gui::new(menu), recorder))
+    }
+
+    fn show(&mut self, at: MenuAt) -> MenuPosted {
+        let result = self.0.show(&at);
+        match result {
+            Ok(answer) => answer,
+            Err(never) => match never {},
+        }
+    }
+
+    fn end(&mut self, within: Duration) -> MenuEnding {
+        let result = self.0.end(&within);
+        match result {
+            Ok(ending) => MenuEnding(ending),
+            Err(never) => match never {},
+        }
+    }
+
+    /// Waits for `ending`, which is let go once waited for.
+    fn ended(&mut self, ending: MenuEnding) -> MenuEnded {
+        let MenuEnding(held) = ending;
+        let result = self.0.ended(&held);
+        // Its `release` line follows the wait's answer.
+        drop(held);
+        match result {
+            Ok(answer) => answer,
+            Err(never) => match never {},
+        }
+    }
+}
+
+/// An end asked of the GUI through a shell's [`Menu`], recorded as an
+/// object of its own, which the wait takes.
+#[derive(Debug)]
+pub struct MenuEnding(Held<GuiEnding>);
+
+/// The keyboard hook and today's speech pipeline, started with Core's
+/// shell and held for the process's life.
+pub struct Attached {
+    /// Where the keyboard hook's keys wait for Core's thread, each stamped
+    /// by its key and its place among that key's posts.
+    keys: RingTaker<Stamped<FromHook>>,
+    hook: Hook,
+    speech: Speech,
+    /// The GUI, which the main thread runs.
+    menu: Menu,
+    /// The process's recorder, which writes each key's `take`.
+    recorder: &'static Recorder,
+}
+
+/// The keyboard hook, installed until a quit stops it.
+enum Hook {
+    /// Held for its drop, which unhooks it and joins its thread, with the
+    /// ring of its key records while the run is recorded.
+    Installed {
+        held: InputHook,
+        records: Option<KeyRecords>,
+    },
+    Stopped,
+}
+
+impl Hook {
+    /// Writes the key records the hook has pushed.
+    fn drain(&mut self) {
+        if let Self::Installed {
+            records: Some(records),
+            ..
+        } = self
+        {
+            records.drain();
+        }
+    }
+
+    /// Unhooks, joining the hook's thread, then writes the key records it
+    /// pushed before it ended.
+    fn stop(&mut self) {
+        if let Self::Installed { held, records } = std::mem::replace(self, Self::Stopped) {
+            match records {
+                Some(mut records) => held.stop_recorded(&mut records),
+                None => drop(held),
+            }
+        }
+    }
+}
+
+impl Drop for Attached {
+    fn drop(&mut self) {
+        self.hook.stop();
+    }
+}
+
+impl std::fmt::Debug for Attached {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Attached")
+    }
+}
+
+impl Attached {
+    /// Starts speech, telling Core's inbox `core` what it reaches and
+    /// reporting it to the control plane's `plane`, then installs the
+    /// keyboard hook, whose ring wakes `port`: speech first, so that the
+    /// hook's first cut has a queue. It holds `menu`, the GUI's handle.
+    ///
+    /// # Errors
+    ///
+    /// The error of a port that could not be made, of speech that could
+    /// not start or of a hook that could not be installed.
+    pub fn start(
+        (keys, speech, menu): (KeysStart, SpeechStart, MenuHandle),
+        port: &mut RootPort<ToCore>,
+        (core, plane): (&CoreInbox, &PlaneInbox),
+    ) -> std::io::Result<Self> {
+        let (cuts, queue) = port_queue()?;
+        let last_key = Arc::new(LastKey::new());
+        let ledger = Arc::new(Ledger::new(Arc::clone(&last_key)));
+        let speech = Speech::start(
+            speech,
+            (cuts.clone(), queue),
+            (core.clone(), plane.clone()),
+            ledger,
+        )?;
+        let (ring, taker) = port.ring(RING_KEYS)?;
+        let (hook, records) = crate::keys::start(keys, ring, cuts, last_key, core.recorder())?;
+        // Taken at Core's first wait, after its first `Time`.
+        core.send(Item::Hooked).map_err(|unposted| {
+            std::io::Error::other(format!(
+                "Core could not be told its hook is installed: {unposted:?}"
+            ))
+        })?;
+        Ok(Self {
+            keys: taker,
+            hook: Hook::Installed {
+                held: hook,
+                records,
+            },
+            speech,
+            menu: Menu::new(menu, core.recorder()),
+            recorder: core.recorder(),
+        })
+    }
+}
+
+impl Devices for Attached {
+    type MenuEnding = MenuEnding;
+
+    fn speak(&self, effect: SpeechEffect) {
+        self.speech.apply(effect);
+    }
+
+    fn keys(&mut self, completion: &Completion) -> Option<Vec<FromHook>> {
+        if !self.keys.woke(completion) {
+            return None;
+        }
+        // The ring is taken before the hook's records are written: the hook
+        // pushes a key's record before it posts anything of the key, so
+        // every post taken here has its record in by now, and its `key`
+        // line comes before the post's `take`.
+        let taken = self.keys.take();
+        self.hook.drain();
+        Some(
+            taken
+                .into_iter()
+                .map(|told| self.recorder.take(told))
+                .collect(),
+        )
+    }
+
+    fn after_speech(&self, answer: IdleAnswer) {
+        self.speech.after_queued(answer);
+    }
+
+    fn stop_keys(&mut self) {
+        self.hook.stop();
+    }
+
+    fn play(&mut self, earcon: Earcon) {
+        self.speech.play(earcon);
+    }
+
+    fn farewell(&mut self, until: Instant) -> Heard {
+        self.speech.farewell(until)
+    }
+
+    fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
+        self.menu.show(at)
+    }
+
+    fn end_menu(&mut self, within: Duration) -> MenuEnding {
+        self.menu.end(within)
+    }
+
+    fn menu_ended(&mut self, ending: MenuEnding) -> MenuEnded {
+        self.menu.ended(ending)
+    }
+}
+
+/// No keyboard hook, no speech and no GUI, for a shell tested on its other
+/// work: it takes no key, drops each speech effect and earcon, hears the
+/// exit sound at once, and holds a GUI whose loop has gone, so it answers
+/// every menu post `Ended`.
+#[derive(Debug)]
+pub struct Detached {
+    menu: Menu,
+}
+
+impl Detached {
+    /// Attaches nothing, in the shape [`CoreShell::start`](super::CoreShell::start) takes.
+    ///
+    /// # Errors
+    ///
+    /// None: the shape's.
+    pub fn attach(
+        _: &mut RootPort<ToCore>,
+        (core, _): (&CoreInbox, &PlaneInbox),
+    ) -> std::io::Result<Self> {
+        // The loop is dropped unrun, so the handle's posts are refused.
+        let (menu, _gone) = verbatim_gui::menu();
+        Ok(Self {
+            menu: Menu::new(menu, core.recorder()),
+        })
+    }
+}
+
+impl Devices for Detached {
+    type MenuEnding = MenuEnding;
+
+    fn speak(&self, effect: SpeechEffect) {
+        tracing::debug!(?effect, "a shell with no speech drops a speech effect");
+    }
+
+    fn keys(&mut self, _: &Completion) -> Option<Vec<FromHook>> {
+        None
+    }
+
+    /// With no speech, nothing was said before it.
+    fn after_speech(&self, answer: IdleAnswer) {
+        answer.give();
+    }
+
+    fn stop_keys(&mut self) {}
+
+    fn play(&mut self, earcon: Earcon) {
+        tracing::debug!(?earcon, "a shell with no speech drops an earcon");
+    }
+
+    fn farewell(&mut self, _: Instant) -> Heard {
+        Heard::Heard
+    }
+
+    fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
+        self.menu.show(at)
+    }
+
+    fn end_menu(&mut self, within: Duration) -> MenuEnding {
+        self.menu.end(within)
+    }
+
+    fn menu_ended(&mut self, ending: MenuEnding) -> MenuEnded {
+        self.menu.ended(ending)
+    }
+}

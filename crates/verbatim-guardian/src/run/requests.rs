@@ -1,0 +1,216 @@
+//! The instance pipe: each request a second instance makes, and its answer.
+
+use std::io;
+use std::time::Duration;
+
+use verbatim_model::DEFECT_TARGET;
+use verbatim_process::guardian::job::{Access, ProcessHandle, system_time};
+use verbatim_process::guardian::pipe::{Begun, Finished};
+
+use super::{End, Guardian, Instance, Phase, stop};
+use crate::launch::{DECLINED, REPLACE, REPLACING};
+use crate::logic::{Asked, CONNECTION_DEADLINE, Then};
+
+impl Guardian<'_> {
+    /// Listens on the instance pipe.
+    pub(super) fn listen(&mut self, phase: Phase, now: Duration) -> io::Result<(Instance, Phase)> {
+        for _ in 0..2 {
+            match self.pipe.listen() {
+                Begun::Waiting(pending) => return Ok((Instance::Listening(pending), phase)),
+                Begun::Done(Finished::Connected) => return self.connected(phase, now),
+                Begun::Done(finished) => {
+                    tracing::error!(target: DEFECT_TARGET, ?finished, "the instance pipe's listen failed");
+                    self.disconnect();
+                }
+            }
+        }
+        Err(io::Error::other("the instance pipe cannot be listened on"))
+    }
+
+    /// Ends the connection, logging a failure.
+    fn disconnect(&self) {
+        if let Err(error) = self.pipe.disconnect() {
+            tracing::error!(target: DEFECT_TARGET, %error, "the instance pipe could not be disconnected");
+        }
+    }
+
+    /// Disconnects the launch and listens again.
+    pub(super) fn relisten(
+        &mut self,
+        phase: Phase,
+        now: Duration,
+    ) -> io::Result<(Instance, Phase)> {
+        self.disconnect();
+        self.listen(phase, now)
+    }
+
+    /// A launch connected: its request is read.
+    fn connected(&mut self, phase: Phase, now: Duration) -> io::Result<(Instance, Phase)> {
+        let connected_at = system_time();
+        let deadline = now.saturating_add(CONNECTION_DEADLINE);
+        match self.pipe.read() {
+            Begun::Waiting(read) => Ok((
+                Instance::Asked {
+                    read,
+                    deadline,
+                    connected_at,
+                },
+                phase,
+            )),
+            Begun::Done(finished) => {
+                self.read_request(finished, phase, connected_at, deadline, now)
+            }
+        }
+    }
+
+    /// A launch's request, read.
+    fn read_request(
+        &mut self,
+        finished: Finished,
+        phase: Phase,
+        connected_at: u64,
+        deadline: Duration,
+        now: Duration,
+    ) -> io::Result<(Instance, Phase)> {
+        match finished {
+            Finished::Read(REPLACE) => self.request(phase, connected_at, deadline, now),
+            finished @ (Finished::Connected
+            | Finished::Read(_)
+            | Finished::Closed
+            | Finished::Failed(_)) => {
+                tracing::warn!(
+                    ?finished,
+                    "a launch's request was not read; the instance listens again"
+                );
+                self.relisten(phase, now)
+            }
+        }
+    }
+
+    /// The instance pipe's event: its operation ended.
+    pub(super) fn pipe_event(
+        &mut self,
+        instance: Instance,
+        phase: Phase,
+        now: Duration,
+    ) -> io::Result<(Instance, Phase)> {
+        match instance {
+            Instance::Listening(pending) => match pending.poll() {
+                Err(pending) => Ok((Instance::Listening(pending), phase)),
+                Ok(Finished::Connected) => self.connected(phase, now),
+                Ok(finished) => {
+                    tracing::error!(target: DEFECT_TARGET, ?finished, "the instance pipe's connect failed");
+                    self.relisten(phase, now)
+                }
+            },
+            Instance::Asked {
+                read,
+                deadline,
+                connected_at,
+            } => match read.poll() {
+                Err(read) => Ok((
+                    Instance::Asked {
+                        read,
+                        deadline,
+                        connected_at,
+                    },
+                    phase,
+                )),
+                Ok(finished) => self.read_request(finished, phase, connected_at, deadline, now),
+            },
+            Instance::Declined { read, deadline } => match read.poll() {
+                Err(read) => Ok((Instance::Declined { read, deadline }, phase)),
+                Ok(_) => self.relisten(phase, now),
+            },
+            handing @ Instance::HandingOver { .. } => Ok((handing, phase)),
+        }
+    }
+
+    /// Decides a launch's `Replace` by the phase at its turn, always
+    /// answered `Replacing` (section 3.3): a Core that has not started is
+    /// ended at once, as at a hang but with no dump, so that a user can
+    /// always restart a Verbatim stuck as it starts by launching it again
+    ///; a running Core is told to stop; a Core
+    /// already ending or gone is left to its end.
+    fn request(
+        &mut self,
+        phase: Phase,
+        connected_at: u64,
+        deadline: Duration,
+        now: Duration,
+    ) -> io::Result<(Instance, Phase)> {
+        let launch = match self.launch_process(connected_at) {
+            Ok(launch) => launch,
+            Err(miss) => {
+                tracing::warn!(miss, "the replacing launch could not be checked; declined");
+                return self.decline(phase, deadline, now);
+            }
+        };
+        if let Err(error) = self.pipe.answer(REPLACING, CONNECTION_DEADLINE) {
+            tracing::warn!(%error, "the replacing launch could not be answered; the instance listens again");
+            return self.relisten(phase, now);
+        }
+        // The connection is kept: a disconnect discards an answer the
+        // launch has not read yet, and the guardian listens no more while
+        // it hands over, so only its exit, or the launch's, closes it.
+        let phase = match phase {
+            Phase::Starting { core, .. } => {
+                tracing::info!(phase = "starting", "a launch replaces Verbatim");
+                self.end_core(core, Asked::Stop(Then::Restart), End::Replaced, now)
+            }
+            Phase::Running { core } => {
+                tracing::info!(phase = "running", "a launch replaces Verbatim");
+                stop(core, Then::Restart, now)?
+            }
+            phase @ (Phase::Stopping { .. }
+            | Phase::Ending { .. }
+            | Phase::AwaitingSession { .. }) => {
+                tracing::info!(phase = "ending", "a launch replaces Verbatim");
+                phase
+            }
+            // The guardian exits at its next pass, once the launch is
+            // answered (`recording.md` 7.3).
+            phase @ Phase::AwaitingRecorder { .. } => {
+                tracing::info!(
+                    phase = "awaiting the recording process",
+                    "a launch replaces Verbatim"
+                );
+                phase
+            }
+        };
+        Ok((Instance::HandingOver { launch }, phase))
+    }
+
+    /// Answers `Declined` and waits for the launch's close.
+    fn decline(
+        &mut self,
+        phase: Phase,
+        deadline: Duration,
+        now: Duration,
+    ) -> io::Result<(Instance, Phase)> {
+        if let Err(error) = self.pipe.answer(DECLINED, CONNECTION_DEADLINE) {
+            tracing::warn!(%error, "a declined launch could not be answered");
+            return self.relisten(phase, now);
+        }
+        match self.pipe.read() {
+            Begun::Waiting(read) => Ok((Instance::Declined { read, deadline }, phase)),
+            Begun::Done(_) => self.relisten(phase, now),
+        }
+    }
+
+    /// The connected launch's process, kept only if it was created before
+    /// its connection.
+    fn launch_process(&self, connected_at: u64) -> Result<ProcessHandle, String> {
+        let pid = self
+            .pipe
+            .client_pid()
+            .map_err(|error| format!("its pid is unread: {error}"))?;
+        let launch = ProcessHandle::open(pid, Access::Watch)
+            .map_err(|error| format!("it cannot be opened: {error}"))?;
+        match launch.created() {
+            Ok(created) if created < connected_at => Ok(launch),
+            Ok(_) => Err("its pid names a process made later".to_owned()),
+            Err(error) => Err(format!("its creation time is unread: {error}")),
+        }
+    }
+}
