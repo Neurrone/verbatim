@@ -92,7 +92,7 @@ Waiting for Dickson: the objects' read set, approved as one list (a new kind of 
 
 ### UI Automation objects
 
-- [ ] Class `UIATextInfo`: text read through UI Automation's text pattern. `nvda/source/NVDAObjects/UIA/__init__.py:92`. Legacy: "Caret keys". With it, the line a focus with text says (`nvda/source/speech/speech.py:905`) (Claude, 2026-12-10).
+- [ ] Class `UIATextInfo`: text read through UI Automation's text pattern. `nvda/source/NVDAObjects/UIA/__init__.py:92`. Legacy: "Caret keys". The line a focus with text says is the skeleton's, with classic edit text.
 - [ ] Class `UIA`: the UI Automation object: its properties, events and position. `nvda/source/NVDAObjects/UIA/__init__.py:1142`. Legacy: "Focus announcement".
 - [ ] Class `XamlEditableText`: XAML editable text. `nvda/source/NVDAObjects/UIA/__init__.py:2597`.
 - [ ] Class `TreeviewItem`: a UI Automation tree item, its level and expanded state. `nvda/source/NVDAObjects/UIA/__init__.py:2601`. Legacy: "State changes".

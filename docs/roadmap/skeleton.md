@@ -131,7 +131,7 @@ Each step comes before what is built on it, and everything that changes what a r
 - [x] The foreground record, NVDA's foreground object (`nvda/source/eventHandler.py:402`). Built: `machinery/foreground.rs`, 3ae575e8e.
 - [x] The last queued focus, NVDA's `lastQueuedFocusObject` (`nvda/source/eventHandler.py:173`). Built: `machinery/queue/last_focus.rs`, e128177b7.
 - [ ] Focus speech, NVDA's `getPropertiesSpeech` (`nvda/source/speech/speech.py:2013`). Built: 3ae575e8e. Remaining: the focus line as site 1, climbing by container with NVDA's 100 steps and jump to the desktop, not `MAX_DEPTH` 64.
-- [ ] Classic edit text, NVDA's `EditTextInfo` (`nvda/source/NVDAObjects/window/edit.py:166`): caret, selection and line by window messages, in the harness's text box ([classic edit](../design/classic-edit.md)).
+- [ ] Classic edit text, NVDA's `EditTextInfo` (`nvda/source/NVDAObjects/window/edit.py:166`): caret, selection and line by window messages, in the harness's text box ([classic edit](../design/classic-edit.md)). With it, the text a focus says (`nvda/source/speech/speech.py:905`) for UI Automation text too, so Notepad's document is read on focus before `dialog_in_notepad` and `switching_windows` are recorded.
 - [ ] Port NVDA's exact-output tests as tests of the existing ports: `nvda/tests/unit/test_speechShortcutKeys.py` (10) and the four of `nvda/tests/unit/test_controlTypes.py` in `TestProcessStates` and `TestStateOrder`.
 
 ### Checks from the first commit
