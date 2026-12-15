@@ -286,6 +286,10 @@ thread of its own:
   above the entry. `cargo xtask ownership` runs this check alone, and
   `cargo xtask ownership --update-baseline` rewrites the counts from the
   code.
+- The length of Rust files (`xtask/src/file_length.rs`): no `.rs` file
+  under `crates/` or `xtask/` is over 1,000 lines, tests included. The
+  file's list of exceptions names what removes each, and one that no
+  longer holds fails too.
 - The programs each package runs (`xtask/src/reach.rs`): every package
   that names another package's program as `<program>.exe` declares it in
   its manifest's `[package.metadata.verbatim] runs`, and declares nothing

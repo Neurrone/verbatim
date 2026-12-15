@@ -13,7 +13,8 @@
 //! (`xtask/src/shapes.rs`), and that the pure owners name nothing impure
 //! (`xtask/src/ownership.rs`), that shared state matches its baseline
 //! (`xtask/src/shared_state.rs`), that records are sealed
-//! (`xtask/src/sealing.rs`), the count of the port markers per crate
+//! (`xtask/src/sealing.rs`), that no Rust file is over its length
+//! (`xtask/src/file_length.rs`), the count of the port markers per crate
 //! (`xtask/src/markers.rs`), then the check of the scenario files and the
 //! documentation check. On Windows it
 //! then runs the workspace-hack checks, rustfmt, and clippy (warnings
@@ -157,6 +158,7 @@ mod copies;
 mod coverage;
 mod docs;
 mod failures;
+mod file_length;
 mod items;
 mod markers;
 mod matrix;
@@ -624,6 +626,7 @@ fn repository_checks(
         one("pure owners' names", ownership::check),
         one("shared state against its baseline", shared_state::check),
         one("sealed records", sealing::check),
+        one("the length of Rust files", file_length::check),
         one("the real-API matrix's test modules", matrix::check),
         Box::new(move || vec![timed("port markers", || markers::check(root))]),
         one(
