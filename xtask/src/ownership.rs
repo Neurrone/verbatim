@@ -445,7 +445,7 @@ const EXCEPTIONS: [&str; 4] = [
 const RIGS: [&str; 5] = [
     "crates/verbatim-core-rewrite/src/tests.rs",
     "crates/verbatim-outpost-logic-rewrite/tests/served/mod.rs",
-    "crates/verbatim-listener-logic-rewrite/tests/protocol.rs",
+    "crates/verbatim-listener-logic-rewrite/tests/protocol/rig.rs",
     "crates/verbatim-reader-rules-rewrite/src/rig.rs",
     "crates/verbatim-reader-rules-rewrite/src/scripted.rs",
 ];

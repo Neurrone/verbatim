@@ -121,13 +121,6 @@ const EXCEPTIONS: &[(&str, &str)] = &[
     ("crates/verbatim-gui/src/lib.rs", SECOND_SPLIT),
     ("crates/verbatim-gui/src/theme_panel.rs", SECOND_SPLIT),
     ("crates/verbatim-i18n/src/lib.rs", SECOND_SPLIT),
-    ("crates/verbatim-input-windows/src/hook.rs", SECOND_SPLIT),
-    ("crates/verbatim-input/src/state.rs", SECOND_SPLIT),
-    (
-        "crates/verbatim-listener-logic-rewrite/tests/protocol.rs",
-        SECOND_SPLIT,
-    ),
-    ("crates/verbatim-live/src/lib.rs", SECOND_SPLIT),
     ("crates/verbatim-model/src/property.rs", SECOND_SPLIT),
     ("crates/verbatim-model/src/theme.rs", SECOND_SPLIT),
     (

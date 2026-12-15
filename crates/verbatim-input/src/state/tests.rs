@@ -1,0 +1,149 @@
+//! The decision machine's tests over scripted key streams and scripted time.
+
+mod holding;
+mod masking;
+mod modifiers;
+mod repeats;
+mod speech;
+
+use verbatim_model::{CaretMotion, FocusTextKind};
+
+use super::*;
+
+/// Builds a map of bound gestures from raw identifiers.
+fn map_of(ids: &[&str]) -> GestureMap {
+    GestureMap::new(ids.iter().map(|id| GestureId::parse(id).expect("valid id")))
+}
+
+/// A decision whole: what it does to speech, what the hook does, and
+/// whether the key is a modifier.
+fn decided(speech: Option<KeySpeechEffect>, act: Act, modifier: bool) -> Decision {
+    Decision {
+        speech,
+        act,
+        modifier,
+    }
+}
+
+/// A transition that reaches the application now, reporting `typing`.
+const fn passes(typing: PressReport) -> Act {
+    Act::Reaches {
+        place: None,
+        observed: None,
+        typing,
+        toggle: None,
+    }
+}
+
+/// The same, deferred to `place` in line.
+const fn deferred(place: u32, typing: PressReport) -> Act {
+    Act::Reaches {
+        place: Some(place),
+        observed: None,
+        typing,
+        toggle: None,
+    }
+}
+
+/// The gesture `id`, raised for the `repeat`th time in a row.
+fn raised(id: &str, repeat: u8) -> RaisedGesture {
+    RaisedGesture {
+        gesture: GestureId::parse(id).expect("valid id"),
+        repeat,
+    }
+}
+
+/// The decision of a key that raises the gesture `id` for the
+/// `repeat`th time in a row, unmasked: speech is cancelled, and the key
+/// is no modifier.
+fn raised_once(id: &str, repeat: u8) -> Decision {
+    let gesture = Act::Gesture {
+        gesture: raised(id, repeat),
+        mask: None,
+    };
+    decided(Some(KeySpeechEffect::Cancel), gesture, false)
+}
+
+/// A time on the run's shared clock, in microseconds, for a test to
+/// start from.
+const START: u64 = 1_000_000_000;
+
+/// `n` milliseconds, in microseconds.
+const fn ms(n: u64) -> u64 {
+    n * 1_000
+}
+
+/// A caret key is held in a field and a terminal, Enter only in a field
+/// where no input method composes, and a focus with no text holds
+/// nothing.
+#[test]
+fn a_field_holds_caret_keys_and_enter_and_a_terminal_all_but_enter() {
+    const RIGHT: u16 = 0x27;
+    let permits = |text, composes: bool| {
+        [RIGHT, VK_RETURN].map(|vk| HoldPermit::in_front(text, vk, || composes))
+    };
+    let (defer, hold) = (HoldPermit::Defer, HoldPermit::HoldAndDefer);
+    assert_eq!(permits(FocusTextKind::None, false), [defer, defer]);
+    assert_eq!(permits(FocusTextKind::Field, false), [hold, hold]);
+    assert_eq!(permits(FocusTextKind::Field, true), [hold, defer]);
+    assert_eq!(permits(FocusTextKind::Terminal, false), [hold, defer]);
+    assert_eq!(permits(FocusTextKind::Terminal, true), [hold, defer]);
+}
+
+fn machine(config: DecisionConfig, ids: &[&str]) -> DecisionMachine {
+    DecisionMachine::new(config, map_of(ids))
+}
+
+fn down(vk: u16, extended: bool) -> KeyEvent {
+    KeyEvent::new(vk, extended, true)
+}
+
+fn up(vk: u16, extended: bool) -> KeyEvent {
+    KeyEvent::new(vk, extended, false)
+}
+
+fn key(event: KeyEvent, now: u64) -> KeyInput {
+    KeyInput::user(event, now)
+}
+
+const CAPS: u16 = 0x14;
+const INSERT: u16 = 0x2D;
+const V: u16 = 0x56;
+const Z: u16 = 0x5A;
+const A: u16 = 0x41;
+const CONTROL: u16 = 0x11;
+
+const RIGHT: u16 = 0x27;
+/// Right Arrow's caret key.
+const RIGHT_KEY: CaretKey = CaretKey {
+    motion: CaretMotion::NextCharacter,
+    select: false,
+};
+const X: u16 = 0x58;
+const ESCAPE: u16 = 0x1B;
+
+/// A machine binding Verbatim+Right Arrow, holding Right Arrow and
+/// observing Escape.
+fn holding_machine() -> DecisionMachine {
+    let id = |raw| GestureId::parse(raw).expect("valid id");
+    DecisionMachine::new(
+        DecisionConfig::default(),
+        GestureMap::new([id("kb:rightarrow+verbatim")])
+            .with_observed([id("kb:escape")])
+            .with_held([(id("kb:rightarrow"), RIGHT_KEY)]),
+    )
+}
+
+/// The user's `event` at `now`, with `permit`.
+fn with(permit: HoldPermit, event: KeyEvent, now: u64) -> KeyInput {
+    KeyInput::user(event, now).permitted(permit)
+}
+
+const HOLD: HoldPermit = HoldPermit::HoldAndDefer;
+
+const ALT: u16 = 0xA4;
+const RIGHT_ALT: u16 = 0xA5;
+const HOME: u16 = 0x24;
+const LEFT_WINDOWS: u16 = 0x5B;
+const LEFT_SHIFT: u16 = 0xA0;
+const LEFT_CONTROL: u16 = 0xA2;

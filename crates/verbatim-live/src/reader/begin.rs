@@ -20,7 +20,8 @@ use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::Start;
 
 use super::shell::{install_panic_hook, start_failed, start_log};
-use crate::{Line, Live, Logged};
+use crate::Live;
+use crate::start::{Line, Logged};
 
 /// A started reader's link to Core: the pipes it inherited, opened for
 /// overlapped I/O, and the recorder its start handed out, which the shell
