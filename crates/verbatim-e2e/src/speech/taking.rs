@@ -251,7 +251,7 @@ impl SpeechCollector {
                 Ok(Ok(frame)) => {
                     self.absorb(frame);
                 }
-                Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => {
+                Ok(Err(io::Error { .. })) | Err(RecvTimeoutError::Disconnected) => {
                     self.ended = true;
                     return Ok(());
                 }
@@ -286,7 +286,7 @@ impl SpeechCollector {
                 Ok(Ok(frame)) => {
                     let _ = self.take(Ok(frame));
                 }
-                Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => break,
+                Ok(Err(io::Error { .. })) | Err(RecvTimeoutError::Disconnected) => break,
                 Err(RecvTimeoutError::Timeout) => self.fail(&format!(
                     "the speech connection did not end within {:?} after Verbatim exited",
                     self.step_timeout

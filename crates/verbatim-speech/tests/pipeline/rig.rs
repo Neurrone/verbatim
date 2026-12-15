@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, Sender, unbounded};
+use crossbeam_channel::{Receiver, RecvError, Sender, unbounded};
 use verbatim_audio::{MixerBuilder, PcmFormat, PlaybackEvent, SpeechLane};
 use verbatim_model::{
     SpeechPriority, Theme, ThemeOptions, TraceId, Utterance, UtteranceEnding, UtteranceId,
@@ -245,7 +245,7 @@ impl ControlSynth {
                             if played == utterance && reached == mark => break,
                         Ok(Progress::Ended(ended)) if ended == utterance => break,
                         Ok(_) => {}
-                        Err(_) => return Ok(()),
+                        Err(RecvError) => return Ok(()),
                     },
                     default(remaining) => {
                         return Err(SynthError::Synthesis("control synth timed out".to_owned()));
