@@ -1,7 +1,7 @@
 //! What a failed step's output names: the tests that failed, under
 //! cargo-nextest or libtest, or else the first compiler or rustfmt error
 //! with its file and line. `ci` and `check` print it for a failed step
-//! (`run_steps` in `xtask/src/main.rs`), and `cargo xtask flaky` reads the
+//! (`run_steps` in `xtask/src/ci.rs`), and `cargo xtask flaky` reads the
 //! failed tests of a GitHub Actions run with it (`xtask/src/flaky.rs`).
 
 /// The statuses cargo-nextest gives a test that did not pass, at the start

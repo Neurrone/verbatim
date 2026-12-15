@@ -44,11 +44,11 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use crate::LINUX_CRATES;
-use crate::tiers::{TIERS, Tier, WORKSPACE_HACK};
+use crate::ci::LINUX_CRATES;
 #[cfg(windows)]
-use crate::{SERIAL_TESTS, nextest_step, unit_test_filter};
-use crate::{Step, args};
+use crate::ci::{SERIAL_TESTS, nextest_step, unit_test_filter};
+use crate::ci::{Step, args};
+use crate::tiers::{TIERS, Tier, WORKSPACE_HACK};
 
 /// The cargo-llvm-cov release this command runs, the one GitHub Actions
 /// installs (`.github/workflows/ci.yml`): another fails the command, so a
@@ -133,7 +133,7 @@ fn levels() -> Vec<Level> {
         },
         Level {
             name: "faults",
-            steps: crate::fault_test_steps(&["llvm-cov", "test", "--no-report"]),
+            steps: crate::ci::fault_test_steps(&["llvm-cov", "test", "--no-report"]),
         },
     ]
 }

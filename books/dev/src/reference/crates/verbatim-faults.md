@@ -76,7 +76,7 @@ turns a `faults` feature on but `cargo xtask faults`, which `cargo xtask
 ci` runs as its fault step on Windows: clippy of `verbatim-audio` and
 `verbatim-uia` with the feature, one package at a time, then the fault
 test target, `verbatim-audio`'s `mixer`, into `target/debug`
-(`FAULT_CRATES` and `FAULT_TESTS` in `xtask/src/main.rs`). `verbatim-audio` is a vocabulary crate, so it cannot
+(`FAULT_CRATES` and `FAULT_TESTS` in `xtask/src/ci.rs`). `verbatim-audio` is a vocabulary crate, so it cannot
 depend on this crate: its `faults` feature has no dependency and compiles
 its own observation point, a producer's wait for room
 ([verbatim-audio](verbatim-audio.md), `SourceControl`), and the three

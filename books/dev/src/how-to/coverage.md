@@ -11,7 +11,7 @@ with cargo-llvm-cov, per test level:
   with the filters and one-at-a-time runs of `cargo xtask ci`
   (`books/dev/src/how-to/setup.md`, "What cargo xtask ci runs").
 - faults: the fault tests as `cargo xtask faults` runs them, the
-  `FAULT_TESTS` of `xtask/src/main.rs`, each target through `cargo test`
+  `FAULT_TESTS` of `xtask/src/ci.rs`, each target through `cargo test`
   with its package's `faults` feature.
 - e2e: the end-to-end suite as CI runs it, in groups, against an
   instrumented build; GitHub only.
@@ -64,7 +64,7 @@ windows on the desktop it was started from, so it is not run while a
 scenario is.
 
 On Linux it measures the unit level alone, the crates in `LINUX_CRATES`
-(`xtask/src/main.rs`) through `cargo test`, as `cargo xtask ci` tests
+(`xtask/src/ci.rs`) through `cargo test`, as `cargo xtask ci` tests
 them there.
 
 ## The unit level's gate

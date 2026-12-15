@@ -26,11 +26,12 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::time::Instant;
 
-use crate::reach::{self, Plan, Reach, Whole, Workspace};
-use crate::{
+use crate::ci::{
     SERIAL_TESTS, Step, args, cargo, ci_after_metadata, logs_folder, nextest_step,
-    repository_checks, run_steps, tiers, without_the_sim_feature,
+    repository_checks, run_steps, without_the_sim_feature,
 };
+use crate::reach::{self, Plan, Reach, Whole, Workspace};
+use crate::tiers;
 
 /// The commit a change is measured from, unless `--base` names another.
 const BASE: &str = "origin/main";
@@ -306,9 +307,11 @@ fn steps(reach: &Reach, libraries: &BTreeSet<String>) -> Vec<Step> {
         steps.push(("doctests", args(&["test", "--workspace", "--doc"])));
     }
     steps.extend(
-        crate::fault_steps().into_iter().filter(|(_, cargo_args)| {
-            fault_package(cargo_args).is_some_and(|p| reached.contains(p))
-        }),
+        crate::ci::fault_steps()
+            .into_iter()
+            .filter(|(_, cargo_args)| {
+                fault_package(cargo_args).is_some_and(|p| reached.contains(p))
+            }),
     );
     steps
 }
@@ -322,7 +325,7 @@ fn fault_package(cargo_args: &[String]) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::windows_steps;
+    use crate::ci::windows_steps;
 
     fn reach(changed: &[(&str, &str)], reached: &[&str]) -> Reach {
         let mut reach = Reach::default();

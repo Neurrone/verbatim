@@ -179,7 +179,7 @@ machine checks ARM64. The fault step rebuilds the crates whose feature it
 turns on. On Linux, where the `ci-linux` job runs it on
 `ubuntu-latest`, it runs the tier check, the scans and the
 documentation check, then Clippy and unit tests only for the crates in
-`LINUX_CRATES` (`xtask/src/main.rs`), the tests instrumented as the
+`LINUX_CRATES` (`xtask/src/ci.rs`), the tests instrumented as the
 unit level's coverage gate (`books/dev/src/how-to/coverage.md`, "The unit level's
 gate"), so the Linux job also installs cargo-llvm-cov.
 rustfmt and the workspace-hack checks run only on Windows, since they read
@@ -206,7 +206,7 @@ One set is left out of that run and run after it, one at a time
 `verbatim-audio`'s `mixer`, which failed under load, the unit tests of
 `verbatim-agent`, `verbatim-ia2` and `verbatim-win32`, which make windows
 on the desktop the run was started from, and `verbatim-guardian`'s
-`guardian` (`SERIAL_TESTS` in `xtask/src/main.rs`). The doctests,
+`guardian` (`SERIAL_TESTS` in `xtask/src/ci.rs`). The doctests,
 which nextest does not run, come last, as `cargo test --workspace --doc`.
 The test binaries that run themselves as stand-in processes
 (`harness = false`) answer libtest's command line, which nextest uses to

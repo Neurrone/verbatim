@@ -48,12 +48,6 @@ const EXCEPTIONS: &[(&str, &str)] = &[
     ("crates/verbatim-e2e/src/agent_client.rs", SECOND_SPLIT),
     ("crates/verbatim-e2e/src/scenario.rs", SECOND_SPLIT),
     ("crates/verbatim-e2e/src/speech.rs", SECOND_SPLIT),
-    ("xtask/src/main.rs", SECOND_SPLIT),
-    ("xtask/src/nvda.rs", SECOND_SPLIT),
-    ("xtask/src/ownership.rs", SECOND_SPLIT),
-    ("xtask/src/reach.rs", SECOND_SPLIT),
-    ("xtask/src/sealing.rs", SECOND_SPLIT),
-    ("xtask/src/selfcheck.rs", SECOND_SPLIT),
 ];
 
 /// Runs the check from the workspace root `root`, returning its findings as

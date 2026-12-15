@@ -1,0 +1,505 @@
+//! The determinism rule: no crate it covers reads a clock, a lock or another
+//! hidden state, and nothing silences the lints that say so.
+
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::fs;
+use std::path::Path;
+
+use super::{names, uses};
+use crate::waits::{collect_rust_files, strip_comments, strip_strings};
+
+/// The files that may `expect` `clippy::disallowed_types` and
+/// `clippy::disallowed_methods`, with a reason, and no other file of a
+/// covered crate may (`books/dev/src/reference/testing.md`, "The crates on a reducer's path"): the
+/// cost measurement, which times with `Instant`; the mint's own test;
+/// and the conformance corpus's reader and its test. The rule of whole
+/// modules excepts them too, but for the mint's test, which names no module.
+/// [`RIGS`] may `expect` the two lints as well.
+const EXCEPTIONS: [&str; 4] = [
+    "crates/verbatim-text/tests/terminal_cost.rs",
+    MINT_TEST,
+    "crates/verbatim-term-sim/src/conformance.rs",
+    "crates/verbatim-term-sim/tests/conformance.rs",
+];
+
+/// The reducer rigs of Core, the outpost and the listener, and the reader
+/// rules' rig and scripted platform, which may `expect` the two disallowed
+/// lints to name [`PANICKING`] and nothing else of a forbidden module: each
+/// rig's end fails a test with an effect, or a scripted call, left
+/// unasserted unless the test already failed, since a second panic would
+/// abort every test (Claude, 2026-12-07).
+const RIGS: [&str; 5] = [
+    "crates/verbatim-core-rewrite/src/tests/rig.rs",
+    "crates/verbatim-outpost-logic-rewrite/tests/served/mod.rs",
+    "crates/verbatim-listener-logic-rewrite/tests/protocol/rig.rs",
+    "crates/verbatim-reader-rules-rewrite/src/rig.rs",
+    "crates/verbatim-reader-rules-rewrite/src/scripted.rs",
+];
+
+/// The one path of a forbidden module that [`RIGS`] may name.
+const PANICKING: &str = "std::thread::panicking";
+
+/// The mint's own test, in [`EXCEPTIONS`] but held to the rule of whole
+/// modules.
+const MINT_TEST: &str = "crates/verbatim-model/src/lib.rs";
+
+/// The lint names a covered crate may not `allow` or `expect`, since each
+/// silences the two disallowed lints.
+const SILENCING: [&str; 5] = [
+    "warnings",
+    "clippy::all",
+    "clippy::style",
+    "clippy::disallowed_types",
+    "clippy::disallowed_methods",
+];
+
+/// The two lints the listed exceptions may `expect`.
+const DISALLOWED: [&str; 2] = ["clippy::disallowed_types", "clippy::disallowed_methods"];
+
+/// The modules of `std` a covered crate may name no path in, beside
+/// `std::time`, of which only `Duration` is allowed: Clippy names
+/// functions one by one, so a function the standard library adds later
+/// would pass it.
+const FORBIDDEN_MODULES: [&str; 5] = [
+    "std::fs",
+    "std::net",
+    "std::process",
+    "std::env",
+    "std::thread",
+];
+
+/// What a covered crate may not name: `tracing`'s questions to its
+/// dispatcher, whose answer is the subscriber's state, and `proptest`'s
+/// macro and default configuration, which read `PROPTEST_` environment
+/// variables, seed at random and persist failures to files; the prelude's
+/// `ProptestConfig` is listed by name, since a match after a letter is not
+/// a match
+/// (`books/dev/src/reference/testing.md`, "The crates on a reducer's path").
+const FORBIDDEN_CALLS: [&str; 9] = [
+    "enabled!",
+    "event_enabled!",
+    "span_enabled!",
+    "proptest!",
+    "Config::default",
+    "ProptestConfig::default",
+    "Config::with_cases",
+    "ProptestConfig::with_cases",
+    "TestRunner::default",
+];
+
+/// The lint flags `.cargo/config.toml` may not pass.
+const LINT_FLAGS: [&str; 8] = [
+    "\"-A",
+    "\"-W",
+    "\"-D",
+    "--allow",
+    "--warn",
+    "--deny",
+    "--force-warn",
+    "--cap-lints",
+];
+
+/// Runs the determinism rule over the `covered` crates, each in
+/// `crates/<name>`, from the workspace root `root`
+/// (`books/dev/src/reference/testing.md`, "The crates on a reducer's path"), returning the
+/// findings as the error.
+pub fn determinism(root: &Path, covered: &BTreeSet<String>) -> Result<(), String> {
+    let mut report = String::new();
+    let mut note = |finding: String| {
+        let _ = writeln!(report, "  {finding}");
+    };
+    let read = |path: &str| {
+        fs::read_to_string(root.join(path)).map_err(|error| format!("{path}: {error}"))
+    };
+    let canonical_path = "crates/verbatim-core-rewrite/clippy.toml";
+    let canonical = read(canonical_path)?;
+    for name in covered {
+        let directory = crate::waits::crate_folder(root, name)
+            .ok_or_else(|| format!("{name}: no crate folder holds it"))?;
+        let clippy = format!("{directory}/clippy.toml");
+        match read(&clippy) {
+            Ok(text) if text == canonical => {}
+            Ok(_) => note(format!("{clippy}: differs from {canonical_path}")),
+            Err(error) => note(format!(
+                "{error}: every covered crate keeps a copy of {canonical_path}"
+            )),
+        }
+        let manifest = format!("{directory}/Cargo.toml");
+        for finding in manifest_findings(&read(&manifest)?) {
+            note(format!("{manifest}: {finding}"));
+        }
+        for path in rust_files(root, &directory)? {
+            let source = read(&path)?;
+            for finding in determinism_findings(&path, &source) {
+                note(format!("{path}:{finding}"));
+            }
+        }
+    }
+    for finding in workspace_lint_findings(&read("Cargo.toml")?) {
+        note(format!("Cargo.toml: {finding}"));
+    }
+    if let Ok(config) = read(".cargo/config.toml") {
+        for flag in LINT_FLAGS {
+            if config.contains(flag) {
+                note(format!(".cargo/config.toml: passes the lint flag {flag}"));
+            }
+        }
+    }
+    if report.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "a crate on a reducer's path breaks the determinism rule (books/dev/src/reference/testing.md, \"The crates on a reducer's path\"):\n{report}"
+        ))
+    }
+}
+
+/// What is wrong with a covered crate's manifest `manifest`: its `[lints]`
+/// table must be `workspace = true` alone, and it may have no other lint
+/// table.
+fn manifest_findings(manifest: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut in_lints = false;
+    let mut lints: Vec<&str> = Vec::new();
+    let mut has_lints = false;
+    for line in manifest.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_lints = line == "[lints]";
+            has_lints |= in_lints;
+            if line.starts_with("[lints.") {
+                found.push(format!("has a lint table of its own, `{line}`"));
+            }
+            continue;
+        }
+        if in_lints && !line.is_empty() && !line.starts_with('#') {
+            lints.push(line);
+        }
+    }
+    if !has_lints || lints != ["workspace = true"] {
+        found.push("its `[lints]` table must be `workspace = true` alone".to_owned());
+    }
+    found
+}
+
+/// Each key of the workspace's lint tables in `manifest` that names a lint
+/// group or lint that would silence the disallowed lints.
+fn workspace_lint_findings(manifest: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut in_lints = false;
+    for line in manifest.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_lints = line.starts_with("[workspace.lints");
+            continue;
+        }
+        if !in_lints || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, _)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim().trim_matches('"').replace('-', "_");
+        if [
+            "all",
+            "style",
+            "warnings",
+            "disallowed_types",
+            "disallowed_methods",
+        ]
+        .contains(&key.as_str())
+        {
+            found.push(format!("the workspace's lints name `{key}`"));
+        }
+    }
+    found
+}
+
+/// Every `.rs` file under `directory` of `root`, by its path from `root`
+/// with `/` between names, a `target` directory left out.
+fn rust_files(root: &Path, directory: &str) -> Result<Vec<String>, String> {
+    let mut files = Vec::new();
+    collect_rust_files(&root.join(directory), &mut files)?;
+    let mut paths = files
+        .iter()
+        .map(|file| {
+            file.strip_prefix(root)
+                .map(|relative| relative.to_string_lossy().replace('\\', "/"))
+                .map_err(|error| format!("{}: {error}", file.display()))
+        })
+        .collect::<Result<Vec<String>, String>>()?;
+    paths.sort();
+    Ok(paths)
+}
+
+/// The determinism rule's findings in the source `source` of the file at
+/// `path`, each its line number and what was found: an attribute that
+/// silences the disallowed lints, a path in a forbidden module of `std`,
+/// and a forbidden macro or call.
+fn determinism_findings(path: &str, source: &str) -> Vec<String> {
+    let code: Vec<String> = source
+        .lines()
+        .map(|line| strip_strings(&strip_comments(line)))
+        .collect();
+    let excepted = EXCEPTIONS.contains(&path);
+    let rig = RIGS.contains(&path);
+    let mut found = silencing_findings(&code, excepted || rig);
+    if !excepted || path == MINT_TEST {
+        for (line, used) in uses(&code) {
+            if forbidden_std(&used) {
+                found.push(format!("{line}: uses `{used}`"));
+            }
+        }
+        for (index, line) in code.iter().enumerate() {
+            for written in std_paths(line) {
+                if forbidden_std(&written) && !(rig && written == PANICKING) {
+                    found.push(format!("{}: names `{written}`", index + 1));
+                }
+            }
+        }
+    }
+    for (index, line) in code.iter().enumerate() {
+        for forbidden in FORBIDDEN_CALLS {
+            if names_call(line, forbidden) {
+                found.push(format!("{}: names `{forbidden}`", index + 1));
+            }
+        }
+    }
+    found
+}
+
+/// Each attribute of `code` that `allow`s or `expect`s a lint of
+/// [`SILENCING`], unless `excepted` and it is an `expect` of the
+/// disallowed lints alone with a reason, each its first line.
+fn silencing_findings(code: &[String], excepted: bool) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut index = 0;
+    while index < code.len() {
+        let trimmed = code[index].trim_start();
+        if !(trimmed.starts_with("#[") || trimmed.starts_with("#![")) {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        let mut attribute = String::new();
+        let mut depth = 0_i32;
+        while index < code.len() {
+            for character in code[index].chars() {
+                match character {
+                    '[' => depth += 1,
+                    ']' => depth -= 1,
+                    _ => {}
+                }
+            }
+            attribute.push_str(&code[index]);
+            attribute.push(' ');
+            index += 1;
+            if depth <= 0 {
+                break;
+            }
+        }
+        if !(attribute.contains("allow(") || attribute.contains("expect(")) {
+            continue;
+        }
+        let silences: Vec<&str> = SILENCING
+            .iter()
+            .copied()
+            .filter(|lint| names(&attribute, lint))
+            .collect();
+        if silences.is_empty() {
+            continue;
+        }
+        let expected = attribute.trim_start().starts_with("#[expect(")
+            || attribute.trim_start().starts_with("#![expect(");
+        let allowed = excepted
+            && expected
+            && attribute.contains("reason")
+            && silences.iter().all(|lint| DISALLOWED.contains(lint));
+        if !allowed {
+            found.push(format!(
+                "{}: silences `{}`",
+                start + 1,
+                silences.join("`, `")
+            ));
+        }
+    }
+    found
+}
+
+/// Whether `path` names a forbidden module of `std`, or a path in it.
+fn forbidden_std(path: &str) -> bool {
+    let within = |module: &str| path == module || path.starts_with(&format!("{module}::"));
+    FORBIDDEN_MODULES.iter().any(|module| within(module))
+        || (within("std::time") && !within("std::time::Duration"))
+}
+
+/// The paths beginning `std::` written out in `line`, each as far as it
+/// goes.
+fn std_paths(line: &str) -> Vec<String> {
+    line.match_indices("std::")
+        .filter(|(at, _)| {
+            !line[..*at]
+                .chars()
+                .next_back()
+                .is_some_and(|character| character.is_ascii_alphanumeric() || character == '_')
+        })
+        .map(|(at, _)| {
+            line[at..]
+                .chars()
+                .take_while(|character| {
+                    character.is_ascii_alphanumeric() || *character == '_' || *character == ':'
+                })
+                .collect::<String>()
+                .trim_end_matches(':')
+                .to_owned()
+        })
+        .collect()
+}
+
+/// Whether `code` names the macro or call `forbidden`: a macro as
+/// [`names`] finds it, a path as written with no identifier character
+/// before it.
+fn names_call(code: &str, forbidden: &str) -> bool {
+    if !forbidden.contains("::") {
+        return names(code, forbidden);
+    }
+    code.match_indices(forbidden).any(|(at, _)| {
+        !code[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|character| character.is_ascii_alphanumeric() || character == '_')
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A covered crate's code: a silencing attribute is found, by group or
+    /// by lint, unless it is a listed exception's `expect` of the two
+    /// disallowed lints with a reason.
+    #[test]
+    fn an_attribute_that_silences_the_disallowed_lints_is_found_outside_the_exceptions() {
+        let code = |source: &str| -> Vec<String> {
+            source
+                .lines()
+                .map(|line| strip_strings(&strip_comments(line)))
+                .collect()
+        };
+        let style = code("#[allow(clippy::style)]\nfn a() {}\n");
+        assert_eq!(
+            silencing_findings(&style, false),
+            ["1: silences `clippy::style`"]
+        );
+        let warnings = code("#![allow(warnings)]\n");
+        assert_eq!(
+            silencing_findings(&warnings, true),
+            ["1: silences `warnings`"]
+        );
+        let expected = code(
+            "#![expect(\n    clippy::disallowed_types,\n    clippy::disallowed_methods,\n    reason = \"a measurement\"\n)]\n",
+        );
+        assert_eq!(silencing_findings(&expected, true), Vec::<String>::new());
+        assert_eq!(
+            silencing_findings(&expected, false),
+            ["1: silences `clippy::disallowed_types`, `clippy::disallowed_methods`"]
+        );
+        let allowed = code("#[allow(clippy::disallowed_methods)]\n");
+        assert_eq!(
+            silencing_findings(&allowed, true),
+            ["1: silences `clippy::disallowed_methods`"]
+        );
+        let other = code("#[expect(clippy::cast_possible_truncation, reason = \"fits\")]\n");
+        assert_eq!(silencing_findings(&other, false), Vec::<String>::new());
+    }
+
+    /// A path in a forbidden module of `std` is found in a `use` tree or
+    /// written out, `std::time::Duration` alone allowed; a listed
+    /// exception is not read for it.
+    #[test]
+    fn a_path_in_a_forbidden_module_of_std_is_found() {
+        let source = "use std::{fs, time::Duration};\nfn a() {\n    let at = std::time::Instant::now();\n    let zero = std::time::Duration::ZERO;\n    let me = ::std::process::id();\n}\n";
+        assert_eq!(
+            determinism_findings("crates/verbatim-core-rewrite/src/a.rs", source),
+            [
+                "1: uses `std::fs`",
+                "3: names `std::time::Instant::now`",
+                "5: names `std::process::id`"
+            ]
+        );
+        assert_eq!(
+            determinism_findings("crates/verbatim-text/tests/terminal_cost.rs", source),
+            Vec::<String>::new()
+        );
+    }
+
+    /// A reducer rig may name whether its thread is panicking, and no other
+    /// path of a forbidden module; a file beside the rig may name neither.
+    #[test]
+    fn a_rig_names_only_whether_its_thread_is_panicking() {
+        let source = "use std::env;\nfn a() {\n    let failed = std::thread::panicking();\n    let at = std::time::Instant::now();\n}\n";
+        assert_eq!(
+            determinism_findings(RIGS[1], source),
+            [
+                "1: uses `std::env`",
+                "1: names `std::env`",
+                "4: names `std::time::Instant::now`"
+            ]
+        );
+        for path in [
+            "crates/verbatim-core-rewrite/src/a.rs",
+            "crates/verbatim-core-rewrite/src/tests/effects.rs",
+            "crates/verbatim-listener-logic-rewrite/tests/protocol/main.rs",
+        ] {
+            assert_eq!(
+                determinism_findings(path, source),
+                [
+                    "1: uses `std::env`",
+                    "1: names `std::env`",
+                    "3: names `std::thread::panicking`",
+                    "4: names `std::time::Instant::now`"
+                ]
+            );
+        }
+    }
+
+    /// `proptest!`, `tracing`'s `enabled!` and a default `proptest`
+    /// configuration are found; a longer name ending the same is not.
+    #[test]
+    fn the_calls_that_read_hidden_state_are_found() {
+        let source = "proptest! {}\nfn a() {\n    let on = tracing::enabled!(Level::INFO);\n    let config = Config::default();\n    let theme = ThemeConfig::default();\n    let runner = TestRunner::new(ProptestConfig::with_cases(64));\n    let other = TestRunner::default();\n}\n";
+        assert_eq!(
+            determinism_findings("crates/verbatim-core-rewrite/src/a.rs", source),
+            [
+                "1: names `proptest!`",
+                "3: names `enabled!`",
+                "4: names `Config::default`",
+                "6: names `ProptestConfig::with_cases`",
+                "7: names `TestRunner::default`"
+            ]
+        );
+    }
+
+    /// A covered crate's manifest takes the workspace's lints alone, and
+    /// the workspace names no lint that silences the disallowed lints.
+    #[test]
+    fn the_lint_tables_are_the_workspaces_and_silence_nothing() {
+        assert_eq!(
+            manifest_findings("[package]\nname = \"a\"\n\n[lints]\nworkspace = true\n"),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            manifest_findings("[lints]\nworkspace = true\n\n[lints.clippy]\nstyle = \"allow\"\n"),
+            ["has a lint table of its own, `[lints.clippy]`"]
+        );
+        assert_eq!(
+            manifest_findings("[package]\nname = \"a\"\n"),
+            ["its `[lints]` table must be `workspace = true` alone"]
+        );
+        assert_eq!(
+            workspace_lint_findings(
+                "[workspace.lints.clippy]\npedantic = { level = \"warn\", priority = -1 }\ndisallowed-methods = \"allow\"\n"
+            ),
+            ["the workspace's lints name `disallowed_methods`"]
+        );
+    }
+}
