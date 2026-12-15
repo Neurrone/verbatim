@@ -2,10 +2,11 @@
 //! time (`books/dev/src/reference/testing.md`, "Waits are for evidence"): it fails on a fixed
 //! sleep or a retry loop anywhere in test code.
 //!
-//! Test code is every file under a crate's `tests` folder, everything in the
-//! end-to-end suite (`crates/verbatim-e2e`) and its agent
-//! (`crates/verbatim-agent`), and every item marked `#[cfg(test)]` in any
-//! crate's or the xtask's sources, found by matching its braces. A fixed
+//! Test code is every file under a `tests` folder, every file named
+//! `tests.rs`, which holds a test module, everything in the end-to-end
+//! suite (`crates/verbatim-e2e`) and its agent (`crates/verbatim-agent`),
+//! and every item marked `#[cfg(test)]` in any crate's or the xtask's
+//! sources, found by matching its braces. A fixed
 //! sleep is `thread::sleep`, `Sleep(`, PowerShell's `Start-Sleep`,
 //! `park_timeout`, or `timeout /t`, wherever it appears, in strings too, so
 //! a script a test writes is checked as well. A retry loop is a loop
@@ -103,7 +104,9 @@ pub(crate) fn is_test_file(relative: &Path) -> bool {
     TEST_CRATES
         .iter()
         .any(|folder| path.starts_with(&format!("{folder}/")))
-        || path.split('/').any(|part| part == "tests")
+        || path
+            .split('/')
+            .any(|part| part == "tests" || part == "tests.rs")
 }
 
 /// The folders that hold the workspace's crates.
@@ -338,5 +341,15 @@ mod tests {
         assert!(is_test_file(Path::new("crates/verbatim-agent/src/wait.rs")));
         assert!(is_test_file(Path::new("crates/mockapp/tests/events.rs")));
         assert!(!is_test_file(Path::new("old/verbatim-app/src/main.rs")));
+    }
+
+    #[test]
+    fn a_test_module_in_a_file_of_its_own_is_test_code() {
+        assert!(is_test_file(Path::new(
+            "crates/verbatim-control/src/server/tests.rs"
+        )));
+        assert!(!is_test_file(Path::new(
+            "crates/verbatim-control/src/server/session.rs"
+        )));
     }
 }
