@@ -24,9 +24,6 @@ const WALK_KINDS: &str = "the walk kinds' first build splits it as it rewrites i
 /// The build that makes reads table-driven.
 const TABLE_READS: &str = "deleted once reads are table-driven";
 
-/// The build that splits the crates still over the limit.
-const SECOND_SPLIT: &str = "the second split build";
-
 /// The files over the limit, from the workspace root, each with what
 /// removes it from this list.
 const EXCEPTIONS: &[(&str, &str)] = &[
@@ -45,9 +42,6 @@ const EXCEPTIONS: &[(&str, &str)] = &[
     ),
     ("crates/verbatim-uia/src/shape/mod.rs", TABLE_READS),
     ("crates/verbatim-uia/src/shape/shapes.rs", TABLE_READS),
-    ("crates/verbatim-e2e/src/agent_client.rs", SECOND_SPLIT),
-    ("crates/verbatim-e2e/src/scenario.rs", SECOND_SPLIT),
-    ("crates/verbatim-e2e/src/speech.rs", SECOND_SPLIT),
 ];
 
 /// Runs the check from the workspace root `root`, returning its findings as

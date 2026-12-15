@@ -1,0 +1,455 @@
+//! The executables a run starts: which they are, where they are, and the stage
+//! they are copied to.
+
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::Duration;
+use std::{fs, io};
+
+use super::REMOTE_ENV;
+
+/// The executables of the reader the harness launches, [`REWRITE`].
+#[derive(Debug, PartialEq, Eq)]
+pub struct Images {
+    /// The process the harness launches, with `settings.toml` beside it.
+    pub launched: &'static str,
+    /// The processes under it that it ends as it exits, each of which must
+    /// exit with code 0, not abnormally, before it does; at least one must.
+    children: &'static [&'static str],
+    /// The processes it starts that are none of its children the harness
+    /// judges, staged beside it: the rewrite's recording process, which
+    /// outlives the guardian until it has finished the recording's folder.
+    beside: &'static [&'static str],
+    /// The process whose windows, its menu among them, are the reader's
+    /// own.
+    pub(super) own_windows: &'static str,
+    /// Its packages, built beside [`SHARED_PACKAGES`].
+    pub packages: &'static [&'static str],
+    /// The tracing filter it logs with unless [`RUST_LOG_ENV`](super::RUST_LOG_ENV) says
+    /// otherwise.
+    pub(super) filter: &'static str,
+    /// How long a wait for its speech or its idle report may last: a bound
+    /// on a hang, chosen by the reader (`docs/design/live-focus.md`,
+    /// section 13.8).
+    pub bound: Duration,
+}
+
+/// The rewrite's Core.
+pub(super) const REWRITE_CORE: &str = "verbatim-core-rewrite.exe";
+/// The rewrite's listener, which Core starts.
+pub(super) const REWRITE_LISTENER: &str = "verbatim-listener-rewrite.exe";
+/// The rewrite's outpost, one per application, which Core starts.
+pub(super) const REWRITE_OUTPOST: &str = "verbatim-outpost-rewrite.exe";
+
+/// The rewrite: the guardian, which starts Core in its generation job,
+/// and Core's outposts and listener, under Core. Core counts as one of the
+/// guardian's children, so it must exit with code 0 before the guardian
+/// does. The readers log at info: their debug directives are not yet
+/// chosen (`docs/design/logging-latency.md`, 3.6).
+pub const REWRITE: Images = Images {
+    launched: "verbatim-guardian.exe",
+    children: &[REWRITE_CORE, REWRITE_OUTPOST, REWRITE_LISTENER],
+    beside: &["verbatim-recorder.exe"],
+    own_windows: REWRITE_CORE,
+    packages: &[
+        "verbatim-guardian",
+        "verbatim-core-shell",
+        "verbatim-reader-windows",
+        "verbatim-recorder",
+    ],
+    filter: "info",
+    bound: crate::speech::REWRITE_BOUND,
+};
+
+impl Images {
+    /// Whether `image` is one of its [`Images::children`].
+    pub(super) fn is_child(&self, image: &str) -> bool {
+        self.children
+            .iter()
+            .any(|child| image.eq_ignore_ascii_case(child))
+    }
+
+    /// Whether a crash dump named `name` is of one of its processes.
+    pub(super) fn dumped(&self, name: &str) -> bool {
+        let name = name.to_ascii_lowercase();
+        std::iter::once(self.launched)
+            .chain(self.children.iter().copied())
+            .chain([SYNTH_HOST_IMAGE])
+            .any(|image| name.starts_with(image))
+    }
+
+    /// The executables a run stages side by side: its own, which find each
+    /// other beside themselves, and [`SHARED_STAGED`].
+    pub fn staged(&self) -> impl Iterator<Item = &'static str> {
+        std::iter::once(self.launched)
+            .chain(self.children.iter().copied())
+            .chain(self.beside.iter().copied())
+            .chain(SHARED_STAGED)
+    }
+}
+
+/// The executable of Verbatim's synthesizer host, which ends with
+/// Verbatim's job rather than being shut down.
+pub(super) const SYNTH_HOST_IMAGE: &str = "verbatim-synth-host.exe";
+
+/// Environment variable overriding the path to `verbatim.exe`. Defaults to
+/// `target/debug/verbatim.exe` under the workspace root, which a
+/// runner-direct run builds itself before staging it (see
+/// [`build_default_source_binaries`]). Setting this skips that build: the
+/// named binaries are staged as they are.
+pub const VERBATIM_EXE_ENV: &str = "VERBATIM_E2E_VERBATIM_EXE";
+
+/// The workspace root, computed from this crate's own manifest directory
+/// (`<root>/crates/verbatim-e2e`), so the default `verbatim.exe` location
+/// does not depend on the caller's working directory. `pub(crate)` because
+/// [`crate::artifacts::artifacts_root`] reuses it for the same reason:
+/// `target/e2e-artifacts` sits next to `target/e2e-stage`, both under the
+/// same workspace root.
+pub(crate) fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("verbatim-e2e lives two directories under the workspace root")
+        .to_path_buf()
+}
+
+/// The source `verbatim.exe` path: [`VERBATIM_EXE_ENV`] when set, otherwise
+/// `target/debug/verbatim.exe` under the workspace root. In a remote run
+/// this is launched directly; in runner-direct mode it is only the source
+/// [`stage_binaries`] copies from, never launched itself.
+pub(super) fn verbatim_exe_path() -> PathBuf {
+    resolve_verbatim_exe_path(std::env::var(VERBATIM_EXE_ENV).ok())
+}
+
+/// The pure resolution logic behind [`verbatim_exe_path`], split out so it
+/// can be unit tested without mutating the real process environment:
+/// `override_path`, when given, wins outright, otherwise the default under
+/// [`workspace_root`].
+fn resolve_verbatim_exe_path(override_path: Option<String>) -> PathBuf {
+    if let Some(path) = override_path {
+        return PathBuf::from(path);
+    }
+    workspace_root()
+        .join("target")
+        .join("debug")
+        .join("verbatim.exe")
+}
+
+/// The name of the file a launched Verbatim's stdout and stderr are captured
+/// into, next to its executable.
+pub const VERBATIM_STDERR_LOG_NAME: &str = "stderr-e2e.log";
+
+/// The path a launched Verbatim's stdout and stderr are captured into (see
+/// [`crate::agent_client::AgentClient::launch_process`]'s `stderr_to`),
+/// truncated fresh on every launch so each scenario's log is its own and
+/// never a stale mix of a previous run's crash: beside the `verbatim.exe`
+/// launched, alongside its `settings.toml`, on whichever machine the agent
+/// runs.
+pub(super) fn verbatim_stderr_log_path(exe_dir: &Path) -> io::Result<String> {
+    exe_dir
+        .join(VERBATIM_STDERR_LOG_NAME)
+        .to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| io::Error::other("stderr log path is not valid UTF-8"))
+}
+
+/// The packages whose binaries a scenario runs beside the reader's own:
+/// the synthesizer host.
+pub const SHARED_PACKAGES: [&str; 1] = ["verbatim-synth-host"];
+
+/// Builds the reader's [`Images::packages`] and [`SHARED_PACKAGES`] (debug
+/// profile, the default source build [`verbatim_exe_path`] resolves to)
+/// once per test process.
+///
+/// `cargo test -p verbatim-e2e` builds only this crate and its library
+/// dependencies, never Verbatim's executables, so without this a
+/// runner-direct run silently staged whatever `target/debug/verbatim.exe`
+/// a past build left behind. Building here is a no-op when nothing changed.
+/// Its output goes straight to the terminal. The outcome is remembered, so
+/// each test process builds at most once.
+///
+/// # Errors
+///
+/// Returns an error if cargo cannot be launched or the build fails.
+pub(super) fn build_default_source_binaries(images: &Images) -> io::Result<()> {
+    static BUILT: OnceLock<Result<(), String>> = OnceLock::new();
+    BUILT
+        .get_or_init(|| {
+            // Cargo sets CARGO for the processes it runs, tests included.
+            use std::os::windows::process::CommandExt as _;
+            let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+            let packages: Vec<&str> = images
+                .packages
+                .iter()
+                .chain(&SHARED_PACKAGES)
+                .flat_map(|package| ["-p", package])
+                .collect();
+            let status = std::process::Command::new(cargo)
+                .creation_flags(crate::CREATE_NO_WINDOW)
+                .arg("build")
+                .args(&packages)
+                .current_dir(workspace_root())
+                .status()
+                .map_err(|error| format!("could not launch cargo build: {error}"))?;
+            if status.success() {
+                Ok(())
+            } else {
+                Err(format!(
+                    "cargo build {} failed ({status}); set {VERBATIM_EXE_ENV} to stage an \
+                     existing build instead",
+                    packages.join(" ")
+                ))
+            }
+        })
+        .clone()
+        .map_err(io::Error::other)
+}
+
+/// Copies the reader's images and the rest of [`Images::staged`] from
+/// `source_dir` (the directory [`verbatim_exe_path`] resolved: the
+/// ordinary build output, or [`VERBATIM_EXE_ENV`]'s override directory)
+/// into the fixed staging directory `target/e2e-stage` under the workspace
+/// root, and returns that staging directory.
+///
+/// Core, the readers and the recorder must come along, not just the
+/// guardian: each process finds the next beside its own executable
+/// (`std::env::current_exe`), so once the launched copy lives in the
+/// staging directory, they must live there too.
+///
+/// A file already staged with matching contents is left alone rather than
+/// re-copied (see [`files_match`]) â€” the common case in a tight edit-test
+/// loop where nothing changed since the last run.
+///
+/// The terminal scenarios' portable Windows Terminal is unpacked there too
+/// ([`crate::windows_terminal::prepare`]), downloaded only when it is
+/// missing.
+///
+/// # Errors
+///
+/// Returns an error if a required source binary is missing, a copy fails,
+/// or Windows Terminal cannot be downloaded or unpacked.
+pub(super) fn stage_binaries(source_dir: &Path, images: &Images) -> io::Result<PathBuf> {
+    let stage_dir = stage_directory();
+    copy_into_stage(source_dir, &stage_dir, images)?;
+    crate::windows_terminal::prepare(&stage_dir)?;
+    Ok(stage_dir)
+}
+
+/// The stage of a runner-direct run, `target/e2e-stage` under the
+/// workspace root, from which Verbatim and the terminal scenarios' Windows
+/// Terminal run.
+#[must_use]
+pub fn stage_directory() -> PathBuf {
+    workspace_root().join("target").join("e2e-stage")
+}
+
+/// The executables a run needs beside the reader's own
+/// ([`Images::staged`]): the reader finds the synthesizer host next to
+/// itself, and a scenario reading a text box launches the Windows Forms
+/// window this crate's build script compiles, from the run's directory
+/// ([`Scenario::run_directory`](super::Scenario::run_directory)).
+const SHARED_STAGED: [&str; 2] = ["verbatim-synth-host.exe", "text_box_form.exe"];
+
+/// The directory-parameterized core of [`stage_binaries`], split out so unit
+/// tests can exercise the hash-skip and missing-source-binary behavior
+/// against temporary directories instead of the real workspace's
+/// `target/e2e-stage` (which [`stage_binaries`] hardwires as its
+/// destination).
+fn copy_into_stage(source_dir: &Path, stage_dir: &Path, images: &Images) -> io::Result<()> {
+    fs::create_dir_all(stage_dir)?;
+    for name in images.staged() {
+        let source = source_dir.join(name);
+        if !source.is_file() {
+            return Err(io::Error::other(format!(
+                "{name} not found at {} (set {VERBATIM_EXE_ENV} to override its directory, or {REMOTE_ENV} if it lives on the agent's machine)",
+                source.display()
+            )));
+        }
+        let destination = stage_dir.join(name);
+        if !files_match(&source, &destination)? {
+            stage_copy(&source, &destination)?;
+        }
+    }
+    copy_dir_into_stage(&source_dir.join(ESPEAK_DATA), &stage_dir.join(ESPEAK_DATA))?;
+    copy_dir_into_stage(&source_dir.join(SOUNDS), &stage_dir.join(SOUNDS))
+}
+
+/// eSpeak NG's data directory, which the synthesizer host reads next to
+/// itself; the eSpeak NG crate's build puts it next to the executables.
+const ESPEAK_DATA: &str = "espeak-ng-data";
+
+/// The shared sounds the default theme plays, which Verbatim reads next to
+/// itself; `verbatim-core-shell`'s build puts them next to the executables. A run
+/// without them would speak each sound's indication instead, so scenarios
+/// asserting sounds need them staged.
+const SOUNDS: &str = "sounds";
+
+/// Copies a directory tree into the stage, file by file, skipping files
+/// that already match.
+fn copy_dir_into_stage(source: &Path, destination: &Path) -> io::Result<()> {
+    if !source.is_dir() {
+        return Err(io::Error::other(format!(
+            "{} not found; building verbatim-synth-host builds eSpeak NG's data, and building verbatim-core-shell copies the sounds",
+            source.display()
+        )));
+    }
+    fs::create_dir_all(destination)?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let target = destination.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir_into_stage(&entry.path(), &target)?;
+        } else if !files_match(&entry.path(), &target)? {
+            stage_copy(&entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
+/// Copies `source` to `destination` in the stage, naming both on failure,
+/// as when a process still running from the stage holds `destination`.
+fn stage_copy(source: &Path, destination: &Path) -> io::Result<()> {
+    fs::copy(source, destination).map(|_| ()).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!(
+                "could not copy {} to {}: {error}",
+                source.display(),
+                destination.display()
+            ),
+        )
+    })
+}
+
+/// Whether `source` and `destination` already hold identical bytes.
+/// `destination` not existing counts as "does not match" rather than an
+/// error, since that is the ordinary first-run case. A plain full-content
+/// comparison, not a cryptographic hash â€” both files are already local and
+/// this only guards a same-machine copy against a `cargo build` no-op, not
+/// against tampering, so simplicity wins over speed here.
+fn files_match(source: &Path, destination: &Path) -> io::Result<bool> {
+    if !destination.is_file() {
+        return Ok(false);
+    }
+    Ok(fs::read(source)? == fs::read(destination)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scenario::tests::temp_dir;
+
+    #[test]
+    fn resolve_verbatim_exe_path_honors_the_override() {
+        assert_eq!(
+            resolve_verbatim_exe_path(Some(r"C:\somewhere\verbatim.exe".to_owned())),
+            PathBuf::from(r"C:\somewhere\verbatim.exe"),
+            "the override names the source directory to stage from, not a launch path"
+        );
+    }
+
+    #[test]
+    fn resolve_verbatim_exe_path_defaults_under_the_workspace_root() {
+        assert_eq!(
+            resolve_verbatim_exe_path(None),
+            workspace_root()
+                .join("target")
+                .join("debug")
+                .join("verbatim.exe")
+        );
+    }
+
+    #[test]
+    fn files_match_true_for_identical_content() {
+        let dir = temp_dir("files-match-identical");
+        let a = dir.join("a.bin");
+        let b = dir.join("b.bin");
+        fs::write(&a, b"same bytes").expect("write a");
+        fs::write(&b, b"same bytes").expect("write b");
+        assert!(files_match(&a, &b).expect("compares"));
+    }
+
+    #[test]
+    fn files_match_false_for_different_content() {
+        let dir = temp_dir("files-match-different");
+        let a = dir.join("a.bin");
+        let b = dir.join("b.bin");
+        fs::write(&a, b"one").expect("write a");
+        fs::write(&b, b"two").expect("write b");
+        assert!(!files_match(&a, &b).expect("compares"));
+    }
+
+    #[test]
+    fn files_match_false_when_destination_missing() {
+        let dir = temp_dir("files-match-missing");
+        let a = dir.join("a.bin");
+        fs::write(&a, b"content").expect("write a");
+        let b = dir.join("missing.bin");
+        assert!(!files_match(&a, &b).expect("compares"));
+    }
+
+    #[test]
+    fn copy_into_stage_copies_missing_and_skips_unchanged_and_recopies_changed() {
+        let source_dir = temp_dir("stage-source");
+        let stage_dir = temp_dir("stage-destination");
+        for name in REWRITE.staged() {
+            fs::write(source_dir.join(name), name).expect("seed a staged program");
+        }
+        fs::create_dir_all(source_dir.join(ESPEAK_DATA).join("voices"))
+            .expect("seed the eSpeak NG data directory");
+        fs::write(
+            source_dir.join(ESPEAK_DATA).join("voices").join("en"),
+            b"voice",
+        )
+        .expect("seed an eSpeak NG data file");
+        fs::create_dir_all(source_dir.join(SOUNDS)).expect("seed the sounds folder");
+        fs::write(source_dir.join(SOUNDS).join("exit.wav"), b"sound").expect("seed a sound");
+
+        copy_into_stage(&source_dir, &stage_dir, &REWRITE).expect("first copy");
+        assert_eq!(
+            fs::read(stage_dir.join(SOUNDS).join("exit.wav")).expect("read the staged sound"),
+            b"sound"
+        );
+        for name in REWRITE.staged() {
+            assert_eq!(
+                fs::read(stage_dir.join(name)).expect("read a staged program"),
+                name.as_bytes()
+            );
+        }
+        assert_eq!(
+            fs::read(stage_dir.join(ESPEAK_DATA).join("voices").join("en"))
+                .expect("read the staged eSpeak NG data"),
+            b"voice"
+        );
+
+        // Simulate a stale staged copy left over from an earlier build, then
+        // confirm a second call notices the mismatch and overwrites it
+        // rather than leaving it (the hash-skip path only applies when the
+        // bytes already match).
+        fs::write(
+            stage_dir.join(REWRITE.launched),
+            b"stale, must be overwritten",
+        )
+        .expect("simulate an out-of-date staged copy");
+        copy_into_stage(&source_dir, &stage_dir, &REWRITE)
+            .expect("second copy overwrites the mismatch");
+        assert_eq!(
+            fs::read(stage_dir.join(REWRITE.launched)).expect("read the staged guardian"),
+            REWRITE.launched.as_bytes(),
+            "a changed destination must be copied over again, not left stale"
+        );
+    }
+
+    #[test]
+    fn copy_into_stage_errors_when_the_core_binary_is_missing() {
+        let source_dir = temp_dir("stage-missing-source");
+        let stage_dir = temp_dir("stage-missing-destination");
+        // Only the guardian, not Core: the guardian starts Core from its
+        // own folder, so both must be staged together.
+        fs::write(source_dir.join(REWRITE.launched), b"guardian").expect("seed the guardian");
+
+        let error = copy_into_stage(&source_dir, &stage_dir, &REWRITE)
+            .expect_err("a missing Core must be an error, not a silent skip");
+        assert!(error.to_string().contains(REWRITE_CORE));
+    }
+}
