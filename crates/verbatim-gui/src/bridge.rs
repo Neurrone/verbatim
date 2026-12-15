@@ -29,9 +29,10 @@
 
 use std::marker::PhantomData;
 
+use crate::GuiCore;
+use crate::gui_core::{next_category, route_settings_key};
 use crate::lifecycle::BoxShown;
 use crate::pages::Pages;
-use crate::{GuiCore, next_category, route_settings_key};
 
 /// Proof that the code holding it runs on the GUI thread, and so may call
 /// into the C++ layer: each method calls the C++ function of the same name.
