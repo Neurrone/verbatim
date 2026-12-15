@@ -26,7 +26,7 @@ Waiting for Dickson:
 Each step comes before what is built on it, and everything that changes what a recording holds comes before the scenarios are recorded, so that each is recorded once.
 
 1. Core's four folders, the 1,000-line limit with its check, retiering, and `cargo xtask map`. A file a later step rewrites is an exception to the limit until that step splits it, and the UI Automation shapes, which are to be deleted, are not split.
-2. The types other work stands on: containment's split of `Platform` into `CacheReads` and the rest, `Pid` and `WindowHandle` non-zero, and one call error type.
+2. The types other work stands on: containment's `CacheReads`, its design's section 5.1 first rewritten over today's API traits, since `Platform` is now a struct over them and no trait to split, `Pid` and `WindowHandle` non-zero, and one call error type.
 3. The typed protocol: the reference only Core holds, the walk kinds' part 3 with the dialog text walk uncapped, then the focus line as site 1.
 4. Tells and logging: logging's spans, then `Cached` with the one trace id, and `SpeechMark`.
 5. The control plane: the focus report's ancestors, then the control protocol's types with its serialized form pinned, then the event stream, whose frames carry the trace id.
