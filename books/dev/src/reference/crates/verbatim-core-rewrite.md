@@ -754,8 +754,8 @@ of its four sources: the control plane's `Quit`, the menu's Exit and the
 guardian's `stop_quit` give `Leaving::Quit`, and its `stop_replaced`, a
 new launch's, `Leaving::Replaced`. Every child not launching is closed,
 none is run again, and the same step ends with `Effect::SendKeys` of what
-the unsent keys give at exit (`UnsentKeys::exit`, the release of each key it
-holds down) and then, for a quit, `Effect::StopAllSpeech` and
+the unsent keys give at exit (`UnsentKeys::exit`, the release of each key they
+leave down) and then, for a quit, `Effect::StopAllSpeech` and
 `Effect::Exit(Leaving::Quit)`, NVDA's cut before its exit sound (`core.py`
 1138 to 1145), or for a replacement `Effect::Exit(Leaving::Replaced)`, since
 the new launch plays its own start sound (`docs/parity/system.md`,

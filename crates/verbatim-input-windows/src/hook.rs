@@ -406,7 +406,8 @@ fn decide_reading(
 ) -> KeyDecision {
     // A key Verbatim passes on, with the modifiers sent around it, goes
     // straight to the application, reading nothing: it was decided and
-    // reported when it was pressed. Its place takes the unsent keys up to it.
+    // reported when it was pressed. The machine forgets its
+    // unsent keys up to that place.
     if let Some(place) = passed_on_sequence(extra_info) {
         state.machine.passed_on(place);
         record(state, raw, crate::records::Decided::PassedOn);

@@ -426,8 +426,8 @@ impl DecisionMachine {
     /// Notes that the key Core passed on with place `place` reached the
     /// hook on its way to the application, and with it every key ahead of
     /// it, since keys are passed on in order: one Windows dropped is not
-    /// waited for once a later one arrives. A place no unsent key has changes
-    /// nothing; nothing else changes either.
+    /// waited for once a later one arrives. A place that is no unsent
+    /// key's changes nothing; nothing else changes either.
     pub fn passed_on(&mut self, place: u32) {
         if !self.unsent.iter().any(|waiting| waiting.place == place) {
             return;

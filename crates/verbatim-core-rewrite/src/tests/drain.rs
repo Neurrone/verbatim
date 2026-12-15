@@ -580,7 +580,7 @@ fn a_return_to_the_last_focus_after_another_windows_foreground_is_a_repeat() {
     assert_eq!(rig.decided(), [refused, refused, "repeat"]);
 }
 
-/// A drained MSAA focus whose walk read no ancestry commits it with no
+/// A drained MSAA focus whose walk read no ancestry is committed with no
 /// ancestors (`docs/design/live-focus.md`, section 6.4, step 1).
 #[test]
 fn a_drained_focus_whose_walk_read_no_ancestry_commits_it_alone() {

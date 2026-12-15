@@ -89,8 +89,8 @@ impl Emulated {
     }
 }
 
-/// A key with its modifiers, which Core sends the program through its key
-/// ancestry ([`Cx::press`](crate::machinery::cx::Cx::press)).
+/// A key with its modifiers, which Core sends the program through its
+/// unsent keys ([`Cx::press`](crate::machinery::cx::Cx::press)).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Chord {
     /// The modifiers, pressed first and released after, in the order Shift,

@@ -469,8 +469,8 @@ fn a_focus_after_an_executed_first_focus_stops_at_its_ancestry() {
     assert_eq!(rig.until, Some(super::focus::stops_at(&[4, 5])));
 }
 
-/// An executed focus whose walk read no ancestry commits it with no ancestors,
-/// as a UI Automation focus's does (`docs/design/live-focus.md`, section
+/// An executed focus whose walk read no ancestry is committed with no
+/// ancestors, as a UI Automation focus is (`docs/design/live-focus.md`, section
 /// 6.4, step 1).
 #[test]
 fn an_executed_focus_whose_walk_read_no_ancestry_commits_it_alone() {

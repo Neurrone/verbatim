@@ -77,7 +77,7 @@ Public API:
   those views. For `Own` input it gives no speech effect, observed
   gesture or typing. `alt_down()` says whether either Alt key is down, as
   the transitions decided left it, which the hook reports to Core.
-  `passed_on(place)` takes the unsent keys up to a
+  `passed_on(place)` forgets the unsent keys up to a
   key Core passed on, and changes nothing else; `desktop(switches,
   alts_down)` takes Core's count of desktop switches it has handled and
   keeps it: at a count other than the last taken, it forgets every key
@@ -224,7 +224,7 @@ rules):
   that would pass is `Defer(place)` when the permit is not `None`, unless
   it is a lock key, whose state is announced from Windows' own, or
   Verbatim's own key; a bound gesture is swallowed, never deferred. The
-  places count from 1; `passed_on(place)` takes the unsent keys up to that
+  places count from 1; `passed_on(place)` forgets the unsent keys up to that
   place, since Core passes keys on in order and one Windows dropped is not
   waited for once a later one arrives. Every short sequence of keys,
   pass-ons, permit changes and pauses past the multi-press timeout, up to
