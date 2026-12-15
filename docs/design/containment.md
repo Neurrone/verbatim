@@ -102,7 +102,7 @@ Out of scope for now: the GUI stays in Core rather than a process of its own, an
 
 ### 3.1 The rule
 
-The hook thread reads `reducer_busy` through a `StampReader` given to `InputHook::start` beside its `KeyPorts` ([the guardian](guardian.md), section 13.3), one relaxed load, and the performance counter. Each key's `KeyInput` carries `core: CoreTurn`, `Fresh` or `Stale`, read for that key and never stored (Claude, 2026-12-08). While `Stale` (decided: 1 second, the guardian's step limit):
+The hook thread reads `reducer_busy` through a `StampReader` given to `InputHook::start` beside its `KeyPorts` ([the guardian](guardian.md), section 13.3), one relaxed load, and the performance counter. Each key's `KeyInput` carries `core: CoreResponsiveness`, `Responsive` or `Unresponsive`, read for that key and never stored (Claude, 2026-12-08). While `Unresponsive` (decided: 1 second, the guardian's step limit):
 
 - **A key with nothing in the machine's line passes**, the gesture map unread, and a release passes when its press passed.
 - **A key with an entry in the line is still deferred and reported**, behind the keys already waiting. Reason: a deferred press followed by a release that passed would later send the press with nothing to release it, leaving the key down system-wide.
@@ -119,7 +119,7 @@ The hook procedure "is called in the context of the thread that installed it", b
 
 ### 3.3 A panic on the hook thread
 
-The procedure catches as [the guardian](guardian.md), section 2.2, describes: it returns at once, swallowing the key if this transition already posted a `Held` or `Deferred` report, since Core would send that key again from its line, and otherwise passing it. Which it did is one value of the call, `Posted`, `Nothing` or `Line`, a local the procedure passes by `&mut` to the code that posts and reads after `catching` returns (Claude, 2026-12-08). Reason: a field of `HookState` would outlive the call and need resetting at each one; a local cannot be read stale. On the catch it takes `HookState` out of `HOOK_STATE` and forgets it (`std::mem::forget`), since its machine unwound part-way and a drop could run code the unwind left half-done; the process ends with the restart. Keys that Windows sends the procedure before the loop takes the next posted message then pass through the procedure's existing arm for a thread with no state (`crates/verbatim-input-windows/src/hook.rs`, `keyboard_hook`), deciding nothing. Reports `KeyPorts` kept after a refused post are lost with it, as is Core's line at a restart. It then posts `WM_CORE_RESTART` to its own thread, whose loop, itself under `catching`, unhooks and only then calls `core_exit::restart`; a panic in the loop takes the same path. Reason: a thread parked with its hook installed would hold every key until Windows removed the hook.
+The procedure catches as [the guardian](guardian.md), section 2.2, describes: it returns at once, swallowing the key if this transition already posted a `Held` or `Deferred` report, since Core would send that key again from its line, and otherwise passing it. Which it did is one value of the call, `HandedToCore`, `No` or `Yes`, a local the procedure passes by `&mut` to the code that posts and reads after `catching` returns (Claude, 2026-12-08). Reason: a field of `HookState` would outlive the call and need resetting at each one; a local cannot be read stale. On the catch it takes `HookState` out of `HOOK_STATE` and forgets it (`std::mem::forget`), since its machine unwound part-way and a drop could run code the unwind left half-done; the process ends with the restart. Keys that Windows sends the procedure before the loop takes the next posted message then pass through the procedure's existing arm for a thread with no state (`crates/verbatim-input-windows/src/hook.rs`, `keyboard_hook`), deciding nothing. Reports `KeyPorts` kept after a refused post are lost with it, as is Core's line at a restart. It then posts `WM_CORE_RESTART` to its own thread, whose loop, itself under `catching`, unhooks and only then calls `core_exit::restart`; a panic in the loop takes the same path. Reason: a thread parked with its hook installed would hold every key until Windows removed the hook.
 
 ## 4. The hook's removal
 
@@ -191,8 +191,8 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 - **`Heard`**, the callbacks' platform, implementing `CacheReads` alone; **`CachedId`**, a property a cache can answer.
 - **`Ending`**, why a reader ends, gains `Panicked`.
 - **`CoreThread`**: `Waiting`, `Busy { since: NonZeroU64 }`, what a read of `reducer_busy` gives the hook and the guardian, in place of a `u64` whose 0 each reader must know means waiting (`StampReader::read` and `CoreLink::stamp`, `crates/verbatim-process/src/guardian/page.rs`). The page keeps the integer, since shared memory must be valid for any bits and be written in one store (Claude, 2026-12-15).
-- **`CoreTurn`**: `Fresh`, `Stale`, an input field of each key, never stored.
-- **`Posted`**: `Nothing`, `Line`, one hook procedure call's local.
+- **`CoreResponsiveness`**: `Responsive`, `Unresponsive`, an input field of each key, never stored.
+- **`HandedToCore`**: `Nothing`, `Line`, one hook procedure call's local.
 - **The hook thread's mark**: `KeyHookThread`, set once at its start.
 - **The hook's count**: one integer of the hook thread, the raw transitions since the procedure's last call; no other state.
 
@@ -206,7 +206,7 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 | A worker is retired once, and ended or abandoned once | `retire` is keyed by the worker and acts only while a post holds it; a worker at no post takes `completed`'s path, which removes it from `abandoned`, so a second answer of it finds neither; run-time, inside one function |
 | A panicked reader's reducer is not stepped again | `Shell::end(self)` consumes the shell after `Ending::Panicked` (typestate) |
 | Nothing is released on a reader's main thread during an unwind | elements cross it only as `UnopenedElement`, whose drop strays to the registration thread; a raw element is caught by the debug-build abort, run-time, since a drop's thread is not in its type |
-| The hook procedure's fallback reads what this call posted | `Posted` is a local of the call (scope) |
+| The hook procedure's fallback reads what this call posted | `HandedToCore` is a local of the call (scope) |
 | A retired worker's ids are lost before any later batch is routed | `Reader::retire` calls the crew and `lose_worker` together; run-time, inside one function |
 | The crash record is claimed once per thread in Core | the hook runs the handshake; after a catch only `core_exit::release` is called, which has none |
 | A callback makes no call into an application | it holds a `Heard`, which implements only `CacheReads`, and its rule functions are bound by `CacheReads` (a concrete type and a trait bound; the `compile_fail` doctests) |
@@ -252,7 +252,7 @@ Each holds only what this design adds or changes; the guardian's tables hold the
 |---|---|---|
 | Whether a thread is catching | that thread, by `catching` | the panic hook on that thread |
 | A process's panic policy | its `main`, once, in the hook's capture | the panic hook |
-| Core's turn as the hook sees it, `CoreTurn` | no stored fact: read per key from `reducer_busy` | the decision machine, for that key |
+| Core's turn as the hook sees it, `CoreResponsiveness` | no stored fact: read per key from `reducer_busy` | the decision machine, for that key |
 | The machine's line, `keys_down` and modifiers | the hook thread's machine, as built; Core's `Line` also holds the line's transitions to send, as before this design | the hook thread |
 | Raw input's key transitions since the hook's last call | the hook thread | the hook thread, which logs a crossing |
 | `Vitals { abandoned }` | the reader's reducer, in the `Ping`'s answer | Core's reducer |
@@ -289,9 +289,9 @@ Each holds only what this design adds or changes; the guardian's tables hold the
 
 ### Test tools
 
-- **Scripted unit tests** over the pure parts, with exact postconditions after each step: `CoreTurn` with and without a line; `retire` for a running, a withdrawn and an abandoned worker's job, `Panicked` and `Stuck`, with the abandonment count after each; `retire(W, Stuck)` then `Done::Panicked` from W, the replacement and its job untouched, and the reverse order, the request answered once; the counter's crossing at 11 and its reset at the next call. They cannot produce a hook's removal or a real panic's unwind across a COM call.
+- **Scripted unit tests** over the pure parts, with exact postconditions after each step: `CoreResponsiveness` with and without a line; `retire` for a running, a withdrawn and an abandoned worker's job, `Panicked` and `Stuck`, with the abandonment count after each; `retire(W, Stuck)` then `Done::Panicked` from W, the replacement and its job untouched, and the reverse order, the request answered once; the counter's crossing at 11 and its reset at the next call. They cannot produce a hook's removal or a real panic's unwind across a COM call.
 - **Compile tests**: `compile_fail` doctests of `current` and of `walk` on a `Heard`.
-- **Integration tests** over real threads and processes: the cached runtime id read from a `Heard`, with mockapp's provider calls counted at none; a reader shell whose test root panics while an `UnopenedElement` is in flight, exiting `Panicked` after its registration thread releases the element; a worker whose job panics, answered `Ended`, ended and replaced; a child that faults on purpose, its exit code the exception's; a message-only window receiving `WM_INPUT`; a panic in the hook procedure passing or swallowing as `Posted` says. A test root's panic is a step a recording does not show; it stands for a defect, which no recording can show either.
+- **Integration tests** over real threads and processes: the cached runtime id read from a `Heard`, with mockapp's provider calls counted at none; a reader shell whose test root panics while an `UnopenedElement` is in flight, exiting `Panicked` after its registration thread releases the element; a worker whose job panics, answered `Ended`, ended and replaced; a child that faults on purpose, its exit code the exception's; a message-only window receiving `WM_INPUT`; a panic in the hook procedure passing or swallowing as `HandedToCore` says. A test root's panic is a step a recording does not show; it stands for a defect, which no recording can show either.
 - **End-to-end**: the Alt menu scenario, which opens and closes Notepad's menu with Alt and holds Alt for autorepeat, asserting the exact speech and the menu's state with raw input registered, since registering it must change nothing applications see; the guardian's fault scenarios for Core.
 
 ## Costs
@@ -329,4 +329,4 @@ Measured before and after: `measure_keys_notepad`'s wake-ups and processor time 
 - A panic on a reader's registration thread is caught per item on that thread, and the main thread runs the clean shutdown without closing the registrations, so workers finish their calls.
 - The hook's bypass is always on, whether or not the guardian's step-limit judgement is, since a key held for good is worse than one reordered.
 - A panicked job, in a reader's worker or a synthesizer host's utterance, is answered plain `Ended`, with no reason, and the panic is written to the reader's log as a defect.
-- Recorded as Claude's (2026-12-08), for Dickson to reverse: one `catching` and one panic hook per process in place of a spawner and an edge guard, the hook ending or restarting before any unwind on a thread that does not catch; the hook procedure's fallback read from a per-call `Posted`; `CoreTurn` in place of a bypass flag; `Heard` with `CacheReads` and `CachedId`, the runtime id read from the cache, and `ParentAutomationId` left to the check worker; `retire` keyed by the worker on `Reader`; the count reset at each call of the procedure, and its crossing at 11; the types of section 8.
+- Recorded as Claude's (2026-12-08), for Dickson to reverse: one `catching` and one panic hook per process in place of a spawner and an edge guard, the hook ending or restarting before any unwind on a thread that does not catch; the hook procedure's fallback read from a per-call `HandedToCore`; `CoreResponsiveness` in place of a bypass flag; `Heard` with `CacheReads` and `CachedId`, the runtime id read from the cache, and `ParentAutomationId` left to the check worker; `retire` keyed by the worker on `Reader`; the count reset at each call of the procedure, and its crossing at 11; the types of section 8.

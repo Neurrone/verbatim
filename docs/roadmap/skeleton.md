@@ -70,7 +70,8 @@ Each step comes before what is built on it, and everything that changes what a r
 - [x] The model reduced to names only, with `verbatim-window-classes`. Built: f96037bf6.
 - [ ] Core in four folders, `features/`, `machinery/`, `objects/` and `handlers/`, with `docs/porting/map.md` updated.
 - [ ] Retiering: `verbatim-input` and `verbatim-speech` to the logic tier, and `crates/verbatim-model/src/theme.rs` into `verbatim-config`.
-- [ ] Each file of the new crates at most 1,000 lines, checked in `cargo xtask ci` with listed exceptions; 85 files are over today. The CLAUDE.md rule is Dickson's to write.
+- [ ] Each Rust file at most 1,000 lines, tests included, checked in `cargo xtask ci` with listed exceptions.
+- [ ] The word "line" kept for text and for recording and log files, after that split: the key line renamed unsent keys (`UnsentKeys`), the focus line focus ancestry, and the job queue's `line()` `waiting()`, in code, documents and the glossary.
 - [ ] `cargo xtask map`: each module of the new crates with its line count and first doc line, printed on demand.
 - [ ] The control plane's event stream with `Frame::Event` for queue entries, so measurement can return on the rewrite.
 - [x] The harness's environment variables parsed once in Core's shell (`crates/verbatim-core-shell/src/harness.rs`); the recording process records the audio. Built: 82b9b6464.
