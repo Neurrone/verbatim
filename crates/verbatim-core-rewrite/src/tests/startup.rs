@@ -27,7 +27,8 @@ const FOCUS_READ: [&str; 4] = ["open 40", "assign 40", "ask 40 Read", "launch Ou
 
 /// The application answers the read of the object with the focus with
 /// the object of `ids`, focused, as node `number`: its job then reads that
-/// node and its line, answered with no ancestors walked: what Core did then.
+/// node and its ancestry, answered with no ancestors walked: what Core did
+/// then.
 #[track_caller]
 fn draws(rig: &mut Rig, number: u64, ids: verbatim_model::objects::MsaaIds) -> Did {
     let candidate = vec![Done::Read(super::msaa::candidate(number, ids, true))];
@@ -304,12 +305,12 @@ fn the_desktops_item_at_startup_says_the_desktop_list_then_the_item_and_its_plac
         fixtures::node_read(21, 9, list),
         super::drain::ids(9, -4, 0),
     );
-    let line = vec![
+    let answers = vec![
         Done::Read(item),
         super::inputs::walk(vec![list], WalkEnd::Top),
     ];
     assert_eq!(
-        super::msaa::answers(&mut rig, line),
+        super::msaa::answers(&mut rig, answers),
         [
             "work FocusWindow(Foreground)",
             "ready",

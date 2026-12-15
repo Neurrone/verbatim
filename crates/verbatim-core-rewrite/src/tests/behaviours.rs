@@ -1,6 +1,6 @@
 //! A control's behaviours, chosen as the commit brings it into the focus
-//! line and kept in its line entry, and a behaviour's entry, which runs only
-//! on a control with that behaviour
+//! ancestry and kept in its ancestry entry, and a behaviour's entry, which
+//! runs only on a control with that behaviour
 //! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "Behaviours").
 
 use verbatim_model::class::Class;
@@ -56,11 +56,11 @@ pub(super) fn control(
 /// application's last request; the foreground steps read the window in
 /// front and cut speech, and the focus says `said`.
 fn commits(read: NodeRead, said: &str) -> (Rig, RequestNumber) {
-    commits_line(read, Vec::new(), said)
+    commits_ancestry(read, Vec::new(), said)
 }
 
 /// As [`commits`], the walk finding `ancestors`, nearest first.
-pub(super) fn commits_line(
+pub(super) fn commits_ancestry(
     read: NodeRead,
     ancestors: Vec<NodeRead>,
     said: &str,
@@ -255,7 +255,7 @@ fn cached(role: Role, text_pattern: bool) -> PropertyReads {
 }
 
 #[test]
-fn a_control_outside_the_line_has_the_behaviours_its_tells_cached_values_choose() {
+fn a_control_outside_the_ancestry_has_the_behaviours_its_tells_cached_values_choose() {
     let rules = Rules::NONE;
     let field = cached(Role::Document, true);
     let edit = Judged::chosen([Is::EditableText].into_iter().collect());
@@ -281,7 +281,7 @@ fn a_control_outside_the_line_has_the_behaviours_its_tells_cached_values_choose(
 }
 
 #[test]
-fn a_progress_bar_outside_the_line_runs_its_entries() {
+fn a_progress_bar_outside_the_ancestry_runs_its_entries() {
     let mut rig = Rig::listening_with(&[APP]);
     // An MSAA progress bar's value change, which caches nothing: it runs
     // every entry but a behaviour's, with no read.
@@ -342,7 +342,7 @@ fn a_focused_edit_fields_value_change_skips_the_default() {
     assert_eq!(entries(&mut rig), ran);
 }
 
-/// A focus's line is read with a list's shortcut alone of an ancestor's
+/// A focus's ancestry is read with a list's shortcut alone of an ancestor's
 /// shortcuts, and no level, as an entered ancestor's speech says no other
 /// (`docs/design/live-focus.md`, section 13.6): an entered list keeps its
 /// shortcut for its speech (which `speech_tests.rs` checks), and the focus
@@ -382,8 +382,8 @@ fn an_entered_list_says_its_shortcut_and_the_focus_its_own() {
     ];
     assert_eq!(did, [joined.as_slice(), &["cancel 40 Withdrawn"]].concat());
     // The list keeps its shortcut, as the focus keeps its own and its level.
-    let line = super::focus::held(&mut rig).line;
-    let placed: Vec<_> = line.iter().map(|entry| entry.placed.as_str()).collect();
+    let ancestry = super::focus::held(&mut rig).ancestry;
+    let placed: Vec<_> = ancestry.iter().map(|entry| entry.placed.as_str()).collect();
     assert_eq!(
         placed,
         [
@@ -396,7 +396,7 @@ fn an_entered_list_says_its_shortcut_and_the_focus_its_own() {
 
 /// A dialog the focus enters, with no description of its own, is walked
 /// for its text in the focus's job, from its window's element, which is
-/// checked to be the dialog; the text is its description in the line
+/// checked to be the dialog; the text is its description in the ancestry
 /// (`docs/design/live-focus.md`, section 13.5, after NVDA's
 /// `Dialog._get_description` in `NVDAObjects/behaviors.py`). A window's
 /// element that is not the dialog gives it no text.
@@ -425,7 +425,7 @@ fn an_entered_dialogs_text_is_read_in_the_focus_job_as_its_description() {
 
 /// A focus on button 5 entering dialog 4, whose window's walk is answered
 /// from element `root` with `probes`: the rig, what Core did, the dialog's
-/// read in the line, and the decisions logged.
+/// read in the ancestry, and the decisions logged.
 fn dialog_walked(root: u64, probes: Vec<Probe>) -> (Rig, Did, String, Vec<String>) {
     use verbatim_protocol::peer::batch::{Descendant, Descended};
     let text = |text: &str| PropertyValue::Text(text.to_owned());
@@ -470,7 +470,7 @@ fn dialog_walked(root: u64, probes: Vec<Probe>) -> (Rig, Did, String, Vec<String
         probes,
     }));
     did.push(rig.answer(APP, super::inputs::answered([walked])));
-    let read = super::focus::held(&mut rig).line[1].read.clone();
+    let read = super::focus::held(&mut rig).ancestry[1].read.clone();
     let decided = rig.decided();
     (rig, did, read, decided)
 }

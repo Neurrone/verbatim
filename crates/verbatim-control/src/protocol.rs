@@ -22,7 +22,7 @@ use verbatim_protocol::peer::end::ChildEnd;
 pub use latency::{LatencyRecord, LatencyStage, LatencyStageKind};
 pub use message::{MessageReader, read_message, write_message};
 pub use state::{
-    App, AskedRequest, CommittedFocus, DumpedNode, FocusEntry, FocusLine, FocusReport, HeldIds,
+    App, AskedRequest, CommittedFocus, DumpedNode, FocusAncestry, FocusEntry, FocusReport, HeldIds,
     OutpostState, OutpostStatus, Outstanding, PendingEntry, Program, ServedBy, SnapshotFocus,
     StatusInfo, WaitsAt,
 };

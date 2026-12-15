@@ -73,7 +73,7 @@ pub struct Verdict {
 /// An ancestor Core already knows, at which a walk up the tree stops.
 #[derive(Clone, Debug, Serialize, Deserialize, NamesIds)]
 pub enum Known {
-    /// An element, by its runtime id, as the focus's line holds an entry
+    /// An element, by its runtime id, as the focus ancestry holds an entry
     /// whose identity has one ([`Identity::known`](super::Identity::known)).
     Runtime(RuntimeId),
     /// A node.

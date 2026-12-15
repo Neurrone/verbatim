@@ -98,7 +98,7 @@ whose probe failed is malformed, since a reader never sends one.
 
 ## The queue
 
-`Queue` holds the waiting line, the front entry and the jobs paused under
+`Queue` holds the waiting jobs, the front entry and the jobs paused under
 it. An entry carries the number of the newest key when it arrived, its
 `latest_key`, which every `Say` of its job carries: an utterance whose
 `latest_key` is older than the newest key is dropped, and its press's key if the hook held it. "Run what's pending"
@@ -112,12 +112,12 @@ outer "run what's pending" waits for no more than it began with.
 `Core::focus_waits` counts the focus job paused in its pump as a focus
 waiting.
 
-The reducer gives each job a `Kind` as it joins the line, from how it arrived.
-`machinery/kinds.rs` holds the kinds and what each does to the jobs already
-there: which waiting jobs it replaces, none of them of the current round, which
-is what was queued when the round began, and whether it ends a caret watch. A
-caret watch is the question of `Cx::send_key_then_ask`, an `AfterKey`. The design's rule 7 gives
-the whole table.
+The reducer gives each job a `Kind` as it joins the queue, from how it
+arrived. `machinery/kinds.rs` holds the kinds and what each does to the jobs
+already there: which waiting jobs it replaces, none of them of the current
+round, which is what was queued when the round began, and whether it ends a
+caret watch. A caret watch is the question of `Cx::send_key_then_ask`, an
+`AfterKey`. The design's rule 7 gives the whole table.
 
 Logs and dumps say where a job waits by a `WaitPoint`: the job's name, and the
 line of code that called `Cx::ask` or another wait.
@@ -172,7 +172,7 @@ before `keep`. Without `keep`, the result is cancelled.
 
 A `Ticket` names what it stands for, an `Awaited`: a request, a timer or an
 utterance. Its job waits in `links::Owner`, in `Timers` or in `Utterances` until
-it is due, and then in the line, where `Waiting::of` has the same `Awaited`.
+it is due, and then in the queue, where `Waiting::of` has the same `Awaited`.
 Dropping the ticket sends it on a channel that the reducer reads before each job
 starts. `Shared::unwanted` then cancels it, and `Queue::forget` removes its
 waiting jobs.
@@ -272,28 +272,27 @@ methods are `machinery/focus.rs`'s and its other modules'. Only the
 machinery writes it. Its generation, `Generation<Focus>`, counts its writes:
 the first is the record's start, and each commit and each reattach bumps it,
 while a detach does not. Its lifecycle is one value: `Starting`, with
-no focus yet; `Live`, with its line (the focus and its ancestors, nearest first, each with its
-identity, nearest window, its program's name, `features::FocusRead` and
-`features::Placed`, what its place alone read, and
+no focus yet; `Live`, with its ancestry (the focus and its ancestors,
+nearest first, each with its identity, nearest window, its program's name,
+`features::FocusRead` and `features::Placed`, what its place alone read, and
 each ancestor with `Kept`: the outpost's node of it, or `Unkept` for one the
-listener read), whether the program's
-node of it was found, with that node, its watch and the review position in
-it, and the late results
-begun for it; and `Detached` once a reader whose node the line holds ended,
-keeping a `Line<()>`, which can hold no reference. Beside it
-is the last focus accepted: the listener's token of a UI Automation focus, or
-the identity read of an MSAA one. `core.focus()` reads it: `node()` and
-`window()`. A walk is told where to stop by `held()`: each entry by its
-runtime id, else by its node, which the outpost meets by NVDA's equality.
+listener read), whether the program's node of it was found, with that node,
+its watch and the review position in it, and the late results begun for it;
+and `Detached` once a reader whose node the ancestry holds ended, keeping an
+`Ancestry<()>`, which can hold no reference. Beside it is the last focus
+accepted: the listener's token of a UI Automation focus, or the identity
+read of an MSAA one. `core.focus()` reads it: `node()` and `window()`. A
+walk is told where to stop by `held()`: each entry by its runtime id, else
+by its node, which the outpost meets by NVDA's equality.
 
 A UI Automation focus becomes the focus job, `focus::Job`, which runs NVDA's
 order, its element judged native as it arrived: it
 judges the event against the last focus accepted, writing nothing; reads the element with `Cx::read_event`, its walk
-stopping at the line held,
-however that line was committed, as NVDA compares with whatever ancestors it
+stopping at the ancestry held,
+however that ancestry was committed, as NVDA compares with whatever ancestors it
 holds, or at the first MSAA window, `WalkEnd::Msaa`, which the program's
 outpost completes in one request with its focus (`plan::completion`), so
-that the meeting point and the pump are judged on the whole line;
+that the meeting point and the pump are judged on the whole ancestry;
 asks the program for its focus when there was no completion, which is the node only when it is the element
 read; commits, in one transition that replaces the old `Live` (dropping the old
 watch and, for another object, the late results) and writes the last focus
@@ -313,10 +312,10 @@ serves, it asks the new outpost for its focus (`plan::focus_of`), and if the
 focus is still detached under the same commit and the element read is the
 detached focus, the focus becomes `Live` again under a new generation,
 watched, its ancestors `Unkept`, its review position unset, with nothing
-spoken. Each line entry keeps `Reported`, what was last said of
+spoken. Each ancestry entry keeps `Reported`, what was last said of
 the control (`features/announcement.rs`); only the announcement's `speak` and
 `remember` write it. Each also keeps the control's behaviours ("Behaviours"),
-chosen as the commit brings it into the line.
+chosen as the commit brings it into the ancestry.
 
 An MSAA focus runs NVDA's order (`IAccessibleHandler/__init__.py` 692 to
 787), judging its window once, at its first turn, as NVDA's pump does: its
@@ -332,10 +331,10 @@ read against an MSAA last focus accepted only; and the object, or when it is
 not, an ancestor read live by a walk of states alone up to the top, must be
 focused (`shouldAllowIAccessibleFocusEvent`). A valid candidate joins as the
 last queued focus at that answer and queues `focus::Job::drawn(node)`, whose
-`read_and_commit` reads the node and its line up to the line held at the
-job's turn, so a focus queued while it waited is never judged against a line
-read before. The pump, the commit, the cut and the lists are the UI
-Automation focus's; `NarrowRule::Kept` pumps the watch once per job, as
+`read_and_commit` reads the node and its ancestors up to the ancestry held
+at the job's turn, so a focus queued while it waited is never judged against
+an ancestry read before. The pump, the commit, the cut and the lists are the
+UI Automation focus's; `NarrowRule::Kept` pumps the watch once per job, as
 `gain_element` does.
 
 `Cx::focus_now(node)` is the executed focus: it runs the same
@@ -354,17 +353,17 @@ each of those takes the focus's `Seal`, made only there. An `AsOf` has no
 names only its owner and kind. A job judges a kept value only with `Cx::is`,
 NVDA's `obj == api.getFocusObject()`, true while the value is of the commit
 held or the committed focus's identity is its own, or `Cx::still`, true while
-nothing was committed since; an `AncestorNode`, a place in one commit's line,
+nothing was committed since; an `AncestorNode`, a place in one commit's ancestry,
 has only `still`. Both pass a `Judging`, made only in `machinery/cx.rs`, and
 both are recorded reads keyed by their call ("Values carried across a wait").
 The record stamps seven kinds: `Handled` and `Located`, the focus's identity
-and node; `Place`; `Held`, the stopping points of the line a walk was given,
+and node; `Place`; `Held`, the stopping points of the ancestry a walk was given,
 which `Focus::next` refuses once another commit was made, logging
 `Decision::NotFocused(NotKept::Walk)`, so the job walks again; `WatchPump`, the walk's mark before the pump; `NodeWindow`, the
 detached focus the reattach job asks about; and `Announced`, a focus
 utterance's subject. `Focus::next` bumps the generation as it allows a
 commit, and `Focus::next_reattach` as it allows a reattach, taking the
-detached line into its token; each token, `Next` or `Reattach`, is spent by
+detached ancestry into its token; each token, `Next` or `Reattach`, is spent by
 the write in the same step, which stamps the new focus's watch with it. The
 control report numbers the commits from 1, the generation less the record's
 start. `xtask`'s sealing check keeps the `Seal` in the record module and
@@ -425,9 +424,10 @@ Each tell a reader sends that is not a focus becomes an event job
 (`machinery/events.rs`), about the control `On` names: the committed focus
 (`On::Focus`, an item of its watch), an ancestor (`On::Ancestor`) or an element
 of the desktop (`On::Element`). At its
-turn the job makes the event's data, a `What`, from the tell and the line's
-read, with no read of its own, and runs its kind's list from the top. A kind
-with no list, such as a focus or the machinery's own, runs nothing.
+turn the job makes the event's data, a `What`, from the tell and the
+ancestry's read, with no read of its own, and runs its kind's list from the
+top. A kind with no list, such as a focus or the machinery's own, runs
+nothing.
 
 The lists are constants in `features/events.rs`, one per kind of data, each a
 slice of `Entry` run top to bottom: `Entry::RULES`, `Entry::HOOKS`, then
@@ -501,22 +501,23 @@ reads a list's shortcut alone of the shortcuts and no level, since an entered
 ancestor's speech says no other (`docs/design/live-focus.md`, section 13.6).
 It keeps the `FocusRead` part of either, with a `Placed` that holds the
 focus's shortcut and level or the ancestor's list shortcut, and chooses the
-entry's behaviours once from the rest, so they end when it leaves the line.
-Before it commits, the job reads the text of each dialog it brings into the
-line with no description of its own, the focus or an ancestor with
-`Is::Dialog`, in one ask while it holds the line's nodes
-(`machinery/focus/reading.rs`, `read_dialogs`): one `Op::Descendants` per dialog, from
-its node, its MSAA ids, or, for an element the listener read, its window's
-element, which must be the dialog. `features::announcement::dialog` gathers
-the text from the answered tree by NVDA's `getDialogText`, and the text is the
-dialog's description. A walk with no answer leaves the dialog without its
-text, logged as `Decision::NoDialogText`. An event's
-behaviours are a value made as its data is, `Judged`: a line entry's kept ones;
-for another control, those chosen from the role and text pattern its tell
-caches, which every UI Automation kind outside the focus caches as NVDA's base
-cache request does, and its tell's window class, or from the read that makes a
-nested event's data; or `Unread` where a tell caches neither, as an MSAA
-event's, or names no window, so that no behaviour's entry runs.
+entry's behaviours once from the rest, so they end when it leaves the
+ancestry. Before it commits, the job reads the text of each dialog it brings
+into the ancestry with no description of its own, the focus or an ancestor
+with `Is::Dialog`, in one ask while it holds the ancestry's nodes
+(`machinery/focus/reading.rs`, `read_dialogs`): one `Op::Descendants` per
+dialog, from its node, its MSAA ids, or, for an element the listener read,
+its window's element, which must be the dialog.
+`features::announcement::dialog` gathers the text from the answered tree by
+NVDA's `getDialogText`, and the text is the dialog's description. A walk
+with no answer leaves the dialog without its text, logged as
+`Decision::NoDialogText`. An event's behaviours are a value made as its data
+is, `Judged`: an ancestry entry's kept ones; for another control, those
+chosen from the role and text pattern its tell caches, which every UI
+Automation kind outside the focus caches as NVDA's base cache request does,
+and its tell's window class, or from the read that makes a nested event's
+data; or `Unread` where a tell caches neither, as an MSAA event's, or names
+no window, so that no behaviour's entry runs.
 
 `Presented::of` applies, after the read, each behaviour's override in
 `PRESENT`, top to bottom so a later entry wins (a tree view item's role and
@@ -538,7 +539,7 @@ then reads the window in front through `Shell::focus_window(StartWindow::Foregro
 reads its object through the window's API, or plain through the listener
 for the desktop window, a ghost or a hung window, writes it to
 `core.foreground` (`machinery/foreground.rs`), and stops all speech. A read
-that fails logs `Decision::NoForeground` and leaves the line's outermost
+that fails logs `Decision::NoForeground` and leaves the ancestry's outermost
 entry the foreground object, NVDA's fallback. `Foreground` hands out no
 value: `Foreground::is` judges an identity against it, as
 `Focus::expired` does to keep the foreground object's speech current.
@@ -547,7 +548,7 @@ Verbatim's own program's two rules (`features/own_program.rs`, NVDA's
 `appModules/nvda.py`) are `entry!(program: ..)` entries, which a handed-on
 event skips: an invisible control of unknown role in Core's own process
 stops its focus and state change events, and `own_program::named` names a
-popup menu of Core's own process "Verbatim" as each line entry is made.
+popup menu of Core's own process "Verbatim" as each ancestry entry is made.
 Core's own process run is `core.own`.
 
 `Cx::say_about` says the committed focus's announcement, given its
@@ -555,7 +556,7 @@ Core's own process run is `core.own`.
 subject: while it is current the utterance's record in `Utterances` keeps its
 subject, an `AsOf<Focus, Announced>` of the focus's identity or
 `Unidentified`, until its `Ended`; otherwise nothing is said, and Core logs
-`Decision::NotFocused(NotKept::Speech)`. Each commit judges every subject against the line it has just written, in
+`Decision::NotFocused(NotKept::Speech)`. Each commit judges every subject against the ancestry it has just written, in
 `Core::commit`: a subject is current while it is the focus or one of its
 ancestors, or is an MSAA menu item, the focus just replaced, under the MSAA
 popup menu now focused. The focus job sends `Effect::DropStaleSpeech` of the rest before
@@ -752,15 +753,16 @@ everything said before it; a not-idle one by `Effect::Answer`.
 of its four sources: the control plane's `Quit`, the menu's Exit and the
 guardian's `stop_quit` give `Leaving::Quit`, and its `stop_replaced`, a
 new launch's, `Leaving::Replaced`. Every child not launching is closed,
-none is run again, and the same step ends with `Effect::SendKeys` of the
-key line's exit (`KeyLine::exit`, the release of each key it holds down)
-and then, for a quit, `Effect::StopAllSpeech` and
-`Effect::Exit(Leaving::Quit)`, NVDA's cut before its exit sound
-(`core.py` 1138 to 1145), or for a replacement `Effect::Exit(Leaving::Replaced)`,
-since the new launch plays its own start sound (`docs/parity/system.md`,
-"Replacing a running instance"). The records of the quit (`Lifetime`, `quit`,
-`exit_rule`) are in `machinery/reducer.rs`. A second quit does nothing.
-The shell carries the exit out (verbatim-core-shell, "The effects").
+none is run again, and the same step ends with `Effect::SendKeys` of what
+the unsent keys give at exit (`UnsentKeys::exit`, the release of each key it
+holds down) and then, for a quit, `Effect::StopAllSpeech` and
+`Effect::Exit(Leaving::Quit)`, NVDA's cut before its exit sound (`core.py`
+1138 to 1145), or for a replacement `Effect::Exit(Leaving::Replaced)`, since
+the new launch plays its own start sound (`docs/parity/system.md`,
+"Replacing a running instance"). The records of the quit (`Lifetime`,
+`quit`, `exit_rule`) are in `machinery/reducer.rs`. A second quit does
+nothing. The shell carries the exit out (verbatim-core-shell, "The
+effects").
 
 Verbatim+V (`kb:v+verbatim`, `features::gui::SHOW_GUI`, NVDA's
 `script_showGui`) runs the `gui` feature's one global command, whose job
@@ -773,7 +775,7 @@ process, and the guardian waits out the generation
 section 7).
 
 `Reducer::focus_report` reads, between two steps, what the control
-plane's `DumpFocus` reports: the committed focus with its line
+plane's `DumpFocus` reports: the committed focus with its ancestry
 (`Focus::report`), the queue's entries front first with where each
 waits, the front's request with its program and due time, and the ids
 Core holds of each reader (`Links::held`).
@@ -812,9 +814,9 @@ or its program exits. Which program a request is about is a `Program`, which
 only an event or an outpost's role gives, so a window's process cannot stand in
 for it.
 
-## The key line
+## The unsent keys
 
-`KeyLine` keeps the keys the hook held or deferred, in order. A held key is
+`UnsentKeys` keeps the keys the hook held or deferred, in order. A held key is
 kept in the queue with its press's job. The key goes when the job sends it
 (`Cx::send_key`, `Cx::send_key_then_ask`) or ends, or 150 milliseconds after its press whatever job is
 running, with the keys behind it up to the next held one. Its drop reaches the
@@ -824,8 +826,8 @@ that acts and after each poll.
 Passing a key also passes those ahead of it, which are paused jobs'; a job's end
 does not. A job learns what became of its key from the call that sends it.
 `Cx::send_key` fails only for a key that will never be sent, dropped by a desktop
-switch or a reset of the hook's line. `Cx::send_key_then_ask` asks what the key
-did, so it also fails for one already sent or never held.
+switch or a reset of the hook's unsent keys. `Cx::send_key_then_ask` asks
+what the key did, so it also fails for one already sent or never held.
 
 Each `Press` carries what the hook did to speech, a `KeySpeech`
 (`Cancels`, `TogglesPause` or `Untouched`), which the shell has already
@@ -834,7 +836,7 @@ modifier included. Every press that does something to speech reaches Core,
 a swallowed one with no gesture resolved as `Refused::Passes`. For
 `Cancels` the reducer queues `commands::Job::Cut` ahead of the press's own
 job, as NVDA queues `cancelSpeech`, which stops say-all in its turn and
-sends no cut. At a modifier's arrival `KeyLine` keeps whether say-all read
+sends no cut. At a modifier's arrival `UnsentKeys` keeps whether say-all read
 then, its carry, unless one is kept already; a key that is no modifier
 takes it, NVDA's `lastModifierWasInSayAll`, so Control's own cut does not
 leave Control and Down stamped outside say-all.
@@ -897,8 +899,8 @@ if the hook held it; or `Refused`, whose `Unbound` queues the machinery's
 
 `Pressed` is the press bound to its command, held by the command's job. Only
 the machinery makes one, and `Cx::run_pending` takes it, so only a command's
-job pumps. It carries say-all's state at the press, a stamp: the key line's
-carry, else whether say-all's record reads at the press. From it
+job pumps. It carries say-all's state at the press, a stamp: the carry the
+unsent keys hold, else whether say-all's record reads at the press. From it
 `Pressed::will_say_all_resume` says whether say-all goes on after the
 command, so the command leaves it to speak.
 
@@ -917,8 +919,8 @@ on, speaks the unit at the caret, as NVDA's `EditableText` scripts do.
 
 A command has three requests of its own beside the key's. `TakeFocus` gives a control the keyboard focus, a step of a batch
 answered `()` or the step's failure, which the reader runs as UI Automation's
-`SetFocus` or MSAA's `accSelect`. `Cx::press` sends a chord through the key
-line. `ShellWork::MovePointer` moves the mouse pointer, through
+`SetFocus` or MSAA's `accSelect`. `Cx::press` sends a chord through the unsent
+keys. `ShellWork::MovePointer` moves the mouse pointer, through
 `Cx::blocking(Shell::move_pointer(..))`, only if it is inside a rectangle when
 one is given, which the shell judges as it reads the pointer; it answers
 `PointerMoved::Moved` or `Outside`, or fails with `WorkFailed`. Their tests
@@ -950,16 +952,16 @@ the focus commit copies each entry's name from its answer's window's
 `program`, the process Windows names as the window's owner, which for a
 console window is its client, such as `cmd`, as NVDA names it, and not the
 console host that serves it; a reader and its requests go by the serving
-process. A fixture commit names no program. So the committed line names the
-programs in force, and a profile stays in force after its process exits,
+process. A fixture commit names no program. So the committed ancestry names
+the programs in force, and a profile stays in force after its process exits,
 until the next commit. Two processes under one name share its profile; a
 process id used again is named by the answer that read it.
 
 While the committed focus is in Verbatim's own program (`verbatim`, the
 executable `verbatim-app` builds), the hold keeps the application names, and
-whether say-all read, of the last line outside it; leaving returns the stack
-to the line. A first focus inside it, with none before outside, holds
-nothing. Only the commit writes the hold.
+whether say-all read, of the last ancestry outside it; leaving returns the
+stack to the ancestry. A first focus inside it, with none before outside,
+holds nothing. Only the commit writes the hold.
 
 `Cx::set_setting::<S>(value, &Pressed)` writes into the stack's newest
 layer, or the base when none is in force, and writes nothing when the stack
@@ -981,11 +983,10 @@ every step. The probe's entry `probe::scripted`, last in each list under
 `cfg(test)`, runs a test's script, so a test drives a list's handlers without
 a list of its own. A built feature's job is driven whole, as `tests/caret.rs`
 drives the caret job through each way it ends. The focus record is compared
-whole: `Focus::line_fields` gives every field of each line entry, and the
-tests compare those with the last focus accepted.
-The rig keeps each peer's side of the protocol in `verbatim-model`'s
-`fixtures::Side`, so a batch naming an id the peer has released fails
-whichever test sent it.
+whole: `Focus::ancestry_fields` gives every field of each ancestry entry,
+and the tests compare those with the last focus accepted. The rig keeps each
+peer's side of the protocol in `verbatim-model`'s `fixtures::Side`, so a
+batch naming an id the peer has released fails whichever test sent it.
 
 The rig fails a test at its end on anything it did not check: a decision
 Core logged that the test never took with `Rig::decided`, an outpost's
@@ -1027,7 +1028,7 @@ keys held before it exits, and exits once after the last; the focus
 report reads the committed focus; and the tree dump walks the focus's
 top-level window through its program's outpost, gives each ending its
 exact answer, and leaves its ids in no later held view.
-`machinery/keys.rs`'s test holds the key line's exit.
+`machinery/keys.rs`'s test holds the exit of the unsent keys.
 
 The doctests in `lib.rs` keep their tickets in the probe's record, so the
 crate is its own dev-dependency with the `sim` feature, and
@@ -1050,9 +1051,10 @@ in two places names the function in both, as in `cx.read(Core::now)`.
 value, so a job that acts on the answer after a wait without asking again is
 logged. A read whose answer is an `AsOf` finds the same text before and after
 a wait, since its `Debug` names no generation, so keeping one is never logged;
-the line entry's reads through an `AsOf<Focus, Place>` (`presented_at`, `behaviours_at` and
-`reported_at`, `machinery/what/run.rs`) answer `None` once another commit is made,
-so a job that acts on what they found before a commit is logged.
+the ancestry entry's reads through an `AsOf<Focus, Place>` (`presented_at`,
+`behaviours_at` and `reported_at`, `machinery/what/run.rs`) answer `None`
+once another commit is made, so a job that acts on what they found before a
+commit is logged.
 
 `Cx::decide` reads as `Cx::read_for` does, for a decision a job makes at its
 first turn, such as the MSAA focus job's judgement of its window's API, which

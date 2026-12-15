@@ -37,8 +37,8 @@ pub enum On {
 }
 
 impl On {
-    /// The focus line's entry it names, of the commit that made it.
-    pub(crate) fn line_entry(&self) -> Option<AsOf<Focus, Place>> {
+    /// The focus ancestry's entry it names, of the commit that made it.
+    pub(crate) fn ancestry_entry(&self) -> Option<AsOf<Focus, Place>> {
         match self {
             Self::Focus(focus) => Some(focus.at()),
             Self::Ancestor(ancestor) => Some(ancestor.clone()),

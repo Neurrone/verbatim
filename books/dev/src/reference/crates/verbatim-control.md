@@ -113,7 +113,7 @@ Public API:
   program's run and its `ChildEnd`, the evidence a test waits on before
   expecting its replacement. `DumpFocus` answers with a `FocusReport`:
   Core's committed focus (`CommittedFocus::None`, or `Live` or
-  `Detached` with its commit number and its line, the focus and its
+  `Detached` with its commit number and its ancestry, the focus and its
   ancestors nearest first, each a `FocusEntry` with its role, name, value
   and states, each a `FieldRead` as a dumped node's, its window, the program serving it,
   `ServedBy::Process { pid, created_ms }`, `Unopenable(pid)` for a

@@ -45,27 +45,29 @@ pub enum CommittedFocus {
         /// The commit's number.
         commit: u64,
         /// The focus and its ancestors.
-        line: FocusLine,
+        #[serde(rename = "line")]
+        ancestry: FocusAncestry,
     },
     /// Its reader ended: what was known of it is kept.
     Detached {
         /// The commit's number.
         commit: u64,
         /// The focus and its ancestors.
-        line: FocusLine,
+        #[serde(rename = "line")]
+        ancestry: FocusAncestry,
     },
 }
 
 /// The focus and its ancestors.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct FocusLine {
+pub struct FocusAncestry {
     /// The focus.
     pub focus: FocusEntry,
     /// Its ancestors, nearest first, as Core holds them.
     pub ancestors: Vec<FocusEntry>,
 }
 
-/// What Core read of one control of the focus line.
+/// What Core read of one control of the focus ancestry.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FocusEntry {
     /// Its role's read.

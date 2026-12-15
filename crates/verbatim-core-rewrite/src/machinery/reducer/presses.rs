@@ -72,14 +72,14 @@ impl Shared {
     /// chord pressed when no command takes it (`inputCore.py` 767 to 781).
     /// The key that ran it, if the hook held it, is consumed and never sent,
     /// as a script NVDA found consumes its gesture (`inputCore.py` 646 to
-    /// 648); the chord takes its place in the line.
+    /// 648); the chord takes its place.
     pub(in crate::machinery) fn emulate(
         &mut self,
         (key, cause): (Option<KeySeq>, Cause),
         emulated: &Emulated,
     ) -> Result<(), NeverSent> {
-        // Its chord goes in the key line, as a job's own key does: after the
-        // keys held ahead of it.
+        // Its chord goes among the unsent keys, as a job's own key does: after
+        // the keys held ahead of it.
         if let Some(key) = key {
             let ahead = self.core.keys.ahead_of(key);
             self.send_keys(ahead);

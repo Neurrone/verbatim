@@ -174,7 +174,7 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
     // name change runs, and the focus job goes on to its find, which the
     // ended reader cannot answer, so it commits the focus unfound. Core
     // learns of the end by a job queued behind the pump, which detaches the
-    // line, since the old focus, now an ancestor, keeps the ended reader's
+    // ancestry, since the old focus, now an ancestor, keeps the ended reader's
     // node.
     rig.ran.clear();
     assert_eq!(
@@ -205,10 +205,10 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
         [EventKind::ValueChange, EventKind::NameChange]
     );
     assert!(rig.idle());
-    let line = [4, 1, 2, 3];
+    let ancestry = [4, 1, 2, 3];
     let detached = Held {
         detached: true,
-        ..live_said(3, None, &line, &[4, 1], Some(4))
+        ..live_said(3, None, &ancestry, &[4, 1], Some(4))
     };
     assert_eq!(held(&mut rig), detached);
     assert_eq!(
@@ -268,10 +268,10 @@ fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
     assert_eq!(hears(&mut rig, 4, 1, &[], WalkEnd::Met(0)), ["ask 40 Read"]);
     assert_eq!(watched(&mut rig), [EventKind::ValueChange]);
     assert_eq!(finds(&mut rig, 4, 1), joined(&[], "c4")[2..].to_vec());
-    let line = [4, 4, 1, 2, 3];
+    let ancestry = [4, 4, 1, 2, 3];
     assert_eq!(
         held(&mut rig),
-        live_said(4, Some(4), &line, &[4, 1], Some(4))
+        live_said(4, Some(4), &ancestry, &[4, 1], Some(4))
     );
     // The executed focus's list, then the focus job's.
     assert_eq!(reacted(&mut rig), [gained(4, true), gained(4, true)]);
@@ -340,7 +340,7 @@ fn an_executed_focus_ends_every_event_that_ran_it_even_when_a_list_after_its_com
         ["ask 40 Read"]
     );
     assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
-    // Control 4, inside control 5, which is inside control 2 of the line.
+    // Control 4, inside control 5, which is inside control 2 of the ancestry.
     assert_eq!(
         executes(&mut rig, 4, &[5], WalkEnd::Met(1)),
         [
@@ -391,8 +391,11 @@ fn an_executed_focus_ends_every_event_that_ran_it_even_when_a_list_after_its_com
     ];
     assert_eq!(std::mem::take(&mut rig.ran), expected);
     // An executed focus leaves the last focus accepted as it was.
-    let line = [4, 5, 2, 3];
-    assert_eq!(held(&mut rig), live_said(3, Some(4), &line, &[4], Some(1)));
+    let ancestry = [4, 5, 2, 3];
+    assert_eq!(
+        held(&mut rig),
+        live_said(3, Some(4), &ancestry, &[4], Some(1))
+    );
     assert_eq!(reacted(&mut rig), [entered(5), gained(4, true)]);
 }
 
@@ -421,20 +424,20 @@ fn an_executed_focus_ends_the_replaced_focuss_remaining_lists() {
         ["ask 40 Follow", "say c4", "cancel 40 Withdrawn"]
     );
     // Control 1's gain list never ran, so nothing was said of it.
-    let line = [4, 1, 2, 3];
-    let mut expected = live_said(3, Some(4), &line, &[4], Some(1));
+    let ancestry = [4, 1, 2, 3];
+    let mut expected = live_said(3, Some(4), &ancestry, &[4], Some(1));
     // Control 1 was read as the focus it was, then kept.
-    expected.line[1] = super::focus::entry(1, false, true);
+    expected.ancestry[1] = super::focus::entry(1, false, true);
     assert_eq!(held(&mut rig), expected);
     // Neither ancestor 2's list nor control 1's ran.
     assert_eq!(reacted(&mut rig), [entered(3), gained(4, true)]);
 }
 
 /// No UI Automation focus was accepted before the executed one, yet the next
-/// focus's walk stops at the line it committed, as NVDA compares a new focus
-/// with whatever ancestors it holds (`api.py` 98 to 147).
+/// focus's walk stops at the ancestry it committed, as NVDA compares a new
+/// focus with whatever ancestors it holds (`api.py` 98 to 147).
 #[test]
-fn a_focus_after_an_executed_first_focus_stops_at_its_line() {
+fn a_focus_after_an_executed_first_focus_stops_at_its_ancestry() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
@@ -466,11 +469,11 @@ fn a_focus_after_an_executed_first_focus_stops_at_its_line() {
     assert_eq!(rig.until, Some(super::focus::stops_at(&[4, 5])));
 }
 
-/// An executed focus whose walk read no line commits it with no ancestors,
+/// An executed focus whose walk read no ancestry commits it with no ancestors,
 /// as a UI Automation focus's does (`docs/design/live-focus.md`, section
 /// 6.4, step 1).
 #[test]
-fn an_executed_focus_whose_walk_read_no_line_commits_it_alone() {
+fn an_executed_focus_whose_walk_read_no_ancestry_commits_it_alone() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
@@ -507,9 +510,9 @@ fn an_executed_focus_whose_walk_read_no_line_commits_it_alone() {
     assert_eq!(held(&mut rig), live_said(2, Some(4), &[4], &[4], None));
 }
 
-/// A drawn focus whose line meets the committed focus pumps that focus's
+/// A drawn focus whose ancestry meets the committed focus pumps that focus's
 /// watch at its turn, as the UI Automation focus job does: a pumped item
-/// that executes another focus has its line read again, with no second
+/// that executes another focus has its ancestry read again, with no second
 /// pump, and the executed focus, NVDA's `executeEvent`, pumps nothing
 /// (`docs/design/live-focus.md`, section 13.2). The watched focuses are UI
 /// Automation elements, since only an element's follow is sent and tells
@@ -555,8 +558,8 @@ fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_
         StepOutcome::Done(Done::Read(executed)),
         StepOutcome::Done(super::inputs::walk(Vec::new(), WalkEnd::Met(0))),
     ];
-    // The executed focus meets the line too, and commits with no pump; the
-    // drawn focus's commit is stale, and it reads its line again.
+    // The executed focus meets the ancestry too, and commits with no pump; the
+    // drawn focus's commit is stale, and it reads its ancestry again.
     assert_eq!(
         rig.answer(APP, super::inputs::answered(executed)),
         [
@@ -576,8 +579,8 @@ fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_
         .filter(|(to, _)| Some(*to) == generation);
     let watch = asked.nth(1).expect("the watch was asked").1;
     item(&mut rig, watch, EventKind::NameChange).nothing();
-    // Its line meets the executed focus, and it commits with no second pump,
-    // dropping the executed focus's watch and its waiting item; its own
+    // Its ancestry meets the executed focus, and it commits with no second
+    // pump, dropping the executed focus's watch and its waiting item; its own
     // watch, of an MSAA object, sends no follow.
     assert_eq!(
         super::msaa::answers(&mut rig, met()),

@@ -172,7 +172,7 @@ fn an_msaa_caret_show_goes_to_the_focus_as_a_caret_event() {
 
 /// The candidate's read is of the object alone: the drawn focus F joins as
 /// the last queued focus at its answer, with no walk, so a UI Automation
-/// focus U told while F's job reads its line at its turn joins behind it.
+/// focus U told while F's job reads its ancestry at its turn joins behind it.
 /// F is committed and said, then U, each once, as NVDA's pump queues F
 /// before its UI Automation thread queues U (`docs/design/live-focus.md`,
 /// section 13.2).
@@ -203,7 +203,7 @@ fn a_ui_automation_focus_told_during_a_drawn_focuss_turn_read_is_committed_after
     assert_eq!(rig.decided(), [""; 0]);
 }
 
-/// A drawn focus whose reader ends while its job reads its line at its
+/// A drawn focus whose reader ends while its job reads its ancestry at its
 /// turn ends that job, logged, with nothing said.
 #[test]
 fn a_drawn_focus_whose_reader_ends_before_its_turn_read_is_answered_ends_logged() {

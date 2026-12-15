@@ -9,12 +9,12 @@ use verbatim_model::stroke::Modifier;
 use verbatim_model::{GestureId, KeySeq, Role};
 
 use super::APP;
-use super::behaviours::{commits_line, control};
+use super::behaviours::{commits_ancestry, control};
 use super::keys::press;
 use super::rig::Did;
 use super::rig::Rig;
 use crate::commands::{
-    AfterSayAll, Chord, Command, Emulated, Flags, Gate, Help, Layer, LineNode, Refused, Remap,
+    AfterSayAll, AncestryNode, Chord, Command, Emulated, Flags, Gate, Help, Layer, Refused, Remap,
     RemapTo, Resolved, SayAllAtPress, SayAllMode, Scope, Session, SkimReading, Sleep, UserMap,
     may_run, resolve_in, resumes,
 };
@@ -54,9 +54,9 @@ static LAYERS: &[Command] = &[
         CommandName::Probe(3),
         Scope::FocusOrAncestor(Is::TreeViewItem, |on, press| {
             let name = match on.at() {
-                LineNode::Focus(_) => "tree item focus",
-                LineNode::Ancestor(ancestor) if ancestor.place() == 1 => "tree item ancestor 1",
-                LineNode::Ancestor(_) => "tree item ancestor further",
+                AncestryNode::Focus(_) => "tree item focus",
+                AncestryNode::Ancestor(ancestor) if ancestor.place() == 1 => "tree item ancestor 1",
+                AncestryNode::Ancestor(_) => "tree item ancestor further",
             };
             Some(job(name, press))
         }),
@@ -79,8 +79,8 @@ static LAYERS: &[Command] = &[
         CommandName::Probe(6),
         Scope::FocusOrAncestor(Is::EditableText, |on, press| {
             let name = match on.at() {
-                LineNode::Focus(_) => "edit line focus",
-                LineNode::Ancestor(_) => "edit line ancestor",
+                AncestryNode::Focus(_) => "edit on focus",
+                AncestryNode::Ancestor(_) => "edit on ancestor",
             };
             Some(job(name, press))
         }),
@@ -117,7 +117,7 @@ fn named(resolved: Resolved) -> String {
 
 /// An edit field focused, with no ancestor.
 fn edit_field() -> Rig {
-    commits_line(
+    commits_ancestry(
         control(1, Role::Document, "RichEditD2DPT", Some(true)),
         Vec::new(),
         "c1 Document",
@@ -134,7 +134,7 @@ fn in_tree() -> Rig {
         control(4, Role::Document, "RichEditD2DPT", Some(true)),
         control(5, Role::Pane, "Pane", None),
     ];
-    commits_line(
+    commits_ancestry(
         control(1, Role::Button, "Button", None),
         ancestors,
         "c1 Button",
@@ -177,9 +177,9 @@ fn each_layer_finds_its_own_commands_in_nvdas_order() {
     assert_eq!(found(&core, "kb:a", &none), "tree item ancestor 1 Probe(3)");
     assert_eq!(found(&core, "kb:b", &none), "tree item ancestor 1 Probe(3)");
     assert_eq!(found(&core, "kb:e", &none), "Unbound");
-    assert_eq!(found(&core, "kb:y", &none), "edit line ancestor Probe(6)");
+    assert_eq!(found(&core, "kb:y", &none), "edit on ancestor Probe(6)");
     drop(core);
-    let rig = commits_line(
+    let rig = commits_ancestry(
         control(1, Role::TreeItem, "SysTreeView32", None),
         Vec::new(),
         "c1",
@@ -267,12 +267,12 @@ fn an_ancestors_map_entry_decides_its_layer_as_nvdas_does() {
     // next entry, then the layer's own binding.
     let to_global = RemapTo::Command(CommandName::Probe(5));
     let map = UserMap::new(vec![remap("kb:y", edit, to_global)]);
-    assert_eq!(found(&core, "kb:y", &map), "edit line ancestor Probe(6)");
+    assert_eq!(found(&core, "kb:y", &map), "edit on ancestor Probe(6)");
     let map = UserMap::new(vec![
         remap("kb:y", edit, RemapTo::Command(CommandName::Probe(5))),
         remap("kb:y", edit, RemapTo::Command(CommandName::Probe(6))),
     ]);
-    assert_eq!(found(&core, "kb:y", &map), "edit line ancestor Probe(6)");
+    assert_eq!(found(&core, "kb:y", &map), "edit on ancestor Probe(6)");
 }
 
 #[test]

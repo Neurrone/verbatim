@@ -4,7 +4,7 @@
 use verbatim_protocol::peer::batch::{Known, Subject, WalkEnd};
 use verbatim_protocol::peer::{Identity, NodeRef, NodeWindow, Unanswered};
 
-use super::{Focus, Line, SEAL};
+use super::{Ancestry, Focus, SEAL};
 use crate::machinery::as_of::{AsOf, JudgesIs, JudgesStill};
 use crate::machinery::cx::Judging;
 use crate::machinery::focus::{KeptNode, WatchPump};
@@ -25,13 +25,13 @@ pub struct Located {
     pub(super) node: NodeRef,
 }
 
-/// An entry's place in one commit's line: 0 for the focus, 1 for the
+/// An entry's place in one commit's ancestry: 0 for the focus, 1 for the
 /// nearest ancestor. A place has no identity, so it is judged by `still`
 /// alone.
 #[derive(Clone, Copy, Debug)]
 pub struct Place(pub(super) usize);
 
-/// The place in the held line of each stopping point a walk was given,
+/// The place in the held ancestry of each stopping point a walk was given,
 /// judged only inside the commit, which refuses a stale one.
 #[derive(Debug)]
 pub struct Held {
@@ -47,7 +47,7 @@ pub type FocusNode = AsOf<Focus, Located>;
 pub type FocusHandle = AsOf<Focus, Handled>;
 
 /// An ancestor of the committed focus as an event's control: its place in
-/// the line of one commit. Only Core makes one.
+/// the ancestry of one commit. Only Core makes one.
 pub type AncestorNode = AsOf<Focus, Place>;
 
 /// One commit of the focus, with nothing of it: what a result about the
@@ -68,20 +68,20 @@ impl<T> AsOf<Focus, T> {
 pub(in crate::machinery::focus) struct Next(pub(super) AsOf<Focus, ()>);
 
 /// The proof of a reattach's bump, made only by [`Focus::next_reattach`]
-/// as it bumps and takes the detached line, which it carries to
-/// [`Focus::reattach`] in the same step, so a reattach has no line to miss.
+/// as it bumps and takes the detached ancestry, which it carries to
+/// [`Focus::reattach`] in the same step, so a reattach has no ancestry to miss.
 #[derive(Debug)]
 pub(in crate::machinery::focus) struct Reattach {
     pub(super) at: AsOf<Focus, ()>,
-    pub(super) line: Box<Line<()>>,
+    pub(super) ancestry: Box<Ancestry<()>>,
 }
 
-/// What the focus job walks a focus's line by, read once: the line's
-/// stopping points for the walk, with the place in the held line of the
+/// What the focus job walks a focus's ancestry by, read once: the ancestry's
+/// stopping points for the walk, with the place in the held ancestry of the
 /// entry each names, kept.
 #[derive(Debug)]
 pub(in crate::machinery::focus) struct Walk {
-    /// The line's stopping points, for the walk.
+    /// The ancestry's stopping points, for the walk.
     pub(in crate::machinery::focus) until: Vec<Known>,
     /// The place of each.
     pub(in crate::machinery::focus) held: AsOf<Focus, Held>,
@@ -119,7 +119,7 @@ macro_rules! judges_still {
 judges_still!((), Handled, Located, Place, WatchPump);
 
 impl AsOf<Focus, Held> {
-    /// The place in the held line of the entry a walk that ended at `end`
+    /// The place in the held ancestry of the entry a walk that ended at `end`
     /// met, `None` when it met none.
     pub(in crate::machinery) fn met(&self, end: WalkEnd) -> Result<Option<usize>, Unanswered> {
         let places = &self.open(&SEAL).places;
@@ -230,14 +230,14 @@ impl FocusHandle {
         Some(self.restamp(Located { identity, node }, &SEAL))
     }
 
-    /// Its line entry, the focus's place in its commit's line.
+    /// Its ancestry entry, the focus's place in its commit's ancestry.
     pub(crate) fn at(&self) -> AsOf<Focus, Place> {
         self.restamp(Place(0), &SEAL)
     }
 }
 
 impl AncestorNode {
-    /// Its place in the line: 1 for the nearest ancestor.
+    /// Its place in the ancestry: 1 for the nearest ancestor.
     #[cfg(test)]
     pub(crate) fn place(&self) -> usize {
         self.open(&SEAL).0

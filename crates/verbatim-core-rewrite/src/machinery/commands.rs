@@ -79,7 +79,7 @@ pub enum Scope {
     Focus(Is, fn(&OnFocus<'_>, Pressed) -> Option<features::Job>),
     /// The focus or, failing that, its nearest ancestor with this behaviour:
     /// NVDA's `canPropagate` (`scriptHandler.py` 147 to 158).
-    FocusOrAncestor(Is, fn(&OnLine<'_>, Pressed) -> Option<features::Job>),
+    FocusOrAncestor(Is, fn(&OnAncestry<'_>, Pressed) -> Option<features::Job>),
     /// A profile's activation (`globalCommands.py` 5652).
     Profiles(fn(Pressed) -> features::Job),
 }
@@ -95,9 +95,9 @@ pub struct OnFocus<'a> {
 
 /// The focus or one of its ancestors, as a command that propagates sees it.
 #[derive(Debug)]
-pub struct OnLine<'a> {
+pub struct OnAncestry<'a> {
     /// Which.
-    at: LineNode,
+    at: AncestryNode,
     /// Its behaviours, with their facts.
     composed: &'a Composed,
 }
@@ -116,10 +116,10 @@ impl OnFocus<'_> {
     }
 }
 
-impl OnLine<'_> {
-    /// Which control of the line.
+impl OnAncestry<'_> {
+    /// Which control of the ancestry.
     #[must_use]
-    pub const fn at(&self) -> &LineNode {
+    pub const fn at(&self) -> &AncestryNode {
         &self.at
     }
 
@@ -130,9 +130,9 @@ impl OnLine<'_> {
     }
 }
 
-/// A control of the focus line.
+/// A control of the focus ancestry.
 #[derive(Debug)]
-pub enum LineNode {
+pub enum AncestryNode {
     /// The focus.
     Focus(FocusHandle),
     /// An ancestor.

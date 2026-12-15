@@ -8,7 +8,7 @@
 //! The alphabet is twenty steps: the press and release of Right Arrow (a
 //! press of a key already down is its auto-repeat), A, Shift, Alt,
 //! Control, the left Windows key, Insert and Caps Lock, the last two both
-//! Verbatim keys; T's press; Core's pass-on of the oldest place in line;
+//! Verbatim keys; T's press; Core's pass-on of the oldest unsent key;
 //! the permit moved to its next value; and a pause past the multi-press
 //! timeout. The gesture map is the table's for the layout, with
 //! Verbatim+Right Arrow, Verbatim+T, Verbatim+Alt+T,
@@ -18,19 +18,19 @@
 //! Steps are 33 ms apart, inside the multi-press timeout, unless a pause
 //! comes between. A release is offered only for a key down, and a pass-on
 //! only while a place waits. The permit never falls to `None` while a
-//! deferred press or a mask waits in line: a release would then pass at
+//! deferred press or a mask waits: a release would then pass at
 //! once, ahead of its press or of the mask, the known limitation of "The
 //! hook's hold decision" (`books/dev/src/explanation/design/key-holding.md`, "Limitations").
 //! The walk's `None` stands for a view that lets no key be held, so no
 //! mask is due for a gesture made with it; the hook's
-//! other `None`, a view that lets keys be held with no text and nothing in
-//! line, decides as `Defer` does with an empty line, which the walk
+//! other `None`, a view that lets keys be held with no text and nothing
+//! unsent, decides as `Defer` does with nothing unsent, which the walk
 //! covers.
 //!
 //! After every step: no release reaches the application before its press;
 //! Alt's, the Windows key's, or Control's and Shift's together, release
 //! does not reach it after a gesture made with them down in it until that
-//! gesture's mask has; and the machine's line holds a place exactly while
+//! gesture's mask has; and the machine's unsent keys hold a place exactly while
 //! one is given out and not passed on. After every sequence, every key let
 //! go and every place passed on, the application has every key up. What
 //! each transition's verdict is, gesture naming, multi-press counting and
@@ -162,7 +162,7 @@ fn map_for(layout: KeyboardLayout) -> GestureMap {
     tables.gesture_map()
 }
 
-/// What a place in line sends the application when passed on.
+/// What an unsent key's place sends the application when passed on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sent {
     /// A held press, sent with its own release.
@@ -180,10 +180,10 @@ struct World {
     now: u64,
     permit: HoldPermit,
     user_down: BTreeSet<K>,
-    line: VecDeque<(u32, Sent)>,
+    unsent: VecDeque<(u32, Sent)>,
     app_down: BTreeSet<K>,
     places: BTreeSet<u32>,
-    /// Each mask in line, by its press's place, with the modifiers down
+    /// Each unsent mask, by its press's place, with the modifiers down
     /// in the application when its gesture was made, whose release must
     /// not reach it before that mask's press does.
     mask_due: BTreeMap<u32, BTreeSet<K>>,
@@ -197,7 +197,7 @@ impl World {
             now: 1_000_000_000,
             permit,
             user_down: BTreeSet::new(),
-            line: VecDeque::new(),
+            unsent: VecDeque::new(),
             app_down: BTreeSet::new(),
             places: BTreeSet::new(),
             mask_due: BTreeMap::new(),
@@ -208,11 +208,11 @@ impl World {
     fn allows(&self, step: Step) -> bool {
         match step {
             Step::Release(key) => self.user_down.contains(&key),
-            Step::PassOn => !self.line.is_empty(),
+            Step::PassOn => !self.unsent.is_empty(),
             Step::NextPermit => {
                 self.permit != HoldPermit::Defer
                     || !self
-                        .line
+                        .unsent
                         .iter()
                         .any(|&(_, sent)| matches!(sent, Sent::Transition(_, true) | Sent::Mask(_)))
             }
@@ -220,12 +220,12 @@ impl World {
         }
     }
 
-    /// The modifiers that are down in the application, or whose press is in
-    /// line to reach it, if they could act there when released alone: Alt,
+    /// The modifiers that are down in the application, or whose press is
+    /// still to reach it, if they could act there when released alone: Alt,
     /// the Windows key, or Control and Shift together.
     fn acting_modifiers(&self) -> BTreeSet<K> {
         let down = |key: K| {
-            self.line
+            self.unsent
                 .iter()
                 .rev()
                 .find_map(|&(_, sent)| match sent {
@@ -263,15 +263,15 @@ impl World {
 
     fn push(&mut self, place: u32, sent: Sent) -> Result<(), String> {
         if !self.places.insert(place) {
-            return Err(format!("place {place} entered the line twice"));
+            return Err(format!("place {place} was given twice"));
         }
-        self.line.push_back((place, sent));
+        self.unsent.push_back((place, sent));
         Ok(())
     }
 
-    /// Puts a transition's mask in line, and for a gesture made with the
-    /// view letting keys be held, notes the modifiers whose release must
-    /// wait for that mask.
+    /// Puts a transition's mask among the unsent keys, and for a gesture made
+    /// with the view letting keys be held, notes the modifiers whose release
+    /// must wait for that mask.
     fn masked(&mut self, gesture: bool, mask: Option<(u32, u32)>) -> Result<(), String> {
         if gesture && self.permit != HoldPermit::None {
             let acting = self.acting_modifiers();
@@ -295,7 +295,7 @@ impl World {
     }
 
     /// Takes `step`, returning the verdict of a key's transition, and
-    /// checks it against the line.
+    /// checks it against the unsent keys.
     fn apply(&mut self, step: Step) -> Result<Option<Verdict>, String> {
         self.trail.push(step);
         let mut verdict = None;
@@ -325,7 +325,7 @@ impl World {
             }
             Step::PassOn => {
                 self.now += STEP_US;
-                let (place, sent) = self.line.pop_front().expect("a place in line");
+                let (place, sent) = self.unsent.pop_front().expect("an unsent key");
                 self.machine.passed_on(place);
                 match sent {
                     Sent::Held(key) => {
@@ -348,8 +348,8 @@ impl World {
             }
             Step::Pause => self.now += TIMEOUT_US,
         }
-        if self.machine.has_outstanding() == self.line.is_empty() {
-            return Err("the machine's line differs from the places given out".to_owned());
+        if self.machine.has_outstanding() == self.unsent.is_empty() {
+            return Err("the machine's unsent keys differ from the places given out".to_owned());
         }
         Ok(verdict)
     }
@@ -360,7 +360,7 @@ impl World {
         for key in self.user_down.clone() {
             self.apply(Step::Release(key))?;
         }
-        while !self.line.is_empty() {
+        while !self.unsent.is_empty() {
             self.apply(Step::PassOn)?;
         }
         if self.app_down.is_empty() {

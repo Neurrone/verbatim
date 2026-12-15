@@ -35,7 +35,7 @@ pub(super) enum Calls {
     /// Its role is judged from the cache alone: an event's callback
     /// reading its sender, whose role comes with the event's cache, so a
     /// role rule that needs another element is judged at the object's next
-    /// read, which every focus and its line make at their job's turn
+    /// read, which every focus and its ancestors make at their job's turn
     /// (Claude, 2026-12-11).
     CacheOnly,
 }

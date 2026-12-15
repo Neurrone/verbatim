@@ -161,14 +161,14 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 | `eventHandler.isPendingEvents(..)` | a predicate over `Queue` read through `cx.read`, or nothing inside a caret watch, which a waiting focus ends by itself ([idioms](idioms-flow.md#is-anything-of-this-kind-pending)) |
 | `scriptHandler.isScriptWaiting()` | a predicate over `Queue` read through `cx.read`, or nothing inside a caret watch, which a waiting command ends by itself ([idioms](idioms-flow.md#is-anything-of-this-kind-pending)) |
 | `api.processPendingEvents()` | `cx.run_pending(&press)` ([idioms](idioms-flow.md#nested-pump-inside-a-handler)) |
-| `queueHandler.queueFunction(..)` | `cx.queue(job)`; a callback from a reader or the speech reducer is already a job in the line |
+| `queueHandler.queueFunction(..)` | `cx.queue(job)`; a callback from a reader or the speech reducer is already a job in the queue |
 | `core.callLater(..)`, `wx.CallLater(..)` | `cx.due_in(delay, job)`, its ticket inside the variant that waits ([idioms](idioms-flow.md#one-shot-delayed-call)) |
 | `ui.message(..)`, `speech.speakMessage(..)` | `cx.say(msg!(..))`, with "blank" for text that may be blank, as NVDA says (`speech/speech.py` 243 to 256), since `cx.say` of empty text says nothing; and an object's own parts `cx.say([Span::label(name), Span::lacks(State::Selected), Span::position(1, Some(4))])` |
 | `speech.cancelSpeech()` on a key | the key's speech cut, not built yet |
 | `speech.speakObject(..)`, `speakObjectProperties(..)` | the announcement feature's functions, in `features/announcement/` |
 | `obj.name`, `obj.role`, `obj.states`, `obj.value` and other property reads | a `Read` step for the properties of the feature's per-read type, every read a decision needs gathered into one batch |
 | `obj.parent`, `obj.firstChild`, `obj.lastChild`, `obj.next`, `obj.previous` | a `Related` step (`Parent`, `FirstChild`, `LastChild`, `NextSibling`, `PreviousSibling`) in the same batch |
-| a walk up `obj.parent` to the root, `api.getFocusAncestors()` | an `Ancestors` step, or the committed focus's line |
+| a walk up `obj.parent` to the root, `api.getFocusAncestors()` | an `Ancestors` step, or the committed focus's ancestry |
 | `obj.doAction()` | an `Activate` step, skipped by the outpost if Core's `Cancel` reached it first |
 | `obj.setFocus()` | a `TakeFocus` step |
 | `obj.makeTextInfo(..)` and `TextInfo`'s operations | the text interface's `TextInfo` methods of the same names, over a `Plan` ([Text operations](#text-operations)) |

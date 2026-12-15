@@ -226,7 +226,7 @@ pub struct HookForeground {
     /// The view's desktop part: how many times Core has handled a switch
     /// away from the user's input desktop. The hook gets no release of a
     /// key down before such a switch, so when the number changes it
-    /// clears its modifier record and its line, as Core drops its held
+    /// clears its modifier record and its unsent keys, as Core drops its held
     /// keys in the same step (`books/dev/src/reference/crates/verbatim-core.md`, "The secure
     /// desktop and the lock state").
     #[serde(default)]

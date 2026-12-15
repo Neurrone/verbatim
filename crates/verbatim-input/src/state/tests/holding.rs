@@ -596,7 +596,7 @@ fn a_held_press_after_one_that_passed_has_its_release_swallowed() {
 }
 
 #[test]
-fn passed_on_changes_only_the_line() {
+fn passed_on_changes_only_the_unsent_keys() {
     let mut m = holding_machine();
     assert_eq!(
         m.on_key(with(HOLD, down(RIGHT, true), START)),
@@ -640,12 +640,12 @@ fn passed_on_changes_only_the_line() {
     m.passed_on(9);
     assert_eq!(m, expected);
     m.passed_on(2);
-    expected.line.drain(..2);
+    expected.unsent.drain(..2);
     assert_eq!(m, expected);
 }
 
 /// Verbatim's own keys pass, neither held nor deferred though a key
-/// waits in line and the focus has text, and report no speech effect,
+/// waits to be sent and the focus has text, and report no speech effect,
 /// observed gesture or typing.
 #[test]
 fn own_input_is_neither_held_nor_deferred_and_reports_nothing_passed() {

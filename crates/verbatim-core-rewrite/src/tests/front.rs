@@ -385,7 +385,7 @@ fn a_wait_is_given_up_once_neither_window_is_in_use() {
 
 /// The focus's window keeps a wait going whether its node was found or its
 /// reader has ended: the check judges the committed focus's window, kept in
-/// its line in every state. Here the focus is in window 3, the read in 1.
+/// its ancestry in every state. Here the focus is in window 3, the read in 1.
 #[test]
 fn a_wait_is_kept_by_the_window_of_a_focus_unfound_or_detached() {
     // What each pass logs, in order.
@@ -432,8 +432,8 @@ fn a_wait_is_kept_by_the_window_of_a_focus_unfound_or_detached() {
             let mut rig = in_window(1);
             commits(&mut rig);
             let window = match rig.reducer.focus_report().focus() {
-                crate::Committed::Live(_, line) | crate::Committed::Detached(_, line) => {
-                    Some(line.focus().window().handle.0)
+                crate::Committed::Live(_, ancestry) | crate::Committed::Detached(_, ancestry) => {
+                    Some(ancestry.focus().window().handle.0)
                 }
                 crate::Committed::None => None,
             };
@@ -452,7 +452,7 @@ fn a_wait_is_kept_by_the_window_of_a_focus_unfound_or_detached() {
 
 /// As a toast does, which is spoken though the user has left.
 #[test]
-fn a_job_waiting_in_line_behind_a_slow_read_still_reads() {
+fn a_job_waiting_behind_a_slow_read_still_reads() {
     let mut rig = in_window(1);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     rig.probe(|cx| ask(cx, OTHER, 5)).nothing();

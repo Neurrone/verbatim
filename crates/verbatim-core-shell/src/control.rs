@@ -5,12 +5,12 @@
 
 use verbatim_control::plane::{Answer, CoreStatus, Forwarded, Responder};
 use verbatim_control::protocol::{
-    self, App, AskedRequest, CommittedFocus, FocusEntry, FocusLine, HeldIds, OutpostState,
+    self, App, AskedRequest, CommittedFocus, FocusAncestry, FocusEntry, HeldIds, OutpostState,
     PendingEntry, Program, ReplyPayload, ServedBy, WaitsAt,
 };
 use verbatim_core_rewrite::{
     Answered, Committed, DumpAnswer, DumpFailed, DumpedNode, FocusReport, HarnessNumber, Idleness,
-    Outstanding, Reply, ReportedEntry, ReportedLine, Status,
+    Outstanding, Reply, ReportedAncestry, ReportedEntry, Status,
 };
 use verbatim_core_shell_logic::inbox;
 use verbatim_model::Pid;
@@ -169,13 +169,13 @@ fn outstanding_reply(outstanding: &Outstanding) -> protocol::Outstanding {
 pub fn focus_reply(report: &FocusReport) -> protocol::FocusReport {
     let focus = match report.focus() {
         Committed::None => CommittedFocus::None,
-        Committed::Live(commit, line) => CommittedFocus::Live {
+        Committed::Live(commit, ancestry) => CommittedFocus::Live {
             commit: *commit,
-            line: line_reply(line),
+            ancestry: ancestry_reply(ancestry),
         },
-        Committed::Detached(commit, line) => CommittedFocus::Detached {
+        Committed::Detached(commit, ancestry) => CommittedFocus::Detached {
             commit: *commit,
-            line: line_reply(line),
+            ancestry: ancestry_reply(ancestry),
         },
     };
     let pending = report.pending().iter().map(|(job, waits)| PendingEntry {
@@ -203,10 +203,10 @@ pub fn focus_reply(report: &FocusReport) -> protocol::FocusReport {
     }
 }
 
-fn line_reply(line: &ReportedLine) -> FocusLine {
-    FocusLine {
-        focus: entry_reply(line.focus()),
-        ancestors: line.ancestors().iter().map(entry_reply).collect(),
+fn ancestry_reply(ancestry: &ReportedAncestry) -> FocusAncestry {
+    FocusAncestry {
+        focus: entry_reply(ancestry.focus()),
+        ancestors: ancestry.ancestors().iter().map(entry_reply).collect(),
     }
 }
 

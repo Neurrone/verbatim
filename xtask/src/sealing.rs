@@ -150,7 +150,7 @@ const OPEN: &[(&str, &[&str])] = &[
         "commands.rs",
         &[
             "Scope",
-            "LineNode",
+            "AncestryNode",
             "AfterSayAll",
             "SayAllAtPress",
             "Resolved",

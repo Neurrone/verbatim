@@ -291,7 +291,7 @@ impl Cx {
 
     /// Whether `kept`'s owner has written nothing since `kept` was handed
     /// out: for a value that means something only in the version it came
-    /// from, such as a place in one commit's line. Asked and recorded as
+    /// from, such as a place in one commit's ancestry. Asked and recorded as
     /// [`Cx::is`] is. It says nothing of the value's own lifetime: a focus
     /// detached since is still of its commit, though the reader of its node
     /// has ended.
@@ -386,7 +386,7 @@ impl Cx {
 
     /// Speaks `speech` about the ancestor `ancestor` of the focus, as
     /// [`Cx::say_about`] speaks about the focus: dropped as stale by a later
-    /// commit whose line no longer holds it.
+    /// commit whose ancestry no longer holds it.
     pub fn say_about_ancestor(&mut self, ancestor: &AncestorNode, speech: impl Into<Speech>) {
         let speech = speech.into();
         self.with_turn(true, |shared, turn| {
@@ -450,12 +450,12 @@ impl Cx {
     /// Has the program sent `chord`, as NVDA's `gesture.send()` of a gesture
     /// it made: the job's own key first, if the hook holds it, then the
     /// chord, ahead of every key the hook still holds behind it, through
-    /// Core's key line, the one sender of keys.
+    /// Core's unsent keys, the one sender of keys.
     ///
     /// # Errors
     ///
     /// Only when the chord will never reach the program: the job's key was
-    /// dropped with the line.
+    /// dropped with the other unsent keys.
     // TODO(port): also when the input desktop is not the user's, once Core
     // is told of the secure desktop.
     pub fn press(&mut self, chord: Chord) -> Result<(), NeverSent> {

@@ -5,9 +5,9 @@
 //! so only it stamps, opens and judges an [`AsOf<Focus, T>`]. The focus job,
 //! its walk and its commit's other steps are the focus module's.
 
+mod ancestry;
 mod commits;
 mod kept_facts;
-mod line;
 
 use std::collections::BTreeMap;
 use std::iter;
@@ -20,7 +20,7 @@ use crate::core::{Core, NotSend};
 use crate::features::announcement::{Presented, Reported, Shape};
 use crate::features::{FocusRead, FocusSlot, Placed};
 use crate::machinery::as_of::{AsOf, FactOwner, Generation};
-use crate::machinery::commands::LineNode;
+use crate::machinery::commands::AncestryNode;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::foreground::Foreground;
 use crate::machinery::settings::AppName;
@@ -29,15 +29,15 @@ use crate::machinery::text::HeldRange;
 use crate::machinery::tickets::{Awaited, Ticket};
 use crate::objects::behaviours::{Behaviours, Composed};
 
+pub(super) use ancestry::AncestryEntry;
+#[cfg(test)]
+pub(crate) use ancestry::EntryFields;
+use ancestry::HeldAncestry;
+pub use ancestry::{ReportedAncestry, ReportedEntry};
 pub(super) use kept_facts::Next;
 pub use kept_facts::{
     AncestorNode, FocusCommit, FocusHandle, FocusNode, Handled, Held, Located, Place,
 };
-#[cfg(test)]
-pub(crate) use line::EntryFields;
-use line::HeldLine;
-pub(super) use line::LineEntry;
-pub use line::{ReportedEntry, ReportedLine};
 
 /// What only this module makes: every stamp, opening and judgement of a
 /// kept focus takes it.
@@ -59,7 +59,7 @@ impl FactOwner for Focus {
 pub struct Focus {
     now: Now,
     /// Bumped by every commit and reattach, never by a detach, which keeps
-    /// its line: the starting state is the first generation.
+    /// its ancestry: the starting state is the first generation.
     generation: Generation<Self>,
     _not_send: NotSend,
 }
@@ -73,7 +73,7 @@ enum Now {
     Live(Box<Live>),
     /// Its node's reader ended: what was known of it is kept, its references
     /// dropped.
-    Detached(Box<Line<()>>),
+    Detached(Box<Ancestry<()>>),
 }
 
 /// The committed focus.
@@ -81,18 +81,18 @@ enum Now {
 struct Live {
     /// The focus, then its ancestors, each with the node its program's
     /// outpost keeps for it; the focus's node is its reach's alone.
-    line: Line<Kept>,
+    ancestry: Ancestry<Kept>,
     reach: Reach,
     /// The late results begun for this focus, one place each.
     late: BTreeMap<FocusSlot, Ticket>,
 }
 
-/// The focus and its ancestors, nearest first, each ancestor with `N`. A
-/// line cannot lack its focus.
+/// The focus and its ancestors, nearest first, each ancestor with `N`. An
+/// ancestry cannot lack its focus.
 #[derive(Debug)]
-struct Line<N> {
-    focus: LineEntry,
-    ancestors: Vec<(LineEntry, N)>,
+struct Ancestry<N> {
+    focus: AncestryEntry,
+    ancestors: Vec<(AncestryEntry, N)>,
 }
 
 /// An ancestor's node, by which a later walk meets an MSAA ancestor, which
@@ -143,9 +143,9 @@ pub enum Committed {
     /// None is committed yet.
     None,
     /// One is committed, by this commit's number.
-    Live(u64, ReportedLine),
+    Live(u64, ReportedAncestry),
     /// Its reader ended, after this commit.
-    Detached(u64, ReportedLine),
+    Detached(u64, ReportedAncestry),
 }
 
 impl Default for Focus {
@@ -168,7 +168,7 @@ impl Focus {
         let Reach::Watched { node, .. } = &live.reach else {
             return None;
         };
-        let identity = live.line.focus.identity.clone();
+        let identity = live.ancestry.focus.identity.clone();
         let node = node.clone();
         Some(self.stamp(Located { identity, node }))
     }
@@ -177,7 +177,7 @@ impl Focus {
     /// read by the reducer's check in its own step.
     #[must_use]
     pub(in crate::machinery) fn window(&self) -> Option<&NodeWindow> {
-        self.line().map(|line| &line.focus().window)
+        self.ancestry().map(|ancestry| &ancestry.focus().window)
     }
 
     /// The committed focus as an event's control.
@@ -190,7 +190,7 @@ impl Focus {
             },
             Now::Detached(_) => None,
         };
-        let identity = self.line()?.focus().identity.clone();
+        let identity = self.ancestry()?.focus().identity.clone();
         Some(self.stamp(Handled { identity, node }))
     }
 
@@ -216,7 +216,7 @@ impl Focus {
         self.current(&subject, None).then_some(subject)
     }
 
-    /// The subject of an announcement of the line entry `at`, an ancestor
+    /// The subject of an announcement of the ancestry entry `at`, an ancestor
     /// the focus entered, said now: marked by its identity, `None` when its
     /// commit is no longer held or it is already stale.
     pub(in crate::machinery) fn mark_entry(
@@ -229,7 +229,7 @@ impl Focus {
         self.current(&subject, None).then_some(subject)
     }
 
-    /// The focus utterances whose subject the line just committed no longer
+    /// The focus utterances whose subject the ancestry just committed no longer
     /// holds, NVDA's `_checkIfValid` (`eventHandler.py` 208 to 218): one is
     /// current while its control is the focus or one of its ancestors, or is
     /// the menu item `kept`, or is the foreground object, NVDA's
@@ -258,7 +258,7 @@ impl Focus {
     fn current(&self, subject: &AsOf<Self, Announced>, kept: Option<&Identity>) -> bool {
         match subject.open(&SEAL) {
             Announced::Control(id) => {
-                self.line().is_some_and(|line| line.holds(id))
+                self.ancestry().is_some_and(|ancestry| ancestry.holds(id))
                     || kept.is_some_and(|kept| kept.is(id))
             }
             Announced::Unidentified => self.generation.still(subject, &SEAL),
@@ -266,19 +266,19 @@ impl Focus {
     }
 
     /// The focus held, when the commit of `new` keeps its speech though it
-    /// leaves the line: an MSAA menu item, with `new` among its ancestors and
-    /// an MSAA popup menu, as NVDA's `isMenuItemOfCurrentFocus`
-    /// (`eventHandler.py` 244 to 293) keeps a submenu's item announced
-    /// before its menu's focus.
-    pub(super) fn menu_item_under(&self, new: &LineEntry) -> Option<Identity> {
-        let line = self.line()?;
-        let focus = line.focus();
+    /// leaves the ancestry: an MSAA menu item, with `new` among its ancestors
+    /// and an MSAA popup menu, as NVDA's `isMenuItemOfCurrentFocus`
+    /// (`eventHandler.py` 244 to 293) keeps a submenu's item announced before
+    /// its menu's focus.
+    pub(super) fn menu_item_under(&self, new: &AncestryEntry) -> Option<Identity> {
+        let ancestry = self.ancestry()?;
+        let focus = ancestry.focus();
         let item = focus.identity.as_ref()?;
         let menu = new.identity.as_ref()?;
         let is_item =
             focus.read.role().or_empty() == Some(&Role::MenuItem) && item.msaa_ids().is_some();
         let is_menu = new.read.role().or_empty() == Some(&Role::Menu) && menu.msaa_ids().is_some();
-        let mut ancestors = line.entries().skip(1);
+        let mut ancestors = ancestry.entries().skip(1);
         let under = ancestors.any(|entry| entry.identity.as_ref().is_some_and(|it| it.is(menu)));
         (is_item && is_menu && under).then(|| item.clone())
     }
@@ -301,66 +301,67 @@ impl Focus {
         Some(self.stamp(WatchPump(self.watch()?)))
     }
 
-    /// The line entry `at` names, while its commit is held: a place kept
-    /// from one commit's line is read by `still` alone, as NVDA reads its
-    /// held object's properties where Verbatim reads what one commit's line
+    /// The ancestry entry `at` names, while its commit is held: a place kept
+    /// from one commit's ancestry is read by `still` alone, as NVDA reads its
+    /// held object's properties where Verbatim reads what one commit's ancestry
     /// kept, by place.
-    fn entry(&self, at: &AsOf<Self, Place>) -> Option<&LineEntry> {
+    fn entry(&self, at: &AsOf<Self, Place>) -> Option<&AncestryEntry> {
         let place = self.place(at)?;
-        self.line()?.entries().nth(place)
+        self.ancestry()?.entries().nth(place)
     }
 
     /// The same, to change.
-    fn entry_mut(&mut self, at: &AsOf<Self, Place>) -> Option<&mut LineEntry> {
+    fn entry_mut(&mut self, at: &AsOf<Self, Place>) -> Option<&mut AncestryEntry> {
         let place = self.place(at)?;
         match &mut self.now {
             Now::Starting => None,
-            Now::Live(live) => live.line.entries_mut().nth(place),
-            Now::Detached(line) => line.entries_mut().nth(place),
+            Now::Live(live) => live.ancestry.entries_mut().nth(place),
+            Now::Detached(ancestry) => ancestry.entries_mut().nth(place),
         }
     }
 
-    /// The place `at` names in the line held, while it is still that line.
+    /// The place `at` names in the ancestry held, while it is still that
+    /// ancestry.
     fn place(&self, at: &AsOf<Self, Place>) -> Option<usize> {
         let still = self.generation.still(at, &SEAL);
         still.then_some(at.open(&SEAL).0)
     }
 
-    /// What the presentability rules read of the line entry `at`, while
+    /// What the presentability rules read of the ancestry entry `at`, while
     /// its commit is held.
     pub(crate) fn shape_at(&self, at: &AsOf<Self, Place>) -> Option<Shape> {
-        self.entry(at).map(LineEntry::shape)
+        self.entry(at).map(AncestryEntry::shape)
     }
 
-    /// The process serving the line entry `at`'s window, while its commit
+    /// The process serving the ancestry entry `at`'s window, while its commit
     /// is held.
     pub(crate) fn served_at(&self, at: &AsOf<Self, Place>) -> Option<ServedBy> {
         self.entry(at).map(|entry| entry.window.process)
     }
 
-    /// What the line entry `at` names is presented as, from what was last
+    /// What the ancestry entry `at` names is presented as, from what was last
     /// read of it.
     pub(crate) fn presented_at(&self, at: &AsOf<Self, Place>) -> Option<Presented> {
-        self.entry(at).map(LineEntry::presented)
+        self.entry(at).map(AncestryEntry::presented)
     }
 
-    /// The behaviours of the line entry `at` names, kept since its commit.
+    /// The behaviours of the ancestry entry `at` names, kept since its commit.
     pub(crate) fn behaviours_at(&self, at: &AsOf<Self, Place>) -> Option<Behaviours> {
         self.entry(at).map(|entry| entry.composed.behaviours())
     }
 
-    /// Each control of the line, the focus then its ancestors, nearest first,
-    /// with its behaviours and their facts, also after the focus's reader
-    /// ended: what commands are found among as a key is pressed.
-    pub(crate) fn line_behaviours(&self) -> Vec<(LineNode, &Composed)> {
-        let (Some(focus), Some(line)) = (self.handle(), self.line()) else {
+    /// Each control of the ancestry, the focus then its ancestors, nearest
+    /// first, with its behaviours and their facts, also after the focus's
+    /// reader ended: what commands are found among as a key is pressed.
+    pub(crate) fn ancestry_behaviours(&self) -> Vec<(AncestryNode, &Composed)> {
+        let (Some(focus), Some(ancestry)) = (self.handle(), self.ancestry()) else {
             return Vec::new();
         };
-        let ancestors = (1..).zip(line.entries().skip(1)).map(|(place, entry)| {
+        let ancestors = (1..).zip(ancestry.entries().skip(1)).map(|(place, entry)| {
             let ancestor = self.stamp(Place(place));
-            (LineNode::Ancestor(ancestor), &entry.composed)
+            (AncestryNode::Ancestor(ancestor), &entry.composed)
         });
-        let focus = (LineNode::Focus(focus), &line.focus().composed);
+        let focus = (AncestryNode::Focus(focus), &ancestry.focus().composed);
         iter::once(focus).chain(ancestors).collect()
     }
 
@@ -368,10 +369,10 @@ impl Focus {
     /// reader ended.
     #[must_use]
     pub fn composed(&self) -> Option<&Composed> {
-        self.line().map(|line| &line.focus().composed)
+        self.ancestry().map(|ancestry| &ancestry.focus().composed)
     }
 
-    /// What was last read of the line entry `at` names, for Core to write a
+    /// What was last read of the ancestry entry `at` names, for Core to write a
     /// told change into as it makes the change's event, with its behaviours.
     pub(in crate::machinery) fn read_at_mut(
         &mut self,
@@ -381,7 +382,7 @@ impl Focus {
         Some((&mut entry.read, &entry.placed, entry.composed.behaviours()))
     }
 
-    /// What was last said of the line entry `at` names.
+    /// What was last said of the ancestry entry `at` names.
     pub(crate) fn reported(&self, at: &AsOf<Self, Place>) -> Option<Reported> {
         self.entry(at).map(|entry| entry.reported.clone())
     }
@@ -396,20 +397,21 @@ impl Focus {
     #[cfg(any(test, feature = "sim"))]
     #[must_use]
     pub fn reads(&self) -> Vec<&FocusRead> {
-        let line = self.line().into_iter();
-        line.flat_map(HeldLine::entries)
+        let ancestry = self.ancestry().into_iter();
+        ancestry
+            .flat_map(HeldAncestry::entries)
             .map(|entry| &entry.read)
             .collect()
     }
 
-    /// Each line entry's every field, focus first, as the tests compare the
+    /// Each ancestry entry's every field, focus first, as the tests compare the
     /// record whole: its identity, window, program, read, what its place
     /// read, behaviours and what was said of it, the last four as their
     /// `Debug` text.
     #[cfg(test)]
-    pub(crate) fn line_fields(&self) -> Vec<EntryFields> {
-        let line = self.line().into_iter();
-        let entries = line.flat_map(HeldLine::entries);
+    pub(crate) fn ancestry_fields(&self) -> Vec<EntryFields> {
+        let ancestry = self.ancestry().into_iter();
+        let entries = ancestry.flat_map(HeldAncestry::entries);
         entries
             .map(|entry| EntryFields {
                 identity: entry.identity.as_ref().map(|it| format!("{it:?}")),
@@ -423,14 +425,14 @@ impl Focus {
             .collect()
     }
 
-    /// The reference each ancestor of a live line holds, nearest first, by
+    /// The reference each ancestor of a live ancestry holds, nearest first, by
     /// its id: `None` for one the listener read.
     #[cfg(test)]
     pub(crate) fn kept_ids(&self) -> Vec<Option<verbatim_protocol::peer::Id>> {
         let Now::Live(live) = &self.now else {
             return Vec::new();
         };
-        let kept = live.line.ancestors.iter().map(|(_, kept)| match kept {
+        let kept = live.ancestry.ancestors.iter().map(|(_, kept)| match kept {
             Kept::Node(node) => Some(node.id()),
             Kept::Unkept => None,
         });
@@ -485,7 +487,7 @@ impl Focus {
         Some(node.open(&SEAL).node.object()?.of())
     }
 
-    /// Whether the live line holds a reference of the reader `run`: its
+    /// Whether the live ancestry holds a reference of the reader `run`: its
     /// focus's node, or an ancestor's.
     fn holds_of(&self, run: PeerGeneration) -> bool {
         let Now::Live(live) = &self.now else {
@@ -496,7 +498,7 @@ impl Focus {
             Reach::Watched { node, .. } => of(node),
             Reach::Unfound => false,
         };
-        let mut ancestors = live.line.ancestors.iter();
+        let mut ancestors = live.ancestry.ancestors.iter();
         focus
             || ancestors.any(|(_, kept)| match kept {
                 Kept::Node(node) => of(node),
@@ -507,16 +509,17 @@ impl Focus {
     /// The committed focus's window, whether its reader lives or ended;
     /// `None` before the first commit.
     pub(in crate::machinery) fn committed_window(&self) -> Option<NodeWindow> {
-        self.line().map(|line| line.focus().window.clone())
+        self.ancestry()
+            .map(|ancestry| ancestry.focus().window.clone())
     }
 
     /// The committed focus, as the control plane's focus report shows it,
     /// by the number of its commit: read only by the reducer's report, in
     /// its own step (the sealing check), so that no job keeps the number.
     pub(in crate::machinery) fn control_report(&self) -> Committed {
-        let reported = |held: HeldLine<'_>| ReportedLine {
+        let reported = |held: HeldAncestry<'_>| ReportedAncestry {
             focus: ReportedEntry::of(held.focus()),
-            // The focus is the line's first entry.
+            // The focus is the ancestry's first entry.
             ancestors: held.entries().skip(1).map(ReportedEntry::of).collect(),
         };
         // The record's start is the first generation and each commit and
@@ -525,23 +528,27 @@ impl Focus {
         let number = self.generation.number(&SEAL).get() - 1;
         match &self.now {
             Now::Starting => Committed::None,
-            Now::Live(live) => Committed::Live(number, reported(HeldLine::Live(&live.line))),
-            Now::Detached(line) => Committed::Detached(number, reported(HeldLine::Detached(line))),
+            Now::Live(live) => {
+                Committed::Live(number, reported(HeldAncestry::Live(&live.ancestry)))
+            }
+            Now::Detached(ancestry) => {
+                Committed::Detached(number, reported(HeldAncestry::Detached(ancestry)))
+            }
         }
     }
 
-    /// The program names of the line held, the focus's first, then each
+    /// The program names of the ancestry held, the focus's first, then each
     /// ancestor's, nearest first: the stack's application layers.
     pub(crate) fn app_names(&self) -> impl Iterator<Item = &AppName> {
-        self.line().into_iter().flat_map(HeldLine::names)
+        self.ancestry().into_iter().flat_map(HeldAncestry::names)
     }
 
-    /// The line held, live or detached.
-    const fn line(&self) -> Option<HeldLine<'_>> {
+    /// The ancestry held, live or detached.
+    const fn ancestry(&self) -> Option<HeldAncestry<'_>> {
         match &self.now {
             Now::Starting => None,
-            Now::Live(live) => Some(HeldLine::Live(&live.line)),
-            Now::Detached(line) => Some(HeldLine::Detached(line)),
+            Now::Live(live) => Some(HeldAncestry::Live(&live.ancestry)),
+            Now::Detached(ancestry) => Some(HeldAncestry::Detached(ancestry)),
         }
     }
 
@@ -589,9 +596,9 @@ impl Focus {
     }
 }
 
-impl<N> Line<N> {
+impl<N> Ancestry<N> {
     /// Its entries, the focus first, to change.
-    fn entries_mut(&mut self) -> impl Iterator<Item = &mut LineEntry> {
+    fn entries_mut(&mut self) -> impl Iterator<Item = &mut AncestryEntry> {
         let ancestors = self.ancestors.iter_mut().map(|(entry, _)| entry);
         iter::once(&mut self.focus).chain(ancestors)
     }
@@ -604,15 +611,15 @@ mod tests {
     use super::{Focus, Reach};
     use crate::machinery::focus::fixture_commit;
 
-    /// A walk's line is the commit's it was held from: a commit made since
+    /// A walk's ancestry is the commit's it was held from: a commit made since
     /// refuses it, so the job walks again (`docs/design/live-focus.md`,
     /// "Kept facts").
     #[test]
-    fn a_commit_refuses_a_line_held_before_the_last_commit() {
+    fn a_commit_refuses_an_ancestry_held_before_the_last_commit() {
         let mut focus = Focus::default();
         let stale = fixture_commit(&focus, fixtures::window(1));
         let first = fixture_commit(&focus, fixtures::window(1));
-        let next = focus.next(&first).expect("its line is the one held");
+        let next = focus.next(&first).expect("its ancestry is the one held");
         let _lent = focus.commit(next, first, Reach::Unfound);
         assert!(focus.next(&stale).is_none());
         let fresh = fixture_commit(&focus, fixtures::window(1));

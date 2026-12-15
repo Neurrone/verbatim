@@ -86,16 +86,16 @@ cx.queue(FocusJob::retake());
 ```rust
 /// NVDAObjects/IAccessible/msOffice.py 20: the live check rides in the walk
 let mut p = Plan::new();
-let line = p.add(step::Ancestors { .. });
+let walked = p.add(step::Ancestors { .. });
 let check = p.add(step::Test { .. });   // its outcome is its own: a failed check keeps the walk's answer
 let mut got = cx.ask(&event, p).await?;   // an MSAA focus's event, which has no node yet
-let (line, check) = (got.get(line)?, got.get(check));
+let (walked, check) = (got.get(walked)?, got.get(check));
 ```
 
 ### A kept object compared with the focus
 
 - NVDA: keeps an object across a wait and compares it with the focus when it decides, `obj == api.getFocusObject()`, whose `==` holds again once the same object is focused again. `NVDAObjects/__init__.py:397` (`__eq__`); `eventHandler.py:229` (`isLastFocusObj`).
-- Verbatim: a fact the focus record owns leaves it only as an `AsOf<Focus, T>`, stamped with the focus's `Generation<Focus>` (`machinery/as_of.rs`; [the state plan](state.md), "Shared shapes"), which has no `==`. A job asks `cx.is(&kept)`, NVDA's `==`: the same commit, or the committed focus's identity is the kept one's. It asks `cx.still(&kept)` of a value that means something only in its commit, such as an `AncestorNode`'s place in the line, which has no identity, so `cx.is(&ancestor)` does not compile. Each is a recorded read, so acting on an answer given before a wait is logged.
+- Verbatim: a fact the focus record owns leaves it only as an `AsOf<Focus, T>`, stamped with the focus's `Generation<Focus>` (`machinery/as_of.rs`; [the state plan](state.md), "Shared shapes"), which has no `==`. A job asks `cx.is(&kept)`, NVDA's `==`: the same commit, or the committed focus's identity is the kept one's. It asks `cx.still(&kept)` of a value that means something only in its commit, such as an `AncestorNode`'s place in the ancestry, which has no identity, so `cx.is(&ancestor)` does not compile. Each is a recorded read, so acting on an answer given before a wait is logged.
 - Trap: keeping the answer of `cx.is` across a wait; ask again after it.
 
 ```rust
@@ -126,7 +126,7 @@ let in_front = facts.foreground == Some(facts.window.handle);
 
 ```rust
 /// appModuleHandler.py 392 to 446: a stage of the machinery's focus job, not built yet. The committed
-/// focus's program is its line's first `AppName`, which the commit copies from `Shared.programs`.
+/// focus's program is its ancestry's first `AppName`, which the commit copies from `Shared.programs`.
 if committed_app != read_app {
     /* application-lost, application-gained hook stages; the derived profile stack goes out with the commit */
 }
@@ -223,11 +223,11 @@ let target = got.get(target).ok().and_then(|found| found.into_iter().next());   
 ### Object that rewrites another's presentation
 
 - NVDA: a worksheet's parent getter sets its parent's flags and states. `NVDAObjects/UIA/excel.py:555`.
-- Verbatim: a rule over the focus line in Core, applied when the line is announced; no record is written by another node's rule.
+- Verbatim: a rule over the focus ancestry in Core, applied when the ancestry is announced; no record is written by another node's rule.
 - Trap: one node's code writing another's record is a second writer.
 
 ```rust
-fn announce_line(line: &Line) -> Words { /* the worksheet rule reads the parent from the line */ }
+fn announce_ancestry(ancestry: &Ancestry) -> Words { /* the worksheet rule reads the parent from the ancestry */ }
 ```
 
 ### Flags read by NVDA's own reading code
@@ -327,11 +327,11 @@ kind = "speech-text-stage"   # module.toml
 ### Late validity check on queued speech
 
 - NVDA: a speech command checks at speaking time whether the focus it was for is still current. `eventHandler.py:186` and 208 (`FocusLossCancellableSpeechCommand._checkIfValid`).
-- Verbatim: the focus's announcement is said with `cx.say_about(&focus, speech)`, which keeps its subject in the utterance's record ([the state plan](state.md), "Core: the focus"). Core judges it at the `Say`, by `Focus::mark`, which drops and logs speech about a control that is no longer the focus or one of its ancestors, and at each commit, in `Core::commit`, against the line it has just written, not in a `GainFocus` entry and not at a foreground change; the focus job sends the speech reducer a `DropStaleSpeech` of the expired utterances before any list runs. The speech reducer holds only ids and order. NVDA judges a waiting utterance at its turn and Core at each commit, a difference recorded as pending in the parity ledger.
+- Verbatim: the focus's announcement is said with `cx.say_about(&focus, speech)`, which keeps its subject in the utterance's record ([the state plan](state.md), "Core: the focus"). Core judges it at the `Say`, by `Focus::mark`, which drops and logs speech about a control that is no longer the focus or one of its ancestors, and at each commit, in `Core::commit`, against the ancestry it has just written, not in a `GainFocus` entry and not at a foreground change; the focus job sends the speech reducer a `DropStaleSpeech` of the expired utterances before any list runs. The speech reducer holds only ids and order. NVDA judges a waiting utterance at its turn and Core at each commit, a difference recorded as pending in the parity ledger.
 - Trap: the speech reducer checking the focus itself needs a copy of Core's focus.
 
 ```rust
-// eventHandler.py 208 to 218 and 388 to 400: judged by the commit, which has both lines in hand.
+// eventHandler.py 208 to 218 and 388 to 400: judged by the commit, which has both ancestries in hand.
 let kept = self.focus.menu_item_under(&commit.focus);
 let lent = self.focus.commit(next, commit, reach);
 (lent, self.focus.expired(&self.utterances, kept.as_ref()))   // what DropStaleSpeech names

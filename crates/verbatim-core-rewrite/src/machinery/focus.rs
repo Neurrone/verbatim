@@ -38,8 +38,8 @@ pub(crate) use record::EntryFields;
 
 pub(crate) use record::Place;
 pub use record::{AncestorNode, Committed, Focus, FocusCommit, FocusHandle, FocusNode, Review};
-use record::{Held, Kept, LineEntry, Next, Reach};
-pub use record::{ReportedEntry, ReportedLine};
+use record::{AncestryEntry, Held, Kept, Next, Reach};
+pub use record::{ReportedAncestry, ReportedEntry};
 
 use super::as_of::AsOf;
 use super::commands::{self, SayAllAtPress};
@@ -56,7 +56,7 @@ use super::tickets::{Awaited, Ticket};
 use super::what::{Entered, Gained, On};
 use crate::core::Core;
 use crate::features::{
-    self, ControlRead, EnteredRead, FocusRead, FocusSlot, LineRead, Placed, own_program,
+    self, AncestryRead, ControlRead, EnteredRead, FocusRead, FocusSlot, Placed, own_program,
 };
 use crate::objects::behaviours::{Behaviours, ClassRead, Judged};
 
@@ -69,7 +69,7 @@ pub(in crate::machinery) use judge::{judge_event, judge_focus};
 pub use kept::{FocusPlan, KeptNode, KeptPlan};
 #[cfg(test)]
 pub(crate) use kept::{action_subject, text_subject};
-use reading::{NarrowRule, read_and_commit, read_dialogs, read_no_line};
+use reading::{NarrowRule, read_and_commit, read_dialogs, read_no_ancestry};
 
 /// What the program's focus read found of the focus a job commits.
 #[derive(Debug)]
@@ -87,7 +87,7 @@ enum NodeFound {
 impl Unnamed {
     /// What is kept of `found`, by its place, and what its behaviours are
     /// chosen from.
-    fn of<S: LineRead, N>(found: Found<S, N>) -> Self {
+    fn of<S: AncestryRead, N>(found: Found<S, N>) -> Self {
         let (read, placed, class) = found.read.split(found.identity.as_ref());
         Self {
             identity: found.identity,
@@ -99,7 +99,7 @@ impl Unnamed {
     }
 }
 
-/// A control of the line as read, before the commit names its program.
+/// A control of the ancestry as read, before the commit names its program.
 struct Unnamed {
     identity: Option<Identity>,
     window: NodeWindow,
@@ -109,17 +109,17 @@ struct Unnamed {
 }
 
 /// What a commit writes, besides its node: its entries `Unnamed` as read,
-/// then `LineEntry`s once the commit has named each one's program.
-struct Commit<E = LineEntry> {
+/// then `AncestryEntry`s once the commit has named each one's program.
+struct Commit<E = AncestryEntry> {
     focus: E,
     /// The ancestors walked, nearest first, each with its node.
     walked: Vec<(E, Kept)>,
-    /// The place in the held line of the entry the walk met.
+    /// The place in the held ancestry of the entry the walk met.
     met: Option<usize>,
     /// Where the walk ended.
     end: WalkEnd,
-    /// The places of the line the walk was given, which the commit refuses
-    /// once another commit replaced that line.
+    /// The places of the ancestry the walk was given, which the commit refuses
+    /// once another commit replaced that ancestry.
     held: AsOf<Focus, Held>,
 }
 
@@ -142,7 +142,7 @@ impl Commit<Unnamed> {
                 ProgramOf::Owner(program) => program.name.clone(),
                 ProgramOf::Unreadable | ProgramOf::NotRead => AppName::NotRead,
             };
-            LineEntry::new(unnamed, app)
+            AncestryEntry::new(unnamed, app)
         };
         let walked = walked.into_iter();
         Commit {
@@ -162,7 +162,7 @@ struct Lent {
     entered: Vec<(AncestorNode, Entered, Behaviours)>,
     /// NVDA's focus difference level, as the foreground steps judge it.
     level: Level,
-    /// The line's outermost entry, NVDA's `ancestors[1]` with the focus
+    /// The ancestry's outermost entry, NVDA's `ancestors[1]` with the focus
     /// its last fallback: the foreground object when the window in front
     /// cannot be read.
     outermost: (Option<Identity>, NodeWindow),
@@ -173,7 +173,7 @@ struct Lent {
 /// step 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Level {
-    /// 1 or less: the new focus's line shares nothing with the old below
+    /// 1 or less: the new focus's ancestry shares nothing with the old below
     /// the desktop, so the foreground steps run.
     One,
     /// 2 or more.
@@ -184,7 +184,7 @@ impl Shared {
     /// Commits the focus, `found` as a node or not, with its watch and no
     /// review position, naming each entry's program as its answer read it;
     /// detached once committed when the reader asked for its node ended.
-    /// `None`, with nothing written, when the line its walk was given is no
+    /// `None`, with nothing written, when the ancestry its walk was given is no
     /// longer the one held.
     fn commit_focus(
         &mut self,
@@ -268,7 +268,7 @@ impl Shared {
 
 impl crate::Core {
     /// The commit's transition, the write `next` allowed: the focus's
-    /// record, then the settings' hold, which judges the line before and
+    /// record, then the settings' hold, which judges the ancestry before and
     /// after, then the judge of the focus speech not yet ended. The
     /// utterances it finds expired.
     fn commit(&mut self, next: Next, commit: Commit, reach: Reach) -> (Lent, Vec<UtteranceId>) {
@@ -292,7 +292,7 @@ impl crate::Core {
         &self.focus
     }
 
-    /// Commits a focus no reader read, for a test or a replay: a line of
+    /// Commits a focus no reader read, for a test or a replay: an ancestry of
     /// one entry in `window`, with no identity and nothing read, found as the
     /// node with its watch's ticket or not found. The last queued focus is
     /// left as it was.
@@ -313,13 +313,13 @@ impl crate::Core {
             None => Reach::Unfound,
         };
         let next = self.focus.next(&commit);
-        let next = next.expect("the line it was given is the one held, in this step");
+        let next = next.expect("the ancestry it was given is the one held, in this step");
         // A fixture's commit drops no stale speech: no job's speech awaits it.
         let _expired = self.commit(next, commit, reach);
     }
 }
 
-/// A commit no reader read, of the line `focus` holds now: one entry in
+/// A commit no reader read, of the ancestry `focus` holds now: one entry in
 /// `window`, with no identity and nothing read.
 #[cfg(any(test, feature = "sim"))]
 #[expect(clippy::expect_used, reason = "every property is answered")]
@@ -342,7 +342,7 @@ fn fixture_commit(focus: &Focus, window: NodeWindow) -> Commit {
         class,
     };
     Commit {
-        focus: LineEntry::new(unnamed, app),
+        focus: AncestryEntry::new(unnamed, app),
         walked: Vec::new(),
         met: None,
         end: WalkEnd::Top,
@@ -468,23 +468,24 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
     let mut pumped = false;
     loop {
         let held = cx.read(|core| core.focus.held());
-        // The read, its walk stopping at the line held or at an MSAA window.
+        // The read, its walk stopping at the ancestry held or at an MSAA
+        // window.
         let heard =
             cx.read_event::<ControlRead, EnteredRead>(element, held.until.clone(), MAX_DEPTH);
         let heard = heard.await?;
-        let line = match heard.line {
-            Ok(line) => line,
-            Err(failed) => match read_no_line(failed)? {
-                Some(line) => line,
+        let ancestry = match heard.ancestors {
+            Ok(ancestry) => ancestry,
+            Err(failed) => match read_no_ancestry(failed)? {
+                Some(ancestry) => ancestry,
                 None => return Ok(()),
             },
         };
-        let mut walked: Vec<_> = line
+        let mut walked: Vec<_> = ancestry
             .ancestors
             .into_iter()
             .map(|found| (Unnamed::of(found), Kept::Unkept))
             .collect();
-        let mut end = line.end;
+        let mut end = ancestry.end;
         // The program's focus, with the walk on through MSAA when the
         // listener's ended at an MSAA window (ADR 0003, "A UI Automation
         // focus read"); a completion that fails leaves the listener's part,
@@ -496,13 +497,13 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
             let asked = completion::<ControlRead, EnteredRead>(window, held.until.clone(), left);
             match cx.ask_prepared(Thing::from(&event), asked).await {
                 Ok(completed) => {
-                    if let Ok(line) = completed.line {
-                        let ancestors = line.ancestors.into_iter();
+                    if let Ok(ancestry) = completed.ancestors {
+                        let ancestors = ancestry.ancestors.into_iter();
                         walked.extend(ancestors.map(|found| {
                             let node = Kept::Node(found.node.clone());
                             (Unnamed::of(found), node)
                         }));
-                        end = line.end;
+                        end = ancestry.end;
                     }
                     let focus = completed.focus.map(|found| (found.identity, found.node));
                     found = Some(focus.map_err(NotRead::Step));
@@ -598,7 +599,7 @@ impl WatchPump {
     }
 }
 
-/// Whether a commit ran, or was refused since the line its walk was given
+/// Whether a commit ran, or was refused since the ancestry its walk was given
 /// was replaced, so that its walk starts again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ran {

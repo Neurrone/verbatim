@@ -1,5 +1,5 @@
 //! What every feature stands on: the queue, the reducer that runs it, the
-//! requests and timers records hold, the peers' links and the key line.
+//! requests and timers records hold, the peers' links and the unsent keys.
 
 pub(crate) mod acceptance;
 #[cfg(test)]

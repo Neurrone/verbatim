@@ -1,10 +1,10 @@
-//! The reads before a focus is committed: its line, and the text of a dialog it
-//! enters.
+//! The reads before a focus is committed: its ancestry, and the text of a
+//! dialog it enters.
 
 use std::marker::PhantomData;
 
 use verbatim_protocol::peer::batch::{MAX_DEPTH, Redirect, Subject, WalkEnd};
-use verbatim_protocol::peer::step::{Ancestors, Line, Read as ReadStep};
+use verbatim_protocol::peer::step::{Ancestors, Read as ReadStep, Walked};
 use verbatim_protocol::peer::{
     Failure, Identity, MsaaNodeRef, NodeRef, NotRead, Plan, StepFailed, UiaNodeRef, Unanswered,
     property_set, props,
@@ -30,14 +30,14 @@ property_set! {
     pub(super) struct StatesRead, StatesReadFields { states: props::States }
 }
 
-/// The line a walk that read none commits, by its failure, one arm each
+/// The ancestry a walk that read none commits, by its failure, one arm each
 /// (`docs/design/live-focus.md`, section 6.4): the focus's own parent read
 /// with no window to go on from, as NVDA's chain goes on to the desktop,
 /// commits no ancestors; a due passed ends the job with nothing committed,
 /// `None`; anything else is a broken rule, which ends it logged.
-pub(super) fn read_no_line<S, N>(failed: StepFailed) -> Result<Option<Line<S, N>>, GaveUp> {
+pub(super) fn read_no_ancestry<S, N>(failed: StepFailed) -> Result<Option<Walked<S, N>>, GaveUp> {
     match failed {
-        StepFailed::NotThere | StepFailed::Failed(Failure::Call(_)) => Ok(Some(Line {
+        StepFailed::NotThere | StepFailed::Failed(Failure::Call(_)) => Ok(Some(Walked {
             ancestors: Vec::new(),
             end: WalkEnd::Top,
             probes: Vec::new(),
@@ -58,10 +58,10 @@ pub(super) enum NarrowRule {
     Skipped,
 }
 
-/// Reads `node` and its ancestors up to the line held, and commits it, as
+/// Reads `node` and its ancestors up to the ancestry held, and commits it, as
 /// NVDA's `doPreGainFocus` reads the focus's ancestors as the event runs
 /// (`eventHandler.py` 386, `api.py` 80 to 150): read again when another
-/// commit replaced that line during the read or the watch's pump.
+/// commit replaced that ancestry during the read or the watch's pump.
 pub(super) async fn read_and_commit(
     cx: &mut Cx,
     node: NodeRef,
@@ -74,7 +74,7 @@ pub(super) async fn read_and_commit(
         let held = cx.read(|core| core.focus.held());
         let mut plan = Plan::new();
         let read = plan.add(ReadStep::<ControlRead>::of(Subject::from(&node)).with_node());
-        let line = plan.add(Ancestors::<EnteredRead> {
+        let ancestry = plan.add(Ancestors::<EnteredRead> {
             subject: Subject::from(&node),
             until: held.until,
             depth: MAX_DEPTH,
@@ -83,14 +83,14 @@ pub(super) async fn read_and_commit(
         });
         let mut got = cx.ask(&node, plan).await?;
         let found = got.get(read)?;
-        let line = match got.get(line) {
-            Ok(line) => line,
-            Err(failed) => match read_no_line(failed)? {
-                Some(line) => line,
+        let ancestry = match got.get(ancestry) {
+            Ok(ancestry) => ancestry,
+            Err(failed) => match read_no_ancestry(failed)? {
+                Some(ancestry) => ancestry,
                 None => return Ok(()),
             },
         };
-        let met = held.held.met(line.end)?;
+        let met = held.held.met(ancestry.end)?;
         if narrow == NarrowRule::Kept
             && !pumped
             && met == Some(0)
@@ -102,8 +102,8 @@ pub(super) async fn read_and_commit(
                 continue;
             }
         }
-        let end = line.end;
-        let walked = line.ancestors.into_iter().map(|found| {
+        let end = ancestry.end;
+        let walked = ancestry.ancestors.into_iter().map(|found| {
             let node = Kept::Node(found.node.clone());
             (Unnamed::of(found), node)
         });
@@ -124,10 +124,10 @@ pub(super) async fn read_and_commit(
     }
 }
 
-/// Reads the text of each dialog `commit` brings into the line with no
+/// Reads the text of each dialog `commit` brings into the ancestry with no
 /// description of its own, the focus or a walked ancestor, NVDA's
 /// `Dialog._get_description` (`NVDAObjects/behaviors.py` 184 to 189), in one
-/// ask while the job holds the line's nodes, and writes it as its
+/// ask while the job holds the ancestry's nodes, and writes it as its
 /// description (`docs/design/live-focus.md`, section 13.5). The focus's
 /// node is `focus`, when found. A dialog whose walk fails, or whose reader
 /// ended, is said without its text.
@@ -158,7 +158,7 @@ pub(super) async fn read_dialogs(
     let Some((first, _)) = entries.first() else {
         return Ok(());
     };
-    // A line's walk ends at a process boundary, so every entry is served
+    // An ancestry's walk ends at a process boundary, so every entry is served
     // by the focus's program.
     let about = Thing::from(&first.window);
     let mut plan = Plan::new();

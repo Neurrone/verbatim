@@ -227,7 +227,7 @@ impl Marked {
 pub(crate) enum Announced {
     /// The committed focus, by its identity.
     Control(Identity),
-    /// A committed focus with no identity, which no later line can be shown
+    /// A committed focus with no identity, which no later ancestry can be shown
     /// to hold.
     Unidentified,
 }

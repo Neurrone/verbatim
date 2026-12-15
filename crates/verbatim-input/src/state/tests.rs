@@ -35,7 +35,7 @@ const fn passes(typing: PressReport) -> Act {
     }
 }
 
-/// The same, deferred to `place` in line.
+/// The same, deferred to `place`.
 const fn deferred(place: u32, typing: PressReport) -> Act {
     Act::Reaches {
         place: Some(place),

@@ -168,7 +168,7 @@ fn a_message_an_outposts_state_cannot_take_does_not_decode() {
 /// The completion of a walk the listener ended at an MSAA window, and the
 /// read of an MSAA focus with its list redirect and no walk, travel with
 /// the verdicts they are given as they are sent and return the same; a
-/// walk's end at an MSAA window and its probes are parsed into its line.
+/// walk's end at an MSAA window and its probes are parsed into its answer.
 #[test]
 fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
     let verdicts = || {
@@ -231,9 +231,9 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
         include_subject: true,
         set: std::marker::PhantomData,
     };
-    let line = answer_to(ask, back).unwrap().unwrap();
-    assert_eq!(line.end, WalkEnd::Msaa(WindowHandle(5)));
-    assert_eq!(line.probes, [probe]);
+    let walked = answer_to(ask, back).unwrap().unwrap();
+    assert_eq!(walked.end, WalkEnd::Msaa(WindowHandle(5)));
+    assert_eq!(walked.probes, [probe]);
 }
 
 #[test]

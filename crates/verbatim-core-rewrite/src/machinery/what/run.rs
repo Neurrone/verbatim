@@ -10,7 +10,7 @@ use super::{
 };
 use crate::core::Core;
 use crate::features::announcement::{Presented, Reported, Shape};
-use crate::features::{ControlRead, LineRead as _};
+use crate::features::{AncestryRead as _, ControlRead};
 use crate::machinery::as_of::AsOf;
 use crate::machinery::cx::Cx;
 use crate::machinery::event::EventObject;
@@ -18,7 +18,7 @@ use crate::machinery::failure::GaveUp;
 use crate::machinery::focus::{Focus, Place};
 use crate::objects::behaviours::{self, Behaviours, Judged, Rules};
 
-/// The behaviours the focus line keeps of the entry `at` names, while its
+/// The behaviours the focus ancestry keeps of the entry `at` names, while its
 /// commit is held, as a recorded read.
 #[track_caller]
 pub(crate) fn kept_behaviours(cx: &Cx, at: Option<AsOf<Focus, Place>>) -> Option<Judged> {
@@ -26,7 +26,7 @@ pub(crate) fn kept_behaviours(cx: &Cx, at: Option<AsOf<Focus, Place>>) -> Option
     kept.map(Judged::chosen)
 }
 
-/// The behaviours the focus line keeps of the entry `at` names.
+/// The behaviours the focus ancestry keeps of the entry `at` names.
 fn behaviours_at(core: &Core, at: &AsOf<Focus, Place>) -> Option<Behaviours> {
     core.focus.behaviours_at(at)
 }
@@ -35,23 +35,26 @@ fn behaviours_at(core: &Core, at: &AsOf<Focus, Place>) -> Option<Behaviours> {
 /// read.
 #[track_caller]
 pub(crate) fn reported<T>(cx: &Cx, on: &On, diff: impl FnOnce(Option<&Reported>) -> T) -> T {
-    let reported = on.line_entry().and_then(|at| cx.read_for(reported_at, at));
+    let reported = on
+        .ancestry_entry()
+        .and_then(|at| cx.read_for(reported_at, at));
     diff(reported.as_ref())
 }
 
-/// What was said of the line entry `at` names.
+/// What was said of the ancestry entry `at` names.
 fn reported_at(core: &Core, at: &AsOf<Focus, Place>) -> Option<Reported> {
     core.focus.reported(at)
 }
 
-/// What the line entry `at` names is presented as, from what the line kept.
+/// What the ancestry entry `at` names is presented as, from what the ancestry
+/// kept.
 pub(crate) fn presented_at(core: &Core, at: &AsOf<Focus, Place>) -> Option<Presented> {
     core.focus.presented_at(at)
 }
 
 /// What the control `on` names is presented as, with its behaviours: from
-/// one fresh read where a reader keeps it, else from what the focus line
-/// kept. A focus-line entry's behaviours are those kept since its commit;
+/// one fresh read where a reader keeps it, else from what the focus ancestry
+/// kept. A focus-ancestry entry's behaviours are those kept since its commit;
 /// any other control's are chosen from the read.
 pub(super) async fn presented(cx: &mut Cx, on: &On) -> Result<(Presented, Judged), GaveUp> {
     let fresh = match on {
@@ -77,7 +80,7 @@ pub(super) async fn presented(cx: &mut Cx, on: &On) -> Result<(Presented, Judged
         }
     };
     let rules = Rules::loaded();
-    let at = on.line_entry();
+    let at = on.ancestry_entry();
     match (fresh, kept_behaviours(cx, at.clone())) {
         (Some((read, identity)), kept) => {
             let (read, placed, class) = read.split(identity.as_ref());
@@ -112,11 +115,11 @@ fn with_values<'a, E: 'static>(
     })
 }
 
-/// Makes a kind that carries nothing, with no read: a focus-line entry's
+/// Makes a kind that carries nothing, with no read: a focus-ancestry entry's
 /// behaviours are those kept since its commit, and any other control's are
 /// unread, since nothing tells them.
 fn bare<'a, E: 'static>(cx: &'a Cx, on: &'a On, made: fn(MadeByCore) -> E) -> Made<'a, E> {
-    let behaviours = kept_behaviours(cx, on.line_entry()).unwrap_or(Judged::UNREAD);
+    let behaviours = kept_behaviours(cx, on.ancestry_entry()).unwrap_or(Judged::UNREAD);
     Box::pin(async move { Ok((behaviours, made(MadeByCore(())))) })
 }
 
@@ -124,9 +127,9 @@ impl Runnable for Entered {
     fn make<'a>(cx: &'a mut Cx, on: &'a On) -> Made<'a, Self> {
         Box::pin(async move {
             let (presented, behaviours) = presented(cx, on).await?;
-            // A control outside the focus line has no kept identity to
+            // A control outside the focus ancestry has no kept identity to
             // tell its API by.
-            let shape = match on.line_entry() {
+            let shape = match on.ancestry_entry() {
                 Some(at) => {
                     let shape = cx.read_for(|core, at| core.focus.shape_at(at), at);
                     shape.ok_or(Unanswered::NotThere)?

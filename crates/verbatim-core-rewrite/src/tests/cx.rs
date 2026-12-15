@@ -274,7 +274,7 @@ mod sim {
 
     /// A kept focus's `Debug` names no commit, so keeping it across one is
     /// no old value; what its owner answered of it before the commit is:
-    /// whether it is the focus, and what its line entry kept.
+    /// whether it is the focus, and what its ancestry entry kept.
     #[test]
     fn a_kept_focus_is_carried_only_as_what_its_owner_judged() {
         let keeps: fn(&Cx, &FocusHandle) = |_cx, _kept| ();

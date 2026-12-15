@@ -7,11 +7,11 @@ use verbatim_model::{NotificationKind, NotificationProcessing, Percent};
 
 use super::PropertyChange;
 
-// Every UI Automation kind whose element can be outside the focus line
+// Every UI Automation kind whose element can be outside the focus ancestry
 // caches its role and whether it has a text pattern, from NVDA's base cache
 // request (`UIAHandler/__init__.py` 61 to 74), which that control's
 // behaviours are chosen from; the caret and text changes, heard only on the
-// focus, whose behaviours the focus line keeps, cache neither (Claude,
+// focus, whose behaviours the focus ancestry keeps, cache neither (Claude,
 // 2026-12-05).
 
 /// What a UI Automation focus or menu opening carries: what Core's

@@ -10,12 +10,12 @@ Verbatim, in the rewrite's Core, does as NVDA: a dialog focused while hidden is 
 
 ### Top-level windows in the ancestry
 
-NVDA reads a window above the process boundary through its own API, and speaks the foreground object, the window's client read at its own address, when the focus line changes just below the desktop (`eventHandler.py` 402 to 413, `NVDAObjects/IAccessible/__init__.py` 564 to 578), whether or not the window has a system menu.
+NVDA reads a window above the process boundary through its own API, and speaks the foreground object, the window's client read at its own address, when the focus ancestry changes just below the desktop (`eventHandler.py` 402 to 413, `NVDAObjects/IAccessible/__init__.py` 564 to 578), whether or not the window has a system menu.
 
 Verbatim:
 
 - A window above the process boundary is described from Windows' state, as [Windows and processes](windows-and-processes.md), "Content hosted in another process's window", records.
-- The foreground object, the window in front read through its own API, is said when the focus line changes just below the desktop, as NVDA says it, with or without a system menu (`docs/design/live-focus.md`, section 6.4).
+- The foreground object, the window in front read through its own API, is said when the focus ancestry changes just below the desktop, as NVDA says it, with or without a system menu (`docs/design/live-focus.md`, section 6.4).
 
 ### Window announcement on switching applications
 

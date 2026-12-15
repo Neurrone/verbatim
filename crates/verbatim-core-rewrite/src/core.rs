@@ -14,7 +14,7 @@ use crate::machinery::commands::Presses;
 use crate::machinery::desktop::DesktopReturn;
 use crate::machinery::focus::Focus;
 use crate::machinery::foreground::Foreground;
-use crate::machinery::keys::KeyLine;
+use crate::machinery::keys::UnsentKeys;
 use crate::machinery::links::{Links, Peers};
 use crate::machinery::queue::Queue;
 use crate::machinery::reducer::Verdicts;
@@ -46,7 +46,7 @@ pub struct Core {
     pub(crate) settings: Settings,
     // The reducer's own.
     pub(crate) queue: Queue,
-    pub(crate) keys: KeyLine,
+    pub(crate) keys: UnsentKeys,
     pub(crate) links: Links,
     pub(crate) timers: Timers,
     pub(crate) utterances: Utterances,
@@ -71,7 +71,7 @@ impl Core {
             presses: Presses::default(),
             settings: Settings::new(file),
             queue: Queue::default(),
-            keys: KeyLine::default(),
+            keys: UnsentKeys::default(),
             links: Links::default(),
             timers,
             utterances: Utterances::default(),
@@ -150,7 +150,7 @@ impl Core {
     /// The keys not yet sent to the program, as [`crate::Cx::key_state`].
     #[cfg(any(test, feature = "sim"))]
     #[must_use]
-    pub const fn keys(&self) -> &KeyLine {
+    pub const fn keys(&self) -> &UnsentKeys {
         &self.keys
     }
 }

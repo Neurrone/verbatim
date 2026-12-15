@@ -69,7 +69,7 @@ fn silenced(cx: &Cx, on: &On, role: Option<Role>, invisible: bool) -> Verdict {
     if role != Some(Role::Unknown) || !invisible {
         return Verdict::Pass;
     }
-    let own = on.line_entry().is_some_and(|at| {
+    let own = on.ancestry_entry().is_some_and(|at| {
         cx.read_for(
             |core, at| {
                 core.focus

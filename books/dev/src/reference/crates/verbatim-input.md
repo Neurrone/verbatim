@@ -64,7 +64,7 @@ Public API:
   occur: `Swallowed`, raising nothing; `Gesture`, swallowed, raising a
   bound gesture (a `RaisedGesture`, which the hook stamps with a trace id
   as it reports it, `stamped(trace_id)`, making an `EmittedGesture`) with
-  the places in line of its `mask`'s press and release (below); `Held`, a
+  the places among the unsent keys of its `mask`'s press and release (below); `Held`, a
   caret key's press held back, with the observed gesture, the `CaretKey`
   the map gives it and its place; `Reaches`, passed now or deferred to a
   place, with the `observed` gesture the key completed if any, `typing`, what a press that reaches the application
@@ -77,16 +77,16 @@ Public API:
   those views. For `Own` input it gives no speech effect, observed
   gesture or typing. `alt_down()` says whether either Alt key is down, as
   the transitions decided left it, which the hook reports to Core.
-  `passed_on(place)` takes the line of keys held back up to a
+  `passed_on(place)` takes the unsent keys up to a
   key Core passed on, and changes nothing else; `desktop(switches,
   alts_down)` takes Core's count of desktop switches it has handled and
   keeps it: at a count other than the last taken, it forgets every key
-  down, the modifiers among them, and the line, after a switch away from
+  down, the modifiers among them, and the unsent keys, after a switch away from
   the user's input desktop whose releases never came, keeping down only
   the Alt keys `alts_down` reads as physically down, as NVDA judges the
   task switcher by the keyboard's physical Alt, the count and the
   forgetting one step; `has_outstanding()` and
-  `deferred_transitions()` read the line, for the hook's permit and its
+  `deferred_transitions()` read the unsent keys, for the hook's permit and its
   translation of typed text. The config's `interrupt_for_characters` and
   `interrupt_for_enter` are NVDA's two speech interrupt settings, both on
   by default.
@@ -220,19 +220,19 @@ rules):
   the release.
 - Holding (`books/dev/src/explanation/design/key-holding.md`): a press completing a held
   gesture, with the permit `HoldAndDefer` and the source `User`, is
-  `Hold(place)`. While a place waits in the line, any other transition
+  `Hold(place)`. While a key is unsent, any other transition
   that would pass is `Defer(place)` when the permit is not `None`, unless
   it is a lock key, whose state is announced from Windows' own, or
   Verbatim's own key; a bound gesture is swallowed, never deferred. The
-  line's places count from 1; `passed_on(place)` takes the line up to that
+  places count from 1; `passed_on(place)` takes the unsent keys up to that
   place, since Core passes keys on in order and one Windows dropped is not
   waited for once a later one arrives. Every short sequence of keys,
   pass-ons, permit changes and pauses past the multi-press timeout, up to
   four steps over both Verbatim keys and every modifier, with each
   layout's map, built by `Tables`, is checked by `tests/hold_sequences.rs`
   against invariants that need no model (no release before its press, no
-  key left down, no acting modifier released before its mask, the line
-  matching the places given out); the unit tests and the walk's examples
+  key left down, no acting modifier released before its mask, the unsent
+  keys matching the places given out); the unit tests and the walk's examples
   state each verdict, gesture naming, counting and the double tap. The
   walk leaves out sequences where the permit falls to `None` while
   a deferred press or a mask waits, whose release then passes at once
@@ -240,11 +240,11 @@ rules):
   decision").
 - The menu guard (NVDA's `KeyboardInputGesture.executeScript`, `keyboardHandler.py` 754 to 772): a bound gesture the user pressed, swallowed while `may_mask`
   is set and while Alt, a Windows key, or Control and Shift together are
-  held with `reached` set, gets a `mask`: two places in line for
+  held with `reached` set, gets a `mask`: two places among the unsent keys for
   `VK_MASK` (0xFF, a key Windows does not know), pressed then released,
   which the app sends on as deferred transitions. The modifier's release,
-  which would pass, is deferred behind them like any transition behind a
-  place in line, so the application sees a key between the modifier's
+  which would pass, is deferred behind them like any transition behind an
+  unsent key, so the application sees a key between the modifier's
   press and release and does not open its menu bar, Start, or switch the
   keyboard layout. A modifier whose press was swallowed is left out, since
   its release is swallowed too. Every auto-repeat of the gesture gets one,

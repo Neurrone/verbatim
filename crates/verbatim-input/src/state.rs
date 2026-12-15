@@ -99,7 +99,7 @@ struct KeyDown {
 /// A key transition held back or deferred, not yet passed on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Waiting {
-    /// Its place in line.
+    /// Its place among the unsent keys.
     place: u32,
     /// A deferred transition's virtual-key code and whether it is a press;
     /// `None` for a held caret key, whose release Core sends with it.
@@ -231,11 +231,11 @@ impl LoneModifier {
 ///   is left down.
 /// - While Core's view lets keys be held ([`HoldPermit`]), a caret key's
 ///   press is held back for its caret to be read and sent again by Core,
-///   and every later transition that would pass waits behind it in line
+///   and every later transition that would pass waits behind it
 ///   (`books/dev/src/explanation/design/key-holding.md`).
 /// - A bound gesture swallowed while Alt, a Windows key, or Control and
-///   Shift together are down in the application puts a mask behind it in
-///   line, the unknown key pressed and released ([`Decision::mask`]), so
+///   Shift together are down in the application puts a mask behind it,
+///   the unknown key pressed and released ([`Decision::mask`]), so
 ///   the modifier's release does not open a menu, Start, or switch the
 ///   keyboard layout, as in NVDA; while it waits, the modifier's release
 ///   is deferred behind it like any other transition.
@@ -291,8 +291,8 @@ pub struct DecisionMachine {
     /// The key transitions held back or deferred and not yet passed on, in
     /// the order pressed; while any is, every later transition that would
     /// pass is deferred behind them.
-    line: VecDeque<Waiting>,
-    /// The last place in line given out.
+    unsent: VecDeque<Waiting>,
+    /// The last place given out.
     last_place: u32,
     /// Core's count of desktop switches the machine last took
     /// ([`DecisionMachine::desktop`]).
@@ -312,7 +312,7 @@ impl DecisionMachine {
             lone_modifier: LoneModifier::Idle,
             last_gesture: None,
             repeat_count: 0,
-            line: VecDeque::new(),
+            unsent: VecDeque::new(),
             last_place: 0,
             desktop_switches: 0,
         }
@@ -426,13 +426,13 @@ impl DecisionMachine {
     /// Notes that the key Core passed on with place `place` reached the
     /// hook on its way to the application, and with it every key ahead of
     /// it, since keys are passed on in order: one Windows dropped is not
-    /// waited for once a later one arrives. A place not in line changes
+    /// waited for once a later one arrives. A place no unsent key has changes
     /// nothing; nothing else changes either.
     pub fn passed_on(&mut self, place: u32) {
-        if !self.line.iter().any(|waiting| waiting.place == place) {
+        if !self.unsent.iter().any(|waiting| waiting.place == place) {
             return;
         }
-        while let Some(front) = self.line.pop_front() {
+        while let Some(front) = self.unsent.pop_front() {
             if front.place == place {
                 break;
             }
@@ -444,7 +444,7 @@ impl DecisionMachine {
     /// other than the last one taken, the input desktop switched away and
     /// Core dropped the keys it held: no release will come for a key down
     /// before the switch, so the machine forgets every key down, its
-    /// modifiers among them, and its line, as NVDA clears its recorded
+    /// modifiers among them, and its unsent keys, as NVDA clears its recorded
     /// modifiers (`books/dev/src/reference/crates/verbatim-core.md`, "The
     /// secure desktop and the lock state"). The Alt keys `alts_down` gives,
     /// each a virtual-key code and extended flag, read only then, are the
@@ -462,30 +462,30 @@ impl DecisionMachine {
         self.held_modifiers.clear();
         self.keys_down.clear();
         self.lone_modifier = LoneModifier::Idle;
-        self.line.clear();
+        self.unsent.clear();
         for key in alts_down() {
             self.held_modifiers.insert(key);
             self.keys_down.insert(key, KeyDown { reached: true });
         }
     }
 
-    /// Whether a key transition waits in the line.
+    /// Whether a key transition waits to be sent.
     #[must_use]
     pub fn has_outstanding(&self) -> bool {
-        !self.line.is_empty()
+        !self.unsent.is_empty()
     }
 
     /// The deferred transitions not yet passed on, in order: each key's
     /// virtual-key code and whether it is a press.
     pub fn deferred_transitions(&self) -> impl Iterator<Item = (u16, bool)> + '_ {
-        self.line.iter().filter_map(|waiting| waiting.transition)
+        self.unsent.iter().filter_map(|waiting| waiting.transition)
     }
 
     /// Where a transition the rules above passed or swallowed goes,
     /// recording what it did to its key (`books/dev/src/reference/crates/verbatim-input.md`): a caret key's press is held while the
     /// permit lets it be (`held`, its gesture and caret key); any other
-    /// transition that would pass is deferred while a transition waits in
-    /// the line and the permit lets it be, unless it is a lock key or
+    /// transition that would pass is deferred while a transition waits
+    /// to be sent and the permit lets it be, unless it is a lock key or
     /// Verbatim's own; a release is swallowed while no press of its key has
     /// reached the application since it went down or was last held.
     fn place(
@@ -518,15 +518,15 @@ impl DecisionMachine {
         let deferred = source == KeySource::User
             && ToggleKey::from_vk(event.vk).is_none()
             && permit != HoldPermit::None
-            && !self.line.is_empty();
+            && !self.unsent.is_empty();
         Placed::Reach(deferred.then(|| self.queue(Some((event.vk, event.pressed)))))
     }
 
-    /// Puts a transition held back or deferred in line, giving it the next
-    /// place.
+    /// Puts a transition held back or deferred among the unsent keys, giving
+    /// it the next place.
     fn queue(&mut self, transition: Option<(u16, bool)>) -> u32 {
         self.last_place = self.last_place.checked_add(1).unwrap_or(1);
-        self.line.push_back(Waiting {
+        self.unsent.push_back(Waiting {
             place: self.last_place,
             transition,
         });

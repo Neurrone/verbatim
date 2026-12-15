@@ -596,7 +596,7 @@ pub struct FocusNow {
     /// (`docs/nvda/speech.md`, "Expired focus speech").
     #[serde(deserialize_with = "crate::required::present")]
     pub menu_item_of_focus: Option<NodeId>,
-    /// The nodes of the focus and its line that the focus taken silently
+    /// The nodes of the focus and its ancestors that the focus taken silently
     /// in their place replaced, under ids that ended or were superseded:
     /// the same objects as the new ones, whose speech stays valid, as
     /// NVDA's speech stays valid while its object equals the focus

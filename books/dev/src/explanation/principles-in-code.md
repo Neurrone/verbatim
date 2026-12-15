@@ -13,8 +13,8 @@ Logic is a pure reducer with calls as its effects, and no process or thread judg
 A field repeats another field of the same record, because the focus record's first build held the focus's identity twice (2026-12-05):
 
 ```rust
-struct Live { identity: Identity, line: Vec<LineEntry> }  // wrong: line[0] also holds the identity
-struct Live { line: Line }                                // right: Line { focus: LineEntry, ancestors: Vec<LineEntry> }
+struct Live { identity: Identity, ancestry: Vec<AncestryEntry> } // wrong: ancestry[0] also holds the identity
+struct Live { ancestry: Ancestry } // right: Ancestry { focus: AncestryEntry, ancestors: Vec<AncestryEntry> }
 ```
 
 A lifecycle written as flags and optional fields:

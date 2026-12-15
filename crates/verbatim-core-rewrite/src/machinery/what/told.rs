@@ -33,10 +33,10 @@ enum Becomes {
 
 impl What {
     /// The data of the event `event` tells, made at its turn from the values
-    /// it carries and what the focus line keeps, with no read, and its
+    /// it carries and what the focus ancestry keeps, with no read, and its
     /// control's behaviours; `None` for a kind no list takes. A change told
-    /// of a control of the focus line updates what the line keeps of it
-    /// first. A control outside the line is presented with only the values
+    /// of a control of the focus ancestry updates what the ancestry keeps of it
+    /// first. A control outside the ancestry is presented with only the values
     /// its tell carries, and its behaviours are chosen from them and its
     /// window's class. A carried value Core cannot use is logged and leaves
     /// what was known.
@@ -63,7 +63,7 @@ impl What {
             });
         }
         let carries = Carries::of(cx, &told);
-        let at = on.line_entry();
+        let at = on.ancestry_entry();
         let rules = Rules::loaded();
         let kept = cx.with(true, |shared| {
             let kept = at.and_then(|at| shared.core.focus.read_at_mut(&at));
@@ -87,14 +87,14 @@ impl What {
 }
 
 /// The behaviours of the control a told event of a kind with no values is
-/// about: a focus-line entry's, kept since its commit, or any other's,
+/// about: a focus-ancestry entry's, kept since its commit, or any other's,
 /// chosen from the values its tell carries.
 fn told_behaviours(cx: &Cx, event: &Event<On>) -> Judged {
-    kept_behaviours(cx, event.object().line_entry())
+    kept_behaviours(cx, event.object().ancestry_entry())
         .unwrap_or_else(|| chosen_told(event.window(), event.cached(), &Rules::loaded()))
 }
 
-/// The behaviours of a control outside the focus line, chosen from the
+/// The behaviours of a control outside the focus ancestry, chosen from the
 /// values `told` with it, which every UI Automation kind caches as NVDA's
 /// base cache request has them (`UIAHandler/__init__.py` 61 to 74 and 548 to
 /// 555), and from the class of its tell's `window`: unread when the tell's

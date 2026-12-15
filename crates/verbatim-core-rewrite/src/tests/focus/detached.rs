@@ -50,7 +50,7 @@ fn a_question_about_a_node_of_a_closed_reader_is_not_there_before_and_after_its_
 }
 
 #[test]
-fn the_end_of_the_focuss_reader_detaches_it_and_keeps_its_line() {
+fn the_end_of_the_focuss_reader_detaches_it_and_keeps_its_ancestry() {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     keeps_a_call(&mut rig);

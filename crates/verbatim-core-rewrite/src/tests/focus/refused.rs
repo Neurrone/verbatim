@@ -24,7 +24,8 @@ fn a_focus_whose_read_fails_leaves_the_record_as_it_was() {
     ]
     .into_iter();
     // A walk that failed after its element's read is the walk that read no
-    // line, which commits (`a_walk_that_read_no_line_commits_by_its_failure`).
+    // ancestry, which commits
+    // (`a_walk_that_read_no_ancestry_commits_by_its_failure`).
     let failures: [fn(&mut Rig) -> Did; 2] = [
         |rig| rig.answer(Peer::Listener, Outcome::NotThere),
         |rig| {
@@ -121,7 +122,7 @@ fn a_focus_whose_name_read_failed_is_said_unnamed() {
         // With no name and no role, the focus says nothing.
         assert_eq!(did, crate::tests::inputs::FOUND[..5], "{name:?}");
         let held = held(&mut rig);
-        reported.push(held.line[0].reported.clone());
+        reported.push(held.ancestry[0].reported.clone());
     }
     let unnamed = "Reported { name: Was(None), value: Was(None), states: Was(StateSet(0)), description: Was(None) }";
     assert_eq!(reported, [unnamed; 2]);
@@ -182,29 +183,30 @@ fn a_focus_whose_cached_class_name_has_the_wrong_kind_is_dropped() {
 }
 
 /// The listener reads the focus on control 4, and its ancestors step fails
-/// with `failed`: the walk read no line.
+/// with `failed`: the walk read no ancestry.
 #[track_caller]
-pub(in crate::tests) fn reads_no_line(rig: &mut Rig, failed: StepOutcome) -> Did {
+pub(in crate::tests) fn reads_no_ancestry(rig: &mut Rig, failed: StepOutcome) -> Did {
     let steps = vec![StepOutcome::Done(Done::Read(control(4, 1))), failed];
     rig.answer(Peer::Listener, crate::tests::inputs::answered(steps))
 }
 
-/// A walk that read no line is resolved by its failure
+/// A walk that read no ancestry is resolved by its failure
 /// (`docs/design/live-focus.md`, section 6.4, step 1): the parent read with
 /// nothing found commits the focus with no ancestors, as NVDA's chain goes
 /// on to the desktop; a due passed ends the job with nothing committed; a
 /// broken rule ends it logged.
 #[test]
-fn a_walk_that_read_no_line_commits_by_its_failure() {
+fn a_walk_that_read_no_ancestry_commits_by_its_failure() {
     use verbatim_protocol::peer::Failure;
     use verbatim_protocol::peer::batch::Missing;
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
     let gone = StepOutcome::NotThere(Missing::Object);
-    assert_eq!(reads_no_line(&mut rig, gone), ["ask 40 Read"]);
+    assert_eq!(reads_no_ancestry(&mut rig, gone), ["ask 40 Read"]);
     // Met nothing: the old focus's speech is dropped, the foreground steps
-    // run while the old watch is withdrawn, and the line is the focus alone.
+    // run while the old watch is withdrawn, and the ancestry is the focus
+    // alone.
     let cut = [
         "ask 40 Follow",
         "drop stale 1",
@@ -214,8 +216,8 @@ fn a_walk_that_read_no_line_commits_by_its_failure() {
         "say c4",
     ];
     assert_eq!(finds(&mut rig, 4, 1), cut);
-    let line = held(&mut rig).line;
-    assert_eq!(line.len(), 1);
+    let ancestry = held(&mut rig).ancestry;
+    assert_eq!(ancestry.len(), 1);
     assert_eq!(reacted(&mut rig), [gained(4, true)]);
     // The approved loss logs nothing; the broken rule is the job's failure.
     let gave_up: &[&str] = &["gave up focus after waiting: GaveUp(Step(Failed(Defect)))"];
@@ -227,9 +229,9 @@ fn a_walk_that_read_no_line_commits_by_its_failure() {
         first(&mut rig);
         let before = held(&mut rig);
         assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
-        reads_no_line(&mut rig, StepOutcome::Failed(failure)).nothing();
+        reads_no_ancestry(&mut rig, StepOutcome::Failed(failure)).nothing();
         assert_eq!(reacted(&mut rig), []);
-        assert_eq!(held(&mut rig).line, before.line);
+        assert_eq!(held(&mut rig).ancestry, before.ancestry);
         assert_eq!(rig.decided(), logged);
     }
 }

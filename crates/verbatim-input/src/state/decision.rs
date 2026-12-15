@@ -128,10 +128,10 @@ pub enum HoldPermit {
 impl HoldPermit {
     /// The view the hook reads the window in front for: Core's `view`
     /// when it lets keys be held and either the focus has text or a key
-    /// waits in the machine's line (`outstanding`); otherwise none, and
-    /// the permit is [`HoldPermit::None`] with no read. The hook and the
-    /// replay of recordings both decide by this and [`Self::for_window`],
-    /// so the two cannot differ.
+    /// waits among the machine's unsent keys (`outstanding`); otherwise none,
+    /// and the permit is [`HoldPermit::None`] with no read. The hook and the
+    /// replay of recordings both decide by this and [`Self::for_window`], so
+    /// the two cannot differ.
     #[must_use]
     pub fn gate(view: Option<HookForeground>, outstanding: bool) -> Option<HookForeground> {
         view.filter(|view| view.holds_keys && (view.focus_text.has_text() || outstanding))
@@ -241,7 +241,7 @@ impl KeyInput {
 }
 
 /// What the hook does with a key transition: pass it, or swallow it, for
-/// good or to be sent again from its place in the line of keys held back
+/// good or to be sent again from its place among the unsent keys
 /// (`books/dev/src/explanation/design/key-holding.md`, "Keys behind a held key").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
@@ -250,10 +250,12 @@ pub enum Verdict {
     /// Swallow it for good.
     Swallow,
     /// A caret key's press, held back for its caret to be read, with its
-    /// place in line: Core has it sent again, press and release, once read.
+    /// place among the unsent keys: Core has it sent again, press and release,
+    /// once read.
     Hold(u32),
     /// A transition that would have passed, deferred behind a held key,
-    /// with its place in line: Core has it sent again in its turn.
+    /// with its place among the unsent keys: Core has it sent again in its
+    /// turn.
     Defer(u32),
 }
 
@@ -301,16 +303,16 @@ pub enum Act {
     Gesture {
         /// The gesture.
         gesture: RaisedGesture,
-        /// The places in line of the mask's press and release, two deferred
-        /// transitions of [`VK_MASK`](super::VK_MASK) the application is sent after a bound
-        /// gesture swallowed while Alt, a Windows key, or Control and Shift
-        /// together are down in it, so that the modifier does not act alone
-        /// when released: Alt opening the menu bar, the Windows key Start,
-        /// or Control+Shift switching the keyboard layout
-        /// (`docs/nvda/input.md`, "What a key press does to speech").
-        /// Only the user's gestures get one, while [`KeyInput::may_mask`]
-        /// is set, and only modifiers whose press reached the application
-        /// count, since a swallowed press has its release swallowed.
+        /// The places among the unsent keys of the mask's press and release,
+        /// two deferred transitions of [`VK_MASK`](super::VK_MASK) the
+        /// application is sent after a bound gesture swallowed while Alt, a
+        /// Windows key, or Control and Shift together are down in it, so that
+        /// the modifier does not act alone when released: Alt opening the menu
+        /// bar, the Windows key Start, or Control+Shift switching the keyboard
+        /// layout (`docs/nvda/input.md`, "What a key press does to speech").
+        /// Only the user's gestures get one, while [`KeyInput::may_mask`] is
+        /// set, and only modifiers whose press reached the application count,
+        /// since a swallowed press has its release swallowed.
         mask: Option<(u32, u32)>,
     },
     /// A caret key's press held back for its caret to be read: Core has it
@@ -320,13 +322,13 @@ pub enum Act {
         gesture: RaisedGesture,
         /// The caret key the gesture map gives it.
         key: CaretKey,
-        /// Its place in line.
+        /// Its place among the unsent keys.
         place: u32,
     },
     /// The transition reaches the application, now or once deferred.
     Reaches {
-        /// Its place in line when deferred behind a held key; `None` when
-        /// it passes now.
+        /// Its place among the unsent keys when deferred behind a held key;
+        /// `None` when it passes now.
         place: Option<u32>,
         /// An observed gesture this key-down completed
         /// ([`GestureMap::observes`](crate::map::GestureMap::observes)), reported so the reducer can speak
@@ -346,7 +348,8 @@ pub enum Act {
     /// the operating system, so whether a lock key used this way changes
     /// state is not known here, and nothing is reported.
     Shared {
-        /// Its place in line when deferred; `None` when it passes now.
+        /// Its place among the unsent keys when deferred; `None` when it
+        /// passes now.
         place: Option<u32>,
     },
 }

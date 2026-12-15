@@ -231,7 +231,7 @@ application"), NVDA's own cost on such a return. Latency, debug, `cargo
 xtask measure` (2026-11-08): key or action to speech queued median 0.8
 ms and 99th percentile 11.6 ms; the listener's handling median 14.0 ms.
 
-On the rewrite, a window brought forward has its foreground object's line
+On the rewrite, a window brought forward has its foreground object's ancestry
 read at its job's turn, NVDA's order, kept at its cost of about 25 ms at the
 median over reading it before the queue, a median of
 51 MSAA calls for a Windows Forms text box's window, in the reader's ask
@@ -244,7 +244,7 @@ queued, median 63.2 ms and maximum 89.4 ms. The same measurement with the
 ancestors read as the focus gave 54 calls, 85.2 ms and 151.0 ms to the
 first sound, and 64.6 ms and 88.7 ms to speech queued; the time from speech
 queued to the first sound is the speech process's, which this read does not
-touch. Before the line moved to the job's turn it gave 72.5 ms and 111.8 ms
+touch. Before that read moved to the job's turn it gave 72.5 ms and 111.8 ms
 to the first sound and 49.6 ms and 90.4 ms to speech queued.
 
 ### A value change anywhere on the desktop, in the listener
@@ -433,8 +433,8 @@ probe kept and renewed.
   speed. A probe that times out is kept as "no" for the rest of its
   request, so a request sends a window one probe at most.
 - Bound: the depth of the focus below its window's root, the walk
-  capped by its depth limit and the candidates to Core's line and the
-  newest unjudged focus.
+  capped by its depth limit and the candidates to Core's focus ancestry and
+  the newest unjudged focus.
 
 ### A focus entering a Windows Forms window, MSAA
 
@@ -516,7 +516,7 @@ list's elements, walked inside the provider ("The instruction limit").
 No call into an application. Every key but one Verbatim passes on makes
 one lock-free load of Core's `ForegroundView`; `GetForegroundWindow` is
 read only while the view says the focus has text in a window that may
-hold keys, while a key waits in the decision machine's line, or for a
+hold keys, while a key waits among the decision machine's unsent keys, or for a
 press that may type. Nothing on the hook thread waits or takes a lock:
 it posts each report to the reducer's completion port
 (`books/dev/src/reference/crates/verbatim-input-windows.md`), and a key
@@ -658,15 +658,15 @@ program (`a_cells_table_costs_exactly`).
 
 ### Core's meeting of chains
 
-Core joins each focus's chain to the previous focus line where they meet
+Core joins each focus's chain to the previous focus ancestry where they meet
 (NVDA's `api.setFocusObject`, `api.py` 80 to 194), comparing
-each new entry with the previous line's until one matches, at most the
-product of the two lines' lengths. A focus step allocates in proportion
+each new entry with the previous ancestry's until one matches, at most the
+product of the two ancestries' lengths. A focus step allocates in proportion
 to the focus's depth and no faster
 (`a_focus_step_allocates_no_more_than_in_proportion_to_the_ancestor_chain`,
 in legacy:old/verbatim-core/tests/alloc.rs). What Core last spoke of the
 focus (`SpokenRecord`) is compared per focus change the same way, so the
-work grows with the depth of the application's focus line.
+work grows with the depth of the application's focus ancestry.
 
 ### The system caret's events
 

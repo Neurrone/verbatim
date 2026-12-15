@@ -117,7 +117,7 @@ fn candidate_of(rig: &mut Rig, number: u64, ids: MsaaIds) -> Did {
 }
 
 /// The application answers the candidate's read of the object of `ids`,
-/// focused, as node `number`, whose job then reads that node and its line
+/// focused, as node `number`, whose job then reads that node and its ancestry
 /// at its turn, answered with no ancestors walked: what Core did then.
 #[track_caller]
 fn reads_object(rig: &mut Rig, number: u64, ids: MsaaIds) -> Did {
@@ -163,7 +163,7 @@ fn holding() -> Job {
     Job::new("holding", |cx| ask(cx, APP, 1))
 }
 
-/// The read of a drawn focus's node and its line at its job's turn, asked
+/// The read of a drawn focus's node and its ancestry at its job's turn, asked
 /// of the application.
 const READ: &str = "ask 40 Read Ancestors";
 
@@ -301,7 +301,7 @@ fn an_msaa_focus_waiting_for_the_pump_joins_after_a_ui_automation_focus_told_lat
         super::inputs::hears(&mut rig, 7, 9, &[], WalkEnd::Top),
         ["ask 40 Read"]
     );
-    // U is committed; then F's job reads its line at its turn, after that
+    // U is committed; then F's job reads its ancestry at its turn, after that
     // commit, so nothing it read is stale.
     let then = [&committed("c7")[..], &[READ.to_owned()]].concat();
     assert_eq!(super::inputs::finds(&mut rig, 7, 9), then);
@@ -505,7 +505,7 @@ fn a_desktop_switch_between_two_focuses_leaves_all_three_handled() {
     assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     assert_eq!(candidate_of(&mut rig, 20, client(0)), [reads(&[9])]);
     assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
-    // The switch runs at the front, then F's job reads its line, commits,
+    // The switch runs at the front, then F's job reads its ancestry, commits,
     // and F2's job reads its own after that commit.
     let then = [SWITCHED.map(str::to_owned).as_slice(), &[READ.to_owned()]].concat();
     assert_eq!(candidate_of(&mut rig, 21, client(3)), then);
@@ -536,7 +536,7 @@ fn a_state_change_between_two_focuses_ends_the_first_run_and_both_are_said() {
     assert_eq!(candidate_of(&mut rig, 20, client(0)), [reads(&[9])]);
     assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     assert_eq!(candidate_of(&mut rig, 21, client(3)), [READ]);
-    // A's job commits and says A, then B's job reads its own line after
+    // A's job commits and says A, then B's job reads its own ancestry after
     // that commit, and says B.
     let then = [&object_committed("c20")[..], &[READ.to_owned()]].concat();
     assert_eq!(reads_node(&mut rig, 20, client(0)), then);
@@ -580,10 +580,10 @@ fn a_return_to_the_last_focus_after_another_windows_foreground_is_a_repeat() {
     assert_eq!(rig.decided(), [refused, refused, "repeat"]);
 }
 
-/// A drained MSAA focus whose walk read no line commits it with no
+/// A drained MSAA focus whose walk read no ancestry commits it with no
 /// ancestors (`docs/design/live-focus.md`, section 6.4, step 1).
 #[test]
-fn a_drained_focus_whose_walk_read_no_line_commits_it_alone() {
+fn a_drained_focus_whose_walk_read_no_ancestry_commits_it_alone() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(
         told(&mut rig, EventKind::MsaaFocus, client(0)),
@@ -600,7 +600,7 @@ fn a_drained_focus_whose_walk_read_no_line_commits_it_alone() {
         rig.answer(APP, super::inputs::answered(steps)),
         object_committed("c20")
     );
-    assert_eq!(super::focus::held(&mut rig).line.len(), 1);
+    assert_eq!(super::focus::held(&mut rig).ancestry.len(), 1);
 }
 
 /// A desktop switch drained in a job's flush joins at the front and runs

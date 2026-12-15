@@ -348,7 +348,7 @@ entry's wait as the place in Verbatim's source it waits at
 the plane's `Responder` once (`control::idle_reply` and
 `control::dump_reply`, which turns the reducer's `Dumped` into the
 protocol's nodes and its `DumpFailed` into an error); `Quit` stops the
-keyboard hook, so no key joins the key line after it, and is stepped as
+keyboard hook, so no key joins the unsent keys after it, and is stepped as
 `Input::Quit(Leaving::Quit)`; `OpenMenu` steps nothing: the GUI is asked
 to pop the menu at the pointer, as a click on the tray icon does, and the
 client is answered `Ok` once the GUI's channel takes the post, or with

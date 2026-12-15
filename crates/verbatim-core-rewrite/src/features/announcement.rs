@@ -328,7 +328,7 @@ pub enum Heard {
     Already,
 }
 
-/// What was last said of a control of the focus line, property by property:
+/// What was last said of a control of the focus ancestry, property by property:
 /// NVDA's `_speakObjectPropertiesCache` (`speech/speech.py` 770 to 786).
 /// Only this module's speaking functions write it, and only an event's diff
 /// shows it to other code.
@@ -420,7 +420,7 @@ pub fn speak(cx: &mut Cx, on: &On, presented: &Presented, reason: Reason, said: 
 
 /// Says `speech` of `on`: speech about the focus, or an ancestor it
 /// entered, as speech the next commit drops as stale once it is no longer
-/// in the focus line, NVDA's `FocusLossCancellableSpeechCommand`, which a
+/// in the focus ancestry, NVDA's `FocusLossCancellableSpeechCommand`, which a
 /// focus entered carries too, since `getObjectSpeech` speaks it for the
 /// reason of a focus (`speech/speech.py` 826 to 830 and 892 to 894);
 /// anything else plain.
@@ -438,7 +438,7 @@ fn utter(cx: &mut Cx, on: &On, reason: Reason, speech: Speech) {
 /// Remembers `said` of `presented` as said of the control `on`, with nothing
 /// spoken: NVDA's `ONLYCACHE`, which allows the properties a focus does
 /// (`speech/speech.py` 937 to 1022 and 770 to 776). A control outside the
-/// focus line keeps nothing.
+/// focus ancestry keeps nothing.
 pub fn remember(cx: &mut Cx, on: &On, presented: &Presented, said: Said) {
     let _nothing = object_speech(cx, on, presented, Reason::OnlyCache, said);
 }
@@ -454,7 +454,7 @@ fn object_speech(
     reason: Reason,
     said: Said,
 ) -> Speech {
-    let entry = on.line_entry();
+    let entry = on.ancestry_entry();
     let (text, old) = match &entry {
         Some(entry) => cx.read_for(
             |core, entry| {

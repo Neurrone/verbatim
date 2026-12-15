@@ -211,7 +211,7 @@ impl Shared {
                     self.result(Awaited::Utterance(utterance), job, cause);
                 }
             }
-            // The jobs of the marks it reached stay in the line.
+            // The jobs of the marks it reached stay in the queue.
             SpeechProgress::Ended { utterance } => self.core.utterances.ended(utterance),
         }
     }

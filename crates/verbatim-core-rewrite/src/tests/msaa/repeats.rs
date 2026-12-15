@@ -66,7 +66,7 @@ fn a_ui_automation_focus_is_never_a_repeat_of_an_msaa_one() {
 /// NVDA's `shouldAllowIAccessibleFocusEvent`
 /// (`NVDAObjects/IAccessible/__init__.py` 874 to 892): the object's own
 /// states, then, only when it is not focused, its ancestors' states read
-/// live up to the top, whatever line is held: taken when one is focused,
+/// live up to the top, whatever ancestry is held: taken when one is focused,
 /// refused when none is or the walk fails.
 #[test]
 fn an_msaa_focus_is_taken_only_if_it_or_an_ancestor_read_up_to_the_top_is_focused() {
@@ -75,7 +75,7 @@ fn an_msaa_focus_is_taken_only_if_it_or_an_ancestor_read_up_to_the_top_is_focuse
     assert_eq!(takes(&mut rig, client(0), 20), object_committed("c20"));
     assert_eq!(rig.decided(), [""; 0]);
     // Not focused, with a focus committed: its ancestors read live from the
-    // top, not up to the line held.
+    // top, not up to the ancestry held.
     for above in [Some(true), Some(false), None] {
         let mut rig = Rig::listening_with(&[APP]);
         first(&mut rig);
@@ -84,10 +84,10 @@ fn an_msaa_focus_is_taken_only_if_it_or_an_ancestor_read_up_to_the_top_is_focuse
         assert_eq!(answers(&mut rig, unfocused), ["ask 40 Ancestors"]);
         assert_eq!(rig.until.as_deref(), Some("[]"));
         let walked = if let Some(focused) = above {
-            let line = vec![states_of(1, false), states_of(2, focused)];
+            let ancestry = vec![states_of(1, false), states_of(2, focused)];
             answers(
                 &mut rig,
-                vec![crate::tests::inputs::walk(line, WalkEnd::Top)],
+                vec![crate::tests::inputs::walk(ancestry, WalkEnd::Top)],
             )
         } else {
             let failed = StepOutcome::NotThere(verbatim_protocol::peer::batch::Missing::Object);

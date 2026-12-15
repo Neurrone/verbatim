@@ -122,7 +122,7 @@ fn both_focuses_of_one_change_are_taken_when_the_outposts_probe_times_out() {
         ["ask 40 Read"]
     );
     // The UI Automation focus is committed, then the MSAA focus's job reads
-    // its line at its turn.
+    // its ancestry at its turn.
     assert_eq!(
         finds(&mut rig, 7, WINDOW),
         [
@@ -148,7 +148,7 @@ fn both_focuses_of_one_change_are_taken_when_the_outposts_probe_times_out() {
             "say c20"
         ]
     );
-    // Its line was read after the commit before it, so none is stale.
+    // Its ancestry was read after the commit before it, so none is stale.
     assert_eq!(rig.decided(), [""; 0]);
 }
 

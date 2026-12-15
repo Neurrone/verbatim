@@ -21,14 +21,14 @@ use crate::machinery::focus::EntryFields;
 use crate::probe::{self, Focused};
 
 /// The record, whole, as a test compares it: each field of the commit held,
-/// every field of each line entry, and the last queued focus's element.
+/// every field of each ancestry entry, and the last queued focus's element.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Held {
     pub(super) generation: Option<String>,
     pub(super) detached: bool,
     pub(super) node: Option<Id>,
     /// The focus, then its ancestors.
-    pub(super) line: Vec<EntryFields>,
+    pub(super) ancestry: Vec<EntryFields>,
     pub(super) late: Vec<FocusSlot>,
     pub(super) queued: Option<Id>,
 }
@@ -41,7 +41,7 @@ pub(super) fn held(rig: &mut Rig) -> Held {
             generation: focus.generation().map(|it| format!("{it:?}")),
             detached: focus.detached(),
             node: focus.node().map(|node| node.test_node().id()),
-            line: focus.line_fields(),
+            ancestry: focus.ancestry_fields(),
             late: focus.late(),
             queued: core.queue.last_focus().element_id(),
         }
@@ -87,7 +87,7 @@ const FOCUS_PLACED: &str = "Focus { keyboard_shortcut: Ok(None), level: Ok(None)
 /// shortcut.
 const ENTERED_PLACED: &str = "Entered { list_shortcut: Ok(None) }";
 
-/// What a line entry's read holds of the facts its speech and
+/// What an ancestry entry's read holds of the facts its speech and
 /// presentability add, none of which the tests' controls have.
 const PRESENTATION: &str =
     "position_in_set: Ok(None), set_size: Ok(None), is_content: Ok(None), system_menu: Ok(None)";
@@ -109,7 +109,7 @@ pub(super) fn fixture_entry() -> EntryFields {
 }
 
 /// The record after a commit of the generation `generation`, the first's 2, since
-/// the starting state is the first: of the line `names`, whose focus was
+/// the starting state is the first: of the ancestry `names`, whose focus was
 /// announced and accepted as a UI Automation focus, found as control `found`
 /// or not.
 pub(super) fn live(generation: u64, found: Option<u64>, names: &[u64]) -> Held {
@@ -118,7 +118,7 @@ pub(super) fn live(generation: u64, found: Option<u64>, names: &[u64]) -> Held {
 }
 
 /// The same, where the controls `said` were announced as the focus, by
-/// this commit or an earlier one whose line it kept, and the last focus
+/// this commit or an earlier one whose ancestry it kept, and the last focus
 /// accepted is control `accepted`.
 pub(super) fn live_said(
     generation: u64,
@@ -128,7 +128,7 @@ pub(super) fn live_said(
     accepted: Option<u64>,
 ) -> Held {
     let found = found.map(|number| ids(&[number + 100])[0]);
-    let line = names.iter().enumerate().map(|(at, number)| {
+    let ancestry = names.iter().enumerate().map(|(at, number)| {
         let said = said.contains(number);
         entry(*number, said, at == 0 || said)
     });
@@ -136,7 +136,7 @@ pub(super) fn live_said(
         generation: Some(format!("Generation<Focus>({generation})")),
         detached: false,
         node: found,
-        line: line.collect(),
+        ancestry: ancestry.collect(),
         late: Vec::new(),
         queued: accepted.map(|number| ids(&[number])[0]),
     }
@@ -167,7 +167,7 @@ fn a_first_focus_found_is_watched_cuts_and_enters_every_ancestor() {
             generation: None,
             detached: false,
             node: None,
-            line: Vec::new(),
+            ancestry: Vec::new(),
             late: Vec::new(),
             queued: None,
         }
@@ -181,13 +181,13 @@ fn a_first_focus_found_is_watched_cuts_and_enters_every_ancestor() {
 }
 
 #[test]
-fn a_focus_that_meets_the_line_joins_it_drops_the_old_watch_and_enters_only_what_it_walked() {
+fn a_focus_that_meets_the_ancestry_joins_it_drops_the_old_watch_and_enters_only_what_it_walked() {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     let did = gains(&mut rig, 4, (&[5], WalkEnd::Met(1)), 4);
     assert_eq!(did, joined(&[1], "c4"));
     assert_eq!(rig.until, Some(stops_at(&[1, 2, 3])));
-    // Met at place 1, control 2: the new line is 4, 5, then 2 and 3.
+    // Met at place 1, control 2: the new ancestry is 4, 5, then 2 and 3.
     assert_eq!(held(&mut rig), live(3, Some(4), &[4, 5, 2, 3]));
     assert_eq!(reacted(&mut rig), [entered(5), gained(4, true)]);
 }
@@ -213,7 +213,7 @@ fn a_focus_whose_node_is_not_found_is_committed_unfound() {
     // The application reports another element focused, as Start's search
     // results do.
     let did = gains(&mut rig, 4, (&[], WalkEnd::Top), 9);
-    // Control 1 left the line, so its speech is dropped; the walk met
+    // Control 1 left the ancestry, so its speech is dropped; the walk met
     // nothing, so the foreground steps run.
     let unfound = [
         "ask Listener Read Ancestors",

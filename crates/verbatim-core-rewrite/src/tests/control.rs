@@ -316,7 +316,7 @@ fn a_replacement_exits_with_no_sound() {
 }
 
 /// With no focus committed, the report has none, nothing pending and
-/// nothing asked; with one, its line.
+/// nothing asked; with one, its ancestry.
 #[test]
 fn the_focus_report_reads_the_committed_focus() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -330,14 +330,14 @@ fn the_focus_report_reads_the_committed_focus() {
     rig.change(commit).nothing();
     let report = rig.reducer.focus_report();
     // The first commit is numbered 1, as the control protocol counts.
-    let Committed::Live(1, line) = report.focus() else {
+    let Committed::Live(1, ancestry) = report.focus() else {
         panic!("a live focus, the first commit: {:?}", report.focus());
     };
     assert_eq!(
-        format!("{:?}", line.focus().window()),
+        format!("{:?}", ancestry.focus().window()),
         format!("{:?}", verbatim_protocol::peer::fixtures::window(1))
     );
-    assert!(line.ancestors().is_empty());
+    assert!(ancestry.ancestors().is_empty());
 }
 
 /// While a job waits on an outpost's answer, the report names that
@@ -376,7 +376,7 @@ fn the_focus_report_names_the_request_the_front_awaits() {
     assert_eq!(rig.reducer.focus_report().asked(), None);
 }
 
-/// At a quit, the keys the key line holds are released before the exit, in
+/// At a quit, the unsent keys are released before the exit, in
 /// the same step: here a key held behind a job that waits on the shell's
 /// work.
 #[test]

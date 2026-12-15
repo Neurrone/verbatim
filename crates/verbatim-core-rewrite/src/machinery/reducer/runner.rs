@@ -415,13 +415,13 @@ impl Shared {
 #[cfg(feature = "sim")]
 impl Shared {
     /// Has the reads of the job of `turn` judged by Core, without its
-    /// waiting line: what a job reads of that says what to do next, as
+    /// waiting jobs: what a job reads of that says what to do next, as
     /// whether to pump.
     fn judge_reads(&mut self, turn: &SharedTurn, judge: impl FnOnce(&mut Reads, &crate::Core)) {
         let mut reads = std::mem::take(&mut turn.borrow_mut().run.reads);
-        let line = std::mem::take(self.core.queue.line());
+        let waiting = std::mem::take(self.core.queue.waiting());
         judge(&mut reads, &self.core);
-        *self.core.queue.line() = line;
+        *self.core.queue.waiting() = waiting;
         turn.borrow_mut().run.reads = reads;
     }
 

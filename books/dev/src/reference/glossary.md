@@ -285,6 +285,10 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Tunnel** — the agent's byte relay that turns its TCP connection
   into a raw connection to Verbatim's control-plane pipe.
   [verbatim-agent](crates/verbatim-agent.md).
+- **Unsent keys** — the keys the hook held or deferred that have yet to
+  be sent to the application, in the order pressed. Core keeps them and is
+  the one that sends them; the hook keeps each one's place until it sees
+  the key come back. [Key holding](../explanation/design/key-holding.md).
 - **Window facts** — what an outpost attaches to each event about the
   window it concerns, read with local calls: its top-level window,
   root owner, whether it is topmost, and for `Windows.UI.Core` windows

@@ -62,7 +62,7 @@ The committed focus's announcements, dialogs, menus, toasts and progress bars, t
 
 ### Keys and commands
 
-Every caret and editing key sent by Core's key line, typed echo, and the generated gesture map published to the hook.
+Every caret and editing key sent by Core from its unsent keys, typed echo, and the generated gesture map published to the hook.
 
 - Depends on: events and objects, the generated tables, and the keys design.
 - Exit: every key has one sender, and NVDA's map is generated and checked.

@@ -181,8 +181,8 @@ async fn focused_above(cx: &mut Cx, node: &NodeRef) -> Result<bool, GaveUp> {
         include_subject: false,
         set: PhantomData,
     };
-    let line = cx.ask(node, walk).await?;
-    let mut ancestors = line.ancestors.iter();
+    let ancestry = cx.ask(node, walk).await?;
+    let mut ancestors = ancestry.ancestors.iter();
     Ok(ancestors.any(|found| {
         found
             .read

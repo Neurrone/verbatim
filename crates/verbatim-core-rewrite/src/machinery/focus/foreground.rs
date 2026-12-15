@@ -15,7 +15,7 @@ use crate::machinery::work::{FocusWindowRead, Shell, StartWindow};
 
 /// NVDA's `doPreGainFocus` at a difference level of 1 or less
 /// (`eventHandler.py` 395 to 413): the object in front read live,
-/// `objectInForeground`, else `outermost`, the line's entry below the
+/// `objectInForeground`, else `outermost`, the ancestry's entry below the
 /// desktop or the focus; written as the foreground object; then
 /// `event_foreground`'s `cancelSpeech` (`NVDAObjects/__init__.py` 1382 to
 /// 1388; `docs/design/live-focus.md`, section 6.4).

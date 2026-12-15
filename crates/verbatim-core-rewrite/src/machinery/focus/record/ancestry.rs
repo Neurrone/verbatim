@@ -1,11 +1,11 @@
-//! The focus line's entries, and what a report tells of them.
+//! The focus ancestry's entries, and what a report tells of them.
 
 use std::iter;
 
 use verbatim_model::Role;
 use verbatim_protocol::peer::{AppFailure, Identity, NodeWindow};
 
-use super::{Kept, Line};
+use super::{Ancestry, Kept};
 use crate::features::announcement::{Presented, Reported, Shape};
 use crate::features::{FocusRead, Placed};
 use crate::machinery::failure::OrEmpty as _;
@@ -13,18 +13,18 @@ use crate::machinery::focus::Unnamed;
 use crate::machinery::settings::AppName;
 use crate::objects::behaviours::{self, Composed, Judged, Rules};
 
-/// A line as held, live or detached.
+/// An ancestry as held, live or detached.
 #[derive(Clone, Copy, Debug)]
-pub(super) enum HeldLine<'a> {
-    Live(&'a Line<Kept>),
-    Detached(&'a Line<()>),
+pub(super) enum HeldAncestry<'a> {
+    Live(&'a Ancestry<Kept>),
+    Detached(&'a Ancestry<()>),
 }
 
-/// What was read of one control of the line, its behaviours, and what was
+/// What was read of one control of the ancestry, its behaviours, and what was
 /// said of it. It holds no reader's id, so it outlives the reader that read
 /// it.
 #[derive(Debug)]
-pub(in crate::machinery::focus) struct LineEntry {
+pub(in crate::machinery::focus) struct AncestryEntry {
     pub(super) identity: Option<Identity>,
     pub(super) window: NodeWindow,
     /// The name of the program serving its window, as of the commit.
@@ -38,14 +38,14 @@ pub(in crate::machinery::focus) struct LineEntry {
 
 /// The focus and its ancestors, nearest first, as reported.
 #[derive(Clone, Debug)]
-pub struct ReportedLine {
+pub struct ReportedAncestry {
     /// The focus.
     pub(super) focus: ReportedEntry,
     /// Its ancestors, nearest first.
     pub(super) ancestors: Vec<ReportedEntry>,
 }
 
-/// What was read of one control of the line, as reported: each of its
+/// What was read of one control of the ancestry, as reported: each of its
 /// role, name, value and states a read, a failure kept apart from none, as
 /// a dumped node's are ([`crate::DumpedNode`]).
 #[derive(Clone, Debug)]
@@ -64,7 +64,7 @@ pub struct ReportedEntry {
     app: AppName,
 }
 
-impl ReportedLine {
+impl ReportedAncestry {
     /// The focus.
     #[must_use]
     pub const fn focus(&self) -> &ReportedEntry {
@@ -115,7 +115,7 @@ impl ReportedEntry {
         &self.app
     }
 
-    pub(super) fn of(entry: &LineEntry) -> Self {
+    pub(super) fn of(entry: &AncestryEntry) -> Self {
         Self {
             role: entry.read.role().map(Option::<&_>::copied),
             name: entry.read.name().map(Option::<&_>::cloned),
@@ -127,25 +127,25 @@ impl ReportedEntry {
     }
 }
 
-impl<'a> HeldLine<'a> {
+impl<'a> HeldAncestry<'a> {
     /// Its focus.
-    pub(super) const fn focus(self) -> &'a LineEntry {
+    pub(super) const fn focus(self) -> &'a AncestryEntry {
         match self {
-            Self::Live(line) => &line.focus,
-            Self::Detached(line) => &line.focus,
+            Self::Live(ancestry) => &ancestry.focus,
+            Self::Detached(ancestry) => &ancestry.focus,
         }
     }
 
     /// Its entries, the focus first, then each ancestor, nearest first.
-    pub(super) fn entries(self) -> Box<dyn Iterator<Item = &'a LineEntry> + 'a> {
+    pub(super) fn entries(self) -> Box<dyn Iterator<Item = &'a AncestryEntry> + 'a> {
         match self {
-            Self::Live(line) => {
-                let ancestors = line.ancestors.iter().map(|(entry, _)| entry);
-                Box::new(iter::once(&line.focus).chain(ancestors))
+            Self::Live(ancestry) => {
+                let ancestors = ancestry.ancestors.iter().map(|(entry, _)| entry);
+                Box::new(iter::once(&ancestry.focus).chain(ancestors))
             }
-            Self::Detached(line) => {
-                let ancestors = line.ancestors.iter().map(|(entry, ())| entry);
-                Box::new(iter::once(&line.focus).chain(ancestors))
+            Self::Detached(ancestry) => {
+                let ancestors = ancestry.ancestors.iter().map(|(entry, ())| entry);
+                Box::new(iter::once(&ancestry.focus).chain(ancestors))
             }
         }
     }
@@ -163,7 +163,7 @@ impl<'a> HeldLine<'a> {
     }
 }
 
-impl LineEntry {
+impl AncestryEntry {
     /// A control read, of the program `app`, with its behaviours chosen, of
     /// which nothing was said yet.
     pub(in crate::machinery::focus) fn new(unnamed: Unnamed, app: AppName) -> Self {
@@ -216,7 +216,8 @@ impl LineEntry {
     }
 }
 
-/// A line entry's fields, as [`Focus::line_fields`](super::Focus::line_fields) gives them.
+/// An ancestry entry's fields, as
+/// [`Focus::ancestry_fields`](super::Focus::ancestry_fields) gives them.
 #[cfg(test)]
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct EntryFields {

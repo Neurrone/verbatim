@@ -30,7 +30,7 @@ The homes the rewrite's design and the source organization study name, and the o
 | `api.py` and `globalCommands.py`: the navigator, review and object navigation | `features/review/` | study |
 | `speech/speech.py`: `speakObject`, `getPropertiesSpeech`, the state and role order | `features/announcement/` | study |
 | `editableText.py` and `NVDAObjects/behaviors.py`'s `EditableText` | `features/editable_text/` | study |
-| `inputCore.py`, `scriptHandler.py`, `keyboardHandler.py`: gesture execution, the speech cut, the press tally | `machinery/commands.rs` (resolution, `may_run`, the press tally) and `machinery/keys.rs` (the key line), with the hook thread in `crates/verbatim-input-windows`; the key's speech cut is not built | study |
+| `inputCore.py`, `scriptHandler.py`, `keyboardHandler.py`: gesture execution, the speech cut, the press tally | `machinery/commands.rs` (resolution, `may_run`, the press tally) and `machinery/keys.rs` (the unsent keys), with the hook thread in `crates/verbatim-input-windows`; the key's speech cut is not built | study |
 | `NVDAObjects/behaviors.py`'s `Terminal` and `LiveText`, `NVDAObjects/UIA/winConsoleUIA.py`, `winConsoleHandler.py` | `features/terminal/`, with segmentation staying in `crates/verbatim-text` | scope |
 | `speech/sayAll.py` | `features/say_all/`, its stop at the key's speech cut | study |
 | `NVDAObjects/behaviors.py`'s `ProgressBar` | `features/progress_bar/` | study |

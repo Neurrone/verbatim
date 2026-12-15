@@ -1,4 +1,4 @@
-//! The key line: the keys the keyboard hook held or deferred that Core has
+//! The unsent keys: the keys the keyboard hook held or deferred that Core has
 //! yet to send, in the hook's order (`docs/design/rewrite/design.md`, "What
 //! Core may ask"). It is the reducer's own, written as keys arrive, as a job
 //! passes its key or ends, and as a held key's time runs out.
@@ -133,10 +133,10 @@ pub enum KeyState {
     Dropped,
 }
 
-/// One place in the line.
+/// One place among the unsent keys.
 #[derive(Debug)]
-enum InLine {
-    /// A held key, which holds the line until it is sent.
+enum Place {
+    /// A held key, which holds back those behind it until it is sent.
     Held {
         key: KeySeq,
         stroke: HeldStroke,
@@ -149,15 +149,16 @@ enum InLine {
     Dropped(KeySeq),
 }
 
-/// The line of keys, and say-all's state carried from a modifier.
+/// The keys yet to be sent, in order, and say-all's state carried from a
+/// modifier.
 #[derive(Debug, Default)]
-pub struct KeyLine {
-    line: VecDeque<InLine>,
+pub struct UnsentKeys {
+    places: VecDeque<Place>,
     carry: Carry,
     _not_send: NotSend,
 }
 
-impl KeyLine {
+impl UnsentKeys {
     /// A key arrived, a `modifier` or not, with say-all as `reads` then: a
     /// modifier carries say-all's state unless one is carried already, and
     /// any other key takes what is carried (`inputCore.py` 571 to 581).
@@ -180,18 +181,18 @@ impl KeyLine {
     /// What became of the held key `key`, whose job has not ended.
     #[must_use]
     pub fn state(&self, key: KeySeq) -> KeyState {
-        let found = self.line.iter().find_map(|place| match place {
-            InLine::Held { key: held, .. } if *held == key => Some(KeyState::Held),
-            InLine::Dropped(dropped) if *dropped == key => Some(KeyState::Dropped),
-            InLine::Held { .. } | InLine::Follows(_) | InLine::Dropped(_) => None,
+        let found = self.places.iter().find_map(|place| match place {
+            Place::Held { key: held, .. } if *held == key => Some(KeyState::Held),
+            Place::Dropped(dropped) if *dropped == key => Some(KeyState::Dropped),
+            Place::Held { .. } | Place::Follows(_) | Place::Dropped(_) => None,
         });
-        // A sent key has left the line.
+        // A sent key has no place any more.
         found.unwrap_or(KeyState::Sent)
     }
 
     /// The hook held `key` back, to be sent at `release` at the latest.
     pub(super) fn hold(&mut self, key: KeySeq, stroke: HeldStroke, release: Due) {
-        self.line.push_back(InLine::Held {
+        self.places.push_back(Place::Held {
             key,
             stroke,
             _release: release,
@@ -201,7 +202,7 @@ impl KeyLine {
     /// The hook deferred a key behind a held one; what may go now.
     pub(super) fn defer(&mut self, stroke: Stroke, pressed: bool) -> Vec<SentTransition> {
         let key = SentTransition::Deferred { stroke, pressed };
-        self.line.push_back(InLine::Follows(key));
+        self.places.push_back(Place::Follows(key));
         self.ready()
     }
 
@@ -222,20 +223,20 @@ impl KeyLine {
 
     /// The job of `key` ended, or its time ran out; what may go now.
     pub(super) fn let_go(&mut self, key: KeySeq) -> Vec<SentTransition> {
-        self.line
-            .retain(|place| !matches!(place, InLine::Dropped(dropped) if *dropped == key));
+        self.places
+            .retain(|place| !matches!(place, Place::Dropped(dropped) if *dropped == key));
         self.release(|held| held == key);
         self.ready()
     }
 
     /// The running job consumes its held key `key`, which is never sent;
     /// what became of it before. The keys behind it go at the next
-    /// [`KeyLine::ready`].
+    /// [`UnsentKeys::ready`].
     pub(super) fn consume(&mut self, key: KeySeq) -> KeyState {
         let state = self.state(key);
-        for place in &mut self.line {
-            if matches!(place, InLine::Held { key: held, .. } if *held == key) {
-                *place = InLine::Dropped(key);
+        for place in &mut self.places {
+            if matches!(place, Place::Held { key: held, .. } if *held == key) {
+                *place = Place::Dropped(key);
             }
         }
         state
@@ -243,41 +244,41 @@ impl KeyLine {
 
     /// Lets the held keys that `which` names be sent.
     fn release(&mut self, which: impl Fn(KeySeq) -> bool) {
-        for place in &mut self.line {
-            if let InLine::Held { key, stroke, .. } = place
+        for place in &mut self.places {
+            if let Place::Held { key, stroke, .. } = place
                 && which(*key)
             {
-                *place = InLine::Follows(SentTransition::Held(stroke.clone()));
+                *place = Place::Follows(SentTransition::Held(stroke.clone()));
             }
         }
     }
 
     /// Drops every key not yet sent.
     pub(super) fn reset(&mut self) {
-        self.line.retain_mut(|place| {
-            if let InLine::Held { key, .. } = place {
-                *place = InLine::Dropped(*key);
+        self.places.retain_mut(|place| {
+            if let Place::Held { key, .. } = place {
+                *place = Place::Dropped(*key);
             }
-            matches!(place, InLine::Dropped(_))
+            matches!(place, Place::Dropped(_))
         });
     }
 
-    /// Exit: the line is dropped, and what releases the keys Windows still
-    /// has down: each key whose last transition in the line is a release,
-    /// in the order of those releases. A held key counts as a release,
-    /// since sending it would send its press and its release, its own
-    /// release having been swallowed; a key whose last transition is a
-    /// deferred press is down under the user's finger; a character typed as
-    /// Unicode leaves no key down.
+    /// Exit: every unsent key is dropped, and what releases the keys Windows
+    /// still has down: each key whose last transition here is a release, in
+    /// the order of those releases. A held key counts as a release, since
+    /// sending it would send its press and its release, its own release having
+    /// been swallowed; a key whose last transition is a deferred press is down
+    /// under the user's finger; a character typed as Unicode leaves no key
+    /// down.
     pub(super) fn exit(&mut self) -> Vec<SentTransition> {
         let mut last: Vec<(Stroke, bool)> = Vec::new();
-        for place in std::mem::take(&mut self.line) {
+        for place in std::mem::take(&mut self.places) {
             let (stroke, pressed) = match place {
-                InLine::Held { stroke, .. } | InLine::Follows(SentTransition::Held(stroke)) => {
+                Place::Held { stroke, .. } | Place::Follows(SentTransition::Held(stroke)) => {
                     (stroke.stroke, false)
                 }
-                InLine::Follows(SentTransition::Deferred { stroke, pressed }) => (stroke, pressed),
-                InLine::Dropped(_) => continue,
+                Place::Follows(SentTransition::Deferred { stroke, pressed }) => (stroke, pressed),
+                Place::Dropped(_) => continue,
             };
             if stroke.is_unicode() {
                 continue;
@@ -299,12 +300,12 @@ impl KeyLine {
     pub(super) fn ready(&mut self) -> Vec<SentTransition> {
         let mut sent = Vec::new();
         let mut held = false;
-        for place in std::mem::take(&mut self.line) {
-            held |= matches!(place, InLine::Held { .. });
+        for place in std::mem::take(&mut self.places) {
+            held |= matches!(place, Place::Held { .. });
             match place {
-                InLine::Follows(key) if !held => sent.push(key),
-                place @ (InLine::Held { .. } | InLine::Follows(_) | InLine::Dropped(_)) => {
-                    self.line.push_back(place);
+                Place::Follows(key) if !held => sent.push(key),
+                place @ (Place::Held { .. } | Place::Follows(_) | Place::Dropped(_)) => {
+                    self.places.push_back(place);
                 }
             }
         }
@@ -410,20 +411,20 @@ mod tests {
         }
     }
 
-    /// The exit releases each key whose last transition in the line is a
+    /// The exit releases each key whose last unsent transition is a
     /// release, a held key counting as one, in the order of those
     /// releases; not a key still down, nor a character typed as Unicode.
     #[test]
     fn the_exit_releases_the_keys_held_down() {
         let (drops, _dropped) = channel();
         let mut timers = Timers::new(drops);
-        let mut line = KeyLine::default();
+        let mut unsent = UnsentKeys::default();
         let key = KeySeq::new(1);
         let held = HeldStroke {
             stroke: stroke(65),
             modifiers: Vec::new(),
         };
-        line.hold(key, held, timers.at(Time(0), Timed::Key(key)));
+        unsent.hold(key, held, timers.at(Time(0), Timed::Key(key)));
         let unicode = Stroke {
             vk: verbatim_model::stroke::VK_PACKET,
             ..stroke(0x41)
@@ -435,10 +436,10 @@ mod tests {
             (stroke(68), true),
             (unicode, false),
         ] {
-            assert_eq!(line.defer(stroke, pressed), []);
+            assert_eq!(unsent.defer(stroke, pressed), []);
         }
-        assert_eq!(line.exit(), [released(65), released(67), released(66)]);
-        assert_eq!(line.ready(), [], "the line is dropped");
+        assert_eq!(unsent.exit(), [released(65), released(67), released(66)]);
+        assert_eq!(unsent.ready(), [], "every unsent key is dropped");
     }
 
     use std::cell::RefCell;
@@ -487,8 +488,8 @@ mod tests {
             }
         }
 
-        /// What Core is given of `input`, and the place the hook put it
-        /// in line, if any, or its mask's.
+        /// What Core is given of `input`, and the place the hook gave
+        /// it, if any, or its mask's.
         fn key(&mut self, input: KeyInput) -> (String, Option<u32>) {
             let decision = self.machine.on_key(input);
             let place = match decision.verdict() {
@@ -530,7 +531,7 @@ mod tests {
         }
     }
 
-    /// The stroke of `event` at `place` in line.
+    /// The stroke of `event` at the hook's `place`.
     const fn stroke_at(event: KeyEvent, place: u32) -> Stroke {
         Stroke {
             vk: event.vk,
@@ -543,7 +544,7 @@ mod tests {
     /// A caret key held in a text field reaches Core as a press carrying
     /// its held stroke, resolved by the gesture the hook observed; a
     /// character typed behind it is a press the hook names nothing for,
-    /// unbound, and its transitions are deferred in line behind the held
+    /// unbound, and its transitions are deferred behind the held
     /// key, the release told without a press.
     #[test]
     fn a_held_key_and_one_deferred_behind_it_reach_core_in_the_hooks_order() {
@@ -555,7 +556,7 @@ mod tests {
         let hold = HoldPermit::HoldAndDefer;
         let down = event(0x28, true, true);
         let (inputs, place) = hook.key(input(down, hold, false));
-        let place = place.expect("the caret key is held in line");
+        let place = place.expect("the caret key is held");
         let back = HeldStroke {
             stroke: stroke_at(down, place),
             modifiers: Vec::new(),

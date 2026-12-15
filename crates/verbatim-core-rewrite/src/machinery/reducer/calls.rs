@@ -102,7 +102,7 @@ impl Shared {
     }
 
     /// The ticket of `of` was dropped: what is to come is cancelled, and what
-    /// has come leaves the line.
+    /// has come leaves the queue.
     fn unwanted(&mut self, of: Awaited) {
         match of {
             Awaited::Request(number) => {

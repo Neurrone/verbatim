@@ -6,14 +6,14 @@ Every fact's one owner, its writers and readers, in every process, and the decis
 
 ## The rules
 
-- A job reads and changes Core's state only through `cx.read` and `cx.change`. Only the running job writes Core's records; out of turn only the reducer writes, and only its own records: tickets, timers, peer links and generations and their ends, the window verdicts (`core.verdicts`), and the queue's arrival bookkeeping, the key line among it ([the design](../design/rewrite/design.md#cores-state)).
-- An answer to a record's request, a watched event, a due and a speech mark are late results: each becomes the job it was given, at the back of the line, and its ticket is in the record (Claude, 2026-12-05). Leaving the variant that holds the ticket removes the job too, so a job that runs is still wanted. A tell, a key and a foreground or lock change are entries, applied in turn.
+- A job reads and changes Core's state only through `cx.read` and `cx.change`. Only the running job writes Core's records; out of turn only the reducer writes, and only its own records: tickets, timers, peer links and generations and their ends, the window verdicts (`core.verdicts`), and the queue's arrival bookkeeping, the unsent keys among them ([the design](../design/rewrite/design.md#cores-state)).
+- An answer to a record's request, a watched event, a due and a speech mark are late results: each becomes the job it was given, at the back of the queue, and its ticket is in the record (Claude, 2026-12-05). Leaving the variant that holds the ticket removes the job too, so a job that runs is still wanted. A tell, a key and a foreground or lock change are entries, applied in turn.
 - Two monitors are the exception: the terminal monitor, which owns every terminal's model, and, from the extensions phase, an extension instance's call lane, which only carries its calls. Each is the only writer of its own state, out of turn, through its handler; jobs read it, and tell it something only with `core.tell(monitor, input)`. A port never adds a monitor: a new one is a ruling of Dickson's.
 - Each owner's record puts its lifecycle outermost, as one enum, and each variant holds the fields valid in it. A record with no lifecycle is one struct. Leaving a variant drops everything in it, so no owner has a second map, a second record or a pair of entries to keep in step (Claude, 2026-12-03).
 - A request in flight lives in the variant that awaits it, as its `Ticket`. Leaving the variant drops the ticket, and the drop cancels the request at its peer and resolves its `Out` half, so nothing pairs a variant with its call. Who may own a request is stated once, in the design's ["Who owns a request"](../design/rewrite/design.md#who-owns-a-request). The request's lifecycle (the ask, the ticket and its endings) is Core's one shared mechanism, in `machinery/`; a feature never writes its own.
 - A due's `Ticket` lives inside the variant that waits for it. In Core it is made by `cx.due_in(delay, job)` from the step's `now()`, and dropping it cancels its timer. The reducer alone judges that it fired.
 - One fact, one version. A fact that is both committed and in flight keeps its in-flight version in the queue, read by predicate, as NVDA's `isPendingEvents` reads its queue; a record never keeps a second, observed copy beside the committed one.
-- A fact about a control of the focus line belongs to one of its behaviours, as a field of that behaviour's facts in the control's line entry (`Composed`, "Core: the focus"): made at the commit that brings the control into the line and dropped with the entry. The test for a new field there: it is true of that control only, while it is in the line; otherwise it belongs to another record.
+- A fact about a control of the focus ancestry belongs to one of its behaviours, as a field of that behaviour's facts in the control's ancestry entry (`Composed`, "Core: the focus"): made at the commit that brings the control into the ancestry and dropped with the entry. The test for a new field there: it is true of that control only, while it is in the ancestry; otherwise it belongs to another record.
 - The ticket of a late result about the focused control is in the committed focus too, so the next focus cancels it. The next focus is another node, or the sleeping focus of the secure desktop, whose `restore` keeps no such ticket. The same node committed again keeps every `FocusSlot` (["Who owns a request"](../design/rewrite/design.md#who-owns-a-request)).
 - One owner and one representation per fact. Before adding a field, find the record that owns the fact; read it there or pass it in. A field that would copy a fact another record owns is not written. A new field is listed in its design's facts table, which review checks against `REVIEW.md`'s state tables.
 - A lifecycle is one enum whose variants carry the data valid in them, never flags, optional fields or stamps beside it. `Option<T>` stays only where `None` is a genuine value that is neither a lifecycle stage nor a miss; a `bool` stays only where it is orthogonal to every enum beside it, and even then a two-variant enum with names reads better.
@@ -50,27 +50,27 @@ struct Focus { now: Now, generation: Generation<Focus>, accepted: LastAccepted }
 enum Now {
     Starting,                    // no "no focus yet" value stands in
     Live(Box<Live>),
-    Detached(Box<Line<()>>),     // after a reader whose node the line holds ended: no references
+    Detached(Box<Ancestry<()>>),     // after a reader whose node the ancestry holds ended: no references
     // planned: Sleeping { restore }, on the secure desktop, taking Live or Detached only
 }
-struct Live { line: Line<Kept>, reach: Reach, late: BTreeMap<FocusSlot, Ticket> }
-struct Line<N> { focus: LineEntry, ancestors: Vec<(LineEntry, N)> }   // nearest first; the focus's node is Reach's alone
+struct Live { ancestry: Ancestry<Kept>, reach: Reach, late: BTreeMap<FocusSlot, Ticket> }
+struct Ancestry<N> { focus: AncestryEntry, ancestors: Vec<(AncestryEntry, N)> }   // nearest first; the focus's node is Reach's alone
 enum Kept { Node(NodeRef), Unkept }   // the outpost's node of an ancestor, by which a walk meets an MSAA one; Unkept: the listener read it
-struct LineEntry { identity: Option<Identity>, window: NodeWindow, app: AppName, read: FocusRead, composed: Composed, reported: Reported }
+struct AncestryEntry { identity: Option<Identity>, window: NodeWindow, app: AppName, read: FocusRead, composed: Composed, reported: Reported }
 enum Reach { Watched { node: NodeRef, watch: Ticket }, Unfound }
 enum LastAccepted { None, Element { token: TokenRef }, Object { identity: Option<Identity> } }   // Object: an MSAA focus, by its identity as read
 struct Composed { plain: Behaviours, edit: Option<EditFacts> /* .. one field per behaviour that keeps facts */ }
 ```
 
-- Each line entry keeps the control's behaviours in `Composed` (`objects/behaviours.rs`), chosen once by the commit that brings the control into the line, as NVDA builds an object's classes once, and kept for as long as the entry stays in the line. A behaviour that keeps facts has its own field, `Option` of its feature's struct (`EditFacts` by `editable_text`), so it is present exactly when its facts are; the others are bits of `plain`. A feature adds a field to its own struct, and a new behaviour with facts adds its field to `Composed`.
-- What was last said of each control of the line, NVDA's `_speakObjectPropertiesCache`, is its line entry's `Reported` (`features/announcement.rs`): only the announcement's speaking functions write it, and an event's diff (`gained` and `lost`, or whether a value was heard) is the only way other code sees it. A tree item's announced states are its `Reported`, so no feature keeps its own copy (Claude, 2026-12-05).
+- Each ancestry entry keeps the control's behaviours in `Composed` (`objects/behaviours.rs`), chosen once by the commit that brings the control into the ancestry, as NVDA builds an object's classes once, and kept for as long as the entry stays in the ancestry. A behaviour that keeps facts has its own field, `Option` of its feature's struct (`EditFacts` by `editable_text`), so it is present exactly when its facts are; the others are bits of `plain`. A feature adds a field to its own struct, and a new behaviour with facts adds its field to `Composed`.
+- What was last said of each control of the ancestry, NVDA's `_speakObjectPropertiesCache`, is its ancestry entry's `Reported` (`features/announcement.rs`): only the announcement's speaking functions write it, and an event's diff (`gained` and `lost`, or whether a value was heard) is the only way other code sees it. A tree item's announced states are its `Reported`, so no feature keeps its own copy (Claude, 2026-12-05).
 - A focus not yet committed belongs to the job that holds it, not beside the committed value.
 
 The last queued focus, planned, is the queue's arrival bookkeeping ("Core: the queue"), written by the reducer as each focus tell arrives, as NVDA writes its `lastQueuedFocusObject` at queueing. It is a fact apart from the committed focus, as NVDA keeps the two apart: they can differ, each rule names which one it judges ([the focus idioms](idioms-focus.md)), and the committed focus keeps no copy of it.
 
 The last focus accepted is a third fact, `LastAccepted` in Core's focus record, `core.focus`, beside the committed focus (Claude, 2026-12-05): both tests for a repeated focus judge it. [The focus idioms](idioms-focus.md#last-queued-focus-against-the-focus-executed) say what it holds and when it is written and emptied. Its token keeps a UI Automation focus's element at the listener until then, after the focus's job has ended.
 
-Focus speech: the subject of each focus utterance not yet ended, the control it announced, `Sent::Focus(AsOf<Focus, Announced>)`, the utterance's one record in `core.utterances` (`machinery/speech.rs`). `Cx::say_about` marks it at the `Say` by `Focus::mark`, which drops and logs speech about a control that is no longer the focus or one of its ancestors, as NVDA's manager drops a command cancelled as it reaches it (Claude, 2026-12-10); the reducer removes it at the utterance's `Ended`; `Focus::expired` judges it at each commit, against the line just written, and the focus job sends a `DropStaleSpeech` of the expired ones (Claude, 2026-12-06). It keeps no had-focus mark, since a subject is marked only while its control is in the committed line, and no ancestors, since the line judged is the committed one.
+Focus speech: the subject of each focus utterance not yet ended, the control it announced, `Sent::Focus(AsOf<Focus, Announced>)`, the utterance's one record in `core.utterances` (`machinery/speech.rs`). `Cx::say_about` marks it at the `Say` by `Focus::mark`, which drops and logs speech about a control that is no longer the focus or one of its ancestors, as NVDA's manager drops a command cancelled as it reaches it (Claude, 2026-12-10); the reducer removes it at the utterance's `Ended`; `Focus::expired` judges it at each commit, against the ancestry just written, and the focus job sends a `DropStaleSpeech` of the expired ones (Claude, 2026-12-06). It keeps no had-focus mark, since a subject is marked only while its control is in the committed ancestry, and no ancestors, since the ancestry judged is the committed one.
 
 ## Core: feature records
 
@@ -101,7 +101,7 @@ Focus speech: the subject of each focus utterance not yet ended, the control it 
 - Menus: `None | Noted { prev_focus }`.
 - The typed word: `Empty | Word(NonEmptyString)`; typed-character suppression is a `Window<NonZeroU32>`.
 - The terminal flood policy has no record: "lines in full, or N lines skipped past 30" is a function of one read's output, and the held typing's 300 ms is a due in the terminal's reading state.
-- Profiles, built as `core.settings` (`machinery/settings.rs`): the base, each profile's values, the triggers, the user's choice and `enum Hold { FromLine, Held { names: Vec<AppName>, say_all: bool } }`; the stack is derived at each read, never stored. A program's name is `enum AppName { Told(Executable), NotTold }`. The order, the hold and the write rule are the crate guide's ["Settings"](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#settings). Per-profile speech values are the speech reducer's.
+- Profiles, built as `core.settings` (`machinery/settings.rs`): the base, each profile's values, the triggers, the user's choice and `enum Hold { FromAncestry, Held { names: Vec<AppName>, say_all: bool } }`; the stack is derived at each read, never stored. A program's name is `enum AppName { Told(Executable), NotTold }`. The order, the hold and the write rule are the crate guide's ["Settings"](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#settings). Per-profile speech values are the speech reducer's.
 - Settings: the file parses into `enum Loaded { File(Config), Missing, Unreadable(ParseError) }`; a key absent from the file is the schema's stated default, chosen by the schema, never by the reader of the value.
 - The press tally: `core.presses`, a `Presses` holding a `Tally`, written only by the machinery (["Commands"](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#commands)); a command reads it as `Core::press_count`.
 - Extensions:
@@ -189,14 +189,14 @@ enum InFront { App, Console { host: ProcessKey }, Ghost { stands_for: WindowHand
 enum InputDesktop { User, Other { return_check: Ticket } }
 enum Lock { Unlocked, Locked { since: Instant, saved: Navigator } }   // the navigator saved at the lock, restored at the unlock
 
-enum Stroke { Held { release: Due }, Passed, Dropped, Deferred { state: Pressed } }   // release: fired by the reducer whatever the front; Passed: let go by its job behind an earlier held stroke; Dropped: never sent, kept until its job lets go; a sent stroke leaves the line
+enum Stroke { Held { release: Due }, Passed, Dropped, Deferred { state: Pressed } }   // release: fired by the reducer whatever the front; Passed: let go by its job behind an earlier held stroke; Dropped: never sent, kept until its job lets go; a sent stroke has no place any more
 
 enum Link { Off, Connecting { attempts: NonZeroU32, retry: Ticket }, Connected { id: ConnId, role: Role }, CertificateRefused { fingerprint: Fingerprint } }
 enum Role { Leader { control: Control, muted: Muted }, Follower }
 enum Control { Local, Remote }
 ```
 
-- The key line, its `Stroke`s and say-all's modifier carry-over, is the reducer's own record, the queue's arrival bookkeeping for input, written out of turn as keys arrive and a held stroke's release fires, and when a job passes its key or lets it go ([the design](../design/rewrite/design.md#core)). Built as `KeyLine` (`machinery/keys.rs`); its mechanism is the crate guide's ["The key line"](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#the-key-line).
+- The unsent keys, their `Stroke`s and say-all's modifier carry-over, are the reducer's own record, the queue's arrival bookkeeping for input, written out of turn as keys arrive and a held stroke's release fires, and when a job passes its key or lets it go ([the design](../design/rewrite/design.md#core)). Built as `UnsentKeys` (`machinery/keys.rs`); its mechanism is the crate guide's ["The unsent keys"](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#the-unsent-keys).
 - Core's own integrity level is read once at start, not per foreground. A program's level is read once per outpost, by Core's shell as it opens the program, and held in that outpost's child record (["Core's children"](#cores-children)); the hook view's integrity part is derived from the foreground and that child at the end of every step.
 - The mouse: `LastReported<ScreenPoint>`. The hook view: a publication carrying the version of Core's records it was computed from.
 
@@ -216,11 +216,11 @@ enum Runs { Round, Of { of: Awaited, before: EntryId } }   // Of: the focus job'
 // `enum LastQueuedFocus { None, Told { token: TokenRef, place: Place, role: Role, since: Fence }, Object { identity: Option<Identity> } }`, NVDA's lastQueuedFocusObject, written at arrival
 ```
 
-The pending facts are predicates over `waiting`, read as `Core::focus_waits` and `Core::command_waits`; the caps are planned as constants. "Run what's pending" pushes the running job on `paused` and begins a round; the round's entries run, and the paused job resumes before anything else once none waits ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). The planned last queued focus is the reducer's arrival bookkeeping, the one record it will write in `Queue` out of turn besides the line itself.
+The pending facts are predicates over `waiting`, read as `Core::focus_waits` and `Core::command_waits`; the caps are planned as constants. "Run what's pending" pushes the running job on `paused` and begins a round; the round's entries run, and the paused job resumes before anything else once none waits ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). The planned last queued focus is the reducer's arrival bookkeeping, the one record it will write in `Queue` out of turn besides the waiting jobs themselves.
 
 ## Core's process: its other reducers
 
-- The hook machine: `enum Sticky { Off, Latched, Locked }`; `enum PassThrough { Off, Next(NonZeroU32) }`; and its line of the places it held or deferred, cleared as each sent stroke comes back through the hook, so it defers only behind a key it holds ([the design](../design/rewrite/design.md#core)).
+- The hook machine: `enum Sticky { Off, Latched, Locked }`; `enum PassThrough { Off, Next(NonZeroU32) }`; and its unsent keys, the places it held or deferred, cleared as each sent stroke comes back through the hook, so it defers only behind a key it holds ([the design](../design/rewrite/design.md#core)).
 - The GUI: `enum Gui { Running { menu: Up, settings: Open, shell_list: ShellList, boxes: Vec<BoxId> }, ShuttingDown }`; the box count is `boxes.len()`. `shell_list` is the list dialog's own state, its window and the row chosen, told to Core when the user chooses; the walk, its items and the click are the shell list's record in `Features` ([the design](../design/rewrite/design.md#who-owns-a-request)).
 - The overlay: a rectangle per context.
 - The updater: `enum Updater { Waiting { next: Due }, Checking { job: JobId }, Downloading { job: JobId, version: Version }, Ready { file: PathBuf }, Failed { error: UpdateError, next: Due } }`.

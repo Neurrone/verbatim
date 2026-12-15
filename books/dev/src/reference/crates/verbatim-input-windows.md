@@ -95,15 +95,15 @@ Each report of a key Core's latency ledger counts from notes it in
 `LastKey` (one atomic store of a time and a flag). The speech queue's
 posts and Core's go through `Posts`, neither of which takes a lock or
 waits: a post a port or ring refuses while its taker is still there is
-kept on the hook thread in that line's own queue, and every later post
+kept on the hook thread in that port's own queue, and every later post
 first posts both queues from their fronts, the speech queue's first,
-until a line refuses again. So no post overtakes a refused one to the
-same line, a key's cancel never waits behind an item for Core, and an
-item for Core waits while any cancel is kept. One whose line has closed
+until a port refuses again. So no post overtakes a refused one to the
+same port, a key's cancel never waits behind an item for Core, and an
+item for Core waits while any cancel is kept. One whose port has closed
 is dropped. While posts succeed this adds one check of each empty
 queue, and no timer, lock or message. A kept post waits for the hook's
 next post, at the next key: the hook thread takes no work from another
-thread (the hook rule), so nothing tells it a line has room again. Each
+thread (the hook rule), so nothing tells it a port has room again. Each
 post is given its `Place` as it is made, its key's number and its number
 among that key's posts, a report of no key taking the last key's, and
 crosses stamped by it, since the hook writes no line
@@ -227,7 +227,7 @@ effect on speech as before. A `Defer(place)` is swallowed and
 reported as `KeyReport::Deferred` (its stroke and whether it is a press),
 after the reports it makes as before (a typed character is still
 reported `Typed`, translated with the deferred modifiers ahead of it,
-read from the machine's line, taken as made), so the app sends it on
+read from the machine's unsent keys, taken as made), so the app sends it on
 after the held key, in the order pressed. The clearing keys, typed
 characters and any other key are never held for a read. Enter is held
 only in a text field other than a terminal, as NVDA's new-line script is
@@ -243,7 +243,7 @@ A gesture's mask (the menu guard, NVDA's `KeyboardInputGesture.executeScript`, `
 released, each with its place, and the app sends them on like any
 deferred transition. `may_mask` is decided from the view alone, with no
 `GetForegroundWindow` read: every transition behind the mask reads the
-window in front for its own permit, since the line is then not empty.
+window in front for its own permit, since a key is then unsent.
 A mask decided for a window no longer in front reaches the new one or
 is dropped by Windows, and its places are cleared by the next key passed
 on.
@@ -271,12 +271,12 @@ view's desktop part (`desktop_switches`) to the machine before each key
 (`DecisionMachine::desktop`), which keeps the count it last took: at
 another, a switch away from the user's input desktop came between, whose
 releases never reach the hook, and the machine forgets every key down and
-its line, all but each Alt key the asynchronous key state has down
+its unsent keys, all but each Alt key the asynchronous key state has down
 (`GetAsyncKeyState` of Left and Right Alt, local reads, made only then),
 which it keeps down. With no view, no switch is taken. It reads the
 window in front (`GetForegroundWindow`, a local read) only when the view
-lets keys be held and either the focus has text or a key waits in the
-machine's line, and the permit is `HoldAndDefer` (the focus has text,
+lets keys be held and either the focus has text or a key waits among the
+machine's unsent keys, and the permit is `HoldAndDefer` (the focus has text,
 and for Enter is a field's) or `Defer` only while that window is the one
 the view names; otherwise it is `None`, with no call. The same read
 serves the translation of typed text.

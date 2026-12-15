@@ -188,9 +188,9 @@ impl std::fmt::Debug for KeyPorts {
     }
 }
 
-/// The line to Core a hook's posts take: Core's ring, which neither
+/// The port to Core a hook's posts take: Core's ring, which neither
 /// waits nor takes a lock.
-pub(crate) trait CoreLine: Send {
+pub(crate) trait CorePort: Send {
     /// What it carries.
     type Item: Send;
     /// Sends `item`, the hook's post number `place` of key `key`, or gives
@@ -209,7 +209,7 @@ pub(crate) trait CoreLine: Send {
 /// item's wake ([`RingPoster::send`]); the refusal is reported behind it,
 /// once: the report's own refused wake is not reported again, so a system
 /// refusing every wake cannot make the hook report without end.
-impl CoreLine for RingPoster<Stamped<FromHook>> {
+impl CorePort for RingPoster<Stamped<FromHook>> {
     type Item = FromHook;
 
     /// The item crosses stamped by its key's number and its place.
@@ -270,17 +270,17 @@ struct ToCore {
     last_key: Arc<LastKey>,
 }
 
-/// Core's line and the speech queue's port, and the posts each refused
+/// Core's port and the speech queue's port, and the posts each refused
 /// while it was still taken, in the hook's order, with the key each is
 /// of: empty but while a system out of memory refuses packets, or Core's
 /// ring is full. Each port's posts are kept apart, so that a key's cut
-/// never waits behind an item Core's line refused; an item for Core waits
+/// never waits behind an item Core's port refused; an item for Core waits
 /// while any cut is kept, so that it never overtakes its own key's cut,
 /// which the hook posts first. A kept post goes with the next post the
 /// hook makes, at its next key: the hook thread takes no work from
 /// another thread (`xtask/src/ownership.rs`, the hook rule), so nothing
 /// else can tell it that Core has drained its ring.
-struct Posts<L: CoreLine> {
+struct Posts<L: CorePort> {
     core: L,
     speech: Poster<QueueItem>,
     kept_speech: VecDeque<(SpeechPost, KeySeq, Place)>,
@@ -289,7 +289,7 @@ struct Posts<L: CoreLine> {
     last: Place,
 }
 
-impl<L: CoreLine> Posts<L> {
+impl<L: CorePort> Posts<L> {
     /// Posts over `core` and `speech`, nothing kept.
     fn new(core: L, speech: Poster<QueueItem>) -> Self {
         Self {
@@ -381,9 +381,9 @@ impl<L: CoreLine> Posts<L> {
         self.speech.is_open()
     }
 
-    /// Posts `item` for Core: `Ok` once it has gone or its line has
-    /// closed, with a report to post behind it when its line gives one;
-    /// the item given back when its line refused it and is still taken.
+    /// Posts `item` for Core: `Ok` once it has gone or its port has
+    /// closed, with a report to post behind it when its port gives one;
+    /// the item given back when its port refused it and is still taken.
     fn try_core(
         &mut self,
         item: L::Item,
@@ -814,11 +814,11 @@ mod tests {
         assert_eq!(told(&mut ring), ["handled 9", "key 5"]);
     }
 
-    /// A line that takes every item but whose wake Windows refuses: it
+    /// A port that takes every item but whose wake Windows refuses: it
     /// gives the report of the refusal for every item but a report.
     struct Unwoken(Vec<FromHook>);
 
-    impl CoreLine for Unwoken {
+    impl CorePort for Unwoken {
         type Item = FromHook;
 
         fn send(&mut self, item: FromHook, _: Place) -> Result<Option<FromHook>, FromHook> {

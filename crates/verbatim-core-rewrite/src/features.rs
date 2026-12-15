@@ -26,7 +26,7 @@ use crate::objects::behaviours;
 
 property_set! {
     /// What Core keeps of the focus and of each ancestor it enters, in the
-    /// focus line, whatever its place; [`Placed`] holds what one place
+    /// focus ancestry, whatever its place; [`Placed`] holds what one place
     /// alone reads. A feature that needs a property of every entry adds it
     /// here, to [`ControlRead`] and to [`EnteredRead`].
     pub struct FocusRead, FocusReadFields {
@@ -61,9 +61,9 @@ impl FocusRead {
     }
 }
 
-/// What the focus line keeps of a control beside its [`FocusRead`], by its
-/// place: what that place's speech alone says. Made by a line read's split,
-/// or [`Placed::TOLD`].
+/// What the focus ancestry keeps of a control beside its [`FocusRead`], by its
+/// place: what that place's speech alone says. Made by an ancestry read's
+/// split, or [`Placed::TOLD`].
 #[derive(Clone, PartialEq, Eq)]
 pub struct Placed(Place);
 
@@ -92,13 +92,13 @@ enum Place {
         /// Its keyboard shortcut when it is a list, else none.
         list_shortcut: Result<Option<String>, AppFailure>,
     },
-    /// A control off the line that a tell is about: only what the tell
+    /// A control off the ancestry that a tell is about: only what the tell
     /// carries is known of it, neither a shortcut nor a level.
     Told,
 }
 
 impl Placed {
-    /// A control off the line that a tell is about.
+    /// A control off the ancestry that a tell is about.
     pub const TOLD: Self = Self(Place::Told);
 
     /// The keyboard shortcut read, none for a place that reads none.
@@ -126,16 +126,16 @@ impl Placed {
     }
 }
 
-/// A read a control of the focus line is made from: [`ControlRead`] for the
+/// A read a control of the focus ancestry is made from: [`ControlRead`] for the
 /// focus, [`EnteredRead`] for an ancestor.
-pub trait LineRead: verbatim_protocol::peer::PropertySet {
+pub trait AncestryRead: verbatim_protocol::peer::PropertySet {
     /// What is kept of it, by its place, and what its behaviours are chosen
     /// from, with the `identity` it was read with.
     fn split(&self, identity: Option<&Identity>) -> (FocusRead, Placed, behaviours::ClassRead);
 }
 
 property_set! {
-    /// What Core reads of each ancestor a focus's line walks: what an
+    /// What Core reads of each ancestor a focus's ancestry walks: what an
     /// entered ancestor's speech, its presentation, its behaviours and the
     /// control report read, with a list's shortcut alone of the shortcuts
     /// (`docs/design/live-focus.md`, section 13.6).
@@ -156,7 +156,7 @@ property_set! {
 }
 
 property_set! {
-    /// What Core reads of a control as it enters the focus line, or as an
+    /// What Core reads of a control as it enters the focus ancestry, or as an
     /// event about it is made from a read: what is kept, [`FocusRead`], and
     /// what its behaviours are chosen from,
     /// [`ClassRead`](behaviours::ClassRead), which is not kept.
@@ -224,7 +224,7 @@ impl CandidateRead {
     }
 }
 
-/// What is kept of a line read `$read`, as it was read, a failure with it,
+/// What is kept of an ancestry read `$read`, as it was read, a failure with it,
 /// so that a later rule could tell it from none, then what its behaviours
 /// are chosen from, with the `identity` it was read with.
 macro_rules! kept {
@@ -251,7 +251,7 @@ macro_rules! kept {
     };
 }
 
-impl LineRead for ControlRead {
+impl AncestryRead for ControlRead {
     fn split(&self, identity: Option<&Identity>) -> (FocusRead, Placed, behaviours::ClassRead) {
         let (kept, class) = kept!(self, identity);
         // Only the focus's count is read: a generic client has no children,
@@ -266,7 +266,7 @@ impl LineRead for ControlRead {
     }
 }
 
-impl LineRead for EnteredRead {
+impl AncestryRead for EnteredRead {
     fn split(&self, identity: Option<&Identity>) -> (FocusRead, Placed, behaviours::ClassRead) {
         let (kept, class) = kept!(self, identity);
         let placed = Placed(Place::Entered {

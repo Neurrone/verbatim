@@ -774,11 +774,11 @@ pub use machinery::failure::{GaveUp, KeyEffect, NeverSent, OrEmpty, WorkFailed};
 pub use machinery::focus::{
     AncestorNode, Focus, FocusHandle, FocusNode, FocusPlan, KeptNode, KeptPlan, Review,
 };
-pub use machinery::focus::{Committed, ReportedEntry, ReportedLine};
+pub use machinery::focus::{Committed, ReportedAncestry, ReportedEntry};
 pub use machinery::harness::{
     Answer, Answered, ControlInput, HarnessNumber, IdleAnswer, Idleness, Outstanding, Reply,
 };
-pub use machinery::keys::{KeyLine, KeySpeech, KeyState, Press, hooked};
+pub use machinery::keys::{KeySpeech, KeyState, Press, UnsentKeys, hooked};
 pub use machinery::kinds::Teller;
 #[cfg(any(test, feature = "sim"))]
 pub use machinery::links::AppOutpost;

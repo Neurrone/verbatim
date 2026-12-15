@@ -1,4 +1,4 @@
-//! The key line: held strokes, what is deferred behind them, and the
+//! The unsent keys: held strokes, what is deferred behind them, and the
 //! release.
 
 use crate::Drain;
@@ -243,7 +243,7 @@ fn a_key_let_go_is_sent_before_the_request_asked_next() {
     );
 }
 
-/// Has the press's job, waiting in line, end one way, with the listener's
+/// Has the press's job, waiting in the queue, end one way, with the listener's
 /// follow given.
 type End = fn(&mut Rig) -> Did;
 
@@ -348,7 +348,7 @@ fn a_key_goes_once_however_its_job_ends() {
 /// The element it names is gone, so its question is not sent, and its key
 /// goes as it gives up.
 #[test]
-fn a_caret_key_in_line_as_its_reader_ends_goes_once() {
+fn an_unsent_caret_key_as_its_reader_ends_goes_once() {
     let mut rig = Rig::listening_with(&[APP, OTHER]);
     rig.tell(EventKind::UiaElementSelected, 7).nothing();
     assert_eq!(rig.probe(|cx| ask(cx, OTHER, 1)), ["ask 50 Activate"]);
@@ -474,9 +474,9 @@ fn a_switch_away_from_the_users_desktop_drops_the_held_keys() {
     }
 }
 
-/// An emulated key run inside a paused job's pump sends its chord in the key
-/// line: every held key ahead of it, a paused job's, goes first, as a job
-/// that sends its own key sends them (`KeyLine::pass`).
+/// An emulated key run inside a paused job's pump sends its chord among the
+/// unsent keys: every held key ahead of it, a paused job's, goes first, as a
+/// job that sends its own key sends them (`UnsentKeys::pass`).
 #[test]
 fn an_emulated_chord_never_overtakes_a_key_held_ahead_of_it() {
     let mut rig = busy();

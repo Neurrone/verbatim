@@ -1,4 +1,4 @@
-//! The waiting line, its hooks, and "run what's pending".
+//! The waiting jobs, its hooks, and "run what's pending".
 
 use crate::Drain;
 use crate::commands::Pressed;

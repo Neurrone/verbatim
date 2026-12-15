@@ -210,7 +210,7 @@ fn a_ticket_dropped_before_its_job_starts_cancels_the_result() {
         drops(&mut rig, 0).nothing();
         comes(&mut rig, of, asked, 2).nothing();
         let did = and_unwatched(of, &[]);
-        assert_eq!(frees(&mut rig), did, "{of:?}, with its job in the line");
+        assert_eq!(frees(&mut rig), did, "{of:?}, with its job queued");
 
         let asked = awaits(&mut rig, of, 0, lets_go);
         let did = and_unwatched(of, &["say let go"]);
@@ -260,7 +260,7 @@ fn a_result_that_no_record_keeps_is_cancelled() {
 }
 
 #[test]
-fn dropping_one_ticket_leaves_anothers_job_in_the_line() {
+fn dropping_one_ticket_leaves_anothers_job_in_the_queue() {
     for (dropped, left) in [(0, "say second"), (1, "say first")] {
         for of in EACH {
             let mut rig = rig();
@@ -449,7 +449,7 @@ fn speech_cut_off_drops_the_marks_it_did_not_reach() {
 }
 
 #[test]
-fn a_marks_job_in_the_line_runs_though_its_speech_ends() {
+fn a_marks_job_in_the_queue_runs_though_its_speech_ends() {
     let mut rig = rig();
     says_marks(&mut rig, 10);
     holds(&mut rig);

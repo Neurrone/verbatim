@@ -15,7 +15,7 @@ use super::failure::{Failure, NotRead, StepFailed, Unanswered};
 use super::ids::{MsaaNodeRef, TokenRef, UiaNodeRef, WindowNodeRef};
 use super::set::PropertySet;
 use super::step::sealed::Sealed as Closed;
-use super::step::{Ancestors, Found, GivesNodes, Heard, If, Line, Read, Step};
+use super::step::{Ancestors, Found, GivesNodes, Heard, If, Read, Step, Walked};
 use super::subject::{Earlier, Subject, SubjectSeal};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
@@ -389,7 +389,7 @@ pub fn of_event<S: PropertySet, A: PropertySet>(
     let subject = || Subject::<UiaNodeRef>::token(token.clone(), SubjectSeal::new()).into();
     let mut plan = Plan::new();
     let element = plan.add(Read::<S>::of(subject()).with_node());
-    let line = plan.add(Ancestors::<A> {
+    let walked = plan.add(Ancestors::<A> {
         subject: subject(),
         until,
         depth,
@@ -403,7 +403,7 @@ pub fn of_event<S: PropertySet, A: PropertySet>(
             let got = parse(results, misread)?;
             Ok(got
                 .map_err(NotRead::from)
-                .and_then(|mut got| Ok(Heard::of(got.get(element)?, got.get(line)))))
+                .and_then(|mut got| Ok(Heard::of(got.get(element)?, got.get(walked)))))
         }),
     }
 }
@@ -416,7 +416,7 @@ pub struct Completed<S, A> {
     /// The program's focused object, with its node.
     pub focus: Result<Found<S>, StepFailed>,
     /// The window's client object, then its ancestors, nearest first.
-    pub line: Result<Line<A>, StepFailed>,
+    pub ancestors: Result<Walked<A>, StepFailed>,
 }
 
 /// The completion of a UI Automation focus's walk that the listener ended at
@@ -433,7 +433,7 @@ pub fn completion<S: PropertySet, A: PropertySet>(
     let mut plan = Plan::new();
     let focus =
         plan.add(Read::<S>::of(Subject::<UiaNodeRef>::focus(SubjectSeal::new())).with_node());
-    let line = plan.add(Ancestors::<A> {
+    let walked = plan.add(Ancestors::<A> {
         subject: Subject::<MsaaNodeRef>::window(window).into(),
         until,
         depth,
@@ -447,7 +447,7 @@ pub fn completion<S: PropertySet, A: PropertySet>(
             let got = parse(results, misread)?;
             Ok(got.map(|mut got| Completed {
                 focus: got.get(focus),
-                line: got.get(line),
+                ancestors: got.get(walked),
             }))
         }),
     }

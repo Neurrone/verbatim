@@ -231,9 +231,9 @@ fn watch_stops(stops: Stops, inbox: &CoreInbox) -> std::io::Result<[ExitWait; 2]
 /// process with the reason's code, the reducer still held, so no live
 /// child's open pipe is dropped and logged as a stray.
 ///
-/// The keys in Core's line would go out first; but no key is held or
+/// Core's unsent keys would go out first; but no key is held or
 /// deferred until Core publishes a hook view, and Core's shell sends no key
-/// yet, both with live focus, so the line is always empty here.
+/// yet, both with live focus, so there are none here.
 fn end_core(ended: Ended, _held: Reducer) -> Infallible {
     end_without_detach(why_ended(ended).code())
 }
@@ -455,7 +455,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             Waking::Item(Item::Hooked) => vec![Input::Hooked],
             Waking::Item(Item::Control(control)) => self.control(control, reducer),
             // The hook stops before each quit is stepped, so that no key
-            // joins the key line after it; a replaced Core leaves with no
+            // joins the unsent keys after it; a replaced Core leaves with no
             // exit sound (`docs/parity/system.md`, "Replacing a running
             // instance").
             Waking::Item(Item::Stop(stop)) => {
@@ -583,7 +583,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
                 })]
             }
             // The hook stops before the quit is stepped, so that no key
-            // joins the key line after it.
+            // joins the unsent keys after it.
             Control::Quit => {
                 self.devices.stop_keys();
                 vec![Input::Quit(Leaving::Quit)]

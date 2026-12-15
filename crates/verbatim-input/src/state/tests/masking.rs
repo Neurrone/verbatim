@@ -20,7 +20,7 @@ pub(super) fn masking(permit: HoldPermit, event: KeyEvent, now: u64) -> KeyInput
 }
 
 /// The decision of each press of `keys`, each a key and whether it is
-/// extended, with nothing in line and a mask allowed.
+/// extended, with no unsent key and a mask allowed.
 pub(super) fn presses(m: &mut DecisionMachine, keys: &[(u16, bool)]) -> Vec<Decision> {
     keys.iter()
         .map(|&(vk, extended)| m.on_key(masking(HoldPermit::None, down(vk, extended), START)))
@@ -56,8 +56,8 @@ fn masked(id: &str, mask: Option<(u32, u32)>) -> Decision {
     decided(Some(KeySpeechEffect::Cancel), gesture, false)
 }
 
-/// Verbatim+Alt+Home with nothing in line: the gesture is swallowed
-/// with a mask behind it, the unknown key's press and release in line;
+/// Verbatim+Alt+Home with no unsent key: the gesture is swallowed
+/// with a mask behind it, the unknown key's press and release unsent;
 /// Home's release is swallowed, and Alt's, which would pass, waits
 /// behind the mask. Once the mask and Alt's release come back passed
 /// on, Alt passes again and a second press counts as a double press,

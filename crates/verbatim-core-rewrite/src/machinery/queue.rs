@@ -421,7 +421,7 @@ impl Queue {
         queued || self.focus_pumps()
     }
 
-    /// Whether a command's job waits in the line.
+    /// Whether a command's job waits.
     pub(crate) fn command_waits(&self) -> bool {
         self.waiting.iter().any(|entry| entry.kind == Kind::Command)
     }
@@ -525,9 +525,9 @@ impl Queue {
     }
 
     /// What the world-change check judges the front job's reads by: Core
-    /// without the waiting line, which a pump exists to run.
+    /// without the waiting jobs, which a pump exists to run.
     #[cfg(feature = "sim")]
-    pub(super) const fn line(&mut self) -> &mut VecDeque<Waiting> {
+    pub(super) const fn waiting(&mut self) -> &mut VecDeque<Waiting> {
         &mut self.waiting
     }
 

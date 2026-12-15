@@ -1,7 +1,7 @@
-//! Key strokes the keyboard hook held or deferred, as Core's stroke line
-//! keeps them and names them to the shell to send
+//! Key strokes the keyboard hook held or deferred, as Core's unsent
+//! keys keep them and name them to the shell to send
 //! (`books/dev/src/reference/crates/verbatim-core.md`, "The caret key on the event queue"). The
-//! shell keeps no line of its own: it sends
+//! shell keeps none of its own: it sends
 //! what Core names, with one `SendInput`, and at exit releases the keys
 //! Core lists that Windows still has down.
 
@@ -24,8 +24,9 @@ pub struct Stroke {
     pub scan_code: u32,
     /// Whether it is an extended key (the arrows and the navigation block).
     pub extended: bool,
-    /// Its place in the hook's line, counted from 1, which the key carries
-    /// when it is sent so the hook knows it has reached the application.
+    /// Its place among the hook's unsent keys, counted from 1, which the key
+    /// carries when it is sent so the hook knows it has reached the
+    /// application.
     pub sequence: u32,
 }
 
@@ -86,7 +87,7 @@ fn modifiers_of(gesture: &GestureId) -> Vec<Modifier> {
     modifiers
 }
 
-/// One transition Core names for the shell to send, in line order.
+/// One transition Core names for the shell to send, in order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SentTransition {
     /// A held key: sent as its gesture is, its modifiers not down pressed

@@ -331,14 +331,14 @@ fn a_walks_ancestors_are_parsed_with_their_set() {
         probes: Vec::new(),
     });
     let answer = result(number, StepOutcome::Done(done));
-    let line = answer_to(ask, answer).unwrap().unwrap();
-    assert_eq!(line.end, WalkEnd::Top);
+    let walked = answer_to(ask, answer).unwrap().unwrap();
+    assert_eq!(walked.end, WalkEnd::Top);
     assert_eq!(
-        format!("{:?}", line.ancestors[0].window),
+        format!("{:?}", walked.ancestors[0].window),
         format!("{:?}", window(1))
     );
     assert_eq!(
-        line.ancestors[0]
+        walked.ancestors[0]
             .read
             .name()
             .map(|name| name.map(String::as_str)),

@@ -225,7 +225,7 @@ fn permit(
 }
 
 /// [`permit`] for the key of virtual-key code `vk`, from Core's `view`,
-/// the machine's line and the hook's translator, which knows whether an
+/// the machine's unsent keys and the hook's translator, which knows whether an
 /// input method composes in the window in front.
 fn key_permit(
     state: &HookState,
@@ -292,8 +292,8 @@ fn report_passed(
 }
 
 /// Reports a gesture's mask, if it has one, after the gesture: the unknown
-/// key pressed and released, from its places in line, sent on as any
-/// deferred transition.
+/// key pressed and released, from its places among the unsent keys, sent on as
+/// any deferred transition.
 fn report_mask(state: &mut HookState, mask: Option<(u32, u32)>) {
     let Some((press, release)) = mask else {
         return;
@@ -314,7 +314,7 @@ fn report_mask(state: &mut HookState, mask: Option<(u32, u32)>) {
 /// Reads Core's view for a key. No release reaches the hook for a key
 /// down before a switch away from the user's input desktop: on the first
 /// key after Core handled one, as the view's desktop part counts them,
-/// the machine forgets its modifiers and its line, as Core dropped its
+/// the machine forgets its modifiers and its unsent keys, as Core dropped its
 /// held keys (NVDA: `winAPI/secureDesktop.py` 43 to 45), all but an Alt
 /// still physically down, which NVDA reads from the keyboard's state to
 /// judge the task switcher (NVDA: `appModules/explorer.py` 40 to 45).
@@ -406,7 +406,7 @@ fn decide_reading(
 ) -> KeyDecision {
     // A key Verbatim passes on, with the modifiers sent around it, goes
     // straight to the application, reading nothing: it was decided and
-    // reported when it was pressed. Its place takes the line up to it.
+    // reported when it was pressed. Its place takes the unsent keys up to it.
     if let Some(place) = passed_on_sequence(extra_info) {
         state.machine.passed_on(place);
         record(state, raw, crate::records::Decided::PassedOn);
@@ -431,7 +431,7 @@ fn decide_reading(
         // From the view alone, reading no window: a mask decided for a
         // window no longer in front is dropped by Windows or sent to the
         // new one, and every transition behind it reads the window in
-        // front for its own permit, since the line is then not empty.
+        // front for its own permit, since a key is then unsent.
         may_mask: view.is_some_and(|view| view.holds_keys),
     });
     let stroke = |sequence| Stroke {

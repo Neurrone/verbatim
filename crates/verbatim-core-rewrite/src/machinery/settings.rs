@@ -6,7 +6,7 @@
 //!
 //! The stack is, newest first: the profile the user chose, say-all's
 //! trigger's, then each application profile named by the committed focus
-//! line, the focus's program first, then the base. A key no layer sets has
+//! ancestry, the focus's program first, then the base. A key no layer sets has
 //! NVDA's default.
 
 use std::collections::BTreeMap;
@@ -197,11 +197,11 @@ impl Stack {
 /// suspends its triggers while its own settings windows are shown).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Hold {
-    /// The committed focus line's.
+    /// The committed focus ancestry's.
     #[default]
-    FromLine,
+    FromAncestry,
     /// The committed focus is in Verbatim's own program: those of the last
-    /// line outside it, focus first, and whether say-all read then.
+    /// ancestry outside it, focus first, and whether say-all read then.
     Held { names: Vec<AppName>, say_all: bool },
 }
 
@@ -327,7 +327,7 @@ impl Settings {
             apps: BTreeMap::new(),
             say_all: None,
             chosen: None,
-            hold: Hold::FromLine,
+            hold: Hold::FromAncestry,
             _not_send: NotSend::default(),
         }
     }
@@ -369,14 +369,14 @@ impl Settings {
 
     /// What enters each layer over the base, newest first, with repeats:
     /// the choice, say-all when `say_all` reads, then each application name
-    /// of `line`, the focus's first, unless the hold holds others.
+    /// of `ancestry`, the focus's first, unless the hold holds others.
     fn order<'a>(
         hold: &'a Hold,
         say_all: bool,
-        line: impl Iterator<Item = &'a AppName> + 'a,
+        ancestry: impl Iterator<Item = &'a AppName> + 'a,
     ) -> impl Iterator<Item = Enters<'a>> + 'a {
         let (say_all, names): (bool, Box<dyn Iterator<Item = &'a AppName>>) = match hold {
-            Hold::FromLine => (say_all, Box::new(line)),
+            Hold::FromAncestry => (say_all, Box::new(ancestry)),
             Hold::Held { names, say_all } => (*say_all, Box::new(names.iter())),
         };
         let apps = names.filter_map(|name| match name {
@@ -401,18 +401,18 @@ impl Settings {
     fn keys<'a>(
         &'a self,
         say_all: bool,
-        line: impl Iterator<Item = &'a AppName> + 'a,
+        ancestry: impl Iterator<Item = &'a AppName> + 'a,
     ) -> impl Iterator<Item = Key> + 'a {
-        Self::order(&self.hold, say_all, line).filter_map(|enters| self.key(enters))
+        Self::order(&self.hold, say_all, ancestry).filter_map(|enters| self.key(enters))
     }
 
     /// The layers over the base, newest first, with repeats.
     fn layers<'a>(
         &'a self,
         say_all: bool,
-        line: impl Iterator<Item = &'a AppName> + 'a,
+        ancestry: impl Iterator<Item = &'a AppName> + 'a,
     ) -> impl Iterator<Item = (&'a ProfileName, &'a Profile)> + 'a {
-        let keys = self.keys(say_all, line);
+        let keys = self.keys(say_all, ancestry);
         keys.map(|key| self.profiles.get(key))
     }
 
@@ -420,10 +420,10 @@ impl Settings {
     pub(crate) fn stack<'a>(
         &'a self,
         say_all: bool,
-        line: impl Iterator<Item = &'a AppName> + 'a,
+        ancestry: impl Iterator<Item = &'a AppName> + 'a,
     ) -> Stack {
         let mut stack: Vec<ProfileName> = Vec::new();
-        for (name, _) in self.layers(say_all, line) {
+        for (name, _) in self.layers(say_all, ancestry) {
             if !stack.contains(name) {
                 stack.push(name.clone());
             }
@@ -436,9 +436,9 @@ impl Settings {
     pub(crate) fn get<'a, S: Setting>(
         &'a self,
         say_all: bool,
-        line: impl Iterator<Item = &'a AppName> + 'a,
+        ancestry: impl Iterator<Item = &'a AppName> + 'a,
     ) -> S::Value {
-        let mut layers = self.layers(say_all, line);
+        let mut layers = self.layers(say_all, ancestry);
         let set = layers.find_map(|(_, profile)| S::of(profile));
         set.or_else(|| S::of(&self.base)).unwrap_or_else(S::default)
     }
@@ -448,13 +448,13 @@ impl Settings {
     pub(crate) fn write<'a, S: Setting>(
         &mut self,
         say_all: bool,
-        line: impl Iterator<Item = &'a AppName>,
+        ancestry: impl Iterator<Item = &'a AppName>,
         value: S::Value,
     ) {
         // The names as borrowed for this read only, not for `'a`, so that the
         // profiles can be written after it.
         #[expect(clippy::map_identity, reason = "the map shortens the borrow")]
-        let top = self.keys(say_all, line.map(|name| name)).next();
+        let top = self.keys(say_all, ancestry.map(|name| name)).next();
         let profile = match top {
             Some(key) => self.profiles.get_mut(key),
             None => &mut self.base,
@@ -462,7 +462,7 @@ impl Settings {
         *S::slot(profile) = Some(value);
     }
 
-    /// The focus commit moved the focus from a line whose names were
+    /// The focus commit moved the focus from an ancestry whose names were
     /// `before`, when one was committed, to one whose focus's program is
     /// `focus`, with say-all as `say_all`: the hold begins as the focus
     /// enters Verbatim's own program from outside it, and ends as it
@@ -474,13 +474,15 @@ impl Settings {
         say_all: bool,
     ) {
         self.hold = match (std::mem::take(&mut self.hold), before) {
-            _ if !is_verbatim(focus) => Hold::FromLine,
+            _ if !is_verbatim(focus) => Hold::FromAncestry,
             (held @ Hold::Held { .. }, _) => held,
-            (Hold::FromLine, Some(names)) if names.first().is_some_and(|it| !is_verbatim(it)) => {
+            (Hold::FromAncestry, Some(names))
+                if names.first().is_some_and(|it| !is_verbatim(it)) =>
+            {
                 Hold::Held { names, say_all }
             }
-            // A first focus inside it, with none outside before: the line.
-            (Hold::FromLine, _) => Hold::FromLine,
+            // A first focus inside it, with none outside before: the ancestry.
+            (Hold::FromAncestry, _) => Hold::FromAncestry,
         };
     }
 

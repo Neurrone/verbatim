@@ -94,7 +94,7 @@ const _: () = {
     sent::<Job>();
 };
 
-/// An entry in the line.
+/// An entry waiting in the queue.
 #[derive(Debug)]
 pub(crate) struct Waiting {
     pub(in crate::machinery) id: EntryId,
@@ -102,7 +102,7 @@ pub(crate) struct Waiting {
     pub(in crate::machinery) latest_key: KeySeq,
     /// Its press's, if the hook held it.
     pub(in crate::machinery) key: Option<HeldKey>,
-    /// What it is a result of, if its ticket can take it out of the line.
+    /// What it is a result of, if its ticket can take it out of the queue.
     pub(in crate::machinery) of: Option<Awaited>,
     pub(in crate::machinery) job: Job,
     /// What began its trace.

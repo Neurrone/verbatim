@@ -582,7 +582,7 @@ pub(in crate::machinery) fn run<'a>(
 }
 
 /// The control an event is about, with its behaviours as the event starts:
-/// a focus-line entry's, kept since its commit, or any other's, chosen from
+/// a focus-ancestry entry's, kept since its commit, or any other's, chosen from
 /// the values the event was made from.
 #[derive(Clone, Copy)]
 pub(crate) struct Control<'a> {

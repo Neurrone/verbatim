@@ -11,7 +11,7 @@
 // `MSHTML.py`, `mozilla.py`, `msOffice.py`, `mscandui.py`, `winword.py`;
 // `NVDAObjects/UIA/excel.py`; and the classic task list's
 // (`NVDAObjects/IAccessible/__init__.py` 2479 to 2480, 2875 to 2876), which
-// needs its window's class kept in the line.
+// needs its window's class kept in the ancestry.
 // TODO(port): the `Dialog` item (`docs/roadmap/focus.md`): a dialog's
 // dialog text and a group box's label text as its description
 // (`NVDAObjects/behaviors.py` 189 to 194; `NVDAObjects/IAccessible/__init__.py`

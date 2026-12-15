@@ -1,11 +1,11 @@
 //! Which command a press is bound to: the user's map, the layers of commands,
-//! and the focus's line.
+//! and the focus's ancestry.
 
 use verbatim_model::GestureId;
 use verbatim_model::stroke::Modifier;
 
 use super::{
-    Command, Flags, Gate, Job, LineNode, OnFocus, OnLine, Pressed, Refused, Resolved,
+    AncestryNode, Command, Flags, Gate, Job, OnAncestry, OnFocus, Pressed, Refused, Resolved,
     SayAllAtPress, Scope, may_run, say_all_reads, unbound,
 };
 use crate::core::Core;
@@ -90,7 +90,7 @@ impl Emulated {
 }
 
 /// A key with its modifiers, which Core sends the program through its key
-/// line ([`Cx::press`](crate::machinery::cx::Cx::press)).
+/// ancestry ([`Cx::press`](crate::machinery::cx::Cx::press)).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Chord {
     /// The modifiers, pressed first and released after, in the order Shift,
@@ -283,12 +283,12 @@ fn find(
 ) -> Option<Found> {
     // TODO(port): global modules, the program's modules and the document,
     // which come before the focus.
-    let line = core.focus().line_behaviours();
-    let line = line.iter().map(|(node, composed)| match node {
-        LineNode::Focus(focus) => At::Focus(focus, composed),
-        LineNode::Ancestor(ancestor) => At::Ancestor(ancestor, composed),
+    let ancestry = core.focus().ancestry_behaviours();
+    let ancestry = ancestry.iter().map(|(node, composed)| match node {
+        AncestryNode::Focus(focus) => At::Focus(focus, composed),
+        AncestryNode::Ancestor(ancestor) => At::Ancestor(ancestor, composed),
     });
-    let mut layers = line.chain([At::Profiles, At::Global]);
+    let mut layers = ancestry.chain([At::Profiles, At::Global]);
     layers.find_map(|at| layer(at, gesture, commands, map, say_all))
 }
 
@@ -380,12 +380,12 @@ fn bind(at: At<'_>, command: &'static Command, say_all: SayAllAtPress) -> Option
         },
         Scope::FocusOrAncestor(is, make) => match at {
             At::Focus(focus, composed) if composed.has(*is) => {
-                let at = LineNode::Focus(focus.clone());
-                make(&OnLine { at, composed }, press)?
+                let at = AncestryNode::Focus(focus.clone());
+                make(&OnAncestry { at, composed }, press)?
             }
             At::Ancestor(ancestor, composed) if composed.has(*is) => {
-                let at = LineNode::Ancestor(ancestor.clone());
-                make(&OnLine { at, composed }, press)?
+                let at = AncestryNode::Ancestor(ancestor.clone());
+                make(&OnAncestry { at, composed }, press)?
             }
             At::Focus(..) | At::Ancestor(..) | At::Profiles | At::Global => return None,
         },

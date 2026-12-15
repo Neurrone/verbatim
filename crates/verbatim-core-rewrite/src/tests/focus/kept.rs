@@ -73,7 +73,7 @@ fn a_late_result_for_an_older_commit_is_dropped_and_logged() {
     // A fixture commit leaves the last focus accepted as it was.
     let fixture = Held {
         node: None,
-        line: vec![fixture_entry()],
+        ancestry: vec![fixture_entry()],
         queued: ids(&[1]).first().copied(),
         ..live(3, None, &[])
     };
@@ -110,7 +110,7 @@ fn after_a_fixture_commit_the_walk_is_given_no_stops() {
         .nothing();
     let fixture = Held {
         node: None,
-        line: vec![fixture_entry()],
+        ancestry: vec![fixture_entry()],
         ..live(2, None, &[])
     };
     assert_eq!(held(&mut rig), fixture);
@@ -147,7 +147,7 @@ fn each_commit_is_numbered_one_more_than_the_last() {
         .nothing();
     let fixture = Held {
         node: None,
-        line: vec![fixture_entry()],
+        ancestry: vec![fixture_entry()],
         queued: ids(&[1]).first().copied(),
         ..live(4, None, &[])
     };
@@ -227,7 +227,7 @@ fn a_focus_has_a_node_only_if_the_focused_element_is_its_own() {
         let found = has_node.then_some(1);
         let mut expected = live(2, found, &[1]);
         if !identified_read {
-            expected.line[0].identity = None;
+            expected.ancestry[0].identity = None;
         }
         assert_eq!(held(&mut rig), expected, "{label}");
     }

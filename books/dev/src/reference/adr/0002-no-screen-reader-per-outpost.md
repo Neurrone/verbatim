@@ -40,7 +40,7 @@ A reader decides nothing about what to read: it drops an event only by NVDA's lo
 ## Limits accepted
 
 - Core's reducer is on the path of every key and every focus, so a slow step in it delays them all, and each later feature that reads the keys or the focus adds work there. The delay between the keyboard hook and the reducer is measured and bounded as a performance budget.
-- A held caret key's handling stays on two sides at least, the hook's line and Core's, because Windows waits on the hook's return and the read is made in the outpost.
+- A held caret key's handling stays on two sides at least, the hook's unsent keys and Core's, because Windows waits on the hook's return and the read is made in the outpost.
 - Keys, commands and every application's events wait in Core's one event queue behind its front entry, so a read of one slow application holds what is queued behind it until it answers or Core gives it up ([ADR 0003](0003-readers-tell-core-asks.md), "Limits accepted").
 
 ## What would reopen this

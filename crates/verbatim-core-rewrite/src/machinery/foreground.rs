@@ -22,7 +22,7 @@ enum ForegroundObject {
     #[default]
     Unset,
     /// This object: `identity` `None` when nothing tells it from another,
-    /// as for a line entry.
+    /// as for an ancestry entry.
     Object {
         identity: Option<Identity>,
         // Read by change 5's hook view, whose design chooses between it and

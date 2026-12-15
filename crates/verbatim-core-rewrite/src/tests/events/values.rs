@@ -371,7 +371,7 @@ fn a_name_and_a_description_told_of_the_focus_are_new_then_heard() {
 }
 
 /// Each kind with values, run as an executed event on a control outside
-/// the focus line, reads the control once and presents what it read, never
+/// the focus ancestry, reads the control once and presents what it read, never
 /// said before; the default says nothing of a control that is not the
 /// focus.
 #[test]
@@ -492,7 +492,7 @@ const REENTERED: &[Entry<crate::Entered>] =
 
 /// A hook's rewrite of a name, a value or a description makes that
 /// change's diff again: each is presented as rewritten and, never said of
-/// a control outside the focus line, heard as new; an entered control is
+/// a control outside the focus ancestry, heard as new; an entered control is
 /// presented as rewritten.
 #[test]
 fn a_rewrite_of_a_name_value_or_description_makes_its_diff_again() {

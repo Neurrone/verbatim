@@ -147,8 +147,8 @@ alone. Core reads `VERBATIM_CONTROL_PIPE` and, in a debug build,
   not written; and the `MayBlock` token is not passed through every call
   that may block.
 - The restart's silence budget, `CoCancelCall` of MSAA calls and the
-  `WM_QUIT` filter's removal are not built; nor is the key line the hook
-  sends held keys on, which waits for the hook's rewrite.
+  `WM_QUIT` filter's removal are not built; nor is the sending of
+  the unsent keys, which waits for the hook's rewrite.
 
 ## Tests
 

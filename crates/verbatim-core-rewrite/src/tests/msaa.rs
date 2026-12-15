@@ -72,7 +72,7 @@ pub(super) fn candidate(number: u64, ids: MsaaIds, focused: bool) -> NodeRead {
 
 /// The application answers the candidate's read of `ids` with its object,
 /// focused, as node `number`: the drawn focus's job then asks for that
-/// node and its line.
+/// node and its ancestry.
 #[track_caller]
 pub(super) fn drawn(rig: &mut Rig, number: u64, ids: MsaaIds) {
     let read = vec![Done::Read(candidate(number, ids, true))];
@@ -324,7 +324,7 @@ fn an_msaa_ancestor_is_known_by_its_node_and_an_element_by_its_runtime_id() {
 }
 
 #[test]
-fn the_end_of_the_reader_that_keeps_an_msaa_ancestor_detaches_the_line() {
+fn the_end_of_the_reader_that_keeps_an_msaa_ancestor_detaches_the_ancestry() {
     let mut rig = Rig::listening_with(&[APP]);
     completed(&mut rig);
     assert!(!held(&mut rig).detached);
@@ -340,14 +340,14 @@ fn the_end_of_the_reader_that_keeps_an_msaa_ancestor_detaches_the_line() {
     assert!(held.detached);
     // The UI Automation entries keep their identities; the MSAA ones, whose
     // reader ended, are left with none.
-    let line = held
-        .line
+    let ancestry = held
+        .ancestry
         .iter()
         .map(|entry| (entry.identity.as_deref(), entry.window));
     let element = |n| format!("Identity(Element(ElementKey(RuntimeId([42, {n}]))))");
     let (first, second) = (element(1), element(2));
     assert_eq!(
-        line.collect::<Vec<_>>(),
+        ancestry.collect::<Vec<_>>(),
         [
             (Some(first.as_str()), 1),
             (Some(second.as_str()), 1),

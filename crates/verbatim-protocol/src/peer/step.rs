@@ -385,7 +385,7 @@ walks! {
     // Core's standing verdicts on the windows the walk may cross, which
     // the request is given as it is sent (`Prepared::with_verdicts`).
     sent { verdicts }
-    => Line<S>, |walked| Line::parse(walked);
+    => Walked<S>, |walked| Walked::parse(walked);
     /// Its subject's descendants, in tree order.
     Descendants {
         /// How it walks.
@@ -395,7 +395,7 @@ walks! {
 
 /// An [`Ancestors`]' answer.
 #[derive(Debug)]
-pub struct Line<S, N = NodeRef> {
+pub struct Walked<S, N = NodeRef> {
     /// The ancestors, nearest first.
     pub ancestors: Vec<Found<S, N>>,
     /// Where the walk ended.
@@ -412,28 +412,28 @@ pub struct Heard<S, A> {
     /// The element.
     pub element: Found<S, ()>,
     /// Its ancestors, or why they could not be read.
-    pub line: Result<Line<A, ()>, StepFailed>,
+    pub ancestors: Result<Walked<A, ()>, StepFailed>,
 }
 
 impl<S, A> Heard<S, A> {
     /// What was read, without the nodes.
-    pub(super) fn of(element: Found<S>, line: Result<Line<A>, StepFailed>) -> Self {
-        let without_nodes = |line: Line<A>| {
-            let ancestors = line.ancestors.into_iter();
-            Line {
+    pub(super) fn of(element: Found<S>, ancestors: Result<Walked<A>, StepFailed>) -> Self {
+        let without_nodes = |walked: Walked<A>| {
+            let ancestors = walked.ancestors.into_iter();
+            Walked {
                 ancestors: ancestors.map(Found::without_node).collect(),
-                end: line.end,
-                probes: line.probes,
+                end: walked.end,
+                probes: walked.probes,
             }
         };
         Self {
             element: element.without_node(),
-            line: line.map(without_nodes),
+            ancestors: ancestors.map(without_nodes),
         }
     }
 }
 
-impl<S: PropertySet> Line<S> {
+impl<S: PropertySet> Walked<S> {
     fn parse(walked: Ancestry) -> Result<Self, Malformed> {
         let ancestors = walked.ancestors.into_iter().map(Found::parse);
         Ok(Self {

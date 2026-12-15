@@ -94,7 +94,7 @@ The had-focus mark (`eventHandler.py` 196 to 211, 234 to 235) needs no record. N
 
 The path: `On` has no navigator variant (`machinery/what.rs`), and a global command is given no `FocusHandle` (only a focus-scoped one is, `OnFocus::focus`, `machinery/commands.rs`). The build adds:
 
-- `On::Navigator(NavigatorObject)`, an object a navigator command reached, which `On::line_entry` maps to no line entry, so the announcement writes no `Reported` for it;
+- `On::Navigator(NavigatorObject)`, an object a navigator command reached, which `On::ancestry_entry` maps to no ancestry entry, so the announcement writes no `Reported` for it;
 - `Cx::focus_now(&FocusNode) -> Option<FocusHandle>`, made by `Focus::handle` (`focus/record.rs`) at the job's turn and only while the commit the `FocusNode` names is held, so a command cannot name another commit;
 - `announcement::speak_object(cx, &On, &Presented, Reason)`, which utters as `speak` does (`announcement.rs` 273 to 278) and caches nothing.
 
@@ -368,7 +368,7 @@ None. A simple move asks one candidate at a time, with no prefetching and no cac
 | Resource | Owner | Until |
 |---|---|---|
 | The navigator's node | `core.navigator` | the next navigator change, its run's end, or Core's end |
-| The old focus's node kept by `left` | `core.navigator`, sharing the reference's one record with the focus line when the line keeps it (`peer/ids.rs` 233 to 236) | as the navigator's node |
+| The old focus's node kept by `left` | `core.navigator`, sharing the reference's one record with the focus ancestry when the ancestry keeps it (`peer/ids.rs` 233 to 236) | as the navigator's node |
 | A simple walk's candidates | the move's job | the next candidate, or the job's end |
 | The review position's anchors | `core.navigator` | the next navigator change, or the run's end |
 

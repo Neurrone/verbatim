@@ -1,5 +1,5 @@
 //! Settings through the profile stack: the layers derived from the choice,
-//! say-all and the committed focus line's program names, the write to the
+//! say-all and the committed focus ancestry's program names, the write to the
 //! top, the hold in Verbatim's own windows, and the stack told to speech
 //! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "Settings").
 
@@ -164,11 +164,11 @@ fn a_setting_is_read_newest_layer_first_then_the_base_then_its_default() {
         ..ReaderSettings::default()
     };
     let mut settings = Settings::new(&file);
-    let line = [told("notepad"), told("explorer")];
+    let ancestry = [told("notepad"), told("explorer")];
     let read = |settings: &Settings, say_all| {
-        let words = settings.get::<SpeakTypedWords>(say_all, line.iter());
-        let skim = settings.get::<AllowSkimReadingInSayAll>(say_all, line.iter());
-        (settings.stack(say_all, line.iter()), words, skim)
+        let words = settings.get::<SpeakTypedWords>(say_all, ancestry.iter());
+        let skim = settings.get::<AllowSkimReadingInSayAll>(say_all, ancestry.iter());
+        (settings.stack(say_all, ancestry.iter()), words, skim)
     };
     // The base is the file's; a key it has no field for is NVDA's default.
     let base = (stack(&[]), TypingEcho::EditControls, SkimReading::Off);
@@ -214,8 +214,8 @@ fn a_setting_is_read_newest_layer_first_then_the_base_then_its_default() {
 #[test]
 fn a_choice_replaces_the_one_before_and_a_trigger_moves_to_its_new_profile() {
     let mut settings = Settings::new(&ReaderSettings::default());
-    let line = [told("notepad")];
-    let read = |settings: &Settings| settings.stack(false, line.iter());
+    let ancestry = [told("notepad")];
+    let read = |settings: &Settings| settings.stack(false, ancestry.iter());
     settings.add(name("first"), words(TypingEcho::Off), vec![app("notepad")]);
     settings.add(name("second"), words(TypingEcho::Always), vec![]);
     settings.choose(Some(&name("first"))).expect("a profile");
@@ -330,7 +330,7 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
 }
 
 #[test]
-fn every_entry_of_the_line_names_a_layer_the_focuss_program_first_each_once() {
+fn every_entry_of_the_ancestry_names_a_layer_the_focuss_program_first_each_once() {
     let mut rig = with_programs(&[
         ("notepad", words(TypingEcho::Always)),
         ("explorer", words(TypingEcho::Off)),
@@ -345,7 +345,7 @@ fn every_entry_of_the_line_names_a_layer_the_focuss_program_first_each_once() {
         rig.read(|core| core.setting::<SpeakTypedWords>()),
         TypingEcho::Always
     );
-    // Explorer, in Notepad: the line's order decides.
+    // Explorer, in Notepad: the ancestry's order decides.
     let did = commit(&mut rig, 2, &[EXPLORER, NOTEPAD]);
     assert_eq!(
         did,
@@ -570,7 +570,7 @@ fn the_layers_are_held_while_the_focus_is_in_verbatims_own_windows() {
 }
 
 #[test]
-fn leaving_verbatims_windows_returns_to_the_lines_layers() {
+fn leaving_verbatims_windows_returns_to_the_ancestry_layers() {
     let mut rig = with_verbatim();
     assert_eq!(
         commit(&mut rig, 1, &[NOTEPAD]),
@@ -598,20 +598,20 @@ fn leaving_verbatims_windows_returns_to_the_lines_layers() {
     );
     let did = commit(&mut rig, 3, &[EXPLORER]);
     assert_eq!(did, committed(Some("profiles "), (true, true), "c3"));
-    assert_eq!(hold(&mut rig), Hold::FromLine);
+    assert_eq!(hold(&mut rig), Hold::FromAncestry);
     assert_eq!(layers(&mut rig), stack(&[]));
 }
 
 #[test]
-fn a_first_focus_in_verbatims_windows_holds_nothing_and_takes_the_line() {
+fn a_first_focus_in_verbatims_windows_holds_nothing_and_takes_the_ancestry() {
     let mut rig = with_verbatim();
     let did = commit(&mut rig, 1, &[VERBATIM]);
     assert_eq!(
         did,
         committed(Some("profiles verbatim"), (false, false), "c1")
     );
-    assert_eq!(hold(&mut rig), Hold::FromLine);
-    // And a second there still takes the line.
+    assert_eq!(hold(&mut rig), Hold::FromAncestry);
+    // And a second there still takes the ancestry.
     assert_eq!(
         commit(&mut rig, 2, &[VERBATIM, NOTEPAD]),
         [
@@ -625,7 +625,7 @@ fn a_first_focus_in_verbatims_windows_holds_nothing_and_takes_the_line() {
             "say c2"
         ]
     );
-    assert_eq!(hold(&mut rig), Hold::FromLine);
+    assert_eq!(hold(&mut rig), Hold::FromAncestry);
     assert_eq!(layers(&mut rig), stack(&["verbatim", "notepad"]));
 }
 

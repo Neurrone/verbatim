@@ -34,7 +34,7 @@ fn reads_in_front(rig: &mut Rig, number: u64) -> Did {
 /// Control 3 focused alone, with window 1 in front, whose focused element
 /// is control 3: the foreground steps read it before they cut speech, and
 /// it is the foreground object, so its speech is kept when a focus in the
-/// same top-level window leaves it off the line.
+/// same top-level window leaves it off the ancestry.
 #[test]
 fn the_window_in_front_is_the_foreground_object_whose_speech_is_kept() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -52,7 +52,7 @@ fn the_window_in_front_is_the_foreground_object_whose_speech_is_kept() {
     assert!(rig.read(|core| core.foreground.is_set()));
     // A walk that ends at a process boundary in the same top-level window
     // commits at a deeper level: no foreground steps, and control 3's
-    // speech, though off the line, is the foreground object's.
+    // speech, though off the ancestry, is the foreground object's.
     let did = gains(&mut rig, 4, (&[], WalkEnd::ProcessBoundary), 4);
     let joined = [
         "ask Listener Read Ancestors",
@@ -65,7 +65,7 @@ fn the_window_in_front_is_the_foreground_object_whose_speech_is_kept() {
 }
 
 /// A window in front that cannot be read leaves the outermost entry of
-/// the line as the foreground object, NVDA's fallback, logged.
+/// the ancestry as the foreground object, NVDA's fallback, logged.
 #[test]
 fn a_window_in_front_gone_leaves_the_outermost_entry_the_foreground_object() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -182,12 +182,12 @@ fn a_plain_window_in_front_is_read_by_the_listener() {
     }
 }
 
-/// A line that ended below its top-level window, at a process boundary,
+/// An ancestry that ended below its top-level window, at a process boundary,
 /// holds nothing a later walk to the desktop meets; NVDA's chain went on to
 /// that window, so a focus whose walk reaches the desktop in the same
 /// top-level window is deeper than 1, and runs no foreground steps.
 #[test]
-fn a_walk_to_the_desktop_under_a_line_cut_at_a_process_boundary_is_deeper() {
+fn a_walk_to_the_desktop_under_an_ancestry_cut_at_a_process_boundary_is_deeper() {
     let mut rig = Rig::listening_with(&[APP]);
     // Control 1 in window 5, a child of the top-level window 1, its walk
     // stopped at a process boundary.

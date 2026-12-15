@@ -263,7 +263,7 @@ fn shift_and_a_key_that_leaves_speech_alone_leave_say_all_reading() {
 #[test]
 fn the_focus_jobs_cut_stops_say_all() {
     let mut rig = read_in_focus();
-    // A focus that meets nothing of the line cuts speech.
+    // A focus that meets nothing of the ancestry cuts speech.
     assert_eq!(
         gains(&mut rig, 7, (&[], WalkEnd::Top), 7),
         [

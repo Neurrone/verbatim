@@ -8,7 +8,7 @@
 //! [`window`](super::window)). [`choose`] decides them from what was read of
 //! the control, the program's rules add or remove some, and each present
 //! behaviour brings those it needs, as an NVDA class brings its bases. A
-//! control of the focus line keeps them, with their facts, in its
+//! control of the focus ancestry keeps them, with their facts, in its
 //! [`Composed`]; any other control's are a value of its event, [`Judged`].
 
 use verbatim_model::Role;
@@ -120,9 +120,9 @@ impl FromIterator<Is> for Behaviours {
     }
 }
 
-/// A focus-line control's behaviours, with the facts of each behaviour that
-/// keeps any, made once at the commit that brings the control into the line.
-/// A behaviour with facts is present exactly when its facts are.
+/// A focus-ancestry control's behaviours, with the facts of each behaviour that
+/// keeps any, made once at the commit that brings the control into the
+/// ancestry. A behaviour with facts is present exactly when its facts are.
 #[derive(Debug)]
 pub struct Composed {
     /// The behaviours that keep no facts; written only by [`Composed::new`].
@@ -246,11 +246,11 @@ pub struct Judged(Judgement);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Judgement {
-    /// A focus-line entry's, kept since its commit, or another control's,
+    /// A focus-ancestry entry's, kept since its commit, or another control's,
     /// chosen from what was read or cached of it.
     Chosen(Behaviours),
     /// Nothing they are chosen from was read or cached, as for an MSAA
-    /// event about a control outside the focus line, whose tell caches no
+    /// event about a control outside the focus ancestry, whose tell caches no
     /// value: no behaviour's entry runs.
     // TODO(port): a read of the control, once such a list has a behaviour's
     // entry.
@@ -259,7 +259,7 @@ enum Judgement {
 
 impl Judged {
     /// Nothing they are chosen from was read or cached, as for an MSAA
-    /// event about a control outside the focus line, whose tell caches no
+    /// event about a control outside the focus ancestry, whose tell caches no
     /// value: no behaviour's entry runs.
     pub const UNREAD: Self = Self(Judgement::Unread);
 

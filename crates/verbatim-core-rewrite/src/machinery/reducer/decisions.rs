@@ -106,7 +106,7 @@ pub enum Decision {
     /// The object with the focus was not found, so.
     NoObject(NoObject),
     /// The object in front was not read, so the foreground steps took the
-    /// line's outermost entry, as NVDA's `doPreGainFocus` falls back to the
+    /// ancestry's outermost entry, as NVDA's `doPreGainFocus` falls back to the
     /// focus's ancestors (`eventHandler.py` 405 to 410).
     NoForeground(NoObject),
     /// An event was dropped, so, with no entry made of it.
@@ -295,8 +295,8 @@ pub enum NotKept {
     /// A focus announcement, about a control the focus left before it was
     /// said.
     Speech,
-    /// A focus's commit, whose walk was given a line another commit replaced
-    /// while it asked: its job walks again.
+    /// A focus's commit, whose walk was given an ancestry another commit
+    /// replaced while it asked: its job walks again.
     Walk,
 }
 

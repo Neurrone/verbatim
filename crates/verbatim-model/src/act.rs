@@ -23,7 +23,7 @@ macro_rules! acts {
 }
 
 acts! {
-    /// Core's `SendInput` of a held stroke, from its key line, with every
+    /// Core's `SendInput` of a held stroke, from its unsent keys, with every
     /// transition deferred behind it.
     SendHeldStroke,
     /// Core's `SendInput` of a chord a command emulates: its modifiers, its

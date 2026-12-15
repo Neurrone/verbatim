@@ -1,5 +1,5 @@
 //! Dropping stale focus speech, no longer current: which control a focus
-//! utterance is about, judged at each commit against the line it writes, as
+//! utterance is about, judged at each commit against the ancestry it writes, as
 //! NVDA's `FocusLossCancellableSpeechCommand` is (`eventHandler.py` 186 to
 //! 309 and 388 to 400). One test per rule and per row of Core's states for a
 //! sent utterance (`books/dev/src/reference/crates/verbatim-core-rewrite.md`,
@@ -93,8 +93,9 @@ fn first(rig: &mut Rig) {
     assert_eq!(kept(rig), (1, 1));
 }
 
-/// A commit that meets the line: its read and watch, its drop of stale speech, the speech
-/// `said`, and then the old watch's cancel, as its ticket's drop is taken.
+/// A commit that meets the ancestry: its read and watch, its drop of stale
+/// speech, the speech `said`, and then the old watch's cancel, as its ticket's
+/// drop is taken.
 fn joined(dropped: Option<&str>, said: &[&str]) -> Vec<String> {
     let [read, find, follow, cancel] = JOINED;
     let mut did: Vec<String> = [read, find, follow].map(str::to_owned).to_vec();
@@ -105,10 +106,10 @@ fn joined(dropped: Option<&str>, said: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn a_focus_that_leaves_the_line_drops_the_old_focus_speech_before_its_own() {
+fn a_focus_that_leaves_the_ancestry_drops_the_old_focus_speech_before_its_own() {
     let mut rig = rig();
     first(&mut rig);
-    // Met at control 2: the line is 4, 5, 2, 3, without control 1.
+    // Met at control 2: the ancestry is 4, 5, 2, 3, without control 1.
     let did = gains(&mut rig, 4, (&[5], WalkEnd::Met(1)), 4);
     assert_eq!(did, joined(Some("drop stale 3"), &["say c5", "say c4"]));
     // Utterance 3 keeps its subject until its `Ended`; 6 is the new focus's.
@@ -175,7 +176,7 @@ fn an_utterance_dropped_as_stale_is_named_until_its_end_arrives() {
         ]
     );
     // Utterance 3 is c1's, 4 is c4's; the walk from 6 meets control 2,
-    // place 1 of the line 4, 2, 3.
+    // place 1 of the ancestry 4, 2, 3.
     let did = gains(&mut rig, 6, (&[], WalkEnd::Met(1)), 6);
     assert_eq!(did, joined(Some("drop stale 3 4"), &["say c6"]));
     ends(&mut rig, 3).nothing();
@@ -207,7 +208,7 @@ fn speech_about_a_control_committed_again_or_now_an_ancestor_is_marked() {
         ["say again"]
     );
     assert_eq!(kept(&rig), (3, 3));
-    // Control 4 is inside control 1: the line is 4, 1, 2, 3.
+    // Control 4 is inside control 1: the ancestry is 4, 1, 2, 3.
     let did = gains(&mut rig, 4, (&[], WalkEnd::Met(0)), 4);
     assert_eq!(did, joined(None, &["say c4"]));
     assert_eq!(kept(&rig), (4, 4));
@@ -216,7 +217,7 @@ fn speech_about_a_control_committed_again_or_now_an_ancestor_is_marked() {
         ["say above"]
     );
     assert_eq!(kept(&rig), (5, 5));
-    // Control 6 meets control 2: the line is 6, 2, 3, so every utterance
+    // Control 6 meets control 2: the ancestry is 6, 2, 3, so every utterance
     // about control 1 or control 4 is dropped, the two said since included.
     let did = gains(&mut rig, 6, (&[], WalkEnd::Met(2)), 6);
     assert_eq!(did, joined(Some("drop stale 3 4 5 6 7"), &["say c6"]));
@@ -262,7 +263,7 @@ fn empty_speech_and_speech_about_a_control_the_focus_left_are_not_said() {
     );
     assert_eq!(kept(&rig), (3, 3));
     // `older` names c4, which the focus left: neither the focus nor an
-    // ancestor of the line 6, 2, 3.
+    // ancestor of the ancestry 6, 2, 3.
     rig.does(move |cx| cx.say_about(&older, "late")).nothing();
     assert_eq!(
         rig.decided(),
@@ -294,8 +295,8 @@ fn hears_read(rig: &mut Rig, read: NodeRead, ancestors: Vec<NodeRead>, end: Walk
 }
 
 /// A control with no identity is never current: nothing can show the new
-/// line holds it, so even its own commit again drops it as stale (a difference
-/// from NVDA, pending).
+/// ancestry holds it, so even its own commit again drops it as stale (a
+/// difference from NVDA, pending).
 #[test]
 fn speech_about_a_focus_with_no_identity_is_dropped_at_the_next_commit() {
     let mut rig = rig();
@@ -368,8 +369,8 @@ fn item_then(item: Read, under: bool, menu: Read) -> Did {
         ),
         ["ask 40 Read"]
     );
-    // The first commit cuts and says the line, watching the item if it is an
-    // element; the popup menu entered cuts speech again, as NVDA's
+    // The first commit cuts and says the ancestry, watching the item if it is
+    // an element; the popup menu entered cuts speech again, as NVDA's
     // `event_focusEntered` does for a menu.
     let watched = (!item.1).then_some("ask 40 Follow");
     let menu_said = under.then_some(["stop all speech", "say c2"]);
@@ -381,7 +382,7 @@ fn item_then(item: Read, under: bool, menu: Read) -> Did {
         .collect();
     assert_eq!(finds(&mut rig, 1, 1), first);
     // The walk meets the window, the last entry a walk can stop at, which
-    // follows each UI Automation element of the line.
+    // follows each UI Automation element of the ancestry.
     let uia = [!item.1, under && !menu.1];
     let window = uia.into_iter().filter(|it| *it).count();
     let window = u32::try_from(window).expect("a small number");

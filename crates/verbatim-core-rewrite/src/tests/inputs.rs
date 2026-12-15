@@ -286,7 +286,7 @@ pub(super) fn answered(steps: impl IntoIterator<Item = StepOutcome>) -> Outcome<
 }
 
 /// A walk's answer: `ancestors`, nearest first, ending at `end`, with no
-/// window probed on the way. A focus's line is walked with [`EnteredRead`],
+/// window probed on the way. A focus's ancestry is walked with [`EnteredRead`],
 /// so an ancestor given as a reader answers [`ControlRead`] is answered with
 /// that set's values ([`entered`]).
 pub(super) fn walk(ancestors: Vec<NodeRead>, end: WalkEnd) -> Done {
@@ -318,7 +318,7 @@ pub(crate) fn entered(mut read: NodeRead) -> NodeRead {
     assert_eq!(
         valued,
         Vec::<&PropertyRead>::new(),
-        "a value the line's read does not read"
+        "a value the ancestry's read does not read"
     );
     given.retain(|answer| EnteredRead::PROPERTIES.contains(&answer.id));
     read.values = answers::<EnteredRead>(given);
@@ -449,7 +449,7 @@ pub(super) fn focus_tell(number: u64, window: u64, checked: Option<Checked>) -> 
 
 /// An outpost's tell, on a follow, of a UI Automation change of the
 /// property NVDA names as an event of `kind`, on the element kept as token
-/// `token`: a name change to control 1's own name, "c1", so a focus line it
+/// `token`: a name change to control 1's own name, "c1", so a focus ancestry it
 /// updates keeps its name, or a value, state or description change to
 /// none.
 pub(super) fn follow_change(kind: EventKind, token: u64) -> OutpostTell {
@@ -567,8 +567,8 @@ pub(super) const FOUND: [&str; 6] = [
     "say c1",
 ];
 
-/// A later focus that meets the line: its reads and watch, then the
-/// utterances `dropped` as stale, about controls that left the line; then
+/// A later focus that meets the ancestry: its reads and watch, then the
+/// utterances `dropped` as stale, about controls that left the ancestry; then
 /// the focus said, `said`, and the old watch dropped. No foreground steps
 /// run, so nothing is cut.
 pub(super) fn joined(dropped: &[u64], said: &str) -> Vec<String> {
@@ -582,7 +582,7 @@ pub(super) fn joined(dropped: &[u64], said: &str) -> Vec<String> {
     did
 }
 
-/// The requests of a later focus that meets the line, with no speech.
+/// The requests of a later focus that meets the ancestry, with no speech.
 pub(super) const JOINED: [&str; 4] = [
     "ask Listener Read Ancestors",
     "ask 40 Read",

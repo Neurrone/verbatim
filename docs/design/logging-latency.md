@@ -163,7 +163,7 @@ In the readers and the shells, the work for one event or request runs inside a `
 One trace id from the input's first process, the plan of a coming build, which replaces section 4.1's two types:
 
 - One type, `TraceId { origin, number }`; `TraceNumber` and the old app's process-minted `TraceId` both go. The origin names the process and its generation: a reader and its generation, or Core's run.
-- Each origin has one minter: a reader's event intake for its events, Core's key line for keys, and Core's reducer for Core's own inputs and speech marks. Trace ids only label logs, so no check polices the minting.
+- Each origin has one minter: a reader's event intake for its events, Core's unsent keys for keys, and Core's reducer for Core's own inputs and speech marks. Trace ids only label logs, so no check polices the minting.
 - `Tell` gains one field, `trace: TraceId`, minted by the listener or the outpost when Windows delivers the event; the event's span carries it, and every reader line about the event names it. No new kind of message is added.
 - Core adopts the event's trace for the job, its effects, the speech messages and the latency line, instead of numbering a new one. When the pump merges several MSAA events, the work runs under the first event's trace and the log lists the others as joined.
 

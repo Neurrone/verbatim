@@ -46,8 +46,8 @@ pub trait Devices {
     /// Gives `answer` once speech has taken everything said before it.
     fn after_speech(&self, answer: IdleAnswer);
 
-    /// Stops the keyboard hook, at a quit, so that no key joins Core's key
-    /// line after it; the keys already in Core's ring are still taken.
+    /// Stops the keyboard hook, at a quit, so that no key joins Core's
+    /// unsent keys after it; the keys already in Core's ring are still taken.
     fn stop_keys(&mut self);
 
     /// Plays `earcon` outside any utterance, as the theme gives it: the

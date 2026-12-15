@@ -243,7 +243,7 @@ The current Core (legacy:old/verbatim-core) approximates the pump without one. E
 
 ## The design: the drain as a wait of the running job
 
-NVDA's model: one main thread, where the pump at the top and `processPendingEvents` inside a script run the same `pumpAll`. Here the drain is one machinery function run inside whichever job asks for it, as one of Core's approved waits. The top-level pump is a machinery job whose body is that drain. A nested drain runs inside the caller's own turn: its asks are the caller's asks, made one at a time like any other, its output joins the back of the line, and the caller goes on afterwards. Nothing preempts a job, and the front never has more than one request out.
+NVDA's model: one main thread, where the pump at the top and `processPendingEvents` inside a script run the same `pumpAll`. Here the drain is one machinery function run inside whichever job asks for it, as one of Core's approved waits. The top-level pump is a machinery job whose body is that drain. A nested drain runs inside the caller's own turn: its asks are the caller's asks, made one at a time like any other, its output joins the back of the queue, and the caller goes on afterwards. Nothing preempts a job, and the front never has more than one request out.
 
 ### The records
 
@@ -747,7 +747,7 @@ Each family: the patterns NVDA uses, whether Core expresses them, and the gap.
 ### Input help and key handling, including scripts that wait on events
 
 - Patterns: scripts and cuts queued with an immediate pump (`scriptHandler.py` 241 to 253; `inputCore.py` 583 to 612); `isScriptWaiting` counts queued scripts (`scriptHandler.py` 333 to 334); a script-less key queued behind an intercepted command script keeps its order (`inputCore.py` 642 to 646); input help's captor is queued (671 to 678); polls that wait until a focus is pending, with drains or sleeps (`JABHandler.py` 1170 to 1177; `NVDAObjects/IAccessible/wx.py` 51 to 59; `excel.py` 816).
-- Core: `Command` kind, the key line, stamps at arrival (design.md 476 to 492, 509 to 516); the outpost's bounded poll inside one request (`docs/porting/dont-translate.md`, `core.callLater` row).
+- Core: `Command` kind, the unsent keys, stamps at arrival (design.md 476 to 492, 509 to 516); the outpost's bounded poll inside one request (`docs/porting/dont-translate.md`, `core.callLater` row).
 - Gap: a poll that ends when a focus becomes pending is expressed only for the caret watch (root 3 applies to each); the Java bridge's entry poll and the WebView2 refocus loop each need the same ending, a deeper look at their phases.
 
 ### Speech commands with callbacks and indexing
@@ -778,7 +778,7 @@ Each family: the patterns NVDA uses, whether Core expresses them, and the gap.
 
 - Patterns: the switch handled inside the drain: clear modifiers, cut speech, say "Secure Desktop", set a sleeping focus without a queued event (`winAPI/secureDesktop.py` 35 to 70); the return 200 ms later through a queued focus (`IAccessibleHandler/__init__.py` 791 to 820).
 - Core: a desktop switch as a queued focus entry (design.md 522 to 529); the sleeping focus committed by Core (ADR 0003, 101).
-- Gap: NVDA acts ahead of the queued events of that pump, from the drain; Core queues it at the back. ADR 0003's "handled at once, ahead of the event queue" and design.md's "a queued focus" say different things. Under this design the drain returns it as a queued focus, keeping the later ruling and the focus record's one writer, and it joins at the front of the line, NVDA's place. Deeper look at the installation phase.
+- Gap: NVDA acts ahead of the queued events of that pump, from the drain; Core queues it at the back. ADR 0003's "handled at once, ahead of the event queue" and design.md's "a queued focus" say different things. Under this design the drain returns it as a queued focus, keeping the later ruling and the focus record's one writer, and it joins at the front of the queue, NVDA's place. Deeper look at the installation phase.
 
 ### The mismatches, grouped by cause
 
@@ -823,7 +823,7 @@ None is open: Dickson approved the design's seven original decisions, the ADR 00
 6. **D1 changes.** An MSAA focus's call-based checks are made at the drain, before the chosen focus is queued. Approved.
 7. **Amend "Flood limiters and the merge" (ADR 0003, 2026-11-13).** The limiter runs on the unsorted events; the planned caps, menu slot and mouse rule go; two approved differences end, menu events per application (2026-10-21) and the 10 ms grouping (2026-11-20). Approved.
 8. **#3831 moves from the listener into the drain.** Item 3, which process does the work. Approved.
-9. **The desktop switch at the front of the line,** NVDA's place, in decision 1. Approved.
+9. **The desktop switch at the front of the queue,** NVDA's place, in decision 1. Approved.
 10. **A command during a caret pass's ask cancels it at once**, the key silent. Approved; a timing difference from NVDA, recorded in "What still differs from NVDA".
 11. **The selection and neighbouring-character evidence is kept**, read in each pass's request: one more `ComparePoints` call per pass in UI Automation, none in a classic edit control, and one line read per pass for keys other than Backspace and Delete. `docs/parity/text.md` 33's "Pending" becomes approved at the build; `TORN_READS` stays dropped.
 12. **No new kind of step:** the caret redirect's IAccessible2 test fits as a property read; settled (2026-12-09).
