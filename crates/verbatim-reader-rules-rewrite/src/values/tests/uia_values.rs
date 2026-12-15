@@ -1,0 +1,708 @@
+//! The values read from a UI Automation element.
+
+use verbatim_model::objects::RuntimeId;
+use verbatim_model::property::{Number, PropertyId, PropertyValue};
+use verbatim_model::{CellPosition, Pid, Rect, Role, State, TableCounts, WindowHandle};
+use verbatim_protocol::peer::{AppFailure, PropertyRead, PropertyReads, ReadSet};
+use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
+use verbatim_windows_calls::object::ObjectId;
+
+use super::{
+    ACCELERATOR_KEY, ACCESS_KEY, BOUNDING_RECTANGLE, BUTTON, CHECK_BOX, COMBO_BOX,
+    FULL_DESCRIPTION, GRID_COLUMN_COUNT, GRID_ITEM_COLUMN, GRID_ITEM_ROW, GRID_ROW_COUNT,
+    HELP_TEXT, IS_CONTENT_ELEMENT, IS_CONTROL_ELEMENT, IS_VALUE_PATTERN_AVAILABLE, LIST, LIST_ITEM,
+    POSITION_IN_SET, PROCESS_ID, RADIO_BUTTON, SEPARATOR, VALUE_VALUE, WINDOW, element, facts,
+    of_uia, one, readings, shown, states, text,
+};
+use crate::platform::{Access, CallError, Condition, Value, WindowFacts};
+use crate::scripted::el;
+use crate::values::{Nearest, Object, Source, Unread, own_window, read, read_element, uia};
+
+#[test]
+fn a_control_type_is_read_by_nvdas_table() {
+    let role = |control_type| {
+        one(
+            &[(uia::CONTROL_TYPE, Value::I4(control_type))],
+            PropertyId::Role,
+        )
+    };
+    assert_eq!(role(BUTTON), Some(PropertyValue::Role(Role::Button)));
+    assert_eq!(role(LIST), Some(PropertyValue::Role(Role::List)));
+    assert_eq!(role(SEPARATOR), Some(PropertyValue::Role(Role::Separator)));
+    assert_eq!(
+        role(SEPARATOR + 1),
+        Some(PropertyValue::Role(Role::Unknown))
+    );
+    assert_eq!(role(49_999), Some(PropertyValue::Role(Role::Unknown)));
+    assert_eq!(
+        one(&[], PropertyId::Role),
+        Some(PropertyValue::Role(Role::Unknown))
+    );
+}
+
+#[test]
+fn a_button_with_a_toggle_state_is_a_toggle_button() {
+    assert_eq!(
+        one(
+            &[
+                (uia::CONTROL_TYPE, Value::I4(BUTTON)),
+                (uia::TOGGLE_STATE, Value::I4(0))
+            ],
+            PropertyId::Role
+        ),
+        Some(PropertyValue::Role(Role::ToggleButton))
+    );
+    // Its indeterminate state is half pressed, a check box's half checked
+    // (`NVDAObjects/UIA/__init__.py` 2073 to 2077).
+    let indeterminate = |control_type| {
+        one(
+            &[
+                (uia::CONTROL_TYPE, Value::I4(control_type)),
+                (uia::TOGGLE_STATE, Value::I4(2)),
+            ],
+            PropertyId::States,
+        )
+    };
+    assert_eq!(indeterminate(BUTTON), Some(states(&[State::HalfPressed])));
+    assert_eq!(indeterminate(CHECK_BOX), Some(states(&[State::Mixed])));
+}
+
+#[test]
+fn a_dialog_is_one_by_its_flag_or_by_a_dialog_class_on_a_window_of_its_own() {
+    let dialog = Some(PropertyValue::Role(Role::Dialog));
+    assert_eq!(
+        one(
+            &[
+                (uia::CONTROL_TYPE, Value::I4(LIST)),
+                (uia::IS_DIALOG, Value::Bool(true))
+            ],
+            PropertyId::Role
+        ),
+        dialog
+    );
+    let classed = |window| {
+        one(
+            &[
+                (uia::CONTROL_TYPE, Value::I4(LIST)),
+                (uia::CLASS_NAME, text("#32770")),
+                (uia::NATIVE_WINDOW, Value::I4(window)),
+            ],
+            PropertyId::Role,
+        )
+    };
+    assert_eq!(classed(0x200), dialog);
+    // No window of its own: its control type's role.
+    assert_eq!(classed(0), Some(PropertyValue::Role(Role::List)));
+}
+
+#[test]
+fn a_terminal_control_is_a_terminal() {
+    for class in ["TermControl", "WPFTermControl"] {
+        assert_eq!(
+            one(
+                &[
+                    (uia::CONTROL_TYPE, Value::I4(50033)),
+                    (uia::CLASS_NAME, text(class))
+                ],
+                PropertyId::Role
+            ),
+            Some(PropertyValue::Role(Role::Terminal)),
+            "{class}"
+        );
+    }
+}
+
+#[test]
+fn a_check_boxs_toggle_state_is_checked_or_mixed_and_not_checkable_again() {
+    let check_box = |toggle| {
+        one(
+            &[
+                (uia::CONTROL_TYPE, Value::I4(CHECK_BOX)),
+                (uia::TOGGLE_STATE, Value::I4(toggle)),
+            ],
+            PropertyId::States,
+        )
+    };
+    assert_eq!(check_box(0), Some(states(&[])));
+    assert_eq!(check_box(1), Some(states(&[State::Checked])));
+    assert_eq!(check_box(2), Some(states(&[State::Mixed])));
+}
+
+#[test]
+fn a_toggle_buttons_state_is_pressed_and_another_controls_checkable() {
+    assert_eq!(
+        one(
+            &[
+                (uia::CONTROL_TYPE, Value::I4(BUTTON)),
+                (uia::TOGGLE_STATE, Value::I4(1))
+            ],
+            PropertyId::States
+        ),
+        Some(states(&[State::Pressed]))
+    );
+    assert_eq!(
+        one(
+            &[
+                (uia::CONTROL_TYPE, Value::I4(LIST_ITEM)),
+                (uia::TOGGLE_STATE, Value::I4(1))
+            ],
+            PropertyId::States
+        ),
+        Some(states(&[State::Checkable, State::Checked]))
+    );
+}
+
+#[test]
+fn a_selection_item_is_selectable_and_a_radio_button_checkable() {
+    let item = |control_type, selected| {
+        one(
+            &[
+                (uia::CONTROL_TYPE, Value::I4(control_type)),
+                (uia::IS_SELECTED, Value::Bool(selected)),
+            ],
+            PropertyId::States,
+        )
+    };
+    assert_eq!(
+        item(LIST_ITEM, true),
+        Some(states(&[State::Selectable, State::Selected]))
+    );
+    assert_eq!(item(LIST_ITEM, false), Some(states(&[State::Selectable])));
+    assert_eq!(
+        item(RADIO_BUTTON, true),
+        Some(states(&[State::Checkable, State::Checked]))
+    );
+    assert_eq!(item(RADIO_BUTTON, false), Some(states(&[State::Checkable])));
+}
+
+#[test]
+fn the_state_flags_each_give_their_state() {
+    assert_eq!(
+        one(
+            &[
+                (uia::HAS_KEYBOARD_FOCUS, Value::Bool(true)),
+                (uia::IS_KEYBOARD_FOCUSABLE, Value::Bool(true)),
+                (uia::IS_ENABLED, Value::Bool(false)),
+                (uia::IS_OFFSCREEN, Value::Bool(true)),
+                (uia::EXPAND_STATE, Value::I4(0)),
+                (uia::IS_PASSWORD, Value::Bool(true)),
+                (uia::IS_REQUIRED, Value::Bool(true)),
+                (uia::IS_DATA_VALID, Value::Bool(false)),
+                (uia::VALUE_IS_READ_ONLY, Value::Bool(true)),
+            ],
+            PropertyId::States
+        ),
+        Some(states(&[
+            State::Focused,
+            State::Focusable,
+            State::Disabled,
+            State::Offscreen,
+            State::Collapsed,
+            State::Protected,
+            State::Required,
+            State::InvalidEntry,
+            State::ReadOnly,
+        ]))
+    );
+    assert_eq!(
+        one(
+            &[
+                (uia::IS_ENABLED, Value::Bool(true)),
+                (uia::EXPAND_STATE, Value::I4(1)),
+                (uia::IS_DATA_VALID, Value::Bool(true)),
+            ],
+            PropertyId::States
+        ),
+        Some(states(&[State::Expanded]))
+    );
+}
+
+#[test]
+fn a_value_is_the_value_patterns_else_the_range_rounded_and_none_for_explorers_items() {
+    let value = |values: &[(UiaPropertyId, Value)]| {
+        let mut all = vec![
+            (VALUE_VALUE, Value::Absent),
+            (uia::RANGE_VALUE, Value::Absent),
+        ];
+        all.extend_from_slice(values);
+        one(&all, PropertyId::Value)
+    };
+    assert_eq!(value(&[(VALUE_VALUE, text("50%"))]), Some(shown("50%")));
+    assert_eq!(
+        value(&[(VALUE_VALUE, text("")), (uia::RANGE_VALUE, Value::R8(42.6))]),
+        Some(shown("43"))
+    );
+    assert_eq!(value(&[]), None);
+    assert_eq!(
+        value(&[
+            (uia::CLASS_NAME, text("UIItem")),
+            (VALUE_VALUE, text("readme.txt"))
+        ]),
+        None
+    );
+}
+
+#[test]
+fn a_description_is_the_first_text_that_is_not_empty() {
+    let description = |full: &str, help: &str| {
+        one(
+            &[(FULL_DESCRIPTION, text(full)), (HELP_TEXT, text(help))],
+            PropertyId::Description,
+        )
+    };
+    assert_eq!(description("full", "help"), Some(shown("full")));
+    assert_eq!(description("", "help"), Some(shown("help")));
+    assert_eq!(description("", ""), None);
+}
+
+#[test]
+fn a_shortcut_is_the_access_key_and_the_accelerator_key_together() {
+    let shortcut = |access: Value, accelerator: Value| {
+        one(
+            &[(ACCESS_KEY, access), (ACCELERATOR_KEY, accelerator)],
+            PropertyId::KeyboardShortcut,
+        )
+    };
+    assert_eq!(
+        shortcut(text("Alt+F"), text("Ctrl+O")),
+        Some(shown("Alt+F  Ctrl+O"))
+    );
+    assert_eq!(
+        shortcut(Value::Absent, text("Ctrl+O")),
+        Some(shown("Ctrl+O"))
+    );
+    assert_eq!(shortcut(text(""), Value::Absent), None);
+}
+
+#[test]
+fn a_count_of_zero_or_below_is_none() {
+    let position = |value| one(&[(POSITION_IN_SET, value)], PropertyId::PositionInSet);
+    assert_eq!(position(Value::I4(3)), Some(PropertyValue::Count(3)));
+    assert_eq!(position(Value::I4(0)), None);
+    assert_eq!(position(Value::I4(-1)), None);
+    assert_eq!(position(text("3")), None);
+}
+
+#[test]
+fn a_rectangle_is_four_sides_rounded_to_pixels() {
+    let rect = |value| one(&[(BOUNDING_RECTANGLE, value)], PropertyId::Rect);
+    assert_eq!(
+        rect(Value::R8s(vec![1.4, 2.6, 10.0, -20.5])),
+        Some(PropertyValue::Rect(Rect {
+            left: 1,
+            top: 3,
+            width: 10,
+            height: -21
+        }))
+    );
+    assert_eq!(rect(Value::R8s(vec![1.0, 2.0, 3.0])), None);
+    assert_eq!(rect(Value::Absent), None);
+}
+
+#[test]
+fn a_native_window_of_zero_is_none_and_a_process_is_its_id() {
+    assert_eq!(
+        one(
+            &[(uia::NATIVE_WINDOW, Value::I4(0x200))],
+            PropertyId::NativeWindow
+        ),
+        Some(PropertyValue::Window(WindowHandle(0x200)))
+    );
+    assert_eq!(
+        one(
+            &[(uia::NATIVE_WINDOW, Value::I4(0))],
+            PropertyId::NativeWindow
+        ),
+        None
+    );
+    assert_eq!(
+        one(&[(PROCESS_ID, Value::I4(1234))], PropertyId::Process),
+        Some(PropertyValue::Process(Pid(1234)))
+    );
+}
+
+#[test]
+fn a_range_value_is_its_double() {
+    assert_eq!(
+        one(
+            &[(uia::RANGE_VALUE, Value::R8(5.5))],
+            PropertyId::RangeValue
+        ),
+        Some(PropertyValue::Number(Number(5.5)))
+    );
+    assert_eq!(
+        one(&[(uia::RANGE_VALUE, Value::I4(5))], PropertyId::RangeValue),
+        None
+    );
+}
+
+#[test]
+fn a_cell_is_its_row_and_column_made_one_based() {
+    let cell = |row, column| {
+        one(
+            &[(GRID_ITEM_ROW, row), (GRID_ITEM_COLUMN, column)],
+            PropertyId::Cell,
+        )
+    };
+    assert_eq!(
+        cell(Value::I4(0), Value::I4(2)),
+        Some(PropertyValue::Cell(CellPosition {
+            row: 1,
+            column: 3,
+            table: None
+        }))
+    );
+    assert_eq!(cell(Value::I4(0), Value::Absent), None);
+}
+
+#[test]
+fn a_tables_count_not_reported_is_zero_and_none_reported_is_no_value() {
+    let counts = |rows, columns| {
+        one(
+            &[(GRID_ROW_COUNT, rows), (GRID_COLUMN_COUNT, columns)],
+            PropertyId::TableCounts,
+        )
+    };
+    assert_eq!(
+        counts(Value::I4(3), Value::Absent),
+        Some(PropertyValue::TableCounts(TableCounts {
+            rows: 3,
+            columns: 0
+        }))
+    );
+    assert_eq!(counts(Value::Absent, Value::Absent), None);
+}
+
+#[test]
+fn a_value_comes_from_the_selection_of_a_combo_box_with_no_value_pattern_or_a_looping_list() {
+    let from_selection = |control_type, class: &str, value_pattern| {
+        one(
+            &[
+                (uia::CONTROL_TYPE, Value::I4(control_type)),
+                (uia::CLASS_NAME, text(class)),
+                (IS_VALUE_PATTERN_AVAILABLE, Value::Bool(value_pattern)),
+            ],
+            PropertyId::ValueFromSelection,
+        )
+    };
+    let flag = |flag| Some(PropertyValue::Flag(flag));
+    assert_eq!(from_selection(COMBO_BOX, "", false), flag(true));
+    assert_eq!(from_selection(COMBO_BOX, "", true), flag(false));
+    assert_eq!(from_selection(LIST, "LoopingSelector", false), flag(true));
+    assert_eq!(from_selection(LIST, "ListBox", false), flag(false));
+}
+
+#[test]
+fn suggestions_are_read_only_for_a_text_field_by_its_controller_for_relation() {
+    let field = |has_text, id: &str| {
+        element(&[
+            (uia::HAS_TEXT, Value::Bool(has_text)),
+            (uia::AUTOMATION_ID, text(id)),
+        ])
+    };
+    let mut script = field(true, "");
+    script.world().elements(
+        el("e"),
+        uia::CONTROLLER_FOR,
+        Ok::<_, CallError>(vec![el("list")]),
+    );
+    assert_eq!(
+        readings(&mut script, &[PropertyId::Suggestions]),
+        [Ok(Some(PropertyValue::Flag(true)))]
+    );
+    let mut script = field(false, "SearchTextBox");
+    script.world().elements(
+        el("e"),
+        uia::CONTROLLER_FOR,
+        Ok::<_, CallError>(Vec::<ObjectId>::new()),
+    );
+    assert_eq!(
+        readings(&mut script, &[PropertyId::Suggestions]),
+        [Ok(Some(PropertyValue::Flag(false)))]
+    );
+    let mut script = field(false, "Name");
+    assert_eq!(
+        readings(&mut script, &[PropertyId::Suggestions]),
+        [Ok(None)]
+    );
+}
+
+#[test]
+fn a_property_whose_call_fails_carries_its_failure_and_the_rest_are_read() {
+    let mut script = element(&[
+        (uia::HAS_TEXT, Value::Bool(true)),
+        (uia::AUTOMATION_ID, text("")),
+        (uia::NAME, text("Search")),
+    ]);
+    script.world().elements(
+        el("e"),
+        uia::CONTROLLER_FOR,
+        Err::<Vec<ObjectId>, _>(CallError::Failed(AppFailure::TimedOut)),
+    );
+    assert_eq!(
+        readings(&mut script, &[PropertyId::Suggestions, PropertyId::Name]),
+        [Err(AppFailure::TimedOut), Ok(Some(shown("Search")))]
+    );
+}
+
+#[test]
+fn a_call_made_on_what_is_gone_or_refused_fails_the_whole_read() {
+    for (error, unread) in [
+        (CallError::Gone, Unread::Gone),
+        (CallError::Refused, Unread::Refused),
+        (CallError::Defect, Unread::Defect),
+    ] {
+        let mut script = element(&[
+            (uia::HAS_TEXT, Value::Bool(true)),
+            (uia::AUTOMATION_ID, text("")),
+        ]);
+        if error == CallError::Defect {
+            // No call into an application answers a defect: a cached read
+            // of a property its request did not hold is one.
+            script.world().not_requested("e", uia::HAS_TEXT);
+        } else if error == CallError::Refused {
+            // The suggestions' read is the first counted call.
+            script.world().refuse_from(0);
+        } else {
+            let failed = Err::<Vec<ObjectId>, _>(error);
+            script
+                .world()
+                .elements(el("e"), uia::CONTROLLER_FOR, failed);
+        }
+        assert_eq!(
+            read_element(
+                &mut script,
+                &el("e"),
+                Nearest::Known(WINDOW),
+                &of_uia(&[PropertyId::Suggestions])
+            ),
+            Err(unread)
+        );
+        assert_eq!(CallError::from(unread), error);
+    }
+}
+
+#[test]
+fn a_runtime_id_is_read_live_and_one_that_failed_is_no_identity() {
+    let runtime = |answer: Result<verbatim_model::objects::ElementKey, CallError>| {
+        let mut script = element(&[]);
+        script.world().runtime_id(el("e"), answer);
+        read_element(
+            &mut script,
+            &el("e"),
+            Nearest::Known(WINDOW),
+            &of_uia(&[PropertyId::RuntimeId]),
+        )
+    };
+    let value = |value| {
+        Ok(PropertyReads(vec![PropertyRead {
+            id: PropertyId::RuntimeId,
+            value: Ok(value),
+        }]))
+    };
+    assert_eq!(
+        runtime(Ok(verbatim_protocol::peer::fixtures::element_key(&[42, 7]))),
+        value(Some(PropertyValue::RuntimeId(RuntimeId(vec![42, 7]))))
+    );
+    assert_eq!(runtime(Err(CallError::Gone)), value(None));
+    assert_eq!(
+        runtime(Err(CallError::Failed(AppFailure::TimedOut))),
+        value(None)
+    );
+}
+
+#[test]
+fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() {
+    let mut script = element(&[]);
+    script
+        .world()
+        .window(WindowHandle(256), Some(facts("Edit", true)))
+        .window(WindowHandle(256), Some(facts("Edit", true)));
+    assert_eq!(
+        readings(
+            &mut script,
+            &[PropertyId::WindowClass, PropertyId::WindowShown]
+        ),
+        [Ok(Some(shown("Edit"))), Ok(Some(PropertyValue::Flag(true)))]
+    );
+    // A nearest window gone is gone, never one with no class.
+    let mut script = element(&[]);
+    script
+        .world()
+        .window(WindowHandle(256), None::<WindowFacts>);
+    assert_eq!(
+        read_element(
+            &mut script,
+            &el("e"),
+            Nearest::Known(WINDOW),
+            &of_uia(&[PropertyId::WindowClass])
+        ),
+        Err(Unread::Gone)
+    );
+    // One the reader did not read is its own defect, never no class.
+    let mut script = element(&[]);
+    assert_eq!(
+        read_element(
+            &mut script,
+            &el("e"),
+            Nearest::Unread,
+            &of_uia(&[PropertyId::WindowClass, PropertyId::WindowShown]),
+        ),
+        Err(Unread::Defect)
+    );
+}
+
+#[test]
+fn a_parent_automation_id_is_read_from_the_raw_parent() {
+    let mut script = element(&[]);
+    script.world().walk(
+        el("e"),
+        TreeStep::Parent,
+        &Condition::Raw,
+        &[uia::AUTOMATION_ID],
+        Ok::<_, CallError>(Some(el("p"))),
+    );
+    script
+        .world()
+        .caches("p", uia::AUTOMATION_ID, &text("Shell"));
+    assert_eq!(
+        readings(&mut script, &[PropertyId::ParentAutomationId]),
+        [Ok(Some(shown("Shell")))]
+    );
+    let mut script = element(&[]);
+    script.world().walk(
+        el("e"),
+        TreeStep::Parent,
+        &Condition::Raw,
+        &[uia::AUTOMATION_ID],
+        Ok::<_, CallError>(Some(el("p"))),
+    );
+    script.world().caches("p", uia::AUTOMATION_ID, &text(""));
+    assert_eq!(
+        readings(&mut script, &[PropertyId::ParentAutomationId]),
+        [Ok(None)]
+    );
+    let mut script = element(&[]);
+    script.world().walk(
+        el("e"),
+        TreeStep::Parent,
+        &Condition::Raw,
+        &[uia::AUTOMATION_ID],
+        Ok::<Option<ObjectId>, CallError>(None),
+    );
+    assert_eq!(
+        readings(&mut script, &[PropertyId::ParentAutomationId]),
+        [Ok(None)]
+    );
+}
+
+/// An element read by a reader, its raw parent caching `parent` as its
+/// automation id, read for its role and states: its role judged once.
+fn suggestion(parent: &str, control: i32) -> Vec<Result<Option<PropertyValue>, AppFailure>> {
+    let mut script = element(&[(uia::CONTROL_TYPE, Value::I4(control))]);
+    script.world().walk(
+        el("e"),
+        TreeStep::Parent,
+        &Condition::Raw,
+        &[uia::AUTOMATION_ID],
+        Ok::<_, CallError>(Some(el("p"))),
+    );
+    script
+        .world()
+        .caches("p", uia::AUTOMATION_ID, &text(parent));
+    let object = Object::Uia(el("e"));
+    let set = ReadSet::of(&[PropertyId::Role, PropertyId::States]);
+    let reads = read(&mut script, WINDOW, Source::Object(&object, &set)).expect("a read");
+    reads.0.into_iter().map(|read| read.value).collect()
+}
+
+/// NVDA's `SuggestionListItem`: an element under a suggestions list or a
+/// context menu by its raw parent's automation id, in any case, is a list
+/// item, whatever its control type; under any other parent it keeps its
+/// own role. The event's cache read judges no such rule.
+#[test]
+fn an_element_in_a_suggestions_list_or_context_menu_is_a_list_item() {
+    let item = Ok(Some(PropertyValue::Role(Role::ListItem)));
+    assert_eq!(suggestion("SuggestionsList", BUTTON)[0], item);
+    assert_eq!(suggestion("contextMenu", BUTTON)[0], item);
+    assert_eq!(
+        suggestion("ResultsList", BUTTON)[0],
+        Ok(Some(PropertyValue::Role(Role::Button)))
+    );
+    assert_eq!(
+        one(&[(uia::CONTROL_TYPE, Value::I4(BUTTON))], PropertyId::Role),
+        Some(PropertyValue::Role(Role::Button))
+    );
+}
+
+#[test]
+fn content_is_a_control_element_that_is_a_content_element() {
+    let content = |control, content| {
+        one(
+            &[
+                (IS_CONTROL_ELEMENT, Value::Bool(control)),
+                (IS_CONTENT_ELEMENT, Value::Bool(content)),
+            ],
+            PropertyId::IsContent,
+        )
+    };
+    assert_eq!(content(true, true), Some(PropertyValue::Flag(true)));
+    assert_eq!(content(true, false), Some(PropertyValue::Flag(false)));
+    assert_eq!(content(false, true), Some(PropertyValue::Flag(false)));
+}
+
+#[test]
+fn an_elements_own_window_is_its_native_window_and_none_otherwise() {
+    let mut script = element(&[(uia::NATIVE_WINDOW, Value::I4(0x300))]);
+    assert_eq!(own_window(&mut script, &el("e")), Some(WindowHandle(0x300)));
+    let mut script = element(&[(uia::NATIVE_WINDOW, text("0x300"))]);
+    assert_eq!(own_window(&mut script, &el("e")), None);
+}
+
+/// NVDA's `ComboBoxWithoutValuePattern` (`NVDAObjects/UIA/__init__.py`
+/// 1377 to 1386, 2762 to 2766): a combo box, or a looping selector's list,
+/// with no `Value` pattern has its first selected element's name as its
+/// value; one with the pattern, or another list, keeps the pattern's.
+#[test]
+fn a_combo_box_with_no_value_pattern_has_its_selected_items_name() {
+    let selector = |control_type, class: &str, value_pattern, selected: Option<&str>| {
+        let mut script = element(&[
+            (uia::CONTROL_TYPE, Value::I4(control_type)),
+            (uia::CLASS_NAME, text(class)),
+            (IS_VALUE_PATTERN_AVAILABLE, Value::Bool(value_pattern)),
+            (VALUE_VALUE, text("typed")),
+            (uia::RANGE_VALUE, Value::Absent),
+        ]);
+        let chooses =
+            !value_pattern && (control_type == COMBO_BOX || class.contains("LoopingSelector"));
+        if chooses {
+            let items = selected.map_or_else(Vec::new, |_| vec![el("item")]);
+            script
+                .world()
+                .elements(el("e"), uia::SELECTED_ITEMS, Ok::<_, CallError>(items));
+            if let Some(name) = selected {
+                script.world().current(
+                    el("item"),
+                    uia::NAME,
+                    Access::Plain,
+                    Ok::<_, CallError>(text(name)),
+                );
+            }
+        }
+        let [reading] = readings(&mut script, &[PropertyId::Value])
+            .try_into()
+            .expect("one reading");
+        reading.expect("a reading")
+    };
+    assert_eq!(
+        selector(COMBO_BOX, "", false, Some("Dark")),
+        Some(shown("Dark"))
+    );
+    assert_eq!(selector(COMBO_BOX, "", false, None), None);
+    assert_eq!(selector(COMBO_BOX, "", true, None), Some(shown("typed")));
+    assert_eq!(
+        selector(LIST, "LoopingSelector", false, Some("10")),
+        Some(shown("10"))
+    );
+    assert_eq!(selector(LIST, "ListBox", false, None), Some(shown("typed")));
+}

@@ -1,0 +1,396 @@
+//! A node's reads: its failures, its identity, `IAccessible2` and its children.
+
+use verbatim_model::WindowHandle;
+use verbatim_model::objects::{HeldIds, MsaaIds, ProviderAnswer};
+use verbatim_model::property::PropertyId;
+use verbatim_protocol::peer::batch::{Done, Op, ReadSet, Redirect, StepOutcome, Subject};
+use verbatim_protocol::peer::fixtures::focus_subject;
+use verbatim_protocol::peer::{AppFailure, MsaaNodeRef, NodeRef, Time};
+use verbatim_windows_calls::api::uia::UiaPropertyId;
+
+use super::{
+    CLIENT, IN_EDIT, IN_TREE, NOTEPAD, Reader, TREE, facts, fruit, node, place, read,
+    replaces_tree, tree, values,
+};
+use crate::platform::{CallError, Field, Value};
+use crate::scripted::{el, logged, scripted};
+use crate::values::cache_for;
+use crate::worker::Outcome;
+
+/// Each node is sent under a reference of its object's API, read off the
+/// object the reader keeps, so Core never asks which: a kept window's own
+/// object, not fetched, is a plain MSAA node; an MSAA object that answers
+/// `IAccessible2` is an `IAccessible2` node; one at a simple child is a
+/// plain one.
+#[test]
+fn a_node_is_sent_under_its_objects_api() {
+    let mut reader = Reader::new();
+    let tree = reader.keep_tree();
+    assert!(
+        matches!(tree, NodeRef::Msaa(MsaaNodeRef::Plain(_))),
+        "{tree:?}"
+    );
+    reader.fetches_fruit(true);
+    let client = MsaaIds {
+        window: TREE,
+        object: -4,
+        child: 0,
+    };
+    let script = reader.script();
+    script
+        .object(client, Ok::<_, CallError>(el("folders")))
+        .ia2(el("folders"), Ok(Some(el("folders' ia2"))));
+    script.object_window(el("folders"), Ok::<_, CallError>(TREE));
+    place(script, IN_TREE, false);
+    let folders = Subject::<MsaaNodeRef>::event(client, Redirect::No).into();
+    let outcomes = reader.ask(vec![read(fruit(), Vec::new()), read(folders, Vec::new())]);
+    let nodes: Vec<NodeRef> = outcomes
+        .iter()
+        .map(|outcome| {
+            let StepOutcome::Done(done) = outcome else {
+                panic!("{outcome:?}");
+            };
+            node(done)
+        })
+        .collect();
+    assert!(
+        matches!(
+            nodes.as_slice(),
+            [
+                NodeRef::Msaa(MsaaNodeRef::Plain(_)),
+                NodeRef::Msaa(MsaaNodeRef::Ia2(_))
+            ]
+        ),
+        "{nodes:?}"
+    );
+}
+
+/// Core's provider ask, with the identity every node read carries, needs
+/// no object: the window's object is addressed by the ids it is named at,
+/// which a fetched object answers alike.
+#[test]
+fn a_windows_provider_and_identity_are_read_with_no_object() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    script.window(WindowHandle(33), facts("SysTreeView32", NOTEPAD));
+    place(script, IN_TREE, true);
+    script.now(Time(0));
+    script.provider(
+        WindowHandle(33),
+        Ok::<_, CallError>(ProviderAnswer::NoProvider),
+    );
+    script.window(WindowHandle(33), facts("SysTreeView32", NOTEPAD));
+    let set = vec![
+        PropertyId::UiaProvider,
+        PropertyId::RuntimeId,
+        PropertyId::MsaaAddress,
+    ];
+    let unfetched = reader.ask(vec![read(tree(), set)]);
+    let script = reader.script();
+    script.window(WindowHandle(33), facts("SysTreeView32", NOTEPAD));
+    place(script, IN_TREE, true);
+    replaces_tree(script, NOTEPAD);
+    script.object(
+        MsaaIds {
+            window: WindowHandle(33),
+            object: -4,
+            child: 0,
+        },
+        Ok::<_, CallError>(el("folders")),
+    );
+    let name = Value::Text("Folders".to_owned());
+    script.field(
+        el("folders"),
+        Field::Role,
+        Ok::<_, CallError>(Value::I4(35)),
+    );
+    script.field(el("folders"), Field::Name, Ok::<_, CallError>(name));
+    script.object_ids(el("folders"), CLIENT);
+    let set = vec![PropertyId::Name, PropertyId::MsaaAddress];
+    let fetched = reader.ask(vec![read(tree(), set)]);
+    let address = "PropertyRead { id: MsaaAddress, value: Ok(Some(MsaaAddress(HeldIds { \
+                   event: Some(MsaaIds { window: WindowHandle(33), object: -4, child: 0 }), \
+                   held_child: 0 }))) }";
+    let probe = "PropertyRead { id: UiaProvider, value: Ok(Some(Probe(Probe { \
+                 window: WindowHandle(33), thread: ThreadId(8124), answer: NoProvider, began_us: 0 }))) }";
+    let unfetched_values = format!("PropertyReads([{probe}, {address}])");
+    assert_eq!(values(&unfetched), unfetched_values);
+    let name = "PropertyRead { id: Name, value: Ok(Some(Text(\"Folders\"))) }";
+    assert_eq!(
+        values(&fetched),
+        format!("PropertyReads([{name}, {address}])")
+    );
+}
+
+/// A runtime id is read by a call of its own, which UI Automation answers
+/// live: one that failed, or whose element has gone, is no identity, the
+/// rest of the read as read, and a failure is logged once, at debug.
+#[test]
+fn a_runtime_id_whose_call_failed_is_no_identity() {
+    let cases = [
+        (CallError::Failed(AppFailure::TimedOut), 1),
+        (CallError::Gone, 0),
+    ];
+    for (error, lines_logged) in cases {
+        let mut reader = Reader::new();
+        let script = reader.script();
+        script.focused(&[UiaPropertyId(30020)], Ok::<_, CallError>(el("document")));
+        script.caches("document", UiaPropertyId(30020), &Value::I4(31));
+        place(script, IN_EDIT, true);
+        let document = Ok::<_, CallError>(el("document"));
+        script.refresh(el("document"), &[UiaPropertyId(30020)], document);
+        let kept = reader.ask(vec![read(focus_subject(), Vec::new())]);
+        let [StepOutcome::Done(document)] = kept.as_slice() else {
+            panic!("{kept:?}");
+        };
+        let document = node(document);
+        let set = vec![PropertyId::RuntimeId, PropertyId::Name];
+        let cache = cache_for(&ReadSet::<NodeRef>::of(&set).of_uia());
+        let script = reader.script();
+        let refreshed = Ok::<_, CallError>(el("document"));
+        script.refresh(el("document"), &cache, refreshed);
+        script.runtime_id(
+            el("document"),
+            Err::<verbatim_model::objects::ElementKey, _>(error),
+        );
+        script.caches(
+            "document",
+            UiaPropertyId(30005),
+            &Value::Text("fruit".to_owned()),
+        );
+        let (outcomes, lines) = logged(|| reader.ask(vec![read(Subject::from(&document), set)]));
+        let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
+            panic!("{outcomes:?}");
+        };
+        assert_eq!(
+            format!("{:?}", read.values),
+            r#"PropertyReads([PropertyRead { id: Name, value: Ok(Some(Text("fruit"))) }, PropertyRead { id: RuntimeId, value: Ok(None) }])"#,
+            "{error:?}"
+        );
+        assert_eq!(lines.len(), lines_logged, "{error:?}: {lines:?}");
+    }
+}
+
+/// Scripts the read of "Fruit"'s name and description, its name's call
+/// answered `name`.
+fn reads_fruit(reader: &mut Reader, name: Result<Value, CallError>) -> Vec<Op> {
+    reader.fetches_fruit(true);
+    let script = reader.script();
+    script.field(el("fruit"), Field::Role, Ok::<_, CallError>(Value::I4(36)));
+    if name == Err(CallError::Refused) {
+        // The name's read follows the object's, its window's and its role's.
+        script.refuse_from(3);
+    } else {
+        script.field(el("fruit"), Field::Name, name);
+    }
+    vec![read(
+        fruit(),
+        vec![PropertyId::Name, PropertyId::Description],
+    )]
+}
+
+/// A property whose call failed is sent as failed, with its kind, logged
+/// once at debug where the read takes it; the rest of the read is sent as
+/// read.
+#[test]
+fn a_failed_property_is_sent_failed_and_logged_once() {
+    let mut reader = Reader::new();
+    let steps = reads_fruit(&mut reader, Err(CallError::Failed(AppFailure::TimedOut)));
+    let described = Ok::<_, CallError>(Value::Text("ripe".to_owned()));
+    reader
+        .script()
+        .field(el("fruit"), Field::Description, described);
+    let (outcomes, lines) = logged(|| reader.ask(steps));
+    let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!(
+        format!("{:?}", read.values),
+        r#"PropertyReads([PropertyRead { id: Name, value: Err(TimedOut) }, PropertyRead { id: Description, value: Ok(Some(Text("ripe"))) }])"#
+    );
+    assert_eq!(lines, [(false, tracing::Level::DEBUG)]);
+}
+
+/// A gone object fails the whole read as not there, logging nothing; a
+/// refused call stops the run, which no step answers. No MSAA call answers
+/// a defect.
+#[test]
+fn a_read_gone_refused_or_broken_fails_whole() {
+    let mut reader = Reader::new();
+    let steps = reads_fruit(&mut reader, Err(CallError::Gone));
+    let (outcomes, lines) = logged(|| reader.ask(steps));
+    assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
+    assert_eq!(lines, []);
+    let mut reader = Reader::new();
+    let steps = reads_fruit(&mut reader, Err(CallError::Refused));
+    let (outcome, lines) = logged(|| reader.outcome(steps, None));
+    assert!(matches!(outcome, Outcome::Abandoned(_)), "{outcome:?}");
+    assert_eq!(lines, []);
+}
+
+/// An MSAA object's identity read is two calls into the application, as
+/// NVDA's is (`nvda/source/IAccessibleHandler/__init__.py` 1110 to 1112):
+/// the query for `IAccIdentity`, which crosses the first time its proxy is
+/// asked, and the string; an object with no interface is the query alone.
+#[test]
+fn an_identity_read_counts_its_query_and_its_string() {
+    let event = Some(MsaaIds {
+        window: WindowHandle(1),
+        object: -4,
+        child: 0,
+    });
+    let held = HeldIds {
+        event,
+        held_child: 0,
+    };
+    let mut platform = scripted();
+    platform
+        .world()
+        .object_identity(el("named"), Some(b"named".to_vec()));
+    let named = crate::platform::MsaaObject::held(el("named"), held);
+    assert_eq!(platform.object_identity(&named), Some(b"named".to_vec()));
+    assert_eq!(platform.take_counts().msaa, 2);
+    let none = crate::platform::MsaaObject::held(el("none"), held);
+    assert_eq!(platform.object_identity(&none), None);
+    assert_eq!(platform.take_counts().msaa, 1);
+}
+
+/// An MSAA object an event names at its own child id is asked for its
+/// `IAccessible2`, one call into the application, as NVDA's
+/// `normalizeIAccessible` asks at child 0, and is `IAccessible2` when it
+/// has one; one at a simple child is never asked (#2558,
+/// `nvda/source/IAccessibleHandler/__init__.py` 335 to 337).
+#[test]
+fn only_an_object_at_its_own_child_id_is_asked_for_ia2() {
+    let ids = |child| MsaaIds {
+        window: WindowHandle(1),
+        object: -4,
+        child,
+    };
+    let mut platform = scripted();
+    platform
+        .world()
+        .object(ids(0), Ok(el("document")))
+        .ia2(el("document"), Ok(Some(el("document's ia2"))))
+        .object(ids(3), Ok(el("item")));
+    let document = platform.object(ids(0)).expect("the document");
+    assert!(document.is_ia2(), "{document:?}");
+    assert_eq!(platform.take_counts().msaa, 2);
+    let item = platform.object(ids(3)).expect("the item");
+    assert!(!item.is_ia2(), "{item:?}");
+    assert_eq!(item.child().get(), 3);
+    assert_eq!(platform.take_counts().msaa, 1);
+}
+
+/// An `IAccessible2` ask that fails, or answers a null pointer, makes a
+/// plain object, as NVDA takes any failure of its `QueryService`, and a
+/// null answer, as no `IAccessible2`
+/// (`nvda/source/IAccessibleHandler/__init__.py` 340 to 346); the failure
+/// is logged where it is taken.
+#[test]
+fn a_failed_or_null_ia2_ask_is_a_plain_object() {
+    let ids = |object| MsaaIds {
+        window: WindowHandle(1),
+        object,
+        child: 0,
+    };
+    let mut platform = scripted();
+    platform
+        .world()
+        .object(ids(-4), Ok(el("failed")))
+        .ia2(el("failed"), Err(CallError::Failed(AppFailure::TimedOut)))
+        .object(ids(-5), Ok(el("null")))
+        .ia2(el("null"), Ok(None));
+    let (failed, lines) = logged(|| platform.object(ids(-4)).expect("the object"));
+    assert!(!failed.is_ia2(), "{failed:?}");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let null = platform.object(ids(-5)).expect("the object");
+    assert!(!null.is_ia2(), "{null:?}");
+}
+
+/// Each of an MSAA object's reads of its children counts every call into
+/// the application it makes, as NVDA's reads make them
+/// (`nvda/source/IAccessibleHandler/__init__.py`, `accessibleChildren`;
+/// `nvda/source/NVDAObjects/IAccessible/__init__.py`, `_get_lastChild`):
+/// the first child is one `AccessibleChildren`; the last child and the
+/// children are `accChildCount` and then `AccessibleChildren`; a count of
+/// none asks for no child, and a last child's failed count is none.
+#[test]
+fn each_read_of_an_objects_children_counts_every_call_it_makes() {
+    use crate::platform::{MsaaObject, Step, Stepped};
+    let held = HeldIds {
+        event: Some(MsaaIds {
+            window: WindowHandle(1),
+            object: -4,
+            child: 0,
+        }),
+        held_child: 0,
+    };
+    let list = MsaaObject::held(el("list"), held);
+    let mut platform = scripted();
+    platform
+        .world()
+        .object_step(el("list"), Step::FirstOfChildren, Ok(Stepped::Child(1)))
+        .object_step(el("list"), Step::LastOfChildren, Ok(Stepped::Child(3)))
+        .object_children(el("list"), Ok(Vec::new()));
+    let first = platform.object_step(&list, Step::FirstOfChildren);
+    assert!(matches!(first, Ok(Stepped::Child(1))), "{first:?}");
+    assert_eq!(platform.take_counts().msaa, 1);
+    let final_child = platform.object_step(&list, Step::LastOfChildren);
+    assert!(
+        matches!(final_child, Ok(Stepped::Child(3))),
+        "{final_child:?}"
+    );
+    assert_eq!(platform.take_counts().msaa, 2);
+    let children = platform.object_children(&list);
+    assert!(
+        matches!(&children, Ok(children) if children.is_empty()),
+        "{children:?}"
+    );
+    assert_eq!(platform.take_counts().msaa, 1);
+    platform
+        .world()
+        .object_child_count(el("list"), Err(CallError::Failed(AppFailure::TimedOut)));
+    let failed = platform.object_step(&list, Step::LastOfChildren);
+    assert!(matches!(failed, Ok(Stepped::Nothing)), "{failed:?}");
+    assert_eq!(platform.take_counts().msaa, 1);
+    // NVDA's `_get_children` takes a failed count as no children too.
+    platform
+        .world()
+        .object_child_count(el("list"), Err(CallError::Failed(AppFailure::TimedOut)));
+    let none = platform.object_children(&list);
+    assert!(
+        matches!(&none, Ok(children) if children.is_empty()),
+        "{none:?}"
+    );
+    assert_eq!(platform.take_counts().msaa, 1);
+}
+
+/// A window message is one call into the application; a send that failed
+/// is the window's end only when `IsWindow`, a call to Windows alone, then
+/// says the window is gone, and the application's failure otherwise.
+#[test]
+fn a_failed_message_is_gone_only_when_its_window_is() {
+    use verbatim_windows_calls::api::msaa::IntegerMessage::ListViewItemCount;
+    let window = WindowHandle(256);
+    let failure = AppFailure::of_code(0x8000_4005_u32.cast_signed());
+    let mut platform = scripted();
+    platform
+        .world()
+        .message(window, ListViewItemCount, 0, 0, Err(CallError::Gone))
+        .message(
+            window,
+            ListViewItemCount,
+            0,
+            0,
+            Err(CallError::Failed(failure)),
+        )
+        .message(window, ListViewItemCount, 0, 0, Ok(3));
+    let sent = |platform: &mut crate::scripted::Scripted| {
+        platform.message(window, ListViewItemCount, 0, 0)
+    };
+    assert_eq!(sent(&mut platform), Err(CallError::Gone));
+    assert_eq!(sent(&mut platform), Err(CallError::Failed(failure)));
+    assert_eq!(sent(&mut platform), Ok(3));
+    assert_eq!(platform.take_counts().window_messages, 3);
+}

@@ -35,6 +35,9 @@ crates/verbatim-core-shell/src/core_exit.rs 1
 # of each utterance, held for a short update, copies no fact
 # (logging-latency design 4.4).
 crates/verbatim-core-shell/src/latency.rs 1
+# reason: the console-close handler runs on a thread Windows starts, with
+# nothing of the guardian's, and must clear the screen reader flag only if
+# the guardian raised it.
 crates/verbatim-guardian/src/run/flag.rs 1
 crates/verbatim-gui/src/lib.rs 2
 # reason: the old app's pages' state, moved unchanged from `lib.rs` into `Pages`,

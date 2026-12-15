@@ -397,7 +397,7 @@ Unit tests, no recording needed:
 - `crew.rs`: an abandoned worker completing `Abandoned` is dropped with its one log line; a live worker completing `Abandoned` is a defect, its step failed with `Defect`.
 - `peer/plan.rs`: a misread handle gives `Failed(Defect)`; a `Skipped` answer to a step with no condition gives `Malformed::Kind`.
 
-Readers' message tests (`crates/verbatim-outpost-logic-rewrite/tests/protocol.rs`, `crates/verbatim-listener-logic-rewrite/tests/protocol.rs`): a step whose call fails answers `Failed(Call(kind))` on the pipe; a tell carries its window's `Err`. Each fault comes from the scripted platform's answer, the boundary input of those crates.
+Readers' message tests (`crates/verbatim-outpost-logic-rewrite/tests/protocol.rs`, `crates/verbatim-listener-logic-rewrite/tests/protocol/main.rs`): a step whose call fails answers `Failed(Call(kind))` on the pipe; a tell carries its window's `Err`. Each fault comes from the scripted platform's answer, the boundary input of those crates.
 
 Core rig tests (`crates/verbatim-core-rewrite/src/tests/`):
 

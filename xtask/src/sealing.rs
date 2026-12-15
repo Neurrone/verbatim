@@ -5,9 +5,9 @@
 //! - A struct's fields are private. The fields of Core's two roots are
 //!   their records, which features name ([`ROOTS`]), and the reducer is one
 //!   module in several files, as Core's shell is, so a field may be
-//!   `pub(super)` in [`MACHINERY`] and [`SHELL`]. So no struct literal of a record compiles outside its
-//!   module, and no flag is set from outside. A property set's macro seals
-//!   the fields it declares.
+//!   `pub(super)` in [`MACHINERY`] and [`SHELL`]. So no struct literal of a
+//!   record compiles outside its module, and no flag is set from outside. A
+//!   property set's macro seals the fields it declares.
 //! - An enum that carries data is private to its module, or in
 //!   those folders to the reducer or the shell, unless it is one [`OPEN`] lists.
 //! - Each record of the roots carries the `NotSend` marker.

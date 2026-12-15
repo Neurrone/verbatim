@@ -1,0 +1,444 @@
+//! The answers a test scripts for UI Automation's calls.
+
+use std::fmt::Debug;
+
+use serde::Serialize;
+use verbatim_model::WindowHandle;
+use verbatim_model::objects::ElementKey;
+use verbatim_windows_calls::api::Call;
+use verbatim_windows_calls::api::uia::{
+    CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep, UiaAttributeId, UiaCall, UiaPropertyId,
+};
+use verbatim_windows_calls::object::ObjectId;
+use verbatim_windows_calls::raw::Raw;
+use verbatim_windows_calls::utf16::Utf16;
+
+use super::{By, Script, el, raw};
+use crate::platform::{Access, Call as Answer, Condition, TextLength, Value};
+
+impl Script {
+    /// `element` caches `value` of `property`: a fact of the world, which
+    /// no call need read.
+    #[track_caller]
+    pub(crate) fn caches(
+        &mut self,
+        element: &'static str,
+        property: UiaPropertyId,
+        value: &Value,
+    ) -> &mut Self {
+        let fact = self.world_fact(format!("{element} caches {}: {value:?}", property.0));
+        for ignore_default in [false, true] {
+            let call = Call::Uia(UiaCall::Cached {
+                element: el(element),
+                property,
+                ignore_default,
+            });
+            self.put_soft(fact, &call, &Ok::<_, i32>(raw(value)));
+        }
+        self
+    }
+
+    /// `element`'s cache, read for `property`, which its request did not
+    /// hold: a defect of the reader's, the one a cached read can make.
+    #[track_caller]
+    pub(crate) fn not_requested(
+        &mut self,
+        element: &'static str,
+        property: UiaPropertyId,
+    ) -> &mut Self {
+        let fact = self.fact(format!("{element} did not request {property}"));
+        for ignore_default in [false, true] {
+            let call = Call::Uia(UiaCall::Cached {
+                element: el(element),
+                property,
+                ignore_default,
+            });
+            let answer = Err::<Raw, _>(CachedFailure::NotRequested);
+            self.put(fact, &call, &answer);
+        }
+        self
+    }
+
+    /// The focus, read with `cache` cached.
+    #[track_caller]
+    pub(crate) fn focused(
+        &mut self,
+        cache: &[UiaPropertyId],
+        answer: Answer<ObjectId>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("focused({cache:?}): {answer:?}"));
+        let request = self.request(cache);
+        let answer = Self::result(By::Uia, answer);
+        self.put(fact, &Call::Uia(UiaCall::Focused { request }), &answer);
+        self
+    }
+
+    /// `window`'s element, read with `cache` cached.
+    #[track_caller]
+    pub(crate) fn window_element(
+        &mut self,
+        window: WindowHandle,
+        cache: &[UiaPropertyId],
+        answer: Answer<ObjectId>,
+    ) -> &mut Self {
+        let fact = self.fact(format!(
+            "window_element({}, {cache:?}): {answer:?}",
+            window.0
+        ));
+        let request = self.request(cache);
+        let answer = Self::result(By::Uia, answer);
+        let call = Call::Uia(UiaCall::ElementFromHandle { window, request });
+        self.put(fact, &call, &answer);
+        self
+    }
+
+    /// `element` read again with `cache` cached.
+    #[track_caller]
+    pub(crate) fn refresh(
+        &mut self,
+        element: ObjectId,
+        cache: &[UiaPropertyId],
+        answer: Answer<ObjectId>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("refresh({element:?}, {cache:?}): {answer:?}"));
+        let request = self.request(cache);
+        let answer = Self::result(By::Uia, answer);
+        let call = Call::Uia(UiaCall::Refill { element, request });
+        self.put(fact, &call, &answer);
+        self
+    }
+
+    /// `element`'s current `property`.
+    #[track_caller]
+    pub(crate) fn current(
+        &mut self,
+        element: ObjectId,
+        property: UiaPropertyId,
+        access: Access,
+        answer: Answer<Value>,
+    ) -> &mut Self {
+        let fact = self.fact(format!(
+            "current({element:?}, {property}, {access:?}): {answer:?}"
+        ));
+        let answer = Self::result(By::Uia, answer.map(|value| raw(&value)));
+        let call = Call::Uia(UiaCall::Current {
+            element,
+            property,
+            ignore_default: access == Access::IgnoreDefault,
+        });
+        self.put(fact, &call, &answer);
+        self
+    }
+
+    /// The elements `element`'s `property` names, each read with its window
+    /// cached.
+    #[track_caller]
+    pub(crate) fn elements(
+        &mut self,
+        element: ObjectId,
+        property: UiaPropertyId,
+        answer: Answer<Vec<ObjectId>>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("elements({element:?}, {property}): {answer:?}"));
+        let call = Call::Uia(UiaCall::CurrentElements { element, property });
+        match answer {
+            Ok(named) if named.is_empty() => {
+                let none: Result<ElementsOr<ObjectId>, i32> =
+                    Ok(ElementsOr::Value(raw(&Value::Absent)));
+                self.put(fact, &call, &none);
+            }
+            Ok(named) => {
+                let answer: Result<_, i32> = Ok(ElementsOr::Elements(named.clone()));
+                self.put(fact, &call, &answer);
+                let request = self.request(&[crate::values::uia::NATIVE_WINDOW]);
+                for id in named {
+                    let call = Call::Uia(UiaCall::Refill {
+                        element: id,
+                        request,
+                    });
+                    self.put(fact, &call, &Ok::<_, i32>(id));
+                }
+            }
+            Err(error) => {
+                let answer: Result<ElementsOr<ObjectId>, i32> = Err(Self::code(By::Uia, error));
+                self.put(fact, &call, &answer);
+            }
+        }
+        self
+    }
+
+    /// `element`'s runtime id.
+    #[track_caller]
+    pub(crate) fn runtime_id(
+        &mut self,
+        element: ObjectId,
+        answer: Answer<ElementKey>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("runtime_id({element:?}): {answer:?}"));
+        let answer = Self::result(By::Uia, answer.map(|key| key.runtime_id().0.clone()));
+        let call = Call::Uia(UiaCall::RuntimeId { element });
+        self.put(fact, &call, &answer);
+        self
+    }
+
+    /// A step from `from` through `view`'s tree, with `cache` cached.
+    #[track_caller]
+    pub(crate) fn walk(
+        &mut self,
+        from: ObjectId,
+        to: TreeStep,
+        view: &Condition,
+        cache: &[UiaPropertyId],
+        answer: Answer<Option<ObjectId>>,
+    ) -> &mut Self {
+        let fact = self.fact(format!(
+            "walk({from:?}, {to:?}, {view:?}, {cache:?}): {answer:?}"
+        ));
+        let walker = self.walker(view);
+        let request = self.request(cache);
+        let answer = Self::result(By::Uia, answer);
+        let call = Call::Uia(UiaCall::Walk {
+            walker,
+            from,
+            step: to,
+            request,
+        });
+        self.put(fact, &call, &answer);
+        self
+    }
+
+    /// `element`'s text pattern, none for `None`, answering `read` of it.
+    #[track_caller]
+    fn pattern_read<T: Serialize + Debug>(
+        &mut self,
+        element: ObjectId,
+        what: &str,
+        answer: Answer<Option<T>>,
+        read: impl FnOnce(ObjectId) -> UiaCall,
+    ) -> &mut Self {
+        let fact = self.fact(format!("{what}({element:?}): {answer:?}"));
+        let call = Call::Uia(UiaCall::TextPattern { element });
+        match answer {
+            Ok(None) => self.put(fact, &call, &Ok::<Option<ObjectId>, i32>(None)),
+            Ok(Some(answer)) => {
+                let pattern = self.pattern(element);
+                self.put(fact, &call, &Ok::<_, i32>(Some(pattern)));
+                self.put(fact, &Call::Uia(read(pattern)), &Ok::<_, i32>(answer));
+            }
+            Err(error) => {
+                let code = Self::code(By::Uia, error);
+                self.put(fact, &call, &Err::<Option<ObjectId>, i32>(code));
+            }
+        }
+        self
+    }
+
+    /// `element`'s document range.
+    #[track_caller]
+    pub(crate) fn document(
+        &mut self,
+        element: ObjectId,
+        answer: Answer<Option<ObjectId>>,
+    ) -> &mut Self {
+        self.pattern_read(element, "document", answer, |pattern| {
+            UiaCall::DocumentRange { pattern }
+        })
+    }
+
+    /// `element`'s selection.
+    #[track_caller]
+    pub(crate) fn selection(
+        &mut self,
+        element: ObjectId,
+        answer: Answer<Option<Vec<ObjectId>>>,
+    ) -> &mut Self {
+        self.pattern_read(element, "selection", answer, |pattern| UiaCall::Selection {
+            pattern,
+        })
+    }
+
+    /// `element`'s visible ranges.
+    #[track_caller]
+    pub(crate) fn visible(
+        &mut self,
+        element: ObjectId,
+        answer: Answer<Option<Vec<ObjectId>>>,
+    ) -> &mut Self {
+        self.pattern_read(element, "visible", answer, |pattern| {
+            UiaCall::VisibleRanges { pattern }
+        })
+    }
+
+    /// `range`'s text.
+    #[track_caller]
+    pub(crate) fn text(
+        &mut self,
+        range: ObjectId,
+        length: TextLength,
+        answer: Answer<Vec<u16>>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("text({range:?}, {length:?}): {answer:?}"));
+        let most = match length {
+            TextLength::Most(most) => most.signed(),
+            TextLength::Whole => -1,
+        };
+        let answer = Self::result(By::Uia, answer.map(Utf16::new));
+        let call = Call::Uia(UiaCall::Text { range, most });
+        self.put(fact, &call, &answer);
+        self
+    }
+
+    /// Where `range`'s `end` lies against `other`'s `other_end`.
+    #[track_caller]
+    pub(crate) fn compare(
+        &mut self,
+        range: ObjectId,
+        end: Endpoint,
+        other: ObjectId,
+        other_end: Endpoint,
+        answer: Answer<i64>,
+    ) -> &mut Self {
+        let fact = self.fact(format!(
+            "compare({range:?}, {end:?}, {other:?}, {other_end:?}): {answer:?}"
+        ));
+        let answer = answer
+            .map(|order| i32::try_from(order).unwrap_or_else(|_| panic!("an order of {order}")));
+        let answer = Self::result(By::Uia, answer);
+        let call = Call::Uia(UiaCall::CompareEndpoints {
+            range,
+            end,
+            other,
+            other_end,
+        });
+        self.put(fact, &call, &answer);
+        self
+    }
+
+    /// `range` expanded to `to`.
+    #[track_caller]
+    pub(crate) fn expand(
+        &mut self,
+        range: ObjectId,
+        to: TextUnit,
+        answer: Answer<ObjectId>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("expand({range:?}, {to:?}): {answer:?}"));
+        let call = Call::Uia(UiaCall::ExpandToEnclosingUnit { range, unit: to });
+        let made = answer.as_ref().ok().copied();
+        let answer = Self::result(By::Uia, answer.map(drop));
+        self.change(fact, &call, &answer, made);
+        self
+    }
+
+    /// `range` moved by `count` units of `by`.
+    #[track_caller]
+    pub(crate) fn move_by(
+        &mut self,
+        range: ObjectId,
+        by: TextUnit,
+        count: i32,
+        answer: Answer<(ObjectId, i32)>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("move_by({range:?}, {by:?}, {count}): {answer:?}"));
+        let call = Call::Uia(UiaCall::Move {
+            range,
+            unit: by,
+            count,
+        });
+        let made = answer.as_ref().ok().map(|(made, _)| *made);
+        let answer = Self::result(By::Uia, answer.map(|(_, moved)| moved));
+        self.change(fact, &call, &answer, made);
+        self
+    }
+
+    /// `range` with its end moved by `characters`.
+    #[track_caller]
+    pub(crate) fn extend(
+        &mut self,
+        range: ObjectId,
+        characters: i32,
+        answer: Answer<ObjectId>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("extend({range:?}, {characters}): {answer:?}"));
+        let call = Call::Uia(UiaCall::MoveEndpointByUnit {
+            range,
+            end: Endpoint::End,
+            unit: TextUnit::Character,
+            count: characters,
+        });
+        let made = answer.as_ref().ok().copied();
+        let answer = Self::result(By::Uia, answer.map(|_| characters));
+        self.change(fact, &call, &answer, made);
+        self
+    }
+
+    /// `range` with its `end` moved to `other`'s `other_end`.
+    #[track_caller]
+    pub(crate) fn set_end(
+        &mut self,
+        range: ObjectId,
+        end: Endpoint,
+        other: ObjectId,
+        other_end: Endpoint,
+        answer: Answer<ObjectId>,
+    ) -> &mut Self {
+        let fact = self.fact(format!(
+            "set_end({range:?}, {end:?}, {other:?}, {other_end:?}): {answer:?}"
+        ));
+        let call = Call::Uia(UiaCall::MoveEndpointByRange {
+            range,
+            end,
+            other,
+            other_end,
+        });
+        let made = answer.as_ref().ok().copied();
+        let answer = Self::result(By::Uia, answer.map(drop));
+        self.change(fact, &call, &answer, made);
+        self
+    }
+
+    /// A text attribute's value over `range`.
+    #[track_caller]
+    pub(crate) fn attribute(
+        &mut self,
+        range: ObjectId,
+        attribute: UiaAttributeId,
+        answer: Answer<Value>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("attribute({range:?}, {attribute}): {answer:?}"));
+        let answer = Self::result(By::Uia, answer.map(|value| raw(&value)));
+        let call = Call::Uia(UiaCall::AttributeValue { range, attribute });
+        self.put(fact, &call, &answer);
+        self
+    }
+
+    /// Locale `id`'s name.
+    #[track_caller]
+    pub(crate) fn locale(&mut self, id: i32, answer: Option<&str>) -> &mut Self {
+        let fact = self.fact(format!("locale({id}): {answer:?}"));
+        let locale = u32::try_from(id).unwrap_or_else(|_| panic!("a locale of {id}"));
+        let answer = answer.map(Utf16::from);
+        self.put(fact, &Call::Uia(UiaCall::LocaleName { locale }), &answer);
+        self
+    }
+
+    /// `range` selected.
+    #[track_caller]
+    pub(crate) fn select(&mut self, range: ObjectId, answer: Answer<()>) -> &mut Self {
+        let fact = self.fact(format!("select({range:?}): {answer:?}"));
+        let answer = Self::result(By::Uia, answer);
+        let call = Call::Uia(UiaCall::Select { range });
+        self.put(fact, &call, &answer);
+        self
+    }
+
+    /// `element`'s `SetFocus` answers `answer`.
+    #[track_caller]
+    pub(crate) fn set_focus(&mut self, element: ObjectId, answer: Answer<()>) -> &mut Self {
+        let fact = self.fact(format!("set_focus({element:?}): {answer:?}"));
+        let answer = Self::result(By::Uia, answer);
+        let call = Call::Uia(UiaCall::SetFocus { element });
+        self.put(fact, &call, &answer);
+        self
+    }
+}
