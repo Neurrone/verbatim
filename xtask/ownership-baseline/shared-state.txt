@@ -106,7 +106,8 @@ crates/verbatim-reader-rules-rewrite/src/rig.rs 2
 # The in-memory blob store's map is shared the same way: a test reads back
 # what its recorder stored.
 crates/verbatim-recording/src/memory.rs 3
-crates/verbatim-recording/src/recorder.rs 4
+crates/verbatim-recording/src/recorder.rs 1
+crates/verbatim-recording/src/recorder/log.rs 3
 # reason: an Open dropped inside Core's step calls its drop hook, a plain
 # function with no reference to the replay; the thread's count is the
 # hand-off the step reads. And Core's process's recorded answers, which

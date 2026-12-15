@@ -1,0 +1,235 @@
+//! The lines' tests: each kind's text, and what a reader refuses.
+
+use super::*;
+use crate::ids::{Dir, PipeId, ReaderRole};
+
+fn core() -> LogId {
+    "core-100-1".parse().unwrap()
+}
+
+fn thread(n: u32) -> Origin {
+    Origin::Thread(ThreadNo(NonZeroU32::new(n).unwrap()))
+}
+
+fn json<T: Serialize>(item: &T) -> Json {
+    Json::of(item).unwrap()
+}
+
+/// A hand-off's item holding a string from outside with an unpaired
+/// surrogate is written as its own escape and read back as it was.
+#[test]
+fn a_hand_off_item_keeps_an_unpaired_surrogate() {
+    let item = (7_u32, Utf16::new(vec![0x41, 0xD800]));
+    let line = Line {
+        p: core(),
+        th: thread(1),
+        t: 1,
+        kind: Kind::Send(Sent::Hand(json(&item))),
+    };
+    let text = line.text().unwrap();
+    assert!(text.contains(r#"[7,"A\uD800"]"#), "{text}");
+    let read: Line = serde_json::from_str(&text).unwrap();
+    assert_eq!(read, line);
+    let Kind::Send(Sent::Hand(back)) = read.kind else {
+        panic!("{read:?}");
+    };
+    let back: (u32, Utf16) = serde_json::from_str(back.text()).unwrap();
+    assert_eq!(back, item);
+}
+
+#[test]
+fn an_exit_is_a_code_or_unknown_and_nothing_else() {
+    for text in [
+        r#"{"p":"core-100-1","h":"finalizer","t":5,"en":{"exit":"none"}}"#,
+        r#"{"p":"core-100-1","h":"finalizer","t":5,"en":{"exit":4294967296}}"#,
+        r#"{"p":"core-100-1","h":"finalizer","t":5,"en":{"exit":-1}}"#,
+    ] {
+        assert!(serde_json::from_str::<Line>(text).is_err(), "{text}");
+    }
+}
+
+/// Every kind, written and read back equal.
+#[test]
+fn every_kind_reads_back_as_written() {
+    let pipe = PipePlace {
+        pipe: PipeId {
+            child: LogId::Reader {
+                role: ReaderRole::Outpost,
+                pid: NonZeroU32::new(7).unwrap(),
+                generation: NonZeroU32::new(1).unwrap(),
+                peer: std::num::NonZeroU64::new(2).unwrap(),
+            },
+            dir: Dir::ToChild,
+        },
+        place: NonZeroU32::new(3).unwrap(),
+    };
+    let kinds = vec![
+        Kind::Process(ProcessStart {
+            pid: NonZeroU32::new(812).unwrap(),
+            image: Utf16::from(r"C:\v\core.exe"),
+            created: 133_800_000_000_000_000,
+            start: verbatim_windows_calls::start::Start::Unreplayed,
+        }),
+        Kind::Thread(ThreadStart {
+            name: Some("core".to_owned()),
+            role: ThreadRole::Named("reducer".to_owned()),
+            apartment: Apartment::Sta,
+        }),
+        Kind::Thread(ThreadStart {
+            name: None,
+            role: ThreadRole::Unnamed,
+            apartment: Apartment::None,
+        }),
+        Kind::Call(Call {
+            kind: "IUIAutomationElement::GetCurrentPropertyValue".to_owned(),
+            args: vec![Raw::Object("o1.1".parse().unwrap()), Raw::Int(30005)],
+        }),
+        Kind::Answer(Answer {
+            call: NonZeroU64::new(4).unwrap(),
+            result: Raw::Hresult(-2_147_220_991),
+        }),
+        Kind::Release(Release {
+            object: "o1.1".parse().unwrap(),
+        }),
+        Kind::Send(Sent::Hand(json(&serde_json::json!({"focus": [1, "a"]})))),
+        Kind::Send(Sent::Pipe(pipe)),
+        Kind::Take(Take::Line(NonZeroU64::new(9).unwrap())),
+        Kind::Take(Take::Key {
+            seq: 12,
+            place: 1,
+            item: json(&serde_json::json!("down")),
+        }),
+        Kind::Take(Take::Pass {
+            n: 3,
+            item: json(&serde_json::json!(null)),
+        }),
+        Kind::Receive(Receive {
+            at: pipe,
+            item: json(&serde_json::json!({"ask": 1})),
+        }),
+        Kind::Clock(Clock { us: 99 }),
+        Kind::Due(Due {}),
+        Kind::Refused(Refused {}),
+        Kind::Panic(Panic {
+            message: "boom".to_owned(),
+            location: "a.rs:1:1".to_owned(),
+            backtrace: Backtrace::NotCaptured,
+        }),
+        Kind::Gap(Gap {
+            lost: NonZeroU64::new(2).unwrap(),
+        }),
+        Kind::Stopped(Stopped { why: StopWhy::Quit }),
+        Kind::Cut(Cut::Torn(NonZeroU64::new(5).unwrap())),
+        Kind::Cut(Cut::Unstored(verbatim_windows_calls::blob::Hash::new(
+            [7; 32],
+        ))),
+        Kind::End(End {
+            exit: Exit::Code(0xC000_0005),
+        }),
+        Kind::End(End {
+            exit: Exit::Unknown,
+        }),
+        Kind::Key(KeyRecord {
+            seq: Some(4),
+            arrived: 10,
+            vk: 0x41,
+            scan: 30,
+            flags: 0x10,
+            time: 99,
+            extra: 0,
+            decision: json(&serde_json::json!("pass")),
+            read: json(&serde_json::json!({"composing": false})),
+        }),
+        Kind::Speech(Recorded {
+            what: "start".to_owned(),
+            item: json(&serde_json::json!({"utterance": 3})),
+        }),
+        Kind::Device(Recorded {
+            what: "open".to_owned(),
+            item: json(&serde_json::json!({"rate": 48000})),
+        }),
+        Kind::Synth(Synth::Command(json(&serde_json::json!({"say": "a"})))),
+        Kind::Synth(Synth::Answer(json(&serde_json::json!({"samples": 480})))),
+        Kind::Pass(Pass {
+            n: 7,
+            at: 11,
+            padding: 0,
+            frames: 480,
+            hash: 0xABCD,
+            underrun: true,
+            inputs: json(&serde_json::json!([])),
+        }),
+        Kind::Generation(GenerationLine::Start {
+            n: NonZeroU32::new(1).unwrap(),
+            pid: NonZeroU32::new(812).unwrap(),
+            created: 5,
+        }),
+        Kind::Generation(GenerationLine::End {
+            n: NonZeroU32::new(1).unwrap(),
+            why: "quit".to_owned(),
+        }),
+        Kind::Exit(ExitLine {
+            pid: NonZeroU32::new(812).unwrap(),
+            created: Got::Read(5),
+            code: Got::Read(0),
+        }),
+        Kind::Exit(ExitLine {
+            pid: NonZeroU32::new(812).unwrap(),
+            created: Got::Read(5),
+            code: Got::Failed { os_error: Some(6) },
+        }),
+    ];
+    for kind in kinds {
+        assert_eq!(key_of(kind.name()), Some(kind.key()), "{kind:?}");
+        let line = Line {
+            p: core(),
+            th: thread(2),
+            t: 1_765_300_000_000_000,
+            kind,
+        };
+        let text = line.text().unwrap();
+        assert!(text.ends_with('\n'), "{text}");
+        let read: Line = serde_json::from_str(&text).unwrap();
+        assert_eq!(read, line, "{text}");
+    }
+}
+
+#[test]
+fn a_line_is_written_with_its_envelope_first() {
+    let line = Line {
+        p: core(),
+        th: Origin::Finalizer,
+        t: 5,
+        kind: Kind::End(End {
+            exit: Exit::Code(1),
+        }),
+    };
+    assert_eq!(
+        line.text().unwrap(),
+        "{\"p\":\"core-100-1\",\"h\":\"finalizer\",\"t\":5,\"en\":{\"exit\":1}}\n"
+    );
+}
+
+#[test]
+fn a_line_with_two_kinds_or_none_is_refused() {
+    for text in [
+        r#"{"p":"core-100-1","h":1,"t":5,"en":{"exit":1},"ck":{"us":1}}"#,
+        r#"{"p":"core-100-1","h":1,"t":5}"#,
+        r#"{"p":"core-100-1","h":"main","t":5,"en":{"exit":1}}"#,
+        r#"{"p":"core-100-1","h":1,"t":5,"wave":{}}"#,
+        r#"{"p":"core-100-1","h":1,"t":5,"en":{"exit":1,"extra":2}}"#,
+    ] {
+        assert!(serde_json::from_str::<Line>(text).is_err(), "{text}");
+    }
+}
+
+/// A read is kept as its value, or as its failure with the Windows
+/// error code it gave, when it gave one.
+#[test]
+fn a_read_is_its_value_or_its_failures_code() {
+    assert_eq!(Got::of(&Ok(5_u64)), Got::Read(5));
+    let denied: std::io::Result<u64> = Err(std::io::Error::from_raw_os_error(5));
+    assert_eq!(Got::of(&denied), Got::Failed { os_error: Some(5) });
+    let other: std::io::Result<u64> = Err(std::io::Error::other("odd"));
+    assert_eq!(Got::of(&other), Got::Failed { os_error: None });
+}

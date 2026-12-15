@@ -1,0 +1,443 @@
+//! The log a recording recorder writes its lines to, under its one lock: its
+//! state, its threads' and objects' numbers, and how it stops.
+
+use std::cell::RefCell;
+use std::num::{NonZeroU32, NonZeroU64};
+use std::sync::atomic::AtomicU64;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread::AccessError;
+
+use verbatim_windows_calls::blob::BlobRef;
+
+use super::{Appended, ClockFn, Sink, Store, WHY_LIMIT, put};
+use crate::ids::{LogId, ObjectId, ThreadNo};
+use crate::line::{
+    Apartment, Gap, Kind, Origin, StopWhy, Stopped, ThreadRole, ThreadStart, assemble,
+};
+
+/// A recording process's log.
+pub struct Log {
+    /// This log's own number among every log this process made, so that
+    /// a thread's number for one log is never taken for another's.
+    pub(super) serial: u64,
+    /// The process's log.
+    pub(super) id: LogId,
+    /// The run's shared clock.
+    pub(super) clock: ClockFn,
+    /// Where its blobs go, outside the lock.
+    pub(super) store: Box<dyn Store>,
+    /// The log's state, under its lock.
+    pub(super) state: Mutex<State>,
+}
+
+/// A log's state.
+pub(super) enum State {
+    /// Lines are written.
+    Recording(Writing),
+    /// Recording stopped, and why.
+    Stopped(StopWhy),
+}
+
+/// A recording log's writing state.
+pub(super) struct Writing {
+    /// Where lines go.
+    pub(super) sink: Box<dyn Sink>,
+    /// The next line's number.
+    pub(super) next: NonZeroU64,
+    /// Lines lost since the last line written.
+    pub(super) lost: u64,
+    /// Threads numbered.
+    pub(super) threads: u32,
+    /// The next store's number, which names its part file; the start's
+    /// one blob, Core's settings, is stored as 0.
+    pub(super) stores: u64,
+}
+
+/// A thread's numbering for one log.
+pub(super) struct ThreadEntry {
+    /// The log's serial.
+    pub(super) serial: u64,
+    /// The thread's number.
+    number: ThreadNo,
+    /// Objects this thread received so far.
+    pub(super) objects: u32,
+}
+
+thread_local! {
+    /// This thread's numbers, one per log it recorded to.
+    pub(super) static THREADS: RefCell<Vec<ThreadEntry>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The next log's serial.
+pub(super) static SERIALS: AtomicU64 = AtomicU64::new(0);
+
+/// How a write names its thread when the thread has not recorded before.
+#[derive(Clone)]
+pub(super) enum Naming {
+    /// As [`ThreadRole::Unnamed`], by the system's name for it.
+    Unnamed,
+    /// As the thread said.
+    Named(ThreadStart),
+}
+
+/// The calling thread's standing in one log.
+pub(super) enum Own {
+    /// It has this number.
+    Numbered(ThreadNo),
+    /// It has recorded nothing yet.
+    New,
+    /// Its thread-local values are being destroyed: it has no number and
+    /// can be given none.
+    Ending,
+}
+
+/// What became of one numbered line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Given {
+    /// Written, with its number.
+    Written(NonZeroU64),
+    /// Lost and counted, with the number it took.
+    Lost(NonZeroU64),
+}
+
+impl Given {
+    /// The number the line took.
+    fn number(self) -> NonZeroU64 {
+        match self {
+            Self::Written(number) | Self::Lost(number) => number,
+        }
+    }
+}
+
+/// The calling thread's next object id for a log.
+pub(super) enum Minted {
+    /// The id.
+    Id(ObjectId),
+    /// The thread has no number for the log.
+    Unnumbered,
+    /// The thread has given every id there is.
+    Full,
+}
+
+impl Log {
+    /// Writes the log's first lines, the `process` line and the starting
+    /// thread's `thread` line, by the starting thread, the process's
+    /// first.
+    pub(super) fn first_lines(&self, process: &str, thread: &str) -> Result<(), String> {
+        let mut state = self.lock();
+        let State::Recording(writing) = &mut *state else {
+            return Err("the log stopped before its first line".to_owned());
+        };
+        let number = match self.register(writing) {
+            Ok(Some(number)) => number,
+            Ok(None) => return Err("the starting thread is ending".to_owned()),
+            Err(why) => return Err(format!("{why:?}")),
+        };
+        for (name, content) in [("pr", process), ("th", thread)] {
+            match self.put(writing, number, name, content) {
+                Ok(Given::Written(_)) => {}
+                Ok(Given::Lost(_)) => return Err(format!("the {name} line was lost")),
+                Err(why) => return Err(format!("{why:?}")),
+            }
+        }
+        Ok(())
+    }
+
+    /// The log's state, a poisoned lock taken as it is.
+    pub(super) fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The calling thread's standing in this log.
+    pub(super) fn own(&self) -> Own {
+        let found = THREADS.try_with(|threads| {
+            threads
+                .borrow()
+                .iter()
+                .find(|entry| entry.serial == self.serial)
+                .map(|entry| entry.number)
+        });
+        match found {
+            Ok(Some(number)) => Own::Numbered(number),
+            Ok(None) => Own::New,
+            Err(AccessError { .. }) => Own::Ending,
+        }
+    }
+
+    /// The calling thread's next object id for this log.
+    pub(super) fn next_object(&self) -> Minted {
+        let minted = THREADS.try_with(|threads| {
+            let mut threads = threads.borrow_mut();
+            let Some(entry) = threads.iter_mut().find(|entry| entry.serial == self.serial) else {
+                return Minted::Unnumbered;
+            };
+            let Some(n) = NonZeroU32::MIN.checked_add(entry.objects) else {
+                return Minted::Full;
+            };
+            entry.objects = n.get();
+            Minted::Id(ObjectId {
+                thread: entry.number,
+                n,
+            })
+        });
+        match minted {
+            Ok(minted) => minted,
+            Err(AccessError { .. }) => Minted::Unnumbered,
+        }
+    }
+
+    /// Under the lock: gives the calling thread the next number, with no
+    /// line written; none when its thread-local values are being
+    /// destroyed.
+    pub(super) fn register(&self, writing: &mut Writing) -> Result<Option<ThreadNo>, StopWhy> {
+        let n = NonZeroU32::MIN
+            .checked_add(writing.threads)
+            .ok_or_else(|| StopWhy::Failed("the log numbered every thread it can".to_owned()))?;
+        let number = ThreadNo(n);
+        let pushed = THREADS.try_with(|threads| {
+            threads.borrow_mut().push(ThreadEntry {
+                serial: self.serial,
+                number,
+                objects: 0,
+            });
+        });
+        match pushed {
+            Ok(()) => {
+                writing.threads = n.get();
+                Ok(Some(number))
+            }
+            Err(AccessError { .. }) => Ok(None),
+        }
+    }
+
+    /// Under the lock: numbers the calling thread and writes its `thread`
+    /// line; none when it can be given no number.
+    pub(super) fn number_thread(
+        &self,
+        writing: &mut Writing,
+        naming: &Naming,
+    ) -> Result<Option<ThreadNo>, StopWhy> {
+        let Some(number) = self.register(writing)? else {
+            return Ok(None);
+        };
+        let start = match naming {
+            Naming::Named(start) => start.clone(),
+            Naming::Unnamed => ThreadStart {
+                name: std::thread::current().name().map(str::to_owned),
+                role: ThreadRole::Unnamed,
+                apartment: Apartment::None,
+            },
+        };
+        let content = Kind::Thread(start).content().map_err(unwritable)?;
+        self.put(writing, number, "th", &content)?;
+        Ok(Some(number))
+    }
+
+    /// Writes `kind`, numbering its line; none when recording stopped,
+    /// which a failure of the sink or of the line's encoding does now.
+    pub(super) fn lost(&self, count: NonZeroU64) {
+        let mut state = self.lock();
+        let State::Recording(writing) = &mut *state else {
+            return;
+        };
+        if let Err(why) = lose_many(writing, count) {
+            self.halt(&mut state, why);
+        }
+    }
+
+    pub(super) fn write(&self, kind: &Kind) -> Option<NonZeroU64> {
+        let content = kind.content();
+        let mut state = self.lock();
+        let State::Recording(writing) = &mut *state else {
+            return None;
+        };
+        let outcome = content
+            .map_err(unwritable)
+            .and_then(|content| self.append(writing, &Naming::Unnamed, kind.key(), &content));
+        match outcome {
+            Ok(number) => Some(number),
+            Err(why) => {
+                self.halt(&mut state, why);
+                None
+            }
+        }
+    }
+
+    /// Under the lock: numbers the thread if it is new, then writes one
+    /// line, its number returned. A thread that can be given no number
+    /// has its line counted lost.
+    pub(super) fn append(
+        &self,
+        writing: &mut Writing,
+        naming: &Naming,
+        name: &str,
+        content: &str,
+    ) -> Result<NonZeroU64, StopWhy> {
+        let number = match self.own() {
+            Own::Numbered(number) => number,
+            Own::New => match self.number_thread(writing, naming)? {
+                Some(number) => number,
+                None => return lose(writing),
+            },
+            Own::Ending => return lose(writing),
+        };
+        self.put(writing, number, name, content).map(Given::number)
+    }
+
+    /// Under the lock: writes a gap line first if lines were lost, then
+    /// the line. When the gap line is lost too, the line is counted lost
+    /// without being offered, since the loader could not number it.
+    fn put(
+        &self,
+        writing: &mut Writing,
+        thread: ThreadNo,
+        name: &str,
+        content: &str,
+    ) -> Result<Given, StopWhy> {
+        let t = (self.clock)();
+        if let Some(lost) = NonZeroU64::new(writing.lost) {
+            let gap = Kind::Gap(Gap { lost });
+            let gap_content = gap.content().map_err(unwritable)?;
+            let text = assemble(self.id, Origin::Thread(thread), t, gap.key(), &gap_content);
+            match give(writing, &text)? {
+                Given::Written(_) => writing.lost = 0,
+                Given::Lost(_) => return lose(writing).map(Given::Lost),
+            }
+        }
+        let text = assemble(self.id, Origin::Thread(thread), t, name, content);
+        give(writing, &text)
+    }
+
+    /// Stops recording for `why`, writing the `stopped` line. Stopped is
+    /// never left.
+    /// Stores `bytes` (section 6.6), with no lock held but the brief one
+    /// that reads whether the log still records: [`BlobRef::Off`] once it
+    /// stopped, or when the store fails, which stops it.
+    pub(super) fn store(&self, bytes: &[u8]) -> BlobRef {
+        // Numbered under the lock, which is let go before the store.
+        let n = match &mut *self.lock() {
+            State::Recording(writing) => {
+                let n = writing.stores;
+                writing.stores = n.saturating_add(1);
+                n
+            }
+            State::Stopped(_) => return BlobRef::Off,
+        };
+        match put(&*self.store, self.id, n, bytes) {
+            Ok(hash) => BlobRef::Stored(hash),
+            Err(why) => {
+                self.stop(StopWhy::Failed(format!(
+                    "a blob could not be stored: {why}"
+                )));
+                BlobRef::Off
+            }
+        }
+    }
+
+    pub(super) fn stop(&self, why: StopWhy) {
+        let mut state = self.lock();
+        self.halt(&mut state, why);
+    }
+
+    /// Under the lock: writes the log's last lines, a `gap` line if lines
+    /// were lost and the `stopped` line with `why`, through the sink's
+    /// kept room, and stops recording. The lines are written under the
+    /// calling thread's number, or the number it would be given next where
+    /// it has none, which the loader accepts for these lines only; they
+    /// are not written when the log has numbered every thread it can.
+    pub(super) fn halt(&self, state: &mut State, why: StopWhy) {
+        let State::Recording(writing) = state else {
+            return;
+        };
+        let thread = match self.own() {
+            Own::Numbered(number) => Some(number),
+            Own::New | Own::Ending => NonZeroU32::MIN.checked_add(writing.threads).map(ThreadNo),
+        };
+        if let Some(thread) = thread {
+            let t = (self.clock)();
+            let origin = Origin::Thread(thread);
+            let mut text = String::new();
+            if let Some(lost) = NonZeroU64::new(writing.lost)
+                && let Ok(content) = Kind::Gap(Gap { lost }).content()
+            {
+                text.push_str(&assemble(self.id, origin, t, "gp", &content));
+            }
+            let stopped = Kind::Stopped(Stopped { why: cut_why(&why) });
+            if let Ok(content) = stopped.content() {
+                text.push_str(&assemble(self.id, origin, t, "st", &content));
+            }
+            // The log ends here whatever the sink does with its last
+            // lines; a sink that kept no room loses them, and the loader
+            // reads a log that ends without its `stopped` line.
+            let _last = writing.sink.append_last(text.as_bytes());
+        }
+        *state = State::Stopped(why);
+    }
+}
+
+/// Under the lock: gives one numbered line to the sink, counting it lost
+/// when the sink lost it. The number advances once the sink has answered,
+/// and not when it failed, after which only the `stopped` line follows.
+pub(super) fn give(writing: &mut Writing, text: &str) -> Result<Given, StopWhy> {
+    let number = writing.next;
+    let following = number
+        .checked_add(1)
+        .ok_or_else(|| StopWhy::Failed("the log numbered every line it can".to_owned()))?;
+    match writing.sink.append(text.as_bytes()) {
+        Appended::Written => {
+            writing.next = following;
+            Ok(Given::Written(number))
+        }
+        Appended::Lost => lose(writing).map(Given::Lost),
+        Appended::Failed(why) => Err(StopWhy::Failed(why)),
+    }
+}
+
+/// Under the lock: counts one line lost, giving it the next number.
+pub(super) fn lose(writing: &mut Writing) -> Result<NonZeroU64, StopWhy> {
+    let number = writing.next;
+    lose_many(writing, NonZeroU64::MIN)?;
+    Ok(number)
+}
+
+/// Under the lock: counts `count` lines lost, giving them the next
+/// numbers.
+fn lose_many(writing: &mut Writing, count: NonZeroU64) -> Result<(), StopWhy> {
+    let following = writing
+        .next
+        .checked_add(count.get())
+        .ok_or_else(|| StopWhy::Failed("the log numbered every line it can".to_owned()))?;
+    writing.lost = writing
+        .lost
+        .checked_add(count.get())
+        .ok_or_else(|| StopWhy::Failed("the log lost more lines than it can count".to_owned()))?;
+    writing.next = following;
+    Ok(())
+}
+
+/// `why` with a failure's text cut to [`WHY_LIMIT`] bytes, at a character's
+/// edge, so that the `stopped` line fits the sink's kept room.
+pub(super) fn cut_why(why: &StopWhy) -> StopWhy {
+    match why {
+        StopWhy::Quit => StopWhy::Quit,
+        StopWhy::Failed(text) => {
+            let mut kept = String::new();
+            for c in text.chars() {
+                if kept.len().saturating_add(c.len_utf8()) > WHY_LIMIT {
+                    break;
+                }
+                kept.push(c);
+            }
+            StopWhy::Failed(kept)
+        }
+    }
+}
+
+/// Why recording stops when a line cannot be encoded.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "used as `map_err`'s function, which passes the error by value"
+)]
+pub(super) fn unwritable(error: serde_json::Error) -> StopWhy {
+    StopWhy::Failed(format!("a line cannot be written as JSON: {error}"))
+}
