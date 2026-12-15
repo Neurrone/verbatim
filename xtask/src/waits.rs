@@ -2,8 +2,9 @@
 //! time (`books/dev/src/reference/testing.md`, "Waits are for evidence"): it fails on a fixed
 //! sleep or a retry loop anywhere in test code.
 //!
-//! Test code is every file under a `tests` folder, every file named
-//! `tests.rs`, which holds a test module, everything in the end-to-end
+//! Test code is every file under a folder named `tests` or `*_tests`, every
+//! file named `tests.rs` or `*_tests.rs`, which holds a test module,
+//! everything in the end-to-end
 //! suite (`crates/verbatim-e2e`) and its agent (`crates/verbatim-agent`),
 //! and every item marked `#[cfg(test)]` in any crate's or the xtask's
 //! sources, found by matching its braces. A fixed
@@ -26,6 +27,10 @@ const SLEEPS: [&str; 5] = [
     "park_timeout",
     "timeout /t",
 ];
+
+/// The wake of Core's wait for a job's `cx.sleep`, whose name ends as Win32's
+/// `Sleep` does.
+const CORE_WAKE: &str = "Wake::Sleep(";
 
 /// The words a retry loop's counter is named with.
 const RETRIES: [&str; 4] = ["retry", "retries", "attempt", "attempts"];
@@ -72,7 +77,7 @@ pub fn check(root: &Path) -> Result<(), String> {
                 line: index + 1,
                 text: line.trim().to_owned(),
             };
-            let sleeps = SLEEPS.iter().any(|sleep| code.contains(sleep));
+            let sleeps = names_a_sleep(&code);
             let retries = is_test && names_a_retry(&strip_strings(&code));
             if is_test && (sleeps || retries) {
                 in_tests.push(finding());
@@ -106,7 +111,8 @@ pub(crate) fn is_test_file(relative: &Path) -> bool {
         .any(|folder| path.starts_with(&format!("{folder}/")))
         || path
             .split('/')
-            .any(|part| part == "tests" || part == "tests.rs")
+            .map(|part| part.strip_suffix(".rs").unwrap_or(part))
+            .any(|part| part == "tests" || part.ends_with("_tests"))
 }
 
 /// The folders that hold the workspace's crates.
@@ -254,6 +260,13 @@ pub(crate) fn strip_strings(code: &str) -> String {
     out
 }
 
+/// Whether `code` holds a fixed sleep ([`SLEEPS`]). Core's [`CORE_WAKE`]
+/// is none: it is a time Core's wait is given, not a call that sleeps.
+fn names_a_sleep(code: &str) -> bool {
+    let code = code.replace(CORE_WAKE, "");
+    SLEEPS.iter().any(|sleep| code.contains(sleep))
+}
+
 /// Whether `code` binds a name that counts retries or attempts: the name
 /// after `for`, `let`, `let mut`, `const`, or `static` has a retry or an
 /// attempt among its words.
@@ -332,7 +345,16 @@ mod tests {
     #[test]
     fn a_sleep_in_a_script_a_test_writes_is_found() {
         let code = strip_comments("const SCRIPT: &str = \"Start-Sleep 1\"; // nothing");
-        assert!(SLEEPS.iter().any(|sleep| code.contains(sleep)));
+        assert!(names_a_sleep(&code));
+    }
+
+    #[test]
+    fn win32s_sleep_is_found_and_cores_wake_is_not() {
+        assert!(names_a_sleep("unsafe { Threading::Sleep(10) };"));
+        assert!(names_a_sleep(
+            "shell.wait(Some(Wake::Sleep(at))); Sleep(10);"
+        ));
+        assert!(!names_a_sleep("shell.wait(Some(Wake::Sleep(at)))"));
     }
 
     #[test]
@@ -347,6 +369,12 @@ mod tests {
     fn a_test_module_in_a_file_of_its_own_is_test_code() {
         assert!(is_test_file(Path::new(
             "crates/verbatim-control/src/server/tests.rs"
+        )));
+        assert!(is_test_file(Path::new(
+            "crates/verbatim-process/src/log_tests.rs"
+        )));
+        assert!(is_test_file(Path::new(
+            "crates/verbatim-reader-rules-rewrite/src/execute/calls_tests/objects.rs"
         )));
         assert!(!is_test_file(Path::new(
             "crates/verbatim-control/src/server/session.rs"
