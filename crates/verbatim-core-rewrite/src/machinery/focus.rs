@@ -30,7 +30,8 @@ use verbatim_protocol::peer::plan::{completion, focus_of};
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{Identity, NodeRef, NotRead, Unanswered};
 use verbatim_protocol::peer::{NodeWindow, ProcessRun, ProgramOf, Told};
-use verbatim_protocol::peer::{PropertyRead, PropertyReads};
+#[cfg(any(test, feature = "sim"))]
+use verbatim_protocol::peer::{PropertyRead, PropertyReads, PropertySet};
 
 #[cfg(test)]
 pub(crate) use record::EntryFields;
@@ -69,7 +70,6 @@ pub use kept::{FocusPlan, KeptNode, KeptPlan};
 #[cfg(test)]
 pub(crate) use kept::{action_subject, text_subject};
 use reading::{NarrowRule, read_and_commit, read_dialogs, read_no_line};
-use verbatim_protocol::peer::PropertySet;
 
 /// What the program's focus read found of the focus a job commits.
 #[derive(Debug)]

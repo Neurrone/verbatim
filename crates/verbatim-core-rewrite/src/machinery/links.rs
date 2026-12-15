@@ -11,13 +11,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Weak;
 
 use verbatim_protocol::peer::{
-    CancelReason, Counted, Handled, Id, NodeWindow, Object, OutpostTell, PeerGeneration,
-    ProcessKey, ProcessRun, RequestNumber, Time,
+    CancelReason, Counted, Handled, Id, NodeWindow, Object, PeerGeneration, ProcessKey, ProcessRun,
+    RequestNumber, Time,
 };
 
 use super::tickets::Due;
 use crate::core::NotSend;
 use verbatim_model::Pid;
+#[cfg(any(test, feature = "sim"))]
+use verbatim_protocol::peer::OutpostTell;
 
 pub use open::{ChildKind, LaunchTicket, Open, Sending};
 pub(super) use out::{About, MOST_HELD, Names, batch};

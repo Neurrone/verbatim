@@ -26,8 +26,10 @@ use verbatim_protocol::peer::{NonEmpty, PeerGeneration, ProcessKey, ProcessRun, 
 
 use super::applications;
 use super::harness::Harness;
+#[cfg(any(test, feature = "sim"))]
 use super::kinds::Kind;
 use super::links::{ChildFacts, Integrity, Peer};
+#[cfg(any(test, feature = "sim"))]
 use super::pump::Urgency;
 use super::settings::Stack;
 use super::tickets::{Notice, Timers, Wake};
