@@ -1,4 +1,9 @@
 //! What a text range is asked, and how it is moved.
+//!
+//! Ported in design from NVDA's
+//! `source/UIAHandler/_remoteOps/remoteTypes/textRange.py` (copyright NV
+//! Access Limited and contributors, GPL version 2 or later, used here under
+//! GPL-3.0-or-later).
 
 use super::kind::{Any, Array, Bool, Element, Int, Str, TextRange};
 use super::{Builder, Reg};

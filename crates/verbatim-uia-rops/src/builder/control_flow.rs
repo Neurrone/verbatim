@@ -1,4 +1,8 @@
 //! Branches, loops, and the catching of an error.
+//!
+//! Ported in design from NVDA's `source/UIAHandler/_remoteOps/remoteAPI.py`
+//! (copyright NV Access Limited and contributors, GPL version 2 or later,
+//! used here under GPL-3.0-or-later).
 
 use super::kind::{Bool, Int};
 use super::{Builder, Reg, offset};

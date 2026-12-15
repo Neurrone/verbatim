@@ -1,4 +1,9 @@
 //! Points, rectangles, arrays, string maps and strings.
+//!
+//! The arrays and strings are ported in design from NVDA's
+//! `source/UIAHandler/_remoteOps/remoteTypes/__init__.py` (copyright NV
+//! Access Limited and contributors, GPL version 2 or later, used here under
+//! GPL-3.0-or-later).
 
 use super::kind::{Any, Array, Bool, Char, Double, Point, Rect, Str, StringMap, Uint};
 use super::{Builder, Index, Reg};

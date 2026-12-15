@@ -1,5 +1,11 @@
 //! What an element is asked: its properties, its neighbours, its cache, its
 //! extensions and its text pattern.
+//!
+//! The properties, neighbours, cache requests and extensions are ported in
+//! design from NVDA's `source/UIAHandler/_remoteOps/remoteTypes/`
+//! (`element.py`, `cacheRequest.py` and `extensionTarget.py`; copyright NV
+//! Access Limited and contributors, GPL version 2 or later, used here under
+//! GPL-3.0-or-later).
 
 use super::kind::{Any, Array, Bool, CacheRequest, Element, Guid, Int, TextPattern, TextRange};
 use super::{Builder, Reg};

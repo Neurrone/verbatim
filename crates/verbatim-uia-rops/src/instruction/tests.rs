@@ -1,5 +1,15 @@
 //! One test of each instruction's exact bytes. The expected bytes are
 //! written out from the layout, not produced by the encoder.
+//!
+//! The layouts are those of NVDA's
+//! `source/UIAHandler/_remoteOps/instructions/` and `builder.py` (copyright
+//! NV Access Limited and contributors, GPL version 2 or later, used here
+//! under GPL-3.0-or-later) and, where [`instruction`](super) says so, of
+//! Microsoft's `RemoteOperationInstructions.h` and
+//! `RemoteOperationInstructionSerialization.cpp` from
+//! `microsoft-ui-uiautomation`, which carry this notice:
+//!
+//! Copyright (c) Microsoft Corporation. Licensed under the MIT License.
 
 use std::collections::BTreeSet;
 

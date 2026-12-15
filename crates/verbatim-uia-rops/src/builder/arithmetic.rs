@@ -1,4 +1,9 @@
 //! Arithmetic and logic on registers.
+//!
+//! Ported in design from NVDA's
+//! `source/UIAHandler/_remoteOps/remoteTypes/__init__.py` (copyright NV
+//! Access Limited and contributors, GPL version 2 or later, used here under
+//! GPL-3.0-or-later).
 
 use super::kind::Bool;
 use super::{Builder, Numeric, Reg};

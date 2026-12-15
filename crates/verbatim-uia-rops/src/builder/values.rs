@@ -1,4 +1,8 @@
 //! Constants, new registers, and what any register can be asked.
+//!
+//! Ported in design from NVDA's `source/UIAHandler/_remoteOps/builder.py`,
+//! `remoteAPI.py`, and `remoteTypes/` (copyright NV Access Limited and
+//! contributors, GPL version 2 or later, used here under GPL-3.0-or-later).
 
 use windows::core::GUID;
 

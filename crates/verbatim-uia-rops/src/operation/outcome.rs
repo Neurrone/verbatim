@@ -1,4 +1,8 @@
 //! What an operation answered: its results, each read as its type.
+//!
+//! Follows NVDA's `source/UIAHandler/_remoteOps/operation.py` and
+//! `nvdaHelper/UIARemote/lowLevel.cpp` (copyright NV Access Limited and
+//! contributors, GPL version 2 or later, used here under GPL-3.0-or-later).
 
 use windows::Foundation::{IPropertyValue, PropertyType};
 use windows::UI::UIAutomation::Core::AutomationRemoteOperationResult;

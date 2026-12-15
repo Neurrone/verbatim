@@ -1,4 +1,15 @@
 //! Each instruction's exact bytes.
+//!
+//! Ported from NVDA's `source/UIAHandler/_remoteOps/instructions/` and
+//! `builder.py` (copyright NV Access Limited and contributors, GPL version
+//! 2 or later, used here under GPL-3.0-or-later). The parameter layouts of
+//! the instructions NVDA does not define, and of the two whose NVDA layout
+//! Windows rejects, as [`instruction`](super) says, follow Microsoft's
+//! `RemoteOperationInstructions.h` and
+//! `RemoteOperationInstructionSerialization.cpp` from
+//! `microsoft-ui-uiautomation`, which carry this notice:
+//!
+//! Copyright (c) Microsoft Corporation. Licensed under the MIT License.
 
 use super::{Instruction, OperandId};
 use crate::opcode::NavigationDirection;
