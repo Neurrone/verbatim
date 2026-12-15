@@ -68,7 +68,7 @@ Each step comes before what is built on it, and everything that changes what a r
 - [ ] The phase-end architecture review of what changed since the layout audit, which is held and decided ([architecture](../../books/dev/src/explanation/architecture.md)).
 - [x] The layout's first moves: `verbatim-windows-calls`, Core's features as NVDA's objects, one tree-view rule, WinEvent table and `OBJID` module. Built (Claude, 2026-12-12).
 - [x] The model reduced to names only, with `verbatim-window-classes`. Built: f96037bf6.
-- [ ] Core in four folders, `features/`, `machinery/`, `objects/` and `handlers/`, with `docs/porting/map.md` updated.
+- [x] Core in four folders, `features/`, `machinery/`, `objects/` and `handlers/`, with `docs/porting/map.md` updated. Built (Claude, 2026-12-15).
 - [ ] Retiering: `verbatim-input` and `verbatim-speech` to the logic tier, and `crates/verbatim-model/src/theme.rs` into `verbatim-config`.
 - [ ] Each Rust file at most 1,000 lines, tests included, checked in `cargo xtask ci` with listed exceptions.
 - [ ] The word "line" kept for text and for recording and log files, after that split: the key line renamed unsent keys (`UnsentKeys`), the focus line focus ancestry, and the job queue's `line()` `waiting()`, in code, documents and the glossary.
