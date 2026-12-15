@@ -138,26 +138,17 @@ No thread of a reader carries a busy stamp, and the answer to `Ping` reports no 
 - **The main thread** runs the reducer and all I/O with Core, so a stalled main thread sends nothing, and Core's liveness rule ends it ([the rewrite's design](rewrite/design.md), "Liveness").
 - **The workers**: a request's due, the abandonment at a foreground stop and the abandonment limit, which the answer to `Ping` reports as `Vitals { abandoned }` (`crates/verbatim-protocol/src/peer/batch.rs`).
 - **The registration thread** absorbs an application's slow registration by design ([the protocol's design](protocol.md), change 10).
-- **The callbacks**, UI Automation's handlers and the WinEvent procedure, hold a platform that can read only caches and windows, by type (Claude, 2026-12-08):
-  - **The trait.** `Platform` (`crates/verbatim-reader-rules-rewrite/src/platform.rs`) splits in two. `CacheReads` holds the `Element` type, `stray`, `now`, the cached read, the runtime id read from the cache, and `window`, `program`, `ancestor`, `desktop`, `foreground`, `foreground_thread` and `hung`. `Platform: CacheReads` adds everything else, among it the live reads, the walks, the element arrays, the text calls, the programs, `GetRuntimeId`, `provider`, `message` and `locale`. `uia_heard`, `win_heard`, `stamped` and `acceptance` take a `CacheReads`.
-  - **The concrete type.** The callbacks hold `Heard`, a type of `crates/verbatim-reader-windows` that owns the callback's `Mta` and the shared client, and implements `CacheReads` and nothing else. `Of::heard`, `heard_uia` and `heard_win` (`crates/verbatim-live/src/reader/events.rs`) take `&mut Heard` in place of today's `WinPlatform<CallsOnly>`, which stays the workers' and the root's and keeps all of `Platform`. A `compile_fail` doctest calls `current` and another `walk` on a `Heard`, as the crate's other `compile_fail` doctests pin what a type refuses.
-  - **The runtime id.** UI Automation's runtime id property, 30000, joins every event's cache request, and `Heard` reads it with `GetCachedPropertyValueEx`, without the redirect to `GetRuntimeId` that `WinPlatform`'s cached read makes (`crates/verbatim-live/src/reader/platform.rs`). Reason: a `GetRuntimeId` read after UI Automation's copy of the id has lapsed fetches it from the provider again ([UI Automation bugs](../../books/dev/src/reference/uia-bugs.md), "UI Automation's copy of an element's runtime id lapses"), which is a call into the application. The build's first test counts mockapp's provider calls for this cached read; if it makes any, the design names it as the one measured exception.
-  - **The window functions**, each from what the code calls (`crates/verbatim-win32/src/window.rs`, `provider.rs`, `process.rs`). None of these functions' pages on Microsoft Learn documents a message sent, where `GetWindowTextW`'s does: "If the target window is owned by the current process, GetWindowText causes a WM_GETTEXT message to be sent" ([`GetWindowTextW`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getwindowtextw)), and no function below reads window text. `GhostWindowFromHungWindow` has no page; the code reaches it through a looked-up export.
+- **The callbacks** hold only APIs that cannot call into an application, by type (Claude, 2026-12-15).
+  - **The WinEvent procedure** has this already: its thread holds `Recorded<System>` (`Hooks::start`, `crates/verbatim-live/src/reader/events.rs`), and `System` implements the window, process, clock and win event APIs and neither UI Automation's nor MSAA's.
+  - **UI Automation's handlers** do not: each builds a whole `Platform` over `Live` (`sink`, the same file), with every UI Automation and MSAA call in reach.
+    - **The API.** `Cached` leaves `UiaApi` for a trait of its own, `UiaCacheApi`, whose one call is `GetCachedPropertyValueEx`. `CallbackApis` is the bound a handler's code takes: `UiaCacheApi`, `WindowsApi`, `ProcessApi` and `ClockApi`. `Apis`, the workers' bound, is `CallbackApis` and the rest, so a rule written over the first runs on both.
+    - **The live type.** `CallbackCalls` holds the callback's `Mta` and implements `CallbackApis` and nothing else, its window, process and clock calls being `System`'s. `heard`, `uia_heard` and `property_changed` take the recorded form of it in place of a `Platform`. Two `compile_fail` doctests pin that it has no `current` and no `walk`.
+    - **No client and no lock.** A cached read is a call on the element, which the apartment's proof opens, so a handler needs no UI Automation client: `Hearing::shared` and its `CheckedLock` go.
+    - **The runtime id** is read as the cached property 30000, which joins every event's cache request, not with `GetRuntimeId`, which calls the provider once UI Automation's copy has lapsed ([UI Automation bugs](../../books/dev/src/reference/uia-bugs.md), "UI Automation's copy of an element's runtime id lapses"). The build's first test counts mockapp's provider calls for the cached read. If it makes any, the build stops and the design names the exception or changes.
+    - **The cached properties.** An event kind's cached set is a list of `CachedId`, whose variants are only the properties a cache answers. `ParentAutomationId`, `TextSummary` and `Suggestions` need calls and have no `CachedId`, so the run-time filter in `uia_cached` goes; the check worker goes on reading the parent's id (`focus_reads`, `crates/verbatim-reader-rules-rewrite/src/event/check.rs`). The reader of an element's values (`Uia`, `crates/verbatim-reader-rules-rewrite/src/values/uia_values.rs`) splits into the cached conversions over `CallbackApis` and those three over `Apis`, and its run-time `Calls::CacheOnly` goes with the split. A worker still reads the runtime id live.
+    - **The recording.** The cached read's recorded name and the runtime id's call change, so this is built before the scenarios are recorded.
 
-    | Member | Windows functions | Sends a message |
-    |---|---|---|
-    | `window` | `IsWindow`, `GetClassNameW`, `GetWindowThreadProcessId`, `IsWindowVisible`, `GetWindowLongW`, `GetPropW`; for a console window, `OpenProcess`, `NtQueryInformationProcess`, `OpenThread`, `GetProcessIdOfThread`; once per process, `CreateToolhelp32Snapshot` | none documented |
-    | `ancestor` | `GetAncestor` | none documented |
-    | `desktop` | `GetDesktopWindow` | none documented |
-    | `foreground` | `GetForegroundWindow` | none documented |
-    | `foreground_thread` | `GetGUIThreadInfo`, which "succeeds even if the active window is not owned by the calling process" ([`GetGUIThreadInfo`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getguithreadinfo)) | none documented |
-    | `hung` | `GhostWindowFromHungWindow`, then `IsHungAppWindow` ([`IsHungAppWindow`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-ishungappwindow)) | none documented |
-    | `program` | `OpenProcess`, `GetProcessTimes`, `QueryFullProcessImageNameW` | none documented |
-    | `provider`, left out | `SendMessageTimeoutW` with `WM_GETOBJECT` | yes |
-    | `message`, left out | `SendMessageTimeoutW` | yes |
-  - **The cached properties.** An event kind's cached set becomes a list of `CachedId`, a type whose variants are only the properties read from a cache, with a total conversion into `PropertyId`; `ParentAutomationId`, `TextSummary` and `Suggestions` have no `CachedId`, so no kind can name them. `ParentAutomationId` leaves the focus kinds' cached set (`UIA_FOCUS_CACHED`, `crates/verbatim-protocol/src/peer/tell/event_kinds.rs`), since the check worker already reads it for the task switcher's item (`focus_reads`, `crates/verbatim-reader-rules-rewrite/src/event/check.rs`) and adds it to the focus's tell, where Core reads it; the test that pins it in the cached set (`a_uia_focus_carries_what_the_overrides_read`) moves to the check's answer. The shared reader of an element's values (`crates/verbatim-reader-rules-rewrite/src/values/uia_values.rs`, `Uia`) splits into a cached part over `CacheReads` and a worker part over `Platform`, which keeps the three conversions; the run-time filter in `uia_cached` goes.
-
-  A callback can then wait only on its post to the reducer, which does not block, and on the brief `CheckedLock` of the shared client (`crates/verbatim-live/src/reader/events.rs`). The WinEvent thread's refusing gate stays, now behind the type.
+  A UI Automation handler can then wait only on its post to the reducer, which does not block.
 
 `Vitals.stalled`, `Reader::stalled` and both logic crates' `Input::Stalled`, which nothing sets outside a test, are removed with it, and Core's judge reads `abandoned` alone.
 
@@ -178,7 +169,7 @@ It is the path taken when Core's pipe closes, a frame does not decode, a write f
 
 ## 8. What the types hold
 
-The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!Send` token, as `MayBlock` and `Mta` are (`crates/verbatim-win32/src/threads.rs`); an obligation is a value consumed by its one discharge, whose drop is the defect or the answer, as `Open` and `Effect::ClosePipe`, `UnopenedElement` and `InFlight` are; a child is held as one `Kept`; the hook's outputs are one concrete type, `KeyPorts`; a lock is a `CheckedLock`; a COM release on a thread that must stay responsive ends a debug build (`verbatim_win32::calls::forbid_com`); and what a thread may call is the trait its platform implements, as `CacheReads` is for a callback. Types are plain enums and structs, with no generic associated types and no emulated higher-kinded types, and their tests are scripted, never generated.
+The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!Send` token, as `MayBlock` and `Mta` are (`crates/verbatim-win32/src/threads.rs`); an obligation is a value consumed by its one discharge, whose drop is the defect or the answer, as `Open` and `Effect::ClosePipe`, `UnopenedElement` and `InFlight` are; a child is held as one `Kept`; the hook's outputs are one concrete type, `KeyPorts`; a lock is a `CheckedLock`; a COM release on a thread that must stay responsive ends a debug build (`verbatim_win32::calls::forbid_com`); and what a thread may call is the trait its platform implements, as `CallbackApis` is for a callback. Types are plain enums and structs, with no generic associated types and no emulated higher-kinded types, and their tests are scripted, never generated.
 
 ### 8.1 Lifecycles
 
@@ -188,7 +179,7 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 - **`Done`**, what a worker tells the root: `Ran(outcome)`, `Unstarted(why)`, `Panicked`.
 - **`Retired`**, why a worker is retired: `Panicked`, uncounted, ended with `Effect::End(worker, Outcome::Done)`; `Stuck`, counted, abandoned with `Effect::Abandon`. `Reader::retire(worker, why)` is the one transition for both, in place of the abandoning half of `withdraw`, and acts only on the worker a post holds now.
 - **`Item`**, what a reader's threads post its main thread, gains `Panicked(WorkerId)`.
-- **`Heard`**, the callbacks' platform, implementing `CacheReads` alone; **`CachedId`**, a property a cache can answer.
+- **`CallbackCalls`**, what a UI Automation callback calls through, implementing `CallbackApis` alone; **`CachedId`**, a property a cache can answer.
 - **`Ending`**, why a reader ends, gains `Panicked`.
 - **`CoreThread`**: `Waiting`, `Busy { since: NonZeroU64 }`, what a read of `reducer_busy` gives the hook and the guardian, in place of a `u64` whose 0 each reader must know means waiting (`StampReader::read` and `CoreLink::stamp`, `crates/verbatim-process/src/guardian/page.rs`). The page keeps the integer, since shared memory must be valid for any bits and be written in one store (Claude, 2026-12-15).
 - **`CoreResponsiveness`**: `Responsive`, `Unresponsive`, an input field of each key, never stored.
@@ -209,7 +200,7 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 | The hook procedure's fallback reads what this call posted | `HandedToCore` is a local of the call (scope) |
 | A retired worker's ids are lost before any later batch is routed | `Reader::retire` calls the crew and `lose_worker` together; run-time, inside one function |
 | The crash record is claimed once per thread in Core | the hook runs the handshake; after a catch only `core_exit::release` is called, which has none |
-| A callback makes no call into an application | it holds a `Heard`, which implements only `CacheReads`, and its rule functions are bound by `CacheReads` (a concrete type and a trait bound; the `compile_fail` doctests) |
+| A callback makes no call into an application | a UI Automation callback holds a `CallbackCalls`, which implements only `CallbackApis`, its rule functions are bound by `CallbackApis`, and the WinEvent procedure holds a `System` (a concrete type and a trait bound; the `compile_fail` doctests) |
 | No event kind's cache names a calling conversion | the cached set is a list of `CachedId`, which has no variant for one (a type) |
 
 ### 8.3 Threads
@@ -223,7 +214,7 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 | A crashed child's trace-writing thread, and its view of the ring's section | a `MayBlock` thread Core's shell starts at an exit parsed `ChildEnd::Crashed`; the view is that thread's, unmapped at its drop | its write | itself, at the write's end, after which it posts its end and the shell joins it; at Core's end it dies with Core's process |
 | A worker's arena and lent elements | the worker, a `MayBlock` thread | its calls | the worker, after a panic as at its end |
 | An `UnopenedElement` unwound on a main thread | none | none | the registration thread, a `MayBlock` thread, through `Platform::stray` |
-| A callback's platform, a `Heard` | its callback thread | never | its callback thread |
+| A UI Automation callback's `CallbackCalls` | its callback thread | never | its callback thread |
 
 ### 8.4 Failures from Windows
 
@@ -290,8 +281,8 @@ Each holds only what this design adds or changes; the guardian's tables hold the
 ### Test tools
 
 - **Scripted unit tests** over the pure parts, with exact postconditions after each step: `CoreResponsiveness` with and without a line; `retire` for a running, a withdrawn and an abandoned worker's job, `Panicked` and `Stuck`, with the abandonment count after each; `retire(W, Stuck)` then `Done::Panicked` from W, the replacement and its job untouched, and the reverse order, the request answered once; the counter's crossing at 11 and its reset at the next call. They cannot produce a hook's removal or a real panic's unwind across a COM call.
-- **Compile tests**: `compile_fail` doctests of `current` and of `walk` on a `Heard`.
-- **Integration tests** over real threads and processes: the cached runtime id read from a `Heard`, with mockapp's provider calls counted at none; a reader shell whose test root panics while an `UnopenedElement` is in flight, exiting `Panicked` after its registration thread releases the element; a worker whose job panics, answered `Ended`, ended and replaced; a child that faults on purpose, its exit code the exception's; a message-only window receiving `WM_INPUT`; a panic in the hook procedure passing or swallowing as `HandedToCore` says. A test root's panic is a step a recording does not show; it stands for a defect, which no recording can show either.
+- **Compile tests**: `compile_fail` doctests of `current` and of `walk` on a `CallbackCalls`.
+- **Integration tests** over real threads and processes: the cached runtime id read through a `CallbackCalls`, with mockapp's provider calls counted at none; a reader shell whose test root panics while an `UnopenedElement` is in flight, exiting `Panicked` after its registration thread releases the element; a worker whose job panics, answered `Ended`, ended and replaced; a child that faults on purpose, its exit code the exception's; a message-only window receiving `WM_INPUT`; a panic in the hook procedure passing or swallowing as `HandedToCore` says. A test root's panic is a step a recording does not show; it stands for a defect, which no recording can show either.
 - **End-to-end**: the Alt menu scenario, which opens and closes Notepad's menu with Alt and holds Alt for autorepeat, asserting the exact speech and the menu's state with raw input registered, since registering it must change nothing applications see; the guardian's fault scenarios for Core.
 
 ## Costs
@@ -321,7 +312,7 @@ Measured before and after: `measure_keys_notepad`'s wake-ups and processor time 
 
 - The hook thread holds the hook's count: its message-only window takes raw input, so both counts are that thread's own and compared in order.
 - No hook watcher and no reinstall are built now; the hook's removal is counted against raw input and logged, and a watcher is built only if Windows is shown to remove the hook in real use.
-- No thread of a reader carries a busy stamp and the answer to `Ping` carries no stall report: a callback cannot call into an application by its platform's type, `CacheReads`. This reverses the ruling of 2026-12-04 that the answer carries a stall report.
+- No thread of a reader carries a busy stamp and the answer to `Ping` carries no stall report: a callback cannot call into an application by the type it calls through (section 5.1). This reverses the ruling of 2026-12-04 that the answer carries a stall report.
 - Core's shell I/O thread carries no busy stamp.
 - A panicked worker is retired by the crew's one transition with abandonment, `Retired::Panicked` uncounted and `Retired::Stuck` counted.
 - No dump of a crashed reader or host in the skeleton: the exit code and the trace window are kept, and a dump from outside, by Core's shell, is added when a crash cannot be read from its trace.
@@ -329,4 +320,4 @@ Measured before and after: `measure_keys_notepad`'s wake-ups and processor time 
 - A panic on a reader's registration thread is caught per item on that thread, and the main thread runs the clean shutdown without closing the registrations, so workers finish their calls.
 - The hook's bypass is always on, whether or not the guardian's step-limit judgement is, since a key held for good is worse than one reordered.
 - A panicked job, in a reader's worker, is answered plain `Ended`, with no reason, and the panic is written to the reader's log as a defect.
-- Recorded as Claude's (2026-12-08), for Dickson to reverse: one `catching` and one panic hook per process in place of a spawner and an edge guard, the hook ending or restarting before any unwind on a thread that does not catch; the hook procedure's fallback read from a per-call `HandedToCore`; `CoreResponsiveness` in place of a bypass flag; `Heard` with `CacheReads` and `CachedId`, the runtime id read from the cache, and `ParentAutomationId` left to the check worker; `retire` keyed by the worker on `Reader`; the count reset at each call of the procedure, and its crossing at 11; the types of section 8.
+- Recorded as Claude's (2026-12-08), for Dickson to reverse: one `catching` and one panic hook per process in place of a spawner and an edge guard, the hook ending or restarting before any unwind on a thread that does not catch; the hook procedure's fallback read from a per-call `HandedToCore`; `CoreResponsiveness` in place of a bypass flag; `CallbackCalls` with `CallbackApis` and `CachedId`, the runtime id read from the cache, and `ParentAutomationId` left to the check worker; `retire` keyed by the worker on `Reader`; the count reset at each call of the procedure, and its crossing at 11; the types of section 8.

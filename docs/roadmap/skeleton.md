@@ -17,7 +17,6 @@ Waiting for Dickson:
 
 - Every new batch step (design.md, "What Core may ask").
 - Logging and latency's part B, the control plane's `Latency` request (its design, section 9).
-- Containment's section 5.1, rewritten over today's API traits; the rest of containment and the guardian was walked through and approved on 2026-12-15.
 - The outcome-rule form where NVDA's outcomes depend on thread order, revisited with worked examples.
 - The real-use loop, an option not decided.
 
@@ -26,7 +25,7 @@ Waiting for Dickson:
 Each step comes before what is built on it, and everything that changes what a recording holds comes before the scenarios are recorded, so that each is recorded once.
 
 1. Core's four folders, the 1,000-line limit with its check, retiering, and `cargo xtask map`. A file a later step rewrites is an exception to the limit until that step splits it, and the UI Automation shapes, which are to be deleted, are not split.
-2. The types other work stands on: containment's `CacheReads`, its design's section 5.1 first rewritten over today's API traits, since `Platform` is now a struct over them and no trait to split, `Pid` and `WindowHandle` non-zero, and one call error type.
+2. The types other work stands on: containment's `CallbackApis`, the calls a UI Automation callback may make (section 5.1), `Pid` and `WindowHandle` non-zero, and one call error type.
 3. The typed protocol: the reference only Core holds, the walk kinds' part 3 with the dialog text walk uncapped, then the focus line as site 1.
 4. Tells and logging: logging's spans, then `Cached` with the one trace id, and `SpeechMark`.
 5. The control plane: the focus report's ancestors, then the control protocol's types with its serialized form pinned, then the event stream, whose frames carry the trace id.
@@ -70,7 +69,7 @@ Each step comes before what is built on it, and everything that changes what a r
 - [x] The model reduced to names only, with `verbatim-window-classes`. Built: f96037bf6.
 - [x] Core in four folders, `features/`, `machinery/`, `objects/` and `handlers/`, with `docs/porting/map.md` updated. Built (Claude, 2026-12-15).
 - [ ] Retiering: `verbatim-input` and `verbatim-speech` to the logic tier, and `crates/verbatim-model/src/theme.rs` into `verbatim-config`.
-- [ ] Each Rust file at most 1,000 lines, tests included, checked in `cargo xtask ci` with listed exceptions.
+- [x] Each Rust file at most 1,000 lines, tests included, checked in `cargo xtask ci` with listed exceptions.
 - [ ] The word "line" kept for text and for recording and log files, after that split: the key line renamed unsent keys (`UnsentKeys`), the focus line focus ancestry, and the job queue's `line()` `waiting()`, in code, documents and the glossary.
 - [ ] `cargo xtask map`: each module of the new crates with its line count and first doc line, printed on demand.
 - [ ] The control plane's event stream with `Frame::Event` for queue entries, so measurement can return on the rewrite.
@@ -149,7 +148,7 @@ Each step comes before what is built on it, and everything that changes what a r
 
 - [x] The guardian ([design](../design/guardian.md)): start and restart, single instance, hang detection, the breaker, dumps from outside. Built: 6aa4a9085.
 - [x] The guardian refuses a non-interactive session.
-- [ ] Containment ([design](../design/containment.md)): every edge contained, a native-exception handler in each child, `CacheReads` for UI Automation callbacks, `Vitals.stalled` removed, the containment scan in ci.
+- [ ] Containment ([design](../design/containment.md)): every edge contained, a native-exception handler in each child, `CallbackApis` for UI Automation callbacks, `Vitals.stalled` removed, the containment scan in ci.
  - [ ] Core's one panic path releasing the keys the hook holds.
  - [ ] The control plane's `InjectFault`, in place of `VERBATIM_TEST_FAULT`, refused by a release build (approved 2026-12-15).
  - [ ] The readers' 200 MiB memory cap removed, with `memory_cap` in `verbatim-process` and its guides, since no process is capped now.
