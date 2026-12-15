@@ -62,14 +62,14 @@ Each step comes before what is built on it, and everything that changes what a r
  - [ ] The dialog text walk uncapped (`MAX_NODES` in `crates/verbatim-protocol/src/peer/batch.rs` today), with rules U2 and U3 of the security model and the dialog's parity entry updated.
 - [ ] The protocol split into `verbatim-protocol` and typed protocol part 1. Built: dfaa6fc6a, 742e1b619, 52db4a15b, 12b92c828, 4d1d3ee48, d3fdbc2c8, a4ced3e25 and 6c52a5be4.
  - [ ] The control protocol on the protocol crate's types, not its own `FocusEntry` and `ServedBy`, with its serialized form pinned by a test.
- - [ ] The focus report's ancestors without their values, read through `DumpTree` instead.
+ - [ ] The focus report's ancestors without their values, read through `DumpTree` instead, and its `line` key renamed `ancestry`.
  - [ ] A reference only Core holds, parsed once from the wire's form, with a short design first.
 - [ ] The phase-end architecture review of what changed since the layout audit, which is held and decided ([architecture](../../books/dev/src/explanation/architecture.md)).
 - [x] The layout's first moves: `verbatim-windows-calls`, Core's features as NVDA's objects, one tree-view rule, WinEvent table and `OBJID` module. Built (Claude, 2026-12-12).
 - [x] The model reduced to names only, with `verbatim-window-classes`. Built: f96037bf6.
 - [x] Core in four folders, `features/`, `machinery/`, `objects/` and `handlers/`, with `docs/porting/map.md` updated. Built (Claude, 2026-12-15).
 - [ ] Retiering: `verbatim-input` and `verbatim-speech` to the logic tier, and `crates/verbatim-model/src/theme.rs` into `verbatim-config`.
-- [x] Each Rust file at most 1,000 lines, tests included, checked in `cargo xtask ci` with listed exceptions.
+- [x] Each Rust file under `crates/` and `xtask/` at most 1,000 lines, tests included, checked in `cargo xtask ci` with listed exceptions.
 - [x] The word "line" kept for text and for recording and log files, after that split: the key line renamed unsent keys (`UnsentKeys`), the focus line focus ancestry, and the job queue's `line()` `waiting()`, in code, documents and the glossary.
 - [ ] `cargo xtask map`: each module of the new crates with its line count and first doc line, printed on demand.
 - [ ] The control plane's event stream with `Frame::Event` for queue entries, so measurement can return on the rewrite.

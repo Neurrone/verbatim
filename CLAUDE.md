@@ -49,7 +49,7 @@ Each has its reason and a worked example in `books/dev/src/explanation/principle
 - Every request and waiter has exactly one answer path, best a token whose drop answers it.
 - State about an owner lives in the owner's record, so its ending drops it.
 - A fact that can be committed and in flight is two named facts, after NVDA's split where it has one.
-- A Rust file is at most 1,000 lines, tests included; `cargo xtask ci` checks it, and each exception is listed with what removes it.
+- A Rust file under `crates/` or `xtask/` is at most 1,000 lines, tests included; `cargo xtask ci` checks it, and each exception is listed with what removes it.
 
 ## Writing
 
