@@ -240,7 +240,7 @@ mod tests {
     /// is suspended, so this test reads both).
     #[test]
     fn a_process_in_its_job_is_snapshotted_and_dumped() {
-        let job = GenerationJob::create(None).expect("a job");
+        let job = GenerationJob::create().expect("a job");
         let system = std::env::var_os("SystemRoot").expect("SystemRoot");
         let exe = Path::new(&system).join("System32").join("PING.EXE");
         let (process, pid) = job
@@ -279,7 +279,7 @@ mod tests {
         if std::env::var_os(OWNER).is_some() {
             // The owner: snapshots a process of its own, prints the clone's
             // pid, and dies holding the snapshot.
-            let job = GenerationJob::create(None).expect("a job");
+            let job = GenerationJob::create().expect("a job");
             let system = std::env::var_os("SystemRoot").expect("SystemRoot");
             let exe = Path::new(&system).join("System32").join("PING.EXE");
             let (process, pid) = job

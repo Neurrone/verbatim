@@ -115,11 +115,10 @@ process is created inside a job object with kill-on-job-close
 (`PROC_THREAD_ATTRIBUTE_JOB_LIST`), contained from its first instruction
 ([verbatim-process](../reference/crates/verbatim-process.md)); if Core
 exits for any reason, a crash included, the kernel closes the job handles
-and kills every child. An outpost's job also caps its memory; past it the
-outpost's allocations fail and it is replaced. Control-plane clients such
-as `verbatim-inspect` are not children and are in no job. Core and its
-children talk over private pipes passed at spawn by handle inheritance, so
-no named endpoint exists to discover or secure.
+and kills every child. Control-plane clients such as `verbatim-inspect`
+are not children and are in no job. Core and its children talk over
+private pipes passed at spawn by handle inheritance, so no named endpoint
+exists to discover or secure.
 
 Outposts and the listener shut down cleanly whenever they end, and are
 killed through their job past the shutdown limit

@@ -39,7 +39,7 @@ Public API:
 Implementation notes, lifecycle. `start` makes two overlapped pipes with
 `overlapped::pipe`, the one the host writes to with a 4096-byte buffer,
 and launches the host on them with `launch_with_ends`, with
-`--pipe-in <handle> --pipe-out <handle> --synth <id>`, no memory cap,
+`--pipe-in <handle> --pipe-out <handle> --synth <id>`
 and the log stem `synth-<id>`. The driver's ends are a
 `transport::EventWriter` for commands and a `transport::EventReader` for
 the host's messages; there is no reader thread

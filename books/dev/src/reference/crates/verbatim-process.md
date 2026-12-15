@@ -18,9 +18,8 @@ Public API:
 - `ChildSpec` — what to launch: `exe`, the executable; `arguments`, a
   closure given the raw values of the child's two inherited pipe handles
   (the one it reads commands from, then the one it writes messages to)
-  that returns the rest of the command line; `log_stem`, which names the
-  child's log file `<log_stem>.log`; and `memory_cap`, an optional
-  per-process memory limit.
+  that returns the rest of the command line; and `log_stem`, which names
+  the child's log file `<log_stem>.log`.
 - `launch_with_ends(spec, ends)` — launches the child over pipes the
   caller made, typically with `overlapped::pipe`: `ChildEnds` holds the
   child's two ends (`commands`, the one it reads, and `messages`, the one
@@ -536,10 +535,8 @@ cannot leave it outside a job, running or suspended, as spawning it
 suspended and then assigning it to the job could. Core holds the only job handle, so however Core ends, the kernel closes the
 handle and kills every child.
 
-The job. It always carries `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. With a
-`memory_cap` it also carries `JOB_OBJECT_LIMIT_PROCESS_MEMORY` with that
-limit, past which the child's allocations fail. Outposts pass 200 MB;
-synthesizer hosts pass none.
+The job. The one `launch_with_ends` makes carries
+`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` alone.
 
 Pipes and inheritance. The caller makes the pipes with every end
 non-inheritable, as `overlapped::pipe` does; the child ends are marked

@@ -97,7 +97,6 @@ fn start_recording(reader: Reader, log_stem: &str, recording: ChildRecording) ->
         exe: Path::new(exe),
         arguments: &arguments,
         log_stem,
-        memory_cap: None,
     };
     let ends = ChildEnds {
         commands: theirs_in,

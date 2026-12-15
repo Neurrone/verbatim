@@ -151,7 +151,7 @@ Each step comes before what is built on it, and everything that changes what a r
 - [ ] Containment ([design](../design/containment.md)): every edge contained, a native-exception handler in each child, `CallbackApis` for UI Automation callbacks, `Vitals.stalled` removed, the containment scan in ci.
  - [ ] Core's one panic path releasing the keys the hook holds.
  - [ ] The control plane's `InjectFault`, in place of `VERBATIM_TEST_FAULT`, refused by a release build (approved 2026-12-15).
- - [ ] The readers' 200 MiB memory cap removed, with `memory_cap` in `verbatim-process` and its guides, since no process is capped now.
+ - [x] The readers' 200 MiB memory cap removed, with `memory_cap` in `verbatim-process` and its guides, since no process is capped now.
  - [ ] MSAA calls stuck in an application cancelled through COM.
  - [ ] The panicking input written as a one-line dump.
  - [ ] `MayBlock` passed through the blocking calls that need it.

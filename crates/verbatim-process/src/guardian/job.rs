@@ -360,14 +360,13 @@ pub enum JobList {
 pub struct GenerationJob(OwnedHandle);
 
 impl GenerationJob {
-    /// A new job that kills on close, with a per-process memory cap when
-    /// given.
+    /// A new job that kills on close.
     ///
     /// # Errors
     ///
     /// The job's creation's error.
-    pub fn create(memory_cap: Option<usize>) -> io::Result<Self> {
-        create_job(memory_cap, JobEnd::Generation).map(Self)
+    pub fn create() -> io::Result<Self> {
+        create_job(JobEnd::Generation).map(Self)
     }
 
     /// The ids of its processes now.
@@ -617,7 +616,7 @@ mod tests {
     /// `IsProcessInJob` and by the job's list, and the job's end ends it.
     #[test]
     fn a_started_process_is_in_its_generation_job() {
-        let job = GenerationJob::create(None).expect("a job");
+        let job = GenerationJob::create().expect("a job");
         let system = std::env::var_os("SystemRoot").expect("SystemRoot");
         let exe = Path::new(&system).join("System32").join("PING.EXE");
         let (process, pid) = job
@@ -633,7 +632,7 @@ mod tests {
         // exit.
         unsafe { WaitForSingleObject(raw(process.handle().owned()), 5000) };
         assert!(matches!(process.exit(), ExitRead::Exited(77)));
-        let other = GenerationJob::create(None).expect("a second job");
+        let other = GenerationJob::create().expect("a second job");
         assert!(matches!(other.holds(&process), InJob::No));
     }
 
@@ -641,7 +640,7 @@ mod tests {
     /// watched, and its exit is seen through the handle `children` gives.
     #[test]
     fn a_started_process_is_listed_among_its_parents_children() {
-        let job = GenerationJob::create(None).expect("a job");
+        let job = GenerationJob::create().expect("a job");
         let system = std::env::var_os("SystemRoot").expect("SystemRoot");
         let exe = Path::new(&system).join("System32").join("PING.EXE");
         let (_process, pid) = job

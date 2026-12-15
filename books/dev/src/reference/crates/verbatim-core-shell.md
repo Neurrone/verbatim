@@ -179,8 +179,8 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
   since a write in flight holds its buffer past the close, and its lookup's
   miss is the shell's one check, logged as a defect.
 - `Launch(ticket, kind)`: a launch thread makes the child's two
-  overlapped pipes of `EVENT_PIPE_BUFFER`, its job, with the 200 MB memory
-  cap and no kill on close (`verbatim_process::launch_kept`), and its log
+  overlapped pipes of `EVENT_PIPE_BUFFER`, its job, with no kill on
+  close (`verbatim_process::launch_kept`), and its log
   file, `listener.log` or `outpost-<generation>.log`, and starts the child
   with its launch line (`verbatim_process::arguments::rewrite`): the
   listener's `--ignore-pids`, an outpost's `--classic-uia` from

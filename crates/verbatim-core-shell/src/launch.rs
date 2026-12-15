@@ -22,10 +22,6 @@ use verbatim_model::Pid;
 use crate::shell::{CoreInbox, Item};
 use verbatim_core_shell_logic::inbox::LaunchedChild;
 
-/// Each child's memory cap: past it a leaking reader's allocations fail and
-/// it ends.
-const MEMORY_CAP: usize = 200 * 1024 * 1024;
-
 /// A launched child's resources, handed to Core's thread by move.
 #[derive(Debug)]
 pub struct Resources {
@@ -204,7 +200,6 @@ fn start(
         exe,
         arguments: &arguments,
         log_stem,
-        memory_cap: Some(MEMORY_CAP),
     };
     let ends = ChildEnds {
         commands: theirs_in,

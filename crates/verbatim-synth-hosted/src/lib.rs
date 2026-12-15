@@ -311,7 +311,6 @@ impl Host {
                 exe,
                 arguments: &arguments,
                 log_stem: &format!("synth-{}", synth.0),
-                memory_cap: None,
             },
             ChildEnds {
                 commands: commands_end,

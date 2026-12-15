@@ -11,9 +11,8 @@ use verbatim_win32::process::QueryHandle;
 use windows::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
 use windows::Win32::System::JobObjects::{
     CreateJobObjectW, JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-    SetInformationJobObject, TerminateJobObject,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
 };
 use windows::Win32::System::Threading::{
     CREATE_NO_WINDOW, CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
@@ -64,7 +63,7 @@ pub fn launch_with_ends(spec: &ChildSpec<'_>, ends: ChildEnds) -> io::Result<Con
 /// it with [`Kept::terminate`].
 #[derive(Debug)]
 pub struct Kept {
-    /// The child's job, holding its memory cap.
+    /// The child's job, by which it is ended.
     pub job: OwnedHandle,
     /// The process handle, with every access its creator has.
     pub process: QueryHandle,
@@ -123,7 +122,7 @@ fn launch_in_job(
 ) -> io::Result<(OwnedHandle, QueryHandle, u32)> {
     let child_in = HANDLE(ends.commands.into_raw_handle());
     let child_out = HANDLE(ends.messages.into_raw_handle());
-    match create_job(spec.memory_cap, end) {
+    match create_job(end) {
         Ok(job) => spawn_contained(spec, job, [child_in, child_out])
             .map(|(job, process, pid)| (job, QueryHandle::from(process), pid)),
         Err(error) => {
@@ -180,7 +179,7 @@ impl KillOnClose {
     ///
     /// The job could not be made.
     pub fn new() -> io::Result<Self> {
-        create_job(None, JobEnd::KillOnClose).map(Self)
+        create_job(JobEnd::KillOnClose).map(Self)
     }
 
     /// Puts `child` in the job, which a child that starts no process of
@@ -204,9 +203,8 @@ impl KillOnClose {
     }
 }
 
-/// Creates a job object that kills on close or not, as `end` says, and,
-/// when given, a per-process memory cap.
-pub(super) fn create_job(memory_cap: Option<usize>, end: JobEnd) -> io::Result<OwnedHandle> {
+/// Creates a job object that kills on close or not, as `end` says.
+pub(super) fn create_job(end: JobEnd) -> io::Result<OwnedHandle> {
     // SAFETY: CreateJobObjectW with null attributes and name creates an
     // unnamed job; the returned handle is validated before use.
     let job = unsafe { CreateJobObjectW(None, PWSTR::null()).map_err(to_io)? };
@@ -233,10 +231,6 @@ pub(super) fn create_job(memory_cap: Option<usize>, end: JobEnd) -> io::Result<O
         JobEnd::KillOnClose => kill,
         JobEnd::Generation => kill | JOB_OBJECT_LIMIT_BREAKAWAY_OK,
     };
-    if let Some(cap) = memory_cap {
-        limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY;
-        limits.ProcessMemoryLimit = cap;
-    }
     // SAFETY: `limits` is a correctly sized JOBOBJECT_EXTENDED_LIMIT_INFORMATION
     // matching the information class.
     unsafe {

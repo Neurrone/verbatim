@@ -368,7 +368,7 @@ impl Guardian<'_> {
         let recording = self.options.recording.for_generation(generation);
         let started = (|| {
             let link = CoreLink::new()?;
-            let job = GenerationJob::create(None)?;
+            let job = GenerationJob::create()?;
             let mut arguments = std::ffi::OsString::from(format!("--guardian {}", link.argument()));
             if extensions == Extensions::Off {
                 arguments.push(" --extensions-off");

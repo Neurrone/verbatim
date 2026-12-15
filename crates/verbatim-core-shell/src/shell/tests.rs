@@ -181,7 +181,6 @@ fn pinging() -> (
         exe: std::path::Path::new(r"C:\Windows\System32\ping.exe"),
         arguments: &arguments,
         log_stem: "verbatim-core-shell-ping",
-        memory_cap: None,
     };
     let ends = ChildEnds {
         commands: theirs_in,

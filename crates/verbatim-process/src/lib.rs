@@ -114,8 +114,6 @@ pub struct ChildSpec<'a> {
     /// Names the child's log file, `<log_stem>.log`, in
     /// [`launch_log_dir`].
     pub log_stem: &'a str,
-    /// A memory limit for the child; past it its allocations fail.
-    pub memory_cap: Option<usize>,
 }
 
 /// The exit code a child is given when [`Contained::kill`] ends it: the

@@ -138,8 +138,6 @@ alone. Core reads `VERBATIM_CONTROL_PIPE` and, in a debug build,
 
 - No trace ring section, so no trace window is written beside a dump;
   the trace's item adds it.
-- No memory cap on Core: its value waits for Core's footprint to be
-  measured.
 - The interface language is not loaded, so the message box is in
   English.
 - A panic on the hook thread ends Core with no snapshot and no dump, as

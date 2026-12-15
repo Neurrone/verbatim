@@ -110,7 +110,6 @@ pub(super) fn parent(settings: &Settings) {
             exe: &exe,
             arguments: &arguments,
             log_stem: "crossing-child",
-            memory_cap: None,
         },
         ChildEnds { commands, messages },
     )
