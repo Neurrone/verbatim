@@ -127,7 +127,9 @@ fn lengths(root: &Path) -> Result<BTreeMap<String, usize>, String> {
         .map(|file| {
             let source = fs::read_to_string(&file)
                 .map_err(|error| format!("{}: {error}", file.display()))?;
-            let path = file.strip_prefix(root).unwrap_or(&file);
+            let path = file
+                .strip_prefix(root)
+                .map_err(|error| format!("{}: {error}", file.display()))?;
             let path = path.display().to_string().replace('\\', "/");
             Ok((path, source.lines().count()))
         })

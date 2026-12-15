@@ -78,7 +78,9 @@ impl RaisedGesture {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EmittedGesture {
     /// A freshly minted trace ID correlating this keypress with everything it
-    /// causes downstream (`books/dev/src/reference/crates/verbatim-core.md`, "The flight recorder").
+    /// causes downstream
+    /// (legacy:books/dev/src/reference/crates/verbatim-core.md, "The flight
+    /// recorder").
     pub trace_id: TraceId,
     /// The gesture that fired.
     pub gesture: GestureId,
