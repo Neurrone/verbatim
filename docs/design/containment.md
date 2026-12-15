@@ -190,6 +190,7 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 - **`Item`**, what a reader's threads post its main thread, gains `Panicked(WorkerId)`.
 - **`Heard`**, the callbacks' platform, implementing `CacheReads` alone; **`CachedId`**, a property a cache can answer.
 - **`Ending`**, why a reader ends, gains `Panicked`.
+- **`CoreThread`**: `Waiting`, `Busy { since: NonZeroU64 }`, what a read of `reducer_busy` gives the hook and the guardian, in place of a `u64` whose 0 each reader must know means waiting (`StampReader::read` and `CoreLink::stamp`, `crates/verbatim-process/src/guardian/page.rs`). The page keeps the integer, since shared memory must be valid for any bits and be written in one store (Claude, 2026-12-15).
 - **`CoreTurn`**: `Fresh`, `Stale`, an input field of each key, never stored.
 - **`Posted`**: `Nothing`, `Line`, one hook procedure call's local.
 - **The hook thread's mark**: `KeyHookThread`, set once at its start.
