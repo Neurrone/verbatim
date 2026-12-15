@@ -1,0 +1,410 @@
+//! The requests out: each one sent, withdrawn, answered or refused, and its
+//! answer delivered to what asked it.
+
+use verbatim_model::objects::Probe;
+use verbatim_protocol::peer::batch::Malformed;
+use verbatim_protocol::peer::{
+    CancelReason, HeldView, PeerGeneration, ProcessKey, RequestNumber, Spent, Time, Unanswered,
+};
+
+use super::decisions::{Decision, Defect, PlanFault, Traced, Unsendable, WatchEnd};
+use super::inputs::Effect;
+use super::launches::EndedBy;
+use super::{Readiness, Shared};
+use crate::machinery::links::{
+    self, Asking, Child, ChildState, Delivered, Ending, GenerationRecord, Halt, MOST_HELD, Names,
+    Out, Owner, Pair, Paired, Peer, Posed, Replied, Unsent,
+};
+use crate::machinery::thing::Reader;
+use crate::machinery::tickets::{Awaited, Timed};
+
+impl Shared {
+    // Requests.
+
+    /// Ends the request `number` from Core's side.
+    pub(super) fn withdraw(&mut self, number: RequestNumber, reason: CancelReason, why: Halt) {
+        self.settle(number, EndedBy::Core(reason), Err(why));
+    }
+
+    /// Ends the request `number`, if it is out, and hands its owner that
+    /// ending.
+    pub(super) fn settle(&mut self, number: RequestNumber, by: EndedBy, ending: Ending) {
+        let Some((out, sent_to)) = self.core.links.take(number) else {
+            return;
+        };
+        let (from, spent) = match by {
+            EndedBy::Peer(from, spent) => {
+                // A bare "not there" can come while the call is still stuck.
+                if let (Ok(_), Some(about), Some(up)) =
+                    (&ending, out.about(), self.core.links.up(from))
+                {
+                    up.returned(number, &about);
+                }
+                (Some(from), Some(spent))
+            }
+            EndedBy::Core(reason) => {
+                self.cancel(&out, number, sent_to, reason);
+                (None, None)
+            }
+            EndedBy::Shell => (None, None),
+        };
+        self.deliver(out, number, (from, spent), ending);
+    }
+
+    /// Has the peer told, at the end of the step, that Core no longer
+    /// awaits `out`.
+    pub(super) fn cancel(
+        &mut self,
+        out: &Out,
+        number: RequestNumber,
+        sent_to: Option<PeerGeneration>,
+        reason: CancelReason,
+    ) {
+        if let Some(up) = sent_to.and_then(|generation| self.core.links.up(generation)) {
+            // A follow may be open, and have no call: stopping it then does
+            // nothing.
+            if let (CancelReason::Withdrawn, Some(about)) = (reason, out.about()) {
+                up.withdrawn.push((number, about));
+            }
+            up.cancels.push((number, reason));
+        }
+    }
+
+    /// Hands a request's owner its one ending, with the peer that answered
+    /// and what it spent on it, if one did: the front entry and the reducer
+    /// at once, the front entry's figures counting it, a record by a job. A
+    /// watch's is logged alone.
+    pub(super) fn deliver(
+        &mut self,
+        out: Out,
+        number: RequestNumber,
+        (from, spent): (Option<PeerGeneration>, Option<Spent>),
+        ending: Ending,
+    ) {
+        match out.owner {
+            Owner::Front(deliver, turn) => {
+                let probes = answer_probes(&ending);
+                let malformed = deliver(ending).malformed;
+                self.write_answered(probes, malformed);
+                self.refused(from, malformed);
+                let mut turn = turn.borrow_mut();
+                if let Some(answered) = turn.run.waits.answered() {
+                    turn.run.waits = answered;
+                }
+                let counted = turn.delivered(out.sent, self.core.now, spent);
+                let trace = turn.cause.trace();
+                drop(turn);
+                self.spoiled(trace, counted);
+            }
+            Owner::Call(deliver) => {
+                let probes = answer_probes(&ending);
+                let Delivered { outcome, malformed } = deliver(ending);
+                self.write_answered(probes, malformed);
+                self.refused(from, malformed);
+                let cause = self.own_cause();
+                self.result(Awaited::Request(number), outcome, cause);
+            }
+            Owner::Watch(_) => {
+                let how = match ending {
+                    Err(Halt::Ended) => WatchEnd::Followed,
+                    Err(Halt::Refused) => WatchEnd::Refused,
+                    Err(Halt::Unanswered(why)) => WatchEnd::Unanswered(why),
+                    Ok(_) | Err(Halt::Withdrawn) => {
+                        self.refused(from, Some(Malformed::Kind));
+                        WatchEnd::Unanswered(Unanswered::Malformed)
+                    }
+                };
+                self.log(Decision::WatchEnded(number, how));
+            }
+            Owner::Ping(probed) => self.judge(probed, &ending),
+            Owner::Registration(_) if matches!(ending, Ok(Replied::Idle)) => {
+                if let Readiness::Waiting { registered, .. } = &mut self.readiness {
+                    *registered = true;
+                }
+            }
+            Owner::Registration(listener) => self.registration_failed(listener, &ending),
+            Owner::Barrier(reader) => {
+                let answered = match &ending {
+                    Ok(Replied::Idle) | Err(Halt::Unanswered(Unanswered::ReaderEnded)) => true,
+                    Ok(Replied::Steps(_) | Replied::Pong(_)) => {
+                        self.refused(from, Some(Malformed::Kind));
+                        false
+                    }
+                    Err(Halt::Unanswered(_) | Halt::Ended | Halt::Refused | Halt::Withdrawn) => {
+                        false
+                    }
+                };
+                self.barrier_ended(reader, answered);
+            }
+            Owner::Control(deliver) => {
+                let Delivered { outcome, malformed } = deliver(ending);
+                self.refused(from, malformed);
+                self.effects.push(Effect::Answer(outcome));
+            }
+        }
+    }
+
+    /// Writes the probes of an answer that reached its request, before the
+    /// request's job resumes, whether or not the job reads them; an answer
+    /// that did not parse writes none.
+    fn write_answered(&mut self, probes: Vec<Probe>, malformed: Option<Malformed>) {
+        if malformed.is_none() {
+            self.core.verdicts.write(probes, self.core.now);
+        }
+    }
+
+    fn refused(&mut self, from: Option<PeerGeneration>, malformed: Option<Malformed>) {
+        if let (Some(from), Some(malformed)) = (from, malformed) {
+            self.log(Decision::Malformed(from, Some(malformed)));
+        }
+    }
+
+    /// The run of `reader` to ask, with its pair, which is started if it is
+    /// a program's that is not run.
+    fn run_of(&mut self, reader: Reader) -> Result<(PeerGeneration, Pair), Unanswered> {
+        let peer = match reader {
+            // No outpost can be opened in a process no one can open.
+            Reader::None | Reader::Program(ProcessKey::Unopenable(_)) => {
+                return Err(Unanswered::NotThere);
+            }
+            // A generation whose pipe is closed keeps nothing, whether or
+            // not its child has exited yet.
+            Reader::Run(run) => {
+                let child = self.core.links.child(run);
+                let open = child.filter(|(_, child)| !child.ending());
+                return open
+                    .map(|(peer, _)| (run, Pair::of(peer)))
+                    .ok_or(Unanswered::NotThere);
+            }
+            Reader::Program(ProcessKey::Run(run)) => Peer::Outpost(run),
+            Reader::Plain => Peer::Listener,
+        };
+        // Its ending child is no one's to wait for: the address's next run
+        // starts at its exit, and serves the next request.
+        if self.core.links.ends(peer) {
+            return Err(Unanswered::ReaderEnded);
+        }
+        self.run_peer(peer);
+        let run = self
+            .core
+            .links
+            .serving(peer)
+            .ok_or(Unanswered::ReaderEnded)?;
+        Ok((run, Pair::of(peer)))
+    }
+
+    /// Asks `reader` what the running job posed, whose results `owner` takes,
+    /// a broken plan logged on the trace `traced`. It is awaited until
+    /// `due`, or for as long as it lasts.
+    pub(in crate::machinery) fn ask<T>(
+        &mut self,
+        (reader, traced): (Reader, Traced),
+        posed: Posed<T>,
+        due: Option<Time>,
+        owner: impl FnOnce(T) -> Owner,
+    ) {
+        let run = self.run_of(reader);
+        let asked = run.map_err(NotAsked::Unanswered).and_then(|(to, pair)| {
+            let asking =
+                links::batch(posed.asked, &posed.names, to).map_err(NotAsked::Malformed)?;
+            Ok((to, pair.ask(asking)))
+        });
+        let run = run.ok().map(|(run, _)| run);
+        let named = posed.names.iter().flatten();
+        let mut own = named.filter(|object| Some(object.of()) == run);
+        let window = own.clone().find_map(|object| object.window().cloned());
+        let peer = run.and_then(|run| Some(self.core.links.child(run)?.0));
+        let program = peer.and_then(Peer::program);
+        let program = program.or_else(|| own.next()?.program());
+        let mut out = Out {
+            owner: owner(posed.deliver),
+            _names: posed.names,
+            program,
+            // A plain window is read with no call into its application, so
+            // no hang check judges it.
+            window: posed
+                .window
+                .or(window)
+                .filter(|window| !window.process.is_plain()),
+            sent: self.core.now,
+            due: None,
+        };
+        match asked {
+            Ok((generation, Ok(paired))) => {
+                let timer = |at| self.core.timers.at(at, Timed::Request(posed.number));
+                out.due = due.map(timer);
+                let unsent = Unsent {
+                    number: posed.number,
+                    deadline: due,
+                    ask: paired,
+                    out,
+                };
+                self.post(generation, unsent);
+            }
+            // As the reader would refuse it (`docs/design/protocol.md`,
+            // change 3).
+            Ok((_, Err(Asking::Steps(_) | Asking::Follow(_)))) => {
+                let unsent = PlanFault::unsent(posed.number, Unsendable::Unpaired);
+                self.log_traced(traced, Decision::Defect(Defect::Plan(unsent)));
+                self.deliver(out, posed.number, (None, None), Err(Halt::Refused));
+            }
+            Err(NotAsked::Malformed(malformed)) => {
+                let why = Unsendable::Malformed(malformed);
+                let unsent = PlanFault::unsent(posed.number, why);
+                self.log_traced(traced, Decision::Defect(Defect::Plan(unsent)));
+                let why = Unanswered::Malformed;
+                self.deliver(out, posed.number, (None, None), Err(why.into()));
+            }
+            Err(NotAsked::Unanswered(why)) => {
+                self.deliver(out, posed.number, (None, None), Err(why.into()));
+            }
+        }
+    }
+
+    /// Asks for the reducer itself.
+    pub(in crate::machinery) fn post_own(
+        &mut self,
+        generation: PeerGeneration,
+        ask: Paired,
+        owner: Owner,
+        at: Option<Time>,
+    ) -> RequestNumber {
+        let number = self.core.mint();
+        let due = at.map(|at| self.core.timers.at(at, Timed::Request(number)));
+        let unsent = Unsent {
+            number,
+            deadline: at,
+            ask,
+            out: Out {
+                owner,
+                _names: Names::new(),
+                program: None,
+                window: None,
+                sent: self.core.now,
+                due,
+            },
+        };
+        self.post(generation, unsent);
+        number
+    }
+
+    /// Sends a request, or keeps it until its peer is ready.
+    pub(super) fn post(&mut self, generation: PeerGeneration, unsent: Unsent) {
+        if let Some((
+            _,
+            Child {
+                state: ChildState::Starting { requests, .. },
+                ..
+            },
+        )) = self.core.links.child(generation)
+        {
+            requests.push(unsent);
+            return;
+        }
+        self.send(generation, unsent);
+    }
+
+    /// Sends a request to the linked child `generation` as its pair's
+    /// message, the one place an ask becomes one; ends it as one whose
+    /// reader ended when the child has no pipe
+    /// (`docs/design/protocol.md`, change 3).
+    pub(super) fn send(&mut self, generation: PeerGeneration, unsent: Unsent) {
+        let Unsent {
+            number,
+            deadline,
+            ask,
+            mut out,
+        } = unsent;
+        // The wait for its reader to start, if it waited, counts for the
+        // job that awaits it, before its time is overwritten.
+        if let Owner::Front(_, turn) = &out.owner {
+            let mut turn = turn.borrow_mut();
+            let counted = turn.started_reader(out.sent, self.core.now);
+            let trace = turn.cause.trace();
+            drop(turn);
+            self.spoiled(trace, counted);
+        }
+        out.sent = self.core.now;
+        let window = out.judged_by().map(|window| window.handle);
+        let Some((_, linked, open)) = self.core.links.sending(generation) else {
+            let ended = Unanswered::ReaderEnded.into();
+            self.deliver(out, number, (None, None), Err(ended));
+            return;
+        };
+        let held = match window {
+            // The shell may refuse to send it, so it tells the peer nothing
+            // for certain.
+            Some(_) => held(generation, linked, &mut self.effects),
+            None => tell_held(generation, linked, &mut self.effects),
+        };
+        linked.out.insert(number, out);
+        let message = ask.message(number, deadline, held);
+        open.send(&mut self.effects, message, window);
+    }
+
+    /// What Core holds of the linked child `generation`'s, as a message
+    /// sure to be sent it: `None` once its pipe has ended.
+    #[cfg(feature = "sim")]
+    pub(super) fn tell_held(&mut self, generation: PeerGeneration) -> Option<HeldView> {
+        let (_, linked, _) = self.core.links.sending(generation)?;
+        Some(tell_held(generation, linked, &mut self.effects))
+    }
+}
+
+/// What Core holds of the objects of `generation`, whose link is `linked`,
+/// as a message is sent it; a reader's first count past the most it may hold
+/// is logged in `effects`.
+pub(super) fn held(
+    generation: PeerGeneration,
+    linked: &mut GenerationRecord,
+    effects: &mut Vec<Effect>,
+) -> HeldView {
+    linked.brought.retain(|object| object.strong_count() > 0);
+    let ids = linked.held();
+    let handled = linked.counted.through();
+    let many = !u32::try_from(ids.len()).is_ok_and(|held| held <= MOST_HELD);
+    if many && !std::mem::replace(&mut linked.crowded, true) {
+        let many = Decision::ManyHeld(generation, ids.len());
+        effects.push(Effect::Log(Traced::OutOfTurn, many));
+    }
+    HeldView { handled, ids }
+}
+
+/// The same, in a message sure to be sent, which then tells the reader
+/// what Core has stepped.
+pub(super) fn tell_held(
+    generation: PeerGeneration,
+    linked: &mut GenerationRecord,
+    effects: &mut Vec<Effect>,
+) -> HeldView {
+    let held = held(generation, linked, effects);
+    linked.told = held.handled;
+    held
+}
+
+/// The requests that waited for a starting child, by their numbers.
+pub(super) fn unsent(requests: Vec<Unsent>) -> impl Iterator<Item = (RequestNumber, Out)> {
+    requests
+        .into_iter()
+        .map(|unsent| (unsent.number, unsent.out))
+}
+
+/// A child's message Core does not take.
+pub(super) struct NotTaken;
+
+/// Why a posed plan was not asked of its reader.
+enum NotAsked {
+    /// No reader serves it, for this reason.
+    Unanswered(Unanswered),
+    /// It breaks this rule of the protocol.
+    Malformed(Malformed),
+}
+
+/// Every provider probe an answer `ending` carries.
+fn answer_probes(ending: &Ending) -> Vec<Probe> {
+    match ending {
+        Ok(Replied::Steps(results)) => results.probes(),
+        Ok(Replied::Pong(_) | Replied::Idle)
+        | Err(Halt::Ended | Halt::Refused | Halt::Unanswered(_) | Halt::Withdrawn) => Vec::new(),
+    }
+}

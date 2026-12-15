@@ -1,0 +1,245 @@
+//! The kinds of kept focus (`docs/design/live-focus.md`, "Kept facts", the
+//! table of meanings per `T`), and what judges each.
+
+use verbatim_protocol::peer::batch::{Known, Subject, WalkEnd};
+use verbatim_protocol::peer::{Identity, NodeRef, NodeWindow, Unanswered};
+
+use super::{Focus, Line, SEAL};
+use crate::machinery::as_of::{AsOf, JudgesIs, JudgesStill};
+use crate::machinery::cx::Judging;
+use crate::machinery::focus::{KeptNode, WatchPump};
+use crate::machinery::thing::Thing;
+
+/// An event's control that is the committed focus: its identity, and its
+/// node if found. Judged by `is` and `still`.
+#[derive(Clone, Debug)]
+pub struct Handled {
+    pub(super) identity: Option<Identity>,
+    pub(super) node: Option<NodeRef>,
+}
+
+/// The committed focus's identity and node. Judged by `is` and `still`.
+#[derive(Clone, Debug)]
+pub struct Located {
+    pub(super) identity: Option<Identity>,
+    pub(super) node: NodeRef,
+}
+
+/// An entry's place in one commit's line: 0 for the focus, 1 for the
+/// nearest ancestor. A place has no identity, so it is judged by `still`
+/// alone.
+#[derive(Clone, Copy, Debug)]
+pub struct Place(pub(super) usize);
+
+/// The place in the held line of each stopping point a walk was given,
+/// judged only inside the commit, which refuses a stale one.
+#[derive(Debug)]
+pub struct Held {
+    pub(super) places: Vec<usize>,
+}
+
+/// Core's reference to one committed focus's node. Only Core makes one,
+/// and no question names it but its own.
+pub type FocusNode = AsOf<Focus, Located>;
+
+/// The committed focus as an event's control, with its node when found.
+/// Only Core makes one.
+pub type FocusHandle = AsOf<Focus, Handled>;
+
+/// An ancestor of the committed focus as an event's control: its place in
+/// the line of one commit. Only Core makes one.
+pub type AncestorNode = AsOf<Focus, Place>;
+
+/// One commit of the focus, with nothing of it: what a result about the
+/// focus is kept for, dropped by the next commit. Only Core makes one.
+pub type FocusCommit = AsOf<Focus, ()>;
+
+impl<T> AsOf<Focus, T> {
+    /// The commit it is of.
+    pub(in crate::machinery) const fn commit(&self) -> FocusCommit {
+        self.restamp((), &SEAL)
+    }
+}
+
+/// The proof of a commit's bump of the generation, made only by
+/// [`Focus::next`] as it bumps, and spent by [`Focus::commit`] in the same
+/// step: what the commit hands out is stamped with it.
+#[derive(Debug)]
+pub(in crate::machinery::focus) struct Next(pub(super) AsOf<Focus, ()>);
+
+/// The proof of a reattach's bump, made only by [`Focus::next_reattach`]
+/// as it bumps and takes the detached line, which it carries to
+/// [`Focus::reattach`] in the same step, so a reattach has no line to miss.
+#[derive(Debug)]
+pub(in crate::machinery::focus) struct Reattach {
+    pub(super) at: AsOf<Focus, ()>,
+    pub(super) line: Box<Line<()>>,
+}
+
+/// What the focus job walks a focus's line by, read once: the line's
+/// stopping points for the walk, with the place in the held line of the
+/// entry each names, kept.
+#[derive(Debug)]
+pub(in crate::machinery::focus) struct Walk {
+    /// The line's stopping points, for the walk.
+    pub(in crate::machinery::focus) until: Vec<Known>,
+    /// The place of each.
+    pub(in crate::machinery::focus) held: AsOf<Focus, Held>,
+}
+
+/// `isLastFocusObj` (`eventHandler.py` 229 to 232), NVDA's
+/// `obj == api.getFocusObject()`: the same commit, or the same control
+/// committed since, by its identity. A kept focus with no identity is the
+/// focus only while still.
+/// Implements `JudgesIs` for each kind that carries the focus's identity.
+macro_rules! judges_is {
+    ($($kind:ty),*) => {$(
+        impl JudgesIs<$kind> for Focus {
+            fn is(&self, kept: &AsOf<Self, $kind>, _: &Judging) -> bool {
+                self.generation.still(kept, &SEAL)
+                    || self.is_focus(kept.open(&SEAL).identity.as_ref())
+            }
+        }
+    )*};
+}
+
+judges_is!(Handled, Located);
+
+/// Implements `JudgesStill` for each kind judged by `still`.
+macro_rules! judges_still {
+    ($($kind:ty),*) => {$(
+        impl JudgesStill<$kind> for Focus {
+            fn still(&self, kept: &AsOf<Self, $kind>, _: &Judging) -> bool {
+                self.generation.still(kept, &SEAL)
+            }
+        }
+    )*};
+}
+
+judges_still!((), Handled, Located, Place, WatchPump);
+
+impl AsOf<Focus, Held> {
+    /// The place in the held line of the entry a walk that ended at `end`
+    /// met, `None` when it met none.
+    pub(in crate::machinery) fn met(&self, end: WalkEnd) -> Result<Option<usize>, Unanswered> {
+        let places = &self.open(&SEAL).places;
+        match end {
+            WalkEnd::Met(place) => {
+                let place = usize::try_from(place).ok();
+                let met = place.and_then(|place| places.get(place).copied());
+                Ok(Some(met.ok_or(Unanswered::Malformed)?))
+            }
+            // A walk the listener ended at an MSAA window is completed before
+            // it is judged; one ending below the top otherwise enters only the
+            // ancestors read, and meets nothing.
+            WalkEnd::Top
+            | WalkEnd::ProcessBoundary
+            | WalkEnd::Msaa(_)
+            | WalkEnd::ParentFailed { .. }
+            | WalkEnd::PlainFrom(_) => Ok(None),
+        }
+    }
+}
+
+impl AsOf<Focus, WatchPump> {
+    /// The watch to pump.
+    pub(in crate::machinery) const fn pump(&self) -> WatchPump {
+        *self.open(&SEAL)
+    }
+}
+
+impl AsOf<Focus, NodeWindow> {
+    /// What the reattach job asks: the detached focus's window.
+    pub(in crate::machinery) fn asked(&self) -> Thing {
+        Thing::from(self.open(&SEAL))
+    }
+}
+
+impl Next {
+    /// The new focus as an event's control, `identity`, found as `node`:
+    /// what its watch's events are about.
+    pub(in crate::machinery::focus) fn handle(
+        &self,
+        identity: Option<Identity>,
+        node: NodeRef,
+    ) -> FocusHandle {
+        handle(&self.0, identity, node)
+    }
+}
+
+impl Reattach {
+    /// As [`Next::handle`].
+    pub(in crate::machinery::focus) fn handle(
+        &self,
+        identity: Option<Identity>,
+        node: NodeRef,
+    ) -> FocusHandle {
+        handle(&self.at, identity, node)
+    }
+}
+
+/// The focus a write stamped `at` makes, `identity`, found as `node`.
+pub(super) fn handle(
+    at: &AsOf<Focus, ()>,
+    identity: Option<Identity>,
+    node: NodeRef,
+) -> FocusHandle {
+    let node = Some(node);
+    at.restamp(Handled { identity, node }, &SEAL)
+}
+
+impl FocusNode {
+    /// Its node, for a test that watches it beside the focus's own watch.
+    #[cfg(test)]
+    pub(crate) fn test_node(&self) -> &NodeRef {
+        &self.open(&SEAL).node
+    }
+
+    /// Its node without its stamp, for say-all to read whatever is focused
+    /// since.
+    #[must_use]
+    pub fn keep(self) -> KeptNode {
+        KeptNode {
+            node: self.open(&SEAL).node.clone(),
+        }
+    }
+
+    /// A subject naming the focus's node, new for each step.
+    pub(in crate::machinery::focus) fn subject(&self) -> Subject<NodeRef> {
+        Subject::<NodeRef>::from(&self.open(&SEAL).node)
+    }
+
+    /// The focus's node, for a step that takes a narrower subject.
+    pub(in crate::machinery::focus) fn node_ref(&self) -> &NodeRef {
+        &self.open(&SEAL).node
+    }
+
+    /// What a question about it is about.
+    pub(in crate::machinery::focus) fn thing(&self) -> Thing {
+        Thing::from(&self.open(&SEAL).node)
+    }
+}
+
+impl FocusHandle {
+    /// Its node, when its program reports it focused and its reader runs.
+    #[must_use]
+    pub fn node(&self) -> Option<FocusNode> {
+        let handled = self.open(&SEAL);
+        let identity = handled.identity.clone();
+        let node = handled.node.clone()?;
+        Some(self.restamp(Located { identity, node }, &SEAL))
+    }
+
+    /// Its line entry, the focus's place in its commit's line.
+    pub(crate) fn at(&self) -> AsOf<Focus, Place> {
+        self.restamp(Place(0), &SEAL)
+    }
+}
+
+impl AncestorNode {
+    /// Its place in the line: 1 for the nearest ancestor.
+    #[cfg(test)]
+    pub(crate) fn place(&self) -> usize {
+        self.open(&SEAL).0
+    }
+}

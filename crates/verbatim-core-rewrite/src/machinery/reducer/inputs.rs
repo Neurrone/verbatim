@@ -1,0 +1,209 @@
+//! What one step of the reducer takes and what it gives.
+
+use verbatim_model::stroke::{SentTransition, Stroke};
+use verbatim_model::{CallerUtteranceId, KeySeq, Pid, UtteranceId, WindowHandle};
+use verbatim_protocol::peer::end::ChildEnd;
+use verbatim_protocol::peer::{
+    FromListener, FromOutpost, NonEmpty, PeerGeneration, ProcessRun, RequestNumber, Time,
+};
+
+use super::Leaving;
+use super::check::InUse;
+use super::decisions::{Decision, Traced};
+#[cfg(any(test, feature = "sim"))]
+use crate::features::probe;
+use crate::machinery::commands::{Chord, Resolved};
+use crate::machinery::harness::{self, ControlInput, HarnessNumber, IdleAnswer};
+use crate::machinery::keys::Press;
+use crate::machinery::links::{ChildKind, Integrity, LaunchTicket, Open, Sending};
+use crate::machinery::queue::Unsaid;
+use crate::machinery::settings::Stack;
+use crate::machinery::speech::Speech;
+#[cfg(test)]
+use crate::machinery::work::WorkDone;
+use crate::machinery::work::{Work, WorkAnswered};
+
+/// What Core's shell hands the reducer.
+#[derive(Debug)]
+pub enum Input {
+    /// The listener's message (`docs/design/protocol.md`, change 3).
+    Listener(PeerGeneration, FromListener),
+    /// An outpost's message, in either of its states.
+    Outpost(PeerGeneration, FromOutpost),
+    /// A child's message that did not decode as its pair's.
+    Undecoded(PeerGeneration),
+    /// A peer's pipe ended, after every message it wrote.
+    PipeEnded(PeerGeneration),
+    /// A child's process started, with this id: its launch's ticket, become
+    /// its open pipe.
+    Launched(Open, Pid),
+    /// A child's process could not be started: its launch's ticket, given
+    /// back.
+    LaunchFailed(LaunchTicket),
+    /// A program was opened for its outpost: its run, as read, and its
+    /// integrity level.
+    Opened(PeerGeneration, ProcessRun, Integrity),
+    /// A program could not be opened for its outpost, for this reason.
+    Unopened(PeerGeneration, Unopened),
+    /// A child's process exited, for this reason.
+    Exited(PeerGeneration, ChildEnd),
+    /// A program's run that Core had its shell watch ([`Effect::Watch`])
+    /// exited, or was gone as its watch opened.
+    ProgramExited(ProcessRun),
+    /// The keyboard hook is installed, a fact of Core's readiness
+    /// (`docs/design/protocol.md`, change 2).
+    Hooked,
+    /// A key was pressed, and this is what it comes to, found as it arrived
+    /// ([`commands::resolve`](crate::commands::resolve)). A command's job
+    /// owns the key if the hook held it.
+    Pressed(Press, Resolved),
+    /// The hook deferred a key behind a held one.
+    Deferred {
+        /// The key.
+        stroke: Stroke,
+        /// Whether it was pressed, or else released.
+        pressed: bool,
+    },
+    /// The hook dropped its line of keys.
+    KeysReset,
+    /// The shell did not send this request, since its window is hung.
+    RefusedHung(RequestNumber),
+    /// The answer of the last [`Effect::Check`], read as it is given: the
+    /// requests whose windows are hung, and what is in use, `None` with no
+    /// window in front.
+    Checked(Vec<RequestNumber>, Option<InUse>),
+    /// A job's blocking work ended, as its [`Answer`](crate::WorkAnswer) said.
+    Worked(WorkAnswered),
+    /// The reducer's next wake, [`Reducer::next_due`](super::Reducer::next_due), came.
+    Time,
+    /// What speech reached, posted by the speech root
+    /// (`docs/design/protocol.md`, change 11).
+    SpeechProgress(SpeechProgress),
+    /// The harness's key of this number reached Core, after every
+    /// transition of its stroke.
+    HarnessKey(HarnessNumber),
+    /// A request of the control plane's.
+    Control(ControlInput),
+    /// Quit, in this way: every child is closed, and Core exits at the end
+    /// of the step. A second quit does nothing.
+    Quit(Leaving),
+    /// A probe to queue.
+    #[cfg(any(test, feature = "sim"))]
+    Probe(probe::Job),
+}
+
+#[cfg(test)]
+impl Input {
+    /// Work `number`'s answer, `None` when it had not started in time,
+    /// made as no shell can make it, for tests of a malformed answer and
+    /// of answers built by hand.
+    pub(crate) const fn worked(number: RequestNumber, done: Option<WorkDone>) -> Self {
+        Self::Worked(WorkAnswered::new(number, done))
+    }
+}
+
+/// Why a program could not be opened for its outpost. Each leaves the run
+/// as gone to Core, which opens it again for the next request that needs
+/// it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unopened {
+    /// The harness names its process to be ignored.
+    Ignored,
+    /// Its run has ended, or its process is another run.
+    Gone,
+    /// Windows refused the opening, as for a protected process.
+    Refused,
+    /// The opening failed for another reason, logged where it failed.
+    Failed,
+}
+
+/// What speech reached, in order with the utterances Core said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SpeechProgress {
+    /// Speech reached a mark.
+    Mark {
+        /// The utterance.
+        utterance: UtteranceId,
+        /// The mark's number in it.
+        mark: u32,
+        /// When speech reached it, which begins the trace of what its job
+        /// says (`docs/design/logging-latency.md`, section 4.1).
+        reached: Time,
+    },
+    /// An utterance was spoken to its end or dropped, once for every
+    /// utterance.
+    Ended {
+        /// The utterance.
+        utterance: UtteranceId,
+    },
+}
+
+/// What the reducer has Core's shell do, in order.
+#[derive(Debug)]
+pub enum Effect {
+    /// Send a child a message of its pair's, unless this window of the
+    /// request is hung. Only [`Open::send`] makes one, while the child's
+    /// pipe is open.
+    Send(Sending),
+    /// Watch each of these runs for its exit, told as
+    /// [`Input::ProgramExited`], at once for one already gone; a run
+    /// watched already is not watched twice, and one that cannot be opened
+    /// is not watched (`docs/design/protocol.md`, change 4).
+    Watch(NonEmpty<ProcessRun>),
+    /// Close a child's pipe, and wait for its exit.
+    ClosePipe(Open),
+    /// Start a child of this kind, answering with the ticket.
+    Launch(LaunchTicket, ChildKind),
+    /// Open a program for its outpost, as the next input says.
+    Open(PeerGeneration, ProcessRun),
+    /// End a child that did not exit in time.
+    EndChild(PeerGeneration),
+    /// Speak, with what the saying job hands speech: its cause, times and
+    /// figures, which Core's shell completes as it applies this
+    /// (`docs/design/logging-latency.md`, section 4.2).
+    Say(CallerUtteranceId, KeySeq, Speech, Unsaid),
+    /// Tell the speech root the profile stack, which changed here, in order
+    /// with speech.
+    Profiles(Stack),
+    /// Stop all speech, as NVDA's `speech.cancelSpeech` does.
+    StopAllSpeech,
+    /// Drop these focus utterances, each where the speech process still
+    /// holds it, as NVDA's speech manager drops cancelled speech
+    /// (`speech/manager.py` 565 to 580): their subject is no longer current.
+    /// An id it no longer holds is ignored.
+    DropStaleSpeech(Vec<UtteranceId>),
+    /// Send the program these keys.
+    SendKeys(Vec<SentTransition>),
+    /// Send the program this chord: its modifiers not down pressed first
+    /// and released after, its key's press and its release.
+    Press(Chord),
+    /// Find which of these requests' windows are hung, and what is in use.
+    Check(Vec<(RequestNumber, WindowHandle)>),
+    /// Do this blocking work, unless its time has passed.
+    Work(Work),
+    /// Give up on the worker doing this blocking work.
+    AbandonWork(RequestNumber),
+    /// Core is ready, said once: its keyboard hook is installed, its
+    /// listener's desktop registration is made, its first focus is committed, and
+    /// Verbatim's own outpost and two unassigned outposts are up
+    /// (`docs/design/protocol.md`, change 2).
+    Ready,
+    /// The outpost of this program exited, for this reason, and Core has
+    /// handled its end: sent to the control plane's event subscribers
+    /// (`docs/design/protocol.md`, change 9).
+    OutpostEnded(ProcessRun, ChildEnd),
+    /// Answer a control request now.
+    Answer(harness::Answer),
+    /// Answer that Core is idle once speech has taken in every utterance
+    /// said before.
+    AnswerAfterSpeech(IdleAnswer),
+    /// Open Verbatim's menu at the desktop's centre, as NVDA's `showGui`
+    /// does (`gui/__init__.py` 202 to 207).
+    ShowMenu,
+    /// Core quits: its process ends, after the exit sound for
+    /// `Leaving::Quit` and with none for `Leaving::Replaced`. The last
+    /// effect Core gives.
+    Exit(Leaving),
+    /// Log a decision, with the trace of the entry it is about.
+    Log(Traced, Decision),
+}

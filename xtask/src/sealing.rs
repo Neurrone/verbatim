@@ -67,16 +67,14 @@ const OPEN: &[(&str, &[&str])] = &[
     ("features.rs", &["Job", "CommandName"]),
     ("probe.rs", &["Woke", "Focused"]),
     // What speech reached is an input the shell steps (Claude, 2026-12-08).
+    ("inputs.rs", &["Input", "Effect", "SpeechProgress"]),
     (
-        "reducer.rs",
+        "decisions.rs",
         &[
-            "Input",
-            "Effect",
             "Decision",
             "Defect",
             "WatchEnd",
             "NotKept",
-            "SpeechProgress",
             // The trace a logged decision is about, which the shell writes
             // (Claude, 2026-12-10).
             "Traced",
@@ -132,7 +130,8 @@ const OPEN: &[(&str, &[&str])] = &[
     // the program (Claude, 2026-12-08).
     // What Core sends a child passes to the shell in `Effect::Send`
     // (Claude, 2026-12-08).
-    ("links.rs", &["Peer", "Integrity", "ToChild"]),
+    ("links.rs", &["Peer", "Integrity"]),
+    ("pair.rs", &["ToChild"]),
     // Who told an event passes to the shell in `Decision::Replaced`
     // (Claude, 2026-12-08).
     ("kinds.rs", &["Teller"]),
@@ -151,11 +150,10 @@ const OPEN: &[(&str, &[&str])] = &[
             "AfterSayAll",
             "SayAllAtPress",
             "Resolved",
-            "Layer",
-            "RemapTo",
             "Job",
         ],
     ),
+    ("binding.rs", &["Layer", "RemapTo"]),
     // The control plane's requests and answers pass between the reducer,
     // Core's shell and the plane's thread: an idle wait and its answer, a
     // quit, a tree dump's failure, a reader's state and the committed focus
@@ -172,10 +170,18 @@ const OPEN: &[(&str, &[&str])] = &[
     ("start.rs", &["Unstarted"]),
 ];
 
-/// The record modules of the owners of kept facts, each the one file that
-/// names its owner's `Seal` (`docs/design/live-focus.md`, "Kept facts"):
-/// privacy stops a `Seal` being made elsewhere, not its module lending one.
-const RECORDS: &[&str] = &["/src/machinery/focus/record.rs"];
+/// The record modules of the owners of kept facts, each its file and the
+/// folder of its parts, and the one module that names its owner's `Seal`
+/// (`docs/design/live-focus.md`, "Kept facts"): privacy stops a `Seal` being
+/// made elsewhere, not its module lending one.
+const RECORDS: &[&str] = &["/src/machinery/focus/record"];
+
+/// Whether `path` is the file of a record module or of one of its parts.
+fn is_record(path: &str) -> bool {
+    RECORDS.iter().any(|record| {
+        path.ends_with(&format!("{record}.rs")) || path.contains(&format!("{record}/"))
+    })
+}
 
 /// The file of the kept facts' types, which names every owner's `Seal` and
 /// `Judging` in their signatures.
@@ -187,7 +193,7 @@ const JUDGES: &str = "/src/machinery/cx.rs";
 
 /// The one file that reads the focus's control report, the commit's
 /// number, in its own step, so that no job keeps the number.
-const REPORTS: &str = "/src/machinery/reducer.rs";
+const REPORTS: &str = "/src/machinery/reducer/reports.rs";
 
 /// The crates whose product code may hold a worker's id.
 const MINTING: &[&str] = &[
@@ -349,6 +355,14 @@ fn own_futures(sources: &BTreeMap<String, String>) -> Vec<String> {
     found
 }
 
+/// Whether `visibility` names the reducer's module or a module in it, as a
+/// part of one of its files writes what the file itself calls `pub(super)`.
+fn within_machinery(visibility: &str) -> bool {
+    visibility
+        .strip_prefix("pub(in crate::machinery")
+        .is_some_and(|rest| rest == ")" || rest.starts_with("::"))
+}
+
 /// A line's visibility and the rest of it.
 fn visibility(line: &str) -> (&str, &str) {
     let line = line.trim_start();
@@ -482,7 +496,7 @@ fn makes_kept_node(path: &str, code: &[String]) -> Vec<String> {
 /// outside the job's context and the record modules, and the focus's
 /// control report read outside the reducer.
 fn lends_kept_facts(path: &str, code: &[String]) -> Vec<String> {
-    let record = RECORDS.iter().any(|record| path.ends_with(record));
+    let record = is_record(path);
     let rules = [
         (
             "Seal",
@@ -542,8 +556,11 @@ fn findings(sources: &BTreeMap<String, String>) -> Vec<String> {
         let code = product_code(source);
         let machinery = path.contains(MACHINERY);
         let one_module = machinery || path.contains(SHELL);
-        let sealed =
-            |visibility: &str| visibility.is_empty() || (one_module && visibility == "pub(super)");
+        let sealed = |visibility: &str| {
+            visibility.is_empty()
+                || (one_module && visibility == "pub(super)")
+                || (machinery && within_machinery(visibility))
+        };
         for item in items(&code) {
             let declared = code.iter().enumerate().find_map(|(line, text)| {
                 let (visibility, rest) = visibility(text);

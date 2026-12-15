@@ -10,7 +10,8 @@ use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::{focus_of, of_msaa_event, of_plain};
 use verbatim_protocol::peer::step::Found;
 
-use super::{CandidateRead, Job, Thing, Unforced, unforced, window_api};
+use super::{Job, Thing, Unforced, unforced, window_api};
+use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::queue::last_focus::{CaretTarget, QueuedFocus};

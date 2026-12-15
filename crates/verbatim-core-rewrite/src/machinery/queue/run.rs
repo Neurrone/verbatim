@@ -1,0 +1,294 @@
+//! An entry of the queue and its run: how it was placed, its task, and what its
+//! pause waits for.
+
+use std::panic::Location;
+use std::pin::Pin;
+use std::sync::mpsc::Sender;
+use std::task::{Context, Poll};
+
+use verbatim_model::KeySeq;
+use verbatim_protocol::cause::Cause;
+use verbatim_protocol::peer::{RequestNumber, Time};
+
+use super::Resume;
+use crate::features::Job;
+use crate::machinery::cx::{Cx, Worked};
+use crate::machinery::failure::GaveUp;
+use crate::machinery::keys::HeldKey;
+use crate::machinery::kinds::Kind;
+use crate::machinery::tickets::{Awaited, Due, TimerNumber};
+
+/// Where a job waits: its name, and the line of code.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct WaitPoint {
+    pub(super) job: &'static str,
+    pub(super) at: &'static Location<'static>,
+}
+
+impl WaitPoint {
+    /// The job's name.
+    #[must_use]
+    pub const fn job(&self) -> &'static str {
+        self.job
+    }
+
+    /// The line of code.
+    #[must_use]
+    pub const fn at(&self) -> &'static Location<'static> {
+        self.at
+    }
+}
+
+impl std::fmt::Debug for WaitPoint {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{} at {}", self.job, self.at)
+    }
+}
+
+/// An entry's number, counted up as entries arrive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub(crate) struct EntryId(pub(super) u64);
+
+/// A job's future. One that gives up says nothing, and its key goes.
+pub type Running = Pin<Box<dyn Future<Output = Result<(), GaveUp>>>>;
+
+/// A started entry's job, which its entry holds at the front, as it is
+/// polled or paused, so that no entry is there without its job. The reducer
+/// polls it with its entry taken out of the queue, outside Core's records,
+/// since the job uses them as it runs.
+pub(crate) struct Task(Running);
+
+impl Task {
+    /// The task of `job`'s future.
+    pub(in crate::machinery) fn new(running: Running) -> Self {
+        Self(running)
+    }
+
+    /// Runs its job to its next wait or its end.
+    pub(in crate::machinery) fn poll(
+        &mut self,
+        context: &mut Context<'_>,
+    ) -> Poll<Result<(), GaveUp>> {
+        self.0.as_mut().poll(context)
+    }
+}
+
+impl std::fmt::Debug for Task {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Task")
+    }
+}
+
+/// An entry: its name and its job.
+pub trait Entry: Sized {
+    /// Its name in logs and dumps.
+    fn name(&self) -> &'static str;
+
+    /// Its job.
+    fn run(self, cx: Cx) -> Running;
+}
+
+// So a waiting job holds no `Cx`.
+const _: () = {
+    const fn sent<T: Send>() {}
+    sent::<Job>();
+};
+
+/// An entry in the line.
+#[derive(Debug)]
+pub(crate) struct Waiting {
+    pub(in crate::machinery) id: EntryId,
+    pub(in crate::machinery) kind: Kind,
+    pub(in crate::machinery) latest_key: KeySeq,
+    /// Its press's, if the hook held it.
+    pub(in crate::machinery) key: Option<HeldKey>,
+    /// What it is a result of, if its ticket can take it out of the line.
+    pub(in crate::machinery) of: Option<Awaited>,
+    pub(in crate::machinery) job: Job,
+    /// What began its trace.
+    pub(in crate::machinery) cause: Cause,
+    /// The step that queued it.
+    pub(in crate::machinery) joined: Time,
+    /// Where it joined.
+    pub(in crate::machinery) placed: Placed,
+}
+
+/// Where an entry joined: behind every entry, or, a desktop switch, ahead
+/// of them, where NVDA handles it inside its drain
+/// (`docs/design/jobs-and-pump.md`, "The desktop switch at the front").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Placed {
+    Back,
+    Front,
+}
+
+/// The round: the entries one pump runs, none of which is replaced
+/// (`docs/design/jobs-and-pump.md`, "When a round starts").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Round {
+    /// The round that runs, to its last entry: none past it runs before a
+    /// pump.
+    Open { last: EntryId },
+    /// Entries joined while nothing ran, claimed for the coming round,
+    /// which begins at the pump: none of them is replaced meanwhile.
+    Claimed { last: EntryId },
+    /// The pump job is the front: the round closes at its end, holding
+    /// what it queued and what joined while it ran.
+    Pumping,
+}
+
+impl Default for Round {
+    fn default() -> Self {
+        Self::Open {
+            last: EntryId::default(),
+        }
+    }
+}
+
+impl Round {
+    /// Its last entry that runs, `None` while none of it may run yet.
+    pub(super) const fn runs_to(self) -> Option<EntryId> {
+        match self {
+            Self::Open { last } => Some(last),
+            Self::Claimed { .. } | Self::Pumping => None,
+        }
+    }
+
+    /// Whether a newer entry may replace `entry`: only one past it.
+    pub(super) fn past(self, entry: &Waiting) -> bool {
+        match self {
+            Self::Open { last } | Self::Claimed { last } => entry.id > last,
+            Self::Pumping => false,
+        }
+    }
+}
+
+/// The running job.
+pub(crate) struct Run {
+    pub(in crate::machinery) waits: Waits,
+    #[cfg(feature = "sim")]
+    pub(in crate::machinery) reads: crate::machinery::reads::Reads,
+}
+
+/// What the running job awaits. Each wait holds when its chain of requests,
+/// or its blocking work, began, from which the chain's one due time is
+/// counted (ADR 0003); another kind of wait ends the chain (Claude,
+/// 2026-12-04).
+pub(in crate::machinery) enum Waits {
+    /// Nothing: it can be polled. `chain` is when its chain of requests
+    /// began, if it has one, which its next request keeps.
+    Nothing { chain: Option<Time> },
+    /// The answer of this request.
+    Answer { number: RequestNumber, began: Time },
+    /// The answer of this request, a caret key's pass's read: a command
+    /// that joins ends it.
+    CaretPass { number: RequestNumber, began: Time },
+    /// Blocking work, begun at `began`, the work's own start.
+    Work {
+        number: RequestNumber,
+        began: Time,
+        deliver: Worked,
+    },
+    /// A timed wait, [`Cx::sleep`](crate::machinery::cx::Cx::sleep), NVDA's
+    /// `time.sleep` on its main thread: the job stays the front, and only
+    /// its timer's firing ends the wait, which `due` holds, so dropping the
+    /// job drops the timer. `slept_at` is the step it began sleeping, for
+    /// its figure (`docs/design/logging-latency.md`, section 4.2).
+    Sleep {
+        due: Due,
+        slept_at: Time,
+        wake: Sender<()>,
+    },
+    /// To leave the front, paused, as its poll ends: set by its pause call
+    /// alone, and taken by the reducer as the poll ends, before the entry
+    /// goes back in the queue. The type does not keep it out of the queue,
+    /// so the matches there name it, though it cannot occur.
+    Paused { resume: Resume, runs: Pause },
+}
+
+impl Waits {
+    /// What a job waits for once the request it awaited has its answer:
+    /// nothing, its chain kept for its next request.
+    pub(in crate::machinery) const fn answered(&self) -> Option<Self> {
+        match *self {
+            Self::Answer { began, .. } | Self::CaretPass { began, .. } => {
+                Some(Self::Nothing { chain: Some(began) })
+            }
+            Self::Nothing { .. } | Self::Work { .. } | Self::Sleep { .. } | Self::Paused { .. } => {
+                None
+            }
+        }
+    }
+
+    /// Takes the sleep the job sleeps, when its timer is `by`: when it began
+    /// and what wakes the job, which then waits for nothing, its chain of
+    /// requests ended.
+    pub(in crate::machinery) fn take_sleep(
+        &mut self,
+        by: TimerNumber,
+    ) -> Option<(Time, Sender<()>)> {
+        match std::mem::replace(self, Self::Nothing { chain: None }) {
+            Self::Sleep {
+                due,
+                slept_at,
+                wake,
+            } if due.timer() == by => Some((slept_at, wake)),
+            waits @ (Self::Sleep { .. }
+            | Self::Nothing { .. }
+            | Self::Answer { .. }
+            | Self::CaretPass { .. }
+            | Self::Work { .. }
+            | Self::Paused { .. }) => {
+                *self = waits;
+                None
+            }
+        }
+    }
+
+    /// Takes the blocking work the job awaits, with its number and its
+    /// start, if `ends` says its number and when it began end it: the job
+    /// then waits for nothing, and the caller hands the work's ending to
+    /// what it gives.
+    pub(in crate::machinery) fn take_work(
+        &mut self,
+        ends: impl Fn(RequestNumber, Time) -> bool,
+    ) -> Option<(RequestNumber, Time, Worked)> {
+        match std::mem::replace(self, Self::Nothing { chain: None }) {
+            Self::Work {
+                number,
+                began,
+                deliver,
+            } if ends(number, began) => Some((number, began, deliver)),
+            waits @ (Self::Work { .. }
+            | Self::Nothing { .. }
+            | Self::Answer { .. }
+            | Self::CaretPass { .. }
+            | Self::Sleep { .. }
+            | Self::Paused { .. }) => {
+                *self = waits;
+                None
+            }
+        }
+    }
+}
+
+impl std::fmt::Debug for Run {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self.waits {
+            Waits::Nothing { .. } => "Run",
+            Waits::Answer { .. } | Waits::CaretPass { .. } => "Run(awaits an answer)",
+            Waits::Work { .. } => "Run(awaits blocking work)",
+            Waits::Sleep { .. } => "Run(sleeps)",
+            Waits::Paused { .. } => "Run(pauses)",
+        })
+    }
+}
+
+/// What a pause runs before its job goes on.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::machinery) enum Pause {
+    /// Every entry of the round: `Cx::drain(Drain::Flush)`.
+    Round,
+    /// Only the waiting results of this watch: the focus job's pump.
+    Of(crate::machinery::focus::WatchPump),
+}

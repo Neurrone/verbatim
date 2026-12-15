@@ -1,0 +1,399 @@
+//! The decisions and defects the shell logs, and why each was taken.
+
+use std::mem::Discriminant;
+
+use verbatim_model::property::PropertyId;
+use verbatim_protocol::cause::TraceNumber;
+use verbatim_protocol::peer::batch::Malformed;
+use verbatim_protocol::peer::end::ChildEnd;
+use verbatim_protocol::peer::{
+    Backwards, NoPlace, NotRead, PeerGeneration, RequestNumber, Unanswered,
+};
+
+use super::inputs::Unopened;
+use crate::features::FocusSlot;
+use crate::machinery::acceptance::WhyNot;
+use crate::machinery::events::{Outcome as Ran, Start};
+use crate::machinery::failure::GaveUp;
+use crate::machinery::kinds::Teller;
+use crate::machinery::links::Peer;
+use crate::machinery::queue::WaitPoint;
+use crate::machinery::what::On;
+
+/// The trace a decision is about (`docs/design/logging-latency.md`,
+/// section 7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Traced {
+    /// The trace of the entry it is about.
+    Of(TraceNumber),
+    /// None: it is about a peer, or the reducer's own records.
+    OutOfTurn,
+}
+
+/// A decision of the reducer's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Decision {
+    /// A peer's message was for a request Core no longer awaits.
+    Late(RequestNumber),
+    /// A peer's message broke the protocol.
+    Malformed(PeerGeneration, Option<Malformed>),
+    /// An event of this watch that no feature takes.
+    Untaken(RequestNumber),
+    /// A newer event of this teller's replaced a waiting one.
+    Replaced(Teller),
+    /// This watch ended, or could not be opened, in this way.
+    WatchEnded(RequestNumber, WatchEnd),
+    /// This caret pass's ask was withdrawn, as a command joined.
+    Aborted(RequestNumber),
+    /// The user had left what this request or blocking work was about.
+    Left(RequestNumber),
+    /// This job gave up, having last waited here, for this reason.
+    GaveUp(&'static str, Option<WaitPoint>, GaveUp),
+    /// What was to be kept for a focus was dropped, since its focus is not
+    /// the one committed.
+    NotFocused(NotKept),
+    /// A peer's generation ended: its pipe ended, or it never started.
+    Ended(Peer, PeerGeneration),
+    /// An outpost's generation never started, since its program could not
+    /// be opened, for this reason.
+    NotOpened(Peer, PeerGeneration, Unopened),
+    /// A child's process exited, for this reason.
+    Exited(PeerGeneration, ChildEnd),
+    /// Core holds this many of a reader's objects, more than it should ever
+    /// need: references to them may be forgotten. Logged once for each run of
+    /// the reader.
+    ManyHeld(PeerGeneration, usize),
+    /// An entry of an event's list ran: the event's number in its job, the
+    /// entry's name and what it came to.
+    Entry {
+        /// The event.
+        event: u32,
+        /// The entry.
+        entry: &'static str,
+        /// What it came to.
+        outcome: Ran,
+    },
+    /// A handler ran an event: its number, the number of the event whose
+    /// handler ran it, its kind, its control and where its list started.
+    Runs {
+        /// The event.
+        event: u32,
+        /// The event it is inside, `None` outside any.
+        inside: Option<u32>,
+        /// Its kind.
+        kind: &'static str,
+        /// Which kind of control it is about.
+        on: Discriminant<On>,
+        /// Where its list started.
+        start: Start,
+    },
+    /// Core could not make the data of the event of this number.
+    Unmade {
+        /// The event.
+        event: u32,
+        /// Why.
+        why: GaveUp,
+    },
+    /// A focus executed inside the event of this number was committed.
+    Refocused(Option<u32>),
+    /// A tell carried a value of this property that Core cannot use, of
+    /// another type or a range value that is not a finite number; the event
+    /// keeps what was known of the property.
+    Unusable(PropertyId),
+    /// An event was refused, at its arrival or at the drain, so: no entry
+    /// was made of it.
+    Refused(Refusal),
+    /// The object with the focus was not found, so.
+    NoObject(NoObject),
+    /// The object in front was not read, so the foreground steps took the
+    /// line's outermost entry, as NVDA's `doPreGainFocus` falls back to the
+    /// focus's ancestors (`eventHandler.py` 405 to 410).
+    NoForeground(NoObject),
+    /// An event was dropped, so, with no entry made of it.
+    Dropped(Dropped),
+    /// An event was beyond the limiter's caps at the drain.
+    Capped,
+    /// A focus repeated the last queued focus: valid, and nothing queued.
+    Repeat,
+    /// A focus older than the one the drain took, never tried.
+    Skipped,
+    /// A menu or switch end with no valid focus in its drain: the object
+    /// with the focus is read 50 ms later unless another control is
+    /// committed first, NVDA's fake focus.
+    Faked,
+    /// A dialog the commit enters is said without its text, so
+    /// (`docs/design/live-focus.md`, section 13.5).
+    NoDialogText(NoDialogText),
+    /// A defect of Core's own.
+    Defect(Defect),
+}
+
+/// How loud a decision is in Core's log (`docs/design/logging-latency.md`,
+/// section 3.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Severity {
+    /// A defect of Verbatim's own, written on the defect target.
+    Defect,
+    /// A reader or the system misbehaving.
+    Warn,
+    /// A lifecycle.
+    Info,
+    /// A decision about requests and entries.
+    Debug,
+    /// An executed entry.
+    Trace,
+}
+
+impl Decision {
+    /// How loud this decision is.
+    #[must_use]
+    pub const fn severity(&self) -> Severity {
+        match self {
+            Self::Defect(_) | Self::Malformed(..) => Severity::Defect,
+            Self::ManyHeld(..) => Severity::Warn,
+            // Once per start or return to the user's desktop.
+            Self::Ended(..) | Self::NotOpened(..) | Self::Exited(..) | Self::NoObject(_) => {
+                Severity::Info
+            }
+            Self::Entry { .. } | Self::Runs { .. } => Severity::Trace,
+            Self::Late(_)
+            | Self::Untaken(_)
+            | Self::Replaced(_)
+            | Self::WatchEnded(..)
+            | Self::Aborted(..)
+            | Self::Left(_)
+            | Self::GaveUp(..)
+            | Self::NotFocused(_)
+            | Self::Unmade { .. }
+            | Self::Refocused(_)
+            | Self::Unusable(_)
+            | Self::Refused(_)
+            | Self::Dropped(_)
+            | Self::Repeat
+            | Self::Skipped
+            | Self::Faked
+            // NVDA's `debugWarning` (`eventHandler.py` 405 to 406).
+            | Self::NoForeground(_)
+            | Self::NoDialogText(_)
+            // NVDA's limiter logs its cap at debug
+            // (`IAccessibleHandler/orderedWinEventLimiter.py` 104 to 105).
+            | Self::Capped => Severity::Debug,
+        }
+    }
+}
+
+/// Why a dialog is said without its text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoDialogText {
+    /// The walk of its descendants had no answer.
+    Unread(NotRead),
+    /// The element of its window, which a dialog the listener read is
+    /// walked from, is not the dialog.
+    NotTheWindows,
+}
+
+/// Why NVDA's `objectWithFocus` gave no object to queue
+/// (`docs/design/live-focus.md`, section 6.9).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoObject {
+    /// A hung window, which is not asked (ADR 0003, "A frozen window").
+    Hung,
+    /// The window went before Core's shell read it.
+    Gone,
+    /// A console window whose console host could not be read, so no
+    /// reader serves it.
+    ConsoleHostUnread,
+    /// Core's shell's read of the window failed.
+    Failed(crate::machinery::failure::WorkFailed),
+    /// The program's read had no answer, so.
+    Unread(NotRead),
+}
+
+/// Why an event was refused (`docs/design/jobs-and-pump.md`, "Each
+/// candidate's fate, and its log").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// A focus on a menu bar's own object, at the limiter's add.
+    MenuBar,
+    /// A follow's focus, which only its watch takes.
+    Followed,
+    /// A UI Automation focus whose element is not native.
+    NotNative,
+    /// A UI Automation focus that repeats the last queued focus.
+    Repeat,
+    /// By acceptance, so.
+    Acceptance(WhyNot),
+    /// A UI Automation focus whose element has no keyboard focus.
+    NoKeyboardFocus,
+    /// A focus on a child window of an SDM window.
+    Sdm,
+    /// An MSAA event of a UI Automation window.
+    UiaWindow,
+    /// A candidate whose read had no answer, so.
+    Unread(NotRead),
+    /// A candidate without the focused state on itself or an ancestor.
+    NotFocused,
+    /// A foreground whose window is not in front.
+    NotInFront,
+    /// A foreground of the window the last queued focus is in.
+    FocusWithin,
+    /// A foreground with the last queued focus's event ids.
+    SameIds,
+    /// A menu start on an object that is no menu.
+    NotMenu,
+    /// A show of an object NVDA takes no show of.
+    ShowObject,
+    /// An MSAA caret event while the last queued focus is a UI Automation
+    /// Word document, which ignores it.
+    WordDocument,
+    /// An MSAA caret event with no last queued focus to go to.
+    NoQueuedFocus,
+    /// A candidate after the drain's due passed.
+    Due,
+    /// An event of a window Windows reports hung, which NVDA drops as it
+    /// makes its object (`IAccessibleHandler/__init__.py` 545 to 575).
+    Hung,
+    /// An event of a window an ignored process serves, or under a top-level
+    /// window of one (`docs/design/protocol.md`, change 5).
+    Ignored,
+    /// An event of a window no program Core can name serves.
+    Unserved,
+    /// A name change of the mouse cursor, which NVDA makes no event of
+    /// (`IAccessibleHandler/__init__.py` 673).
+    Cursor,
+    /// A window's destruction, which Core keeps nothing for: NVDA drops its
+    /// own objects of the window (`processDestroyWinEvent`, 911 to 940).
+    Destroy,
+}
+
+/// Why an event was dropped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dropped {
+    /// An MSAA caret event sent to the last queued focus, which was never
+    /// committed.
+    NeverCommitted,
+    /// Its window had gone when the drain read it.
+    WindowGone,
+    /// The drain's read of its window had not started in time.
+    Unread,
+    /// The reader broke its own rule reading its window.
+    ReaderBroke,
+    /// Its listener ended before a drain took it.
+    ReaderEnded,
+    /// An MSAA caret event sent to the focus found none committed whose
+    /// node is found at its turn.
+    NoFocus,
+}
+
+/// What was to be kept for a focus no longer committed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotKept {
+    /// A late result, for this slot.
+    Late(FocusSlot),
+    /// A review position.
+    Review,
+    /// A focus announcement, about a control the focus left before it was
+    /// said.
+    Speech,
+    /// A focus's commit, whose walk was given a line another commit replaced
+    /// while it asked: its job walks again.
+    Walk,
+}
+
+/// How a watch ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WatchEnd {
+    /// Its peer ended it: what it watched is gone, or cannot be followed.
+    Followed,
+    /// Its peer refused it.
+    Refused,
+    /// It had no result, for this reason.
+    Unanswered(Unanswered),
+}
+
+/// How a plan broke a rule of the protocol.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlanFault(Fault);
+
+/// The rule a plan broke.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Fault {
+    /// Its batch was refused, for this reason, so this request was never
+    /// sent.
+    Unsent(RequestNumber, Unsendable),
+    /// A step named a handle that names none of its steps, so its job gave
+    /// up before it asked (`docs/design/protocol.md`, change 16).
+    NoPlace(NoPlace),
+}
+
+/// Why a batch was refused before it was sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Unsendable {
+    /// It breaks this rule of the protocol.
+    Malformed(Malformed),
+    /// Its kind is not the one its reader's pair takes.
+    Unpaired,
+}
+
+impl PlanFault {
+    /// Its batch was refused, as `why` says, so the request `number` was
+    /// never sent.
+    pub(super) const fn unsent(number: RequestNumber, why: Unsendable) -> Self {
+        Self(Fault::Unsent(number, why))
+    }
+
+    /// A step named a handle that names none of its steps, for this reason.
+    pub(crate) fn no_place(no_place: NoPlace) -> Self {
+        Self(Fault::NoPlace(no_place))
+    }
+}
+
+/// A defect of Core's own, on which a test or a replay fails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Defect {
+    /// A job waited on something other than its context; it was ended.
+    StrayWait,
+    /// A sleep's timer fired with no front job asleep on it.
+    StraySleep,
+    /// A plan broke a rule of the protocol.
+    Plan(PlanFault),
+    /// A job read this request's answers through another plan's handle.
+    Misread(RequestNumber),
+    /// This child found a message of Core's malformed.
+    WroteMalformed(PeerGeneration),
+    /// This child did not exit within the bound after it was ended.
+    NeverExited(PeerGeneration),
+    /// A handler ran an event nested deeper than any but a loop could.
+    TooDeep,
+    /// A job acted on what it had read here, which changed across its wait
+    /// there.
+    #[cfg(feature = "sim")]
+    Carried(&'static std::panic::Location<'static>, Option<WaitPoint>),
+    /// A job decided here after its wait there, which only its first turn
+    /// may do.
+    #[cfg(feature = "sim")]
+    DecidedLate(&'static std::panic::Location<'static>, Option<WaitPoint>),
+    /// Two stamps on the run's one clock came out of order, which spoils
+    /// the figures of the job they were taken for.
+    Backwards(Backwards),
+    /// One Core run began its 2^32nd trace, past which its numbers would
+    /// meet the earcons' trace ids (`docs/design/logging-latency.md`,
+    /// section 4.1).
+    TraceBound,
+    /// The shell failed to read windows' acceptance facts, which user32's
+    /// reads of a window never do.
+    AcceptanceFailed,
+    /// The drain had no read of an event's window, which it asked for.
+    AcceptanceMissed,
+    /// The limiter gave an event other than a foreground in two places,
+    /// which only a foreground's add does.
+    HeardTwice,
+    /// The shell failed to find the foreground window, which
+    /// `GetForegroundWindow` never does; the deferral ends, so the drain
+    /// takes its events.
+    ForegroundFailed,
+    /// A UI Automation focus's tell lacked a value its kind caches, or held
+    /// one of the wrong kind, which the listener's rule gives every one:
+    /// the focus is dropped.
+    Uncached,
+}

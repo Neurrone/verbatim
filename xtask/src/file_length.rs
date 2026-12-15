@@ -60,34 +60,6 @@ const EXCEPTIONS: &[(&str, &str)] = &[
     ("crates/verbatim-control/src/plane.rs", SECOND_SPLIT),
     ("crates/verbatim-control/src/protocol.rs", SECOND_SPLIT),
     ("crates/verbatim-control/src/server.rs", SECOND_SPLIT),
-    (
-        "crates/verbatim-core-rewrite/src/machinery/commands.rs",
-        SECOND_SPLIT,
-    ),
-    (
-        "crates/verbatim-core-rewrite/src/machinery/focus.rs",
-        SECOND_SPLIT,
-    ),
-    (
-        "crates/verbatim-core-rewrite/src/machinery/focus/record.rs",
-        SECOND_SPLIT,
-    ),
-    (
-        "crates/verbatim-core-rewrite/src/machinery/links.rs",
-        SECOND_SPLIT,
-    ),
-    (
-        "crates/verbatim-core-rewrite/src/machinery/queue.rs",
-        SECOND_SPLIT,
-    ),
-    (
-        "crates/verbatim-core-rewrite/src/machinery/reducer.rs",
-        SECOND_SPLIT,
-    ),
-    (
-        "crates/verbatim-core-rewrite/src/machinery/what.rs",
-        SECOND_SPLIT,
-    ),
     ("crates/verbatim-core-rewrite/src/tests.rs", SECOND_SPLIT),
     (
         "crates/verbatim-core-rewrite/src/tests/drain.rs",

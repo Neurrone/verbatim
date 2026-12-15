@@ -1,0 +1,230 @@
+//! The focus line's entries, and what a report tells of them.
+
+use std::iter;
+
+use verbatim_model::Role;
+use verbatim_protocol::peer::{AppFailure, Identity, NodeWindow};
+
+use super::{Kept, Line};
+use crate::features::announcement::{Presented, Reported, Shape};
+use crate::features::{FocusRead, Placed};
+use crate::machinery::failure::OrEmpty as _;
+use crate::machinery::focus::Unnamed;
+use crate::machinery::settings::AppName;
+use crate::objects::behaviours::{self, Composed, Judged, Rules};
+
+/// A line as held, live or detached.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum HeldLine<'a> {
+    Live(&'a Line<Kept>),
+    Detached(&'a Line<()>),
+}
+
+/// What was read of one control of the line, its behaviours, and what was
+/// said of it. It holds no reader's id, so it outlives the reader that read
+/// it.
+#[derive(Debug)]
+pub(in crate::machinery::focus) struct LineEntry {
+    pub(super) identity: Option<Identity>,
+    pub(super) window: NodeWindow,
+    /// The name of the program serving its window, as of the commit.
+    pub(super) app: AppName,
+    pub(super) read: FocusRead,
+    /// What its place alone reads.
+    pub(super) placed: Placed,
+    pub(super) composed: Composed,
+    pub(super) reported: Reported,
+}
+
+/// The focus and its ancestors, nearest first, as reported.
+#[derive(Clone, Debug)]
+pub struct ReportedLine {
+    /// The focus.
+    pub(super) focus: ReportedEntry,
+    /// Its ancestors, nearest first.
+    pub(super) ancestors: Vec<ReportedEntry>,
+}
+
+/// What was read of one control of the line, as reported: each of its
+/// role, name, value and states a read, a failure kept apart from none, as
+/// a dumped node's are ([`crate::DumpedNode`]).
+#[derive(Clone, Debug)]
+pub struct ReportedEntry {
+    /// Its role's read.
+    role: Result<Option<Role>, AppFailure>,
+    /// Its name's read.
+    name: Result<Option<String>, AppFailure>,
+    /// Its value's read.
+    value: Result<Option<String>, AppFailure>,
+    /// Its states' read.
+    states: Result<Option<verbatim_model::StateSet>, AppFailure>,
+    /// Its window.
+    window: NodeWindow,
+    /// Its program's name, as of the commit.
+    app: AppName,
+}
+
+impl ReportedLine {
+    /// The focus.
+    #[must_use]
+    pub const fn focus(&self) -> &ReportedEntry {
+        &self.focus
+    }
+
+    /// Its ancestors, nearest first.
+    #[must_use]
+    pub fn ancestors(&self) -> &[ReportedEntry] {
+        &self.ancestors
+    }
+}
+
+impl ReportedEntry {
+    /// Its role's read.
+    #[must_use]
+    pub const fn role(&self) -> &Result<Option<Role>, AppFailure> {
+        &self.role
+    }
+
+    /// Its name's read.
+    #[must_use]
+    pub const fn name(&self) -> &Result<Option<String>, AppFailure> {
+        &self.name
+    }
+
+    /// Its value's read.
+    #[must_use]
+    pub const fn value(&self) -> &Result<Option<String>, AppFailure> {
+        &self.value
+    }
+
+    /// Its states' read.
+    #[must_use]
+    pub const fn states(&self) -> &Result<Option<verbatim_model::StateSet>, AppFailure> {
+        &self.states
+    }
+
+    /// Its window.
+    #[must_use]
+    pub const fn window(&self) -> &NodeWindow {
+        &self.window
+    }
+
+    /// Its program's name, as of the commit.
+    #[must_use]
+    pub const fn app(&self) -> &AppName {
+        &self.app
+    }
+
+    pub(super) fn of(entry: &LineEntry) -> Self {
+        Self {
+            role: entry.read.role().map(Option::<&_>::copied),
+            name: entry.read.name().map(Option::<&_>::cloned),
+            value: entry.read.value().map(Option::<&_>::cloned),
+            states: entry.read.states().map(Option::<&_>::copied),
+            window: entry.window.clone(),
+            app: entry.app.clone(),
+        }
+    }
+}
+
+impl<'a> HeldLine<'a> {
+    /// Its focus.
+    pub(super) const fn focus(self) -> &'a LineEntry {
+        match self {
+            Self::Live(line) => &line.focus,
+            Self::Detached(line) => &line.focus,
+        }
+    }
+
+    /// Its entries, the focus first, then each ancestor, nearest first.
+    pub(super) fn entries(self) -> Box<dyn Iterator<Item = &'a LineEntry> + 'a> {
+        match self {
+            Self::Live(line) => {
+                let ancestors = line.ancestors.iter().map(|(entry, _)| entry);
+                Box::new(iter::once(&line.focus).chain(ancestors))
+            }
+            Self::Detached(line) => {
+                let ancestors = line.ancestors.iter().map(|(entry, ())| entry);
+                Box::new(iter::once(&line.focus).chain(ancestors))
+            }
+        }
+    }
+
+    /// Each entry's program's name, the focus's first, then each
+    /// ancestor's, nearest first.
+    pub(super) fn names(self) -> impl Iterator<Item = &'a AppName> {
+        self.entries().map(|entry| &entry.app)
+    }
+
+    /// Whether `control` is its focus or one of its ancestors.
+    pub(super) fn holds(self, control: &Identity) -> bool {
+        let mut entries = self.entries();
+        entries.any(|entry| entry.identity.as_ref().is_some_and(|it| it.is(control)))
+    }
+}
+
+impl LineEntry {
+    /// A control read, of the program `app`, with its behaviours chosen, of
+    /// which nothing was said yet.
+    pub(in crate::machinery::focus) fn new(unnamed: Unnamed, app: AppName) -> Self {
+        let Unnamed {
+            identity,
+            window,
+            read,
+            placed,
+            class,
+        } = unnamed;
+        let chosen = behaviours::of(&class, &Rules::loaded());
+        Self {
+            identity,
+            window,
+            app,
+            read,
+            placed,
+            composed: Composed::new(chosen),
+            reported: Reported::default(),
+        }
+    }
+
+    /// Its identity, for the commit to watch its node by.
+    pub(in crate::machinery) fn identity(&self) -> Option<Identity> {
+        self.identity.clone()
+    }
+
+    /// What the presentability rules read of it: by its identity, the API
+    /// that read it, with UI Automation's content flag or MSAA's address and
+    /// its window's system menu, a failed read of either taken as absent.
+    pub(super) fn shape(&self) -> Shape {
+        let flag = |read: Result<Option<&bool>, _>| read.or_empty() == Some(&true);
+        match self.identity.as_ref().map(Identity::msaa_ids) {
+            Some(Some(at)) => Shape::Object {
+                at,
+                system_menu: flag(self.read.system_menu()),
+            },
+            Some(None) => Shape::Element {
+                content: flag(self.read.is_content()),
+            },
+            None => Shape::Unknown,
+        }
+    }
+
+    /// What it is presented as.
+    pub(super) fn presented(&self) -> Presented {
+        let behaviours = self.composed.behaviours();
+        let behaviours = Judged::chosen(behaviours);
+        Presented::of(&self.read, &self.placed, behaviours, &Rules::loaded())
+    }
+}
+
+/// A line entry's fields, as [`Focus::line_fields`](super::Focus::line_fields) gives them.
+#[cfg(test)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct EntryFields {
+    pub(crate) identity: Option<String>,
+    pub(crate) window: u64,
+    pub(crate) app: String,
+    pub(crate) read: String,
+    pub(crate) placed: String,
+    pub(crate) composed: String,
+    pub(crate) reported: String,
+}
