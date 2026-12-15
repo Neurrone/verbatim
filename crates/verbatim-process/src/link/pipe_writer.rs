@@ -7,7 +7,7 @@ use std::io;
 use crate::overlapped::{Completion, InFlight, PipeIo, PortFile, Started, Writes};
 
 /// A pipe's writing end, owned by one thread and associated with that
-/// thread's [`RootPort`]: every frame it is given is written, whole, in
+/// thread's [`RootPort`](super::RootPort): every frame it is given is written, whole, in
 /// order, one write in flight at a time. A write once started is always
 /// finished. It is not `Send`, so it stays on the thread whose port its
 /// completions reach:

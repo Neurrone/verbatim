@@ -158,7 +158,7 @@ jobs:
           path: target/coverage/
       # The unit tests launch the synthesizer host as Verbatim does, and
       # its step-by-step start log goes to target/debug/logs/<pid>/
-      # (crates/verbatim-process/src/lib.rs, launch_log_dir), never to the
+      # (crates/verbatim-process/src/launch_logs.rs, launch_log_dir), never to the
       # job log; a failed job keeps those logs so a host that did not
       # become ready shows the step where it stopped (docs/roadmap.md).
       - name: Upload the child-process logs of the unit tests
@@ -213,7 +213,7 @@ jobs:
         run: cargo xtask ci
       # The unit tests launch the synthesizer host as Verbatim does, and
       # its step-by-step start log goes to target/debug/logs/<pid>/
-      # (crates/verbatim-process/src/lib.rs, launch_log_dir), never to the
+      # (crates/verbatim-process/src/launch_logs.rs, launch_log_dir), never to the
       # job log; a failed job keeps those logs so a host that did not
       # become ready shows the step where it stopped (docs/roadmap.md).
       - name: Upload the child-process logs of the unit tests

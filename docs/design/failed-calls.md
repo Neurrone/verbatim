@@ -1,6 +1,6 @@
 # A failed call into an application says why: design
 
-The skeleton item "A failed call into an application says why" (`docs/roadmap/skeleton.md` 64). Today a failed call is `CallError::Failed` with no reason (`crates/verbatim-reader-rules-rewrite/src/platform.rs` 17 to 27), the reason is dropped where the Windows platform parses the error (`crates/verbatim-live/src/reader/platform.rs` 749 to 776), a failed property read reaches Core as no value (`crates/verbatim-reader-rules-rewrite/src/values.rs` 230), and nothing logs it. This design carries the reason from the one decode to every place that takes it and into Core, logs it there, and sweeps the protocol for every other message that encodes a miss or a failure in its own way.
+The skeleton item "A failed call into an application says why" (`docs/roadmap/skeleton.md` 64). Today a failed call is `CallError::Failed` with no reason (`crates/verbatim-reader-rules-rewrite/src/platform.rs` 17 to 27), the reason is dropped where the Windows platform parses the error (`crates/verbatim-live/src/reader/platform.rs` 749 to 776), a failed property read reaches Core as no value (`answers` in `crates/verbatim-reader-rules-rewrite/src/values.rs`), and nothing logs it. This design carries the reason from the one decode to every place that takes it and into Core, logs it there, and sweeps the protocol for every other message that encodes a miss or a failure in its own way.
 
 ## Assessment
 
@@ -158,7 +158,7 @@ const NAMED: &[(i32, &str)] = &[ /* UIA_E_TIMEOUT, UIA_E_ELEMENTNOTAVAILABLE, E_
 A refusal is a fact about Verbatim's worker, not the application, and only an abandoned worker meets one. It never crosses the pipe:
 
 - On a worker: a step whose call is refused answers `Unanswered::Abandoned`, a reader-internal variant with no `StepOutcome`; the run stops there, and the worker completes with a new `worker::Outcome::Abandoned` (`verbatim-reader-rules-rewrite/src/worker.rs` 82). The crew drops an abandoned worker's completion, whatever it is (`crew.rs` 266 to 278), and a live worker's gate is never dead, so a live worker completing `Abandoned` is a defect the crew logs and answers as the step failed with `Failure::Defect`.
-- On a callback thread, which builds a tell's checks and reads (`event.rs`): such a thread has no gate (`calls::install` is called only by the worker, `verbatim-reader-windows/src/worker.rs` 108, and by the refusing gate, `events.rs` 137, which callback threads never install), so a refusal there is a defect. `sendable` gives `Err(Abandoned)`, which the taker logs on the defect target and sends as `NoAnswer::Defect`. `NotHeard::Refused` (`event.rs` 241, logged at `events.rs` 278 to 281) stays the defect-only path it is today.
+- On a callback thread, which builds a tell's checks and reads (`event.rs`): such a thread has no gate (`calls::install` is called only by the worker, `verbatim-reader-windows/src/worker.rs` 108, and by the refusing gate, `events.rs` 137, which callback threads never install), so a refusal there is a defect. `sendable` gives `Err(Abandoned)`, which the taker logs on the defect target and sends as `NoAnswer::Defect`. `NotHeard::Refused` (`uia_heard` in `event.rs`, logged at `events.rs` 278 to 281) stays the defect-only path it is today.
 - The ruling of `protocol.md` line 22 answered a refused "still there" check `Failed`; that answer was never sent, since the refused worker's answer is dropped, so no behaviour Core sees depends on it.
 
 ### What crosses the pipe
@@ -175,20 +175,20 @@ grep -n "pub enum\|pub struct\|Option<\|Failed" old/verbatim-model-old/src/tell.
 grep -rn "crate::tell::\|crate::property::\|crate::request::" crates/verbatim-protocol/src/peer
 ```
 
-and the shell's inputs to Core's reducer (`crates/verbatim-core-rewrite/src/machinery/reducer.rs` 60 to 140). The old protocol (`verbatim_model::protocol`, `tell::Event`, `tell::AcceptanceFacts`, `tell::TellWindow`, `tell::Checked`) is not the rewrite's (`grep -rln "verbatim_model::protocol" crates/verbatim-*-rewrite crates/verbatim-reader-windows` finds none) and goes with the old crates.
+and the shell's inputs to Core's reducer (`Input` in `crates/verbatim-core-rewrite/src/machinery/reducer/inputs.rs`). The old protocol (`verbatim_model::protocol`, `tell::Event`, `tell::AcceptanceFacts`, `tell::TellWindow`, `tell::Checked`) is not the rewrite's (`grep -rln "verbatim_model::protocol" crates/verbatim-*-rewrite crates/verbatim-reader-windows` finds none) and goes with the old crates.
 
 ### Converted
 
 | Type | Where | What it encodes today | Becomes |
 |---|---|---|---|
-| A property's answer, `PropertyAnswer.value: Option<PropertyValue>` in `PropertyValues`, carried by `NodeRead.values` and `Tell.cached` | `property.rs` 1221 to 1233; `peer/batch.rs` 662; `peer/tell.rs` 30 | `None` for no value and for a failed read (`values.rs` 230) | the rewrite's own `peer::PropertyRead { id, value: Result<Option<PropertyValue>, AppFailure> }` and `PropertyReads` (section 11, "The rewrite's own types") |
+| A property's answer, `PropertyAnswer.value: Option<PropertyValue>` in `PropertyValues`, carried by `NodeRead.values` and `Tell.cached` | `property.rs` 1221 to 1233; `peer/batch.rs` 662; `Tell` in `peer/tell.rs` | `None` for no value and for a failed read (`answers` in `values.rs`) | the rewrite's own `peer::PropertyRead { id, value: Result<Option<PropertyValue>, AppFailure> }` and `PropertyReads` (section 11, "The rewrite's own types") |
 | A property set's field and accessor, and their check | `peer/set.rs` 68 to 100, `take` 128 to 141; `property::answers_in_order` and `SetMismatch` (`property.rs` 1245, 1319), re-exported at `set.rs` 6 | `Option<V>`, failure folded | `Result<Option<V>, AppFailure>`, accessor `Result<Option<&V>, AppFailure>`; `answers_in_order` and `SetMismatch` written in `peer/set.rs` over `PropertyReads` |
-| A property change's value, `Payload::PropertyChanged.value` | `tell.rs` 214 to 220, carried by `peer/tell.rs` 32 | `None` for no value and for a failed or gone states read (`event.rs` 284) | the rewrite's own `peer::Payload`, `value: Result<Option<PropertyValue>, AppFailure>` |
-| A tell's window, `TellWindow { Found, NoWindow, Failed }` | `peer/window.rs` 60 to 74 | a variant standing for any failed walk, gone and refused included (`event.rs` 451 to 458), with no reason | `Result<Option<Box<WindowFacts>>, NoAnswer>` |
-| A check's read, `Read<bool> { Answered, Failed }`, in `Checked.keyboard_focus` and `Kept` | `tell.rs` 180 to 187; `peer/tell.rs` 159 to 172 | a failure with no reason; an answer of another type also read as failed (`event.rs` 549 to 553) | `Result<bool, NoAnswer>`; an answer of another type is `Failed(Unreadable)` |
+| A property change's value, `Payload::PropertyChanged.value` | `tell.rs` 214 to 220, carried by `Tell` in `peer/tell.rs` | `None` for no value and for a failed or gone states read (`property_changed` in `event.rs`) | the rewrite's own `peer::Payload`, `value: Result<Option<PropertyValue>, AppFailure>` |
+| A tell's window, `TellWindow { Found, NoWindow, Failed }` | `peer/window.rs` 60 to 74 | a variant standing for any failed walk, gone and refused included (`EventCheck::run` in `event/check.rs`), with no reason | `Result<Option<Box<WindowFacts>>, NoAnswer>` |
+| A check's read, `Read<bool> { Answered, Failed }`, in `Checked.keyboard_focus` and `Kept` | `Kept::of` in `tell.rs`; `Checked` in `peer/tell.rs` | a failure with no reason; an answer of another type also read as failed (`has_focus` in `event/check.rs`) | `Result<bool, NoAnswer>`; an answer of another type is `Failed(Unreadable)` |
 | A step's failure, `StepOutcome::Failed` | `peer/batch.rs` 1440 | any failure, call or not, no reason | `Failed(Failure)` |
 | Core's step failure, `StepFailed::Failed` | `peer/failure.rs` 31 | the same | `Failed(Failure)` |
-| A failed walk's end, `WalkEnd::ContinueFrom(WindowHandle)` and `WalkEnd::DepthLimit` | `peer/batch.rs` 203 to 207 | two variants each standing for a failed parent read, made only at `node.rs` 306 (`grep -rn "DepthLimit" crates --include=*.rs`) | one variant, `ParentFailed { why: NoAnswer, from: Option<WindowHandle> }`; Core's one arm takes both today (`focus.rs` 2088 to 2090) |
+| A failed walk's end, `WalkEnd::ContinueFrom(WindowHandle)` and `WalkEnd::DepthLimit` | `peer/batch.rs` 203 to 207 | two variants each standing for a failed parent read, made only at `node.rs` 306 (`grep -rn "DepthLimit" crates --include=*.rs`) | one variant, `ParentFailed { why: NoAnswer, from: Option<WindowHandle> }`; Core's one arm takes both today (`met` in `focus.rs`) |
 
 ### Kept, with the reason
 
@@ -207,10 +207,10 @@ and the shell's inputs to Core's reducer (`crates/verbatim-core-rewrite/src/mach
 | `NodeWindow.process: ServedBy`, `.program: ProgramOf`; `Program.name: AppName`; `ProcessKey::Unopenable` | `peer/program.rs` 23, 87, 115, 136, 153 | reads of Windows, not calls into an application, each miss its own variant (`protocol.md`, change 19) |
 | `WindowFacts`' options | `peer/window.rs` 16 to 58 | reads of Windows; `parent_class` folds "no parent" with "parent gone", a race of Windows' own reads |
 | `WindowFacet.process: Option<Pid>` | `tell.rs` 72 | a read of Windows; ruled (Claude, 2026-11-27, in its doc comment) |
-| `Checked.probe: Option<Probe>` | `peer/tell.rs` 161 | `None` when none was needed or the window went (`event.rs` 546; `provider()` answers only gone or refused, `platform.rs` 603 to 610); Core takes no probe as "no provider", as NVDA's check does when its call fails (`focus.rs` 1199 to 1203) |
+| `Checked.probe: Option<Probe>` | `Checked` in `peer/tell.rs` | `None` when none was needed or the window went (`standing_probe` in `event/check.rs`; `provider()` answers only gone or refused, `platform.rs` 603 to 610); Core takes no probe as "no provider", as NVDA's check does when its call fails (`native` in `focus/judge.rs`) |
 | `ProviderAnswer { Provider, NoProvider, TimedOut, Failed }` | `request.rs` 130 to 140 | the probe's answer, a window message's, each judged by NVDA's check (`docs/parity/backends.md`, "The UIA provider probe"); the failure's code is logged at the boundary (section 3) |
 | `HeldIds.event: Option<MsaaIds>` | `request.rs` 442 | `None` for an object with no identity string; a failed identity read gives none, as NVDA's (`IAccessible/__init__.py` 798 to 801), logged at the boundary (section 3) |
-| The shell's inputs `LaunchFailed`, `Unopened`, `Integrity::Unreadable` | `reducer.rs` 94, 100; `links.rs` 374 | Core's launches and reads of Windows, not calls into an application |
+| The shell's inputs `LaunchFailed`, `Unopened`, `Integrity::Unreadable` | `Input` in `reducer/inputs.rs`; `Integrity` in `links.rs` | Core's launches and reads of Windows, not calls into an application |
 
 ## 5. Every place that takes a failure, and its log
 
@@ -218,7 +218,7 @@ and the shell's inputs to Core's reducer (`crates/verbatim-core-rewrite/src/mach
 
 - `verbatim-reader-windows` logs with `tracing` (41 lines, `grep -rn "tracing::\|DEFECT_TARGET" crates/verbatim-reader-windows/src`), defects on `verbatim_model::DEFECT_TARGET`.
 - `verbatim-reader-rules-rewrite`, `verbatim-outpost-logic-rewrite` and `verbatim-listener-logic-rewrite` log nothing directly (0 lines by the same grep). The roots log through `Effect::Log(&'static str)` and `Effect::Defect(&'static str)` (`reader.rs` 43 to 46), which the shell writes at debug and on the defect target (`shell.rs` 655 to 658); these carry no value.
-- Core logs through `Decision` (`reducer.rs` 221 to 280); `GaveUp` carries the job's failure by `Debug`.
+- Core logs through `Decision` (`Effect` in `reducer/inputs.rs` and `Traced` and `Decision` in `reducer/decisions.rs`); `GaveUp` carries the job's failure by `Debug`.
 - Workers already log (`worker.rs` 115); logging and latency (`docs/design/logging-latency.md` 3.2) puts every failed call a taker handles and Core's decisions at `debug`, keeping `warn` for Verbatim's own non-routine failures, and routes every thread's lines through one writer (3.4) without changing call sites.
 
 ### The rule
@@ -237,9 +237,9 @@ and the shell's inputs to Core's reducer (`crates/verbatim-core-rewrite/src/mach
 |---|---|---|
 | `verbatim-listener-logic-rewrite/src/lib.rs` 298 | a failed start registration ends the listener, `StartFailed` | unchanged; the registration thread logs the `CallError` as it answers (`verbatim-reader-windows/src/events.rs` 405) |
 | `verbatim-outpost-logic-rewrite/src/lib.rs` 441 | a failed follow registration ends the follow | unchanged; logged by the registration thread (`events.rs` 440) |
-| `verbatim-reader-rules-rewrite/src/event.rs` 451 | a notification's failed walk reads as no window | unchanged (NVDA's notification handler); logs the error |
-| `event.rs` 454 | any failed walk is `TellWindow::Failed` | `window: Err(error.sendable())`, a refusal sent as `Defect` (section 3); logs it |
-| `event.rs` 508 | a failed sibling read is `Read::Failed` | `Err(..)`, the placeholder test unchanged (`!= Ok(true)` returns); logs it |
+| `EventCheck::run` in `verbatim-reader-rules-rewrite/src/event/check.rs` | a notification's failed walk reads as no window | unchanged (NVDA's notification handler); logs the error |
+| `EventCheck::run` in `event/check.rs` | any failed walk is `TellWindow::Failed` | `window: Err(error.sendable())`, a refusal sent as `Defect` (section 3); logs it |
+| `focus_reads` in `event/check.rs` | a failed sibling read is `Read::Failed` | `Err(..)`, the placeholder test unchanged (`!= Ok(true)` returns); logs it |
 | `execute.rs` 98 | a failed or refused "still there" check fails the step | `Failed(Failure::Call(kind))`, or `Unanswered::Abandoned` for a refusal; logged at the next row |
 | `execute.rs` 288 | `From<CallError> for Unanswered`: failed and refused are `Failed` | `Gone` to `NotThere(Object)`, `Failed(kind)` to `Failed(Call(kind))`, `Refused` to `Abandoned`, `Defect` to `Failed(Defect)`; the step's outcome logs the `Failure` once, where `calls` writes it (`execute.rs` 374 to 380) |
 | `node.rs` 471 | an element with no nearest window fails | `Failed(Unreadable)`, logged here: a node needs a window to be routed |
@@ -248,7 +248,7 @@ and the shell's inputs to Core's reducer (`crates/verbatim-core-rewrite/src/mach
 | `platform.rs` 49 | a count past `i32` fails | `Defect` (below) |
 | `text.rs` 345 | a count past `i32` fails | `Defect` (below) |
 | `text.rs` 352 | no count of the passed text matched what the provider gives | `Failed(Unreadable)`, logged here |
-| `values.rs` 230 | a failed property read is no value | `Err(kind)` in that property's read; logs it with the property's id |
+| `answers` in `values.rs` | a failed property read is no value | `Err(kind)` in that property's read; logs it with the property's id |
 | `world.rs` 140 | a deed the recording lacks fails | `Defect` (below) |
 | `world.rs` 147 | a read the recording lacks fails | `Defect` (below) |
 | `world.rs` 167 | a recorded element or failure where a value is read fails | `Recorded::Failed(code)` is `Failed(AppFailure::of_code(code))`; `Element` and `Elements` are `Failed(Unreadable)`, as the Windows platform's `value_of` |
@@ -292,12 +292,12 @@ A failure taken by `.ok()`, `is_err()`, `unwrap_or` or a catch-all arm, found by
 
 | Site | Fold | After, and its log |
 |---|---|---|
-| `event.rs` 233 to 236 | a failed process read is no process | the same: the event is not heard, logged as `NoProcess` (`events.rs` 273); the read's failure is logged here |
-| `event.rs` 284 | a failed or gone states read is no value | `Err(kind)` for a failure; gone stays none, as the sender was read from its own cache; a refusal is a defect (section 3); logged |
-| `event.rs` 473 | a window not placed | unchanged: `place` answers only `Gone` (`node.rs` 359 to 366), a read of Windows |
-| `event.rs` 523 | a parent's automation id that cannot be read is none | `Err(kind)`, carried; Core takes it as none, as NVDA (comment at 521); logged |
-| `event.rs` 546 | a probe gone or refused is none | unchanged (section 4, `Checked.probe`) |
-| `event.rs` 549 to 553 | any read but a Boolean is `Read::Failed` | `Err(..)`; a non-Boolean is `Failed(Unreadable)`; logged |
+| `uia_heard` in `event.rs` | a failed process read is no process | the same: the event is not heard, logged as `NoProcess` (`events.rs` 273); the read's failure is logged here |
+| `property_changed` in `event.rs` | a failed or gone states read is no value | `Err(kind)` for a failure; gone stays none, as the sender was read from its own cache; a refusal is a defect (section 3); logged |
+| `EventCheck::run` in `event/check.rs` | a window not placed | unchanged: `place` answers only `Gone` (`node.rs` 359 to 366), a read of Windows |
+| `focus_reads` in `event/check.rs` | a parent's automation id that cannot be read is none | `Err(kind)`, carried; Core takes it as none, as NVDA (comment at 521); logged |
+| `standing_probe` in `event/check.rs` | a probe gone or refused is none | unchanged (section 4, `Checked.probe`) |
+| `has_focus` in `event/check.rs` | any read but a Boolean is `Read::Failed` | `Err(..)`; a non-Boolean is `Failed(Unreadable)`; logged |
 | `execute/text.rs` 144 | a failed document read adopts | unchanged, written as a match on `Ok(Some(_))`; logged |
 | `node.rs` 532 | a failed role read is no role | unchanged: NVDA's `_get_IAccessibleRole` gives 0 (1044 to 1058); logged |
 | `node.rs` 538, 543 | a failed focus or window read redirects nothing | unchanged (the doc comment at 527 to 529); logged |
@@ -305,9 +305,9 @@ A failure taken by `.ok()`, `is_err()`, `unwrap_or` or a catch-all arm, found by
 | `node.rs` 749 | a failed role read is not a window | unchanged, as 532; logged |
 | `node.rs` 798 | a failed probe is no probe | unchanged; logged |
 | `node.rs` 970 | fields that cannot be read compare as equal-if-both-failed | unchanged: NVDA's `_isEqual` compares emptied values (906 to 959); logged |
-| `values.rs` 293 to 297 | a failed cached read is `Absent` | `Defect` (below): a read from a cache its request filled is local, `GetCachedPropertyValueEx` with no call into the application, and `ById::cached` fails without a read only for an id its request did not hold (`verbatim-uia/src/shape/by_id.rs` 185 to 197), which is the reader asking what it did not request. The API-matrix test of section 8 shows the cached read of a requested property succeeds on an element whose window has gone. The platform's `cached` answers only from the cache, on both platforms: the runtime id, which UI Automation answers live (`GetRuntimeId`), is its own call, `Platform::runtime_id`, decoded at the boundary like any call |
+| `Uia::cached` in `values/uia_values.rs` | a failed cached read is `Absent` | `Defect` (below): a read from a cache its request filled is local, `GetCachedPropertyValueEx` with no call into the application, and `ById::cached` fails without a read only for an id its request did not hold (`verbatim-uia/src/shape/by_id.rs` 185 to 197), which is the reader asking what it did not request. The API-matrix test of section 8 shows the cached read of a requested property succeeds on an element whose window has gone. The platform's `cached` answers only from the cache, on both platforms: the runtime id, which UI Automation answers live (`GetRuntimeId`), is its own call, `Platform::runtime_id`, decoded at the boundary like any call |
 | `values.rs` the runtime id conversion | the runtime id read through `cached`, which both platforms answered with a live `GetRuntimeId`, a failure `Absent` | `Platform::runtime_id`: a failure or a gone element is no identity, logged at debug where the read takes it; a refusal stops the run |
-| `values.rs` 599 to 605 | a failed window read is no window | unchanged, as above; logged |
+| `own_window` in `values.rs` | a failed window read is no window | unchanged, as above; logged |
 | `verbatim-reader-windows/src/platform.rs` 570 to 574 | a process read that failed is `Unopenable` | unchanged (Claude, 2026-12-07); already logged at warn |
 | `verbatim-reader-windows/src/platform.rs` 660 to 680 | identity, address and sameness of MSAA objects give `Option` and `bool` | the identity read's failure is decoded and logged at the boundary (section 3), then taken as none, as NVDA's identity read (798 to 801); `canonical`'s folds unchanged |
 
@@ -327,17 +327,17 @@ Every failure made for Verbatim's own logic bug, in one list. Each is logged on 
 
 - the text counts past `i32`: `platform.rs` 49 (every caller passes a count bounded by `MAX_CHUNK_BYTES` or `MAX_RANGE_BYTES`, `text.rs` 248, 255, 314, 347) and `text.rs` 345 (`passed` is a prefix of a held chunk, `execute/text.rs` 459);
 - the window message's `platform.rs` 624 (a message not of integers, already logged), 627 and 630 (conversions that cannot fail on a 64-bit target), and the condition at 813 (already logged);
-- the cached read, `values.rs` 293 to 297, through a new `Unread::Defect`, which the step answers `Failed(Defect)`;
+- the cached read, `Uia::cached` in `values/uia_values.rs`, through a new `Unread::Defect`, which the step answers `Failed(Defect)`;
 - the step's own: `execute.rs` 871 (bounded by `MAX_NODES`), `execute.rs` 921 (the read asks every property the matcher names, 846 to 848), `execute/look.rs` 23, `execute/text.rs` 317, and `execute/text.rs` 447 if the build's test shows the parse forbids it;
 - a refusal on a callback thread (section 3), and a live worker completing `Abandoned`;
 - Core's misread plan answer, `peer/plan.rs` 236 to 245.
 
 ## 6. The property read sent to Core, and Core's readers of it
 
-- The reader: `values::answers` (`values.rs` 220 to 238) writes `Err(kind)` for `CallError::Failed(kind)`; `Gone` still fails the whole read (`Unread::Gone`), a refusal ends the job (section 3), and a defect fails it as `Unread::Defect`. The fold at 230 goes.
+- The reader: `values::answers` (`values.rs`) writes `Err(kind)` for `CallError::Failed(kind)`; `Gone` still fails the whole read (`Unread::Gone`), a refusal ends the job (section 3), and a defect fails it as `Unread::Defect`. The fold at 230 goes.
 - The model: `peer::PropertyRead { id: PropertyId, value: Result<Option<PropertyValue>, AppFailure> }`; `PropertyReads(Vec<PropertyRead>)`; the set's `take` (`peer/set.rs` 128) keeps an `Err` as it is; `NodeRead::probe` (`peer/batch.rs` 1507 to 1520) writes no verdict from an `Err`, explicitly.
 - Core's one way of taking it: `or_empty(self) -> Option<T>` on `Result<Option<T>, AppFailure>`, an extension trait in `crates/verbatim-core-rewrite/src/machinery/failure.rs`. Its doc comment cites section 2's NVDA lines and says the reshape: NVDA empties a failed read inside each getter, in the process that called; Verbatim carries the failure across the pipe, and Core's rule empties it where it uses the value. Every use calls it by name, so `grep -rn "or_empty" crates/verbatim-core-rewrite` lists every place a failure is read as empty.
-- Core keeps the read as it came: the focus line's `FocusRead` holds `Result` fields, so a later rule could tell a failure from none. A carried value in `what.rs` `Carries::update` replaces the read's whatever it held.
+- Core keeps the read as it came: the focus line's `FocusRead` holds `Result` fields, so a later rule could tell a failure from none. A carried value in `Carries::update` in `what/told.rs` replaces the read's whatever it held.
 - The recording: a run's recording keeps the raw call below the parse, so a failure's code is kept as `Raw::Hresult` in its call's `answer` line (`crates/verbatim-windows-calls/src/raw.rs` 36), and `failure`'s gate reading as its own `gate` call, once the recording's writers land (`docs/design/recording.md`, section 3.1); this build adds no test of it. The messages Core receives carry the decoded kind.
 
 Core's readers of a property value, found by `grep -rnE "\.(name|role|value|states|description|window_class|text_pattern|child_count|keyboard_shortcut|position_in_set|set_size|level|class_name|cell|table_counts|rect|provider)\(\)" crates/verbatim-core-rewrite/src` filtered to the property sets (`FocusRead`, `ControlRead`, `ChildCount`, `DumpRead`, `DumpReadAt`, `ProviderRead`, `StatesRead`), and `grep -rn "\.answer(\|answer\.value\|PropertyAnswer" crates/verbatim-core-rewrite/src crates/verbatim-protocol/src/peer`:
@@ -349,27 +349,27 @@ Core's readers of a property value, found by `grep -rnE "\.(name|role|value|stat
 | `features.rs` 68 to 70 | role, window class, text pattern for the behaviours | `or_empty` |
 | `objects/iaccessible/sys_tree_view32.rs`, `say_item_count` | the child count | `or_empty`: no count said. NVDA's tree view count does not catch a failed send (`NVDAObjects/IAccessible/sysTreeView32.py` 171 to 186), so its handler ends after the default speech (`eventHandler.py` 357 to 358) and says no count either |
 | `machinery/dump.rs` 163 to 176, 192 | every dumped property | `or_empty`: the dump shows none, as today |
-| `machinery/focus.rs` 318 to 321 | the shown focus's role, name, value, states | `or_empty` |
-| `machinery/focus.rs` 451 to 452 | role of the menu item and menu | `or_empty` |
-| `machinery/focus.rs` 1966 | the provider probe | an `Err` is malformed, as `None` is: the reader answers the probe for every window or fails the read as gone (`values.rs` 666), so an `Err` is the reader's defect |
-| `machinery/focus.rs` 1993, 2048 | states for `shouldAllowIAccessibleFocusEvent` | `or_empty`: not focused, as NVDA's states read 0 (1081 to 1087) |
-| `machinery/what.rs` 1019 to 1023 | the carried value or the read's | the `Result` kept (above) |
-| `machinery/what.rs` 1048 to 1057, `value` | a tell's cached value | `Err` is `Change::To(None)`, as `None` today |
-| `machinery/what.rs` 834 to 839, `cached` | the same, for the behaviours | through `value` |
-| `machinery/what.rs` 763 to 769 | a property change's payload put among the told values | the `Result` copied |
-| `machinery/focus.rs` 1476 | a fixture's empty read | `Ok(None)` |
+| `ReportedEntry::of` in `machinery/focus/record/line.rs` | the shown focus's role, name, value, states | `or_empty` |
+| `Focus::menu_item_under` in `machinery/focus/record.rs` | role of the menu item and menu | `or_empty` |
+| `gain_object` in `machinery/focus.rs` | the provider probe | an `Err` is malformed, as `None` is: the reader answers the probe for every window or fails the read as gone (`own_window_read` in `values.rs`), so an `Err` is the reader's defect |
+| `gain_object` in `machinery/focus.rs` and `focused_above` in `machinery/focus/candidate.rs` | states for `shouldAllowIAccessibleFocusEvent` | `or_empty`: not focused, as NVDA's states read 0 (1081 to 1087) |
+| `Carries::update` in `machinery/what/told.rs` | the carried value or the read's | the `Result` kept (above) |
+| `machinery/what/told.rs`, `value` | a tell's cached value | `Err` is `Change::To(None)`, as `None` today |
+| `machinery/what/told.rs`, `cached` | the same, for the behaviours | through `value` |
+| `What::told` in `machinery/what/told.rs` | a property change's payload put among the told values | the `Result` copied |
+| `Core::commit_focus_fixture` in `machinery/focus.rs` | a fixture's empty read | `Ok(None)` |
 | `verbatim-model/src/peer/identity.rs` 67 to 88 | runtime id and MSAA address | `Err` is no identity, as `None` today: a node whose runtime id failed is told from no other. Its comment cites no NVDA source (the model's tier); the reason is `or_empty`'s |
 | `verbatim-reader-rules-rewrite/src/execute.rs` 919 to 923 | a matcher's value, in the reader | `Err` is `None` for the matcher, explicitly |
-| `verbatim-reader-rules-rewrite/src/event.rs` 494 to 499, `focus_reads` | the tell's cached role, class and name | `Err` is none |
+| `verbatim-reader-rules-rewrite/src/event/check.rs`, `focus_reads` | the tell's cached role, class and name | `Err` is none |
 | `verbatim-core-rewrite/src/lib.rs` 359, 366, 396 | the guide's examples | read through `or_empty` |
 
-A tell's other failures in Core: the window at `machinery/event.rs` 159 to 162, `focus.rs` 1208, 1243 to 1244, `thing.rs` 132 to 143 and `what.rs` 816 to 818 (an `Err` takes the arm `Failed` takes today); the check reads at `focus.rs` 1255 and 1267 (`Some(Ok(false))` and `Some(Ok(true))`, so an `Err` is neither, as `Failed` is today); `WalkEnd::ParentFailed` at `focus.rs` 2088 to 2090.
+A tell's other failures in Core: the window at `machinery/event.rs` 159 to 162, `native` and `class_backend` in `focus/judge.rs`, `thing.rs` 132 to 143 and `class_told` in `what/told.rs` (an `Err` takes the arm `Failed` takes today); the check reads at `unfocused` and `drops` in `focus.rs` (`Some(Ok(false))` and `Some(Ok(true))`, so an `Err` is neither, as `Failed` is today); `WalkEnd::ParentFailed` at `met` in `focus.rs`.
 
 ## 7. Speech, by sequence
 
 | Sequence | Today | After |
 |---|---|---|
-| A UI Automation focus whose element's cached read fails | name absent (`values.rs` 296) | cannot happen for a requested property (section 5, the cached read); a defect fails the read, and the job gives up as for any failed read |
+| A UI Automation focus whose element's cached read fails | name absent (`Uia::cached` in `values/uia_values.rs`) | cannot happen for a requested property (section 5, the cached read); a defect fails the read, and the job gives up as for any failed read |
 | A UI Automation focus whose element closes as its runtime id is read | no identity, spoken | unchanged: no identity, spoken; the failure is logged once at debug |
 | An MSAA focus whose `accName` call fails, as Notepad's menu item whose server is busy | read as no name, the rest said | `Err(Code(RPC_E_CALL_REJECTED))` or another code; `or_empty`, the same speech; one debug line in the outpost's log naming the code |
 | A UI Automation state change whose states read from the cache fails | payload none, states said as none | `Err(kind)`, `To(None)`: the same |
@@ -401,7 +401,7 @@ Readers' message tests (`crates/verbatim-outpost-logic-rewrite/tests/protocol.rs
 
 Core rig tests (`crates/verbatim-core-rewrite/src/tests/`):
 
-- A focus whose read answers `Err(kind)` for its name speaks exactly what the same focus with `Ok(None)` speaks (`tests/focus.rs`, beside `a_focus_whose_read_fails_leaves_the_record_as_it_was`).
+- A focus whose read answers `Err(kind)` for its name speaks exactly what the same focus with `Ok(None)` speaks (`tests/focus/refused.rs`, beside `a_focus_whose_read_fails_leaves_the_record_as_it_was`).
 - A state change whose payload is `Err(kind)` speaks as one with `Ok(None)`.
 - A UI Automation focus told with `keyboard_focus: Some(Err(..))` is queued and spoken, not dropped.
 - A step answering `Failed(Call(TimedOut))` logs `GaveUp` with that kind (`tests/gives_up.rs`).
@@ -532,9 +532,9 @@ The rewrite's messages get their own `PropertyRead`, `PropertyReads`, `Payload`,
 | `TellWindow` | Core's readers (section 6); `peer/fixtures.rs`; the outpost and listener tests | `Result<Option<Box<WindowFacts>>, NoAnswer>` |
 | `StepOutcome::Failed`, `StepFailed::Failed` | `plan.rs` 392; `run.rs` 216, 266, 296; `look.rs` 23, 47 to 48, 136 to 137; `bench.rs` 566; `tests/gives_up.rs` | `Failed(Failure)`; `look`'s "a failed look looks again" matches `Failed(_)` |
 | `StepFailed::NotThere` for a misread or a skipped step with no condition | `plan.rs` 236 to 245, 395 | `Failed(Defect)`, `Malformed::Kind` |
-| `WalkEnd::ContinueFrom`, `DepthLimit` | `node.rs` 306, 1287 to 1292; Core `focus.rs` 2088 to 2090; `verbatim-api-matrix/src/uia/step_ancestors.rs` 53 | `ParentFailed` |
+| `WalkEnd::ContinueFrom`, `DepthLimit` | `node.rs` 306, 1287 to 1292; Core `met` in `focus.rs`; `verbatim-api-matrix/src/uia/step_ancestors.rs` 53 | `ParentFailed` |
 | `text_pattern`'s `Ok(None) => Err(Failed)` | `document`, `selection`, `visible` and their takers in `text.rs` and `execute/text.rs` | `Call<Option<_>>`, `Refused(NoText)` |
-| The cached read's `unwrap_or(Value::Absent)` | `values.rs` `Uia::text` and the reads through it | `Defect`, after the API-matrix test; the runtime id leaves `cached` for `Platform::runtime_id`, a failure no identity |
+| The cached read's `unwrap_or(Value::Absent)` | `Uia::text` in `values/uia_values.rs` and the reads through it | `Defect`, after the API-matrix test; the runtime id leaves `cached` for `Platform::runtime_id`, a failure no identity |
 
 Each relied-on behaviour has a test today that passes on the old code (the listed tests), or is added in section 8 before the change.
 

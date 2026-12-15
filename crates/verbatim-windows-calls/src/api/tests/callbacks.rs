@@ -122,7 +122,7 @@ fn a_replayed_hook_keeps_its_sink_by_the_recorded_id() {
 
 thread_local! {
     /// The UI Automation handlers [`Fake`] was given, in order.
-    pub(super) static UIA_SINKS: std::cell::RefCell<Vec<UiaSink<String>>> = const { std::cell::RefCell::new(Vec::new()) };
+    static UIA_SINKS: std::cell::RefCell<Vec<UiaSink<String>>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 impl UiaEventApi for Fake {
@@ -181,7 +181,7 @@ impl UiaEventApi for Fake {
 }
 
 /// The handler of a follow's name changes, for the handler tests.
-pub(super) fn names() -> Handled {
+fn names() -> Handled {
     Handled::Properties {
         properties: vec![UiaPropertyId(30005)],
         scope: TreeScope::Element,
@@ -189,7 +189,7 @@ pub(super) fn names() -> Handled {
 }
 
 /// The follow the handler tests register for.
-pub(super) const FOLLOW: Route = Route::Follow {
+const FOLLOW: Route = Route::Follow {
     number: 4,
     window: 12,
 };

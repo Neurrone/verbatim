@@ -266,8 +266,9 @@ out ([parity](https://github.com/Neurrone/verbatim/blob/main/docs/parity/backend
 ## The focus
 
 `core.focus` is the one record of the committed focus, in its record module
-`machinery/focus/record.rs`, which holds no job; the focus job, the walk, the
-commit's other steps and the `Cx` methods are `machinery/focus.rs`'s. Only the
+`machinery/focus/record.rs` with the files of `machinery/focus/record/`, which
+holds no job; the focus job, the walk, the commit's other steps and the `Cx`
+methods are `machinery/focus.rs`'s and its other modules'. Only the
 machinery writes it. Its generation, `Generation<Focus>`, counts its writes:
 the first is the record's start, and each commit and each reattach bumps it,
 while a detach does not. Its lifecycle is one value: `Starting`, with
@@ -369,7 +370,7 @@ control report numbers the commits from 1, the generation less the record's
 start. `xtask`'s sealing check keeps the `Seal` in the record module and
 `as_of.rs`, `SEAL` in the record module and out of its visible items,
 `Judging` in `cx.rs`, the record and `as_of.rs`, and the control report's
-read in `reducer.rs`. Only the focus has a generation
+read in `reducer/reports.rs`. Only the focus has a generation
 so far; another owner adds its own record module, `FactOwner` impl, with its
 `record` in Core, and `Generation` field, and its module to the sealing check's `RECORDS`.
 `FocusNode::plan` makes a
@@ -504,7 +505,7 @@ entry's behaviours once from the rest, so they end when it leaves the line.
 Before it commits, the job reads the text of each dialog it brings into the
 line with no description of its own, the focus or an ancestor with
 `Is::Dialog`, in one ask while it holds the line's nodes
-(`machinery/focus.rs`, `read_dialogs`): one `Op::Descendants` per dialog, from
+(`machinery/focus/reading.rs`, `read_dialogs`): one `Op::Descendants` per dialog, from
 its node, its MSAA ids, or, for an element the listener read, its window's
 element, which must be the dialog. `features::announcement::dialog` gathers
 the text from the answered tree by NVDA's `getDialogText`, and the text is the
@@ -529,7 +530,7 @@ has only empty text. `Effect::StopAllSpeech` stops all speech, as the focus
 job's foreground steps do; every cut Core makes stops say-all in the same
 transition.
 
-The foreground steps (`machinery/focus.rs`, `foreground_steps`) are NVDA's
+The foreground steps (`machinery/focus/foreground.rs`, `foreground_steps`) are NVDA's
 `doPreGainFocus` at a focus difference level of 1 or less: `Focus::commit`
 judges the level (`Level::One` when the walk met nothing and NVDA's chain
 would reach the desktop, or the top-level window changed), and the commit
@@ -975,7 +976,7 @@ one with `Core::choose_profile`.
 
 ## Tests
 
-`src/tests.rs` stands in for the shell and for every peer, each test naming
+The rig, `src/tests/rig.rs`, stands in for the shell and for every peer, each test naming
 every step. The probe's entry `probe::scripted`, last in each list under
 `cfg(test)`, runs a test's script, so a test drives a list's handlers without
 a list of its own. A built feature's job is driven whole, as `tests/caret.rs`
@@ -1050,7 +1051,7 @@ value, so a job that acts on the answer after a wait without asking again is
 logged. A read whose answer is an `AsOf` finds the same text before and after
 a wait, since its `Debug` names no generation, so keeping one is never logged;
 the line entry's reads through an `AsOf<Focus, Place>` (`presented_at`, `behaviours_at` and
-`reported_at`, `machinery/what.rs`) answer `None` once another commit is made,
+`reported_at`, `machinery/what/run.rs`) answer `None` once another commit is made,
 so a job that acts on what they found before a commit is logged.
 
 `Cx::decide` reads as `Cx::read_for` does, for a decision a job makes at its

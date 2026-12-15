@@ -335,9 +335,9 @@ macro_rules! gate {
         ///
         /// # Errors
         ///
-        /// [`Unmade::Refused`] when the gate refused it, and
-        /// [`Unmade::Missed`] for a replayed call the recording does not
-        /// answer.
+        /// [`Unmade::Refused`](crate::api::Unmade::Refused) when the gate
+        /// refused it, and [`Unmade::Missed`](crate::api::Unmade::Missed)
+        /// for a replayed call the recording does not answer.
         pub fn $method(
             &mut self,
             $($arg: &<$arg_shape as $crate::api::Shape>::At<A>),*

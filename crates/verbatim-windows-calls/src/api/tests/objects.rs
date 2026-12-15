@@ -5,7 +5,7 @@ use std::num::NonZeroU32;
 use crate::object::{ObjectId, ThreadNo};
 
 /// The object `n` of the first thread.
-pub(super) fn object(n: u32) -> ObjectId {
+fn object(n: u32) -> ObjectId {
     ObjectId {
         thread: ThreadNo(NonZeroU32::MIN),
         n: NonZeroU32::new(n).unwrap(),
@@ -13,7 +13,7 @@ pub(super) fn object(n: u32) -> ObjectId {
 }
 
 /// The ids an answer of `S` names, in order, then renumbered by ten.
-pub(super) fn ids_of<S: crate::api::Shape>(at: &mut S::At<crate::api::Ids>) -> Vec<ObjectId> {
+fn ids_of<S: crate::api::Shape>(at: &mut S::At<crate::api::Ids>) -> Vec<ObjectId> {
     let mut named = Vec::new();
     S::ids(at, &mut named);
     S::ids_mut(at, &mut |id| *id = object(id.n.get() + 10));

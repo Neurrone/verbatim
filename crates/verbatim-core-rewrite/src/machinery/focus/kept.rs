@@ -238,7 +238,7 @@ impl KeptPlan {
         self.plan.point(handle, of)
     }
 
-    /// What it is about, and the plan, to ask with [`Cx::ask`]: a node whose
+    /// What it is about, and the plan, to ask with [`Cx::ask`](crate::Cx::ask): a node whose
     /// reader has ended is answered "not there", unsent.
     #[must_use]
     pub fn asked(self) -> (Thing, Plan) {

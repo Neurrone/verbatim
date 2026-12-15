@@ -26,17 +26,17 @@ use crate::object::ObjectId;
 pub enum Call {
     /// A call of [`WindowsApi`](super::WindowsApi).
     Windows(WindowsCall),
-    /// A call of [`UiaApi`].
+    /// A call of [`UiaApi`](super::UiaApi).
     Uia(UiaCall),
-    /// A call of [`MsaaApi`].
+    /// A call of [`MsaaApi`](super::MsaaApi).
     Msaa(MsaaCall),
-    /// A call of [`ProcessApi`].
+    /// A call of [`ProcessApi`](super::ProcessApi).
     Process(ProcessCall),
-    /// A call of [`FilesApi`].
+    /// A call of [`FilesApi`](super::FilesApi).
     Files(FilesCall),
-    /// A call of [`MenuApi`].
+    /// A call of [`MenuApi`](super::MenuApi).
     Menu(MenuCall),
-    /// A call of [`ShellApi`].
+    /// A call of [`ShellApi`](super::ShellApi).
     Shell(ShellCall),
     /// A registration, which takes a sink for its callbacks.
     Registration(Registration),

@@ -133,11 +133,11 @@ Every slice of the text clamps its offsets to the text, as NVDA's `WideStringOff
 | `ComparePoints` | the two points' offsets compared, including a point against the held selection (section 3.3) | none |
 | `Move`, `Select` | refused `Unsupported`, put off to the review commands' build, the first job that asks them | none |
 | `Locate`, `Visible`, `FindText`, `ReadColours`, `MoveBySentence`, `CompareSelection` | refused `Unsupported`; the product phase's | none |
-| The focus read's `TextSummary` (`values.rs` 744 to 745) | `summary` as the UI Automation source answers it (`text.rs` 359 onward), over the edit source | `EM_GETSEL`, then a line's sends and the text, or the text alone when there is a selection |
+| The focus read's `TextSummary` (`Msaa::read` in `values/msaa_values.rs`) | `summary` as the UI Automation source answers it (`text.rs` 359 onward), over the edit source | `EM_GETSEL`, then a line's sends and the text, or the text alone when there is a selection |
 
 Every step that reads text also reads the object's states once, as below.
 
-**Protected text.** NVDA's `_getStoryText` reads `*` times `_getStoryLength` when the object has `State.PROTECTED`, read from MSAA's states (`edit.py` 469 to 472). The source reads the states with the existing `Platform::field(object, Field::State)` (`platform.rs` 365) and the focus read's parse, `states_of_msaa` (`values.rs` 949), once per step that reads text. When the set holds `State::Protected`, the text is stars of the length, and `WM_GETTEXT` is never sent. A state answer that is not a number fails the step `Failure::Call(AppFailure::Unreadable)`.
+**Protected text.** NVDA's `_getStoryText` reads `*` times `_getStoryLength` when the object has `State.PROTECTED`, read from MSAA's states (`edit.py` 469 to 472). The source reads the states with the existing `Platform::field(object, Field::State)` (`platform.rs` 365) and the focus read's parse, `states_of_msaa` (`values/roles.rs`), once per step that reads text. When the set holds `State::Protected`, the text is stars of the length, and `WM_GETTEXT` is never sent. A state answer that is not a number fails the step `Failure::Call(AppFailure::Unreadable)`.
 
 **The text is read once per step.** NVDA reads `windowText` once per core pass, by its property cache. The step reads it once, at the first point NVDA's code reads it, and every later slice in the step uses that read. This is the same read count for a step that stands for one NVDA script or speech call; across the caret wait's passes, each pass reads again, as NVDA's polls read only the caret.
 
