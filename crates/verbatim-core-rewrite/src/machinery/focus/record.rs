@@ -18,7 +18,6 @@ use verbatim_protocol::peer::{
 use super::{Commit, KeptNode, Lent, Level, Unnamed, WatchPump};
 use crate::core::{Core, NotSend};
 use crate::features::announcement::{Presented, Reported, Shape};
-use crate::features::behaviours::{self, Behaviours, Composed, Judged, Rules};
 use crate::features::{FocusRead, FocusSlot, Placed};
 use crate::machinery::as_of::{AsOf, FactOwner, Generation, JudgesIs, JudgesStill};
 use crate::machinery::commands::LineNode;
@@ -31,6 +30,7 @@ use crate::machinery::text::HeldRange;
 use crate::machinery::thing::Thing;
 use crate::machinery::tickets::{Awaited, Ticket};
 use crate::machinery::what::{Entered, Gained};
+use crate::objects::behaviours::{self, Behaviours, Composed, Judged, Rules};
 
 /// What only this module makes: every stamp, opening and judgement of a
 /// kept focus takes it.

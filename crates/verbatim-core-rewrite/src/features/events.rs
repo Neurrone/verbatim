@@ -11,7 +11,6 @@
 #[cfg(test)]
 use super::probe;
 use crate::features::announcement::default;
-use crate::features::iaccessible::sys_tree_view32;
 use crate::features::{editable_text, own_program};
 use crate::machinery::events::{Entry, entry};
 use crate::machinery::what::{
@@ -19,6 +18,7 @@ use crate::machinery::what::{
     Notification, Selection, SelectionAdd, SelectionRemove, SelectionWithin, Show, StateChange,
     TextChange, ValueChange, WindowOpened,
 };
+use crate::objects::iaccessible::sys_tree_view32;
 
 /// A focus committed. The acceptance's rules judged it before the commit.
 pub const GAIN_FOCUS: &[Entry<Gained>] = &[

@@ -4,8 +4,8 @@
 //! (`IAccessible/__init__.py` 761 to 771): the window's own object, its
 //! scroll bars and its caret share its class.
 
-use super::announcement::{Name, Presented};
 use super::behaviours::{Behaviours, Is};
+use crate::features::announcement::{Name, Presented};
 
 /// The window's choice for any control: the desktop window, whatever reads
 /// it (138 to 139). `window_class` is normalized.

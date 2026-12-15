@@ -66,11 +66,11 @@ use super::what::{Entered, Gained, On};
 use super::work::{FocusWindowRead, Shell, StartWindow};
 use crate::core::Core;
 use crate::features::announcement::dialog;
-use crate::features::behaviours::{self, Behaviours, ClassRead, Is, Judged, Rules};
 use crate::features::{
     self, CandidateRead, CaretRead, ControlRead, EnteredRead, FocusRead, FocusSlot, LineRead,
     Placed, own_program,
 };
+use crate::objects::behaviours::{self, Behaviours, ClassRead, Is, Judged, Rules};
 
 /// Say-all's node: the node of a committed focus without the number of its
 /// commit, so that no code judges the focus by it. Only

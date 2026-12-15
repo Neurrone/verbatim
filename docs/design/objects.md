@@ -178,7 +178,7 @@ Core ports `presentationType` and `_findSimpleNext` as a pure function and a sta
 
 `Classified` is the property set the classification reads: `Role`, `States`, `Name`, `Value`, `Description`, `HasTextPattern`, `WindowClass`, `ClientChildCount` and the identity's properties (so that the presentation classes below are chosen as the focus's behaviours are, by `behaviours::choose` from a `ClassRead`, `features.rs` 59 to 72), `IsContent`, and the new `SystemMenu`. `ClientChildCount` is read only of a client object whose MSAA role is client, one `accChildCount` call for each, as NVDA asks it.
 
-The backends' presentation classes, which NVDA chooses before `presentationType` is asked and which override it, become behaviours. None exists today: `Is` has only `EditableText` and `TreeViewItem` (`features/behaviours.rs` 19 to 31), and `split` chooses nothing else. Each is added to `Is`, to `choose`, and to `ClassRead`, which gains `child_count`:
+The backends' presentation classes, which NVDA chooses before `presentationType` is asked and which override it, become behaviours. None exists today: `Is` has only `EditableText` and `TreeViewItem` (`objects/behaviours.rs` 19 to 31), and `split` chooses nothing else. Each is added to `Is`, to `choose`, and to `ClassRead`, which gains `child_count`:
 
 | Behaviour | NVDA | Chosen when | Presentation |
 |---|---|---|---|

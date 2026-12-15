@@ -19,11 +19,11 @@ use super::Did;
 use super::events::states_now;
 use super::{APP, Rig, control_of, has};
 use super::{finds, focuses, identified};
-use crate::features::behaviours::{Behaviours, Is, Judged, Rules};
 use crate::features::focus_text;
 use crate::machinery::events::Because;
 use crate::machinery::events::Outcome as Ran;
 use crate::machinery::what::chosen_told;
+use crate::objects::behaviours::{Behaviours, Is, Judged, Rules};
 use crate::{Decision, Peer, Verdict};
 
 /// Control `number` in window 1, a `role` in a window of class `class`, as

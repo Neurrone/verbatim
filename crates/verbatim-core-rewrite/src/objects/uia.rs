@@ -5,8 +5,8 @@
 
 use verbatim_model::Role;
 
-use super::announcement::presentation::Presentation;
 use super::behaviours::{Behaviours, ClassRead, Is};
+use crate::features::announcement::presentation::Presentation;
 
 /// UI Automation's `findOverlayClasses` (1222 to 1480).
 // TODO(port): every predicate before editable text: placeholder menu
@@ -24,7 +24,7 @@ pub(super) fn choose(read: &ClassRead, chosen: &mut Behaviours) {
         chosen.add(Is::EditableText);
     }
     // The dialog role is chosen with MSAA's, by role (1407 to 1417,
-    // `features::behaviours`).
+    // `objects::behaviours`).
 }
 
 /// Whether text with this role is navigable, NVDA's `_hasNavigableText` for

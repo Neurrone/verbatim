@@ -169,7 +169,8 @@
 //!
 //! ```
 //! use verbatim_core_rewrite::commands::{Command, Flags, Scope};
-//! use verbatim_core_rewrite::features::{CommandName, behaviours::Is, editable_text::Script};
+//! use verbatim_core_rewrite::features::{CommandName, editable_text::Script};
+//! use verbatim_core_rewrite::objects::behaviours::Is;
 //!
 //! static MINE: Command = Command::new(
 //!     CommandName::EditableText(Script::MoveByLine),
@@ -749,7 +750,9 @@
 
 mod core;
 pub mod features;
+mod handlers;
 mod machinery;
+pub mod objects;
 #[cfg(test)]
 mod tests;
 

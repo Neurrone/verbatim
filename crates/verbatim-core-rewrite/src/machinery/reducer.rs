@@ -48,7 +48,7 @@ use super::links::{
     Sending, ToChild, UnassignedOutpost, Unsent,
 };
 use super::peers::{self, Became};
-use super::pump::{Heard, PUMP_MAX_DELAY, Urgency};
+use super::pump::{PUMP_MAX_DELAY, Urgency};
 use super::queue::{Front, Placed, SharedTurn, Turn, Unsaid, WaitPoint, Waits};
 use super::settings::ReportBackgroundProgressBars;
 use super::settings::Stack;
@@ -64,6 +64,7 @@ use crate::core::Core;
 #[cfg(any(test, feature = "sim"))]
 use crate::features::probe;
 use crate::features::{FocusSlot, Job};
+use crate::handlers::iaccessible_handler::ordered_win_event_limiter::Heard;
 
 mod check;
 pub(super) mod runner;
@@ -1744,14 +1745,14 @@ impl Shared {
         };
         let core = &mut self.core;
         let at = after(core.now, PUMP_MAX_DELAY);
-        let heard = (from, Heard { tell, cause });
+        let heard = (from, Heard::new(tell, cause));
         let added = core
             .queue
             .add_unsorted(heard, asks, || core.timers.at(at, Timed::Pump));
-        if added.menu_bar {
+        if added.menu_bar() {
             self.log_of(trace, Decision::Refused(Refusal::MenuBar));
         }
-        for older in added.replaced {
+        for older in added.into_replaced() {
             self.log_of(older.trace(), Decision::Replaced(Teller::Listener(from)));
         }
     }

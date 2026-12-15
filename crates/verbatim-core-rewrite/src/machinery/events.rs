@@ -20,8 +20,8 @@ use super::what::{
 };
 use crate::core::Core;
 use crate::features::announcement::Rewrite;
-use crate::features::behaviours::{Is, Judged};
 use crate::features::{self, events as lists};
+use crate::objects::behaviours::{Is, Judged};
 
 /// The deepest that run events nest: a deeper one can only be a loop.
 const MOST_NESTED: u8 = 4;
@@ -152,7 +152,7 @@ macro_rules! entry {
     ($is:ident => $handler:path) => {
         $crate::machinery::events::Entry::handler(
             stringify!($handler),
-            $crate::machinery::events::Who::Control(Some($crate::features::behaviours::Is::$is)),
+            $crate::machinery::events::Who::Control(Some($crate::objects::behaviours::Is::$is)),
             |cx, on, event| Box::pin($handler(cx, on, event)),
         )
     };

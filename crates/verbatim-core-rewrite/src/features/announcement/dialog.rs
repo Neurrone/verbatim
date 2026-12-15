@@ -193,7 +193,7 @@ fn gathered(nodes: &[Node], children: &[(usize, &Child)], allow_focused: bool) -
 }
 
 /// Whether a child of `role` is itself a `Dialog`, by the roles the
-/// behaviour's choice reads (`features::behaviours`).
+/// behaviour's choice reads (`objects::behaviours`).
 const fn is_dialog(role: Option<Role>) -> bool {
     matches!(role, Some(Role::Dialog | Role::Alert | Role::PropertyPage))
 }

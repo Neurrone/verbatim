@@ -22,7 +22,7 @@ use super::events as lists;
 use super::failure::{GaveUp, WorkFailed};
 use super::focus::{self, Candidate, Tests};
 use super::kinds::{Kind, Teller};
-use super::pump::{Deferral, Flushed, Heard, InFront, Unsorted, Urgency};
+use super::pump::{Unsorted, Urgency};
 use super::queue::last_focus::{CaretTarget, Drops, QueuedFocus};
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, Defect, Dropped, NotKept, Refusal, Shared};
@@ -33,6 +33,8 @@ use super::what::On;
 use super::work::{Shell, WindowRead};
 use crate::core::Core;
 use crate::features::{self, FocusSlot};
+use crate::handlers::iaccessible_handler::internal_win_event_handler::{Deferral, InFront};
+use crate::handlers::iaccessible_handler::ordered_win_event_limiter::Heard;
 
 /// How long after a menu or switch end with no valid focus the object with
 /// the focus is read, NVDA's `callLater(50, _fakeFocus, ..)`.
@@ -207,7 +209,7 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
     let always = cx.with(false, |shared| {
         shared.core.queue.last_focus.always_allowed()
     });
-    let Flushed { events, capped } = limiter.flush(always);
+    let (events, capped) = limiter.flush(always).into_parts();
     cx.with(false, |shared| {
         for cause in capped {
             shared.fate(cause, Decision::Capped);
@@ -223,7 +225,7 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
         if !accepted(cx, &heard, &reads) {
             continue;
         }
-        let kind = heard.tell.event.kind();
+        let kind = heard.tell().event.kind();
         let candidacy = if kind == EventKind::MsaaFocus {
             Some(Candidacy::Focus)
         } else if kind == EventKind::Foreground {
@@ -244,7 +246,7 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
                 // The menu or switch event held for the end goes with them.
                 if let Some(fake) = fake {
                     cx.with(false, |shared| {
-                        shared.fate(fake.heard.cause, Decision::Dropped(Dropped::Unread));
+                        shared.fate(fake.heard.cause(), Decision::Dropped(Dropped::Unread));
                     });
                 }
                 return;
@@ -257,13 +259,13 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
         return;
     };
     if matches!(
-        fake.heard.tell.event,
+        fake.heard.tell().event,
         WinEvent::MenuStart | WinEvent::PopupStart
     ) {
         menu_start(cx, &fake, runs.valid, (teller, &mut runs.hung)).await;
     } else if runs.valid {
         cx.with(false, |shared| {
-            shared.fate(fake.heard.cause, Decision::Skipped);
+            shared.fate(fake.heard.cause(), Decision::Skipped);
         });
     } else {
         fake_focus(cx, &fake.heard);
@@ -277,7 +279,7 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
 ///. Only before the first commit, or while the focus
 /// is detached, does nothing compare, and none is read.
 fn fake_focus(cx: &mut Cx, heard: &Heard) {
-    cx.with(false, |shared| shared.fate(heard.cause, Decision::Faked));
+    cx.with(false, |shared| shared.fate(heard.cause(), Decision::Faked));
     let Some(focus) = cx.with(false, |shared| shared.core.focus.live_commit()) else {
         cx.with(false, |shared| {
             shared.log(Decision::NotFocused(NotKept::Late(FocusSlot::FakeFocus)));
@@ -335,7 +337,8 @@ async fn read_windows(
     events: &VecDeque<Rc<Heard>>,
     start: Time,
 ) -> Option<BTreeMap<WindowHandle, WindowRead>> {
-    let mut windows: Vec<WindowHandle> = events.iter().map(|heard| heard.tell.ids.window).collect();
+    let mut windows: Vec<WindowHandle> =
+        events.iter().map(|heard| heard.tell().ids.window).collect();
     windows.sort_unstable();
     windows.dedup();
     if windows.is_empty() {
@@ -371,7 +374,7 @@ async fn read_windows(
     };
     cx.with(false, |shared| {
         for heard in events {
-            shared.fate(heard.cause, failed.clone());
+            shared.fate(heard.cause(), failed.clone());
         }
     });
     None
@@ -382,10 +385,10 @@ async fn read_windows(
 /// an event of an ignored process's window or of one no program Core can
 /// name serves is dropped first, as the listener told none.
 fn accepted(cx: &Cx, heard: &Heard, reads: &BTreeMap<WindowHandle, WindowRead>) -> bool {
-    let ids = heard.tell.ids;
-    let kind = heard.tell.event.kind();
+    let ids = heard.tell().ids;
+    let kind = heard.tell().event.kind();
     let fate = |decision| {
-        cx.with(false, |shared| shared.fate(heard.cause, decision));
+        cx.with(false, |shared| shared.fate(heard.cause(), decision));
         false
     };
     let facts = match reads.get(&ids.window) {
@@ -425,7 +428,7 @@ fn hung(
     (teller, reported): (Teller, &mut BTreeSet<WindowHandle>),
 ) {
     cx.with(false, |shared| {
-        shared.fate(heard.cause, Decision::Refused(Refusal::Hung));
+        shared.fate(heard.cause(), Decision::Refused(Refusal::Hung));
     });
     let window = seen.facts.window.handle;
     if !reported.insert(window) {
@@ -441,7 +444,7 @@ fn hung(
         job: lists::Job::new(event.map(On::Element)).into(),
         teller,
         kind: EventKind::HungWindow,
-        cause: heard.cause,
+        cause: heard.cause(),
     });
 }
 
@@ -457,14 +460,14 @@ async fn try_run(
     while let Some((candidacy, heard)) = run.pop() {
         if runs.due {
             cx.with(false, |shared| {
-                shared.fate(heard.cause, Decision::Refused(Refusal::Due));
+                shared.fate(heard.cause(), Decision::Refused(Refusal::Due));
             });
             continue;
         }
-        let Some(seen) = Seen::of(reads, heard.tell.ids) else {
+        let Some(seen) = Seen::of(reads, heard.tell().ids) else {
             // Its window went between the drain's reads.
             cx.with(false, |shared| {
-                shared.fate(heard.cause, Decision::Dropped(Dropped::WindowGone));
+                shared.fate(heard.cause(), Decision::Dropped(Dropped::WindowGone));
             });
             continue;
         };
@@ -478,7 +481,7 @@ async fn try_run(
         };
         match valid {
             Candidate::Valid(node, queued) => {
-                let cause = heard.cause;
+                let cause = heard.cause();
                 cx.queued_event(Drained::Focus {
                     job: focus::Job::drawn(node),
                     queued,
@@ -486,7 +489,7 @@ async fn try_run(
                 });
             }
             Candidate::Repeat => {
-                cx.with(false, |shared| shared.fate(heard.cause, Decision::Repeat));
+                cx.with(false, |shared| shared.fate(heard.cause(), Decision::Repeat));
             }
             Candidate::Refused(why) => {
                 let past = cx.now() >= after(start, HANDLING_DEADLINE);
@@ -494,7 +497,7 @@ async fn try_run(
                     runs.due = true;
                 }
                 cx.with(false, |shared| {
-                    shared.fate(heard.cause, Decision::Refused(why));
+                    shared.fate(heard.cause(), Decision::Refused(why));
                 });
                 continue;
             }
@@ -502,7 +505,7 @@ async fn try_run(
         runs.valid = true;
         cx.with(false, |shared| {
             for (_, older) in run.drain(..) {
-                shared.fate(older.cause, Decision::Skipped);
+                shared.fate(older.cause(), Decision::Skipped);
             }
         });
     }
@@ -512,7 +515,7 @@ async fn try_run(
 /// 760): the SDM rule, then the candidate's calls.
 // TODO(port): the Java rule (720 to 734), with the Java access bridge.
 async fn focus_event(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
-    let ids = heard.tell.ids;
+    let ids = heard.tell().ids;
     let facts = &seen.facts;
     let sdm = |class: Option<&verbatim_model::class::Class>| {
         class
@@ -531,7 +534,7 @@ async fn focus_event(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
 /// the object read with no tests.
 // TODO(port): the Java rule (867 to 878), with the Java access bridge.
 async fn foreground(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
-    let ids = heard.tell.ids;
+    let ids = heard.tell().ids;
     let front = seen.facts.foreground.as_ref().map(|front| front.window);
     if front != Some(ids.window) {
         return Candidate::Refused(Refusal::NotInFront);
@@ -561,15 +564,15 @@ async fn other(
     reads: &BTreeMap<WindowHandle, WindowRead>,
     (fake, reported): (&mut Option<Fake>, &mut BTreeSet<WindowHandle>),
 ) {
-    let ids = heard.tell.ids;
-    let event = heard.tell.event;
+    let ids = heard.tell().ids;
+    let event = heard.tell().event;
     // `processDesktopSwitchWinEvent` (786 to 806), with the input desktop
     // the hook read.
     if let WinEvent::DesktopSwitch { input_desktop_open } = event {
         let job = desktop::Job::switched(input_desktop_open).into();
         cx.queued_event(Drained::DesktopSwitch {
             job,
-            cause: heard.cause,
+            cause: heard.cause(),
         });
         return;
     }
@@ -585,7 +588,7 @@ async fn other(
         // Its window as read now, since a later read may not name it.
         if let Some(older) = fake.replace(Fake { heard, seen }) {
             cx.with(false, |shared| {
-                shared.fate(older.heard.cause, Decision::Skipped);
+                shared.fate(older.heard.cause(), Decision::Skipped);
             });
         }
         return;
@@ -593,7 +596,7 @@ async fn other(
     let Some(seen) = seen else {
         // Its window went between the drain's reads.
         cx.with(false, |shared| {
-            shared.fate(heard.cause, Decision::Dropped(Dropped::WindowGone));
+            shared.fate(heard.cause(), Decision::Dropped(Dropped::WindowGone));
         });
         return;
     };
@@ -605,7 +608,7 @@ async fn other(
         && ids.object <= 0
     {
         cx.with(false, |shared| {
-            shared.fate(heard.cause, Decision::Refused(Refusal::ShowObject));
+            shared.fate(heard.cause(), Decision::Refused(Refusal::ShowObject));
         });
         return;
     }
@@ -641,11 +644,11 @@ async fn other(
     };
     if let Some(why) = refused {
         cx.with(false, |shared| {
-            shared.fate(heard.cause, Decision::Refused(why));
+            shared.fate(heard.cause(), Decision::Refused(why));
         });
         return;
     }
-    let cause = heard.cause;
+    let cause = heard.cause();
     let window = (seen.facts, seen.program);
     let (job, kind) = if let Some(after) = queued_after {
         // NVDA queues either as `caret` on the focus, which its pending
@@ -680,34 +683,34 @@ async fn menu_start(
     (teller, reported): (Teller, &mut BTreeSet<WindowHandle>),
 ) {
     if valid && cx.with(false, |shared| shared.core.queue.last_focus.is_menu()) {
-        cx.with(false, |shared| shared.fate(fake.cause, Decision::Skipped));
+        cx.with(false, |shared| shared.fate(fake.cause(), Decision::Skipped));
         return;
     }
     let Some(seen) = seen else {
         // A start's window is there at acceptance, but went between the
         // drain's reads.
         cx.with(false, |shared| {
-            shared.fate(fake.cause, Decision::Dropped(Dropped::WindowGone));
+            shared.fate(fake.cause(), Decision::Dropped(Dropped::WindowGone));
         });
         return;
     };
     if seen.hung {
         return hung(cx, fake, seen, (teller, reported));
     }
-    let ids = fake.tell.ids;
+    let ids = fake.tell().ids;
     let told = (ids, Some(&*seen.facts), seen.thing());
     match focus::candidate(cx, told, Tests::MenuStart, Redirect::No).await {
         Candidate::Valid(node, queued) => cx.queued_event(Drained::Focus {
             job: focus::Job::drawn(node),
             queued,
-            cause: fake.cause,
+            cause: fake.cause(),
         }),
         Candidate::Repeat => {
-            cx.with(false, |shared| shared.fate(fake.cause, Decision::Repeat));
+            cx.with(false, |shared| shared.fate(fake.cause(), Decision::Repeat));
         }
         Candidate::Refused(why) => {
             cx.with(false, |shared| {
-                shared.fate(fake.cause, Decision::Refused(why));
+                shared.fate(fake.cause(), Decision::Refused(why));
             });
         }
     }

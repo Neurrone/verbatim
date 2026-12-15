@@ -17,11 +17,11 @@ use crate::commands::{
     RemapTo, Resolved, SayAllAtPress, SayAllMode, Scope, Session, SkimReading, Sleep, UserMap,
     may_run, resolve_in, resumes,
 };
-use crate::features::behaviours::Is;
 use crate::features::editable_text::{self, Script};
 use crate::features::{self, CommandName, probe};
 use crate::machinery::commands::Job as Machinery;
 use crate::machinery::queue::Entry;
+use crate::objects::behaviours::Is;
 use crate::{
     Core, Cx, Input, KeySpeech, NeverSent, PointerMove, PointerMoved, Press, Pressed, ScreenPoint,
     ScreenRect, Shell, WorkDone,

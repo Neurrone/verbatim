@@ -15,8 +15,8 @@ use verbatim_model::Role;
 use verbatim_model::objects::MsaaIds;
 use verbatim_window_classes as class;
 
-use super::announcement::{Presented, Rewrite};
 use super::{iaccessible, uia, window};
+use crate::features::announcement::{Presented, Rewrite};
 
 /// A behaviour. A new one is placed in [`Is::ALL`], in its own bit, in
 /// [`Is::needs`], in [`Composed::has`] and in [`choose`].

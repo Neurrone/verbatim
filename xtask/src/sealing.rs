@@ -13,10 +13,11 @@
 //! - Each record of the roots carries the `NotSend` marker.
 //! - A module has at most one `fixture`.
 //! - Core mints no id and makes no reference.
-//! - A feature reads no runtime id and no reference's id: it compares objects
-//!   with `Identity::is`, since an MSAA object has no runtime id.
-//! - A feature makes no sealed subject, opens no watch, commits no focus and
-//!   makes no press.
+//! - Core's code outside its machinery ([`OUTSIDE`]) reads no runtime id and
+//!   no reference's id: it compares objects with `Identity::is`, since an
+//!   MSAA object has no runtime id.
+//! - Nor does it make a sealed subject, open a watch, commit a focus or make
+//!   a press.
 //! - Only `FocusNode::keep` makes a `KeptNode`: no struct literal of one
 //!   stands outside it, and no `Self` literal inside `impl KeptNode`, so
 //!   say-all's node is always a committed focus's.
@@ -47,6 +48,10 @@ const SEALED: &[&str] = &["verbatim-core-rewrite", "verbatim-core-shell"];
 
 /// The folder of the reducer's own files.
 const MACHINERY: &str = "/src/machinery/";
+
+/// Core's folders outside the machinery, each with the file that declares
+/// it, whose code takes what the machinery lends it.
+const OUTSIDE: &[&str] = &["features", "objects", "handlers"];
 
 /// The structs whose fields are Core's records.
 const ROOTS: &[&str] = &["Core", "Features"];
@@ -84,6 +89,12 @@ const OPEN: &[(&str, &[&str])] = &[
     // How a job drains and why a caret key's wait said nothing pass between
     // the machinery and the features' jobs (Claude, 2026-12-10).
     ("drain.rs", &["Drain"]),
+    // NVDA's deferral of the MSAA events passes between its handler, the
+    // queue that holds it and the drain (Claude, 2026-12-15).
+    (
+        "internal_win_event_handler.rs",
+        &["Defer", "InFront", "Deferral"],
+    ),
     ("caret.rs", &["Silent"]),
     // The shell's reads of a window and Core's next wake pass between Core
     // and its shell (Claude, 2026-12-10).
@@ -347,10 +358,13 @@ fn visibility(line: &str) -> (&str, &str) {
     (visibility, rest.trim_start())
 }
 
-/// The finding of a feature's line that reads what an object's identity is
-/// made of, makes a sealed subject, watches or commits the focus, or makes a press.
+/// The finding of a line outside the machinery that reads what an object's
+/// identity is made of, makes a sealed subject, watches or commits the focus,
+/// or makes a press.
 fn reads_ids(path: &str, line: usize, text: &str) -> Option<String> {
-    let features = path.contains("/src/features/") || path.ends_with("/src/features.rs");
+    let outside = OUTSIDE.iter().any(|folder| {
+        path.contains(&format!("/src/{folder}/")) || path.ends_with(&format!("/src/{folder}.rs"))
+    });
     let ids = words(text).any(|word| ["RuntimeId", "runtime_id"].contains(&word));
     let instead = if ids || text.contains(".id()") {
         "compare objects with `Identity::is`"
@@ -365,7 +379,7 @@ fn reads_ids(path: &str, line: usize, text: &str) -> Option<String> {
     } else {
         return None;
     };
-    features.then(|| format!("{path}:{line}: {instead}"))
+    outside.then(|| format!("{path}:{line}: {instead}"))
 }
 
 /// The findings of single lines of `code`, the file `path`: a second
@@ -610,10 +624,12 @@ mod tests {
     const FOCUS: &str = "pub struct Focus {\n    stage: Stage,\n    not_send: NotSend,\n}\nenum Stage {\n    Waiting(u8),\n}\n";
 
     fn found(focus: &str) -> Vec<String> {
-        let sources = [
-            ("crates/core/src/core.rs", ROOT),
-            ("crates/core/src/features/focus.rs", focus),
-        ];
+        found_in("crates/core/src/features/focus.rs", focus)
+    }
+
+    /// The findings of a tree whose file `path` is `focus`.
+    fn found_in(path: &str, focus: &str) -> Vec<String> {
+        let sources = [("crates/core/src/core.rs", ROOT), (path, focus)];
         findings(
             &sources
                 .map(|(path, text)| (path.to_owned(), text.to_owned()))
@@ -731,6 +747,62 @@ enum Stage",
                 found[0].starts_with(&format!("{file}:{line}: {says}")),
                 "{found:#?}"
             );
+        }
+    }
+
+    /// The rules that let the machinery do what no other folder does hold in
+    /// each of the others, in its files and in the one that declares it.
+    #[test]
+    fn each_folder_outside_the_machinery_keeps_its_rules() {
+        let broken = [
+            ("    stage", "    pub(super) stage", "`Focus.stage` is open"),
+            (
+                "enum Stage",
+                "pub(crate) enum Stage",
+                "`Stage` carries data",
+            ),
+            (
+                "enum Stage",
+                "type Last = Option<RuntimeId>;\nenum Stage",
+                "compare objects with `Identity::is`",
+            ),
+            (
+                "enum Stage",
+                "const S: SubjectSeal = SubjectSeal::fixture();\nenum Stage",
+                "name the focus through `FocusPlan::about`",
+            ),
+            (
+                "enum Stage",
+                "fn of(cx: &mut Cx) { cx.watch(told); }\nenum Stage",
+                "only Core watches",
+            ),
+            (
+                "enum Stage",
+                "fn of(core: &mut Core) { core.commit_focus_fixture(None); }\nenum Stage",
+                "only Core commits the focus",
+            ),
+            (
+                "enum Stage",
+                "fn of() { let _ = Pressed::fixture(); }\nenum Stage",
+                "only the machinery binds a press",
+            ),
+        ];
+        for (from, to, says) in broken {
+            let focus = FOCUS.replacen(from, to, 1);
+            for path in [
+                "features.rs",
+                "features/focus.rs",
+                "objects.rs",
+                "objects/iaccessible/focus.rs",
+                "handlers.rs",
+                "handlers/iaccessible_handler/focus.rs",
+            ] {
+                let found = found_in(&format!("crates/core/src/{path}"), &focus);
+                assert_eq!(found.len(), 1, "{path}: {found:#?}");
+                assert!(found[0].contains(says), "{path}: {found:#?}");
+            }
+            let machinery = found_in("crates/core/src/machinery/focus.rs", &focus);
+            assert_eq!(machinery, Vec::<String>::new(), "{says}");
         }
     }
 

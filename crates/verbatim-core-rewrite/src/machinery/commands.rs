@@ -20,8 +20,8 @@ use super::failure::GaveUp;
 use super::focus::{AncestorNode, FocusHandle};
 use super::queue::{Entry, Running};
 use crate::core::{Core, NotSend};
-use crate::features::behaviours::{Composed, Is};
 use crate::features::{self, CommandName};
+use crate::objects::behaviours::{Composed, Is};
 
 /// A command: its name, where it applies with the job it makes there, the
 /// gestures that run it, and how the machinery treats it.

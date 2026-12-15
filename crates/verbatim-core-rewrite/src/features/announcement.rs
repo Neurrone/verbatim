@@ -15,12 +15,12 @@ pub use speech::Position;
 use verbatim_model::{Message, Role, StateSet};
 
 use crate::core::NotSend;
-use crate::features::behaviours::{self, Behaviours, Is, Judged, PRESENT, Rules};
 use crate::features::{FocusRead, Placed};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::speech::{Span, Speech};
 use crate::machinery::what::On;
+use crate::objects::behaviours::{self, Behaviours, Is, Judged, PRESENT, Rules};
 
 // The records an announcement fetches with, defined here so that their
 // fields are private to the announcement, and made and read by

@@ -8,7 +8,6 @@ use verbatim_protocol::peer::batch::{EffectTest, Point, PointOf, Subject};
 use verbatim_protocol::peer::step::{Caret, ReadText};
 
 use super::CommandName;
-use super::behaviours::Is;
 use crate::core::Core;
 use crate::machinery::caret::{CaretAt, CaretStart, Silent, has_caret_moved, read_caret};
 use crate::machinery::commands::{Command, Flags, OnFocus, Pressed, SayAllMode, Scope};
@@ -20,6 +19,7 @@ use crate::machinery::queue::{Entry, Running};
 use crate::machinery::settings::{AllowSkimReadingInSayAll, FollowCaret};
 use crate::machinery::speech::Span;
 use crate::machinery::what::{On, ValueChange};
+use crate::objects::behaviours::Is;
 
 /// An edit field's scripts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

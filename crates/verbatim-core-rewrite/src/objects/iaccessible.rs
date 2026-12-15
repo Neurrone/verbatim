@@ -11,12 +11,12 @@ use verbatim_model::Role;
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_window_classes as class;
 
-use super::announcement::Presented;
 use super::behaviours::{Behaviours, ClassRead, Is};
 use super::window;
+use crate::features::announcement::Presented;
 
 /// MSAA's `findOverlayClasses` (581 to 777), after UI Automation's and the
-/// dialog's by role (`features::behaviours`). `window_class` is the
+/// dialog's by role (`objects::behaviours`). `window_class` is the
 /// control's window's class normalized.
 // TODO(port): Java, unfocusable containers and IAccessible2 text (582 to
 // 595), the rest of the static map, the special cases after it (621 to

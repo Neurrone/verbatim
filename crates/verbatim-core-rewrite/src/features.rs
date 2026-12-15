@@ -4,17 +4,13 @@
 //! feature beside the built ones.
 
 pub mod announcement;
-pub mod behaviours;
 pub mod editable_text;
 pub mod events;
 pub mod gui;
-pub mod iaccessible;
 pub mod own_program;
 #[cfg(any(test, feature = "sim"))]
 pub mod probe;
 pub mod say_all;
-pub mod uia;
-pub mod window;
 
 use verbatim_model::FocusTextKind;
 use verbatim_protocol::peer::{AppFailure, Identity, property_set, props};
@@ -26,6 +22,7 @@ use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus;
 use crate::machinery::queue::{Entry, Running};
 use crate::machinery::{applications, desktop, drain, events as handling, peers};
+use crate::objects::behaviours;
 
 property_set! {
     /// What Core keeps of the focus and of each ancestor it enters, in the

@@ -2,7 +2,7 @@
 //! `_get_presentationType` (`NVDAObjects/__init__.py` 909 to 979) and
 //! `_get_isPresentableFocusAncestor` (1164 to 1178), with the UI Automation
 //! and MSAA overrides outside the web classes and app modules, each in its
-//! API's module (`features::uia`, `features::iaccessible`;
+//! API's module (`objects::uia`, `objects::iaccessible`;
 //! `docs/design/live-focus.md`, section 6.7).
 // TODO(port): the overrides of app modules and of the web and Office
 // classes, each in its phase: `appModules/explorer.py`, `itunes.py`,
@@ -21,7 +21,7 @@ use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Role, State};
 
 use super::{Name, Presented};
-use crate::features::{iaccessible, uia};
+use crate::objects::{iaccessible, uia};
 
 /// What the rules read of an ancestor beyond what it presents: which API
 /// read it, with UI Automation's content flag or MSAA's address and its

@@ -21,8 +21,8 @@ use super::focus::{AncestorNode, Focus, FocusHandle, Place};
 use super::reducer::Decision;
 use crate::core::Core;
 use crate::features::announcement::{self, Heard, Presented, Reported, Shape};
-use crate::features::behaviours::{self, Behaviours, ClassRead, Judged, Rules};
 use crate::features::{ControlRead, FocusRead, FocusReadFields, LineRead as _, Placed};
+use crate::objects::behaviours::{self, Behaviours, ClassRead, Judged, Rules};
 
 /// The control an event is about. Only Core makes a [`FocusHandle`] or an
 /// [`AncestorNode`].

@@ -12,6 +12,20 @@ The rules and their reasons are in
 "Core's state" and "Core's queue and its async rules"; this guide says where
 each is kept.
 
+## The folders
+
+- `features/`: what users meet, a module per feature, with its scenarios.
+- `machinery/`: the reducer, the queue and the records, and NVDA's API-free
+  core: the focus, events, commands and keys.
+- `objects/`: NVDA's `NVDAObjects/` ("Behaviours").
+- `handlers/`: the parts of NVDA's API handlers that act on no record of the
+  reducer's. `handlers/iaccessible_handler/` holds its limiter of the MSAA
+  events and the deferral until a foreground's window is in front, which
+  `machinery/queue.rs` keeps and `machinery/drain.rs` sorts by.
+
+Which NVDA file goes where, and why some of a handler stays in the machinery, is
+[the porting guide's map](https://github.com/Neurrone/verbatim/blob/main/docs/porting/map.md).
+
 ## One step
 
 `Reducer::step` takes one `Input` and returns the `Effect`s for Core's shell,
@@ -456,10 +470,10 @@ entries that answer `Pass`.
 
 A control's behaviours are NVDA's overlay classes as data, arranged as NVDA
 arranges its objects: the general ones and the choice's frame in
-`features/behaviours.rs`, as `NVDAObjects/behaviors.py`, and each API's
-overlays, its part of the choice and its overrides in `features/iaccessible.rs`
+`objects/behaviours.rs`, as `NVDAObjects/behaviors.py`, and each API's
+overlays, its part of the choice and its overrides in `objects/iaccessible.rs`
 (with `iaccessible/sys_tree_view32.rs`, a Win32 tree view's item),
-`features/uia.rs` and `features/window.rs`, as `NVDAObjects/IAccessible/`,
+`objects/uia.rs` and `objects/window.rs`, as `NVDAObjects/IAccessible/`,
 `UIA/` and `window/`. MSAA's and UI Automation's overrides of whether an
 entered ancestor is presented are theirs too, called from
 `features/announcement/presentation.rs`. `Is` names each, `Behaviours` is a set of them, and `Composed` is the

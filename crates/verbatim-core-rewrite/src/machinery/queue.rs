@@ -19,12 +19,14 @@ use super::cx::{Cx, Worked};
 use super::failure::GaveUp;
 use super::keys::HeldKey;
 use super::kinds::Kind;
-use super::pump::{
-    Added, By, Defer, Deferral, Heard, InFront, Limiter, Order, Pump, Unsorted, Urgency,
-};
+use super::pump::{By, Order, Pump, Unsorted, Urgency};
 use super::tickets::{Awaited, Due, TimerNumber};
 use crate::core::NotSend;
 use crate::features::Job;
+use crate::handlers::iaccessible_handler::internal_win_event_handler::{
+    Defer, DeferTries, Deferral, InFront,
+};
+use crate::handlers::iaccessible_handler::ordered_win_event_limiter::{Added, Heard, Limiter};
 
 pub(crate) mod last_focus;
 
@@ -967,10 +969,10 @@ impl Queue {
             Unsorted::Empty => (of, Limiter::default(), Defer::None),
             Unsorted::Heard { of, limiter, defer } => (of, limiter, defer),
         };
-        if heard.tell.event.kind() == EventKind::Foreground {
+        if heard.tell().event.kind() == EventKind::Foreground {
             defer = Defer::Until {
-                window: heard.tell.ids.window,
-                tries: super::pump::DeferTries::Never,
+                window: heard.tell().ids.window,
+                tries: DeferTries::Never,
             };
         }
         let added = limiter.add(heard);
