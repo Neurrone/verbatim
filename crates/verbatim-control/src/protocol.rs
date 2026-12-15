@@ -112,7 +112,7 @@ pub enum Request {
         locations: bool,
     },
     /// Asks Verbatim to write its flight recorder's current contents to
-    /// disk (`books/dev/src/reference/crates/verbatim-core.md`, "The flight recorder"): the same snapshot a panic writes
+    /// disk (legacy:books/dev/src/reference/crates/verbatim-core.md, "The flight recorder"): the same snapshot a panic writes
     /// automatically, taken on demand.
     DumpRecorder,
     /// Asks Verbatim to exit cleanly. It has no reply: its one answer is

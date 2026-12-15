@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use verbatim_model::TraceId;
 
-/// One end-to-end latency timeline (`books/dev/src/reference/crates/verbatim-app.md`, the latency ledger): every
+/// One end-to-end latency timeline (legacy:books/dev/src/reference/crates/verbatim-app.md, the latency ledger): every
 /// timestamp is milliseconds since the Unix epoch.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LatencyRecord {
@@ -30,7 +30,7 @@ pub struct LatencyStage {
     pub duration_us: u64,
 }
 
-/// The stages of a latency timeline, in pipeline order (`books/dev/src/reference/crates/verbatim-app.md`, the latency ledger). Time spent waiting behind earlier speech is not a stage: it
+/// The stages of a latency timeline, in pipeline order (legacy:books/dev/src/reference/crates/verbatim-app.md, the latency ledger). Time spent waiting behind earlier speech is not a stage: it
 /// is the queue doing its job, not latency.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LatencyStageKind {
