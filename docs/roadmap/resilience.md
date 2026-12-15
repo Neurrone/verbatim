@@ -30,6 +30,7 @@ Designs: outpost retirement, the states of Core's child records for retirement o
 - [ ] Retirement only on evidence that the fault is Verbatim's: an outpost that looks stuck checks itself with a fresh worker making one cheap call; only if that sticks does a one-shot check process make the same call; the check answering while the outpost is stuck means retire, the check stuck too means the application is at fault, and the outpost's threads are capped while it waits. Both observations are taken at the same time, so an application that recovers between them never gets a healthy outpost retired.
 - [ ] Backoff that does not reset for a repeated failure of the same reason, and restarts stopping after a number of same-reason failures until the application comes to the foreground.
 - [ ] Caps on the threads an outpost can abandon while an application is hung.
+- [ ] Memory caps on Core and the readers (A2), once the product is near complete, each value measured in real use.
 - [ ] The listener restarted with a backoff, and a listener whose WinEvent hook or UI Automation registration failed detected as blind rather than reported ready.
 - [ ] A bound on what waits for a busy child.
 - [ ] A mockapp test failing an outpost during a held remote operation, checking what its replacement reads.
