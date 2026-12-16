@@ -283,7 +283,7 @@ fn a_dialogs_walk_cut_short_keeps_its_text() {
         assert_eq!(did, ["ask 40 Read ReadRange"]);
         assert_eq!(rig.answer(APP, only_named(1)), COMMITTED);
         assert_eq!(description(&mut rig).as_deref(), Some("Kept"));
-        assert_eq!(rig.decided(), [format!("dialog text cut Walk({why:?})")]);
+        assert_eq!(rig.decided(), [format!("dialog text cut {why:?}")]);
     }
 }
 
@@ -309,7 +309,7 @@ fn a_dialogs_text_cut_by_its_read_is_said_and_logged() {
     ]);
     assert_eq!(rig.answer(APP, texts), COMMITTED);
     assert_eq!(description(&mut rig).as_deref(), Some("its start"));
-    assert_eq!(rig.decided(), ["dialog text cut LongText"]);
+    assert_eq!(rig.decided(), ["dialog text too long"]);
 }
 
 /// Every request of a dialog's text shares the due of the focus's job, so a

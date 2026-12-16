@@ -514,8 +514,9 @@ a dialog, and at its budget, and is resumed until it ends.
 `features::announcement::dialog` holds NVDA's `getDialogText` over its
 nodes; the names, the next siblings' names and the texts of what it keeps
 are then read, and the text is the dialog's description. A tree that loops
-or lies too deep ends the text with what was read, and a text longer than a
-step answers is cut, each logged as `Decision::DialogTextCut`. A walk
+or lies too deep ends the text with what was read, logged as
+`Decision::DialogTextCut`; a text longer than a step answers is said as far
+as it was read, logged as `Decision::DialogTextTooLong`. A walk
 with no answer leaves the dialog without its text, logged as
 `Decision::NoDialogText`. An event's behaviours are a value made as its data
 is, `Judged`: an ancestry entry's kept ones; for another control, those

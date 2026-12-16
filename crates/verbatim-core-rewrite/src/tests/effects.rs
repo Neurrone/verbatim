@@ -416,6 +416,7 @@ pub(super) fn decision(decision: &Decision) -> String {
         Decision::Faked => "faked".to_owned(),
         Decision::NoDialogText(why) => format!("no dialog text {why:?}"),
         Decision::DialogTextCut(why) => format!("dialog text cut {why:?}"),
+        Decision::DialogTextTooLong => "dialog text too long".to_owned(),
         Decision::Entry { .. }
         | Decision::Runs { .. }
         | Decision::Unmade { .. }

@@ -125,8 +125,13 @@ pub enum Decision {
     /// A dialog the commit enters is said without its text, so
     /// (`docs/design/live-focus.md`, section 13.5).
     NoDialogText(NoDialogText),
-    /// A dialog is said with less than its whole text, so.
-    DialogTextCut(TextCut),
+    /// The walk of a dialog's descendants ended before its tree did, so, at
+    /// a tree that loops or is too deep: the text read before it is said
+    /// (`docs/design/security-model.md`, U2).
+    DialogTextCut(StopWhy),
+    /// One of a dialog's texts is longer than a step answers: its start is
+    /// said (`docs/design/security-model.md`, U4).
+    DialogTextTooLong,
     /// A defect of Core's own.
     Defect(Defect),
 }
@@ -153,7 +158,7 @@ impl Decision {
     pub const fn severity(&self) -> Severity {
         match self {
             Self::Defect(_) | Self::Malformed(..) => Severity::Defect,
-            Self::ManyHeld(..) | Self::DialogTextCut(_) => Severity::Warn,
+            Self::ManyHeld(..) | Self::DialogTextCut(_) | Self::DialogTextTooLong => Severity::Warn,
             // Once per start or return to the user's desktop.
             Self::Ended(..) | Self::NotOpened(..) | Self::Exited(..) | Self::NoObject(_) => {
                 Severity::Info
@@ -193,18 +198,6 @@ pub enum NoDialogText {
     /// The element of its window, which a dialog the listener read is
     /// walked from, is not the dialog.
     NotTheWindows,
-}
-
-/// Why a dialog is said with less than its whole text.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TextCut {
-    /// The walk of its descendants ended before its tree did, at a tree that
-    /// loops or is too deep: the text read before it is said
-    /// (`docs/design/security-model.md`, U2).
-    Walk(StopWhy),
-    /// One of its texts is longer than a step answers: its start is said
-    /// (`docs/design/security-model.md`, U4).
-    LongText,
 }
 
 /// Why NVDA's `objectWithFocus` gave no object to queue

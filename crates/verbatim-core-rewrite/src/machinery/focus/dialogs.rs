@@ -17,7 +17,7 @@ use super::{Commit, Unnamed};
 use crate::features::announcement::dialog::{self, BasicRead, Descendants, NameRead, Text, Words};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
-use crate::machinery::reducer::{Decision, NoDialogText, TextCut};
+use crate::machinery::reducer::{Decision, NoDialogText};
 use crate::machinery::thing::Thing;
 use crate::objects::behaviours::{self, Is, Rules};
 
@@ -138,7 +138,7 @@ async fn text_of(cx: &mut Cx, dialog: &Unnamed, node: Option<&NodeRef>) -> Resul
         part = match part.end {
             TreeEnd::Done => break,
             TreeEnd::Stopped(why) => {
-                cx.log(Decision::DialogTextCut(TextCut::Walk(why)));
+                cx.log(Decision::DialogTextCut(why));
                 break;
             }
             TreeEnd::Paused {
@@ -200,7 +200,7 @@ async fn said(cx: &mut Cx, about: &Thing, texts: Vec<Text<'_>>) -> Result<Vec<St
                     Err(StepFailed::Refused(StepRefusal::NoText)) => None,
                     own => or_gone(own)?.map(|own| {
                         if own.truncated {
-                            cx.log(Decision::DialogTextCut(TextCut::LongText));
+                            cx.log(Decision::DialogTextTooLong);
                         }
                         own.text
                     }),
