@@ -22,8 +22,8 @@ use verbatim_window_classes::UiaLists;
 use crate::answers::windows::CONSOLE_WINDOW_CLASS;
 use crate::arena::{Arena, HeldObject, Names, Node, NotHeld, Still, WindowNode};
 use crate::platform::{
-    Ancestor, Call, CallError, Condition, Field, PlainRead, Platform, Runs, Step, Stepped, Value,
-    Windows, or_none,
+    Ancestor, Call, CallError, CallErrorExt as _, Condition, Field, GoneBy, PlainRead, Platform,
+    Runs, Step, Stepped, Value, Windows, or_none,
 };
 use crate::platform::{Apis, MsaaObject};
 use crate::values::{Object, own_window, uia};
@@ -388,8 +388,10 @@ pub fn place<P: Apis>(
     reads: &mut AnswerPrograms,
     handle: WindowHandle,
 ) -> Call<(NodeWindow, String)> {
-    let facts = platform.window(handle).ok_or(CallError::Gone)?;
-    let mut above = |which| top(platform, handle, which).ok_or(CallError::Gone);
+    let facts = platform
+        .window(handle)
+        .ok_or(CallError::Gone(GoneBy::Check))?;
+    let mut above = |which| top(platform, handle, which).ok_or(CallError::Gone(GoneBy::Check));
     let top_level = above(Ancestor::Root)?;
     let root_owner = above(Ancestor::RootOwner)?;
     let program = reads.program(platform, facts.program);
@@ -542,7 +544,10 @@ pub fn probe<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Call<
     };
     Ok(Probe {
         window,
-        thread: platform.window(window).ok_or(CallError::Gone)?.thread,
+        thread: platform
+            .window(window)
+            .ok_or(CallError::Gone(GoneBy::Check))?
+            .thread,
         answer,
         began_us,
     })
@@ -593,7 +598,11 @@ impl<P: Apis> Finder<'_, P> {
             Same::Yes => window.thread == was.thread && now == class,
             Same::No | Same::Unknown => false,
         };
-        if same { Ok(()) } else { Err(CallError::Gone) }
+        if same {
+            Ok(())
+        } else {
+            Err(CallError::Gone(GoneBy::Check))
+        }
     }
 
     /// The window's own MSAA object, fetched: its client object, as a
@@ -700,7 +709,9 @@ impl<P: Apis> Finder<'_, P> {
 
     /// A window's own element; not there when no window has its handle.
     pub(crate) fn uia_window(&mut self, window: WindowHandle) -> Call<Node<P>> {
-        self.platform.window(window).ok_or(CallError::Gone)?;
+        self.platform
+            .window(window)
+            .ok_or(CallError::Gone(GoneBy::Check))?;
         let element = self
             .platform
             .window_element(window, &[uia::NATIVE_WINDOW])?;
@@ -710,7 +721,9 @@ impl<P: Apis> Finder<'_, P> {
     /// A window's own MSAA object, not fetched until a step needs it; not
     /// there when no window has its handle.
     pub(crate) fn msaa_window(&mut self, window: WindowHandle) -> Call<WindowNode> {
-        self.platform.window(window).ok_or(CallError::Gone)?;
+        self.platform
+            .window(window)
+            .ok_or(CallError::Gone(GoneBy::Check))?;
         let (window, class) = place(self.platform, self.reads, window)?;
         Ok(WindowNode { window, class })
     }
@@ -719,7 +732,7 @@ impl<P: Apis> Finder<'_, P> {
     /// not there when no window has its handle.
     pub(crate) fn plain(&mut self, window: WindowHandle) -> Call<(NodeWindow, PlainNow)> {
         match self.platform.plain(window) {
-            PlainRead::Gone => Err(CallError::Gone),
+            PlainRead::Gone => Err(CallError::Gone(GoneBy::Check)),
             PlainRead::Found(facts) => {
                 let (window, _class) = place(self.platform, self.reads, window)?;
                 let window = NodeWindow {
@@ -1236,7 +1249,7 @@ impl<P: Apis> Finder<'_, P> {
                         *known = Until::Node(fetched);
                         met
                     }
-                    Err(CallError::Gone) => {
+                    Err(CallError::Gone(_)) => {
                         *known = Until::Nothing;
                         false
                     }
@@ -1372,7 +1385,7 @@ mod decision_tests {
         use verbatim_windows_calls::utf16::Utf16;
 
         use super::{AUTOMATION_ID_TEXT_AREA, FONT_NAME, probe};
-        use crate::platform::{CallError, Condition, Style, WindowFacts};
+        use crate::platform::{CallError, Condition, GoneBy, Style, WindowFacts};
         use crate::scripted::{Scripted, el, scripted, scripted_listener};
 
         let console = WindowHandle::of::<40>();
@@ -1432,7 +1445,8 @@ mod decision_tests {
 
         let mut unreadable = scripted();
         world(&mut unreadable);
-        let gone = Err::<verbatim_windows_calls::object::ObjectId, _>(CallError::Gone);
+        let gone =
+            Err::<verbatim_windows_calls::object::ObjectId, _>(CallError::Gone(GoneBy::Check));
         unreadable.world().window_element(console, &[], gone);
         assert_eq!(answer(&mut unreadable), ProviderAnswer::NoProvider);
 

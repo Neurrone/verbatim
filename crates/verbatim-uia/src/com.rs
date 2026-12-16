@@ -17,73 +17,35 @@ use windows::Win32::System::Variant::{
     VariantToStringAlloc,
 };
 use windows::Win32::UI::Accessibility::{
-    IUIAutomationElement, IUIAutomationElementArray, UIA_E_TIMEOUT,
-    UiaGetReservedMixedAttributeValue, UiaGetReservedNotSupportedValue,
+    IUIAutomationElement, IUIAutomationElementArray, UiaGetReservedMixedAttributeValue,
+    UiaGetReservedNotSupportedValue,
 };
-use windows::core::{HRESULT, IUnknown, Interface};
+use windows::core::{IUnknown, Interface};
 
-/// Whether a failed call on an element says the element itself is gone: UIA
-/// reports it no longer available, or the provider's process or proxy has
-/// disconnected or become unreachable. Any other failure, a timeout from a busy provider above
-/// all, says nothing about whether the element is still alive.
-#[must_use]
-pub fn element_is_gone(error: &windows::core::Error) -> bool {
-    verbatim_windows_calls::gone::uia_gone(error.code().0)
+use verbatim_windows_calls::failure::{Api, Call, CallError, failure};
+
+/// A UI Automation call's result as a [`Call`], decoded once, here.
+pub(crate) trait Called<T> {
+    /// The answer, or why there is none, by UI Automation's codes.
+    fn called(self) -> Call<T>;
+
+    /// As [`called`](Self::called), for a call that may find nothing: `None`
+    /// for a null object, which `windows` reports as an error carrying no
+    /// failure code.
+    fn found(self) -> Call<Option<T>>;
 }
 
-/// Whether a failed call ended because the provider did not answer within
-/// UIA's transaction timeout (`UIA_E_TIMEOUT`): a busy or stalled
-/// application, which has said nothing about what was asked.
-#[must_use]
-pub fn timed_out(error: &windows::core::Error) -> bool {
-    error.code() == HRESULT(UIA_E_TIMEOUT.cast_signed())
-}
-
-/// How a call into an application failed, parsed once from its error, so
-/// that each caller decides what each failure means and none reads one as
-/// an answer, such as a missing pattern.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CallFailure {
-    /// The provider did not answer within UIA's transaction timeout
-    /// ([`timed_out`]): it said nothing about what was asked.
-    TimedOut(windows::core::Error),
-    /// The element is gone ([`element_is_gone`]).
-    Gone(windows::core::Error),
-    /// Any other failure.
-    Other(windows::core::Error),
-}
-
-impl CallFailure {
-    /// The failure `error`, a failed call's, says.
-    pub(crate) fn of(error: windows::core::Error) -> Self {
-        if timed_out(&error) {
-            Self::TimedOut(error)
-        } else if element_is_gone(&error) {
-            Self::Gone(error)
-        } else {
-            Self::Other(error)
-        }
+impl<T> Called<T> for windows::core::Result<T> {
+    fn called(self) -> Call<T> {
+        self.map_err(|error| failure(Api::Uia, error.code().0))
     }
-}
 
-impl From<CallFailure> for windows::core::Error {
-    fn from(failure: CallFailure) -> Self {
-        match failure {
-            CallFailure::TimedOut(error) | CallFailure::Gone(error) | CallFailure::Other(error) => {
-                error
-            }
+    fn found(self) -> Call<Option<T>> {
+        match self {
+            Ok(object) => Ok(Some(object)),
+            Err(error) if error.code().is_ok() => Ok(None),
+            Err(error) => Err(failure(Api::Uia, error.code().0)),
         }
-    }
-}
-
-impl std::fmt::Display for CallFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (kind, error) = match self {
-            Self::TimedOut(error) => ("timed out", error),
-            Self::Gone(error) => ("element gone", error),
-            Self::Other(error) => ("failed", error),
-        };
-        write!(formatter, "{kind}: {error}")
     }
 }
 
@@ -464,13 +426,14 @@ fn name_callback_thread() {
 ///
 /// # Errors
 ///
-/// The COM error when the read fails, and `E_UNEXPECTED` naming the miss
-/// when the array is not one of `i32`; neither is an element without a
+/// The read's failure, and `E_UNEXPECTED`, the miss logged, when the array
+/// is not one of `i32`; neither is an element without a
 /// runtime id ([`runtime_id_or_none`] makes it one, saying so).
-pub fn runtime_id(element: &IUIAutomationElement) -> windows::core::Result<Vec<i32>> {
+pub fn runtime_id(element: &IUIAutomationElement) -> Call<Vec<i32>> {
     // SAFETY: `element` is a live interface; the call returns a SAFEARRAY
     // the caller owns.
     unsafe { element.GetRuntimeId() }
+        .called()
         // SAFETY: the array was just returned to this caller, which hands
         // its ownership to the helper.
         .and_then(|array| Ok(unsafe { take_safearray::<i32>(array) }?))
@@ -648,9 +611,16 @@ unsafe fn read_safearray<T: Copy + Default>(array: *mut SAFEARRAY) -> Result<Vec
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Malformed(&'static str);
 
-impl From<Malformed> for windows::core::Error {
-    fn from(Malformed(what): Malformed) -> Self {
-        Self::new(E_UNEXPECTED, format!("a malformed array: {what}"))
+impl std::fmt::Display for Malformed {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "a malformed array: {}", self.0)
+    }
+}
+
+impl From<Malformed> for CallError {
+    fn from(malformed: Malformed) -> Self {
+        tracing::debug!(%malformed, "an application's answer could not be read");
+        failure(Api::Uia, E_UNEXPECTED.0)
     }
 }
 

@@ -12,7 +12,7 @@ use super::{
     CLIENT, IN_EDIT, IN_TREE, NOTEPAD, Reader, TREE, facts, fruit, node, place, read,
     replaces_tree, tree, values,
 };
-use crate::platform::{CallError, Field, Value};
+use crate::platform::{CallError, Field, GoneBy, Value};
 use crate::scripted::{el, logged, scripted};
 use crate::values::cache_for;
 use crate::worker::Outcome;
@@ -129,7 +129,7 @@ fn a_windows_provider_and_identity_are_read_with_no_object() {
 fn a_runtime_id_whose_call_failed_is_no_identity() {
     let cases = [
         (CallError::Failed(AppFailure::TimedOut), 1),
-        (CallError::Gone, 0),
+        (CallError::Gone(GoneBy::Check), 0),
     ];
     for (error, lines_logged) in cases {
         let mut reader = Reader::new();
@@ -217,7 +217,7 @@ fn a_failed_property_is_sent_failed_and_logged_once() {
 #[test]
 fn a_read_gone_refused_or_broken_fails_whole() {
     let mut reader = Reader::new();
-    let steps = reads_fruit(&mut reader, Err(CallError::Gone));
+    let steps = reads_fruit(&mut reader, Err(CallError::Gone(GoneBy::Check)));
     let (outcomes, lines) = logged(|| reader.ask(steps));
     assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
     assert_eq!(lines, []);
@@ -377,7 +377,13 @@ fn a_failed_message_is_gone_only_when_its_window_is() {
     let mut platform = scripted();
     platform
         .world()
-        .message(window, ListViewItemCount, 0, 0, Err(CallError::Gone))
+        .message(
+            window,
+            ListViewItemCount,
+            0,
+            0,
+            Err(CallError::Gone(GoneBy::Check)),
+        )
         .message(
             window,
             ListViewItemCount,
@@ -389,7 +395,7 @@ fn a_failed_message_is_gone_only_when_its_window_is() {
     let sent = |platform: &mut crate::scripted::Scripted| {
         platform.message(window, ListViewItemCount, 0, 0)
     };
-    assert_eq!(sent(&mut platform), Err(CallError::Gone));
+    assert_eq!(sent(&mut platform), Err(CallError::Gone(GoneBy::Check)));
     assert_eq!(sent(&mut platform), Err(CallError::Failed(failure)));
     assert_eq!(sent(&mut platform), Ok(3));
     assert_eq!(platform.take_counts().window_messages, 3);

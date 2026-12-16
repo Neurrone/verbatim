@@ -1,6 +1,7 @@
 //! The registering thread's life, the groups, and the plan of a move.
 
 use verbatim_win32::threads::MayBlock;
+use verbatim_windows_calls::failure::{AppFailure, CallError};
 
 use super::follower::plan_move;
 use super::subscription::Holders;
@@ -231,17 +232,17 @@ fn a_keyed_open_is_prepared_and_answered_on_the_registering_thread() {
 }
 
 /// A reply dropped unanswered, as when the registering thread ends
-/// before it, answers that it ended.
+/// before it, answers that the registration failed, with `E_FAIL`.
 #[test]
 fn a_reply_dropped_unanswered_answers_that_the_thread_ended() {
     let (answered, answers) = std::sync::mpsc::channel();
     drop(super::Reply::new(move |result| {
-        let _ = answered.send(result.map_err(|error| error.message()));
+        let _ = answered.send(result);
     }));
     assert_eq!(
         answers.recv(),
-        Ok(Err(
-            "the UIA registering thread ended before it answered".to_owned()
-        ))
+        Ok(Err(CallError::Failed(AppFailure::of_code(
+            windows::Win32::Foundation::E_FAIL.0
+        ))))
     );
 }

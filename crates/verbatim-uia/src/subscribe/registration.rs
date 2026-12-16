@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use verbatim_win32::held_locks::CheckedLock;
 use verbatim_win32::threads::{MayBlock, Mta};
+use verbatim_windows_calls::failure::Call;
 use windows::Win32::UI::Accessibility::IUIAutomationElement;
 use windows::core::AgileReference;
 
@@ -51,11 +52,11 @@ impl Registration {
     ///
     /// # Errors
     ///
-    /// Returns the COM error if the registering thread's client, a cache
+    /// Returns the call's error if the registering thread's client, a cache
     /// request, or a handler cannot be created. An element of the scope
     /// that cannot be resolved, or on which the group cannot be
     /// registered, is skipped rather than failing the registration.
-    pub fn with_parts(parts: Vec<Part>, scope: Scope) -> windows::core::Result<Self> {
+    pub fn with_parts(parts: Vec<Part>, scope: Scope) -> Call<Self> {
         let target = Target {
             scope,
             group: Group::Base,
@@ -216,12 +217,7 @@ impl Registration {
     /// # Errors
     ///
     /// As [`with_parts`](Self::with_parts).
-    pub fn open(
-        key: u64,
-        parts: Vec<Part>,
-        scope: Scope,
-        group: Group,
-    ) -> windows::core::Result<()> {
+    pub fn open(key: u64, parts: Vec<Part>, scope: Scope, group: Group) -> Call<()> {
         let (ready_tx, ready) = mpsc::channel();
         let reply = Reply::new(move |result| {
             let _ = ready_tx.send(result);
@@ -257,7 +253,7 @@ impl Registration {
     /// or released, since its objects may not be released on this thread.
     pub fn open_answering(
         key: u64,
-        prepare: impl FnOnce(&Mta, &MayBlock) -> windows::core::Result<Vec<Keyed>> + Send + 'static,
+        prepare: impl FnOnce(&Mta, &MayBlock) -> Call<Vec<Keyed>> + Send + 'static,
         reply: Reply,
     ) {
         let command = Command::Open {
@@ -339,7 +335,7 @@ impl Registration {
     /// The thread does not run and cannot be started: `work` is then kept
     /// unrun, never dropped, since it may hold objects of the apartment
     /// that must not be released on the calling thread.
-    pub fn run_queued(work: Work) -> windows::core::Result<()> {
+    pub fn run_queued(work: Work) -> Call<()> {
         send_to_registrar(Command::Run(work))
             .map(drop)
             .map_err(|(error, command)| {

@@ -1,11 +1,11 @@
 //! Which object an event or a read is about.
 
 use super::batch::{Known, Malformed};
-use super::failure::AppFailure;
 use super::ids::NodeRef;
 use super::read::{PropertyReads, Reading};
 use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_windows_calls::failure::AppFailure;
 
 /// Which object an event or a read is about. An object that nothing tells
 /// from another has none, and two identities are compared only with

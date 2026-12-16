@@ -17,8 +17,10 @@ use windows::Win32::UI::Accessibility::{
 
 use verbatim_model::CallKind;
 use verbatim_win32::calls::{count, count_connection};
+use verbatim_windows_calls::failure::{Call, CallError};
 
 use crate::Uia;
+use crate::com::Called as _;
 use crate::element::{ElementExt, WalkerExt};
 
 /// A cache request of property ids, for the element alone, in full mode.
@@ -40,15 +42,15 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// The COM error when the request cannot be made or an id is not one
+    /// The call's error when the request cannot be made or an id is not one
     /// UI Automation knows.
-    pub fn id_request(&self, ids: &[i32]) -> windows::core::Result<IdRequest> {
+    pub fn id_request(&self, ids: &[i32]) -> Call<IdRequest> {
         // SAFETY: a local call on a live client.
-        let request = unsafe { self.client().CreateCacheRequest() }?;
+        let request = unsafe { self.client().CreateCacheRequest() }.called()?;
         for id in ids {
             // SAFETY: a local call on the request just made; an unknown id
             // fails the call.
-            unsafe { request.AddProperty(UIA_PROPERTY_ID(*id)) }?;
+            unsafe { request.AddProperty(UIA_PROPERTY_ID(*id)) }.called()?;
         }
         Ok(IdRequest {
             request,
@@ -62,12 +64,13 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// The COM error when there is none or the call fails.
-    pub fn focused_by(&self, request: &IdRequest) -> windows::core::Result<ById> {
+    /// The call's error when there is none or the call fails.
+    pub fn focused_by(&self, request: &IdRequest) -> Call<ById> {
         count(CallKind::Uia)?;
         count_connection();
         // SAFETY: a live client and cache request.
-        let element = unsafe { self.client().GetFocusedElementBuildCache(&request.request) }?;
+        let element =
+            unsafe { self.client().GetFocusedElementBuildCache(&request.request) }.called()?;
         Ok(request.filled(element))
     }
 
@@ -76,12 +79,8 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// The COM error when the window has none or the call fails.
-    pub fn window_element_by(
-        &self,
-        hwnd: isize,
-        request: &IdRequest,
-    ) -> windows::core::Result<ById> {
+    /// The call's error when the window has none or the call fails.
+    pub fn window_element_by(&self, hwnd: isize, request: &IdRequest) -> Call<ById> {
         count(CallKind::Uia)?;
         count_connection();
         // SAFETY: a live client and cache request; an invalid handle fails
@@ -89,7 +88,8 @@ impl Uia {
         let element = unsafe {
             self.client()
                 .ElementFromHandleBuildCache(HWND(hwnd as *mut _), &request.request)
-        }?;
+        }
+        .called()?;
         Ok(request.filled(element))
     }
 }
@@ -118,8 +118,8 @@ impl IdRequest {
     ///
     /// # Errors
     ///
-    /// The COM error when the element is gone or the provider fails.
-    pub fn fill(&self, element: &IUIAutomationElement) -> windows::core::Result<ById> {
+    /// The call's error when the element is gone or the provider fails.
+    pub fn fill(&self, element: &IUIAutomationElement) -> Call<ById> {
         Ok(self.filled(element.build_updated_cache(&self.request)?))
     }
 
@@ -128,29 +128,23 @@ impl IdRequest {
     ///
     /// # Errors
     ///
-    /// The COM error when the step fails.
+    /// The call's error when the step fails.
     pub fn walk(
         &self,
         walker: &IUIAutomationTreeWalker,
         from: &IUIAutomationElement,
         step: TreeStep,
-    ) -> windows::core::Result<Option<ById>> {
+    ) -> Call<Option<ById>> {
         let cache = &self.request;
-        let stepped = match step {
+        let reached = match step {
             TreeStep::Parent => walker.parent(from, cache),
             TreeStep::FirstChild => walker.first_child(from, cache),
             TreeStep::LastChild => walker.last_child(from, cache),
             TreeStep::Next => walker.next_sibling(from, cache),
             TreeStep::Previous => walker.previous_sibling(from, cache),
             TreeStep::Normalize => walker.normalize(from, cache),
-        };
-        match stepped {
-            Ok(element) => Ok(Some(self.filled(element))),
-            // A step that reaches nothing answers a null element, an error
-            // with no failure code.
-            Err(error) if error.code().is_ok() => Ok(None),
-            Err(error) => Err(error),
-        }
+        }?;
+        Ok(reached.map(|element| self.filled(element)))
     }
 }
 
@@ -189,6 +183,7 @@ impl ById {
             self.element
                 .GetCachedPropertyValueEx(UIA_PROPERTY_ID(id), ignore_default)
         }
+        .called()
         .map_err(CachedRead::Failed)
     }
 }
@@ -201,7 +196,7 @@ pub enum CachedRead {
     /// pass off as the application's failure.
     NotRequested,
     /// The read failed.
-    Failed(windows::core::Error),
+    Failed(CallError),
 }
 
 #[cfg(test)]

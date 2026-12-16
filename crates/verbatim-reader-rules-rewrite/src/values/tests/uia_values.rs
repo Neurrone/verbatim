@@ -14,7 +14,7 @@ use super::{
     POSITION_IN_SET, PROCESS_ID, RADIO_BUTTON, SEPARATOR, VALUE_VALUE, WINDOW, by_worker, element,
     facts, one, readings, shown, states, text,
 };
-use crate::platform::{Access, CallError, Condition, Value, WindowFacts};
+use crate::platform::{Access, CallError, Condition, GoneBy, Value, WindowFacts};
 use crate::scripted::el;
 use crate::values::{Nearest, Object, Source, Unread, own_window, read, read_element, uia};
 
@@ -447,7 +447,11 @@ fn a_property_whose_call_fails_carries_its_failure_and_the_rest_are_read() {
 
 #[test]
 fn a_call_made_on_what_is_gone_or_refused_fails_the_whole_read() {
-    for error in [CallError::Gone, CallError::Refused, CallError::Defect] {
+    for error in [
+        crate::scripted::uia_gone(),
+        CallError::Refused,
+        CallError::Defect,
+    ] {
         let mut script = element(&[
             (uia::HAS_TEXT, Value::Bool(true)),
             (uia::AUTOMATION_ID, text("")),
@@ -489,7 +493,7 @@ fn a_runtime_id_is_read_live_and_one_that_failed_is_no_identity() {
         runtime(Ok(verbatim_protocol::peer::fixtures::element_key(&[42, 7]))),
         value(Some(PropertyValue::RuntimeId(RuntimeId(vec![42, 7]))))
     );
-    assert_eq!(runtime(Err(CallError::Gone)), value(None));
+    assert_eq!(runtime(Err(CallError::Gone(GoneBy::Check))), value(None));
     assert_eq!(
         runtime(Err(CallError::Failed(AppFailure::TimedOut))),
         value(None)
@@ -522,7 +526,7 @@ fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() 
             Nearest::Known(WINDOW),
             &[CachedId::WindowClass]
         ),
-        Err(Unread::Gone)
+        Err(Unread::Gone(GoneBy::Check))
     );
     // One the reader did not read is its own defect, never no class.
     let mut script = element(&[]);

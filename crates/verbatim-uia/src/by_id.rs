@@ -16,54 +16,53 @@ use windows::Win32::UI::Accessibility::{
 
 use verbatim_model::CallKind;
 use verbatim_win32::calls::count;
+use verbatim_windows_calls::failure::Call;
 
 use crate::Uia;
+use crate::com::Called as _;
 
 impl Uia {
     /// The condition every element meets: UI Automation's raw view. Local.
     ///
     /// # Errors
     ///
-    /// The COM error when it cannot be made.
-    pub fn raw_condition(&self) -> windows::core::Result<IUIAutomationCondition> {
+    /// The call's error when it cannot be made.
+    pub fn raw_condition(&self) -> Call<IUIAutomationCondition> {
         // SAFETY: a local call on a live client.
-        unsafe { self.client().RawViewCondition() }
+        unsafe { self.client().RawViewCondition() }.called()
     }
 
     /// The control view's condition. Local.
     ///
     /// # Errors
     ///
-    /// The COM error when it cannot be made.
-    pub fn control_condition(&self) -> windows::core::Result<IUIAutomationCondition> {
+    /// The call's error when it cannot be made.
+    pub fn control_condition(&self) -> Call<IUIAutomationCondition> {
         // SAFETY: a local call on a live client.
-        unsafe { self.client().ControlViewCondition() }
+        unsafe { self.client().ControlViewCondition() }.called()
     }
 
     /// The condition that holds where `condition` does not. Local.
     ///
     /// # Errors
     ///
-    /// The COM error when it cannot be made.
+    /// The call's error when it cannot be made.
     pub fn not_condition(
         &self,
         condition: &IUIAutomationCondition,
-    ) -> windows::core::Result<IUIAutomationCondition> {
+    ) -> Call<IUIAutomationCondition> {
         // SAFETY: a local call on a live client and condition.
-        unsafe { self.client().CreateNotCondition(condition) }
+        unsafe { self.client().CreateNotCondition(condition) }.called()
     }
 
     /// A tree walker over the elements `condition` holds for. Local.
     ///
     /// # Errors
     ///
-    /// The COM error when it cannot be made.
-    pub fn walker(
-        &self,
-        condition: &IUIAutomationCondition,
-    ) -> windows::core::Result<IUIAutomationTreeWalker> {
+    /// The call's error when it cannot be made.
+    pub fn walker(&self, condition: &IUIAutomationCondition) -> Call<IUIAutomationTreeWalker> {
         // SAFETY: a local call on a live client and condition.
-        unsafe { self.client().CreateTreeWalker(condition) }
+        unsafe { self.client().CreateTreeWalker(condition) }.called()
     }
 }
 
@@ -75,27 +74,28 @@ pub trait ByIdExt {
     ///
     /// # Errors
     ///
-    /// The COM error when the provider fails the read.
-    fn current_value(&self, property: i32, ignore_default: bool) -> windows::core::Result<VARIANT>;
+    /// The call's error when the provider fails the read.
+    fn current_value(&self, property: i32, ignore_default: bool) -> Call<VARIANT>;
 
     /// Gives the element the keyboard focus (`SetFocus`). Cross-process.
     ///
     /// # Errors
     ///
-    /// The COM error when the provider fails it.
-    fn set_focus(&self) -> windows::core::Result<()>;
+    /// The call's error when the provider fails it.
+    fn set_focus(&self) -> Call<()>;
 }
 
 impl ByIdExt for IUIAutomationElement {
-    fn current_value(&self, property: i32, ignore_default: bool) -> windows::core::Result<VARIANT> {
+    fn current_value(&self, property: i32, ignore_default: bool) -> Call<VARIANT> {
         count(CallKind::Uia)?;
         // SAFETY: a live element; the id is a plain value.
         unsafe { self.GetCurrentPropertyValueEx(UIA_PROPERTY_ID(property), ignore_default) }
+            .called()
     }
 
-    fn set_focus(&self) -> windows::core::Result<()> {
+    fn set_focus(&self) -> Call<()> {
         count(CallKind::Uia)?;
         // SAFETY: a live element.
-        unsafe { self.SetFocus() }
+        unsafe { self.SetFocus() }.called()
     }
 }

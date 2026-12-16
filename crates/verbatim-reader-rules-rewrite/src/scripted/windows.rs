@@ -90,7 +90,7 @@ impl Script {
             Ok(ProviderAnswer::NoProvider) => Probe::Answered(0),
             Ok(ProviderAnswer::TimedOut) => Probe::Failed(ERROR_TIMEOUT),
             Ok(ProviderAnswer::Failed) => Probe::Failed(ERROR_ACCESS_DENIED),
-            Err(CallError::Gone) => Probe::Failed(ERROR_INVALID_WINDOW_HANDLE),
+            Err(CallError::Gone(_)) => Probe::Failed(ERROR_INVALID_WINDOW_HANDLE),
             Err(error @ (CallError::Refused | CallError::Failed(_) | CallError::Defect)) => {
                 panic!(
                     "no probe answers {error:?}: a refused call is never made, so script the gate with refuse_from"
@@ -137,7 +137,7 @@ impl Script {
                     isize::try_from(answer).unwrap_or_else(|_| panic!("an answer of {answer}"));
                 (Ok(answer), None)
             }
-            Err(CallError::Gone) => (Err(ERROR_INVALID_WINDOW_HANDLE_CODE), Some(false)),
+            Err(CallError::Gone(_)) => (Err(ERROR_INVALID_WINDOW_HANDLE_CODE), Some(false)),
             Err(CallError::Failed(AppFailure::Code(code))) => (Err(code.get()), Some(true)),
             Err(error @ (CallError::Refused | CallError::Failed(_) | CallError::Defect)) => {
                 panic!("no message answers {error:?}")

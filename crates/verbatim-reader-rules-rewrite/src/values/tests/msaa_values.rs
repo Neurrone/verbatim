@@ -8,7 +8,7 @@ use verbatim_windows_calls::api::msaa::IntegerMessage;
 use verbatim_windows_calls::object::ObjectId;
 
 use super::{WHOLE, WINDOW, facts, shown, states, text};
-use crate::platform::{Ancestor, CallError, Field, Value, WindowFacts};
+use crate::platform::{Ancestor, CallError, Field, GoneBy, Value, WindowFacts};
 use crate::scripted::{Scripted, el, scripted};
 use crate::values::{Object, Source, read};
 
@@ -255,7 +255,7 @@ fn a_tree_view_items_child_count_walks_its_children_by_message() {
             WINDOW,
             Source::Object(&object, &ReadSet::of(&[PropertyId::ChildCount]))
         ),
-        Err(CallError::Gone)
+        Err(CallError::Gone(GoneBy::Check))
     );
 }
 

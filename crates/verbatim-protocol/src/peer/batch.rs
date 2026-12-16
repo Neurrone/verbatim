@@ -13,7 +13,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
-use super::failure::{AppFailure, Failure, NoAnswer};
+use super::failure::{Failure, NoAnswer};
 use super::ids::{
     ActionNodeRef, AnchorRef, BaselineRef, NamesIds, NodeRef, SeenRef, TextNodeRef, names_no_ids,
 };
@@ -33,6 +33,7 @@ use verbatim_model::{
     ActionName, Backend, EditSelection, FormatRun, LanguageRun, MAX_CHUNK_BYTES,
     SelectionDifference, TerminalColourRun, TextDetails, TextMovement, TextUnit, WindowHandle,
 };
+use verbatim_windows_calls::failure::AppFailure;
 
 /// A step's place in its batch, counted from 0. A later step names an
 /// earlier one's answer by it.

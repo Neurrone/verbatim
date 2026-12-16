@@ -172,11 +172,7 @@ impl MsaaApi for Live {
         w: &usize,
         l: &isize,
     ) -> Result<Result<isize, i32>, Infallible> {
-        Ok(verbatim_ia2::send_integers(
-            isize::from(*window),
-            message(*sent),
-            *w,
-            *l,
-        ))
+        let window = isize::from(*window);
+        code(verbatim_ia2::send_integers(window, message(*sent), *w, *l))
     }
 }

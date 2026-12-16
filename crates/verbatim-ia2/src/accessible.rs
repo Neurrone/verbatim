@@ -31,9 +31,10 @@ use windows::core::{GUID, IUnknown, Interface};
 
 use verbatim_model::{CallKind, Rect};
 
-use crate::com::{CHILDID_SELF, child_variant};
+use crate::com::{CHILDID_SELF, Called as _, child_variant};
 use verbatim_win32::calls::count;
 use verbatim_win32::window::handle_value;
+use verbatim_windows_calls::failure::{Api, Call, failure};
 
 /// The most children [`Accessible::children`] asks for in one call, far
 /// more than any real container presents at once.
@@ -109,7 +110,7 @@ impl Accessible {
     /// # Errors
     ///
     /// The call's error.
-    pub fn location_read(&self) -> windows::core::Result<Rect> {
+    pub fn location_read(&self) -> Call<Rect> {
         let (mut left, mut top, mut width, mut height) = (0i32, 0i32, 0i32, 0i32);
         count(CallKind::Msaa)?;
         // SAFETY: a live interface, an integer child `VARIANT`, and four
@@ -122,7 +123,8 @@ impl Accessible {
                 &raw mut height,
                 &child_variant(self.child),
             )
-        }?;
+        }
+        .called()?;
         Ok(Rect {
             left,
             top,
@@ -140,13 +142,11 @@ impl Accessible {
     ///
     /// The error of `accParent`, or of the query for another reason than
     /// the parent's not being an `IAccessible`, the gate's refusal included.
-    pub fn parent(&self) -> windows::core::Result<Option<Self>> {
+    pub fn parent(&self) -> Call<Option<Self>> {
         count(CallKind::Msaa)?;
         // SAFETY: a live interface; the method takes no other arguments.
-        let parent = unsafe { self.object.accParent() }?;
-        Ok(cast_remote::<IAccessible>(&parent)
-            .answer()?
-            .map(|parent| Self::new(parent, CHILDID_SELF)))
+        let parent = unsafe { self.object.accParent() }.called()?;
+        Ok(cast_remote::<IAccessible>(&parent)?.map(|parent| Self::new(parent, CHILDID_SELF)))
     }
 
     /// `accChildCount`. Cross-process.
@@ -154,20 +154,16 @@ impl Accessible {
     /// # Errors
     ///
     /// The call's error.
-    pub fn child_count(&self) -> windows::core::Result<i32> {
+    pub fn child_count(&self) -> Call<i32> {
         count(CallKind::Msaa)?;
         // SAFETY: a live interface; the method takes no other arguments.
-        unsafe { self.object.accChildCount() }
+        unsafe { self.object.accChildCount() }.called()
     }
 
     /// Up to `max` of the object's children from place `start`, never more
     /// than [`MAX_CHILDREN`], through `AccessibleChildren`, or the call's
     /// error when it fails.
-    pub(crate) fn children_from(
-        &self,
-        start: i32,
-        max: usize,
-    ) -> windows::core::Result<Vec<Related>> {
+    pub(crate) fn children_from(&self, start: i32, max: usize) -> Call<Vec<Related>> {
         // `max` usually comes from the application's own `accChildCount`;
         // an absurd count must not size an allocation that aborts.
         let max = max.min(MAX_CHILDREN);
@@ -177,25 +173,27 @@ impl Accessible {
         // SAFETY: a live interface; `buffer` is a local slice of `max` empty
         // `VARIANT`s, which the call fills no further than its length, and
         // `obtained` a local it writes the count to.
-        unsafe { AccessibleChildren(&self.object, start, &mut buffer, &raw mut obtained) }?;
+        unsafe { AccessibleChildren(&self.object, start, &mut buffer, &raw mut obtained) }
+            .called()?;
         let obtained = usize::try_from(obtained).unwrap_or(0);
         buffer.truncate(obtained);
         Ok(buffer.iter().map(related).collect())
     }
 
     /// `accNavigate` in the MSAA direction `navdir`, from this child id.
-    pub(crate) fn navigate(&self, navdir: i32) -> windows::core::Result<Related> {
+    pub(crate) fn navigate(&self, navdir: i32) -> Call<Related> {
         count(CallKind::Msaa)?;
         // SAFETY: a live interface and an integer child `VARIANT`.
-        let result = unsafe { self.object.accNavigate(navdir, &child_variant(self.child)) }?;
+        let result =
+            unsafe { self.object.accNavigate(navdir, &child_variant(self.child)) }.called()?;
         Ok(related(&result))
     }
 
     /// `accFocus`: the child or object within this one that has the focus.
-    pub(crate) fn focus(&self) -> windows::core::Result<Related> {
+    pub(crate) fn focus(&self) -> Call<Related> {
         count(CallKind::Msaa)?;
         // SAFETY: a live interface; the method takes no other arguments.
-        let focus = unsafe { self.object.accFocus() }?;
+        let focus = unsafe { self.object.accFocus() }.called()?;
         Ok(related(&focus))
     }
 
@@ -213,8 +211,8 @@ impl Accessible {
     ///
     /// The error of a query or service that failed otherwise, or of the
     /// gate's count.
-    pub fn ia2(&self) -> windows::core::Result<Option<Ia2>> {
-        let Some(provider) = cast_remote::<IServiceProvider>(&self.object).answer()? else {
+    pub fn ia2(&self) -> Call<Option<Ia2>> {
+        let Some(provider) = cast_remote::<IServiceProvider>(&self.object)? else {
             return Ok(None);
         };
         count(CallKind::Msaa)?;
@@ -230,7 +228,8 @@ impl Accessible {
                 &raw mut answer,
             )
         }
-        .ok()?;
+        .ok()
+        .called()?;
         if answer.is_null() {
             return Ok(None);
         }
@@ -250,10 +249,8 @@ impl Accessible {
     ///
     /// The error of the query for another reason than the interface's
     /// absence, the gate's count included.
-    pub fn has_identity(&self) -> windows::core::Result<bool> {
-        cast_remote::<IAccIdentity>(&self.object)
-            .answer()
-            .map(|identity| identity.is_some())
+    pub fn has_identity(&self) -> Call<bool> {
+        cast_remote::<IAccIdentity>(&self.object).map(|identity| identity.is_some())
     }
 
     /// The object's MSAA identity string for this child id
@@ -266,8 +263,8 @@ impl Accessible {
     ///
     /// The error of a call that failed: the interface's query for another
     /// reason than its absence, the gate's count, or `GetIdentityString`.
-    pub fn identity_string(&self) -> windows::core::Result<Option<Vec<u8>>> {
-        let Some(identity) = cast_remote::<IAccIdentity>(&self.object).answer()? else {
+    pub fn identity_string(&self) -> Call<Option<Vec<u8>>> {
+        let Some(identity) = cast_remote::<IAccIdentity>(&self.object)? else {
             return Ok(None);
         };
         let mut data: *mut u8 = std::ptr::null_mut();
@@ -276,7 +273,8 @@ impl Accessible {
         // SAFETY: a live interface and two local out-parameters.
         unsafe {
             identity.GetIdentityString(self.child.cast_unsigned(), &raw mut data, &raw mut length)
-        }?;
+        }
+        .called()?;
         if data.is_null() {
             return Ok(None);
         }
@@ -306,7 +304,7 @@ impl Accessible {
     /// # Errors
     ///
     /// The call's error, or `E_FAIL` when it answers no object.
-    pub fn of_event(hwnd: isize, id_object: i32, id_child: i32) -> windows::core::Result<Self> {
+    pub fn of_event(hwnd: isize, id_object: i32, id_child: i32) -> Call<Self> {
         let mut object: Option<IAccessible> = None;
         let mut child = VARIANT::default();
         count(CallKind::Msaa)?;
@@ -319,12 +317,13 @@ impl Accessible {
                 &raw mut object,
                 &raw mut child,
             )
-        }?;
+        }
+        .called()?;
         let child = match related(&child) {
             Related::Child(child) => child,
             Related::Nothing | Related::Object(_) | Related::Other => CHILDID_SELF,
         };
-        let object = object.ok_or_else(|| windows::core::Error::from(E_FAIL))?;
+        let object = object.ok_or_else(|| failure(Api::Msaa, E_FAIL.0))?;
         Ok(Self::new(object, child))
     }
 
@@ -333,7 +332,7 @@ impl Accessible {
     /// # Errors
     ///
     /// The call's error.
-    pub fn text_field(&self, field: TextField) -> windows::core::Result<String> {
+    pub fn text_field(&self, field: TextField) -> Call<String> {
         count(CallKind::Msaa)?;
         let child = child_variant(self.child);
         let object = &self.object;
@@ -346,7 +345,8 @@ impl Accessible {
             TextField::Description => unsafe { object.get_accDescription(&child) },
             // SAFETY: as above.
             TextField::Shortcut => unsafe { object.get_accKeyboardShortcut(&child) },
-        }?;
+        }
+        .called()?;
         Ok(text.to_string())
     }
 
@@ -356,10 +356,10 @@ impl Accessible {
     /// # Errors
     ///
     /// The call's error.
-    pub fn role_value(&self) -> windows::core::Result<VARIANT> {
+    pub fn role_value(&self) -> Call<VARIANT> {
         count(CallKind::Msaa)?;
         // SAFETY: a live interface and an integer child `VARIANT`.
-        unsafe { self.object.get_accRole(&child_variant(self.child)) }
+        unsafe { self.object.get_accRole(&child_variant(self.child)) }.called()
     }
 
     /// `accState` at this child id, as it answered. Cross-process.
@@ -367,10 +367,10 @@ impl Accessible {
     /// # Errors
     ///
     /// The call's error.
-    pub fn state_value(&self) -> windows::core::Result<VARIANT> {
+    pub fn state_value(&self) -> Call<VARIANT> {
         count(CallKind::Msaa)?;
         // SAFETY: a live interface and an integer child `VARIANT`.
-        unsafe { self.object.get_accState(&child_variant(self.child)) }
+        unsafe { self.object.get_accState(&child_variant(self.child)) }.called()
     }
 
     /// Up to `count` of the object's children from place `start`
@@ -383,11 +383,7 @@ impl Accessible {
     /// The call's error, or a query's for another reason than the child's
     /// not being an `IAccessible`: a child whose query fails fails the
     /// list, as NVDA's `accessibleChildren` does, and is never left out.
-    pub fn children_reached(
-        &self,
-        start: i32,
-        count: usize,
-    ) -> windows::core::Result<Vec<Reached>> {
+    pub fn children_reached(&self, start: i32, count: usize) -> Call<Vec<Reached>> {
         let children = self.children_from(start, count)?;
         children.iter().map(Related::reached).collect()
     }
@@ -397,7 +393,7 @@ impl Accessible {
     /// # Errors
     ///
     /// The call's error.
-    pub fn focus_reached(&self) -> windows::core::Result<Reached> {
+    pub fn focus_reached(&self) -> Call<Reached> {
         self.focus()?.reached()
     }
 
@@ -407,7 +403,7 @@ impl Accessible {
     /// # Errors
     ///
     /// The call's error.
-    pub fn navigate_reached(&self, navdir: i32) -> windows::core::Result<Reached> {
+    pub fn navigate_reached(&self, navdir: i32) -> Call<Reached> {
         self.navigate(navdir)?.reached()
     }
 
@@ -417,11 +413,11 @@ impl Accessible {
     /// # Errors
     ///
     /// The call's error.
-    pub fn window_read(&self) -> windows::core::Result<Option<isize>> {
+    pub fn window_read(&self) -> Call<Option<isize>> {
         let mut hwnd = HWND::default();
         count(CallKind::Msaa)?;
         // SAFETY: as in `window`.
-        unsafe { WindowFromAccessibleObject(&self.object, Some(&raw mut hwnd)) }?;
+        unsafe { WindowFromAccessibleObject(&self.object, Some(&raw mut hwnd)) }.called()?;
         Ok((!hwnd.0.is_null()).then_some(handle_value(hwnd)))
     }
 
@@ -431,7 +427,7 @@ impl Accessible {
     /// # Errors
     ///
     /// The call's error.
-    pub fn take_focus(&self) -> windows::core::Result<()> {
+    pub fn take_focus(&self) -> Call<()> {
         const SELFLAG_TAKEFOCUS: i32 = 0x1;
         count(CallKind::Msaa)?;
         // SAFETY: a live interface, a flag and an integer child `VARIANT`.
@@ -439,13 +435,8 @@ impl Accessible {
             self.object
                 .accSelect(SELFLAG_TAKEFOCUS, &child_variant(self.child))
         }
+        .called()
     }
-}
-
-/// Whether `error` says the object or its process has gone.
-#[must_use]
-pub fn is_gone(error: &windows::core::Error) -> bool {
-    verbatim_windows_calls::gone::msaa_gone(error.code().0)
 }
 
 /// The window, object id and child id `identity`, an identity string,
@@ -456,11 +447,11 @@ pub fn is_gone(error: &windows::core::Error) -> bool {
 ///
 /// The error of making oleacc's `IAccPropServices`, which only a thread
 /// with no COM could meet: a defect of the caller's.
-pub fn address_of(identity: &[u8]) -> windows::core::Result<Option<(isize, i32, i32)>> {
+pub fn address_of(identity: &[u8]) -> Call<Option<(isize, i32, i32)>> {
     // SAFETY: creates an in-process COM object on this thread, which the
     // worker initialized COM on.
     let services: IAccPropServices =
-        unsafe { CoCreateInstance(&CLSID_AccPropServices, None, CLSCTX_INPROC_SERVER) }?;
+        unsafe { CoCreateInstance(&CLSID_AccPropServices, None, CLSCTX_INPROC_SERVER) }.called()?;
     let mut hwnd = HWND::default();
     let mut object = 0u32;
     let mut child = 0u32;
@@ -506,11 +497,11 @@ impl Related {
     ///
     /// The query's error for another reason than the object's not being an
     /// `IAccessible`, the gate's refusal included.
-    fn reached(&self) -> windows::core::Result<Reached> {
+    fn reached(&self) -> Call<Reached> {
         Ok(match self {
             Self::Nothing | Self::Object(None) => Reached::Nothing,
             Self::Child(child) => Reached::Child(*child),
-            Self::Object(Some(dispatch)) => match cast_remote::<IAccessible>(dispatch).answer()? {
+            Self::Object(Some(dispatch)) => match cast_remote::<IAccessible>(dispatch)? {
                 Some(object) => Reached::Object(Accessible::new(object, CHILDID_SELF)),
                 None => Reached::Other,
             },
@@ -519,42 +510,20 @@ impl Related {
     }
 }
 
-/// What a `QueryInterface` for `T` answered.
-enum Cast<T> {
-    /// The object is a `T`.
-    Is(T),
-    /// The object is no `T` (`E_NOINTERFACE`).
-    IsNot,
-    /// The query failed for another reason, or the gate refused it.
-    Failed(windows::core::Error),
-}
-
-impl<T> Cast<T> {
-    /// The object as a `T`, `None` when it is none.
-    ///
-    /// # Errors
-    ///
-    /// The query's failure.
-    fn answer(self) -> windows::core::Result<Option<T>> {
-        match self {
-            Self::Is(object) => Ok(Some(object)),
-            Self::IsNot => Ok(None),
-            Self::Failed(error) => Err(error),
-        }
-    }
-}
-
-/// `object` as interface `T`, by a `QueryInterface` counted as a
-/// cross-process call: on an object from another process, COM answers it
-/// locally only when its proxy already holds `T` (see [`crate::calls`]).
-fn cast_remote<T: Interface>(object: &impl Interface) -> Cast<T> {
-    if let Err(refused) = count(CallKind::Msaa) {
-        return Cast::Failed(refused.into());
-    }
+/// `object` as interface `T`, `None` when it is no `T` (`E_NOINTERFACE`), by
+/// a `QueryInterface` counted as a cross-process call: on an object from
+/// another process, COM answers it locally only when its proxy already
+/// holds `T` (see [`crate::calls`]).
+///
+/// # Errors
+///
+/// The query's failure for another reason, or the gate's refusal.
+fn cast_remote<T: Interface>(object: &impl Interface) -> Call<Option<T>> {
+    count(CallKind::Msaa)?;
     match object.cast::<T>() {
-        Ok(object) => Cast::Is(object),
-        Err(error) if error.code() == E_NOINTERFACE => Cast::IsNot,
-        Err(error) => Cast::Failed(error),
+        Ok(object) => Ok(Some(object)),
+        Err(error) if error.code() == E_NOINTERFACE => Ok(None),
+        Err(error) => Err(error).called(),
     }
 }
 

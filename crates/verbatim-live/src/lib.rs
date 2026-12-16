@@ -47,16 +47,17 @@ use windows::Win32::UI::Accessibility::{
 };
 
 use verbatim_ia2::Accessible;
-use verbatim_model::{Pid, WindowHandle};
+use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::platform::{Apis, CallbackApis};
 use verbatim_recording::utf16::Utf16;
-use verbatim_uia::{ById, CallFailure, IdRequest, InMta, Uia};
+use verbatim_uia::{ById, IdRequest, InMta, Uia};
 use verbatim_win32::process::QueryHandle;
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::api::{
     Ancestor, ClockApi, GuiThreadOf, LinkApi, Objects, ProcessApi, Route, ThreadWindows,
     WindowOwner, WindowsApi,
 };
+use verbatim_windows_calls::failure::{Call, CallError};
 
 pub use system::System;
 pub use uia::{Focus, Group};
@@ -289,15 +290,18 @@ impl CallbackApis for CallbackCalls {
     clippy::unnecessary_wraps,
     reason = "the API's answer, which only a replay can miss"
 )]
-fn code<T>(made: windows::core::Result<T>) -> Result<Result<T, i32>, Infallible> {
-    Ok(made.map_err(|error| error.code().0))
+fn code<T>(made: Call<T>) -> Result<Result<T, i32>, Infallible> {
+    Ok(made.map_err(failed))
 }
 
-/// The library's split of a failure, joined again: the API answers the code.
-fn joined(failed: CallFailure) -> windows::core::Error {
-    let (CallFailure::TimedOut(error) | CallFailure::Gone(error) | CallFailure::Other(error)) =
-        failed;
-    error
+/// The code a failed call answered, which the API gives and a recording
+/// holds. A wrapper here answers no other error: this thread installed no
+/// gate of the wrappers', whose calls the API's own gate refuses first.
+fn failed(error: CallError) -> i32 {
+    error.code().unwrap_or_else(|| {
+        tracing::error!(target: DEFECT_TARGET, %error, "a wrapper's error has no code");
+        0
+    })
 }
 
 /// [`Live`]'s and [`CallbackCalls`]' reads of windows, processes and the

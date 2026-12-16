@@ -14,7 +14,7 @@ use verbatim_model::{
 use verbatim_protocol::peer::AppFailure;
 
 use crate::platform::Apis;
-use crate::platform::{Call, CallError, Platform, TextLength, Value};
+use crate::platform::{Call, CallError, CallErrorExt as _, Platform, TextLength, Value};
 use crate::values::uia;
 
 /// Why a text read gave nothing.
@@ -293,7 +293,7 @@ impl<P: Apis> Text<'_, P> {
                 error.log_taken("a text unit's failed language read is no language");
                 None
             }
-            Err(error @ (CallError::Gone | CallError::Refused | CallError::Defect)) => {
+            Err(error @ (CallError::Gone(_) | CallError::Refused | CallError::Defect)) => {
                 return Err(error);
             }
         };
@@ -712,7 +712,7 @@ mod tests {
         assert_eq!((unit, lines.len()), (Ok(("Hi".to_owned(), 0)), 1));
         let (unit, lines) = read(Ok(Value::Absent));
         assert_eq!((unit, lines.len()), (Ok(("Hi".to_owned(), 0)), 0));
-        let (unit, _) = read(Err(CallError::Gone));
-        assert_eq!(unit, Err(CallError::Gone));
+        let (unit, _) = read(Err(crate::scripted::uia_gone()));
+        assert_eq!(unit, Err(crate::scripted::uia_gone()));
     }
 }

@@ -387,7 +387,10 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             (
                 Follow::Registering,
                 Err(
-                    CallError::Gone | CallError::Failed(_) | CallError::Refused | CallError::Defect,
+                    CallError::Gone(_)
+                    | CallError::Failed(_)
+                    | CallError::Refused
+                    | CallError::Defect,
                 ),
             ) => self.end_follow(number),
             // One answer per registration, given while it is made.

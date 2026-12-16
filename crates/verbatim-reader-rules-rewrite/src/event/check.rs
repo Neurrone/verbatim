@@ -17,7 +17,8 @@ use super::{About, Programs, Said, acceptance, named_programs};
 use crate::arena::{Lent, Names};
 use crate::node::{AnswerPrograms, backend_by_class, nearest_window, place, probe};
 use crate::platform::{
-    Access, Apis, Call, CallError, Condition, Opens, Platform, UnopenedElement, Value, Windows,
+    Access, Apis, Call, CallError, CallErrorExt as _, Condition, Opens, Platform, UnopenedElement,
+    Value, Windows,
 };
 use crate::values::{self, uia};
 
@@ -222,7 +223,7 @@ fn standing_probe<P: Apis>(
     match probe(platform, window) {
         Ok(probe) => Some(probe),
         // A window gone has no probe: its facts, read next, say it is gone.
-        Err(CallError::Gone) => None,
+        Err(CallError::Gone(_)) => None,
         Err(error @ (CallError::Failed(_) | CallError::Refused | CallError::Defect)) => {
             let _ = error.into_message("a checked event's probe");
             None

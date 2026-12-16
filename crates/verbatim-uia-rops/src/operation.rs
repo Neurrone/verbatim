@@ -13,6 +13,7 @@ use std::hash::Hash;
 use std::panic::Location;
 use std::rc::Rc;
 
+use verbatim_windows_calls::failure::Abandoned;
 use windows::UI::UIAutomation::Core::{
     AutomationRemoteOperationOperandId, CoreAutomationRemoteOperation,
 };
@@ -414,7 +415,8 @@ impl Operation {
     /// [`Error::Unavailable`] when Windows lacks the API,
     /// [`Error::Import`] when an import fails (a client-side proxy),
     /// [`Error::Unsupported`] when the provider lacks an instruction,
-    /// [`Error::Execute`] when the call fails, and [`Error::Failed`] when
+    /// [`Error::Execute`] when the call fails, [`Error::Refused`] when the
+    /// call gate let none be made, and [`Error::Failed`] when
     /// the program stops with a failure status.
     ///
     /// While [`counting`] is on for this thread, the program runs as its
@@ -434,6 +436,7 @@ impl Operation {
                 | Error::Import(_)
                 | Error::Unsupported(_)
                 | Error::Execute(_)
+                | Error::Refused
                 | Error::MissingResult(_)
                 | Error::ResultType { .. }
                 | Error::Uia(_),
@@ -496,7 +499,7 @@ impl Operation {
         // One cross-process round trip, counted as one UIA call
         // (`books/dev/src/reference/performance.md`).
         verbatim_win32::calls::count(verbatim_model::CallKind::Uia)
-            .map_err(|refused| Error::Execute(refused.into()))?;
+            .map_err(|Abandoned| Error::Refused)?;
         // From its arrival in the application until UIA begins evaluating
         // it there, a remote operation makes every new UIA connection from
         // another process to the application fail without an error, a

@@ -19,6 +19,9 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomationCacheRequest, IUIAutomationElement, UIA_ProviderDescriptionPropertyId,
 };
 
+use verbatim_windows_calls::failure::{Api, Call, failure};
+
+use crate::com::Called as _;
 use crate::shape::{Cached, ProviderOrigin};
 
 /// Whether `description`, a provider description as UIA reports it (UIA
@@ -43,11 +46,11 @@ pub fn served_only_by_uia_proxies(description: &str) -> bool {
 /// [`checked`]. Local; made once per request (`Request::described`).
 pub(crate) fn with_description(
     cache: &IUIAutomationCacheRequest,
-) -> windows::core::Result<IUIAutomationCacheRequest> {
+) -> Call<IUIAutomationCacheRequest> {
     // SAFETY: `cache` is a live cache request; the copy is the caller's.
-    let copy = unsafe { cache.Clone() }?;
+    let copy = unsafe { cache.Clone() }.called()?;
     // SAFETY: a live cache request; a plain property id.
-    unsafe { copy.AddProperty(UIA_ProviderDescriptionPropertyId) }?;
+    unsafe { copy.AddProperty(UIA_ProviderDescriptionPropertyId) }.called()?;
     Ok(copy)
 }
 
@@ -57,7 +60,7 @@ pub(crate) fn with_description(
 pub(crate) fn checked(
     window: Option<isize>,
     element: IUIAutomationElement,
-) -> windows::core::Result<IUIAutomationElement> {
+) -> Call<IUIAutomationElement> {
     let description = Cached::<ProviderOrigin>::filled(element.clone(), ())
         .read()
         .description
@@ -69,10 +72,7 @@ pub(crate) fn checked(
         window,
         "a lookup served only by UIA's proxies is not answered"
     );
-    Err(windows::core::Error::new(
-        E_FAIL,
-        "the element is served only by UIA's own proxies",
-    ))
+    Err(failure(Api::Uia, E_FAIL.0))
 }
 
 #[cfg(test)]

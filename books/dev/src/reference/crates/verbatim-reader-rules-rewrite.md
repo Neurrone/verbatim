@@ -281,8 +281,10 @@ holds one before its next call. The gate counts each call it lets through,
 and the worker takes the count around each job (`Platform::take_counts`),
 so a replayed worker counts as the live one did.
 
-A call answers `Call<T>`, whose error, `CallError`, is decoded once by the
-platform that made the call:
+A call answers `Call<T>`, whose error is
+[verbatim-windows-calls](verbatim-windows-calls.md)' `CallError`, the same
+one the wrapper crates answer, decoded once by the platform from the code
+the API gave:
 `Gone`, `Failed(AppFailure)`, `Refused` (its gate refused it) or
 `Defect`. An `E_ABORT` a call answers is the application's own failure,
 since the gate refuses before a call. No code here reads an `HRESULT`. The maker logs nothing but a

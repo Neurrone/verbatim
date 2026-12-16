@@ -22,6 +22,9 @@ pub enum Error {
     Unsupported(Opcode),
     /// The call to run the program failed before any status came back.
     Execute(windows::core::Error),
+    /// The program was not run: the worker running it was abandoned
+    /// (`verbatim_win32::calls`).
+    Refused,
     /// The program ran and stopped with a failure status.
     Failed(Box<Failure>),
     /// A requested result is missing from the run's results.
@@ -68,6 +71,9 @@ impl fmt::Display for Error {
                 )
             }
             Self::Execute(error) => write!(f, "running a remote operation failed: {error}"),
+            Self::Refused => {
+                f.write_str("a remote operation was refused: its worker was abandoned")
+            }
             Self::Failed(failure) => {
                 write!(f, "remote operation ended with {:?}", failure.status)?;
                 if let Some(index) = failure.instruction {

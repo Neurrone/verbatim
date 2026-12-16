@@ -4,7 +4,7 @@ use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, FailureCode, NAMED};
 use verbatim_reader_rules_rewrite::answers::{Api, failure, new_value};
 use verbatim_reader_rules_rewrite::platform::{
-    Ancestor, CallError, ReadsBy, Runs, Value, WindowReads, Windows,
+    Ancestor, CallError, GoneBy, ReadsBy, Runs, Value, WindowReads, Windows,
 };
 use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::api::Recorded;
@@ -200,7 +200,8 @@ fn a_failure_decodes_by_windows_own_codes() {
     };
     assert_eq!(failure(UIA, E_ABORT.0), code(E_ABORT));
     let gone = UIA_E_ELEMENTNOTAVAILABLE.cast_signed();
-    assert_eq!(failure(UIA, gone), CallError::Gone);
+    let told = FailureCode::try_from(gone).expect("a failure");
+    assert_eq!(failure(UIA, gone), CallError::Gone(GoneBy::Answer(told)));
     assert_eq!(failure(UIA, E_ACCESSDENIED.0), code(E_ACCESSDENIED));
     let timeout = UIA_E_TIMEOUT.cast_signed();
     assert_eq!(

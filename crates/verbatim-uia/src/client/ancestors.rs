@@ -3,6 +3,8 @@
 use verbatim_model::NodeSnapshot;
 
 use super::Uia;
+use verbatim_windows_calls::failure::{Call, CallError};
+
 use crate::registry::Interning;
 use crate::shape::{Ancestor, Cached, Direction, Live, Request};
 
@@ -70,27 +72,12 @@ pub enum Activation {
 /// How a walk's step to a parent failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FailedHop {
-    /// The step failed with this code, UIA's transaction timeout among
-    /// them.
-    Error(windows::core::HRESULT),
-    /// The step answered no parent: the error carrying no failure code
-    /// that `windows` reports for a null element.
+    /// The step failed so, UIA's transaction timeout among the ways.
+    Error(CallError),
+    /// The step answered no parent. (A provider whose own `Navigate` fails
+    /// with `E_FAIL` reaches the client as no parent, verified against
+    /// mockapp's `answer-parent`.)
     NoParent,
-}
-
-impl FailedHop {
-    /// How a step that answered `error` failed: no parent for the error
-    /// carrying no failure code, else the code. (A provider whose own
-    /// `Navigate` fails with `E_FAIL` reaches the client as no parent,
-    /// verified against mockapp's `answer-parent`.)
-    #[must_use]
-    pub fn of(error: &windows::core::Error) -> Self {
-        if error.code().is_ok() {
-            Self::NoParent
-        } else {
-            Self::Error(error.code())
-        }
-    }
 }
 
 /// One ancestor as another process read it from its cached element
@@ -160,7 +147,7 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// Returns the COM error if the tree walker itself cannot be created;
+    /// Returns the call's error if the tree walker itself cannot be created;
     /// a hop that fails or finds no parent is not an error, it ends the
     /// walk as above.
     pub fn ancestors(
@@ -170,7 +157,7 @@ impl Uia {
         registry: &dyn Interning,
         (max_hops, parent_automation_id): (u32, &mut Option<String>),
         stops: &AncestorStops<'_>,
-    ) -> windows::core::Result<(Vec<NodeSnapshot>, Option<isize>, AncestorWalk)> {
+    ) -> Call<(Vec<NodeSnapshot>, Option<isize>, AncestorWalk)> {
         let out_of_time = stops.out_of_time;
         let walker = self.raw_view_walker()?;
         let mut chain = Vec::new();
@@ -210,7 +197,7 @@ impl Uia {
             }
             hops = hops.saturating_add(1);
             let parent = match current.walk(&walker, Direction::Parent, request) {
-                Ok(parent) => parent,
+                Ok(Some(parent)) => parent,
                 // A hop that ran past the deadline is an incomplete chain.
                 // The root has no parent, which ends the chain as known;
                 // any other failed hop, UIA's transaction timeout among
@@ -218,7 +205,7 @@ impl Uia {
                 // the root leaves the chain unknown, as NVDA's parent read
                 // falls back to the window hierarchy when it fails, whatever
                 // the error. Telling the root is local, and asked only here.
-                Err(error) => {
+                missed @ (Ok(None) | Err(_)) => {
                     chain.reverse();
                     if out_of_time() {
                         log(hops, "out of time");
@@ -232,7 +219,7 @@ impl Uia {
                         log(hops, "root");
                         return Ok((chain, None, AncestorWalk::Complete));
                     }
-                    let hop = FailedHop::of(&error);
+                    let hop = missed.err().map_or(FailedHop::NoParent, FailedHop::Error);
                     tracing::debug!(
                         hops,
                         ?hop,

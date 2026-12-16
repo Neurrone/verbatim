@@ -1,12 +1,24 @@
-use verbatim_protocol::peer::AppFailure;
+use verbatim_protocol::peer::FailureCode;
 use verbatim_windows_calls::gone::{
     CO_E_OBJNOTCONNECTED, RPC_E_DISCONNECTED, RPC_E_SERVER_DIED, RPC_E_SERVER_DIED_DNE,
     RPC_S_CALL_FAILED, RPC_S_CALL_FAILED_DNE, RPC_S_SERVER_UNAVAILABLE, UIA_E_ELEMENTNOTAVAILABLE,
 };
+use verbatim_windows_calls::gone::{msaa_gone, uia_gone};
 use verbatim_windows_calls::raw::{F64Bits, Raw, RawAnswer};
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::*;
+use crate::platform::GoneBy;
+
+/// `E_ABORT`, which an application may answer of its own accord.
+const E_ABORT: i32 = 0x8000_4004_u32.cast_signed();
+
+/// A subject gone, told by a call that failed with `code`.
+fn gone(code: i32) -> CallError {
+    CallError::Gone(GoneBy::Answer(
+        FailureCode::try_from(code).expect("a failure code"),
+    ))
+}
 
 fn variant(vt: u16, v: Raw) -> Raw {
     Raw::Variant(Box::new(RawAnswer { vt, v }))
@@ -70,12 +82,18 @@ fn an_answered_e_abort_is_the_applications_failure() {
         failure(Api::Uia, E_ABORT),
         CallError::Failed(AppFailure::of_code(E_ABORT))
     );
-    assert_eq!(failure(Api::Msaa, RPC_E_DISCONNECTED), CallError::Gone);
+    assert_eq!(
+        failure(Api::Msaa, RPC_E_DISCONNECTED),
+        gone(RPC_E_DISCONNECTED)
+    );
 }
 
 #[test]
 fn the_server_being_unavailable_is_gone_for_ui_automation_and_a_failure_for_msaa() {
-    assert_eq!(failure(Api::Uia, RPC_S_SERVER_UNAVAILABLE), CallError::Gone);
+    assert_eq!(
+        failure(Api::Uia, RPC_S_SERVER_UNAVAILABLE),
+        gone(RPC_S_SERVER_UNAVAILABLE)
+    );
     assert_eq!(
         failure(Api::Msaa, RPC_S_SERVER_UNAVAILABLE),
         CallError::Failed(AppFailure::of_code(RPC_S_SERVER_UNAVAILABLE))

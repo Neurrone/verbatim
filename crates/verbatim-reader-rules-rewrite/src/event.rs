@@ -284,7 +284,7 @@ pub fn uia_heard<P: CallbackApis>(
         Ok(id) => id.ok_or(NotHeard::NoRuntimeId)?,
         // Logged on the defect target where it was read.
         Err(CallError::Failed(_) | CallError::Defect) => return Err(NotHeard::Defect),
-        Err(CallError::Gone) => return Err(NotHeard::Gone),
+        Err(CallError::Gone(_)) => return Err(NotHeard::Gone),
         Err(CallError::Refused) => return Err(NotHeard::Refused),
     };
     let window = values::own_window(api, &sender);
@@ -351,7 +351,7 @@ pub enum NotHeard {
 /// Why an event whose sender's cache could not be read is not heard.
 const fn not_heard(unread: Unread) -> NotHeard {
     match unread {
-        Unread::Gone => NotHeard::Gone,
+        Unread::Gone(_) => NotHeard::Gone,
         Unread::Refused => NotHeard::Refused,
         Unread::Defect => NotHeard::Defect,
     }

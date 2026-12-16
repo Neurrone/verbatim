@@ -30,7 +30,7 @@ use serde::Serialize;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::HeldIds;
-use verbatim_protocol::peer::{AppFailure, Time};
+use verbatim_protocol::peer::{FailureCode, Time};
 use verbatim_windows_calls::api::msaa::{MsaaCall, Reached};
 use verbatim_windows_calls::api::uia::UiaCall;
 use verbatim_windows_calls::api::{Call, Replayed, Source, WindowsCall};
@@ -41,7 +41,8 @@ use verbatim_windows_calls::utf16::Utf16;
 
 pub(crate) use crate::platform::ReplayMayBlock as MayBlock;
 use crate::platform::{
-    Call as Answer, CallError, Condition, MsaaObject, Platform, ReadsBy, Runs, TextLength, Value,
+    Call as Answer, CallError, Condition, GoneBy, MsaaObject, Platform, ReadsBy, Runs, TextLength,
+    Value,
 };
 
 pub(crate) use logged::logged;
@@ -214,10 +215,13 @@ fn json(answer: &impl Serialize) -> String {
 
 /// `UIA_E_ELEMENTNOTAVAILABLE`.
 const UIA_GONE: i32 = 0x8004_0201_u32.cast_signed();
+/// The error of a UI Automation call scripted as gone.
+pub(crate) fn uia_gone() -> CallError {
+    let code = FailureCode::try_from(UIA_GONE).expect("a failure code");
+    CallError::Gone(GoneBy::Answer(code))
+}
 /// `RPC_E_DISCONNECTED`.
 const MSAA_GONE: i32 = 0x8001_0108_u32.cast_signed();
-/// `UIA_E_TIMEOUT`.
-const TIMED_OUT: i32 = 0x8013_1505_u32.cast_signed();
 /// `E_ACCESSDENIED`.
 const ACCESS_DENIED: i32 = 0x8007_0005_u32.cast_signed();
 /// `ERROR_INVALID_PARAMETER` as an `HRESULT`.
@@ -465,11 +469,10 @@ impl Script {
     #[track_caller]
     fn code(by: By, error: CallError) -> i32 {
         match (error, by) {
-            (CallError::Gone, By::Uia) => UIA_GONE,
-            (CallError::Gone, By::Msaa) => MSAA_GONE,
-            (CallError::Failed(AppFailure::TimedOut), _) => TIMED_OUT,
-            (CallError::Failed(AppFailure::Unreadable), _) => 0,
-            (CallError::Failed(AppFailure::Code(code)), _) => code.get(),
+            (CallError::Gone(GoneBy::Answer(code)), _) => code.get(),
+            (CallError::Gone(GoneBy::Check), By::Uia) => UIA_GONE,
+            (CallError::Gone(GoneBy::Check), By::Msaa) => MSAA_GONE,
+            (CallError::Failed(failure), _) => failure.code(),
             (CallError::Refused, _) => panic!(
                 "a refused call is never made, so it has no answer: script the gate with refuse_from"
             ),

@@ -19,8 +19,9 @@ Public API:
   as one MSAA call in `verbatim_win32::calls`' per-thread count
   ([verbatim-win32](verbatim-win32.md)), so a caller counts nothing
   itself; the count also runs the debug-build lock check
-  (`verbatim_win32::held_locks::check`). The reads answer their call's
-  error, so that a gone object is told from a failed read (`is_gone`):
+  (`verbatim_win32::held_locks::check`). Each answers `Call<T>`
+  ([verbatim-windows-calls](verbatim-windows-calls.md), `failure`), so a
+  gone object, a failed call and a refused one are apart:
   `Accessible::of_event` (`AccessibleObjectFromEvent`, at the child id it
   answers), `text_field` (a `TextField`, empty for none), `role_value`,
   `state_value`, `location_read`, `parent` (`accParent`, then a counted
@@ -40,8 +41,6 @@ Public API:
 - `Ia2` — an object's `IAccessible2`, which only `Accessible::ia2` gives.
 - `Reached` and `TextField` — `verbatim-windows-calls`' MSAA types, over
   `Accessible`.
-- `is_gone(error)` — whether a call's error says the object or its process
-  has gone.
 - `address_of(identity)` — the window, object and child ids an identity
   string names, for one of oleacc's standard objects of a window, `None`
   for any other, failing only when oleacc's `IAccPropServices` cannot be

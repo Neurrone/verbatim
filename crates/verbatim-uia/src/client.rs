@@ -12,6 +12,7 @@ mod setup;
 
 use verbatim_model::CallKind;
 use verbatim_win32::calls::count;
+use verbatim_windows_calls::failure::{AppFailure, Call, CallError};
 use windows::Win32::Foundation::E_INVALIDARG;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
@@ -22,7 +23,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_TogglePatternId,
 };
 
-use crate::com::CallFailure;
+use crate::com::Called as _;
 use crate::element::{ElementExt, current_selection, invoke, select, toggle};
 use crate::shape::{Cached, ElementValue, Live, Request, SelectionContainer, Shape};
 pub(crate) use ancestors::has_text;
@@ -83,8 +84,8 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// Returns the COM error if the cache request cannot be built.
-    pub fn request_fixed<S: crate::Ungated>(&self) -> windows::core::Result<crate::Request<S>> {
+    /// Returns the call's error if the cache request cannot be built.
+    pub fn request_fixed<S: crate::Ungated>(&self) -> Call<crate::Request<S>> {
         crate::Request::build(&self.client, ())
     }
 
@@ -93,8 +94,8 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// Returns the COM error if the cache request cannot be built.
-    pub fn request<S: Shape>(&self, gates: S::Gates) -> windows::core::Result<Request<S>> {
+    /// Returns the call's error if the cache request cannot be built.
+    pub fn request<S: Shape>(&self, gates: S::Gates) -> Call<Request<S>> {
         Request::build(&self.client, gates)
     }
 
@@ -103,11 +104,11 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// Returns the COM error if the walker cannot be created.
-    pub fn raw_view_walker(&self) -> windows::core::Result<IUIAutomationTreeWalker> {
+    /// Returns the call's error if the walker cannot be created.
+    pub fn raw_view_walker(&self) -> Call<IUIAutomationTreeWalker> {
         // SAFETY: `self.client` is a live IUIAutomation; creating a walker
         // takes no arguments.
-        unsafe { self.client.RawViewWalker() }
+        unsafe { self.client.RawViewWalker() }.called()
     }
 
     /// A tree walker over UIA's control view, which leaves out elements
@@ -115,11 +116,11 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// Returns the COM error if the walker cannot be created.
-    pub fn control_view_walker(&self) -> windows::core::Result<IUIAutomationTreeWalker> {
+    /// Returns the call's error if the walker cannot be created.
+    pub fn control_view_walker(&self) -> Call<IUIAutomationTreeWalker> {
         // SAFETY: `self.client` is a live IUIAutomation; creating a walker
         // takes no arguments.
-        unsafe { self.client.ControlViewWalker() }
+        unsafe { self.client.ControlViewWalker() }.called()
     }
 
     /// The desktop's root element, which UIA serves in this process, so the
@@ -127,11 +128,11 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// Returns the COM error if the root cannot be read.
-    pub fn root_element(&self) -> windows::core::Result<IUIAutomationElement> {
+    /// Returns the call's error if the root cannot be read.
+    pub fn root_element(&self) -> Call<IUIAutomationElement> {
         // SAFETY: `self.client` is a live IUIAutomation; the call takes no
         // arguments.
-        unsafe { self.client.GetRootElement() }
+        unsafe { self.client.GetRootElement() }.called()
     }
 
     /// Whether UI Automation counts `first` and `second` as one element
@@ -141,16 +142,18 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// Returns the COM error if the comparison fails.
+    /// Returns the call's error if the comparison fails.
     pub fn compare_elements(
         &self,
         first: &IUIAutomationElement,
         second: &IUIAutomationElement,
-    ) -> windows::core::Result<bool> {
+    ) -> Call<bool> {
         count(CallKind::Uia)?;
         // SAFETY: `self.client` is a live IUIAutomation, and both elements
         // are live elements.
-        unsafe { self.client.CompareElements(first, second) }.map(windows_core::BOOL::as_bool)
+        unsafe { self.client.CompareElements(first, second) }
+            .called()
+            .map(windows_core::BOOL::as_bool)
     }
 
     /// A condition matching elements whose `property` equals `value`.
@@ -158,15 +161,15 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// Returns the COM error if the condition cannot be built.
+    /// Returns the call's error if the condition cannot be built.
     pub fn property_condition(
         &self,
         property: UIA_PROPERTY_ID,
         value: &VARIANT,
-    ) -> windows::core::Result<IUIAutomationCondition> {
+    ) -> Call<IUIAutomationCondition> {
         // SAFETY: `self.client` is a live IUIAutomation and `value` a VARIANT
         // the caller owns, which the condition copies.
-        unsafe { self.client.CreatePropertyCondition(property, value) }
+        unsafe { self.client.CreatePropertyCondition(property, value) }.called()
     }
 
     /// Fetches the currently focused element with the M1 properties prefetched.
@@ -176,12 +179,9 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// Returns the COM error if there is no focused element or the call
+    /// Returns the call's error if there is no focused element or the call
     /// fails, and an error when the proxy rule refuses the element.
-    fn focused_element(
-        &self,
-        cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<IUIAutomationElement> {
+    fn focused_element(&self, cache: &IUIAutomationCacheRequest) -> Call<IUIAutomationElement> {
         count(CallKind::Uia)?;
         verbatim_win32::calls::count_connection();
         // A new connection to the focused application, made only by that
@@ -189,7 +189,7 @@ impl Uia {
         // section 2).
         // SAFETY: `cache` is a live cache request from this client; the
         // call is a normal cross-process fetch.
-        let element = unsafe { self.client.GetFocusedElementBuildCache(cache) }?;
+        let element = unsafe { self.client.GetFocusedElementBuildCache(cache) }.called()?;
         crate::answered::checked(None, element)
     }
 
@@ -198,8 +198,8 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// Returns the COM error if there is no focused element or the call fails.
-    pub fn focused<S: Shape>(&self, request: &Request<S>) -> windows::core::Result<Cached<S>> {
+    /// Returns the call's error if there is no focused element or the call fails.
+    pub fn focused<S: Shape>(&self, request: &Request<S>) -> Call<Cached<S>> {
         Ok(Cached::filled(
             self.focused_element(request.described()?)?,
             request.gates(),
@@ -214,16 +214,12 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// Returns the COM error if the cache request cannot be copied or the
+    /// Returns the call's error if the cache request cannot be copied or the
     /// element does not answer.
-    pub fn children<S: Shape>(
-        &self,
-        parent: &Live,
-        request: &Request<S>,
-    ) -> windows::core::Result<Vec<Cached<S>>> {
+    pub fn children<S: Shape>(&self, parent: &Live, request: &Request<S>) -> Call<Vec<Cached<S>>> {
         let (cache, gates) = request.parts();
         // SAFETY: `cache` is a live cache request; the copy is this call's.
-        let scoped = unsafe { cache.Clone() }?;
+        let scoped = unsafe { cache.Clone() }.called()?;
         Ok(self
             .children_from(parent.element(), &scoped)?
             .into_iter()
@@ -237,16 +233,16 @@ impl Uia {
         &self,
         element: &IUIAutomationElement,
         request: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<Vec<IUIAutomationElement>> {
+    ) -> Call<Vec<IUIAutomationElement>> {
         // SAFETY: `request` is a live cache request; the scope is a plain
         // value.
-        unsafe { request.SetTreeScope(TreeScope_Children) }?;
+        unsafe { request.SetTreeScope(TreeScope_Children) }.called()?;
         // SAFETY: `self.client` is a live IUIAutomation; the call takes no
         // arguments.
-        let raw_view = unsafe { self.client.RawViewCondition() }?;
+        let raw_view = unsafe { self.client.RawViewCondition() }.called()?;
         // SAFETY: `request` is a live cache request and `raw_view` a live
         // condition from the same client.
-        unsafe { request.SetTreeFilter(&raw_view) }?;
+        unsafe { request.SetTreeFilter(&raw_view) }.called()?;
         let fresh = element.build_updated_cache(request)?;
         // SAFETY: `fresh` is a live element whose cache was just built; an
         // element with no children answers a null array, which `windows`
@@ -256,7 +252,7 @@ impl Uia {
             Err(error) if error.code().is_ok() => Ok(Vec::new()),
             Err(error) => {
                 crate::calls::count_failed_read();
-                Err(error)
+                Err(error).called()
             }
         }
     }
@@ -269,13 +265,13 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// Returns the COM error if the handle has no UIA element or the call
+    /// Returns the call's error if the handle has no UIA element or the call
     /// fails, and an error when the proxy rule refuses the element.
     pub(crate) fn element_from_handle(
         &self,
         hwnd: isize,
         cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<IUIAutomationElement> {
+    ) -> Call<IUIAutomationElement> {
         crate::answered::checked(Some(hwnd), self.any_element_from_handle(hwnd, cache)?)
     }
 
@@ -285,7 +281,7 @@ impl Uia {
         &self,
         hwnd: isize,
         cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<IUIAutomationElement> {
+    ) -> Call<IUIAutomationElement> {
         count(CallKind::Uia)?;
         verbatim_win32::calls::count_connection();
         // A new connection to the window by its handle, which returns UIA's
@@ -301,6 +297,7 @@ impl Uia {
             self.client
                 .ElementFromHandleBuildCache(verbatim_win32::window::hwnd(hwnd), cache)
         }
+        .called()
     }
 
     /// [`element_from_handle`](Self::element_from_handle), the element's
@@ -308,12 +305,12 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// Returns the COM error if the handle has no UIA element or the call fails.
+    /// Returns the call's error if the handle has no UIA element or the call fails.
     pub fn window_element<S: crate::Shape>(
         &self,
         hwnd: isize,
         request: &crate::Request<S>,
-    ) -> windows::core::Result<crate::Cached<S>> {
+    ) -> Call<crate::Cached<S>> {
         Ok(crate::Cached::filled(
             self.element_from_handle(hwnd, request.described()?)?,
             request.gates(),
@@ -332,27 +329,27 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// Returns the COM error if the request cannot be copied or a search
+    /// Returns the call's error if the request cannot be copied or a search
     /// fails.
     #[expect(
         clippy::map_err_ignore,
-        reason = "a TryFromIntError's whole content is that the handle is wider than 32 bits, which the new error says"
+        reason = "a TryFromIntError's whole content is that the handle is wider than 32 bits, no argument a window handle takes"
     )]
     pub fn window_element_from_root<S: crate::Shape>(
         &self,
         hwnd: isize,
         request: &crate::Request<S>,
-    ) -> windows::core::Result<Option<crate::Cached<S>>> {
+    ) -> Call<Option<crate::Cached<S>>> {
         let (cache, gates) = request.parts();
         // SAFETY: `cache` is a live cache request; the copy is this call's.
-        let raw_scoped = unsafe { cache.Clone() }?;
+        let raw_scoped = unsafe { cache.Clone() }.called()?;
         // SAFETY: `self.client` is a live IUIAutomation; the call takes no
         // arguments.
-        let raw_view = unsafe { self.client.RawViewCondition() }?;
+        let raw_view = unsafe { self.client.RawViewCondition() }.called()?;
         // SAFETY: `raw_scoped` is a live cache request and `raw_view` a
         // live condition from the same client: the search is in the raw
         // view, as the owner chain is.
-        unsafe { raw_scoped.SetTreeFilter(&raw_view) }?;
+        unsafe { raw_scoped.SetTreeFilter(&raw_view) }.called()?;
         let mut chain = vec![hwnd];
         while let Some(owner) = chain
             .last()
@@ -363,9 +360,8 @@ impl Uia {
         }
         let mut found: Option<IUIAutomationElement> = None;
         for window in chain.into_iter().rev() {
-            let handle = i32::try_from(window).map_err(|_| {
-                windows::core::Error::new(E_INVALIDARG, "a window handle wider than 32 bits")
-            })?;
+            let handle = i32::try_from(window)
+                .map_err(|_| CallError::Failed(AppFailure::of_code(E_INVALIDARG.0)))?;
             let condition =
                 self.property_condition(UIA_NativeWindowHandlePropertyId, &VARIANT::from(handle))?;
             let parent = match found.take() {
@@ -386,8 +382,8 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// Returns the COM error if the handle has no UIA element or the call fails.
-    pub fn window_live(&self, hwnd: isize) -> windows::core::Result<Live> {
+    /// Returns the call's error if the handle has no UIA element or the call fails.
+    pub fn window_live(&self, hwnd: isize) -> Call<Live> {
         count(CallKind::Uia)?;
         verbatim_win32::calls::count_connection();
         // SAFETY: HWND wraps a caller-supplied handle; ElementFromHandle
@@ -396,6 +392,7 @@ impl Uia {
             self.client
                 .ElementFromHandle(verbatim_win32::window::hwnd(hwnd))
         }
+        .called()
         .map(Live::new)
     }
 
@@ -418,17 +415,15 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// Returns the COM error when the cache request cannot be made, and a
+    /// Returns the call's error when the cache request cannot be made, and a
     /// call's error when the provider did not answer within UIA's
-    /// transaction timeout ([`timed_out`](crate::timed_out)) or the
-    /// container or its selected item is gone
-    /// ([`element_is_gone`](crate::element_is_gone)): neither says nothing
-    /// is selected.
+    /// transaction timeout, the container or its selected item is
+    /// gone, or the call gate refused it: none says nothing is selected.
     pub fn selected<S: Shape>(
         &self,
         container: &Live,
         request: &Request<S>,
-    ) -> windows::core::Result<Option<Cached<S>>> {
+    ) -> Call<Option<Cached<S>>> {
         let selection = self.request_fixed::<SelectionContainer>()?;
         let Some(container) = unanswered_is_error(container.refresh(&selection))? else {
             return Ok(None);
@@ -466,11 +461,11 @@ impl Uia {
     /// nothing else tried, as NVDA's COM error from `GetCurrentPattern` or
     /// the pattern's method ends its `doAction`
     /// (`NVDAObjects/UIA/__init__.py` 1653 to 1656 and 2389 to 2402).
-    pub fn activate(&self, element: &IUIAutomationElement) -> Result<Activation, CallFailure> {
+    pub fn activate(&self, element: &IUIAutomationElement) -> Call<Activation> {
         if let Some(pattern) =
             element.current_pattern::<IUIAutomationInvokePattern>(UIA_InvokePatternId)?
         {
-            invoke(&pattern).map_err(CallFailure::of)?;
+            invoke(&pattern)?;
             return Ok(Activation::Performed(Some(
                 verbatim_model::ActionName::Invoke,
             )));
@@ -478,13 +473,13 @@ impl Uia {
         if let Some(pattern) =
             element.current_pattern::<IUIAutomationTogglePattern>(UIA_TogglePatternId)?
         {
-            toggle(&pattern).map_err(CallFailure::of)?;
+            toggle(&pattern)?;
             return Ok(Activation::Performed(None));
         }
         if let Some(pattern) = element
             .current_pattern::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId)?
         {
-            select(&pattern).map_err(CallFailure::of)?;
+            select(&pattern)?;
             return Ok(Activation::Performed(None));
         }
         Ok(Activation::NoAction)
@@ -496,13 +491,18 @@ impl Uia {
 /// `SelectionPattern2`: one round trip, the selection. A container without
 /// the pattern has no cached pattern, and no selection.
 /// A call's result, with its failure read as no answer (`Ok(None)`) unless
-/// the provider did not answer within UIA's transaction timeout or the
-/// element is gone, which stay errors.
-fn unanswered_is_error<T>(result: windows::core::Result<T>) -> windows::core::Result<Option<T>> {
+/// the provider did not answer within UIA's transaction timeout, the
+/// element is gone or the call was not made, which stay errors.
+fn unanswered_is_error<T>(result: Call<T>) -> Call<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
-        Err(error) if crate::timed_out(&error) || crate::element_is_gone(&error) => Err(error),
-        Err(_) => Ok(None),
+        Err(
+            error @ (CallError::Failed(AppFailure::TimedOut)
+            | CallError::Gone(_)
+            | CallError::Refused
+            | CallError::Defect),
+        ) => Err(error),
+        Err(CallError::Failed(AppFailure::Unreadable | AppFailure::Code(_))) => Ok(None),
     }
 }
 

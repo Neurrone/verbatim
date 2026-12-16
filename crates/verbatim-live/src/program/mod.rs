@@ -20,7 +20,9 @@ use self::emit::{
     CaretRegisters, Gathered, MoveRegisters, Registers, TextRegisters, UnitRegisters,
     VisibleRegisters,
 };
-use crate::Range;
+use verbatim_windows_calls::failure::CallError;
+
+use crate::{Range, failed};
 
 /// The programs a client's thread built, by their steps' shapes: a cache
 /// of calls that judges nothing.
@@ -69,6 +71,7 @@ fn failure(error: Error) -> ProgramFailure {
         Error::Unavailable(error) => ProgramFailure::Unavailable(error.code().0),
         Error::Import(error) => ProgramFailure::Import(error.code().0),
         Error::Execute(error) => ProgramFailure::Execute(error.code().0),
+        Error::Refused => ProgramFailure::Execute(failed(CallError::Refused)),
         Error::Uia(error) => ProgramFailure::Uia(error.code().0),
         Error::ResultType { operand, error } => ProgramFailure::ResultType {
             operand: operand.0,

@@ -19,7 +19,10 @@ use verbatim_windows_calls::api::UiaCacheApi;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use crate::api_reads::{self, MsaaRead, UiaConversion, UiaRead, WindowRead, msaa_read, uia_read};
-use crate::platform::{Access, Call, CallError, PlainFacts, Platform, Value, WindowFacts, Windows};
+use crate::platform::{
+    Access, Call, CallError, CallErrorExt as _, GoneBy, PlainFacts, Platform, Value, WindowFacts,
+    Windows,
+};
 use crate::platform::{Apis, CallbackApis, MsaaObject};
 
 use msaa_values::Msaa;
@@ -395,7 +398,7 @@ impl Nearest {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unread {
     /// What was read is no longer there ([`CallError::Gone`]).
-    Gone,
+    Gone(GoneBy),
     /// A call was not made ([`CallError::Refused`]).
     Refused,
     /// The reader broke its own rule ([`CallError::Defect`]), logged where
@@ -406,7 +409,7 @@ pub enum Unread {
 impl From<Unread> for CallError {
     fn from(unread: Unread) -> Self {
         match unread {
-            Unread::Gone => Self::Gone,
+            Unread::Gone(by) => Self::Gone(by),
             Unread::Refused => Self::Refused,
             Unread::Defect => Self::Defect,
         }
@@ -429,7 +432,7 @@ fn answers<T>(
                 Err(why)
             }
             // A call not made says nothing of the value: the read fails.
-            Err(CallError::Gone) => return Err(Unread::Gone),
+            Err(CallError::Gone(by)) => return Err(Unread::Gone(by)),
             Err(CallError::Refused) => return Err(Unread::Refused),
             Err(CallError::Defect) => return Err(Unread::Defect),
         };
@@ -506,7 +509,7 @@ pub fn own_window<A: UiaCacheApi>(api: &mut A, element: &A::Element) -> Option<W
         Ok(window) => window,
         // Logged on the defect target where it was read.
         Err(CallError::Defect) => None,
-        Err(error @ (CallError::Gone | CallError::Failed(_) | CallError::Refused)) => {
+        Err(error @ (CallError::Gone(_) | CallError::Failed(_) | CallError::Refused)) => {
             error.log_taken("an element's own window read is none");
             None
         }
@@ -587,7 +590,9 @@ pub fn parent_automation_id<P: Apis>(
 ///
 /// [`CallError::Gone`] when it does not exist.
 fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Call<WindowFacts> {
-    platform.window(window).ok_or(CallError::Gone)
+    platform
+        .window(window)
+        .ok_or(CallError::Gone(GoneBy::Check))
 }
 
 /// `fact` of `window`, read from the window alone.

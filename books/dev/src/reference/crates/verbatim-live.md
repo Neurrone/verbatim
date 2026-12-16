@@ -75,12 +75,11 @@ nothing.
   register read raw, or the failure's kind with its code.
   `tests/recording.rs` reads them back from a recorder installed as its
   own.
-- A failed call is decoded once, by `platform::failure` given the API's
-  test of gone (`UIA`, `element_is_gone`, or `MSAA`, `verbatim_ia2::is_gone`):
-  an abort from a thread whose gate is dead is `Refused`; a gone element or
-  disconnected object is `Gone`; any other failure is
-  `Failed(AppFailure::of_code(code))`, where UI Automation's timeout code
-  becomes `TimedOut`. A missing text pattern is no failure but `None`. A `VARIANT`
+- A failed call is decoded once, in the wrapper that made it, into
+  `CallError` ([verbatim-windows-calls](verbatim-windows-calls.md),
+  `failure`). `Live` gives the code the error keeps, which is what a
+  recording holds, and the readers' `Platform` decodes that code by the same
+  function, live and in a replay. A missing text pattern is no failure but `None`. A `VARIANT`
   is parsed into the trait's `Value`; an object or another type is no
   value, and fails the read as `Unreadable`. A window message's failure is
   the thread's last error, which the `Platform` reads as `Gone` when

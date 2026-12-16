@@ -8,22 +8,26 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomation, IUIAutomationCacheRequest, UIA_PROPERTY_ID,
 };
 
+use verbatim_windows_calls::failure::Call;
+
+use crate::com::Called as _;
+
 /// Builds a cache request for exactly `properties`. Local.
 ///
 /// # Errors
 ///
-/// Returns the COM error if the client cannot create or populate the cache
+/// Returns the call's error if the client cannot create or populate the cache
 /// request.
 pub(crate) fn cache_request(
     client: &IUIAutomation,
     properties: &[UIA_PROPERTY_ID],
-) -> windows::core::Result<IUIAutomationCacheRequest> {
+) -> Call<IUIAutomationCacheRequest> {
     // SAFETY: `client` is a live IUIAutomation; CreateCacheRequest takes no
     // arguments.
-    let request = unsafe { client.CreateCacheRequest() }?;
+    let request = unsafe { client.CreateCacheRequest() }.called()?;
     for &property in properties {
         // SAFETY: `request` was just created; a property id is a plain value.
-        unsafe { request.AddProperty(property) }?;
+        unsafe { request.AddProperty(property) }.called()?;
     }
     Ok(request)
 }

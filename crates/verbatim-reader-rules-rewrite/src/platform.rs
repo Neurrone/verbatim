@@ -11,52 +11,22 @@ use verbatim_model::window::ServingProcess;
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, NoAnswer};
 
-/// Why a call has no answer, inside a reader: never sent as it is
-/// ([`CallError::sendable`]).
-#[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CallError {
-    /// What it was made on is no longer there.
-    Gone,
-    /// It failed, so: decoded once where the call was made.
-    Failed(AppFailure),
-    /// It was not made: its worker was abandoned, so it makes no further
-    /// call into the application. No fact about the application, so no
-    /// step takes it for one, and no message carries it.
-    Refused,
-    /// The reader broke its own rule, logged on its defect target where it
-    /// was found.
-    Defect,
-}
+pub use verbatim_windows_calls::failure::{Abandoned, Call, CallError, GoneBy};
 
-/// A call refused because its worker was abandoned: what
-/// [`CallError::sendable`] gives instead of a message's error.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Abandoned;
-
-impl CallError {
+/// What a reader does with a call's error, which is never sent as it is.
+pub trait CallErrorExt: Sized {
     /// The error as a message carries it.
     ///
     /// # Errors
     ///
     /// [`Abandoned`] for a refusal, which no message carries.
-    pub const fn sendable(self) -> Result<NoAnswer, Abandoned> {
-        match self {
-            Self::Gone => Ok(NoAnswer::Gone),
-            Self::Failed(why) => Ok(NoAnswer::Failed(why)),
-            Self::Defect => Ok(NoAnswer::Defect),
-            Self::Refused => Err(Abandoned),
-        }
-    }
+    fn sendable(self) -> Result<NoAnswer, Abandoned>;
 
     /// Logs a failure once, at debug, by the place that takes it, which
     /// `taken` names with what it did with it (`books/dev/src/reference/crates/verbatim-reader-rules-rewrite.md`, "The platform"). Gone is a
     /// race and is not logged; a refusal is no fact
     /// about the application; a defect was logged where it was found.
-    pub fn log_taken(self, taken: &'static str) {
-        if let Self::Failed(why) = self {
-            tracing::debug!(?why, taken, "a call into an application failed");
-        }
-    }
+    fn log_taken(self, taken: &'static str);
 
     /// The error as a message carries it, from a thread whose call gate
     /// never refuses: a callback thread, which has none, or an event's
@@ -65,7 +35,26 @@ impl CallError {
     /// target and sent as [`NoAnswer::Defect`]; a failure is logged as
     /// [`Self::log_taken`] logs it.
     #[must_use]
-    pub fn into_message(self, taken: &'static str) -> NoAnswer {
+    fn into_message(self, taken: &'static str) -> NoAnswer;
+}
+
+impl CallErrorExt for CallError {
+    fn sendable(self) -> Result<NoAnswer, Abandoned> {
+        match self {
+            Self::Gone(_) => Ok(NoAnswer::Gone),
+            Self::Failed(why) => Ok(NoAnswer::Failed(why)),
+            Self::Defect => Ok(NoAnswer::Defect),
+            Self::Refused => Err(Abandoned),
+        }
+    }
+
+    fn log_taken(self, taken: &'static str) {
+        if let Self::Failed(why) = self {
+            tracing::debug!(?why, taken, "a call into an application failed");
+        }
+    }
+
+    fn into_message(self, taken: &'static str) -> NoAnswer {
         self.log_taken(taken);
         self.sendable().unwrap_or_else(|Abandoned| {
             tracing::error!(target: DEFECT_TARGET, taken,
@@ -75,11 +64,8 @@ impl CallError {
     }
 }
 
-/// A call's answer.
-pub type Call<T> = Result<T, CallError>;
-
 /// A call's answer, or none where a rule takes a call with no answer as
-/// none, its failure logged once here as `taken` ([`CallError::log_taken`]).
+/// none, its failure logged once here as `taken` ([`CallErrorExt::log_taken`]).
 pub(crate) fn or_none<T>(call: Call<T>, taken: &'static str) -> Option<T> {
     call.map_err(|error| error.log_taken(taken)).ok()
 }

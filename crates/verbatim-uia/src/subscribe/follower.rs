@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
 use std::time::Instant;
 
+use verbatim_windows_calls::failure::{Call, CallError};
 use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, IUIAutomationEventHandlerGroup, IUIAutomationFocusChangedEventHandler,
     TreeScope, TreeScope_Element, TreeScope_Subtree,
@@ -16,6 +17,7 @@ use super::subscription::{Group, Part, Scope};
 use super::thread::{
     Built, BuiltGroup, Client, Registered, SharedCache, Target, failed_call, log_call, timed_out,
 };
+use crate::com::Called as _;
 
 /// What the registering thread holds for one registration: the handlers
 /// with their cache requests, the groups built so far, the elements the
@@ -56,7 +58,7 @@ impl Follower {
         parts: Vec<Part>,
         target: &Target,
         failed_reads: &Arc<AtomicU32>,
-    ) -> Result<Self, (windows::core::Error, Option<Box<Self>>)> {
+    ) -> Result<Self, (CallError, Option<Box<Self>>)> {
         let uia = &client.uia;
         // Parts asking for the same properties share one cache request, as
         // every one of NVDA's global handlers carries its one base cache
@@ -75,7 +77,7 @@ impl Follower {
                     for &pattern in part.patterns {
                         // SAFETY: `cache` is a live cache request; a pattern id
                         // is a plain value.
-                        unsafe { cache.AddPattern(pattern) }?;
+                        unsafe { cache.AddPattern(pattern) }.called()?;
                     }
                     caches.push((Arc::clone(&part.properties), part.patterns, cache.clone()));
                     cache
@@ -87,7 +89,7 @@ impl Follower {
                     holders: part.holders,
                 })
             })
-            .collect::<windows::core::Result<Vec<_>>>()
+            .collect::<Call<Vec<_>>>()
             .map_err(|error| (error, None))?;
         // NVDA's order (`UIAHandler/__init__.py` 547 to 593): the desktop's
         // root element is fetched first, then the focus handler goes on the
@@ -105,6 +107,7 @@ impl Follower {
                 // thread's client.
                 Some(
                     unsafe { uia.client().GetRootElementBuildCache(&first.cache) }
+                        .called()
                         .map_err(|error| (error, None))?,
                 )
             }
@@ -148,7 +151,7 @@ impl Follower {
             } else {
                 // SAFETY: the cache and handler are live and owned by this
                 // thread's client, which keeps its own references to both.
-                unsafe { uia.client().AddFocusChangedEventHandler(&cache, &handler) }
+                unsafe { uia.client().AddFocusChangedEventHandler(&cache, &handler) }.called()
             };
             let elapsed_ms = started.elapsed().as_millis();
             if timed_out(id, started.elapsed()) {
@@ -188,17 +191,13 @@ impl Follower {
     /// one, when something was wanted and no wanted element holds the
     /// group after the move. A move that holds some of what it wanted
     /// answers `Ok`, each failure logged, as NVDA logs and goes on.
-    pub(super) fn move_to(
-        &mut self,
-        client: &Client,
-        target: &Target,
-    ) -> windows::core::Result<()> {
+    pub(super) fn move_to(&mut self, client: &Client, target: &Target) -> Call<()> {
         let mut failures = Vec::new();
         let (elements, tree_scope) = self.resolve(client, &target.scope, &mut failures);
         let also: Vec<_> = target
             .also
             .iter()
-            .filter_map(|(agile, group)| match agile.resolve() {
+            .filter_map(|(agile, group)| match agile.resolve().called() {
                 Ok(element) => Some((element, *group, TreeScope_Element)),
                 Err(error) => {
                     failures.push(error);
@@ -256,12 +255,12 @@ impl Follower {
             let started = Instant::now();
             // SAFETY: the element and group are live and owned by this
             // thread's client.
-            let added = unsafe { client.client.AddEventHandlerGroup(&element, &handlers) };
+            let added = unsafe { client.client.AddEventHandlerGroup(&element, &handlers) }.called();
             log_call(
                 ("AddEventHandlerGroup", false),
                 self.id,
                 &element,
-                &added,
+                added,
                 started.elapsed(),
             );
             // On an error, as NVDA logs it and goes on: the element has
@@ -312,12 +311,13 @@ impl Follower {
                         .client
                         .RemoveEventHandlerGroup(&registered.element, &registered.handlers)
                 }
+                .called()
             };
             log_call(
                 ("RemoveEventHandlerGroup", true),
                 self.id,
                 &registered.element,
-                &removed,
+                removed,
                 started.elapsed(),
             );
             if removed.is_err() {
@@ -357,7 +357,7 @@ impl Follower {
             } else {
                 // SAFETY: the handler is live and was registered on this
                 // client.
-                unsafe { client.uia.client().RemoveFocusChangedEventHandler(&handler) }
+                unsafe { client.uia.client().RemoveFocusChangedEventHandler(&handler) }.called()
             };
             let elapsed = started.elapsed();
             let elapsed_ms = elapsed.as_millis();
@@ -408,15 +408,16 @@ impl Follower {
         &self,
         client: &Client,
         scope: &Scope,
-        failures: &mut Vec<windows::core::Error>,
+        failures: &mut Vec<CallError>,
     ) -> (Vec<IUIAutomationElement>, TreeScope) {
-        let mut resolved = |agile: &AgileReference<IUIAutomationElement>| match agile.resolve() {
-            Ok(element) => Some(element),
-            Err(error) => {
-                failures.push(error);
-                None
-            }
-        };
+        let mut resolved =
+            |agile: &AgileReference<IUIAutomationElement>| match agile.resolve().called() {
+                Ok(element) => Some(element),
+                Err(error) => {
+                    failures.push(error);
+                    None
+                }
+            };
         let Some(cache) = self.built.first().map(|built| &built.cache) else {
             return (Vec::new(), TreeScope_Element);
         };
@@ -431,7 +432,9 @@ impl Follower {
                     Some(root) => vec![root.clone()],
                     // SAFETY: `cache` is a live cache request owned by this
                     // thread.
-                    None => match unsafe { client.uia.client().GetRootElementBuildCache(cache) } {
+                    None => match unsafe { client.uia.client().GetRootElementBuildCache(cache) }
+                        .called()
+                    {
                         Ok(root) => vec![root],
                         Err(error) => {
                             failures.push(error);
@@ -457,7 +460,7 @@ impl Follower {
         client: &Client,
         group: Group,
         tree_scope: TreeScope,
-    ) -> windows::core::Result<IUIAutomationEventHandlerGroup> {
+    ) -> Call<IUIAutomationEventHandlerGroup> {
         if let Some(built) = self
             .groups
             .iter()
@@ -466,7 +469,7 @@ impl Follower {
             return Ok(built.handlers.clone());
         }
         // SAFETY: a local call on this thread's live client.
-        let handlers = unsafe { client.client.CreateEventHandlerGroup() }?;
+        let handlers = unsafe { client.client.CreateEventHandlerGroup() }.called()?;
         for built in &self.built {
             if group.holds(built.holders) {
                 Handler::of(built.subscription.clone(), self.id, &self.failed_reads).add_to(

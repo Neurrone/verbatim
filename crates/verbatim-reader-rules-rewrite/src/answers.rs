@@ -8,13 +8,11 @@
 //! (`docs/design/failed-calls.md`, "The codes").
 
 use verbatim_protocol::peer::AppFailure;
-use verbatim_windows_calls::gone::{msaa_gone, uia_gone};
 use verbatim_windows_calls::raw::{Raw, RawAnswer};
 
-use crate::platform::{CallError, Value};
+pub use verbatim_windows_calls::failure::{Api, failure};
 
-/// `E_ABORT`, which an application may answer of its own accord.
-pub const E_ABORT: i32 = 0x8000_4004_u32.cast_signed();
+use crate::platform::{CallError, Value};
 
 /// `VT_EMPTY`.
 const VT_EMPTY: u16 = 0;
@@ -30,40 +28,6 @@ const VT_BOOL: u16 = 11;
 const VT_UNKNOWN: u16 = 13;
 /// `VT_ARRAY`.
 const VT_ARRAY: u16 = 0x2000;
-
-/// The API a call was made through, which decides which codes say its
-/// subject is gone.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Api {
-    /// UI Automation.
-    Uia,
-    /// MSAA.
-    Msaa,
-}
-
-impl Api {
-    /// Whether `code` says the call's subject is gone, by this API's codes.
-    #[must_use]
-    pub fn gone(self, code: i32) -> bool {
-        match self {
-            Self::Uia => uia_gone(code),
-            Self::Msaa => msaa_gone(code),
-        }
-    }
-}
-
-/// What a failed call of `api` says, decoded once for every call into an
-/// application: gone when the API's codes say its subject is; else the
-/// application's failure, by its code, an `E_ABORT` included, since the
-/// gate refuses before a call and never by its answer.
-#[must_use]
-pub fn failure(api: Api, code: i32) -> CallError {
-    if api.gone(code) {
-        CallError::Gone
-    } else {
-        CallError::Failed(AppFailure::of_code(code))
-    }
-}
 
 /// The trait's value of what a call answered, `raw` being the `VARIANT` as
 /// its raw half wrote it.

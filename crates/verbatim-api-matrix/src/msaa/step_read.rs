@@ -5,7 +5,7 @@ use verbatim_model::Role;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::batch::{Missing, StepOutcome};
-use verbatim_reader_rules_rewrite::platform::{CallError, Field, Value};
+use verbatim_reader_rules_rewrite::platform::{CallError, Field, GoneBy, Value};
 
 use crate::common::{
     Api, CLIENT, Child, MockApp, Reader, Taskbar, after_gone, answer, hung, on_platform, read,
@@ -78,7 +78,10 @@ fn disconnected() {
     read.send(()).expect("the platform's thread reads");
     let (before, after) = calls.join().expect("the platform's thread");
     assert_eq!(before, Ok(Value::Text("Notes".to_owned())));
-    assert_eq!(after, Err(CallError::Gone));
+    assert!(
+        matches!(after, Err(CallError::Gone(GoneBy::Answer(_)))),
+        "the read after: {after:?}"
+    );
 }
 
 /// A worker abandoned while the application holds its call answers once

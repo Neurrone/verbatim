@@ -185,7 +185,7 @@ impl<E: Clone + Debug> Listener<E> {
             }
             Input::Registered(Ok(())) => self.registered(),
             Input::Registered(Err(
-                CallError::Gone | CallError::Failed(_) | CallError::Refused | CallError::Defect,
+                CallError::Gone(_) | CallError::Failed(_) | CallError::Refused | CallError::Defect,
             )) => {
                 return Err(StartFailed);
             }

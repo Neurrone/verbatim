@@ -17,6 +17,7 @@ use verbatim_windows_calls::api::uia::{
 use verbatim_windows_calls::api::{
     Handled, Route, TreeScope, UiaApi, UiaCacheApi, UiaCallback, UiaEventApi, UiaSink,
 };
+use verbatim_windows_calls::failure::Call;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, IUIAutomationElementArray, IUIAutomationTextRange, NotificationKind,
@@ -28,7 +29,7 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::Interface;
 
 use crate::{
-    CallbackCalls, Condition, Element, Live, Pattern, Range, Request, Walker, code, joined, logged,
+    CallbackCalls, Condition, Element, Live, Pattern, Range, Request, Walker, code, failed, logged,
     program,
 };
 
@@ -58,7 +59,7 @@ pub(super) fn variant(value: &ConditionValue) -> VARIANT {
 
 /// The elements an element array's or an element's `VARIANT` names, each
 /// read with its failure kept; any other value raw.
-pub(super) fn named(read: &VARIANT) -> windows::core::Result<Option<Vec<IUIAutomationElement>>> {
+pub(super) fn named(read: &VARIANT) -> Call<Option<Vec<IUIAutomationElement>>> {
     let verbatim_uia::Variant::Unknown(unknown) = verbatim_uia::Variant::of(read) else {
         return Ok(None);
     };
@@ -81,7 +82,7 @@ fn cached(
 ) -> Result<Raw, CachedFailure> {
     match element.0.get(mta).cached(property.0, ignore_default) {
         Ok(read) => Ok(verbatim_uia::raw_variant(&read)),
-        Err(CachedRead::Failed(error)) => Err(CachedFailure::Failed(error.code().0)),
+        Err(CachedRead::Failed(error)) => Err(CachedFailure::Failed(failed(error))),
         Err(CachedRead::NotRequested) => Err(CachedFailure::NotRequested),
     }
 }
@@ -257,7 +258,7 @@ impl UiaApi for Live {
         element: &Element,
     ) -> Result<Result<Option<Pattern>, i32>, Infallible> {
         let found = verbatim_uia::text::text_pattern(self.opened(element).element());
-        code(found.map(|found| found.map(Pattern)).map_err(joined))
+        code(found.map(|found| found.map(Pattern)))
     }
 
     fn document_range(&mut self, pattern: &Pattern) -> Result<Result<Range, i32>, Infallible> {

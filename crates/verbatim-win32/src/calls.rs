@@ -3,7 +3,7 @@
 //! thread that installed one, in release builds as in debug ones. An
 //! outpost's worker installs a gate bound to its charge, so once its
 //! generation is abandoned each counted call fails with
-//! [`CallError::Abandoned`] and makes no call. A thread with no gate makes
+//! [`Abandoned`] and makes no call. A thread with no gate makes
 //! every call.
 //!
 //! The gate's failure is its own error, never a fact about the application:
@@ -31,7 +31,7 @@
 //! their `Platform` holds its own gate, which asks the worker's charge
 //! before each counted call, and counts each call it lets through by its
 //! kind (`docs/design/recording.md`, "The call gate and the call counts").
-//! The gate here, its `install`, `uninstall`, `check`, `abandoned` and
+//! The gate here, its `install`, `uninstall`, `check` and
 //! `take`, serves the old outpost and listener and the `mockapp` tests over
 //! them, and goes with the old crates (`docs/roadmap/skeleton.md`,
 //! "Replaced and removed"); [`count`]'s counting inside the backend crates
@@ -41,14 +41,13 @@
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
-use windows::Win32::Foundation::E_ABORT;
-
 use verbatim_model::{CallCounts, CallKind};
+use verbatim_windows_calls::failure::Abandoned;
 
 /// What a gate is bound to: an outpost worker's charge.
 pub trait Charge: Send + Sync {
     /// Whether the worker's generation was abandoned. Asked by [`check`]
-    /// before each counted call and by [`abandoned`], so it logs nothing.
+    /// before each counted call.
     fn is_dead(&self) -> bool;
 
     /// Told that the gate refused a counted call, as [`check`] refuses it:
@@ -60,39 +59,6 @@ pub trait Charge: Send + Sync {
 thread_local! {
     /// The gate this thread installed, if any.
     static GATE: RefCell<Option<Arc<dyn Charge>>> = const { RefCell::new(None) };
-}
-
-/// Why a counted call was not made.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CallError {
-    /// The worker making it was abandoned.
-    Abandoned,
-}
-
-impl std::fmt::Display for CallError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Abandoned => f.write_str("the worker was abandoned; no call is made"),
-        }
-    }
-}
-
-impl std::error::Error for CallError {}
-
-/// The HRESULT a call the gate refused fails with, `E_ABORT`, which no
-/// caller reads as a fact about the application.
-pub const ABANDONED: windows::core::HRESULT = E_ABORT;
-
-impl From<CallError> for windows::core::Error {
-    fn from(error: CallError) -> Self {
-        Self::new(ABANDONED, error.to_string())
-    }
-}
-
-/// Whether `error` is a call the gate refused.
-#[must_use]
-pub fn is_abandoned(error: &windows::core::Error) -> bool {
-    error.code() == ABANDONED
 }
 
 /// Installs `charge`'s gate on this thread until [`uninstall`]: an
@@ -114,27 +80,15 @@ pub fn uninstall() {
 ///
 /// # Errors
 ///
-/// [`CallError::Abandoned`] once the worker was abandoned.
-pub fn check() -> Result<(), CallError> {
+/// [`Abandoned`] once the worker was abandoned.
+pub fn check() -> Result<(), Abandoned> {
     GATE.with_borrow(|gate| match gate {
         Some(charge) if charge.is_dead() => {
             charge.refused();
-            Err(CallError::Abandoned)
+            Err(Abandoned)
         }
         Some(_) | None => Ok(()),
     })
-}
-
-/// Whether this thread's gate refuses calls now: its worker was
-/// abandoned. Asked after a call failed with [`ABANDONED`], which an
-/// application may also answer, to tell the gate's refusal from the
-/// application's own; it logs nothing and refuses nothing. A gate never
-/// lets calls through again once dead, so a call that failed so on a gate
-/// dead now was refused or is answered by no one. False on a thread with
-/// no gate.
-#[must_use]
-pub fn abandoned() -> bool {
-    GATE.with_borrow(|gate| gate.as_ref().is_some_and(|charge| charge.is_dead()))
 }
 
 thread_local! {
@@ -177,10 +131,10 @@ thread_local! {
 ///
 /// # Errors
 ///
-/// [`CallError::Abandoned`] once the outpost worker making it was
+/// [`Abandoned`] once the outpost worker making it was
 /// abandoned: the call is not made, nor counted.
 #[track_caller]
-pub fn count(kind: CallKind) -> Result<(), CallError> {
+pub fn count(kind: CallKind) -> Result<(), Abandoned> {
     // No counted call is made under one of the outpost's locks, checked in
     // debug builds.
     crate::held_locks::check("a counted call into an application");
@@ -243,8 +197,7 @@ mod tests {
             install(Arc::clone(&charge) as Arc<dyn Charge>);
             assert_eq!(check(), Ok(()));
             charge.dead.store(true, Ordering::Relaxed);
-            assert_eq!(check(), Err(CallError::Abandoned));
-            assert!(is_abandoned(&CallError::Abandoned.into()));
+            assert_eq!(check(), Err(Abandoned));
             std::thread::spawn(|| assert_eq!(check(), Ok(())))
                 .join()
                 .expect("a thread with no gate");
@@ -270,20 +223,18 @@ mod tests {
         }
     }
 
-    /// Asking whether the gate is dead refuses nothing and tells the charge
-    /// of no refusal; a refused call tells it of one. A thread with no gate
-    /// is not abandoned.
+    /// A call the gate lets through tells the charge of no refusal; a
+    /// refused call tells it of one.
     #[test]
-    fn asking_whether_a_gate_is_dead_tells_of_no_refusal() {
+    fn a_gate_tells_its_charge_of_each_refusal() {
         std::thread::spawn(|| {
-            assert!(!abandoned());
             let charge = Arc::new(Counted::default());
             install(Arc::clone(&charge) as Arc<dyn Charge>);
-            assert!(!abandoned());
-            charge.dead.store(true, Ordering::Relaxed);
-            assert!(abandoned());
+            assert_eq!(check(), Ok(()));
             assert_eq!(charge.refusals.load(Ordering::Relaxed), 0);
-            assert_eq!(check(), Err(CallError::Abandoned));
+            charge.dead.store(true, Ordering::Relaxed);
+            assert_eq!(charge.refusals.load(Ordering::Relaxed), 0);
+            assert_eq!(check(), Err(Abandoned));
             assert_eq!(charge.refusals.load(Ordering::Relaxed), 1);
         })
         .join()

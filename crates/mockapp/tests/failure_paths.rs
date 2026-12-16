@@ -39,6 +39,7 @@ use std::sync::{Arc, mpsc};
 
 use verbatim_faults::Fault;
 use verbatim_uia::{Part, PropertyEvent, Registration, Scope, Subscription, Uia};
+use verbatim_windows_calls::failure::{AppFailure, CallError};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{UIA_AutomationPropertyChangedEventId, UIA_NamePropertyId};
 
@@ -226,8 +227,8 @@ fn a_focus_handler_left_by_a_failed_setting_up_is_kept_until_the_registering_thr
         .err()
         .expect("the registration failed");
     assert_eq!(
-        error.code(),
-        windows::Win32::Foundation::E_FAIL,
+        error,
+        CallError::Failed(AppFailure::of_code(windows::Win32::Foundation::E_FAIL.0)),
         "answered with the add's error"
     );
     assert_eq!(

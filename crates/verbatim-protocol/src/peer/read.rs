@@ -6,8 +6,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use super::failure::AppFailure;
 use verbatim_model::property::{PropertyId, PropertyValue, ValueKind};
+use verbatim_windows_calls::failure::AppFailure;
 
 /// A property's read: its value, `Ok(None)` when the object has none, or
 /// why the call that read it failed.

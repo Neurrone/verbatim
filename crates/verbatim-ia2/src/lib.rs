@@ -37,7 +37,7 @@ mod com;
 pub mod sink_hook;
 mod window;
 
-pub use accessible::{Accessible, Ia2, Reached, TextField, address_of, is_gone};
+pub use accessible::{Accessible, Ia2, Reached, TextField, address_of};
 pub use com::CHILDID_SELF;
 pub use sink_hook::{EVENT_THREAD_PRIORITY, event_clock};
 pub use window::{IntegerMessage, send_integers};

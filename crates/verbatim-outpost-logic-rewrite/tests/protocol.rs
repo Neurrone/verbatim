@@ -34,7 +34,7 @@ use verbatim_protocol::peer::{
     UiaNodeRef,
 };
 use verbatim_reader_rules_rewrite::execute::Unanswered;
-use verbatim_reader_rules_rewrite::platform::CallError;
+use verbatim_reader_rules_rewrite::platform::{CallError, GoneBy};
 use verbatim_reader_rules_rewrite::rig::Element;
 
 /// The focus, read by request 1 as the reading worker's first object,
@@ -439,7 +439,7 @@ fn a_second_answer_to_a_registration_is_a_defect() {
 fn a_follow_that_cannot_be_registered_ends() {
     let failed = CallError::Failed(AppFailure::TimedOut);
     for error in [
-        CallError::Gone,
+        CallError::Gone(GoneBy::Check),
         failed,
         CallError::Refused,
         CallError::Defect,

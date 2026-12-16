@@ -9,7 +9,9 @@ use verbatim_windows_calls::api::msaa::IntegerMessage;
 use super::roles::{role_of_msaa, states_of_msaa, transform_role_states};
 use super::{facts, read_window, rect};
 use crate::api_reads::{MsaaRead, PlacePart, msaa_read};
-use crate::platform::{Apis, Call, CallError, Field, MsaaObject, Platform, Value, Windows};
+use crate::platform::{
+    Apis, Call, CallError, CallErrorExt as _, Field, GoneBy, MsaaObject, Platform, Value, Windows,
+};
 
 pub(super) struct Msaa<'a, P: Apis> {
     pub(super) platform: &'a mut Platform<P>,
@@ -439,7 +441,7 @@ impl<P: Apis> Msaa<'_, P> {
         const NEXT: u64 = 1;
         const CHILD: u64 = 4;
         let Some(facts) = self.platform.window(self.window) else {
-            return Err(CallError::Gone);
+            return Err(CallError::Gone(GoneBy::Check));
         };
         // NVDA asks by the child id of the event.
         let ids = self.platform.object_ids(self.object);
@@ -538,7 +540,7 @@ fn beside(read: Call<Option<i32>>) -> Call<Option<i32>> {
     match read {
         Ok(number) => Ok(number),
         Err(error @ (CallError::Refused | CallError::Defect)) => Err(error),
-        Err(error @ (CallError::Gone | CallError::Failed(_))) => {
+        Err(error @ (CallError::Gone(_) | CallError::Failed(_))) => {
             error.log_taken("read as 0 beside another MSAA field");
             Ok(None)
         }

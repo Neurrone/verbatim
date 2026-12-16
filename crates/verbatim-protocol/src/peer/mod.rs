@@ -26,9 +26,7 @@ pub mod window;
 #[cfg(test)]
 mod tests;
 
-pub use failure::{
-    AppFailure, Failure, FailureCode, NAMED, NoAnswer, NotAFailure, NotRead, StepFailed, Unanswered,
-};
+pub use failure::{Failure, NoAnswer, NotRead, StepFailed, Unanswered};
 pub use identity::Identity;
 pub use ids::{
     ActionNodeRef, AnchorRef, BaselineRef, Ia2NodeRef, Id, Keeper, MsaaNodeRef, NamesIds, NodeRef,
@@ -58,3 +56,4 @@ pub use tell::{
     OutpostTell, PropertyChange, Teller, TerminalTell, Told, UiaEvent, UiaFocusTell, UiaTell,
     WinEvent, WinEventTell,
 };
+pub use verbatim_windows_calls::failure::{AppFailure, FailureCode, NAMED, NotAFailure};

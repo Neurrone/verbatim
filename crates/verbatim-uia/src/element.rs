@@ -29,8 +29,9 @@ use windows::core::Interface;
 
 use verbatim_model::{CallKind, TableId};
 
-use crate::com::{CallFailure, runtime_id, variant_element, variant_i32};
+use crate::com::{Called as _, runtime_id, variant_element, variant_i32};
 use verbatim_win32::calls::count;
+use verbatim_windows_calls::failure::Call;
 
 /// Safe live reads and calls on a UIA element ([`IUIAutomationElement`]),
 /// each a cross-process call to the application's provider, counted once.
@@ -41,15 +42,15 @@ pub trait ElementExt {
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails the read.
-    fn current_containing_grid(&self) -> windows::core::Result<Option<IUIAutomationElement>>;
+    /// The call's error if the provider fails the read.
+    fn current_containing_grid(&self) -> Call<Option<IUIAutomationElement>>;
 
     /// The control type, read live. Cross-process.
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails the read.
-    fn current_control_type(&self) -> windows::core::Result<UIA_CONTROLTYPE_ID>;
+    /// The call's error if the provider fails the read.
+    fn current_control_type(&self) -> Call<UIA_CONTROLTYPE_ID>;
 
     /// An integer property read live, `Ok(None)` when the element does not
     /// support it, UIA only supplies its default, or it is not an integer.
@@ -57,38 +58,32 @@ pub trait ElementExt {
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails the read.
-    fn current_i32_ignoring_default(
-        &self,
-        property: UIA_PROPERTY_ID,
-    ) -> windows::core::Result<Option<i32>>;
+    /// The call's error if the provider fails the read.
+    fn current_i32_ignoring_default(&self, property: UIA_PROPERTY_ID) -> Call<Option<i32>>;
 
     /// A boolean property read live, `false` when the answer is not a
     /// boolean, such as a pattern's availability. Cross-process.
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails the read.
-    fn current_bool(&self, property: UIA_PROPERTY_ID) -> windows::core::Result<bool>;
+    /// The call's error if the provider fails the read.
+    fn current_bool(&self, property: UIA_PROPERTY_ID) -> Call<bool>;
 
     /// Whether the element has the keyboard focus, read live rather than
     /// from the cache. Cross-process.
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails the read.
-    fn has_keyboard_focus(&self) -> windows::core::Result<bool>;
+    /// The call's error if the provider fails the read.
+    fn has_keyboard_focus(&self) -> Call<bool>;
 
     /// A copy of the element with its cache refilled by `cache`, which also
     /// proves the element still answers. Cross-process.
     ///
     /// # Errors
     ///
-    /// The COM error if the element is gone or the provider fails.
-    fn build_updated_cache(
-        &self,
-        cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<IUIAutomationElement>;
+    /// The call's error if the element is gone or the provider fails.
+    fn build_updated_cache(&self, cache: &IUIAutomationCacheRequest) -> Call<IUIAutomationElement>;
 
     /// The element's control pattern `pattern` as the interface `T`, fetched
     /// live: `Ok(None)` when the element does not support it. The only
@@ -99,45 +94,42 @@ pub trait ElementExt {
     ///
     /// How the fetch failed: the provider timed out, the element is gone,
     /// or another failure.
-    fn current_pattern<T: Interface>(
-        &self,
-        pattern: UIA_PATTERN_ID,
-    ) -> Result<Option<T>, CallFailure>;
+    fn current_pattern<T: Interface>(&self, pattern: UIA_PATTERN_ID) -> Call<Option<T>>;
 
     /// The elements the element names in its `ControllerFor` relation, read
     /// live. Cross-process.
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails the read.
-    fn controller_for(&self) -> windows::core::Result<Vec<IUIAutomationElement>>;
+    /// The call's error if the provider fails the read.
+    fn controller_for(&self) -> Call<Vec<IUIAutomationElement>>;
 
     /// The first element within `scope` of this one that matches
     /// `condition`, `Ok(None)` when none does. Cross-process.
     ///
     /// # Errors
     ///
-    /// The COM error if the search fails for a reason other than finding
+    /// The call's error if the search fails for a reason other than finding
     /// nothing.
     fn find_first(
         &self,
         scope: TreeScope,
         condition: &IUIAutomationCondition,
-    ) -> windows::core::Result<Option<IUIAutomationElement>>;
+    ) -> Call<Option<IUIAutomationElement>>;
 
     /// [`find_first`](Self::find_first), the match built with `cache`.
     /// Cross-process.
     ///
     /// # Errors
     ///
-    /// The COM error if the search fails for a reason other than finding
+    /// The call's error if the search fails for a reason other than finding
     /// nothing.
     fn find_first_build_cache(
         &self,
         scope: TreeScope,
         condition: &IUIAutomationCondition,
         cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<Option<IUIAutomationElement>>;
+    ) -> Call<Option<IUIAutomationElement>>;
 }
 
 /// The string a remote program makes of a runtime id (its `Stringify`
@@ -193,73 +185,55 @@ fn fetch_times_out(pattern: UIA_PATTERN_ID) -> bool {
     }
 }
 
-/// No match is a null element, which `windows` reports as an error carrying
-/// no failure code.
-fn found(
-    result: windows::core::Result<IUIAutomationElement>,
-) -> windows::core::Result<Option<IUIAutomationElement>> {
-    match result {
-        Ok(element) => Ok(Some(element)),
-        Err(error) if error.code().is_ok() => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
 impl ElementExt for IUIAutomationElement {
-    fn current_control_type(&self) -> windows::core::Result<UIA_CONTROLTYPE_ID> {
+    fn current_control_type(&self) -> Call<UIA_CONTROLTYPE_ID> {
         count(CallKind::Uia)?;
         // SAFETY: `self` is a live element (see the module comment).
-        unsafe { self.CurrentControlType() }
+        unsafe { self.CurrentControlType() }.called()
     }
 
-    fn current_i32_ignoring_default(
-        &self,
-        property: UIA_PROPERTY_ID,
-    ) -> windows::core::Result<Option<i32>> {
+    fn current_i32_ignoring_default(&self, property: UIA_PROPERTY_ID) -> Call<Option<i32>> {
         count(CallKind::Uia)?;
         // SAFETY: `self` is a live element (see the module comment); the
         // property id is a plain value.
-        let value = unsafe { self.GetCurrentPropertyValueEx(property, true) }?;
+        let value = unsafe { self.GetCurrentPropertyValueEx(property, true) }.called()?;
         Ok(variant_i32(&value))
     }
 
-    fn current_containing_grid(&self) -> windows::core::Result<Option<IUIAutomationElement>> {
+    fn current_containing_grid(&self) -> Call<Option<IUIAutomationElement>> {
         count(CallKind::Uia)?;
         // SAFETY: `self` is a live element (see the module comment); the
         // property id is a plain value.
-        let value = unsafe { self.GetCurrentPropertyValue(UIA_GridItemContainingGridPropertyId) }?;
+        let value = unsafe { self.GetCurrentPropertyValue(UIA_GridItemContainingGridPropertyId) }
+            .called()?;
         Ok(variant_element(&value))
     }
 
-    fn current_bool(&self, property: UIA_PROPERTY_ID) -> windows::core::Result<bool> {
+    fn current_bool(&self, property: UIA_PROPERTY_ID) -> Call<bool> {
         count(CallKind::Uia)?;
         // SAFETY: `self` is a live element (see the module comment); the
         // property id is a plain value.
-        let value = unsafe { self.GetCurrentPropertyValue(property) }?;
+        let value = unsafe { self.GetCurrentPropertyValue(property) }.called()?;
         Ok(bool::try_from(&value).unwrap_or(false))
     }
 
-    fn has_keyboard_focus(&self) -> windows::core::Result<bool> {
+    fn has_keyboard_focus(&self) -> Call<bool> {
         count(CallKind::Uia)?;
         // SAFETY: `self` is a live element (see the module comment).
-        unsafe { self.CurrentHasKeyboardFocus() }.map(windows::core::BOOL::as_bool)
+        unsafe { self.CurrentHasKeyboardFocus() }
+            .called()
+            .map(windows::core::BOOL::as_bool)
     }
 
-    fn build_updated_cache(
-        &self,
-        cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<IUIAutomationElement> {
+    fn build_updated_cache(&self, cache: &IUIAutomationCacheRequest) -> Call<IUIAutomationElement> {
         count(CallKind::Uia)?;
         // SAFETY: `self` and `cache` are live COM objects (see the module
         // comment); a gone element fails the call.
-        unsafe { self.BuildUpdatedCache(cache) }
+        unsafe { self.BuildUpdatedCache(cache) }.called()
     }
 
-    fn current_pattern<T: Interface>(
-        &self,
-        pattern: UIA_PATTERN_ID,
-    ) -> Result<Option<T>, CallFailure> {
-        count(CallKind::Uia).map_err(|error| CallFailure::of(error.into()))?;
+    fn current_pattern<T: Interface>(&self, pattern: UIA_PATTERN_ID) -> Call<Option<T>> {
+        count(CallKind::Uia)?;
         let fetched = if fetch_times_out(pattern) {
             Err(windows::core::Error::from(windows::core::HRESULT(
                 windows::Win32::UI::Accessibility::UIA_E_TIMEOUT.cast_signed(),
@@ -270,20 +244,15 @@ impl ElementExt for IUIAutomationElement {
             // a `T`.
             unsafe { self.GetCurrentPatternAs::<T>(pattern) }
         };
-        match fetched {
-            Ok(fetched) => Ok(Some(fetched)),
-            // A pattern the element does not support is answered with a
-            // null pointer, which `windows` reports as an error carrying no
-            // failure code.
-            Err(error) if error.code().is_ok() => Ok(None),
-            Err(error) => Err(CallFailure::of(error)),
-        }
+        // A pattern the element does not support is answered with a null
+        // pointer.
+        fetched.found()
     }
 
-    fn controller_for(&self) -> windows::core::Result<Vec<IUIAutomationElement>> {
+    fn controller_for(&self) -> Call<Vec<IUIAutomationElement>> {
         count(CallKind::Uia)?;
         // SAFETY: `self` is a live element (see the module comment).
-        let array = unsafe { self.CurrentControllerFor() }?;
+        let array = unsafe { self.CurrentControllerFor() }.called()?;
         Ok(elements_of(&array))
     }
 
@@ -291,11 +260,11 @@ impl ElementExt for IUIAutomationElement {
         &self,
         scope: TreeScope,
         condition: &IUIAutomationCondition,
-    ) -> windows::core::Result<Option<IUIAutomationElement>> {
+    ) -> Call<Option<IUIAutomationElement>> {
         count(CallKind::Uia)?;
         // SAFETY: `self` and `condition` are live COM objects (see the
         // module comment); `scope` is a plain value.
-        found(unsafe { self.FindFirst(scope, condition) })
+        unsafe { self.FindFirst(scope, condition) }.found()
     }
 
     fn find_first_build_cache(
@@ -303,10 +272,10 @@ impl ElementExt for IUIAutomationElement {
         scope: TreeScope,
         condition: &IUIAutomationCondition,
         cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<Option<IUIAutomationElement>> {
+    ) -> Call<Option<IUIAutomationElement>> {
         count(CallKind::Uia)?;
         // SAFETY: as in `find_first`.
-        found(unsafe { self.FindFirstBuildCache(scope, condition, cache) })
+        unsafe { self.FindFirstBuildCache(scope, condition, cache) }.found()
     }
 }
 
@@ -331,89 +300,86 @@ pub fn elements_of(array: &IUIAutomationElementArray) -> Vec<IUIAutomationElemen
 /// # Errors
 ///
 /// The first read that failed.
-pub fn elements_read(
-    array: &IUIAutomationElementArray,
-) -> windows::core::Result<Vec<IUIAutomationElement>> {
+pub fn elements_read(array: &IUIAutomationElementArray) -> Call<Vec<IUIAutomationElement>> {
     // SAFETY: `array` is a live element array (see the module comment).
-    let length = unsafe { array.Length() }?;
+    let length = unsafe { array.Length() }.called()?;
     (0..length)
         // SAFETY: `array` is live, and every index is within its length.
-        .map(|index| unsafe { array.GetElement(index) })
+        .map(|index| unsafe { array.GetElement(index) }.called())
         .collect()
 }
 
 /// Safe steps of a UIA tree walker ([`IUIAutomationTreeWalker`]), each one
 /// cross-process call that returns the element reached, built with the
 /// given cache. A step that reaches nothing (a root's parent, a last
-/// child's next sibling) comes back as an error carrying no failure code,
-/// as `windows` reports a null element.
+/// child's next sibling) is `None`.
 pub trait WalkerExt {
     /// `element`'s parent.
     ///
     /// # Errors
     ///
-    /// The COM error, or the null-element error for no parent.
+    /// The step's failure.
     fn parent(
         &self,
         element: &IUIAutomationElement,
         cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<IUIAutomationElement>;
+    ) -> Call<Option<IUIAutomationElement>>;
 
     /// `element`'s next sibling.
     ///
     /// # Errors
     ///
-    /// The COM error, or the null-element error for no next sibling.
+    /// The step's failure.
     fn next_sibling(
         &self,
         element: &IUIAutomationElement,
         cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<IUIAutomationElement>;
+    ) -> Call<Option<IUIAutomationElement>>;
 
     /// `element`'s previous sibling.
     ///
     /// # Errors
     ///
-    /// The COM error, or the null-element error for no previous sibling.
+    /// The step's failure.
     fn previous_sibling(
         &self,
         element: &IUIAutomationElement,
         cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<IUIAutomationElement>;
+    ) -> Call<Option<IUIAutomationElement>>;
 
     /// `element`'s first child.
     ///
     /// # Errors
     ///
-    /// The COM error, or the null-element error for no child.
+    /// The step's failure.
     fn first_child(
         &self,
         element: &IUIAutomationElement,
         cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<IUIAutomationElement>;
+    ) -> Call<Option<IUIAutomationElement>>;
 
     /// `element`'s last child.
     ///
     /// # Errors
     ///
-    /// The COM error, or the null-element error for no child.
+    /// The step's failure.
     fn last_child(
         &self,
         element: &IUIAutomationElement,
         cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<IUIAutomationElement>;
+    ) -> Call<Option<IUIAutomationElement>>;
 
     /// `element` itself if the walker's condition matches it, else its
     /// nearest ancestor that matches (`NormalizeElementBuildCache`).
     ///
     /// # Errors
     ///
-    /// The COM error, or the null-element error when nothing matches.
+    /// The step's failure.
     fn normalize(
         &self,
         element: &IUIAutomationElement,
         cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<IUIAutomationElement>;
+    ) -> Call<Option<IUIAutomationElement>>;
 }
 
 impl WalkerExt for IUIAutomationTreeWalker {
@@ -421,61 +387,61 @@ impl WalkerExt for IUIAutomationTreeWalker {
         &self,
         element: &IUIAutomationElement,
         cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<IUIAutomationElement> {
+    ) -> Call<Option<IUIAutomationElement>> {
         count(CallKind::Uia)?;
         // SAFETY: the walker, `element`, and `cache` are live COM objects
         // (see the module comment).
-        unsafe { self.GetParentElementBuildCache(element, cache) }
+        unsafe { self.GetParentElementBuildCache(element, cache) }.found()
     }
 
     fn next_sibling(
         &self,
         element: &IUIAutomationElement,
         cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<IUIAutomationElement> {
+    ) -> Call<Option<IUIAutomationElement>> {
         count(CallKind::Uia)?;
         // SAFETY: as in `parent`.
-        unsafe { self.GetNextSiblingElementBuildCache(element, cache) }
+        unsafe { self.GetNextSiblingElementBuildCache(element, cache) }.found()
     }
 
     fn previous_sibling(
         &self,
         element: &IUIAutomationElement,
         cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<IUIAutomationElement> {
+    ) -> Call<Option<IUIAutomationElement>> {
         count(CallKind::Uia)?;
         // SAFETY: as in `parent`.
-        unsafe { self.GetPreviousSiblingElementBuildCache(element, cache) }
+        unsafe { self.GetPreviousSiblingElementBuildCache(element, cache) }.found()
     }
 
     fn first_child(
         &self,
         element: &IUIAutomationElement,
         cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<IUIAutomationElement> {
+    ) -> Call<Option<IUIAutomationElement>> {
         count(CallKind::Uia)?;
         // SAFETY: as in `parent`.
-        unsafe { self.GetFirstChildElementBuildCache(element, cache) }
+        unsafe { self.GetFirstChildElementBuildCache(element, cache) }.found()
     }
 
     fn last_child(
         &self,
         element: &IUIAutomationElement,
         cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<IUIAutomationElement> {
+    ) -> Call<Option<IUIAutomationElement>> {
         count(CallKind::Uia)?;
         // SAFETY: as in `parent`.
-        unsafe { self.GetLastChildElementBuildCache(element, cache) }
+        unsafe { self.GetLastChildElementBuildCache(element, cache) }.found()
     }
 
     fn normalize(
         &self,
         element: &IUIAutomationElement,
         cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<IUIAutomationElement> {
+    ) -> Call<Option<IUIAutomationElement>> {
         count(CallKind::Uia)?;
         // SAFETY: as in `parent`.
-        unsafe { self.NormalizeElementBuildCache(element, cache) }
+        unsafe { self.NormalizeElementBuildCache(element, cache) }.found()
     }
 }
 
@@ -483,30 +449,30 @@ impl WalkerExt for IUIAutomationTreeWalker {
 /// Cross-process.
 pub(crate) fn current_selection(
     pattern: &IUIAutomationSelectionPattern,
-) -> windows::core::Result<Vec<IUIAutomationElement>> {
+) -> Call<Vec<IUIAutomationElement>> {
     count(CallKind::Uia)?;
     // SAFETY: `pattern` is a live pattern object (see the module comment).
-    let array = unsafe { pattern.GetCurrentSelection() }?;
+    let array = unsafe { pattern.GetCurrentSelection() }.called()?;
     Ok(elements_of(&array))
 }
 
 /// Invokes an `Invoke` pattern. Cross-process.
-pub(crate) fn invoke(pattern: &IUIAutomationInvokePattern) -> windows::core::Result<()> {
+pub(crate) fn invoke(pattern: &IUIAutomationInvokePattern) -> Call<()> {
     count(CallKind::Uia)?;
     // SAFETY: `pattern` is a live pattern object (see the module comment).
-    unsafe { pattern.Invoke() }
+    unsafe { pattern.Invoke() }.called()
 }
 
 /// Toggles a `Toggle` pattern. Cross-process.
-pub(crate) fn toggle(pattern: &IUIAutomationTogglePattern) -> windows::core::Result<()> {
+pub(crate) fn toggle(pattern: &IUIAutomationTogglePattern) -> Call<()> {
     count(CallKind::Uia)?;
     // SAFETY: `pattern` is a live pattern object (see the module comment).
-    unsafe { pattern.Toggle() }
+    unsafe { pattern.Toggle() }.called()
 }
 
 /// Selects a `SelectionItem` pattern's element. Cross-process.
-pub(crate) fn select(pattern: &IUIAutomationSelectionItemPattern) -> windows::core::Result<()> {
+pub(crate) fn select(pattern: &IUIAutomationSelectionItemPattern) -> Call<()> {
     count(CallKind::Uia)?;
     // SAFETY: `pattern` is a live pattern object (see the module comment).
-    unsafe { pattern.Select() }
+    unsafe { pattern.Select() }.called()
 }

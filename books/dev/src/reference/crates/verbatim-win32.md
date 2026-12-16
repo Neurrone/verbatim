@@ -58,10 +58,10 @@ Public API:
   resets them, and `peek()` returns them without resetting. Beside the
   count is a call gate a thread may install, bound to its charge
   (`calls::install`, the `calls::Charge` trait), and uninstall
-  (`calls::uninstall`): `check()` fails with `CallError::Abandoned` once
-  the charge is abandoned, so the call is not made, its error `E_ABORT`
-  (`ABANDONED`, `is_abandoned`) never read as a fact about the
-  application, and `abandoned()` says whether this thread's gate is dead.
+  (`calls::uninstall`): `check()` fails with `Abandoned` once the charge is
+  abandoned, so the call is not made, and the wrappers answer it as
+  `CallError::Refused` ([verbatim-windows-calls](verbatim-windows-calls.md),
+  `failure`), a variant no application's code becomes.
   A thread with no gate makes every call. The rewrite's readers gate and
   count in their `Platform` (`verbatim-reader-rules-rewrite`'s crate
   guide, "The platform").

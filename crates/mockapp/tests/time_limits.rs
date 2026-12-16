@@ -52,6 +52,7 @@ use verbatim_uia::{
     ElementExt as _, Node, Part, PropertyEvent, Registration, Scope, Shape, Subscription,
     UIA_TRANSACTION_TIMEOUT, Uia,
 };
+use verbatim_windows_calls::failure::{AppFailure, CallError};
 use windows::Win32::UI::Accessibility::{UIA_AutomationPropertyChangedEventId, UIA_NamePropertyId};
 
 /// A property read held in the provider fails with `UIA_E_TIMEOUT` once
@@ -88,9 +89,10 @@ fn a_held_property_read_ends_at_the_transaction_timeout() {
     app.release();
     assert_eq!(held, "GetPropertyValue", "the read was the call held");
     let error = answer.expect_err("the held read failed");
-    assert!(
-        verbatim_uia::timed_out(&error),
-        "the read ended by UIA's timeout: {error}"
+    assert_eq!(
+        error,
+        CallError::Failed(AppFailure::TimedOut),
+        "the read ended by UIA's timeout"
     );
     assert!(
         elapsed >= UIA_TRANSACTION_TIMEOUT && elapsed < UIA_TRANSACTION_TIMEOUT * 2,

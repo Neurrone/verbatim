@@ -46,9 +46,11 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::{AgileReference, IUnknown, Interface};
 
+use verbatim_windows_calls::failure::Call;
+
 use crate::com::{
-    is_not_supported, variant_bool, variant_element, variant_element_count, variant_f64,
-    variant_i32, variant_i32_array, variant_optional_bool, variant_string,
+    Called as _, is_not_supported, variant_bool, variant_element, variant_element_count,
+    variant_f64, variant_i32, variant_i32_array, variant_optional_bool, variant_string,
 };
 use crate::element::{ElementExt, WalkerExt};
 
@@ -449,13 +451,13 @@ impl<S: Shape> Cached<S> {
     ///
     /// # Errors
     ///
-    /// The COM error if the agile reference cannot be made.
+    /// The call's error if the agile reference cannot be made.
     #[track_caller]
-    pub fn agile(&self) -> windows::core::Result<Agile<S>> {
+    pub fn agile(&self) -> Call<Agile<S>> {
         // Making one can call into the element's process.
         verbatim_win32::held_locks::check("an agile reference");
         Ok(Agile {
-            element: AgileReference::new(&self.live.element)?,
+            element: AgileReference::new(&self.live.element).called()?,
             gates: self.gates,
             absent: self.absent,
             shape: PhantomData,
@@ -507,10 +509,10 @@ impl<S: Shape> Agile<S> {
     ///
     /// # Errors
     ///
-    /// The COM error if the reference cannot be resolved.
-    pub fn resolve(&self) -> windows::core::Result<Cached<S>> {
+    /// The call's error if the reference cannot be resolved.
+    pub fn resolve(&self) -> Call<Cached<S>> {
         Ok(Cached::claimed(
-            self.element.resolve()?,
+            self.element.resolve().called()?,
             self.gates,
             self.absent,
         ))
@@ -597,8 +599,8 @@ impl Live {
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails the call.
-    pub fn refresh<S: Shape>(&self, request: &Request<S>) -> windows::core::Result<Cached<S>> {
+    /// The call's error if the provider fails the call.
+    pub fn refresh<S: Shape>(&self, request: &Request<S>) -> Call<Cached<S>> {
         let fresh = self.element.build_updated_cache(&request.cache)?;
         Ok(Cached::filled(fresh, request.gates))
     }
@@ -609,33 +611,32 @@ impl Live {
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails the call.
+    /// The call's error if the provider fails the call.
     pub fn find_first<S: Shape>(
         &self,
         scope: TreeScope,
         condition: &IUIAutomationCondition,
         request: &Request<S>,
-    ) -> windows::core::Result<Option<Cached<S>>> {
+    ) -> Call<Option<Cached<S>>> {
         Ok(self
             .element
             .find_first_build_cache(scope, condition, &request.cache)?
             .map(|found| Cached::filled(found, request.gates)))
     }
 
-    /// The neighbour `direction` names in `walker`'s view, with its cache
+    /// The neighbour `direction` names in `walker`'s view, `None` for none, with its cache
     /// filled by `request` and the provider description
     /// ([`Cached::served_only_by_uia_proxies`]): one cross-process call.
     ///
     /// # Errors
     ///
-    /// The COM error, or, for no such neighbour, the error carrying no
-    /// failure code that `windows` reports for a null element.
+    /// The step's failure.
     pub fn walk<S: Shape>(
         &self,
         walker: &IUIAutomationTreeWalker,
         direction: Direction,
         request: &Request<S>,
-    ) -> windows::core::Result<Cached<S>> {
+    ) -> Call<Option<Cached<S>>> {
         let cache = request.described()?;
         let found = match direction {
             Direction::Parent => walker.parent(&self.element, cache),
@@ -644,10 +645,10 @@ impl Live {
             Direction::FirstChild => walker.first_child(&self.element, cache),
             Direction::LastChild => walker.last_child(&self.element, cache),
         }?;
-        Ok(Cached::filled(found, request.gates))
+        Ok(found.map(|found| Cached::filled(found, request.gates)))
     }
 
-    /// The neighbour `direction` names in `walker`'s view, with no cache:
+    /// The neighbour `direction` names in `walker`'s view, `None` for none, with no cache:
     /// for a walk that compares the runtime ids of the elements it passes,
     /// which UIA keeps with every element, and reads nothing else of them.
     /// One cross-process call that asks for no property, so a step over an
@@ -658,13 +659,12 @@ impl Live {
     ///
     /// # Errors
     ///
-    /// The COM error, or, for no such neighbour, the error carrying no
-    /// failure code that `windows` reports for a null element.
+    /// The step's failure.
     pub fn step(
         &self,
         walker: &IUIAutomationTreeWalker,
         direction: Direction,
-    ) -> windows::core::Result<Self> {
+    ) -> Call<Option<Self>> {
         verbatim_win32::calls::count(verbatim_model::CallKind::Uia)?;
         let element = &self.element;
         let found = match direction {
@@ -678,24 +678,25 @@ impl Live {
             Direction::FirstChild => unsafe { walker.GetFirstChildElement(element) },
             // SAFETY: as above.
             Direction::LastChild => unsafe { walker.GetLastChildElement(element) },
-        }?;
-        Ok(Self::new(found))
+        }
+        .found()?;
+        Ok(found.map(Self::new))
     }
 
     /// The element itself if `walker`'s condition matches it, else its
-    /// nearest ancestor that matches, with its cache filled by `request`
+    /// nearest ancestor that matches, `None` for none, with its cache filled by `request`
     /// (`NormalizeElementBuildCache`): one cross-process call.
     ///
     /// # Errors
     ///
-    /// The COM error, or the null-element error when nothing matches.
+    /// The step's failure.
     pub fn normalize<S: Shape>(
         &self,
         walker: &IUIAutomationTreeWalker,
         request: &Request<S>,
-    ) -> windows::core::Result<Cached<S>> {
+    ) -> Call<Option<Cached<S>>> {
         let found = walker.normalize(&self.element, &request.cache)?;
-        Ok(Cached::filled(found, request.gates))
+        Ok(found.map(|found| Cached::filled(found, request.gates)))
     }
 }
 
@@ -716,12 +717,12 @@ impl<S: Shape> Request<S> {
     pub(crate) fn build(
         client: &windows::Win32::UI::Accessibility::IUIAutomation,
         gates: S::Gates,
-    ) -> windows::core::Result<Self> {
+    ) -> Call<Self> {
         let cache = crate::cache::cache_request(client, &request_properties::<S>(&gates))?;
         for &pattern in S::PATTERNS {
             // SAFETY: `cache` is a live cache request; a pattern id is a
             // plain value.
-            unsafe { cache.AddPattern(pattern) }?;
+            unsafe { cache.AddPattern(pattern) }.called()?;
         }
         Ok(Self {
             cache,
@@ -749,12 +750,13 @@ impl<S: Shape> Request<S> {
     ///
     /// # Errors
     ///
-    /// The COM error if the cache request cannot be copied or added to.
-    pub fn with_process(&self) -> windows::core::Result<Self> {
+    /// The call's error if the cache request cannot be copied or added to.
+    pub fn with_process(&self) -> Call<Self> {
         // SAFETY: `cache` is a live cache request; the copy is this one's.
-        let cache = unsafe { self.cache.Clone() }?;
+        let cache = unsafe { self.cache.Clone() }.called()?;
         // SAFETY: a live cache request; a plain property id.
-        unsafe { cache.AddProperty(windows::Win32::UI::Accessibility::UIA_ProcessIdPropertyId) }?;
+        unsafe { cache.AddProperty(windows::Win32::UI::Accessibility::UIA_ProcessIdPropertyId) }
+            .called()?;
         Ok(Self {
             cache,
             described: OnceCell::new(),
@@ -766,7 +768,7 @@ impl<S: Shape> Request<S> {
     /// The cache request with the provider description added, for a lookup
     /// the proxy rule judges (`crate::answered`): built from it once, at
     /// the first such lookup, and kept with it. Local.
-    pub(crate) fn described(&self) -> windows::core::Result<&IUIAutomationCacheRequest> {
+    pub(crate) fn described(&self) -> Call<&IUIAutomationCacheRequest> {
         if let Some(described) = self.described.get() {
             return Ok(described);
         }

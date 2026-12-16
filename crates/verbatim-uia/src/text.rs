@@ -23,8 +23,9 @@ use windows::core::{BSTR, Interface};
 use verbatim_model::CallKind;
 
 use crate::ElementExt;
-use crate::com::{CallFailure, take_f64_safearray, take_variant_safearray, variant_i32};
+use crate::com::{Called as _, take_f64_safearray, take_variant_safearray, variant_i32};
 use verbatim_win32::calls::count;
+use verbatim_windows_calls::failure::{Call, CallError};
 
 pub use windows::Win32::System::Variant::VARIANT;
 
@@ -59,23 +60,19 @@ pub fn uia_text_unit(unit: verbatim_model::TextUnit) -> Option<TextUnit> {
 ///
 /// # Errors
 ///
-/// How the fetch failed ([`CallFailure`]).
-pub fn text_pattern(
-    element: &IUIAutomationElement,
-) -> Result<Option<IUIAutomationTextPattern>, CallFailure> {
+/// How the fetch failed.
+pub fn text_pattern(element: &IUIAutomationElement) -> Call<Option<IUIAutomationTextPattern>> {
     element.current_pattern::<IUIAutomationTextPattern>(UIA_TextPatternId)
 }
 
 /// The ranges of a range array, in order. Local.
-fn ranges_of(
-    array: &IUIAutomationTextRangeArray,
-) -> windows::core::Result<Vec<IUIAutomationTextRange>> {
+fn ranges_of(array: &IUIAutomationTextRangeArray) -> Call<Vec<IUIAutomationTextRange>> {
     // SAFETY: `array` is a live range array; reading it stays in this
     // process.
-    let length = unsafe { array.Length() }?;
+    let length = unsafe { array.Length() }.called()?;
     (0..length)
         // SAFETY: `index` is within the array's length.
-        .map(|index| unsafe { array.GetElement(index) })
+        .map(|index| unsafe { array.GetElement(index) }.called())
         .collect()
 }
 
@@ -86,43 +83,43 @@ pub trait TextPatternExt {
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails.
-    fn selection(&self) -> windows::core::Result<Vec<IUIAutomationTextRange>>;
+    /// The call's error if the provider fails.
+    fn selection(&self) -> Call<Vec<IUIAutomationTextRange>>;
 
     /// The range of the whole text. Cross-process.
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails.
-    fn document_range(&self) -> windows::core::Result<IUIAutomationTextRange>;
+    /// The call's error if the provider fails.
+    fn document_range(&self) -> Call<IUIAutomationTextRange>;
 
     /// The ranges of the text now on screen, in order. Cross-process.
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails.
-    fn visible_ranges(&self) -> windows::core::Result<Vec<IUIAutomationTextRange>>;
+    /// The call's error if the provider fails.
+    fn visible_ranges(&self) -> Call<Vec<IUIAutomationTextRange>>;
 }
 
 impl TextPatternExt for IUIAutomationTextPattern {
-    fn selection(&self) -> windows::core::Result<Vec<IUIAutomationTextRange>> {
+    fn selection(&self) -> Call<Vec<IUIAutomationTextRange>> {
         count(CallKind::Uia)?;
         // SAFETY: `self` is a live pattern object; a gone provider fails the
         // call.
-        let array = unsafe { self.GetSelection() }?;
+        let array = unsafe { self.GetSelection() }.called()?;
         ranges_of(&array)
     }
 
-    fn document_range(&self) -> windows::core::Result<IUIAutomationTextRange> {
+    fn document_range(&self) -> Call<IUIAutomationTextRange> {
         count(CallKind::Uia)?;
         // SAFETY: as in `selection`.
-        unsafe { self.DocumentRange() }
+        unsafe { self.DocumentRange() }.called()
     }
 
-    fn visible_ranges(&self) -> windows::core::Result<Vec<IUIAutomationTextRange>> {
+    fn visible_ranges(&self) -> Call<Vec<IUIAutomationTextRange>> {
         count(CallKind::Uia)?;
         // SAFETY: as in `selection`.
-        let array = unsafe { self.GetVisibleRanges() }?;
+        let array = unsafe { self.GetVisibleRanges() }.called()?;
         ranges_of(&array)
     }
 }
@@ -133,28 +130,28 @@ pub trait TextRangeExt {
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails.
-    fn clone_range(&self) -> windows::core::Result<IUIAutomationTextRange>;
+    /// The call's error if the provider fails.
+    fn clone_range(&self) -> Call<IUIAutomationTextRange>;
 
     /// How this range's `endpoint` compares with `other`'s `other_endpoint`:
     /// negative before, zero equal, positive after.
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails.
+    /// The call's error if the provider fails.
     fn compare_endpoints(
         &self,
         endpoint: Endpoint,
         other: &IUIAutomationTextRange,
         other_endpoint: Endpoint,
-    ) -> windows::core::Result<i32>;
+    ) -> Call<i32>;
 
     /// Grows the range to the `unit` that contains its start.
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails.
-    fn expand(&self, unit: TextUnit) -> windows::core::Result<()>;
+    /// The call's error if the provider fails.
+    fn expand(&self, unit: TextUnit) -> Call<()>;
 
     /// Moves the range by `count` units, collapsing it to a unit's start;
     /// returns how many it moved, negative for a backward move whatever
@@ -162,20 +159,20 @@ pub trait TextRangeExt {
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails.
-    fn move_by(&self, unit: TextUnit, count: i32) -> windows::core::Result<i32>;
+    /// The call's error if the provider fails.
+    fn move_by(&self, unit: TextUnit, count: i32) -> Call<i32>;
 
     /// Moves `endpoint` to `other`'s `other_endpoint`.
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails.
+    /// The call's error if the provider fails.
     fn move_endpoint_to(
         &self,
         endpoint: Endpoint,
         other: &IUIAutomationTextRange,
         other_endpoint: Endpoint,
-    ) -> windows::core::Result<()>;
+    ) -> Call<()>;
 
     /// Moves `endpoint` by `count` units; returns how many it moved,
     /// negative for a backward move whatever sign the provider gave
@@ -183,44 +180,39 @@ pub trait TextRangeExt {
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails.
-    fn move_endpoint_by_unit(
-        &self,
-        endpoint: Endpoint,
-        unit: TextUnit,
-        count: i32,
-    ) -> windows::core::Result<i32>;
+    /// The call's error if the provider fails.
+    fn move_endpoint_by_unit(&self, endpoint: Endpoint, unit: TextUnit, count: i32) -> Call<i32>;
 
     /// The range's text, UTF-16, at most `max` code units (all of it for
     /// `-1`).
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails.
-    fn text(&self, max: i32) -> windows::core::Result<Vec<u16>>;
+    /// The call's error if the provider fails.
+    fn text(&self, max: i32) -> Call<Vec<u16>>;
 
     /// Selects the range, moving the caret.
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails.
-    fn select(&self) -> windows::core::Result<()>;
+    /// The call's error if the provider fails.
+    fn select(&self) -> Call<()>;
 
     /// The range's bounding rectangles, as left, top, width, and height for
     /// each, in screen pixels.
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails.
-    fn bounding_rectangles(&self) -> windows::core::Result<Vec<f64>>;
+    /// The call's error if the provider fails.
+    fn bounding_rectangles(&self) -> Call<Vec<f64>>;
 
     /// The range's language, as a BCP 47 tag, from its `Culture` attribute:
     /// `None` when the range mixes languages or the provider does not say.
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails.
-    fn culture(&self) -> windows::core::Result<Option<String>>;
+    /// The call's error if the provider fails.
+    fn culture(&self) -> Call<Option<String>>;
 
     /// What the range's `Culture` attribute says, telling UIA's "mixed"
     /// answer apart from no answer, so a caller reading several units can
@@ -228,8 +220,8 @@ pub trait TextRangeExt {
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails.
-    fn language(&self) -> windows::core::Result<Language>;
+    /// The call's error if the provider fails.
+    fn language(&self) -> Call<Language>;
 
     /// A text attribute's value over the range: UIA's "not supported" or
     /// "mixed" sentinel object when the range has none or several, which
@@ -237,8 +229,8 @@ pub trait TextRangeExt {
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails.
-    fn attribute(&self, attribute: UIA_TEXTATTRIBUTE_ID) -> windows::core::Result<VARIANT>;
+    /// The call's error if the provider fails.
+    fn attribute(&self, attribute: UIA_TEXTATTRIBUTE_ID) -> Call<VARIANT>;
 
     /// Several text attributes' values over the range, in the order asked,
     /// each as [`attribute`](Self::attribute) gives it: in one call,
@@ -252,13 +244,9 @@ pub trait TextRangeExt {
     ///
     /// # Errors
     ///
-    /// The COM error when the range's provider is gone
-    /// ([`element_is_gone`](crate::element_is_gone)), or the call gate
-    /// refused a read.
-    fn attributes(
-        &self,
-        attributes: &[UIA_TEXTATTRIBUTE_ID],
-    ) -> windows::core::Result<Vec<VARIANT>>;
+    /// [`CallError::Gone`] when the range's provider is gone, and
+    /// [`CallError::Refused`] when the call gate refused a read.
+    fn attributes(&self, attributes: &[UIA_TEXTATTRIBUTE_ID]) -> Call<Vec<VARIANT>>;
 
     /// The sub-range of this range holding `text`, matched case
     /// sensitively: the last such when `backward`, the first otherwise;
@@ -266,19 +254,15 @@ pub trait TextRangeExt {
     ///
     /// # Errors
     ///
-    /// The COM error if the provider fails.
-    fn find_text(
-        &self,
-        text: &str,
-        backward: bool,
-    ) -> windows::core::Result<Option<IUIAutomationTextRange>>;
+    /// The call's error if the provider fails.
+    fn find_text(&self, text: &str, backward: bool) -> Call<Option<IUIAutomationTextRange>>;
 }
 
 impl TextRangeExt for IUIAutomationTextRange {
-    fn clone_range(&self) -> windows::core::Result<IUIAutomationTextRange> {
+    fn clone_range(&self) -> Call<IUIAutomationTextRange> {
         count(CallKind::Uia)?;
         // SAFETY: `self` is a live range; a gone provider fails the call.
-        unsafe { self.Clone() }
+        unsafe { self.Clone() }.called()
     }
 
     fn compare_endpoints(
@@ -286,24 +270,25 @@ impl TextRangeExt for IUIAutomationTextRange {
         endpoint: Endpoint,
         other: &IUIAutomationTextRange,
         other_endpoint: Endpoint,
-    ) -> windows::core::Result<i32> {
+    ) -> Call<i32> {
         count(CallKind::Uia)?;
         // SAFETY: both ranges are live; the endpoints are plain values.
         unsafe {
             self.CompareEndpoints(uia_endpoint(endpoint), other, uia_endpoint(other_endpoint))
         }
+        .called()
     }
 
-    fn expand(&self, unit: TextUnit) -> windows::core::Result<()> {
+    fn expand(&self, unit: TextUnit) -> Call<()> {
         count(CallKind::Uia)?;
         // SAFETY: as in `clone_range`; the unit is a plain value.
-        unsafe { self.ExpandToEnclosingUnit(unit) }
+        unsafe { self.ExpandToEnclosingUnit(unit) }.called()
     }
 
-    fn move_by(&self, unit: TextUnit, count_by: i32) -> windows::core::Result<i32> {
+    fn move_by(&self, unit: TextUnit, count_by: i32) -> Call<i32> {
         count(CallKind::Uia)?;
         // SAFETY: as in `expand`.
-        let moved = unsafe { self.Move(unit, count_by) }?;
+        let moved = unsafe { self.Move(unit, count_by) }.called()?;
         Ok(signed_move(count_by, moved))
     }
 
@@ -312,12 +297,13 @@ impl TextRangeExt for IUIAutomationTextRange {
         endpoint: Endpoint,
         other: &IUIAutomationTextRange,
         other_endpoint: Endpoint,
-    ) -> windows::core::Result<()> {
+    ) -> Call<()> {
         count(CallKind::Uia)?;
         // SAFETY: as in `compare_endpoints`.
         unsafe {
             self.MoveEndpointByRange(uia_endpoint(endpoint), other, uia_endpoint(other_endpoint))
         }
+        .called()
     }
 
     fn move_endpoint_by_unit(
@@ -325,52 +311,50 @@ impl TextRangeExt for IUIAutomationTextRange {
         endpoint: Endpoint,
         unit: TextUnit,
         count_by: i32,
-    ) -> windows::core::Result<i32> {
+    ) -> Call<i32> {
         count(CallKind::Uia)?;
         // SAFETY: as in `expand`.
-        let moved = unsafe { self.MoveEndpointByUnit(uia_endpoint(endpoint), unit, count_by) }?;
+        let moved =
+            unsafe { self.MoveEndpointByUnit(uia_endpoint(endpoint), unit, count_by) }.called()?;
         Ok(signed_move(count_by, moved))
     }
 
-    fn text(&self, max: i32) -> windows::core::Result<Vec<u16>> {
+    fn text(&self, max: i32) -> Call<Vec<u16>> {
         count(CallKind::Uia)?;
         // SAFETY: as in `clone_range`; the returned string is owned here.
-        let text = unsafe { self.GetText(max) }?;
+        let text = unsafe { self.GetText(max) }.called()?;
         Ok(text.to_vec())
     }
 
-    fn select(&self) -> windows::core::Result<()> {
+    fn select(&self) -> Call<()> {
         count(CallKind::Uia)?;
         // SAFETY: as in `clone_range`.
-        unsafe { self.Select() }
+        unsafe { self.Select() }.called()
     }
 
-    fn bounding_rectangles(&self) -> windows::core::Result<Vec<f64>> {
+    fn bounding_rectangles(&self) -> Call<Vec<f64>> {
         count(CallKind::Uia)?;
         // SAFETY: as in `clone_range`; the returned array of doubles is owned
         // here and taken, destroyed once, by the helper.
-        let array = unsafe { self.GetBoundingRectangles() }?;
+        let array = unsafe { self.GetBoundingRectangles() }.called()?;
         // SAFETY: `array` is the caller-owned SAFEARRAY of doubles the call
         // returned.
         Ok(unsafe { take_f64_safearray(array) }?)
     }
 
-    fn attribute(&self, attribute: UIA_TEXTATTRIBUTE_ID) -> windows::core::Result<VARIANT> {
+    fn attribute(&self, attribute: UIA_TEXTATTRIBUTE_ID) -> Call<VARIANT> {
         count(CallKind::Uia)?;
         // SAFETY: as in `clone_range`; the attribute id is a plain value.
-        unsafe { self.GetAttributeValue(attribute) }
+        unsafe { self.GetAttributeValue(attribute) }.called()
     }
 
-    fn attributes(
-        &self,
-        attributes: &[UIA_TEXTATTRIBUTE_ID],
-    ) -> windows::core::Result<Vec<VARIANT>> {
+    fn attributes(&self, attributes: &[UIA_TEXTATTRIBUTE_ID]) -> Call<Vec<VARIANT>> {
         // A local query of the client's range object.
         if let Ok(range) = self.cast::<IUIAutomationTextRange3>() {
             count(CallKind::Uia)?;
             // SAFETY: `range` is a live range; the ids are plain values, and
             // the returned SAFEARRAY is owned here.
-            match unsafe { range.GetAttributeValues(attributes) } {
+            match unsafe { range.GetAttributeValues(attributes) }.called() {
                 Ok(array) => {
                     // SAFETY: the array was just returned to this caller,
                     // which hands its ownership to the helper.
@@ -379,8 +363,10 @@ impl TextRangeExt for IUIAutomationTextRange {
                         return Ok(values);
                     }
                 }
-                Err(error) if crate::element_is_gone(&error) => return Err(error),
-                Err(error) => {
+                Err(error @ (CallError::Gone(_) | CallError::Refused | CallError::Defect)) => {
+                    return Err(error);
+                }
+                Err(error @ CallError::Failed(_)) => {
                     tracing::debug!(%error, "GetAttributeValues failed; reading attributes one by one");
                 }
             }
@@ -390,44 +376,33 @@ impl TextRangeExt for IUIAutomationTextRange {
             .map(|&attribute| match self.attribute(attribute) {
                 Ok(value) => Ok(value),
                 // The gate's refusal is Verbatim's own, and stops the run.
-                Err(error)
-                    if crate::element_is_gone(&error)
-                        || verbatim_win32::calls::is_abandoned(&error) =>
-                {
+                Err(error @ (CallError::Gone(_) | CallError::Refused | CallError::Defect)) => {
                     Err(error)
                 }
-                Err(windows::core::Error { .. }) => Ok(VARIANT::default()),
+                // An application's own `E_ABORT` among them.
+                Err(CallError::Failed(_)) => Ok(VARIANT::default()),
             })
             .collect()
     }
 
-    fn find_text(
-        &self,
-        text: &str,
-        backward: bool,
-    ) -> windows::core::Result<Option<IUIAutomationTextRange>> {
+    fn find_text(&self, text: &str, backward: bool) -> Call<Option<IUIAutomationTextRange>> {
         count(CallKind::Uia)?;
         // SAFETY: as in `clone_range`; the string is owned for the call.
-        match unsafe { self.FindText(&BSTR::from(text), backward, false) } {
-            Ok(range) => Ok(Some(range)),
-            // The provider found nothing: a null range, which the `windows`
-            // crate reports as an error carrying no failure code.
-            Err(error) if error.code().is_ok() => Ok(None),
-            Err(error) => Err(error),
-        }
+        // Nothing found is a null range.
+        unsafe { self.FindText(&BSTR::from(text), backward, false) }.found()
     }
 
-    fn culture(&self) -> windows::core::Result<Option<String>> {
+    fn culture(&self) -> Call<Option<String>> {
         Ok(match self.language()? {
             Language::Tag(tag) => Some(tag),
             Language::Mixed | Language::Unknown => None,
         })
     }
 
-    fn language(&self) -> windows::core::Result<Language> {
+    fn language(&self) -> Call<Language> {
         count(CallKind::Uia)?;
         // SAFETY: as in `clone_range`; the attribute id is a plain value.
-        let value = unsafe { self.GetAttributeValue(UIA_CultureAttributeId) }?;
+        let value = unsafe { self.GetAttributeValue(UIA_CultureAttributeId) }.called()?;
         if crate::is_mixed(&value) {
             return Ok(Language::Mixed);
         }

@@ -10,6 +10,7 @@
 //! application with a slow message pump raises `WinEvent`s. Focus changes
 //! keep their mapping, as NVDA keeps it.
 
+use windows::Win32::Foundation::E_UNEXPECTED;
 use windows::Win32::UI::Accessibility::{
     IUIAutomation, IUIAutomationProxyFactoryEntry, UIA_ActiveTextPositionChangedEventId,
     UIA_AutomationPropertyChangedEventId, UIA_EVENT_ID, UIA_PROPERTY_ID,
@@ -51,7 +52,8 @@ fn mapped(
     // here and handed to `take_i32_safearray`, which destroys it.
     let array = unsafe { entry.GetWinEventsForAutomationEvent(event, property) }?;
     // SAFETY: as above.
-    Ok(unsafe { take_i32_safearray(array) }?)
+    unsafe { take_i32_safearray(array) }
+        .map_err(|malformed| windows::core::Error::new(E_UNEXPECTED, malformed.to_string()))
 }
 
 /// Clears, in `client`'s proxy factory mapping, every `WinEvent` mapped to

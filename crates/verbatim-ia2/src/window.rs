@@ -10,6 +10,8 @@ use windows::Win32::Foundation::{GetLastError, HWND, LPARAM, SetLastError, WIN32
 use windows::Win32::UI::Controls::{LVM_GETITEMCOUNT, TVM_GETNEXTITEM, TVM_MAPACCIDTOHTREEITEM};
 use windows::Win32::UI::WindowsAndMessaging::{SMTO_BLOCK, SMTO_ERRORONEXIT, SendMessageTimeoutW};
 
+use verbatim_windows_calls::failure::{AppFailure, Call, CallError};
+
 /// The `HWND` for a handle value.
 fn handle(hwnd: isize) -> HWND {
     verbatim_win32::window::hwnd(hwnd)
@@ -70,14 +72,15 @@ impl IntegerMessage {
 ///
 /// # Errors
 ///
-/// The thread's last error after the send failed, as an `HRESULT`, 0 when
-/// it set none.
+/// [`CallError::Failed`] with the thread's last error after the send failed,
+/// as an `HRESULT`, or [`AppFailure::Unreadable`] when it set none: never
+/// [`CallError::Gone`], which the caller asks Windows.
 pub fn send_integers(
     hwnd: isize,
     message: IntegerMessage,
     wparam: usize,
     lparam: isize,
-) -> Result<isize, i32> {
+) -> Call<isize> {
     let mut result = 0usize;
     // SAFETY: clears this thread's last error, so that one read after a
     // failure is the send's.
@@ -98,7 +101,8 @@ pub fn send_integers(
     };
     if sent.0 == 0 {
         // SAFETY: GetLastError reads this thread's last error.
-        return Err(unsafe { GetLastError() }.to_hresult().0);
+        let code = unsafe { GetLastError() }.to_hresult().0;
+        return Err(CallError::Failed(AppFailure::of_code(code)));
     }
     Ok(result.cast_signed())
 }

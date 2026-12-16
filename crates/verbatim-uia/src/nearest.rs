@@ -20,6 +20,9 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, IUIAutomationTreeWalker, UIA_NativeWindowHandlePropertyId,
 };
 
+use verbatim_windows_calls::failure::{AppFailure, Call, CallError};
+
+use crate::com::Called as _;
 use crate::shape::{Live, Request, WindowLookup};
 
 /// The walker and cache request bound to one thread's own `IUIAutomation`
@@ -33,8 +36,8 @@ struct Context {
 }
 
 impl Context {
-    fn build() -> windows::core::Result<Self> {
-        let client = crate::client::create_client()?;
+    fn build() -> Call<Self> {
+        let client = crate::client::create_client().called()?;
         // Build the "has no native window handle" condition, negate it, hand
         // the negation to a fresh tree walker, and build the cache request
         // of the one property `NormalizeElementBuildCache` needs to answer,
@@ -45,11 +48,12 @@ impl Context {
         // each taking only live COM objects or plain values.
         // SAFETY: as above.
         let has_no_handle =
-            unsafe { client.CreatePropertyCondition(UIA_NativeWindowHandlePropertyId, &zero) }?;
+            unsafe { client.CreatePropertyCondition(UIA_NativeWindowHandlePropertyId, &zero) }
+                .called()?;
         // SAFETY: as above.
-        let is_a_window = unsafe { client.CreateNotCondition(&has_no_handle) }?;
+        let is_a_window = unsafe { client.CreateNotCondition(&has_no_handle) }.called()?;
         // SAFETY: as above.
-        let walker = unsafe { client.CreateTreeWalker(&is_a_window) }?;
+        let walker = unsafe { client.CreateTreeWalker(&is_a_window) }.called()?;
         let request = Request::build(&client, ())?;
         Ok(Self { walker, request })
     }
@@ -103,11 +107,9 @@ pub fn nearest_window_handle(element: &IUIAutomationElement) -> Option<isize> {
 /// # Errors
 ///
 /// The lookup's error when the provider did not answer within UIA's
-/// transaction timeout ([`crate::timed_out`]). Every other failure is
+/// transaction timeout, or the call was not made. Every other failure is
 /// `Ok(None)`, as [`nearest_window_handle`] answers it.
-pub fn nearest_window_lookup(
-    element: &IUIAutomationElement,
-) -> windows::core::Result<Option<isize>> {
+pub fn nearest_window_lookup(element: &IUIAutomationElement) -> Call<Option<isize>> {
     CONTEXT.with(|cell| {
         let mut slot = cell.borrow_mut();
         if slot.is_none() {
@@ -121,9 +123,17 @@ pub fn nearest_window_lookup(
         // same thread.
         let normalized =
             match Live::new(element.clone()).normalize(&context.walker, &context.request) {
-                Ok(normalized) => normalized,
-                Err(error) if crate::timed_out(&error) => return Err(error),
-                Err(_) => return Ok(None),
+                Ok(Some(normalized)) => normalized,
+                Err(
+                    error @ (CallError::Failed(AppFailure::TimedOut)
+                    | CallError::Refused
+                    | CallError::Defect),
+                ) => return Err(error),
+                Ok(None)
+                | Err(
+                    CallError::Gone(_)
+                    | CallError::Failed(AppFailure::Unreadable | AppFailure::Code(_)),
+                ) => return Ok(None),
             };
         Ok(normalized.read().hwnd)
     })

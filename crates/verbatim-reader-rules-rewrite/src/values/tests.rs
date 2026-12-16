@@ -19,7 +19,7 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 use super::{Nearest, Object, Source, WindowSet, cache_for, read, read_element, uia};
 use crate::api_reads::{UiaRead, uia as uia_of};
 use crate::platform::Field;
-use crate::platform::{CallError, Value, WindowFacts};
+use crate::platform::{CallError, GoneBy, Value, WindowFacts};
 use crate::scripted::{Apis, Scripted, el, scripted};
 
 use msaa_values::msaa;
@@ -213,7 +213,7 @@ fn a_window_gone_fails_a_read_of_its_facts() {
             .window(WindowHandle::of::<256>(), None::<WindowFacts>);
         assert_eq!(
             read::<Apis>(&mut script, WINDOW, Source::Window(&set)),
-            Err(CallError::Gone),
+            Err(CallError::Gone(GoneBy::Check)),
             "{id:?}"
         );
     }

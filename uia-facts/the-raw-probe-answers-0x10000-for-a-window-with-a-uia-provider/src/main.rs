@@ -60,16 +60,16 @@ fn main() {
 /// Both probes of window `hwnd`: the raw probe's answer and UIA's.
 fn probes(hwnd: isize) -> String {
     let raw = match verbatim_uia::raw_probe(hwnd) {
-        verbatim_uia::RawProbe::Provider => "0x10000".to_owned(),
-        verbatim_uia::RawProbe::Answered(answer) => format!("{answer:#x}"),
+        Ok(verbatim_uia::RawProbe::Provider) => "0x10000".to_owned(),
+        Ok(verbatim_uia::RawProbe::Answered(answer)) => format!("{answer:#x}"),
         // Windows refuses a window of a higher integrity level.
-        verbatim_uia::RawProbe::Failed(code) if code == ERROR_ACCESS_DENIED.0 => {
+        Ok(verbatim_uia::RawProbe::Failed(code)) if code == ERROR_ACCESS_DENIED.0 => {
             "AccessDenied".to_owned()
         }
-        other @ (verbatim_uia::RawProbe::TimedOut
-        | verbatim_uia::RawProbe::Gone
-        | verbatim_uia::RawProbe::Failed(_)
-        | verbatim_uia::RawProbe::Abandoned) => format!("{other:?}"),
+        Ok(other @ (verbatim_uia::RawProbe::TimedOut | verbatim_uia::RawProbe::Failed(_))) => {
+            format!("{other:?}")
+        }
+        Err(error) => format!("{error:?}"),
     };
     format!("raw {raw}, UIA {}", uia::has_server_side_provider(hwnd))
 }

@@ -12,7 +12,7 @@ use verbatim_windows_calls::api::{Missed, Objects, Unmade, WindowsApi};
 
 use super::{Acquired, Apis, CHILDID_SELF, Platform, missed, unmade_error};
 use crate::answers::{self, Api};
-use crate::platform::{Call, CallError, Field, Step, Stepped, Value};
+use crate::platform::{Call, CallError, CallErrorExt as _, Field, GoneBy, Step, Stepped, Value};
 
 /// An MSAA object, plain or `IAccessible2`, with how it was acquired. Only
 /// [`Platform::msaa_object`] makes one from a call's answer, which asks for
@@ -259,7 +259,7 @@ impl<A: Apis> Platform<A> {
             }),
             Ok(Err(code)) => match self.api.is_window(&window) {
                 Ok(true) => Err(CallError::Failed(AppFailure::of_code(code))),
-                Ok(false) => Err(CallError::Gone),
+                Ok(false) => Err(CallError::Gone(GoneBy::Check)),
                 Err(miss) => Err(missed(miss)),
             },
             Err(unmade) => Err(unmade_error(unmade)),

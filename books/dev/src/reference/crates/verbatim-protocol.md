@@ -95,7 +95,8 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   A window's `Class` is the model's too (`class`), and a thread's
   `ThreadId`.
 - A failed call into an application is decoded once, where the reader made
-  it, into `AppFailure` (`failure.rs`):
+  it, into `AppFailure`, [verbatim-windows-calls](verbatim-windows-calls.md)'s,
+  which `peer` re-exports:
   `TimedOut`, `Unreadable` (an answer of the wrong shape) or
   `Code(FailureCode)`, a nonzero `HRESULT` that names itself in `Debug`
   when it is one of `NAMED`. A message that could not be read says why as

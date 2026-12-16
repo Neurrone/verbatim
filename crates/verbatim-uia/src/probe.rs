@@ -58,6 +58,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use verbatim_model::CallKind;
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_windows_calls::api::uia::Probe as ProbeRaw;
+use verbatim_windows_calls::failure::{Call, CallError, GoneBy};
 
 /// How long the raw probe waits for the window to answer: the "no" UIA's
 /// own probe gives a busy window comes after about as long, and a longer
@@ -69,7 +70,9 @@ pub const UIA_RAW_PROBE_TIMEOUT_MS: u32 = 3000;
 /// against the `windows` crate's value.
 const UIA_ROOT_OBJECT_ID: isize = -25;
 
-/// What the raw probe found: a provider, or why not.
+/// What the raw probe found: a provider, or why not. A window that did not
+/// answer, or refused the message, is an answer about its provider, as NVDA
+/// takes it, and no failed call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RawProbe {
     /// The window answered exactly `0x10000`.
@@ -79,58 +82,42 @@ pub enum RawProbe {
     /// The window did not answer within [`UIA_RAW_PROBE_TIMEOUT_MS`], or
     /// Windows judged its thread hung and did not wait.
     TimedOut,
-    /// The window, or its thread, is gone.
-    Gone,
     /// The message failed with this Win32 error, or with none set (0): one
     /// Windows refused, as it refuses a window of a higher integrity level
     /// with `ERROR_ACCESS_DENIED`, or any other.
     Failed(u32),
-    /// The worker making it was abandoned, so nothing was sent
-    /// (`verbatim_win32::calls`): no fact about the window.
-    Abandoned,
-}
-
-/// A probe that told nothing of the window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unprobed {
-    /// The window, or its thread, is gone.
-    Gone,
-    /// The worker making it was abandoned, so nothing was sent.
-    Abandoned,
 }
 
 impl RawProbe {
     /// What the window answered, parsed: any answer but the provider's is
     /// none, and a window Windows will not message is a failed probe.
-    ///
-    /// # Errors
-    ///
-    /// [`Unprobed`] when the probe told nothing of the window.
-    pub const fn answer(self) -> Result<ProviderAnswer, Unprobed> {
-        Ok(match self {
+    #[must_use]
+    pub const fn answer(self) -> ProviderAnswer {
+        match self {
             Self::Provider => ProviderAnswer::Provider,
             Self::Answered(_) => ProviderAnswer::NoProvider,
             Self::TimedOut => ProviderAnswer::TimedOut,
             Self::Failed(_) => ProviderAnswer::Failed,
-            Self::Gone => return Err(Unprobed::Gone),
-            Self::Abandoned => return Err(Unprobed::Abandoned),
-        })
+        }
     }
 }
 
 /// Reads the raw probe's outcome from what `SendMessageTimeoutW` gave.
-#[must_use]
-pub fn raw_probe_verdict(sent: ProbeRaw) -> RawProbe {
+///
+/// # Errors
+///
+/// [`CallError::Gone`] for a window gone, of which the probe told nothing.
+pub fn raw_probe_verdict(sent: ProbeRaw) -> Call<RawProbe> {
     use verbatim_windows_calls::api::uia::{Probed, probed};
-    match probed(sent) {
+    Ok(match probed(sent) {
         Probed::Provider => RawProbe::Provider,
         Probed::Answered(answer) => {
             RawProbe::Answered(isize::try_from(answer).unwrap_or(isize::MAX))
         }
         Probed::TimedOut => RawProbe::TimedOut,
-        Probed::Gone => RawProbe::Gone,
+        Probed::Gone => return Err(CallError::Gone(GoneBy::Check)),
         Probed::Failed(code) => RawProbe::Failed(code),
-    }
+    })
 }
 
 /// The raw probe: asks a window whether it has a native UIA server-side
@@ -158,13 +145,14 @@ pub fn raw_probe_verdict(sent: ProbeRaw) -> RawProbe {
 /// deadline-guarded worker, never from an event thread. Nothing is done
 /// with the window's answer but compare it: it holds no reference
 /// (the module's "The LRESULT").
-#[must_use]
-pub fn raw_probe(hwnd: isize) -> RawProbe {
-    let verdict = if verbatim_win32::calls::count(CallKind::WindowMessage).is_err() {
-        RawProbe::Abandoned
-    } else {
-        raw_probe_verdict(raw_probe_parts(hwnd))
-    };
+///
+/// # Errors
+///
+/// [`CallError::Gone`] for a window gone, and [`CallError::Refused`], with
+/// nothing sent, once the worker making it was abandoned.
+pub fn raw_probe(hwnd: isize) -> Call<RawProbe> {
+    verbatim_win32::calls::count(CallKind::WindowMessage)?;
+    let verdict = raw_probe_verdict(raw_probe_parts(hwnd));
     tracing::debug!(hwnd, ?verdict, "raw probe");
     verdict
 }
@@ -237,36 +225,38 @@ mod tests {
     #[test]
     fn a_timeout_is_its_own_answer() {
         let verdict = raw_probe_verdict(ProbeRaw::Failed(ERROR_TIMEOUT.0));
-        assert_eq!(verdict, RawProbe::TimedOut);
-        assert_eq!(verdict.answer(), Ok(ProviderAnswer::TimedOut));
+        assert_eq!(verdict, Ok(RawProbe::TimedOut));
+        assert_eq!(verdict.map(RawProbe::answer), Ok(ProviderAnswer::TimedOut));
     }
 
     #[test]
     fn a_refused_message_is_a_failed_probe() {
         let verdict = raw_probe_verdict(ProbeRaw::Failed(ERROR_ACCESS_DENIED.0));
-        assert_eq!(verdict, RawProbe::Failed(ERROR_ACCESS_DENIED.0));
-        assert_eq!(verdict.answer(), Ok(ProviderAnswer::Failed));
+        assert_eq!(verdict, Ok(RawProbe::Failed(ERROR_ACCESS_DENIED.0)));
+        assert_eq!(verdict.map(RawProbe::answer), Ok(ProviderAnswer::Failed));
     }
 
     #[test]
     fn a_dead_window_tells_nothing() {
         let verdict = raw_probe_verdict(ProbeRaw::Failed(ERROR_INVALID_WINDOW_HANDLE.0));
-        assert_eq!(verdict, RawProbe::Gone);
-        assert_eq!(verdict.answer(), Err(Unprobed::Gone));
+        assert_eq!(verdict, Err(CallError::Gone(GoneBy::Check)));
     }
 
     #[test]
     fn an_answer_of_zero_is_no_provider() {
         let verdict = raw_probe_verdict(ProbeRaw::Answered(0));
-        assert_eq!(verdict, RawProbe::Answered(0));
-        assert_eq!(verdict.answer(), Ok(ProviderAnswer::NoProvider));
+        assert_eq!(verdict, Ok(RawProbe::Answered(0)));
+        assert_eq!(
+            verdict.map(RawProbe::answer),
+            Ok(ProviderAnswer::NoProvider)
+        );
     }
 
     #[test]
     fn an_answer_of_0x10000_is_a_provider() {
         let verdict = raw_probe_verdict(ProbeRaw::Answered(0x1_0000));
-        assert_eq!(verdict, RawProbe::Provider);
-        assert_eq!(verdict.answer(), Ok(ProviderAnswer::Provider));
+        assert_eq!(verdict, Ok(RawProbe::Provider));
+        assert_eq!(verdict.map(RawProbe::answer), Ok(ProviderAnswer::Provider));
     }
 
     #[test]
@@ -277,7 +267,10 @@ mod tests {
         let answer: isize = -0x7ffb_fdff;
         let verdict =
             raw_probe_verdict(ProbeRaw::Answered(i64::from_ne_bytes(answer.to_ne_bytes())));
-        assert_eq!(verdict, RawProbe::Answered(answer));
-        assert_eq!(verdict.answer(), Ok(ProviderAnswer::NoProvider));
+        assert_eq!(verdict, Ok(RawProbe::Answered(answer)));
+        assert_eq!(
+            verdict.map(RawProbe::answer),
+            Ok(ProviderAnswer::NoProvider)
+        );
     }
 }

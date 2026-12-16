@@ -14,7 +14,7 @@ use verbatim_windows_calls::utf16::Utf16;
 use verbatim_model::{Pid, WindowHandle};
 
 use crate::platform::{
-    Ancestor, CallError, PlainFacts, PlainRead, Style, ThreadWindows, WindowFacts,
+    Ancestor, CallError, GoneBy, PlainFacts, PlainRead, Style, ThreadWindows, WindowFacts,
 };
 
 /// The class of a console window, whose provider is its console host.
@@ -264,7 +264,7 @@ pub fn provider(raw: ProbeRaw) -> Result<ProviderAnswer, CallError> {
             tracing::debug!(code, "the provider probe failed; it answers failed");
             ProviderAnswer::Failed
         }
-        Probed::Gone => return Err(CallError::Gone),
+        Probed::Gone => return Err(CallError::Gone(GoneBy::Check)),
     })
 }
 
@@ -699,7 +699,7 @@ mod tests {
         assert_eq!(provider(ProbeRaw::Failed(0)), Ok(ProviderAnswer::Failed));
         assert_eq!(
             provider(ProbeRaw::Failed(ERROR_INVALID_WINDOW_HANDLE)),
-            Err(CallError::Gone)
+            Err(CallError::Gone(GoneBy::Check))
         );
     }
 

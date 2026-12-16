@@ -101,7 +101,7 @@ fn reach<P: Apis>(
     held: Result<HeldObject<P>, NotHeld>,
 ) -> Answered<Reached<P>> {
     let kept = |error| match error {
-        CallError::Gone => GONE,
+        CallError::Gone(_) => GONE,
         error @ (CallError::Failed(_) | CallError::Refused | CallError::Defect) => {
             Unanswered::from(error)
         }
@@ -316,7 +316,7 @@ impl Unanswered {
 impl From<CallError> for Unanswered {
     fn from(error: CallError) -> Self {
         match error {
-            CallError::Gone => Self::NotThere(Missing::Object),
+            CallError::Gone(_) => Self::NotThere(Missing::Object),
             CallError::Failed(why) => Self::Failed(Failure::Call(why)),
             CallError::Refused => Self::Abandoned,
             CallError::Defect => Self::Failed(Failure::Defect),
@@ -710,7 +710,7 @@ impl<P: Apis> Segment<'_, P> {
                 Ok(HeldObject::Node(known)) => known,
                 Ok(HeldObject::Window(known)) => match self.finder(platform).client(&known) {
                     Ok(known) => known,
-                    Err(CallError::Gone) => continue,
+                    Err(CallError::Gone(_)) => continue,
                     Err(error) => return Err(error.into()),
                 },
                 Ok(HeldObject::Plain(_)) | Err(NotHeld::Released) => continue,
@@ -1121,7 +1121,7 @@ impl<P: Apis> Segment<'_, P> {
             let child = match finder.in_its_window(object, subject, crossing, cache) {
                 Ok(Some(child)) => child,
                 Ok(None) => continue,
-                Err(CallError::Gone) => {
+                Err(CallError::Gone(_)) => {
                     tracing::debug!(
                         ?subject,
                         "a walk down's child gone as it was read: left out"

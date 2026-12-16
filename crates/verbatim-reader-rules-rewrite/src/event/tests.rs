@@ -12,7 +12,7 @@ use verbatim_windows_calls::object::ObjectId;
 use super::check::has_focus;
 use super::{About, CheckedEvent, EventCheck, Said};
 use crate::arena::Names;
-use crate::platform::{Access, CallError, Condition, UnopenedElement, Value};
+use crate::platform::{Access, CallError, Condition, GoneBy, UnopenedElement, Value};
 use crate::scripted::{Apis, MayBlock, el, logged, scripted};
 use crate::values::uia;
 
@@ -312,7 +312,11 @@ fn a_keyboard_focus_read_with_no_answer_says_why() {
             Err(NoAnswer::Failed(AppFailure::TimedOut)),
             debug,
         ),
-        (Err(CallError::Gone), Err(NoAnswer::Gone), Vec::new()),
+        (
+            Err(CallError::Gone(GoneBy::Check)),
+            Err(NoAnswer::Gone),
+            Vec::new(),
+        ),
         (
             Err(CallError::Refused),
             Err(NoAnswer::Defect),
@@ -383,7 +387,7 @@ fn a_focus_check_reads_each_kept_elements_keyboard_focus() {
                 el("gone"),
                 uia::HAS_KEYBOARD_FOCUS,
                 Access::Plain,
-                Err(CallError::Gone),
+                Err(CallError::Gone(GoneBy::Check)),
             );
             world.current(
                 el("kept"),
@@ -426,7 +430,7 @@ fn a_failed_parent_automation_id_read_is_told_by_its_kind() {
             Err(CallError::Failed(AppFailure::TimedOut)),
             Err(AppFailure::TimedOut),
         ),
-        (Err(CallError::Gone), Ok(None)),
+        (Err(CallError::Gone(GoneBy::Check)), Ok(None)),
     ] {
         let found = focus_checked(
             cached(),

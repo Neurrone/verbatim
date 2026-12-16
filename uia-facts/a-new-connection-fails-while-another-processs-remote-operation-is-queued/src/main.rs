@@ -521,7 +521,7 @@ fn spared(report: &mut Report) {
         let mut scene = Scene::new();
         let hwnd = scene.provider.hwnd(0);
         let (answered, _, _) = during(&mut scene, true, true, move || {
-            verbatim_uia::raw_probe(hwnd) == RawProbe::Provider
+            verbatim_uia::raw_probe(hwnd) == Ok(RawProbe::Provider)
         });
         raw.push(answered);
 

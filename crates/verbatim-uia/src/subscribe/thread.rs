@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use verbatim_win32::held_locks::CheckedLock;
 use verbatim_win32::threads::{MayBlock, Mta};
+use verbatim_windows_calls::failure::{Api, Call, CallError, failure};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::UI::Accessibility::{
     IUIAutomation6, IUIAutomationCacheRequest, IUIAutomationElement,
@@ -66,11 +67,15 @@ pub(super) struct Registrar {
 /// on its own thread.
 pub(super) fn send_to_registrar(
     command: Command,
-) -> Result<mpsc::Sender<Command>, (windows::core::Error, Box<Command>)> {
+) -> Result<mpsc::Sender<Command>, (CallError, Box<Command>)> {
     let mut registrar = REGISTRAR.lock();
     let commands = match running_registrar(&mut registrar) {
         Ok(commands) => commands,
-        Err(error) => return Err((error, Box::new(command))),
+        Err(error) => {
+            // It is decoded here, so what it says is logged here.
+            tracing::debug!(%error, "the UIA registering thread does not run");
+            return Err((failure(Api::Uia, error.code().0), Box::new(command)));
+        }
     };
     match commands.send(command) {
         Ok(()) => Ok(commands),
@@ -91,6 +96,12 @@ pub fn start_registering_thread() -> windows::core::Result<()> {
     running_registrar(&mut registrar).map(drop)
 }
 
+/// The error of a start asked for while the thread ends, or of a thread
+/// that ended as it started.
+fn thread_ended() -> windows::core::Error {
+    windows::core::Error::new(E_FAIL, "the UIA registering thread ended")
+}
+
 /// The way to the running registering thread, started now if it does not
 /// run, while its slot is locked.
 pub(super) fn running_registrar(
@@ -98,7 +109,7 @@ pub(super) fn running_registrar(
 ) -> windows::core::Result<mpsc::Sender<Command>> {
     let commands = match registrar {
         Slot::Started(running) if !running.join.is_finished() => running.commands.clone(),
-        Slot::Ending => return Err(ended()),
+        Slot::Ending => return Err(thread_ended()),
         Slot::Idle | Slot::Started(_) => {
             let (commands, received) = mpsc::channel::<Command>();
             let (ready_tx, ready) = mpsc::channel::<windows::core::Result<()>>();
@@ -120,7 +131,7 @@ pub(super) fn running_registrar(
                 }
                 Err(mpsc::RecvError) => {
                     let _ = join.join();
-                    return Err(ended());
+                    return Err(thread_ended());
                 }
             }
         }
@@ -178,8 +189,8 @@ thread_local! {
 
 /// The error a fault point's call fails with, as a call into an
 /// application that failed returns it.
-pub(super) fn failed_call() -> windows::core::Error {
-    windows::core::Error::from(E_FAIL)
+pub(super) fn failed_call() -> CallError {
+    failure(Api::Uia, E_FAIL.0)
 }
 
 /// How many closed or failed registrations the registering thread keeps
@@ -207,12 +218,11 @@ pub fn kept_for_tests() -> usize {
     usize::try_from(KEPT.load(Ordering::SeqCst)).unwrap_or(usize::MAX)
 }
 
-/// The error for a registering thread that ended before it answered.
-pub(super) fn ended() -> windows::core::Error {
-    windows::core::Error::new(
-        E_FAIL,
-        "the UIA registering thread ended before it answered",
-    )
+/// The error for a registering thread that ended before it answered, which
+/// made no registration: a failure, with `E_FAIL`.
+pub(super) fn ended() -> CallError {
+    tracing::debug!("the UIA registering thread ended before it answered");
+    failure(Api::Uia, E_FAIL.0)
 }
 
 /// The answer to a keyed open made without waiting
@@ -221,20 +231,20 @@ pub(super) fn ended() -> windows::core::Error {
 /// before it, with the error that the thread ended, so a registration has
 /// one answer path.
 pub struct Reply {
-    answer: Option<Box<dyn FnOnce(windows::core::Result<()>) + Send>>,
+    answer: Option<Box<dyn FnOnce(Call<()>) + Send>>,
 }
 
 impl Reply {
     /// A reply that gives its answer to `answer`, on whichever thread
     /// answers: it must not block.
-    pub fn new(answer: impl FnOnce(windows::core::Result<()>) + Send + 'static) -> Self {
+    pub fn new(answer: impl FnOnce(Call<()>) + Send + 'static) -> Self {
         Self {
             answer: Some(Box::new(answer)),
         }
     }
 
     /// Answers it.
-    pub(super) fn answer(mut self, result: windows::core::Result<()>) {
+    pub(super) fn answer(mut self, result: Call<()>) {
         if let Some(answer) = self.answer.take() {
             answer(result);
         }
@@ -259,7 +269,7 @@ pub(super) enum Command {
         parts: Vec<Part>,
         target: Target,
         failed_reads: Arc<AtomicU32>,
-        ready: mpsc::Sender<windows::core::Result<()>>,
+        ready: mpsc::Sender<Call<()>>,
     },
     /// Move registration `id` to this target.
     Retarget { id: u64, target: Target },
@@ -535,7 +545,7 @@ pub(super) fn log_call(
     (call, removal): (&str, bool),
     registration: u64,
     element: &IUIAutomationElement,
-    result: &windows::core::Result<()>,
+    result: Call<()>,
     elapsed: Duration,
 ) {
     // The runtime id is read only for a line that is written.
@@ -579,7 +589,7 @@ fn start(
     (id, parts, target): (u64, Vec<Part>, &Target),
     failed_reads: &Arc<AtomicU32>,
     (followers, unremoved): (&mut Vec<Follower>, &mut Vec<Follower>),
-) -> windows::core::Result<()> {
+) -> Call<()> {
     match Follower::set_up(client, id, parts, target, failed_reads) {
         Ok(mut follower) => match follower.move_to(client, target) {
             Ok(()) => {
@@ -619,7 +629,7 @@ fn joined() -> windows::core::Result<(Client, Mta)> {
 }
 
 /// What a keyed open registers, made on the registering thread.
-type Prepare = Box<dyn FnOnce(&Mta, &MayBlock) -> windows::core::Result<Vec<Keyed>> + Send>;
+type Prepare = Box<dyn FnOnce(&Mta, &MayBlock) -> Call<Vec<Keyed>> + Send>;
 
 /// What runs on the registering thread, which may block: a release of
 /// objects, or a reader's registrations.
@@ -632,7 +642,7 @@ fn open_prepared(
     keys: &mut BTreeMap<u64, Vec<u64>>,
     (key, prepare, mta, may_block): (u64, Prepare, &Mta, &MayBlock),
     (followers, unremoved): (&mut Vec<Follower>, &mut Vec<Follower>),
-) -> windows::core::Result<()> {
+) -> Call<()> {
     let started = Instant::now();
     let opened = prepare(mta, may_block).and_then(|keyed| {
         keyed.into_iter().try_for_each(|keyed| {
@@ -653,7 +663,7 @@ pub(super) fn open(
     key: u64,
     keyed: Keyed,
     held: (&mut Vec<Follower>, &mut Vec<Follower>),
-) -> windows::core::Result<()> {
+) -> Call<()> {
     let Keyed {
         parts,
         scope,

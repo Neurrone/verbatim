@@ -12,6 +12,9 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows_core::Interface;
 
+use verbatim_windows_calls::failure::Call;
+
+use crate::com::Called as _;
 use crate::focus::{FocusCallback, FocusHandler};
 use crate::{ById, IdRequest, Subscription, Uia};
 
@@ -29,42 +32,44 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// The COM error when the client is not `IUIAutomation6` or the group
+    /// The call's error when the client is not `IUIAutomation6` or the group
     /// cannot be made.
-    pub fn create_event_handler_group(&self) -> windows::core::Result<HandlerGroup> {
-        let client: IUIAutomation6 = self.client().cast()?;
+    pub fn create_event_handler_group(&self) -> Call<HandlerGroup> {
+        let client: IUIAutomation6 = self.client().cast().called()?;
         // SAFETY: a local call on a live client.
-        Ok(HandlerGroup(unsafe { client.CreateEventHandlerGroup() }?))
+        Ok(HandlerGroup(
+            unsafe { client.CreateEventHandlerGroup() }.called()?,
+        ))
     }
 
     /// `AddEventHandlerGroup` of `group` on `element`. Cross-process.
     ///
     /// # Errors
     ///
-    /// The COM error the call gives.
+    /// The call's error the call gives.
     pub fn add_event_handler_group(
         &self,
         element: &IUIAutomationElement,
         group: &HandlerGroup,
-    ) -> windows::core::Result<()> {
-        let client: IUIAutomation6 = self.client().cast()?;
+    ) -> Call<()> {
+        let client: IUIAutomation6 = self.client().cast().called()?;
         // SAFETY: the element and the group are live.
-        unsafe { client.AddEventHandlerGroup(element, &group.0) }
+        unsafe { client.AddEventHandlerGroup(element, &group.0) }.called()
     }
 
     /// `RemoveEventHandlerGroup` of `group` from `element`. Cross-process.
     ///
     /// # Errors
     ///
-    /// The COM error the call gives.
+    /// The call's error the call gives.
     pub fn remove_event_handler_group(
         &self,
         element: &IUIAutomationElement,
         group: &HandlerGroup,
-    ) -> windows::core::Result<()> {
-        let client: IUIAutomation6 = self.client().cast()?;
+    ) -> Call<()> {
+        let client: IUIAutomation6 = self.client().cast().called()?;
         // SAFETY: the element and the group are live.
-        unsafe { client.RemoveEventHandlerGroup(element, &group.0) }
+        unsafe { client.RemoveEventHandlerGroup(element, &group.0) }.called()
     }
 
     /// `AddFocusChangedEventHandler`, the focus's elements filled by
@@ -73,13 +78,13 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// The COM error the call gives.
+    /// The call's error the call gives.
     pub fn add_focus_handler(
         &self,
         request: &IdRequest,
         callback: FocusCallback,
         registration: u64,
-    ) -> windows::core::Result<FocusHandle> {
+    ) -> Call<FocusHandle> {
         let handler: IUIAutomationFocusChangedEventHandler = FocusHandler {
             callback,
             registration,
@@ -90,7 +95,8 @@ impl Uia {
         unsafe {
             self.client()
                 .AddFocusChangedEventHandler(request.cache_request(), &handler)
-        }?;
+        }
+        .called()?;
         Ok(FocusHandle(handler))
     }
 
@@ -98,10 +104,10 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// The COM error the call gives.
-    pub fn remove_focus_handler(&self, focus: &FocusHandle) -> windows::core::Result<()> {
+    /// The call's error the call gives.
+    pub fn remove_focus_handler(&self, focus: &FocusHandle) -> Call<()> {
         // SAFETY: the handler is live.
-        unsafe { self.client().RemoveFocusChangedEventHandler(&focus.0) }
+        unsafe { self.client().RemoveFocusChangedEventHandler(&focus.0) }.called()
     }
 
     /// `GetRootElementBuildCache`: the desktop's root, filled by `request`,
@@ -109,13 +115,14 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// The COM error the call gives.
-    pub fn root_element_by(&self, request: &IdRequest) -> windows::core::Result<ById> {
+    /// The call's error the call gives.
+    pub fn root_element_by(&self, request: &IdRequest) -> Call<ById> {
         // SAFETY: a live client and cache request.
         let root = unsafe {
             self.client()
                 .GetRootElementBuildCache(request.cache_request())
-        }?;
+        }
+        .called()?;
         Ok(ById::delivered(root, request.ids()))
     }
 
@@ -123,10 +130,10 @@ impl Uia {
     ///
     /// # Errors
     ///
-    /// The COM error the call gives.
-    pub fn remove_all_event_handlers(&self) -> windows::core::Result<()> {
+    /// The call's error the call gives.
+    pub fn remove_all_event_handlers(&self) -> Call<()> {
         // SAFETY: a live client.
-        unsafe { self.client().RemoveAllEventHandlers() }
+        unsafe { self.client().RemoveAllEventHandlers() }.called()
     }
 }
 
@@ -137,14 +144,14 @@ impl HandlerGroup {
     ///
     /// # Errors
     ///
-    /// The COM error the add gives.
+    /// The call's error the add gives.
     pub fn add(
         &self,
         subscription: Subscription,
         tree_scope: TreeScope,
         request: &IdRequest,
         registration: u64,
-    ) -> windows::core::Result<()> {
+    ) -> Call<()> {
         crate::subscribe::add_to_group(
             &self.0,
             subscription,

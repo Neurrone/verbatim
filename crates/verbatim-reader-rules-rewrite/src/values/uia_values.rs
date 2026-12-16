@@ -13,7 +13,8 @@ use super::roles::role_of_type;
 use super::{Nearest, cached, facts, own_window_read, parent_automation_id, rect, uia};
 use crate::api_reads::{self, CachedRead, UiaConversion, UiaRead, uia_read};
 use crate::platform::{
-    Access, Apis, Call, CallError, CallbackApis, Platform, Tally, Value, WindowFacts, WindowReads,
+    Access, Apis, Call, CallError, CallErrorExt as _, CallbackApis, Platform, Tally, Value,
+    WindowFacts, WindowReads,
 };
 use crate::text;
 
@@ -455,7 +456,7 @@ impl<P: Apis> Uia<'_, P> {
         match self.platform.runtime_id(self.element) {
             Ok(id) => Ok(Some(id.into())),
             Err(CallError::Refused) => Err(CallError::Refused),
-            Err(error @ (CallError::Gone | CallError::Failed(_) | CallError::Defect)) => {
+            Err(error @ (CallError::Gone(_) | CallError::Failed(_) | CallError::Defect)) => {
                 error.log_taken("a runtime id read, taken as no identity");
                 Ok(None)
             }

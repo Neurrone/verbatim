@@ -32,7 +32,7 @@ use super::calls_tests::{
     read, values,
 };
 use crate::arena::Names;
-use crate::platform::{CallError, Stepped, Value, WindowFacts};
+use crate::platform::{CallError, GoneBy, Stepped, Value, WindowFacts};
 
 use crate::platform::{Ancestor, Condition, Field, Step, TextLength};
 use crate::scripted::{Script, el, logged, most};
@@ -949,7 +949,7 @@ fn an_element_with_anothers_runtime_id_is_another_object() {
     script.refresh(
         el("document"),
         &[NATIVE_WINDOW],
-        Err::<ObjectId, _>(CallError::Gone),
+        Err::<ObjectId, _>(CallError::Gone(GoneBy::Check)),
     );
     script.refresh(
         el("later"),
@@ -2972,7 +2972,7 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
         TreeStep::Next,
         &Condition::Control,
         &[NATIVE_WINDOW],
-        Err::<Option<ObjectId>, _>(CallError::Gone),
+        Err::<Option<ObjectId>, _>(CallError::Gone(GoneBy::Check)),
     );
     let outcomes = reader.ask(vec![options()]);
     assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
@@ -3942,7 +3942,7 @@ fn a_walk_down_crosses_into_a_child_window_by_its_address() {
             object: -4,
             child: 0,
         },
-        Err::<ObjectId, _>(CallError::Gone),
+        Err::<ObjectId, _>(CallError::Gone(GoneBy::Check)),
     );
     // A window object whose window is not below the form's.
     script.object_address(el("stray_window"), msaa_ids(60, 0, 0));

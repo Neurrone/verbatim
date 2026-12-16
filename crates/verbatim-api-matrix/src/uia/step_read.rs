@@ -4,7 +4,7 @@
 use verbatim_model::property::PropertyId;
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::batch::{Missing, StepOutcome};
-use verbatim_reader_rules_rewrite::platform::{Access, CallError, Value};
+use verbatim_reader_rules_rewrite::platform::{Access, CallError, GoneBy, Value};
 use verbatim_reader_rules_rewrite::values::uia;
 
 use crate::common::{
@@ -91,7 +91,7 @@ fn after_its_window_is_destroyed() {
     };
     assert_eq!(class, "Static");
     assert!(
-        matches!(live, Err(CallError::Gone)),
+        matches!(live, Err(CallError::Gone(GoneBy::Answer(_)))),
         "the live read: {live:?}"
     );
     assert!(

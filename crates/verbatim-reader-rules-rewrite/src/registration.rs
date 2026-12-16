@@ -31,7 +31,7 @@ use verbatim_windows_calls::api::{Handled, Missed, Route, TreeScope, UiaCallback
 
 use crate::answers::{self, Api};
 use crate::event::{FOLLOWED, Heard, Listened, NotHeard, acceptance, uia_cache, uia_heard};
-use crate::platform::{Apis, Call, CallError, CallbackApis, Value, WindowReads};
+use crate::platform::{Apis, Call, CallError, CallErrorExt as _, CallbackApis, Value, WindowReads};
 use crate::role::FollowRegistered;
 use crate::run::FollowedElement;
 

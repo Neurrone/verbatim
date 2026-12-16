@@ -11,9 +11,12 @@ use windows::Win32::UI::Accessibility::{
     UIA_EVENT_ID, UIA_PROPERTY_ID,
 };
 
+use verbatim_windows_calls::failure::Call;
+
 use super::handlers;
 use super::subscription::Subscription;
 use super::thread::counted;
+use crate::com::Called as _;
 use crate::focus::FocusHandler;
 
 /// The handler object for a subscription.
@@ -135,8 +138,8 @@ impl Handler {
         group: &IUIAutomationEventHandlerGroup,
         tree_scope: TreeScope,
         cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<()> {
-        match self {
+    ) -> Call<()> {
+        let added = match self {
             // SAFETY: the group, cache, and handler are live and owned by
             // this thread; the property slice outlives the call.
             Self::Properties(handler, properties) => unsafe {
@@ -164,7 +167,8 @@ impl Handler {
             },
             // Registered on the client, not in a group.
             Self::Focus(_) => Ok(()),
-        }
+        };
+        added.called()
     }
 }
 
@@ -179,7 +183,7 @@ pub(crate) fn add_to_group(
     tree_scope: TreeScope,
     cache: &IUIAutomationCacheRequest,
     registration: u64,
-) -> windows::core::Result<()> {
+) -> Call<()> {
     let uncounted = Arc::new(AtomicU32::new(0));
     Handler::of(subscription, registration, &uncounted).add_to(group, tree_scope, cache)
 }

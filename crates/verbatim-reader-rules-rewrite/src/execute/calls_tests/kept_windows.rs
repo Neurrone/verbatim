@@ -13,7 +13,7 @@ use super::{
     CLIENT, IN_TREE, NOTEPAD, REUSER, Reader, TREE, facts, fruit, is_one_of, node, place, read,
     replaces_tree, tree,
 };
-use crate::platform::{CallError, Field, Value};
+use crate::platform::{CallError, Field, GoneBy, Value};
 use crate::scripted::el;
 use crate::worker::Outcome;
 
@@ -57,7 +57,10 @@ fn a_kept_window_is_fetched_only_by_a_step_that_needs_its_object() {
 #[test]
 fn a_kept_windows_fetch_error_is_its_steps() {
     let cases = [
-        (CallError::Gone, Some("[Done(IsOneOf(None))]")),
+        (
+            CallError::Gone(GoneBy::Check),
+            Some("[Done(IsOneOf(None))]"),
+        ),
         (
             CallError::Failed(AppFailure::TimedOut),
             Some("[Failed(Call(TimedOut))]"),
@@ -98,7 +101,7 @@ fn a_kept_windows_fetch_error_is_its_steps() {
 #[test]
 fn a_fetch_for_a_step_on_a_window_kept_in_its_batch_answers_its_error() {
     let cases = [
-        (CallError::Gone, "NotThere(Object)"),
+        (CallError::Gone(GoneBy::Check), "NotThere(Object)"),
         (
             CallError::Failed(AppFailure::Unreadable),
             "Failed(Call(Unreadable))",

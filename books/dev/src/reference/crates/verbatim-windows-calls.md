@@ -3,6 +3,7 @@
 Verbatim's calls into Windows and applications: the API traits at that boundary, each declared once and recorded and replayed by construction, with the values the calls carry and a recording keeps of them. It was split out of [verbatim-protocol](verbatim-protocol.md) so that a change to the messages does not rebuild the crates that only make calls. It is in the vocabulary tier, depends on [verbatim-model](verbatim-model.md) alone among the workspace's crates, and holds no Windows code: `verbatim-live`'s `Live` implements its traits over [verbatim-win32](verbatim-win32.md), [verbatim-uia](verbatim-uia.md), [verbatim-ia2](verbatim-ia2.md), [verbatim-uia-rops](verbatim-uia-rops.md) and [verbatim-process](verbatim-process.md), and [verbatim-recording-line](verbatim-recording-line.md)'s `line` frames its calls and values in a recording's lines. Its `gone` module says which failure codes mean a call's subject has gone, by the API that answered, and `api::uia`'s `probed` what the raw provider probe's answers mean: Windows' meanings of its codes, which the readers' rules read (Claude, 2026-12-12).
 
 - `api`: the traits, the `api!` macro that declares each, their typed calls and callbacks, and `Recorded`, `Replayed`, `Gated` and `Writes`.
+- `failure`: why a call into an application has no answer (below).
 - `raw`: the raw values Windows or an application gave back, each keeping the type it came as.
 - `utf16`: a string from outside kept as its UTF-16 code units.
 - `object`: an object's recording id (`ObjectId`) and the thread number in it, with the parse of a recording's names, which the protocol's `ids` shares.
@@ -11,6 +12,16 @@ Verbatim's calls into Windows and applications: the API traits at that boundary,
 - `start`: what a process reads of its surroundings as it starts (`Start`, `CoreStart`, `FileRead`).
 
 [verbatim-recording](verbatim-recording.md) re-exports `raw`, `utf16`, `blob` and `start`, and the protocol's `line` re-exports `Json`, so a recording's writers and readers name them where they name its lines; its guide gives their written form.
+
+## Why a call has no answer
+
+`failure` holds the one error of every call into an application, which the wrapper crates ([verbatim-uia](verbatim-uia.md), [verbatim-ia2](verbatim-ia2.md)) and the readers' `Platform` answer as `Call<T>`:
+
+- `CallError` is `Gone`, what the call was made on is no longer there, by its answer's code or by a look at the subject (`GoneBy`); `Failed(AppFailure)`, the application's failure; `Refused`, a gate refused the call, so it was not made; or `Defect`, Verbatim's own bug. `Refused` is made only from the gate's `Abandoned`, so an application that answers `E_ABORT` is a `Failed`, and no code is compared to learn that a gate refused. `code()` gives back the code the call answered, for a recording.
+- `failure(api, code)` is the one decode of a code, `Api` deciding which codes mean gone.
+- `AppFailure` and its `FailureCode` also cross the pipe, in [verbatim-protocol](verbatim-protocol.md)'s messages. `NAMED` is the only list of the codes a log names.
+
+The type lives here, the lowest crate that the wrappers and the readers' logic share, because a logic crate reaches no Windows binding (Claude, 2026-12-16).
 
 ## The API traits
 

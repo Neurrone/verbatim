@@ -46,7 +46,7 @@ A failed property read is read as empty by the getter itself, in the same proces
 ### The types
 
 ```rust
-// verbatim-model, peer/failure.rs: on the wire.
+// verbatim-windows-calls, failure.rs, and verbatim-protocol, peer/failure.rs: on the wire.
 
 /// How an application's call failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,11 +91,12 @@ pub enum Failure {
 ```
 
 ```rust
-// verbatim-reader-rules-rewrite, platform.rs: inside the reader, never serialized.
+// verbatim-windows-calls, failure.rs: what every call into an application answers; never on the wire.
 
 /// Why a call has no answer.
 pub enum CallError {
-    Gone,
+    /// By the answer's code, or by a look at the subject.
+    Gone(GoneBy),
     Failed(AppFailure),
     /// It was not made: its worker was abandoned. No fact about the application.
     Refused,
@@ -106,21 +107,22 @@ pub enum CallError {
 /// instead of a message's error.
 pub struct Abandoned;
 
-impl CallError {
+// verbatim-reader-rules-rewrite, platform.rs.
+pub trait CallErrorExt {
     /// The error as a message carries it, or `Abandoned`.
-    pub fn sendable(self) -> Result<NoAnswer, Abandoned>;
+    fn sendable(self) -> Result<NoAnswer, Abandoned>;
 }
 ```
 
-- `AppFailure` is not named `CallFailure`, which `verbatim_uia::CallFailure` (`verbatim-uia/src/com.rs` 66) already is.
-- `Gone` keeps no code: every rule treats every gone code alike, as an object no longer there, and the old code did not log it. The recording keeps the raw code (section 6).
+- `CallError` is the one error of the wrapper crates (`verbatim-uia`, `verbatim-ia2`) and of the readers' `Platform`. It lives in `verbatim-windows-calls`, the lowest crate both reach, since a logic crate reaches no Windows binding (Claude, 2026-12-16).
+- `Gone` keeps the code that told it, for `Live`, which gives a recording the raw code (section 6). Every rule treats every gone code alike, and a job's recorded outcome writes `Gone` alone.
 - `FailureCode` can hold `UIA_E_TIMEOUT`, which `TimedOut` names: only `AppFailure::of_code` makes an `AppFailure`, and the readers' decode calls only it (section 9, "States").
 - `Failure` is the step's own type because a step fails for reasons that are not a call: an act past its due, a read with no unit, a defect. One small type per question, as `peer/failure.rs` 1 to 3 already says of its types.
 - `Defect` replaces each `CallError::Failed` made for Verbatim's own logic bug (section 5, "Defects"): until now such a bug read as an application's failure.
 
 ### The codes
 
-One table in `peer/failure.rs` is the only list of codes in the readers and the model:
+One table in `verbatim-windows-calls`' `failure.rs` is the only list of codes in the readers and the model:
 
 ```rust
 /// The codes a log names, each with its name in Microsoft's headers.
@@ -134,19 +136,17 @@ const NAMED: &[(i32, &str)] = &[ /* UIA_E_TIMEOUT, UIA_E_ELEMENTNOTAVAILABLE, E_
 
 - `FailureCode`'s `Debug` writes the name and the hexadecimal code, `E_ACCESSDENIED (0x80070005)`, or the code alone for one not named. Every log line shows a code through it.
 - `AppFailure::of_code(code: i32) -> AppFailure`: `TimedOut` for `UIA_E_TIMEOUT`, `Code` for any other negative code, and `Unreadable` for zero or a positive code.
-- A success or zero code inside an error is `Unreadable`, not `Code`: the call reported a failure and named none, so there is no code to log, and `Code(0)` would be a valid-looking value standing for a miss (CLAUDE.md, "Design principles"). The `windows` crate makes such errors for a null out-parameter; `verbatim-uia` reads each one it knows as "none" before it reaches the readers (`FailedHop` in `client/ancestors.rs` no parent, `Uia::children` in `client.rs` no children; `element.rs` 203 and 278 none found; `shape/by_id.rs` 156 a step reaching nothing), and `Error::from_win32()` with no last error set gives one (`probe.rs` 96 names that case). Any other reaching the decode is `Unreadable`.
-- The gone codes stay where they are, per API, in the libraries' own predicates (`verbatim_uia::element_is_gone`, `verbatim-uia/src/com.rs` 41 to 53; `verbatim_ia2::is_gone`, `verbatim-ia2/src/acquire.rs` 67 to 75). Reason: unifying them would turn an MSAA `RPC_S_SERVER_UNAVAILABLE` from failed into gone, a change Core sees.
+- A success or zero code inside an error is `Unreadable`, not `Code`: the call reported a failure and named none, so there is no code to log, and `Code(0)` would be a valid-looking value standing for a miss (CLAUDE.md, "Design principles"). The `windows` crate makes such errors for a null out-parameter; `verbatim-uia` reads each one it knows as "none" where the call is made (`Called::found` in `com.rs`), and `Error::from_win32()` with no last error set gives one (`probe.rs` 96 names that case). Any other reaching the decode is `Unreadable`.
+- The gone codes are per API: `verbatim-windows-calls`' `gone` module lists UI Automation's and MSAA's apart. Reason: unifying them would turn an MSAA `RPC_S_SERVER_UNAVAILABLE` from failed into gone, a change Core sees.
 
 ### The one decode
 
-`failure(gone: fn(&windows::core::Error) -> bool, error: &windows::core::Error) -> CallError` in `verbatim-reader-windows/src/platform.rs`, replacing `uia`, `failed` and `msaa` (749 to 776):
+`failure(api: Api, code: i32) -> CallError` in `verbatim-windows-calls`' `failure.rs`, called by each wrapper where its call is made and by the readers' `Platform` on the code an API gave, live or replayed:
 
-1. `Refused` when the code is `E_ABORT` and `verbatim_win32::calls::abandoned()` says this thread's gate is dead. `failure` reads the gate once, itself, after the library has returned; once the recording's writers land, that read is made through the recorder as a `gate` call, so the reading decided on is the one recorded, with the signature unchanged (`docs/design/recording.md`, section 3.1).
-2. `Gone` when `gone(error)`: `element_is_gone` for a UI Automation call, `verbatim_ia2::is_gone` for an MSAA one.
-3. Else `Failed(AppFailure::of_code(error.code().0))`.
+1. `Gone` when `code` is one of `api`'s gone codes.
+2. Else `Failed(AppFailure::of_code(code))`, an application's own `E_ABORT` included.
 
-- The gate's query: the gate fails a refused call with `E_ABORT` (`verbatim-win32/src/calls.rs` 65 to 79), which an application may also return, so the decode asks the gate. `calls::check()` cannot be the query: it asks `Charge::is_dead`, and the refusing gate of the root and hook threads logs a defect in `is_dead` (`verbatim-reader-windows/src/events.rs` 115 to 129), so a second ask logs the refusal twice. `Charge` splits in two: `is_dead`, which logs nothing, and `refused`, which `check` calls when it refuses and where the refusing gate's defect line moves. `calls::abandoned() -> bool` asks only `is_dead`. A gate never comes back once dead (`calls.rs` 1 to 7); a lease is dropped only by `Effect::Abandon` (`verbatim-reader-windows/src/shell.rs` 649 to 650).
-- The library's `verbatim_uia::CallFailure` (`TimedOut`, `Gone`, `Other`, each with its error) is decoded by the same function on its inner error (`platform.rs` 760 to 765 today).
+- `Refused` is never decoded from a code: the gate answers `Abandoned` before a call is made, and only that becomes `CallError::Refused` (`From<Abandoned>`). The readers' gate is their `Platform`'s (`recording.md`, "The call gate and the call counts"); a thread's gate in `verbatim_win32::calls` answers the same `Abandoned`.
 - The window message: `verbatim_ia2::Unanswered::Failed` (`verbatim-ia2/src/window.rs` 59) becomes `Failed(HRESULT)`, the thread's last error read as an `HRESULT` right after `SendMessageTimeoutW` fails and before `IsWindow` (122 to 126), which may set the last error. `Unanswered` stays `Copy`. The platform's arm (632) gives `Failed(AppFailure::of_code(code))`; `Gone` and `Abandoned` stay as they are (gone by `IsWindow`, a read of Windows).
 - The provider probe: `RawProbe::AccessDenied` merges into `RawProbe::Failed(u32)`, which keeps the Win32 error (`verbatim-uia/src/probe.rs` 93 to 96, 143 to 147). The probe's verdict keeps only what NVDA's check judges, a timeout and a gone window; every other error reaches the platform's `provider` (`verbatim-reader-windows/src/platform.rs` 603 to 610) raw, which logs `AppFailure::of_code` of it as an `HRESULT` and answers `ProviderAnswer::Failed`, as today (`probe.rs` 124).
 - The MSAA identity: `identity_string` (`verbatim-ia2/src/accessible.rs` 346 to 358) answers `windows::core::Result<Option<Vec<u8>>>`: no `IAccIdentity` interface or no data is `Ok(None)`; a failed gate count or `GetIdentityString` call is the error. The platform's identity read (660 to 680) decodes it with `failure`, logs it, and takes it as no identity, as NVDA's identity read does (798 to 801). Its two old callers in `verbatim-ia2/src/acquire.rs` (1126, 1763) keep their behaviour with `.ok().flatten()`.
@@ -263,8 +263,8 @@ and the shell's inputs to Core's reducer (`Input` in `crates/verbatim-core-rewri
 | `platform.rs` 630 | an answer past `i64` fails | `Defect` (below) |
 | `platform.rs` 632 | a failed send is `Failed` | `Failed(AppFailure::of_code(code))` of the send's `HRESULT` (section 3) |
 | `platform.rs` 648 | an MSAA object with no window fails | `Failed(Unreadable)` |
-| `platform.rs` 755 | `uia`: any other failure | replaced by `failure(element_is_gone, error)` |
-| `platform.rs` 774 | `msaa`: any other failure | replaced by `failure(verbatim_ia2::is_gone, error)` |
+| `platform.rs` 755 | `uia`: any other failure | replaced by `failure(Api::Uia, code)` |
+| `platform.rs` 774 | `msaa`: any other failure | replaced by `failure(Api::Msaa, code)` |
 | `platform.rs` 795 | a value holding an object fails | `Failed(Unreadable)` |
 | `platform.rs` 798 | a value of another type fails | `Failed(Unreadable)`; its debug line stays |
 | `platform.rs` 813 | a condition on a value UI Automation's conditions do not take | `Defect` (below) |
@@ -389,8 +389,8 @@ Unit tests, no recording needed:
 
 - `AppFailure::of_code`: one table test over every code of `NAMED`, a negative code not named, zero and a positive code. Broken on purpose: map `UIA_E_TIMEOUT` to `Code`.
 - `FailureCode`'s parse refuses zero and a positive code; its `Debug` names a named code and writes the hexadecimal code of another.
-- `verbatim-reader-windows/src/platform/tests.rs`: each number in `NAMED` equals the `windows` crate's constant of that name, so a typed number cannot drift; `failure` reads `E_ABORT` as `Refused` only with the gate dead, driving the gate as `calls.rs` 208 to 216 does, and as `Failed(Code(E_ABORT))` with it live.
-- `verbatim-win32/src/calls.rs`: `abandoned()` on a refusing gate writes no line, with the counting subscriber; `check()` on it writes one.
+- `verbatim-reader-windows/src/platform/tests.rs`: each number in `NAMED` equals the `windows` crate's constant of that name, so a typed number cannot drift; `failure` reads `E_ABORT` as `Failed(Code(E_ABORT))`. `verbatim-uia/src/com_tests.rs` shows an application's `E_ABORT` and a dead gate's refusal, each on a real call, apart.
+- `verbatim-win32/src/calls.rs`: a refusing gate tells its charge once of each refusal.
 - `verbatim-uia/src/probe.rs`: `raw_probe_verdict` keeps `ERROR_ACCESS_DENIED` as `Failed(5)` (the existing test at 250 changes its expectation).
 - `values.rs`, through the scripted platform (`scripted.rs`): an MSAA field call that fails answers that property `Err(kind)` and the others as read; a gone call still fails the whole read; a refused call ends the run as `Abandoned`. Each asserts one debug line per failure with the counting subscriber.
 - `event.rs`: a walk that fails gives `window: Err(..)`; a keyboard-focus read answering a non-Boolean gives `Err(Failed(Unreadable))`; a refusal there gives `Err(Defect)` and one defect line.
@@ -428,7 +428,7 @@ Replays: the replays the reader rules run are run once to show no speech changes
 | Why a call failed: its kind and code | the reader's thread that made the call, through `failure` or the world's decode, once | the reader's taker; Core through the message; the logs |
 | A property read's failure | the reader's `values::answers` | Core's rules, through `or_empty`; the reader's matcher |
 | A tell's window's failure, a check read's failure, a walk's failure | the reader thread that made the check or walk | Core's tell judgement, as `Failed` is read today |
-| A call was refused | the worker's gate, read by `calls::abandoned()` on the worker's thread | that worker's run only; it never leaves the reader |
+| A call was refused | the worker's gate, whose `Abandoned` becomes `CallError::Refused` | that worker's run only; it never leaves the reader |
 
 No fact is held twice: each failure is a value in one message, made once by its reader and read by Core from that message. `grep -rn "AppFailure" crates` after the build lists the type in the model, the decode, the takers and Core's readers only.
 
@@ -463,13 +463,13 @@ None.
 |---|---|
 | A code is decoded before any taker sees it | `CallError::Failed` takes an `AppFailure`, and the readers' `Platform` returns only `CallError` |
 | A failure is logged exactly once in the reader | each taker logs; makers log only defects; a failure passed on by `?` is logged by its last taker only. Tested with the counting subscriber (section 8) |
-| `Refused` is read only after the gate has refused | `calls::abandoned()` read on the same thread right after the call; the gate never comes back once dead. An application's `E_ABORT` on a worker abandoned during the call reads as refused, and the answer is dropped either way |
+| `Refused` is made only when the gate has refused | `CallError::Refused` comes from the gate's `Abandoned` alone, and no code becomes it |
 
 ### Threads
 
 | Resource | Threads that use it | Block on it | Drop it |
 |---|---|---|---|
-| The call's error, `windows::core::Error` | the thread that made the call | — | the same thread, at `failure` |
+| The call's error, `windows::core::Error` | the thread that made the call | — | the same thread, where the wrapper decodes it |
 | The log line | workers, callback and registration threads (never a root) | today each writes its own line (`logging-latency.md` 3.4), at debug only | — |
 
 No COM object, handle or lock is added.
@@ -482,13 +482,13 @@ No resource is added. A failure is a `Copy` value that lives in its message.
 
 | Failure from Windows or an application | Becomes |
 |---|---|
-| A UI Automation call's error | `failure(element_is_gone, error)` |
-| An MSAA call's error | `failure(verbatim_ia2::is_gone, error)` |
+| A UI Automation call's error | `failure(Api::Uia, code)` |
+| An MSAA call's error | `failure(Api::Msaa, code)` |
 | A window message's send failure | `Gone` when the window is gone (`IsWindow`), else `Failed(of_code(code))` from the last error |
 | The provider probe's failure | logged with its code; `ProviderAnswer::Failed` |
 | The MSAA identity read's failure | logged with its code; no identity |
-| The gate's `E_ABORT` on an abandoned worker | `Refused`: the run stops, the answer is dropped |
-| `E_ABORT` from an application on a live worker | `Failed(Code(E_ABORT))` |
+| The gate's refusal on an abandoned worker | `Refused`: the run stops, the answer is dropped |
+| `E_ABORT` from an application | `Failed(Code(E_ABORT))` |
 | An error with a success or zero code | `Failed(Unreadable)` |
 | A text pattern absent | `Ok(None)`, a miss; the step's `Refused(NoText)` |
 | A value of a type the readers do not read, a non-element for elements, an MSAA object with no window | `Failed(Unreadable)` |
@@ -523,7 +523,6 @@ The rewrite's messages get their own `PropertyRead`, `PropertyReads`, `Payload`,
 | `CallError::Failed` with no reason | every match on it (section 5) | `Failed(AppFailure)`, each site in section 5 |
 | `CallError` as a message's error | `TellWindow`, `Read<bool>` and the walk's end through their makers | `NoAnswer`, through `sendable` |
 | `uia`, `msaa`, `failed` (`platform.rs` 749 to 776) | every call of the Windows platform; `events.rs` 405 and 440 | `failure(gone, error)` |
-| `calls::check()` as the only way to ask the gate | the gate's count, `calls.rs` 151 | unchanged; `abandoned()` added beside it, `Charge::refused` added |
 | `verbatim_ia2::Unanswered::Failed` | `platform.rs` 632; `verbatim-ia2` tests (`edit.rs` 782) | `Failed(HRESULT)`; the tests match the new field |
 | `RawProbe::AccessDenied` | `probe.rs` 124 and its test at 250 | `Failed(code)` |
 | `identity_string -> Option<Vec<u8>>` | `platform.rs` 660 to 680; `acquire.rs` 1126, 1763 | a `Result`; the old callers `.ok().flatten()` |
@@ -555,7 +554,6 @@ About 610 production lines and 400 test lines, against about 90 lines of NVDA fo
 | Decision | By | Reason |
 |---|---|---|
 | Three kinds cross: timed out, unreadable, and a code; rejected, denied, not implemented and invalid argument are told apart only in the logs, by the code's name, until a rule needs one | Claude, 2026-12-10 (the coordinator's ruling on review) | no rule in the skeleton tells them apart; the web phase's `ia2Web.py` and `gecko_ia2.py` ports add their kinds |
-| The kind type is `AppFailure`, not `CallFailure` | Claude, 2026-12-10 (ruling) | `verbatim_uia::CallFailure` already has the name |
 | One table of named codes, for the logs, is the only list of codes; gone is decided per API at the one boundary decode, by the libraries' existing predicates | Claude, 2026-12-10 (ruling) | one place per fact; unifying the gone lists would change what Core sees |
 | A success or zero code inside an error is `Unreadable` | Claude, 2026-12-10 | there is no code to log, and `Code(0)` would be a value standing for a miss |
 | Verbatim's refusal stays off the wire: a refused run stops inside the reader, and a refusal on a callback thread is a defect | Claude, 2026-12-10 (ruling) | a refusal is no fact about the application, and its answer is already dropped |
@@ -563,14 +561,13 @@ About 610 production lines and 400 test lines, against about 90 lines of NVDA fo
 | The probe's and the identity read's codes reach the one boundary, which logs them | Claude, 2026-12-10 (ruling) | no second decode, and no failure unlogged |
 | `or_empty` lives in `verbatim-core-rewrite` | Claude, 2026-12-10 (ruling) | its builder states the reason |
 | The rewrite's messages get their own `PropertyRead`, `PropertyReads`, `Payload`, `answers_in_order` and `SetMismatch`; the old code keeps the shared types until it is deleted, held by the check in section 8 | Claude, 2026-12-10 (ruling) | changing the shared types edits code being deleted; the two protocols already coexist, so no fact gains a second representation within either |
-| The gate is asked by a query that logs nothing | Claude, 2026-12-10 (ruling) | the refusing gate logs in `is_dead` |
 | "Logged once" is tested with a counting subscriber | Claude, 2026-12-10 (ruling) | review alone cannot hold it |
 | A failed cached read is a defect, shown by an API-matrix test | Claude, 2026-12-10 (ruling) | a read from a filled cache makes no call |
 | The platform's `cached` answers only from the cache: the runtime id, answered live, is its own call, whose failure is no identity | Claude, 2026-12-10 (amendment, after the build's review) | both platforms answered the runtime id through `cached` with a live `GetRuntimeId`, so the ruling above made a focus whose element closed mid-read a defect, given up unspoken, where it had been spoken |
 | `StepFailed::NotThere`'s misread fold is a defect, its unconditioned-skip fold malformed, its `Missing` fold kept | Claude, 2026-12-10 | each stood for a bug or a fact no rule tells apart |
 | The window message's failure carries its `HRESULT`, read before `IsWindow` | Claude, 2026-12-10 (ruling) | `IsWindow` may overwrite the last error |
 | Failures are logged at debug by their taker, defects on the defect target where found | Claude, 2026-12-10 | the item's "every place that takes a failure logs it"; debug is the old code's level and keeps an event to no line at info |
-| `E_ABORT` is a refusal only with the gate dead | Claude, 2026-12-10 | an application's `E_ABORT` was misread as Verbatim's own refusal |
+| A refusal is a variant of its own and no code becomes it | Claude, 2026-12-16 | an application may answer `E_ABORT`, the code a refusal once had |
 | A text subject with no pattern is refused `NoText`, not failed. Extra scope beyond the item, about 30 lines | Claude, 2026-12-10 | no kind is true of it: no call failed, the element has no pattern; an MSAA object without text already answers `NoText`, and both give up silently |
 | `verbatim-reader-rules-rewrite` depends on `tracing` | Claude, 2026-12-10 | its takers run on workers and callbacks, where the readers already log; allowed on the reducer path (`xtask/src/tiers.rs` 221) |
 
@@ -581,5 +578,3 @@ None. No conversion needs a new kind of request or reply; each is a field's or a
 ## Limits
 
 - A failure's kind says what the application's call answered, not why the application failed.
-- A replay cannot tell a recorded refusal from an application's `E_ABORT`: the gate is not recorded, and a refused worker's answer is dropped, so a recorded `E_ABORT` decodes to `Code`.
-- `Gone` keeps no code; the recording keeps it raw.

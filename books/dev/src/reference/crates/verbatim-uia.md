@@ -121,16 +121,16 @@ call waits up to `UIA_CONNECTION_TIMEOUT` to connect and
   `SelectionPattern2`'s `FirstSelectedItem` and the `Selection` pattern,
   so NVDA's preference for the newer pattern costs two calls, and three
   for a provider without it. A missing pattern or an empty selection is
-  `Ok(None)`, as is any failure but two: a call that timed out
-  (`timed_out`) or found the container or item gone (`element_is_gone`)
-  is an error, never "nothing selected".
+  `Ok(None)`, as is an application's failure but two: a call that timed
+  out or found the container or item gone is an error, never "nothing
+  selected", as is a refused call.
 - `activate`: NVDA's activation ladder, `Invoke`, then `Toggle`, then
   `SelectionItem`'s select, each pattern fetched live, since activation
   is infrequent, and the next tried only when the element does not
   support one. Answers an `Activation`: `Performed` with
   `ActionName::Invoke` for an Invoke and no name otherwise, or `NoAction`
   for an element with none of the three; a fetch or call that fails is
-  its `CallFailure`, nothing else tried, as NVDA's COM error ends its
+  its `CallError`, nothing else tried, as NVDA's COM error ends its
   `doAction`.
 - `compare_elements`: UIA's `CompareElements`, counted as one call, for
   the focus listener's log of whether two focus senders are one element.
@@ -144,8 +144,8 @@ call waits up to `UIA_CONNECTION_TIMEOUT` to connect and
   outpost watches a single application (decision D9), as NVDA runs the
   same walk on its UIA event thread. Its client, walker and request are
   kept per thread. `nearest_window_lookup(element)` is the same lookup
-  with a call that timed out (`timed_out`) returned as an error rather
-  than as no window, so the focus listener can drop such a focus for the
+  with a call that timed out, or that a gate refused, returned as an error
+  rather than as no window, so the focus listener can drop such a focus for the
   application not answering.
 
 ## Ancestors
@@ -167,7 +167,7 @@ window, or that window's parent window when the outermost element is the
 window's own, which the walk has read). The root has no
 parent, which ends the walk as complete; any other failed hop, or one that
 finds no parent, below the root ends it as `AncestorWalk::Failed`, carrying
-a `FailedHop` (`Error` with the code, or `NoParent`) and the window the
+a `FailedHop` (`Error` with the call's error, or `NoParent`) and the window the
 chain goes on from, the parent window of the outermost element's nearest
 window, as NVDA reads the window hierarchy when its UIA parent read fails.
 `nearest` is the element's nearest window, 0 when not known; the outermost
@@ -295,10 +295,8 @@ safe to call.
   `controller_for`, `find_first`, `find_first_build_cache`), each counted
   as one UIA call; no cached read, since the shapes make every one.
   `current_pattern` is the crate's one live pattern fetch, and answers
-  `Result<Option<T>, CallFailure>`: `Ok(None)` for a pattern the element
-  does not support (UIA's null pointer), and `CallFailure` for a fetch
-  that failed, `TimedOut` (`UIA_E_TIMEOUT`), `Gone` (`element_is_gone`)
-  or `Other`, so no caller reads a failed fetch as a missing pattern. A
+  `Call<Option<T>>`: `Ok(None)` for a pattern the element does not support
+  (UIA's null pointer), and an error for a fetch that failed, so no caller reads a failed fetch as a missing pattern. A
   test makes a fetch time out at the fault point `PatternFetchTimesOut`
   ([verbatim-faults](verbatim-faults.md)).
 - The calls by UI Automation's own ids, which the rewrite's Windows
@@ -325,12 +323,15 @@ safe to call.
   `variant_i32_array` (a range's annotation types, one integer or an
   array), `variant_f64`, `variant_optional_bool`, and `variant_element`
   give `None` for a sentinel or another type; `is_not_supported` and
-  `is_mixed` tell UIA's two sentinels apart. `element_is_gone(error)` is
-  UIA's element not available or a disconnected provider;
-  `timed_out(error)` is a call that ended at the transaction timeout
-  (`UIA_E_TIMEOUT`), which says nothing about what was asked.
-  `CallFailure` is a failed call's error parsed once by those two tests
-  into `TimedOut`, `Gone` or `Other`, each carrying the error.
+  `is_mixed` tell UIA's two sentinels apart.
+
+Every wrapper that calls into an application answers `Call<T>`, whose
+`CallError` ([verbatim-windows-calls](verbatim-windows-calls.md),
+`failure`) is decoded where the call was made (`com.rs`, `Called`): a gone
+element, a timeout, another failure by its code, and a call the gate
+refused are apart. A null object where UI Automation answers none is
+`Ok(None)`. Setting up the client and its threads calls no application, and
+keeps the `windows` crate's error.
 
 The pattern methods the crate calls are crate-private wrappers of the
 same kind. `unsafe` remains only in the wrapper module (`element.rs`),
@@ -348,7 +349,7 @@ range is a provider object in the application, so even copying one is a
 round trip.
 
 - `text_pattern(element)` fetches a node's `TextPattern`, one call,
-  `Ok(None)` for none and a `CallFailure` for a failed fetch: its
+  `Ok(None)` for none and a `CallError` for a failed fetch: its
   caret is read from its selection, as NVDA reads it, never from
   `TextPattern2`; `TextPatternExt` has `selection` and `document_range`.
 - `TextRangeExt` on a range: `clone_range`, `compare_endpoints`,
@@ -543,7 +544,7 @@ shapes, are described in legacy:books/dev/src/reference/crates/verbatim-outpost.
 
 ## Provider checks and the process boundary
 
-- `raw_probe(hwnd) -> RawProbe`: the arbitration probe, which the
+- `raw_probe(hwnd) -> Call<RawProbe>`: the arbitration probe, which the
   outposts make on their own application's windows and the focus
   listener on the windows of the focuses it reads
   (`books/dev/src/explanation/design/listener-without-connections.md`, decision 2): one
@@ -558,16 +559,14 @@ shapes, are described in legacy:books/dev/src/reference/crates/verbatim-outpost.
   correctly where a connection would meet another process's queued remote
   operation, and where `UiaHasServerSideProvider` gives a new console
   window a false "no" (`books/dev/src/reference/uia-bugs.md`). It runs UIA's first-time
-  setup first. `raw_probe_verdict(sent, answer, last_error)` reads the
+  setup first. `raw_probe_verdict(sent)` reads the
   outcome, a pure function: exactly `0x10000` is `RawProbe::Provider`;
   any other answer is `Answered` (no provider); a failure is `TimedOut`
-  (or judged hung),
-  `Gone`, or `Failed` with its error, a window of higher integrity's
-  denial among them; `Abandoned` when an abandoned
-  worker's gate refused it, no fact about the window, which the
-  arbitrator records nothing for. `RawProbe::answer` parses it into the
+  (or judged hung) or `Failed` with its error, a window of higher
+  integrity's denial among them. A window gone and a probe the gate refused
+  told nothing of the window, and are the call's error. `RawProbe::answer` parses it into the
   model's `ProviderAnswer` (a provider, none, a timeout, or a failed
-  message), or `Unprobed` for a probe that told nothing of the window. The probe's memory cost in the application is
+  message). The probe's memory cost in the application is
   risk 7 of `books/dev/src/explanation/design/listener-without-connections.md`.
 - The process-boundary and provider-process functions
   (`serving`, `served_by`, `is_top_level_window`,

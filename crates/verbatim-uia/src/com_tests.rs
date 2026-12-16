@@ -1,5 +1,6 @@
 use windows::Win32::Foundation::{
-    CO_E_OBJNOTCONNECTED, E_FAIL, RPC_E_DISCONNECTED, RPC_E_SERVER_DIED, RPC_E_SERVER_DIED_DNE,
+    CO_E_OBJNOTCONNECTED, E_ABORT, E_FAIL, RPC_E_DISCONNECTED, RPC_E_SERVER_DIED,
+    RPC_E_SERVER_DIED_DNE,
 };
 use windows::Win32::System::Variant::{
     InitVariantFromDoubleArray, InitVariantFromInt32Array, VARIANT,
@@ -11,6 +12,7 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::{BSTR, HRESULT, IUnknown, Interface};
 
 use super::*;
+use verbatim_windows_calls::failure::{AppFailure, FailureCode, GoneBy};
 
 /// The RPC server is unavailable, as an `HRESULT`: what a call answers once
 /// the provider's process has exited.
@@ -146,14 +148,70 @@ fn a_gone_element_is_told_by_its_failure_and_a_timeout_is_not_gone() {
         RPC_S_CALL_FAILED_DNE,
     ];
     for code in gone {
-        assert!(element_is_gone(&failure(code)), "{code:?}");
-        assert!(!timed_out(&failure(code)), "{code:?}");
+        let told = Err(CallError::Gone(GoneBy::Answer(
+            FailureCode::try_from(code.0).expect("a failure code"),
+        )));
+        assert_eq!(called(code), told, "{code:?}");
     }
-    let timeout = failure(HRESULT(UIA_E_TIMEOUT.cast_signed()));
-    assert!(timed_out(&timeout));
-    assert!(!element_is_gone(&timeout));
-    assert!(!element_is_gone(&failure(E_FAIL)));
-    assert!(!timed_out(&failure(E_FAIL)));
+    let timeout = HRESULT(UIA_E_TIMEOUT.cast_signed());
+    assert_eq!(
+        called(timeout),
+        Err(CallError::Failed(AppFailure::TimedOut))
+    );
+    assert_eq!(
+        called(E_FAIL),
+        Err(CallError::Failed(AppFailure::of_code(E_FAIL.0)))
+    );
+}
+
+/// A call that failed with `code`, as a wrapper answers it.
+fn called(code: HRESULT) -> Call<()> {
+    Err::<(), _>(failure(code)).called()
+}
+
+/// A null object, which `windows` reports as an error with no failure
+/// code, is nothing found where a call may find nothing, and a failure
+/// that gave no code anywhere else.
+#[test]
+fn a_null_object_is_nothing_found_or_a_failure_with_no_code() {
+    let null = || Err::<(), _>(windows::core::Error::empty());
+    assert_eq!(null().found(), Ok(None));
+    assert_eq!(
+        null().called(),
+        Err(CallError::Failed(AppFailure::Unreadable))
+    );
+    assert_eq!(Ok(()).found(), Ok(Some(())));
+    let failed = Err(CallError::Failed(AppFailure::of_code(E_FAIL.0)));
+    assert_eq!(Err::<(), _>(failure(E_FAIL)).found(), failed);
+}
+
+/// A charge whose worker is abandoned.
+struct Dead;
+
+impl verbatim_win32::calls::Charge for Dead {
+    fn is_dead(&self) -> bool {
+        true
+    }
+}
+
+/// A call an application answers with `E_ABORT` failed, with that code; one
+/// the gate refused was not made, and no code says so.
+#[test]
+fn an_applications_abort_and_the_gates_refusal_are_apart() {
+    use crate::ElementExt as _;
+    let aborted = Err(CallError::Failed(AppFailure::of_code(E_ABORT.0)));
+    assert_eq!(called(E_ABORT), aborted);
+    std::thread::spawn(|| {
+        let uia = crate::Uia::new().expect("a client");
+        let root = uia.root_element().expect("the desktop's root");
+        verbatim_win32::calls::install(std::sync::Arc::new(Dead));
+        let refused = root.has_keyboard_focus();
+        verbatim_win32::calls::uninstall();
+        assert_eq!(refused, Err(CallError::Refused));
+        assert!(root.has_keyboard_focus().is_ok());
+    })
+    .join()
+    .expect("the gated thread");
 }
 
 /// The array a variant holds, which stays the variant's.

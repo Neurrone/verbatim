@@ -102,9 +102,9 @@ pub use client::{
     Visited, release_mta_usage,
 };
 pub use com::{
-    CallFailure, Variant, element_is_gone, init_mta, is_mixed, is_not_supported, leave_mta,
-    raw_variant, runtime_id, timed_out, variant_element, variant_f64, variant_i32,
-    variant_i32_array, variant_optional_bool, variant_string,
+    Variant, init_mta, is_mixed, is_not_supported, leave_mta, raw_variant, runtime_id,
+    variant_element, variant_f64, variant_i32, variant_i32_array, variant_optional_bool,
+    variant_string,
 };
 pub use element::{
     ElementExt, WalkerExt, containing_grid, elements_of, elements_read, runtime_id_key, table_id,
@@ -114,7 +114,7 @@ pub use group::{FocusHandle, HandlerGroup};
 pub use mta::{Apartment, InMta};
 pub use nearest::{nearest_window_handle, nearest_window_lookup};
 pub use probe::{
-    RawProbe, UIA_RAW_PROBE_TIMEOUT_MS, Unprobed, raw_probe, raw_probe_parts, raw_probe_verdict,
+    RawProbe, UIA_RAW_PROBE_TIMEOUT_MS, raw_probe, raw_probe_parts, raw_probe_verdict,
 };
 pub use registry::{Interning, NodeIdRegistry, Released};
 pub use shape::{

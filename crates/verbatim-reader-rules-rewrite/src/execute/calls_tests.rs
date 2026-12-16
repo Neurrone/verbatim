@@ -29,7 +29,7 @@ use crate::arena::Names;
 use crate::crew::WorkerId;
 use crate::event::{uia_cache, uia_heard};
 use crate::platform::Ancestor;
-use crate::platform::{CallError, Field, ReadsBy, Value, WindowFacts};
+use crate::platform::{CallError, Field, GoneBy, ReadsBy, Value, WindowFacts};
 use crate::run::Run;
 use crate::scripted::{Apis, MayBlock, Script, el, scripted, scripted_reading};
 use crate::values::cache_for;
@@ -289,7 +289,7 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
         if entry.apis.uia {
             let property = UiaProperty::of(entry.id).expect("read by UI Automation");
             let cache = cache_for(&[property]);
-            let gone = Err::<ObjectId, _>(CallError::Gone);
+            let gone = Err::<ObjectId, _>(CallError::Gone(GoneBy::Check));
             reader.script().refresh(el("document"), &cache, gone);
             let outcomes = reader.ask(vec![read(Subject::from(&document), vec![entry.id])]);
             assert_eq!(
@@ -307,7 +307,7 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
                 let role = Ok::<_, CallError>(Value::I4(10));
                 reader.script().field(el("fruit"), Field::Role, role);
             }
-            let gone = Err::<Value, _>(CallError::Gone);
+            let gone = Err::<Value, _>(CallError::Gone(GoneBy::Check));
             reader
                 .script()
                 .field(el("fruit"), first_field(msaa(entry.id)), gone);
