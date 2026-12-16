@@ -32,8 +32,8 @@ pub fn system(recorder: &'static Recorder) -> System {
 #[cfg(test)]
 mod tests {
     use verbatim_core_rewrite::WindowRead;
+    use verbatim_model::WindowHandle;
     use verbatim_model::class::Class;
-    use verbatim_model::{Pid, WindowHandle};
     use verbatim_protocol::peer::window::Topmost;
     use verbatim_test_console::Console;
 
@@ -48,7 +48,7 @@ mod tests {
     fn a_windows_acceptance_facts_are_read_and_a_missing_one_is_gone() {
         let none = |_| false;
         let (window, host, read) = Console::with(|console| {
-            let window = WindowHandle::from(console.window);
+            let window = WindowHandle::new(console.window).expect("a window");
             (
                 window,
                 console.host,
@@ -61,7 +61,7 @@ mod tests {
         assert_eq!(facts.window.handle, window);
         assert_eq!(facts.window.class, Class::of("ConsoleWindowClass"));
         assert!(
-            matches!(facts.window.process, verbatim_model::window::ServingProcess::Process(pid) if pid == Pid(host))
+            matches!(facts.window.process, verbatim_model::window::ServingProcess::Process(pid) if pid.get() == host)
         );
         // A top-level window's parent, as `GA_PARENT` gives it, is the desktop.
         assert_eq!(facts.parent_class, Some(Class::of("#32769")));
@@ -70,11 +70,14 @@ mod tests {
         assert_eq!(facts.topmost, Topmost::Neither);
         assert!(!facts.desktop);
         assert!(matches!(
-            system(verbatim_recording::recorder::unrecorded()).event_window(WindowHandle(0), &none),
+            system(verbatim_recording::recorder::unrecorded())
+                .event_window(WindowHandle::of::<0x7FFF_FFF1>(), &none),
             WindowRead::Gone
         ));
 
-        let desktop = WindowHandle::from(verbatim_win32::window::desktop_window());
+        let desktop = verbatim_win32::window::desktop_window()
+            .and_then(WindowHandle::new)
+            .expect("the desktop");
         let WindowRead::Found { facts, .. } =
             system(verbatim_recording::recorder::unrecorded()).event_window(desktop, &none)
         else {

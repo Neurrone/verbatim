@@ -29,7 +29,7 @@ const NO_PROCESS: i32 = 0x8007_0057_u32.cast_signed();
 /// whether the process runs.
 const GEN_FAILURE: i32 = 0x8007_001F_u32.cast_signed();
 
-const DESKTOP: WindowHandle = WindowHandle(0x10);
+const DESKTOP: WindowHandle = WindowHandle::of::<0x10>();
 
 fn thread(id: u32) -> ThreadId {
     ThreadId::new(id).unwrap()
@@ -116,7 +116,7 @@ fn top(class: &'static str, thread_id: u32, process: u32, handle: WindowHandle) 
         class,
         owner: WindowOwner {
             thread: thread(thread_id),
-            process: Pid(process),
+            process: Pid::try_from(process).expect("a process"),
         },
         root: handle,
         root_owner: handle,
@@ -258,7 +258,7 @@ impl ProcessApi for Desk {
 
     fn image(&mut self, pid: &Pid) -> Result<Result<Utf16, i32>, Infallible> {
         Ok(Ok(Utf16::from(
-            format!("C:\\Programs\\App{}.exe", pid.0).as_str(),
+            format!("C:\\Programs\\App{}.exe", pid.get()).as_str(),
         )))
     }
 
@@ -271,11 +271,11 @@ impl ProcessApi for Desk {
     }
 }
 
-const EDITOR: WindowHandle = WindowHandle(0x100);
-const DIALOG: WindowHandle = WindowHandle(0x200);
-const GHOST: WindowHandle = WindowHandle(0x300);
-const EDIT: WindowHandle = WindowHandle(0x400);
-const GONE: WindowHandle = WindowHandle(0x999);
+const EDITOR: WindowHandle = WindowHandle::of::<0x100>();
+const DIALOG: WindowHandle = WindowHandle::of::<0x200>();
+const GHOST: WindowHandle = WindowHandle::of::<0x300>();
+const EDIT: WindowHandle = WindowHandle::of::<0x400>();
+const GONE: WindowHandle = WindowHandle::of::<0x999>();
 
 /// An editor of thread 5 of process 7 in front, with a dialog it owns, of
 /// the same thread, holding the keyboard focus.
@@ -287,7 +287,7 @@ fn editor_with_dialog() -> Desk {
         .with(DIALOG, dialog)
         .in_front(DIALOG)
         .focused(thread(5), DIALOG)
-        .running(Pid(7), runs(70))
+        .running(Pid::of::<7>(), runs(70))
 }
 
 /// A hung window is hung whether it is asked of itself or of the ghost
@@ -384,7 +384,7 @@ fn a_check_names_the_requests_whose_windows_are_hung() {
 
 fn run(created: u64) -> ProcessRun {
     ProcessRun {
-        pid: Pid(7),
+        pid: Pid::of::<7>(),
         created,
     }
 }
@@ -397,7 +397,7 @@ fn an_opening_tells_each_way_a_run_stands() {
     let open = |process: Option<Process>, created| {
         let mut desk = Desk::new();
         if let Some(process) = process {
-            desk = desk.running(Pid(7), process);
+            desk = desk.running(Pid::of::<7>(), process);
         }
         Composing::new(desk).open_run(run(created))
     };
@@ -465,9 +465,9 @@ fn a_childs_exit_code_is_read_or_its_failure_told() {
     let exit = |process: Option<Process>| {
         let mut desk = Desk::new();
         if let Some(process) = process {
-            desk = desk.running(Pid(7), process);
+            desk = desk.running(Pid::of::<7>(), process);
         }
-        Composing::new(desk).exit_code(Pid(7))
+        Composing::new(desk).exit_code(Pid::of::<7>())
     };
     let exited = Process {
         exited: true,
@@ -515,7 +515,7 @@ fn the_focus_window_is_the_front_threads_focus_with_its_program() {
         (DIALOG, EDITOR, thread(5))
     );
     assert!(
-        matches!(facts.window.process, ServingProcess::Process(Pid(7))),
+        matches!(facts.window.process, ServingProcess::Process(pid) if pid == Pid::of::<7>()),
         "{:?}",
         facts.window.process
     );
@@ -580,7 +580,7 @@ fn the_focus_window_of_an_ended_program_or_unread_console_host() {
     let console = Desk::new()
         .with(EDITOR, top("ConsoleWindowClass", 5, 7, EDITOR))
         .in_front(EDITOR)
-        .running(Pid(7), runs(70));
+        .running(Pid::of::<7>(), runs(70));
     let unread = read(console);
     assert!(
         matches!(unread, FocusWindowRead::ConsoleHostUnread(EDITOR)),
@@ -630,7 +630,7 @@ fn an_event_window_hung_or_of_no_program_is_told_so() {
     assert!(matches!(unserved, WindowRead::Unserved), "{unserved:?}");
     let console = Desk::new()
         .with(EDITOR, top("ConsoleWindowClass", 5, 7, EDITOR))
-        .running(Pid(7), runs(70));
+        .running(Pid::of::<7>(), runs(70));
     let unread = Composing::new(console).event_window(EDITOR, &none);
     assert!(matches!(unread, WindowRead::Unserved), "{unread:?}");
 }
@@ -642,33 +642,42 @@ fn an_event_window_hung_or_of_no_program_is_told_so() {
 fn the_ignored_processes_held_are_those_that_run() {
     use crate::start::Ignored;
     let mut desk = Desk::new()
-        .running(Pid(7), runs(70))
+        .running(Pid::of::<7>(), runs(70))
         .running(
-            Pid(8),
+            Pid::of::<8>(),
             Process {
                 exited: true,
                 ..runs(80)
             },
         )
         .running(
-            Pid(9),
+            Pid::of::<9>(),
             Process {
                 refused: Some(ACCESS_DENIED),
                 ..runs(90)
             },
         )
-        .running(Pid(10), runs(100));
-    let Ok(ignored) = Ignored::hold(&mut desk, &[Pid(10), Pid(7), Pid(8), Pid(9), Pid(10)]);
-    assert_eq!(ignored.pids(), [Pid(10), Pid(7)]);
+        .running(Pid::of::<10>(), runs(100));
+    let Ok(ignored) = Ignored::hold(
+        &mut desk,
+        &[
+            Pid::of::<10>(),
+            Pid::of::<7>(),
+            Pid::of::<8>(),
+            Pid::of::<9>(),
+            Pid::of::<10>(),
+        ],
+    );
+    assert_eq!(ignored.pids(), [Pid::of::<10>(), Pid::of::<7>()]);
     assert_eq!(
-        [7, 8, 9, 10, 11].map(|pid| ignored.contains(Pid(pid))),
+        [7, 8, 9, 10, 11].map(|pid| ignored.contains(Pid::try_from(pid).expect("a process"))),
         [true, false, false, true, false]
     );
     // An ignored program is never opened; another is.
     let mut windows = Composing::new(desk);
     assert_eq!(ignored.open_run(&mut windows, run(70)), RunOpened::Ignored);
     let other = ProcessRun {
-        pid: Pid(8),
+        pid: Pid::of::<8>(),
         created: 80,
     };
     assert_eq!(ignored.open_run(&mut windows, other), RunOpened::Gone);
@@ -693,7 +702,7 @@ fn the_ignored_pids_are_read_from_the_harnesss_variable() {
     };
     assert_eq!(
         ignored_pids(&start(Some("12,34"))),
-        Ok(vec![Pid(12), Pid(34)])
+        Ok(vec![Pid::of::<12>(), Pid::of::<34>()])
     );
     assert_eq!(ignored_pids(&start(None)), Ok(Vec::new()));
     assert!(ignored_pids(&start(Some("twelve"))).is_err());

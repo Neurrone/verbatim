@@ -628,7 +628,7 @@ mod tests {
     /// the process boundary when `stand_in` is set.
     fn window(handle: u64, backend: Backend, stand_in: bool) -> WindowIdentity {
         WindowIdentity {
-            handle: WindowHandle(handle),
+            handle: WindowHandle::try_from(handle).expect("a window"),
             backend,
             stand_in,
         }

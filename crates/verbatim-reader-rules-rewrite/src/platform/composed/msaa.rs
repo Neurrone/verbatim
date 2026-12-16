@@ -390,7 +390,9 @@ impl<A: Apis> Platform<A> {
     }
 
     /// The event ids an MSAA object's identity string names, `None` for
-    /// none. A miss answers none.
+    /// none. An address in window 0 is no address: NVDA goes on as for an
+    /// object that names no window (`NVDAObjects/IAccessible/__init__.py`
+    /// 809 to 812 and 1406 to 1407). A miss answers none.
     pub fn object_address(&mut self, object: &MsaaObject<A>) -> Option<MsaaIds> {
         let identity = self.object_identity(object)?;
         let (window, object, child) = match self.api.address_of(&identity) {
@@ -407,7 +409,7 @@ impl<A: Apis> Platform<A> {
             }
         };
         Some(MsaaIds {
-            window: WindowHandle::from(window),
+            window: WindowHandle::new(window)?,
             object,
             child,
         })

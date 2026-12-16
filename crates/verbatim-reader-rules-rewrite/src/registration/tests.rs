@@ -215,7 +215,7 @@ fn a_failed_desktop_group_removes_its_focus_handler() {
 fn followed(element: ObjectId, window: isize) -> FollowedElement<ObjectId> {
     FollowedElement {
         element: UnopenedElement::of::<Replayed<Plan>>(element),
-        window: WindowHandle::from(window),
+        window: WindowHandle::new(window).unwrap(),
     }
 }
 
@@ -254,7 +254,7 @@ fn a_follow_stops_at_its_first_failed_element_and_keeps_those_before() {
         EventKind::UiaPropertyChanged,
         EventKind::UiaTextSelectionChanged,
     ];
-    let windows = [5, 5, 6, 6].map(WindowHandle::from);
+    let windows = [5, 5, 6, 6].map(|window| WindowHandle::new(window).unwrap());
     let expected: Vec<_> = windows.into_iter().zip(kinds.into_iter().cycle()).collect();
     assert_eq!(routed, expected);
     registrar.unfollow(&mut api, number);

@@ -61,7 +61,7 @@ pub fn listener(commit: &'static str) -> (BTreeSet<Pid>, Started) {
          [--recording-folder <folder> --recording-generation <n> --recording-peer <n>]",
         commit,
         |line| Start::Listener {
-            ignored: line.ignored.iter().map(|pid| pid.0).collect(),
+            ignored: line.ignored.clone(),
         },
     );
     (given.ignored.into_iter().collect(), started)

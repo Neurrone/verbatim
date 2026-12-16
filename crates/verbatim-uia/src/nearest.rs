@@ -3,7 +3,7 @@
 //!
 //! Most elements that raise UIA events are not windows in their own right — a
 //! menu item or a list item is a descendant of one — so
-//! their cached native window handle (`crate::Kept::hwnd`) reads 0 and cannot
+//! their cached native window handle (`crate::Kept::hwnd`) is none and cannot
 //! answer "which window does the outpost's per-window arbitration verdict
 //! apply to?" This module is NVDA's answer, adopted unchanged:
 //! `getNearestWindowHandle` in `nvda/source/UIAHandler/__init__.py`
@@ -125,7 +125,6 @@ pub fn nearest_window_lookup(
                 Err(error) if crate::timed_out(&error) => return Err(error),
                 Err(_) => return Ok(None),
             };
-        let hwnd = normalized.read().hwnd;
-        Ok((hwnd != 0).then_some(hwnd))
+        Ok(normalized.read().hwnd)
     })
 }

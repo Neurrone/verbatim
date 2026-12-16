@@ -202,7 +202,7 @@ fn a_batch_that_breaks_a_rule_is_never_made() {
     // A step that gives no nodes and answers no test.
     let barrier = || {
         batch::Op::from(batch::TakeFocus {
-            subject: Subject::<UiaNodeRef>::window(WindowHandle(1)).into(),
+            subject: Subject::<UiaNodeRef>::window(WindowHandle::of::<1>()).into(),
         })
     };
     assert_eq!(refused(Vec::new()), Malformed::StepCount);
@@ -232,7 +232,7 @@ fn a_batch_that_breaks_a_rule_is_never_made() {
     assert_eq!(refused(vec![own.into()]), Malformed::StepNamed);
     assert_eq!(refused(vec![barrier(), after(0)]), Malformed::StepNamed);
     let locate = batch::Locate {
-        subject: Subject::<UiaNodeRef>::window(WindowHandle(1)),
+        subject: Subject::<UiaNodeRef>::window(WindowHandle::of::<1>()),
         at: Point::Of(StepPlace(0), PointOf::ChunkEnd),
     };
     assert_eq!(
@@ -428,7 +428,7 @@ fn a_walk_down_parses_only_with_each_parent_earlier_under_its_start() {
 fn a_walk_down_across_windows_is_sent_the_standing_verdicts() {
     let verdicts = || {
         vec![batch::Verdict {
-            window: WindowHandle(9),
+            window: WindowHandle::of::<9>(),
             backend: verbatim_model::Backend::Msaa,
         }]
     };

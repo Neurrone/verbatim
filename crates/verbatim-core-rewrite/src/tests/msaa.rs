@@ -50,7 +50,7 @@ pub(super) fn ancestor(number: u64, window: u64, focused: bool) -> NodeRead {
 /// The MSAA object `ids`, read as its event named it, the outpost's node
 /// `number`.
 pub(super) fn object(number: u64, ids: MsaaIds, focused: bool) -> NodeRead {
-    super::inputs::addressed(ancestor(number, ids.window.0, focused), ids)
+    super::inputs::addressed(ancestor(number, ids.window.get(), focused), ids)
 }
 
 /// The MSAA object `ids` as a candidate's read answers it, its role and
@@ -64,7 +64,7 @@ pub(super) fn candidate(number: u64, ids: MsaaIds, focused: bool) -> NodeRead {
     let states = has(PropertyId::States, PropertyValue::States(states));
     let read = fixtures::node_read(
         number,
-        ids.window.0,
+        ids.window.get(),
         super::inputs::answers::<CandidateRead>([states]),
     );
     super::inputs::addressed(read, ids)
@@ -97,7 +97,7 @@ pub(super) fn states_of(number: u64, focused: bool) -> NodeRead {
 /// The client object of [`WINDOW`], child `child`.
 pub(super) const fn client(child: i32) -> MsaaIds {
     MsaaIds {
-        window: WindowHandle(WINDOW),
+        window: WindowHandle::of::<WINDOW>(),
         object: -4,
         child,
     }
@@ -138,7 +138,7 @@ fn accepted(rig: &mut Rig, did: &Did, class: &str) -> Did {
 /// acceptance facts at once: what Core did once they are answered.
 #[track_caller]
 pub(super) fn msaa_focus(rig: &mut Rig, ids: MsaaIds, class: &str) -> Did {
-    assert_eq!(ids.window, WindowHandle(WINDOW));
+    assert_eq!(ids.window, WindowHandle::of::<WINDOW>());
     let did = msaa_tell(rig, ids);
     accepted(rig, &did, class)
 }
@@ -244,7 +244,7 @@ fn the_pump_runs_when_only_the_outposts_completion_meets_the_focus() {
     // The listener's walk ends at an MSAA window: its outpost completes it,
     // before any pump.
     assert_eq!(
-        hears(&mut rig, 4, 1, &[], WalkEnd::Msaa(WindowHandle(5))),
+        hears(&mut rig, 4, 1, &[], WalkEnd::Msaa(WindowHandle::of::<5>())),
         ["ask 40 Read Ancestors"]
     );
     assert_eq!(watched(&mut rig), []);
@@ -275,7 +275,10 @@ fn completed(rig: &mut Rig) {
             answer.value = Ok(None);
         }
     }
-    let walk = super::inputs::walk(vec![control(2, 1), unnamed], WalkEnd::Msaa(WindowHandle(5)));
+    let walk = super::inputs::walk(
+        vec![control(2, 1), unnamed],
+        WalkEnd::Msaa(WindowHandle::of::<5>()),
+    );
     let steps = vec![
         StepOutcome::Done(Done::Read(control(1, 1))),
         StepOutcome::Done(walk),

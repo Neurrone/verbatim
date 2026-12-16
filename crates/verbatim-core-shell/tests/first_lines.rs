@@ -18,8 +18,7 @@ use std::num::NonZeroU32;
 
 use verbatim_core_shell::first;
 use verbatim_core_shell::shell::Reducing;
-use verbatim_model::Pid;
-use verbatim_process::run::{ProcessRead, read_process};
+use verbatim_process::run::{ProcessRead, read_process, this_process};
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Origin};
@@ -53,11 +52,11 @@ fn cores_first_lines_are_its_reads_then_the_reducers_start() {
     assert!(unread.is_none(), "{unread:?}");
     let pids = verbatim_core_shell_logic::start::ignored_pids(&read).expect("no ignored processes");
     let _ignored = verbatim_core_shell::windows::hold_ignored(&pids, memory.recorder);
-    let ProcessRead::Running { created, .. } = read_process(std::process::id()) else {
+    let ProcessRead::Running { created, .. } = read_process(this_process()) else {
         panic!("this process reads as running");
     };
     let own = ProcessRun {
-        pid: Pid(std::process::id()),
+        pid: this_process(),
         created,
     };
     let recorder = memory.recorder;

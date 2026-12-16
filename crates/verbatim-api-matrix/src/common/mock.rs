@@ -13,7 +13,7 @@ use super::{HOST_CLASS, WAIT, turn};
 /// A mockapp over the matrix's fixture (`fixtures/focus.json`), its window
 /// hidden: ended when dropped, so a failed test leaves no window behind.
 pub struct MockApp {
-    child: std::process::Child,
+    _child: Running,
     stdin: ChildStdin,
     lines: mpsc::Receiver<String>,
     window: WindowHandle,
@@ -80,16 +80,9 @@ impl MockApp {
                 }
             }
         });
-        let mut app = Self {
-            child,
-            stdin,
-            lines: read,
-            window: WindowHandle(0),
-            api,
-            _turn: turn,
-        };
-        app.expect("ready");
-        let windows = verbatim_win32::window::top_level_windows(app.child.id());
+        let child = Running(child);
+        assert_eq!(next_line(&read), "ready", "mockapp's line");
+        let windows = verbatim_win32::window::top_level_windows(child.0.id());
         let hosts: Vec<isize> = windows
             .iter()
             .copied()
@@ -98,7 +91,14 @@ impl MockApp {
         let [window] = hosts.as_slice() else {
             panic!("mockapp has the host windows {hosts:?} among {windows:?}, not one");
         };
-        app.window = WindowHandle::from(*window);
+        let mut app = Self {
+            _child: child,
+            stdin,
+            lines: read,
+            window: WindowHandle::new(*window).expect("a window"),
+            api,
+            _turn: turn,
+        };
         if api == Api::Msaa {
             // The client area answers as Windows' own does, with the
             // window object as its parent, as every real one does.
@@ -120,7 +120,7 @@ impl MockApp {
         let mut child = related(isize::from(self.window), GW_CHILD);
         while let Some(window) = child {
             if window_class_name(window) == class {
-                return WindowHandle::from(window);
+                return WindowHandle::new(window).expect("a window");
             }
             child = related(window, GW_HWNDNEXT);
         }
@@ -178,9 +178,7 @@ impl MockApp {
     }
 
     fn line(&self) -> String {
-        self.lines
-            .recv_timeout(WAIT)
-            .unwrap_or_else(|error| panic!("mockapp said nothing within {WAIT:?}: {error}"))
+        next_line(&self.lines)
     }
 
     fn expect(&self, expected: &str) {
@@ -189,10 +187,20 @@ impl MockApp {
     }
 }
 
-impl Drop for MockApp {
+/// The next of mockapp's `lines`.
+fn next_line(lines: &mpsc::Receiver<String>) -> String {
+    lines
+        .recv_timeout(WAIT)
+        .unwrap_or_else(|error| panic!("mockapp said nothing within {WAIT:?}: {error}"))
+}
+
+/// mockapp's process, ended when dropped.
+struct Running(std::process::Child);
+
+impl Drop for Running {
     fn drop(&mut self) {
-        let killed = self.child.kill();
-        let ended = self.child.wait();
+        let killed = self.0.kill();
+        let ended = self.0.wait();
         if !std::thread::panicking() {
             killed.unwrap_or_else(|error| panic!("mockapp could not be ended: {error}"));
             ended.unwrap_or_else(|error| panic!("mockapp could not be reaped: {error}"));

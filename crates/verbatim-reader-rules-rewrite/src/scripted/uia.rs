@@ -84,7 +84,7 @@ impl Script {
     ) -> &mut Self {
         let fact = self.fact(format!(
             "window_element({}, {cache:?}): {answer:?}",
-            window.0
+            window.get()
         ));
         let request = self.request(cache);
         let answer = Self::result(By::Uia, answer);

@@ -44,7 +44,7 @@ fn decoded<R: super::super::Slot>(text: &str) -> Result<String, String> {
 /// plain window; and the focus.
 #[test]
 fn each_old_form_is_one_constructor_that_travels_as_itself() {
-    let window = WindowHandle(5);
+    let window = WindowHandle::of::<5>();
     let ids = msaa(3);
     let forms: Vec<(Subject<NodeRef>, &str)> = vec![
         (
@@ -128,7 +128,7 @@ fn a_sealed_form_its_slot_cannot_take_does_not_decode() {
 /// What a reader resolves names the same thing the subject was made with.
 #[test]
 fn a_subject_names_what_it_was_made_with() {
-    let window = WindowHandle(5);
+    let window = WindowHandle::of::<5>();
     let named = |subject: Subject<NodeRef>| format!("{:?}", subject.named());
     assert_eq!(
         named(Subject::<UiaNodeRef>::window(window).into()),

@@ -352,7 +352,7 @@ mod tests {
     #[test]
     fn the_shapes_version_6_changed_round_trip() {
         let program = Program {
-            pid: Pid(40),
+            pid: Pid::of::<40>(),
             created_ms: 1_700_000_000_000,
         };
         let frames = [
@@ -362,7 +362,7 @@ mod tests {
                     payload: ReplyPayload::NotIdle(Outstanding {
                         awaited_input: Some(3),
                         handled_input: Some(2),
-                        unanswered: vec![Pid(9)],
+                        unanswered: vec![Pid::of::<9>()],
                         queue: 1,
                         front: Some("focus".into()),
                         requests: 2,
@@ -384,7 +384,7 @@ mod tests {
                 Frame::Reply {
                     to: 2,
                     payload: ReplyPayload::Status(StatusInfo {
-                        pid: Pid(1),
+                        pid: Pid::of::<1>(),
                         version: "v".into(),
                         active_synth: None,
                         outposts: vec![
@@ -394,7 +394,9 @@ mod tests {
                             },
                             OutpostStatus {
                                 program,
-                                state: OutpostState::Ready { outpost: Pid(41) },
+                                state: OutpostState::Ready {
+                                    outpost: Pid::of::<41>(),
+                                },
                             },
                             OutpostStatus {
                                 program,

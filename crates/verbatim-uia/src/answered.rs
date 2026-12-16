@@ -51,11 +51,11 @@ pub(crate) fn with_description(
     Ok(copy)
 }
 
-/// `element`, returned by a lookup of `window` (0 for the focused element)
+/// `element`, returned by a lookup of `window` (`None` for the focused element)
 /// with a cache from [`with_description`], or an error when the proxy rule
 /// refuses it. Local: the description is read from the cache.
 pub(crate) fn checked(
-    window: isize,
+    window: Option<isize>,
     element: IUIAutomationElement,
 ) -> windows::core::Result<IUIAutomationElement> {
     let description = Cached::<ProviderOrigin>::filled(element.clone(), ())

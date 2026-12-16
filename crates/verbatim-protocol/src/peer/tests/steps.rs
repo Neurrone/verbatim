@@ -31,7 +31,7 @@ fn element<R>() -> Subject<R>
 where
     Subject<UiaNodeRef>: Into<Subject<R>>,
 {
-    Subject::<UiaNodeRef>::window(WindowHandle(1)).into()
+    Subject::<UiaNodeRef>::window(WindowHandle::of::<1>()).into()
 }
 
 /// Every node the step at `of` answered.

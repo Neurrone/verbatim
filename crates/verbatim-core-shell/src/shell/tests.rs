@@ -302,16 +302,13 @@ fn opened(ignored: IgnoredProcesses) -> verbatim_core_rewrite::Input {
         Detached::attach,
     )
     .expect("the shell starts");
-    let pid = std::process::id();
+    let pid = Pid::known(std::process::id()).expect("this process");
     let read = verbatim_live::core_shell::door::process::read_process(pid);
     let verbatim_live::core_shell::door::process::ProcessRead::Running { created, .. } = read
     else {
         panic!("this process reads as {read:?}");
     };
-    let run = ProcessRun {
-        pid: Pid(pid),
-        created,
-    };
+    let run = ProcessRun { pid, created };
     shell.open(GENERATION, run)
 }
 
@@ -322,7 +319,7 @@ fn opened(ignored: IgnoredProcesses) -> verbatim_core_rewrite::Input {
 #[test]
 fn an_ignored_programs_open_is_unopened() {
     let ignored = crate::windows::hold_ignored(
-        &[Pid(std::process::id())],
+        &[Pid::known(std::process::id()).expect("this process")],
         verbatim_recording::recorder::unrecorded(),
     );
     let unopened = opened(ignored);
@@ -335,7 +332,7 @@ fn an_ignored_programs_open_is_unopened() {
     );
     let open = opened(IgnoredProcesses::none());
     assert!(
-        matches!(open, Input::Opened(GENERATION, run, _) if run.pid == Pid(std::process::id())),
+        matches!(open, Input::Opened(GENERATION, run, _) if run.pid == Pid::known(std::process::id()).expect("this process")),
         "{open:?}"
     );
 }

@@ -65,7 +65,10 @@ fn after_its_window_is_destroyed() {
     let calls = std::thread::spawn(move || {
         on_platform(move |platform| {
             let element = platform
-                .window_element(WindowHandle::from(child), &[uia::CLASS_NAME])
+                .window_element(
+                    WindowHandle::new(child).expect("a window"),
+                    &[uia::CLASS_NAME],
+                )
                 .expect("the child window's element");
             let before = platform.cached(&element, uia::CLASS_NAME, Access::IgnoreDefault);
             made.send(()).expect("the test waits");

@@ -25,10 +25,10 @@ use crate::judge::Judge;
 use crate::recording::Process;
 
 /// The process [`Fake`] refuses to open.
-const REFUSED: Pid = Pid(9);
+const REFUSED: Pid = Pid::of::<9>();
 
 /// The process [`Fake`] opens as exited.
-const EXITED: Pid = Pid(11);
+const EXITED: Pid = Pid::of::<11>();
 
 /// Processes whose image names their id, and which a second open finds
 /// created later, as a process id reused.
@@ -55,7 +55,11 @@ impl Objects for Fake {
 impl ProcessApi for Fake {
     fn open(&mut self, pid: &Pid) -> Result<Result<u32, i32>, Infallible> {
         self.opened += 1;
-        Ok(if *pid == REFUSED { Err(-1) } else { Ok(pid.0) })
+        Ok(if *pid == REFUSED {
+            Err(-1)
+        } else {
+            Ok(pid.get())
+        })
     }
 
     fn exit_code(&mut self, _: &u32) -> Result<Result<u32, i32>, Infallible> {
@@ -71,7 +75,7 @@ impl ProcessApi for Fake {
     }
 
     fn wait(&mut self, process: &u32, _: &u32) -> Result<Result<bool, i32>, Infallible> {
-        Ok(Ok(*process == EXITED.0))
+        Ok(Ok(*process == EXITED.get()))
     }
 
     fn integrity(&mut self, _: &u32) -> Result<Option<u32>, Infallible> {
@@ -97,7 +101,7 @@ impl WindowsApi for Fake {
     fn owner(&mut self, _: &WindowHandle) -> Result<Option<WindowOwner>, Infallible> {
         Ok(Some(WindowOwner {
             thread: ThreadId::new(5).unwrap(),
-            process: Pid(7),
+            process: Pid::of::<7>(),
         }))
     }
 
@@ -166,10 +170,10 @@ impl WindowsApi for Fake {
 }
 
 /// [`Fake`]'s desktop window.
-const DESKTOP: WindowHandle = WindowHandle(1);
+const DESKTOP: WindowHandle = WindowHandle::of::<1>();
 
 /// [`Fake`]'s window in front.
-const FRONT: WindowHandle = WindowHandle(10);
+const FRONT: WindowHandle = WindowHandle::of::<10>();
 
 /// A worker abandoned once it has opened a process.
 impl LinkApi for Fake {
@@ -185,12 +189,12 @@ impl LinkApi for Fake {
 fn a_refusal_replays_where_it_was_recorded() {
     let (turns, judge) = replaying(|mut api| {
         assert!(!api.abandoned().unwrap());
-        api.open(&Pid(7)).unwrap().unwrap();
+        api.open(&Pid::of::<7>()).unwrap().unwrap();
         assert!(api.abandoned().unwrap());
     });
     let mut replayed = Replayed::new(turns);
     assert!(!replayed.abandoned().unwrap(), "no refusal before the open");
-    assert!(replayed.open(&Pid(7)).unwrap().is_ok());
+    assert!(replayed.open(&Pid::of::<7>()).unwrap().is_ok());
     assert!(replayed.abandoned().unwrap(), "the refusal after it");
     assert!(!replayed.abandoned().unwrap(), "used once");
     let judge = judge.borrow();
@@ -201,10 +205,10 @@ fn a_refusal_replays_where_it_was_recorded() {
 /// What a session reads: process 7 opened twice, each with its creation
 /// time, and a process that cannot be opened.
 fn session<A: ProcessApi>(api: &mut A) -> Result<(u64, u64, i32), A::Miss> {
-    let first = api.open(&Pid(7))?.unwrap();
+    let first = api.open(&Pid::of::<7>())?.unwrap();
     let created = api.created(&first)?.unwrap();
     drop(first);
-    let again = api.open(&Pid(7))?.unwrap();
+    let again = api.open(&Pid::of::<7>())?.unwrap();
     let later = api.created(&again)?.unwrap();
     let refused = api.open(&REFUSED)?.unwrap_err();
     Ok((created, later, refused))
@@ -247,16 +251,16 @@ fn each_call_takes_the_next_unused_equal_call() {
 #[test]
 fn a_call_past_the_recorded_ones_is_a_miss() {
     let (turns, judge) = replaying(|mut api| {
-        api.open(&Pid(7)).unwrap().unwrap();
+        api.open(&Pid::of::<7>()).unwrap().unwrap();
     });
     let mut replayed = Replayed::new(turns);
-    assert!(replayed.open(&Pid(7)).unwrap().is_ok());
+    assert!(replayed.open(&Pid::of::<7>()).unwrap().is_ok());
     assert!(
-        replayed.open(&Pid(7)).is_err(),
+        replayed.open(&Pid::of::<7>()).is_err(),
         "a second open was never recorded"
     );
     assert!(
-        replayed.open(&Pid(8)).is_err(),
+        replayed.open(&Pid::of::<8>()).is_err(),
         "process 8 was never opened"
     );
     assert_eq!(
@@ -347,7 +351,12 @@ fn cores_menu_calls_replay_as_they_ran() {
 /// and the failed open of a process that cannot be opened, with no miss.
 #[test]
 fn an_exit_code_replays_as_the_shell_read_it() {
-    let read = |windows: &mut dyn Windows| [windows.exit_code(Pid(7)), windows.exit_code(REFUSED)];
+    let read = |windows: &mut dyn Windows| {
+        [
+            windows.exit_code(Pid::of::<7>()),
+            windows.exit_code(REFUSED),
+        ]
+    };
     let mut recorded = None;
     let (turns, judge) = replaying(|api| recorded = Some(read(&mut Composing::new(api))));
     assert_eq!(
@@ -368,9 +377,9 @@ fn an_exit_code_replays_as_the_shell_read_it() {
 #[test]
 fn an_exit_code_the_log_lacks_is_a_miss() {
     let (turns, judge) = replaying(|api| {
-        Composing::new(api).exit_code(Pid(7));
+        Composing::new(api).exit_code(Pid::of::<7>());
     });
-    let read = Composing::new(Replayed::new(turns)).exit_code(Pid(8));
+    let read = Composing::new(Replayed::new(turns)).exit_code(Pid::of::<8>());
     assert_eq!(read, ExitRead::Missed);
     assert_eq!(read.end(), ChildEnd::Unread);
     assert_eq!(
@@ -387,8 +396,8 @@ fn an_exit_code_the_log_lacks_is_a_miss() {
 #[test]
 fn a_call_from_another_turn_is_a_miss() {
     let (turns, judge) = replaying(|mut api| {
-        api.open(&Pid(7)).unwrap().unwrap();
-        api.open(&Pid(7)).unwrap().unwrap();
+        api.open(&Pid::of::<7>()).unwrap().unwrap();
+        api.open(&Pid::of::<7>()).unwrap().unwrap();
     });
     let (thread, first_answer) = {
         let world = turns.0.borrow();
@@ -404,9 +413,12 @@ fn a_call_from_another_turn_is_a_miss() {
     };
     turns.0.borrow_mut().enter(thread, first_answer);
     let mut replayed = Replayed::new(turns);
-    assert!(replayed.open(&Pid(7)).unwrap().is_ok(), "the second open");
     assert!(
-        replayed.open(&Pid(7)).is_err(),
+        replayed.open(&Pid::of::<7>()).unwrap().is_ok(),
+        "the second open"
+    );
+    assert!(
+        replayed.open(&Pid::of::<7>()).is_err(),
         "the first open is in an earlier turn"
     );
     let judge = judge.borrow();
@@ -419,7 +431,7 @@ fn a_call_from_another_turn_is_a_miss() {
 #[test]
 fn entering_at_a_place_the_thread_lacks_is_a_miss() {
     let (turns, judge) = replaying(|mut api| {
-        api.open(&Pid(7)).unwrap().unwrap();
+        api.open(&Pid::of::<7>()).unwrap().unwrap();
     });
     let thread = *turns.0.borrow().process().threads.keys().next().unwrap();
     turns.0.borrow_mut().enter(thread, usize::MAX);
@@ -430,7 +442,7 @@ fn entering_at_a_place_the_thread_lacks_is_a_miss() {
         judge.borrow().misses
     );
     assert!(
-        Replayed::new(turns).open(&Pid(7)).is_err(),
+        Replayed::new(turns).open(&Pid::of::<7>()).is_err(),
         "no turn to answer from"
     );
     assert_eq!(
@@ -446,12 +458,12 @@ fn entering_at_a_place_the_thread_lacks_is_a_miss() {
 /// opening and the one that had exited left out, and a repeat held once.
 #[test]
 fn the_replay_holds_the_ignored_processes_live_held() {
-    let named = [Pid(7), REFUSED, EXITED, Pid(7)];
+    let named = [Pid::of::<7>(), REFUSED, EXITED, Pid::of::<7>()];
     let mut live = None;
     let (turns, judge) = replaying(|mut api| {
         live = Some(Ignored::hold(&mut api, &named).unwrap().pids());
     });
-    assert_eq!(live, Some(vec![Pid(7)]));
+    assert_eq!(live, Some(vec![Pid::of::<7>()]));
     let replayed = Ignored::hold(&mut Replayed::new(turns), &named).unwrap();
     assert_eq!(Some(replayed.pids()), live);
     assert!(!replayed.contains(REFUSED));

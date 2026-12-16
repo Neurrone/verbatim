@@ -30,7 +30,7 @@ fn a_kept_window_is_fetched_only_by_a_step_that_needs_its_object() {
     let script = reader.script();
     script.object(
         MsaaIds {
-            window: WindowHandle(33),
+            window: WindowHandle::of::<33>(),
             object: -4,
             child: 0,
         },
@@ -75,7 +75,7 @@ fn a_kept_windows_fetch_error_is_its_steps() {
         } else {
             reader.script().object(
                 MsaaIds {
-                    window: WindowHandle(33),
+                    window: WindowHandle::of::<33>(),
                     object: -4,
                     child: 0,
                 },
@@ -107,12 +107,12 @@ fn a_fetch_for_a_step_on_a_window_kept_in_its_batch_answers_its_error() {
     for (error, answer) in cases {
         let mut reader = Reader::new();
         let script = reader.script();
-        script.window(WindowHandle(33), facts("SysTreeView32", NOTEPAD));
+        script.window(WindowHandle::of::<33>(), facts("SysTreeView32", NOTEPAD));
         place(script, IN_TREE, true);
         replaces_tree(script, NOTEPAD);
         script.object(
             MsaaIds {
-                window: WindowHandle(33),
+                window: WindowHandle::of::<33>(),
                 object: -4,
                 child: 0,
             },
@@ -141,7 +141,7 @@ fn a_kept_window_whose_handle_was_reused_is_gone_with_no_fetch() {
     let script = reader.script();
     script.object(
         MsaaIds {
-            window: WindowHandle(33),
+            window: WindowHandle::of::<33>(),
             object: -4,
             child: 0,
         },
@@ -178,7 +178,7 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
     let script = reader.script();
     script.object(
         MsaaIds {
-            window: WindowHandle(33),
+            window: WindowHandle::of::<33>(),
             object: -4,
             child: 0,
         },

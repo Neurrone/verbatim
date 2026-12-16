@@ -15,7 +15,7 @@ use crate::scripted::{Scripted, el, scripted};
 fn notepad_program() -> Program {
     Program {
         key: ProcessKey::Run(ProcessRun {
-            pid: Pid(8120),
+            pid: Pid::of::<8120>(),
             created: 1,
         }),
         name: AppName::of("notepad"),
@@ -84,15 +84,15 @@ fn a_changed_text_or_number_is_its_value_and_anything_else_none() {
 fn a_window_names_the_process_serving_it_and_its_owner() {
     let thread = ThreadId::new(8124).expect("a thread");
     let window = |process, program| NodeWindow {
-        handle: WindowHandle(31),
-        top_level: WindowHandle(30),
-        root_owner: WindowHandle(30),
+        handle: WindowHandle::of::<31>(),
+        top_level: WindowHandle::of::<30>(),
+        root_owner: WindowHandle::of::<30>(),
         process,
         program,
         thread,
     };
     let host = ProcessKey::Run(ProcessRun {
-        pid: Pid(600),
+        pid: Pid::of::<600>(),
         created: 2,
     });
     let mut programs = Programs::new();

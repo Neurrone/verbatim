@@ -273,13 +273,11 @@ fn an_outpost_whose_program_has_exited_ends_program_gone() {
         .stdout(std::process::Stdio::null())
         .spawn()
         .expect("a child");
-    let ProcessRead::Running { created, .. } = read_process(sort.id()) else {
+    let pid = Pid::known(sort.id()).expect("a child");
+    let ProcessRead::Running { created, .. } = read_process(pid) else {
         panic!("the child does not run");
     };
-    let run = ProcessRun {
-        pid: Pid(sort.id()),
-        created,
-    };
+    let run = ProcessRun { pid, created };
     drop(sort.stdin.take());
     sort.wait().expect("the child ends");
     drop(sort);
@@ -293,14 +291,11 @@ fn an_outpost_whose_program_has_exited_ends_program_gone() {
 
 /// The test's own run, which an outpost can be assigned since it runs.
 fn own_run() -> ProcessRun {
-    let pid = std::process::id();
+    let pid = Pid::known(std::process::id()).expect("this process");
     let ProcessRead::Running { created, .. } = read_process(pid) else {
         panic!("the test's own process cannot be read");
     };
-    ProcessRun {
-        pid: Pid(pid),
-        created,
-    }
+    ProcessRun { pid, created }
 }
 
 /// The assignment of `program` to an outpost.

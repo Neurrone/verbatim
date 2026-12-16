@@ -551,9 +551,9 @@ mod tests {
             ShellWork::Open("C:\\folder".to_owned()),
             ShellWork::ForegroundWindow,
             ShellWork::KeyState(0x14),
-            ShellWork::Hung(vec![WindowHandle(5), WindowHandle(6)]),
+            ShellWork::Hung(vec![WindowHandle::of::<5>(), WindowHandle::of::<6>()]),
             ShellWork::MovePointer(pointer),
-            ShellWork::Acceptance(vec![WindowHandle(8)]),
+            ShellWork::Acceptance(vec![WindowHandle::of::<8>()]),
             ShellWork::FocusWindow(StartWindow::Foreground),
         ]
         .into_iter()
@@ -568,7 +568,7 @@ mod tests {
                     assert_eq!(target, "C:\\folder");
                     answer.done(())
                 }
-                Asked::ForegroundWindow(answer) => answer.done(Some(WindowHandle(9))),
+                Asked::ForegroundWindow(answer) => answer.done(Some(WindowHandle::of::<9>())),
                 Asked::KeyState(key, answer) => answer.done(key == 0x14),
                 Asked::Hung(windows, answer) => answer.done(windows[1..].to_vec()),
                 Asked::MovePointer(moved, answer) => {
@@ -583,7 +583,7 @@ mod tests {
                 ),
                 Asked::FocusWindow(start, answer) => {
                     assert_eq!(start, StartWindow::Foreground);
-                    answer.done(FocusWindowRead::Desktop(WindowHandle(1)))
+                    answer.done(FocusWindowRead::Desktop(WindowHandle::of::<1>()))
                 }
             })
         })

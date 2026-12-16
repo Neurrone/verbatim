@@ -103,7 +103,7 @@ fn frame(run: ProcessRun, children: u32) -> NodeRead {
         has(PropertyId::ClientChildCount, PropertyValue::Count(children)),
     ];
     let client = MsaaIds {
-        window: WindowHandle(1),
+        window: WindowHandle::of::<1>(),
         object: -4,
         child: 0,
     };

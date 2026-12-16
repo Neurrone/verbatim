@@ -349,7 +349,7 @@ mod tests {
         use super::{ReadsNoOwners, Run};
 
         let key = ProcessKey::Run(ProcessRun {
-            pid: Pid(8120),
+            pid: Pid::of::<8120>(),
             created: 1,
         });
         let focus = || {

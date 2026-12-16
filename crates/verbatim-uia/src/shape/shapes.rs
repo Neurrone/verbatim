@@ -77,7 +77,7 @@ impl RoleCore {
     /// ([`NodeDetails::window`]); `None` for an element inside a window.
     #[must_use]
     pub fn window(&self) -> Option<WindowHandle> {
-        (self.hwnd != 0).then(|| WindowHandle(u64::from_ne_bytes(self.hwnd.to_ne_bytes())))
+        self.hwnd.and_then(WindowHandle::new)
     }
 }
 

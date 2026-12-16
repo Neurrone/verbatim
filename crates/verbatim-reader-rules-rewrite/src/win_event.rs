@@ -823,7 +823,7 @@ mod hooks_tests {
     /// a miss, so the event filtered over it is dropped.
     #[test]
     fn the_hooks_reads_go_through_the_api_and_keep_a_miss() {
-        let window = WindowHandle(0x20);
+        let window = WindowHandle::of::<0x20>();
         let raw = RawWinEvent {
             event: EVENT_SYSTEM_FOREGROUND,
             hwnd: 0x20,
@@ -857,7 +857,7 @@ mod hooks_tests {
     /// told.
     #[test]
     fn a_hooked_event_is_told_with_its_thread_and_time_unless_a_read_missed() {
-        let desktop = WindowHandle(0x10);
+        let desktop = WindowHandle::of::<0x10>();
         let callback = MsaaCallback::WinEvent {
             event: EVENT_SYSTEM_DESKTOPSWITCH,
             window: 0,

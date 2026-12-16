@@ -405,8 +405,8 @@ Public API:
   the listener, given `--ignore-pids`, drops them before queuing.
 - `run` — what Windows says of a process by its id, by the readers' one
   rule for "ended" (`verbatim_reader_rules_rewrite::answers::windows`) over
-  `verbatim_win32::process::Live`'s calls, unrecorded: `read_process(pid)`,
-  whether a process runs, with its creation time and executable, refuses
+  `verbatim_win32::process::Live`'s calls, unrecorded: `this_process()`,
+  the calling process as a `Pid`; `read_process(pid)`, whether a process runs, with its creation time and executable, refuses
   this one, has ended, or `Failed` with the error of a call that says
   nothing of whether it runs; `run_state(run)`, which opens the process
   once and reads, on that one handle, its creation time and a wait of zero

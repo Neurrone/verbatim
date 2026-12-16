@@ -488,7 +488,7 @@ impl Served {
         let opened = opened.map(|elements| {
             let elements = elements.into_iter().map(|(name, window)| FollowedElement {
                 element: unopened(name),
-                window: WindowHandle(window),
+                window: WindowHandle::try_from(window).expect("a window"),
             });
             Opened {
                 elements: elements.collect(),
@@ -573,7 +573,7 @@ impl Served {
     pub fn heard_of(&mut self, follow: u64, kind: EventKind, hung: Option<Box<WindowFacts>>) {
         let about = About {
             said: said(kind),
-            process: Pid(40),
+            process: Pid::of::<40>(),
             program: Some(program(RUN)),
             at: Time(self.now),
             hung,

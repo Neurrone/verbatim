@@ -165,7 +165,7 @@ impl Objects for Live {
 
 impl ProcessApi for Live {
     fn open(&mut self, pid: &verbatim_model::Pid) -> Result<Result<QueryHandle, i32>, Infallible> {
-        Ok(QueryHandle::open(pid.0))
+        Ok(QueryHandle::open(pid.get()))
     }
 
     fn exit_code(&mut self, process: &QueryHandle) -> Result<Result<u32, i32>, Infallible> {

@@ -6,7 +6,7 @@
 //! window shown among them. Speech a key caused carries the key's number
 //! ([`KeySeq`]).
 
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 
 use serde::{Deserialize, Serialize};
 
@@ -16,20 +16,68 @@ use crate::text::{CaretReport, FocusText, SelectionChange};
 use crate::tree::{NodeSnapshot, StateSet};
 
 /// A Windows process identifier, used to name the application an outpost
-/// watches and to key supervisor state.
-// TODO(old crates): non-zero, with `Pid::known` as the one parse, once today's
-// Core and reader crates are deleted (`docs/roadmap/skeleton.md`, "Today's
-// Core and reader crates deleted from main"), since their sites take 0 for
-// none (Claude, 2026-12-10).
+/// watches and to key supervisor state. Never 0, which Windows and UI
+/// Automation give for none, so what can have no process says so with an
+/// `Option` or a variant of its own.
+///
+/// ```compile_fail,E0423
+/// let none = verbatim_model::Pid(0);
+/// ```
+///
+/// ```compile_fail,E0080
+/// let none = verbatim_model::Pid::of::<0>();
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct Pid(pub u32);
+#[serde(try_from = "u32", into = "u32")]
+pub struct Pid(NonZeroU32);
 
 impl Pid {
     /// The process an id Windows or UI Automation gave names, `None` for
-    /// 0, which names none.
+    /// 0, which names none: the one parse of a process id.
     #[must_use]
     pub const fn known(id: u32) -> Option<Self> {
-        if id == 0 { None } else { Some(Self(id)) }
+        match NonZeroU32::new(id) {
+            Some(id) => Some(Self(id)),
+            None => None,
+        }
+    }
+
+    /// The process `ID`, an id written in the code; 0 does not compile.
+    #[must_use]
+    pub const fn of<const ID: u32>() -> Self {
+        Self(const { NonZeroU32::new(ID).expect("a process is never 0") })
+    }
+
+    /// Its id.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0.get()
+    }
+}
+
+impl TryFrom<u32> for Pid {
+    type Error = &'static str;
+
+    fn try_from(id: u32) -> Result<Self, Self::Error> {
+        Self::known(id).ok_or("a process is never 0")
+    }
+}
+
+impl From<NonZeroU32> for Pid {
+    fn from(id: NonZeroU32) -> Self {
+        Self(id)
+    }
+}
+
+impl From<Pid> for NonZeroU32 {
+    fn from(pid: Pid) -> Self {
+        pid.0
+    }
+}
+
+impl From<Pid> for u32 {
+    fn from(pid: Pid) -> Self {
+        pid.get()
     }
 }
 
@@ -83,48 +131,101 @@ impl From<ThreadId> for u32 {
     }
 }
 
-/// A native window handle, as an opaque number.
+/// A native window handle, as an opaque number. Never 0, which Windows
+/// gives for none, so what can have no window says so with an `Option` or a
+/// variant of its own.
 ///
 /// Window handles are the one identity that means the same thing in every
 /// process, so they are how windows are compared across outposts (node ids
 /// are per outpost).
-// TODO(old crates): non-zero, with `WindowHandle::new(isize)` as the one parse, once today's
-// Core and reader crates are deleted (`docs/roadmap/skeleton.md`, "Today's
-// Core and reader crates deleted from main"), since their sites take 0 for
-// none (Claude, 2026-12-10).
+///
+/// ```compile_fail,E0423
+/// let none = verbatim_model::WindowHandle(0);
+/// ```
+///
+/// ```compile_fail,E0080
+/// let none = verbatim_model::WindowHandle::of::<0>();
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct WindowHandle(pub u64);
+#[serde(try_from = "u64", into = "u64")]
+pub struct WindowHandle(NonZeroU64);
 
 impl WindowHandle {
     /// The window a handle Windows gave names, its bits kept whole; `None`
-    /// for 0, which names none.
+    /// for 0, which names none: the one parse of a window handle.
     #[must_use]
     pub const fn new(window: isize) -> Option<Self> {
-        if window == 0 {
-            None
-        } else {
-            Some(Self(u64::from_ne_bytes(window.to_ne_bytes())))
+        Self::numbered(u64::from_ne_bytes(window.to_ne_bytes()))
+    }
+
+    /// The window `HANDLE`, a handle written in the code; 0 does not
+    /// compile.
+    #[must_use]
+    pub const fn of<const HANDLE: u64>() -> Self {
+        Self(const { NonZeroU64::new(HANDLE).expect("a window is never 0") })
+    }
+
+    /// The window `handle`, the number [`Self::get`] gives, names; `None`
+    /// for 0.
+    const fn numbered(handle: u64) -> Option<Self> {
+        match NonZeroU64::new(handle) {
+            Some(handle) => Some(Self(handle)),
+            None => None,
         }
+    }
+
+    /// Its handle's bits, as a message or a log writes them.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0.get()
     }
 }
 
-/// A window as Windows names it, its handle's bits kept whole.
-impl From<isize> for WindowHandle {
-    fn from(window: isize) -> Self {
-        Self(u64::from_ne_bytes(window.to_ne_bytes()))
+impl TryFrom<u64> for WindowHandle {
+    type Error = &'static str;
+
+    fn try_from(handle: u64) -> Result<Self, Self::Error> {
+        Self::numbered(handle).ok_or("a window is never 0")
+    }
+}
+
+impl From<WindowHandle> for u64 {
+    fn from(window: WindowHandle) -> Self {
+        window.get()
     }
 }
 
 /// The window a handle names, as Windows names it.
 impl From<WindowHandle> for isize {
     fn from(window: WindowHandle) -> Self {
-        isize::from_ne_bytes(window.0.to_ne_bytes())
+        isize::from_ne_bytes(window.get().to_ne_bytes())
     }
 }
 
-/// No window, the default of a window handle a message left out.
-fn no_window() -> WindowHandle {
-    WindowHandle(0)
+/// A window that may be none, written as its handle with 0 for none, the
+/// control protocol's form of [`WindowFacts::foreground_window`].
+mod window_or_zero {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::WindowHandle;
+
+    #[expect(
+        clippy::ref_option,
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes the field by reference"
+    )]
+    pub(super) fn serialize<S: Serializer>(
+        window: &Option<WindowHandle>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        window.map_or(0, WindowHandle::get).serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<WindowHandle>, D::Error> {
+        u64::deserialize(deserializer).map(WindowHandle::numbered)
+    }
 }
 
 /// Facts about the window an event concerns, read by its outpost with local
@@ -164,9 +265,9 @@ pub struct WindowFacts {
     /// entered the window in front (`docs/parity/focus-context.md`,
     /// "Window announcement on switching applications"). It is never the
     /// foreground record, which only the focus listener's foreground
-    /// change sets.
-    #[serde(default = "no_window")]
-    pub foreground_window: WindowHandle,
+    /// change sets. `None` when no window was in front, written as 0.
+    #[serde(default, with = "window_or_zero")]
+    pub foreground_window: Option<WindowHandle>,
     /// The class of the event's own window, which Core's rules for an
     /// application's windows match, as NVDA's app modules match a window's
     /// class (decision D6). Only a focus change, the one event those rules
@@ -762,14 +863,65 @@ mod percent_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::WindowHandle;
+    use super::{Pid, WindowFacts, WindowHandle};
 
     /// A handle of 0 names no window; any other is kept whole, its bits
     /// those Windows gave.
     #[test]
     fn a_handle_of_zero_is_no_window() {
         assert_eq!(WindowHandle::new(0), None);
-        assert_eq!(WindowHandle::new(0x1_0234), Some(WindowHandle(0x1_0234)));
-        assert_eq!(WindowHandle::new(-1), Some(WindowHandle(u64::MAX)));
+        assert_eq!(
+            WindowHandle::new(0x1_0234),
+            Some(WindowHandle::of::<0x1_0234>())
+        );
+        assert_eq!(
+            WindowHandle::new(-1),
+            Some(WindowHandle::of::<{ u64::MAX }>())
+        );
+        assert_eq!(isize::from(WindowHandle::of::<{ u64::MAX }>()), -1);
+    }
+
+    /// A window is written as its number, and 0 is refused when read.
+    #[test]
+    fn a_window_is_written_as_its_number_and_never_read_from_zero() {
+        let window = WindowHandle::of::<7>();
+        assert_eq!(serde_json::to_string(&window).unwrap(), "7");
+        assert_eq!(serde_json::from_str::<WindowHandle>("7").unwrap(), window);
+        assert!(serde_json::from_str::<WindowHandle>("0").is_err());
+    }
+
+    /// An id of 0 names no process.
+    #[test]
+    fn an_id_of_zero_is_no_process() {
+        assert_eq!(Pid::known(0), None);
+        assert_eq!(Pid::known(7), Some(Pid::of::<7>()));
+    }
+
+    /// A process is written as its number, and 0 is refused when read.
+    #[test]
+    fn a_process_is_written_as_its_number_and_never_read_from_zero() {
+        let pid = Pid::of::<7>();
+        assert_eq!(serde_json::to_string(&pid).unwrap(), "7");
+        assert_eq!(serde_json::from_str::<Pid>("7").unwrap(), pid);
+        assert!(serde_json::from_str::<Pid>("0").is_err());
+    }
+
+    /// No foreground window is written as 0, and read from 0 and from a
+    /// message that leaves it out, so the control protocol's form stands.
+    #[test]
+    fn no_foreground_window_is_written_as_zero() {
+        let read = |text: &str| serde_json::from_str::<WindowFacts>(text).unwrap();
+        let left_out = read(r#"{"top_level":1,"root_owner":2,"topmost":false}"#);
+        assert_eq!(left_out.foreground_window, None);
+        let written = serde_json::to_value(&left_out).unwrap();
+        assert_eq!(written["foreground_window"], 0);
+        assert_eq!(read(&written.to_string()), left_out);
+        let in_front = WindowFacts {
+            foreground_window: Some(WindowHandle::of::<3>()),
+            ..left_out
+        };
+        let written = serde_json::to_value(&in_front).unwrap();
+        assert_eq!(written["foreground_window"], 3);
+        assert_eq!(read(&written.to_string()), in_front);
     }
 }

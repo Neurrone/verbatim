@@ -305,13 +305,13 @@ mod tests {
     #[test]
     fn a_programs_creation_time_is_read_from_windows_count() {
         let run = ProcessRun {
-            pid: Pid(7),
+            pid: Pid::of::<7>(),
             created: 12_345 * 10_000 + 9_999,
         };
         assert_eq!(
             Program::of(run),
             Program {
-                pid: Pid(7),
+                pid: Pid::of::<7>(),
                 created_ms: 12_345
             }
         );

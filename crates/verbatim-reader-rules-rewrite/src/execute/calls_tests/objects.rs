@@ -72,14 +72,14 @@ fn a_node_is_sent_under_its_objects_api() {
 fn a_windows_provider_and_identity_are_read_with_no_object() {
     let mut reader = Reader::new();
     let script = reader.script();
-    script.window(WindowHandle(33), facts("SysTreeView32", NOTEPAD));
+    script.window(WindowHandle::of::<33>(), facts("SysTreeView32", NOTEPAD));
     place(script, IN_TREE, true);
     script.now(Time(0));
     script.provider(
-        WindowHandle(33),
+        WindowHandle::of::<33>(),
         Ok::<_, CallError>(ProviderAnswer::NoProvider),
     );
-    script.window(WindowHandle(33), facts("SysTreeView32", NOTEPAD));
+    script.window(WindowHandle::of::<33>(), facts("SysTreeView32", NOTEPAD));
     let set = vec![
         PropertyId::UiaProvider,
         PropertyId::RuntimeId,
@@ -87,12 +87,12 @@ fn a_windows_provider_and_identity_are_read_with_no_object() {
     ];
     let unfetched = reader.ask(vec![read(tree(), set)]);
     let script = reader.script();
-    script.window(WindowHandle(33), facts("SysTreeView32", NOTEPAD));
+    script.window(WindowHandle::of::<33>(), facts("SysTreeView32", NOTEPAD));
     place(script, IN_TREE, true);
     replaces_tree(script, NOTEPAD);
     script.object(
         MsaaIds {
-            window: WindowHandle(33),
+            window: WindowHandle::of::<33>(),
             object: -4,
             child: 0,
         },
@@ -235,7 +235,7 @@ fn a_read_gone_refused_or_broken_fails_whole() {
 #[test]
 fn an_identity_read_counts_its_query_and_its_string() {
     let event = Some(MsaaIds {
-        window: WindowHandle(1),
+        window: WindowHandle::of::<1>(),
         object: -4,
         child: 0,
     });
@@ -263,7 +263,7 @@ fn an_identity_read_counts_its_query_and_its_string() {
 #[test]
 fn only_an_object_at_its_own_child_id_is_asked_for_ia2() {
     let ids = |child| MsaaIds {
-        window: WindowHandle(1),
+        window: WindowHandle::of::<1>(),
         object: -4,
         child,
     };
@@ -290,7 +290,7 @@ fn only_an_object_at_its_own_child_id_is_asked_for_ia2() {
 #[test]
 fn a_failed_or_null_ia2_ask_is_a_plain_object() {
     let ids = |object| MsaaIds {
-        window: WindowHandle(1),
+        window: WindowHandle::of::<1>(),
         object,
         child: 0,
     };
@@ -320,7 +320,7 @@ fn each_read_of_an_objects_children_counts_every_call_it_makes() {
     use crate::platform::{MsaaObject, Step, Stepped};
     let held = HeldIds {
         event: Some(MsaaIds {
-            window: WindowHandle(1),
+            window: WindowHandle::of::<1>(),
             object: -4,
             child: 0,
         }),
@@ -372,7 +372,7 @@ fn each_read_of_an_objects_children_counts_every_call_it_makes() {
 #[test]
 fn a_failed_message_is_gone_only_when_its_window_is() {
     use verbatim_windows_calls::api::msaa::IntegerMessage::ListViewItemCount;
-    let window = WindowHandle(256);
+    let window = WindowHandle::of::<256>();
     let failure = AppFailure::of_code(0x8000_4005_u32.cast_signed());
     let mut platform = scripted();
     platform
@@ -393,4 +393,29 @@ fn a_failed_message_is_gone_only_when_its_window_is() {
     assert_eq!(sent(&mut platform), Err(CallError::Failed(failure)));
     assert_eq!(sent(&mut platform), Ok(3));
     assert_eq!(platform.take_counts().window_messages, 3);
+}
+
+/// An identity that names an object in window 0 is no event's address, as
+/// NVDA takes one (`NVDAObjects/IAccessible/__init__.py` 809 to 812 and
+/// 1406 to 1407).
+#[test]
+fn an_identity_in_window_0_is_no_address() {
+    let ids = MsaaIds {
+        window: WindowHandle::of::<256>(),
+        object: -4,
+        child: 0,
+    };
+    let mut platform = scripted();
+    platform
+        .world()
+        .object(ids, Ok::<_, CallError>(el("windowed")))
+        .object_address(el("windowed"), Some(ids))
+        .object(ids, Ok::<_, CallError>(el("windowless")))
+        .object_in_window_0(el("windowless"));
+    let mut address = || {
+        let object = platform.object(ids).expect("the object is there");
+        platform.object_address(&object)
+    };
+    assert_eq!(address(), Some(ids));
+    assert_eq!(address(), None);
 }

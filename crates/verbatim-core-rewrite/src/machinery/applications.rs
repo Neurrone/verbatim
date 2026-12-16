@@ -25,8 +25,8 @@ impl Applications {
         let records = self.by_key.iter();
         records
             .map(|key| match key {
-                ProcessKey::Run(run) => format!("{} created {}", run.pid.0, run.created),
-                ProcessKey::Unopenable(pid) => format!("{} unopenable", pid.0),
+                ProcessKey::Run(run) => format!("{} created {}", run.pid.get(), run.created),
+                ProcessKey::Unopenable(pid) => format!("{} unopenable", pid.get()),
             })
             .collect()
     }

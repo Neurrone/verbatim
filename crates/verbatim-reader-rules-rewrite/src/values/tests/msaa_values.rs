@@ -187,31 +187,34 @@ fn a_tree_view_items_child_count_walks_its_children_by_message() {
     let mut script = scripted();
     script
         .world()
-        .window(WindowHandle(256), Some(facts("SysTreeView32", true)))
+        .window(
+            WindowHandle::of::<256>(),
+            Some(facts("SysTreeView32", true)),
+        )
         .object_ids(el("o"), ids)
         .message(
-            WindowHandle(256),
+            WindowHandle::of::<256>(),
             IntegerMessage::TreeViewItemOfChild,
             7,
             0,
             Ok::<_, CallError>(100_i64),
         )
         .message(
-            WindowHandle(256),
+            WindowHandle::of::<256>(),
             IntegerMessage::TreeViewNextItem,
             4,
             100,
             Ok::<_, CallError>(101_i64),
         )
         .message(
-            WindowHandle(256),
+            WindowHandle::of::<256>(),
             IntegerMessage::TreeViewNextItem,
             1,
             101,
             Ok::<_, CallError>(102_i64),
         )
         .message(
-            WindowHandle(256),
+            WindowHandle::of::<256>(),
             IntegerMessage::TreeViewNextItem,
             1,
             102,
@@ -224,7 +227,10 @@ fn a_tree_view_items_child_count_walks_its_children_by_message() {
     let mut script = scripted();
     script
         .world()
-        .window(WindowHandle(256), Some(facts("SysListView32", true)))
+        .window(
+            WindowHandle::of::<256>(),
+            Some(facts("SysListView32", true)),
+        )
         .object_ids(el("o"), ids);
     assert_eq!(msaa(&mut script, &[PropertyId::ChildCount]), [Ok(None)]);
     // A class that only holds the tree view's name is not one, as NVDA
@@ -232,13 +238,16 @@ fn a_tree_view_items_child_count_walks_its_children_by_message() {
     let mut script = scripted();
     script
         .world()
-        .window(WindowHandle(256), Some(facts("SysTreeView32Ex", true)))
+        .window(
+            WindowHandle::of::<256>(),
+            Some(facts("SysTreeView32Ex", true)),
+        )
         .object_ids(el("o"), ids);
     assert_eq!(msaa(&mut script, &[PropertyId::ChildCount]), [Ok(None)]);
     let mut script = scripted();
     script
         .world()
-        .window(WindowHandle(256), None::<WindowFacts>);
+        .window(WindowHandle::of::<256>(), None::<WindowFacts>);
     let object = Object::Msaa(script.world().object_of(el("o")));
     assert_eq!(
         read(
@@ -305,8 +314,8 @@ fn an_msaa_objects_address_and_window_facts_need_no_field() {
     script
         .world()
         .object_ids(el("o"), ids)
-        .window(WindowHandle(256), Some(facts("Button", false)))
-        .window(WindowHandle(256), Some(facts("Button", false)));
+        .window(WindowHandle::of::<256>(), Some(facts("Button", false)))
+        .window(WindowHandle::of::<256>(), Some(facts("Button", false)));
     assert_eq!(
         msaa(
             &mut script,
@@ -320,7 +329,7 @@ fn an_msaa_objects_address_and_window_facts_need_no_field() {
         // The common properties first, then MSAA's own.
         [
             Ok(Some(PropertyValue::Window(WINDOW))),
-            Ok(Some(PropertyValue::Process(Pid(9000)))),
+            Ok(Some(PropertyValue::Process(Pid::of::<9000>()))),
             Ok(Some(shown("Button"))),
             Ok(Some(PropertyValue::MsaaAddress(ids))),
         ]
@@ -371,11 +380,15 @@ fn the_edit_of_a_named_combo_box_has_no_name() {
         .object_ids(el("w"), WHOLE)
         .object_address(el("w"), Some(window_object))
         .field(el("w"), Field::Role, Ok::<_, CallError>(Value::I4(9)))
-        .ancestor(WindowHandle(256), Ancestor::Parent, Some(WindowHandle(300)))
-        .desktop(Some(WindowHandle(1)))
+        .ancestor(
+            WindowHandle::of::<256>(),
+            Ancestor::Parent,
+            Some(WindowHandle::of::<300>()),
+        )
+        .desktop(Some(WindowHandle::of::<1>()))
         .object(
             MsaaIds {
-                window: WindowHandle(300),
+                window: WindowHandle::of::<300>(),
                 object: -4,
                 child: 0,
             },
@@ -446,7 +459,7 @@ fn a_multi_line_edit_window_gives_its_client_the_multi_line_state() {
         if ids == client {
             script
                 .world()
-                .window(WindowHandle(256), styled(class, style));
+                .window(WindowHandle::of::<256>(), styled(class, style));
         }
         let expected = if multiline {
             states(&[State::Multiline])
@@ -473,17 +486,17 @@ fn a_tree_views_item_has_no_value_and_an_outline_items_number_is_dropped() {
         script
             .world()
             .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(role)))
-            .window(WindowHandle(256), Some(facts(class, false)));
+            .window(WindowHandle::of::<256>(), Some(facts(class, false)));
         let tree = class == "SysTreeView32" && matches!(role, 36 | 12);
         if tree {
             script
                 .world()
-                .window(WindowHandle(256), Some(facts(class, false)));
+                .window(WindowHandle::of::<256>(), Some(facts(class, false)));
         } else {
             script
                 .world()
                 .field(el("o"), Field::State, Ok::<_, CallError>(Value::I4(0)))
-                .window(WindowHandle(256), Some(facts(class, false)))
+                .window(WindowHandle::of::<256>(), Some(facts(class, false)))
                 .field(el("o"), Field::Value, Ok::<_, CallError>(text(value)));
         }
         msaa(&mut script, &[PropertyId::Role, PropertyId::Value])
@@ -533,10 +546,13 @@ fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
     script
         .world()
         .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(34)))
-        .window(WindowHandle(256), Some(facts("SysListView32", true)))
+        .window(
+            WindowHandle::of::<256>(),
+            Some(facts("SysListView32", true)),
+        )
         .object_ids(el("o"), at(3))
         .message(
-            WindowHandle(256),
+            WindowHandle::of::<256>(),
             IntegerMessage::ListViewItemCount,
             0,
             0,
@@ -551,41 +567,47 @@ fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
         script
             .world()
             .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(36)))
-            .window(WindowHandle(256), Some(facts("SysTreeView32", true)))
-            .window(WindowHandle(256), Some(facts("SysTreeView32", true)))
+            .window(
+                WindowHandle::of::<256>(),
+                Some(facts("SysTreeView32", true)),
+            )
+            .window(
+                WindowHandle::of::<256>(),
+                Some(facts("SysTreeView32", true)),
+            )
             .object_ids(el("o"), at(7))
             .field(el("o"), Field::Value, Ok::<_, CallError>(text("2")))
             .object_ids(el("o"), at(7))
             .message(
-                WindowHandle(256),
+                WindowHandle::of::<256>(),
                 IntegerMessage::TreeViewItemOfChild,
                 7,
                 0,
                 Ok::<_, CallError>(mapped),
             )
             .message(
-                WindowHandle(256),
+                WindowHandle::of::<256>(),
                 IntegerMessage::TreeViewNextItem,
                 2,
                 item,
                 Ok::<_, CallError>(90_i64),
             )
             .message(
-                WindowHandle(256),
+                WindowHandle::of::<256>(),
                 IntegerMessage::TreeViewNextItem,
                 2,
                 90,
                 Ok::<_, CallError>(0_i64),
             )
             .message(
-                WindowHandle(256),
+                WindowHandle::of::<256>(),
                 IntegerMessage::TreeViewNextItem,
                 1,
                 item,
                 Ok::<_, CallError>(110_i64),
             )
             .message(
-                WindowHandle(256),
+                WindowHandle::of::<256>(),
                 IntegerMessage::TreeViewNextItem,
                 1,
                 110,
@@ -604,7 +626,7 @@ fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
         script
             .world()
             .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(role)))
-            .window(WindowHandle(256), Some(facts(class, true)));
+            .window(WindowHandle::of::<256>(), Some(facts(class, true)));
         assert_eq!(msaa(&mut script, &PLACE), [Ok(None), Ok(None), Ok(None)]);
         assert!(script.world().done(), "{script:?}");
     }

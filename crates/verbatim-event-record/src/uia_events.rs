@@ -103,12 +103,8 @@ impl UiaEvents {
         match self.target {
             Target::Process(pid) => fields.process_id == Some(pid),
             Target::Window { hwnd, pid } => {
-                let own = if fields.hwnd == 0 {
-                    focus_window().unwrap_or(0)
-                } else {
-                    fields.hwnd
-                };
-                window_in_target(hwnd, pid, own)
+                let own = fields.hwnd.or_else(focus_window);
+                own.is_some_and(|own| window_in_target(hwnd, pid, own))
             }
         }
     }
@@ -122,11 +118,7 @@ impl UiaEvents {
         focus: Option<Focus>,
     ) {
         let in_target = self.in_target(fields);
-        let window = if fields.hwnd == 0 {
-            focus_window()
-        } else {
-            Some(fields.hwnd)
-        };
+        let window = fields.hwnd.or_else(focus_window);
         let data = EventData {
             kind,
             in_target,
@@ -165,11 +157,8 @@ pub(crate) fn desktop_parts(events: &UiaEvents) -> Vec<Part> {
                 let fields = element.read();
                 let focus = fields
                     .process_id
-                    .filter(|_| fields.hwnd != 0)
-                    .map(|process| Focus::Uia {
-                        process,
-                        window: fields.hwnd,
-                    });
+                    .zip(fields.hwnd)
+                    .map(|(process, window)| Focus::Uia { process, window });
                 focus_events.record("uia_focus", &fields, (None, None), focus);
             }),
         }),

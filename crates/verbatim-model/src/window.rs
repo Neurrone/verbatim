@@ -24,7 +24,7 @@ impl ServingProcess {
     pub const fn same_process(self, other: Self) -> Same {
         match (self, other) {
             (Self::Process(one), Self::Process(another)) => {
-                if one.0 == another.0 {
+                if one.get() == another.get() {
                     Same::Yes
                 } else {
                     Same::No

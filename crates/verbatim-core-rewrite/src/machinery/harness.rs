@@ -133,7 +133,7 @@ impl Outstanding {
         Self {
             awaited_input: Some(HarnessNumber(1)),
             handled_input: Some(HarnessNumber(2)),
-            unanswered: vec![Pid(3)],
+            unanswered: vec![Pid::of::<3>()],
             queue: 4,
             front: Some("five"),
             requests: 6,

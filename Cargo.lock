@@ -2121,6 +2121,7 @@ dependencies = [
  "verbatim-agent",
  "verbatim-control",
  "verbatim-ia2",
+ "verbatim-model",
  "verbatim-process",
  "verbatim-uia",
  "verbatim-win32",

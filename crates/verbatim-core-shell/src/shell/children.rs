@@ -12,7 +12,7 @@ use verbatim_live::core_shell::door::link::{PipeWriter, ReadControl, Woke, encod
 use verbatim_live::core_shell::door::process::{
     ExitWait, Exiting, RunState, end_without_detach, run_state,
 };
-use verbatim_model::{DEFECT_TARGET, Pid};
+use verbatim_model::DEFECT_TARGET;
 use verbatim_protocol::peer::end::{ChildEnd, CoreEnd, ENDED_BY_CORE};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_windows_calls::api::MenuEnded;
@@ -158,7 +158,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
                 };
                 let read = self
                     .table
-                    .exited(generation, |child| self.windows.exit_code(Pid(child.pid)));
+                    .exited(generation, |child| self.windows.exit_code(child.pid));
                 // Core has stepped its last: the exit is logged, not stepped.
                 drop(exit_input(generation, read));
             }
@@ -300,8 +300,8 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         });
         let generation = open.generation();
         let (commands, messages, child, kind) = resources.into_parts();
-        let pid = Pid(child.pid);
-        let (to_child, to_core) = pipe_places(self.recorder, kind, child.pid, generation).unzip();
+        let pid = child.pid;
+        let (to_child, to_core) = pipe_places(self.recorder, kind, pid, generation).unzip();
         let writer = match self.port.associate(commands) {
             Ok(file) => Writer::Pipe(PipeWriter::new(file), to_child),
             Err(error) => {
@@ -351,12 +351,15 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
                 return;
             }
             RunState::Refused => {
-                tracing::debug!(pid = run.pid.0, "a program to watch cannot be opened now");
+                tracing::debug!(
+                    pid = run.pid.get(),
+                    "a program to watch cannot be opened now"
+                );
                 return;
             }
             RunState::Failed(code) => {
                 tracing::warn!(
-                    pid = run.pid.0,
+                    pid = run.pid.get(),
                     code,
                     "a program to watch could not be opened"
                 );
@@ -373,7 +376,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             // A failure of Windows' pool, such as no memory, outside
             // Verbatim's code: the run is not watched, and Core runs on.
             Err(error) => {
-                tracing::error!(target: DEFECT_TARGET, pid = run.pid.0, %error,
+                tracing::error!(target: DEFECT_TARGET, pid = run.pid.get(), %error,
                     "a program's exit cannot be waited for; it is not watched");
             }
         }
@@ -386,7 +389,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             Some(ProgramWatch::Waiting(wait)) => self.stepped_exits.push(wait),
             Some(ProgramWatch::Told) => {}
             None => {
-                tracing::error!(target: DEFECT_TARGET, pid = run.pid.0,
+                tracing::error!(target: DEFECT_TARGET, pid = run.pid.get(),
                     "an exit of a program not watched");
                 return Vec::new();
             }
@@ -400,7 +403,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         let Exit(generation) = *exit;
         let read = self
             .table
-            .exited(generation, |child| self.windows.exit_code(Pid(child.pid)));
+            .exited(generation, |child| self.windows.exit_code(child.pid));
         exit_input(generation, read)
     }
 }

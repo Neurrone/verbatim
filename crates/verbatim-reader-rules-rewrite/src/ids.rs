@@ -347,7 +347,7 @@ mod tests {
         };
         assert_eq!(released(&mut ids), vec![id(3)]);
 
-        ids.lose(|_, window| window.is_some_and(|window| window.handle.0 == 31));
+        ids.lose(|_, window| window.is_some_and(|window| window.handle.get() == 31));
         assert_eq!(released(&mut ids), vec![id(2)]);
         ids.lose(|slot, _| slot == other);
         assert_eq!(released(&mut ids), Vec::<Id>::new());

@@ -196,8 +196,8 @@ mod tests {
         let thread = |id| ThreadId::new(id).expect("a thread");
         let mut other = window(7);
         other.thread = thread(3);
-        assert!(!InUse::new(WindowHandle(9), thread(4)).holds(&other));
-        assert!(InUse::new(WindowHandle(9), thread(3)).holds(&other));
-        assert!(InUse::new(WindowHandle(7), thread(4)).holds(&other));
+        assert!(!InUse::new(WindowHandle::of::<9>(), thread(4)).holds(&other));
+        assert!(InUse::new(WindowHandle::of::<9>(), thread(3)).holds(&other));
+        assert!(InUse::new(WindowHandle::of::<7>(), thread(4)).holds(&other));
     }
 }

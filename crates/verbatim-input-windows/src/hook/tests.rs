@@ -113,7 +113,7 @@ fn a_switch_away_in_the_view_forgets_the_modifier_down_before_it() {
     );
     assert_eq!(decide(&mut state, key(CAPS), 0, 0), KeyDecision::Swallow);
     view.set(Some(HookForeground {
-        window: WindowHandle(1),
+        window: WindowHandle::of::<1>(),
         holds_keys: false,
         focus_text: FocusTextKind::None,
         keyboard_thread: None,
@@ -159,7 +159,7 @@ fn window_in_front() -> HWND {
 /// the focus in text, typed with the calling thread's layout.
 fn in_front() -> HookForeground {
     HookForeground {
-        window: WindowHandle(7),
+        window: WindowHandle::of::<7>(),
         holds_keys: true,
         focus_text: FocusTextKind::Field,
         // SAFETY: no preconditions.
@@ -485,7 +485,7 @@ fn no_key_is_held_until_core_has_a_view_of_the_window_in_front() {
     let reports = Arc::new(Mutex::new(Vec::new()));
     let mut state = holding_state(&reports);
     state.foreground.set(Some(HookForeground {
-        window: WindowHandle(8),
+        window: WindowHandle::of::<8>(),
         ..in_front()
     }));
     assert_eq!(

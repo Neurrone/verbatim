@@ -101,7 +101,7 @@ fn a_set_goes_out_and_back_unchanged() {
         name: None,
         role: Some(Role::Button),
         states: Some(StateSet::new()),
-        window: Some(WindowHandle(7)),
+        window: Some(WindowHandle::of::<7>()),
     };
     assert_eq!(Focus::parse(focus.clone().into_values()), Ok(focus));
 }
@@ -172,8 +172,14 @@ fn a_wrong_value_names_its_own_type() {
             }),
             ValueKind::Rect,
         ),
-        (PropertyValue::Window(WindowHandle(9)), ValueKind::Window),
-        (PropertyValue::Process(crate::Pid(7)), ValueKind::Process),
+        (
+            PropertyValue::Window(WindowHandle::of::<9>()),
+            ValueKind::Window,
+        ),
+        (
+            PropertyValue::Process(crate::Pid::of::<7>()),
+            ValueKind::Process,
+        ),
         (PropertyValue::Number(Number(0.5)), ValueKind::Number),
     ];
     for (value, found) in others {
@@ -218,7 +224,7 @@ fn values_travel_as_json_and_back() {
         name: Some("Save".to_owned()),
         role: None,
         states: None,
-        window: Some(WindowHandle(9)),
+        window: Some(WindowHandle::of::<9>()),
     }
     .into_values();
     let json = serde_json::to_string(&values).unwrap();

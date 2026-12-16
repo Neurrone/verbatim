@@ -93,7 +93,7 @@ impl Wiring {
         let menu = GestureId::parse("kb:verbatim+v").expect("a gesture");
         let tables = Tables::for_layout(KeyboardLayout::Desktop, menu);
         let own = ProcessRun {
-            pid: Pid(4),
+            pid: Pid::of::<4>(),
             created: 1,
         };
         Self {

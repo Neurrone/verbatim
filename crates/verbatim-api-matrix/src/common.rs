@@ -395,7 +395,9 @@ pub fn abandoned(
 /// mockapp for.
 fn desktop_client() -> Reached {
     Reached::Object(MsaaIds {
-        window: WindowHandle::from(verbatim_win32::window::desktop_window()),
+        window: verbatim_win32::window::desktop_window()
+            .and_then(WindowHandle::new)
+            .expect("the desktop"),
         object: CLIENT,
         child: 0,
     })
@@ -469,7 +471,7 @@ impl Taskbar {
         };
         let window = found.expect("the desktop has a taskbar");
         Self {
-            window: WindowHandle::from(window.0 as isize),
+            window: WindowHandle::new(window.0 as isize).expect("a window"),
             _turn: turn,
         }
     }

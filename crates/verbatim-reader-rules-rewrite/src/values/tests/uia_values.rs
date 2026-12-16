@@ -306,7 +306,7 @@ fn a_native_window_of_zero_is_none_and_a_process_is_its_id() {
             &[(uia::NATIVE_WINDOW, Value::I4(0x200))],
             PropertyId::NativeWindow
         ),
-        Some(PropertyValue::Window(WindowHandle(0x200)))
+        Some(PropertyValue::Window(WindowHandle::of::<0x200>()))
     );
     assert_eq!(
         one(
@@ -317,7 +317,7 @@ fn a_native_window_of_zero_is_none_and_a_process_is_its_id() {
     );
     assert_eq!(
         one(&[(PROCESS_ID, Value::I4(1234))], PropertyId::Process),
-        Some(PropertyValue::Process(Pid(1234)))
+        Some(PropertyValue::Process(Pid::of::<1234>()))
     );
 }
 
@@ -501,8 +501,8 @@ fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() 
     let mut script = element(&[]);
     script
         .world()
-        .window(WindowHandle(256), Some(facts("Edit", true)))
-        .window(WindowHandle(256), Some(facts("Edit", true)));
+        .window(WindowHandle::of::<256>(), Some(facts("Edit", true)))
+        .window(WindowHandle::of::<256>(), Some(facts("Edit", true)));
     assert_eq!(
         readings(
             &mut script,
@@ -514,7 +514,7 @@ fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() 
     let mut script = element(&[]);
     script
         .world()
-        .window(WindowHandle(256), None::<WindowFacts>);
+        .window(WindowHandle::of::<256>(), None::<WindowFacts>);
     assert_eq!(
         read_element(
             script.api(),
@@ -679,7 +679,7 @@ fn an_elements_own_window_is_its_native_window_and_none_otherwise() {
     let mut script = element(&[(uia::NATIVE_WINDOW, Value::I4(0x300))]);
     assert_eq!(
         own_window(script.api(), &el("e")),
-        Some(WindowHandle(0x300))
+        Some(WindowHandle::of::<0x300>())
     );
     let mut script = element(&[(uia::NATIVE_WINDOW, text("0x300"))]);
     assert_eq!(own_window(script.api(), &el("e")), None);

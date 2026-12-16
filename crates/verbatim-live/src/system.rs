@@ -3,12 +3,14 @@
 
 use std::convert::Infallible;
 
-use verbatim_model::{Pid, ThreadId, WindowHandle};
+use verbatim_model::{Pid, WindowHandle};
 use verbatim_recording::utf16::Utf16;
 use verbatim_windows_calls::api::{
     Ancestor, ClockApi, GuiThreadOf, HookScope, Objects, ProcessApi, ThreadWindows, WinEventApi,
     WinEventSink, WindowOwner, WindowsApi,
 };
+
+use verbatim_win32::window::GuiOf;
 
 use crate::{Hook, Process};
 
@@ -43,14 +45,12 @@ impl WindowsApi for System {
     }
 
     fn owner(&mut self, window: &WindowHandle) -> Result<Option<WindowOwner>, Infallible> {
-        let (thread, process) = verbatim_win32::window::owner_raw(isize::from(*window));
-        Ok(ThreadId::new(thread)
-            .zip(Pid::known(process))
-            .map(|(thread, process)| WindowOwner { thread, process }))
+        let owner = verbatim_win32::window::thread_and_process(isize::from(*window));
+        Ok(owner.map(|(thread, process)| WindowOwner { thread, process }))
     }
 
     fn console_host(&mut self, client: &Pid) -> Result<Option<Pid>, Infallible> {
-        Ok(verbatim_win32::provider::console_host_of(client.0).and_then(Pid::known))
+        Ok(verbatim_win32::provider::console_host_of(*client))
     }
 
     fn visible(&mut self, window: &WindowHandle) -> Result<bool, Infallible> {
@@ -77,12 +77,12 @@ impl WindowsApi for System {
         window: &WindowHandle,
         which: &Ancestor,
     ) -> Result<Option<WindowHandle>, Infallible> {
-        let ancestor = verbatim_win32::window::ancestor_raw(isize::from(*window), *which);
-        Ok(WindowHandle::new(ancestor))
+        let ancestor = verbatim_win32::window::ancestor_by(isize::from(*window), *which);
+        Ok(ancestor.and_then(WindowHandle::new))
     }
 
     fn desktop(&mut self) -> Result<Option<WindowHandle>, Infallible> {
-        Ok(WindowHandle::new(verbatim_win32::window::desktop_window()))
+        Ok(verbatim_win32::window::desktop_window().and_then(WindowHandle::new))
     }
 
     fn foreground(&mut self) -> Result<Option<WindowHandle>, Infallible> {
@@ -90,16 +90,16 @@ impl WindowsApi for System {
     }
 
     fn gui_thread(&mut self, thread: &GuiThreadOf) -> Result<Option<ThreadWindows>, Infallible> {
-        // Windows reads thread 0 as the foreground thread.
-        let thread = match thread {
-            GuiThreadOf::Foreground => 0,
-            GuiThreadOf::Of(thread) => thread.get(),
+        let of = match thread {
+            GuiThreadOf::Foreground => GuiOf::Foreground,
+            GuiThreadOf::Of(thread) => GuiOf::Thread(*thread),
         };
-        let read = verbatim_win32::window::gui_thread_raw(thread);
-        Ok(read.map(|(active, focus)| ThreadWindows {
-            active: WindowHandle::new(active),
-            focus: WindowHandle::new(focus),
-        }))
+        Ok(
+            verbatim_win32::window::gui_thread(of).map(|read| ThreadWindows {
+                active: read.active.and_then(WindowHandle::new),
+                focus: read.focus.and_then(WindowHandle::new),
+            }),
+        )
     }
 
     fn ghost_of(&mut self, window: &WindowHandle) -> Result<Option<WindowHandle>, Infallible> {
@@ -165,7 +165,7 @@ impl WinEventApi for System {
         // Windows reads process 0 as every process.
         let process = match process {
             HookScope::AllProcesses => 0,
-            HookScope::One(process) => process.0,
+            HookScope::One(process) => process.get(),
         };
         Ok(verbatim_ia2::sink_hook::set(event, process, sink).map(|hook| Hook { _hook: hook }))
     }

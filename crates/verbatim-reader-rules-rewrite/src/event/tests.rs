@@ -53,7 +53,7 @@ fn checked(
     let check = EventCheck {
         about: About {
             said,
-            process: Pid(8120),
+            process: Pid::of::<8120>(),
             program: None,
             at: Time(0),
             hung: None,
@@ -118,8 +118,8 @@ fn focus_checked_with(
     use verbatim_model::{ThreadId, WindowHandle};
     let facts = |class: &str| WindowFacts {
         class: class.to_owned(),
-        process: ServingProcess::Process(Pid(8120)),
-        program: Pid(8120),
+        process: ServingProcess::Process(Pid::of::<8120>()),
+        program: Pid::of::<8120>(),
         thread: ThreadId::new(8124).expect("a thread"),
         visible: true,
         topmost: false,
@@ -128,29 +128,37 @@ fn focus_checked_with(
     let mut script = scripted();
     let world = script.world();
     world.caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
-    world.window(WindowHandle(31), Some(facts("RichEditD2DPT")));
-    world.window(WindowHandle(30), Some(facts("Notepad")));
-    world.ancestor(WindowHandle(31), Ancestor::Root, Some(WindowHandle(30)));
+    world.window(WindowHandle::of::<31>(), Some(facts("RichEditD2DPT")));
+    world.window(WindowHandle::of::<30>(), Some(facts("Notepad")));
     world.ancestor(
-        WindowHandle(31),
-        Ancestor::RootOwner,
-        Some(WindowHandle(30)),
+        WindowHandle::of::<31>(),
+        Ancestor::Root,
+        Some(WindowHandle::of::<30>()),
     );
-    world.ancestor(WindowHandle(31), Ancestor::Parent, Some(WindowHandle(30)));
-    world.desktop(Some(WindowHandle(10)));
-    world.foreground(Some(WindowHandle(30)));
+    world.ancestor(
+        WindowHandle::of::<31>(),
+        Ancestor::RootOwner,
+        Some(WindowHandle::of::<30>()),
+    );
+    world.ancestor(
+        WindowHandle::of::<31>(),
+        Ancestor::Parent,
+        Some(WindowHandle::of::<30>()),
+    );
+    world.desktop(Some(WindowHandle::of::<10>()));
+    world.foreground(Some(WindowHandle::of::<30>()));
     world.foreground_thread(None);
     world.ancestor(
-        WindowHandle(30),
+        WindowHandle::of::<30>(),
         Ancestor::RootOwner,
-        Some(WindowHandle(30)),
+        Some(WindowHandle::of::<30>()),
     );
     world.now(Time(0));
     // Its class does not decide its interface: its provider is asked,
     // unless a probe of its window stands.
-    if !probes.contains_key(&WindowHandle(31)) {
+    if !probes.contains_key(&WindowHandle::of::<31>()) {
         world.provider(
-            WindowHandle(31),
+            WindowHandle::of::<31>(),
             Ok::<_, CallError>(verbatim_model::objects::ProviderAnswer::Provider),
         );
     }
@@ -166,7 +174,7 @@ fn focus_checked_with(
     let check = EventCheck {
         about: About {
             said: Said::Focus,
-            process: Pid(8120),
+            process: Pid::of::<8120>(),
             program: None,
             at: Time(0),
             hung: None,
@@ -334,7 +342,7 @@ fn a_keyboard_focus_read_with_no_answer_says_why() {
 /// provider is not asked again.
 #[test]
 fn a_standing_probe_of_the_events_window_is_not_made_again() {
-    let window = verbatim_model::WindowHandle(31);
+    let window = verbatim_model::WindowHandle::of::<31>();
     let standing = Probe {
         window,
         thread: verbatim_model::ThreadId::new(8124).expect("a thread"),
@@ -357,9 +365,9 @@ fn a_focus_check_reads_each_kept_elements_keyboard_focus() {
     use verbatim_model::{ThreadId, WindowHandle};
     use verbatim_protocol::peer::{Id, Keeper, NodeWindow, ProgramOf, ServedBy};
     let window = NodeWindow {
-        handle: WindowHandle(31),
-        top_level: WindowHandle(30),
-        root_owner: WindowHandle(30),
+        handle: WindowHandle::of::<31>(),
+        top_level: WindowHandle::of::<30>(),
+        root_owner: WindowHandle::of::<30>(),
         process: ServedBy::Unreadable,
         program: ProgramOf::Unreadable,
         thread: ThreadId::new(8124).expect("a thread"),

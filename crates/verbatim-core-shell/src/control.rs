@@ -13,7 +13,7 @@ use verbatim_core_rewrite::{
     Outstanding, Reply, ReportedAncestry, ReportedEntry, Status,
 };
 use verbatim_core_shell_logic::inbox;
-use verbatim_model::Pid;
+use verbatim_live::core_shell::door::process::this_process;
 use verbatim_protocol::peer::{AppName, ProcessKey};
 use verbatim_windows_calls::api::MenuPosted;
 
@@ -143,7 +143,7 @@ pub fn status_reply(status: &Status) -> CoreStatus {
         }
     });
     CoreStatus {
-        pid: Pid(std::process::id()),
+        pid: this_process(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
         outposts: outposts.collect(),
         ready: status.ready(),
@@ -218,7 +218,7 @@ fn entry_reply(entry: &ReportedEntry) -> FocusEntry {
         name: entry.name().clone(),
         value: entry.value().clone(),
         states: *entry.states(),
-        window: window.handle.0,
+        window: window.handle.get(),
         served_by,
         app: match entry.app() {
             AppName::Read(executable) => App::Read(executable.as_str().to_owned()),
@@ -270,9 +270,9 @@ mod tests {
         assert_eq!(served_by(Core::Unreadable), protocol::ServedBy::Unreadable);
         assert_eq!(
             served_by(Core::Process(
-                verbatim_protocol::peer::ProcessKey::Unopenable(Pid(5))
+                verbatim_protocol::peer::ProcessKey::Unopenable(Pid::of::<5>())
             )),
-            protocol::ServedBy::Unopenable(Pid(5))
+            protocol::ServedBy::Unopenable(Pid::of::<5>())
         );
     }
 
@@ -285,7 +285,7 @@ mod tests {
             protocol::Outstanding {
                 awaited_input: Some(1),
                 handled_input: Some(2),
-                unanswered: vec![Pid(3)],
+                unanswered: vec![Pid::of::<3>()],
                 queue: 4,
                 front: Some("five".to_owned()),
                 requests: 6,

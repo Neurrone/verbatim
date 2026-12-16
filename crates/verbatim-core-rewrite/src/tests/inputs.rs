@@ -193,7 +193,7 @@ impl Rig {
     pub(super) fn up(&mut self, app: AppOutpost) {
         self.doing(move |cx| cx.serve(app.peer()));
         let generation = self.generation(app);
-        let pid = app.run().pid.0;
+        let pid = app.run().pid.get();
         if self.pooled.contains(&generation) {
             let taken = [
                 format!("open {pid}"),
@@ -423,7 +423,7 @@ pub(super) fn element(number: u64, window: u64) -> Told {
 /// `answer`, begun at `began_us`.
 pub(super) fn probe(window: u64, answer: ProviderAnswer, began_us: u64) -> Probe {
     Probe {
-        window: WindowHandle(window),
+        window: WindowHandle::try_from(window).expect("a window"),
         thread: verbatim_model::ThreadId::new(41).unwrap(),
         answer,
         began_us,
@@ -740,6 +740,6 @@ pub(super) fn reasons(cancel: &verbatim_protocol::peer::Cancel) -> String {
 /// The runs a listener is to watch, as a test names them.
 pub(super) fn watched(runs: &NonEmpty<ProcessRun>) -> String {
     let runs = runs.iter();
-    let runs = runs.map(|run| format!("{} created {}", run.pid.0, run.created));
+    let runs = runs.map(|run| format!("{} created {}", run.pid.get(), run.created));
     runs.collect::<Vec<_>>().join(", ")
 }

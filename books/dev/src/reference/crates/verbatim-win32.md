@@ -5,12 +5,8 @@ processes makes: the readers, Core's shell, the MSAA and UIA clients and
 the recording. Every query is local and safe on any thread, a hung
 application's windows included, and none is counted (`books/dev/src/reference/performance.md`, "What
 counts as a call"). Window handles are `isize`. A query that may find no
-window or thread answers `None`, and a thread is a `ThreadId`, which cannot
-be 0. A few forms answer 0 for none: `provider::parent_window`,
-`outermost_nearest_window` and `plain_windows_start`, the raw reads
-`window::ancestor_raw` and `owner_raw`, and
-`window_facts`' `WindowReads` (`parent`, `root`, `root_owner`,
-`foreground`, `active_window`).
+window, thread or process answers `None`, and a thread is a `ThreadId` and a
+process a `Pid`, neither of which can be 0.
 `window::window_class_name` and `WindowReads::class` answer an empty string
 for no window. It is a
 Windows-specific crate and depends on `verbatim-model`,
@@ -94,18 +90,15 @@ Public API:
   debug builds, measured on 2026-11-01, and nothing in release builds.
 
 - `window` — queries by window handle, and `hwnd` and `handle_value`, which turn a handle value into an `HWND` and back. The general ones: `window_exists`,
-  `window_is_visible`, `is_child`, `desktop_window`,
-  `window_class_name`, `window_thread`, `style`, `rect`, `parent` and
-  `related`; `top_level_of`,
-  `root_owner_of` (the top of the owner chain, `GA_ROOTOWNER`),
+  `window_is_visible`, `desktop_window`,
+  `window_class_name`, `window_thread`, `thread_and_process`, `style`,
+  `rect` and `related`; `ancestor_by` and `top_level_of`,
   `foreground_window_handle`,
   `focus_window` (the window with the keyboard focus, else the active
   window) and `gui_thread(of)` (a thread's active and focus windows in
   one `GetGUIThreadInfo`, of a `GuiOf::{Foreground, Thread(ThreadId)}`), so that NVDA's read of thread 0
   as the foreground's is a choice the caller writes.
-  `window_is_hidden_frame` recognizes Core's hidden frame by its marker
-  property and its owner, Core being
-  the calling process's parent. `readability(hwnd)` is whether a window
+  `readability(hwnd)` is whether a window
   can be read, by Windows' own state, a `Readability`: `Gone` for no
   window, or one no longer, which is never judged hung; `Ghosted` when a
   ghost window stands in for it, which counts as hung (`is_hung`); `Hung`
@@ -122,8 +115,7 @@ Public API:
   desktop and not on the secure desktop; local calls.
   `top_level_windows(pid)` judges a
   window's application by the process that serves its UIA
-  (`provider::served_by`). `is_topmost(hwnd)` and `active_window()` are the
-  local reads the window facts take for Core's acceptance.
+  (`provider::served_by`).
 - `provider` — the process that serves a window's UI Automation
   (`books/dev/src/explanation/design/listener-without-connections.md`, section 4.3):
   `serving(reads, hwnd, raised_by)`, `served_by`,
@@ -155,7 +147,7 @@ Public API:
   `ProcessConsoleHostProcess` (`console_host_of`). It answers
   `window_facts::Serving`: `Process(pid)`, `UnreadConsole` for a console
   whose host cannot be read, as for a client that runs as another user,
-  never the client nor 0, and `NoWindow`. `Serving::same_process` answers
+  never the client, and `NoWindow`. `Serving::same_process` answers
   `Same::{Yes, No, Unknown}`, so that two misses never compare equal;
   `Serving::window` gives it as `verbatim_model::window::ServingProcess`,
   `None` for no window, which the rewrite's window facts carry; and
@@ -167,10 +159,8 @@ Public API:
 - `window_facts` — the reads of Windows' own state that decide which
   process serves a window, every one a call to Windows and none into an
   application: `WindowReads`, the reads (class, owner as an `Owner`, a
-  console client's console host, a thread's process, parent, root, root
-  owner, `IsChild`, topmost, the desktop, the foreground, the foreground
-  thread's active window and the hidden frame), with `SystemReads` making
-  them; `Owner`, `Raised` and `Serving`, above. The rule is pure over
+  console client's console host and a thread's process), with
+  `SystemReads` making them; `Owner`, `Raised` and `Serving`, above. The rule is pure over
   `WindowReads`, so every case is a unit test.
 - `integrity` — `process_integrity(pid)` and `own_integrity()`, a
   process's mandatory integrity level.

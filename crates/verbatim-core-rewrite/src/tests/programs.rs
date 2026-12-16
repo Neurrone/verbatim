@@ -132,7 +132,7 @@ fn the_first_focus_of_a_new_program_names_it_from_the_answer() {
 #[test]
 fn an_unopenable_record_ends_at_a_process_of_an_opened_run_of_its_id() {
     let mut rig = Rig::listening_with(&[]);
-    let unopenable = FromListener::Process(ProcessKey::Unopenable(Pid(40)));
+    let unopenable = FromListener::Process(ProcessKey::Unopenable(Pid::of::<40>()));
     // It is never watched.
     rig.tells(unopenable).nothing();
     assert_eq!(records(&mut rig), ["7 created 1", "40 unopenable"]);
@@ -146,7 +146,7 @@ fn an_unopenable_record_ends_at_a_process_of_an_opened_run_of_its_id() {
 fn a_request_of_an_unopenable_program_is_answered_not_there_unsent() {
     let mut rig = Rig::new();
     let thing = crate::Thing::from(&NodeWindow {
-        process: ServedBy::Process(ProcessKey::Unopenable(Pid(40))),
+        process: ServedBy::Process(ProcessKey::Unopenable(Pid::of::<40>())),
         ..fixtures::window(1)
     });
     assert_eq!(super::things::asks(&mut rig, thing), ["say Err(NotThere)"]);

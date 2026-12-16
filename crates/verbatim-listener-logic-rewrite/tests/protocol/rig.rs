@@ -78,7 +78,7 @@ pub(super) fn conhost() -> (Pid, Option<Program>) {
         key: HOST,
         name: AppName::of("conhost"),
     };
-    (Pid(9000), Some(program))
+    (Pid::of::<9000>(), Some(program))
 }
 
 impl Listening {

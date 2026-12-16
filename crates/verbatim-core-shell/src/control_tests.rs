@@ -118,7 +118,7 @@ fn shell() -> (CoreShell<NoWindows, Detached>, String) {
 /// A reducer as Core's thread makes it.
 fn reducer<D: Devices>(shell: &mut CoreShell<NoWindows, D>) -> Reducer {
     let own = ProcessRun {
-        pid: Pid(std::process::id()),
+        pid: Pid::known(std::process::id()).expect("this process"),
         created: 1,
     };
     Reducer::new(shell.now(), &ReaderSettings::default(), own)
@@ -171,13 +171,13 @@ fn a_status_is_answered_from_the_reducers_records() {
     assert_eq!(
         payload,
         ReplyPayload::Status(StatusInfo {
-            pid: Pid(std::process::id()),
+            pid: Pid::known(std::process::id()).expect("this process"),
             version: env!("CARGO_PKG_VERSION").to_owned(),
             active_synth: None,
             // Core's own program's outpost, wanted from the start.
             outposts: vec![OutpostStatus {
                 program: Program {
-                    pid: Pid(std::process::id()),
+                    pid: Pid::known(std::process::id()).expect("this process"),
                     created_ms: 0,
                 },
                 state: OutpostState::Starting { outpost: None },
@@ -304,7 +304,7 @@ fn an_outposts_end_reaches_an_event_subscriber() {
         "{subscribed:?}"
     );
     let program = ProcessRun {
-        pid: Pid(40),
+        pid: Pid::of::<40>(),
         created: 30_000,
     };
     let end = ChildEnd::Deliberate(ReaderEnd::ProgramGone);
@@ -315,7 +315,7 @@ fn an_outposts_end_reaches_an_event_subscriber() {
         client.next_frame().expect("a frame"),
         Frame::OutpostEnded {
             program: Program {
-                pid: Pid(40),
+                pid: Pid::of::<40>(),
                 created_ms: 3,
             },
             end,

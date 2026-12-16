@@ -92,7 +92,7 @@ pub(crate) fn resolve(selector: &Selector) -> Result<Target, String> {
             }
             let pid = serving(&SystemReads, *hwnd, None)
                 .process()
-                .map(|pid| pid.0)
+                .map(verbatim_model::Pid::get)
                 .ok_or_else(|| {
                     format!(
                         "window {} has no process that serves it",
@@ -204,7 +204,9 @@ fn root_facts(window: isize) -> Option<RootFacts> {
         root,
         owners,
         class: window_class_name(root),
-        process: serving(&SystemReads, root, None).process().map(|pid| pid.0),
+        process: serving(&SystemReads, root, None)
+            .process()
+            .map(verbatim_model::Pid::get),
     })
 }
 

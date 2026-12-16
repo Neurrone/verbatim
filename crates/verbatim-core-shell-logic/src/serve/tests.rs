@@ -155,7 +155,7 @@ fn the_listeners_launch_is_applied_before_the_first_wait() {
         Time(1_000),
         &ReaderSettings::default(),
         ProcessRun {
-            pid: Pid(4),
+            pid: Pid::of::<4>(),
             created: 1,
         },
     );
@@ -184,7 +184,11 @@ fn an_inline_result_is_stepped_after_its_list() {
             Input::Time => {
                 let open = LaunchTicket::fixture(generation).launched(|_| {});
                 let mut effects = Vec::new();
-                open.send(&mut effects, ping(request(5)), Some(WindowHandle(7)));
+                open.send(
+                    &mut effects,
+                    ping(request(5)),
+                    Some(WindowHandle::of::<7>()),
+                );
                 let _ = open.close();
                 effects.push(Effect::StopAllSpeech);
                 effects
@@ -269,7 +273,7 @@ impl Shell for Launching {
             let open = ticket.launched(move |_| {
                 strays.fetch_add(1, Ordering::Relaxed);
             });
-            inline.push(Input::Launched(open, Pid(40)));
+            inline.push(Input::Launched(open, Pid::of::<40>()));
         }
         Ok(())
     }
@@ -298,7 +302,7 @@ fn cores_end_at_a_failed_wait_strays_no_live_child() {
         Time(1_000),
         &ReaderSettings::default(),
         ProcessRun {
-            pid: Pid(4),
+            pid: Pid::of::<4>(),
             created: 1,
         },
     );

@@ -157,7 +157,7 @@ impl IgnoredProcesses {
             }
         }
         if !held.is_empty() {
-            let pids: Vec<u32> = held.iter().map(|(pid, _)| pid.0).collect();
+            let pids: Vec<u32> = held.iter().map(|(pid, _)| pid.get()).collect();
             tracing::info!(?pids, "these processes are ignored entirely");
         }
         Self { held }
@@ -215,7 +215,10 @@ mod tests {
 
     #[test]
     fn a_list_of_pids_parses_and_refuses_one_that_names_no_process() {
-        assert_eq!(parse_pids(" 12, 345 "), Ok(vec![Pid(12), Pid(345)]));
+        assert_eq!(
+            parse_pids(" 12, 345 "),
+            Ok(vec![Pid::of::<12>(), Pid::of::<345>()])
+        );
         assert_eq!(parse_pids(""), Ok(Vec::new()));
         assert_eq!(parse_pids("12,x"), Err(BadPids("x".to_owned())));
         assert_eq!(parse_pids("12,,345"), Err(BadPids(String::new())));
@@ -233,7 +236,8 @@ mod tests {
             .stdout(std::process::Stdio::null())
             .spawn()
             .expect("started");
-        let target = Target::open(Pid(child.id())).expect("held while it runs");
+        let target =
+            Target::open(Pid::known(child.id()).expect("a child")).expect("held while it runs");
         assert!(!target.known_exited());
         assert!(matches!(target.exit(), ExitRead::Running));
         let handle = HANDLE(child.as_raw_handle());
@@ -248,10 +252,10 @@ mod tests {
 
     #[test]
     fn this_process_is_held_and_ignored_and_others_are_not() {
-        let own = Pid(std::process::id());
+        let own = Pid::known(std::process::id()).expect("this process");
         let ignored = IgnoredProcesses::hold([own, own]);
         assert!(ignored.contains(own));
         assert_eq!(ignored.pids(), [own]);
-        assert!(!ignored.contains(Pid(own.0 + 4)));
+        assert!(!ignored.contains(Pid::known(own.get() + 4).expect("a process")));
     }
 }

@@ -303,7 +303,7 @@ fn tunnel_reaches_a_real_control_server() {
     let pipe_name = r"\\.\pipe\verbatim-agent-test-tunnel";
     let handlers = ServerHandlers {
         status: Box::new(|| StatusInfo {
-            pid: Pid(4242),
+            pid: Pid::of::<4242>(),
             version: "test".to_owned(),
             active_synth: None,
             outposts: Vec::new(),
@@ -376,7 +376,7 @@ fn tunnel_reaches_a_real_control_server() {
         ControlFrame::Reply {
             payload: ControlReplyPayload::Status(status),
             ..
-        } => assert_eq!(status.pid, Pid(4242)),
+        } => assert_eq!(status.pid, Pid::of::<4242>()),
         other @ (ControlFrame::Reply { .. }
         | ControlFrame::Error { .. }
         | ControlFrame::Event { .. }

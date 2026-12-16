@@ -20,6 +20,7 @@ use windows::core::BOOL;
 use crate::window::handle_value;
 use crate::window_facts::{Raised, Serving, SystemReads, WindowReads};
 use verbatim_model::window::Same;
+use verbatim_model::{Pid, ThreadId};
 
 /// The process that serves UIA for the window `hwnd`, read through `reads`
 /// (`SystemReads` for the running system): the one rule every reader, the
@@ -33,9 +34,9 @@ use verbatim_model::window::Same;
 /// given its client's `OpenProcess` and `NtQueryInformationProcess`.
 #[must_use]
 pub fn serving(reads: &impl WindowReads, hwnd: isize, raised_by: Option<Raised>) -> Serving {
-    reads
-        .owner(hwnd)
-        .serving(&reads.class(hwnd), reads, raised_by)
+    reads.owner(hwnd).map_or(Serving::NoWindow, |owner| {
+        owner.serving(&reads.class(hwnd), reads, raised_by)
+    })
 }
 
 /// Whether the process `pid` serves UIA for the window `hwnd`: whether it is
@@ -49,7 +50,7 @@ pub fn serving(reads: &impl WindowReads, hwnd: isize, raised_by: Option<Raised>)
 #[must_use]
 pub fn served_by(hwnd: isize, pid: u32) -> bool {
     match serving(&SystemReads, hwnd, None) {
-        Serving::Process(process) => process.0 == pid,
+        Serving::Process(process) => process.get() == pid,
         Serving::UnreadConsole => threads_own_window(pid, hwnd),
         Serving::NoWindow => false,
     }
@@ -161,13 +162,14 @@ pub fn raw_view_parent_window(hwnd: isize) -> Option<isize> {
     Some(handle_value(above))
 }
 
-/// The parent window of `hwnd` (`GetAncestor` with `GA_PARENT`), 0 for
-/// none. A local call.
+/// The parent window of `hwnd` (`GetAncestor` with `GA_PARENT`),
+/// `None` for none. A local call.
 #[must_use]
-pub fn parent_window(hwnd: isize) -> isize {
+pub fn parent_window(hwnd: isize) -> Option<isize> {
     // SAFETY: GetAncestor tolerates any handle, answering null for an
     // invalid one.
-    handle_value(unsafe { GetAncestor(crate::window::hwnd(hwnd), GA_PARENT) })
+    let parent = unsafe { GetAncestor(crate::window::hwnd(hwnd), GA_PARENT) };
+    (!parent.0.is_null()).then(|| handle_value(parent))
 }
 
 /// The nearest window of the outermost element of a walk up the raw view,
@@ -177,12 +179,15 @@ pub fn parent_window(hwnd: isize) -> isize {
 /// hierarchy (`NVDAObjects/UIA/__init__.py` 2142 to 2145,
 /// `Window._get_parent`). `nearest` is the first element's nearest window,
 /// and `hwnds` each element's own native window handle, from the first
-/// outward, 0 for one that is not a window: an element that is a window's
+/// outward, `None` for one that is not a window: an element that is a window's
 /// own has that window; one with none above one that had its own is
 /// hosted, in the raw view, by that window's parent window; and one with
-/// none above one with none has the same window as it. 0 when not known.
+/// none above one with none has the same window as it. `None` when not known.
 #[must_use]
-pub fn outermost_nearest_window(nearest: isize, hwnds: impl IntoIterator<Item = isize>) -> isize {
+pub fn outermost_nearest_window(
+    nearest: Option<isize>,
+    hwnds: impl IntoIterator<Item = Option<isize>>,
+) -> Option<isize> {
     outermost_window(nearest, hwnds).0
 }
 
@@ -195,9 +200,12 @@ pub fn outermost_nearest_window(nearest: isize, hwnds: impl IntoIterator<Item = 
 /// already read, so that the window is not in the chain twice. `nearest`
 /// and `hwnds` as for [`outermost_nearest_window`].
 #[must_use]
-pub fn plain_windows_start(nearest: isize, hwnds: impl IntoIterator<Item = isize>) -> isize {
+pub fn plain_windows_start(
+    nearest: Option<isize>,
+    hwnds: impl IntoIterator<Item = Option<isize>>,
+) -> Option<isize> {
     match outermost_window(nearest, hwnds) {
-        (window, true) => parent_window(window),
+        (window, true) => window.and_then(parent_window),
         (window, false) => window,
     }
 }
@@ -205,15 +213,18 @@ pub fn plain_windows_start(nearest: isize, hwnds: impl IntoIterator<Item = isize
 /// The outermost element's nearest window, and whether the element is
 /// that window's own, for [`outermost_nearest_window`] and
 /// [`plain_windows_start`].
-fn outermost_window(nearest: isize, hwnds: impl IntoIterator<Item = isize>) -> (isize, bool) {
+fn outermost_window(
+    nearest: Option<isize>,
+    hwnds: impl IntoIterator<Item = Option<isize>>,
+) -> (Option<isize>, bool) {
     let mut window = nearest;
     let mut own = false;
     for hwnd in hwnds {
-        if hwnd != 0 {
+        if hwnd.is_some() {
             window = hwnd;
             own = true;
         } else if own {
-            window = parent_window(window);
+            window = window.and_then(parent_window);
             own = false;
         }
     }
@@ -250,17 +261,18 @@ const PROCESS_CONSOLE_HOST_PROCESS: u32 = 49;
 /// The process `thread` belongs to, read with `GetProcessIdOfThread`, a
 /// local call; `None` when the thread cannot be opened, such as one that
 /// has ended.
-pub(crate) fn process_of_thread(thread: u32) -> Option<u32> {
+pub(crate) fn process_of_thread(thread: ThreadId) -> Option<Pid> {
     use windows::Win32::System::Threading::{
         GetProcessIdOfThread, OpenThread, THREAD_QUERY_LIMITED_INFORMATION,
     };
     // SAFETY: OpenThread has no preconditions; the handle is closed below.
-    let handle = unsafe { OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, thread) }.ok()?;
+    let handle =
+        unsafe { OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, thread.get()) }.ok()?;
     // SAFETY: an open thread handle with the access the call needs.
     let pid = unsafe { GetProcessIdOfThread(handle) };
     // SAFETY: the handle opened above, closed once.
     let _ = unsafe { CloseHandle(handle) };
-    (pid != 0).then_some(pid)
+    Pid::known(pid)
 }
 
 /// The console host of the console client `client`, the process that
@@ -269,10 +281,11 @@ pub(crate) fn process_of_thread(thread: u32) -> Option<u32> {
 /// whose answer carries flags in its two low bits. A local call: it sends
 /// the console nothing. Read only by [`serving`]'s rule.
 #[must_use]
-pub fn console_host_of(client: u32) -> Option<u32> {
+pub fn console_host_of(client: Pid) -> Option<Pid> {
     // SAFETY: OpenProcess with a query-only right fails safely; the handle
     // is closed below.
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, client) }.ok()?;
+    let handle =
+        unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, client.get()) }.ok()?;
     let mut host = 0usize;
     // SAFETY: `host` is a pointer-sized local, the class's answer; the
     // handle is open with query access.
@@ -288,12 +301,11 @@ pub fn console_host_of(client: u32) -> Option<u32> {
     // SAFETY: the handle opened above, closed once.
     let _ = unsafe { CloseHandle(handle) };
     let host = u32::try_from(host & !3).ok()?;
-    (status >= 0 && host != 0).then_some(host)
+    Pid::known(host).filter(|_| status >= 0)
 }
 
 #[cfg(test)]
 mod tests {
-    use verbatim_model::Pid;
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_CHILD, WS_OVERLAPPED,
     };
@@ -313,9 +325,10 @@ mod tests {
                 GetWindowThreadProcessId(HWND(console.window as *mut _), Some(&raw mut owner))
             };
             assert_ne!(owner, console.host, "the console's client owns its window");
-            assert_eq!(console_host_of(owner), Some(console.host));
+            let owner = Pid::known(owner).expect("the client");
+            assert_eq!(console_host_of(owner).map(Pid::get), Some(console.host));
             assert!(
-                matches!(serving(&SystemReads, console.window, None), Serving::Process(pid) if pid == Pid(console.host))
+                matches!(serving(&SystemReads, console.window, None), Serving::Process(pid) if pid.get() == console.host)
             );
         });
     }
@@ -356,7 +369,7 @@ mod tests {
         let served_by = serving(&SystemReads, window.0 as isize, None);
         // SAFETY: the window this thread created.
         let _ = unsafe { DestroyWindow(window) };
-        assert!(matches!(served_by, Serving::Process(pid) if pid == Pid(std::process::id())));
+        assert!(matches!(served_by, Serving::Process(pid) if pid.get() == std::process::id()));
     }
 
     /// A walk cut short whose outermost element is its window's own has
@@ -403,18 +416,18 @@ mod tests {
         .expect("a child window");
         let (parent_hwnd, child_hwnd) = (parent.0 as isize, child.0 as isize);
         let starts = [
-            plain_windows_start(child_hwnd, [0, 0]),
-            plain_windows_start(child_hwnd, [0, child_hwnd]),
-            plain_windows_start(child_hwnd, [child_hwnd, 0]),
+            plain_windows_start(Some(child_hwnd), [None, None]),
+            plain_windows_start(Some(child_hwnd), [None, Some(child_hwnd)]),
+            plain_windows_start(Some(child_hwnd), [Some(child_hwnd), None]),
         ];
-        let outermost = outermost_nearest_window(child_hwnd, [0, child_hwnd]);
+        let outermost = outermost_nearest_window(Some(child_hwnd), [None, Some(child_hwnd)]);
         // SAFETY: the window this thread created, its child with it.
         let _ = unsafe { DestroyWindow(parent) };
         assert_eq!(
             starts,
-            [child_hwnd, parent_hwnd, parent_hwnd],
+            [child_hwnd, parent_hwnd, parent_hwnd].map(Some),
             "windowless elements; an ancestor that is the child's own; a windowless one above it"
         );
-        assert_eq!(outermost, child_hwnd);
+        assert_eq!(outermost, Some(child_hwnd));
     }
 }

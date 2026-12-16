@@ -354,7 +354,7 @@ fn a_due_wake_steps_the_root_with_due() {
 fn process() -> Effect<E, FromListener> {
     Effect::Send(FromListener::Process(
         verbatim_protocol::peer::ProcessKey::Run(verbatim_protocol::peer::ProcessRun {
-            pid: verbatim_model::Pid(7),
+            pid: verbatim_model::Pid::of::<7>(),
             created: 1,
         }),
     ))

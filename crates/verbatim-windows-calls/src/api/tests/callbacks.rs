@@ -24,7 +24,7 @@ impl WinEventApi for Fake {
         process: crate::api::HookScope,
         sink: WinEventSink,
     ) -> Result<Option<u32>, Self::Miss> {
-        if process == crate::api::HookScope::One(verbatim_model::Pid(7)) {
+        if process == crate::api::HookScope::One(verbatim_model::Pid::of::<7>()) {
             return Ok(None);
         }
         SINKS.with(|sinks| sinks.borrow_mut().push(sink));
@@ -60,7 +60,7 @@ fn a_recorded_hook_writes_its_registration_and_each_delivery() {
         .unwrap();
     let failed = recorded.set_win_event_hook(
         0x8005,
-        crate::api::HookScope::One(verbatim_model::Pid(7)),
+        crate::api::HookScope::One(verbatim_model::Pid::of::<7>()),
         WinEventSink::new(|_| {}),
     );
     assert!(failed.unwrap().is_none());

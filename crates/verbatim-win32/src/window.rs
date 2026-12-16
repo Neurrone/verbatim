@@ -11,28 +11,21 @@
 use std::ffi::c_void;
 use std::sync::OnceLock;
 
-use windows::Win32::Foundation::{
-    CloseHandle, GetLastError, HWND, LPARAM, RECT, SetLastError, WIN32_ERROR,
-};
-use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
-};
+use windows::Win32::Foundation::{GetLastError, HWND, LPARAM, RECT, SetLastError, WIN32_ERROR};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GA_PARENT, GA_ROOT, GA_ROOTOWNER, GET_ANCESTOR_FLAGS, GET_WINDOW_CMD,
     GUITHREADINFO, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetDesktopWindow,
-    GetForegroundWindow, GetGUIThreadInfo, GetPropW, GetWindow, GetWindowLongPtrW, GetWindowLongW,
-    GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText, IsChild, IsHungAppWindow,
-    IsWindow, IsWindowVisible, WS_EX_TOPMOST,
+    GetForegroundWindow, GetGUIThreadInfo, GetWindow, GetWindowLongPtrW, GetWindowLongW,
+    GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText, IsHungAppWindow, IsWindow,
+    IsWindowVisible,
 };
-use windows::core::{BOOL, HSTRING, s, w};
-
-use verbatim_model::HIDDEN_FRAME_WINDOW_PROP;
+use windows::core::{BOOL, s, w};
 
 use crate::provider::{served_by, serving};
 use crate::window_facts::{Owner, SystemReads};
-use verbatim_model::ThreadId;
 use verbatim_model::window::Same;
+use verbatim_model::{Pid, ThreadId};
 
 /// The `HWND` for a handle value, the form this crate's callers pass
 /// windows in.
@@ -77,18 +70,12 @@ pub fn window_is_visible(handle: isize) -> bool {
     unsafe { IsWindowVisible(hwnd(handle)) }.as_bool()
 }
 
-/// Whether `child` is a window inside `parent` (`IsChild`).
+/// The desktop window's handle, `None` when Windows gives none.
 #[must_use]
-pub fn is_child(parent: isize, child: isize) -> bool {
-    // SAFETY: IsChild tolerates any pair of handles.
-    unsafe { IsChild(hwnd(parent), hwnd(child)) }.as_bool()
-}
-
-/// The desktop window's handle.
-#[must_use]
-pub fn desktop_window() -> isize {
+pub fn desktop_window() -> Option<isize> {
     // SAFETY: GetDesktopWindow has no preconditions.
-    handle_value(unsafe { GetDesktopWindow() })
+    let desktop = unsafe { GetDesktopWindow() };
+    (!desktop.0.is_null()).then(|| handle_value(desktop))
 }
 
 /// The window's class name, empty when it has none or names no window.
@@ -115,9 +102,6 @@ pub fn class_name(handle: isize) -> Option<String> {
 /// counted per application UI thread, as NVDA counts them.
 #[must_use]
 pub fn window_thread(handle: isize) -> Option<ThreadId> {
-    if handle == 0 {
-        return None;
-    }
     // SAFETY: GetWindowThreadProcessId tolerates any handle, returning 0 for
     // an invalid one.
     ThreadId::new(unsafe { GetWindowThreadProcessId(hwnd(handle), None) })
@@ -140,12 +124,6 @@ pub fn rect(handle: isize) -> Option<RECT> {
     Some(rect)
 }
 
-/// The window's parent (`GetAncestor` with `GA_PARENT`), `None` for none.
-#[must_use]
-pub fn parent(handle: isize) -> Option<isize> {
-    ancestor(handle, GA_PARENT)
-}
-
 /// The window related to `handle` by `command` (`GetWindow`), `None` for
 /// none.
 #[must_use]
@@ -157,7 +135,7 @@ pub fn related(handle: isize, command: GET_WINDOW_CMD) -> Option<isize> {
         .filter(|&window| window != 0)
 }
 
-/// `handle`'s ancestor by `flags` (`GetAncestor`), 0 for none.
+/// `handle`'s ancestor by `flags` (`GetAncestor`), `None` for none.
 fn ancestor(handle: isize, flags: GET_ANCESTOR_FLAGS) -> Option<isize> {
     // SAFETY: GetAncestor tolerates any handle, returning null for an
     // invalid one.
@@ -165,24 +143,23 @@ fn ancestor(handle: isize, flags: GET_ANCESTOR_FLAGS) -> Option<isize> {
     (!above.0.is_null()).then(|| handle_value(above))
 }
 
-/// `GetAncestor` of `handle` by `which`, raw: 0 for none.
+/// `GetAncestor` of `handle` by `which`, `None` for none.
 #[must_use]
-pub fn ancestor_raw(handle: isize, which: verbatim_windows_calls::api::Ancestor) -> isize {
+pub fn ancestor_by(handle: isize, which: verbatim_windows_calls::api::Ancestor) -> Option<isize> {
     use verbatim_windows_calls::api::Ancestor;
     let flags = match which {
         Ancestor::Parent => GA_PARENT,
         Ancestor::Root => GA_ROOT,
         Ancestor::RootOwner => GA_ROOTOWNER,
     };
-    ancestor(handle, flags).unwrap_or(0)
+    ancestor(handle, flags)
 }
 
-/// `GetWindowThreadProcessId` of `handle`, raw: its thread and process,
-/// zeros for no window.
+/// `GetWindowThreadProcessId` of `handle`: its thread and process, as the
+/// readers' calls record them, `None` for no window.
 #[must_use]
-pub fn owner_raw(handle: isize) -> (u32, u32) {
-    let owner = window_owner(handle);
-    (owner.thread(), owner.process())
+pub fn thread_and_process(handle: isize) -> Option<(ThreadId, Pid)> {
+    window_owner(handle).map(|owner| (owner.thread(), owner.process()))
 }
 
 /// The `HRESULT` of this thread's last error.
@@ -281,70 +258,6 @@ pub fn hung_app(handle: isize) -> bool {
     unsafe { IsHungAppWindow(hwnd(handle)) }.as_bool()
 }
 
-/// `GetGUIThreadInfo` of `thread`, 0 being the foreground thread's, raw:
-/// its active and focus windows, 0 for none, `None` when the call failed.
-#[must_use]
-pub fn gui_thread_raw(thread: u32) -> Option<(isize, isize)> {
-    let mut info = GUITHREADINFO {
-        cbSize: u32::try_from(size_of::<GUITHREADINFO>()).unwrap_or(0),
-        ..Default::default()
-    };
-    // SAFETY: `info` has cbSize set before the call; the call fails safely.
-    unsafe { GetGUIThreadInfo(thread, &raw mut info) }.ok()?;
-    Some((handle_value(info.hwndActive), handle_value(info.hwndFocus)))
-}
-
-/// Whether `handle` is Core's hidden main frame: it carries the marker
-/// property (decision D9; see [`verbatim_model::HIDDEN_FRAME_WINDOW_PROP`])
-/// and belongs to Core's process. Any process can set the property on its
-/// own windows, so the owner is checked too; Core is this outpost's parent,
-/// which launched it.
-#[must_use]
-pub fn window_is_hidden_frame(handle: isize) -> bool {
-    let name = HSTRING::from(HIDDEN_FRAME_WINDOW_PROP);
-    // SAFETY: GetPropW reads a window property by name; an invalid or
-    // property-less window yields a null handle.
-    let value = unsafe { GetPropW(hwnd(handle), &name) };
-    !value.0.is_null() && core_pid().is_some_and(|core| window_owner(handle).process() == core)
-}
-
-/// Core's process id: this process's parent, read once. `None` when it
-/// cannot be read.
-fn core_pid() -> Option<u32> {
-    static CORE: OnceLock<Option<u32>> = OnceLock::new();
-    *CORE.get_or_init(parent_pid)
-}
-
-/// This process's parent's id, from a snapshot of the running processes.
-/// Core's outposts end with Core (they run in its kill-on-close job), so
-/// the id cannot have been reused while this process runs under Core.
-fn parent_pid() -> Option<u32> {
-    // SAFETY: a process snapshot has no preconditions; the handle is owned
-    // here and closed below.
-    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }.ok()?;
-    let own = std::process::id();
-    let mut entry = PROCESSENTRY32W {
-        dwSize: u32::try_from(size_of::<PROCESSENTRY32W>()).unwrap_or(0),
-        ..Default::default()
-    };
-    let mut parent = None;
-    // SAFETY: `snapshot` is the valid snapshot just taken; `entry` has its
-    // `dwSize` set, as the call requires.
-    let mut has_entry = unsafe { Process32FirstW(snapshot, &raw mut entry) }.is_ok();
-    while has_entry {
-        if entry.th32ProcessID == own {
-            parent = Some(entry.th32ParentProcessID);
-            break;
-        }
-        // SAFETY: as above; the call overwrites `entry` with the next
-        // process.
-        has_entry = unsafe { Process32NextW(snapshot, &raw mut entry) }.is_ok();
-    }
-    // SAFETY: the snapshot handle is owned here and closed once.
-    let _ = unsafe { CloseHandle(snapshot) };
-    parent
-}
-
 /// The system's foreground window, `None` when no window has the
 /// foreground.
 #[must_use]
@@ -359,14 +272,6 @@ pub fn foreground_window_handle() -> Option<isize> {
 #[must_use]
 pub fn top_level_of(handle: isize) -> Option<isize> {
     ancestor(handle, GA_ROOT)
-}
-
-/// The top of window `handle`'s owner chain (`GetAncestor` with
-/// `GA_ROOTOWNER`), a local call; the window itself when it has no owner,
-/// and `None` for an invalid handle.
-#[must_use]
-pub fn root_owner_of(handle: isize) -> Option<isize> {
-    ancestor(handle, GA_ROOTOWNER)
 }
 
 /// Whether a window can be read, by Windows' own state: the one answer
@@ -613,25 +518,22 @@ pub fn front_is_another_thread_of_its_application(handle: isize) -> bool {
 /// `NtQueryInformationProcess` and `CloseHandle`.
 #[must_use]
 pub fn is_another_thread_of_its_application(handle: isize, other: isize) -> bool {
-    let thread = window_owner(handle).thread();
-    let other_thread = window_owner(other).thread();
-    thread != 0
-        && other_thread != 0
-        && other_thread != thread
+    let threads = window_thread(handle).zip(window_thread(other));
+    threads.is_some_and(|(thread, other_thread)| thread != other_thread)
         && serving(&SystemReads, handle, None).same_process(serving(&SystemReads, other, None))
             == Same::Yes
 }
 
-/// The thread and process that own `handle`, zeros for an invalid window:
+/// The thread and process that own `handle`, `None` for an invalid window:
 /// crate-private, so that the process serving a window is read only by
 /// its one rule ([`serving`]) and a window's thread by
 /// [`window_thread`].
-pub(crate) fn window_owner(handle: isize) -> Owner {
+pub(crate) fn window_owner(handle: isize) -> Option<Owner> {
     let mut pid = 0u32;
     // SAFETY: GetWindowThreadProcessId tolerates any handle, returning 0 for
     // an invalid one.
     let thread = unsafe { GetWindowThreadProcessId(hwnd(handle), Some(&raw mut pid)) };
-    Owner::new(thread, pid)
+    Some(Owner::new(ThreadId::new(thread)?, Pid::known(pid)?))
 }
 
 /// The top-level windows of `target_pid` ([`served_by`]).
@@ -669,27 +571,6 @@ pub fn top_level_windows(target_pid: u32) -> Vec<isize> {
         );
     }
     search.windows
-}
-
-/// Whether `window` has the topmost extended style: a local call, false
-/// for no window.
-#[must_use]
-pub fn is_topmost(window: isize) -> bool {
-    if window == 0 {
-        return false;
-    }
-    // SAFETY: GetWindowLongW reads a window's style word; an invalid
-    // handle yields 0.
-    let style = unsafe { GetWindowLongW(hwnd(window), GWL_EXSTYLE) };
-    style.cast_unsigned() & WS_EX_TOPMOST.0 != 0
-}
-
-/// The active window of the thread that has the keyboard input
-/// (`GetGUIThreadInfo`), `None` for none or when it cannot be read: a
-/// local call.
-#[must_use]
-pub fn active_window() -> Option<isize> {
-    gui_thread(GuiOf::Foreground)?.active
 }
 
 /// Whether this process can open the input desktop now, NVDA's test after a
@@ -812,7 +693,10 @@ mod tests {
     #[test]
     fn a_console_window_is_its_console_hosts_not_its_clients() {
         verbatim_test_console::Console::with(|console| {
-            let client = window_owner(console.window).process();
+            let client = window_owner(console.window)
+                .expect("its owner")
+                .process()
+                .get();
             assert_ne!(
                 client, console.host,
                 "Windows names the client as its owner"
@@ -872,11 +756,11 @@ mod tests {
     fn a_console_window_and_its_clients_own_window_are_not_one_application() {
         verbatim_test_console::Console::with_client_window(|console| {
             let (console_thread, client) = {
-                let owner = window_owner(console.window);
+                let owner = window_owner(console.window).expect("its owner");
                 (owner.thread(), owner.process())
             };
             let (window_thread, window_owner_pid) = {
-                let owner = window_owner(console.client_window);
+                let owner = window_owner(console.client_window).expect("its owner");
                 (owner.thread(), owner.process())
             };
             assert_eq!(

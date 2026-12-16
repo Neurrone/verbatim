@@ -21,7 +21,9 @@ use verbatim_reader_rules_rewrite::platform::Runs;
 fn reads() -> Job<crate::reader::platform::Element, FromListener> {
     use verbatim_model::objects::objid::CLIENT as OBJID_CLIENT;
     let ids = MsaaIds {
-        window: WindowHandle::from(verbatim_win32::window::desktop_window()),
+        window: verbatim_win32::window::desktop_window()
+            .and_then(WindowHandle::new)
+            .expect("the desktop"),
         object: OBJID_CLIENT,
         child: 0,
     };

@@ -295,7 +295,7 @@ enum SubjectOf<R> {
 /// use verbatim_protocol::peer::Ia2NodeRef;
 /// use verbatim_model::WindowHandle;
 ///
-/// let _ = Subject::<Ia2NodeRef>::window(WindowHandle(1));
+/// let _ = Subject::<Ia2NodeRef>::window(WindowHandle::of::<1>());
 /// ```
 ///
 /// A UI Automation window subject reads the window's element, never its

@@ -230,12 +230,12 @@ impl HookReads for Desk {
 }
 
 /// The desktop window of the hook's tests.
-const DESK: WindowHandle = WindowHandle(0x10);
+const DESK: WindowHandle = WindowHandle::of::<0x10>();
 
 /// Window 42, of class `class`, beside the desktop.
 fn desk(class: &'static str) -> Desk {
     Desk {
-        windows: vec![(WindowHandle(42), class), (DESK, "#32769")],
+        windows: vec![(WindowHandle::of::<42>(), class), (DESK, "#32769")],
         desktop: Some(DESK),
         ..Desk::default()
     }
@@ -315,11 +315,17 @@ fn a_destroy_reads_nothing_and_is_told_only_of_a_windows_own_object() {
     let told = heard(&mut reads, EVENT_OBJECT_DESTROY, 42, (objid::WINDOW, 0));
     assert_eq!(
         told,
-        Some((Told::Destroy, ids(WindowHandle(42), objid::WINDOW, 0)))
+        Some((
+            Told::Destroy,
+            ids(WindowHandle::of::<42>(), objid::WINDOW, 0)
+        ))
     );
     // A window already gone is told all the same.
     let told = heard(&mut reads, EVENT_OBJECT_DESTROY, 77, (objid::WINDOW, 0));
-    assert_eq!(told.map(|(_, ids)| ids.window), Some(WindowHandle(77)));
+    assert_eq!(
+        told.map(|(_, ids)| ids.window),
+        Some(WindowHandle::of::<77>())
+    );
     for object in [(objid::CLIENT, 0), (objid::WINDOW, 3), (5, 0)] {
         assert_eq!(heard(&mut reads, EVENT_OBJECT_DESTROY, 42, object), None);
     }
@@ -337,7 +343,7 @@ fn the_hooks_objects_and_windows_are_nvdas() {
     let told = heard(&mut reads, EVENT_OBJECT_FOCUS, 42, (objid::WINDOW, 0));
     assert_eq!(
         told,
-        Some((Told::Focus, ids(WindowHandle(42), objid::CLIENT, 0)))
+        Some((Told::Focus, ids(WindowHandle::of::<42>(), objid::CLIENT, 0)))
     );
     assert_eq!(reads.made, ["is window", "class"]);
     let mut reads = desk("Notepad");

@@ -55,7 +55,8 @@ fn two_workers_of_an_application_are_abandoned_at_most() {
 fn a_plain_read_runs_on_the_plain_worker() {
     let mut listening = Listening::started(&[]);
     let plain = Op::Read(BatchStep::boxed(Read {
-        subject: Subject::<verbatim_protocol::peer::WindowNodeRef>::plain(WindowHandle(10)).into(),
+        subject: Subject::<verbatim_protocol::peer::WindowNodeRef>::plain(WindowHandle::of::<10>())
+            .into(),
         set: ReadSet::new(),
     }));
     listening.steps(2, vec![plain]);
@@ -82,7 +83,8 @@ fn a_plain_read_is_answered_while_an_applications_worker_is_stuck() {
     assert_eq!(listening.did(), [Did::Gave(READING, Given::Steps(2))]);
     let mut stuck = listening.steps_job(READING, 2, &[root(0)]);
     let plain = Op::Read(BatchStep::boxed(Read {
-        subject: Subject::<verbatim_protocol::peer::WindowNodeRef>::plain(WindowHandle(10)).into(),
+        subject: Subject::<verbatim_protocol::peer::WindowNodeRef>::plain(WindowHandle::of::<10>())
+            .into(),
         set: ReadSet::new(),
     }));
     listening.steps(3, vec![plain]);

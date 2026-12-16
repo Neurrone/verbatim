@@ -515,7 +515,7 @@ fn console_formatted<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) 
         Ok(formatted) => formatted,
         Err(error) => {
             tracing::debug!(
-                window = window.0,
+                window = window.get(),
                 ?error,
                 "a console's text could not be read, so it is read through MSAA, as NVDA does"
             );
@@ -1329,7 +1329,7 @@ mod tests {
     #[test]
     fn event_ids_are_compared_only_when_both_objects_have_them() {
         let event = |child| MsaaIds {
-            window: WindowHandle(5),
+            window: WindowHandle::of::<5>(),
             object: -4,
             child,
         };
@@ -1375,11 +1375,11 @@ mod decision_tests {
         use crate::platform::{CallError, Condition, Style, WindowFacts};
         use crate::scripted::{Scripted, el, scripted, scripted_listener};
 
-        let console = WindowHandle(40);
+        let console = WindowHandle::of::<40>();
         let facts = Some(WindowFacts {
             class: "ConsoleWindowClass".to_owned(),
-            process: ServingProcess::Process(Pid(70)),
-            program: Pid(71),
+            process: ServingProcess::Process(Pid::of::<70>()),
+            program: Pid::of::<71>(),
             thread: ThreadId::new(72).expect("a thread"),
             visible: true,
             topmost: false,
@@ -1441,8 +1441,8 @@ mod decision_tests {
         assert_eq!(answer(&mut listener), ProviderAnswer::Provider);
     }
 
-    const WINDOW: WindowHandle = WindowHandle(22);
-    const OTHER: WindowHandle = WindowHandle(23);
+    const WINDOW: WindowHandle = WindowHandle::of::<22>();
+    const OTHER: WindowHandle = WindowHandle::of::<23>();
 
     const fn verdict(window: WindowHandle, backend: Backend) -> Verdict {
         Verdict { window, backend }
@@ -1614,15 +1614,15 @@ mod decision_tests {
     }
 
     const NOTEPAD: ServedBy = ServedBy::Process(ProcessKey::Run(ProcessRun {
-        pid: Pid(8120),
+        pid: Pid::of::<8120>(),
         created: 1,
     }));
     const HOST: ServedBy = ServedBy::Process(ProcessKey::Run(ProcessRun {
-        pid: Pid(7000),
+        pid: Pid::of::<7000>(),
         created: 1,
     }));
-    const TOP: WindowHandle = WindowHandle(30);
-    const CHILD: WindowHandle = WindowHandle(31);
+    const TOP: WindowHandle = WindowHandle::of::<30>();
+    const CHILD: WindowHandle = WindowHandle::of::<31>();
 
     const fn node(process: ServedBy) -> Above<&'static str> {
         Above::Node {

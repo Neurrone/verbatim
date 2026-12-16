@@ -52,7 +52,7 @@ fn window(handle: u64, root: u64, front: u64) -> Box<WindowFacts> {
         WindowRelation::Outside
     };
     if let Some(in_front) = facts.foreground.as_mut() {
-        in_front.window = WindowHandle(front);
+        in_front.window = WindowHandle::try_from(front).expect("a window");
         in_front.window_is = relation;
         in_front.root_owner_is = if root == front {
             WindowRelation::Equal
@@ -62,23 +62,27 @@ fn window(handle: u64, root: u64, front: u64) -> Box<WindowFacts> {
         in_front.same_root_owner = root == front;
     }
     if let Some(active) = facts.active.as_mut() {
-        active.window = WindowHandle(front);
+        active.window = WindowHandle::try_from(front).expect("a window");
         active.window_is = relation;
     }
     facts
 }
 
 /// The ids of window `window`'s object `object`, child `child`.
-pub(super) const fn ids(window: u64, object: i32, child: i32) -> MsaaIds {
+pub(super) fn ids(window: u64, object: i32, child: i32) -> MsaaIds {
     MsaaIds {
-        window: WindowHandle(window),
+        window: WindowHandle::try_from(window).expect("a window"),
         object,
         child,
     }
 }
 
 /// The top-level window's client object, as the hook tells its foreground.
-const FRONT: MsaaIds = ids(TOP, objid::CLIENT, 0);
+const FRONT: MsaaIds = MsaaIds {
+    window: WindowHandle::of::<TOP>(),
+    object: objid::CLIENT,
+    child: 0,
+};
 
 /// The listener's tell of the MSAA event of `kind` on `ids`.
 pub(super) fn win(kind: EventKind, ids: MsaaIds) -> ListenerTell {
@@ -94,7 +98,11 @@ fn told(rig: &mut Rig, kind: EventKind, ids: MsaaIds) -> Did {
 
 /// The acceptance work asked for the windows `windows`.
 pub(super) fn reads(windows: &[u64]) -> String {
-    let windows: Vec<WindowHandle> = windows.iter().copied().map(WindowHandle).collect();
+    let windows: Vec<WindowHandle> = windows
+        .iter()
+        .copied()
+        .map(|window| WindowHandle::try_from(window).expect("a window"))
+        .collect();
     format!("work Acceptance({windows:?})")
 }
 
@@ -195,7 +203,7 @@ fn another_msaa_event_waits_the_pumps_delay_while_nothing_runs() {
 #[track_caller]
 fn front_is(rig: &mut Rig, window: u64) -> Did {
     let work = rig.work.expect("a work was begun");
-    let done = crate::WorkDone::Foreground(Some(WindowHandle(window)));
+    let done = crate::WorkDone::Foreground(Some(WindowHandle::try_from(window).expect("a window")));
     rig.step(Input::worked(work, Some(done)))
 }
 

@@ -47,7 +47,7 @@ pub(super) use inputs::entered;
 use rig::run;
 
 /// The process of every child Core's shell launches.
-const CHILD: Pid = Pid(1000);
+const CHILD: Pid = Pid::of::<1000>();
 
 /// The integrity level Core's shell reads of every program.
 const INTEGRITY: u32 = 0x2000;

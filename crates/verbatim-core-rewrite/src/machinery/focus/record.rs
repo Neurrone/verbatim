@@ -415,7 +415,7 @@ impl Focus {
         entries
             .map(|entry| EntryFields {
                 identity: entry.identity.as_ref().map(|it| format!("{it:?}")),
-                window: entry.window.handle.0,
+                window: entry.window.handle.get(),
                 app: format!("{:?}", entry.app),
                 read: format!("{:?}", entry.read),
                 placed: format!("{:?}", entry.placed),

@@ -4,6 +4,7 @@
 //! for the guardian's held processes, Core's shell and the readers' exit
 //! waits.
 
+use verbatim_model::Pid;
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_reader_rules_rewrite::answers::windows as rules;
 pub use verbatim_reader_rules_rewrite::answers::windows::{Exit, Opening, RunState};
@@ -42,7 +43,7 @@ pub fn run_state(run: ProcessRun) -> RunState<QueryHandle> {
 /// Opens process `pid` for limited query and to be waited on, its failure
 /// read by its code, unrecorded. Local.
 #[must_use]
-pub fn open(pid: verbatim_model::Pid) -> Opening<QueryHandle> {
+pub fn open(pid: Pid) -> Opening<QueryHandle> {
     match rules::opening(&mut Live, pid) {
         Ok(opening) => opening,
         Err(never) => match never {},
@@ -59,11 +60,25 @@ pub fn exit(process: &QueryHandle) -> Exit {
     }
 }
 
+/// This process, whose id Windows gives.
+///
+/// # Panics
+///
+/// Never: no running program's id is 0.
+#[must_use]
+#[expect(
+    clippy::expect_used,
+    reason = "0 is the idle process's id, never a running program's own"
+)]
+pub fn this_process() -> Pid {
+    Pid::known(std::process::id()).expect("this process has an id")
+}
+
 /// What Windows says of process `pid`. Local calls.
 #[must_use]
-pub fn read_process(pid: u32) -> ProcessRead {
+pub fn read_process(pid: Pid) -> ProcessRead {
     use rules::{ProcessState, process_state};
-    let state = match process_state(&mut Live, verbatim_model::Pid(pid)) {
+    let state = match process_state(&mut Live, pid) {
         Ok(state) => state,
         Err(never) => match never {},
     };
@@ -79,21 +94,19 @@ pub fn read_process(pid: u32) -> ProcessRead {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProcessRead, RunState, read_process, run_state};
+    use super::{ProcessRead, RunState, read_process, run_state, this_process};
+    use verbatim_model::Pid;
     use verbatim_protocol::peer::ProcessRun;
 
     /// The run of process `pid` created at `created`.
-    fn run(pid: u32, created: u64) -> ProcessRun {
-        ProcessRun {
-            pid: verbatim_model::Pid(pid),
-            created,
-        }
+    fn run(pid: Pid, created: u64) -> ProcessRun {
+        ProcessRun { pid, created }
     }
 
     /// This process runs, and its executable is the test binary's.
     #[test]
     fn this_process_runs() {
-        let ProcessRead::Running { image, .. } = read_process(std::process::id()) else {
+        let ProcessRead::Running { image, .. } = read_process(this_process()) else {
             panic!("this process does not run");
         };
         let path = std::env::current_exe().expect("this executable");
@@ -103,7 +116,7 @@ mod tests {
     /// An id no process has is ended: process ids are multiples of four.
     #[test]
     fn an_unused_id_is_ended() {
-        assert_eq!(read_process(3), ProcessRead::Ended);
+        assert_eq!(read_process(Pid::of::<3>()), ProcessRead::Ended);
     }
 
     /// Windows' `sort`, which runs until its input is closed, and its
@@ -114,7 +127,9 @@ mod tests {
             .stdout(std::process::Stdio::null())
             .spawn()
             .expect("a child");
-        let ProcessRead::Running { created, .. } = read_process(child.id()) else {
+        let ProcessRead::Running { created, .. } =
+            read_process(Pid::known(child.id()).expect("a child"))
+        else {
             panic!("the child does not run");
         };
         (child, created)
@@ -125,7 +140,7 @@ mod tests {
     fn a_process_of_another_creation_time_has_exited() {
         let (mut child, created) = sort();
         assert!(matches!(
-            run_state(run(child.id(), created + 1)),
+            run_state(run(Pid::known(child.id()).expect("a child"), created + 1)),
             RunState::Ended
         ));
         drop(child.stdin.take());
@@ -137,19 +152,22 @@ mod tests {
     /// ended.
     #[test]
     fn a_run_is_read_on_its_own_handle() {
-        let ProcessRead::Running { created, .. } = read_process(std::process::id()) else {
+        let ProcessRead::Running { created, .. } = read_process(this_process()) else {
             panic!("this process does not run");
         };
-        let RunState::Runs(process) = run_state(run(std::process::id(), created)) else {
+        let RunState::Runs(process) = run_state(run(this_process(), created)) else {
             panic!("this process's run does not read as running");
         };
         assert_eq!(
             process.integrity(),
             verbatim_win32::integrity::own_integrity()
         );
-        assert!(matches!(run_state(run(3, created)), RunState::Ended));
         assert!(matches!(
-            run_state(run(std::process::id(), created + 1)),
+            run_state(run(Pid::of::<3>(), created)),
+            RunState::Ended
+        ));
+        assert!(matches!(
+            run_state(run(this_process(), created + 1)),
             RunState::Ended
         ));
     }
@@ -163,7 +181,7 @@ mod tests {
         drop(child.stdin.take());
         child.wait().expect("the child ends");
         assert!(matches!(
-            run_state(run(child.id(), created)),
+            run_state(run(Pid::known(child.id()).expect("a child"), created)),
             RunState::Ended
         ));
         drop(child);

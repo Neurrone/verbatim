@@ -19,7 +19,7 @@ const CONTENT: Shape = Shape::Element { content: true };
 
 fn msaa(object: i32, child: i32, system_menu: bool) -> Shape {
     let at = MsaaIds {
-        window: WindowHandle(7),
+        window: WindowHandle::of::<7>(),
         object,
         child,
     };

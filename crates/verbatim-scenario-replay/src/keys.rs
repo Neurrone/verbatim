@@ -90,14 +90,13 @@ impl Keys {
         let gated = HoldPermit::gate(read.view, self.machine.has_outstanding());
         let permit = match (gated, read.window) {
             (None, None) => HoldPermit::None,
-            (Some(view), Some(window)) => HoldPermit::for_window(
-                view,
-                WindowHandle(u64::from_ne_bytes(window.to_ne_bytes())),
-                vk,
-                // An input method's composition is not recorded (the crate
-                // guide's "Limits").
-                || false,
-            ),
+            (Some(view), Some(window)) => {
+                WindowHandle::new(window).map_or(HoldPermit::None, |front| {
+                    // An input method's composition is not recorded (the
+                    // crate guide's "Limits").
+                    HoldPermit::for_window(view, front, vk, || false)
+                })
+            }
             (Some(_), None) => {
                 return Err("the hook read no window in front where the gate reads it".to_owned());
             }

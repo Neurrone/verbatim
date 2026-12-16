@@ -405,7 +405,7 @@ fn focus_sink(target: Target, arrivals: Arc<Arrivals>) -> EventSink {
             None,
         )
         .process()
-        .map(|pid| pid.0);
+        .map(verbatim_model::Pid::get);
         let in_target = match target {
             Target::Process(pid) => provider == Some(pid),
             Target::Window { hwnd, pid } => window_in_target(hwnd, pid, raw.hwnd),

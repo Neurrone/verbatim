@@ -283,9 +283,11 @@ impl Reader<'_> {
         variant_string(&self.value(property)?)
     }
 
-    /// 0 for an element that is not itself a window.
-    pub(crate) fn window_handle(&self, property: UIA_PROPERTY_ID) -> isize {
-        self.i32(property).unwrap_or(0) as isize
+    /// `None` for an element that is not itself a window, which UIA says
+    /// with a handle of 0.
+    pub(crate) fn window_handle(&self, property: UIA_PROPERTY_ID) -> Option<isize> {
+        let handle = self.i32(property)? as isize;
+        (handle != 0).then_some(handle)
     }
 
     /// The process id, which UIA stores as a signed integer.
@@ -998,7 +1000,7 @@ macro_rules! kind_type {
     (i32) => { Option<i32> };
     (f64) => { Option<f64> };
     (string) => { Option<String> };
-    (window_handle) => { isize };
+    (window_handle) => { Option<isize> };
     (process_id) => { Option<u32> };
     (one_based) => { Option<u32> };
     (runtime_id) => { Option<Vec<i32>> };

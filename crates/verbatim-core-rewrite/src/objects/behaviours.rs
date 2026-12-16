@@ -465,7 +465,7 @@ mod tests {
     /// object at `object` and `child` of it.
     fn msaa(role: Role, window_class: &str, object: i32, child: i32) -> ClassRead {
         let ids = MsaaIds {
-            window: WindowHandle(7),
+            window: WindowHandle::of::<7>(),
             object,
             child,
         };

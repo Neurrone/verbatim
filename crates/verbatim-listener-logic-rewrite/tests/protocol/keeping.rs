@@ -18,7 +18,7 @@ use crate::{
 /// answer is dropped.
 #[test]
 fn each_windows_probe_is_kept_for_the_next_checks_within_its_life() {
-    const PANE: WindowHandle = WindowHandle(34);
+    const PANE: WindowHandle = WindowHandle::of::<34>();
     let pane_id = verbatim_protocol::peer::fixtures::element_key(&[42, 34]);
     let mut listening = Listening::started(&[]);
     let about = listening.about(EventKind::UiaFocus);

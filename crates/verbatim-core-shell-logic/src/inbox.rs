@@ -86,7 +86,7 @@ pub enum Item<P: Parts> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchedChild {
     /// The child's process id.
-    pub pid: u32,
+    pub pid: verbatim_model::Pid,
     /// What kind of child it is.
     pub kind: ChildKind,
 }

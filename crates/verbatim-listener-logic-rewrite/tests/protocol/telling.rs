@@ -98,7 +98,7 @@ fn a_windows_owner_is_told_before_the_first_answer_that_names_it() {
     let mut run = listening.steps_job(READING, 3, &[root(0)]);
     let done = read_by(&mut run, READING, 0);
     let other = ProcessKey::Run(ProcessRun {
-        pid: Pid(7000),
+        pid: Pid::of::<7000>(),
         created: 1,
     });
     assert_eq!(run.read_owner(KEY), Ok(()));
@@ -234,7 +234,7 @@ fn what_another_reader_keeps_is_not_there_alone_or_beside_its_own() {
 #[test]
 fn an_element_belongs_to_the_process_its_event_came_from() {
     let web = ProcessRun {
-        pid: Pid(7000),
+        pid: Pid::of::<7000>(),
         created: 1,
     };
     let mut listening = Listening::started(&[]);

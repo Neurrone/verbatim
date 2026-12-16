@@ -42,8 +42,8 @@ fn event(reader: PeerGeneration, object: Told) -> Event {
 /// The same, as told.
 fn told(reader: PeerGeneration, object: Told) -> UiaTell {
     let mut facts = fixtures::window_of_class(7, "Window");
-    facts.root.handle = WindowHandle(8);
-    facts.root_owner.handle = WindowHandle(9);
+    facts.root.handle = WindowHandle::of::<8>();
+    facts.root_owner.handle = WindowHandle::of::<9>();
     let tell = UiaTell {
         element: object,
         window: Ok(Some(facts)),
@@ -131,7 +131,11 @@ fn a_thing_says_which_reader_is_asked_and_in_which_window() {
             Some(rig.generation(peer)),
             "{case}"
         );
-        assert_eq!(rig.judged, window.map(WindowHandle), "{case}");
+        assert_eq!(
+            rig.judged,
+            window.map(|window| WindowHandle::try_from(window).unwrap()),
+            "{case}"
+        );
         assert_eq!(rig.answer(peer, activated()), ["say Ok(())"]);
     }
 }
@@ -145,12 +149,12 @@ fn an_events_window_is_the_one_it_was_found_in() {
     let rig = Rig::new();
     let tell = event(rig.generation(Peer::Listener), msaa);
     let window = NodeWindow {
-        handle: WindowHandle(7),
-        top_level: WindowHandle(8),
-        root_owner: WindowHandle(9),
+        handle: WindowHandle::of::<7>(),
+        top_level: WindowHandle::of::<8>(),
+        root_owner: WindowHandle::of::<9>(),
         // Served by the event's process, which the tell names.
         process: ServedBy::Process(ProcessKey::Run(ProcessRun {
-            pid: Pid(50),
+            pid: Pid::of::<50>(),
             created: 1,
         })),
         // A tell's window facts name no program.
@@ -215,7 +219,7 @@ fn a_question_about_a_window_that_hangs_ends() {
         }),
         ["ask 40 Read"]
     );
-    rig.hung.push(WindowHandle(1));
+    rig.hung.push(WindowHandle::of::<1>());
     let did = ["say Err(Unanswered(NotResponding))", "cancel 40 Withdrawn"];
     assert_eq!(rig.pass(CHECK), did);
 }

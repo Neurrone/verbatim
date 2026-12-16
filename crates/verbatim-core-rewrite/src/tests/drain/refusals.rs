@@ -58,7 +58,8 @@ fn an_event_whose_window_is_gone_is_dropped() {
         [reads(&[9])]
     );
     let work = rig.work.expect("a work was begun");
-    let gone = crate::WorkDone::Acceptance(vec![(WindowHandle(9), crate::WindowRead::Gone)]);
+    let gone =
+        crate::WorkDone::Acceptance(vec![(WindowHandle::of::<9>(), crate::WindowRead::Gone)]);
     rig.step(Input::worked(work, Some(gone))).nothing();
     assert_eq!(rig.decided(), ["dropped WindowGone"]);
 }
@@ -68,7 +69,7 @@ fn an_event_whose_window_is_gone_is_dropped() {
 #[track_caller]
 fn read_as(rig: &mut Rig, read: crate::WindowRead) -> Did {
     let work = rig.work.expect("a work was begun");
-    let done = crate::WorkDone::Acceptance(vec![(WindowHandle(9), read)]);
+    let done = crate::WorkDone::Acceptance(vec![(WindowHandle::of::<9>(), read)]);
     rig.step(Input::worked(work, Some(done)))
 }
 
@@ -130,7 +131,7 @@ fn a_program_first_seen_by_the_drains_read_is_recorded() {
     let read = crate::WindowRead::Found {
         facts: under_top(9),
         program: ProcessKey::Run(ProcessRun {
-            pid: Pid(7000),
+            pid: Pid::of::<7000>(),
             created: 3,
         }),
     };

@@ -358,7 +358,8 @@ impl Modifiers {
 /// ([`keyboard_thread`]). `None` for no window, or one whose thread
 /// cannot be read: thread 0 would read the hook thread's own layout.
 fn foreground_layout(foreground: HWND, view: Option<HookForeground>) -> Option<HKL> {
-    let thread = keyboard_thread(window_handle(foreground), view)
+    let thread = window_handle(foreground)
+        .and_then(|window| keyboard_thread(window, view))
         // SAFETY: tolerates any handle, answering 0 for a null one.
         .unwrap_or_else(|| unsafe { GetWindowThreadProcessId(foreground, None) });
     // SAFETY: a local read of a thread's layout.
@@ -378,9 +379,9 @@ pub(crate) fn keyboard_thread(
         .and_then(|view| view.keyboard_thread)
 }
 
-/// `window` as the model names windows.
-pub(crate) fn window_handle(window: HWND) -> WindowHandle {
-    WindowHandle(u64::from_ne_bytes(window.0.addr().to_ne_bytes()))
+/// `window` as the model names windows, `None` for a null handle.
+pub(crate) fn window_handle(window: HWND) -> Option<WindowHandle> {
+    WindowHandle::new(window.0.addr().cast_signed())
 }
 
 /// Whether `layout` is an input method's, whose keys compose text the hook
@@ -575,21 +576,24 @@ mod tests {
     #[test]
     fn a_console_window_takes_the_thread_core_names_while_it_is_in_front() {
         let console = HookForeground {
-            window: WindowHandle(10),
+            window: WindowHandle::of::<10>(),
             holds_keys: true,
             focus_text: verbatim_model::FocusTextKind::None,
             keyboard_thread: Some(100),
             desktop_switches: 0,
         };
-        assert_eq!(keyboard_thread(WindowHandle(10), Some(console)), Some(100));
         assert_eq!(
-            keyboard_thread(WindowHandle(20), Some(console)),
+            keyboard_thread(WindowHandle::of::<10>(), Some(console)),
+            Some(100)
+        );
+        assert_eq!(
+            keyboard_thread(WindowHandle::of::<20>(), Some(console)),
             None,
             "a view Core has not yet brought up to date"
         );
         assert_eq!(
             keyboard_thread(
-                WindowHandle(10),
+                WindowHandle::of::<10>(),
                 Some(HookForeground {
                     keyboard_thread: None,
                     desktop_switches: 0,
@@ -599,6 +603,6 @@ mod tests {
             None,
             "a window whose owner Windows names rightly"
         );
-        assert_eq!(keyboard_thread(WindowHandle(10), None), None);
+        assert_eq!(keyboard_thread(WindowHandle::of::<10>(), None), None);
     }
 }

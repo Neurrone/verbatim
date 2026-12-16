@@ -53,7 +53,7 @@ fn each_message_core_sends_travels_and_returns_the_same() {
         ToListener::Cancel(cancel()),
         ToListener::HeldView(held.clone()),
         ToListener::Exited(ProcessRun {
-            pid: verbatim_model::Pid(7),
+            pid: verbatim_model::Pid::of::<7>(),
             created: 9,
         }),
     ];
@@ -173,13 +173,13 @@ fn a_message_an_outposts_state_cannot_take_does_not_decode() {
 fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
     let verdicts = || {
         vec![batch::Verdict {
-            window: WindowHandle(9),
+            window: WindowHandle::of::<9>(),
             backend: verbatim_model::Backend::Msaa,
         }]
     };
     let known = || vec![batch::Known::Node(node(8, 1))];
-    let completion =
-        plan::completion::<Named, Named>(WindowHandle(5), known(), 6).with_verdicts(verdicts);
+    let completion = plan::completion::<Named, Named>(WindowHandle::of::<5>(), known(), 6)
+        .with_verdicts(verdicts);
     let object = plan::of_msaa_event::<Named>(msaa(0), Redirect::ListChild).with_verdicts(verdicts);
     // The set each reads, the node the walk ends at, and the walk's last
     // part: its depth, whether it includes its subject, and the verdicts.
@@ -210,14 +210,14 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
     }
 
     let probe = Probe {
-        window: WindowHandle(9),
+        window: WindowHandle::of::<9>(),
         thread: verbatim_model::ThreadId::new(2).unwrap(),
         answer: ProviderAnswer::NoProvider,
         began_us: 4,
     };
     let walked = Ancestry {
         ancestors: vec![node_read(7, 1, name("Notepad"))],
-        end: WalkEnd::Msaa(WindowHandle(5)),
+        end: WalkEnd::Msaa(WindowHandle::of::<5>()),
         probes: vec![probe],
     };
     let answer = result(request(3), StepOutcome::Done(Done::Ancestors(walked)));
@@ -232,7 +232,7 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
         set: std::marker::PhantomData,
     };
     let walked = answer_to(ask, back).unwrap().unwrap();
-    assert_eq!(walked.end, WalkEnd::Msaa(WindowHandle(5)));
+    assert_eq!(walked.end, WalkEnd::Msaa(WindowHandle::of::<5>()));
     assert_eq!(walked.probes, [probe]);
 }
 

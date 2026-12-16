@@ -16,7 +16,7 @@ use crate::peer::*;
 #[test]
 fn an_object_is_of_the_program_it_was_read_from() {
     let run = |pid| ProcessRun {
-        pid: Pid(pid),
+        pid: Pid::try_from(pid).expect("a process"),
         created: 1,
     };
     let outpost = Some(ProcessKey::Run(run(50)));
@@ -63,7 +63,7 @@ fn an_object_is_of_the_program_it_was_read_from() {
 /// An MSAA object's event, by its child id.
 pub(super) fn msaa(child: i32) -> MsaaIds {
     MsaaIds {
-        window: WindowHandle(1),
+        window: WindowHandle::of::<1>(),
         object: -4,
         child,
     }
@@ -382,7 +382,8 @@ fn a_failed_property_read_is_kept_as_it_came() {
 #[test]
 fn an_unread_console_host_is_no_process_the_same_as_another() {
     use verbatim_model::window::{Same, ServingProcess};
-    let process = |pid| ServingProcess::Process(verbatim_model::Pid(pid));
+    let process =
+        |pid| ServingProcess::Process(verbatim_model::Pid::try_from(pid).expect("a process"));
     assert_eq!(process(4).same_process(process(4)), Same::Yes);
     assert_eq!(process(4).same_process(process(8)), Same::No);
     for (one, other) in [

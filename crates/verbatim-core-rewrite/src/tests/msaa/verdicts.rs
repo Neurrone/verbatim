@@ -318,7 +318,7 @@ fn the_probe_of_the_outposts_completion_is_written() {
     told_of(&mut rig);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     assert_eq!(
-        hears(&mut rig, 1, 1, &[], WalkEnd::Msaa(WindowHandle(5))),
+        hears(&mut rig, 1, 1, &[], WalkEnd::Msaa(WindowHandle::of::<5>())),
         ["ask 40 Read Ancestors"]
     );
     let walked = probed_walk(&rig, vec![ancestor(5, 5, false)], WalkEnd::Top);
@@ -366,7 +366,7 @@ fn a_verdict_no_longer_standing_is_dropped_at_the_next_write() {
     let checked = crate::tests::inputs::checked(Some(probe));
     rig.heard(ListenerTell::Uia { tell, checked }).nothing();
     assert_eq!(held(&mut rig), 1);
-    let standing = rig.read(|core| core.verdict_on(WindowHandle(WINDOW + 1)));
+    let standing = rig.read(|core| core.verdict_on(WindowHandle::of::<{ WINDOW + 1 }>()));
     assert_eq!(standing, Some(verbatim_model::Backend::Msaa));
     assert_eq!(rig.decided(), ["refused NotNative"]);
 }
@@ -413,7 +413,13 @@ fn a_ui_automation_focus_whose_completion_fails_keeps_its_judgement_as_it_arrive
         ["ask Listener Read Ancestors"]
     );
     assert_eq!(
-        hears(&mut rig, 7, WINDOW, &[], WalkEnd::Msaa(WindowHandle(5))),
+        hears(
+            &mut rig,
+            7,
+            WINDOW,
+            &[],
+            WalkEnd::Msaa(WindowHandle::of::<5>())
+        ),
         ["ask 40 Read Ancestors"]
     );
     rig.pass(Duration::from_millis(30)).nothing();

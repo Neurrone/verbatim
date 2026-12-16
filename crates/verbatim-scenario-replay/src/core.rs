@@ -531,12 +531,12 @@ impl Replaying {
         ticket
     }
 
-    fn launched(&mut self, number: u64, pid: u32, kind: ChildKind) -> Vec<Input> {
+    fn launched(&mut self, number: u64, pid: Pid, kind: ChildKind) -> Vec<Input> {
         let Some(ticket) = self.ticket(number) else {
             return Vec::new();
         };
         let generation = ticket.generation();
-        if let (Some(pid), Some(core)) = (NonZeroU32::new(pid), self.log.generation()) {
+        if let Some(core) = self.log.generation() {
             self.children.insert(
                 generation,
                 LogId::Reader {
@@ -544,13 +544,13 @@ impl Replaying {
                         ChildKind::Listener => ReaderRole::Listener,
                         ChildKind::Outpost => ReaderRole::Outpost,
                     },
-                    pid,
+                    pid: pid.into(),
                     generation: core,
                     peer: generation.0.0,
                 },
             );
         }
-        vec![Input::Launched(ticket.launched(stray), Pid(pid))]
+        vec![Input::Launched(ticket.launched(stray), pid)]
     }
 
     /// The launched child of generation `number`; none, listed as a miss,
@@ -583,7 +583,7 @@ impl Replaying {
             ));
             return Vec::new();
         };
-        let read = self.windows.exit_code(Pid(pid.get()));
+        let read = self.windows.exit_code(Pid::from(pid));
         vec![Input::Exited(generation, read.end())]
     }
 

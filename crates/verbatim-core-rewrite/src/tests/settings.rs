@@ -440,7 +440,7 @@ fn a_program_whose_name_was_not_read_enters_none() {
     let mut read = in_process(1, (54, ""));
     read.window.program = ProgramOf::Unreadable;
     let mut ancestor = in_process(11, (55, ""));
-    let unopenable = ProcessKey::Unopenable(Pid(55));
+    let unopenable = ProcessKey::Unopenable(Pid::of::<55>());
     ancestor.window.process = ServedBy::Process(unopenable);
     ancestor.window.program = ProgramOf::Owner(Program {
         key: unopenable,

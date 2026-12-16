@@ -72,7 +72,7 @@ fn a_follow_registers_each_element_with_the_window_its_opening_found() {
     served.open(20, Ok(vec![("save", 34)]));
     assert_eq!(served.did(), [Did::Registers(20)]);
     let registration = served.registration(20);
-    let save = ("save", WindowHandle(34), FollowGroup::Base);
+    let save = ("save", WindowHandle::of::<34>(), FollowGroup::Base);
     assert_eq!(registration, [save]);
     served.registered(20, Ok(()));
     assert_eq!(served.did(), []);

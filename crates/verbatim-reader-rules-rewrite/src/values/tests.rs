@@ -41,7 +41,7 @@ fn of_msaa(ids: &[PropertyId]) -> Vec<MsaaProperty> {
 }
 
 /// The window the elements and objects are read in.
-const WINDOW: WindowHandle = WindowHandle(0x100);
+const WINDOW: WindowHandle = WindowHandle::of::<0x100>();
 
 /// UI Automation's numbers for the properties `uia` does not name.
 const BOUNDING_RECTANGLE: UiaPropertyId = UiaPropertyId(30001);
@@ -166,8 +166,8 @@ fn states(states: &[State]) -> PropertyValue {
 fn facts(class: &str, visible: bool) -> WindowFacts {
     WindowFacts {
         class: class.to_owned(),
-        process: ServingProcess::Process(Pid(9000)),
-        program: Pid(9000),
+        process: ServingProcess::Process(Pid::of::<9000>()),
+        program: Pid::of::<9000>(),
         thread: ThreadId::new(9004).expect("a thread"),
         visible,
         topmost: false,
@@ -210,7 +210,7 @@ fn a_window_gone_fails_a_read_of_its_facts() {
         let mut script = scripted();
         script
             .world()
-            .window(WindowHandle(256), None::<WindowFacts>);
+            .window(WindowHandle::of::<256>(), None::<WindowFacts>);
         assert_eq!(
             read::<Apis>(&mut script, WINDOW, Source::Window(&set)),
             Err(CallError::Gone),
@@ -231,7 +231,7 @@ fn a_window_set_is_only_of_the_windows_own_facts() {
     let mut script = scripted();
     script
         .world()
-        .window(WindowHandle(256), Some(facts("Button", false)));
+        .window(WindowHandle::of::<256>(), Some(facts("Button", false)));
     let reads = read::<Apis>(&mut script, WINDOW, Source::Window(&set)).expect("a read");
     assert_eq!(
         reads

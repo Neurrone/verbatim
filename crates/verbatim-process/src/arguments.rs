@@ -133,7 +133,7 @@ impl OutpostArguments {
     pub fn command_line(&self, pipes: Pipes) -> String {
         let Pipes { pipe_in, pipe_out } = pipes;
         let target = match self.target {
-            OutpostTarget::Application(pid) => format!("--target-pid {}", pid.0),
+            OutpostTarget::Application(pid) => format!("--target-pid {}", pid.get()),
             OutpostTarget::Spare(launch) => format!("--spare {}", launch.0),
         };
         let classic_uia = if self.options.remote_operations {
@@ -168,13 +168,17 @@ impl OutpostArguments {
                 LISTENER_ARG => return None,
                 "--pipe-in" => pipe_in = value.and_then(|value| value.parse().ok()),
                 "--pipe-out" => pipe_out = value.and_then(|value| value.parse().ok()),
-                "--target-pid" => target_pid = value.and_then(|value| value.parse().ok()),
+                "--target-pid" => {
+                    target_pid = value
+                        .and_then(|value| value.parse().ok())
+                        .and_then(Pid::known);
+                }
                 "--spare" => spare = value.and_then(|value| value.parse().ok()),
                 _ => {}
             }
         }
         let target = match (target_pid, spare) {
-            (Some(pid), None) => OutpostTarget::Application(Pid(pid)),
+            (Some(pid), None) => OutpostTarget::Application(pid),
             (None, Some(launch)) => OutpostTarget::Spare(OutpostId(launch)),
             _ => return None,
         };
@@ -209,7 +213,11 @@ impl ListenerArguments {
         let ignore = if self.ignored.is_empty() {
             String::new()
         } else {
-            let pids: Vec<String> = self.ignored.iter().map(|pid| pid.0.to_string()).collect();
+            let pids: Vec<String> = self
+                .ignored
+                .iter()
+                .map(|pid| pid.get().to_string())
+                .collect();
             format!(" {IGNORE_PIDS_ARG} {}", pids.join(","))
         };
         let generation = self.generation;
@@ -309,7 +317,11 @@ pub mod rewrite {
             let Pipes { pipe_in, pipe_out } = pipes;
             let mut line = OsString::from(format!("--pipe-in {pipe_in} --pipe-out {pipe_out}"));
             if !self.ignored.is_empty() {
-                let pids: Vec<String> = self.ignored.iter().map(|pid| pid.0.to_string()).collect();
+                let pids: Vec<String> = self
+                    .ignored
+                    .iter()
+                    .map(|pid| pid.get().to_string())
+                    .collect();
                 line.push(format!(" {IGNORE_PIDS_ARG} {}", pids.join(",")));
             }
             line.push(self.recording.arguments());
@@ -441,7 +453,7 @@ mod tests {
         for (arguments, line) in [
             (
                 OutpostArguments {
-                    target: OutpostTarget::Application(Pid(1234)),
+                    target: OutpostTarget::Application(Pid::of::<1234>()),
                     options: OutpostOptions::default(),
                 },
                 "--pipe-in 412 --pipe-out 416 --target-pid 1234",
@@ -477,7 +489,7 @@ mod tests {
             (
                 ListenerArguments {
                     generation: 7,
-                    ignored: vec![Pid(30), Pid(31)],
+                    ignored: vec![Pid::of::<30>(), Pid::of::<31>()],
                 },
                 "--listener --pipe-in 412 --pipe-out 416 --generation 7 --ignore-pids 30,31",
             ),
@@ -494,7 +506,7 @@ mod tests {
     fn each_executable_refuses_the_others_arguments() {
         let listener = ListenerArguments::default().command_line(PIPES);
         let outpost = OutpostArguments {
-            target: OutpostTarget::Application(Pid(1234)),
+            target: OutpostTarget::Application(Pid::of::<1234>()),
             options: OutpostOptions::default(),
         }
         .command_line(PIPES);
@@ -511,6 +523,16 @@ mod tests {
             None,
             "a listener's generation is required"
         );
+        for no_process in [
+            "--pipe-in 412 --pipe-out 416 --target-pid 0",
+            "--pipe-in 412 --pipe-out 416 --target-pid x",
+        ] {
+            assert_eq!(
+                OutpostArguments::parse(&split(no_process)),
+                None,
+                "{no_process}"
+            );
+        }
     }
 
     /// The rewrite readers' lines round-trip, and each refuses the other's
@@ -524,7 +546,7 @@ mod tests {
             ),
             (
                 ListenerLine {
-                    ignored: vec![Pid(30), Pid(31)],
+                    ignored: vec![Pid::of::<30>(), Pid::of::<31>()],
                     recording: ChildRecording::Off,
                 },
                 "--pipe-in 412 --pipe-out 416 --ignore-pids 30,31".to_owned(),

@@ -23,7 +23,7 @@ pub enum Start<C = Hash> {
     /// The listener's, parsed from its command line.
     Listener {
         /// The processes Core ignores, by id.
-        ignored: Vec<u32>,
+        ignored: Vec<verbatim_model::Pid>,
     },
     /// An outpost's, parsed from its command line.
     Outpost {
@@ -231,7 +231,9 @@ mod tests {
         let others = [
             core(FileRead::Code(2)),
             core(FileRead::Text(Utf16::from("odd"))),
-            Start::Listener { ignored: vec![4] },
+            Start::Listener {
+                ignored: vec![verbatim_model::Pid::of::<4>()],
+            },
             Start::Outpost {
                 remote_operations: true,
             },

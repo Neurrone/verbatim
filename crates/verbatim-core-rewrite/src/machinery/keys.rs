@@ -478,7 +478,7 @@ mod tests {
     impl Hook {
         fn new(map: GestureMap) -> Self {
             let own = ProcessRun {
-                pid: verbatim_model::Pid(4),
+                pid: verbatim_model::Pid::of::<4>(),
                 created: 1,
             };
             Self {

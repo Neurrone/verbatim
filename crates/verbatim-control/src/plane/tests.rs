@@ -154,7 +154,7 @@ fn speech_ended(utterance: u64) -> Broadcast {
 
 fn outpost_ended() -> Broadcast {
     let program = Program {
-        pid: Pid(5),
+        pid: Pid::of::<5>(),
         created_ms: 9,
     };
     Broadcast::outpost_ended(program, ChildEnd::Deliberate(ReaderEnd::ProgramGone))
@@ -349,13 +349,13 @@ fn a_status_reply_carries_the_active_synthesizer_once_speech_has_started() {
     let rig = Rig::new();
     let mut client = rig.client();
     let core_status = || CoreStatus {
-        pid: Pid(1),
+        pid: Pid::of::<1>(),
         version: "v".into(),
         outposts: Vec::new(),
         ready: true,
     };
     let status = |active_synth: Option<&str>| StatusInfo {
-        pid: Pid(1),
+        pid: Pid::of::<1>(),
         version: "v".into(),
         active_synth: active_synth.map(str::to_owned),
         outposts: Vec::new(),

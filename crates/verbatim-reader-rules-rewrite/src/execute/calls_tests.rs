@@ -37,15 +37,15 @@ use crate::worker::{Job, Outcome, Worker};
 use verbatim_windows_calls::object::ObjectId;
 
 /// A `SysTreeView32` window of Notepad's, read through MSAA.
-pub(super) const TREE: WindowHandle = WindowHandle(33);
+pub(super) const TREE: WindowHandle = WindowHandle::of::<33>();
 /// Notepad's document window.
-pub(super) const EDIT: WindowHandle = WindowHandle(31);
+pub(super) const EDIT: WindowHandle = WindowHandle::of::<31>();
 /// Notepad's top-level window.
-pub(super) const NOTEPAD_TOP: WindowHandle = WindowHandle(30);
-pub(super) const DESKTOP: WindowHandle = WindowHandle(10);
-pub(super) const NOTEPAD: Pid = Pid(8120);
+pub(super) const NOTEPAD_TOP: WindowHandle = WindowHandle::of::<30>();
+pub(super) const DESKTOP: WindowHandle = WindowHandle::of::<10>();
+pub(super) const NOTEPAD: Pid = Pid::of::<8120>();
 /// The process Windows gave the tree's handle to once the tree had gone.
-pub(super) const REUSER: Pid = Pid(8121);
+pub(super) const REUSER: Pid = Pid::of::<8121>();
 
 #[expect(clippy::unnecessary_wraps, reason = "the platform's answer")]
 pub(super) fn facts(class: &str, process: Pid) -> Option<WindowFacts> {
@@ -79,13 +79,12 @@ pub(super) fn place(
     (window, class, process): (WindowHandle, &str, Pid),
     first: bool,
 ) {
-    let w = window.0;
-    script.window(WindowHandle(w), facts(class, process));
-    script.ancestor(WindowHandle(w), Ancestor::Root, Some(NOTEPAD_TOP));
-    script.ancestor(WindowHandle(w), Ancestor::RootOwner, Some(NOTEPAD_TOP));
+    script.window(window, facts(class, process));
+    script.ancestor(window, Ancestor::Root, Some(NOTEPAD_TOP));
+    script.ancestor(window, Ancestor::RootOwner, Some(NOTEPAD_TOP));
     if first {
         let program = if process == NOTEPAD { notepad() } else { None };
-        script.program(Pid(process.0), program);
+        script.program(process, program);
     }
     script.desktop(Some(DESKTOP));
 }
@@ -173,7 +172,7 @@ impl Reader {
     /// Keeps the tree's window, read with no property, and gives its name.
     pub(super) fn keep_tree(&mut self) -> NodeRef {
         self.script()
-            .window(WindowHandle(33), facts("SysTreeView32", NOTEPAD));
+            .window(WindowHandle::of::<33>(), facts("SysTreeView32", NOTEPAD));
         place(self.script(), IN_TREE, true);
         let outcomes = self.ask(vec![read(tree(), Vec::new())]);
         let [StepOutcome::Done(done)] = outcomes.as_slice() else {
@@ -188,7 +187,7 @@ impl Reader {
         let script = self.script();
         script.object(
             MsaaIds {
-                window: WindowHandle(33),
+                window: WindowHandle::of::<33>(),
                 object: -4,
                 child: 5,
             },
@@ -242,9 +241,13 @@ pub(super) fn is_one_of(subject: Subject<NodeRef>, known: NodeRef) -> Op {
 /// A kept window is placed again, with no call into its application, as a
 /// step judges it: its process was read already in the answer.
 pub(super) fn replaces_tree(script: &mut Script, process: Pid) {
-    script.window(WindowHandle(33), facts("SysTreeView32", process));
-    script.ancestor(WindowHandle(33), Ancestor::Root, Some(NOTEPAD_TOP));
-    script.ancestor(WindowHandle(33), Ancestor::RootOwner, Some(NOTEPAD_TOP));
+    script.window(WindowHandle::of::<33>(), facts("SysTreeView32", process));
+    script.ancestor(WindowHandle::of::<33>(), Ancestor::Root, Some(NOTEPAD_TOP));
+    script.ancestor(
+        WindowHandle::of::<33>(),
+        Ancestor::RootOwner,
+        Some(NOTEPAD_TOP),
+    );
     script.desktop(Some(DESKTOP));
 }
 
@@ -377,8 +380,8 @@ fn no_event_kind_reads_its_sender_by_a_call() {
         script
             .world()
             .caches("sender", UiaPropertyId(30000), &Value::I4s(vec![42, 1]));
-        script.world().program(Pid(8120), notepad());
-        script.world().hung(WindowHandle(31), false);
+        script.world().program(Pid::of::<8120>(), notepad());
+        script.world().hung(WindowHandle::of::<31>(), false);
         script.world().now(Time(0));
         let heard = uia_heard(script.api(), kind, (el("sender"), None), None);
         assert!(heard.is_ok(), "{kind:?}: {heard:?}");

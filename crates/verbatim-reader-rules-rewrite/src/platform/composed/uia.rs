@@ -60,7 +60,7 @@ impl<A: Apis> Platform<A> {
         if self.runs == Runs::Listener {
             // A defect, which an end-to-end run fails on; the call is still
             // made.
-            tracing::error!(target: DEFECT_TARGET, window = window.0,
+            tracing::error!(target: DEFECT_TARGET, window = window.get(),
                 "the listener made a new connection to an application (ElementFromHandle)");
         }
         let request = self.request(cache)?;

@@ -66,11 +66,11 @@ const READING: u64 = 2;
 /// The first to replace one.
 const NEXT: u64 = 3;
 
-const NOTEPAD: WindowHandle = WindowHandle(30);
+const NOTEPAD: WindowHandle = WindowHandle::of::<30>();
 /// Notepad's document, a child of its window.
-const EDIT: WindowHandle = WindowHandle(31);
-const TERMINAL: WindowHandle = WindowHandle(40);
-const PROCESS: Pid = Pid(8120);
+const EDIT: WindowHandle = WindowHandle::of::<31>();
+const TERMINAL: WindowHandle = WindowHandle::of::<40>();
+const PROCESS: Pid = Pid::of::<8120>();
 const RUN: ProcessRun = ProcessRun {
     pid: PROCESS,
     created: 1,
@@ -79,7 +79,7 @@ const KEY: ProcessKey = ProcessKey::Run(RUN);
 
 /// A console's host, whose events name its client's windows.
 const HOST: ProcessKey = ProcessKey::Run(ProcessRun {
-    pid: Pid(9000),
+    pid: Pid::of::<9000>(),
     created: 1,
 });
 

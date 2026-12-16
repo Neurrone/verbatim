@@ -348,11 +348,11 @@ mod tests {
         TOAST_PARENT, Why, WhyNot, accept_read, should_accept,
     };
 
-    const PROCESS: Pid = Pid(40);
+    const PROCESS: Pid = Pid::of::<40>();
 
     fn facet(handle: u64, class: &str) -> Facet {
         Facet {
-            handle: WindowHandle(handle),
+            handle: WindowHandle::try_from(handle).unwrap(),
             class: Class::of(class),
             process: ServingProcess::Process(PROCESS),
             thread: verbatim_model::ThreadId::new(41).unwrap(),
@@ -370,15 +370,15 @@ mod tests {
             root_owner: facet(9, class),
             topmost: Topmost::Neither,
             foreground: Some(InFront {
-                window: WindowHandle(30),
+                window: WindowHandle::of::<30>(),
                 class: Class::of("Notepad"),
-                process: ServingProcess::Process(Pid(50)),
+                process: ServingProcess::Process(Pid::of::<50>()),
                 window_is: WindowRelation::Outside,
                 root_owner_is: WindowRelation::Outside,
                 same_root_owner: false,
             }),
             active: Some(Active {
-                window: WindowHandle(30),
+                window: WindowHandle::of::<30>(),
                 window_is: WindowRelation::Outside,
             }),
             desktop: false,
@@ -443,7 +443,7 @@ mod tests {
         );
         // Each of the three parts of the request must match.
         for other in [
-            request(Named::ElementSelected, Pid(41), "ComboLBox"),
+            request(Named::ElementSelected, Pid::of::<41>(), "ComboLBox"),
             request(Named::ElementSelected, PROCESS, "ListBox"),
             request(Named::GainFocus, PROCESS, "ComboLBox"),
         ] {

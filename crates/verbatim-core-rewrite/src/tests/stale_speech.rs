@@ -336,7 +336,7 @@ fn menu_control(number: u64, role: Role, msaa: bool) -> NodeRead {
         return read;
     }
     let object = -i32::try_from(number).expect("a small number");
-    let window = WindowHandle(1);
+    let window = WindowHandle::of::<1>();
     super::inputs::addressed(
         read,
         MsaaIds {

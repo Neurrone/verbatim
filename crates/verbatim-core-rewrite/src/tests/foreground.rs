@@ -113,7 +113,7 @@ fn the_foreground_steps_run_when_the_walk_reaches_the_desktop_or_the_top_level_w
         (
             "a parent failed at the top-level window",
             1,
-            failed(Some(WindowHandle(1))),
+            failed(Some(WindowHandle::of::<1>())),
             true,
         ),
         (
@@ -158,12 +158,12 @@ fn the_foreground_steps_run_when_the_walk_reaches_the_desktop_or_the_top_level_w
 #[test]
 fn a_plain_window_in_front_is_read_by_the_listener() {
     let fronts = [
-        FocusWindowRead::Desktop(WindowHandle(5)),
+        FocusWindowRead::Desktop(WindowHandle::of::<5>()),
         FocusWindowRead::Ghost {
-            window: WindowHandle(5),
-            stands_for: WindowHandle(9),
+            window: WindowHandle::of::<5>(),
+            stands_for: WindowHandle::of::<9>(),
         },
-        FocusWindowRead::Hung(WindowHandle(5)),
+        FocusWindowRead::Hung(WindowHandle::of::<5>()),
     ];
     for front in fronts {
         let mut rig = Rig::listening_with(&[APP]);
@@ -192,8 +192,8 @@ fn a_walk_to_the_desktop_under_an_ancestry_cut_at_a_process_boundary_is_deeper()
     // Control 1 in window 5, a child of the top-level window 1, its walk
     // stopped at a process boundary.
     let in_child = |mut read: verbatim_protocol::peer::batch::NodeRead| {
-        read.window.top_level = WindowHandle(1);
-        read.window.root_owner = WindowHandle(1);
+        read.window.top_level = WindowHandle::of::<1>();
+        read.window.root_owner = WindowHandle::of::<1>();
         let id = read.node.id();
         read.node = verbatim_protocol::peer::NodeRef::Uia(
             verbatim_protocol::peer::UiaNodeRef::sent(id, Some(read.window.clone())),

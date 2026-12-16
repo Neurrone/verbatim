@@ -26,7 +26,7 @@ fn heard_on(
     trace: u64,
 ) -> Heard {
     let ids = MsaaIds {
-        window: WindowHandle(window),
+        window: WindowHandle::try_from(window).expect("a window"),
         object,
         child,
     };
@@ -191,7 +191,7 @@ fn the_newest_ten_generic_events_of_a_thread_are_kept_but_for_the_focuss() {
     let mut limiter = Limiter::default();
     names(&mut limiter);
     let flushed = limiter.flush(Some(MsaaIds {
-        window: verbatim_model::WindowHandle(9),
+        window: verbatim_model::WindowHandle::of::<9>(),
         object: -4,
         child: 1,
     }));

@@ -29,7 +29,7 @@ use crate::{AppOutpost, Decision, Defect, InUse, Input, LaunchTicket, Peer, Redu
 /// where two runs of one process are told apart.
 pub(super) const fn run(pid: u32) -> ProcessRun {
     ProcessRun {
-        pid: Pid(pid),
+        pid: Pid::known(pid).expect("a process"),
         created: 1,
     }
 }
@@ -132,7 +132,7 @@ impl Rig {
     /// see only the children they run.
     pub(super) fn new() -> Self {
         let mut rig = Self::starting();
-        rig.unopenable.insert(OWN.pid.0);
+        rig.unopenable.insert(OWN.pid.get());
         let did = ["launch Listener", "open 7", WATCHES_OWN];
         assert_eq!(rig.step(Input::Time), did);
         let own = Decision::NotOpened(
@@ -172,7 +172,11 @@ impl Rig {
     #[track_caller]
     fn records(&mut self, app: AppOutpost) {
         let process = FromListener::Process(ProcessKey::Run(app.run()));
-        let watched = format!("watch {} created {}", app.run().pid.0, app.run().created);
+        let watched = format!(
+            "watch {} created {}",
+            app.run().pid.get(),
+            app.run().created
+        );
         assert_eq!(self.tells(process), [watched]);
     }
 

@@ -602,7 +602,7 @@ fn dump_answered(answers: &Receiver<Answered<DumpAnswer>>) -> String {
 fn a_tree_dump_walks_the_focus_top_level_window_through_its_programs_outpost() {
     let mut rig = Rig::listening_with(&[APP]);
     let mut window = fixtures::window(3);
-    window.top_level = WindowHandle(2);
+    window.top_level = WindowHandle::of::<2>();
     focus_in(&mut rig, window);
     let (input, answers) = dump_tree(false);
     assert_eq!(rig.step(input), ["ask 40 Descendants"]);
@@ -636,7 +636,7 @@ fn a_tree_dump_with_locations_gives_each_nodes_location() {
     use verbatim_model::Rect;
     let mut rig = Rig::listening_with(&[APP]);
     let mut window = fixtures::window(3);
-    window.top_level = WindowHandle(2);
+    window.top_level = WindowHandle::of::<2>();
     focus_in(&mut rig, window);
     let (input, answers) = dump_tree(true);
     assert_eq!(rig.step(input), ["ask 40 Descendants"]);
@@ -689,7 +689,7 @@ fn a_dumped_node_keeps_a_failed_read_apart_from_an_empty_one() {
     use verbatim_protocol::peer::{AppFailure, PropertyRead};
     let mut rig = Rig::listening_with(&[APP]);
     let mut window = fixtures::window(3);
-    window.top_level = WindowHandle(2);
+    window.top_level = WindowHandle::of::<2>();
     focus_in(&mut rig, window);
     let (input, replies) = dump_tree(false);
     assert_eq!(rig.step(input), ["ask 40 Descendants"]);

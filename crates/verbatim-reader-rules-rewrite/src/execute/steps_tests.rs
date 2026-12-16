@@ -47,7 +47,7 @@ use verbatim_protocol::peer::{AppFailure, FailureCode, FromOutpost};
 /// A matcher that holds of no node a test walks: none is in window 1.
 fn holds_of_none() -> verbatim_protocol::peer::Matcher {
     verbatim_protocol::peer::Matcher::is::<verbatim_model::property::props::NativeWindow>(
-        WindowHandle(1),
+        WindowHandle::of::<1>(),
     )
 }
 
@@ -211,15 +211,15 @@ fn a_focus_is_read_with_its_ancestors() {
     );
     script.caches("notepad", NATIVE_WINDOW, &Value::I4(30));
     script.desktop(Some(DESKTOP));
-    script.hung(WindowHandle(30), false);
-    script.window(WindowHandle(30), facts("Notepad", NOTEPAD));
-    script.ancestor(WindowHandle(30), Ancestor::Root, Some(NOTEPAD_TOP));
-    script.window(WindowHandle(30), facts("Notepad", NOTEPAD));
+    script.hung(WindowHandle::of::<30>(), false);
+    script.window(WindowHandle::of::<30>(), facts("Notepad", NOTEPAD));
+    script.ancestor(WindowHandle::of::<30>(), Ancestor::Root, Some(NOTEPAD_TOP));
+    script.window(WindowHandle::of::<30>(), facts("Notepad", NOTEPAD));
     script.now(Time(0));
     let provider = verbatim_model::objects::ProviderAnswer::Provider;
-    script.provider(WindowHandle(30), Ok::<_, CallError>(provider));
-    script.window(WindowHandle(30), facts("Notepad", NOTEPAD));
-    script.window(WindowHandle(30), facts("Notepad", NOTEPAD));
+    script.provider(WindowHandle::of::<30>(), Ok::<_, CallError>(provider));
+    script.window(WindowHandle::of::<30>(), facts("Notepad", NOTEPAD));
+    script.window(WindowHandle::of::<30>(), facts("Notepad", NOTEPAD));
     place(script, (NOTEPAD_TOP, "Notepad", NOTEPAD), false);
     let runtime_id = verbatim_protocol::peer::fixtures::element_key(&[42, 30]);
     script.runtime_id(el("notepad"), Ok::<_, CallError>(runtime_id));
@@ -516,10 +516,11 @@ fn taking_the_focus_sets_an_elements_focus_and_fails_with_its_call() {
 #[test]
 fn a_window_that_is_not_there_is_no_object() {
     let mut reader = Reader::new();
-    reader
-        .script()
-        .window(WindowHandle(99), None::<crate::platform::WindowFacts>);
-    let window = Subject::<MsaaNodeRef>::window(WindowHandle(99)).into();
+    reader.script().window(
+        WindowHandle::of::<99>(),
+        None::<crate::platform::WindowFacts>,
+    );
+    let window = Subject::<MsaaNodeRef>::window(WindowHandle::of::<99>()).into();
     let outcomes = reader.ask(vec![read(window, Vec::new())]);
     assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
 }
@@ -598,10 +599,10 @@ fn an_act_past_its_due_time_fails() {
 fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
     let mut reader = Reader::new();
     let script = reader.script();
-    let pane = (WindowHandle(34), "Fruit", NOTEPAD);
-    script.window(WindowHandle(34), facts("Fruit", NOTEPAD));
+    let pane = (WindowHandle::of::<34>(), "Fruit", NOTEPAD);
+    script.window(WindowHandle::of::<34>(), facts("Fruit", NOTEPAD));
     script.window_element(
-        WindowHandle(34),
+        WindowHandle::of::<34>(),
         &[NATIVE_WINDOW],
         Ok::<_, CallError>(el("pane")),
     );
@@ -627,7 +628,7 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
     script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
     place(script, pane, false);
     let first_child = Op::Related(BatchStep::boxed(Related {
-        subject: Subject::<UiaNodeRef>::window(WindowHandle(34)).into(),
+        subject: Subject::<UiaNodeRef>::window(WindowHandle::of::<34>()).into(),
         relation: Relation::FirstChild,
         set: ReadSet::new(),
     }));
@@ -671,10 +672,10 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
 fn a_ui_automation_child_that_is_another_windows_root_changes_api() {
     let mut reader = Reader::new();
     let script = reader.script();
-    let pane = (WindowHandle(34), "Fruit", NOTEPAD);
-    script.window(WindowHandle(34), facts("Fruit", NOTEPAD));
+    let pane = (WindowHandle::of::<34>(), "Fruit", NOTEPAD);
+    script.window(WindowHandle::of::<34>(), facts("Fruit", NOTEPAD));
     script.window_element(
-        WindowHandle(34),
+        WindowHandle::of::<34>(),
         &[NATIVE_WINDOW],
         Ok::<_, CallError>(el("pane")),
     );
@@ -688,21 +689,25 @@ fn a_ui_automation_child_that_is_another_windows_root_changes_api() {
     );
     script.caches("inner", NATIVE_WINDOW, &Value::I4(35));
     script.desktop(Some(DESKTOP));
-    script.hung(WindowHandle(35), false);
-    script.window(WindowHandle(35), facts("Edit", NOTEPAD));
-    script.ancestor(WindowHandle(35), Ancestor::Root, Some(WindowHandle(35)));
-    script.window(WindowHandle(35), facts("Edit", NOTEPAD));
+    script.hung(WindowHandle::of::<35>(), false);
+    script.window(WindowHandle::of::<35>(), facts("Edit", NOTEPAD));
+    script.ancestor(
+        WindowHandle::of::<35>(),
+        Ancestor::Root,
+        Some(WindowHandle::of::<35>()),
+    );
+    script.window(WindowHandle::of::<35>(), facts("Edit", NOTEPAD));
     script.object(
         MsaaIds {
-            window: WindowHandle(35),
+            window: WindowHandle::of::<35>(),
             object: -4,
             child: 0,
         },
         Ok::<_, CallError>(el("client")),
     );
-    place(script, (WindowHandle(35), "Edit", NOTEPAD), false);
+    place(script, (WindowHandle::of::<35>(), "Edit", NOTEPAD), false);
     let first_child = Op::Related(BatchStep::boxed(Related {
-        subject: Subject::<UiaNodeRef>::window(WindowHandle(34)).into(),
+        subject: Subject::<UiaNodeRef>::window(WindowHandle::of::<34>()).into(),
         relation: Relation::FirstChild,
         set: ReadSet::new(),
     }));
@@ -713,7 +718,7 @@ fn a_ui_automation_child_that_is_another_windows_root_changes_api() {
     let [client] = reached.as_slice() else {
         panic!("{reached:?}");
     };
-    assert_eq!(client.window.handle, WindowHandle(35));
+    assert_eq!(client.window.handle, WindowHandle::of::<35>());
     assert!(reader.worker.platform.world().done());
 }
 
@@ -723,10 +728,10 @@ fn a_ui_automation_child_that_is_another_windows_root_changes_api() {
 #[test]
 fn a_relation_by_a_property_reads_the_elements_it_names() {
     let mut reader = Reader::new();
-    let pane = (WindowHandle(34), "Fruit", NOTEPAD);
+    let pane = (WindowHandle::of::<34>(), "Fruit", NOTEPAD);
     let related = |relation| {
         Op::Related(BatchStep::boxed(Related {
-            subject: Subject::<UiaNodeRef>::window(WindowHandle(34)).into(),
+            subject: Subject::<UiaNodeRef>::window(WindowHandle::of::<34>()).into(),
             relation,
             set: ReadSet::new(),
         }))
@@ -747,9 +752,9 @@ fn a_relation_by_a_property_reads_the_elements_it_names() {
         ),
     ] {
         let script = reader.script();
-        script.window(WindowHandle(34), facts("Fruit", NOTEPAD));
+        script.window(WindowHandle::of::<34>(), facts("Fruit", NOTEPAD));
         script.window_element(
-            WindowHandle(34),
+            WindowHandle::of::<34>(),
             &[NATIVE_WINDOW],
             Ok::<_, CallError>(el("pane")),
         );
@@ -765,7 +770,11 @@ fn a_relation_by_a_property_reads_the_elements_it_names() {
             panic!("{outcomes:?}");
         };
         let windows: Vec<_> = reached.iter().map(|node| node.window.handle).collect();
-        assert_eq!(windows, vec![WindowHandle(34); read], "{relation:?}");
+        assert_eq!(
+            windows,
+            vec![WindowHandle::of::<34>(); read],
+            "{relation:?}"
+        );
         assert!(reader.worker.platform.world().done(), "{relation:?}");
     }
 }
@@ -775,7 +784,7 @@ fn a_relation_by_a_property_reads_the_elements_it_names() {
 #[test]
 fn a_relation_with_nothing_there_reads_no_node() {
     let mut reader = Reader::new();
-    let pane = (WindowHandle(34), "Fruit", NOTEPAD);
+    let pane = (WindowHandle::of::<34>(), "Fruit", NOTEPAD);
     let mut first = true;
     for (relation, step) in [
         (Relation::LastChild, TreeStep::LastChild),
@@ -783,9 +792,9 @@ fn a_relation_with_nothing_there_reads_no_node() {
         (Relation::PreviousSibling, TreeStep::Previous),
     ] {
         let script = reader.script();
-        script.window(WindowHandle(34), facts("Fruit", NOTEPAD));
+        script.window(WindowHandle::of::<34>(), facts("Fruit", NOTEPAD));
         script.window_element(
-            WindowHandle(34),
+            WindowHandle::of::<34>(),
             &[NATIVE_WINDOW],
             Ok::<_, CallError>(el("pane")),
         );
@@ -799,7 +808,7 @@ fn a_relation_with_nothing_there_reads_no_node() {
             Ok::<_, CallError>(None),
         );
         let outcomes = reader.ask(vec![Op::Related(BatchStep::boxed(Related {
-            subject: Subject::<UiaNodeRef>::window(WindowHandle(34)).into(),
+            subject: Subject::<UiaNodeRef>::window(WindowHandle::of::<34>()).into(),
             relation,
             set: ReadSet::new(),
         }))]);
@@ -974,25 +983,25 @@ fn an_element_with_anothers_runtime_id_is_another_object() {
 #[test]
 fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
     let list = MsaaIds {
-        window: WindowHandle(52),
+        window: WindowHandle::of::<52>(),
         object: -4,
         child: 0,
     };
-    let in_list = (WindowHandle(52), "SysListView32", NOTEPAD);
+    let in_list = (WindowHandle::of::<52>(), "SysListView32", NOTEPAD);
     let subject = |redirect| Subject::<MsaaNodeRef>::event(list, redirect).into();
     let set = || vec![PropertyId::Name, PropertyId::MsaaAddress];
     let mut reader = Reader::new();
     let script = reader.script();
     script.object(
         MsaaIds {
-            window: WindowHandle(52),
+            window: WindowHandle::of::<52>(),
             object: -4,
             child: 0,
         },
         Ok::<_, CallError>(el("list")),
     );
     script.field(el("list"), Field::Role, Ok::<_, CallError>(Value::I4(33)));
-    script.window(WindowHandle(52), facts("SysListView32", NOTEPAD));
+    script.window(WindowHandle::of::<52>(), facts("SysListView32", NOTEPAD));
     let unaddressed = HeldIds {
         event: None,
         held_child: 1,
@@ -1000,7 +1009,7 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
     script.object_ids(el("focused"), unaddressed);
     script.object_focus(el("list"), Ok::<_, CallError>(Some(el("focused"))));
     script.object_child(el("list"), 1, el("bin"));
-    script.object_window(el("bin"), Ok::<_, CallError>(WindowHandle(52)));
+    script.object_window(el("bin"), Ok::<_, CallError>(WindowHandle::of::<52>()));
     place(script, in_list, true);
     let name = Value::Text("Recycle Bin".to_owned());
     script.field(el("bin"), Field::Role, Ok::<_, CallError>(Value::I4(34)));
@@ -1014,13 +1023,13 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
     let script = reader.script();
     script.object(
         MsaaIds {
-            window: WindowHandle(52),
+            window: WindowHandle::of::<52>(),
             object: -4,
             child: 0,
         },
         Ok::<_, CallError>(el("list")),
     );
-    script.object_window(el("list"), Ok::<_, CallError>(WindowHandle(52)));
+    script.object_window(el("list"), Ok::<_, CallError>(WindowHandle::of::<52>()));
     place(script, in_list, true);
     let name = Value::Text("Desktop".to_owned());
     script.field(el("list"), Field::Role, Ok::<_, CallError>(Value::I4(33)));
@@ -1056,7 +1065,7 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
     let is = |child, equal: bool| {
         let subject = Subject::<MsaaNodeRef>::event(
             MsaaIds {
-                window: WindowHandle(33),
+                window: WindowHandle::of::<33>(),
                 object: -4,
                 child,
             },
@@ -1075,7 +1084,7 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
     };
     let at = |child| HeldIds {
         event: Some(MsaaIds {
-            window: WindowHandle(33),
+            window: WindowHandle::of::<33>(),
             object: -4,
             child,
         }),
@@ -1084,19 +1093,19 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
     let script = reader.script();
     script.object(
         MsaaIds {
-            window: WindowHandle(33),
+            window: WindowHandle::of::<33>(),
             object: -4,
             child: 5,
         },
         Ok::<_, CallError>(el("again")),
     );
-    script.object_window(el("again"), Ok::<_, CallError>(WindowHandle(33)));
+    script.object_window(el("again"), Ok::<_, CallError>(WindowHandle::of::<33>()));
     place(script, IN_TREE, true);
     script.object_ids(el("again"), at(5));
     script.object_ids(el("fruit"), at(5));
     script.same_object(el("again"), el("fruit"), false);
-    script.object_window(el("again"), Ok::<_, CallError>(WindowHandle(33)));
-    script.object_window(el("fruit"), Ok::<_, CallError>(WindowHandle(33)));
+    script.object_window(el("again"), Ok::<_, CallError>(WindowHandle::of::<33>()));
+    script.object_window(el("fruit"), Ok::<_, CallError>(WindowHandle::of::<33>()));
     script.object_identity(el("again"), None::<Vec<u8>>);
     script.object_identity(el("fruit"), None::<Vec<u8>>);
     let fields = [
@@ -1111,13 +1120,13 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
     }
     script.object(
         MsaaIds {
-            window: WindowHandle(33),
+            window: WindowHandle::of::<33>(),
             object: -4,
             child: 5,
         },
         Ok::<_, CallError>(el("again")),
     );
-    script.object_window(el("again"), Ok::<_, CallError>(WindowHandle(33)));
+    script.object_window(el("again"), Ok::<_, CallError>(WindowHandle::of::<33>()));
     place(script, IN_TREE, false);
     script.object_ids(el("again"), at(5));
     script.object_ids(el("fruit"), at(5));
@@ -1125,25 +1134,25 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
     let script = reader.script();
     script.object(
         MsaaIds {
-            window: WindowHandle(33),
+            window: WindowHandle::of::<33>(),
             object: -4,
             child: 6,
         },
         Ok::<_, CallError>(el("veg")),
     );
-    script.object_window(el("veg"), Ok::<_, CallError>(WindowHandle(33)));
+    script.object_window(el("veg"), Ok::<_, CallError>(WindowHandle::of::<33>()));
     place(script, IN_TREE, true);
     script.object_ids(el("veg"), at(6));
     script.object_ids(el("fruit"), at(5));
     script.object(
         MsaaIds {
-            window: WindowHandle(33),
+            window: WindowHandle::of::<33>(),
             object: -4,
             child: 6,
         },
         Ok::<_, CallError>(el("veg")),
     );
-    script.object_window(el("veg"), Ok::<_, CallError>(WindowHandle(33)));
+    script.object_window(el("veg"), Ok::<_, CallError>(WindowHandle::of::<33>()));
     place(script, IN_TREE, false);
     script.object_ids(el("veg"), at(6));
     script.object_ids(el("fruit"), at(5));
@@ -1171,7 +1180,7 @@ fn two_msaa_objects_whose_windows_cannot_be_read_are_not_judged_one() {
     };
     let kept = node(kept);
     let ids = MsaaIds {
-        window: WindowHandle(33),
+        window: WindowHandle::of::<33>(),
         object: -4,
         child: 5,
     };
@@ -1186,13 +1195,13 @@ fn two_msaa_objects_whose_windows_cannot_be_read_are_not_judged_one() {
     let script = reader.script();
     script.object(
         MsaaIds {
-            window: WindowHandle(33),
+            window: WindowHandle::of::<33>(),
             object: -4,
             child: 5,
         },
         Ok::<_, CallError>(el("again")),
     );
-    script.object_window(el("again"), Ok::<_, CallError>(WindowHandle(33)));
+    script.object_window(el("again"), Ok::<_, CallError>(WindowHandle::of::<33>()));
     place(script, IN_TREE, true);
     script.object_ids(el("again"), at);
     script.object_ids(el("fruit"), at);
@@ -1204,21 +1213,31 @@ fn two_msaa_objects_whose_windows_cannot_be_read_are_not_judged_one() {
 }
 
 /// A Windows Forms edit box, in its form.
-const BOX: (WindowHandle, &str, Pid) = (WindowHandle(51), "WindowsForms10.EDIT.app.0.1", NOTEPAD);
+const BOX: (WindowHandle, &str, Pid) = (
+    WindowHandle::of::<51>(),
+    "WindowsForms10.EDIT.app.0.1",
+    NOTEPAD,
+);
 /// The form, a top-level window.
-const FORM: (WindowHandle, &str, Pid) =
-    (WindowHandle(50), "WindowsForms10.Window.8.app.0.1", NOTEPAD);
+const FORM: (WindowHandle, &str, Pid) = (
+    WindowHandle::of::<50>(),
+    "WindowsForms10.Window.8.app.0.1",
+    NOTEPAD,
+);
 
 /// Scripts the calls that place a node in `window`, whose top level and
 /// root owner is `top`.
 fn place_in(script: &mut Script, (window, class, process): (WindowHandle, &str, Pid), top: u64) {
-    let w = window.0;
-    script.window(WindowHandle(w), facts(class, process));
-    script.ancestor(WindowHandle(w), Ancestor::Root, Some(WindowHandle(top)));
+    script.window(window, facts(class, process));
     script.ancestor(
-        WindowHandle(w),
+        window,
+        Ancestor::Root,
+        Some(WindowHandle::try_from(top).expect("a window")),
+    );
+    script.ancestor(
+        window,
         Ancestor::RootOwner,
-        Some(WindowHandle(top)),
+        Some(WindowHandle::try_from(top).expect("a window")),
     );
     script.desktop(Some(DESKTOP));
 }
@@ -1229,19 +1248,19 @@ fn place_in(script: &mut Script, (window, class, process): (WindowHandle, &str, 
 /// `probes`.
 fn walks_from_box(script: &mut Script, probes: bool) {
     walks_to_form(script);
-    script.hung(WindowHandle(50), false);
-    script.window(WindowHandle(50), facts(FORM.1, NOTEPAD));
-    script.ancestor(WindowHandle(50), Ancestor::Root, Some(FORM.0));
-    script.window(WindowHandle(50), facts(FORM.1, NOTEPAD));
+    script.hung(WindowHandle::of::<50>(), false);
+    script.window(WindowHandle::of::<50>(), facts(FORM.1, NOTEPAD));
+    script.ancestor(WindowHandle::of::<50>(), Ancestor::Root, Some(FORM.0));
+    script.window(WindowHandle::of::<50>(), facts(FORM.1, NOTEPAD));
     if probes {
         script.now(Time(0));
         let none = verbatim_model::objects::ProviderAnswer::NoProvider;
-        script.provider(WindowHandle(50), Ok::<_, CallError>(none));
-        script.window(WindowHandle(50), facts(FORM.1, NOTEPAD));
+        script.provider(WindowHandle::of::<50>(), Ok::<_, CallError>(none));
+        script.window(WindowHandle::of::<50>(), facts(FORM.1, NOTEPAD));
     }
     script.object(
         MsaaIds {
-            window: WindowHandle(50),
+            window: WindowHandle::of::<50>(),
             object: -4,
             child: 0,
         },
@@ -1261,7 +1280,7 @@ fn walks_from_box(script: &mut Script, probes: bool) {
         Field::Role,
         Ok::<_, CallError>(Value::I4(9)),
     );
-    script.ancestor(WindowHandle(50), Ancestor::Parent, Some(DESKTOP));
+    script.ancestor(WindowHandle::of::<50>(), Ancestor::Parent, Some(DESKTOP));
     script.desktop(Some(DESKTOP));
 }
 
@@ -1274,9 +1293,9 @@ const WHOLE: HeldIds = HeldIds {
 
 /// MSAA ids, as an object's address answers them.
 #[expect(clippy::unnecessary_wraps, reason = "the platform's answer")]
-const fn msaa_ids(window: u64, object: i32, child: i32) -> Option<MsaaIds> {
+fn msaa_ids(window: u64, object: i32, child: i32) -> Option<MsaaIds> {
     Some(MsaaIds {
-        window: WindowHandle(window),
+        window: WindowHandle::try_from(window).expect("a window"),
         object,
         child,
     })
@@ -1288,17 +1307,17 @@ fn walks_to_form(script: &mut Script) {
     let ids = msaa_ids;
     script.object(
         MsaaIds {
-            window: WindowHandle(51),
+            window: WindowHandle::of::<51>(),
             object: -4,
             child: 0,
         },
         Ok::<_, CallError>(el("box")),
     );
     script.object_window(el("box"), Ok::<_, CallError>(BOX.0));
-    script.window(WindowHandle(51), facts(BOX.1, NOTEPAD));
-    script.ancestor(WindowHandle(51), Ancestor::Root, Some(FORM.0));
-    script.ancestor(WindowHandle(51), Ancestor::RootOwner, Some(FORM.0));
-    script.program(Pid(8120), notepad());
+    script.window(WindowHandle::of::<51>(), facts(BOX.1, NOTEPAD));
+    script.ancestor(WindowHandle::of::<51>(), Ancestor::Root, Some(FORM.0));
+    script.ancestor(WindowHandle::of::<51>(), Ancestor::RootOwner, Some(FORM.0));
+    script.program(Pid::of::<8120>(), notepad());
     script.desktop(Some(DESKTOP));
     script.object_ids(el("box"), WHOLE);
     script.object_address(el("box"), ids(51, -4, 0));
@@ -1313,7 +1332,7 @@ fn walks_to_form(script: &mut Script) {
         Field::Role,
         Ok::<_, CallError>(Value::I4(9)),
     );
-    script.ancestor(WindowHandle(51), Ancestor::Parent, Some(FORM.0));
+    script.ancestor(WindowHandle::of::<51>(), Ancestor::Parent, Some(FORM.0));
     script.desktop(Some(DESKTOP));
 }
 
@@ -1324,11 +1343,11 @@ fn walks_to_form(script: &mut Script) {
 fn a_walk_into_a_hung_window_reads_no_class() {
     let mut reader = Reader::new();
     walks_to_form(reader.script());
-    reader.script().hung(WindowHandle(50), true);
+    reader.script().hung(WindowHandle::of::<50>(), true);
     // The hung window's own facts, which the walk's end judges.
     reader
         .script()
-        .window(WindowHandle(50), facts(FORM.1, NOTEPAD));
+        .window(WindowHandle::of::<50>(), facts(FORM.1, NOTEPAD));
     let outcomes = reader.ask(vec![walk_from_box(Vec::new(), Vec::new())]);
     let walked = walked(&outcomes);
     let windows: Vec<_> = walked
@@ -1351,25 +1370,25 @@ fn an_empty_parent_goes_on_from_the_window_above() {
     let script = reader.script();
     script.object(
         MsaaIds {
-            window: WindowHandle(51),
+            window: WindowHandle::of::<51>(),
             object: -4,
             child: 0,
         },
         Ok::<_, CallError>(el("box")),
     );
     script.object_window(el("box"), Ok::<_, CallError>(BOX.0));
-    script.window(WindowHandle(51), facts(BOX.1, NOTEPAD));
-    script.ancestor(WindowHandle(51), Ancestor::Root, Some(FORM.0));
-    script.ancestor(WindowHandle(51), Ancestor::RootOwner, Some(FORM.0));
-    script.program(Pid(8120), notepad());
+    script.window(WindowHandle::of::<51>(), facts(BOX.1, NOTEPAD));
+    script.ancestor(WindowHandle::of::<51>(), Ancestor::Root, Some(FORM.0));
+    script.ancestor(WindowHandle::of::<51>(), Ancestor::RootOwner, Some(FORM.0));
+    script.program(Pid::of::<8120>(), notepad());
     script.desktop(Some(DESKTOP));
     script.object_ids(el("box"), WHOLE);
     script.object_address(el("box"), msaa_ids(51, -4, 0));
     script.object_parent(el("box"), Ok::<_, CallError>(None::<ObjectId>));
-    script.ancestor(WindowHandle(51), Ancestor::Parent, Some(FORM.0));
+    script.ancestor(WindowHandle::of::<51>(), Ancestor::Parent, Some(FORM.0));
     script.desktop(Some(DESKTOP));
-    script.hung(WindowHandle(50), true);
-    script.window(WindowHandle(50), facts(FORM.1, NOTEPAD));
+    script.hung(WindowHandle::of::<50>(), true);
+    script.window(WindowHandle::of::<50>(), facts(FORM.1, NOTEPAD));
     let outcomes = reader.ask(vec![walk_from_box(Vec::new(), Vec::new())]);
     let walked = walked(&outcomes);
     assert_eq!(walked.ancestors.len(), 0);
@@ -2131,8 +2150,8 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
 fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     let facts = Some(WindowFacts {
         class: "CASCADIA_HOSTING_WINDOW_CLASS".to_owned(),
-        process: ServingProcess::Process(Pid(9000)),
-        program: Pid(9000),
+        process: ServingProcess::Process(Pid::of::<9000>()),
+        program: Pid::of::<9000>(),
         thread: ThreadId::new(9004).expect("a thread"),
         visible: true,
         topmost: false,
@@ -2140,27 +2159,31 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     });
     let program = Some(Program {
         key: ProcessKey::Run(ProcessRun {
-            pid: Pid(9000),
+            pid: Pid::of::<9000>(),
             created: 1,
         }),
         name: AppName::of("terminal"),
     });
     let mut reader = Reader::new();
     let script = reader.script();
-    script.window(WindowHandle(40), facts.clone());
+    script.window(WindowHandle::of::<40>(), facts.clone());
     script.window_element(
-        WindowHandle(40),
+        WindowHandle::of::<40>(),
         &[NATIVE_WINDOW],
         Ok::<_, CallError>(el("terminal")),
     );
-    script.window(WindowHandle(40), facts.clone());
-    script.ancestor(WindowHandle(40), Ancestor::Root, Some(WindowHandle(40)));
+    script.window(WindowHandle::of::<40>(), facts.clone());
     script.ancestor(
-        WindowHandle(40),
-        Ancestor::RootOwner,
-        Some(WindowHandle(40)),
+        WindowHandle::of::<40>(),
+        Ancestor::Root,
+        Some(WindowHandle::of::<40>()),
     );
-    script.program(Pid(9000), program);
+    script.ancestor(
+        WindowHandle::of::<40>(),
+        Ancestor::RootOwner,
+        Some(WindowHandle::of::<40>()),
+    );
+    script.program(Pid::of::<9000>(), program);
     script.desktop(Some(DESKTOP));
     script.refresh(
         el("terminal"),
@@ -2186,17 +2209,21 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
         Ok::<_, CallError>(Some(el("terminal"))),
     );
     script.caches("terminal", NATIVE_WINDOW, &Value::I4(40));
-    script.window(WindowHandle(40), facts);
-    script.ancestor(WindowHandle(40), Ancestor::Root, Some(WindowHandle(40)));
+    script.window(WindowHandle::of::<40>(), facts);
     script.ancestor(
-        WindowHandle(40),
-        Ancestor::RootOwner,
-        Some(WindowHandle(40)),
+        WindowHandle::of::<40>(),
+        Ancestor::Root,
+        Some(WindowHandle::of::<40>()),
     );
-    script.desktop(Some(WindowHandle(10)));
+    script.ancestor(
+        WindowHandle::of::<40>(),
+        Ancestor::RootOwner,
+        Some(WindowHandle::of::<40>()),
+    );
+    script.desktop(Some(WindowHandle::of::<10>()));
 
     let window = read(
-        Subject::<UiaNodeRef>::window(WindowHandle(40)).into(),
+        Subject::<UiaNodeRef>::window(WindowHandle::of::<40>()).into(),
         Vec::new(),
     );
     let child = Op::Related(BatchStep::boxed(Related {
@@ -2773,7 +2800,7 @@ fn a_pass_compares_with_the_held_selections_ends() {
 fn a_step_that_fails_partway_releases_what_it_had_kept() {
     let options = || {
         Op::Descendants(BatchStep::boxed(Descendants {
-            subject: Subject::<UiaNodeRef>::window(WindowHandle(34)).into(),
+            subject: Subject::<UiaNodeRef>::window(WindowHandle::of::<34>()).into(),
             set: ReadSet::new(),
             walk: DescendantWalk {
                 depth: 2,
@@ -2791,21 +2818,25 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     let mut reader = Reader::new();
     let script = reader.script();
     identified(script, &["pane", "save", "wrap"]);
-    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.window(WindowHandle::of::<34>(), facts("Fruit", Pid::of::<8120>()));
     script.window_element(
-        WindowHandle(34),
+        WindowHandle::of::<34>(),
         &[NATIVE_WINDOW],
         Ok::<_, CallError>(el("pane")),
     );
-    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
-    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.window(WindowHandle::of::<34>(), facts("Fruit", Pid::of::<8120>()));
     script.ancestor(
-        WindowHandle(34),
-        Ancestor::RootOwner,
-        Some(WindowHandle(30)),
+        WindowHandle::of::<34>(),
+        Ancestor::Root,
+        Some(WindowHandle::of::<30>()),
     );
-    script.program(Pid(8120), notepad());
-    script.desktop(Some(WindowHandle(10)));
+    script.ancestor(
+        WindowHandle::of::<34>(),
+        Ancestor::RootOwner,
+        Some(WindowHandle::of::<30>()),
+    );
+    script.program(Pid::of::<8120>(), notepad());
+    script.desktop(Some(WindowHandle::of::<10>()));
     script.refresh(el("pane"), &[NATIVE_WINDOW], Ok::<_, CallError>(el("pane")));
     script.walk(
         el("pane"),
@@ -2840,14 +2871,18 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
         Ok::<_, CallError>(Some(el("pane"))),
     );
     script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
-    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
-    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.window(WindowHandle::of::<34>(), facts("Fruit", Pid::of::<8120>()));
     script.ancestor(
-        WindowHandle(34),
-        Ancestor::RootOwner,
-        Some(WindowHandle(30)),
+        WindowHandle::of::<34>(),
+        Ancestor::Root,
+        Some(WindowHandle::of::<30>()),
     );
-    script.desktop(Some(WindowHandle(10)));
+    script.ancestor(
+        WindowHandle::of::<34>(),
+        Ancestor::RootOwner,
+        Some(WindowHandle::of::<30>()),
+    );
+    script.desktop(Some(WindowHandle::of::<10>()));
     script.caches("wrap", NATIVE_WINDOW, &Value::I4(0));
     script.walk(
         el("wrap"),
@@ -2860,14 +2895,18 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
         Ok::<_, CallError>(Some(el("pane"))),
     );
     script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
-    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
-    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.window(WindowHandle::of::<34>(), facts("Fruit", Pid::of::<8120>()));
     script.ancestor(
-        WindowHandle(34),
-        Ancestor::RootOwner,
-        Some(WindowHandle(30)),
+        WindowHandle::of::<34>(),
+        Ancestor::Root,
+        Some(WindowHandle::of::<30>()),
     );
-    script.desktop(Some(WindowHandle(10)));
+    script.ancestor(
+        WindowHandle::of::<34>(),
+        Ancestor::RootOwner,
+        Some(WindowHandle::of::<30>()),
+    );
+    script.desktop(Some(WindowHandle::of::<10>()));
     script.walk(
         el("save"),
         TreeStep::FirstChild,
@@ -2901,21 +2940,25 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     let mut reader = Reader::new();
     let script = reader.script();
     identified(script, &["pane"]);
-    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.window(WindowHandle::of::<34>(), facts("Fruit", Pid::of::<8120>()));
     script.window_element(
-        WindowHandle(34),
+        WindowHandle::of::<34>(),
         &[NATIVE_WINDOW],
         Ok::<_, CallError>(el("pane")),
     );
-    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
-    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.window(WindowHandle::of::<34>(), facts("Fruit", Pid::of::<8120>()));
     script.ancestor(
-        WindowHandle(34),
-        Ancestor::RootOwner,
-        Some(WindowHandle(30)),
+        WindowHandle::of::<34>(),
+        Ancestor::Root,
+        Some(WindowHandle::of::<30>()),
     );
-    script.program(Pid(8120), notepad());
-    script.desktop(Some(WindowHandle(10)));
+    script.ancestor(
+        WindowHandle::of::<34>(),
+        Ancestor::RootOwner,
+        Some(WindowHandle::of::<30>()),
+    );
+    script.program(Pid::of::<8120>(), notepad());
+    script.desktop(Some(WindowHandle::of::<10>()));
     script.refresh(el("pane"), &[NATIVE_WINDOW], Ok::<_, CallError>(el("pane")));
     script.walk(
         el("pane"),
@@ -2937,21 +2980,25 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     let mut reader = Reader::new();
     let script = reader.script();
     identified(script, &["pane"]);
-    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.window(WindowHandle::of::<34>(), facts("Fruit", Pid::of::<8120>()));
     script.window_element(
-        WindowHandle(34),
+        WindowHandle::of::<34>(),
         &[NATIVE_WINDOW],
         Ok::<_, CallError>(el("pane")),
     );
-    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
-    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.window(WindowHandle::of::<34>(), facts("Fruit", Pid::of::<8120>()));
     script.ancestor(
-        WindowHandle(34),
-        Ancestor::RootOwner,
-        Some(WindowHandle(30)),
+        WindowHandle::of::<34>(),
+        Ancestor::Root,
+        Some(WindowHandle::of::<30>()),
     );
-    script.program(Pid(8120), notepad());
-    script.desktop(Some(WindowHandle(10)));
+    script.ancestor(
+        WindowHandle::of::<34>(),
+        Ancestor::RootOwner,
+        Some(WindowHandle::of::<30>()),
+    );
+    script.program(Pid::of::<8120>(), notepad());
+    script.desktop(Some(WindowHandle::of::<10>()));
     script.refresh(el("pane"), &[NATIVE_WINDOW], Ok::<_, CallError>(el("pane")));
     script.walk(
         el("pane"),
@@ -2976,21 +3023,25 @@ fn a_walk_descends_only_below_the_nodes_its_matcher_holds_of() {
     let mut reader = Reader::new();
     let script = reader.script();
     identified(script, &["pane", "save"]);
-    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.window(WindowHandle::of::<34>(), facts("Fruit", Pid::of::<8120>()));
     script.window_element(
-        WindowHandle(34),
+        WindowHandle::of::<34>(),
         &[NATIVE_WINDOW],
         Ok::<_, CallError>(el("pane")),
     );
-    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
-    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.window(WindowHandle::of::<34>(), facts("Fruit", Pid::of::<8120>()));
     script.ancestor(
-        WindowHandle(34),
-        Ancestor::RootOwner,
-        Some(WindowHandle(30)),
+        WindowHandle::of::<34>(),
+        Ancestor::Root,
+        Some(WindowHandle::of::<30>()),
     );
-    script.program(Pid(8120), notepad());
-    script.desktop(Some(WindowHandle(10)));
+    script.ancestor(
+        WindowHandle::of::<34>(),
+        Ancestor::RootOwner,
+        Some(WindowHandle::of::<30>()),
+    );
+    script.program(Pid::of::<8120>(), notepad());
+    script.desktop(Some(WindowHandle::of::<10>()));
     script.refresh(el("pane"), &[NATIVE_WINDOW], Ok::<_, CallError>(el("pane")));
     script.walk(
         el("pane"),
@@ -3018,16 +3069,20 @@ fn a_walk_descends_only_below_the_nodes_its_matcher_holds_of() {
         Ok::<_, CallError>(Some(el("pane"))),
     );
     script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
-    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
-    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.window(WindowHandle::of::<34>(), facts("Fruit", Pid::of::<8120>()));
     script.ancestor(
-        WindowHandle(34),
-        Ancestor::RootOwner,
-        Some(WindowHandle(30)),
+        WindowHandle::of::<34>(),
+        Ancestor::Root,
+        Some(WindowHandle::of::<30>()),
     );
-    script.desktop(Some(WindowHandle(10)));
+    script.ancestor(
+        WindowHandle::of::<34>(),
+        Ancestor::RootOwner,
+        Some(WindowHandle::of::<30>()),
+    );
+    script.desktop(Some(WindowHandle::of::<10>()));
     let walk = Op::Descendants(BatchStep::boxed(Descendants {
-        subject: Subject::<UiaNodeRef>::window(WindowHandle(34)).into(),
+        subject: Subject::<UiaNodeRef>::window(WindowHandle::of::<34>()).into(),
         set: ReadSet::new(),
         walk: DescendantWalk {
             depth: 2,
@@ -3066,21 +3121,25 @@ fn a_walk_down_ends_at_its_node_cap_keeping_what_it_read() {
     let mut reader = Reader::new();
     let script = reader.script();
     identified(script, &["pane"]);
-    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.window(WindowHandle::of::<34>(), facts("Fruit", Pid::of::<8120>()));
     script.window_element(
-        WindowHandle(34),
+        WindowHandle::of::<34>(),
         &[NATIVE_WINDOW],
         Ok::<_, CallError>(el("pane")),
     );
-    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
-    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.window(WindowHandle::of::<34>(), facts("Fruit", Pid::of::<8120>()));
     script.ancestor(
-        WindowHandle(34),
-        Ancestor::RootOwner,
-        Some(WindowHandle(30)),
+        WindowHandle::of::<34>(),
+        Ancestor::Root,
+        Some(WindowHandle::of::<30>()),
     );
-    script.program(Pid(8120), notepad());
-    script.desktop(Some(WindowHandle(10)));
+    script.ancestor(
+        WindowHandle::of::<34>(),
+        Ancestor::RootOwner,
+        Some(WindowHandle::of::<30>()),
+    );
+    script.program(Pid::of::<8120>(), notepad());
+    script.desktop(Some(WindowHandle::of::<10>()));
     script.refresh(el("pane"), &[NATIVE_WINDOW], Ok::<_, CallError>(el("pane")));
     script.walk(
         el("pane"),
@@ -3108,16 +3167,20 @@ fn a_walk_down_ends_at_its_node_cap_keeping_what_it_read() {
         Ok::<_, CallError>(Some(el("pane"))),
     );
     script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
-    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
-    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.window(WindowHandle::of::<34>(), facts("Fruit", Pid::of::<8120>()));
     script.ancestor(
-        WindowHandle(34),
-        Ancestor::RootOwner,
-        Some(WindowHandle(30)),
+        WindowHandle::of::<34>(),
+        Ancestor::Root,
+        Some(WindowHandle::of::<30>()),
     );
-    script.desktop(Some(WindowHandle(10)));
+    script.ancestor(
+        WindowHandle::of::<34>(),
+        Ancestor::RootOwner,
+        Some(WindowHandle::of::<30>()),
+    );
+    script.desktop(Some(WindowHandle::of::<10>()));
     let walk = Op::Descendants(BatchStep::boxed(Descendants {
-        subject: Subject::<UiaNodeRef>::window(WindowHandle(34)).into(),
+        subject: Subject::<UiaNodeRef>::window(WindowHandle::of::<34>()).into(),
         set: ReadSet::new(),
         walk: DescendantWalk {
             depth: 2,
@@ -3153,21 +3216,25 @@ fn a_walk_down_ends_at_its_node_cap_keeping_what_it_read() {
 fn a_walk_down_ends_at_a_node_it_has_visited() {
     let mut reader = Reader::new();
     let script = reader.script();
-    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.window(WindowHandle::of::<34>(), facts("Fruit", Pid::of::<8120>()));
     script.window_element(
-        WindowHandle(34),
+        WindowHandle::of::<34>(),
         &[NATIVE_WINDOW],
         Ok::<_, CallError>(el("pane")),
     );
-    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
-    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.window(WindowHandle::of::<34>(), facts("Fruit", Pid::of::<8120>()));
     script.ancestor(
-        WindowHandle(34),
-        Ancestor::RootOwner,
-        Some(WindowHandle(30)),
+        WindowHandle::of::<34>(),
+        Ancestor::Root,
+        Some(WindowHandle::of::<30>()),
     );
-    script.program(Pid(8120), notepad());
-    script.desktop(Some(WindowHandle(10)));
+    script.ancestor(
+        WindowHandle::of::<34>(),
+        Ancestor::RootOwner,
+        Some(WindowHandle::of::<30>()),
+    );
+    script.program(Pid::of::<8120>(), notepad());
+    script.desktop(Some(WindowHandle::of::<10>()));
     script.refresh(el("pane"), &[NATIVE_WINDOW], Ok::<_, CallError>(el("pane")));
     script.walk(
         el("pane"),
@@ -3207,16 +3274,20 @@ fn a_walk_down_ends_at_a_node_it_has_visited() {
         Ok::<_, CallError>(Some(el("pane"))),
     );
     script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
-    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
-    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.window(WindowHandle::of::<34>(), facts("Fruit", Pid::of::<8120>()));
     script.ancestor(
-        WindowHandle(34),
-        Ancestor::RootOwner,
-        Some(WindowHandle(30)),
+        WindowHandle::of::<34>(),
+        Ancestor::Root,
+        Some(WindowHandle::of::<30>()),
     );
-    script.desktop(Some(WindowHandle(10)));
+    script.ancestor(
+        WindowHandle::of::<34>(),
+        Ancestor::RootOwner,
+        Some(WindowHandle::of::<30>()),
+    );
+    script.desktop(Some(WindowHandle::of::<10>()));
     let walk = Op::Descendants(BatchStep::boxed(Descendants {
-        subject: Subject::<UiaNodeRef>::window(WindowHandle(34)).into(),
+        subject: Subject::<UiaNodeRef>::window(WindowHandle::of::<34>()).into(),
         set: ReadSet::new(),
         walk: DescendantWalk {
             depth: 2,
@@ -3280,7 +3351,7 @@ fn read_text(subject: Subject<UiaNodeRef>, at: Point) -> Op {
 #[test]
 fn a_focus_chain_follows_acc_focus_to_its_end_and_stops_on_a_repeat() {
     let client = MsaaIds {
-        window: WindowHandle(52),
+        window: WindowHandle::of::<52>(),
         object: -4,
         child: 0,
     };
@@ -3290,12 +3361,12 @@ fn a_focus_chain_follows_acc_focus_to_its_end_and_stops_on_a_repeat() {
         event: Some(client),
         held_child: 0,
     };
-    let in_window = (WindowHandle(52), "Edit", NOTEPAD);
+    let in_window = (WindowHandle::of::<52>(), "Edit", NOTEPAD);
     let chain = |reader: &mut Reader, back_to: &'static str| {
         let script = reader.script();
         script.object(
             MsaaIds {
-                window: WindowHandle(52),
+                window: WindowHandle::of::<52>(),
                 object: -4,
                 child: 0,
             },
@@ -3331,7 +3402,7 @@ fn a_focus_chain_follows_acc_focus_to_its_end_and_stops_on_a_repeat() {
             compared(script, &["client", "pane", back_to], back_to, Some(back_to));
             back_to
         };
-        script.object_window(el(ended), Ok::<_, CallError>(WindowHandle(52)));
+        script.object_window(el(ended), Ok::<_, CallError>(WindowHandle::of::<52>()));
         place(script, in_window, true);
         let name = Value::Text(ended.to_owned());
         script.field(el(ended), Field::Role, Ok::<_, CallError>(Value::I4(10)));
@@ -3357,7 +3428,11 @@ fn a_plain_window_is_read_with_calls_to_windows_alone() {
     use crate::platform::{PlainFacts, PlainRead};
     for (window, class, text) in [
         (DESKTOP, "#32769", ""),
-        (WindowHandle(50), "Ghost", "hungwin (Not Responding)"),
+        (
+            WindowHandle::of::<50>(),
+            "Ghost",
+            "hungwin (Not Responding)",
+        ),
     ] {
         let mut reader = Reader::new();
         let script = reader.script();
@@ -3366,7 +3441,7 @@ fn a_plain_window_is_read_with_calls_to_windows_alone() {
             visible: true,
             disabled: false,
         });
-        script.plain(WindowHandle(window.0), found);
+        script.plain(window, found);
         // The read takes the facts its reach read: one read of the window.
         place(script, (window, class, NOTEPAD), true);
         let set = vec![PropertyId::Name, PropertyId::Role, PropertyId::States];
@@ -3381,7 +3456,7 @@ fn a_plain_window_is_read_with_calls_to_windows_alone() {
                 verdicts: Vec::new(),
             })),
         ];
-        script.ancestor(WindowHandle(window.0), Ancestor::Parent, Some(DESKTOP));
+        script.ancestor(window, Ancestor::Parent, Some(DESKTOP));
         script.desktop(Some(DESKTOP));
         let outcomes = reader.ask(steps);
         let [
@@ -3419,10 +3494,10 @@ fn a_plain_window_is_read_with_calls_to_windows_alone() {
 #[test]
 fn a_plain_windows_steps_end_as_nvdas_plain_window() {
     use crate::platform::{PlainFacts, PlainRead};
-    let window = WindowHandle(50);
+    let window = WindowHandle::of::<50>();
     let mut reader = Reader::new();
     let script = reader.script();
-    script.plain(WindowHandle(50), PlainRead::Gone);
+    script.plain(WindowHandle::of::<50>(), PlainRead::Gone);
     let set = vec![PropertyId::Name, PropertyId::States];
     let outcomes = reader.ask(vec![read(
         Subject::<WindowNodeRef>::plain(window).into(),
@@ -3436,11 +3511,15 @@ fn a_plain_windows_steps_end_as_nvdas_plain_window() {
         visible: true,
         disabled: false,
     });
-    script.plain(WindowHandle(50), found);
+    script.plain(WindowHandle::of::<50>(), found);
     place(script, (window, "Ghost", NOTEPAD), true);
-    script.ancestor(WindowHandle(50), Ancestor::Parent, Some(WindowHandle(60)));
+    script.ancestor(
+        WindowHandle::of::<50>(),
+        Ancestor::Parent,
+        Some(WindowHandle::of::<60>()),
+    );
     script.desktop(Some(DESKTOP));
-    script.plain(WindowHandle(50), PlainRead::Gone);
+    script.plain(WindowHandle::of::<50>(), PlainRead::Gone);
     let it = || Subject::earlier(Earlier::fixture(StepPlace(0), None));
     let unknown = NodeRef::Uia(UiaNodeRef::sent(Id::mint(Keeper::Root, 77), None));
     let steps = vec![
@@ -3540,7 +3619,7 @@ fn a_plain_windows_steps_end_as_nvdas_plain_window() {
 /// own read: the child id of each object it reached.
 fn msaa_related(child: i32, relation: Relation, steps: impl FnOnce(&mut Script)) -> Vec<i32> {
     let list = MsaaIds {
-        window: WindowHandle(52),
+        window: WindowHandle::of::<52>(),
         object: -4,
         child,
     };
@@ -3548,14 +3627,18 @@ fn msaa_related(child: i32, relation: Relation, steps: impl FnOnce(&mut Script))
     let script = reader.script();
     script.object(
         MsaaIds {
-            window: WindowHandle(52),
+            window: WindowHandle::of::<52>(),
             object: -4,
             child,
         },
         Ok::<_, CallError>(el("item")),
     );
-    script.object_window(el("item"), Ok::<_, CallError>(WindowHandle(52)));
-    place(script, (WindowHandle(52), "SysListView32", NOTEPAD), true);
+    script.object_window(el("item"), Ok::<_, CallError>(WindowHandle::of::<52>()));
+    place(
+        script,
+        (WindowHandle::of::<52>(), "SysListView32", NOTEPAD),
+        true,
+    );
     steps(script);
     let related = Op::Related(BatchStep::boxed(Related {
         subject: Subject::<MsaaNodeRef>::event(list, Redirect::No).into(),
@@ -3603,7 +3686,11 @@ fn an_msaa_relation_is_one_navigation_from_the_objects_child_id() {
             Ok::<_, CallError>(Stepped::<ObjectId>::Child(3)),
         );
         script.object_child(el("item"), 3, el("third"));
-        place(script, (WindowHandle(52), "SysListView32", NOTEPAD), false);
+        place(
+            script,
+            (WindowHandle::of::<52>(), "SysListView32", NOTEPAD),
+            false,
+        );
         script.object_ids(
             el("third"),
             HeldIds {
@@ -3662,7 +3749,11 @@ fn an_msaa_relation_is_one_navigation_from_the_objects_child_id() {
             Ok::<_, CallError>(Stepped::<ObjectId>::Child(1)),
         );
         script.object_child(el("item"), 1, el("first"));
-        place(script, (WindowHandle(52), "SysListView32", NOTEPAD), false);
+        place(
+            script,
+            (WindowHandle::of::<52>(), "SysListView32", NOTEPAD),
+            false,
+        );
         script.object_ids(
             el("first"),
             HeldIds {
@@ -3694,8 +3785,12 @@ fn an_msaa_relation_to_an_object_is_read_in_its_window() {
             Step::Navigate(NavDir::Previous),
             Ok::<_, CallError>(Stepped::Object(el("before"))),
         );
-        script.object_window(el("before"), Ok::<_, CallError>(WindowHandle(52)));
-        place(script, (WindowHandle(52), "SysListView32", NOTEPAD), false);
+        script.object_window(el("before"), Ok::<_, CallError>(WindowHandle::of::<52>()));
+        place(
+            script,
+            (WindowHandle::of::<52>(), "SysListView32", NOTEPAD),
+            false,
+        );
         script.object_ids(el("before"), at(0));
     });
     assert_eq!(previous, [0]);
@@ -3706,8 +3801,8 @@ fn an_msaa_relation_to_an_object_is_read_in_its_window() {
             Step::Navigate(NavDir::FirstChild),
             Ok::<_, CallError>(Stepped::Object(el("popup"))),
         );
-        script.object_window(el("popup"), Ok::<_, CallError>(WindowHandle(60)));
-        script.ancestor(WindowHandle(60), Ancestor::Parent, None);
+        script.object_window(el("popup"), Ok::<_, CallError>(WindowHandle::of::<60>()));
+        script.ancestor(WindowHandle::of::<60>(), Ancestor::Parent, None);
     });
     assert_eq!(elsewhere, Vec::<i32>::new());
     let after = msaa_related(2, Relation::PreviousSibling, |script| {
@@ -3783,17 +3878,17 @@ fn windows_of(walked: &Descended) -> Vec<WindowHandle> {
 fn starts_at_form(script: &mut Script, children: &[&'static str]) {
     script.object(
         MsaaIds {
-            window: WindowHandle(50),
+            window: WindowHandle::of::<50>(),
             object: -4,
             child: 0,
         },
         Ok::<_, CallError>(el("form")),
     );
     script.object_window(el("form"), Ok::<_, CallError>(FORM.0));
-    script.window(WindowHandle(50), facts(FORM.1, NOTEPAD));
-    script.ancestor(WindowHandle(50), Ancestor::Root, Some(FORM.0));
-    script.ancestor(WindowHandle(50), Ancestor::RootOwner, Some(FORM.0));
-    script.program(Pid(8120), notepad());
+    script.window(WindowHandle::of::<50>(), facts(FORM.1, NOTEPAD));
+    script.ancestor(WindowHandle::of::<50>(), Ancestor::Root, Some(FORM.0));
+    script.ancestor(WindowHandle::of::<50>(), Ancestor::RootOwner, Some(FORM.0));
+    script.program(Pid::of::<8120>(), notepad());
     script.desktop(Some(DESKTOP));
     let children: Vec<ObjectId> = children.iter().map(|&child| el(child)).collect();
     script.object_children(el("form"), Ok::<_, CallError>(children));
@@ -3816,20 +3911,20 @@ fn a_walk_down_crosses_into_a_child_window_by_its_address() {
     // The edit box's window object: its client object instead.
     script.object_address(el("box_window"), msaa_ids(51, 0, 0));
     script.desktop(Some(DESKTOP));
-    script.hung(WindowHandle(51), false);
-    script.window(WindowHandle(51), facts(BOX.1, NOTEPAD));
-    script.ancestor(WindowHandle(51), Ancestor::Root, Some(FORM.0));
-    script.window(WindowHandle(50), facts(FORM.1, NOTEPAD));
+    script.hung(WindowHandle::of::<51>(), false);
+    script.window(WindowHandle::of::<51>(), facts(BOX.1, NOTEPAD));
+    script.ancestor(WindowHandle::of::<51>(), Ancestor::Root, Some(FORM.0));
+    script.window(WindowHandle::of::<50>(), facts(FORM.1, NOTEPAD));
     script.object(
         MsaaIds {
-            window: WindowHandle(51),
+            window: WindowHandle::of::<51>(),
             object: -4,
             child: 0,
         },
         Ok::<_, CallError>(el("box")),
     );
     place_in(script, BOX, 50);
-    script.ancestor(WindowHandle(51), Ancestor::Parent, Some(FORM.0));
+    script.ancestor(WindowHandle::of::<51>(), Ancestor::Parent, Some(FORM.0));
     // A child of the form's own window, kept as it is.
     script.object_address(el("label"), msaa_ids(50, -4, 1));
     script.object_window(el("label"), Ok::<_, CallError>(FORM.0));
@@ -3837,13 +3932,13 @@ fn a_walk_down_crosses_into_a_child_window_by_its_address() {
     // A child window gone as its client object is fetched.
     script.object_address(el("gone_window"), msaa_ids(52, 0, 0));
     script.desktop(Some(DESKTOP));
-    script.hung(WindowHandle(52), false);
-    script.window(WindowHandle(52), facts("Button", NOTEPAD));
-    script.ancestor(WindowHandle(52), Ancestor::Root, Some(FORM.0));
-    script.window(WindowHandle(50), facts(FORM.1, NOTEPAD));
+    script.hung(WindowHandle::of::<52>(), false);
+    script.window(WindowHandle::of::<52>(), facts("Button", NOTEPAD));
+    script.ancestor(WindowHandle::of::<52>(), Ancestor::Root, Some(FORM.0));
+    script.window(WindowHandle::of::<50>(), facts(FORM.1, NOTEPAD));
     script.object(
         MsaaIds {
-            window: WindowHandle(52),
+            window: WindowHandle::of::<52>(),
             object: -4,
             child: 0,
         },
@@ -3852,25 +3947,25 @@ fn a_walk_down_crosses_into_a_child_window_by_its_address() {
     // A window object whose window is not below the form's.
     script.object_address(el("stray_window"), msaa_ids(60, 0, 0));
     script.desktop(Some(DESKTOP));
-    script.hung(WindowHandle(60), false);
-    script.window(WindowHandle(60), facts("Button", NOTEPAD));
-    script.ancestor(WindowHandle(60), Ancestor::Root, Some(WindowHandle(60)));
-    script.window(WindowHandle(60), facts("Button", NOTEPAD));
+    script.hung(WindowHandle::of::<60>(), false);
+    script.window(WindowHandle::of::<60>(), facts("Button", NOTEPAD));
+    script.ancestor(
+        WindowHandle::of::<60>(),
+        Ancestor::Root,
+        Some(WindowHandle::of::<60>()),
+    );
+    script.window(WindowHandle::of::<60>(), facts("Button", NOTEPAD));
     script.object(
         MsaaIds {
-            window: WindowHandle(60),
+            window: WindowHandle::of::<60>(),
             object: -4,
             child: 0,
         },
         Ok::<_, CallError>(el("stray")),
     );
-    place_in(script, (WindowHandle(60), "Button", NOTEPAD), 60);
-    script.ancestor(WindowHandle(60), Ancestor::Parent, Some(DESKTOP));
-    script.ancestor(
-        WindowHandle(DESKTOP.0),
-        Ancestor::Parent,
-        None::<WindowHandle>,
-    );
+    place_in(script, (WindowHandle::of::<60>(), "Button", NOTEPAD), 60);
+    script.ancestor(WindowHandle::of::<60>(), Ancestor::Parent, Some(DESKTOP));
+    script.ancestor(DESKTOP, Ancestor::Parent, None::<WindowHandle>);
     let outcomes = reader.ask(vec![walk_down_form(Windows::Cross {
         verdicts: [51, 52, 60].map(msaa_verdict).to_vec(),
     })]);
@@ -3882,9 +3977,9 @@ fn a_walk_down_crosses_into_a_child_window_by_its_address() {
 }
 
 /// Core's verdict that `window` is read through MSAA.
-const fn msaa_verdict(window: u64) -> Verdict {
+fn msaa_verdict(window: u64) -> Verdict {
     Verdict {
-        window: WindowHandle(window),
+        window: WindowHandle::try_from(window).expect("a window"),
         backend: Backend::Msaa,
     }
 }
@@ -3916,24 +4011,24 @@ fn a_walk_down_answers_the_probe_it_made_crossing() {
     starts_at_form(script, &["box_window"]);
     script.object_address(el("box_window"), msaa_ids(51, 0, 0));
     script.desktop(Some(DESKTOP));
-    script.hung(WindowHandle(51), false);
-    script.window(WindowHandle(51), facts(PANEL.1, NOTEPAD));
-    script.ancestor(WindowHandle(51), Ancestor::Root, Some(FORM.0));
-    script.window(WindowHandle(50), facts(FORM.1, NOTEPAD));
+    script.hung(WindowHandle::of::<51>(), false);
+    script.window(WindowHandle::of::<51>(), facts(PANEL.1, NOTEPAD));
+    script.ancestor(WindowHandle::of::<51>(), Ancestor::Root, Some(FORM.0));
+    script.window(WindowHandle::of::<50>(), facts(FORM.1, NOTEPAD));
     script.now(Time(0));
     let none = verbatim_model::objects::ProviderAnswer::NoProvider;
-    script.provider(WindowHandle(51), Ok::<_, CallError>(none));
-    script.window(WindowHandle(51), facts(PANEL.1, NOTEPAD));
+    script.provider(WindowHandle::of::<51>(), Ok::<_, CallError>(none));
+    script.window(WindowHandle::of::<51>(), facts(PANEL.1, NOTEPAD));
     script.object(
         MsaaIds {
-            window: WindowHandle(51),
+            window: WindowHandle::of::<51>(),
             object: -4,
             child: 0,
         },
         Ok::<_, CallError>(el("box")),
     );
     place_in(script, PANEL, 50);
-    script.ancestor(WindowHandle(51), Ancestor::Parent, Some(FORM.0));
+    script.ancestor(WindowHandle::of::<51>(), Ancestor::Parent, Some(FORM.0));
     let outcomes = reader.ask(vec![walk_down_form(Windows::Cross {
         verdicts: Vec::new(),
     })]);
@@ -3955,20 +4050,24 @@ fn a_walk_down_reads_a_child_element_in_its_own_windows_api() {
     let mut reader = Reader::new();
     let script = reader.script();
     identified(script, &["pane", "inner"]);
-    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
+    script.window(WindowHandle::of::<34>(), facts("Fruit", Pid::of::<8120>()));
     script.window_element(
-        WindowHandle(34),
+        WindowHandle::of::<34>(),
         &[NATIVE_WINDOW],
         Ok::<_, CallError>(el("pane")),
     );
-    script.window(WindowHandle(34), facts("Fruit", Pid(8120)));
-    script.ancestor(WindowHandle(34), Ancestor::Root, Some(WindowHandle(30)));
+    script.window(WindowHandle::of::<34>(), facts("Fruit", Pid::of::<8120>()));
     script.ancestor(
-        WindowHandle(34),
-        Ancestor::RootOwner,
-        Some(WindowHandle(30)),
+        WindowHandle::of::<34>(),
+        Ancestor::Root,
+        Some(WindowHandle::of::<30>()),
     );
-    script.program(Pid(8120), notepad());
+    script.ancestor(
+        WindowHandle::of::<34>(),
+        Ancestor::RootOwner,
+        Some(WindowHandle::of::<30>()),
+    );
+    script.program(Pid::of::<8120>(), notepad());
     script.desktop(Some(DESKTOP));
     script.refresh(el("pane"), &[NATIVE_WINDOW], Ok::<_, CallError>(el("pane")));
     script.walk(
@@ -4000,36 +4099,50 @@ fn a_walk_down_reads_a_child_element_in_its_own_windows_api() {
             &Value::I4(i32::try_from(window).unwrap()),
         );
         script.desktop(Some(DESKTOP));
-        script.hung(WindowHandle(window), false);
-        script.window(WindowHandle(window), facts("Fruit", Pid(8120)));
-        script.ancestor(WindowHandle(window), Ancestor::Root, Some(WindowHandle(30)));
-        script.window(WindowHandle(30), facts("Fruit", Pid(8120)));
-        script.window(WindowHandle(window), facts("Fruit", Pid(8120)));
-        script.ancestor(WindowHandle(window), Ancestor::Root, Some(WindowHandle(30)));
+        script.hung(WindowHandle::try_from(window).expect("a window"), false);
+        script.window(
+            WindowHandle::try_from(window).expect("a window"),
+            facts("Fruit", Pid::of::<8120>()),
+        );
         script.ancestor(
-            WindowHandle(window),
+            WindowHandle::try_from(window).expect("a window"),
+            Ancestor::Root,
+            Some(WindowHandle::of::<30>()),
+        );
+        script.window(WindowHandle::of::<30>(), facts("Fruit", Pid::of::<8120>()));
+        script.window(
+            WindowHandle::try_from(window).expect("a window"),
+            facts("Fruit", Pid::of::<8120>()),
+        );
+        script.ancestor(
+            WindowHandle::try_from(window).expect("a window"),
+            Ancestor::Root,
+            Some(WindowHandle::of::<30>()),
+        );
+        script.ancestor(
+            WindowHandle::try_from(window).expect("a window"),
             Ancestor::RootOwner,
-            Some(WindowHandle(30)),
+            Some(WindowHandle::of::<30>()),
         );
         script.desktop(Some(DESKTOP));
     };
     // A pane in a child window of the subject's.
     crosses(script, "inner", 40);
-    script.ancestor(WindowHandle(40), Ancestor::Parent, Some(WindowHandle(34)));
+    script.ancestor(
+        WindowHandle::of::<40>(),
+        Ancestor::Parent,
+        Some(WindowHandle::of::<34>()),
+    );
     // A popup in a window of its own, outside the subject's.
     crosses(script, "popup", 41);
-    script.ancestor(WindowHandle(41), Ancestor::Parent, Some(DESKTOP));
-    script.ancestor(
-        WindowHandle(DESKTOP.0),
-        Ancestor::Parent,
-        None::<WindowHandle>,
-    );
+    script.ancestor(WindowHandle::of::<41>(), Ancestor::Parent, Some(DESKTOP));
+    script.ancestor(DESKTOP, Ancestor::Parent, None::<WindowHandle>);
     let uia = |window| Verdict {
-        window: WindowHandle(window),
+        window: WindowHandle::try_from(window).expect("a window"),
         backend: Backend::Uia,
     };
     let walk = Op::Descendants(BatchStep::boxed(Descendants {
-        subject: Subject::<UiaNodeRef>::window(WindowHandle(34)).into(),
+        subject: Subject::<UiaNodeRef>::window(WindowHandle::of::<34>()).into(),
         set: ReadSet::new(),
         walk: DescendantWalk {
             depth: 1,
@@ -4047,7 +4160,7 @@ fn a_walk_down_reads_a_child_element_in_its_own_windows_api() {
     }));
     let outcomes = reader.ask(vec![walk]);
     let walked = descended(&outcomes);
-    assert_eq!(windows_of(walked), [WindowHandle(40)]);
+    assert_eq!(windows_of(walked), [WindowHandle::of::<40>()]);
     assert_eq!(walked.probes, []);
     assert!(reader.worker.platform.world().done());
 }

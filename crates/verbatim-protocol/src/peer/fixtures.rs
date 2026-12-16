@@ -41,7 +41,7 @@ pub fn request(number: u64) -> RequestNumber {
 
 /// The run of process 40 the fixtures are of.
 pub const RUN: ProcessRun = ProcessRun {
-    pid: Pid(40),
+    pid: Pid::of::<40>(),
     created: 1,
 };
 
@@ -54,13 +54,19 @@ pub const fn program(run: ProcessRun) -> Program {
     }
 }
 
+/// The window `handle` names.
+#[expect(clippy::expect_used, reason = "a test names a window")]
+fn named(handle: u64) -> WindowHandle {
+    WindowHandle::try_from(handle).expect("a window")
+}
+
 /// A top-level window of process 40, on a thread of its own.
 #[must_use]
 pub fn window(handle: u64) -> NodeWindow {
     NodeWindow {
-        handle: WindowHandle(handle),
-        top_level: WindowHandle(handle),
-        root_owner: WindowHandle(handle),
+        handle: named(handle),
+        top_level: named(handle),
+        root_owner: named(handle),
         process: ServedBy::Process(ProcessKey::Run(RUN)),
         program: ProgramOf::Owner(program(RUN)),
         thread: thread(handle),
@@ -342,9 +348,9 @@ pub const fn win(event: WinEvent, ids: MsaaIds) -> WinEventTell {
 
 /// The client object of window `handle`.
 #[must_use]
-pub const fn client(handle: u64) -> MsaaIds {
+pub fn client(handle: u64) -> MsaaIds {
     MsaaIds {
-        window: WindowHandle(handle),
+        window: named(handle),
         object: objid::CLIENT,
         child: 0,
     }
@@ -523,7 +529,7 @@ pub fn followed(event: UiaEvent, token: u64) -> OutpostTell {
 /// A foreground event of window `handle`'s own object, as the hook tells
 /// it: of its client.
 #[must_use]
-pub const fn foreground(handle: u64) -> WinEventTell {
+pub fn foreground(handle: u64) -> WinEventTell {
     win(WinEvent::Foreground, client(handle))
 }
 
@@ -532,12 +538,12 @@ pub const fn foreground(handle: u64) -> WinEventTell {
 #[must_use]
 pub fn window_of_class(handle: u64, class: &str) -> Box<WindowFacts> {
     let facet = || Facet {
-        handle: WindowHandle(handle),
+        handle: named(handle),
         class: Class::of(class),
-        process: ServingProcess::Process(Pid(40)),
+        process: ServingProcess::Process(Pid::of::<40>()),
         thread: thread(41),
     };
-    let handle = WindowHandle(handle);
+    let handle = named(handle);
     let facts = WindowFacts {
         window: facet(),
         parent_class: None,
@@ -547,7 +553,7 @@ pub fn window_of_class(handle: u64, class: &str) -> Box<WindowFacts> {
         foreground: Some(InFront {
             window: handle,
             class: Class::of(class),
-            process: ServingProcess::Process(Pid(40)),
+            process: ServingProcess::Process(Pid::of::<40>()),
             window_is: WindowRelation::Equal,
             root_owner_is: WindowRelation::Equal,
             same_root_owner: true,

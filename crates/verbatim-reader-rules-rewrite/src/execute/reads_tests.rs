@@ -11,7 +11,7 @@ use verbatim_protocol::peer::batch::{BatchStep, ComparePoints, Op, Point, Subjec
 use super::{Misread, ProgramReads, Raw, VisibleRead};
 
 fn subject() -> Subject<UiaNodeRef> {
-    Subject::<UiaNodeRef>::window(WindowHandle(1))
+    Subject::<UiaNodeRef>::window(WindowHandle::of::<1>())
 }
 
 /// A `Visible` at 0 and a `ComparePoints` at 1.

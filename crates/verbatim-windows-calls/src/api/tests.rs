@@ -624,7 +624,7 @@ fn a_call_is_its_kind_then_its_arguments() {
         crate::api::Call::Test(TestCall::ElementOf { window: 1 }),
         crate::api::Call::Registration(crate::api::Registration::WinEvent {
             event: 0x8005,
-            process: crate::api::HookScope::One(verbatim_model::Pid(7)),
+            process: crate::api::HookScope::One(verbatim_model::Pid::of::<7>()),
         }),
         crate::api::Call::Registration(crate::api::Registration::UiaGroup {}),
     ];

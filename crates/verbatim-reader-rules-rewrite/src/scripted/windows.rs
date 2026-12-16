@@ -45,7 +45,7 @@ impl Script {
     /// The program process `pid` runs, `None` for one that has ended.
     #[track_caller]
     pub(crate) fn program(&mut self, pid: Pid, answer: Option<Program>) -> &mut Self {
-        let fact = self.fact(format!("program({}): {answer:?}", pid.0));
+        let fact = self.fact(format!("program({}): {answer:?}", pid.get()));
         let open = Call::Process(ProcessCall::Open { pid });
         let Some(Program { key, name }) = answer else {
             self.put(fact, &open, &Err::<ObjectId, i32>(INVALID_PARAMETER));
@@ -58,7 +58,7 @@ impl Script {
                 return self;
             }
         };
-        let process = id_of(4, usize::try_from(pid.0).unwrap_or(usize::MAX));
+        let process = id_of(4, usize::try_from(pid.get()).unwrap_or(usize::MAX));
         self.put(fact, &open, &Ok::<_, i32>(process));
         let image = match name {
             AppName::Read(name) => format!("C:\\{}.exe", name.as_str()),
@@ -84,7 +84,7 @@ impl Script {
         window: WindowHandle,
         answer: Answer<ProviderAnswer>,
     ) -> &mut Self {
-        let fact = self.fact(format!("provider({}): {answer:?}", window.0));
+        let fact = self.fact(format!("provider({}): {answer:?}", window.get()));
         let probe = match answer {
             Ok(ProviderAnswer::Provider) => Probe::Answered(PROVIDER_ANSWER),
             Ok(ProviderAnswer::NoProvider) => Probe::Answered(0),
@@ -105,7 +105,7 @@ impl Script {
     /// Whether `window` is hung.
     #[track_caller]
     pub(crate) fn hung(&mut self, window: WindowHandle, hung: bool) -> &mut Self {
-        let fact = self.fact(format!("hung({}): {hung}", window.0));
+        let fact = self.fact(format!("hung({}): {hung}", window.get()));
         self.put(
             fact,
             &Call::Windows(WindowsCall::GhostOf { window }),
@@ -127,7 +127,7 @@ impl Script {
     ) -> &mut Self {
         let fact = self.fact(format!(
             "message({}, {message:?}, {w}, {l}): {answer:?}",
-            window.0
+            window.get()
         ));
         // A failed send is followed by `IsWindow`, which tells a gone
         // window from a failure.
@@ -161,7 +161,7 @@ impl Script {
     /// `window`'s facts, none for a window that does not exist.
     #[track_caller]
     pub(crate) fn window(&mut self, window: WindowHandle, facts: Option<WindowFacts>) -> &mut Self {
-        let fact = self.fact(format!("window({}): {facts:?}", window.0));
+        let fact = self.fact(format!("window({}): {facts:?}", window.get()));
         let w = window;
         let Some(facts) = facts else {
             self.put(
@@ -223,7 +223,7 @@ impl Script {
     /// `window`'s plain facts.
     #[track_caller]
     pub(crate) fn plain(&mut self, window: WindowHandle, read: PlainRead) -> &mut Self {
-        let fact = self.fact(format!("plain({}): {read:?}", window.0));
+        let fact = self.fact(format!("plain({}): {read:?}", window.get()));
         let w = window;
         let PlainRead::Found(facts) = read else {
             self.put(
@@ -258,7 +258,7 @@ impl Script {
         which: Ancestor,
         answer: Option<WindowHandle>,
     ) -> &mut Self {
-        let fact = self.fact(format!("ancestor({}, {which:?}): {answer:?}", window.0));
+        let fact = self.fact(format!("ancestor({}, {which:?}): {answer:?}", window.get()));
         let call = Call::Windows(WindowsCall::Ancestor { window, which });
         self.put(fact, &call, &answer);
         self

@@ -18,7 +18,10 @@ carry.
   outpost never collide in the latency ledger. Only the processes that
   observe events mint; a reducer takes every trace id with the input that
   caused the work. `from_raw(u64)` gives a fixed id, for tests and samples.
-- `OutpostId`, `NodeId`, `Issuer`, `Pid`: small identity types. An
+- `OutpostId`, `NodeId`, `Issuer`, `Pid`: small identity types. A
+  `Pid` is never 0: `Pid::known(id)` is the one parse, `None` for 0, and
+  `Pid::of::<7>()` is an id written in the code, where 0 does not compile;
+  reading one back refuses 0. An
   `OutpostId` names one outpost process generation and is never reused
   (`Instance::outpost_id` gives a request's instance's). A
   `NodeId` is its issuer plus a number that issuer gave: the issuer is an
@@ -31,7 +34,7 @@ carry.
   and a plain one `{"plain": n, "number": m}`, written and read by hand
   with no buffering.
 - `WindowHandle` and `WindowFacts`: a native window handle as an opaque
-  number, and the facts about an event's window its outpost reads with
+  number, never 0 (`WindowHandle::new` and `of`, as for `Pid`), and the facts about an event's window its outpost reads with
   local calls: top-level window, root owner, whether it is topmost,
   whether a `Windows.UI.Core` window is under the input thread's active
   window, whether it is in the system's foreground window, that foreground

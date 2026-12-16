@@ -61,8 +61,8 @@ Where each type lives, with no new crate:
 | What `accNavigate` and its kin reached | `api::msaa::Reached<O>`; `verbatim_ia2::Reached` (`accessible.rs` 408) | `Reached<O>` | `verbatim-ia2` answers `Reached<Accessible>`; the mapping at `reached` in `verbatim-live/src/lib.rs` goes |
 | A message sent to a window and its misses | `api::msaa::Sent` (Answer, Failed, Gone, Abandoned); `verbatim_ia2::Unanswered` (`window.rs` 61: Gone, Failed, Abandoned) | `Sent`'s three misses, as `SentMiss` | `verbatim-ia2` returns `Result<isize, SentMiss>`; the mapping at `Live::send_message` in `verbatim-live/src/msaa.rs` goes |
 | A UI Automation condition | `platform::Condition` (reader `platform.rs` 175: Raw, Control, Property(i32, Value), Not); old `batch::View` (Raw, Control) | `UiaCondition` in `verbatim-protocol`, its leaves typed properties, with no view variant (section 4.2) | the reader's `Condition` is that type; the views are `UiaWalker`'s; `View` goes with `Descendants` |
-| A window handle | `WindowHandle(pub u64)` (`verbatim-model/src/event.rs` 52), 0 writable; `isize` in every raw trait, `RawWinEvent.hwnd`, `WinEvent.hwnd`; win32's `GuiThread` against the reader's `ThreadWindows` | `WindowHandle(NonZeroU64)` in `verbatim-model`, private, `WindowHandle::new(isize) -> Option<Self>` the one parse; raw traits take it and answer `Option<WindowHandle>` where Windows answers 0 | deferred to the old crates' deletion (`docs/roadmap/skeleton.md`, "`Pid` and `WindowHandle` non-zero"): until then `WindowHandle(pub u64)` stays, 0 writable; `GuiThread` replaced by `ThreadWindows` |
-| A thread, a process, a run | `ThreadId(NonZeroU32)`, `Pid`, `ProcessKey`, `ProcessRun` (model); `u32` threads and pids in `WindowsApi::owner`, `gui_thread`, `console_host`, `ProcessApi::open`, `WinEvent.thread`; `ServingProcess` and `ServedBy`; win32's `Serving`, `Served` | the model's four, unchanged; the raw traits take `ThreadId` and `Pid` and answer `Option` of them for Windows' 0; an event's thread is `EventThread` (section 7.1) | win32's `Serving` and `Served` stay its raw reads only |
+| A window handle | `WindowHandle(pub u64)`, 0 writable; `isize` in every raw trait, `RawWinEvent.hwnd`, `WinEvent.hwnd`; win32's `GuiThread` against the reader's `ThreadWindows` | `WindowHandle(NonZeroU64)` in `verbatim-model`, private, `WindowHandle::new(isize) -> Option<Self>` the one parse of what Windows gives; raw traits take it and answer `Option<WindowHandle>` where Windows answers 0 | read back from its number, 0 is refused; a hook's window and an identity string's stay raw in their recorded lines, parsed once by the reader rules |
+| A thread, a process, a run | `ThreadId(NonZeroU32)`, `Pid`, `ProcessKey`, `ProcessRun` (model); `u32` threads and pids in `WindowsApi::owner`, `gui_thread`, `console_host`, `ProcessApi::open`, `WinEvent.thread`; `ServingProcess` and `ServedBy`; win32's `Serving`, `Served` | the model's four, `Pid(NonZeroU32)` private with `Pid::known(u32) -> Option<Self>` its one parse; the raw traits take `ThreadId` and `Pid` and answer `Option` of them for Windows' 0; an event's thread is `EventThread` (section 7.1) | win32's `Serving` and `Served` stay its raw reads only |
 | An event's kind | `EventKind` (`verbatim-model/src/event_kind.rs` 13); the hook's `WinEventKind` (`verbatim-reader-rules-rewrite/src/win_event.rs` 157); the tell's `Payload` beside it | the per-source event enums of section 7.1, each variant carrying its payload, declared once by one macro that also generates the fieldless `EventKind` and its table row | `EventKind` becomes generated, never written by hand and never on the wire; `WinEventKind` becomes the generated `WinEvent`'s kind, its hook-only `DesktopName` a variant of the hook's install, not of an event; `Payload` deleted |
 | An element's identity | `ElementKey` (`peer/tell.rs`) and `Identity::element`'s own non-empty check; `RuntimeId` | `ElementKey` | `Identity` holds the `NodeRef`'s key and no rule of its own |
 | A node's nearest window | the reference's shared record (`Object.window`, `verbatim-model/src/peer/ids.rs` 101, filled from `IdRef::sent(id, window)` as an answer is parsed, 247); `NodeRead.window` (`peer/batch.rs` 690) and `Found.window` (`peer/step.rs` 243) beside it in the same answer | the reference's record: every copy of a reference reaches it, and Core's readers already ask the reference (`Shared::ask` in `machinery/reducer/requests.rs`, `reducer/check.rs` 117) | `NodeAnswer` has no window field; the reader sends the window once, inside the reference |
@@ -946,7 +946,7 @@ Each type this design defines or changes, with the invalid values tried against 
 | `WinEventTell.ids.window` | a window gone by the drain | run time: the drain's read answers it gone, as NVDA's pump sees |
 | `PropertyChange` | a value of another kind than the property's | parse: private fields; its typed constructor and the parse make it |
 | `ListenerTell`, `OutpostTell` | an outpost's MSAA tell; a listener's followed node; `checked` on a non-focus tell | compile-fail: each source and kind has its own type |
-| `WindowHandle`, `ThreadId`, `Pid` | 0 | `new` answers `None`; no public field |
+| `WindowHandle`, `ThreadId`, `Pid` | 0 | `new`, or `Pid::known`, answers `None`; no public field; 0 refused when read back; an id or handle of 0 written in the code (`Pid::of`, `WindowHandle::of`) does not compile |
 | `GuiThreadOf` | thread 0 meant as a thread | compile-fail: the foreground is its own variant |
 | `NavDir`, `Ancestor` | an integer Windows does not define | compile-fail |
 | `UiaPropertyId`, `UiaAttributeId` | an id UI Automation does not know | run time: ids are registered at run time, so a number cannot be refused by type; UI Automation's own `E_INVALIDARG`, carried by the call's `Result` |
@@ -1503,7 +1503,7 @@ enum Sealed {                                          // new: each form made by
 }
 pub enum Redirect { No, ListChild, FocusChain }        // unchanged
 pub struct MsaaIds { pub window: WindowHandle, pub object: i32, pub child: i32 }  // unchanged
-pub struct WindowHandle(pub u64);                      // unchanged: non-zero is deferred to the old crates' deletion (docs/roadmap/skeleton.md)
+pub struct WindowHandle(NonZeroU64);                  // changed: never 0, which the one parse, `new`, answers `None` for
 // Removed: Subject::Window { which, backend, visible } and WindowOf.
 
 // Read sets and matchers.
@@ -1689,7 +1689,7 @@ pub enum AppName { Read(Executable), NotRead }         // unchanged
 pub struct Executable(String);                         // unchanged
 pub enum ProcessKey { Run(ProcessRun), Unopenable(Pid) }  // unchanged
 pub struct ProcessRun { pub pid: Pid, pub created: u64 }  // unchanged
-pub struct Pid(pub u32);                               // unchanged
+pub struct Pid(NonZeroU32);                           // changed: never 0, which the one parse, `known`, answers `None` for
 pub struct ThreadId(NonZeroU32);                       // unchanged
 
 // Property values.

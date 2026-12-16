@@ -59,7 +59,7 @@ fn an_msaa_caret_event_whose_queued_focus_was_never_committed_is_dropped() {
         core.queue.last_focus_mut().queue(
             QueuedFocus::Object {
                 identity: None,
-                root: WindowHandle(TOP),
+                root: WindowHandle::of::<TOP>(),
                 role: None,
                 caret: CaretTarget::Takes,
             },
@@ -95,7 +95,7 @@ fn a_word_document_focus_ignores_msaa_caret_events() {
         core.queue.last_focus_mut().queue(
             QueuedFocus::Object {
                 identity: None,
-                root: WindowHandle(TOP),
+                root: WindowHandle::of::<TOP>(),
                 role: Some(Role::Document),
                 caret: word,
             },
@@ -235,7 +235,7 @@ fn menu_candidate(number: u64, ids: MsaaIds) -> verbatim_protocol::peer::batch::
     let role = crate::tests::inputs::has(PropertyId::Role, PropertyValue::Role(Role::Menu));
     let read = fixtures::node_read(
         number,
-        ids.window.0,
+        ids.window.get(),
         crate::tests::inputs::answers::<CandidateRead>([role]),
     );
     crate::tests::inputs::addressed(read, ids)

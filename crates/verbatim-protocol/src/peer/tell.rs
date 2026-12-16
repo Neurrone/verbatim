@@ -128,7 +128,7 @@ impl EventThread {
 ///         ids,
 ///         thread: EventThread::NotReported,
 ///         at: Time(0),
-///         process: verbatim_model::Pid(4),
+///         process: verbatim_model::Pid::of::<4>(),
 ///     }
 /// }
 /// ```
@@ -603,7 +603,7 @@ mod tests {
     #[test]
     fn a_win_event_names_its_object() {
         let ids = MsaaIds {
-            window: WindowHandle(5),
+            window: WindowHandle::of::<5>(),
             object: -4,
             child: 2,
         };
@@ -629,7 +629,7 @@ mod tests {
     #[test]
     fn merge_keys_come_from_the_kind_and_the_object() {
         let ids = MsaaIds {
-            window: WindowHandle(5),
+            window: WindowHandle::of::<5>(),
             object: -4,
             child: 2,
         };

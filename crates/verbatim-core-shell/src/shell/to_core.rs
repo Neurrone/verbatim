@@ -1,8 +1,6 @@
 //! What reaches Core's thread: the messages each of the shell's threads posts
 //! to Core's inbox, and each pipe's writer.
 
-use std::num::NonZeroU32;
-
 use verbatim_control::plane::Responder;
 use verbatim_core_rewrite::{ChildKind, Input, LaunchTicket};
 use verbatim_core_shell_logic::inbox;
@@ -10,7 +8,7 @@ use verbatim_input::FromHook;
 use verbatim_live::core_shell::door::link::{
     Arrived, Completion, Decode, Inbox, PipeWriter, Unposted, Unsent, decode,
 };
-use verbatim_model::DEFECT_TARGET;
+use verbatim_model::Pid;
 use verbatim_protocol::peer::{FromListener, FromOutpost, PeerGeneration};
 use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
 use verbatim_recording::recorder::{Recorder, Stamped};
@@ -209,20 +207,16 @@ impl Settles for Writer {
 pub(super) fn pipe_places(
     recorder: &Recorder,
     kind: ChildKind,
-    pid: u32,
+    pid: Pid,
     generation: PeerGeneration,
 ) -> Option<(Places, Places)> {
     let core = recorder.id()?.generation()?;
-    let Some(pid) = NonZeroU32::new(pid) else {
-        tracing::error!(target: DEFECT_TARGET, ?generation, "a launched child has process id 0");
-        return None;
-    };
     let child = LogId::Reader {
         role: match kind {
             ChildKind::Listener => ReaderRole::Listener,
             ChildKind::Outpost => ReaderRole::Outpost,
         },
-        pid,
+        pid: pid.into(),
         generation: core,
         peer: generation.0.0,
     };

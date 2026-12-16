@@ -323,13 +323,13 @@ pub(crate) fn keyboard_shortcut(
 /// An element's role, as NVDA's UIA objects decide it: from its control
 /// type, a button with the Toggle pattern a toggle button, a terminal's
 /// class a terminal, and a dialog by `IsDialog` or, for a window element
-/// (`hwnd` not 0), its class.
+/// (`hwnd` given), its class.
 pub(crate) fn role_of(
     control_type: Option<i32>,
     toggle_available: bool,
     class_name: Option<&str>,
     is_dialog_flag: bool,
-    hwnd: isize,
+    hwnd: Option<isize>,
 ) -> Role {
     let mut role = refine_button_role(
         role_from_control_type(control_type.unwrap_or(0)),
@@ -338,7 +338,7 @@ pub(crate) fn role_of(
     if is_terminal_class(class_name) {
         role = Role::Terminal;
     }
-    if is_dialog(is_dialog_flag, hwnd != 0, class_name) {
+    if is_dialog(is_dialog_flag, hwnd.is_some(), class_name) {
         role = Role::Dialog;
     }
     role

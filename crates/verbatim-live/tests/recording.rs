@@ -17,7 +17,7 @@ use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::api::program::{Shape, Shapes};
 
 /// A window handle no window has: Windows' handles are even.
-const NO_WINDOW: isize = 0x7FFF_FFF1;
+const NO_WINDOW: WindowHandle = WindowHandle::of::<0x7FFF_FFF1>();
 
 #[test]
 fn a_call_writes_its_raw_answer_and_an_object_its_release() {
@@ -44,7 +44,7 @@ fn a_call_writes_its_raw_answer_and_an_object_its_release() {
         assert!(ran.is_ok(), "a live call has no miss: {ran:?}");
         drop(element);
         let failed = platform.object(MsaaIds {
-            window: WindowHandle::from(NO_WINDOW),
+            window: NO_WINDOW,
             object: 0,
             child: 0,
         });

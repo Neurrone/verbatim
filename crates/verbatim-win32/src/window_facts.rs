@@ -3,8 +3,8 @@
 //! rule is pure over [`WindowReads`], so every case is a test here;
 //! [`SystemReads`] makes the reads.
 
-use verbatim_model::Pid;
 use verbatim_model::window::{Same, ServingProcess};
+use verbatim_model::{Pid, ThreadId};
 
 use crate::window::window_class_name;
 
@@ -13,47 +13,21 @@ use crate::window::window_class_name;
 pub(crate) const CONSOLE_WINDOW_CLASS: &str = "ConsoleWindowClass";
 
 /// The reads of Windows' own state the window facts are gathered with,
-/// every one a call to Windows and none into an application. A handle of
-/// 0 is no window.
+/// every one a call to Windows and none into an application.
 pub trait WindowReads {
     /// The window's class name, empty for no window.
     fn class(&self, window: isize) -> String;
     /// The thread and process that own the window by
-    /// `GetWindowThreadProcessId`, zeros for no window: the process only
+    /// `GetWindowThreadProcessId`, `None` for no window: the process only
     /// [`Owner::serving`] reads.
-    fn owner(&self, window: isize) -> Owner;
+    fn owner(&self, window: isize) -> Option<Owner>;
     /// The console host of the console client `client`, the process that
     /// serves its console window, `None` when it cannot be read, as for a
     /// client that runs as another user.
-    fn console_host(&self, client: u32) -> Option<u32>;
+    fn console_host(&self, client: Pid) -> Option<Pid>;
     /// The process `thread` belongs to (`GetProcessIdOfThread`), `None`
     /// when the thread cannot be opened.
-    fn process_of_thread(&self, thread: u32) -> Option<u32>;
-    /// `GetAncestor` with `GA_PARENT`, 0 for none, as the old protocol's
-    /// facts hold it.
-    fn parent(&self, window: isize) -> isize;
-    /// `GetAncestor` with `GA_ROOT`, 0 for no window.
-    fn root(&self, window: isize) -> isize;
-    /// `GetAncestor` with `GA_ROOTOWNER`, 0 for no window.
-    fn root_owner(&self, window: isize) -> isize;
-    /// Whether `child` is a child window of `parent` (`IsChild`).
-    fn is_child(&self, parent: isize, child: isize) -> bool;
-    /// Whether the window has the topmost extended style.
-    fn topmost(&self, window: isize) -> bool;
-    /// The desktop window.
-    fn desktop(&self) -> isize;
-    /// The foreground window, 0 for none.
-    fn foreground(&self) -> isize;
-    /// The active window of the foreground thread, 0 for none.
-    fn active_window(&self) -> isize;
-    /// Whether the window is Verbatim's hidden frame.
-    fn hidden_frame(&self, window: isize) -> bool;
-}
-
-/// A window as the old protocol's facts hold it, 0 for none: only those
-/// facts, which go with the old crates, take it.
-fn old_handle(window: Option<isize>) -> isize {
-    window.unwrap_or(0)
+    fn process_of_thread(&self, thread: ThreadId) -> Option<Pid>;
 }
 
 /// A window's owner by `GetWindowThreadProcessId`: its thread, and its
@@ -61,23 +35,23 @@ fn old_handle(window: Option<isize>) -> isize {
 /// process that serves the window, so it is read only by the one rule of
 /// the process that serves a window ([`Owner::serving`]), and
 /// nothing outside this crate can take it for that process.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Owner {
-    thread: u32,
-    process: u32,
+    thread: ThreadId,
+    process: Pid,
 }
 
 impl Owner {
     /// The owner by thread `thread` and process `process`, as
-    /// `GetWindowThreadProcessId` answers them, zeros for no window.
+    /// `GetWindowThreadProcessId` answers them.
     #[must_use]
-    pub const fn new(thread: u32, process: u32) -> Self {
+    pub const fn new(thread: ThreadId, process: Pid) -> Self {
         Self { thread, process }
     }
 
-    /// The thread that owns the window, 0 for no window.
+    /// The thread that owns the window.
     #[must_use]
-    pub const fn thread(self) -> u32 {
+    pub const fn thread(self) -> ThreadId {
         self.thread
     }
 
@@ -100,24 +74,20 @@ impl Owner {
         reads: &impl WindowReads,
         raised_by: Option<Raised>,
     ) -> Serving {
-        if self.thread == 0 {
-            return Serving::NoWindow;
-        }
         if class != CONSOLE_WINDOW_CLASS {
-            return Serving::Process(Pid(self.process));
+            return Serving::Process(self.process);
         }
         let host = match raised_by {
             Some(Raised::Thread(thread)) => reads.process_of_thread(thread),
-            Some(Raised::Provider(process)) => Some(process.0),
+            Some(Raised::Provider(process)) => Some(process),
             None => reads.console_host(self.process),
         };
-        host.map_or(Serving::UnreadConsole, |host| Serving::Process(Pid(host)))
+        host.map_or(Serving::UnreadConsole, Serving::Process)
     }
 
     /// The process that owns the window, for this crate's questions that
-    /// are not which process serves it, such as whether the window is
-    /// Verbatim's own.
-    pub(crate) const fn process(self) -> u32 {
+    /// are not which process serves it.
+    pub(crate) const fn process(self) -> Pid {
         self.process
     }
 }
@@ -128,7 +98,7 @@ impl Owner {
 pub enum Raised {
     /// The thread that raised a `WinEvent` on it, which for a console
     /// window is its console host's own: the host is that thread's process.
-    Thread(u32),
+    Thread(ThreadId),
     /// The process UI Automation names as providing the event's sender,
     /// which for a console window is its console host.
     Provider(Pid),
@@ -186,52 +156,16 @@ impl WindowReads for SystemReads {
         window_class_name(window)
     }
 
-    fn owner(&self, window: isize) -> Owner {
+    fn owner(&self, window: isize) -> Option<Owner> {
         crate::window::window_owner(window)
     }
 
-    fn console_host(&self, client: u32) -> Option<u32> {
+    fn console_host(&self, client: Pid) -> Option<Pid> {
         crate::provider::console_host_of(client)
     }
 
-    fn process_of_thread(&self, thread: u32) -> Option<u32> {
+    fn process_of_thread(&self, thread: ThreadId) -> Option<Pid> {
         crate::provider::process_of_thread(thread)
-    }
-
-    fn parent(&self, window: isize) -> isize {
-        old_handle(crate::window::parent(window))
-    }
-
-    fn root(&self, window: isize) -> isize {
-        old_handle(crate::window::top_level_of(window))
-    }
-
-    fn root_owner(&self, window: isize) -> isize {
-        old_handle(crate::window::root_owner_of(window))
-    }
-
-    fn is_child(&self, parent: isize, child: isize) -> bool {
-        crate::window::is_child(parent, child)
-    }
-
-    fn topmost(&self, window: isize) -> bool {
-        crate::window::is_topmost(window)
-    }
-
-    fn desktop(&self) -> isize {
-        crate::window::desktop_window()
-    }
-
-    fn foreground(&self) -> isize {
-        old_handle(crate::window::foreground_window_handle())
-    }
-
-    fn active_window(&self) -> isize {
-        old_handle(crate::window::active_window())
-    }
-
-    fn hidden_frame(&self, window: isize) -> bool {
-        crate::window::window_is_hidden_frame(window)
     }
 }
 
@@ -241,117 +175,45 @@ mod tests {
 
     use super::*;
 
-    const DESKTOP: isize = 0x10;
-
-    /// A made-up desktop: each window's class, owner, parent, owner and
-    /// style.
+    /// A made-up desktop: each window's class.
     #[derive(Default)]
     struct Desk {
-        windows: BTreeMap<isize, Made>,
-        foreground: isize,
-        active: isize,
-        frame: isize,
+        windows: BTreeMap<isize, &'static str>,
         /// Whether a console's host cannot be read from its client, as
         /// for a client that runs as another user.
         hosts_unread: bool,
     }
 
-    #[derive(Clone)]
-    struct Made {
-        class: &'static str,
-        thread: u32,
-        process: u32,
-        parent: isize,
-        owner: isize,
-        topmost: bool,
-    }
-
-    impl Desk {
-        fn add(&mut self, window: isize, class: &'static str, parent: isize, owner: isize) {
-            self.windows.insert(
-                window,
-                Made {
-                    class,
-                    thread: 100,
-                    process: 200,
-                    parent,
-                    owner,
-                    topmost: false,
-                },
-            );
-        }
-
-        fn made(&self, window: isize) -> Option<&Made> {
-            self.windows.get(&window)
-        }
+    /// The owner of every window of a [`Desk`].
+    const fn owner() -> Owner {
+        Owner::new(
+            match ThreadId::new(100) {
+                Some(thread) => thread,
+                None => panic!("a thread"),
+            },
+            Pid::of::<200>(),
+        )
     }
 
     impl WindowReads for Desk {
         fn class(&self, window: isize) -> String {
-            self.made(window)
-                .map_or_else(String::new, |made| made.class.to_owned())
+            self.windows
+                .get(&window)
+                .map_or_else(String::new, |class| (*class).to_owned())
         }
-        fn owner(&self, window: isize) -> Owner {
-            self.made(window).map_or(Owner::default(), |made| {
-                Owner::new(made.thread, made.process)
-            })
+        fn owner(&self, window: isize) -> Option<Owner> {
+            self.windows.contains_key(&window).then(owner)
         }
-        fn console_host(&self, client: u32) -> Option<u32> {
-            assert_eq!(client, 200, "a console's host is read from its client");
-            (!self.hosts_unread).then_some(300)
+        fn console_host(&self, client: Pid) -> Option<Pid> {
+            assert_eq!(
+                client,
+                Pid::of::<200>(),
+                "a console's host is read from its client"
+            );
+            (!self.hosts_unread).then_some(Pid::of::<300>())
         }
-        fn process_of_thread(&self, thread: u32) -> Option<u32> {
-            (thread == 77).then_some(400)
-        }
-        fn parent(&self, window: isize) -> isize {
-            self.made(window).map_or(0, |made| made.parent)
-        }
-        fn root(&self, window: isize) -> isize {
-            let mut at = window;
-            while let Some(made) = self.made(at)
-                && made.parent != 0
-                && made.parent != DESKTOP
-            {
-                at = made.parent;
-            }
-            at
-        }
-        fn root_owner(&self, window: isize) -> isize {
-            let mut at = self.root(window);
-            while let Some(made) = self.made(at)
-                && made.owner != 0
-            {
-                at = self.root(made.owner);
-            }
-            at
-        }
-        fn is_child(&self, parent: isize, child: isize) -> bool {
-            let mut at = child;
-            while let Some(made) = self.made(at)
-                && made.parent != 0
-                && made.parent != DESKTOP
-            {
-                if made.parent == parent {
-                    return true;
-                }
-                at = made.parent;
-            }
-            false
-        }
-        fn topmost(&self, window: isize) -> bool {
-            self.made(window).is_some_and(|made| made.topmost)
-        }
-        fn desktop(&self) -> isize {
-            DESKTOP
-        }
-        fn foreground(&self) -> isize {
-            self.foreground
-        }
-        fn active_window(&self) -> isize {
-            self.active
-        }
-        fn hidden_frame(&self, window: isize) -> bool {
-            window != 0 && window == self.frame
+        fn process_of_thread(&self, thread: ThreadId) -> Option<Pid> {
+            (thread.get() == 77).then_some(Pid::of::<400>())
         }
     }
 
@@ -362,13 +224,13 @@ mod tests {
     #[test]
     fn a_console_window_whose_host_cannot_be_read_has_no_provider_process() {
         let mut desk = Desk::default();
-        desk.add(9, CONSOLE_WINDOW_CLASS, DESKTOP, 0);
-        desk.add(1, "Notepad", DESKTOP, 0);
+        desk.windows.insert(9, CONSOLE_WINDOW_CLASS);
+        desk.windows.insert(1, "Notepad");
         assert!(
-            matches!(crate::provider::serving(&desk, 9, None), Serving::Process(pid) if pid == Pid(300))
+            matches!(crate::provider::serving(&desk, 9, None), Serving::Process(pid) if pid == Pid::of::<300>())
         );
         assert!(
-            matches!(crate::provider::serving(&desk, 1, None), Serving::Process(pid) if pid == Pid(200))
+            matches!(crate::provider::serving(&desk, 1, None), Serving::Process(pid) if pid == Pid::of::<200>())
         );
         assert!(matches!(
             crate::provider::serving(&desk, 4, None),
@@ -380,11 +242,11 @@ mod tests {
             Serving::UnreadConsole
         ));
         assert!(matches!(
-            Owner::new(100, 200).serving(CONSOLE_WINDOW_CLASS, &desk, None),
+            owner().serving(CONSOLE_WINDOW_CLASS, &desk, None),
             Serving::UnreadConsole
         ));
         assert!(
-            matches!(crate::provider::serving(&desk, 1, None), Serving::Process(pid) if pid == Pid(200))
+            matches!(crate::provider::serving(&desk, 1, None), Serving::Process(pid) if pid == Pid::of::<200>())
         );
     }
 
@@ -397,12 +259,12 @@ mod tests {
     #[test]
     fn a_console_windows_host_is_its_events_threads_process_first() {
         let mut desk = Desk::default();
-        desk.add(9, CONSOLE_WINDOW_CLASS, DESKTOP, 0);
-        desk.add(1, "Notepad", DESKTOP, 0);
+        desk.windows.insert(9, CONSOLE_WINDOW_CLASS);
+        desk.windows.insert(1, "Notepad");
         desk.hosts_unread = true;
-        let thread = |thread| Some(Raised::Thread(thread));
+        let thread = |thread| ThreadId::new(thread).map(Raised::Thread);
         assert!(
-            matches!(crate::provider::serving(&desk, 9, thread(77)), Serving::Process(pid) if pid == Pid(400))
+            matches!(crate::provider::serving(&desk, 9, thread(77)), Serving::Process(pid) if pid == Pid::of::<400>())
         );
         assert!(matches!(
             crate::provider::serving(&desk, 9, None),
@@ -413,17 +275,17 @@ mod tests {
             Serving::UnreadConsole
         ));
         assert!(
-            matches!(crate::provider::serving(&desk, 1, thread(77)), Serving::Process(pid) if pid == Pid(200))
+            matches!(crate::provider::serving(&desk, 1, thread(77)), Serving::Process(pid) if pid == Pid::of::<200>())
         );
         // A UI Automation event's sender names its provider, the console
         // host, for its console window, so the tell's facets name the
         // process the tell does.
-        let provider = Some(Raised::Provider(Pid(500)));
+        let provider = Some(Raised::Provider(Pid::of::<500>()));
         assert!(
-            matches!(crate::provider::serving(&desk, 9, provider), Serving::Process(pid) if pid == Pid(500))
+            matches!(crate::provider::serving(&desk, 9, provider), Serving::Process(pid) if pid == Pid::of::<500>())
         );
         assert!(
-            matches!(crate::provider::serving(&desk, 1, provider), Serving::Process(pid) if pid == Pid(200))
+            matches!(crate::provider::serving(&desk, 1, provider), Serving::Process(pid) if pid == Pid::of::<200>())
         );
     }
 }

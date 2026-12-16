@@ -67,7 +67,7 @@ pub(super) fn finds_none(rig: &mut Rig) {
 fn a_console_whose_host_is_unread_gives_no_object() {
     let (mut rig, did) = started();
     assert_eq!(did, [READS]);
-    let unread = FocusWindowRead::ConsoleHostUnread(WindowHandle(9));
+    let unread = FocusWindowRead::ConsoleHostUnread(WindowHandle::of::<9>());
     answered(&mut rig, unread).nothing();
     assert_eq!(rig.decided(), ["no object ConsoleHostUnread"]);
 }
@@ -115,7 +115,7 @@ fn a_focus_queued_first_leaves_the_startup_job_nothing_to_read() {
         core.queue.last_focus_mut().queue(
             crate::machinery::queue::last_focus::QueuedFocus::Object {
                 identity: None,
-                root: verbatim_model::WindowHandle(8),
+                root: verbatim_model::WindowHandle::of::<8>(),
                 role: None,
                 caret: crate::machinery::queue::last_focus::CaretTarget::Takes,
             },
@@ -326,7 +326,7 @@ fn the_desktops_item_at_startup_says_the_desktop_list_then_the_item_and_its_plac
 fn a_hung_window_gives_no_object() {
     let (mut rig, did) = started();
     assert_eq!(did, [READS]);
-    answered(&mut rig, FocusWindowRead::Hung(WindowHandle(9))).nothing();
+    answered(&mut rig, FocusWindowRead::Hung(WindowHandle::of::<9>())).nothing();
     assert_eq!(rig.decided(), ["no object Hung"]);
 }
 
@@ -382,12 +382,12 @@ fn plain_read(handle: u64, class: &str, text: &str) -> Outcome<Results> {
 #[test]
 fn the_desktop_window_and_a_ghost_in_front_are_read_plain_and_said() {
     let ghost = FocusWindowRead::Ghost {
-        window: WindowHandle(2),
-        stands_for: WindowHandle(9),
+        window: WindowHandle::of::<2>(),
+        stands_for: WindowHandle::of::<9>(),
     };
     for (read, class, text, said) in [
         (
-            FocusWindowRead::Desktop(WindowHandle(1)),
+            FocusWindowRead::Desktop(WindowHandle::of::<1>()),
             "#32769",
             "",
             "say Desktop Window",
@@ -572,8 +572,8 @@ fn the_fake_focus_on_a_plain_object_runs_no_msaa_test() {
     let mut rig = menu_ended();
     assert_eq!(rig.pass(FAKE), [READS]);
     let ghost = FocusWindowRead::Ghost {
-        window: WindowHandle(2),
-        stands_for: WindowHandle(9),
+        window: WindowHandle::of::<2>(),
+        stands_for: WindowHandle::of::<9>(),
     };
     assert_eq!(answered(&mut rig, ghost), ["ask Listener Read"]);
     let did = rig.answer(Peer::Listener, plain_candidate(2, "Ghost"));

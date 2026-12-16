@@ -7,6 +7,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle};
 use std::path::Path;
 
+use verbatim_model::Pid;
 use verbatim_win32::process::QueryHandle;
 use windows::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
 use windows::Win32::System::JobObjects::{
@@ -68,7 +69,7 @@ pub struct Kept {
     /// The process handle, with every access its creator has.
     pub process: QueryHandle,
     /// The process's id.
-    pub pid: u32,
+    pub pid: Pid,
 }
 
 impl Kept {
@@ -93,9 +94,11 @@ impl Kept {
 /// # Errors
 ///
 /// Returns the error of whichever step failed: creating the job or
-/// spawning the process.
+/// spawning the process; or says that Windows gave the process no id.
 pub fn launch_kept(spec: &ChildSpec<'_>, ends: ChildEnds) -> io::Result<Kept> {
     let (job, process, pid) = launch_in_job(spec, ends, JobEnd::Kept)?;
+    let pid = Pid::known(pid)
+        .ok_or_else(|| io::Error::other("Windows gave the launched process no id"))?;
     Ok(Kept { job, process, pid })
 }
 

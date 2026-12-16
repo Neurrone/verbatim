@@ -11,7 +11,7 @@ use crate::protocol::{PROTOCOL_VERSION, ReplyPayload, Request, RequestEnvelope, 
 fn test_handlers() -> ServerHandlers {
     ServerHandlers {
         status: Box::new(|| StatusInfo {
-            pid: Pid(4242),
+            pid: Pid::of::<4242>(),
             version: "test".to_owned(),
             active_synth: None,
             outposts: Vec::new(),
@@ -95,7 +95,7 @@ fn session_dispatches_requests_and_delivers_a_broadcast_to_a_subscriber() {
         Frame::Reply {
             to: 2,
             payload: ReplyPayload::Status(status),
-        } => assert_eq!(status.pid, Pid(4242)),
+        } => assert_eq!(status.pid, Pid::of::<4242>()),
         other @ (Frame::Reply { .. }
         | Frame::Error { .. }
         | Frame::Event { .. }
@@ -141,7 +141,7 @@ fn session_dispatches_requests_and_delivers_a_broadcast_to_a_subscriber() {
             .outbound
             .try_send(Frame::Event {
                 trace_id,
-                source: Pid(999),
+                source: Pid::of::<999>(),
                 backend: Backend::Uia,
                 window: None,
                 event: NormalizedEvent::ValueChanged {
@@ -315,7 +315,7 @@ fn integration_hello_status_subscribe_and_broadcast_over_a_real_pipe() {
         Frame::Reply {
             to: 2,
             payload: ReplyPayload::Status(StatusInfo {
-                pid: Pid(4242),
+                pid: Pid::of::<4242>(),
                 version: "test".to_owned(),
                 active_synth: None,
                 outposts: Vec::new(),
@@ -336,7 +336,13 @@ fn integration_hello_status_subscribe_and_broadcast_over_a_real_pipe() {
         node_id: NodeId::new(1),
         value: Some("hi".to_owned()),
     };
-    server.broadcast_event(trace_id, Pid(999), Backend::Msaa, None, event.clone());
+    server.broadcast_event(
+        trace_id,
+        Pid::of::<999>(),
+        Backend::Msaa,
+        None,
+        event.clone(),
+    );
     let event_frame: Frame = read_message(&mut connection.1)
         .expect("reads")
         .expect("not EOF");
@@ -344,7 +350,7 @@ fn integration_hello_status_subscribe_and_broadcast_over_a_real_pipe() {
         event_frame,
         Frame::Event {
             trace_id,
-            source: Pid(999),
+            source: Pid::of::<999>(),
             backend: Backend::Msaa,
             window: None,
             event,

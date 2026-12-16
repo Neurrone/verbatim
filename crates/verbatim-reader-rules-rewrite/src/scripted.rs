@@ -705,7 +705,7 @@ mod tests {
     #[should_panic(expected = "a call the test did not script")]
     fn an_unscripted_call_fails_the_test() {
         let mut platform = scripted();
-        let _ = platform.window(WindowHandle(31));
+        let _ = platform.window(WindowHandle::of::<31>());
     }
 
     /// A fact no call read fails the test at its end.
@@ -713,7 +713,7 @@ mod tests {
     #[should_panic(expected = "scripted facts never read: [\"hung(31): false\"]")]
     fn a_fact_never_read_fails_the_test() {
         let mut platform = scripted();
-        platform.world().hung(WindowHandle(31), false);
+        platform.world().hung(WindowHandle::of::<31>(), false);
     }
 
     /// The k-th call so keyed takes the k-th answer, and the last answers
@@ -721,11 +721,11 @@ mod tests {
     #[test]
     fn a_calls_answers_are_taken_in_order_and_the_last_kept() {
         let mut platform = scripted();
-        platform.world().hung(WindowHandle(31), true);
-        platform.world().hung(WindowHandle(31), false);
-        assert!(platform.hung(WindowHandle(31)));
-        assert!(!platform.hung(WindowHandle(31)));
-        assert!(!platform.hung(WindowHandle(31)));
+        platform.world().hung(WindowHandle::of::<31>(), true);
+        platform.world().hung(WindowHandle::of::<31>(), false);
+        assert!(platform.hung(WindowHandle::of::<31>()));
+        assert!(!platform.hung(WindowHandle::of::<31>()));
+        assert!(!platform.hung(WindowHandle::of::<31>()));
     }
 
     /// An answer no call reached fails the test at its end.
@@ -733,8 +733,8 @@ mod tests {
     #[should_panic(expected = "scripted facts never read: [\"hung(31): false\"]")]
     fn an_answer_no_call_reached_fails_the_test() {
         let mut platform = scripted();
-        platform.world().hung(WindowHandle(31), true);
-        platform.world().hung(WindowHandle(31), false);
-        assert!(platform.hung(WindowHandle(31)));
+        platform.world().hung(WindowHandle::of::<31>(), true);
+        platform.world().hung(WindowHandle::of::<31>(), false);
+        assert!(platform.hung(WindowHandle::of::<31>()));
     }
 }

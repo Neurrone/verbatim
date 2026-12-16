@@ -59,7 +59,7 @@ fn focus_of(rig: &mut Rig, app: AppOutpost, window: u64) -> Did {
             .keep(move |core, watch| core.commit_focus_fixture(Some((node, watch)), window));
         Ok(())
     });
-    assert_eq!(asked, [format!("ask {} Read", run.pid.0)]);
+    assert_eq!(asked, [format!("ask {} Read", run.pid.get())]);
     let read = fixtures::node_read(1, window, PropertyReads::default());
     let done = verbatim_protocol::peer::batch::Done::Read(read);
     let step = verbatim_protocol::peer::batch::StepOutcome::Done(done);
@@ -433,7 +433,7 @@ fn a_wait_is_kept_by_the_window_of_a_focus_unfound_or_detached() {
             commits(&mut rig);
             let window = match rig.reducer.focus_report().focus() {
                 crate::Committed::Live(_, ancestry) | crate::Committed::Detached(_, ancestry) => {
-                    Some(ancestry.focus().window().handle.0)
+                    Some(ancestry.focus().window().handle.get())
                 }
                 crate::Committed::None => None,
             };
@@ -634,7 +634,7 @@ fn an_older_request_is_stopped_when_it_is_in_the_way() {
         let mut rig = in_window(3);
         if let Some((app, window)) = focused {
             let run = app.run();
-            let watched = [format!("ask {} Follow", run.pid.0)];
+            let watched = [format!("ask {} Follow", run.pid.get())];
             assert_eq!(focus_of(&mut rig, app, window), watched);
         }
         if front.is_none() {

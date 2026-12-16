@@ -7,7 +7,7 @@
 use std::os::windows::ffi::OsStrExt as _;
 use std::path::Path;
 
-use crate::run::{ProcessRead, read_process};
+use crate::run::{ProcessRead, read_process, this_process};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{
     Apartment, Header, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION, VideoStart, Windows,
@@ -190,9 +190,8 @@ fn header(build: Build) -> Result<Header, String> {
 /// The `process` line: this process's id, image and creation time, and
 /// what it read at its start, `start`.
 fn process_start(start: Start<Vec<u8>>) -> Result<ProcessStart<Vec<u8>>, String> {
-    let pid = std::num::NonZeroU32::new(std::process::id())
-        .ok_or_else(|| "this process's id reads as 0".to_owned())?;
-    let created = match read_process(pid.get()) {
+    let pid = this_process();
+    let created = match read_process(pid) {
         ProcessRead::Running { created, .. } => created,
         ProcessRead::Refused | ProcessRead::Ended => {
             return Err("this process could not read itself".to_owned());
@@ -202,7 +201,7 @@ fn process_start(start: Start<Vec<u8>>) -> Result<ProcessStart<Vec<u8>>, String>
     let image = std::env::current_exe()
         .map_err(|error| format!("this process's image could not be read: {error}"))?;
     Ok(ProcessStart {
-        pid,
+        pid: pid.into(),
         image: Utf16::new(image.as_os_str().encode_wide().collect()),
         created,
         start,

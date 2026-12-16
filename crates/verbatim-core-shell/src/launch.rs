@@ -206,7 +206,7 @@ fn start(
         messages: theirs_out,
     };
     let child = launch_kept(&spec, ends)?;
-    tracing::info!(pid = child.pid, exe = %exe.display(), "a child was launched");
+    tracing::info!(pid = child.pid.get(), exe = %exe.display(), "a child was launched");
     Ok(Resources {
         commands,
         messages,

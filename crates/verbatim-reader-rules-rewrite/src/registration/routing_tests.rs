@@ -21,7 +21,7 @@ use crate::values::uia::{NAME, RUNTIME_ID};
 use verbatim_protocol::peer::UiaEvent;
 use verbatim_windows_calls::object::ObjectId;
 
-const NOTEPAD: Pid = Pid(8120);
+const NOTEPAD: Pid = Pid::of::<8120>();
 
 /// A platform whose sender, Notepad's, answers from its cache each id an
 /// event of `kind` telling `changed` caches, `runtime_id` its runtime id.
@@ -52,7 +52,7 @@ fn sender(kind: EventKind, changed: Option<PropertyId>) -> Scripted {
         name: AppName::of("notepad"),
     };
     script.world().program(NOTEPAD, Some(notepad));
-    script.world().hung(WindowHandle(31), false);
+    script.world().hung(WindowHandle::of::<31>(), false);
     script.world().now(Time(0));
     script
 }
@@ -177,7 +177,7 @@ fn a_sender_with_no_runtime_id_is_not_heard() {
 fn a_follows_event_is_heard_with_its_request_and_its_windows_facts() {
     let kind = EventKind::UiaPropertyChanged;
     let mut platform = sender(kind, Some(PropertyId::Name));
-    platform.world().window(WindowHandle(31), None);
+    platform.world().window(WindowHandle::of::<31>(), None);
     let number = verbatim_protocol::peer::fixtures::request(6);
     let callback = UiaCallback::Property {
         sender: el("sender"),
@@ -189,7 +189,7 @@ fn a_follows_event_is_heard_with_its_request_and_its_windows_facts() {
     };
     let heard = heard(
         platform.api(),
-        super::Follow(number, WindowHandle(31)),
+        super::Follow(number, WindowHandle::of::<31>()),
         kind,
         callback,
     )

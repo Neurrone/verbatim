@@ -11,7 +11,6 @@ use std::rc::Rc;
 
 use verbatim_core_rewrite::{Input as CoreInput, ToChild};
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
-use verbatim_model::Pid;
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
 use verbatim_protocol::peer::{FromListener, FromOutpost, Id, PeerGeneration, Worked};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair};
@@ -404,7 +403,7 @@ impl Reader {
         world.borrow_mut().enter(thread, place);
         match start {
             Start::Listener { ignored } => {
-                let ignored = ignored.iter().copied().map(Pid).collect();
+                let ignored = ignored.iter().copied().collect();
                 let root = stepping(|| ListenerRoot::new(ignored));
                 let (reading, written) = Reading::start(root, generation, world, Runs::Listener);
                 Some((Self::Listener(Box::new(reading), Hooks::Unset), written))

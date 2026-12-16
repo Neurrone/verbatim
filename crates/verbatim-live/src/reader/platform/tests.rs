@@ -15,7 +15,9 @@ use super::{WinPlatform, end, worker};
 fn desktop_client() -> MsaaIds {
     use verbatim_model::objects::objid::CLIENT as OBJID_CLIENT;
     MsaaIds {
-        window: WindowHandle::from(verbatim_win32::window::desktop_window()),
+        window: verbatim_win32::window::desktop_window()
+            .and_then(WindowHandle::new)
+            .expect("the desktop"),
         object: OBJID_CLIENT,
         child: 0,
     }
@@ -62,18 +64,18 @@ fn a_variant_is_the_platforms_value_or_a_failed_read() {
     assert_eq!(value(&VARIANT::from(7u32)), unreadable);
 }
 
-/// Windows' 0 for no window, and a process no one has, are the trait's
-/// `None` (`docs/roadmap/skeleton.md`, the `verbatim-win32` entry).
+/// What Windows gives for a handle that names no window, and for a process
+/// no one has, is the trait's `None`.
 #[test]
 fn a_miss_of_windows_is_none() {
     on_a_platform(|platform| {
-        let none = WindowHandle(0);
+        let none = WindowHandle::of::<0x7FFF_FFF1>();
         assert!(platform.window(none).is_none());
         for which in [Ancestor::Parent, Ancestor::Root, Ancestor::RootOwner] {
             assert_eq!(platform.ancestor(none, which), None);
         }
         // Process ids are multiples of four.
-        assert_eq!(platform.program(Pid(3)), None);
+        assert_eq!(platform.program(Pid::of::<3>()), None);
         assert!(!platform.hung(none));
     });
 }
@@ -82,7 +84,7 @@ fn a_miss_of_windows_is_none() {
 #[test]
 fn a_running_process_is_told_by_its_executable() {
     on_a_platform(|platform| {
-        let pid = Pid(std::process::id());
+        let pid = Pid::known(std::process::id()).expect("this process");
         let program = platform.program(pid);
         let path = std::env::current_exe().expect("this executable");
         let name = path
@@ -123,7 +125,9 @@ fn a_call_of_an_abandoned_worker_is_refused() {
             Err(CallError::Refused)
         );
         assert_eq!(platform.focused(&[]).map(drop), Err(CallError::Refused));
-        let desktop = WindowHandle::from(verbatim_win32::window::desktop_window());
+        let desktop = verbatim_win32::window::desktop_window()
+            .and_then(WindowHandle::new)
+            .expect("the desktop");
         assert_eq!(
             platform.window_element(desktop, &[]).map(drop),
             Err(CallError::Refused)
@@ -245,14 +249,14 @@ fn measure_a_followed_events_local_calls() {
             .and_then(|thread| thread.focus)
             .or_else(verbatim_win32::window::foreground_window_handle)
             .expect("a window in front");
-        let window = WindowHandle::from(front);
+        let window = WindowHandle::new(front).expect("a window in front");
         let facts = reads.window(window).expect("a window in front");
         let verbatim_model::window::ServingProcess::Process(process) = facts.process else {
             panic!("its process is read: {:?}", facts.process);
         };
         assert_ne!(
             process,
-            Pid(std::process::id()),
+            Pid::known(std::process::id()).expect("this process"),
             "the window in front is the test's"
         );
         let made = mean(|| {

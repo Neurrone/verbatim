@@ -190,7 +190,7 @@ impl Uia {
         // SAFETY: `cache` is a live cache request from this client; the
         // call is a normal cross-process fetch.
         let element = unsafe { self.client.GetFocusedElementBuildCache(cache) }?;
-        crate::answered::checked(0, element)
+        crate::answered::checked(None, element)
     }
 
     /// The element that has the keyboard focus, its cache filled by
@@ -276,7 +276,7 @@ impl Uia {
         hwnd: isize,
         cache: &IUIAutomationCacheRequest,
     ) -> windows::core::Result<IUIAutomationElement> {
-        crate::answered::checked(hwnd, self.any_element_from_handle(hwnd, cache)?)
+        crate::answered::checked(Some(hwnd), self.any_element_from_handle(hwnd, cache)?)
     }
 
     /// The element for a window handle as UIA serves it, by its own proxies
@@ -511,7 +511,7 @@ mod presentation_tests {
     use verbatim_model::{NodeDetails, NodeSnapshot, Role, StateSet};
 
     /// An ancestor another process read, named `name` with role `role`,
-    /// runtime id `[42, id]`, window `hwnd`, both a control and content.
+    /// runtime id `[42, id]`, window `hwnd`, 0 for none, both a control and content.
     fn parts(id: i32, role: Role, name: &str, hwnd: isize) -> super::AncestorParts {
         super::AncestorParts {
             parts: crate::map::CachedUiaParts {
@@ -522,7 +522,7 @@ mod presentation_tests {
                 states: StateSet::default(),
                 details: NodeDetails::default(),
             },
-            hwnd,
+            hwnd: (hwnd != 0).then_some(hwnd),
             content: true,
         }
     }

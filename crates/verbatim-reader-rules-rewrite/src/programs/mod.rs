@@ -196,7 +196,7 @@ pub fn answer<A: Apis>(
 fn fell_back(window: WindowHandle, unread: Unread) {
     tracing::warn!(
         target: verbatim_model::REMOTE_FALLBACK_TARGET,
-        window = window.0,
+        window = window.get(),
         error = %unread,
         "a remote program failed; its steps run by calls"
     );

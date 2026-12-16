@@ -53,10 +53,10 @@ use verbatim_live::core_shell::door::guardian::{GuardianLink, LinkMiss};
 use verbatim_live::core_shell::door::launch::OutpostOptions;
 use verbatim_live::core_shell::door::launch::{CoreRecording, Refused};
 use verbatim_live::core_shell::door::process::end_without_detach;
-use verbatim_live::core_shell::door::process::{ProcessRead, read_process};
+use verbatim_live::core_shell::door::process::{ProcessRead, read_process, this_process};
 use verbatim_live::core_shell::door::run::report_error;
 use verbatim_live::core_shell::door::run::{self as log, LogFolder};
-use verbatim_model::{DEFECT_TARGET, Pid, TraceId};
+use verbatim_model::{DEFECT_TARGET, TraceId};
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_protocol::peer::end::CoreEnd;
 use verbatim_recording::files::Disk;
@@ -158,12 +158,12 @@ fn main() -> ExitCode {
     if let Some(error) = unread {
         tracing::warn!(%error, "the settings file could not be read; the defaults are used");
     }
-    let ProcessRead::Running { created, .. } = read_process(std::process::id()) else {
+    let ProcessRead::Running { created, .. } = read_process(this_process()) else {
         report_error!("Verbatim's Core cannot read its own process");
         end_without_detach(CoreEnd::StartFailed.code());
     };
     let own = ProcessRun {
-        pid: Pid(std::process::id()),
+        pid: this_process(),
         created,
     };
     let ignored = ignored(&read, recorder);

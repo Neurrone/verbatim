@@ -180,7 +180,7 @@ fn a_focused_edit_field_holds_the_caret_keys() {
 /// Control 1 as `control` reads it, the MSAA object at `object` and `child`
 /// of window 1.
 fn addressed(read: NodeRead, object: i32, child: i32) -> NodeRead {
-    let window = WindowHandle(1);
+    let window = WindowHandle::of::<1>();
     super::inputs::addressed(
         read,
         MsaaIds {
@@ -231,9 +231,9 @@ fn a_focused_classic_edit_windows_client_object_holds_the_caret_keys_and_its_scr
 fn window(class: &str) -> Box<WindowFacts> {
     let mut facts = fixtures::window_of_class(9, "Window");
     facts.window = Facet {
-        handle: WindowHandle(9),
+        handle: WindowHandle::of::<9>(),
         class: Class::of(class),
-        process: verbatim_model::window::ServingProcess::Process(Pid(40)),
+        process: verbatim_model::window::ServingProcess::Process(Pid::of::<40>()),
         thread: verbatim_model::ThreadId::new(41).unwrap(),
     };
     facts
@@ -286,7 +286,7 @@ fn a_progress_bar_outside_the_ancestry_runs_its_entries() {
     // An MSAA progress bar's value change, which caches nothing: it runs
     // every entry but a behaviour's, with no read.
     let ids = verbatim_model::objects::MsaaIds {
-        window: WindowHandle(9),
+        window: WindowHandle::of::<9>(),
         object: verbatim_model::objects::objid::CLIENT,
         child: 0,
     };

@@ -496,7 +496,7 @@ impl WindowSet {
 /// A window handle as UI Automation's native window property gives it,
 /// `None` for its 0.
 fn window_of(handle: i32) -> Option<WindowHandle> {
-    (handle != 0).then(|| WindowHandle(u64::from(handle.cast_unsigned())))
+    WindowHandle::try_from(u64::from(handle.cast_unsigned())).ok()
 }
 
 /// The window an element is, from its cache, as an event's callback reads

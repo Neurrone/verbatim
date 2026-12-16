@@ -40,7 +40,7 @@ fn ping(number: u64) -> ToListener {
 }
 
 fn ignored() -> BTreeSet<Pid> {
-    BTreeSet::from([Pid(77)])
+    BTreeSet::from([Pid::of::<77>()])
 }
 
 /// The root and, beside it, the listener it wraps, each just made the

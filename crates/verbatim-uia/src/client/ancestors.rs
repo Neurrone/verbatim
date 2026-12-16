@@ -7,8 +7,8 @@ use crate::registry::Interning;
 use crate::shape::{Ancestor, Cached, Direction, Live, Request};
 
 /// Told of an ancestor a walk steps to, by its runtime id and its own
-/// window, 0 for none ([`AncestorStops::visited`]).
-pub type Visited<'a> = &'a dyn Fn(&[i32], isize);
+/// window, if it has one ([`AncestorStops::visited`]).
+pub type Visited<'a> = &'a dyn Fn(&[i32], Option<isize>);
 
 /// Where an ancestor walk ([`Uia::ancestors`]) stops short of the root.
 #[derive(Clone, Copy)]
@@ -22,7 +22,7 @@ pub struct AncestorStops<'a> {
     /// hop that fails: it then gives up, reporting the chain as incomplete.
     pub out_of_time: Option<&'a dyn Fn() -> bool>,
     /// Told of each ancestor the walk steps to, nearest first, reported or
-    /// not, by its runtime id and its own window (0 for none), unless it is
+    /// not, by its runtime id and its own window, if it has one, unless it is
     /// the root of a window read through the other API: the raw view's
     /// chain, by which an element is found again from a window
     /// down its runtime ids.
@@ -41,9 +41,9 @@ pub enum AncestorWalk {
     /// the chain is completed by plain windows from this window, included:
     /// the outermost element's nearest window, or its parent window when
     /// that element is the window's own
-    /// ([`plain_windows_start`](verbatim_win32::provider::plain_windows_start)), 0 when not
+    /// ([`plain_windows_start`](verbatim_win32::provider::plain_windows_start)), `None` when not
     /// known (`books/dev/src/reference/adr/0001-focus.md`, "When an application's call fails").
-    Cut(isize),
+    Cut(Option<isize>),
     /// A step to a parent failed this way from an element below the root,
     /// UIA's transaction timeout among the ways: in the raw view a
     /// top-level window's parent is the root, so a missing parent below it
@@ -51,8 +51,8 @@ pub enum AncestorWalk {
     /// the parent window of the outermost element's nearest window, as
     /// NVDA reads the window hierarchy when its parent read fails
     /// (`NVDAObjects/UIA/__init__.py` 2142 to 2145,
-    /// `NVDAObjects/window/__init__.py` 287 to 293); 0 for none.
-    Failed(FailedHop, isize),
+    /// `NVDAObjects/window/__init__.py` 287 to 293); `None` for none.
+    Failed(FailedHop, Option<isize>),
 }
 
 /// What an activation did ([`Uia::activate`]).
@@ -95,14 +95,15 @@ impl FailedHop {
 
 /// One ancestor as another process read it from its cached element
 /// ([`Uia::ancestor_chain_from_parts`]): its parts, its own native window
-/// handle (0 for none), and whether UIA counts it both a control and
+/// handle, if it has one, and whether UIA counts it both a control and
 /// content ([`Ancestor::is_control_and_content`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct AncestorParts {
     /// The ancestor's cached parts.
     pub parts: crate::map::CachedUiaParts,
-    /// Its own native window handle, 0 for an element that is not a window.
-    pub hwnd: isize,
+    /// Its own native window handle, `None` for an element that is not a
+    /// window.
+    pub hwnd: Option<isize>,
     /// Whether it is both a control and content element.
     pub content: bool,
 }
@@ -140,7 +141,7 @@ impl Uia {
     /// judge ([`verbatim_model::NodeDetails::uia_layout`]).
     /// `nearest` is `element`'s nearest window, from which the outermost
     /// element's is followed ([`outermost_nearest_window`](verbatim_win32::provider::outermost_nearest_window)),
-    /// 0 when not known.
+    /// `None` when not known.
     ///
     /// The walk never steps across the process boundary: before each hop,
     /// from an element whose own window, `element_window` for `element`
@@ -164,7 +165,7 @@ impl Uia {
     /// walk as above.
     pub fn ancestors(
         &self,
-        (element, element_window, nearest): (&Live, isize, isize),
+        (element, element_window, nearest): (&Live, Option<isize>, Option<isize>),
         request: &Request<Ancestor>,
         registry: &dyn Interning,
         (max_hops, parent_automation_id): (u32, &mut Option<String>),
@@ -177,10 +178,10 @@ impl Uia {
         let mut current_window = element_window;
         // The outermost element's nearest window, followed as the walk goes.
         let mut trail = vec![element_window];
-        let outermost = |trail: &[isize]| {
+        let outermost = |trail: &[Option<isize>]| {
             verbatim_win32::provider::outermost_nearest_window(nearest, trail.iter().copied())
         };
-        let cut_from = |trail: &[isize]| {
+        let cut_from = |trail: &[Option<isize>]| {
             verbatim_win32::provider::plain_windows_start(nearest, trail.iter().copied())
         };
         let started = std::time::Instant::now();
@@ -200,9 +201,8 @@ impl Uia {
                 log(hops, "out of time");
                 return Ok((chain, None, AncestorWalk::Cut(cut_from(&trail))));
             }
-            if let Some(across) = (current_window != 0)
-                .then(|| verbatim_win32::provider::parent_across_process_boundary(current_window))
-                .flatten()
+            if let Some(across) =
+                current_window.and_then(verbatim_win32::provider::parent_across_process_boundary)
             {
                 chain.reverse();
                 log(hops, "below the process boundary");
@@ -239,7 +239,8 @@ impl Uia {
                         elapsed_us = started.elapsed().as_micros(),
                         "UIA ancestor walk ended at a failed step below the root"
                     );
-                    let onward = verbatim_win32::provider::parent_window(outermost(&trail));
+                    let onward =
+                        outermost(&trail).and_then(verbatim_win32::provider::parent_window);
                     return Ok((chain, None, AncestorWalk::Failed(hop, onward)));
                 }
             };
@@ -374,7 +375,7 @@ fn take_shaped_ancestor(
 ) -> Taken {
     let read = parent.read();
     let hwnd = read.node.role.hwnd;
-    if hwnd != 0 && (stops.read_by_other_api)(hwnd) {
+    if let Some(hwnd) = hwnd.filter(|hwnd| (stops.read_by_other_api)(*hwnd)) {
         return Taken::Crossed(hwnd);
     }
     if let Some(visited) = stops.visited {
@@ -393,8 +394,8 @@ pub(crate) fn has_text(text: Option<&str>) -> bool {
 
 /// Whether `hwnd` is the desktop window, whose element is UI Automation's
 /// root. Local.
-fn is_desktop(hwnd: isize) -> bool {
-    hwnd != 0 && hwnd == verbatim_win32::window::desktop_window()
+fn is_desktop(hwnd: Option<isize>) -> bool {
+    hwnd.is_some() && hwnd == verbatim_win32::window::desktop_window()
 }
 
 /// [`take_shaped_ancestor`] for an ancestor another process read
@@ -406,8 +407,8 @@ fn take_ancestor_parts(
     stops: &AncestorStops<'_>,
     chain: &mut Vec<NodeSnapshot>,
 ) -> Taken {
-    if parent.hwnd != 0 && (stops.read_by_other_api)(parent.hwnd) {
-        return Taken::Crossed(parent.hwnd);
+    if let Some(hwnd) = parent.hwnd.filter(|hwnd| (stops.read_by_other_api)(*hwnd)) {
+        return Taken::Crossed(hwnd);
     }
     if let Some(visited) = stops.visited {
         visited(&parent.parts.runtime_id, parent.hwnd);

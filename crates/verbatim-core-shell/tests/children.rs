@@ -354,7 +354,7 @@ fn a_launched_child_answers_its_ping_and_exits_at_its_pipes_close() {
         let child = generation(number);
         let (open, pid) = launch(&mut shell, child, kind);
         assert!(
-            matches!(read_process(pid.0), ProcessRead::Running { .. }),
+            matches!(read_process(pid), ProcessRead::Running { .. }),
             "{kind:?} runs as {pid:?}"
         );
         ping_answered(&mut shell, &open, kind, number);
@@ -443,7 +443,7 @@ fn an_open_pipe_dropped_undischarged_ends_its_child_as_a_defect() {
     );
     assert_eq!(exited(&mut shell, child), ChildEnd::EndedByCore);
     assert!(
-        !matches!(read_process(pid.0), ProcessRead::Running { .. }),
+        !matches!(read_process(pid), ProcessRead::Running { .. }),
         "{pid:?} is ended"
     );
     assert!(!shell.holds(child), "its resources are released");
@@ -468,7 +468,7 @@ fn a_request_to_a_hung_window_is_refused_unwritten() {
     let child = generation(1);
     let (open, _) = launch(&mut shell, child, ChildKind::Listener);
     let ping = ping(ChildKind::Listener, 5);
-    let refused = apply(&mut shell, sent(&open, ping, Some(WindowHandle(7))));
+    let refused = apply(&mut shell, sent(&open, ping, Some(WindowHandle::of::<7>())));
     assert!(
         matches!(refused.as_slice(), [Input::RefusedHung(number)] if *number == request(5)),
         "{refused:?}"
@@ -488,13 +488,11 @@ fn sort() -> (std::process::Child, ProcessRun) {
         .stdout(std::process::Stdio::null())
         .spawn()
         .expect("a child");
-    let ProcessRead::Running { created, .. } = read_process(child.id()) else {
+    let pid = Pid::known(child.id()).expect("a child");
+    let ProcessRead::Running { created, .. } = read_process(pid) else {
         panic!("the child does not run");
     };
-    let run = ProcessRun {
-        pid: Pid(child.id()),
-        created,
-    };
+    let run = ProcessRun { pid, created };
     (child, run)
 }
 
@@ -513,7 +511,7 @@ fn a_program_is_opened_inline_only_while_its_run_runs() {
     let outpost = generation(1);
     let open =
         |shell: &mut CoreShell<Hung, Detached>, run| apply(shell, Effect::Open(outpost, run));
-    let level = verbatim_win32::integrity::process_integrity(run.pid.0).expect("a level");
+    let level = verbatim_win32::integrity::process_integrity(run.pid.get()).expect("a level");
     let opened = open(&mut shell, run);
     assert!(
         matches!(opened.as_slice(), [Input::Opened(g, read, Integrity::Level(read_level))]

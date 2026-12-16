@@ -199,9 +199,11 @@ impl Rig {
             | ToChild::Assigned(ToAssignedOutpost::HeldView(_))
             | ToChild::Unassigned(ToUnassignedOutpost::Handled(_)) => format!("held view {peer}"),
             ToChild::Unassigned(ToUnassignedOutpost::Assign(assigned)) => {
-                format!("assign {}", assigned.program.pid.0)
+                format!("assign {}", assigned.program.pid.get())
             }
-            ToChild::Listener(ToListener::Exited(run)) => format!("exited {peer} {}", run.pid.0),
+            ToChild::Listener(ToListener::Exited(run)) => {
+                format!("exited {peer} {}", run.pid.get())
+            }
         })
     }
 
@@ -268,7 +270,7 @@ impl Rig {
             .into_iter()
             .find(|peer| self.reducer.serving(*peer) == Some(generation));
         match peer {
-            Some(Peer::Outpost(run)) => run.pid.0.to_string(),
+            Some(Peer::Outpost(run)) => run.pid.get().to_string(),
             Some(peer) => format!("{peer:?}"),
             None if self.pooled.contains(&generation) => "unassigned".to_owned(),
             None => "gone".to_owned(),
@@ -304,13 +306,13 @@ impl Rig {
                 format!("launch {kind:?}")
             }
             Effect::Open(generation, run) => {
-                let opened = if self.unopenable.contains(&run.pid.0) {
+                let opened = if self.unopenable.contains(&run.pid.get()) {
                     Input::Unopened(generation, crate::Unopened::Gone)
                 } else {
                     Input::Opened(generation, run, Integrity::Level(INTEGRITY))
                 };
                 self.shell.push_back(opened);
-                format!("open {}", run.pid.0)
+                format!("open {}", run.pid.get())
             }
             Effect::EndChild(peer) => format!("end {}", self.name(peer)),
             effect @ (Effect::Send(..)
@@ -371,7 +373,7 @@ impl Rig {
 pub(super) fn decision(decision: &Decision) -> String {
     let generation = |generation: &PeerGeneration| number(generation.0);
     let peer_name = |peer: &Peer| match peer {
-        Peer::Outpost(run) => run.pid.0.to_string(),
+        Peer::Outpost(run) => run.pid.get().to_string(),
         Peer::Listener | Peer::UnassignedOutpost => format!("{peer:?}"),
     };
     match decision {
@@ -417,7 +419,7 @@ pub(super) fn decision(decision: &Decision) -> String {
 
 /// An outpost Core said ended, as a line: its program's process and why.
 pub(super) fn outpost_ended((run, end): &(ProcessRun, ChildEnd)) -> String {
-    format!("{} {end:?}", run.pid.0)
+    format!("{} {end:?}", run.pid.get())
 }
 
 /// Decisions a test expects, as [`Rig::decided`] gives them.

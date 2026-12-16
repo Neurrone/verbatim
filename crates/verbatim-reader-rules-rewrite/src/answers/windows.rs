@@ -240,7 +240,7 @@ pub fn program<A: ProcessApi>(api: &mut A, pid: Pid) -> Result<Option<Program>, 
         }),
         ProcessState::Refused => Some(unopenable),
         ProcessState::Failed(code) => {
-            tracing::warn!(pid = pid.0, code, "a process could not be read");
+            tracing::warn!(pid = pid.get(), code, "a process could not be read");
             Some(unopenable)
         }
         ProcessState::Ended => None,
@@ -574,7 +574,7 @@ mod tests {
     }
 
     fn state(api: OneProcess) -> ProcessState {
-        match process_state(&mut { api }, Pid(4)) {
+        match process_state(&mut { api }, Pid::of::<4>()) {
             Ok(state) => state,
             Err(never) => match never {},
         }
@@ -584,7 +584,7 @@ mod tests {
     /// dropped.
     fn run(api: OneProcess) -> RunState<()> {
         let run = ProcessRun {
-            pid: Pid(4),
+            pid: Pid::of::<4>(),
             created: 7,
         };
         match run_state(&mut { api }, run) {
@@ -755,7 +755,7 @@ mod tests {
     /// never a window of an empty class, a style of 0 or an empty text.
     #[test]
     fn a_window_whose_read_fails_after_it_exists_is_gone() {
-        let window = WindowHandle(0x20);
+        let window = WindowHandle::of::<0x20>();
         let exists = || Script::default().answers(WindowsCall::IsWindow { window }, &true);
         let failed = Err::<(), i32>(INVALID_WINDOW_HANDLE);
         let mut api = Replayed::new(exists().answers(WindowsCall::ClassName { window }, &failed));
@@ -763,7 +763,7 @@ mod tests {
         assert!(facts.is_none(), "{facts:?}");
         let owner = WindowOwner {
             thread: ThreadId::new(5).unwrap(),
-            process: Pid(7),
+            process: Pid::of::<7>(),
         };
         let script = exists()
             .answers(
@@ -790,11 +790,11 @@ mod tests {
 
     #[test]
     fn a_window_read_that_fails_otherwise_answers_as_nvdas() {
-        let window = WindowHandle(0x20);
+        let window = WindowHandle::of::<0x20>();
         let denied = Err::<(), i32>(0x8007_0005_u32.cast_signed());
         let owner = WindowOwner {
             thread: ThreadId::new(5).unwrap(),
-            process: Pid(7),
+            process: Pid::of::<7>(),
         };
         let script = Script::default()
             .answers(WindowsCall::IsWindow { window }, &true)
