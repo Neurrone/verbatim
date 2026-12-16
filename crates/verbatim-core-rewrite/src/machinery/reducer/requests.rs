@@ -12,8 +12,8 @@ use super::inputs::Effect;
 use super::launches::EndedBy;
 use super::{Readiness, Shared};
 use crate::machinery::links::{
-    Asking, Child, ChildState, Deliver, Delivered, Ending, GenerationRecord, Halt, MOST_HELD, Out,
-    Owner, Pair, Paired, Peer, Posed, Replied, Unsent,
+    Asking, Child, ChildState, Deliver, Delivered, Ending, GenerationRecord, Halt, Out, Owner,
+    Pair, Paired, Peer, Posed, Replied, Unsent, most_held,
 };
 use crate::machinery::thing::Reader;
 use crate::machinery::tickets::{Awaited, Timed};
@@ -391,7 +391,7 @@ pub(super) fn held(
     linked.objects.prune();
     let ids = linked.objects.ids();
     let handled = linked.counted.through();
-    let many = !u32::try_from(ids.len()).is_ok_and(|held| held <= MOST_HELD);
+    let many = ids.len() > most_held();
     if many && !std::mem::replace(&mut linked.crowded, true) {
         let many = Decision::ManyHeld(generation, ids.len());
         effects.push(Effect::Log(Traced::OutOfTurn, many));

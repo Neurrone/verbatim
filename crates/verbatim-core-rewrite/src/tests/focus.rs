@@ -7,7 +7,7 @@ mod kept;
 mod refused;
 
 use verbatim_model::objects::RuntimeId;
-use verbatim_protocol::peer::batch::WalkEnd;
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{Id, fixtures, step};
 use verbatim_protocol::peer::{ListenerTell, NoAnswer, ReaderChecked, ReaderUiaFocusTell};
 
@@ -172,7 +172,7 @@ fn a_first_focus_found_is_watched_cuts_and_enters_every_ancestor() {
             queued: None,
         }
     );
-    let did = gains(&mut rig, 1, (&[2, 3], WalkEnd::Top), 1);
+    let did = gains(&mut rig, 1, (&[2, 3], ReaderCrossingWalkEnd::Exhausted), 1);
     assert_eq!(did, FOUND);
     assert_eq!(rig.until, Some(stops_at(&[])));
     assert_eq!(held(&mut rig), live(2, Some(1), &[1, 2, 3]));
@@ -184,7 +184,7 @@ fn a_first_focus_found_is_watched_cuts_and_enters_every_ancestor() {
 fn a_focus_that_meets_the_ancestry_joins_it_drops_the_old_watch_and_enters_only_what_it_walked() {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
-    let did = gains(&mut rig, 4, (&[5], WalkEnd::Met(1)), 4);
+    let did = gains(&mut rig, 4, (&[5], ReaderCrossingWalkEnd::Before(1)), 4);
     assert_eq!(did, joined(&[1], "c4"));
     assert_eq!(rig.until, Some(stops_at(&[1, 2, 3])));
     // Met at place 1, control 2: the new ancestry is 4, 5, then 2 and 3.
@@ -196,7 +196,7 @@ fn a_focus_that_meets_the_ancestry_joins_it_drops_the_old_watch_and_enters_only_
 fn a_focus_inside_the_committed_focus_enters_nothing() {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
-    let did = gains(&mut rig, 4, (&[], WalkEnd::Met(0)), 4);
+    let did = gains(&mut rig, 4, (&[], ReaderCrossingWalkEnd::Before(0)), 4);
     assert_eq!(did, joined(&[], "c4"));
     // The old focus, now an ancestor, keeps what was said of it.
     let kept = live_said(3, Some(4), &[4, 1, 2, 3], &[4, 1], Some(4));
@@ -207,12 +207,12 @@ fn a_focus_inside_the_committed_focus_enters_nothing() {
 #[test]
 fn a_focus_whose_node_is_not_found_is_committed_unfound() {
     let mut rig = Rig::listening_with(&[APP]);
-    let did = gains(&mut rig, 1, (&[2], WalkEnd::Top), 1);
+    let did = gains(&mut rig, 1, (&[2], ReaderCrossingWalkEnd::Exhausted), 1);
     assert_eq!(did, FOUND);
     assert_eq!(reacted(&mut rig), [entered(2), gained(1, true)]);
     // The application reports another element focused, as Start's search
     // results do.
-    let did = gains(&mut rig, 4, (&[], WalkEnd::Top), 9);
+    let did = gains(&mut rig, 4, (&[], ReaderCrossingWalkEnd::Exhausted), 9);
     // Control 1 left the ancestry, so its speech is dropped; the walk met
     // nothing, so the foreground steps run.
     let unfound = [
@@ -232,7 +232,7 @@ fn a_focus_whose_node_is_not_found_is_committed_unfound() {
 #[test]
 fn a_first_focus_not_found_is_committed_unfound() {
     let mut rig = Rig::listening_with(&[APP]);
-    let did = gains(&mut rig, 1, (&[2], WalkEnd::Top), 9);
+    let did = gains(&mut rig, 1, (&[2], ReaderCrossingWalkEnd::Exhausted), 9);
     let unfound = [
         "ask Listener Read Ancestors",
         "ask 40 Read",
@@ -263,7 +263,10 @@ fn a_return_to_the_last_focus_accepted_behind_a_newer_focus_is_said() {
     };
     let back = focus_tell(1, 1, Some(still));
     rig.heard(back).nothing();
-    assert_eq!(hears(&mut rig, 4, 1, &[], WalkEnd::Met(1)), ["ask 40 Read"]);
+    assert_eq!(
+        hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Before(1)),
+        ["ask 40 Read"]
+    );
     let next = [
         "ask 40 Follow",
         "drop stale 1",
@@ -272,7 +275,10 @@ fn a_return_to_the_last_focus_accepted_behind_a_newer_focus_is_said() {
         "cancel 40 Withdrawn",
     ];
     assert_eq!(finds(&mut rig, 4, 1), next);
-    assert_eq!(hears(&mut rig, 1, 1, &[], WalkEnd::Met(1)), ["ask 40 Read"]);
+    assert_eq!(
+        hears(&mut rig, 1, 1, &[], ReaderCrossingWalkEnd::Before(1)),
+        ["ask 40 Read"]
+    );
     assert_eq!(finds(&mut rig, 1, 1), joined(&[2], "c1")[2..].to_vec());
     assert_eq!(held(&mut rig), live(4, Some(1), &[1, 2, 3]));
     assert_eq!(reacted(&mut rig), [gained(4, true), gained(1, true)]);

@@ -27,7 +27,7 @@ What the old readers did with a failed call (legacy:old/verbatim-outpost, legacy
 | A failed read carried its reason as text, `ReadError::Failed(String)`, the error's display with its HRESULT | `verbatim-outpost/src/outpost/read.rs` 67 to 72, made at 125, 127, 1358, 1524 and `batch.rs` 947, 961 | the decoded `AppFailure`, its code kept and named in the log (section 3) |
 | The step's outcome logged that reason at debug | `batch.rs` 1361, 1377; `msaa_object.rs` 100, 223; `uia_object.rs` 86 | the step outcome's taker logs it at debug (section 5, the `From<CallError> for Unanswered` row) |
 | A timed-out text-pattern fetch was told from a gone one: gone ended the read, a timeout answered "unanswered" and kept nothing, so the next read fetched again | `text_reads.rs` 273 to 284 | `AppFailure::TimedOut`; the rewrite keeps no pattern between calls (`verbatim-reader-windows/src/platform.rs` 260 to 268 fetches it per call), so nothing is kept to refetch |
-| A kept element's failed read was logged and the walk went on | `verbatim-listener/src/listener/asked.rs` 803 to 806 | `WalkEnd::ParentFailed` carries the reason; logged at its taker |
+| A kept element's failed read was logged and the walk went on | `verbatim-listener/src/listener/asked.rs` 803 to 806 | `CrossingWalkEnd::ParentFailed` carries the reason; logged at its taker |
 | Gone was not logged | all of the above | unchanged: a gone object is a normal race, answered `NotThere` |
 
 Nothing the old code reported is lost: each reason it logged is logged at the same level, with its code named.

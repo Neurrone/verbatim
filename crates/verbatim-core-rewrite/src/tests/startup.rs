@@ -7,7 +7,8 @@ use std::time::Duration;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::EventKind;
-use verbatim_protocol::peer::batch::{Done, Results, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::batch::{Done, Results, StepOutcome};
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
     ListenerTell, Outcome, ProcessKey, PropertyRead, WinEvent, fixtures,
 };
@@ -204,7 +205,7 @@ fn a_word_document_with_the_focus_at_startup_ignores_msaa_caret_events() {
     let asked = super::msaa::answers(&mut rig, vec![Done::Read(candidate)]);
     assert_eq!(asked, ["ask 40 Read Ancestors"]);
     let read = super::inputs::identified(20, 9, super::inputs::control_of(20, given));
-    let walk = super::inputs::walk(Vec::new(), WalkEnd::Top);
+    let walk = super::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
     let did = super::msaa::answers(&mut rig, vec![Done::Read(read), walk]);
     assert_eq!(
         did,
@@ -307,7 +308,7 @@ fn the_desktops_item_at_startup_says_the_desktop_list_then_the_item_and_its_plac
     );
     let answers = vec![
         Done::Read(item),
-        super::inputs::walk(vec![list], WalkEnd::Top),
+        super::inputs::walk(vec![list], ReaderCrossingWalkEnd::Exhausted),
     ];
     assert_eq!(
         super::msaa::answers(&mut rig, answers),
@@ -370,7 +371,10 @@ fn plain_read(handle: u64, class: &str, text: &str) -> Outcome<Results> {
     let read = super::inputs::plain(fixtures::node_read(1, handle, values));
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(super::inputs::walk(Vec::new(), WalkEnd::Top)),
+        StepOutcome::Done(super::inputs::walk(
+            Vec::new(),
+            ReaderCrossingWalkEnd::Exhausted,
+        )),
     ];
     super::inputs::answered(steps)
 }

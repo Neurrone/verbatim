@@ -12,7 +12,7 @@ use std::marker::PhantomData;
 use serde::{Deserialize, Serialize};
 
 use super::ids::{NamesIds, SeenRef};
-use super::reference::{NodeRef, ReaderMsaaNodeRef, ReaderNodeRef};
+use super::reference::{CoreRef, NodeRef, ReaderMsaaNodeRef, ReaderNodeRef, UiaNode};
 use super::subject::{Ability as _, Can, Slot};
 use verbatim_model::property::{PropertyApis, PropertyId};
 
@@ -467,6 +467,37 @@ impl<R> ReadSet<R> {
             add(&mut self.ia2, *property);
         }
         self
+    }
+}
+
+impl<R> ReadSet<R> {
+    /// The same set, of a node of any API.
+    #[must_use]
+    pub fn widened(&self) -> ReadSet<NodeRef> {
+        ReadSet {
+            common: self.common.clone(),
+            uia: self.uia.clone(),
+            msaa: self.msaa.clone(),
+            ia2: self.ia2.clone(),
+            of: PhantomData,
+        }
+    }
+}
+
+impl ReadSet<CoreRef<UiaNode>> {
+    /// The set of a UI Automation element reading those of `ids` that UI
+    /// Automation reads, each in its list.
+    #[must_use]
+    pub fn of_an_element(ids: &[PropertyId]) -> Self {
+        let mut set = Self::new();
+        for &id in ids {
+            if let Some(common) = CommonProperty::of(id) {
+                set = set.common(common);
+            } else if let Some(uia) = UiaProperty::of(id) {
+                set = set.uia(uia);
+            }
+        }
+        set
     }
 }
 

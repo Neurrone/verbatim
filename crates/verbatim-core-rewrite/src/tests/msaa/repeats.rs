@@ -2,9 +2,10 @@
 //! object.
 
 use verbatim_model::objects::MsaaIds;
-use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::batch::{Done, StepOutcome};
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
-use super::{answers, candidate, client, drawn, msaa_focus, object, object_committed, states_of};
+use super::{answers, candidate, client, drawn, msaa_focus, object, object_committed, unread};
 use crate::tests::APP;
 use crate::tests::inputs::{first, focuses};
 use crate::tests::rig::{Did, Rig};
@@ -19,7 +20,7 @@ pub(in crate::tests) fn takes(rig: &mut Rig, ids: MsaaIds, number: u64) -> Did {
         rig,
         vec![
             Done::Read(object(number, ids, true)),
-            crate::tests::inputs::walk(Vec::new(), WalkEnd::Top),
+            crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
         ],
     )
 }
@@ -83,11 +84,19 @@ fn an_msaa_focus_is_taken_only_if_it_or_an_ancestor_read_up_to_the_top_is_focuse
         let unfocused = vec![Done::Read(candidate(20, client(3), false))];
         assert_eq!(answers(&mut rig, unfocused), ["ask 40 Ancestors"]);
         assert_eq!(rig.until.as_deref(), Some("[]"));
+        assert_eq!(
+            rig.ends_at.as_deref(),
+            Some("Some(HasState(Focused)) Some(Steps(64))")
+        );
         let walked = if let Some(focused) = above {
-            let ancestry = vec![states_of(1, false), states_of(2, focused)];
+            let end = if focused {
+                ReaderCrossingWalkEnd::Matched
+            } else {
+                ReaderCrossingWalkEnd::Exhausted
+            };
             answers(
                 &mut rig,
-                vec![crate::tests::inputs::walk(ancestry, WalkEnd::Top)],
+                vec![crate::tests::inputs::walk(vec![unread(1), unread(2)], end)],
             )
         } else {
             let failed = StepOutcome::NotThere(verbatim_protocol::peer::batch::Missing::Object);

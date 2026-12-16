@@ -4,8 +4,9 @@ use std::fmt;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
-use verbatim_protocol::peer::batch::{MAX_NODES, Malformed, Results};
+use verbatim_protocol::peer::batch::{Malformed, Results};
 use verbatim_protocol::peer::plan::Prepared;
+use verbatim_protocol::peer::walk::Budget;
 use verbatim_protocol::peer::{
     Follow, Holding, NodeWindow, Object, OutpostTell, PeerGeneration, ProcessKey, RequestNumber,
     Time, Unanswered,
@@ -60,7 +61,9 @@ pub(crate) type Each = Box<dyn Fn(OutpostTell) -> Option<Job> + Send>;
 
 /// How many objects of one reader Core holds before it is logged: one full
 /// read, the one it replaces, and everything else.
-pub(in crate::machinery) const MOST_HELD: u32 = 3 * MAX_NODES;
+pub(in crate::machinery) fn most_held() -> usize {
+    Budget::MAX.get().saturating_mul(3)
+}
 
 /// A request made and not yet sent, and what takes its results. The question
 /// holds what it names until it is turned to the reader it goes to.

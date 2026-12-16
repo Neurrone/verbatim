@@ -1,7 +1,9 @@
 //! A focus whose reader ended: kept, then attached again at the new one.
 
-use verbatim_protocol::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
+use crate::tests::inputs::NodeRead;
+use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
     Id, Keeper, ListenerTell, NodeWindow, Outcome, ProcessKey, ProgramOf, PropertyReads,
     ReaderNodeRef, ReaderRef, ReaderTold, ServedBy, fixtures, step,
@@ -97,7 +99,7 @@ fn after_a_detach_a_focus_in_the_same_window_meets_the_kept_ancestors() {
     // detached.
     assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
     finds(&mut rig, 9, 1).nothing();
-    let did = gains(&mut rig, 4, (&[], WalkEnd::Met(1)), 4);
+    let did = gains(&mut rig, 4, (&[], ReaderCrossingWalkEnd::Before(1)), 4);
     assert_eq!(rig.until, Some(stops_at(&[1, 2, 3])));
     assert_eq!(
         did,
@@ -167,7 +169,7 @@ fn a_detached_focus_is_attached_again_silently_at_its_programs_new_outpost() {
 fn a_focus_committed_as_its_outpost_ends_is_attached_at_the_new_outpost() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
-    let walked = hears(&mut rig, 1, 1, &[2, 3], WalkEnd::Top);
+    let walked = hears(&mut rig, 1, 1, &[2, 3], ReaderCrossingWalkEnd::Exhausted);
     assert_eq!(walked, ["ask 40 Read"]);
     assert_eq!(
         rig.step(Input::PipeEnded(rig.generation(APP))),
@@ -259,17 +261,16 @@ fn of_other(mut window: NodeWindow) -> NodeWindow {
 /// application's window 5, read with the node `number`: as the listener
 /// reads it, or, with no other property, as its program finds it focused.
 fn other_control(number: u64, found: bool) -> NodeRead {
-    let mut read = if found {
+    let read = if found {
         identified(1, 5, PropertyReads::default())
     } else {
         control(1, 5)
     };
-    read.window = of_other(read.window);
-    read.node = ReaderNodeRef::Uia(ReaderRef::sent(
-        Id::mint(Keeper::Root, number),
-        Some(read.window.clone()),
-    ));
-    read
+    let window = read.node.window().map(of_other);
+    NodeRead {
+        node: ReaderNodeRef::Uia(ReaderRef::sent(Id::mint(Keeper::Root, number), window)),
+        ..read
+    }
 }
 
 /// The listener tells of a UI Automation focus on [`other_control`], by
@@ -292,7 +293,7 @@ fn focuses_the_other(rig: &mut Rig) -> Did {
     }
     rig.heard(ListenerTell::UiaFocus(tell)).nothing();
     let mut did = rig.pass(verbatim_model::HANDLING_DEADLINE);
-    let ancestry = crate::tests::inputs::walk(Vec::new(), WalkEnd::Top);
+    let ancestry = crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
     let steps = vec![
         StepOutcome::Done(Done::Read(other_control(7, false))),
         StepOutcome::Done(ancestry),
@@ -395,7 +396,7 @@ fn the_end_of_another_reader_leaves_the_focus_as_it_was() {
 #[test]
 fn the_end_of_the_readers_run_leaves_an_unfound_focus_as_it_was() {
     let mut rig = Rig::listening_with(&[APP]);
-    let did = gains(&mut rig, 1, (&[2], WalkEnd::Top), 9);
+    let did = gains(&mut rig, 1, (&[2], ReaderCrossingWalkEnd::Exhausted), 9);
     assert_eq!(
         did,
         [

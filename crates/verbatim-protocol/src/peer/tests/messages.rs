@@ -4,16 +4,12 @@
 use std::collections::BTreeSet;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{FollowGroup, Probe, ProviderAnswer};
+use verbatim_model::objects::FollowGroup;
 
 use super::identity::msaa;
-use super::{Named, answer_to, encoded, name, read};
-use crate::peer::batch::{
-    self, Ancestry, Done, Redirect, StepOutcome, Subject, SubjectSeal, WalkEnd,
-};
-use crate::peer::fixtures::{
-    ended, focus_subject, node, node_read, request, result, sent, tell, window,
-};
+use super::{Named, encoded, read};
+use crate::peer::batch::{self, Redirect, Subject, SubjectSeal};
+use crate::peer::fixtures::{ended, focus_subject, node, request, result, sent, tell, window};
 use crate::peer::*;
 
 /// Each message Core writes, to the listener and to an outpost in each of
@@ -27,7 +23,10 @@ fn each_message_core_sends_travels_and_returns_the_same() {
     };
     let number = request(3);
     let node = node(7, 1);
-    let steps = || step::Read::<Named>::of(&node).prepare().steps;
+    let steps = || {
+        let read = step::Read::<Named>::of(&node).prepare();
+        read.into_batch().0.unwrap()
+    };
     let ask = |ask| Ask {
         number,
         deadline: Some(Time(9)),
@@ -45,9 +44,7 @@ fn each_message_core_sends_travels_and_returns_the_same() {
         held: held.clone(),
     };
     let listener = [
-        ToListener::Ask(ask(ListenerAsk::Steps(
-            Addressed::fixture(batch::Batch::new(steps()).unwrap()).into(),
-        ))),
+        ToListener::Ask(ask(ListenerAsk::Steps(Addressed::fixture(steps()).into()))),
         ToListener::Ask(ask(ListenerAsk::Ping)),
         ToListener::Ask(ask(ListenerAsk::Barrier)),
         ToListener::Cancel(cancel()),
@@ -63,9 +60,7 @@ fn each_message_core_sends_travels_and_returns_the_same() {
         assert_eq!(encoded(&back), text);
     }
     let assigned = [
-        ToAssignedOutpost::Ask(asked(OutpostAsk::Steps(Addressed::fixture(
-            batch::Batch::new(steps()).unwrap(),
-        )))),
+        ToAssignedOutpost::Ask(asked(OutpostAsk::Steps(Addressed::fixture(steps())))),
         ToAssignedOutpost::Ask(asked(OutpostAsk::Follow(Addressed::fixture(
             Follow::fixture(&sent::<UiaNode>(7, 1), FollowGroup::Base),
         )))),
@@ -140,12 +135,11 @@ fn a_message_an_outposts_state_cannot_take_does_not_decode() {
     };
     let before = [
         asked(OutpostAsk::Steps(Addressed::fixture(
-            batch::Batch::new(
-                step::Read::<Named>::of(focus_subject::<NodeRef>())
-                    .prepare()
-                    .steps,
-            )
-            .unwrap(),
+            step::Read::<Named>::of(focus_subject::<NodeRef>())
+                .prepare()
+                .into_batch()
+                .0
+                .unwrap(),
         ))),
         asked(OutpostAsk::Barrier),
         asked(OutpostAsk::Ping),
@@ -166,73 +160,43 @@ fn a_message_an_outposts_state_cannot_take_does_not_decode() {
 
 /// The completion of a walk the listener ended at an MSAA window, and the
 /// read of an MSAA focus with its list redirect and no walk, travel with
-/// the verdicts they are given as they are sent and return the same; a
-/// walk's end at an MSAA window and its probes are parsed into its answer.
+/// the verdicts they are given as they are sent and return the same.
 #[test]
-fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
+fn the_focus_jobs_plans_travel_and_return_the_same() {
     let verdicts = || {
         vec![batch::Verdict {
             window: WindowHandle::of::<9>(),
             backend: verbatim_model::Backend::Msaa,
         }]
     };
-    let known = || vec![batch::Known::Node(node(8, 1))];
-    let completion = plan::completion::<Named, Named>(WindowHandle::of::<5>(), known(), 6)
-        .with_verdicts(verdicts);
-    let object = plan::of_msaa_event::<Named>(msaa(0), Redirect::ListChild).with_verdicts(verdicts);
-    // The set each reads, the node the walk ends at, and the walk's last
-    // part: its depth, whether it includes its subject, and the verdicts.
-    let set = r#""set":{"common":["Name"],"uia":["RuntimeId"],"msaa":["MsaaAddress"],"ia2":[]}"#;
-    let until = r#""until":[{"Node":{"Uia":{"id":{"keeper":"Root","number":8},"window":{"handle":1,"top_level":1,"root_owner":1,"process":{"Process":{"Run":{"pid":40,"created":1}}},"program":{"Owner":{"key":{"Run":{"pid":40,"created":1}},"name":"NotRead"}},"thread":1}}}}]"#;
-    let walk = |include| {
-        format!(
-            r#""depth":6,"include_subject":{include},"verdicts":[{{"window":9,"backend":"Msaa"}}],{set}}}}}}}]}}"#
-        )
+    let stop = || walk::WalkStop {
+        before: vec![batch::Known::Node(node(8, 1))],
+        at: None,
+        most: Some(walk::Steps::of::<6>()),
     };
+    let completion =
+        plan::completion::<Named, Named>(WindowHandle::of::<5>(), stop()).with_verdicts(verdicts);
+    let object = plan::of_msaa_event::<Named>(msaa(0), Redirect::ListChild).with_verdicts(verdicts);
+    // The set each reads and the node the walk ends at.
+    let set = r#"{"common":["Name"],"uia":["RuntimeId"],"msaa":["MsaaAddress"],"ia2":[]}"#;
+    let before = r#"[{"Node":{"Uia":{"id":{"keeper":"Root","number":8},"window":{"handle":1,"top_level":1,"root_owner":1,"process":{"Process":{"Run":{"pid":40,"created":1}}},"program":{"Owner":{"key":{"Run":{"pid":40,"created":1}},"name":"NotRead"}},"thread":1}}}}]"#;
     let completion_text = format!(
-        r#"{{"steps":[{{"Read":{{"step":{{"subject":"Focus",{set}}}}}}},{{"Ancestors":{{"step":{{"subject":{{"MsaaWindow":5}},{until},{}"#,
-        walk(true)
+        r#"{{"steps":[{{"Read":{{"step":{{"subject":"Focus","set":{set}}}}}}},{{"Ancestors":{{"step":{{"Raw":{{"start":{{"MsaaWindow":5}},"up":"Parent","include_start":true,"stop":{{"before":{before},"at":null,"most":6}},"reads":{{"always":{set},"when":[]}}}}}}}}}}],"verdicts":[{{"window":9,"backend":"Msaa"}}]}}"#
     );
     let object_text = format!(
-        r#"{{"steps":[{{"Read":{{"step":{{"subject":{{"MsaaEvent":{{"ids":{{"window":1,"object":-4,"child":0}},"redirect":"ListChild"}}}},{set}}}}}}}]}}"#
+        r#"{{"steps":[{{"Read":{{"step":{{"subject":{{"MsaaEvent":{{"ids":{{"window":1,"object":-4,"child":0}},"redirect":"ListChild"}}}},"set":{set}}}}}}}],"verdicts":[]}}"#
     );
     let parts = [
-        (completion.steps, completion_text),
-        (object.steps, object_text),
+        (completion.into_batch().0, completion_text),
+        (object.into_batch().0, object_text),
     ];
-    for (steps, whole) in parts {
-        let batch = batch::Batch::new(steps).unwrap();
+    for (batch, whole) in parts {
+        let batch = batch.unwrap();
         let text = encoded(&batch);
         assert_eq!(text, whole);
         let back: batch::Batch = serde_json::from_str(&text).unwrap();
         assert_eq!(encoded(&back), text);
     }
-
-    let probe = Probe {
-        window: WindowHandle::of::<9>(),
-        thread: verbatim_model::ThreadId::new(2).unwrap(),
-        answer: ProviderAnswer::NoProvider,
-        began_us: 4,
-    };
-    let walked = Ancestry {
-        ancestors: vec![node_read(7, 1, name("Notepad"))],
-        end: WalkEnd::Msaa(WindowHandle::of::<5>()),
-        probes: vec![probe],
-    };
-    let answer = result(request(3), StepOutcome::Done(Done::Ancestors(walked)));
-    let text = encoded(&answer);
-    let back: Answer<batch::Results> = serde_json::from_str(&text).unwrap();
-    assert_eq!(encoded(&back), text);
-    let ask = step::Ancestors::<Named> {
-        subject: focus_subject(),
-        until: Vec::new(),
-        depth: 8,
-        include_subject: true,
-        set: std::marker::PhantomData,
-    };
-    let walked = answer_to(ask, back).unwrap().unwrap();
-    assert_eq!(walked.end, WalkEnd::Msaa(WindowHandle::of::<5>()));
-    assert_eq!(walked.probes, [probe]);
 }
 
 #[test]
@@ -309,12 +273,12 @@ fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
         step::Read::<Named>::of(Subject::<TextNodeRef>::token(&copy, SubjectSeal::fixture()));
     drop(copy);
     assert_eq!(objects.ids(), only);
-    let (steps, taken) = Addressed::to(reader, read.prepare().steps);
+    let (batch, taken) = Addressed::to(reader, read.prepare().into_batch().0.unwrap());
     assert_eq!(taken.holds.len(), 1);
     assert_eq!(objects.ids(), only);
     drop(taken);
     assert_eq!(objects.ids(), BTreeSet::new());
-    assert!(encoded(&steps).contains(r#"{"id":{"keeper":"Root","number":5},"window":null}"#));
+    assert!(encoded(&batch).contains(r#"{"id":{"keeper":"Root","number":5},"window":null}"#));
 }
 
 /// Both ends give each message on the pipe the same position, the reader as

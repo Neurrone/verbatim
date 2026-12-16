@@ -159,7 +159,8 @@ is not fetched until a step needs it (`Reached::Window`, kept as
   gives a destroyed window's handle to a new one. A failed fetch is the
   call's own error, except where a kept window object is compared: in
   `IsOneOf` and at a walk's end a gone one is "not that one", as a
-  released node is. A walk fetches its `until` once, before it starts.
+  released node is. A walk fetches the nodes it stops before once, before it
+  starts.
 
 An MSAA object (`platform::MsaaObject`) is plain, at a child id
 (`ChildId`, `Own` or a non-zero `Child`), or IAccessible2, which is always
@@ -183,10 +184,11 @@ API: only a UI Automation focus job asks for it, once Core has judged the
 focus's window by its own verdict. A focus event's redirect to a list's
 focused child makes that child of the list's own object, with no call, as
 NVDA does. A run that reads owners, the
-listener's, stops at the first MSAA window with `WalkEnd::Msaa`, since the
+listener's, stops at the first MSAA window with `ReaderCrossingWalkEnd::Msaa`, since the
 program's outpost completes the walk.
 
-Each of these choices is a pure function of its facts in `node.rs`, which
+Each of these choices is a pure function of its facts in `node.rs` and
+`node/choice.rs`, which
 the finder calls inline on the worker's thread with the facts it reads by
 local calls, so the executor stays a loop of calls and decisions:
 
@@ -200,10 +202,6 @@ local calls, so the executor stays a loop of calls and decisions:
   font name is a string, NVDA's formatted console (`console_formatted`);
   the listener, which makes no connection to an application, counts a
   console's provider unchecked.
-- A walk down (`Descendants`) ends at a node it has visited, by a UI
-  Automation element's runtime id or an MSAA object's own event ids, and at
-  its cap of nodes, keeping what it read and answering itself incomplete
-  (`docs/design/security-model.md`, U2).
 - A text read is cut at its limit at the start of the grapheme cluster the
   limit falls in, so a cut never ends inside what a user hears as one
   character.
@@ -214,13 +212,28 @@ local calls, so the executor stays a loop of calls and decisions:
 - `names_a_list` and `redirected` are the list redirect: whether a focus
   event may be about a list's focused child, its role read only at child 0,
   and which child its `accFocus` names.
-- `walk_step`, `depth_reached` and `after_failed_parent` are a walk up's
+- `walk_step` and `after_failed_parent` are a walk up's
   next step: take the node above, or end at the top, the desktop, its
-  process's edge, a hung window, an MSAA window or its depth, or go on from
+  process's edge, a hung window or an MSAA window, or go on from
   the window above when a parent cannot be read.
 
-Each is unit-tested in `node.rs`'s `decision_tests` against NVDA's pinned
+Each is unit-tested in `node/decision_tests.rs` against NVDA's pinned
 source.
+
+The walk kinds (`execute/walks.rs`) run over the finder. Each node is
+reached, then read into a `Record` (`execute/record.rs`), which holds each
+property read of it once, then tested against the walk's matchers from that
+record. A `PathFrom` reads only the node it ends at, and says which of its
+relations gave none. An `Ancestors` ends before a node Core named, at one its
+matcher holds of, after its most, or where the tree or the process does. A
+`Subtree` keeps its own state, the open levels and the objects reached
+(`SubtreeWalk`): it pauses between two relation steps, after a node its pause
+holds of or at its budget, and is then kept in the arena (`Held::Walk`) under
+the id it answers, which a `Resume` takes out, so a walk is resumed once. It
+stops whole, what it read answered, at an object it has reached or past 100
+levels (`docs/design/security-model.md`, U2). A relation that fails or whose
+object is gone gives no node, as NVDA's getter gives none, and a child that
+cannot be read is left out; a timed out call fails the step.
 
 `EventCheck` is the calls NVDA's handler makes as an event is delivered, in
 its order. `Crew::check` replaces a waiting check that the new event merges
@@ -344,7 +357,7 @@ the test; `scripted.rs`'s own tests show each failure
 (`execute/calls_tests.rs`). What the steps answer over it, the
 focus and its ancestors, text and terminal reads, MSAA objects, acts past
 their due, conditions, follows and references, is in
-`execute/steps_tests.rs`; a step's condition (`run::lets_run`) and how a
+`execute/steps_tests.rs` and the files under `execute/steps_tests/`, one per walk kind among them; a step's condition (`run::lets_run`) and how a
 look for a key's effect ends its wait (`execute/look.rs`, `looked`) are
 pure decisions tested by their facts.
 

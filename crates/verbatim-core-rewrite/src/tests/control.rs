@@ -8,11 +8,15 @@ use std::time::Duration;
 
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{HANDLING_DEADLINE, Role, UtteranceId, WindowHandle};
-use verbatim_protocol::peer::batch::{
-    Descendant, Descended, Done, Results, StepOutcome, StepRefusal,
-};
+use verbatim_protocol::peer::batch::{Done, Missing, Results, StepOutcome, StepRefusal};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_protocol::peer::{NodeWindow, Outcome, RequestNumber, ServedBy, fixtures};
+use verbatim_protocol::peer::walk_answers::{
+    PauseWhy, PausedUiaTree, ReaderNodeAnswer, ReaderTreeEnd, ReaderUiaTreeAnswer, StopWhy,
+    SubtreeAnswer, TreeNode,
+};
+use verbatim_protocol::peer::{
+    NodeWindow, Outcome, PropertyReads, RequestNumber, ServedBy, fixtures,
+};
 
 use super::effects::Reply as Said;
 use super::inputs::{answers, ask, has, identified, says};
@@ -564,27 +568,37 @@ fn focus_in(rig: &mut Rig, window: NodeWindow) {
     rig.change(commit).nothing();
 }
 
-/// The application's dump node `number`, named after it, a button, under
-/// `parent`.
-fn dumped(number: u64, parent: Option<u32>) -> Descendant {
-    let values = answers::<DumpRead>([
+/// The application's dump node `number`, named after it, a button.
+fn dumped(number: u64) -> PropertyReads {
+    answers::<DumpRead>([
         has(PropertyId::Name, PropertyValue::Text(format!("n{number}"))),
         has(PropertyId::Role, PropertyValue::Role(Role::Button)),
-    ]);
-    Descendant {
-        node: identified(number, 1, values),
-        parent,
-        root: 0,
-    }
+    ])
 }
 
-/// A walk's answer of `nodes`.
-fn descended(nodes: Vec<Descendant>, complete: bool) -> Outcome<Results> {
-    super::inputs::answered([StepOutcome::Done(Done::Descendants(Descended {
-        nodes,
-        complete,
-        probes: Vec::new(),
-    }))])
+/// A dump's answer: the window's element, read as `root`, and the walk of
+/// `nodes`, each read so under the node at its parent's place, which ended
+/// at `end`.
+fn descended(
+    root: PropertyReads,
+    nodes: Vec<(PropertyReads, Option<u32>)>,
+    end: ReaderTreeEnd<PausedUiaTree>,
+) -> Outcome<Results> {
+    let nodes = (2..).zip(nodes).map(|(number, (values, parent))| TreeNode {
+        node: ReaderNodeAnswer {
+            node: fixtures::sent(number, 1),
+            values: identified(number, 1, values).values,
+        },
+        parent,
+    });
+    let nodes = nodes.collect();
+    super::inputs::answered([
+        StepOutcome::Done(Done::Read(identified(1, 1, root))),
+        StepOutcome::Done(Done::Subtree(SubtreeAnswer::Uia(ReaderUiaTreeAnswer {
+            nodes,
+            end,
+        }))),
+    ])
 }
 
 /// The one answer given so far to a dump, as the rig shows it.
@@ -594,10 +608,10 @@ fn dump_answered(answers: &Receiver<Answered<DumpAnswer>>) -> String {
     format!("{first:?}")
 }
 
-/// A tree dump asks the outpost of the focus's program for one walk down
-/// from the focus's top-level window, read raw, with the subject, to the
-/// dump's depth and node cap; its tree is answered at once, children under
-/// their parents, and its ids are in no later held view.
+/// A tree dump asks the outpost of the focus's program for the focus's
+/// top-level window and one part of a walk down from it, by the raw walker,
+/// to the dump's depth; its tree is answered at once, children under their
+/// parents, and its ids are in no later held view.
 #[test]
 fn a_tree_dump_walks_the_focus_top_level_window_through_its_programs_outpost() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -605,14 +619,23 @@ fn a_tree_dump_walks_the_focus_top_level_window_through_its_programs_outpost() {
     window.top_level = WindowHandle::of::<2>();
     focus_in(&mut rig, window);
     let (input, answers) = dump_tree(false);
-    assert_eq!(rig.step(input), ["ask 40 Descendants"]);
+    assert_eq!(rig.step(input), ["ask 40 Read Subtree"]);
     assert_eq!(
         rig.descended.as_deref(),
         Some(
-            "UiaWindow(WindowHandle(2)) Walk { depth: 64, view: Raw, matcher: None, prune: None, descend: None, include_subject: true, limit: 4096, nodes: 4096, windows: Raw }"
+            "Uia { start: UiaWindow(WindowHandle(2)), walker: Raw, enter: None, levels: DepthAndPause { depth: Some(Depth(64)), pause: None }, order: Depth, reads: NodeReads { always: ReadSet { common: [Name, Role, Value, States, Description, KeyboardShortcut, PositionInSet, SetSize, Level, ClassName], uia: [Cell, TableCounts, RuntimeId], msaa: [], ia2: [] }, when: [] }, budget: Budget(4096) }"
         )
     );
-    let tree = descended(vec![dumped(1, None), dumped(2, Some(0))], true);
+    let tree = descended(
+        dumped(1),
+        vec![
+            (dumped(2), None),
+            (dumped(3), Some(0)),
+            (dumped(4), Some(0)),
+            (dumped(5), None),
+        ],
+        ReaderTreeEnd::Done,
+    );
     let node = |number: u64, children: &str| {
         format!(
             "DumpedNode {{ role: Ok(Some(Button)), name: Ok(Some(\"n{number}\")), value: Ok(None), states: Ok(None), details: NodeDetails {{ description: None, keyboard_shortcut: None, position_in_set: None, set_size: None, level: None, rect: None, top_level_client: false, class_name: None, cell: None, table_counts: None, parent_automation_id: None, window: None, above_boundary: false, desktop_window: false, uia_layout: false, described: false }}, children: [{children}] }}"
@@ -620,7 +643,14 @@ fn a_tree_dump_walks_the_focus_top_level_window_through_its_programs_outpost() {
     };
     let dumped = format!(
         "Dumped {{ root: {}, truncated: false, locations: false }}",
-        node(1, &node(2, ""))
+        node(
+            1,
+            &format!(
+                "{}, {}",
+                node(2, &format!("{}, {}", node(3, ""), node(4, ""))),
+                node(5, "")
+            )
+        )
     );
     assert_eq!(rig.answer(APP, tree), [format!("answer Ok({dumped})")]);
     assert_eq!(dump_answered(&answers), format!("Given(Ok({dumped}))"));
@@ -639,25 +669,24 @@ fn a_tree_dump_with_locations_gives_each_nodes_location() {
     window.top_level = WindowHandle::of::<2>();
     focus_in(&mut rig, window);
     let (input, answers) = dump_tree(true);
-    assert_eq!(rig.step(input), ["ask 40 Descendants"]);
+    assert_eq!(rig.step(input), ["ask 40 Read Subtree"]);
     let rect = |left| Rect {
         left,
         top: 20,
         width: 30,
         height: 40,
     };
-    let node = |number: u64, parent, left| {
-        let values = super::inputs::answers::<DumpReadAt>([
+    let node = |number: u64, left| {
+        super::inputs::answers::<DumpReadAt>([
             has(PropertyId::Name, PropertyValue::Text(format!("n{number}"))),
             has(PropertyId::Rect, PropertyValue::Rect(rect(left))),
-        ]);
-        Descendant {
-            node: identified(number, 1, values),
-            parent,
-            root: 0,
-        }
+        ])
     };
-    let tree = descended(vec![node(1, None, 10), node(2, Some(0), 11)], false);
+    let cut = ReaderTreeEnd::Paused {
+        why: PauseWhy::Budget,
+        walk: fixtures::sent(900, 1),
+    };
+    let tree = descended(node(1, 10), vec![(node(2, 11), None)], cut);
     let did = rig.answer(APP, tree);
     let Some(Answered::Given(Ok(dumped))) = answers.try_recv().ok() else {
         panic!("a tree is answered");
@@ -692,7 +721,7 @@ fn a_dumped_node_keeps_a_failed_read_apart_from_an_empty_one() {
     window.top_level = WindowHandle::of::<2>();
     focus_in(&mut rig, window);
     let (input, replies) = dump_tree(false);
-    assert_eq!(rig.step(input), ["ask 40 Descendants"]);
+    assert_eq!(rig.step(input), ["ask 40 Read Subtree"]);
     let values = answers::<DumpRead>([
         PropertyRead {
             id: PropertyId::Name,
@@ -700,14 +729,9 @@ fn a_dumped_node_keeps_a_failed_read_apart_from_an_empty_one() {
         },
         has(PropertyId::Role, PropertyValue::Role(Role::Button)),
     ]);
-    let node = Descendant {
-        node: identified(1, 1, values),
-        parent: None,
-        root: 0,
-    };
     let dumped = "Dumped { root: DumpedNode { role: Ok(Some(Button)), name: Err(TimedOut), value: Ok(None), states: Ok(None), details: NodeDetails { description: None, keyboard_shortcut: None, position_in_set: None, set_size: None, level: None, rect: None, top_level_client: false, class_name: None, cell: None, table_counts: None, parent_automation_id: None, window: None, above_boundary: false, desktop_window: false, uia_layout: false, described: false }, children: [] }, truncated: false, locations: false }";
     assert_eq!(
-        rig.answer(APP, descended(vec![node], true)),
+        rig.answer(APP, descended(values, Vec::new(), ReaderTreeEnd::Done)),
         [format!("answer Ok({dumped})")]
     );
     assert_eq!(dump_answered(&replies), format!("Given(Ok({dumped}))"));
@@ -742,7 +766,7 @@ fn each_ending_of_a_tree_dump_gives_its_answer() {
     let refused = StepOutcome::Refused(StepRefusal::Unsupported);
     let endings = [
         (
-            super::inputs::answered([refused]),
+            super::inputs::answered([refused, StepOutcome::NotThere(Missing::Object)]),
             "Err(NotRead(Step(Refused(Unsupported))))",
         ),
         // A whole request refused broke the protocol, a defect.
@@ -753,29 +777,34 @@ fn each_ending_of_a_tree_dump_gives_its_answer() {
             "Err(NotRead(Unanswered(NotResponding)))",
         ),
         (
-            descended(vec![dumped(1, None), dumped(2, Some(5))], true),
-            "Err(NotRead(Unanswered(Malformed)))",
-        ),
-        // A second root, which a walk that includes its subject never
-        // answers.
-        (
-            descended(vec![dumped(1, None), dumped(2, None)], true),
+            descended(dumped(1), vec![(dumped(2), Some(5))], ReaderTreeEnd::Done),
             "Err(NotRead(Unanswered(Malformed)))",
         ),
         (
-            descended(vec![dumped(1, None)], false),
+            super::inputs::answered([
+                StepOutcome::Done(Done::Read(identified(1, 1, dumped(1)))),
+                StepOutcome::NotThere(Missing::Object),
+            ]),
+            "Err(NotRead(Step(NotThere)))",
+        ),
+        (
+            descended(
+                dumped(1),
+                Vec::new(),
+                ReaderTreeEnd::Stopped(StopWhy::Repeated),
+            ),
             "Ok(Dumped { root: DumpedNode { role: Ok(Some(Button)), name: Ok(Some(\"n1\")), value: Ok(None), states: Ok(None), details: NodeDetails { description: None, keyboard_shortcut: None, position_in_set: None, set_size: None, level: None, rect: None, top_level_client: false, class_name: None, cell: None, table_counts: None, parent_automation_id: None, window: None, above_boundary: false, desktop_window: false, uia_layout: false, described: false }, children: [] }, truncated: true, locations: false })",
         ),
     ];
     for (outcome, answer) in endings {
         let (input, answers) = dump_tree(false);
-        assert_eq!(rig.step(input), ["ask 40 Descendants"]);
+        assert_eq!(rig.step(input), ["ask 40 Read Subtree"]);
         assert_eq!(rig.answer(APP, outcome), [format!("answer {answer}")]);
         assert_eq!(dump_answered(&answers), format!("Given({answer})"));
     }
     // Unanswered by its due, it is withdrawn.
     let (input, answers) = dump_tree(false);
-    assert_eq!(rig.step(input), ["ask 40 Descendants"]);
+    assert_eq!(rig.step(input), ["ask 40 Read Subtree"]);
     assert_eq!(
         rig.pass(HANDLING_DEADLINE),
         [
@@ -790,7 +819,7 @@ fn each_ending_of_a_tree_dump_gives_its_answer() {
     let outpost = rig.generation(APP);
     rig.lingering.insert(outpost);
     let (input, answers) = dump_tree(false);
-    assert_eq!(rig.step(input), ["ask 40 Descendants"]);
+    assert_eq!(rig.step(input), ["ask 40 Read Subtree"]);
     assert_eq!(
         rig.step(Input::PipeEnded(outpost)),
         ["close gone", "answer Err(NotRead(Unanswered(ReaderEnded)))"]
@@ -801,14 +830,13 @@ fn each_ending_of_a_tree_dump_gives_its_answer() {
     );
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
     rig.step(Input::Exited(outpost, closed)).nothing();
-    // The whole request refused, the tree with no parent and the tree with
-    // two roots broke the protocol.
+    // The whole request refused and the tree with no parent broke the
+    // protocol.
     assert_eq!(
         rig.decided(),
         [
             "malformed 6 Some(Kind)",
-            "malformed 6 Some(Tree)",
-            "malformed 6 Some(Tree)",
+            "malformed 6 Some(Walk)",
             "ended 40 6",
             "exited 6 Deliberate(PipeClosed)"
         ]

@@ -3,22 +3,24 @@
 
 #[cfg(test)]
 mod calls_tests;
+mod program_reads;
 #[cfg(test)]
 mod programs_tests;
 #[cfg(test)]
 mod reads_tests;
+mod record;
 #[cfg(test)]
 mod steps_tests;
 mod text;
+mod walks;
 
+pub use self::program_reads::Misread;
+use self::program_reads::ProgramReads;
 pub use self::text::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
+pub(crate) use self::walks::SubtreeWalk;
 pub use crate::text::{Unit, char_count, range_text, reads_ahead, text_range_unit};
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
-use verbatim_model::objects::{MsaaIds, RuntimeId};
-use verbatim_windows_calls::api::uia::TreeStep;
-use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::WindowHandle;
@@ -26,9 +28,9 @@ use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::NodeWindow;
 use verbatim_protocol::peer::batch::Point;
 use verbatim_protocol::peer::batch::{
-    Ancestry, Batch, Descendant, Descended, Done, Holds, Missing, NodeRead, Op, Order, StepOutcome,
-    StepPlace, StepRefusal, Tested, Verdict, View, Walk, WalkEnd, When, Windows,
+    Batch, Done, Holds, Missing, Op, Order, StepOutcome, StepPlace, StepRefusal, Verdict, When,
 };
+use verbatim_protocol::peer::walk_answers::{ReaderNodeAnswer, ReaderTested};
 use verbatim_protocol::peer::{
     Failure, Follow, Id, Matcher, Named, NamesIds, NodeApi, NodeRef, PropertyReads, ReadSet,
     ReaderNodeRef,
@@ -39,7 +41,7 @@ use crate::event::named_programs;
 use crate::node::{AnswerPrograms, Crossing, Finder, PlainNow, Reached};
 use crate::platform::Apis;
 use crate::platform::{
-    self, Abandoned, CallError, PlainFacts, PlainRead, Platform, UnopenedElement, Windows as _,
+    Abandoned, CallError, PlainFacts, PlainRead, Platform, UnopenedElement, Windows as _,
 };
 use crate::run::{FollowedElement, Found, Opened, Owners, Run};
 
@@ -172,113 +174,6 @@ impl Unfound {
     #[must_use]
     pub const fn why(self) -> Unanswered {
         self.0
-    }
-}
-
-/// What a remote program read of a run of a segment's steps, parsed once
-/// against those steps: one read for each step from the segment's next
-/// on, in order, each of its own step's kind, and none past the last step
-/// the program took ([`ProgramReads::parse`]). It may answer fewer steps
-/// than the program took, when the program stopped early; the rest run by
-/// calls.
-#[derive(Debug)]
-pub(crate) struct ProgramReads<R> {
-    reads: Vec<Raw<R>>,
-}
-
-/// Why a program's reads do not parse against its steps: a defect of the
-/// program's plan, for which no read is taken and the segment's steps run
-/// by calls.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Misread {
-    /// The program's first step is not the segment's next.
-    NotNext {
-        /// The program's first step.
-        first: usize,
-        /// The segment's next.
-        next: usize,
-    },
-    /// Its last step is before its first, or past the batch's end.
-    NoSuchSteps {
-        /// The first.
-        first: usize,
-        /// The last.
-        last: usize,
-    },
-    /// More reads than steps from the first through the last.
-    PastLast {
-        /// How many reads.
-        reads: usize,
-        /// How many steps.
-        steps: usize,
-    },
-    /// Fewer reads than steps, though the program did not stop early.
-    Short {
-        /// How many reads.
-        reads: usize,
-        /// How many steps.
-        steps: usize,
-    },
-    /// The read at this place is not of its step's kind.
-    OtherKind(usize),
-}
-
-impl<R> ProgramReads<R> {
-    /// Parses `reads`, read for the steps `first` through `last` of
-    /// `steps`, the segment's next being `next`; `stopped` says whether the
-    /// program stopped before its last step.
-    ///
-    /// # Errors
-    ///
-    /// The first [`Misread`] found; then nothing is taken.
-    pub(crate) fn parse(
-        steps: &[Op],
-        next: usize,
-        (first, last): (usize, usize),
-        reads: Vec<Raw<R>>,
-        stopped: bool,
-    ) -> Result<Self, Misread> {
-        if first != next {
-            return Err(Misread::NotNext { first, next });
-        }
-        let taken = (first <= last)
-            .then(|| steps.get(first..=last))
-            .flatten()
-            .ok_or(Misread::NoSuchSteps { first, last })?;
-        let (count, read) = (taken.len(), reads.len());
-        if read > count {
-            return Err(Misread::PastLast {
-                reads: read,
-                steps: count,
-            });
-        }
-        if read < count && !stopped {
-            return Err(Misread::Short {
-                reads: read,
-                steps: count,
-            });
-        }
-        let places = (first..).zip(taken.iter().zip(&reads));
-        if let Some((place, _)) = places.into_iter().find(|(_, (step, raw))| !raw.reads(step)) {
-            return Err(Misread::OtherKind(place));
-        }
-        Ok(Self { reads })
-    }
-}
-
-impl<R> Raw<R> {
-    /// Whether it is what `op`'s step reads.
-    fn reads(&self, op: &Op) -> bool {
-        matches!(
-            (op, self),
-            (Op::Caret(_), Self::Caret(_))
-                | (Op::ReadText(_), Self::ReadText(_))
-                | (Op::ReadRange(_), Self::ReadRange { .. })
-                | (Op::Select(_), Self::Select(_))
-                | (Op::Visible(_), Self::Visible(_))
-                | (Op::Move(_), Self::Move(_))
-                | (Op::ComparePoints(_), Self::ComparePoints(_))
-        )
     }
 }
 
@@ -602,71 +497,24 @@ impl<P: Apis> Segment<'_, P> {
                 let node = self.read(platform, subject, &set, found)?;
                 let matched = matches(&step.matcher, NodeApi::of(&node.node), &node.values)?;
                 found.holds = matched;
-                Done::Test(Tested { matched, node })
+                Done::Test(ReaderTested { matched, node })
             }
-            Op::Related(step) => {
-                // A plain window has none it reads, the approved difference of
-                // `docs/parity/focus-events.md`, "Reads of the focus NVDA
-                // makes itself".
-                let node = match self.one_reached(platform, step.subject.named())? {
-                    Reached::Plain(..) => return Ok(Done::Related(Vec::new())),
-                    reached @ (Reached::Node(_) | Reached::Window(_)) => {
-                        self.fetch(platform, reached)?
-                    }
-                };
-                let cache = cache_for(&step.set.of_uia());
-                // A parent it reads takes no verdict, and keeps no probe.
-                let mut crossing = self.crossing(&[]);
-                let nodes =
-                    self.finder(platform)
-                        .related(&node, step.relation, &mut crossing, &cache)?;
-                Done::Related(self.read_all(platform, nodes, &step.set, found)?)
+            Op::PathFrom(walk) => {
+                let batch = self.batch();
+                self.path_from(platform, walk, &batch, found)?
             }
-            Op::Ancestors(step) => self.ancestors(platform, step, found)?,
-            Op::Descendants(step) => {
-                let reached = self.reached(platform, step.subject.named())?;
-                let objects = reached.into_iter().filter(|reached| match reached {
-                    // A plain window has none it reads, as for `Related`.
-                    Reached::Plain(..) => false,
-                    Reached::Node(_) | Reached::Window(_) => true,
-                });
-                let objects: Vec<_> = objects.collect();
-                let starts = objects
-                    .into_iter()
-                    .map(|reached| self.fetch(platform, reached))
-                    .collect::<Answered<Vec<_>>>()?;
-                let crossing = match &step.walk.windows {
-                    Windows::Cross { verdicts } => Some(self.crossing(verdicts)),
-                    Windows::Raw => None,
-                };
-                let mut down = Down {
-                    walk: &step.walk,
-                    set: &step.set,
-                    visited: 0,
-                    seen: BTreeSet::new(),
-                    repeated: false,
-                    complete: true,
-                    nodes: Vec::new(),
-                    crossing,
-                };
-                for (root, start) in (0..).zip(starts) {
-                    let at = At {
-                        root,
-                        parent: None,
-                        depth: 0,
-                    };
-                    self.descend(platform, &mut down, start, at, found)?;
-                }
-                // A raw walk crosses into no window, so makes no probe.
-                let probes = match down.crossing {
-                    Some(crossing) => crossing.probes,
-                    None => Vec::new(),
-                };
-                Done::Descendants(Descended {
-                    nodes: down.nodes,
-                    complete: down.complete,
-                    probes,
-                })
+            Op::UiaControllerFor(walk) => self.controller_for(platform, walk, found)?,
+            Op::Ancestors(walk) => {
+                let batch = self.batch();
+                self.ancestors(platform, walk, &batch, found)?
+            }
+            Op::Subtree(walk) => {
+                let batch = self.batch();
+                Done::Subtree(self.subtree(platform, walk, &batch, found)?)
+            }
+            Op::Resume(walk) => {
+                let batch = self.batch();
+                Done::Resume(self.resume(platform, walk, &batch, found)?)
             }
             Op::IsOneOf(step) => {
                 let which = match self.one_reached(platform, step.subject.named())? {
@@ -869,7 +717,7 @@ impl<P: Apis> Segment<'_, P> {
         reached: Reached<P>,
         set: &ReadSet<NodeRef>,
         found: &mut Found,
-    ) -> Answered<NodeRead> {
+    ) -> Answered<ReaderNodeAnswer<NodeRef>> {
         let mut node = match reached {
             Reached::Plain(window, now) => {
                 let facts = match now {
@@ -897,60 +745,13 @@ impl<P: Apis> Segment<'_, P> {
         self.read_cached(platform, node, set, found)
     }
 
-    /// A walk up from its subject, with the probes it made.
-    fn ancestors(
-        &mut self,
-        platform: &mut Platform<P>,
-        step: &verbatim_protocol::peer::batch::Ancestors,
-        found: &mut Found,
-    ) -> Answered<Done> {
-        let node = match self.one_reached(platform, step.subject.named())? {
-            Reached::Plain(window, _) => {
-                let end = self.finder(platform).plain_end(window.handle);
-                return Ok(Done::Ancestors(Ancestry {
-                    ancestors: Vec::new(),
-                    end,
-                    probes: Vec::new(),
-                }));
-            }
-            reached @ (Reached::Node(_) | Reached::Window(_)) => self.fetch(platform, reached)?,
-        };
-        let cache = cache_for(&step.set.of_uia());
-        let walk = (step.until.as_slice(), step.depth, step.include_subject);
-        let mut crossing = self.crossing(&step.verdicts);
-        let (nodes, end) = self
-            .finder(platform)
-            .ancestors(&node, walk, &mut crossing, &cache)?;
-        let probes = crossing.probes;
-        let ancestors = self.read_all(platform, nodes, &step.set, found)?;
-        found.holds |= matches!(end, WalkEnd::Met(_));
-        Ok(Done::Ancestors(Ancestry {
-            ancestors,
-            end,
-            probes,
-        }))
-    }
-
-    fn read_all(
-        &mut self,
-        platform: &mut Platform<P>,
-        nodes: Vec<Node<P>>,
-        set: &ReadSet<NodeRef>,
-        found: &mut Found,
-    ) -> Answered<Vec<NodeRead>> {
-        let nodes = nodes.into_iter();
-        nodes
-            .map(|node| self.read_cached(platform, node, set, found))
-            .collect()
-    }
-
     fn read_cached(
         &mut self,
         platform: &mut Platform<P>,
         node: Node<P>,
         set: &ReadSet<NodeRef>,
         found: &mut Found,
-    ) -> Answered<NodeRead> {
+    ) -> Answered<ReaderNodeAnswer<NodeRef>> {
         let source = Source::Object(node.object(), set);
         let values = values::read(platform, node.window.handle, source)?;
         let window = node.window.clone();
@@ -963,7 +764,7 @@ impl<P: Apis> Segment<'_, P> {
         window: NodeWindow,
         values: PropertyReads,
         found: &mut Found,
-    ) -> NodeRead {
+    ) -> ReaderNodeAnswer<NodeRef> {
         self.answer_node(HeldObject::Plain(window.clone()), window, values, found)
     }
 
@@ -973,7 +774,7 @@ impl<P: Apis> Segment<'_, P> {
         window: WindowNode,
         values: PropertyReads,
         found: &mut Found,
-    ) -> NodeRead {
+    ) -> ReaderNodeAnswer<NodeRef> {
         let place = window.window.clone();
         self.answer_node(HeldObject::Window(window), place, values, found)
     }
@@ -986,163 +787,15 @@ impl<P: Apis> Segment<'_, P> {
         window: NodeWindow,
         values: PropertyReads,
         found: &mut Found,
-    ) -> NodeRead {
+    ) -> ReaderNodeAnswer<NodeRef> {
         let reference = arena::reference(&held);
         let id = self.keep(Held::Object(held));
         found.nodes.push(id);
         found.holds = true;
-        NodeRead {
-            node: reference(id, Some(window.clone())),
-            window,
+        ReaderNodeAnswer {
+            node: reference(id, Some(window)),
             values,
         }
-    }
-
-    /// Visits a node and what is under it.
-    fn descend(
-        &mut self,
-        platform: &mut Platform<P>,
-        down: &mut Down<'_>,
-        mut node: Node<P>,
-        at: At,
-        found: &mut Found,
-    ) -> Answered<()> {
-        let walk = down.walk;
-        // A limit past what a list can hold is never reached.
-        let limit = usize::try_from(walk.limit).unwrap_or(usize::MAX);
-        if down.visited >= walk.nodes || down.nodes.len() >= limit {
-            down.complete = false;
-            return Ok(());
-        }
-        if down.repeated {
-            return Ok(());
-        }
-        // A node already visited ends the walk, the text read so far kept:
-        // a guard against a tree that loops (`docs/design/security-model.md`,
-        // U2), where NVDA's recursion has none.
-        if let Some(visited) = visited(platform, &node)?
-            && !down.seen.insert(visited)
-        {
-            tracing::debug!("a walk down met a node it had visited, and ends there");
-            down.repeated = true;
-            down.complete = false;
-            return Ok(());
-        }
-        down.visited = down.visited.saturating_add(1);
-        let mut wanted = down.set.clone();
-        for matcher in walk.matcher.iter().chain(&walk.prune).chain(&walk.descend) {
-            wanted = wanted.with(&matcher.reads());
-        }
-        let cache = cache_for(&wanted.of_uia());
-        if at.depth == 0 {
-            node.refresh(|element| platform.refresh(element, &cache))?;
-        }
-        let source = Source::Object(node.object(), &wanted);
-        let values = values::read(platform, node.window.handle, source)?;
-        let api = arena::api(&node);
-        if at.depth > 0
-            && let Some(prune) = &walk.prune
-            && matches(prune, api, &values)?
-        {
-            return Ok(());
-        }
-        let mut under = At {
-            depth: at.depth.saturating_add(1),
-            ..at
-        };
-        let matched = match &walk.matcher {
-            Some(matcher) => matches(matcher, api, &values)?,
-            None => true,
-        };
-        if matched && (at.depth > 0 || walk.include_subject) {
-            // The batch's parse bounds the nodes by `MAX_NODES`.
-            let Ok(place) = u32::try_from(down.nodes.len()) else {
-                tracing::error!(target: DEFECT_TARGET, "a walk's nodes past `u32`");
-                return Err(Unanswered::Failed(Failure::Defect));
-            };
-            down.nodes.push(Descendant {
-                node: self.read_cached(platform, node.clone(), down.set, found)?,
-                parent: at.parent,
-                root: at.root,
-            });
-            under.parent = Some(place);
-        }
-        let descends = match (&walk.descend, at.depth) {
-            (None, _) | (Some(_), 0) => true,
-            (Some(descend), _) => matches(descend, api, &values)?,
-        };
-        if at.depth < walk.depth && descends {
-            let crossing = down.crossing.as_mut();
-            for child in self.children(platform, &node, walk.view, &cache, crossing)? {
-                self.descend(platform, down, child, under, found)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// A node's children for a walk down: as the tree gives them, or with
-    /// `crossing`, each in its own window's API, a child whose window does
-    /// not descend from the node's left out, as NVDA's
-    /// `IAccessible._get_children` leaves it out
-    /// (`NVDAObjects/IAccessible/__init__.py` 1415 to 1417), and a child
-    /// window gone as it is crossed left out with it.
-    fn children(
-        &mut self,
-        platform: &mut Platform<P>,
-        node: &Node<P>,
-        view: View,
-        cache: &[UiaPropertyId],
-        crossing: Option<&mut Crossing<'_>>,
-    ) -> Answered<Vec<Node<P>>> {
-        let mut objects = Vec::new();
-        match node.object() {
-            Object::Uia(element) => {
-                let view = match view {
-                    View::Raw => platform::Condition::Raw,
-                    View::Control => platform::Condition::Control,
-                };
-                let first = TreeStep::FirstChild;
-                let mut next = platform.walk(element, first, &view, cache)?;
-                while let Some(child) = next {
-                    next = platform.walk(&child, TreeStep::Next, &view, cache)?;
-                    objects.push(Object::Uia(child));
-                }
-            }
-            Object::Msaa(object) => {
-                let children = platform.object_children(object)?;
-                objects.extend(children.into_iter().map(Object::Msaa));
-            }
-        }
-        let mut finder = self.finder(platform);
-        let Some(crossing) = crossing else {
-            let nodes = objects.into_iter().map(|object| finder.node(object));
-            return Ok(nodes.collect::<Result<_, _>>()?);
-        };
-        let subject = node.window.handle;
-        let mut nodes = Vec::new();
-        for object in objects {
-            let child = match finder.in_its_window(object, subject, crossing, cache) {
-                Ok(Some(child)) => child,
-                Ok(None) => continue,
-                Err(CallError::Gone(_)) => {
-                    tracing::debug!(
-                        ?subject,
-                        "a walk down's child gone as it was read: left out"
-                    );
-                    continue;
-                }
-                Err(error @ (CallError::Failed(_) | CallError::Refused | CallError::Defect)) => {
-                    return Err(error.into());
-                }
-            };
-            if !finder.descends(child.window.handle, subject) {
-                tracing::debug!(window = ?child.window.handle, ?subject,
-                    "a walk down's child outside its parent's window: left out");
-                continue;
-            }
-            nodes.push(child);
-        }
-        Ok(nodes)
     }
 }
 
@@ -1161,49 +814,4 @@ fn matches(matcher: &Matcher, api: NodeApi, values: &PropertyReads) -> Answered<
             Err(AppFailure::TimedOut | AppFailure::Unreadable | AppFailure::Code(_)) => None,
         })
     })
-}
-
-/// A walk down the tree, with how far it has come.
-struct Down<'a> {
-    walk: &'a Walk,
-    set: &'a ReadSet<NodeRef>,
-    visited: u32,
-    /// The nodes visited that have an identity, by it.
-    seen: BTreeSet<Visited>,
-    /// Whether it met a node it had visited, which ends it.
-    repeated: bool,
-    complete: bool,
-    nodes: Vec<Descendant>,
-    /// What it is lent to cross into other windows, none for a raw walk.
-    crossing: Option<Crossing<'a>>,
-}
-
-/// What identifies a node a walk down has visited, where it has an
-/// identity with no call into its application: a UI Automation element's
-/// runtime id, or an MSAA object's own event ids. An MSAA object reached
-/// from another has none, and only the walk's cap bounds a walk through
-/// such objects (`docs/design/security-model.md`, U2).
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Visited {
-    Uia(Vec<i32>),
-    Msaa(MsaaIds),
-}
-
-/// The identity of `node`, `None` for one with none.
-fn visited<P: Apis>(platform: &mut Platform<P>, node: &Node<P>) -> Answered<Option<Visited>> {
-    Ok(match node.object() {
-        Object::Uia(element) => {
-            let key = platform.runtime_id(element)?;
-            Some(Visited::Uia(RuntimeId::from(key).0))
-        }
-        Object::Msaa(object) => object.event_ids().map(Visited::Msaa),
-    })
-}
-
-/// Where a walk down the tree is.
-#[derive(Clone, Copy)]
-struct At {
-    root: u32,
-    parent: Option<u32>,
-    depth: u32,
 }

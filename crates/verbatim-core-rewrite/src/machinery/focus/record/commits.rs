@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 use std::iter;
 
-use verbatim_protocol::peer::batch::{Known, WalkEnd};
+use verbatim_protocol::peer::batch::Known;
+use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{
     Identity, NodeRef, NodeWindow, PeerGeneration, ProcessKey, ProcessRun,
 };
@@ -26,12 +27,12 @@ impl Focus {
     /// otherwise by the node kept for it, which a walk meets by NVDA's
     /// equality; an entry with neither stops no walk.
     pub(in crate::machinery::focus) fn held(&self) -> Walk {
-        let mut until = Vec::new();
+        let mut before = Vec::new();
         let mut places = Vec::new();
         let mut stop = |place: usize, entry: &AncestryEntry, node: Option<&NodeRef>| {
             let by_id = entry.identity.as_ref().and_then(Identity::known);
             if let Some(stop) = by_id.or_else(|| node.map(|node| Known::Node(node.into()))) {
-                until.push(stop);
+                before.push(stop);
                 places.push(place);
             }
         };
@@ -59,7 +60,7 @@ impl Focus {
             }
         }
         Walk {
-            until,
+            before,
             held: self.stamp(Held { places }),
         }
     }
@@ -183,7 +184,7 @@ impl Focus {
         focus: &AncestryEntry,
         walked: &[(AncestryEntry, Kept)],
         met: Option<usize>,
-        end: WalkEnd,
+        end: CrossingWalkEnd,
     ) -> Level {
         if met.is_some() {
             return Level::Deeper;
@@ -192,13 +193,16 @@ impl Focus {
             .last()
             .map_or(&focus.window, |(entry, _)| &entry.window);
         let to_desktop = match end {
-            WalkEnd::Top | WalkEnd::ParentFailed { from: None, .. } => true,
+            CrossingWalkEnd::Exhausted | CrossingWalkEnd::ParentFailed { from: None, .. } => true,
             // The parent of a top-level window is the desktop.
-            WalkEnd::ParentFailed { from: Some(_), .. } => last.handle == last.top_level,
-            WalkEnd::ProcessBoundary
-            | WalkEnd::PlainFrom(_)
-            | WalkEnd::Msaa(_)
-            | WalkEnd::Met(_) => false,
+            CrossingWalkEnd::ParentFailed { from: Some(_), .. } => last.handle == last.top_level,
+            // Past the most, NVDA's chain goes on, as from a plain window.
+            CrossingWalkEnd::Most
+            | CrossingWalkEnd::Matched
+            | CrossingWalkEnd::ProcessBoundary
+            | CrossingWalkEnd::PlainFrom(_)
+            | CrossingWalkEnd::Msaa(_)
+            | CrossingWalkEnd::Before(_) => false,
         };
         let old = self.ancestry().map(|ancestry| {
             let outermost = ancestry.entries().last().unwrap_or(ancestry.focus());

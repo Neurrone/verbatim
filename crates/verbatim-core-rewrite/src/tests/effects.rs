@@ -8,9 +8,10 @@ use std::time::Duration;
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::stroke::SentTransition;
 use verbatim_model::{SegmentContent, UtteranceId, WindowHandle};
-use verbatim_protocol::peer::batch::{Activate, Op, Results, Vitals};
+use verbatim_protocol::peer::batch::{Activate, Batch, Op, Results, Vitals};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::{self, focus_subject};
+use verbatim_protocol::peer::walk::Ancestors;
 use verbatim_protocol::peer::{
     Answer, Ask, FromListener, FromOutpost, HeldView, ListenerAsk, ListenerResult, NamesIds,
     NodeRef, NodeWindow, Outcome, OutpostAsk, OutpostResult, PeerGeneration, Plan, ProcessKey,
@@ -159,7 +160,7 @@ impl Rig {
         Some(match message {
             ToChild::Listener(ToListener::Ask(mut ask)) => {
                 let asked = match &ask.ask {
-                    ListenerAsk::Steps(batch) => self.steps(batch.steps()),
+                    ListenerAsk::Steps(batch) => self.steps(batch.as_batch()),
                     ListenerAsk::Ping => Asked::Ping,
                     ListenerAsk::Barrier if self.registering.insert(to) => Asked::Registration,
                     ListenerAsk::Barrier => Asked::Barrier,
@@ -168,7 +169,7 @@ impl Rig {
             }
             ToChild::Assigned(ToAssignedOutpost::Ask(mut ask)) => {
                 let asked = match &ask.ask {
-                    OutpostAsk::Steps(batch) => self.steps(batch.as_question().steps()),
+                    OutpostAsk::Steps(batch) => self.steps(batch.as_question()),
                     OutpostAsk::Follow(_) => Asked::Follow,
                     OutpostAsk::Ping => Asked::Ping,
                     OutpostAsk::Barrier => Asked::Barrier,
@@ -246,17 +247,22 @@ impl Rig {
 
     /// Steps asked, as the rig shows them; the last walks up and down the
     /// tree are noted.
-    fn steps(&mut self, steps: &[Op]) -> Asked {
+    fn steps(&mut self, batch: &Batch) -> Asked {
+        let steps = batch.steps();
         for step in steps {
+            if matches!(step, Op::Ancestors(_) | Op::Subtree(_) | Op::Resume(_)) {
+                self.verdicts = Some(format!("{:?}", batch.verdicts()));
+            }
             if let Op::Ancestors(walk) = step {
-                self.until = Some(format!("{:?}", walk.until));
-                self.verdicts = Some(format!("{:?}", walk.verdicts));
+                let Ancestors::Raw { stop, .. } = &walk.step;
+                self.until = Some(format!("{:?}", stop.before));
+                self.ends_at = Some(format!("{:?} {:?}", stop.at, stop.most));
             }
             if let Op::Read(read) = step {
                 self.read = Some(format!("{read:?}"));
             }
-            if let Op::Descendants(walk) = step {
-                self.descended = Some(format!("{:?} {:?}", walk.subject, walk.walk));
+            if let Op::Subtree(walk) = step {
+                self.descended = Some(format!("{:?}", walk.step));
             }
         }
         let kinds = steps.iter().map(Op::kind);
@@ -409,6 +415,7 @@ pub(super) fn decision(decision: &Decision) -> String {
         Decision::Skipped => "skipped".to_owned(),
         Decision::Faked => "faked".to_owned(),
         Decision::NoDialogText(why) => format!("no dialog text {why:?}"),
+        Decision::DialogTextCut(why) => format!("dialog text cut {why:?}"),
         Decision::Entry { .. }
         | Decision::Runs { .. }
         | Decision::Unmade { .. }

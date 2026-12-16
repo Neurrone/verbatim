@@ -6,13 +6,14 @@ use std::sync::mpsc::channel;
 use verbatim_model::objects::{HeldIds, MsaaIds, Probe, ProviderAnswer, RuntimeId};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{KeySeq, WindowHandle};
-use verbatim_protocol::peer::batch::{
-    Ancestry, Done, NodeRead, ReaderCaretAt, Results, StepOutcome, Subject, Vitals, WalkEnd,
+use verbatim_protocol::peer::batch::{Done, ReaderCaretAt, Results, StepOutcome, Subject, Vitals};
+use verbatim_protocol::peer::walk_answers::{
+    ReaderCrossingWalkAnswer, ReaderCrossingWalkEnd, ReaderNodeAnswer,
 };
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    Baseline, CoreRef, EventKind, FromListener, Id, ListenerTell, NonEmpty, Outcome,
-    PeerGeneration, ProcessKey, ProcessRun, PropertyRead, PropertyReads, PropertySet,
+    Baseline, CoreRef, EventKind, FromListener, Id, ListenerTell, NodeRef, NodeWindow, NonEmpty,
+    Outcome, PeerGeneration, ProcessKey, ProcessRun, PropertyRead, PropertyReads, PropertySet,
     ReaderChecked, ReaderMsaaNodeRef, ReaderNodeRef, ReaderOutpostTell, ReaderRef, ReaderTold,
     ReaderUiaFocusTell, RequestNumber, fixtures, step,
 };
@@ -285,14 +286,17 @@ pub(super) fn answered(steps: impl IntoIterator<Item = StepOutcome>) -> Outcome<
     Outcome::Result(Results { steps })
 }
 
+/// What a reader read of a node.
+pub(super) type NodeRead = ReaderNodeAnswer<NodeRef>;
+
 /// A walk's answer: `ancestors`, nearest first, ending at `end`, with no
 /// window probed on the way. A focus's ancestry is walked with [`EnteredRead`],
 /// so an ancestor given as a reader answers [`ControlRead`] is answered with
 /// that set's values ([`entered`]).
-pub(super) fn walk(ancestors: Vec<NodeRead>, end: WalkEnd) -> Done {
+pub(super) fn walk(ancestors: Vec<NodeRead>, end: ReaderCrossingWalkEnd) -> Done {
     let probes = Vec::new();
-    Done::Ancestors(Ancestry {
-        ancestors: ancestors.into_iter().map(entered).collect(),
+    Done::Ancestors(ReaderCrossingWalkAnswer {
+        nodes: ancestors.into_iter().map(entered).collect(),
         end,
         probes,
     })
@@ -380,7 +384,7 @@ pub(super) fn control(number: u64, window: u64) -> NodeRead {
 pub(super) fn addressed(mut read: NodeRead, ids: MsaaIds) -> NodeRead {
     read.node = ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Plain(ReaderRef::sent(
         read.node.id(),
-        Some(read.window.clone()),
+        read.node.window(),
     )));
     let held = HeldIds {
         event: Some(ids.event_ids()),
@@ -503,6 +507,14 @@ pub(super) fn focuses(rig: &mut Rig, number: u64, window: u64) -> Did {
     rig.heard(tell)
 }
 
+/// The listener answers the read of an event's element, control `number` in
+/// window `window`.
+#[track_caller]
+pub(super) fn hears_element(rig: &mut Rig, number: u64, window: u64) -> Did {
+    let read = Done::Read(control(number, window));
+    rig.answer(Peer::Listener, answered([StepOutcome::Done(read)]))
+}
+
 /// The listener answers the focus job's read: the element `number` and the
 /// ancestors walked, nearest first, to `end`.
 #[track_caller]
@@ -511,7 +523,7 @@ pub(super) fn hears(
     number: u64,
     window: u64,
     ancestors: &[u64],
-    end: WalkEnd,
+    end: ReaderCrossingWalkEnd,
 ) -> Did {
     let ancestors = ancestors.iter().map(|each| control(*each, window));
     let ancestry = walk(ancestors.collect(), end);
@@ -538,7 +550,7 @@ pub(super) fn finds(rig: &mut Rig, number: u64, window: u64) -> Did {
 pub(super) fn gains(
     rig: &mut Rig,
     number: u64,
-    (ancestors, end): (&[u64], WalkEnd),
+    (ancestors, end): (&[u64], ReaderCrossingWalkEnd),
     focused: u64,
 ) -> Did {
     let mut did = focuses(rig, number, 1);
@@ -549,7 +561,7 @@ pub(super) fn gains(
 
 /// A focus on control 1 in a window with ancestors 2 and 3, found.
 pub(super) fn first(rig: &mut Rig) {
-    let did = gains(rig, 1, (&[2, 3], WalkEnd::Top), 1);
+    let did = gains(rig, 1, (&[2, 3], ReaderCrossingWalkEnd::Exhausted), 1);
     assert_eq!(did, FOUND);
     reacted(rig);
 }
@@ -601,11 +613,32 @@ pub(super) fn node_found(number: u64) -> Outcome<Results> {
 
 /// `read` as a plain window's, as the focus listener's plain worker
 /// reads it: served by no program, in its node's window too.
-pub(super) fn plain(mut read: NodeRead) -> NodeRead {
-    read.window.process = verbatim_protocol::peer::ServedBy::Plain;
-    read.window.program = verbatim_protocol::peer::ProgramOf::Unreadable;
-    let id = read.node.id();
-    read.node = ReaderNodeRef::Window(ReaderRef::sent(id, Some(read.window.clone())));
+pub(super) fn plain(read: NodeRead) -> NodeRead {
+    let mut read = windowed(read, |window| {
+        window.process = verbatim_protocol::peer::ServedBy::Plain;
+        window.program = verbatim_protocol::peer::ProgramOf::Unreadable;
+    });
+    read.node = ReaderNodeRef::Window(ReaderRef::sent(read.node.id(), read.node.window()));
+    read
+}
+
+/// `read` with its nearest window as `change` leaves it.
+pub(super) fn windowed(mut read: NodeRead, change: impl FnOnce(&mut NodeWindow)) -> NodeRead {
+    fn sent<T>(node: &ReaderRef<T>, change: impl FnOnce(&mut NodeWindow)) -> ReaderRef<T> {
+        let mut window = node.window().expect("a node in a window");
+        change(&mut window);
+        ReaderRef::sent(node.id(), Some(window))
+    }
+    read.node = match read.node {
+        ReaderNodeRef::Uia(node) => ReaderNodeRef::Uia(sent(&node, change)),
+        ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Plain(node)) => {
+            ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Plain(sent(&node, change)))
+        }
+        ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(node)) => {
+            ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(sent(&node, change)))
+        }
+        ReaderNodeRef::Window(node) => ReaderNodeRef::Window(sent(&node, change)),
+    };
     read
 }
 

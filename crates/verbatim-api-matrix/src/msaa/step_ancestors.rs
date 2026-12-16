@@ -2,7 +2,8 @@
 //! mockapp's fixture.
 
 use verbatim_model::Role;
-use verbatim_protocol::peer::batch::{Missing, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::batch::{Missing, StepOutcome};
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
 use crate::common::{
     Api, Child, MockApp, after_gone, ancestors, ancestry, answer, hung, role, text,
@@ -21,7 +22,7 @@ fn value() {
                 vec![text("Matrix Window"), role(Role::Window)],
                 vec![text("Matrix Window"), role(Role::Window)],
             ],
-            WalkEnd::Top
+            ReaderCrossingWalkEnd::Exhausted
         )
     );
 }

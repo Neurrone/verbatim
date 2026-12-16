@@ -358,7 +358,7 @@ mod tests {
                 set: ReadSet::new(),
             }))
         };
-        let batch = || Batch::new(vec![focus()]).expect("a well-formed batch");
+        let batch = || Batch::new(vec![focus()], Vec::new()).expect("a well-formed batch");
         let mut outposts = Run::new(request(1), None, batch());
         assert_eq!(outposts.read_owner(key), Err(ReadsNoOwners));
         let mut listeners = Run::reading_owners(request(2), None, batch());

@@ -1,17 +1,16 @@
-//! A plan's steps and a walk's ancestors: what each answers, and what a batch
+//! A plan's steps: what each answers, and what a batch
 //! that breaks a rule is refused for.
 
 use verbatim_model::WindowHandle;
-use verbatim_model::steps::Relation;
 
-use super::{FAILED, Named, answer_telling, answer_to, name, read};
+use super::{FAILED, Named, answer_telling, answer_to, read};
 use crate::peer::batch::{
-    self, Ancestry, BatchStep, Check, Condition, Done, Malformed, Point, PointOf, ReadSet,
-    StepHolds, StepOutcome, StepPlace, StepRefusal, Subject, WalkEnd,
+    self, BatchStep, Check, Condition, Done, Malformed, Point, PointOf, ReadSet, StepHolds,
+    StepOutcome, StepPlace, StepRefusal, Subject,
 };
-use crate::peer::fixtures::{ended, focus_subject, node, node_read, request, result, sent, window};
+use crate::peer::fixtures::{ended, focus_subject, node, node_read, request, result, sent};
 use crate::peer::plan::Plan;
-use crate::peer::step::NodePlace;
+use crate::peer::walk::{RawPath, Relation, StepMove};
 use crate::peer::*;
 
 /// An old focus has gone, and a selected item now has its runtime id.
@@ -52,9 +51,9 @@ fn a_lone_step_answers_its_own_type_or_its_miss() {
 fn a_plan_keeps_every_other_answer_when_one_step_misses() {
     let mut plan = Plan::new();
     let first = plan.add(step::Read::<Named>::of(focus_subject::<NodeRef>()).with_node());
-    let parent = plan.add(step::Related::<Named> {
-        subject: plan.earlier(&first).unwrap().into(),
-        relation: Relation::Parent,
+    let parent = plan.add(step::PathFrom::<Named> {
+        start: plan.earlier(&first).unwrap().into(),
+        path: RawPath::of([Relation::Move(StepMove::Parent)]),
         set: std::marker::PhantomData,
     });
     let number = request(3);
@@ -192,7 +191,7 @@ fn an_answer_that_is_not_its_requests_is_malformed() {
 }
 
 pub(super) fn refused(steps: Vec<batch::Op>) -> Malformed {
-    batch::Batch::new(steps).unwrap_err()
+    batch::Batch::new(steps, Vec::new()).unwrap_err()
 }
 
 #[test]
@@ -208,15 +207,6 @@ fn a_batch_that_breaks_a_rule_is_never_made() {
         refused((0..17).map(|_| barrier()).collect()),
         Malformed::StepCount
     );
-    let depth = batch::Ancestors {
-        subject: focus_subject(),
-        until: Vec::new(),
-        depth: 65,
-        include_subject: false,
-        verdicts: Vec::new(),
-        set: ReadSet::new(),
-    };
-    assert_eq!(refused(vec![depth.into()]), Malformed::Bounds);
     // A step's own answer, and one that gives no nodes.
     let after = |of| {
         batch::Op::from(batch::Activate {
@@ -263,7 +253,7 @@ fn a_condition_its_step_does_not_take_does_not_decode() {
     let found = r#"{"test":{"Step":{"on":0,"check":"Found"}},"negated":false}"#;
     let step = |op: &str, step: &str, when: &str| {
         format!(
-            r#"{{"steps":[{{"Read":{{"step":{{"subject":"Focus","set":{EMPTY}}}}}}},{{"{op}":{{"step":{step},"when":{when}}}}}]}}"#
+            r#"{{"steps":[{{"Read":{{"step":{{"subject":"Focus","set":{EMPTY}}}}}}},{{"{op}":{{"step":{step},"when":{when}}}}}],"verdicts":[]}}"#
         )
     };
     let focus = r#"{"subject":{"UiaWindow":1}}"#;
@@ -293,7 +283,7 @@ fn a_condition_its_step_does_not_take_does_not_decode() {
 
 #[test]
 fn a_batch_that_breaks_a_rule_does_not_decode() {
-    let text = r#"{"steps":[]}"#;
+    let text = r#"{"steps":[],"verdicts":[]}"#;
     let error = serde_json::from_str::<batch::Batch>(text).unwrap_err();
     let why = "the number of steps is not one the request may have";
     assert_eq!(error.to_string(), why);
@@ -313,37 +303,6 @@ fn a_chunk_cut_inside_a_character_does_not_decode() {
     assert_eq!(error.to_string(), why);
 }
 
-#[test]
-fn a_walks_ancestors_are_parsed_with_their_set() {
-    let ask = step::Ancestors::<Named> {
-        subject: focus_subject(),
-        until: Vec::new(),
-        depth: 8,
-        include_subject: false,
-        set: std::marker::PhantomData,
-    };
-    let number = request(3);
-    let done = Done::Ancestors(Ancestry {
-        ancestors: vec![node_read(7, 1, name("Desktop"))],
-        end: WalkEnd::Top,
-        probes: Vec::new(),
-    });
-    let answer = result(number, StepOutcome::Done(done));
-    let walked = answer_to(ask, answer).unwrap().unwrap();
-    assert_eq!(walked.end, WalkEnd::Top);
-    assert_eq!(
-        format!("{:?}", walked.ancestors[0].window),
-        format!("{:?}", window(1))
-    );
-    assert_eq!(
-        walked.ancestors[0]
-            .read
-            .name()
-            .map(|name| name.map(String::as_str)),
-        Ok(Some("Desktop"))
-    );
-}
-
 /// A text read answers at least one unit: one with none does not decode,
 /// and one with a unit does (`docs/design/protocol.md`, change 16).
 #[test]
@@ -355,109 +314,4 @@ fn a_text_read_of_no_unit_does_not_decode() {
     let decoded = serde_json::from_str::<batch::ReaderChunks>(&read(chunk));
     assert!(decoded.is_ok(), "{decoded:?}");
     assert!(serde_json::from_str::<batch::ReaderChunks>(&read("")).is_err());
-}
-
-/// A walk down the tree parses only when each parent comes earlier in the
-/// list under the same start, and the starts do not go back
-/// (`docs/design/protocol.md`, change 16).
-#[test]
-fn a_walk_down_parses_only_with_each_parent_earlier_under_its_start() {
-    let walk = || step::Descendants::<Named> {
-        subject: focus_subject(),
-        walk: batch::Walk {
-            depth: 2,
-            view: batch::View::Raw,
-            matcher: None,
-            prune: None,
-            descend: None,
-            include_subject: false,
-            limit: 10,
-            nodes: 10,
-            windows: batch::Windows::Raw,
-        },
-        set: std::marker::PhantomData,
-    };
-    let answer = |places: &[(Option<u32>, u32)]| {
-        let nodes = (1..)
-            .zip(places)
-            .map(|(number, &(parent, root))| batch::Descendant {
-                node: node_read(number, 1, name("Item")),
-                parent,
-                root,
-            })
-            .collect();
-        let walked = batch::Descended {
-            nodes,
-            complete: true,
-            probes: Vec::new(),
-        };
-        result(request(3), StepOutcome::Done(Done::Descendants(walked)))
-    };
-    let tree = answer_to(
-        walk(),
-        answer(&[(None, 0), (Some(0), 0), (None, 1), (Some(2), 1)]),
-    );
-    let parents: Vec<_> = tree
-        .unwrap()
-        .unwrap()
-        .nodes
-        .iter()
-        .map(|branch| branch.parent.map(NodePlace::get))
-        .collect();
-    assert_eq!(parents, [None, Some(0), None, Some(2)]);
-    for wrong in [
-        [(None, 0), (Some(1), 0)],
-        [(None, 0), (Some(5), 0)],
-        [(Some(0), 0), (None, 0)],
-        [(None, 1), (None, 0)],
-    ] {
-        let parsed = answer_to(walk(), answer(&wrong));
-        assert!(matches!(parsed, Err(Malformed::Tree)), "{wrong:?}");
-    }
-    let under_another = answer(&[(None, 0), (Some(0), 1)]);
-    let parsed = answer_to(walk(), under_another);
-    assert!(matches!(parsed, Err(Malformed::Tree)));
-}
-
-/// A walk down that crosses into other windows is sent Core's standing
-/// verdicts, as a walk up is, and one read raw is sent none
-/// (`docs/design/live-focus.md`, section 13.5).
-#[test]
-fn a_walk_down_across_windows_is_sent_the_standing_verdicts() {
-    let verdicts = || {
-        vec![batch::Verdict {
-            window: WindowHandle::of::<9>(),
-            backend: verbatim_model::Backend::Msaa,
-        }]
-    };
-    let walk = |windows: batch::Windows| {
-        let step = step::Descendants::<Named> {
-            subject: focus_subject(),
-            walk: batch::Walk {
-                depth: 2,
-                view: batch::View::Control,
-                matcher: None,
-                prune: None,
-                descend: None,
-                include_subject: false,
-                limit: 10,
-                nodes: 10,
-                windows,
-            },
-            set: std::marker::PhantomData,
-        };
-        let sent = step.prepare().with_verdicts(verdicts);
-        let [batch::Op::Descendants(sent)] = sent.steps.as_slice() else {
-            panic!("{:?}", sent.steps);
-        };
-        format!("{:?}", sent.walk.windows)
-    };
-    let crossing = batch::Windows::Cross {
-        verdicts: Vec::new(),
-    };
-    assert_eq!(
-        walk(crossing),
-        "Cross { verdicts: [Verdict { window: WindowHandle(9), backend: Msaa }] }"
-    );
-    assert_eq!(walk(batch::Windows::Raw), "Raw");
 }

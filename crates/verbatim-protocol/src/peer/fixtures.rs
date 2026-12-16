@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
 
-use super::batch::{Done, NodeRead, Results, StepOutcome};
+use super::batch::{Done, Results, StepOutcome};
 use super::ids::{Id, Keeper, NamesIds, PeerGeneration};
 use super::message::{
     Answer, FromListener, FromOutpost, Handled, HeldView, ListenerResult, Outcome, OutpostResult,
@@ -22,6 +22,7 @@ use super::tell::{
     EventKind, EventThread, HungTell, ListenerTell, ReaderChecked, ReaderOutpostTell, ReaderTold,
     ReaderUiaFocusTell, ReaderUiaTell, UiaEvent, WinEvent, WinEventTell,
 };
+use super::walk_answers::{ReaderNodeAnswer, ReaderPathAnswer, SubtreeAnswer};
 use super::window::{Active, Facet, InFront, Topmost, WindowFacts};
 use verbatim_model::ThreadId;
 use verbatim_model::class::Class;
@@ -124,14 +125,13 @@ pub fn msaa_node(number: u64, handle: u64) -> ReaderNodeRef {
 /// identity: its runtime id, the one identity property its API is asked,
 /// was read as none.
 #[must_use]
-pub fn node_read(number: u64, handle: u64, mut values: PropertyReads) -> NodeRead {
+pub fn node_read(number: u64, handle: u64, mut values: PropertyReads) -> ReaderNodeAnswer<NodeRef> {
     values.0.push(PropertyRead {
         id: PropertyId::RuntimeId,
         value: Ok(None),
     });
-    NodeRead {
+    ReaderNodeAnswer {
         node: node(number, handle),
-        window: window(handle),
         values,
     }
 }
@@ -140,14 +140,13 @@ pub fn node_read(number: u64, handle: u64, mut values: PropertyReads) -> NodeRea
 /// identity: its address, the one identity property its API is asked, was
 /// read as none.
 #[must_use]
-pub fn msaa_read(number: u64, handle: u64, mut values: PropertyReads) -> NodeRead {
+pub fn msaa_read(number: u64, handle: u64, mut values: PropertyReads) -> ReaderNodeAnswer<NodeRef> {
     values.0.push(PropertyRead {
         id: PropertyId::MsaaAddress,
         value: Ok(None),
     });
-    NodeRead {
+    ReaderNodeAnswer {
         node: msaa_node(number, handle),
-        window: window(handle),
         values,
     }
 }
@@ -156,14 +155,14 @@ pub fn msaa_read(number: u64, handle: u64, mut values: PropertyReads) -> NodeRea
 /// asked of a node of its reference's API, with its identity's property,
 /// so that a test may give a set's values once whichever API it answers.
 #[must_use]
-pub fn as_answered(mut read: NodeRead) -> NodeRead {
+pub fn as_answered(mut read: ReaderNodeAnswer<NodeRef>) -> ReaderNodeAnswer<NodeRef> {
     keep_asked(&mut read);
     read
 }
 
 /// Keeps of `read`'s values those a reader answers ([`as_answered`]).
-fn keep_asked(read: &mut NodeRead) {
-    let api = NodeApi::of(&read.node);
+fn keep_asked<R: Slot>(read: &mut ReaderNodeAnswer<R>) {
+    let api = NodeApi::of(&read.node.clone().into());
     let identity = match api {
         NodeApi::Uia => Some(PropertyId::RuntimeId),
         NodeApi::Msaa | NodeApi::Ia2 => Some(PropertyId::MsaaAddress),
@@ -195,16 +194,20 @@ pub fn answered_as_read(mut outcome: Outcome<Results>) -> Outcome<Results> {
 /// Keeps of each node read `done` holds the values a reader answers.
 fn done_as_read(done: &mut Done) {
     match done {
-        Done::Read(read) => keep_asked(read),
+        Done::Read(read) | Done::PathFrom(ReaderPathAnswer::Node(read)) => keep_asked(read),
         Done::Test(tested) => keep_asked(&mut tested.node),
-        Done::Related(reads) => reads.iter_mut().for_each(keep_asked),
-        Done::Ancestors(ancestry) => ancestry.ancestors.iter_mut().for_each(keep_asked),
-        Done::Descendants(descended) => {
-            for each in &mut descended.nodes {
-                keep_asked(&mut each.node);
-            }
+        Done::UiaControllerFor(reads) => reads.iter_mut().for_each(keep_asked),
+        Done::Ancestors(walked) => walked.nodes.iter_mut().for_each(keep_asked),
+        Done::Subtree(SubtreeAnswer::Tree(tree)) | Done::Resume(SubtreeAnswer::Tree(tree)) => {
+            let nodes = tree.nodes.iter_mut();
+            nodes.for_each(|each| keep_asked(&mut each.node));
         }
-        Done::IsOneOf(_)
+        Done::Subtree(SubtreeAnswer::Uia(tree)) | Done::Resume(SubtreeAnswer::Uia(tree)) => {
+            let nodes = tree.nodes.iter_mut();
+            nodes.for_each(|each| keep_asked(&mut each.node));
+        }
+        Done::PathFrom(ReaderPathAnswer::Missed { .. })
+        | Done::IsOneOf(_)
         | Done::Activate(_)
         | Done::TakeFocus(())
         | Done::Caret(_)

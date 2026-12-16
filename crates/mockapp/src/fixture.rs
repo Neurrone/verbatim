@@ -167,8 +167,10 @@ struct RawNode {
     edit_version_6: bool,
     #[serde(default)]
     edit_read_only: bool,
-    #[serde(default = "content_by_default")]
+    #[serde(default = "shown_by_default")]
     content: bool,
+    #[serde(default = "shown_by_default")]
+    control: bool,
     #[serde(default)]
     client_role: bool,
     /// Its MSAA location, left, top, width and height.
@@ -331,6 +333,10 @@ pub(crate) struct FixtureNode {
     /// makes it layout to a client that, as NVDA, presents a UIA element
     /// only when it is both a control and content.
     pub(crate) content: bool,
+    /// Whether UIA counts the node as a control (`IsControlElement`), as
+    /// every node is unless the fixture says `"control": false`, which
+    /// leaves it out of the control view, NVDA's children.
+    pub(crate) control: bool,
     /// On the MSAA backend: whether the node answers its role as
     /// `ROLE_SYSTEM_CLIENT`, a window's client area's, as a Windows Forms
     /// form's client area does, rather than its role's own MSAA role.
@@ -342,7 +348,7 @@ pub(crate) struct FixtureNode {
 }
 
 /// A node is content unless its fixture says otherwise.
-fn content_by_default() -> bool {
+fn shown_by_default() -> bool {
     true
 }
 
@@ -495,6 +501,7 @@ fn convert(
         state_images: raw.state_images,
         edit,
         content: raw.content,
+        control: raw.control,
         client_role: raw.client_role,
         location: raw.location,
         children,

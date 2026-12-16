@@ -7,6 +7,7 @@ mod caret;
 mod commands;
 mod control;
 mod cx;
+mod dialogs;
 mod drain;
 mod effects;
 mod events;

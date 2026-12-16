@@ -20,10 +20,10 @@ mod step_visible;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::common::{Driver, Job, OnWorker, Outcome};
-use verbatim_protocol::peer::batch::{Done, Op, OpKind, StepOutcome, Subject};
+use verbatim_protocol::peer::batch::{Op, OpKind, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::ids::NamesIds;
-use verbatim_protocol::peer::reference::{ReaderNodeRef, TextNodeRef};
+use verbatim_protocol::peer::reference::TextNodeRef;
 use verbatim_reader_rules_rewrite::execute::{Raw, Segment, Unit};
 use verbatim_reader_rules_rewrite::platform::Abandoned;
 use verbatim_reader_rules_rewrite::programs::{self, Next, Ran};
@@ -33,7 +33,7 @@ use verbatim_windows_calls::api::uia::Endpoint;
 use verbatim_live::reader::platform::{Range, WinApis, WinPlatform};
 use verbatim_recording::recorder::{Recorder, unrecorded};
 
-use crate::common::{Child, MockApp, batch, reach};
+use crate::common::{Child, MockApp, batch, element, reach};
 
 /// What the suite saw of one batch.
 #[derive(Debug, Default)]
@@ -340,18 +340,7 @@ fn checked(
     let mut reader = Reader::new(recorder);
     let (reach_steps, _) = reach(app, Child::Notes);
     let mut kept = reader.keep(reach_steps);
-    let node = match kept.last() {
-        Some(StepOutcome::Done(Done::Related(nodes))) => match nodes.as_slice() {
-            [node] => match &node.node {
-                ReaderNodeRef::Uia(element) => element.clone(),
-                other @ (ReaderNodeRef::Msaa(_) | ReaderNodeRef::Window(_)) => {
-                    panic!("the text field was reached as {other:?}")
-                }
-            },
-            nodes => panic!("the text field was reached as {nodes:?}"),
-        },
-        other => panic!("the text field was not reached: {other:?}"),
-    };
+    let node = element(kept.last().expect("the text field's step"));
     let subject = || Subject::from(&node);
     let first = first(&subject);
     let mut before = if first.is_empty() {

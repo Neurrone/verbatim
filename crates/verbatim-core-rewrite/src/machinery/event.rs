@@ -1,8 +1,6 @@
 //! An event as Core's jobs see it: a tell parsed once, as it becomes an
-//! entry, so that its element is a value only [`Cx::read_event`] takes
+//! entry, so that its element is a value only the reads of `Cx` take
 //! (`docs/design/rewrite/design.md`, "Parsing at the boundary").
-//!
-//! [`Cx::read_event`]: crate::Cx::read_event
 
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};

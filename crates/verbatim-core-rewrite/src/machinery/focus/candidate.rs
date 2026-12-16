@@ -4,14 +4,17 @@ use std::marker::PhantomData;
 
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Backend, Role, State};
-use verbatim_protocol::peer::batch::{MAX_DEPTH, Redirect, Subject};
+use verbatim_protocol::peer::batch::{Redirect, Subject};
 use verbatim_protocol::peer::plan::of_msaa_event;
 use verbatim_protocol::peer::step::{Ancestors, Found, Read as ReadStep};
+use verbatim_protocol::peer::walk::{UpBy, WalkStop};
+use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{MsaaNodeRef, NodeRef, NotRead, Unanswered};
+use verbatim_protocol::peer::{Matcher, MsaaNodeRef, NodeRef, NotRead, Unanswered};
 
 use super::judge::class_backend;
-use super::reading::{NarrowRule, ProviderRead, StatesRead, read_and_commit};
+use super::reading::{NarrowRule, ProviderRead, read_and_commit};
+use super::record::MOST_ANCESTORS;
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
@@ -172,22 +175,19 @@ pub(super) async fn gain_drawn(mut cx: Cx, node: NodeRef) -> Result<(), GaveUp> 
 }
 
 /// Whether an ancestor of `node` is focused, its states read live up to the
-/// top, as `shouldAllowIAccessibleFocusEvent` walks its parents.
+/// first that is, as `shouldAllowIAccessibleFocusEvent` walks its parents.
 async fn focused_above(cx: &mut Cx, node: &NodeRef) -> Result<bool, GaveUp> {
-    let walk = Ancestors::<StatesRead> {
-        subject: Subject::from(node),
-        until: Vec::new(),
-        depth: MAX_DEPTH,
-        include_subject: false,
+    let walk = Ancestors::<()> {
+        start: Subject::from(node),
+        up: UpBy::Parent,
+        include_start: false,
+        stop: WalkStop {
+            before: Vec::new(),
+            at: Some(Matcher::HasState(State::Focused)),
+            most: Some(MOST_ANCESTORS),
+        },
         set: PhantomData,
     };
     let ancestry = cx.ask(node, walk).await?;
-    let mut ancestors = ancestry.ancestors.iter();
-    Ok(ancestors.any(|found| {
-        found
-            .read
-            .states()
-            .or_empty()
-            .is_some_and(|states| states.contains(State::Focused))
-    }))
+    Ok(ancestry.end == CrossingWalkEnd::Matched)
 }

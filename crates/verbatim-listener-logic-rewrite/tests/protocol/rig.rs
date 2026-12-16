@@ -184,7 +184,7 @@ impl Listening {
     }
 
     pub(super) fn steps(&mut self, number: u64, steps: Vec<Op>) {
-        let batch = Batch::new(steps).expect("a batch");
+        let batch = Batch::new(steps, Vec::new()).expect("a batch");
         let batch = ListenerBatch::from(Addressed::fixture(batch));
         self.ask(number, ListenerAsk::Steps(batch));
     }

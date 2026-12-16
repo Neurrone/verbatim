@@ -25,8 +25,7 @@ pub struct Row {
 
 /// The rows, one per kind a program runs. A step of another kind runs by
 /// calls.
-// PERF(port): `Related` and `Descendants` run by calls until they gain
-// rows, as the old builder's walks did.
+// PERF(port): the walk kinds run by calls until they gain rows, as the old builder's walks did.
 pub const TABLE: [Row; 7] = [
     Row {
         kind: OpKind::Caret,

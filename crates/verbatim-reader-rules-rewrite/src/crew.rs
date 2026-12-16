@@ -368,7 +368,8 @@ mod tests {
             subject: focus_subject(),
             set: ReadSet::new(),
         };
-        let batch = Batch::new(vec![Op::Read(BatchStep::boxed(read))]).expect("one step");
+        let batch =
+            Batch::new(vec![Op::Read(BatchStep::boxed(read))], Vec::new()).expect("one step");
         Run::new(request(number), None, batch)
     }
 

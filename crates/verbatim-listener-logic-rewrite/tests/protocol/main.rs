@@ -37,9 +37,10 @@ use verbatim_model::objects::{Probe, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{
-    BatchStep, Done, NodeRead, Op, Read, ReadSet, Results, StepOutcome, Subject, Vitals,
+    BatchStep, Done, Op, Read, ReadSet, Results, StepOutcome, Subject, Vitals,
 };
 use verbatim_protocol::peer::fixtures::{self, request};
+use verbatim_protocol::peer::walk_answers::ReaderNodeAnswer;
 use verbatim_protocol::peer::window::{Active, Facet, InFront, TellWindow, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
     Answer, FromListener, Id, Keeper, ListenerResult, ListenerTell, NodeWindow, Outcome,
@@ -367,9 +368,8 @@ fn read(token: &ReaderRef<Token>) -> Op {
 /// A worker's read of the object it keeps as `id`, in Notepad's document,
 /// which reads no property.
 fn node_read(id: Id) -> Done {
-    Done::Read(NodeRead {
+    Done::Read(ReaderNodeAnswer {
         node: ReaderNodeRef::Uia(ReaderRef::sent(id, Some(node_window(EDIT)))),
-        window: node_window(EDIT),
         values: PropertyReads::default(),
     })
 }

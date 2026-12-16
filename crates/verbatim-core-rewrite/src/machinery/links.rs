@@ -21,7 +21,7 @@ use verbatim_model::Pid;
 use verbatim_protocol::peer::ReaderOutpostTell;
 
 pub use open::{ChildKind, LaunchTicket, Open, Sending};
-pub(super) use out::{About, MOST_HELD};
+pub(super) use out::{About, most_held};
 pub(crate) use out::{Deliver, Delivered, Each, Ending, Halt, Out, Owner, Posed};
 pub use pair::ToChild;
 pub(crate) use pair::{Asking, AssignedOutpost, ChildFacts, Replied, UnassignedOutpost};

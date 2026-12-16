@@ -2,7 +2,7 @@
 //! mockapp's fixture.
 
 use verbatim_model::Role;
-use verbatim_protocol::peer::batch::WalkEnd;
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
 use crate::common::{
     Api, Child, MockApp, after_gone, ancestors, ancestry, answer, hung, role, text,
@@ -18,7 +18,7 @@ fn value() {
         ancestry(&outcome),
         (
             vec![vec![text("Matrix Window"), role(Role::Window)]],
-            WalkEnd::Top
+            ReaderCrossingWalkEnd::Exhausted
         )
     );
 }
@@ -32,7 +32,10 @@ fn gone() {
     // UI Automation answers a parent its provider fails to give as none,
     // so the walk ends at the top with nothing above, as NVDA's parent of
     // such an element is none.
-    assert_eq!(ancestry(&outcome), (Vec::new(), WalkEnd::Top));
+    assert_eq!(
+        ancestry(&outcome),
+        (Vec::new(), ReaderCrossingWalkEnd::Exhausted)
+    );
 }
 
 /// A worker abandoned while the application holds its call answers once

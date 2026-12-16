@@ -21,9 +21,10 @@ use windows::Win32::UI::Accessibility::{
     UIA_ControlTypePropertyId, UIA_ControllerForPropertyId, UIA_E_ELEMENTNOTAVAILABLE,
     UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_FullDescriptionPropertyId,
     UIA_GridItemColumnPropertyId, UIA_GridItemRowPropertyId, UIA_HasKeyboardFocusPropertyId,
-    UIA_HelpTextPropertyId, UIA_IsContentElementPropertyId, UIA_IsEnabledPropertyId,
-    UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsGridItemPatternAvailablePropertyId,
-    UIA_IsKeyboardFocusablePropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
+    UIA_HelpTextPropertyId, UIA_IsContentElementPropertyId, UIA_IsControlElementPropertyId,
+    UIA_IsEnabledPropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId,
+    UIA_IsGridItemPatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId,
+    UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
     UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId,
     UIA_LevelPropertyId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID,
     UIA_PositionInSetPropertyId, UIA_ProcessIdPropertyId, UIA_SelectionItemIsSelectedPropertyId,
@@ -340,6 +341,8 @@ pub(super) fn get_property_value(
             .map_or_else(empty_variant, |element| element_array_variant(&element))
     } else if id == UIA_IsContentElementPropertyId.0 && !node.content {
         // Left to UIA's default, content, unless the fixture says not.
+        bool_variant(false)
+    } else if id == UIA_IsControlElementPropertyId.0 && !node.control {
         bool_variant(false)
     } else {
         empty_variant()

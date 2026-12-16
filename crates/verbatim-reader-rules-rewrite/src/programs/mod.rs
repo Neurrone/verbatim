@@ -269,9 +269,11 @@ pub(crate) fn fusable(step: &Op) -> Option<(Fused<'_>, table::Row)> {
         Op::ComparePoints(compare) => Fused::ComparePoints(compare),
         Op::Read(_)
         | Op::Test(_)
-        | Op::Related(_)
+        | Op::PathFrom(_)
+        | Op::UiaControllerFor(_)
         | Op::Ancestors(_)
-        | Op::Descendants(_)
+        | Op::Subtree(_)
+        | Op::Resume(_)
         | Op::IsOneOf(_)
         | Op::Activate(_)
         | Op::TakeFocus(_)

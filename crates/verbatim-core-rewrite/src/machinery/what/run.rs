@@ -69,9 +69,8 @@ pub(super) async fn presented(cx: &mut Cx, on: &On) -> Result<(Presented, Judged
         },
         On::Ancestor(_) => None,
         On::Element(EventObject::Element(element)) => {
-            let heard = cx.read_event::<ControlRead, ()>(element, Vec::new(), 0);
-            let heard = heard.await?;
-            Some((heard.element.read, heard.element.identity))
+            let heard = cx.read_event::<ControlRead>(element).await?;
+            Some((heard.read, heard.identity))
         }
         // Neither reader keeps such an object, so nothing can read it.
         // TODO(port): MSAA objects, read through their program's reader.

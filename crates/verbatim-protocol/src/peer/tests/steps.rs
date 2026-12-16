@@ -2,20 +2,22 @@
 //! earlier answers it may name.
 
 use super::super::batch::{
-    Activate, Ancestors, Batch, BatchStep, Before, Candidates, Caret, Check, ComparePoints,
-    CompareSelection, Condition, Descendants, FindText, Holds, IsOneOf, ListenerBatch, Locate,
-    MAX_DEPTH, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_NODES, MAX_UNITS, MAX_WHOLE_UNITS, Malformed,
-    Move, MoveBySentence, Op, Point, PointOf, Read, ReadColours, ReadRange, ReadSet, ReadText,
-    Related, Select, StepHolds, StepPlace, Subject, TakeFocus, Test, TextCondition, Through, View,
-    Visible, Walk, Windows,
+    Activate, Batch, BatchStep, Before, Candidates, Caret, Check, ComparePoints, CompareSelection,
+    Condition, FindText, Holds, IsOneOf, ListenerBatch, Locate, MAX_FIND_CALLS, MAX_FIND_MATCHES,
+    MAX_UNITS, MAX_WHOLE_UNITS, Malformed, Move, MoveBySentence, Op, Point, PointOf, Read,
+    ReadColours, ReadRange, ReadSet, ReadText, Select, StepHolds, StepPlace, Subject, TakeFocus,
+    Test, TextCondition, Through, Visible,
 };
 use std::num::NonZeroU8;
 
 use super::super::batch::Earlier;
 use super::super::fixtures::{node, sent};
+use super::super::walk::{
+    Ancestors, Budget, DepthAndPause, NodeReads, PathFrom, RawPath, Subtree, UiaControllerFor,
+    UiaWalker, UpBy, WalkOrder, WalkStop,
+};
 use super::super::{Addressed, Anchor, Baseline, Matcher, ReaderRef, Slot, TextNodeRef};
 use verbatim_model::property::props;
-use verbatim_model::steps::Relation;
 use verbatim_model::{Role, TextDetails, TextMovement, TextUnit, WindowHandle};
 
 // The places of the steps [`earlier`] gives.
@@ -82,20 +84,6 @@ const fn caret(subject: Subject<TextNodeRef>) -> Caret {
     }
 }
 
-const fn walk(depth: u32, limit: u32, nodes: u32) -> Walk {
-    Walk {
-        depth,
-        view: View::Control,
-        matcher: None,
-        prune: None,
-        descend: None,
-        include_subject: false,
-        limit,
-        nodes,
-        windows: Windows::Raw,
-    }
-}
-
 fn find(subject: Subject<TextNodeRef>, at: Point, read: u8, limit: u8, calls: u8) -> FindText {
     let at_least_one = |count| NonZeroU8::new(count).expect("a count of one or more");
     let (limit, calls) = (at_least_one(limit), at_least_one(calls));
@@ -131,7 +119,7 @@ fn earlier() -> Vec<Op> {
 /// The batch of `op` after the earlier steps.
 fn after_them(op: Op) -> Result<Batch, Malformed> {
     let steps = earlier().into_iter().chain([op]);
-    Batch::new(steps.collect())
+    Batch::new(steps.collect(), Vec::new())
 }
 
 /// Every kind of step with a subject, its subject the answer of `of`.
@@ -147,25 +135,42 @@ fn with_subject(of: StepPlace) -> Vec<Op> {
             matcher: Matcher::is::<props::Role>(Role::Button),
         }
         .into(),
-        Related {
-            subject: result(of),
-            relation: Relation::Parent,
-            set: ReadSet::new(),
+        PathFrom::Raw {
+            start: result(of),
+            path: RawPath::of([]),
+            reads: NodeReads::always(ReadSet::new()),
         }
         .into(),
-        Ancestors {
-            subject: result(of),
-            until: Vec::new(),
-            depth: 1,
-            include_subject: false,
-            verdicts: Vec::new(),
-            set: ReadSet::new(),
+        UiaControllerFor {
+            start: result(of),
+            reads: NodeReads::always(ReadSet::new()),
         }
         .into(),
-        Descendants {
-            subject: result(of),
-            walk: walk(1, 1, 1),
-            set: ReadSet::new(),
+        Ancestors::Raw {
+            start: result(of),
+            up: UpBy::Parent,
+            include_start: false,
+            stop: WalkStop::default(),
+            reads: NodeReads::always(ReadSet::new()),
+        }
+        .into(),
+        Subtree::Raw {
+            start: result(of),
+            enter: None,
+            levels: DepthAndPause::default(),
+            order: WalkOrder::Depth,
+            reads: NodeReads::always(ReadSet::new()),
+            budget: Budget::MAX,
+        }
+        .into(),
+        Subtree::Uia {
+            start: result(of),
+            walker: UiaWalker::Raw,
+            enter: None,
+            levels: DepthAndPause::default(),
+            order: WalkOrder::Depth,
+            reads: NodeReads::always(ReadSet::new()),
+            budget: Budget::MAX,
         }
         .into(),
         IsOneOf {
@@ -250,7 +255,7 @@ fn with_points(of: StepPlace, point: &Point, other: &Point) -> Vec<Op> {
 #[test]
 fn a_subject_is_an_earlier_answer_of_nodes() {
     let kinds: std::collections::BTreeSet<_> = with_subject(READ).iter().map(Op::kind).collect();
-    assert_eq!(kinds.len(), 19, "every kind with a subject");
+    assert_eq!(kinds.len(), 20, "every kind with a subject");
     for op in with_subject(READ) {
         let kind = op.kind();
         assert_eq!(after_them(op).err(), None, "{kind:?}");
@@ -373,36 +378,9 @@ fn a_condition_tests_an_earlier_answer_that_can_hold() {
 /// Each step at a bound is taken, and past it refused.
 #[test]
 fn a_step_past_a_bound_is_refused() {
-    let ancestors = |depth| {
-        Op::from(Ancestors {
-            subject: element(),
-            until: Vec::new(),
-            depth,
-            include_subject: false,
-            verdicts: Vec::new(),
-            set: ReadSet::new(),
-        })
-    };
-    let descendants = |walk| {
-        Op::from(Descendants {
-            subject: element(),
-            walk,
-            set: ReadSet::new(),
-        })
-    };
     let text = |count, whole| Op::from(read_text(element(), Point::Start, count, whole));
     let finds = |read, limit, calls| Op::from(find(element(), Point::Start, read, limit, calls));
     for (at, past) in [
-        (ancestors(MAX_DEPTH), ancestors(MAX_DEPTH + 1)),
-        (
-            descendants(walk(MAX_DEPTH, 1, 1)),
-            descendants(walk(MAX_DEPTH + 1, 1, 1)),
-        ),
-        (
-            descendants(walk(1, MAX_NODES, MAX_NODES)),
-            descendants(walk(1, 1, MAX_NODES + 1)),
-        ),
-        (descendants(walk(1, 2, 2)), descendants(walk(1, 3, 2))),
         (text(1, false), text(0, false)),
         (text(MAX_UNITS, false), text(MAX_UNITS + 1, false)),
         (text(MAX_WHOLE_UNITS, true), text(MAX_WHOLE_UNITS + 1, true)),
@@ -424,7 +402,7 @@ fn a_step_past_a_bound_is_refused() {
 /// change 3).
 #[test]
 fn a_listeners_batch_travels_as_its_batch() {
-    let read = Batch::new(vec![Visible { subject: element() }.into()]).unwrap();
+    let read = Batch::new(vec![Visible { subject: element() }.into()], Vec::new()).unwrap();
     let text = serde_json::to_string(&read).unwrap();
     let listener = ListenerBatch::from(Addressed::fixture(read));
     assert_eq!(serde_json::to_string(&listener).unwrap(), text);

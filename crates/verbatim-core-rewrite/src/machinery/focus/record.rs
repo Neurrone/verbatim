@@ -34,10 +34,10 @@ pub(super) use ancestry::AncestryEntry;
 pub(crate) use ancestry::EntryFields;
 use ancestry::HeldAncestry;
 pub use ancestry::{ReportedAncestry, ReportedEntry};
-pub(super) use kept_facts::Next;
 pub use kept_facts::{
     AncestorNode, FocusCommit, FocusHandle, FocusNode, Handled, Held, Located, Place,
 };
+pub(super) use kept_facts::{MOST_ANCESTORS, Next};
 
 /// What only this module makes: every stamp, opening and judgement of a
 /// kept focus takes it.

@@ -23,7 +23,7 @@ Part of [the porting guide](readme.md). How a ported behaviour asks the listener
 
 - Everything a job waits for answers its result or its call's own failure type, which holds only what that call can produce; within a plan's result, each step has its own, so one step's failure loses no other step's answer. Each converts into `GaveUp`, so a job uses `?` where NVDA says nothing, and matches on the failure where NVDA speaks.
 - A step with a condition (`plan.add_if`) answers an `Option`, where `None` means only that the condition was false. A step that names its answer gets the same condition.
-- Inside a result, a value a backend cannot give is a named variant, never an empty list, a zero handle or an empty string. The planned shapes: `enum Related { Found(Vec<Node>), NoneThere, NotSupported(Backend) }`; `enum Chain { Walked(Vec<Node>), NoWindow, Failed(WalkError) }`, with `enum Hwnd { Window(WindowHandle), None }` parsed from a raw 0; `enum StrRead { Null, Text(Vec<u16>) }`.
+- Inside a result, a value a backend cannot give is a named variant, never an empty list, a zero handle or an empty string. A path's is `PathAnswer { Node(..), Missed { at } }`. The planned shapes: `enum Chain { Walked(Vec<Node>), NoWindow, Failed(WalkError) }`, with `enum Hwnd { Window(WindowHandle), None }` parsed from a raw 0; `enum StrRead { Null, Text(Vec<u16>) }`.
 - An answer is parsed once, at Core's intake, into the step's answer type; a message that does not parse is refused and logged, never defaulted.
 
 ## Ids in answers

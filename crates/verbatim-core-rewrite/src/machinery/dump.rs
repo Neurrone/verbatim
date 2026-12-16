@@ -8,13 +8,13 @@
 use std::marker::PhantomData;
 
 use verbatim_model::{HANDLING_DEADLINE, NodeDetails, Role, StateSet};
-use verbatim_protocol::peer::batch::{
-    MAX_DEPTH, MAX_NODES, Malformed, Subject, View, Walk, Windows,
-};
+use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::props::Cell as TableCell;
-use verbatim_protocol::peer::step::{Descendants, NodePlace, Tree};
+use verbatim_protocol::peer::step::{NodePlace, Read, TreeEnd, UiaSubtree, UiaTreeAnswer};
+use verbatim_protocol::peer::walk::{Budget, Depth, DepthAndPause, UiaWalker};
 use verbatim_protocol::peer::{
-    AppFailure, Asks, CoreRef, NodeWindow, NotRead, UiaNode, property_set, props,
+    AppFailure, Asks, CoreRef, NodeWindow, NotRead, Plan, StepFailed, UiaNode, Unanswered,
+    property_set, props,
 };
 
 use super::failure::OrEmpty as _;
@@ -201,12 +201,15 @@ impl AsDumped for DumpReadAt {
     }
 }
 
-/// The dumped tree of `tree`, each node under its parent, a parent the
-/// tree's parse found earlier; [`Malformed::Tree`] for a tree with no root,
-/// or with a node other than the first with no parent, which a walk that
-/// includes its subject never answers.
-fn dumped<S: AsDumped>(tree: Tree<S>, locations: bool) -> Result<Dumped, Malformed> {
-    let truncated = !tree.complete;
+/// The dumped tree of the window `root` and `tree`, the nodes below it, each
+/// under its parent, which the tree's parse found earlier. A walk that
+/// paused is cut there and let go.
+fn dumped<S: AsDumped>(root: S, tree: UiaTreeAnswer<S>, locations: bool) -> Dumped {
+    let truncated = match tree.end {
+        TreeEnd::Done => false,
+        TreeEnd::Paused { .. } | TreeEnd::Stopped(_) => true,
+    };
+    let mut root = root.node();
     let mut nodes: Vec<(DumpedNode, Option<usize>)> = Vec::with_capacity(tree.nodes.len());
     for branch in tree.nodes {
         let parent = branch.parent.map(NodePlace::get);
@@ -215,22 +218,17 @@ fn dumped<S: AsDumped>(tree: Tree<S>, locations: bool) -> Result<Dumped, Malform
     }
     // The last node joins its parent first, so that each parent takes its
     // children whole and in order; a parent comes before its children, so
-    // it is still in the list. Only the first, the root, has none.
-    while nodes.len() > 1 {
-        let Some((node, Some(parent))) = nodes.pop() else {
-            return Err(Malformed::Tree);
-        };
-        let Some((under, _)) = nodes.get_mut(parent) else {
-            return Err(Malformed::Tree);
-        };
+    // it is still in the list. One with none is the root's.
+    while let Some((node, parent)) = nodes.pop() {
+        let parent = parent.and_then(|parent| nodes.get_mut(parent));
+        let under = parent.map_or(&mut root, |(parent, _)| parent);
         under.children.insert(0, node);
     }
-    let (root, _) = nodes.pop().ok_or(Malformed::Tree)?;
-    Ok(Dumped {
+    Dumped {
         root,
         truncated,
         locations,
-    })
+    }
 }
 
 impl Shared {
@@ -265,24 +263,26 @@ impl Shared {
         reply: Reply<DumpAnswer>,
         locations: bool,
     ) {
-        let walk = Descendants::<S> {
-            subject: Subject::<CoreRef<UiaNode>>::window(window.top_level).into(),
-            walk: Walk {
-                depth: MAX_DEPTH,
-                view: View::Raw,
-                matcher: None,
-                prune: None,
-                descend: None,
-                include_subject: true,
-                limit: MAX_NODES,
-                nodes: MAX_NODES,
-                windows: Windows::Raw,
-            },
+        let top = || Subject::<CoreRef<UiaNode>>::window(window.top_level);
+        let mut plan = Plan::new();
+        let root = plan.add(Read::<S>::of(top()));
+        let tree = plan.add(UiaSubtree::<S> {
+            start: top(),
+            walker: UiaWalker::Raw,
+            enter: None,
+            levels: DepthAndPause::down_to(Depth::of::<64>()),
+            budget: Budget::MAX,
             set: PhantomData,
-        }
-        .prepare()
-        .parsed(move |tree| dumped(tree, locations));
-        let deliver = move |walked: Result<Dumped, NotRead>| {
+        });
+        let walk = plan.prepare().parsed(move |mut got| {
+            let read = got.get(root).and_then(|root| Ok((root, got.get(tree)?)));
+            Ok(read.map(|(root, tree)| dumped(root, tree, locations)))
+        });
+        let deliver = move |walked: Result<Result<Dumped, StepFailed>, Unanswered>| {
+            let walked = match walked {
+                Ok(walked) => walked.map_err(NotRead::Step),
+                Err(why) => Err(NotRead::Unanswered(why)),
+            };
             Answer::dump(reply, walked.map_err(DumpFailed::NotRead))
         };
         let number = self.core.mint();

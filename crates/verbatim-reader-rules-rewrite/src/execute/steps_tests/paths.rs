@@ -1,0 +1,403 @@
+//! What a path from a node answers: each of NVDA's relations, in each API.
+
+use super::super::calls_tests::{DESKTOP, NOTEPAD, Reader, facts, place};
+use super::{always, at, moved, read_of};
+use crate::platform::{Ancestor, Condition, Step};
+use crate::platform::{CallError, GoneBy, Stepped, Value};
+use crate::scripted::{Script, el};
+use crate::values::uia::NATIVE_WINDOW;
+use verbatim_model::WindowHandle;
+use verbatim_model::objects::{HeldIds, MsaaIds};
+use verbatim_model::property::PropertyId;
+use verbatim_protocol::peer::AppFailure;
+use verbatim_protocol::peer::batch::{
+    BatchStep, Done, Op, ReadSet, Redirect, StepOutcome, Subject,
+};
+use verbatim_protocol::peer::walk::{
+    NodeReads, PathFrom, RawPath, Relation, StepMove, UiaControllerFor,
+};
+use verbatim_protocol::peer::walk_answers::{ReaderNodeAnswer, ReaderPathAnswer};
+use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, TextNodeRef};
+use verbatim_protocol::peer::{NodeRef, UiaNode};
+use verbatim_windows_calls::api::msaa::NavDir;
+use verbatim_windows_calls::api::uia::TreeStep;
+use verbatim_windows_calls::object::ObjectId;
+
+/// The node the one path a batch answered leads to.
+fn reached(outcomes: &[StepOutcome]) -> &ReaderNodeAnswer<NodeRef> {
+    let [StepOutcome::Done(Done::PathFrom(ReaderPathAnswer::Node(node)))] = outcomes else {
+        panic!("{outcomes:?}");
+    };
+    node
+}
+
+/// A UI Automation child that is its own window's root, in another window,
+/// is read in that window's API, as NVDA's `correctAPIForRelation` gives it
+/// (`nvda/source/NVDAObjects/UIA/__init__.py` 2130 to 2134): here an edit
+/// window read through MSAA, so its client object.
+#[test]
+fn a_ui_automation_child_that_is_another_windows_root_changes_api() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    let pane = (WindowHandle::of::<34>(), "Fruit", NOTEPAD);
+    script.window(WindowHandle::of::<34>(), facts("Fruit", NOTEPAD));
+    script.window_element(
+        WindowHandle::of::<34>(),
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(el("pane")),
+    );
+    place(script, pane, true);
+    script.walk(
+        el("pane"),
+        TreeStep::FirstChild,
+        &Condition::Raw,
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(Some(el("inner"))),
+    );
+    script.caches("inner", NATIVE_WINDOW, &Value::I4(35));
+    script.desktop(Some(DESKTOP));
+    script.hung(WindowHandle::of::<35>(), false);
+    script.window(WindowHandle::of::<35>(), facts("Edit", NOTEPAD));
+    script.ancestor(
+        WindowHandle::of::<35>(),
+        Ancestor::Root,
+        Some(WindowHandle::of::<35>()),
+    );
+    script.window(WindowHandle::of::<35>(), facts("Edit", NOTEPAD));
+    script.object(
+        MsaaIds {
+            window: WindowHandle::of::<35>(),
+            object: -4,
+            child: 0,
+        },
+        Ok::<_, CallError>(el("client")),
+    );
+    place(script, (WindowHandle::of::<35>(), "Edit", NOTEPAD), false);
+    let start = Subject::<TextNodeRef>::window(WindowHandle::of::<34>()).into();
+    let first_child = moved(start, StepMove::FirstChild, &[]);
+    let outcomes = reader.ask(vec![first_child]);
+    let client = reached(&outcomes);
+    assert_eq!(at(client).handle, WindowHandle::of::<35>());
+    assert!(reader.worker.platform.world().done());
+}
+
+/// The relation `relation` of the list item at child `child` of window
+/// 52's client, its object `item`, scripted by `steps` after the subject's
+/// own read: the child id of the object it reached.
+fn msaa_related(child: i32, relation: StepMove, steps: impl FnOnce(&mut Script)) -> Option<i32> {
+    let list = MsaaIds {
+        window: WindowHandle::of::<52>(),
+        object: -4,
+        child,
+    };
+    let mut reader = Reader::new();
+    let script = reader.script();
+    script.object(
+        MsaaIds {
+            window: WindowHandle::of::<52>(),
+            object: -4,
+            child,
+        },
+        Ok::<_, CallError>(el("item")),
+    );
+    script.object_window(el("item"), Ok::<_, CallError>(WindowHandle::of::<52>()));
+    place(
+        script,
+        (WindowHandle::of::<52>(), "SysListView32", NOTEPAD),
+        true,
+    );
+    steps(script);
+    let item = Subject::<MsaaNodeRef>::event(list, Redirect::No).into();
+    let related = moved(item, relation, &[PropertyId::MsaaAddress]);
+    let outcomes = reader.ask(vec![related]);
+    assert!(
+        reader.worker.platform.world().done(),
+        "every scripted call made"
+    );
+    let read = match outcomes.as_slice() {
+        [StepOutcome::Done(Done::PathFrom(ReaderPathAnswer::Node(read)))] => read,
+        [StepOutcome::Done(Done::PathFrom(ReaderPathAnswer::Missed { at: 0 }))] => return None,
+        _ => panic!("{outcomes:?}"),
+    };
+    match read.values.0.as_slice() {
+        [
+            verbatim_protocol::peer::PropertyRead {
+                value: Ok(Some(verbatim_model::property::PropertyValue::MsaaAddress(ids))),
+                ..
+            },
+        ] => Some(ids.held_child),
+        values => panic!("{values:?}"),
+    }
+}
+
+/// NVDA's MSAA relations (`nvda/source/NVDAObjects/IAccessible/__init__.py`
+/// 1263 to 1369): one `accNavigate` from the object's child id, a child id
+/// it answers kept only past the object's own for the next sibling, and
+/// none for a simple child's first child; at child 0 a first child that
+/// `accNavigate` does not give is `AccessibleChildren`'s.
+#[test]
+fn an_msaa_relation_is_one_navigation_from_the_objects_child_id() {
+    let next = msaa_related(2, StepMove::Next, |script| {
+        script.object_ids(
+            el("item"),
+            HeldIds {
+                event: None,
+                held_child: 2,
+            },
+        );
+        script.object_step(
+            el("item"),
+            Step::Navigate(NavDir::Next),
+            Ok::<_, CallError>(Stepped::<ObjectId>::Child(3)),
+        );
+        script.object_child(el("item"), 3, el("third"));
+        place(
+            script,
+            (WindowHandle::of::<52>(), "SysListView32", NOTEPAD),
+            false,
+        );
+        script.object_ids(
+            el("third"),
+            HeldIds {
+                event: None,
+                held_child: 3,
+            },
+        );
+    });
+    assert_eq!(next, Some(3));
+    let backwards = msaa_related(2, StepMove::Next, |script| {
+        script.object_ids(
+            el("item"),
+            HeldIds {
+                event: None,
+                held_child: 2,
+            },
+        );
+        script.object_step(
+            el("item"),
+            Step::Navigate(NavDir::Next),
+            Ok::<_, CallError>(Stepped::<ObjectId>::Child(1)),
+        );
+    });
+    assert_eq!(backwards, None);
+    let simple = msaa_related(2, StepMove::FirstChild, |script| {
+        script.object_ids(
+            el("item"),
+            HeldIds {
+                event: None,
+                held_child: 2,
+            },
+        );
+        script.object_step(
+            el("item"),
+            Step::Navigate(NavDir::FirstChild),
+            Ok::<_, CallError>(Stepped::<ObjectId>::Child(1)),
+        );
+    });
+    assert_eq!(simple, None);
+    let by_children = msaa_related(0, StepMove::FirstChild, |script| {
+        script.object_ids(
+            el("item"),
+            HeldIds {
+                event: None,
+                held_child: 0,
+            },
+        );
+        script.object_step(
+            el("item"),
+            Step::Navigate(NavDir::FirstChild),
+            Ok::<_, CallError>(Stepped::<ObjectId>::Nothing),
+        );
+        script.object_step(
+            el("item"),
+            Step::FirstOfChildren,
+            Ok::<_, CallError>(Stepped::<ObjectId>::Child(1)),
+        );
+        script.object_child(el("item"), 1, el("first"));
+        place(
+            script,
+            (WindowHandle::of::<52>(), "SysListView32", NOTEPAD),
+            false,
+        );
+        script.object_ids(
+            el("first"),
+            HeldIds {
+                event: None,
+                held_child: 1,
+            },
+        );
+    });
+    assert_eq!(by_children, Some(1));
+}
+
+/// NVDA's MSAA relations that reach an object rather than a child id
+/// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1263 to 1369): a
+/// previous sibling in the object's own window is read there; a child in a
+/// window not below the object's, where the object is not the desktop's,
+/// is none (1329 to 1333); a previous sibling's child id not before the
+/// object's own is none; and at child 0 a last child neither
+/// `accNavigate` nor `AccessibleChildren` gives is none.
+#[test]
+fn an_msaa_relation_to_an_object_is_read_in_its_window() {
+    let at = |child| HeldIds {
+        event: None,
+        held_child: child,
+    };
+    let previous = msaa_related(2, StepMove::Previous, |script| {
+        script.object_ids(el("item"), at(2));
+        script.object_step(
+            el("item"),
+            Step::Navigate(NavDir::Previous),
+            Ok::<_, CallError>(Stepped::Object(el("before"))),
+        );
+        script.object_window(el("before"), Ok::<_, CallError>(WindowHandle::of::<52>()));
+        place(
+            script,
+            (WindowHandle::of::<52>(), "SysListView32", NOTEPAD),
+            false,
+        );
+        script.object_ids(el("before"), at(0));
+    });
+    assert_eq!(previous, Some(0));
+    let elsewhere = msaa_related(0, StepMove::FirstChild, |script| {
+        script.object_ids(el("item"), at(0));
+        script.object_step(
+            el("item"),
+            Step::Navigate(NavDir::FirstChild),
+            Ok::<_, CallError>(Stepped::Object(el("popup"))),
+        );
+        script.object_window(el("popup"), Ok::<_, CallError>(WindowHandle::of::<60>()));
+        script.ancestor(WindowHandle::of::<60>(), Ancestor::Parent, None);
+    });
+    assert_eq!(elsewhere, None);
+    let after = msaa_related(2, StepMove::Previous, |script| {
+        script.object_ids(el("item"), at(2));
+        script.object_step(
+            el("item"),
+            Step::Navigate(NavDir::Previous),
+            Ok::<_, CallError>(Stepped::<ObjectId>::Child(3)),
+        );
+    });
+    assert_eq!(after, None);
+    let no_last = msaa_related(0, StepMove::LastChild, |script| {
+        script.object_ids(el("item"), at(0));
+        script.object_step(
+            el("item"),
+            Step::Navigate(NavDir::LastChild),
+            Ok::<_, CallError>(Stepped::<ObjectId>::Nothing),
+        );
+        script.object_step(
+            el("item"),
+            Step::LastOfChildren,
+            Ok::<_, CallError>(Stepped::<ObjectId>::Nothing),
+        );
+    });
+    assert_eq!(no_last, None);
+}
+
+/// Scripts Notepad's pane, window 34's element, `first` of the answer to
+/// name Notepad, and gives it as a walk's start.
+fn from_pane(script: &mut Script, first: bool) -> Subject<NodeRef> {
+    let pane = WindowHandle::of::<34>();
+    script.window(pane, facts("Fruit", NOTEPAD));
+    script.window_element(pane, &[NATIVE_WINDOW], Ok::<_, CallError>(el("pane")));
+    place(script, (pane, "Fruit", NOTEPAD), first);
+    Subject::<TextNodeRef>::window(pane).into()
+}
+
+/// The elements a UI Automation element's controller-for names, each read
+/// as a node, as NVDA's `controllerFor` gives them
+/// (`nvda/source/NVDAObjects/UIA/__init__.py` 2349 to 2362); one that
+/// cannot be read names none.
+#[test]
+fn a_controller_for_names_the_elements_it_controls() {
+    let controls = || {
+        Op::UiaControllerFor(BatchStep::boxed(UiaControllerFor {
+            start: Subject::<CoreRef<UiaNode>>::window(WindowHandle::of::<34>()),
+            reads: NodeReads::always(ReadSet::of_an_element(&[])),
+        }))
+    };
+    let mut reader = Reader::new();
+    from_pane(reader.script(), true);
+    let script = reader.script();
+    let named = Ok(["list", "menu"].map(el).to_vec());
+    script.elements(el("pane"), crate::values::uia::CONTROLLER_FOR, named);
+    for element in ["list", "menu"] {
+        script.caches(element, NATIVE_WINDOW, &Value::I4(34));
+    }
+    let outcomes = reader.ask(vec![controls()]);
+    let [StepOutcome::Done(Done::UiaControllerFor(named))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!(named.len(), 2);
+    let mut reader = Reader::new();
+    from_pane(reader.script(), true);
+    let unread = Err(CallError::Failed(AppFailure::Unreadable));
+    let script = reader.script();
+    script.elements(el("pane"), crate::values::uia::CONTROLLER_FOR, unread);
+    let outcomes = reader.ask(vec![controls()]);
+    assert_eq!(format!("{outcomes:?}"), "[Done(UiaControllerFor([]))]");
+}
+
+/// A path takes its relations in order, reading nothing of the nodes
+/// between, and says which of them gave none: at an edge, or where its call
+/// failed. One that timed out fails the step. A path of none is its start.
+#[test]
+fn a_path_is_its_relations_in_order_and_says_which_gave_none() {
+    let to = |script: &mut Script, from, step, answer| {
+        script.walk(el(from), step, &Condition::Raw, &[NATIVE_WINDOW], answer);
+    };
+    let path = |start, relations: &[StepMove]| {
+        let relations: Vec<_> = relations.iter().copied().map(Relation::Move).collect();
+        Op::PathFrom(BatchStep::boxed(PathFrom::Raw {
+            start,
+            path: RawPath::try_from(relations).expect("ten at most"),
+            reads: always(&[]),
+        }))
+    };
+    let mut reader = Reader::new();
+    let start = from_pane(reader.script(), true);
+    let script = reader.script();
+    to(script, "pane", TreeStep::LastChild, Ok(Some(el("last"))));
+    script.caches("last", NATIVE_WINDOW, &Value::I4(34));
+    to(script, "last", TreeStep::Previous, Ok(Some(el("before"))));
+    script.caches("before", NATIVE_WINDOW, &Value::I4(34));
+    let outcomes = reader.ask(vec![path(
+        start,
+        &[StepMove::LastChild, StepMove::Previous],
+    )]);
+    assert_eq!(format!("{:?}", reached(&outcomes)), read_of(0, 34));
+
+    let ends = [
+        (Ok(None), "Done(PathFrom(Missed { at: 1 }))"),
+        (
+            Err(CallError::Failed(AppFailure::Unreadable)),
+            "Done(PathFrom(Missed { at: 1 }))",
+        ),
+        (
+            Err(CallError::Gone(GoneBy::Check)),
+            "Done(PathFrom(Missed { at: 1 }))",
+        ),
+        (
+            Err(CallError::Failed(AppFailure::TimedOut)),
+            "Failed(Call(TimedOut))",
+        ),
+    ];
+    for (end, answer) in ends {
+        let mut reader = Reader::new();
+        let start = from_pane(reader.script(), true);
+        let script = reader.script();
+        to(script, "pane", TreeStep::LastChild, Ok(Some(el("last"))));
+        script.caches("last", NATIVE_WINDOW, &Value::I4(34));
+        to(script, "last", TreeStep::Next, end);
+        let outcomes = reader.ask(vec![path(start, &[StepMove::LastChild, StepMove::Next])]);
+        assert_eq!(format!("{:?}", outcomes[0]), answer, "{end:?}");
+    }
+
+    let mut reader = Reader::new();
+    let start = from_pane(reader.script(), true);
+    let pane = Ok::<_, CallError>(el("pane"));
+    reader.script().refresh(el("pane"), &[NATIVE_WINDOW], pane);
+    let outcomes = reader.ask(vec![path(start, &[])]);
+    assert_eq!(format!("{:?}", reached(&outcomes)), read_of(0, 34));
+}

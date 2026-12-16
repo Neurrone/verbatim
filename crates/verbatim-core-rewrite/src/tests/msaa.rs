@@ -9,11 +9,13 @@ mod verdicts;
 
 use verbatim_model::objects::ProviderAnswer;
 
+use crate::tests::inputs::NodeRead;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{State, StateSet, WindowHandle};
 use verbatim_protocol::peer::EventKind;
-use verbatim_protocol::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::batch::{Done, StepOutcome};
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
     FromListener, ListenerTell, ProcessKey, ReaderUiaFocusTell, fixtures,
@@ -81,19 +83,10 @@ pub(super) fn drawn(rig: &mut Rig, number: u64, ids: MsaaIds) {
     assert_eq!(answers(rig, read), ["ask 40 Read Ancestors"]);
 }
 
-/// Ancestor `number` as the live walk of `shouldAllowIAccessibleFocusEvent`
-/// reads it, its states alone.
-pub(super) fn states_of(number: u64, focused: bool) -> NodeRead {
-    let states = if focused {
-        StateSet::new().with(State::Focused)
-    } else {
-        StateSet::new()
-    };
-    let answer = PropertyRead {
-        id: PropertyId::States,
-        value: Ok(Some(PropertyValue::States(states))),
-    };
-    fixtures::node_read(number, 1, PropertyReads(vec![answer]))
+/// Ancestor `number` as the walk of `shouldAllowIAccessibleFocusEvent`
+/// answers it, whose reader judged its states.
+pub(super) fn unread(number: u64) -> NodeRead {
+    fixtures::node_read(number, 1, PropertyReads::default())
 }
 
 /// The client object of [`WINDOW`], child `child`.
@@ -246,7 +239,13 @@ fn the_pump_runs_when_only_the_outposts_completion_meets_the_focus() {
     // The listener's walk ends at an MSAA window: its outpost completes it,
     // before any pump.
     assert_eq!(
-        hears(&mut rig, 4, 1, &[], WalkEnd::Msaa(WindowHandle::of::<5>())),
+        hears(
+            &mut rig,
+            4,
+            1,
+            &[],
+            ReaderCrossingWalkEnd::Msaa(WindowHandle::of::<5>())
+        ),
         ["ask 40 Read Ancestors"]
     );
     assert_eq!(watched(&mut rig), []);
@@ -254,7 +253,10 @@ fn the_pump_runs_when_only_the_outposts_completion_meets_the_focus() {
     // commit, with no find of its own.
     let mut focused = control(4, 1);
     focused.node = fixtures::node(104, 1);
-    let met = super::inputs::walk(vec![ancestor(5, 5, false)], WalkEnd::Met(0));
+    let met = super::inputs::walk(
+        vec![ancestor(5, 5, false)],
+        ReaderCrossingWalkEnd::Before(0),
+    );
     assert_eq!(
         answers(&mut rig, vec![Done::Read(focused), met]),
         joined(&[], "c4")[2..].to_vec()
@@ -279,7 +281,7 @@ fn completed(rig: &mut Rig) {
     }
     let walk = super::inputs::walk(
         vec![control(2, 1), unnamed],
-        WalkEnd::Msaa(WindowHandle::of::<5>()),
+        ReaderCrossingWalkEnd::Msaa(WindowHandle::of::<5>()),
     );
     let steps = vec![
         StepOutcome::Done(Done::Read(control(1, 1))),
@@ -289,6 +291,8 @@ fn completed(rig: &mut Rig) {
         rig.answer(Peer::Listener, super::inputs::answered(steps)),
         ["ask 40 Read Ancestors"]
     );
+    // The outpost walks on for what is left of the most a walk takes.
+    assert_eq!(rig.ends_at.as_deref(), Some("None Some(Steps(62))"));
     // The application's focus is another control: the focus is not found.
     let walked = vec![ancestor(5, 5, false), ancestor(6, 5, false)];
     assert_eq!(
@@ -296,7 +300,7 @@ fn completed(rig: &mut Rig) {
             rig,
             vec![
                 Done::Read(control(8, 1)),
-                super::inputs::walk(walked, WalkEnd::Top)
+                super::inputs::walk(walked, ReaderCrossingWalkEnd::Exhausted)
             ],
         ),
         ["work FocusWindow(Foreground)", "stop all speech", "say c1"]
@@ -381,7 +385,7 @@ fn an_msaa_focuss_ancestors_are_kept_by_their_nodes() {
             &mut rig,
             vec![
                 Done::Read(object(20, client(0), true)),
-                super::inputs::walk(walked, WalkEnd::Top),
+                super::inputs::walk(walked, ReaderCrossingWalkEnd::Exhausted),
             ],
         ),
         object_committed("c20")
@@ -394,7 +398,10 @@ fn an_msaa_focuss_ancestors_are_kept_by_their_nodes() {
 fn a_found_ui_automation_focus_is_unchanged_with_no_msaa_window() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
-    assert_eq!(hears(&mut rig, 1, 1, &[2], WalkEnd::Top), ["ask 40 Read"]);
+    assert_eq!(
+        hears(&mut rig, 1, 1, &[2], ReaderCrossingWalkEnd::Exhausted),
+        ["ask 40 Read"]
+    );
     assert_eq!(
         finds(&mut rig, 1, 1),
         [

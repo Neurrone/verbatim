@@ -12,5 +12,7 @@ mod read_uia_provider;
 mod read_value;
 mod read_window_class;
 mod step_ancestors;
+mod step_path_from;
 mod step_read;
-mod step_related;
+mod step_resume;
+mod step_subtree;

@@ -189,7 +189,7 @@ mod tests {
         for number in [1, 2] {
             let subject = Subject::from(&sent::<verbatim_protocol::peer::UiaNode>(1, 1));
             let steps = vec![Visible { subject }.into()];
-            let batch = Batch::new(steps).expect("a batch");
+            let batch = Batch::new(steps, Vec::new()).expect("a batch");
             let run = Run::new(request(number), None, batch);
             reader.crew.give(slot, Job::Steps(run));
         }

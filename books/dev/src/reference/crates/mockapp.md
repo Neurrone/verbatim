@@ -12,10 +12,13 @@ One JSON object per node, the root being the window itself (`fixture.rs` holds t
 
 - `id`, `role` (a `Role` in snake case), `name`, `value`, `states` (`State`s in snake case), `description` and `children`.
 - `text`: on UIA the node serves the text pattern over it (`uia::text`); on MSAA, which has no text interface, mockapp makes a real multi-line Win32 edit control holding the first such text (`edit`).
+- `controller_for`: the `id` of the node its `ControllerFor` property names (UIA).
+- `control`: `false` leaves the node out of UIA's control view.
+- `nested`: how many groups stand between the node and its parent, for a tree deeper than JSON nests.
 - `client_role`: on MSAA the node answers its role as `ROLE_SYSTEM_CLIENT`.
 - `native`: `tree_view` or `list_view`, a real comctl32 control in place of a scripted node, read through its own MSAA implementation and messages, made in a Common Controls version 6 activation context from the embedded `mockapp.exe.manifest` (`common_controls`); a list view takes `columns`, each a header and a width.
 
-The parser accepts the provider's other fields, such as the detail properties, the text pattern's formatting and failures, and `nested`; each is documented on `RawNode` in `fixture.rs`.
+The parser accepts the provider's other fields, such as the detail properties, and the text pattern's formatting and failures; each is documented on `RawNode` in `fixture.rs`.
 
 ## Modules
 

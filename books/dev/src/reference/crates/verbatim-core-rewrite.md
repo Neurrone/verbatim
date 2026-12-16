@@ -287,10 +287,11 @@ by its node, which the outpost meets by NVDA's equality.
 
 A UI Automation focus becomes the focus job, `focus::Job`, which runs NVDA's
 order, its element judged native as it arrived: it
-judges the event against the last focus accepted, writing nothing; reads the element with `Cx::read_event`, its walk
+judges the event against the last focus accepted, writing nothing; reads the element and its ancestors with
+`Cx::read_focus_event`, its walk
 stopping at the ancestry held,
 however that ancestry was committed, as NVDA compares with whatever ancestors it
-holds, or at the first MSAA window, `WalkEnd::Msaa`, which the program's
+holds, or at the first MSAA window, `CrossingWalkEnd::Msaa`, which the program's
 outpost completes in one request with its focus (`plan::completion`), so
 that the meeting point and the pump are judged on the whole ancestry;
 asks the program for its focus when there was no completion, which is the node only when it is the element
@@ -504,12 +505,17 @@ focus's shortcut and level or the ancestor's list shortcut, and chooses the
 entry's behaviours once from the rest, so they end when it leaves the
 ancestry. Before it commits, the job reads the text of each dialog it brings
 into the ancestry with no description of its own, the focus or an ancestor
-with `Is::Dialog`, in one ask while it holds the ancestry's nodes
-(`machinery/focus/reading.rs`, `read_dialogs`): one `Op::Descendants` per
-dialog, from its node, its MSAA ids, or, for an element the listener read,
-its window's element, which must be the dialog.
-`features::announcement::dialog` gathers the text from the answered tree by
-NVDA's `getDialogText`, and the text is the dialog's description. A walk
+with `Is::Dialog`, one after another, while it holds the ancestry's nodes
+(`machinery/focus/dialogs.rs`, `read_dialogs`): a `Subtree` from the
+dialog's node, or, for an element the listener read and keeps no node of,
+from its window's element, which must be the dialog. The walk pauses at a
+focus below the top level, which ends the text when the object it is in is
+a dialog, and at its budget, and is resumed until it ends.
+`features::announcement::dialog` holds NVDA's `getDialogText` over its
+nodes; the names, the next siblings' names and the texts of what it keeps
+are then read, and the text is the dialog's description. A tree that loops
+or lies too deep ends the text with what was read, and a text longer than a
+step answers is cut, each logged as `Decision::DialogTextCut`. A walk
 with no answer leaves the dialog without its text, logged as
 `Decision::NoDialogText`. An event's behaviours are a value made as its data
 is, `Judged`: an ancestry entry's kept ones; for another control, those
@@ -788,14 +794,14 @@ Core holds of each reader (`Links::held`).
 window. With no focus it is answered `DumpFailed::NoFocus`, and with a
 window whose program Core could not read, `DumpFailed::NoProgram`;
 otherwise it asks that program's outpost, as a job's request is asked,
-one `Descendants` step of the window's top-level window through UIA,
-raw, with its subject, to `MAX_DEPTH` and `MAX_NODES`, reading `DumpRead`
+a `Read` of the window's top-level window's element and a `UiaSubtree` of
+its raw view from there, 64 levels deep and `Budget::MAX` nodes at most,
+past which the dump says it is cut, reading `DumpRead`
 or, with `locations`, `DumpReadAt`, with `HANDLING_DEADLINE`. Its owner
 is `Owner::Control`, which holds the answer to give, so it is no work for
 idle, holds no queue entry and no key, and is processed on the outpost
 in order behind its other requests. The answer's parse turns the walk
-into `Dumped`, each node under its parent (`Prepared::parsed`), a second
-node with no parent being a broken protocol, logged as malformed; every
+into `Dumped`, each node under its parent (`Prepared::parsed`); every
 ending is answered by `Effect::Answer` in the step it arrives, a walk not
 answered as `DumpFailed::NotRead` with its reason. The answer's ids are
 dropped with it at the end of that step, so no later held view keeps

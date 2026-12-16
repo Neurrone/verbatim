@@ -208,16 +208,16 @@ fn choose(read: &ClassRead) -> Behaviours { /* NVDA's predicates, in NVDA's orde
 ### Property computed by reading when asked
 
 - NVDA: an overlay's getter makes calls when read, sometimes to a relative. `appModules/winamp.py:107`; `appModules/poedit.py:241`; `appModules/openwith.py:16`.
-- Verbatim: declared in the read type, a relative's property as a `Related` or `Ancestors` step in Core's own batch, so one request fetches it; an `on-node` hook with one read only for logic the rule language cannot state (Claude, 2026-12-03: data first).
+- Verbatim: declared in the read type, a relative's property as a `PathFrom` or `Ancestors` step in Core's own batch, so one request fetches it; an `on-node` hook with one read only for logic the rule language cannot state (Claude, 2026-12-03: data first).
 - Trap: a lazy read per property access is a round trip each.
 
 ```rust
 let mut p = Plan::new();
 let read = p.add(step::Read::<FocusRead>::of(node));
-let target = p.add(step::Related { .. });
+let target = p.add(step::PathFrom::<TargetRead> { .. });
 let mut got = cx.ask(node, p).await?;
 let read = got.get(read)?;                 // the job cannot go on without it
-let target = got.get(target).ok().and_then(|found| found.into_iter().next());   // it can without this one
+let Ok(PathAnswer::Node(target)) = got.get(target) else { .. };   // it can without this one
 ```
 
 ### Object that rewrites another's presentation

@@ -26,7 +26,7 @@ Each step comes before what is built on it, and everything that changes what a r
 
 1. Core's four folders, the 1,000-line limit with its check, retiering, and `cargo xtask map`. A file a later step rewrites is an exception to the limit until that step splits it, and the UI Automation shapes, which are to be deleted, are not split.
 2. The types other work stands on: containment's `CallbackApis`, the calls a UI Automation callback may make (section 5.1), `Pid` and `WindowHandle` non-zero, and one call error type.
-3. The typed protocol: the walk kinds' part 3 with the dialog text walk uncapped, then the focus ancestry as site 1.
+3. The typed protocol: the focus ancestry as site 1.
 4. Tells and logging: logging's spans, then `Cached` with the one trace id, and `SpeechMark`.
 5. The control plane: the focus report's ancestors, then the control protocol's types with its serialized form pinned, then the event stream, whose frames carry the trace id.
 6. The caret wait's measurements, then classic edit text, whose read per pass they decide.
@@ -58,8 +58,8 @@ Each step comes before what is built on it, and everything that changes what a r
 - [ ] The walk kinds in place of `Related`, `Ancestors` and `Descendants`, built in [the typed protocol](../design/typed-protocol.md)'s three parts (its section 12).
  - [x] Part 1, within the protocol split below.
  - [x] Part 2: typed references, subjects, read sets and tells; program exits watched by Core's shell; the old reader rules carried with tests.
- - [ ] Part 3: the walk kinds' first build with site 4; every read-only traversal of NVDA's (the audit's sites 1 to 39), resumable at its cap.
- - [ ] The dialog text walk uncapped (`MAX_NODES` in `crates/verbatim-protocol/src/peer/batch.rs` today), with rules U2 and U3 of the security model and the dialog's parity entry updated.
+ - [x] Part 3: the walk kinds' first build: paths, ancestors, subtrees and the elements a UI Automation element controls, a subtree resumable at its cap, with the dialog's text (site 4). The kinds and sites it leaves are built by the roadmap items the design names (section 6).
+ - [x] The dialog text walk uncapped, ended at 100 levels, with rules U2 and U3 of the security model and the dialog's parity entry updated.
 - [ ] The protocol split into `verbatim-protocol` and typed protocol part 1. Built: dfaa6fc6a, 742e1b619, 52db4a15b, 12b92c828, 4d1d3ee48, d3fdbc2c8, a4ced3e25 and 6c52a5be4.
  - [ ] The control protocol on the protocol crate's types, not its own `FocusEntry` and `ServedBy`, with its serialized form pinned by a test.
  - [ ] The focus report's ancestors without their values, read through `DumpTree` instead, and its `line` key renamed `ancestry`.

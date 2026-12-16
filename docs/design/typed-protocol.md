@@ -28,7 +28,7 @@ Site numbers are those of the audit of NVDA's 39 object-tree traversals (section
   - No new crate: `verbatim-raw` merges into the planned `verbatim-protocol`, and part 1 of this design is built as part of that split.
   - Concrete types with fewer generics, Core's references kept apart from the reader's live objects (sections 3.1, 4.2). A type parameter may be a reference type, or the kind of object a reference names.
   - The event thread 0 is a named case.
-- Approving the design for building: the walk kinds and the paused references (section 4); the typed references and the other splits by API and source (sections 3 and 7); section 18's WIT as the extension `read` interface; Core's shell watching program exits (section 7.3); no listener send timer; `verbatim-raw` into `verbatim-protocol` (section 2.1); `start` for a walk's starting node in Rust and WIT alike.
+- Approving the design for building: the walk kinds and the paused references (section 4); the typed references and the other splits by API and source (sections 3 and 7); Core's shell watching program exits (section 7.3); no listener send timer; `verbatim-raw` into `verbatim-protocol` (section 2.1); `start` for a walk's starting node in Rust and WIT alike. Section 18's WIT is not among them (section 15).
 - A reference has two generic types, one for what Core holds and one for messages in both directions, and what Core keeps is plain structs and enums beside the messages' (Dickson, 2026-12-16; section 3.1).
 - The replay build (`docs/design/recording.md` on branch `replay`, "The replay build's amendment"): the readers' decisions run in neutral code over raw API traits declared once by `api!` in `verbatim-raw`; it is landing now and touches the same reader files (section 12).
 - `CLAUDE.md`, "Design principles", and `books/dev/src/explanation/principles-in-code.md`; `REVIEW.md`, "Reviewing a design" (section 16 holds its tables).
@@ -126,7 +126,7 @@ pub struct Addressed<T>(T);
 - **The parameter is the only statement of kind.** No conversion changes it, so an anchor is not passed as a baseline. A narrower reference widens by `From`, the same on both sides.
 - **Names.** Where a message's type and Core's both exist, Core's has the plain name and the message's the same name after `Reader`: `CaretAt` and `ReaderCaretAt`, `Told` and `ReaderTold`. Both are plain structs or enums, and the message's `into_core` takes it apart without `..`, so a field new to either does not compile until it is placed. A type only messages have (`NodeRead`, `Known`, `Point`, `WinEventTell`, `ListenerTell`) keeps its plain name.
 - **A message's references are turned once,** in the step in which Core takes the message: an answer's by its step's parse, a tell's in `reducer/arrivals.rs`. The record remembers the reader's run and the program it was read from. An id seen twice gives two records, and is held while either lives.
-- **One answer is not turned yet:** a `Test`'s, `Tested`, reaches Core with its message's node, as no feature asks one. The walk kinds' build gives it a Core form before a feature uses it.
+- **A `Test`'s answer** is turned like any other, `ReaderTested` into `Tested`; no feature asks one yet.
 - **A question is addressed once,** by `Addressed::to`, when Core knows which run it asks. A reference to an object of that run becomes its id, its hold kept with the request until that is answered or withdrawn, or its reader ends. One to another run's object becomes `Keeper::Elsewhere`, which the reader answers `NotThere`. The messages that carry a question take only an `Addressed` one, so one not addressed does not compile.
 - **A slot's parameter is Core's type.** `Subject<NodeRef>` holds a `ReaderNodeRef`, its `Slot::Reader`, made from `&NodeRef`; a feature writes `Subject::from(&node)`.
 - **What is dropped unread is released by the next message to its reader,** whose list of held ids omits it: a late or undecoded message's ids are never turned, and a refused event's, a merged event's or an unread answer's record goes with its last reference. A `ReaderTerminalTell`'s node and a `Uia` tell's `checked.kept` are never turned, since Core reads neither.
@@ -137,7 +137,7 @@ What the types leave possible, each with its outcome:
 | State | Outcome |
 | --- | --- |
 | A reader puts a question's reference in an answer | Accepted (Dickson, 2026-12-16), since one type serves both directions; Core would hold it with no window |
-| Core puts a message's reference in a question, such as a `Tested`'s node | It goes out as `Elsewhere` and is logged as `Defect::Unheld` |
+| Core puts a message's reference in a question, such as a `ReaderTerminalTell`'s node | It goes out as `Elsewhere` and is logged as `Defect::Unheld` |
 | An answer's id is of another kind, or was never given | It comes from another process: held, and the reader answers `WrongKind` or `NotThere` when asked |
 | Core holds an object of a run that ended | A question about it is answered `NotThere`, unsent |
 
@@ -213,7 +213,7 @@ impl Subject<NodeRef> {
 
 pub struct Earlier<R> { place: StepPlace<R>, item: Option<u32> }   // made by Plan::add's handle
 
-pub struct Budget(NonZeroU16);   // at most MAX_NODES (4,096): nodes reached before a pause
+pub struct Budget(NonZeroU16);   // at most 4,096: nodes reached before a pause
 pub struct Steps(NonZeroU8);     // at most 100, NVDA's focus-ancestry count; Steps::of::<99>() checks at compile time
 pub struct Depth(NonZeroU8);     // levels below a subtree's start; Depth::of::<2>()
 pub enum Count { Units(Bounded<1, 32>), Whole(Bounded<1, MAX_WHOLE_UNITS>) }
@@ -262,10 +262,10 @@ Each kind is an enum with one variant per tree it can walk: `Raw`, NVDA's relati
 pub enum StepMove { Parent, Next, Previous, FirstChild, LastChild }       // the five with simple forms
 pub enum Relation { Move(StepMove), Container, Child(u16), LabelledBy, ActiveChild }  // NVDA's base NVDAObject's
 pub enum MsaaRelation { NextSkipWindows }                             // defined on an MSAA class only
-/// At most 10 each: `path![..]` checks the count at compile time; `TryFrom`
+/// At most 10 each: `of([..])` checks the count at compile time; `TryFrom`
 /// at run time, in deserialization and in an extension's parse.
-pub struct RawPath(ArrayVec<Relation, 10>);
-pub struct SimplePath(ArrayVec<StepMove, 10>);
+pub struct RawPath(Vec<Relation>);
+pub struct SimplePath(Vec<StepMove>);
 
 pub struct SimpleView { unavailable: Matcher, content: Matcher }      // private: Core's one port writes it
 pub enum UiaWalker { Raw, Control, Where(UiaCondition) }
@@ -303,9 +303,9 @@ pub enum DocumentOrder { /* Raw, Simple, Uia as Siblings, with `way: OrderDirect
 pub struct Flow { pub start: Subject<CoreRef<Ia2Node>>, pub direction: Direction, pub stop: WalkStop, pub reads: NodeReads<MsaaNodeRef> } // => WalkAnswer<MsaaNodeRef>
 
 pub enum Subtree {
-    Raw { start: Subject<NodeRef>, enter: Matcher, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<NodeRef>, budget: Budget },  // => TreeAnswer
-    Simple { start: Subject<NodeRef>, view: SimpleView, enter: Matcher, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<NodeRef>, budget: Budget }, // => TreeAnswer
-    Uia { start: Subject<CoreRef<UiaNode>>, walker: UiaWalker, enter: Matcher, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<CoreRef<UiaNode>>, budget: Budget }, // => UiaTreeAnswer
+    Raw { start: Subject<NodeRef>, enter: Option<Matcher>, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<NodeRef>, budget: Budget },  // => TreeAnswer
+    Simple { start: Subject<NodeRef>, view: SimpleView, enter: Option<Matcher>, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<NodeRef>, budget: Budget }, // => TreeAnswer
+    Uia { start: Subject<CoreRef<UiaNode>>, walker: UiaWalker, enter: Option<Matcher>, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<CoreRef<UiaNode>>, budget: Budget }, // => UiaTreeAnswer
 }
 pub struct DepthAndPause { depth: Option<Depth>, pause: Option<Pause> }    // private; DepthAndPause::new refuses from_depth > depth
 pub struct Pause { pub at: Matcher, pub from_depth: Depth }
@@ -348,10 +348,14 @@ pub struct CrossingWalkAnswer { pub nodes: Vec<NodeAnswer<NodeRef>>, pub end: Cr
 pub enum CrossingWalkEnd { Before(StopPlace), Matched, Most, Exhausted, ProcessBoundary,
                        ParentFailed { why: NoAnswer, from: Option<WindowHandle> },
                        PlainFrom(WindowHandle), Msaa(WindowHandle) }
-pub struct TreeAnswer { pub nodes: AnswerTree<NodeRef>, pub probes: Vec<Probe>, pub end: TreeEnd }
-pub enum TreeEnd { Done, Paused { why: PauseWhy, walk: PausedTreeRef } }
-pub struct UiaTreeAnswer { pub nodes: AnswerTree<CoreRef<UiaNode>>, pub end: UiaTreeEnd }
-pub enum UiaTreeEnd { Done, Paused { why: PauseWhy, walk: PausedUiaTreeRef } }
+pub struct TreeAnswer { pub nodes: Vec<Branch<NodeRef>>, pub probes: Vec<Probe>, pub end: TreeEnd }
+/// A node in the walk's order, with the private place of the one it is under, counted over the walk's parts.
+pub struct Branch<R> { pub node: NodeAnswer<R>, pub parent: Option<NodePlace> }
+pub enum TreeEnd { Done, Paused { why: PauseWhy, walk: PausedTreeRef }, Stopped(StopWhy) }
+pub struct UiaTreeAnswer { pub nodes: Vec<Branch<CoreRef<UiaNode>>>, pub end: UiaTreeEnd }
+pub enum UiaTreeEnd { Done, Paused { why: PauseWhy, walk: PausedUiaTreeRef }, Stopped(StopWhy) }
+/// What ends a walk down whole before its tree does (section 4.3).
+pub enum StopWhy { Repeated, TooDeep }
 pub struct FindAllAnswer { pub nodes: Vec<NodeAnswer<CoreRef<UiaNode>>>, pub paused: Option<PausedFindAllRef> }
 pub enum PauseWhy { Matched, Budget }
 /// Not Clone: moved into Resume. Each drop releases the reader's state.
@@ -360,8 +364,9 @@ pub struct PausedUiaTreeRef(CoreRef<PausedUiaTree>);
 pub struct PausedFindAllRef(CoreRef<PausedFindAll>);
 ```
 
-- **One type parameter, and only a reference type.** `NodeAnswer<R>`, `PathAnswer<R>`, `WalkAnswer<R>`, `AnswerTree<R>`, `NodeReads<R>`, `ReadSet<R>`, `Subject<R>` and `Earlier<R>` are each the same shape for every reference type, so one generic type stands for what would otherwise be four copies of a struct. Where the shape differs by tree, the type is concrete: a walk along NVDA's relations can end at a process boundary, a plain window or an MSAA window and carries the probes of the windows it crossed, so it is `CrossingWalkAnswer`, and a UI Automation walker's walk, which can do neither, is `WalkAnswer<CoreRef<UiaNode>>`, with no arm Core must call unreachable. No trait ties a request to its answer; each variant's constructor does.
-- **Wire answers and parsed answers.** The reader's answer carries indexes: `Before(u32)` into the request's `WalkStop.before`, `Missed { at: u8 }` into the path, `parent: Option<u32>` per subtree node. Core parses each answer once against the request it sent: an index past its list, a parent not earlier than its child, or an end the variant cannot have (a crossing in a UI Automation walk) is a malformed answer, a defect. The answers' references become Core's in the same parse (section 3.1), so a walk's message types are `ReaderNodeAnswer<R>`, `ReaderWalkAnswer<R>` and `ReaderWalkEnd` beside Core's. The parsed types hold no unchecked index: `Before` holds a `StopPlace`, since a `Known` is a message's value that Core neither reads nor compares; `PathPlace` is private and made only by the parse, and `AnswerTree` is a tree whose nodes hold their children.
+- **Core's typed steps.** These are the kinds as they travel. Core writes each through a typed step of `peer::step` (`PathFrom<S>`, `UiaControllerFor<S>`, `Ancestors<S>`, `Subtree<S>`, `UiaSubtree<S>`, `ResumeTree<S>`, `ResumeUiaTree<S>`), generic over the property set `S` it reads of every node, as its `Read<S>` is, whose answer is `Found<S>` in place of `NodeAnswer` (Claude, 2026-12-16). `NodeReads.when` has no such step until a caller needs it.
+- **One type parameter, and only a reference type.** `NodeAnswer<R>`, `PathAnswer<R>`, `WalkAnswer<R>`, `Branch<R>`, `NodeReads<R>`, `ReadSet<R>`, `Subject<R>` and `Earlier<R>` are each the same shape for every reference type, so one generic type stands for what would otherwise be four copies of a struct. Where the shape differs by tree, the type is concrete: a walk along NVDA's relations can end at a process boundary, a plain window or an MSAA window and carries the probes of the windows it crossed, so it is `CrossingWalkAnswer`, and a UI Automation walker's walk, which can do neither, is `WalkAnswer<CoreRef<UiaNode>>`, with no arm Core must call unreachable. No trait ties a request to its answer; each variant's constructor does.
+- **Wire answers and parsed answers.** The reader's answer carries indexes: `Before(u32)` into the request's `WalkStop.before`, `Missed { at: u8 }` into the path, `parent: Option<u32>` per subtree node. Core parses each answer once against the request it sent: an index past its list, a parent not earlier than its child, or an end the variant cannot have (a crossing in a UI Automation walk) is a malformed answer, a defect. The answers' references become Core's in the same parse (section 3.1), so a walk's message types are `ReaderNodeAnswer<R>`, `ReaderWalkAnswer<R>` and `ReaderWalkEnd` beside Core's. The parsed types hold no unchecked index: `Before` holds a `StopPlace`, since a `Known` is a message's value that Core neither reads nor compares; `PathPlace` and `NodePlace` are private and made only by the parse, which checks that a parent comes before its child over every part of the walk.
 - `DepthAndPause`, `RawPath` and `SimplePath` are made only by constructors that check their bounds, which deserialization and an extension's parse call; `Budget`, `Steps` and `Depth` are bounded in their types.
 - Core's standing verdicts travel once in the request (`Batch.verdicts`), filled as it is sent (today's `with_verdicts`, `peer/plan.rs` 231), and each `Resume`'s request carries them as they stand then; `Ancestors.verdicts` and `Windows::Cross` go.
 - The reader compares a node with another only against nodes Core names (`WalkStop.before`, `within`, `ChildAt.root`), by NVDA's equality (today's `until` and `IsOneOf`, `node.rs` 1185 to 1270).
@@ -372,15 +377,16 @@ pub struct PausedFindAllRef(CoreRef<PausedFindAll>);
 - On NVDA's raw relations a path's hops read nothing. In the simple view every node a hop or move passes is tested with the view's matchers, as NVDA reads `presentationType` (`NVDAObjects/__init__.py` 909 to 980).
 - A pause falls only just before a relation step, when the nodes reached have reached `budget`, or at a node matching `pause.at` at `pause.from_depth` or deeper, after its reads. A visit is never split, so a walk run in one part and in several reaches the same nodes in the same order (the earlier `Traverse` design's section 4.4, kept).
 - **A paused walk's reference.** Each paused kind's reference wraps a `CoreRef` of its own kind, is not `Clone`, is made only by Core's parse of a paused end, and is moved into its `Resume` variant, whose content is private and built only by a constructor that takes that reference by value, with its hold. A resume that pauses again answers a new reference for the reader's same state under a new id; one that ends answers `Done` and the reader drops the state. So a walk cannot be resumed twice, before it paused, or as another kind. Dropping the reference releases the reader's state as any reference's drop does (section 3.1). A late answer of an abandoned request is never turned into Core's, so the next message to its reader omits the walk's id, which releases the state.
+- **What ends a walk down.** A `Subtree` ends at its tree's end, or whole and early, with what it read answered, as `Stopped`: at an object it has reached already (`Repeated`), or at an object more than 100 levels below its start (`TooDeep`; Dickson, 2026-12-16), since a loop with two children a level would double at each. A budget only pauses it. An object is one already reached by a UI Automation element's runtime id, or by an MSAA object's event ids. A loop of MSAA objects with no address ends at the depth limit, as the matrix's looped tree shows. A `depth` in the request is not this limit: the walk goes no deeper and ends `Done`.
 - Held state exists only where a kind can exceed its cap: a `Subtree` (a stack of levels and fetched `children` lists) and a find-all (the array of one `FindAll` call). A walk resumes from its last node with a new request, holding nothing.
 
 ### 4.4 Extensions
 
-Each kind is one op of the extension `read` interface (`docs/design/rewrite/extensions-design.md`, "Typed reads in one request"; `docs/design/rewrite/extension-api-additions.md`), whose whole WIT is section 18, in place of `related`, `ancestors` and `descendants`: `path-from`, `msaa-related`, `uia-controller-for`, `ia2-controller-for`, `ia2-error-message`, `ia2-details`, `ancestors`, `siblings`, `first-children`, `document-order`, `flow`, `subtree`, `uia-find`, `uia-normalize`, `child-at`, `resume`. A path is a `list<relation>` refused over 10 at the boundary; the tree is a variant whose UI Automation case takes a UI Automation node handle; matchers stay TOML text parsed by Core; a paused walk is a resource handle the instance owns and passes to `resume` by value. One `read` stays one `Wants` and one `Resume` of the extension's lane. The two documents are changed by the build that lands the kinds (item 1 of "Who decides", section 15).
+Each kind is one op of the extension `read` interface (`docs/design/rewrite/extensions-design.md`, "Typed reads in one request"; `docs/design/rewrite/extension-api-additions.md`), whose whole WIT is section 18, in place of `related`, `ancestors` and `descendants`: `path-from`, `msaa-related`, `uia-controller-for`, `ia2-controller-for`, `ia2-error-message`, `ia2-details`, `ancestors`, `siblings`, `first-children`, `document-order`, `flow`, `subtree`, `uia-find`, `uia-normalize`, `child-at`, `resume`. A path is a `list<relation>` refused over 10 at the boundary; the tree is a variant whose UI Automation case takes a UI Automation node handle; matchers stay TOML text parsed by Core; a paused walk is a resource handle the instance owns and passes to `resume` by value. One `read` stays one `Wants` and one `Resume` of the extension's lane. The two documents are changed by the extensions build, once Dickson has decided the WIT (section 15).
 
 ### 4.5 The relations
 
-Each is defined in the reader as NVDA defines it.
+Each is defined in the reader as NVDA defines it. A start that has gone answers as one with no such relation, as NVDA's getters give none, so a caller that must tell the two apart reads the start in the same batch.
 
 - **`StepMove`s on NVDA's raw relations: `Parent`, `Next`, `Previous`, `FirstChild`, `LastChild`**: MSAA `IAccessible/__init__.py` 1229 to 1370 (a simple child's parent is child 0; `accParent` with the window hack; `accNavigate` with the first and last child's `AccessibleChildren` fallback; `correctAPIForRelation`), with the Mozilla document's parent fallback to `NAVRELATION_NODE_CHILD_OF` (`NVDAObjects/IAccessible/mozilla.py` 172 to 187) added by the Mozilla item; UI Automation `UIA/__init__.py` 2136 to 2209 by `RawViewWalker` with the base cache request; a plain window `window/__init__.py` 255 to 292. Today's `related`, `msaa_related` and `Finder::parent` (`node.rs` 714 to 866), generalised.
 - **`StepMove`s in the simple view**: `simpleParent`, `simpleNext`, `simplePrevious`, `simpleFirstChild`, `simpleLastChild` (`NVDAObjects/__init__.py` 982 to 1046), each passing nodes the view leaves out.
@@ -435,7 +441,7 @@ fn dialog_walk(plan: &mut Plan, dialog: &NodeRef) -> Result<Prepared<TreeAnswer>
     };
     Ok(plan.add_subtree(Subtree::Raw {
         start: Subject::from(dialog),
-        enter: Matcher::all(nonempty![shown, is_any_of::<props::Role>(CONTAINERS)]),
+        enter: Some(Matcher::all(nonempty![shown, is_any_of::<props::Role>(CONTAINERS)])),
         levels: DepthAndPause::new(None, Some(pause))?,
         order: WalkOrder::Depth,
         reads: NodeReads::always::<StatesRole>(),
@@ -445,9 +451,13 @@ fn dialog_walk(plan: &mut Plan, dialog: &NodeRef) -> Result<Prepared<TreeAnswer>
 // Parsed answer: TreeAnswer { nodes, probes, end: TreeEnd::Done }, or
 // TreeEnd::Paused { why: PauseWhy::Matched, walk }: Core drops `walk` when the paused
 // node's container is a Dialog, else moves it into Resume::Tree(ResumeTree::new(walk, budget)).
-// 2: Read::<Name> of the nodes past the role and previous-sibling rules (Core's).
-// 3: Read::<Name> of the next siblings NVDA compares.
-// 4: the whole texts of the kept nodes, with NVDA's basicText fallback.
+// TreeEnd::Stopped ends the text there, kept and logged (`Decision::DialogTextCut`).
+// 2: Read::<NameRead> of the nodes past the role and previous-sibling rules (Core's).
+// 3: Read::<NameRead> of the next siblings NVDA compares.
+// 4: for each kept node Read::<BasicRead>, and for an element ReadRange of its whole text,
+//    in whose place NVDA's basicText stands when there is none. A request holds 16 steps at
+//    most, so each of 2 to 4 is as many requests as its nodes need.
+// The built walk is `features/announcement/dialog.rs` and `machinery/focus/dialogs.rs`.
 ```
 
 **A navigator move** (site 15, `globalCommands.py` 1769), next in simple review:
@@ -457,7 +467,7 @@ fn next_in_simple_review(plan: &mut Plan, navigator: &NodeRef, view: SimpleView)
     plan.add_path(PathFrom::Simple {
         start: Subject::from(navigator),
         view,
-        path: path![StepMove::Next],
+        path: SimplePath::of([StepMove::Next]),
         reads: NodeReads::always::<ObjectSpeech>(),
     })
 }
@@ -524,7 +534,7 @@ fn focus_tell(hwnd: isize, thread: u32, at: Time) -> Option<ListenerTell> {
 | 1, focus ancestry (first) | `Ancestors::Raw(UpBy::Parent, then UpBy::Container)` with the focus's `Read` | 1 |
 | 2, focus-entered speech | site 1's walk, per-class reads as `NodeReads.when` (IA role client, ids, `WS_SYSMENU`, a status bar's value) | 1 with site 1 |
 | 3, IAccessible focus acceptance (first, `focused_above`) | `Ancestors::Raw(UpBy::Parent, include_start: true, stop.at: focused)`, NVDA testing the object itself first (`IAccessible/__init__.py` 882 to 885) | 1 |
-| 4, dialog text (first) | section 5 | 4, plus 1 per focused node below the top level |
+| 4, dialog text (first) | section 5 | for each dialog, 4 for up to 8 texts, then 1 more for each further 16 names, 16 next names and 8 texts, plus 1 per focused node below the top level and per 4,096 nodes |
 | 5, IAccessible alert | batch: `Read(ChildCount)`, `Subtree::Raw(enter all, reads States, Role)` guarded on a non-empty alert; the chosen nodes' object speech | 2 |
 | 6, notification bar | batch: `PathFrom::Simple(FirstChild)`, `Siblings::Simple(Forward)` from it; the spoken ones' object speech | 2 (1 for `event_show`) |
 | 7, status bar | batch: `Ancestors::Raw(include_start, stop.at: role StatusBar)` from the hit test, `Subtree::Raw(depth 1, reads Name, Value)` from its last node | 1 |
@@ -553,7 +563,7 @@ fn focus_tell(hwnd: isize, thread: u32, at: Time) -> Option<ListenerTell> {
 | 30, text ancestry fields | `Ancestors::Raw(include_start, stop.before: document root)` reading the field set | 1 |
 | 31, tree interceptor membership | `Ancestors::Raw(Parent or Container, include_start, stop.before: root, stop.at: the node-local part)`; Core tests the combo-box parent and goes on from the last node if it fails | 1, plus 1 per false candidate |
 | 32, compound documents | `FirstChildren::Raw(stop.at: focusable)`; `Flow(stop.at: not selected)`; `Flow(stop.before: end)`; `Flow(most 1)`; `PathFrom::Raw(Child(i))` | 1 |
-| 33, input composition | `PathFrom::Raw(Parent)` or `path![Parent, Parent]` reading the class | 1 |
+| 33, input composition | `PathFrom::Raw(Parent)` or of `[Parent, Parent]` reading the class | 1 |
 | 34, UI Automation quick navigation | no position: `UiaFind::All`, `Resume::FindAll`; up: batch `UiaNormalize`, `Ancestors::Uia`; next and previous: `ChildAt` then `DocumentOrder::Uia`, section 5 | 1 per batch of items, plus 1 for their ranges |
 | 35, web and Word documents | site 34's; a list's count: `FirstChildren::Uia(walker Control, most 1)` reading `SetSize` | 1 |
 | 36, status bar searches | LibreOffice `Subtree::Raw(depth 5, enter five roles, pause.at: status bar)`; VS Code `Subtree::Raw(Breadth, pause.at: status bar or its id)`; Explorer, Notepad, Calculator `FirstChildren::Uia(walker Where(..), most 1)`; Mail `UiaFind::First`; texts `Subtree::Raw(depth 1 or 2)` | 1 |
@@ -669,15 +679,15 @@ Found by grep over the rewrite's crates for each type and field (`Related`, `Anc
 | --- | --- | --- |
 | `Related { relation, set }` | API matrix (`msaa/step_related.rs`, `common.rs`, `contract/mod.rs`), reader tests, `reader-windows/src/programs/table.rs` 28; no Core caller | `PathFrom::Raw` one relation; `UiaControllerFor`; `FirstSelectedItem` to the Excel item (section 6) |
 | `Ancestors.until`, today's `WalkEnd::Met(i)` | Core's focus ancestry (`peer/plan.rs` 375 `of_event`, via `cx.rs` 694), `read_and_commit` (`machinery/focus/reading.rs`), the completion (`plan.rs` 418) | `WalkStop.before`, `CrossingWalkEnd::Before(StopPlace)` |
-| `Ancestors.depth`, today's `WalkEnd::PlainFrom` | the focus ancestry (`MAX_DEPTH` 64) | `WalkStop.most` (99, NVDA's), `CrossingWalkEnd::PlainFrom` |
+| `Ancestors.depth`, today's `WalkEnd::PlainFrom` | the focus ancestry | `WalkStop.most`, 64 until the focus ancestry climbs as site 1, then 99, NVDA's; `CrossingWalkEnd::Most`, judged as `PlainFrom` until then |
 | `Ancestors.include_subject` | `completion` (true) | `include_start` |
 | `Ancestors.verdicts`, `Windows::Cross { verdicts }`, `with_verdicts` | Core's verdicts | `Batch.verdicts` |
 | `Ancestry.probes`, `Descended.probes` | Core writes them as verdicts | `CrossingWalkAnswer.probes`, `TreeAnswer.probes` |
 | today's `WalkEnd::Top`, `ProcessBoundary`, `ParentFailed`, `Msaa` | the focus ancestry, the completion, the listener's stop at an MSAA window | `CrossingWalkEnd::Exhausted` and its other variants, unchanged in meaning |
 | `focused_above` (`machinery/focus/candidate.rs`), `Ancestors` to the top reading states | NVDA's `shouldAllowIAccessibleFocusEvent` | site 3's `Ancestors::Raw(include_start: true, stop.at: focused)` |
-| `Descendants { walk: Walk { depth, view, matcher, prune, descend, include_subject, limit, nodes, windows } }` | the dialog (`features/announcement/dialog.rs` 52, Control view, `descend`, Cross), the dump (`machinery/dump.rs` 267, Raw, `Windows::Raw`) | the dialog: site 4's `Subtree::Raw`, whose UI Automation children are the control view's as today; the dump: `Subtree::Uia` with walker `Raw` from `Subject::<CoreRef<UiaNode>>::window`. `matcher`, `prune` (no production user) go; `limit` and `nodes` become `Budget` |
-| `Descended.complete` | nobody (the dialog ignores it: a dialog past 4,096 nodes gives a cut text) | `TreeEnd::Paused`, which Core must handle; the dialog resumes |
-| `Descendant.parent`, `root` | the dialog's and dump's tree parse | the parsed `AnswerTree`; `root` goes (one start) |
+| `Descendants { walk: Walk { depth, view, matcher, prune, descend, include_subject, limit, nodes, windows } }` | the dialog (`features/announcement/dialog.rs` 52, Control view, `descend`, Cross), the dump (`machinery/dump.rs` 267, Raw, `Windows::Raw`) | the dialog: site 4's `Subtree::Raw`, whose UI Automation children are the control view's as today; the dump: a `Read` of `Subject::<CoreRef<UiaNode>>::window` and a `Subtree::Uia` with walker `Raw` from it. `matcher`, `prune` (no production user) go; `limit` and `nodes` become `Budget` |
+| `Descended.complete` | the dump | `TreeEnd::Paused`, which Core must handle; the dialog resumes, and the dump says it is cut |
+| `Descendant.parent`, `root` | the dialog's and dump's tree parse | `Branch.parent`; `root` goes (one start) |
 | `found.holds` for a later condition | batch conditions | true when a walk answered a node or met a known one, as today |
 | One reference type for every kind, with the node's API carried beside it | every answer and step | `NodeRef` and `ReaderNodeRef` with their leaves (section 3.1) |
 | `Subject::Node`, `Token`, `Msaa`, `Plain`, `Focus`, `Result`, `Item` | every step | section 3.3's constructors and `Earlier` |
@@ -714,6 +724,8 @@ Beside sections 3, 4 and 7: `Walk.limit <= nodes` (one `Budget`); `Walk.view` wi
 | Focus A, a state change (or another accepted event of a kind now told) in the foreground application, focus B, within one pump | "A, B" (the accepted event ends the focus run, `IAccessibleHandler/__init__.py` 1061 to 1092) | "B" (the filters remove the state change) | "A, B" |
 | Return from a UAC prompt, the lock screen or Ctrl+Alt+Delete | the focus, 200 ms after the return | nothing on main (every desktop switch dropped as malformed); the focus on `replay`, which reads the input desktop | the focus, as NVDA |
 | A dialog of more than 4,096 nodes | the whole text | a cut text | the whole text |
+| A dialog nested past 100 levels, or whose tree loops | the whole text, until Python's recursion fails | the text of the first 64 levels, or up to the repeat | the text up to the first object past 100 levels, or up to the repeat |
+| A text of a UI Automation dialog whose text pattern holds more than its name | the name, then the pattern's text; for a static text or label, the pattern's text alone | the name alone, or a read-only edit's value | as NVDA |
 | A focus ancestry deeper than 64 ancestors | 99 ancestors, then the desktop | 64, then plain windows | NVDA's |
 | Site 34's previous item (when built) | the deepest last child in the walker (`UIAHandler/browseMode.py` 365 to 372) | not built | as NVDA |
 | Every other sequence | | | unchanged |
@@ -745,7 +757,7 @@ Verbatim, today and after: per told event, the hook thread's callback (NVDA's on
 
 ### Other costs
 
-- **Round trips** per site: section 6. A round trip measured 0.89 to 1.17 ms median in debug with recording on. The dialog text takes 4 (about 4 ms) where today takes 1, and its reads per node fall from about ten (225 MSAA property reads, 47 ms of today's 399 ms walk) to NVDA's two.
+- **Round trips** per site: section 6. A round trip measured 0.89 to 1.17 ms median in debug with recording on. The dialog text takes 4 for up to 8 texts (about 4 ms): one walk, then the names, the next names and the texts of what it kept; section 6 counts a longer one's. The walk's own calls are the larger cost. Over mockapp's matrix fixture, the calls of a walk reading the same five properties are 38 for 9 UI Automation elements, where a walk that descended by reading each node again made 49, and 43 for 3 MSAA objects, where it made 75; the dialog's own walk, which reads the role and states alone, makes 22 for those 3.
 - **Program exits**: one open and one pool wait per watched run, as the listener makes today, now in Core's process; no call is added.
 - No lock, thread or timer is added.
 
@@ -777,14 +789,14 @@ From the rewrite's "Three kinds of test" (`docs/design/rewrite/design.md`):
 - **Unit tests** of each walk kind's executor over the scripted API, one per end, per pause point and per relation, and a walk run in one part and in several giving equal answers; each shown failing first on an executor broken on purpose (one that reads a record twice, or pauses mid-visit). Core's answer parse, one test per index and end kind, each shown failing on a broken answer. The reader's `MsaaObject` constructor: no `ia2_of` for a simple child. Unit tests of the listener's filter for each class drop and destroy shape. Core's limiter with `EventThread::NotReported`. Core's shell's exit watch: a running run told at its exit and its handle closed after the step; a run gone at the watch told at once; an unopenable run not told.
 - **Compile-fail tests**, one per row of section 17 marked "compile-fail".
 - **Replay**: the five recordings, made again after part 1, replay through the new kinds and tells with unchanged speech but for section 10's first row, for which the build records a scenario ("focus A, a state change, focus B").
-- **The API matrix**: one row per relation in each API and per walk kind, replacing the `Related` and `Ancestors` rows; one for `ia2_of`; one for UI Automation's children in the control view.
+- **The API matrix**: one row per walk kind, as its rows mirror the protocol's lists, `PathFrom`'s `value` case in each API holding each relation and `Subtree`'s UI Automation's children in the control view (Claude, 2026-12-16); trees that loop, through one object and through a new one each time, and one exactly as deep as a walk goes and one deeper; one row for `ia2_of`.
 - **End to end**: the dialog and focus scenarios unchanged; the desktop switch scenario; an application's exit closing its outpost.
 
 ## 15. Decisions
 
 For Dickson:
 
-1. **The extension read op's WIT** (item 1, a public contract): section 18's interface, the sixteen walk kinds with `read-node` and `test`, replaces `related`, `ancestors` and `descendants` in `docs/design/rewrite/extensions-design.md` and `extension-api-additions.md`.
+1. **The extension read op's WIT** (item 1, a public contract): section 18's interface, the sixteen walk kinds with `read-node` and `test`, replaces `related`, `ancestors` and `descendants` in `docs/design/rewrite/extensions-design.md` and `extension-api-additions.md`. He decides it in the extensions build, whose first step walks him through it, and those two documents stay as they are until then.
 
 Where his rulings of 2026-12-11 met the code, approved with the design:
 
@@ -796,8 +808,9 @@ Claude's (Claude, 2026-12-11), each reversible:
 - Core's `NodeRef` and the reader's `Object<P>` as the one representation of an object in its API on each side; `Backend` kept as the window verdict.
 - Each duplicate's surviving type and crate in section 2.2; `UiaPropertyId` as the raw id beside the table (a change to the recording's lines).
 - The kinds as enums with a variant per tree; `CrossingWalkAnswer` and `WalkAnswer<R>` as two answer shapes; relations split into `StepMove`, `Relation` and `MsaaRelation`; `ChildAt` as its own kind for site 34's narrowing.
-- Wire answers with indexes, parsed once by Core into index-free answers.
-- Names that say what each type holds: `NodeAnswer<R>` (one node with its read values, its window held by its reference), `WalkAnswer<R>` and `WalkEnd` (a walk that cannot cross windows), `CrossingWalkAnswer` and `CrossingWalkEnd` (one along NVDA's relations), `PathAnswer<R>` and `PathPlace`, `TreeAnswer`, `UiaTreeAnswer`, `FindAllAnswer` and `AnswerTree<R>` for a subtree's and a find's answers, `PausedTreeRef`, `PausedUiaTreeRef`, `PausedFindAllRef`, `WalkStop`, `UpBy`, `OrderDirection`, `DepthAndPause`, `NodeReads<R>`, `PropertyChange`. References end in `Ref` (`CoreRef<T>`, `ReaderRef<T>`, `NodeRef`, `MsaaNodeRef`, `ActionNodeRef`, `TextNodeRef`, `PausedTreeRef`, `PausedUiaTreeRef`, `PausedFindAllRef`), so a reference never reads like the object, and a message's version of one of Core's types begins with `Reader` (Claude, 2026-12-16).
+- Wire answers with indexes, parsed once by Core into answers whose places only the parse makes. A plan keeps the one count its step's answer is checked against (`Step::places`): the length of `WalkStop.before`, of a path, or of the parts before a resume (Claude, 2026-12-16).
+- `TreeEnd::Stopped`, an end apart from `Done`, so that Core logs a text cut by a looped or too deep tree; `enter` optional, `None` entering every node; a subtree's answer a flat list in the walk's order, which is how both its readers take it; and a resume answered as the subtree it resumes (Claude, 2026-12-16).
+- Names that say what each type holds: `NodeAnswer<R>` (one node with its read values, its window held by its reference), `WalkAnswer<R>` and `WalkEnd` (a walk that cannot cross windows), `CrossingWalkAnswer` and `CrossingWalkEnd` (one along NVDA's relations), `PathAnswer<R>` and `PathPlace`, `TreeAnswer`, `UiaTreeAnswer`, `FindAllAnswer` and `Branch<R>` for a subtree's and a find's answers, `PausedTreeRef`, `PausedUiaTreeRef`, `PausedFindAllRef`, `WalkStop`, `UpBy`, `OrderDirection`, `DepthAndPause`, `NodeReads<R>`, `PropertyChange`. References end in `Ref` (`CoreRef<T>`, `ReaderRef<T>`, `NodeRef`, `MsaaNodeRef`, `ActionNodeRef`, `TextNodeRef`, `PausedTreeRef`, `PausedUiaTreeRef`, `PausedFindAllRef`), so a reference never reads like the object, and a message's version of one of Core's types begins with `Reader` (Claude, 2026-12-16).
 - Subjects' sealed forms written only by constructors per reference type.
 - Matchers per API by `Matcher::Uia`, `Msaa` and `Ia2` branches over a common core; `ReadSet` typed by reference.
 - Comparison with Core-named nodes as the one node-to-node test inside the reader.
@@ -886,7 +899,7 @@ No thread is added.
 
 | Failure | Becomes |
 | --- | --- |
-| A relation's call fails or its object is gone | the relation gives none: `PathAnswer::Missed`, a walk's next step, a subtree's child left out |
+| A relation's call fails or its object is gone | the relation gives none: `PathAnswer::Missed`, a walk's next step, a subtree's child, or a node's children, left out |
 | A parent read fails | `CrossingWalkEnd::ParentFailed` or `WalkEnd::Failed` |
 | A property read fails | `Reading`'s `NoAnswer`, absent to a test, as today |
 | `ia2_of` fails or answers a null | not IAccessible2, as NVDA treats a failed or null `QueryService` (`IAccessibleHandler/__init__.py` 340 to 346) |
@@ -927,7 +940,7 @@ Each type this design defines or changes, with the invalid values tried against 
 | `Earlier` item | an index past its list | run time: the list's length is known only when it runs; `NotThere` |
 | `StepMove`, `Relation`, `MsaaRelation` | `Container`, `LabelledBy` or `Child(i)` in the simple view; `NextSkipWindows` on a UI Automation node or plain window; `Container` along a walker | compile-fail: `SimplePath` holds `StepMove`s; `MsaaRelated` takes `Subject<MsaaNodeRef>`; `UpBy` is only in `Ancestors::Raw` |
 | `MsaaRelation` | `NextSkipWindows` on an MSAA node that is no group box | run time: the class is Core's choice, so Core writes it only for a node it classed as one; on another node it runs NVDA's algorithm, which is defined on any MSAA object |
-| `RawPath`, `SimplePath` | 11 relations | compile-fail for `path!`; parse for `TryFrom` and deserialization. An empty path answers the start itself, which is valid |
+| `RawPath`, `SimplePath` | 11 relations | compile-fail for `of`; parse for `TryFrom` and deserialization. An empty path answers the start itself, which is valid |
 | `WalkAnswer<CoreRef<UiaNode>>` | a window crossing or probes in a walker's walk | compile-fail: `WalkEnd` has no crossing and `WalkAnswer` no probes; the parse refuses a wire answer with one |
 | `CrossingWalkAnswer`, `TreeAnswer`, `PathAnswer<R>` | `Before(i)`, `Missed { at }` or a node's parent past its list | parse: the parsed types hold a private `StopPlace`, a private `PathPlace` and a tree |
 | `OrderDirection` | backward with a forward-only flag | compile-fail: each direction has its own flag |
@@ -1401,9 +1414,9 @@ pub enum DocumentOrder {                               // new
 }
 pub struct Flow { pub start: Subject<CoreRef<Ia2Node>>, pub direction: Direction, pub stop: WalkStop, pub reads: NodeReads<MsaaNodeRef> }  // new
 pub enum Subtree {                                     // new
-    Raw { start: Subject<NodeRef>, enter: Matcher, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<NodeRef>, budget: Budget },
-    Simple { start: Subject<NodeRef>, view: SimpleView, enter: Matcher, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<NodeRef>, budget: Budget },
-    Uia { start: Subject<CoreRef<UiaNode>>, walker: UiaWalker, enter: Matcher, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<CoreRef<UiaNode>>, budget: Budget },
+    Raw { start: Subject<NodeRef>, enter: Option<Matcher>, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<NodeRef>, budget: Budget },
+    Simple { start: Subject<NodeRef>, view: SimpleView, enter: Option<Matcher>, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<NodeRef>, budget: Budget },
+    Uia { start: Subject<CoreRef<UiaNode>>, walker: UiaWalker, enter: Option<Matcher>, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<CoreRef<UiaNode>>, budget: Budget },
 }
 pub enum UiaFind {                                     // new
     First { start: Subject<CoreRef<UiaNode>>, condition: UiaCondition, reads: NodeReads<CoreRef<UiaNode>> },
@@ -1424,8 +1437,8 @@ pub struct ResumeFindAll { paused: ReaderRef<PausedFindAll>, budget: Budget }  /
 pub enum StepMove { Parent, Next, Previous, FirstChild, LastChild }  // new
 pub enum Relation { Move(StepMove), Container, Child(u16), LabelledBy, ActiveChild }  // changed: was Parent, FirstChild, LastChild, NextSibling, PreviousSibling, ControllerFor, FirstSelectedItem
 pub enum MsaaRelation { NextSkipWindows }              // new
-pub struct RawPath(ArrayVec<Relation, 10>);            // new
-pub struct SimplePath(ArrayVec<StepMove, 10>);             // new
+pub struct RawPath(Vec<Relation>);                     // new: at most 10
+pub struct SimplePath(Vec<StepMove>);                  // new: at most 10
 pub struct SimpleView { unavailable: Matcher, content: Matcher }  // new: written only by Core's port of presentationType
 pub enum UpBy { Parent, Container }                    // new
 pub enum Direction { Forward, Back }                   // new
@@ -1439,7 +1452,7 @@ pub enum WalkOrder { Depth, Breadth }                  // new
 pub enum TextEdge { Start, End }                       // new
 pub struct Budget(NonZeroU16);                         // new: at most 4,096
 pub struct Steps(NonZeroU8);                           // new: at most 100
-pub struct Depth(NonZeroU8);                           // new
+pub struct Depth(NonZeroU8);                           // new: at most 100
 pub enum UiaWalker { Raw, Control, Where(UiaCondition) }  // new: replaces View
 pub enum UiaCondition { Property(UiaIs), And(NonEmpty<UiaCondition>), Or(NonEmpty<UiaCondition>), Not(Box<UiaCondition>) }  // new
 pub struct UiaIs { property: UiaProperty, value: PropertyValue }  // new: kind checked at the parse
@@ -1664,13 +1677,13 @@ pub enum ReaderWalkEnd { Before(u32), Matched, Most, Exhausted, Failed { why: No
 pub enum ReaderCrossingWalkEnd { Before(u32), Matched, Most, Exhausted, ProcessBoundary,
     ParentFailed { why: NoAnswer, from: Option<WindowHandle> }, PlainFrom(WindowHandle), Msaa(WindowHandle) }  // changed: was WalkEnd { Met, Top, .. }
 pub enum SubtreeAnswer {                           // new: by the tree the step walked
-    Tree { nodes: Vec<TreeNode<NodeRef>>, probes: Vec<Probe>, end: ReaderTreeEnd },
-    Uia { nodes: Vec<TreeNode<CoreRef<UiaNode>>>, end: ReaderUiaTreeEnd },
+    Tree(ReaderTreeAnswer),                            // { nodes: Vec<TreeNode<NodeRef>>, probes: Vec<Probe>, end: ReaderTreeEnd<PausedTree> }
+    Uia(ReaderUiaTreeAnswer),                          // { nodes: Vec<TreeNode<CoreRef<UiaNode>>>, end: ReaderTreeEnd<PausedUiaTree> }
 }
 pub enum ResumeAnswer { Subtree(SubtreeAnswer), FindAll(FindAll) }  // new: by the paused kind
 pub struct TreeNode<R: Slot> { pub node: ReaderNodeAnswer<R>, pub parent: Option<u32> }  // new: replaces Descendant; parent indexes an earlier node
-pub enum ReaderTreeEnd { Done, Paused { why: PauseWhy, walk: ReaderRef<PausedTree> } }  // new: replaces complete
-pub enum ReaderUiaTreeEnd { Done, Paused { why: PauseWhy, walk: ReaderRef<PausedUiaTree> } }  // new
+pub enum ReaderTreeEnd<P> { Done, Paused { why: PauseWhy, walk: ReaderRef<P> }, Stopped(StopWhy) }  // new: replaces complete
+pub enum StopWhy { Repeated, TooDeep }             // new
 pub enum PauseWhy { Matched, Budget }              // new
 pub enum FindAnswer { First(Option<ReaderNodeAnswer<CoreRef<UiaNode>>>), All(FindAll) }  // new
 pub struct FindAll { pub nodes: Vec<ReaderNodeAnswer<CoreRef<UiaNode>>>, pub paused: Option<ReaderRef<PausedFindAll>> }  // new

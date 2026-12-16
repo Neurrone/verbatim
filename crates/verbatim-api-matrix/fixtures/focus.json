@@ -9,7 +9,8 @@
       "name": "Notes",
       "description": "What to remember",
       "states": ["focusable", "focused"],
-      "text": "alpha line\nbeta line\n"
+      "text": "alpha line\nbeta line\n",
+      "controller_for": "level"
     },
     { "id": "level", "role": "slider", "name": "Level", "value": "7", "states": ["focusable"] },
     { "id": "bare", "role": "group" }

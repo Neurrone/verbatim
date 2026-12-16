@@ -17,29 +17,12 @@ use crate::waits::{collect_crate_files, collect_rust_files};
 /// The most lines a file may have.
 const LIMIT: usize = 1000;
 
-/// The walk kinds' first build, typed protocol part 3, which rewrites the
-/// readers' steps.
-const WALK_KINDS: &str = "the walk kinds' first build splits it as it rewrites it";
-
 /// The build that makes reads table-driven.
 const TABLE_READS: &str = "deleted once reads are table-driven";
 
 /// The files over the limit, from the workspace root, each with what
 /// removes it from this list.
 const EXCEPTIONS: &[(&str, &str)] = &[
-    ("crates/verbatim-protocol/src/peer/batch.rs", WALK_KINDS),
-    (
-        "crates/verbatim-reader-rules-rewrite/src/node.rs",
-        WALK_KINDS,
-    ),
-    (
-        "crates/verbatim-reader-rules-rewrite/src/execute.rs",
-        WALK_KINDS,
-    ),
-    (
-        "crates/verbatim-reader-rules-rewrite/src/execute/steps_tests.rs",
-        WALK_KINDS,
-    ),
     ("crates/verbatim-uia/src/shape/mod.rs", TABLE_READS),
     ("crates/verbatim-uia/src/shape/shapes.rs", TABLE_READS),
 ];

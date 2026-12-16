@@ -4,14 +4,13 @@
 use std::any::Any;
 
 use verbatim_model::{State, StateSet};
-use verbatim_protocol::peer::batch::WalkEnd;
 use verbatim_protocol::peer::{EventKind, NoPlace, step};
 
 use super::{element, entry, gone, passed, probe_passed, ran, rig, runs, scripted, top};
 use crate::machinery::events::{Control, Entry, HookAnswer, Hooked, Then, run_list};
 use crate::probe::{self, EntryScript};
 use crate::tests::effects::plan;
-use crate::tests::inputs::hears;
+use crate::tests::inputs::hears_element;
 use crate::{
     Because, Cause, Change, Cx, Decision, Defect, Ended, GaveUp, HandedKind, HandedOn, HandedTo,
     Hide, HookId, On, OnCancel, Outcome, PlanFault, Rewrite, RuleId, Runnable, Show, Start,
@@ -309,13 +308,13 @@ fn a_rewrite_makes_the_diff_again() {
     ]);
     assert_eq!(
         rig.tell_pumped(EventKind::UiaWindowOpened, 1),
-        ["ask Listener Read Ancestors"]
+        ["ask Listener Read"]
     );
     // The control reports no states; the hook presents it as checked, and a
     // control never reported gains every state it is presented with.
     let checked = StateSet::from_iter([State::Checked]);
     let said = format!("say gained {checked:?} lost {:?}", StateSet::new());
-    assert_eq!(hears(&mut rig, 1, 1, &[], WalkEnd::Top), [said]);
+    assert_eq!(hears_element(&mut rig, 1, 1), [said]);
     let [rules, hooks, _] = top(1);
     let expected = [
         rules,
@@ -358,9 +357,9 @@ fn a_hook_that_hands_on_runs_each_event_as_its_call_then_answers_its_then() {
     ]);
     assert_eq!(
         rig.tell_pumped(EventKind::UiaWindowOpened, 1),
-        ["ask Listener Read Ancestors"]
+        ["ask Listener Read"]
     );
-    hears(&mut rig, 1, 1, &[], WalkEnd::Top).nothing();
+    hears_element(&mut rig, 1, 1).nothing();
     let dropped = Because::Hook {
         hook: HookId::new(9),
         words: "handed".to_owned(),
@@ -413,16 +412,12 @@ const HANDS_ON_EACH: &[Entry<Show>] = &[
 #[test]
 fn a_hook_hands_on_a_name_a_value_and_a_description_change() {
     let mut rig = rig(&[|cx, on, _| Box::pin(runs_list(cx, on, HANDS_ON_EACH))]);
-    let read = "ask Listener Read Ancestors";
+    let read = "ask Listener Read";
     assert_eq!(rig.tell_pumped(EventKind::UiaWindowOpened, 1), [read]);
     for turn in 0..2 {
-        assert_eq!(
-            hears(&mut rig, 1, 1, &[], WalkEnd::Top),
-            [read],
-            "turn {turn}"
-        );
+        assert_eq!(hears_element(&mut rig, 1, 1), [read], "turn {turn}");
     }
-    hears(&mut rig, 1, 1, &[], WalkEnd::Top).nothing();
+    hears_element(&mut rig, 1, 1).nothing();
     let [rules, hooks, _] = top(1);
     let mut expected = vec![rules, hooks];
     for (event, kind, default) in [

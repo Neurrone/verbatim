@@ -3,8 +3,11 @@
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_protocol::peer::batch::{
-    Ancestors, BatchStep, Check, Condition, Earlier, Known, Op, Read, ReadSet, Redirect, Related,
-    Relation, StepHolds, StepOutcome, StepPlace, Subject,
+    BatchStep, Check, Condition, Earlier, Known, Op, Read, ReadSet, Redirect, StepHolds,
+    StepOutcome, StepPlace, Subject,
+};
+use verbatim_protocol::peer::walk::{
+    Ancestors, NodeReads, PathFrom, RawPath, Relation, StepMove, UpBy, WalkStop,
 };
 use verbatim_protocol::peer::{AppFailure, MsaaNodeRef};
 use verbatim_windows_calls::object::ObjectId;
@@ -124,10 +127,10 @@ fn a_fetch_for_a_step_on_a_window_kept_in_its_batch_answers_its_error() {
             },
             Err::<ObjectId, _>(error),
         );
-        let first_child = Op::Related(BatchStep::boxed(Related {
-            subject: Subject::earlier(Earlier::fixture(StepPlace(0), None)),
-            relation: Relation::FirstChild,
-            set: ReadSet::new(),
+        let first_child = Op::PathFrom(BatchStep::boxed(PathFrom::Raw {
+            start: Subject::earlier(Earlier::fixture(StepPlace(0), None)),
+            path: RawPath::of([Relation::Move(StepMove::FirstChild)]),
+            reads: NodeReads::always(ReadSet::new()),
         }));
         let outcomes = reader.ask(vec![read(tree(), Vec::new()), first_child]);
         let [StepOutcome::Done(_), child] = outcomes.as_slice() else {
@@ -245,13 +248,15 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
             script.field(el(object), field, Ok::<_, CallError>(value.clone()));
         }
     }
-    let walk = Ancestors {
-        subject: fruit(),
-        set: ReadSet::new(),
-        until: vec![Known::Node(client), Known::Node(tree)],
-        depth: 8,
-        include_subject: false,
-        verdicts: Vec::new(),
+    let walk = Ancestors::Raw {
+        start: fruit(),
+        up: UpBy::Parent,
+        include_start: false,
+        stop: WalkStop {
+            before: vec![Known::Node(client), Known::Node(tree)],
+            ..WalkStop::default()
+        },
+        reads: NodeReads::always(ReadSet::new()),
     };
     // A walk that met a node Core knows found it, with no node read, so a
     // later step whose condition is that it found none is skipped.
@@ -269,7 +274,7 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
         }),
     });
     let outcomes = reader.ask(vec![Op::Ancestors(BatchStep::boxed(walk)), unless_met]);
-    let ended = "[Done(Ancestors(Ancestry { ancestors: [], end: Met(0), probes: [] })), Skipped]";
+    let ended = "[Done(Ancestors(ReaderCrossingWalkAnswer { nodes: [], end: Before(0), probes: [] })), Skipped]";
     assert_eq!(format!("{outcomes:?}"), ended);
 }
 
@@ -301,15 +306,18 @@ fn a_walk_whose_subject_is_a_known_node_meets_it_with_nothing_walked() {
     script.object_ids(el("folders again"), CLIENT);
     script.object_ids(el("folders"), CLIENT);
     script.same_object(el("folders again"), el("folders"), true);
-    let walk = Ancestors {
-        subject: client(),
-        set: ReadSet::new(),
-        until: vec![Known::Node(kept)],
-        depth: 8,
-        include_subject: true,
-        verdicts: Vec::new(),
+    let walk = Ancestors::Raw {
+        start: client(),
+        up: UpBy::Parent,
+        include_start: true,
+        stop: WalkStop {
+            before: vec![Known::Node(kept)],
+            ..WalkStop::default()
+        },
+        reads: NodeReads::always(ReadSet::new()),
     };
     let outcomes = reader.ask(vec![Op::Ancestors(BatchStep::boxed(walk))]);
-    let ended = "[Done(Ancestors(Ancestry { ancestors: [], end: Met(0), probes: [] }))]";
+    let ended =
+        "[Done(Ancestors(ReaderCrossingWalkAnswer { nodes: [], end: Before(0), probes: [] }))]";
     assert_eq!(format!("{outcomes:?}"), ended);
 }

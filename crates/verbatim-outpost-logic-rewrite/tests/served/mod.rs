@@ -16,13 +16,14 @@ use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{
-    Batch, BatchStep, Done, NodeRead, Op, Read, ReadSet, ReaderChunk, ReaderChunks, Results,
-    StepOutcome, Subject, Vitals,
+    Batch, BatchStep, Done, Op, Read, ReadSet, ReaderChunk, ReaderChunks, Results, StepOutcome,
+    Subject, Vitals,
 };
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::fixtures::{
     RUN, ended, outpost, program, request, uia, uia_event, window,
 };
+use verbatim_protocol::peer::walk_answers::ReaderNodeAnswer;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
     Addressed, Answer, Ask, Assignment, Cancel, CancelReason, Follow, FromOutpost, Handled,
@@ -109,10 +110,9 @@ impl Step {
 }
 
 /// The read of the node `id`, in the nodes' window.
-pub fn node_read(id: Id) -> NodeRead {
-    NodeRead {
+pub fn node_read(id: Id) -> ReaderNodeAnswer<NodeRef> {
+    ReaderNodeAnswer {
         node: ReaderNodeRef::Uia(reference(id)),
-        window: window(NODE_WINDOW),
         values: PropertyReads::default(),
     }
 }
@@ -398,7 +398,7 @@ impl Served {
 
     /// Asks for the steps `steps` as request `number`.
     pub fn send(&mut self, number: u64, steps: Vec<Op>) {
-        let batch = Batch::new(steps).expect("a batch");
+        let batch = Batch::new(steps, Vec::new()).expect("a batch");
         self.ask_for(number, OutpostAsk::Steps(Addressed::fixture(batch)));
     }
 

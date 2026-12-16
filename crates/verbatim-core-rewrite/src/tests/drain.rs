@@ -12,7 +12,8 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::WindowRelation;
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_protocol::peer::EventKind;
-use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::batch::{Done, StepOutcome};
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{ListenerTell, WinEvent, fixtures};
 
@@ -149,7 +150,7 @@ fn reads_node(rig: &mut Rig, number: u64, ids: MsaaIds) -> Did {
 pub(super) fn answers_object(rig: &mut Rig, number: u64, ids: MsaaIds) -> Did {
     let read = vec![
         Done::Read(object(number, ids, true)),
-        super::inputs::walk(Vec::new(), WalkEnd::Top),
+        super::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
     ];
     answers(rig, read)
 }
@@ -306,7 +307,7 @@ fn an_msaa_focus_waiting_for_the_pump_joins_after_a_ui_automation_focus_told_lat
     // F joined last, so it is the last queued focus.
     assert!(last_focus(&rig).starts_with("object "));
     assert_eq!(
-        super::inputs::hears(&mut rig, 7, 9, &[], WalkEnd::Top),
+        super::inputs::hears(&mut rig, 7, 9, &[], ReaderCrossingWalkEnd::Exhausted),
         ["ask 40 Read"]
     );
     // U is committed; then F's job reads its ancestry at its turn, after that
@@ -477,7 +478,10 @@ fn a_newer_focus_refused_at_its_read_leaves_the_older_taken() {
     // none is focused.
     let unfocused = vec![Done::Read(candidate(21, client(3), false))];
     assert_eq!(answers(&mut rig, unfocused), ["ask 40 Ancestors"]);
-    let above = super::inputs::walk(vec![super::msaa::states_of(5, false)], WalkEnd::Top);
+    let above = super::inputs::walk(
+        vec![super::msaa::unread(5)],
+        ReaderCrossingWalkEnd::Exhausted,
+    );
     assert_eq!(answers(&mut rig, vec![above]), [CANDIDATE]);
     assert_eq!(
         reads_object(&mut rig, 20, client(0)),

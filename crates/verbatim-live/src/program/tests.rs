@@ -126,9 +126,11 @@ fn shapes(kind: OpKind, count: u16) -> Vec<Shape> {
         }
         other @ (OpKind::Read
         | OpKind::Test
-        | OpKind::Related
+        | OpKind::PathFrom
+        | OpKind::UiaControllerFor
         | OpKind::Ancestors
-        | OpKind::Descendants
+        | OpKind::Subtree
+        | OpKind::Resume
         | OpKind::IsOneOf
         | OpKind::Activate
         | OpKind::TakeFocus

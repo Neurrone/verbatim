@@ -141,6 +141,10 @@ pub(crate) fn apply_command(
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .disconnect(&id)?,
+        TreeCommand::Loop(id, to) => tree
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .loop_to(&id, &to)?,
     }
     Ok(())
 }

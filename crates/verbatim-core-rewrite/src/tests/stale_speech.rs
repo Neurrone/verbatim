@@ -10,10 +10,12 @@
 use std::any::Any;
 use std::cell::RefCell;
 
+use crate::tests::inputs::NodeRead;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, UtteranceId, WindowHandle};
-use verbatim_protocol::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::batch::{Done, StepOutcome};
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
 use super::APP;
 use super::inputs::{JOINED, control, finds, focuses, gains, identified};
@@ -78,7 +80,7 @@ fn kept(rig: &Rig) -> (usize, usize) {
 /// then the probe says the ancestors plain, outermost first, as utterances
 /// 1 and 2, and the default says the focus about itself, as utterance 3.
 fn first(rig: &mut Rig) {
-    let did = gains(rig, 1, (&[2, 3], WalkEnd::Top), 1);
+    let did = gains(rig, 1, (&[2, 3], ReaderCrossingWalkEnd::Exhausted), 1);
     let said = [
         "ask Listener Read Ancestors",
         "ask 40 Read",
@@ -110,7 +112,7 @@ fn a_focus_that_leaves_the_ancestry_drops_the_old_focus_speech_before_its_own() 
     let mut rig = rig();
     first(&mut rig);
     // Met at control 2: the ancestry is 4, 5, 2, 3, without control 1.
-    let did = gains(&mut rig, 4, (&[5], WalkEnd::Met(1)), 4);
+    let did = gains(&mut rig, 4, (&[5], ReaderCrossingWalkEnd::Before(1)), 4);
     assert_eq!(did, joined(Some("drop stale 3"), &["say c5", "say c4"]));
     // Utterance 3 keeps its subject until its `Ended`; 6 is the new focus's.
     assert_eq!(kept(&rig), (2, 2));
@@ -126,7 +128,12 @@ fn a_focus_inside_the_old_focus_or_the_same_control_again_keeps_its_speech() {
     for (number, met) in [(4, 0), (1, 1)] {
         let mut rig = rig();
         first(&mut rig);
-        let did = gains(&mut rig, number, (&[], WalkEnd::Met(met)), number);
+        let did = gains(
+            &mut rig,
+            number,
+            (&[], ReaderCrossingWalkEnd::Before(met)),
+            number,
+        );
         let said = format!("say c{number}");
         assert_eq!(did, joined(None, &[&said]), "{number}");
         assert_eq!(kept(&rig), (2, 2), "{number}");
@@ -141,7 +148,7 @@ fn a_focus_inside_the_old_focus_or_the_same_control_again_keeps_its_speech() {
 fn a_window_switch_drops_stale_speech_then_stops_all_speech() {
     let mut rig = rig();
     first(&mut rig);
-    let did = gains(&mut rig, 4, (&[], WalkEnd::Top), 4);
+    let did = gains(&mut rig, 4, (&[], ReaderCrossingWalkEnd::Exhausted), 4);
     let said = [
         "ask Listener Read Ancestors",
         "ask 40 Read",
@@ -165,7 +172,7 @@ fn an_utterance_dropped_as_stale_is_named_until_its_end_arrives() {
     let mut rig = rig();
     first(&mut rig);
     assert_eq!(
-        gains(&mut rig, 4, (&[], WalkEnd::Met(1)), 4),
+        gains(&mut rig, 4, (&[], ReaderCrossingWalkEnd::Before(1)), 4),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -177,11 +184,11 @@ fn an_utterance_dropped_as_stale_is_named_until_its_end_arrives() {
     );
     // Utterance 3 is c1's, 4 is c4's; the walk from 6 meets control 2,
     // place 1 of the ancestry 4, 2, 3.
-    let did = gains(&mut rig, 6, (&[], WalkEnd::Met(1)), 6);
+    let did = gains(&mut rig, 6, (&[], ReaderCrossingWalkEnd::Before(1)), 6);
     assert_eq!(did, joined(Some("drop stale 3 4"), &["say c6"]));
     ends(&mut rig, 3).nothing();
     ends(&mut rig, 4).nothing();
-    let did = gains(&mut rig, 7, (&[], WalkEnd::Met(1)), 7);
+    let did = gains(&mut rig, 7, (&[], ReaderCrossingWalkEnd::Before(1)), 7);
     assert_eq!(did, joined(Some("drop stale 5"), &["say c7"]));
     ends(&mut rig, 5).nothing();
     ends(&mut rig, 6).nothing();
@@ -199,7 +206,7 @@ fn speech_about_a_control_committed_again_or_now_an_ancestor_is_marked() {
     let one = HANDLE
         .with_borrow(Clone::clone)
         .expect("the focus was lent");
-    let did = gains(&mut rig, 1, (&[], WalkEnd::Met(1)), 1);
+    let did = gains(&mut rig, 1, (&[], ReaderCrossingWalkEnd::Before(1)), 1);
     assert_eq!(did, joined(None, &["say c1"]));
     assert_eq!(kept(&rig), (2, 2));
     let again = one.clone();
@@ -209,7 +216,7 @@ fn speech_about_a_control_committed_again_or_now_an_ancestor_is_marked() {
     );
     assert_eq!(kept(&rig), (3, 3));
     // Control 4 is inside control 1: the ancestry is 4, 1, 2, 3.
-    let did = gains(&mut rig, 4, (&[], WalkEnd::Met(0)), 4);
+    let did = gains(&mut rig, 4, (&[], ReaderCrossingWalkEnd::Before(0)), 4);
     assert_eq!(did, joined(None, &["say c4"]));
     assert_eq!(kept(&rig), (4, 4));
     assert_eq!(
@@ -219,7 +226,7 @@ fn speech_about_a_control_committed_again_or_now_an_ancestor_is_marked() {
     assert_eq!(kept(&rig), (5, 5));
     // Control 6 meets control 2: the ancestry is 6, 2, 3, so every utterance
     // about control 1 or control 4 is dropped, the two said since included.
-    let did = gains(&mut rig, 6, (&[], WalkEnd::Met(2)), 6);
+    let did = gains(&mut rig, 6, (&[], ReaderCrossingWalkEnd::Before(2)), 6);
     assert_eq!(did, joined(Some("drop stale 3 4 5 6 7"), &["say c6"]));
 }
 
@@ -237,7 +244,7 @@ fn empty_speech_and_speech_about_a_control_the_focus_left_are_not_said() {
         .expect("the focus was lent");
     rig.does(move |cx| cx.say_about(&older, "")).nothing();
     assert_eq!(
-        gains(&mut rig, 4, (&[], WalkEnd::Met(1)), 4),
+        gains(&mut rig, 4, (&[], ReaderCrossingWalkEnd::Before(1)), 4),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -251,7 +258,7 @@ fn empty_speech_and_speech_about_a_control_the_focus_left_are_not_said() {
         .with_borrow(Clone::clone)
         .expect("the focus was lent");
     assert_eq!(
-        gains(&mut rig, 6, (&[], WalkEnd::Met(1)), 6),
+        gains(&mut rig, 6, (&[], ReaderCrossingWalkEnd::Before(1)), 6),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -286,7 +293,12 @@ fn unidentified(number: u64) -> NodeRead {
 /// The listener answers the focus job's read: `read`, and `ancestors`,
 /// nearest first, to `end`.
 #[track_caller]
-fn hears_read(rig: &mut Rig, read: NodeRead, ancestors: Vec<NodeRead>, end: WalkEnd) -> Did {
+fn hears_read(
+    rig: &mut Rig,
+    read: NodeRead,
+    ancestors: Vec<NodeRead>,
+    end: ReaderCrossingWalkEnd,
+) -> Did {
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
         StepOutcome::Done(super::inputs::walk(ancestors, end)),
@@ -307,7 +319,7 @@ fn speech_about_a_focus_with_no_identity_is_dropped_at_the_next_commit() {
         &mut rig,
         unidentified(8),
         Vec::new(),
-        WalkEnd::Met(0),
+        ReaderCrossingWalkEnd::Before(0),
     ));
     did.push(finds(&mut rig, 8, 1));
     // Its node is not found: its identity is not the one the application
@@ -322,7 +334,7 @@ fn speech_about_a_focus_with_no_identity_is_dropped_at_the_next_commit() {
     assert_eq!(kept(&rig), (2, 2));
     // Control 1 again: c8's speech, utterance 4, is dropped as stale.
     // The unfound focus had no watch to cancel.
-    let did = gains(&mut rig, 1, (&[], WalkEnd::Met(0)), 1);
+    let did = gains(&mut rig, 1, (&[], ReaderCrossingWalkEnd::Before(0)), 1);
     let [read, find, follow, _] = JOINED;
     assert_eq!(did, [read, find, follow, "drop stale 4", "say c1"]);
 }
@@ -365,7 +377,7 @@ fn item_then(item: Read, under: bool, menu: Read) -> Did {
             &mut rig,
             menu_control(1, item.0, item.1),
             ancestors,
-            WalkEnd::Top,
+            ReaderCrossingWalkEnd::Exhausted,
         ),
         ["ask 40 Read"]
     );
@@ -388,7 +400,12 @@ fn item_then(item: Read, under: bool, menu: Read) -> Did {
     let window = u32::try_from(window).expect("a small number");
     let mut did = focuses(&mut rig, 2, 1);
     let read = menu_control(2, menu.0, menu.1);
-    did.push(hears_read(&mut rig, read, Vec::new(), WalkEnd::Met(window)));
+    did.push(hears_read(
+        &mut rig,
+        read,
+        Vec::new(),
+        ReaderCrossingWalkEnd::Before(window),
+    ));
     did.push(finds(&mut rig, 2, 1));
     did
 }

@@ -2,7 +2,8 @@
 //! still the focus.
 
 use verbatim_model::property::PropertyId;
-use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::batch::{Done, StepOutcome};
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{EventKind, PropertyReads, fixtures, step};
 
 use super::{
@@ -27,14 +28,14 @@ fn a_late_result_for_the_focus_is_kept_until_another_object_is_committed() {
     };
     assert_eq!(held(&mut rig), kept);
     // The same object again keeps it.
-    let did = gains(&mut rig, 1, (&[], WalkEnd::Met(1)), 1);
+    let did = gains(&mut rig, 1, (&[], ReaderCrossingWalkEnd::Before(1)), 1);
     assert_eq!(did, joined(&[], "c1"));
     let again = Held {
         late: vec![FocusSlot::Probe],
         ..live(3, Some(1), &[1, 2, 3])
     };
     assert_eq!(held(&mut rig), again);
-    let did = gains(&mut rig, 4, (&[], WalkEnd::Met(1)), 4);
+    let did = gains(&mut rig, 4, (&[], ReaderCrossingWalkEnd::Before(1)), 4);
     let dropped = [
         "ask Listener Read Ancestors",
         "ask 40 Read",
@@ -114,7 +115,7 @@ fn after_a_fixture_commit_the_walk_is_given_no_stops() {
         ..live(2, None, &[])
     };
     assert_eq!(held(&mut rig), fixture);
-    let did = gains(&mut rig, 1, (&[2], WalkEnd::Top), 1);
+    let did = gains(&mut rig, 1, (&[2], ReaderCrossingWalkEnd::Exhausted), 1);
     assert_eq!(did, FOUND);
     assert_eq!(rig.until, Some(stops_at(&[])));
     assert_eq!(held(&mut rig), live(3, Some(1), &[1, 2]));
@@ -171,7 +172,7 @@ fn the_listener_keeps_the_last_focus_accepteds_element_alone() {
     first(&mut rig);
     assert_eq!(rig.kept(Peer::Listener), ids(&[1]));
     assert_eq!(
-        gains(&mut rig, 4, (&[], WalkEnd::Met(1)), 4),
+        gains(&mut rig, 4, (&[], ReaderCrossingWalkEnd::Before(1)), 4),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -208,7 +209,10 @@ fn a_focus_has_a_node_only_if_the_focused_element_is_its_own() {
         }
         let steps = vec![
             StepOutcome::Done(Done::Read(element)),
-            StepOutcome::Done(crate::tests::inputs::walk(Vec::new(), WalkEnd::Top)),
+            StepOutcome::Done(crate::tests::inputs::walk(
+                Vec::new(),
+                ReaderCrossingWalkEnd::Exhausted,
+            )),
         ];
         assert_eq!(
             rig.answer(Peer::Listener, crate::tests::inputs::answered(steps)),
@@ -242,20 +246,20 @@ fn a_kept_focus_is_the_focus_while_its_control_is_and_still_only_in_its_commit()
     first(&mut rig);
     let one = kept(&mut rig);
     assert_eq!(judged(&mut rig, &one), (true, true));
-    let did = gains(&mut rig, 1, (&[], WalkEnd::Met(1)), 1);
+    let did = gains(&mut rig, 1, (&[], ReaderCrossingWalkEnd::Before(1)), 1);
     assert_eq!(did, joined(&[], "c1"));
     assert_eq!(judged(&mut rig, &one), (true, false));
     let again = kept(&mut rig);
     assert_eq!(judged(&mut rig, &again), (true, true));
     assert_eq!(
-        gains(&mut rig, 4, (&[], WalkEnd::Met(1)), 4),
+        gains(&mut rig, 4, (&[], ReaderCrossingWalkEnd::Before(1)), 4),
         joined(&[1, 2], "c4")
     );
     assert_eq!(judged(&mut rig, &one), (false, false));
     assert_eq!(judged(&mut rig, &again), (false, false));
     // The focus comes back to control 1: NVDA's `==` holds again.
     assert_eq!(
-        gains(&mut rig, 1, (&[], WalkEnd::Met(1)), 1),
+        gains(&mut rig, 1, (&[], ReaderCrossingWalkEnd::Before(1)), 1),
         joined(&[3], "c1")
     );
     assert_eq!(judged(&mut rig, &one), (true, false));

@@ -1,0 +1,16 @@
+{
+  "id": "root",
+  "role": "window",
+  "name": "Matrix Window",
+  "children": [
+    {
+      "id": "notes",
+      "role": "group",
+      "name": "Fruit",
+      "children": [
+        { "id": "label", "role": "static_text", "name": "Apples" },
+        { "id": "leaf", "role": "static_text", "name": "Pears", "nested": 100 }
+      ]
+    }
+  ]
+}

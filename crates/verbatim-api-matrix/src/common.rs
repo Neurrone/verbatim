@@ -6,6 +6,7 @@
 mod mock;
 mod reached;
 mod reader;
+mod walks;
 mod worker;
 
 use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
@@ -20,13 +21,14 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet, TextDetails, TextUnit};
 use verbatim_protocol::peer::Follow;
 use verbatim_protocol::peer::batch::{
-    Ancestors, Batch, Caret, ComparePoints, Done as StepDone, Op, Point, PointOf, Read, ReadSet,
-    ReadText, Related, Relation, SelectionEdge, StepOutcome, StepPlace, Subject, WalkEnd,
+    Batch, Caret, ComparePoints, Done as StepDone, Op, Point, PointOf, Read, ReadSet, ReadText,
+    SelectionEdge, StepOutcome, StepPlace, Subject,
 };
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::reference::{
     Baseline, NodeRef, ReaderNodeRef, ReaderRef, TextNodeRef,
 };
+use verbatim_protocol::peer::walk::StepMove;
 use verbatim_protocol::peer::{FromOutpost, PropertyRead};
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
@@ -40,6 +42,10 @@ use verbatim_win32::threads::{MayBlock, Mta};
 pub use mock::MockApp;
 pub use reached::{Child, Reached};
 pub use reader::{Api, Reader};
+pub use walks::{
+    Nodes, Way, ancestors, ancestry, below, controller_for, element, path, path_name, paused,
+    walked,
+};
 pub use worker::{Driver, OnWorker};
 
 /// A job of an outpost's worker, the only reader the matrix runs.
@@ -83,11 +89,11 @@ fn quiet() -> Hearing<FollowHeard<Element>> {
 
 /// `steps` as a batch, each run when the ones it names are done.
 pub fn batch(steps: Vec<Op>) -> Batch {
-    Batch::new(steps).expect("a batch the model accepts")
+    Batch::new(steps, Vec::new()).expect("a batch the model accepts")
 }
 
-/// The steps that reach `child`, and how a step names it after them:
-/// under UI Automation the window's first child, then its next siblings;
+/// The step that reaches `child`, and how a step names it after it:
+/// under UI Automation the window's first child, then on to a next sibling;
 /// under MSAA the client area's child id, with no step.
 pub fn reach(app: &MockApp, child: Child) -> (Vec<Op>, Reached) {
     let (child_id, siblings) = child.place();
@@ -101,20 +107,12 @@ pub fn reach(app: &MockApp, child: Child) -> (Vec<Op>, Reached) {
             }),
         ),
         Api::Uia => {
-            let first = Op::from(Related {
-                subject: window(app),
-                relation: Relation::FirstChild,
-                set: ReadSet::new(),
-            });
-            let mut steps = vec![first];
-            for of in 0..siblings {
-                steps.push(Op::from(Related {
-                    subject: Reached::Item(StepPlace(of)).into(),
-                    relation: Relation::NextSibling,
-                    set: ReadSet::new(),
-                }));
-            }
-            (steps, Reached::Item(StepPlace(siblings)))
+            let mut moves = vec![StepMove::FirstChild];
+            moves.extend((0..siblings).map(|_| StepMove::Next));
+            (
+                vec![path(window(app), &moves, &[])],
+                Reached::Answered(StepPlace(0)),
+            )
         }
     }
 }
@@ -132,53 +130,12 @@ pub fn read(subject: impl Into<Subject<NodeRef>>, set: &[PropertyId]) -> Op {
     })
 }
 
-/// The step to `subject`'s `relation`, reading each node's name.
-pub fn related(subject: impl Into<Subject<NodeRef>>, relation: Relation) -> Op {
-    Op::from(Related {
-        subject: subject.into(),
-        relation,
-        set: ReadSet::of(&[PropertyId::Name]),
-    })
-}
-
-/// The names of the nodes a relation's step answered.
-///
-/// # Panics
-///
-/// When the step did not answer a relation, or a name's read failed.
-pub fn related_names(outcome: &StepOutcome) -> Vec<Option<PropertyValue>> {
-    match outcome {
-        StepOutcome::Done(StepDone::Related(nodes)) => nodes
-            .iter()
-            .flat_map(|node| node.values.0.iter().map(read_value))
-            .collect(),
-        other @ (StepOutcome::Done(_)
-        | StepOutcome::Refused(_)
-        | StepOutcome::NotThere(_)
-        | StepOutcome::Failed(_)
-        | StepOutcome::Skipped) => panic!("not a relation's answer: {other:?}"),
-    }
-}
-
 /// What `op` answers on its own, the worker's arena empty after.
 pub fn answer_alone(op: Op) -> StepOutcome {
     let mut reader = Reader::new();
     let mut outcomes = reader.keep(vec![op]);
     reader.release(&mut outcomes);
     outcomes.pop().expect("the step's outcome")
-}
-
-/// A walk up from `subject` to the top, reading each ancestor's name and
-/// role.
-pub fn ancestors(subject: impl Into<Subject<NodeRef>>) -> Op {
-    Op::from(Ancestors {
-        subject: subject.into(),
-        until: Vec::new(),
-        depth: 4,
-        include_subject: false,
-        verdicts: Vec::new(),
-        set: ReadSet::of(&[PropertyId::Name, PropertyId::Role]),
-    })
 }
 
 /// What `calls` answers on a platform of its own, made on a thread of its
@@ -276,16 +233,8 @@ pub fn reached(
     }
     let outcomes = run(steps);
     let subject = match outcomes.last() {
-        Some(StepOutcome::Done(StepDone::Related(nodes))) => match nodes.as_slice() {
-            [node] => match &node.node {
-                ReaderNodeRef::Uia(element) => Reached::Element(element.clone()),
-                other @ (ReaderNodeRef::Msaa(_) | ReaderNodeRef::Window(_)) => {
-                    panic!("{child:?} was reached as {other:?}, not an element")
-                }
-            },
-            nodes => panic!("{child:?} was reached as {nodes:?}"),
-        },
-        other => panic!("{child:?} was not reached: {other:?}"),
+        Some(outcome) => Reached::Element(element(outcome)),
+        None => panic!("{child:?} was not reached"),
     };
     (subject, outcomes)
 }
@@ -319,10 +268,22 @@ pub fn hung(
     child: Child,
     op: impl Fn(Reached) -> Op,
 ) -> (String, Option<StepOutcome>) {
-    let (held, outcome) = abandoned(app, child, |_, subject| {
-        let mut steps = vec![read(desktop_client(), &[PropertyId::Name])];
-        steps.extend((0..9).map(|_| op(subject.clone())));
-        Job::Steps(Run::new(request(2), None, batch(steps)))
+    hung_after(app, child, |_, subject| {
+        (0..9).map(|_| op(subject.clone())).collect()
+    })
+}
+
+/// [`hung`] with the steps after the first given by `steps`, which may run
+/// jobs before them on the worker.
+pub fn hung_after(
+    app: &mut MockApp,
+    child: Child,
+    steps: impl FnOnce(&dyn Fn(Job) -> Outcome, Reached) -> Vec<Op>,
+) -> (String, Option<StepOutcome>) {
+    let (held, outcome) = abandoned(app, child, |run, subject| {
+        let mut all = vec![read(desktop_client(), &[PropertyId::Name])];
+        all.extend(steps(run, subject));
+        Job::Steps(Run::new(request(2), None, batch(all)))
     });
     let Outcome::Abandoned(run) = outcome else {
         panic!("a batch's job gave {outcome:?}, not a stop at a refused call");
@@ -519,43 +480,24 @@ fn read_value(read: &PropertyRead) -> Option<PropertyValue> {
     }
 }
 
-/// The values a read answered, in its set's order.
+/// The values a read answered, in its set's order, or those of each element
+/// a relation to several answered.
 ///
 /// # Panics
 ///
-/// When the step did not answer a read, or a property's read failed.
+/// When the step answered neither, or a property's read failed.
 pub fn values(outcome: &StepOutcome) -> Vec<Option<PropertyValue>> {
     match outcome {
         StepOutcome::Done(StepDone::Read(node)) => node.values.0.iter().map(read_value).collect(),
+        StepOutcome::Done(StepDone::UiaControllerFor(nodes)) => nodes
+            .iter()
+            .flat_map(|node| node.values.0.iter().map(read_value))
+            .collect(),
         other @ (StepOutcome::Done(_)
         | StepOutcome::Refused(_)
         | StepOutcome::NotThere(_)
         | StepOutcome::Failed(_)
         | StepOutcome::Skipped) => panic!("not a read's answer: {other:?}"),
-    }
-}
-
-/// The values of each ancestor a walk answered, nearest first, and where
-/// it ended.
-///
-/// # Panics
-///
-/// When the step did not answer a walk.
-pub fn ancestry(outcome: &StepOutcome) -> (Vec<Vec<Option<PropertyValue>>>, WalkEnd) {
-    match outcome {
-        StepOutcome::Done(StepDone::Ancestors(ancestry)) => (
-            ancestry
-                .ancestors
-                .iter()
-                .map(|node| node.values.0.iter().map(read_value).collect())
-                .collect(),
-            ancestry.end,
-        ),
-        other @ (StepOutcome::Done(_)
-        | StepOutcome::Refused(_)
-        | StepOutcome::NotThere(_)
-        | StepOutcome::Failed(_)
-        | StepOutcome::Skipped) => panic!("not a walk's answer: {other:?}"),
     }
 }
 

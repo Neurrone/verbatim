@@ -6,6 +6,7 @@ mod plans;
 mod references;
 mod steps;
 mod typed;
+mod walks;
 
 use super::batch::{self, Done, Malformed, StepOutcome};
 use super::fixtures::node_read;
@@ -57,5 +58,5 @@ fn answer_telling<A: Asks>(
         panic!("a result");
     };
     let mut objects = HeldObjects::of(PeerGeneration(fixtures::request(2)));
-    (prepared.parse)(results, misread, &mut objects.holding(None))
+    (prepared.into_batch().1)(results, misread, &mut objects.holding(None))
 }

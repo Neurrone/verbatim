@@ -6,15 +6,16 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use crate::tests::inputs::NodeRead;
 use verbatim_model::{Pid, ReaderSettings, TextUnit, TypingEcho};
-use verbatim_protocol::peer::batch::{
-    Done, NodeRead, ReaderCaretAt, ReaderChunk, ReaderChunks, StepOutcome, WalkEnd,
-};
+use verbatim_protocol::peer::batch::{Done, ReaderCaretAt, ReaderChunk, ReaderChunks, StepOutcome};
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
     FromListener, NonEmpty, ProcessKey, Program, ProgramOf, ServedBy, fixtures,
 };
 
 use super::APP;
+use super::inputs::windowed;
 use super::inputs::{control, finds, focuses};
 use super::rig::Did;
 use super::rig::Rig;
@@ -82,11 +83,11 @@ fn exited(rig: &mut Rig, pid: u32) {
 
 /// Control `number` in a window of `owner`, which serves it.
 fn in_process(number: u64, owner: Owner) -> NodeRead {
-    let mut read = control(number, 1);
     let program = program(owner);
-    read.window.process = ServedBy::Process(program.key);
-    read.window.program = ProgramOf::Owner(program);
-    read
+    windowed(control(number, 1), |window| {
+        window.process = ServedBy::Process(program.key);
+        window.program = ProgramOf::Owner(program);
+    })
 }
 
 /// A focus on control `number`, in a window of `owners[0]`, whose ancestors,
@@ -100,7 +101,10 @@ pub(super) fn commit(rig: &mut Rig, number: u64, owners: &[Owner]) -> Did {
         .map(|(at, owner)| in_process(number * 10 + at, *owner));
     let steps = vec![
         StepOutcome::Done(Done::Read(in_process(number, owners[0]))),
-        StepOutcome::Done(super::inputs::walk(ancestors.collect(), WalkEnd::Top)),
+        StepOutcome::Done(super::inputs::walk(
+            ancestors.collect(),
+            ReaderCrossingWalkEnd::Exhausted,
+        )),
     ];
     did.push(rig.answer(Peer::Listener, super::inputs::answered(steps)));
     did.push(finds(rig, number, 1));
@@ -367,11 +371,15 @@ fn a_console_window_is_named_after_its_client_not_its_host() {
     process(&mut rig, 71);
     // The console host serves the window; Windows names cmd its owner.
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
-    let mut read = in_process(1, (70, "conhost"));
-    read.window.program = ProgramOf::Owner(program((71, "cmd")));
+    let read = windowed(in_process(1, (70, "conhost")), |window| {
+        window.program = ProgramOf::Owner(program((71, "cmd")));
+    });
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(super::inputs::walk(Vec::new(), WalkEnd::Top)),
+        StepOutcome::Done(super::inputs::walk(
+            Vec::new(),
+            ReaderCrossingWalkEnd::Exhausted,
+        )),
     ];
     assert_eq!(
         rig.answer(Peer::Listener, super::inputs::answered(steps)),
@@ -437,18 +445,23 @@ fn a_program_whose_name_was_not_read_enters_none() {
     // one Windows lets no one open, so its name was not read. The program
     // whose reader told the focus, 40, is Notepad, which names neither.
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
-    let mut read = in_process(1, (54, ""));
-    read.window.program = ProgramOf::Unreadable;
-    let mut ancestor = in_process(11, (55, ""));
+    let read = windowed(in_process(1, (54, "")), |window| {
+        window.program = ProgramOf::Unreadable;
+    });
     let unopenable = ProcessKey::Unopenable(Pid::of::<55>());
-    ancestor.window.process = ServedBy::Process(unopenable);
-    ancestor.window.program = ProgramOf::Owner(Program {
-        key: unopenable,
-        name: AppName::NotRead,
+    let ancestor = windowed(in_process(11, (55, "")), |window| {
+        window.process = ServedBy::Process(unopenable);
+        window.program = ProgramOf::Owner(Program {
+            key: unopenable,
+            name: AppName::NotRead,
+        });
     });
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(super::inputs::walk(vec![ancestor], WalkEnd::Top)),
+        StepOutcome::Done(super::inputs::walk(
+            vec![ancestor],
+            ReaderCrossingWalkEnd::Exhausted,
+        )),
     ];
     assert_eq!(
         rig.answer(Peer::Listener, super::inputs::answered(steps)),

@@ -8,15 +8,15 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use super::batch::{
-    Batch, Guard, Known, Malformed, Op, Point, PointOf, Redirect, Results, StepOutcome, StepPlace,
-    Verdict, Windows,
+    Batch, Guard, Malformed, Op, Point, PointOf, Redirect, Results, StepOutcome, StepPlace, Verdict,
 };
 use super::failure::{Failure, NotRead, StepFailed, Unanswered};
 use super::reference::{CoreRef, Holding, MsaaNodeRef, PlainWindow, Token, UiaNode};
 use super::set::PropertySet;
 use super::step::sealed::Sealed as Closed;
-use super::step::{Ancestors, Found, GivesNodes, Heard, If, Read, Step, Walked};
+use super::step::{Ancestors, CrossingWalkAnswer, Found, GivesNodes, Heard, If, Read, Step};
 use super::subject::{Earlier, Subject, SubjectSeal};
+use super::walk::{UpBy, WalkStop};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
 
@@ -25,7 +25,18 @@ type Parsed = Result<Box<dyn Any + Send>, StepFailed>;
 
 /// Parses one step's outcome, given why the step its condition tests has no
 /// answer, if it has none.
-type ParseStep = fn(StepOutcome, Option<StepFailed>, &mut Holding<'_>) -> Result<Parsed, Malformed>;
+type ParseStep =
+    fn(StepOutcome, usize, Option<StepFailed>, &mut Holding<'_>) -> Result<Parsed, Malformed>;
+
+/// One step's parse, with what its answer is parsed by.
+#[derive(Debug)]
+struct Awaited {
+    parse: ParseStep,
+    /// The step's own [`places`](Step::places).
+    places: usize,
+    /// The step its condition tests.
+    tested: Option<StepPlace>,
+}
 
 /// What tells one plan from another.
 type PlanMark = Arc<()>;
@@ -45,8 +56,7 @@ pub enum NoPlace {
 pub struct Plan {
     mark: PlanMark,
     steps: Vec<Op>,
-    /// Each step's parse, with the step its condition tests.
-    parse: Vec<(ParseStep, Option<StepPlace>)>,
+    parse: Vec<Awaited>,
 }
 
 /// A step's answer, to be read once from its plan's answers; until then, a
@@ -65,10 +75,11 @@ impl<S> fmt::Debug for Handle<S> {
 
 fn parse_boxed<S: Step>(
     step: StepOutcome,
+    places: usize,
     tested: Option<StepFailed>,
     by: &mut Holding<'_>,
 ) -> Result<Parsed, Malformed> {
-    let answer = outcome::<S>(step, tested, by)?;
+    let answer = outcome::<S>(step, places, tested, by)?;
     Ok(answer.map(|answer| -> Box<dyn Any + Send> { Box::new(answer) }))
 }
 
@@ -143,8 +154,12 @@ impl Plan {
         // A place kept for a step written later is counted.
         let place = self.parse.len();
         let tested = when.as_ref().and_then(Guard::tested);
+        self.parse.push(Awaited {
+            parse: parse_boxed::<S>,
+            places: step.places(),
+            tested,
+        });
         self.steps.push(step.op(when));
-        self.parse.push((parse_boxed::<S>, tested));
         Handle {
             mark: Arc::clone(&self.mark),
             place,
@@ -209,8 +224,9 @@ pub type Parse<A, F> =
 /// let Prepared { steps, .. } = focus_of::<()>();
 /// ```
 pub struct Prepared<A, F = Unanswered> {
-    pub(super) steps: Vec<Op>,
-    pub(super) parse: Parse<A, F>,
+    steps: Vec<Op>,
+    verdicts: Vec<Verdict>,
+    parse: Parse<A, F>,
 }
 
 impl<A: 'static, F: 'static> Prepared<A, F> {
@@ -221,7 +237,7 @@ impl<A: 'static, F: 'static> Prepared<A, F> {
     ///
     /// The batch's own, as [`Batch::new`] gives it.
     pub fn into_batch(self) -> (Result<Batch, Malformed>, Parse<A, F>) {
-        (Batch::new(self.steps), self.parse)
+        (Batch::new(self.steps, self.verdicts), self.parse)
     }
 
     /// The same request, its answer turned by `parse`, which finds why an
@@ -234,6 +250,7 @@ impl<A: 'static, F: 'static> Prepared<A, F> {
         let first = self.parse;
         Prepared {
             steps: self.steps,
+            verdicts: self.verdicts,
             parse: Box::new(
                 move |results, misread, by| match first(results, misread, by)? {
                     Ok(answer) => parse(answer).map(Ok),
@@ -243,45 +260,14 @@ impl<A: 'static, F: 'static> Prepared<A, F> {
         }
     }
 
-    /// The same request, each of its walks that may cross into another
-    /// window, up the ancestors or down across windows
-    /// ([`Windows::Cross`]), sent the verdicts `standing` gives, which is
-    /// asked only if it has one. Core
-    /// gives them as it sends the request, so that a verdict whose half
-    /// second ends while the request waits is held by no job.
+    /// The same request, sent the verdicts `standing` gives, which is asked
+    /// only if one of its walks may cross into another window. Core gives
+    /// them as it sends the request, so that a verdict whose half second ends
+    /// while the request waits is held by no job.
     #[must_use]
     pub fn with_verdicts(mut self, standing: impl FnOnce() -> Vec<Verdict>) -> Self {
-        let mut walks = self.steps.iter_mut().filter_map(|step| match step {
-            Op::Ancestors(walk) => Some(&mut walk.verdicts),
-            Op::Descendants(walk) => match &mut walk.walk.windows {
-                Windows::Cross { verdicts } => Some(verdicts),
-                Windows::Raw => None,
-            },
-            Op::Read(_)
-            | Op::Test(_)
-            | Op::Related(_)
-            | Op::IsOneOf(_)
-            | Op::Activate(_)
-            | Op::TakeFocus(_)
-            | Op::Caret(_)
-            | Op::ReadText(_)
-            | Op::ReadRange(_)
-            | Op::CompareSelection(_)
-            | Op::Select(_)
-            | Op::Locate(_)
-            | Op::MoveBySentence(_)
-            | Op::Visible(_)
-            | Op::Move(_)
-            | Op::FindText(_)
-            | Op::ReadColours(_)
-            | Op::ComparePoints(_) => None,
-        });
-        if let Some(first) = walks.next() {
-            let verdicts = standing();
-            for walk in walks {
-                walk.clone_from(&verdicts);
-            }
-            *first = verdicts;
+        if self.steps.iter().any(Op::crosses) {
+            self.verdicts = standing();
         }
         self
     }
@@ -292,6 +278,7 @@ impl<A: 'static, F: 'static> Prepared<A, F> {
         let parse = self.parse;
         Prepared {
             steps: self.steps,
+            verdicts: self.verdicts,
             parse: Box::new(move |results, misread, by| {
                 Ok(parse(results, misread, by)?.map_err(G::from))
             }),
@@ -339,11 +326,12 @@ pub trait Asks: Sized + Closed {
 /// step its condition tests, `tested`, when that is why it was not run.
 fn outcome<S: Step>(
     outcome: StepOutcome,
+    places: usize,
     tested: Option<StepFailed>,
     by: &mut Holding<'_>,
 ) -> Result<Result<S::Answer, StepFailed>, Malformed> {
     Ok(match outcome {
-        StepOutcome::Done(done) => Ok(S::parse(done, by)?),
+        StepOutcome::Done(done) => Ok(S::parse(done, places, by)?),
         StepOutcome::Refused(refusal) => Err(StepFailed::Refused(refusal)),
         StepOutcome::NotThere(_missing) => Err(StepFailed::NotThere),
         StepOutcome::Failed(why) => Err(StepFailed::Failed(why)),
@@ -364,15 +352,21 @@ impl Asks for Plan {
         let Self { mark, steps, parse } = self;
         Prepared {
             steps,
+            verdicts: Vec::new(),
             parse: Box::new(move |results, misread, by| {
                 if results.steps.len() != parse.len() {
                     return Err(Malformed::StepCount);
                 }
                 let mut steps: Vec<Option<Parsed>> = Vec::with_capacity(parse.len());
-                for (step, (parse, tested)) in results.steps.into_iter().zip(parse) {
+                for (step, awaited) in results.steps.into_iter().zip(parse) {
+                    let Awaited {
+                        parse,
+                        places,
+                        tested,
+                    } = awaited;
                     let tested = tested.and_then(|on| steps.get(usize::from(on.0))?.as_ref());
                     let tested = tested.and_then(|tested| tested.as_ref().err().copied());
-                    steps.push(Some(parse(step, tested, by)?));
+                    steps.push(Some(parse(step, places, tested, by)?));
                 }
                 Ok(Ok(Answers {
                     mark,
@@ -385,28 +379,44 @@ impl Asks for Plan {
 }
 
 /// The read of an event's element, of set `S`, which the reader that told
-/// the event keeps as `token`, and of its ancestors, of set `A`, up to one of
-/// `until`, at most `depth` of them. It fails as the element's read does:
-/// the walk's failure is its own.
+/// the event keeps as `token`, with no node, as [`Heard`] has none.
+#[must_use]
+pub fn of_token<S: PropertySet>(token: &CoreRef<Token>) -> Prepared<Found<S, ()>, NotRead> {
+    Read::<S>::of(Subject::<CoreRef<UiaNode>>::token(
+        token,
+        SubjectSeal::new(),
+    ))
+    .with_node()
+    .prepare()
+    .parsed(|found| Ok(found.without_node()))
+}
+
+/// The read of an event's element, as [`of_token`], and of its ancestors, of
+/// set `A`, ended as `stop` says. It fails as the element's read does: the
+/// walk's failure is its own.
 #[must_use]
 pub fn of_event<S: PropertySet, A: PropertySet>(
     token: &CoreRef<Token>,
-    until: Vec<Known>,
-    depth: u32,
+    stop: WalkStop,
 ) -> Prepared<Heard<S, A>, NotRead> {
     let subject = || Subject::<CoreRef<UiaNode>>::token(token, SubjectSeal::new()).into();
     let mut plan = Plan::new();
     let element = plan.add(Read::<S>::of(subject()).with_node());
     let walked = plan.add(Ancestors::<A> {
-        subject: subject(),
-        until,
-        depth,
-        include_subject: false,
+        start: subject(),
+        up: UpBy::Parent,
+        include_start: false,
+        stop,
         set: PhantomData,
     });
-    let Prepared { steps, parse } = plan.prepare();
+    let Prepared {
+        steps,
+        verdicts,
+        parse,
+    } = plan.prepare();
     Prepared {
         steps,
+        verdicts,
         parse: Box::new(move |results, misread, by| {
             let got = parse(results, misread, by)?;
             Ok(got
@@ -424,33 +434,37 @@ pub struct Completed<S, A> {
     /// The program's focused object, with its node.
     pub focus: Result<Found<S>, StepFailed>,
     /// The window's client object, then its ancestors, nearest first.
-    pub ancestors: Result<Walked<A>, StepFailed>,
+    pub ancestors: Result<CrossingWalkAnswer<A>, StepFailed>,
 }
 
 /// The completion of a UI Automation focus's walk that the listener ended at
 /// the MSAA window `window` (ADR 0003, "A UI Automation focus read"): the
 /// read of the program's focused object, of set `S`, with its node, then the
 /// walk from the window's client object, of set `A`, which may itself be
-/// met, up to one of `until`, at most `depth` of them.
+/// met, ended as `stop` says.
 #[must_use]
 pub fn completion<S: PropertySet, A: PropertySet>(
     window: WindowHandle,
-    until: Vec<Known>,
-    depth: u32,
+    stop: WalkStop,
 ) -> Prepared<Completed<S, A>> {
     let mut plan = Plan::new();
     let focus =
         plan.add(Read::<S>::of(Subject::<CoreRef<UiaNode>>::focus(SubjectSeal::new())).with_node());
     let walked = plan.add(Ancestors::<A> {
-        subject: Subject::<MsaaNodeRef>::window(window).into(),
-        until,
-        depth,
-        include_subject: true,
+        start: Subject::<MsaaNodeRef>::window(window).into(),
+        up: UpBy::Parent,
+        include_start: true,
+        stop,
         set: PhantomData,
     });
-    let Prepared { steps, parse } = plan.prepare();
+    let Prepared {
+        steps,
+        verdicts,
+        parse,
+    } = plan.prepare();
     Prepared {
         steps,
+        verdicts,
         parse: Box::new(move |results, misread, by| {
             let got = parse(results, misread, by)?;
             Ok(got.map(|mut got| Completed {
@@ -510,10 +524,12 @@ impl<S: Step> Asks for S {
     type Failure = NotRead;
 
     fn prepare(self) -> Prepared<Self::Answer, NotRead> {
+        let places = self.places();
         Prepared {
             steps: vec![self.op(None)],
-            parse: Box::new(|results, _misread, by| {
-                let answer = outcome::<S>(lone(results)?, None, by)?;
+            verdicts: Vec::new(),
+            parse: Box::new(move |results, _misread, by| {
+                let answer = outcome::<S>(lone(results)?, places, None, by)?;
                 Ok(answer.map_err(NotRead::Step))
             }),
         }

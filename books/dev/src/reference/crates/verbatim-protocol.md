@@ -83,6 +83,18 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   kind's cached set lists (`tell/event_kinds.rs`). A node read answers its set's
   properties of its own API, which `Found` parses, a property of another
   API being none to the set.
+- The walk kinds are in `walk.rs` as they travel, `walk_answers.rs` holds
+  their answers, and `walk_steps.rs` Core's typed step for each, generic over
+  the set it reads of every node (`docs/design/typed-protocol.md`, section
+  4). Their bounds are types checked as they are made or read: `Steps`,
+  `Depth`, `Budget`, `RawPath` and `DepthAndPause`. An answer that names a
+  place in its request, or a parent among the nodes before it, is checked
+  once against the count the plan kept (`Step::places`) and is then a
+  `StopPlace`, `PathPlace` or `NodePlace` only that parse makes. A paused
+  walk's reference (`PausedTreeRef`, `PausedUiaTreeRef`) is not `Clone` and
+  is moved into its `ResumeTree` or `ResumeUiaTree`. A batch carries Core's
+  verdicts on windows once, and only when one of its steps can cross into
+  another window.
 - A walk's `Matcher` (`matcher.rs`) is typed: `Is` and `IsAnyOf` hold a
   value of their property's kind, made by `Matcher::is` and
   `Matcher::is_any_of` from the model's typed properties, `All` and `Any` at

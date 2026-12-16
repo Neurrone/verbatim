@@ -3,13 +3,16 @@
 //! invisible control of unknown role in its windows says nothing at its
 //! focus, and its popup menu is named "Verbatim".
 
+use crate::tests::inputs::NodeRead;
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet};
-use verbatim_protocol::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::batch::{Done, StepOutcome};
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy};
 
+use super::inputs::windowed;
 use super::inputs::{addressed, control_of, finds, focuses, has, identified};
 use super::rig::{Did, Rig};
 use super::{APP, OWN};
@@ -26,14 +29,15 @@ fn in_process(run: ProcessRun, role: Role, states: StateSet) -> NodeRead {
 }
 
 /// `read`, served by process `run`.
-fn served(run: ProcessRun, mut read: NodeRead) -> NodeRead {
+fn served(run: ProcessRun, read: NodeRead) -> NodeRead {
     let key = ProcessKey::Run(run);
-    read.window.process = ServedBy::Process(key);
-    read.window.program = ProgramOf::Owner(Program {
-        key,
-        name: AppName::of("program"),
-    });
-    read
+    windowed(read, |window| {
+        window.process = ServedBy::Process(key);
+        window.program = ProgramOf::Owner(Program {
+            key,
+            name: AppName::of("program"),
+        });
+    })
 }
 
 /// The focus on control 1, read as `read`, committed: what Core did once
@@ -43,7 +47,10 @@ fn commits(read: NodeRead) -> Did {
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(super::inputs::walk(Vec::new(), WalkEnd::Top)),
+        StepOutcome::Done(super::inputs::walk(
+            Vec::new(),
+            ReaderCrossingWalkEnd::Exhausted,
+        )),
     ];
     assert_eq!(
         rig.answer(Peer::Listener, super::inputs::answered(steps)),

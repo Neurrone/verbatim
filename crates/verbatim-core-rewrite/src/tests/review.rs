@@ -5,8 +5,8 @@
 //! "The focus").
 
 use verbatim_model::TextUnit;
-use verbatim_protocol::peer::batch::WalkEnd;
 use verbatim_protocol::peer::step::Caret;
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
 use super::APP;
 use super::inputs::{caret_read, ids};
@@ -77,7 +77,12 @@ fn each_commit_of_the_same_object_or_another_starts_the_review_position_unset() 
         assert_eq!(review(&mut rig), "text");
         assert!(holds_anchor(&mut rig));
         // The same control again, then another.
-        let did = gains(&mut rig, number, (&[], WalkEnd::Met(1)), number);
+        let did = gains(
+            &mut rig,
+            number,
+            (&[], ReaderCrossingWalkEnd::Before(1)),
+            number,
+        );
         // Leaving control 1 drops what was said of it.
         let dropped: &[u64] = if number == 1 { &[] } else { &[1, 2] };
         assert_eq!(did, joined(dropped, &format!("c{number}")));
@@ -92,7 +97,7 @@ fn a_range_for_an_older_commit_is_dropped_and_logged_and_a_follow_unlogged() {
     first(&mut rig);
     let older = focus_node(&mut rig);
     assert_eq!(
-        gains(&mut rig, 4, (&[], WalkEnd::Met(1)), 4),
+        gains(&mut rig, 4, (&[], ReaderCrossingWalkEnd::Before(1)), 4),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",

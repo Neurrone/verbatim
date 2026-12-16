@@ -9,8 +9,9 @@ use std::any::Any;
 
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::PropertyReads;
-use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::fixtures::focus_subject;
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{RequestNumber, fixtures, step};
 
 use super::APP;
@@ -84,7 +85,7 @@ const FAILS: EntryScript = |cx, on, data| Box::pin(fails(cx, on, data));
 /// The application answers an executed focus's read: control `number`, its
 /// node numbered 100 more, and the ancestors walked to `end`.
 #[track_caller]
-fn executes(rig: &mut Rig, number: u64, ancestors: &[u64], end: WalkEnd) -> Did {
+fn executes(rig: &mut Rig, number: u64, ancestors: &[u64], end: ReaderCrossingWalkEnd) -> Did {
     let mut read = control(number, 1);
     read.node = fixtures::node(number + 100, 1);
     let ancestry = super::inputs::walk(
@@ -115,7 +116,10 @@ fn a_focus_inside_the_committed_focus_first_runs_only_that_focuss_waiting_watch_
     item(&mut rig, watch, EventKind::ValueChange).nothing();
     rig.tell(EventKind::UiaWindowOpened, 3).nothing();
     item(&mut rig, watch, EventKind::NameChange).nothing();
-    assert_eq!(hears(&mut rig, 4, 1, &[], WalkEnd::Met(0)), ["ask 40 Read"]);
+    assert_eq!(
+        hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Before(0)),
+        ["ask 40 Read"]
+    );
     // The watch's items ran, in order, and the focus job went on to its
     // find; the listener's show waits.
     let pumped = [EventKind::ValueChange, EventKind::NameChange];
@@ -143,7 +147,7 @@ fn an_item_arriving_during_the_pump_waits_and_the_pause_counts_as_a_focus_waitin
     item(&mut rig, watch, EventKind::NameChange).nothing();
     assert!(!rig.reducer.core().focus_waits());
     assert_eq!(
-        hears(&mut rig, 4, 1, &[], WalkEnd::Met(0)),
+        hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Before(0)),
         ["ask 40 Activate"]
     );
     // The value change's probe waits for the application.
@@ -167,7 +171,7 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
     item(&mut rig, watch, EventKind::ValueChange).nothing();
     item(&mut rig, watch, EventKind::NameChange).nothing();
     assert_eq!(
-        hears(&mut rig, 4, 1, &[], WalkEnd::Met(0)),
+        hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Before(0)),
         ["ask 40 Activate"]
     );
     // The application's reader ends: the value change's probe gives up, the
@@ -228,7 +232,7 @@ fn a_focus_that_meets_an_ancestor_pumps_nothing() {
     let watch = inside_the_focus(&mut rig);
     item(&mut rig, watch, EventKind::ValueChange).nothing();
     assert_eq!(
-        hears(&mut rig, 4, 1, &[5], WalkEnd::Met(1)),
+        hears(&mut rig, 4, 1, &[5], ReaderCrossingWalkEnd::Before(1)),
         ["ask 40 Read"]
     );
     assert_eq!(watched(&mut rig), []);
@@ -243,7 +247,10 @@ fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
     probe::script([REFOCUSES]);
     item(&mut rig, watch, EventKind::ValueChange).nothing();
     item(&mut rig, watch, EventKind::NameChange).nothing();
-    assert_eq!(hears(&mut rig, 4, 1, &[], WalkEnd::Met(0)), ["ask 40 Read"]);
+    assert_eq!(
+        hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Before(0)),
+        ["ask 40 Read"]
+    );
     let read = fixtures::node_read(104, 1, PropertyReads::default());
     let steps = vec![StepOutcome::Done(Done::Read(read))];
     assert_eq!(
@@ -253,7 +260,7 @@ fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
     // The executed focus, control 4 inside control 1, commits; the old
     // watch's name change goes with it, and the focus job reads again.
     assert_eq!(
-        executes(&mut rig, 4, &[], WalkEnd::Met(0)),
+        executes(&mut rig, 4, &[], ReaderCrossingWalkEnd::Before(0)),
         [
             "ask 40 Follow",
             "say c4",
@@ -265,7 +272,10 @@ fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
     let new_watch = rig.last(APP);
     item(&mut rig, new_watch, EventKind::ValueChange).nothing();
     // Its walk meets the new focus, and it pumps no second time.
-    assert_eq!(hears(&mut rig, 4, 1, &[], WalkEnd::Met(0)), ["ask 40 Read"]);
+    assert_eq!(
+        hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Before(0)),
+        ["ask 40 Read"]
+    );
     assert_eq!(watched(&mut rig), [EventKind::ValueChange]);
     assert_eq!(finds(&mut rig, 4, 1), joined(&[], "c4")[2..].to_vec());
     let ancestry = [4, 4, 1, 2, 3];
@@ -302,7 +312,10 @@ fn a_pump_inside_a_commands_flush_leaves_its_round_so_a_later_key_runs_after_it(
     item(&mut rig, watch, EventKind::ValueChange).nothing();
     // The focus job's pump reaches past the key to run the value change, and
     // gives the command its round back as it resumes.
-    assert_eq!(hears(&mut rig, 4, 1, &[], WalkEnd::Met(0)), ["ask 40 Read"]);
+    assert_eq!(
+        hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Before(0)),
+        ["ask 40 Read"]
+    );
     assert_eq!(watched(&mut rig), [EventKind::ValueChange]);
     let after = [
         "ask 40 Follow",
@@ -342,7 +355,7 @@ fn an_executed_focus_ends_every_event_that_ran_it_even_when_a_list_after_its_com
     assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
     // Control 4, inside control 5, which is inside control 2 of the ancestry.
     assert_eq!(
-        executes(&mut rig, 4, &[5], WalkEnd::Met(1)),
+        executes(&mut rig, 4, &[5], ReaderCrossingWalkEnd::Before(1)),
         [
             "ask 40 Follow",
             "drop stale 1",
@@ -405,7 +418,7 @@ fn an_executed_focus_ends_the_replaced_focuss_remaining_lists() {
     probe::script([REFOCUSES]);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     assert_eq!(
-        hears(&mut rig, 1, 1, &[2, 3], WalkEnd::Top),
+        hears(&mut rig, 1, 1, &[2, 3], ReaderCrossingWalkEnd::Exhausted),
         ["ask 40 Read"]
     );
     // The commit, then the probe of ancestor 3's list finds node 104.
@@ -420,7 +433,7 @@ fn an_executed_focus_ends_the_replaced_focuss_remaining_lists() {
     );
     assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
     assert_eq!(
-        executes(&mut rig, 4, &[], WalkEnd::Met(0)),
+        executes(&mut rig, 4, &[], ReaderCrossingWalkEnd::Before(0)),
         ["ask 40 Follow", "say c4", "cancel 40 Withdrawn"]
     );
     // Control 1's gain list never ran, so nothing was said of it.
@@ -455,7 +468,7 @@ fn a_focus_after_an_executed_first_focus_stops_at_its_ancestry() {
     );
     assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
     assert_eq!(
-        executes(&mut rig, 4, &[5], WalkEnd::Top),
+        executes(&mut rig, 4, &[5], ReaderCrossingWalkEnd::Exhausted),
         [
             "ask 40 Follow",
             "work FocusWindow(Foreground)",
@@ -527,7 +540,7 @@ fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_
         ["ask Listener Read Ancestors"]
     );
     assert_eq!(
-        super::inputs::hears(&mut rig, 7, 9, &[], WalkEnd::Top),
+        super::inputs::hears(&mut rig, 7, 9, &[], ReaderCrossingWalkEnd::Exhausted),
         ["ask 40 Read"]
     );
     assert_eq!(
@@ -542,7 +555,7 @@ fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_
     let met = || {
         vec![
             Done::Read(object(21, client(3), true)),
-            super::inputs::walk(Vec::new(), WalkEnd::Met(0)),
+            super::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Before(0)),
         ]
     };
     assert_eq!(super::msaa::answers(&mut rig, met()), ["ask 40 Read"]);
@@ -556,7 +569,10 @@ fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_
     executed.node = fixtures::node(122, 9);
     let executed = vec![
         StepOutcome::Done(Done::Read(executed)),
-        StepOutcome::Done(super::inputs::walk(Vec::new(), WalkEnd::Met(0))),
+        StepOutcome::Done(super::inputs::walk(
+            Vec::new(),
+            ReaderCrossingWalkEnd::Before(0),
+        )),
     ];
     // The executed focus meets the ancestry too, and commits with no pump; the
     // drawn focus's commit is stale, and it reads its ancestry again.

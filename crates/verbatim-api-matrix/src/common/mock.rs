@@ -48,6 +48,21 @@ impl MockApp {
         Self::start_over(Api::Msaa, "client.json")
     }
 
+    /// The same over a tree two levels deep below its first child
+    /// (`fixtures/tree.json`): the group "Fruit" holds the text "Apples"
+    /// and the group "Box", and the box the text "Pears" and the text
+    /// "Hidden", which UI Automation's control view leaves out.
+    pub fn start_tree(api: Api) -> Self {
+        Self::start_over(api, "tree.json")
+    }
+
+    /// The same over a group whose text "Pears" lies as deep below it as a
+    /// walk down goes (`fixtures/deep.json`), or a level `deeper`
+    /// (`fixtures/deeper.json`).
+    pub fn start_deep(api: Api, deeper: bool) -> Self {
+        Self::start_over(api, if deeper { "deeper.json" } else { "deep.json" })
+    }
+
     fn start_over(api: Api, fixture: &str) -> Self {
         let turn = turn();
         let exe = mockapp_exe();

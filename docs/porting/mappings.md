@@ -167,7 +167,7 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 | `speech.cancelSpeech()` on a key | the key's speech cut, not built yet |
 | `speech.speakObject(..)`, `speakObjectProperties(..)` | the announcement feature's functions, in `features/announcement/` |
 | `obj.name`, `obj.role`, `obj.states`, `obj.value` and other property reads | a `Read` step for the properties of the feature's per-read type, every read a decision needs gathered into one batch |
-| `obj.parent`, `obj.firstChild`, `obj.lastChild`, `obj.next`, `obj.previous` | a `Related` step (`Parent`, `FirstChild`, `LastChild`, `NextSibling`, `PreviousSibling`) in the same batch |
+| `obj.parent`, `obj.firstChild`, `obj.lastChild`, `obj.next`, `obj.previous` | a `PathFrom` step of one relation (a `StepMove`), or of several for a fixed chain, in the same batch |
 | a walk up `obj.parent` to the root, `api.getFocusAncestors()` | an `Ancestors` step, or the committed focus's ancestry |
 | `obj.doAction()` | an `Activate` step, skipped by the outpost if Core's `Cancel` reached it first |
 | `obj.setFocus()` | a `TakeFocus` step |

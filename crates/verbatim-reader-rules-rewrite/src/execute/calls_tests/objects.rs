@@ -5,9 +5,7 @@ use verbatim_model::objects::{EventIds, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::batch::{Done, Op, ReadSet, Redirect, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::focus_subject;
-use verbatim_protocol::peer::{
-    AppFailure, MsaaNodeRef, NodeRef, ReaderMsaaNodeRef, ReaderNodeRef, Time,
-};
+use verbatim_protocol::peer::{AppFailure, MsaaNodeRef, ReaderMsaaNodeRef, ReaderNodeRef, Time};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use super::{
@@ -147,7 +145,7 @@ fn a_runtime_id_whose_call_failed_is_no_identity() {
         };
         let document = node(document);
         let set = vec![PropertyId::RuntimeId, PropertyId::Name];
-        let cache = cache_for(&ReadSet::<NodeRef>::of(&set).of_uia());
+        let cache = cache_for(&ReadSet::of(&set).of_uia());
         let script = reader.script();
         let refreshed = Ok::<_, CallError>(el("document"));
         script.refresh(el("document"), &cache, refreshed);

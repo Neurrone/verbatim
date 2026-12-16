@@ -31,8 +31,9 @@ use std::fmt::Write as _;
 
 use proc_macro::{Delimiter, Group, TokenStream, TokenTree};
 
-/// Implements `NamesIds` for a struct or an enum with no generic
-/// parameters, visiting every field in order.
+/// Implements `NamesIds` for a struct or an enum, visiting every field in
+/// order. It may have one type parameter, with the bound its declaration
+/// gives, as a message typed by a reference type has.
 #[proc_macro_derive(NamesIds)]
 pub fn names_ids(input: TokenStream) -> TokenStream {
     let code = match implement(input) {
@@ -63,10 +64,21 @@ fn implement(input: TokenStream) -> Result<String, String> {
     let (Some(kind), Some(TokenTree::Ident(name))) = (kind, tokens.next()) else {
         return Err("NamesIds is derived for a struct or an enum".to_owned());
     };
-    let body = match tokens.next() {
+    let mut after_name = tokens.next();
+    let mut generics = Generics::default();
+    if matches!(&after_name, Some(TokenTree::Punct(open)) if open.as_char() == '<') {
+        generics = Generics::of(&mut tokens)
+            .ok_or_else(|| format!("NamesIds: `{name}` has more than one type parameter"))?;
+        after_name = tokens.next();
+    }
+    let body = match after_name {
         Some(TokenTree::Group(body)) => Some(body),
         Some(TokenTree::Punct(end)) if end.as_char() == ';' => None,
-        _ => return Err(format!("NamesIds: `{name}` has generic parameters")),
+        _ => {
+            return Err(format!(
+                "NamesIds: `{name}` has a declaration it does not read"
+            ));
+        }
     };
     let arms = if kind == "enum" {
         let variants = body.map_or_default(|body| parts(&body));
@@ -79,9 +91,10 @@ fn implement(input: TokenStream) -> Result<String, String> {
     };
     // A match on no variants needs the value itself.
     let value = if arms.is_empty() { "*self" } else { "self" };
+    let Generics { declared, used } = generics;
     Ok(format!(
         "#[automatically_derived]\n\
-         impl ::verbatim_protocol::peer::NamesIds for {name} {{\n\
+         impl {declared} ::verbatim_protocol::peer::NamesIds for {name} {used} {{\n\
              fn names_ids(&mut self, seen: &mut ::verbatim_protocol::peer::SeenRef<'_>) {{\n\
                  let _ = &seen;\n\
                  match {value} {{ {} }}\n\
@@ -89,6 +102,47 @@ fn implement(input: TokenStream) -> Result<String, String> {
          }}",
         arms.join("\n")
     ))
+}
+
+/// A declaration's one type parameter, as code; empty for none.
+#[derive(Default)]
+struct Generics {
+    /// With its bound, in angle brackets.
+    declared: String,
+    /// Its name, in angle brackets.
+    used: String,
+}
+
+impl Generics {
+    /// The parameter `tokens` holds up to the closing angle bracket, its
+    /// opening one taken; `None` for a list of any other sort.
+    fn of(tokens: &mut impl Iterator<Item = TokenTree>) -> Option<Self> {
+        let mut depth = 1_usize;
+        let mut inside = Vec::new();
+        for token in tokens {
+            if let TokenTree::Punct(mark) = &token {
+                match mark.as_char() {
+                    '<' => depth = depth.saturating_add(1),
+                    '>' => depth = depth.saturating_sub(1),
+                    ',' if depth == 1 => return None,
+                    _ => {}
+                }
+            }
+            if depth == 0 {
+                break;
+            }
+            inside.push(token);
+        }
+        let Some(TokenTree::Ident(name)) = inside.first() else {
+            return None;
+        };
+        let used = format!("<{name}>");
+        let declared: TokenStream = inside.into_iter().collect();
+        Some(Self {
+            declared: format!("<{declared}>"),
+            used,
+        })
+    }
 }
 
 /// One variant's match arm.

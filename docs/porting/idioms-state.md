@@ -240,7 +240,7 @@ let mode = cx.read(Core::setting::<ParagraphStyle>);
 - Trap: a crossing per call multiplies latency by the walk's length.
 
 ```rust
-let found = cx.ask(node, step::Descendants { .. }).await?;
+let found = cx.ask(node, step::Subtree::<ChildRead> { .. }).await?;
 ```
 
 ### Fetch in one request

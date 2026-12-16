@@ -162,13 +162,10 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Object store** — the outpost's monitor that owns node identity,
   the application objects it keeps, and releases a node only between
   programs, when no program and no message can still name it. verbatim-outpost.
-- **Operation** — one of the request list's twenty-one kinds of step:
-  `Read`, `Test`, `Related`, `Ancestors`, `Descendants`, `IsOneOf`,
-  `Activate`, `Follow`, `FocusRead`, `Caret`, `ReadText`, `ReadRange`,
-  `CompareSelection`, `Select`, `Locate`, `MoveBySentence`,
-  `WaitForCaret`, `Visible`, `Move`, `FindText` and `ReadColours`. A new behaviour writes a batch of them and adds no
-  kind of request (ADR 0003).
-  verbatim-model-old, "Tells, requests and batches".
+- **Operation** — one kind of step of a batch, a variant of `Op`
+  in `crates/verbatim-protocol/src/peer/batch.rs`. A new behaviour writes a
+  batch of them and adds no kind of request (ADR 0003).
+  [verbatim-protocol](crates/verbatim-protocol.md).
 - **Ordinary-calls executor** — `run_calls`: a batch's fusable
   operations run call by call through the backend's adapter, for the
   setting with remote operations off, a window marked for classic

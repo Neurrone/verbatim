@@ -72,7 +72,7 @@ None is open: the alignment's `Likeness` keeps each character's mask under the c
 
 Moved in from the security fixes (the security model's U2 to U4), because a size an application controls is a panic, a stall or an allocation Core pays for:
 
-- **Walks** have a hop cap, a time budget and, where identity exists, repeat detection: a walk stops at an element it already visited, keyed by runtime id for UIA, and by window handle, object id and child id for an MSAA object with an address of its own. The remote operation's search for a window above the walk gets a cap of its own.
+- **Walks** are bounded as [the security model](security-model.md)'s U2 says.
 - **Lists are capped before they are fetched**, since the provider decides how much it returns and the cost is paid on fetching.
 - **Strings are capped where they are read, and a cut is known**: each property at the outpost, and grapheme clusters in length during segmentation. How a cut is spoken is the product phase's speech reducer's.
 

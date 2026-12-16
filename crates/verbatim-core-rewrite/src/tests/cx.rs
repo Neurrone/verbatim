@@ -121,7 +121,8 @@ mod sim {
     use std::time::Duration;
 
     use verbatim_protocol::peer::EventKind;
-    use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
+    use verbatim_protocol::peer::batch::{Done, StepOutcome};
+    use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
     use verbatim_protocol::peer::{PropertyReads, fixtures};
 
     use super::*;
@@ -261,7 +262,8 @@ mod sim {
             rig.answer(APP, activated()),
             ["ask Listener Read Ancestors"]
         );
-        let walked = crate::tests::inputs::hears(&mut rig, 4, 1, &[], WalkEnd::Met(1));
+        let walked =
+            crate::tests::inputs::hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Before(1));
         assert_eq!(walked, ["ask 40 Read"]);
         let mut read = crate::tests::inputs::identified(4, 1, PropertyReads::default());
         read.node = fixtures::node(104, 1);

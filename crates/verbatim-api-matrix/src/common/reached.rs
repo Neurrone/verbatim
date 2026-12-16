@@ -2,17 +2,18 @@
 
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::batch::{Earlier, Redirect, StepPlace, Subject};
-use verbatim_protocol::peer::reference::{MsaaNodeRef, NodeRef, ReaderRef, TextNodeRef, UiaNode};
+use verbatim_protocol::peer::reference::{
+    CoreRef, MsaaNodeRef, NodeRef, ReaderRef, TextNodeRef, UiaNode,
+};
 
 /// How a step names a child the matrix reached: under UI Automation the
-/// first node an earlier list step answered, or the element the worker
-/// keeps; under MSAA the object by its ids. Each makes a new subject per
-/// step, of any node, a text's or an act's; a text step is asked only of
-/// an element.
+/// node an earlier step answered, or the element the worker keeps; under
+/// MSAA the object by its ids. Each makes a new subject per step, of any
+/// node, a text's or an act's; a text step is asked only of an element.
 #[derive(Clone, Debug)]
 pub enum Reached {
-    /// The first node of the answer of the step at this place.
-    Item(StepPlace),
+    /// The node the step at this place answered.
+    Answered(StepPlace),
     /// An element the worker keeps.
     Element(ReaderRef<UiaNode>),
     /// An MSAA object, by its ids.
@@ -28,9 +29,24 @@ impl Reached {
     #[must_use]
     pub fn text(&self) -> Subject<TextNodeRef> {
         match self {
-            Self::Item(place) => Subject::earlier(Earlier::fixture(*place, Some(0))),
+            Self::Answered(place) => Subject::earlier(Earlier::fixture(*place, None)),
             Self::Element(node) => Subject::from(node),
             Self::Object(ids) => panic!("a text step of the MSAA object {ids:?}"),
+        }
+    }
+
+    /// A subject naming it as an element, for a step of UI Automation's own
+    /// trees.
+    ///
+    /// # Panics
+    ///
+    /// When it is an MSAA object.
+    #[must_use]
+    pub fn uia(&self) -> Subject<CoreRef<UiaNode>> {
+        match self {
+            Self::Answered(place) => Subject::earlier(Earlier::fixture(*place, None)),
+            Self::Element(node) => Subject::from(node),
+            Self::Object(ids) => panic!("a step of elements of the MSAA object {ids:?}"),
         }
     }
 }
@@ -38,7 +54,7 @@ impl Reached {
 impl From<Reached> for Subject<NodeRef> {
     fn from(reached: Reached) -> Self {
         match reached {
-            Reached::Item(place) => Self::earlier(Earlier::fixture(place, Some(0))),
+            Reached::Answered(place) => Self::earlier(Earlier::fixture(place, None)),
             Reached::Element(node) => Subject::<TextNodeRef>::from(&node).into(),
             Reached::Object(ids) => Subject::<MsaaNodeRef>::event(ids, Redirect::No).into(),
         }

@@ -4,6 +4,7 @@
 //! made of, and the references to the objects they name.
 
 pub mod batch;
+pub mod condition;
 pub mod end;
 mod failure;
 #[cfg(any(test, feature = "fixtures"))]
@@ -12,17 +13,22 @@ mod identity;
 pub mod ids;
 pub mod matcher;
 pub mod message;
+mod outcome;
 pub mod plan;
 pub mod position;
 mod program;
 pub mod properties;
 mod read;
 pub mod reference;
+mod rules;
 pub mod set;
 pub mod step;
 pub mod subject;
 pub mod tell;
 mod text_answers;
+pub mod walk;
+pub mod walk_answers;
+pub mod walk_steps;
 pub mod window;
 
 #[cfg(test)]

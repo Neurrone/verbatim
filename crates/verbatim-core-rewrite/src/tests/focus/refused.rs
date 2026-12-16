@@ -1,7 +1,8 @@
 //! A focus whose read or walk fails, or that is not accepted.
 
 use verbatim_model::property::PropertyId;
-use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::batch::{Done, StepOutcome};
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{ListenerTell, Outcome, ReaderChecked, fixtures};
 
 use super::{gained, held, stops_at};
@@ -61,7 +62,10 @@ fn a_focus_whose_find_ends_unanswered_leaves_the_record_as_it_was() {
     first(&mut rig);
     let mut before = held(&mut rig);
     assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
-    assert_eq!(hears(&mut rig, 4, 1, &[], WalkEnd::Met(1)), ["ask 40 Read"]);
+    assert_eq!(
+        hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Before(1)),
+        ["ask 40 Read"]
+    );
     rig.answer(APP, Outcome::NotResponding).nothing();
     before.queued = ids(&[4]).first().copied();
     assert_eq!(held(&mut rig), before);
@@ -110,8 +114,10 @@ fn a_focus_whose_name_read_failed_is_said_unnamed() {
                 answer.value = name.clone();
             }
         }
-        let ancestry =
-            crate::tests::inputs::walk(vec![crate::tests::inputs::control(2, 1)], WalkEnd::Top);
+        let ancestry = crate::tests::inputs::walk(
+            vec![crate::tests::inputs::control(2, 1)],
+            ReaderCrossingWalkEnd::Exhausted,
+        );
         let steps = vec![
             StepOutcome::Done(Done::Read(read)),
             StepOutcome::Done(ancestry),

@@ -1,5 +1,5 @@
-//! The terms a batch of steps uses: a batch's bounds, the relations and
-//! views a walk takes, a condition's check, and the results and refusals
+//! The terms a batch of steps uses: a batch's bounds, a
+//! condition's check, and the results and refusals
 //! of reads of text. The peer batch
 //! (`crates/verbatim-protocol/src/peer/batch.rs`) re-exports them.
 
@@ -9,12 +9,6 @@ use serde::{Deserialize, Serialize};
 /// key's wait with its window read and colours, and the watch's window
 /// read with the search for its mark's line and the colours.
 pub const MAX_STEPS: usize = 16;
-
-/// The deepest a walk up or down the tree goes.
-pub const MAX_DEPTH: u32 = 64;
-
-/// The most nodes a walk down the tree visits.
-pub const MAX_NODES: u32 = 4_096;
 
 /// The most units one read of text reads, chunk by chunk.
 pub const MAX_UNITS: u16 = 32;
@@ -29,34 +23,6 @@ pub const MAX_FIND_CALLS: u8 = 200;
 
 /// The most matches one search answers.
 pub const MAX_FIND_MATCHES: u8 = 20;
-
-/// Which way a `Op::Related` steps.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Relation {
-    /// The parent.
-    Parent,
-    /// The first child.
-    FirstChild,
-    /// The last child.
-    LastChild,
-    /// The next sibling.
-    NextSibling,
-    /// The previous sibling.
-    PreviousSibling,
-    /// The objects its controller-for relation names.
-    ControllerFor,
-    /// Its first selected item.
-    FirstSelectedItem,
-}
-
-/// Which view of the tree a `Op::Descendants` walks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum View {
-    /// Every element.
-    Raw,
-    /// Only control elements.
-    Control,
-}
 
 /// The two parts of a caret wait's effect test beyond the caret and the
 /// selection moving and the characters beside the caret changing.

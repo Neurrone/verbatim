@@ -12,7 +12,8 @@
 //! answers them: a cache request, a walker and a condition are a local
 //! object per distinct call; a range's clone is a new range, which the
 //! change made to it turns into the range the test scripted; an object
-//! whose identity was not scripted has none; and the gate refuses once a
+//! whose identity was not scripted has none, and one not scripted as the
+//! same as another is its own; and the gate refuses once a
 //! test scripts a refused call.
 
 mod logged;
@@ -609,6 +610,10 @@ impl Source for Script {
             if let Call::Msaa(MsaaCall::QueryIdentity { .. }) = call {
                 // An object with no identity scripted has no interface.
                 return Json::of(&Ok::<bool, i32>(false)).ok();
+            }
+            if let Call::Msaa(MsaaCall::Canonical { object }) = call {
+                // An object not scripted as another's is its own.
+                return Json::of(&usize::try_from(object.n.get()).ok()).ok();
             }
             if let Call::Msaa(MsaaCall::Ia2Of { .. }) = call {
                 // An object not scripted as `IAccessible2` is plain.

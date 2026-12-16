@@ -5,10 +5,12 @@
 //! speech kept as current.
 
 use verbatim_model::WindowHandle;
-use verbatim_protocol::peer::batch::{Done, StepOutcome, WalkEnd};
+use verbatim_protocol::peer::batch::{Done, StepOutcome};
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{NoAnswer, ProcessKey, PropertyReads, fixtures};
 
 use super::APP;
+use super::inputs::{NodeRead, windowed};
 use super::inputs::{finds, focuses, gains, hears, identified};
 use super::rig::{Did, Rig};
 use crate::Peer;
@@ -39,7 +41,7 @@ fn reads_in_front(rig: &mut Rig, number: u64) -> Did {
 fn the_window_in_front_is_the_foreground_object_whose_speech_is_kept() {
     let mut rig = Rig::listening_with(&[APP]);
     rig.in_front = Some(in_front());
-    let did = gains(&mut rig, 3, (&[], WalkEnd::Top), 3);
+    let did = gains(&mut rig, 3, (&[], ReaderCrossingWalkEnd::Exhausted), 3);
     let read = [
         "ask Listener Read Ancestors",
         "ask 40 Read",
@@ -53,7 +55,12 @@ fn the_window_in_front_is_the_foreground_object_whose_speech_is_kept() {
     // A walk that ends at a process boundary in the same top-level window
     // commits at a deeper level: no foreground steps, and control 3's
     // speech, though off the ancestry, is the foreground object's.
-    let did = gains(&mut rig, 4, (&[], WalkEnd::ProcessBoundary), 4);
+    let did = gains(
+        &mut rig,
+        4,
+        (&[], ReaderCrossingWalkEnd::ProcessBoundary),
+        4,
+    );
     let joined = [
         "ask Listener Read Ancestors",
         "ask 40 Read",
@@ -69,7 +76,7 @@ fn the_window_in_front_is_the_foreground_object_whose_speech_is_kept() {
 #[test]
 fn a_window_in_front_gone_leaves_the_outermost_entry_the_foreground_object() {
     let mut rig = Rig::listening_with(&[APP]);
-    let did = gains(&mut rig, 3, (&[], WalkEnd::Top), 3);
+    let did = gains(&mut rig, 3, (&[], ReaderCrossingWalkEnd::Exhausted), 3);
     let cut = [
         "ask Listener Read Ancestors",
         "ask 40 Read",
@@ -82,7 +89,12 @@ fn a_window_in_front_gone_leaves_the_outermost_entry_the_foreground_object() {
     let gone = crate::machinery::reducer::NoObject::Gone;
     assert_eq!(std::mem::take(&mut rig.no_foreground), [gone]);
     assert!(rig.read(|core| core.foreground.is_set()));
-    let did = gains(&mut rig, 4, (&[], WalkEnd::ProcessBoundary), 4);
+    let did = gains(
+        &mut rig,
+        4,
+        (&[], ReaderCrossingWalkEnd::ProcessBoundary),
+        4,
+    );
     let joined = [
         "ask Listener Read Ancestors",
         "ask 40 Read",
@@ -98,12 +110,17 @@ fn a_window_in_front_gone_leaves_the_outermost_entry_the_foreground_object() {
 /// or the top-level window changed; deeper otherwise.
 #[test]
 fn the_foreground_steps_run_when_the_walk_reaches_the_desktop_or_the_top_level_window_changes() {
-    let failed = |from| WalkEnd::ParentFailed {
+    let failed = |from| ReaderCrossingWalkEnd::ParentFailed {
         why: NoAnswer::Gone,
         from,
     };
     let cases = [
-        ("the walk at the top", 1, WalkEnd::Top, true),
+        (
+            "the walk at the top",
+            1,
+            ReaderCrossingWalkEnd::Exhausted,
+            true,
+        ),
         (
             "a parent failed with nowhere to go on",
             1,
@@ -119,13 +136,19 @@ fn the_foreground_steps_run_when_the_walk_reaches_the_desktop_or_the_top_level_w
         (
             "another top-level window",
             2,
-            WalkEnd::ProcessBoundary,
+            ReaderCrossingWalkEnd::ProcessBoundary,
             true,
         ),
         (
             "the same top-level window",
             1,
-            WalkEnd::ProcessBoundary,
+            ReaderCrossingWalkEnd::ProcessBoundary,
+            false,
+        ),
+        (
+            "the most a walk takes",
+            1,
+            ReaderCrossingWalkEnd::Most,
             false,
         ),
     ];
@@ -168,7 +191,7 @@ fn a_plain_window_in_front_is_read_by_the_listener() {
     for front in fronts {
         let mut rig = Rig::listening_with(&[APP]);
         rig.in_front = Some(front.clone());
-        let did = gains(&mut rig, 3, (&[], WalkEnd::Top), 3);
+        let did = gains(&mut rig, 3, (&[], ReaderCrossingWalkEnd::Exhausted), 3);
         let read = [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -191,17 +214,14 @@ fn a_walk_to_the_desktop_under_an_ancestry_cut_at_a_process_boundary_is_deeper()
     let mut rig = Rig::listening_with(&[APP]);
     // Control 1 in window 5, a child of the top-level window 1, its walk
     // stopped at a process boundary.
-    let in_child = |mut read: verbatim_protocol::peer::batch::NodeRead| {
-        read.window.top_level = WindowHandle::of::<1>();
-        read.window.root_owner = WindowHandle::of::<1>();
-        let id = read.node.id();
-        read.node = verbatim_protocol::peer::ReaderNodeRef::Uia(
-            verbatim_protocol::peer::ReaderRef::sent(id, Some(read.window.clone())),
-        );
-        read
+    let in_child = |read: NodeRead| {
+        windowed(read, |window| {
+            window.top_level = WindowHandle::of::<1>();
+            window.root_owner = WindowHandle::of::<1>();
+        })
     };
     let mut did = focuses(&mut rig, 1, 5);
-    let walk = super::inputs::walk(Vec::new(), WalkEnd::ProcessBoundary);
+    let walk = super::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::ProcessBoundary);
     let steps = vec![
         StepOutcome::Done(Done::Read(in_child(super::inputs::control(1, 5)))),
         StepOutcome::Done(walk),
@@ -216,7 +236,7 @@ fn a_walk_to_the_desktop_under_an_ancestry_cut_at_a_process_boundary_is_deeper()
     assert_eq!(did, super::inputs::FOUND);
     // Control 4 in the top-level window 1, its walk at the desktop.
     let mut did = focuses(&mut rig, 4, 1);
-    did.push(hears(&mut rig, 4, 1, &[], WalkEnd::Top));
+    did.push(hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Exhausted));
     did.push(finds(&mut rig, 4, 1));
     let deeper = [
         "ask Listener Read Ancestors",
@@ -229,13 +249,10 @@ fn a_walk_to_the_desktop_under_an_ancestry_cut_at_a_process_boundary_is_deeper()
 }
 
 /// The node `number` of the outpost, in `read`'s window.
-fn in_child_node(
-    read: &verbatim_protocol::peer::batch::NodeRead,
-    number: u64,
-) -> verbatim_protocol::peer::ReaderNodeRef {
+fn in_child_node(read: &NodeRead, number: u64) -> verbatim_protocol::peer::ReaderNodeRef {
     let id = verbatim_protocol::peer::Id::mint(verbatim_protocol::peer::Keeper::Root, number);
     verbatim_protocol::peer::ReaderNodeRef::Uia(verbatim_protocol::peer::ReaderRef::sent(
         id,
-        Some(read.window.clone()),
+        read.node.window(),
     ))
 }

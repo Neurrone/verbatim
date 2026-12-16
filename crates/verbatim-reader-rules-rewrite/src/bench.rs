@@ -440,7 +440,7 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
             number: request(number),
             deadline: None,
             held: self.held.clone(),
-            ask: Batch::new(steps).expect("a batch"),
+            ask: Batch::new(steps, Vec::new()).expect("a batch"),
         })
     }
 

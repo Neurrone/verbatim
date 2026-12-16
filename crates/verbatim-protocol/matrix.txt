@@ -31,34 +31,6 @@ step Test
   java: planned java
   office: not applicable, Office's object models are read for a document's text, not the accessibility tree
 
-step Related
-  uia: planned events-objects
-  uia-remote: planned events-objects
-  msaa: supported msaa::step_related
-  messages: not applicable, a step on the accessibility tree, which no window message walks
-  ia2: planned browse
-  java: planned java
-  office: not applicable, Office's object models are read for a document's text, not the accessibility tree
-
-step Ancestors
-  uia: supported uia::step_ancestors
-  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
-  msaa: supported msaa::step_ancestors
-  messages: not applicable, a step on the accessibility tree, which no window message walks
-  ia2: planned browse
-  java: planned java
-  office: not applicable, Office's object models are read for a document's text, not the accessibility tree
-  live: A new connection fails while another process's remote operation is queued
-
-step Descendants
-  uia: planned events-objects
-  uia-remote: planned events-objects
-  msaa: planned events-objects
-  messages: not applicable, a step on the accessibility tree, which no window message walks
-  ia2: planned browse
-  java: planned java
-  office: not applicable, Office's object models are read for a document's text, not the accessibility tree
-
 step IsOneOf
   uia: planned events-objects
   uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
@@ -193,6 +165,52 @@ step ComparePoints
   ia2: planned browse
   java: planned java
   office: planned office-word-outlook
+
+step PathFrom
+  uia: supported uia::step_path_from
+  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
+  msaa: supported msaa::step_path_from
+  messages: not applicable, a step on the accessibility tree, which no window message walks
+  ia2: planned browse
+  java: planned java
+  office: not applicable, Office's object models are read for a document's text, not the accessibility tree
+
+step UiaControllerFor
+  uia: supported uia::step_uia_controller_for
+  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
+  msaa: not applicable, a relation of UI Automation elements
+  messages: not applicable, a step on the accessibility tree, which no window message walks
+  ia2: not applicable, a relation of UI Automation elements
+  java: not applicable, a relation of UI Automation elements
+  office: not applicable, Office's object models are read for a document's text, not the accessibility tree
+
+step Ancestors
+  uia: supported uia::step_ancestors
+  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
+  msaa: supported msaa::step_ancestors
+  messages: not applicable, a step on the accessibility tree, which no window message walks
+  ia2: planned browse
+  java: planned java
+  office: not applicable, Office's object models are read for a document's text, not the accessibility tree
+  live: A new connection fails while another process's remote operation is queued
+
+step Subtree
+  uia: supported uia::step_subtree
+  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
+  msaa: supported msaa::step_subtree
+  messages: not applicable, a step on the accessibility tree, which no window message walks
+  ia2: planned browse
+  java: planned java
+  office: not applicable, Office's object models are read for a document's text, not the accessibility tree
+
+step Resume
+  uia: supported uia::step_resume
+  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
+  msaa: supported msaa::step_resume
+  messages: not applicable, a step on the accessibility tree, which no window message walks
+  ia2: planned browse
+  java: planned java
+  office: not applicable, Office's object models are read for a document's text, not the accessibility tree
 
 ask Follow
   uia: supported uia::ask_follow

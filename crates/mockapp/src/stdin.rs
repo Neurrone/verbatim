@@ -116,6 +116,10 @@ pub(crate) enum TreeCommand {
     /// on MSAA, as an element of a menu that closed after its parent named
     /// it does. Raises no event.
     Disconnect(String),
+    /// `loop <id> <to>`: node `id` gives node `to` as its last child too,
+    /// so that with a node above it, or itself, the tree loops, as a broken
+    /// application's does. Raises no event.
+    Loop(String, String),
     /// `client-identity`: the window's client area, the root node, answers
     /// as the object Windows provides for a window's client area does from
     /// then on: `IAccIdentity` with its address, the window's
@@ -214,6 +218,14 @@ fn command(line: &str) -> Option<Line> {
         "caret" => tree(caret(rest)?),
         "disconnect" if !rest.is_empty() && !rest.contains(' ') => {
             tree(TreeCommand::Disconnect(rest.to_owned()))
+        }
+        "loop" => {
+            let (id, to) = rest.split_once(' ')?;
+            let to = to.trim();
+            if to.contains(' ') {
+                return None;
+            }
+            tree(TreeCommand::Loop(id.to_owned(), to.to_owned()))
         }
         "client-identity" if rest.is_empty() => tree(TreeCommand::ClientIdentity),
         verb => {
@@ -355,6 +367,16 @@ mod tests {
         assert_eq!(tree("disconnect notes level"), None);
         assert_eq!(tree("client-identity"), Some(TreeCommand::ClientIdentity));
         assert_eq!(tree("client-identity now"), None);
+    }
+
+    #[test]
+    fn parses_the_trees_shapes() {
+        assert_eq!(
+            tree("loop box group"),
+            Some(TreeCommand::Loop("box".into(), "group".into()))
+        );
+        assert_eq!(tree("loop box"), None);
+        assert_eq!(tree("loop box group pane"), None);
     }
 
     #[test]

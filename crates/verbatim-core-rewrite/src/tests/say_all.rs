@@ -6,8 +6,8 @@
 use std::time::Duration;
 
 use verbatim_model::{KeySeq, UtteranceId};
-use verbatim_protocol::peer::batch::WalkEnd;
 use verbatim_protocol::peer::step::Caret;
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
 use super::APP;
 use super::inputs::{caret_read, says};
@@ -102,7 +102,7 @@ fn command() -> Resolved {
 fn a_commit_leaves_say_all_reading_its_kept_node() {
     let mut rig = read_in_focus();
     // Another control, inside the same window: no cut.
-    let did = gains(&mut rig, 4, (&[], WalkEnd::Met(1)), 4);
+    let did = gains(&mut rig, 4, (&[], ReaderCrossingWalkEnd::Before(1)), 4);
     assert_eq!(did, joined(&[1], "c4"));
     assert_eq!(state(&mut rig), RUNNING);
     // Its node is asked about, the old focus's, not the new one's.
@@ -265,7 +265,7 @@ fn the_focus_jobs_cut_stops_say_all() {
     let mut rig = read_in_focus();
     // A focus that meets nothing of the ancestry cuts speech.
     assert_eq!(
-        gains(&mut rig, 7, (&[], WalkEnd::Top), 7),
+        gains(&mut rig, 7, (&[], ReaderCrossingWalkEnd::Exhausted), 7),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -440,7 +440,7 @@ fn a_focus_job_that_commits_and_cuts_ends_with_the_stack_told_without_say_all() 
     first(&mut rig);
     with_reading_profile(&mut rig);
     assert_eq!(reading(&mut rig), ["profiles reading"]);
-    let did = gains(&mut rig, 7, (&[], WalkEnd::Top), 7);
+    let did = gains(&mut rig, 7, (&[], ReaderCrossingWalkEnd::Exhausted), 7);
     let told = [
         "ask Listener Read Ancestors",
         "ask 40 Read",

@@ -8,6 +8,7 @@ use verbatim_protocol::peer::{Id, Keeper, ReaderMsaaNodeRef, ReaderNodeRef, Read
 use verbatim_protocol::peer::{NodeApi, NodeWindow};
 
 use crate::crew::WorkerId;
+use crate::execute::SubtreeWalk;
 use crate::ids::KeptNode;
 use crate::platform::Apis;
 use crate::platform::UnopenedElement;
@@ -179,6 +180,8 @@ pub(crate) enum Held<P: Apis> {
     Point { at: P::Range, text: String },
     /// A selection.
     Selection(P::Range),
+    /// A paused walk of a subtree.
+    Walk(Box<SubtreeWalk<P>>),
 }
 
 /// An object a worker keeps.
@@ -271,7 +274,9 @@ impl<P: Apis> Arena<P> {
     ) -> Result<HeldObject<P>, NotHeld> {
         match self.held.get(&id) {
             Some(Held::Object(object)) => Ok(object.clone()),
-            Some(Held::Point { .. } | Held::Selection(_)) => Err(wrong_kind(id, "an object")),
+            Some(Held::Point { .. } | Held::Selection(_) | Held::Walk(_)) => {
+                Err(wrong_kind(id, "an object"))
+            }
             None => {
                 let lent = names.get(&id).ok_or(NotHeld::Released)?;
                 let element = lent.element.clone().open(&self.may_block);
@@ -299,7 +304,9 @@ impl<P: Apis> Arena<P> {
     pub(crate) fn selection(&self, id: Id) -> Result<P::Range, NotHeld> {
         match self.held.get(&id) {
             Some(Held::Selection(range)) => Ok(range.clone()),
-            Some(Held::Object(_) | Held::Point { .. }) => Err(wrong_kind(id, "a selection")),
+            Some(Held::Object(_) | Held::Point { .. } | Held::Walk(_)) => {
+                Err(wrong_kind(id, "a selection"))
+            }
             None => Err(NotHeld::Released),
         }
     }
@@ -308,7 +315,21 @@ impl<P: Apis> Arena<P> {
     pub(crate) fn point(&self, id: Id) -> Result<(P::Range, String), NotHeld> {
         match self.held.get(&id) {
             Some(Held::Point { at, text }) => Ok((at.clone(), text.clone())),
-            Some(Held::Object(_) | Held::Selection(_)) => Err(wrong_kind(id, "a text point")),
+            Some(Held::Object(_) | Held::Selection(_) | Held::Walk(_)) => {
+                Err(wrong_kind(id, "a text point"))
+            }
+            None => Err(NotHeld::Released),
+        }
+    }
+
+    /// Takes the paused walk an id names, which names nothing from then on.
+    pub(crate) fn take_walk(&mut self, id: Id) -> Result<Box<SubtreeWalk<P>>, NotHeld> {
+        match self.held.remove(&id) {
+            Some(Held::Walk(walk)) => Ok(walk),
+            Some(held @ (Held::Object(_) | Held::Point { .. } | Held::Selection(_))) => {
+                self.held.insert(id, held);
+                Err(wrong_kind(id, "a paused walk"))
+            }
             None => Err(NotHeld::Released),
         }
     }

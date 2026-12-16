@@ -80,6 +80,8 @@ pub(crate) struct NodeData {
     pub(crate) location: [i32; 4],
     /// Whether UIA counts the node as content (`IsContentElement`).
     pub(crate) content: bool,
+    /// Whether UIA counts the node as a control (`IsControlElement`).
+    pub(crate) control: bool,
     /// Whether MSAA reads the node's role as a window's client area's
     /// (the fixture's `client_role`).
     pub(crate) client_role: bool,
@@ -182,6 +184,18 @@ impl Tree {
         Ok(())
     }
 
+    /// Node `id` gives node `to` as its last child too, which keeps the
+    /// parent it has (`loop`): with a node above it, a tree that loops.
+    pub(crate) fn loop_to(&mut self, id: &str, to: &str) -> Result<(), String> {
+        let [index, to] = [id, to].map(|id| {
+            self.index_of(id)
+                .ok_or_else(|| format!("no node has the id {id}"))
+        });
+        let (index, to) = (index?, to?);
+        self.nodes[index].children.push(to);
+        Ok(())
+    }
+
     /// The sibling one step in `offset` direction from `index` (`1` for
     /// next, `-1` for previous), `None` at either end or for the root.
     #[must_use]
@@ -258,6 +272,7 @@ fn insert(
         dead: false,
         location: node.location,
         content: node.content,
+        control: node.control,
         client_role: node.client_role,
     });
     by_fixture_id.insert(node.id, index);
@@ -334,6 +349,7 @@ mod tests {
             state_images: false,
             edit: crate::fixture::EditKind::Classic,
             content: true,
+            control: true,
             client_role: false,
             location: [0; 4],
             children,
@@ -386,6 +402,16 @@ mod tests {
         let b1 = tree.index_of("b1").unwrap();
         assert_eq!(tree.nodes[b].children, vec![b1]);
         assert_eq!(tree.nodes[b1].parent, Some(b));
+    }
+
+    #[test]
+    fn a_looped_node_gives_a_node_again() {
+        let mut tree = Tree::build(sample());
+        let [b, b1] = ["b", "b1"].map(|id| tree.index_of(id).unwrap());
+        tree.loop_to("b1", "b").unwrap();
+        assert_eq!(tree.nodes[b1].children, [b]);
+        assert_eq!(tree.nodes[b].parent, Some(0), "b keeps its parent");
+        assert!(tree.loop_to("b1", "nosuch").is_err());
     }
 
     #[test]

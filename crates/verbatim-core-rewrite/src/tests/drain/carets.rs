@@ -2,7 +2,8 @@
 
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{Role, WindowHandle};
-use verbatim_protocol::peer::batch::{Done, WalkEnd};
+use verbatim_protocol::peer::batch::Done;
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{EventKind, fixtures};
 
 use super::{
@@ -196,7 +197,7 @@ fn a_ui_automation_focus_told_during_a_drawn_focuss_turn_read_is_committed_after
     .concat();
     assert_eq!(reads_node(&mut rig, 20, client(0)), then);
     assert_eq!(
-        crate::tests::inputs::hears(&mut rig, 7, 9, &[], WalkEnd::Top),
+        crate::tests::inputs::hears(&mut rig, 7, 9, &[], ReaderCrossingWalkEnd::Exhausted),
         ["ask 40 Read"]
     );
     assert_eq!(crate::tests::inputs::finds(&mut rig, 7, 9), committed("c7"));
@@ -229,7 +230,7 @@ fn a_drawn_focus_whose_reader_ends_before_its_turn_read_is_answered_ends_logged(
 
 /// The MSAA object `ids` as a candidate's read answers it, a menu with no
 /// states, the outpost's node `number`.
-fn menu_candidate(number: u64, ids: MsaaIds) -> verbatim_protocol::peer::batch::NodeRead {
+fn menu_candidate(number: u64, ids: MsaaIds) -> crate::tests::inputs::NodeRead {
     use crate::features::CandidateRead;
     use verbatim_model::property::{PropertyId, PropertyValue};
     let role = crate::tests::inputs::has(PropertyId::Role, PropertyValue::Role(Role::Menu));

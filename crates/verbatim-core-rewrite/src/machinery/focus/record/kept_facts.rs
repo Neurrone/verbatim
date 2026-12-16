@@ -1,7 +1,9 @@
 //! The kinds of kept focus (`docs/design/live-focus.md`, "Kept facts", the
 //! table of meanings per `T`), and what judges each.
 
-use verbatim_protocol::peer::batch::{Known, Subject, WalkEnd};
+use verbatim_protocol::peer::batch::{Known, Subject};
+use verbatim_protocol::peer::walk::{Steps, WalkStop};
+use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{Identity, NodeRef, NodeWindow, Unanswered};
 
 use super::{Ancestry, Focus, SEAL};
@@ -82,9 +84,23 @@ pub(in crate::machinery::focus) struct Reattach {
 #[derive(Debug)]
 pub(in crate::machinery::focus) struct Walk {
     /// The ancestry's stopping points, for the walk.
-    pub(in crate::machinery::focus) until: Vec<Known>,
+    pub(super) before: Vec<Known>,
     /// The place of each.
     pub(in crate::machinery::focus) held: AsOf<Focus, Held>,
+}
+
+/// The most ancestors a walk up from a focus takes.
+pub(in crate::machinery::focus) const MOST_ANCESTORS: Steps = Steps::of::<64>();
+
+impl Walk {
+    /// Where a walk that may take `most` ancestors more stops.
+    pub(in crate::machinery::focus) fn stop(&self, most: Steps) -> WalkStop {
+        WalkStop {
+            before: self.before.clone(),
+            at: None,
+            most: Some(most),
+        }
+    }
 }
 
 /// `isLastFocusObj` (`eventHandler.py` 229 to 232), NVDA's
@@ -121,22 +137,25 @@ judges_still!((), Handled, Located, Place, WatchPump);
 impl AsOf<Focus, Held> {
     /// The place in the held ancestry of the entry a walk that ended at `end`
     /// met, `None` when it met none.
-    pub(in crate::machinery) fn met(&self, end: WalkEnd) -> Result<Option<usize>, Unanswered> {
+    pub(in crate::machinery) fn met(
+        &self,
+        end: CrossingWalkEnd,
+    ) -> Result<Option<usize>, Unanswered> {
         let places = &self.open(&SEAL).places;
         match end {
-            WalkEnd::Met(place) => {
-                let place = usize::try_from(place).ok();
-                let met = place.and_then(|place| places.get(place).copied());
-                Ok(Some(met.ok_or(Unanswered::Malformed)?))
+            CrossingWalkEnd::Before(stop) => {
+                Ok(Some(*stop.of(places).ok_or(Unanswered::Malformed)?))
             }
             // A walk the listener ended at an MSAA window is completed before
             // it is judged; one ending below the top otherwise enters only the
             // ancestors read, and meets nothing.
-            WalkEnd::Top
-            | WalkEnd::ProcessBoundary
-            | WalkEnd::Msaa(_)
-            | WalkEnd::ParentFailed { .. }
-            | WalkEnd::PlainFrom(_) => Ok(None),
+            CrossingWalkEnd::Exhausted
+            | CrossingWalkEnd::Matched
+            | CrossingWalkEnd::Most
+            | CrossingWalkEnd::ProcessBoundary
+            | CrossingWalkEnd::Msaa(_)
+            | CrossingWalkEnd::ParentFailed { .. }
+            | CrossingWalkEnd::PlainFrom(_) => Ok(None),
         }
     }
 }

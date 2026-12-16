@@ -4,7 +4,6 @@ use std::any::Any;
 
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{State, StateSet};
-use verbatim_protocol::peer::batch::WalkEnd;
 use verbatim_protocol::peer::{
     AppFailure, EventKind, PropertyRead, PropertyReads, ReaderOutpostTell, ReaderUiaTell,
     RequestNumber, fixtures,
@@ -15,7 +14,7 @@ use super::{passed, probe_passed, ran, rig, runs, top};
 use crate::machinery::events::{Entry, HookAnswer, Hooked};
 use crate::probe::{self, EntryScript};
 use crate::tests::APP;
-use crate::tests::inputs::hears;
+use crate::tests::inputs::hears_element;
 use crate::tests::rig::{Did, Rig};
 use crate::{Change, Cx, Ended, HookId, On, Rewrite, Start, StateChange, ValueChange, Verdict};
 
@@ -446,7 +445,7 @@ fn each_kind_with_values_reads_the_control_it_runs_on() {
         |cx, on, data| Box::pin(says_states(cx, on, data)),
         |cx, on, data| Box::pin(says_entered(cx, on, data)),
     ]);
-    let read = "ask Listener Read Ancestors";
+    let read = "ask Listener Read";
     assert_eq!(rig.tell_pumped(EventKind::UiaWindowOpened, 1), [read]);
     let none = StateSet::new();
     let said = [
@@ -458,7 +457,7 @@ fn each_kind_with_values_reads_the_control_it_runs_on() {
     ];
     let last = said.len() - 1;
     for (turn, says) in said.iter().enumerate() {
-        let did = hears(&mut rig, 1, 1, &[], WalkEnd::Top);
+        let did = hears_element(&mut rig, 1, 1);
         if turn < last {
             assert_eq!(did, [says.as_str(), read], "turn {turn}");
         } else {
@@ -551,7 +550,7 @@ fn a_rewrite_of_a_name_value_or_description_makes_its_diff_again() {
         |cx, on, data| Box::pin(says_description(cx, on, data)),
         |cx, on, data| Box::pin(says_entered(cx, on, data)),
     ]);
-    let read = "ask Listener Read Ancestors";
+    let read = "ask Listener Read";
     assert_eq!(rig.tell_pumped(EventKind::UiaWindowOpened, 1), [read]);
     let said = [
         r#"say name Some("renamed") New"#,
@@ -561,7 +560,7 @@ fn a_rewrite_of_a_name_value_or_description_makes_its_diff_again() {
     ];
     let last = said.len() - 1;
     for (turn, says) in said.into_iter().enumerate() {
-        let did = hears(&mut rig, 1, 1, &[], WalkEnd::Top);
+        let did = hears_element(&mut rig, 1, 1);
         if turn < last {
             assert_eq!(did, [says, read], "turn {turn}");
         } else {

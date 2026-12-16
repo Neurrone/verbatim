@@ -1,11 +1,10 @@
 //! The objects Core names to a reader: how long each is kept, and the questions
 //! that name them.
 
-use std::marker::PhantomData;
-
 use verbatim_model::objects::FollowGroup;
-use verbatim_protocol::peer::batch::{Candidates, Done, MAX_NODES, Relation, StepOutcome, Subject};
+use verbatim_protocol::peer::batch::{Candidates, Done, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::{self, focus_subject};
+use verbatim_protocol::peer::walk_answers::ReaderNodeAnswer;
 use verbatim_protocol::peer::{
     EventKind, Id, Keeper, NoPlace, NodeRef, Plan, PropertyReads, ToAssignedOutpost, step,
 };
@@ -338,12 +337,11 @@ fn core_logs_once_for_each_run_of_a_reader_that_it_holds_too_many_objects() {
         rig.probe(|mut cx: Cx| async move {
             let mut held = Vec::new();
             for read in 0..7 {
-                let related = step::Related::<Nothing> {
-                    subject: focus_subject(),
-                    relation: Relation::ControllerFor,
-                    set: PhantomData,
+                let named = step::UiaControllerFor::<Nothing> {
+                    start: focus_subject(),
+                    set: std::marker::PhantomData,
                 };
-                let found = cx.ask(&at(APP, 1), related).await;
+                let found = cx.ask(&at(APP, 1), named).await;
                 if read == 1 {
                     held.clear();
                 }
@@ -351,16 +349,19 @@ fn core_logs_once_for_each_run_of_a_reader_that_it_holds_too_many_objects() {
             }
             Ok(())
         }),
-        ["ask 40 Related"]
+        ["ask 40 UiaControllerFor"]
     );
-    let nodes = u64::from(MAX_NODES);
+    let nodes = 4_096;
     for read in 0..6 {
         let nodes = (0..nodes).map(|node| nodes * read + node);
-        let nodes = nodes.map(|node| fixtures::node_read(node, 1, PropertyReads::default()));
-        let steps = vec![StepOutcome::Done(Done::Related(nodes.collect()))];
+        let nodes = nodes.map(|node| ReaderNodeAnswer {
+            node: fixtures::sent(node, 1),
+            values: fixtures::node_read(node, 1, PropertyReads::default()).values,
+        });
+        let steps = vec![StepOutcome::Done(Done::UiaControllerFor(nodes.collect()))];
         assert_eq!(
             rig.answer(APP, crate::tests::inputs::answered(steps)),
-            ["ask 40 Related"]
+            ["ask 40 UiaControllerFor"]
         );
         // Logged once, as the count first passes the most.
         let logged: &[&str] = if read == 4 {

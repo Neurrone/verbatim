@@ -283,6 +283,12 @@ impl<T> ReaderRef<T> {
     pub fn id(&self) -> Id {
         self.0.id()
     }
+
+    /// Its object's nearest window, when it carries one.
+    #[must_use]
+    pub fn window(&self) -> Option<NodeWindow> {
+        self.0.window()
+    }
 }
 
 /// A question's reference to what Core holds, which keeps the object too.
@@ -533,6 +539,12 @@ macro_rules! reference_enums {
                 #[must_use]
                 pub fn id(&self) -> Id {
                     match self { $( Self::$variant(node) => node.id(), )+ }
+                }
+
+                /// Its object's nearest window, when it carries one.
+                #[must_use]
+                pub fn window(&self) -> Option<NodeWindow> {
+                    match self { $( Self::$variant(node) => node.window(), )+ }
                 }
             }
 

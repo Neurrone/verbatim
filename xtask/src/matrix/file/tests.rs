@@ -144,13 +144,13 @@ fn a_phase_with_no_file_in_the_roadmap_fails_the_check() {
 fn rows_out_of_the_lists_order_fail_the_check() {
     let read = FILE.find("\nstep Read\n").unwrap() + 1;
     let test = FILE.find("\nstep Test\n").unwrap() + 1;
-    let related = FILE.find("\nstep Related\n").unwrap() + 1;
+    let next = FILE.find("\nstep IsOneOf\n").unwrap() + 1;
     let swapped = format!(
         "{}{}{}{}",
         &FILE[..read],
-        &FILE[test..related],
+        &FILE[test..next],
         &FILE[read..test],
-        &FILE[related..]
+        &FILE[next..]
     );
     let at = line_of(&swapped, "step Test");
     assert_eq!(

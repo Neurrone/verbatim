@@ -6,7 +6,7 @@ use verbatim_model::objects::{ElementKey, EventIds, HeldIds, MsaaIds, RuntimeId}
 use verbatim_model::property::{PropertyId, PropertyValue};
 
 use super::{Named, NamedFields, answer_to, name};
-use crate::peer::batch::{self, Done, Malformed, StepOutcome};
+use crate::peer::batch::{Done, Malformed, StepOutcome};
 use crate::peer::fixtures::{focus_subject, msaa_node, node, node_read, request, result, sent};
 use crate::peer::set::{PropertySet, property_set, props};
 use crate::peer::*;
@@ -39,7 +39,10 @@ const fn msaa_identity(ids: MsaaIds) -> Identity {
 /// element's otherwise.
 /// The read of `node`, named "Save", with `identity` its answers of the
 /// identity's properties.
-fn read_of(node: ReaderNodeRef, identity: &[PropertyRead]) -> batch::NodeRead {
+fn read_of(
+    node: ReaderNodeRef,
+    identity: &[PropertyRead],
+) -> walk_answers::ReaderNodeAnswer<NodeRef> {
     let mut read = node_read(7, 1, name("Save"));
     read.node = node;
     read.values.0.retain(|answer| answer.id == PropertyId::Name);

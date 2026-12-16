@@ -14,6 +14,7 @@ target\debug\mockapp.exe --fixture crates\verbatim-api-matrix\fixtures\focus.jso
 - `set-name <id> [<text>]` renames a node, or clears its name with no text, raising the backend's name change.
 - `caret <id> <start> [<end> [end]]` selects a text node's text from `start` to `end`, UTF-16 offsets, raising no event, and is refused for a node without text, a start after the end or an end past the text's; with `end`, `TextPattern2`'s caret is the selection's end (UIA only). On MSAA the node must be the one the edit control holds, and the offsets are the control's own, each line break two.
 - `disconnect <id>` makes a node gone where it stands: its parent still lists it, but every call on it fails, `UIA_E_ELEMENTNOTAVAILABLE` on UIA and `RPC_E_DISCONNECTED` on MSAA.
+- `loop <id> <to>` makes a node give another, or itself, as its last child too, so that the tree loops.
 - `client-identity` makes the root answer as Windows' own client object does: `IAccIdentity` with the window's `OBJID_CLIENT` address, and the window object as its parent (MSAA only).
 - `answer-property <property id> <fail|empty|usual>` makes every UIA `GetPropertyValue` for that property fail, answer empty, or answer as usual again; `answer-acc-role <fail|empty|usual>` does the same for MSAA's role.
 - `slow <ms>` answers every provider call that much later from now on; `slow 0` answers at once again.

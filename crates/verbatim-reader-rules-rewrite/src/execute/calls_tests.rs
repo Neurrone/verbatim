@@ -16,6 +16,7 @@ use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{
     Batch, BatchStep, Candidates, Done, IsOneOf, Op, Read, ReadSet, Redirect, StepOutcome, Subject,
+    Verdict,
 };
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::fixtures::request;
@@ -142,6 +143,32 @@ impl Reader {
         self.ask_due(steps, None)
     }
 
+    /// Runs `steps` as one batch of several a test scripts together: a call
+    /// scripted for a later one may be unmade.
+    #[track_caller]
+    pub(super) fn ask_partly(&mut self, steps: Vec<Op>) -> Vec<StepOutcome> {
+        let batch = Batch::new(steps, Vec::new()).expect("a well-formed batch");
+        let Outcome::Ran(run) = self.run(batch, None) else {
+            panic!("the steps ran");
+        };
+        run.finish()
+    }
+
+    /// Runs `steps` as one batch that brings Core's `verdicts`: every call
+    /// scripted for it is made.
+    #[track_caller]
+    pub(super) fn ask_judged(
+        &mut self,
+        steps: Vec<Op>,
+        verdicts: Vec<Verdict>,
+    ) -> Vec<StepOutcome> {
+        let batch = Batch::new(steps, verdicts).expect("a well-formed batch");
+        let Outcome::Ran(run) = self.ran(batch, None) else {
+            panic!("the steps ran");
+        };
+        run.finish()
+    }
+
     /// Runs `steps` as one batch due by `deadline`: every call scripted for
     /// it is made.
     #[track_caller]
@@ -160,17 +187,28 @@ impl Reader {
         steps: Vec<Op>,
         deadline: Option<Time>,
     ) -> Outcome<ObjectId, FromOutpost> {
-        self.asked += 1;
-        let batch = Batch::new(steps).expect("a well-formed batch");
-        let run = Run::new(request(self.asked), deadline, batch);
-        let job = Job::<_, FromOutpost>::Steps(run);
-        let outcome = self.worker.run(job, Names::new());
+        let batch = Batch::new(steps, Vec::new()).expect("a well-formed batch");
+        self.ran(batch, deadline)
+    }
+
+    /// Runs `batch`, due by `deadline`: every call scripted for it is made.
+    #[track_caller]
+    fn ran(&mut self, batch: Batch, deadline: Option<Time>) -> Outcome<ObjectId, FromOutpost> {
+        let outcome = self.run(batch, deadline);
         assert!(
             self.worker.platform.world().done(),
             "{:?}",
             self.worker.platform
         );
         outcome
+    }
+
+    /// Runs `batch`, due by `deadline`.
+    fn run(&mut self, batch: Batch, deadline: Option<Time>) -> Outcome<ObjectId, FromOutpost> {
+        self.asked += 1;
+        let run = Run::new(request(self.asked), deadline, batch);
+        let job = Job::<_, FromOutpost>::Steps(run);
+        self.worker.run(job, Names::new())
     }
 
     /// Keeps the tree's window, read with no property, and gives its name.

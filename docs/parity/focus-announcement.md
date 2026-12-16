@@ -38,13 +38,18 @@ Verbatim:
 
 NVDA's `Dialog` class, chosen for an MSAA dialog, alert or property page, an `MsiDialogCloseClass` client and a UI Automation dialog, gives a dialog with no description of its own its text as its description, read when its speech asks for it: `getDialogText` over its children, descending into containers, keeping static text, links and read-only single-line edits, and skipping hidden and unavailable children, a grouping's description and a label for the next control (`NVDAObjects/behaviors.py` 89 to 194).
 
-Verbatim, in the rewrite's Core, does as NVDA, reading the text in the focus's job before its commit, for the focus and each entered dialog, by the same rules (`features/announcement/dialog.rs`). Two differences:
+Verbatim, in the rewrite's Core, does as NVDA, reading the text in the focus's job before its commit, for the focus and each entered dialog, by the same rules (`features/announcement/dialog.rs`). Its differences:
 
-- The children are those of the dialog's own API, so a child window NVDA reads through the other API can give other text.
-- The text of an edit field is its value, not its window's text through NVDA's text info, until the text build reads one there (a `TODO(port)`).
-- The walk reads at most 4,096 nodes and stops at an element it has already visited, so a dialog larger than that gives the text read up to the cap, where NVDA reads every child however many (`NVDAObjects/behaviors.py` 100 to 104) and has no such stop. The walk kinds' build resumes a paused walk for the whole text (`docs/design/typed-protocol.md`, section 10); the stop at a repeated element is a guard against a provider whose tree loops (`docs/design/security-model.md`, U2), which NVDA would walk until its recursion fails.
+- The text of an MSAA edit field is its value, not its window's text through NVDA's text info, until the text build reads one there (a `TODO(port)`).
+- The walk ends at an object more than 100 levels below the dialog, and what was read so far is spoken, where NVDA goes as deep as the tree does (`NVDAObjects/behaviors.py` 100 to 146) until Python's recursion fails. Ruled by Dickson, 2026-12-16.
+- The walk ends at an element it has already visited, its text so far spoken: a guard against a provider whose tree loops (`docs/design/security-model.md`, U2), which NVDA would walk until its recursion fails. Ruled by Dickson, 2026-12-16. A looping MSAA tree is usually not recognised as a repeat, its objects having no address, so it is walked to 100 levels, and a text inside the loop can be spoken up to about 100 times.
+- The text shares the 11 seconds of the focus's job (`HANDLING_DEADLINE`). A dialog whose text takes longer, as one with new children without end or a very large tree, has neither its focus nor the text read so far spoken, where NVDA goes on reading.
+- When the read of a UI Automation element's next child fails, the children before it are kept, where NVDA fetches them all in one call (`NVDAObjects/UIA/__init__.py` 2211 to 2229) and has all or none.
+- A child whose role is an option pane, panel, paragraph, section or text frame is not descended into, until Verbatim's roles hold these (a `TODO(port)`).
+- An MSAA client inside the dialog that NVDA chooses as a `Dialog` by its window class is judged by its role alone, so the focus in it does not end the text (a `TODO(port)`).
+- A text longer than 1 MiB (`MAX_RANGE_BYTES`) is spoken as far as that, and an MSAA object gives at most its first 10,000 children (`MAX_CHILDREN`, `crates/verbatim-ia2/src/accessible.rs`).
 
-**Pending** (Claude, 2026-12-11; the cap and the repeat stop, Claude, 2026-12-12).
+**Pending** (Claude, 2026-12-11; from the time limit on, Claude, 2026-12-16), but for the depth limit and the repeat stop.
 
 ### Entered containers
 

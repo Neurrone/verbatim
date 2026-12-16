@@ -13,9 +13,9 @@ use std::time::Duration;
 #[cfg(any(test, feature = "sim"))]
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::cause::Cause;
-use verbatim_protocol::peer::batch::Known;
-use verbatim_protocol::peer::plan::{Prepared, of_event};
-use verbatim_protocol::peer::step::Heard;
+use verbatim_protocol::peer::plan::{Prepared, of_event, of_token};
+use verbatim_protocol::peer::step::{Found, Heard};
+use verbatim_protocol::peer::walk::WalkStop;
 use verbatim_protocol::peer::{Answers, Asks, NotRead, PropertySet, Time, Unanswered};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_protocol::peer::{NodeRef, OutpostTell};
@@ -680,18 +680,26 @@ impl Cx {
         })
     }
 
-    /// Reads an event's element, of set `S`, and its ancestors, of set `A`,
-    /// up to one of `until`, at most `depth` of them. It is the one call that
-    /// takes an element.
+    /// Reads an event's element, of set `S`.
     #[track_caller]
-    pub fn read_event<S: PropertySet, A: PropertySet>(
+    pub fn read_event<S: PropertySet>(
         &mut self,
         element: &EventElement,
-        until: Vec<Known>,
-        depth: u32,
+    ) -> impl Future<Output = Result<Found<S, ()>, NotRead>> {
+        let token = element.token();
+        self.pose(Location::caller(), Thing::element(token), of_token(token))
+    }
+
+    /// Reads a focus event's element, of set `S`, and its ancestors, of set
+    /// `A`, ended as `stop` says.
+    #[track_caller]
+    pub(super) fn read_focus_event<S: PropertySet, A: PropertySet>(
+        &mut self,
+        element: &EventElement,
+        stop: WalkStop,
     ) -> impl Future<Output = Result<Heard<S, A>, NotRead>> {
         let token = element.token();
-        let asked = of_event(token, until, depth);
+        let asked = of_event(token, stop);
         self.pose(Location::caller(), Thing::element(token), asked)
     }
 

@@ -1,0 +1,539 @@
+//! The text of a dialog a focus enters, read before the focus is committed
+//! (`docs/design/live-focus.md`, section 13.5). What of a dialog is text is
+//! `features::announcement::dialog`'s tests'; here are the requests.
+
+use verbatim_model::objects::{HeldIds, Probe, ProviderAnswer};
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{HANDLING_DEADLINE, Role, State, StateSet};
+use verbatim_protocol::peer::batch::{Done, Missing, RangeText, Results, StepOutcome, StepRefusal};
+use verbatim_protocol::peer::walk_answers::{
+    PauseWhy, ReaderCrossingWalkEnd, ReaderTreeAnswer, ReaderTreeEnd, StopWhy, SubtreeAnswer,
+    TreeNode,
+};
+use verbatim_protocol::peer::{Failure, NodeRef, Outcome, PropertyReads, PropertySet, fixtures};
+
+use super::APP;
+use super::behaviours::{commits_ancestry, control};
+use super::inputs::{
+    self, NodeRead, TIMED_OUT, answered, answers, control_of, finds, focuses, has, identified,
+};
+use super::rig::{Did, Rig};
+use crate::Peer;
+use crate::features::EnteredRead;
+use crate::features::announcement::dialog::{BasicRead, ChildRead, NameRead};
+use crate::machinery::reducer::CHECK;
+
+/// The first requests for the text of a dialog that only the listener read:
+/// its window's element, and the walk.
+const FROM_WINDOW: [&str; 1] = ["ask 40 Read Subtree"];
+
+/// What the commit that follows the text does.
+const COMMITTED: [&str; 3] = ["ask 40 Follow", "say c5 Button", "cancel 40 Withdrawn"];
+
+fn text(text: &str) -> PropertyValue {
+    PropertyValue::Text(text.to_owned())
+}
+
+/// A commit of the focus on button 5 entering dialog 4, inside the pane 1
+/// that was focused: the text of the dialog is being asked for.
+fn enters_a_dialog() -> Rig {
+    let pane = control(1, Role::Pane, "Pane", None);
+    let (mut rig, _) = commits_ancestry(pane, Vec::new(), "c1");
+    let button = has(PropertyId::Role, PropertyValue::Role(Role::Button));
+    let dialog = answers::<EnteredRead>([
+        has(PropertyId::Name, text("Open")),
+        has(PropertyId::Role, PropertyValue::Role(Role::Dialog)),
+    ]);
+    assert_eq!(focuses(&mut rig, 5, 1), ["ask Listener Read Ancestors"]);
+    let steps = [
+        Done::Read(identified(5, 1, control_of(5, [button]))),
+        inputs::walk(
+            vec![identified(4, 1, dialog)],
+            ReaderCrossingWalkEnd::Before(0),
+        ),
+    ];
+    let did = rig.answer(Peer::Listener, done(steps));
+    assert_eq!(did, ["ask 40 Read"]);
+    assert_eq!(finds(&mut rig, 5, 1), FROM_WINDOW);
+    rig
+}
+
+/// What was read as the dialog's description, once the focus is committed.
+#[track_caller]
+fn description(rig: &mut Rig) -> Option<String> {
+    let read = super::focus::held(rig).ancestry[1].read.clone();
+    if read.contains("description: Ok(None)") {
+        return None;
+    }
+    let (_, after) = read.split_once("description: Ok(Some(\"").expect("read");
+    let (text, _) = after.split_once("\"))").expect("whole");
+    Some(text.to_owned())
+}
+
+fn done(steps: impl IntoIterator<Item = Done>) -> Outcome<Results> {
+    answered(steps.into_iter().map(StepOutcome::Done))
+}
+
+/// Element `root`, as the dialog's window's, and one part of its walk.
+fn from_window(root: u64, part: ReaderTreeAnswer) -> Outcome<Results> {
+    done([
+        Done::Read(identified(root, 1, PropertyReads::default())),
+        Done::Subtree(SubtreeAnswer::Tree(part)),
+    ])
+}
+
+fn part(nodes: Vec<TreeNode<NodeRef>>, end: ReaderTreeEnd<PausedTree>) -> ReaderTreeAnswer {
+    ReaderTreeAnswer {
+        nodes,
+        probes: Vec::new(),
+        end,
+    }
+}
+
+type PausedTree = verbatim_protocol::peer::walk_answers::PausedTree;
+
+/// The walk paused, so, kept as 900.
+fn paused(why: PauseWhy) -> ReaderTreeEnd<PausedTree> {
+    ReaderTreeEnd::Paused {
+        why,
+        walk: fixtures::sent(900, 1),
+    }
+}
+
+/// Descendant `number` of `role` with `states`, under the one at `parent`.
+fn child(number: u64, role: Role, states: &[State], parent: Option<u32>) -> TreeNode<NodeRef> {
+    let states = states.iter().copied().fold(StateSet::new(), StateSet::with);
+    let values = answers::<ChildRead>([
+        has(PropertyId::Role, PropertyValue::Role(role)),
+        has(PropertyId::States, PropertyValue::States(states)),
+    ]);
+    TreeNode {
+        node: identified(number, 1, values),
+        parent,
+    }
+}
+
+fn read_of<S: PropertySet>(given: Vec<(PropertyId, &str)>) -> NodeRead {
+    let given = given.into_iter().map(|(id, value)| has(id, text(value)));
+    identified(99, 1, answers::<S>(given))
+}
+
+/// The reads of the names `names`.
+fn names(names: &[&str]) -> Outcome<Results> {
+    let read = |name: &&str| Done::Read(read_of::<NameRead>(vec![(PropertyId::Name, *name)]));
+    done(names.iter().map(read))
+}
+
+/// The reads of `count` texts with nothing but their names.
+fn only_named(count: usize) -> Outcome<Results> {
+    let steps = (0..count).flat_map(|_| {
+        [
+            StepOutcome::Done(Done::Read(read_of::<BasicRead>(Vec::new()))),
+            StepOutcome::Refused(StepRefusal::NoText),
+        ]
+    });
+    answered(steps)
+}
+
+/// A dialog only the listener read is walked from its window's element,
+/// which is checked to be it, and the text is its description in the
+/// ancestry, after NVDA's `Dialog._get_description`
+/// (`NVDAObjects/behaviors.py` 184 to 189). A window's element that is not
+/// the dialog gives it no text.
+#[test]
+fn an_entered_dialogs_text_is_its_description_in_the_ancestry() {
+    let walked = || {
+        let nodes = vec![
+            child(6, Role::StaticText, &[], None),
+            child(7, Role::Button, &[], None),
+        ];
+        part(nodes, ReaderTreeEnd::Done)
+    };
+    let mut rig = enters_a_dialog();
+    assert_eq!(rig.answer(APP, from_window(4, walked())), ["ask 40 Read"]);
+    assert_eq!(
+        rig.answer(APP, names(&["Pick a file"])),
+        ["ask 40 Read ReadRange"]
+    );
+    assert_eq!(rig.answer(APP, only_named(1)), COMMITTED);
+    assert_eq!(description(&mut rig).as_deref(), Some("Pick a file"));
+    assert_eq!(rig.decided(), Vec::<String>::new());
+
+    let mut rig = enters_a_dialog();
+    assert_eq!(rig.answer(APP, from_window(8, walked())), COMMITTED);
+    assert_eq!(description(&mut rig), None);
+    assert_eq!(rig.decided(), ["no dialog text NotTheWindows"]);
+}
+
+/// A dialog whose node the outpost keeps is walked from it, an MSAA one
+/// whose ids name no window too, as NVDA reads the text from the object
+/// itself, and said with its text.
+#[test]
+fn a_dialog_the_outpost_read_is_walked_from_its_node() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let ids = super::msaa::client(5);
+    let asked = super::msaa::msaa_focus(&mut rig, ids, "Edit");
+    assert_eq!(asked, ["ask 40 Read"]);
+    super::msaa::drawn(&mut rig, 105, ids);
+    let mut dialog = fixtures::node_read(
+        106,
+        9,
+        control_of(
+            106,
+            [has(PropertyId::Role, PropertyValue::Role(Role::Dialog))],
+        ),
+    );
+    dialog = inputs::addressed(dialog, ids);
+    for value in &mut dialog.values.0 {
+        if value.id == PropertyId::MsaaAddress {
+            let ids = HeldIds {
+                event: None,
+                held_child: 0,
+            };
+            value.value = Ok(Some(PropertyValue::MsaaAddress(ids)));
+        }
+    }
+    let steps = [
+        Done::Read(super::msaa::object(105, ids, true)),
+        inputs::walk(vec![dialog], ReaderCrossingWalkEnd::Exhausted),
+    ];
+    assert_eq!(rig.answer(APP, done(steps)), ["ask 40 Subtree"]);
+    let sent = rig.descended.clone().expect("a walk");
+    assert!(sent.starts_with("Raw { start: Node(Msaa(Plain("), "{sent}");
+    assert!(sent.contains("106"), "{sent}");
+    let values =
+        answers::<ChildRead>([has(PropertyId::Role, PropertyValue::Role(Role::StaticText))]);
+    let label = TreeNode {
+        node: inputs::addressed(fixtures::node_read(107, 9, values), ids),
+        parent: None,
+    };
+    let walked = part(vec![label], ReaderTreeEnd::Done);
+    let walked = done([Done::Subtree(SubtreeAnswer::Tree(walked))]);
+    assert_eq!(rig.answer(APP, walked), ["ask 40 Read"]);
+    let did = rig.answer(APP, names(&["Pick a file"]));
+    assert_eq!(did, ["ask 40 Read"], "an object has no range to read");
+    let texts = done([Done::Read(read_of::<BasicRead>(Vec::new()))]);
+    let said = [
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "say c106 Dialog Pick a file",
+        "say c105",
+    ];
+    assert_eq!(rig.answer(APP, texts), said);
+}
+
+/// The walk goes on from each pause that does not end the text: where its
+/// budget ran out, and at a focused link of a pane, whose text is kept. The
+/// parts are one tree, so a text of a later part lies in a container of an
+/// earlier one.
+#[test]
+fn a_dialogs_walk_goes_on_through_each_pause() {
+    let mut rig = enters_a_dialog();
+    let first = vec![
+        child(6, Role::Pane, &[], None),
+        child(7, Role::StaticText, &[], Some(0)),
+    ];
+    let first = part(first, paused(PauseWhy::Budget));
+    assert_eq!(rig.answer(APP, from_window(4, first)), ["ask 40 Resume"]);
+    let resumed = |nodes, end| done([Done::Resume(SubtreeAnswer::Tree(part(nodes, end)))]);
+    let second = vec![child(8, Role::Link, &[State::Focused], Some(0))];
+    let second = resumed(second, paused(PauseWhy::Matched));
+    assert_eq!(rig.answer(APP, second), ["ask 40 Resume"]);
+    let third = vec![child(9, Role::StaticText, &[], None)];
+    let third = resumed(third, ReaderTreeEnd::Done);
+    assert_eq!(rig.answer(APP, third), ["ask 40 Read Read Read"]);
+    let three = names(&["One", "Two", "Three"]);
+    // A text before a link is compared with it.
+    assert_eq!(rig.answer(APP, three), ["ask 40 Read"]);
+    assert_eq!(
+        rig.answer(APP, names(&["Two"])),
+        ["ask 40 Read ReadRange Read ReadRange Read ReadRange"]
+    );
+    assert_eq!(rig.answer(APP, only_named(3)), COMMITTED);
+    assert_eq!(description(&mut rig).as_deref(), Some("One\\nTwo\\nThree"));
+}
+
+/// The focus in a property page of the dialog ends the whole text with none
+/// as the walk gets to it, with no request more: the page is said itself
+/// (`behaviors.py` 124 to 129).
+#[test]
+fn a_focus_in_a_property_page_of_a_dialog_gives_it_no_text() {
+    let mut rig = enters_a_dialog();
+    let nodes = vec![
+        child(6, Role::StaticText, &[], None),
+        child(7, Role::PropertyPage, &[], None),
+        child(8, Role::CheckBox, &[State::Focused], Some(1)),
+    ];
+    let focused = part(nodes, paused(PauseWhy::Matched));
+    assert_eq!(rig.answer(APP, from_window(4, focused)), COMMITTED);
+    assert_eq!(description(&mut rig), None);
+    assert_eq!(rig.decided(), Vec::<String>::new());
+}
+
+/// A walk that ended at an element it had reached, or too deep, is logged,
+/// and what it read before it is said.
+#[test]
+fn a_dialogs_walk_cut_short_keeps_its_text() {
+    for why in [StopWhy::Repeated, StopWhy::TooDeep] {
+        let mut rig = enters_a_dialog();
+        let nodes = vec![child(6, Role::StaticText, &[], None)];
+        let cut = part(nodes, ReaderTreeEnd::Stopped(why));
+        assert_eq!(rig.answer(APP, from_window(4, cut)), ["ask 40 Read"]);
+        let did = rig.answer(APP, names(&["Kept"]));
+        assert_eq!(did, ["ask 40 Read ReadRange"]);
+        assert_eq!(rig.answer(APP, only_named(1)), COMMITTED);
+        assert_eq!(description(&mut rig).as_deref(), Some("Kept"));
+        assert_eq!(rig.decided(), [format!("dialog text cut Walk({why:?})")]);
+    }
+}
+
+/// A text longer than a step answers is said as far as it was read, and
+/// logged.
+#[test]
+fn a_dialogs_text_cut_by_its_read_is_said_and_logged() {
+    let mut rig = enters_a_dialog();
+    let nodes = vec![child(6, Role::StaticText, &[], None)];
+    let walked = from_window(4, part(nodes, ReaderTreeEnd::Done));
+    assert_eq!(rig.answer(APP, walked), ["ask 40 Read"]);
+    assert_eq!(
+        rig.answer(APP, names(&["Licence"])),
+        ["ask 40 Read ReadRange"]
+    );
+    let texts = done([
+        Done::Read(read_of::<BasicRead>(Vec::new())),
+        Done::ReadRange(RangeText {
+            text: "its start".to_owned(),
+            truncated: true,
+            padded: None,
+        }),
+    ]);
+    assert_eq!(rig.answer(APP, texts), COMMITTED);
+    assert_eq!(description(&mut rig).as_deref(), Some("its start"));
+    assert_eq!(rig.decided(), ["dialog text cut LongText"]);
+}
+
+/// Every request of a dialog's text shares the due of the focus's job, so a
+/// dialog that takes longer, as one that gives new children without end,
+/// gives the focus up: neither it nor the text read is said
+/// (`docs/design/security-model.md`, U2).
+#[test]
+fn a_dialog_whose_text_takes_longer_than_the_focuss_due_gives_the_focus_up() {
+    let mut rig = enters_a_dialog();
+    let texts = |from: u64| {
+        let nodes = vec![child(from, Role::StaticText, &[], None)];
+        part(nodes, paused(PauseWhy::Budget))
+    };
+    let resumed = |from| done([Done::Resume(SubtreeAnswer::Tree(texts(from)))]);
+    assert_eq!(rig.answer(APP, from_window(4, texts(6))), ["ask 40 Resume"]);
+    let third = HANDLING_DEADLINE / 3;
+    for number in [7, 8] {
+        rig.pass(third).nothing();
+        assert_eq!(rig.answer(APP, resumed(number)), ["ask 40 Resume"]);
+    }
+    assert_eq!(rig.pass(third + CHECK), ["cancel 40 Withdrawn"]);
+    assert_eq!(
+        rig.decided(),
+        ["gave up focus after waiting: GaveUp(Unanswered(NotResponding))"]
+    );
+}
+
+/// A text before a control that a label is said with is compared with it by
+/// name, in one request for them all, and left out when it has its name
+/// (`behaviors.py` 156 to 171); one with no name is not compared.
+#[test]
+fn a_label_of_the_next_control_is_left_out() {
+    let mut rig = enters_a_dialog();
+    let pair = |number: u64| {
+        [
+            child(number, Role::StaticText, &[], None),
+            child(number + 1, Role::EditableText, &[], None),
+        ]
+    };
+    let nodes = [10, 20, 30].into_iter().flat_map(pair).collect();
+    let walked = from_window(4, part(nodes, ReaderTreeEnd::Done));
+    assert_eq!(rig.answer(APP, walked), ["ask 40 Read Read Read"]);
+    assert_eq!(
+        rig.answer(APP, names(&["File name:", "", "Type:"])),
+        ["ask 40 Read Read"]
+    );
+    assert_eq!(
+        rig.answer(APP, names(&["File name:", "Other"])),
+        ["ask 40 Read ReadRange Read ReadRange"]
+    );
+    assert_eq!(rig.answer(APP, only_named(2)), COMMITTED);
+    assert_eq!(description(&mut rig).as_deref(), Some("Type:"));
+}
+
+/// An object with a text of its own gives that, a link its name first;
+/// with none, or a blank one, it gives its name, value and description
+/// (`behaviors.py` 172 to 187).
+#[test]
+fn a_dialogs_texts_are_the_objects_own() {
+    let mut rig = enters_a_dialog();
+    let nodes = vec![
+        child(6, Role::StaticText, &[], None),
+        child(7, Role::Link, &[], None),
+        child(8, Role::StaticText, &[], None),
+        child(9, Role::EditableText, &[State::ReadOnly], None),
+    ];
+    let walked = from_window(4, part(nodes, ReaderTreeEnd::Done));
+    assert_eq!(rig.answer(APP, walked), ["ask 40 Read Read Read Read"]);
+    let four = names(&["Static", "Link", "Blank", "Edit"]);
+    assert_eq!(rig.answer(APP, four), ["ask 40 Read Read"]);
+    let did = rig.answer(APP, names(&["Link", "Edit"]));
+    assert_eq!(did, [format!("ask 40 {}", ["Read ReadRange"; 4].join(" "))]);
+    let own = |text: &str| {
+        StepOutcome::Done(Done::ReadRange(RangeText {
+            text: text.to_owned(),
+            truncated: false,
+            padded: None,
+        }))
+    };
+    let basic = |value: &str| {
+        let given = vec![
+            (PropertyId::Value, value),
+            (PropertyId::Description, "described"),
+        ];
+        StepOutcome::Done(Done::Read(read_of::<BasicRead>(given)))
+    };
+    let failed = StepOutcome::Failed(TIMED_OUT);
+    let texts = [
+        basic("v1"),
+        own("its text"),
+        basic("v2"),
+        own("the link's"),
+        basic("v3"),
+        own(" "),
+        basic("v4"),
+        failed,
+    ];
+    assert_eq!(rig.answer(APP, answered(texts)), COMMITTED);
+    assert_eq!(
+        description(&mut rig).as_deref(),
+        Some("its text\\nLink\\nthe link's\\nBlank v3 described\\nEdit v4 described")
+    );
+}
+
+/// A dialog of more texts than one request's steps is read by several.
+#[test]
+fn a_dialogs_texts_past_one_request_are_read_by_several() {
+    let mut rig = enters_a_dialog();
+    let nodes = (10..27).map(|number| child(number, Role::StaticText, &[], None));
+    let walked = part(nodes.collect(), ReaderTreeEnd::Done);
+    let asks = |steps: &str, count: usize| [format!("ask 40 {}", [steps].repeat(count).join(" "))];
+    assert_eq!(rig.answer(APP, from_window(4, walked)), asks("Read", 16));
+    assert_eq!(rig.answer(APP, names(&["n"; 16])), asks("Read", 1));
+    assert_eq!(rig.answer(APP, names(&["last"])), asks("Read ReadRange", 8));
+    assert_eq!(rig.answer(APP, only_named(8)), asks("Read ReadRange", 8));
+    assert_eq!(rig.answer(APP, only_named(8)), asks("Read ReadRange", 1));
+    assert_eq!(rig.answer(APP, only_named(1)), COMMITTED);
+    let said = format!("{}last", "n\\n".repeat(16));
+    assert_eq!(description(&mut rig), Some(said));
+}
+
+/// A dialog whose reads fail is said without its text, and why is logged:
+/// its walk, a later part of it, or a whole request. A window that does
+/// not answer ends the focus's job, with nothing committed.
+#[test]
+fn a_dialog_whose_reads_fail_is_said_without_its_text() {
+    let mut rig = enters_a_dialog();
+    let root = Done::Read(identified(4, 1, PropertyReads::default()));
+    let failed = [StepOutcome::Done(root), StepOutcome::Failed(TIMED_OUT)];
+    assert_eq!(rig.answer(APP, answered(failed)), COMMITTED);
+    assert_eq!(description(&mut rig), None);
+    assert_eq!(
+        rig.decided(),
+        ["no dialog text Unread(Step(Failed(Call(TimedOut))))"]
+    );
+
+    let mut rig = enters_a_dialog();
+    let first = vec![child(6, Role::StaticText, &[], None)];
+    let first = part(first, paused(PauseWhy::Budget));
+    assert_eq!(rig.answer(APP, from_window(4, first)), ["ask 40 Resume"]);
+    let gone = answered([StepOutcome::NotThere(Missing::Id)]);
+    assert_eq!(rig.answer(APP, gone), COMMITTED);
+    assert_eq!(description(&mut rig), None);
+    assert_eq!(rig.decided(), ["no dialog text Unread(Step(NotThere))"]);
+
+    let mut rig = enters_a_dialog();
+    assert_eq!(rig.answer(APP, Outcome::NotThere), COMMITTED);
+    assert_eq!(
+        rig.decided(),
+        ["no dialog text Unread(Unanswered(NotThere))"]
+    );
+
+    let mut rig = enters_a_dialog();
+    rig.answer(APP, Outcome::NotResponding).nothing();
+    assert_eq!(
+        rig.decided(),
+        ["gave up focus after waiting: GaveUp(Unanswered(NotResponding))"]
+    );
+}
+
+/// A text gone since the walk, or whose read failed, says nothing, as an
+/// NVDA getter gives none; a read stopped for the request's due leaves the
+/// dialog without its text, which would be cut anywhere.
+#[test]
+fn a_text_that_cannot_be_read_says_nothing_and_a_request_past_its_due_ends_the_text() {
+    let entered = || {
+        let mut rig = enters_a_dialog();
+        let nodes = [6, 7, 8].map(|number| child(number, Role::StaticText, &[], None));
+        let walked = from_window(4, part(nodes.into(), ReaderTreeEnd::Done));
+        assert_eq!(rig.answer(APP, walked), ["ask 40 Read Read Read"]);
+        rig
+    };
+    let name = || Done::Read(read_of::<NameRead>(vec![(PropertyId::Name, "Read")]));
+    let mut rig = entered();
+    let some = answered([
+        StepOutcome::NotThere(Missing::Object),
+        StepOutcome::Done(name()),
+        StepOutcome::Failed(TIMED_OUT),
+    ]);
+    let three = format!("ask 40 {}", ["Read ReadRange"; 3].join(" "));
+    assert_eq!(rig.answer(APP, some), [three]);
+    let gone = || StepOutcome::NotThere(Missing::Object);
+    let basic = StepOutcome::Done(Done::Read(read_of::<BasicRead>(Vec::new())));
+    let texts = [
+        gone(),
+        gone(),
+        basic,
+        StepOutcome::Refused(StepRefusal::NoText),
+        gone(),
+        gone(),
+    ];
+    assert_eq!(rig.answer(APP, answered(texts)), COMMITTED);
+    assert_eq!(description(&mut rig).as_deref(), Some("Read"));
+    assert_eq!(rig.decided(), Vec::<String>::new());
+
+    let mut rig = entered();
+    let due = answered([
+        StepOutcome::Done(name()),
+        StepOutcome::Failed(Failure::PastDue),
+        StepOutcome::Failed(Failure::PastDue),
+    ]);
+    assert_eq!(rig.answer(APP, due), COMMITTED);
+    assert_eq!(description(&mut rig), None);
+    assert_eq!(
+        rig.decided(),
+        ["no dialog text Unread(Step(Failed(PastDue)))"]
+    );
+}
+
+/// The dialog's walk goes into child windows, and a probe it made as it
+/// crossed into one is written as its answer arrives, so the next walk is
+/// sent its verdict and that window is not probed again.
+#[test]
+fn a_dialog_walks_probe_is_written_as_its_answer_arrives() {
+    let mut rig = enters_a_dialog();
+    assert_eq!(rig.verdicts.as_deref(), Some("[]"));
+    let probe: Probe = inputs::probe(9, ProviderAnswer::NoProvider, 0);
+    let mut walked = part(Vec::new(), ReaderTreeEnd::Done);
+    walked.probes = vec![probe];
+    let did: Did = rig.answer(APP, from_window(4, walked));
+    assert_eq!(did, COMMITTED);
+    assert_eq!(focuses(&mut rig, 6, 1), ["ask Listener Read Ancestors"]);
+    assert_eq!(
+        rig.verdicts.as_deref(),
+        Some("[Verdict { window: WindowHandle(9), backend: Msaa }]")
+    );
+}

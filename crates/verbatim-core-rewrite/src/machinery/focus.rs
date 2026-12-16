@@ -10,6 +10,7 @@
 //! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "The focus").
 
 mod candidate;
+mod dialogs;
 mod foreground;
 mod judge;
 mod kept;
@@ -25,9 +26,10 @@ use verbatim_model::UtteranceId;
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::peer::StepFailed;
 use verbatim_protocol::peer::UiaFocusTell;
-use verbatim_protocol::peer::batch::{MAX_DEPTH, WalkEnd};
 use verbatim_protocol::peer::plan::{completion, focus_of};
 use verbatim_protocol::peer::step::Found;
+use verbatim_protocol::peer::walk::Steps;
+use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{Identity, NodeRef, NotRead, Unanswered};
 use verbatim_protocol::peer::{NodeWindow, ProcessRun, ProgramOf, Told};
 #[cfg(any(test, feature = "sim"))]
@@ -38,7 +40,7 @@ pub(crate) use record::EntryFields;
 
 pub(crate) use record::Place;
 pub use record::{AncestorNode, Committed, Focus, FocusCommit, FocusHandle, FocusNode, Review};
-use record::{AncestryEntry, Held, Kept, Next, Reach};
+use record::{AncestryEntry, Held, Kept, MOST_ANCESTORS, Next, Reach};
 pub use record::{ReportedAncestry, ReportedEntry};
 
 use super::as_of::AsOf;
@@ -63,13 +65,14 @@ use crate::objects::behaviours::{Behaviours, ClassRead, Judged};
 pub(super) use candidate::Candidate;
 use candidate::gain_drawn;
 pub(in crate::machinery) use candidate::{Tests, Unforced, candidate, unforced, window_api};
+use dialogs::read_dialogs;
 use foreground::foreground_steps;
 pub(super) use judge::Arrival;
 pub(in crate::machinery) use judge::{judge_event, judge_focus};
 pub use kept::{FocusPlan, KeptNode, KeptPlan};
 #[cfg(test)]
 pub(crate) use kept::{action_subject, text_subject};
-use reading::{NarrowRule, read_and_commit, read_dialogs, read_no_ancestry};
+use reading::{NarrowRule, read_and_commit, read_no_ancestry};
 
 /// What the program's focus read found of the focus a job commits.
 #[derive(Debug)]
@@ -117,7 +120,7 @@ struct Commit<E = AncestryEntry> {
     /// The place in the held ancestry of the entry the walk met.
     met: Option<usize>,
     /// Where the walk ended.
-    end: WalkEnd,
+    end: CrossingWalkEnd,
     /// The places of the ancestry the walk was given, which the commit refuses
     /// once another commit replaced that ancestry.
     held: AsOf<Focus, Held>,
@@ -345,7 +348,7 @@ fn fixture_commit(focus: &Focus, window: NodeWindow) -> Commit {
         focus: AncestryEntry::new(unnamed, app),
         walked: Vec::new(),
         met: None,
-        end: WalkEnd::Top,
+        end: CrossingWalkEnd::Exhausted,
         held: focus.held().held,
     }
 }
@@ -471,7 +474,7 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
         // The read, its walk stopping at the ancestry held or at an MSAA
         // window.
         let heard =
-            cx.read_event::<ControlRead, EnteredRead>(element, held.until.clone(), MAX_DEPTH);
+            cx.read_focus_event::<ControlRead, EnteredRead>(element, held.stop(MOST_ANCESTORS));
         let heard = heard.await?;
         let ancestry = match heard.ancestors {
             Ok(ancestry) => ancestry,
@@ -481,7 +484,7 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
             },
         };
         let mut walked: Vec<_> = ancestry
-            .ancestors
+            .nodes
             .into_iter()
             .map(|found| (Unnamed::of(found), Kept::Unkept))
             .collect();
@@ -491,14 +494,15 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
         // focus read"); a completion that fails leaves the listener's part,
         // which meets nothing.
         let mut found = None;
-        if let WalkEnd::Msaa(window) = end {
-            end = WalkEnd::Top;
-            let left = MAX_DEPTH.saturating_sub(u32::try_from(walked.len()).unwrap_or(MAX_DEPTH));
-            let asked = completion::<ControlRead, EnteredRead>(window, held.until.clone(), left);
+        if let CrossingWalkEnd::Msaa(window) = end
+            && let Some(left) = left_of(MOST_ANCESTORS, walked.len())
+        {
+            end = CrossingWalkEnd::Exhausted;
+            let asked = completion::<ControlRead, EnteredRead>(window, held.stop(left));
             match cx.ask_prepared(Thing::from(&event), asked).await {
                 Ok(completed) => {
                     if let Ok(ancestry) = completed.ancestors {
-                        let ancestors = ancestry.ancestors.into_iter();
+                        let ancestors = ancestry.nodes.into_iter();
                         walked.extend(ancestors.map(|found| {
                             let node = Kept::Node(found.node.clone());
                             (Unnamed::of(found), node)
@@ -577,6 +581,13 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
         }
         return Ok(());
     }
+}
+
+/// How many of `most` ancestors are left to take after `taken`; `None` when
+/// none is.
+fn left_of(most: Steps, taken: usize) -> Option<Steps> {
+    let left = most.get().checked_sub(taken)?;
+    Steps::new(u8::try_from(left).ok()?)
 }
 
 /// The committed focus's watch, kept by the focus job across its pump and

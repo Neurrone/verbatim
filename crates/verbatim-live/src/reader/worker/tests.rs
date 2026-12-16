@@ -33,7 +33,7 @@ fn reads() -> Job<crate::reader::platform::Element, FromListener> {
             set: ReadSet::of(&[PropertyId::Name]),
         })
     };
-    let batch = Batch::new(vec![read(), read()]).expect("a batch");
+    let batch = Batch::new(vec![read(), read()], Vec::new()).expect("a batch");
     Job::Steps(Run::new(request(1), None, batch))
 }
 

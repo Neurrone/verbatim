@@ -499,8 +499,12 @@ impl<A: Apis> Platform<A> {
     /// zero, `AccessibleChildren` of that many from the first, as NVDA's
     /// `accessibleChildren(ia, 0, ia.accChildCount)`. A count that failed
     /// in the application is none, as in NVDA's `_get_children`
-    /// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1375 to 1380).
+    /// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1372 to 1380). A
+    /// simple child has none, since its object's children are its parent's.
     pub fn object_children(&mut self, object: &MsaaObject<A>) -> Call<Vec<MsaaObject<A>>> {
+        if object.child() != ChildId::Own {
+            return Ok(Vec::new());
+        }
         // A count of zero or below names no child, so nothing is asked.
         let Some(count) = usize::try_from(self.child_count_or_none(object)?)
             .ok()
