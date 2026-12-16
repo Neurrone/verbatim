@@ -5,10 +5,12 @@ every test and test tool that writes files; a dev-dependency only, but of
 `verbatim-e2e` and `xtask`, which are test tools themselves.
 
 A test that fails leaves its folder for inspection, and a later run can have
-the same process id, so no folder is named by the process alone: it is the
-first of `verbatim-<name>-<process>-<number>`, numbered from 0, that creating
-it makes. Creating a folder fails when one is there, so no two tests or runs
-share one, and a folder a failed run left is passed over and kept (Claude,
+the same process id, so no folder is named by the process alone: it is
+`verbatim-<name>-<process>-<number>`, its number from one counter of the
+process's, so no name is used twice in a process. Reason: Windows can finish
+a folder's removal after the call returns, and answers access denied to its
+name until then (Claude, 2026-12-16). Creating a folder fails when one is
+there, so no two tests or runs share one, and a folder a failed run left is passed over and kept (Claude,
 2026-12-07). Reason: a configuration test named its folder by the process
 alone and failed when a failed run's folder had its name.
 

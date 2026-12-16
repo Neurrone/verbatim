@@ -3,10 +3,11 @@
 //!
 //! A test that fails leaves its folder for inspection, and a later run can
 //! have the same process id, so a folder is never named by the process
-//! alone: it is the first of `verbatim-<name>-<process>-<number>`, numbered
-//! from 0, that creating it makes. Creating a folder fails when one is
-//! there, so no two tests or runs ever share one, and a folder a failed run
-//! left is passed over and kept.
+//! alone: it is `verbatim-<name>-<process>-<number>`, its number from one
+//! counter of the process's, so that no name is used twice in a process: a
+//! removed folder's name can stay taken until Windows finishes the removal.
+//! Creating a folder fails when one is there, so no two tests or runs ever
+//! share one, and a folder a failed run left is passed over and kept.
 
 // A test-only crate, which may panic as test code does
 // (`docs/design/lints-and-unsafe.md`, section 1).
@@ -29,6 +30,10 @@ use std::fs;
 use std::io;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// The number the process's next folder is tried with.
+static NEXT: AtomicU32 = AtomicU32::new(0);
 
 /// A folder of one test's own, created empty and removed when it is dropped.
 /// A failure to remove it panics, failing the test, unless the thread is
@@ -58,7 +63,7 @@ impl TempFolder {
     /// When the folder cannot be created for any reason but one being there
     /// already.
     pub fn create(name: &str) -> io::Result<Self> {
-        Self::under(&std::env::temp_dir(), name)
+        Self::under(&std::env::temp_dir(), name, &NEXT)
     }
 
     /// Removes the folder with what it holds, returning a failure rather
@@ -77,10 +82,12 @@ impl TempFolder {
         })
     }
 
-    /// The first of `name`'s folders under `parent` that creating makes.
-    fn under(parent: &Path, name: &str) -> io::Result<Self> {
+    /// `name`'s folder under `parent`, at the first number `next` gives that
+    /// no folder there has.
+    fn under(parent: &Path, name: &str, next: &AtomicU32) -> io::Result<Self> {
         let base = format!("verbatim-{name}-{}", std::process::id());
-        for number in 0_u32.. {
+        loop {
+            let number = next.fetch_add(1, Ordering::Relaxed);
             let folder = parent.join(format!("{base}-{number}"));
             match fs::create_dir(&folder) {
                 Ok(()) => return Ok(Self(folder)),
@@ -88,9 +95,6 @@ impl TempFolder {
                 Err(error) => return Err(error),
             }
         }
-        Err(io::Error::other(
-            "every number of the test's folders is taken",
-        ))
     }
 
     /// The folder's path.
@@ -131,10 +135,31 @@ mod tests {
     /// passed over and kept.
     #[test]
     fn a_folder_a_failed_run_left_is_passed_over_and_kept() {
-        let left = TempFolder::new("test-temp-left-behind");
-        let next = TempFolder::new("test-temp-left-behind");
+        let parent = TempFolder::new("test-temp-left-behind");
+        let run = || TempFolder::under(&parent, "left", &AtomicU32::new(0)).expect("creates");
+        let left = run();
+        let next = run();
         assert_ne!(left.path(), next.path());
         assert!(left.is_dir() && next.is_dir());
+    }
+
+    /// Threads that create and remove folders of one name at once each get a
+    /// folder: none is given a name whose removal Windows has not finished,
+    /// which creating answers with access denied.
+    #[test]
+    fn threads_creating_and_removing_at_once_each_get_a_folder() {
+        let threads: Vec<_> = (0..8)
+            .map(|_| {
+                std::thread::spawn(|| {
+                    for _ in 0..500 {
+                        drop(TempFolder::create("test-temp-at-once").expect("creates"));
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().expect("every folder was created and removed");
+        }
     }
 
     #[test]
@@ -182,7 +207,7 @@ mod tests {
     fn a_failure_other_than_a_folder_there_is_returned() {
         let folder = TempFolder::new("test-temp-parent");
         let missing = folder.join("missing");
-        let error = TempFolder::under(&missing, "child").expect_err("no parent");
+        let error = TempFolder::under(&missing, "child", &NEXT).expect_err("no parent");
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
     }
 }

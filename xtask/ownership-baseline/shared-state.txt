@@ -140,6 +140,10 @@ crates/verbatim-speech/src/manager/synth.rs 1
 crates/verbatim-speech/src/theme.rs 1
 crates/verbatim-synth-espeak/src/lib.rs 1
 crates/verbatim-synth-host/src/lib.rs 3
+# reason: NEXT numbers a process's test folders, so that no name is used twice: the
+# tests that take a number share nothing but the process, so nothing could
+# hand the count from one to the next.
+crates/verbatim-test-temp/src/lib.rs 1
 crates/verbatim-text/src/lib.rs 1
 crates/verbatim-uia-rops/src/operation.rs 5
 crates/verbatim-uia/src/calls.rs 1
@@ -156,7 +160,7 @@ crates/verbatim-uia/src/subscribe/thread.rs 4
 # NO_COM marks, for the thread's life, a thread that must stay responsive,
 # set by that thread and read only on it by a COM release's debug check:
 # the thread's own fact, which no other record holds.
-crates/verbatim-win32/src/calls.rs 3
+crates/verbatim-win32/src/calls.rs 2
 # CheckedLock's mutex is the lock its users hold, recorded in HELD as it is
 # taken; it is the one lock type the rewrite's locks share, and copies no
 # fact.
