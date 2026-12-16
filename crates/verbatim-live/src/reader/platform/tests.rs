@@ -334,3 +334,36 @@ fn a_reached_objects_identity_is_read_once_for_its_key_and_its_ids() {
         );
     });
 }
+
+/// Each worker's gate is its own: once the root lets go of one worker's
+/// lease, another's calls on the same thread are still made, before the
+/// refused worker is dropped and after.
+#[test]
+fn an_abandoned_worker_refuses_no_other_workers_call() {
+    std::thread::spawn(|| {
+        let new = || {
+            let (lease, leased) = Lease::new();
+            let platform = worker(
+                Mta::join().expect("the apartment"),
+                Runs::Outpost(ReadsBy::Calls),
+                leased,
+                verbatim_recording::recorder::unrecorded(),
+            )
+            .expect("a client");
+            (lease, platform)
+        };
+        let (let_go, mut abandoned) = new();
+        let (_held, mut other) = new();
+        drop(let_go);
+        assert_eq!(
+            abandoned.object(desktop_client()).map(drop),
+            Err(CallError::Refused)
+        );
+        assert_eq!(other.object(desktop_client()).map(drop), Ok(()));
+        drop(abandoned);
+        assert_eq!(other.object(desktop_client()).map(drop), Ok(()));
+        assert!(!other.take_counts().is_empty());
+    })
+    .join()
+    .expect("the platforms' thread");
+}
