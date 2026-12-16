@@ -43,10 +43,12 @@ use windows::Win32::UI::Accessibility::{
     UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId, UIA_ControlTypePropertyId,
     UIA_DocumentControlTypeId, UIA_EVENT_ID, UIA_HasKeyboardFocusPropertyId,
     UIA_Invoke_InvokedEventId, UIA_InvokePatternId, UIA_IsKeyboardFocusablePropertyId,
-    UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID,
-    UIA_PaneControlTypeId, UIA_TEXTATTRIBUTE_ID, UIA_Text_TextChangedEventId, UIA_TextPatternId,
-    UIA_TogglePatternId, UIA_TreeControlTypeId, UIA_TreeItemControlTypeId, UiaAppendRuntimeId,
-    UiaGetReservedNotSupportedValue, UiaHostProviderFromHwnd, UiaPoint, UiaRaiseAutomationEvent,
+    UIA_LegacyIAccessiblePatternId, UIA_MenuOpenedEventId, UIA_NamePropertyId, UIA_PATTERN_ID,
+    UIA_PROPERTY_ID, UIA_PaneControlTypeId, UIA_SelectionItem_ElementSelectedEventId,
+    UIA_TEXTATTRIBUTE_ID, UIA_Text_TextChangedEventId, UIA_Text_TextSelectionChangedEventId,
+    UIA_TextPatternId, UIA_TogglePatternId, UIA_TreeControlTypeId, UIA_TreeItemControlTypeId,
+    UIA_Window_WindowOpenedEventId, UiaAppendRuntimeId, UiaGetReservedNotSupportedValue,
+    UiaHostProviderFromHwnd, UiaPoint, UiaRaiseAutomationEvent,
     UiaRaiseAutomationPropertyChangedEvent, UiaRaiseNotificationEvent,
     UiaRaiseStructureChangedEvent, UiaRect, UiaReturnRawElementProvider, UiaRootObjectId,
 };
@@ -132,6 +134,8 @@ pub(crate) enum Event {
     Notification,
     Structure,
     Text,
+    /// Another automation event, by its id.
+    Automation(UIA_EVENT_ID),
 }
 
 impl Event {
@@ -142,6 +146,10 @@ impl Event {
             "notification" => Event::Notification,
             "structure" => Event::Structure,
             "text" => Event::Text,
+            "menu-opened" => Event::Automation(UIA_MenuOpenedEventId),
+            "selected" => Event::Automation(UIA_SelectionItem_ElementSelectedEventId),
+            "window-opened" => Event::Automation(UIA_Window_WindowOpenedEventId),
+            "selection" => Event::Automation(UIA_Text_TextSelectionChangedEventId),
             _ => return None,
         })
     }
@@ -170,7 +178,11 @@ pub(crate) fn raise(
                     )
                 )
             }
-            Event::Name | Event::Notification | Event::Structure | Event::Text => {
+            Event::Name
+            | Event::Notification
+            | Event::Structure
+            | Event::Text
+            | Event::Automation(_) => {
                 "err only focus is raised on a window without a UIA provider".to_owned()
             }
         };
@@ -232,6 +244,10 @@ fn raise_one(
         Event::Text => {
             // SAFETY: as above.
             unsafe { UiaRaiseAutomationEvent(provider, UIA_Text_TextChangedEventId) }
+        }
+        Event::Automation(id) => {
+            // SAFETY: as above.
+            unsafe { UiaRaiseAutomationEvent(provider, id) }
         }
         Event::Name => {
             let name = state::tree(window).names[index].clone();

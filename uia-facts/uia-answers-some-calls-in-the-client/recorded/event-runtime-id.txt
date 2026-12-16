@@ -1,0 +1,28 @@
+fact: uia-answers-some-calls-in-the-client
+date: 2026-12-16
+windows: 10.0.26300.10251
+uiautomationcore: 7.2.26100.10248
+processor: AMD Ryzen 7 5700G with Radeon Graphics
+client: connection recovery off, event coalescing off
+commit: 1d7193c2
+case event-runtime-id: raising each kind of event; reading its sender's runtime id from the event's cache, in the callback and after a pause; counting the provider calls
+focus: provider calls of one event 77 without the id asked and 77 with it; the cached id [42, 9765034, 4, 5]
+focus, an MSAA object: provider calls of one event 11 without the id asked and 11 with it; the cached id [42, 6947798]
+focus, an MSAA child: provider calls of one event 10 without the id asked and 10 with it; the cached id []
+property: provider calls of one event 77 without the id asked and 77 with it; the cached id [42, 9765034, 4, 6]
+property, a window: provider calls of one event 32 without the id asked and 32 with it; the cached id [42, 9765034]
+structure: provider calls of one event 77 without the id asked and 77 with it; the cached id [42, 9765034, 4, 7]
+notification: provider calls of one event 64 without the id asked and 64 with it; the cached id [42, 9765034, 4, 8]
+text changed: provider calls of one event 77 without the id asked and 77 with it; the cached id [42, 9765034, 4, 9]
+selection changed: provider calls of one event 77 without the id asked and 77 with it; the cached id [42, 9765034, 4, 10]
+element selected: provider calls of one event 77 without the id asked and 77 with it; the cached id [42, 9765034, 4, 11]
+menu opened: provider calls of one event 77 without the id asked and 77 with it; the cached id [42, 9765034, 4, 12]
+window opened: provider calls of one event 65 without the id asked and 65 with it; the cached id [42, 9765034, 4, 13]
+waiting: 1.0 s, for the copies of the runtime ids to lapse
+an event's sender's cached runtime id, each kind of event: no provider call and GetRuntimeId's answer, in the callback and after a pause of 1 s: observed true in 12 of 12; recorded true: pass
+the control, GetRuntimeId after the pause on the same node found with nothing cached: provider calls: observed 6 in 9 of 9; recorded 6: pass
+GetRuntimeId of the sender itself after the pause makes provider calls only for the MSAA child, which has no id: observed true in 12 of 12; recorded true: pass
+a sender whose cache request does not ask for the runtime id holds it too: observed true in 12 of 12; recorded true: pass
+one event costs the same provider calls with the runtime id asked as without: observed true in 12 of 12; recorded true: pass
+elements UIA's own proxies serve: the cached id is GetRuntimeId's, with no provider call: observed true in 1 of 1; recorded true: pass
+exit: 0

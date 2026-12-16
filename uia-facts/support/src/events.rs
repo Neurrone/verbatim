@@ -1,7 +1,7 @@
 //! A UIA event handler that reports each event it hears, with the sender's
 //! cached name, the time it was heard and the thread it ran on, and reports
-//! when UIA frees it. It handles automation, property-change, focus-change
-//! and notification events.
+//! when UIA frees it. It handles automation, property-change, focus-change,
+//! structure-change and notification events.
 
 #![allow(
     clippy::inline_always,
@@ -14,6 +14,7 @@
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 
+use windows::Win32::System::Com::SAFEARRAY;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomation6, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationEventHandler,
@@ -21,8 +22,10 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomationFocusChangedEventHandler, IUIAutomationFocusChangedEventHandler_Impl,
     IUIAutomationNotificationEventHandler, IUIAutomationNotificationEventHandler_Impl,
     IUIAutomationPropertyChangedEventHandler, IUIAutomationPropertyChangedEventHandler_Impl,
-    NotificationKind, NotificationProcessing, TreeScope_Subtree, UIA_AutomationFocusChangedEventId,
-    UIA_EVENT_ID, UIA_NamePropertyId, UIA_NotificationEventId, UIA_PROPERTY_ID,
+    IUIAutomationStructureChangedEventHandler, IUIAutomationStructureChangedEventHandler_Impl,
+    NotificationKind, NotificationProcessing, StructureChangeType, TreeScope_Subtree,
+    UIA_AutomationFocusChangedEventId, UIA_EVENT_ID, UIA_NamePropertyId, UIA_NotificationEventId,
+    UIA_PROPERTY_ID, UIA_StructureChangedEventId,
 };
 use windows::core::BSTR;
 use windows::core::{Ref, Result, implement};
@@ -58,6 +61,7 @@ pub type OnEvent = Box<dyn Fn(&IUIAutomationElement) + Send + Sync>;
     IUIAutomationEventHandler,
     IUIAutomationPropertyChangedEventHandler,
     IUIAutomationFocusChangedEventHandler,
+    IUIAutomationStructureChangedEventHandler,
     IUIAutomationNotificationEventHandler
 )]
 pub struct Handler {
@@ -149,6 +153,30 @@ impl IUIAutomationNotificationEventHandler_Impl for Handler_Impl {
         self.heard(sender.as_ref(), UIA_NotificationEventId.0);
         Ok(())
     }
+}
+
+impl IUIAutomationStructureChangedEventHandler_Impl for Handler_Impl {
+    fn HandleStructureChangedEvent(
+        &self,
+        sender: Ref<IUIAutomationElement>,
+        _change: StructureChangeType,
+        _runtime_id: *const SAFEARRAY,
+    ) -> Result<()> {
+        self.heard(sender.as_ref(), UIA_StructureChangedEventId.0);
+        Ok(())
+    }
+}
+
+/// Casts a handler to the structure-change interface it also implements.
+///
+/// # Panics
+///
+/// Never for a [`Handler`].
+#[must_use]
+pub fn as_structure_handler(
+    handler: &IUIAutomationEventHandler,
+) -> IUIAutomationStructureChangedEventHandler {
+    windows::core::Interface::cast(handler).expect("a Handler handles structure changes too")
 }
 
 /// Casts a handler to the focus-change interface it also implements.

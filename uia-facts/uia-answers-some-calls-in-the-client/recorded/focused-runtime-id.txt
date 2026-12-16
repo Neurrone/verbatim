@@ -1,0 +1,10 @@
+fact: uia-answers-some-calls-in-the-client
+date: 2026-12-16
+windows: 10.0.26300.10251
+uiautomationcore: 7.2.26100.10248
+processor: AMD Ryzen 7 5700G with Radeon Graphics
+client: connection recovery off, event coalescing off
+commit: f440efcd
+case focused-runtime-id: registering the desktop's focus handler; reading the runtime id of the focus it hears from the event's cache
+the focus in front, heard by the desktop's focus handler: its cached runtime id is GetRuntimeId's, and not empty: observed true in 1 of 1; recorded true: pass
+exit: 0

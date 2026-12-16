@@ -45,8 +45,9 @@
 //! - `focus <w> <n>`: the tree's keyboard focus moves to node n, with no
 //!   event.
 //! - `rename <w> <n> <name>`: node n's name.
-//! - `raise <focus|name|notification|structure|text> <w> <n>`: raises the
-//!   event on window w's UI thread; answered with the time it was raised.
+//! - `raise <focus|name|notification|structure|text|selection|selected|
+//!   menu-opened|window-opened> <w> <n>`: raises the event on window w's UI
+//!   thread; answered with the time it was raised.
 //!   On an MSAA or plain window, `focus` moves the focus to child n of its
 //!   client object (0 for the object itself) and raises the focus
 //!   `WinEvent` naming it (`OBJID_CLIENT`, child n), from its UI thread.

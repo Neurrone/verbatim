@@ -19,6 +19,12 @@
 //!   warm registration; the copy warm with no pause and lapsed after 1 s;
 //!   the copy kept per element; the workaround's warm registration and
 //!   free move after a pause of 1 s.
+//! - `event-runtime-id`: the runtime id of an event's sender as its cached
+//!   property 30000, for each kind of event Verbatim hears: the cached
+//!   read's provider calls in the callback and after the copy has lapsed,
+//!   its answer, and what asking for it adds to an event's cost.
+//! - `focused-runtime-id`: the same answer for the desktop's focus
+//!   handler, of the element in front. Needs the unlocked desktop.
 //! - `late-calls`: `AdviseEventRemoved` arriving after a removal returns,
 //!   and no other provider call after a registration, a removal or a read
 //!   returns.
@@ -51,6 +57,8 @@
     clippy::unwrap_in_result,
     clippy::unwrap_used
 )]
+
+mod event_runtime_id;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -93,6 +101,17 @@ fn main() {
     if args.wants("lapse") {
         report.case("lapse", "registering on, moving to and reading node 1 after pauses; counting the provider calls each makes");
         lapse(&args, &mut report);
+    }
+    if args.wants("event-runtime-id") {
+        report.case("event-runtime-id", "raising each kind of event; reading its sender's runtime id from the event's cache, in the callback and after a pause; counting the provider calls");
+        event_runtime_id::raised(&mut report);
+    }
+    if args.wants("focused-runtime-id") {
+        report.case("focused-runtime-id", "registering the desktop's focus handler; reading the runtime id of the focus it hears from the event's cache");
+        match precondition::unlocked_desktop() {
+            Ok(()) => event_runtime_id::focused(&mut report),
+            Err(reason) => report.unmet("the focus in front", &reason),
+        }
     }
     if args.wants("late-calls") {
         report.case("late-calls", "registering, reading and removing; watching the provider's log for 500 ms after each returns");
