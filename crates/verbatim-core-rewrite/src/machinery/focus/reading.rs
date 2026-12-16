@@ -3,6 +3,7 @@
 
 use std::marker::PhantomData;
 
+use verbatim_model::objects::EventIds;
 use verbatim_protocol::peer::batch::{MAX_DEPTH, Redirect, Subject, WalkEnd};
 use verbatim_protocol::peer::step::{Ancestors, Read as ReadStep, Walked};
 use verbatim_protocol::peer::{
@@ -168,18 +169,18 @@ pub(super) async fn read_dialogs(
         // UI Automation element the listener read, by its window, which is
         // the dialog only when the window's element is: its identity is
         // checked below.
-        let (subject, include_subject) =
-            match (node, unnamed.identity.as_ref().and_then(Identity::msaa_ids)) {
-                (Some(node), _) => (Subject::<NodeRef>::from(*node), false),
-                (None, Some(ids)) => (
-                    Subject::<MsaaNodeRef>::event(ids, Redirect::No).into(),
-                    false,
-                ),
-                (None, None) => (
-                    Subject::<UiaNodeRef>::window(unnamed.window.handle).into(),
-                    true,
-                ),
-            };
+        let ids = unnamed.identity.as_ref().and_then(Identity::event_ids);
+        let (subject, include_subject) = match (node, ids.and_then(EventIds::msaa_ids)) {
+            (Some(node), _) => (Subject::<NodeRef>::from(*node), false),
+            (None, Some(ids)) => (
+                Subject::<MsaaNodeRef>::event(ids, Redirect::No).into(),
+                false,
+            ),
+            (None, None) => (
+                Subject::<UiaNodeRef>::window(unnamed.window.handle).into(),
+                true,
+            ),
+        };
         steps.push((
             plan.add(dialog::walk(subject, include_subject)),
             include_subject,

@@ -94,11 +94,14 @@ pub(super) const IN_EDIT: (WindowHandle, &str, Pid) = (EDIT, "RichEditD2DPT", NO
 
 /// The tree's client object, at its window's event ids.
 pub(super) const CLIENT: HeldIds = HeldIds {
-    event: Some(MsaaIds {
-        window: TREE,
-        object: -4,
-        child: 0,
-    }),
+    event: Some(
+        MsaaIds {
+            window: TREE,
+            object: -4,
+            child: 0,
+        }
+        .event_ids(),
+    ),
     held_child: 0,
 };
 

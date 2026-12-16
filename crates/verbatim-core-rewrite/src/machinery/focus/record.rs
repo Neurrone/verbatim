@@ -276,8 +276,8 @@ impl Focus {
         let item = focus.identity.as_ref()?;
         let menu = new.identity.as_ref()?;
         let is_item =
-            focus.read.role().or_empty() == Some(&Role::MenuItem) && item.msaa_ids().is_some();
-        let is_menu = new.read.role().or_empty() == Some(&Role::Menu) && menu.msaa_ids().is_some();
+            focus.read.role().or_empty() == Some(&Role::MenuItem) && item.event_ids().is_some();
+        let is_menu = new.read.role().or_empty() == Some(&Role::Menu) && menu.event_ids().is_some();
         let mut ancestors = ancestry.entries().skip(1);
         let under = ancestors.any(|entry| entry.identity.as_ref().is_some_and(|it| it.is(menu)));
         (is_item && is_menu && under).then(|| item.clone())

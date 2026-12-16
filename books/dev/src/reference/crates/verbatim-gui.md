@@ -293,10 +293,10 @@ the single-instance check also reads, is the single-instance rendezvous
 and dialog parent. It is stamped, once the GUI
 is up, with the `verbatim_model::HIDDEN_FRAME_WINDOW_PROP` window property
 (`hidden_frame::mark`, `SetPropW`) and unstamped at shutdown
-(`hidden_frame::unmark`, `RemovePropW`) — the marker an outpost reads as a fact of each focus's window and Core
-judges, dropping a focus on the frame's own object
-(verbatim-core), so the frame's transit through real focus during the popup dance
-below is never spoken as a nameless "Verbatim" window with role unknown.
+(`hidden_frame::unmark`, `RemovePropW`); nothing reads it. The frame's
+transit through real focus during the popup dance below is silenced by
+Core's rule for its own program's invisible windows
+([verbatim-core-rewrite](verbatim-core-rewrite.md)).
 Closing the frame hides it; only shutdown destroys it. Verbatim+V's menu
 and the tray icon's have the same items: Settings and Exit in the old
 app, Exit alone in the rewrite's Core.

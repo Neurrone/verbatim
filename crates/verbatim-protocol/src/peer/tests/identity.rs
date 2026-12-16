@@ -1,7 +1,7 @@
 //! Which object a read or a tell is about: its program, its identity by each
 //! API, and the properties its node may hold.
 
-use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds, RuntimeId};
+use verbatim_model::objects::{ElementKey, EventIds, HeldIds, MsaaIds, RuntimeId};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Pid, WindowHandle};
 
@@ -116,7 +116,7 @@ fn identity_read(runtime_id: &[i32], held: Option<HeldIds>) -> Option<Identity> 
 /// The identity of the last focus, read by the event's child id `child` and
 /// held by `held_child`.
 fn last_focus(child: i32, held_child: i32) -> Identity {
-    let event = Some(msaa(child));
+    let event = Some(msaa(child).event_ids());
     identity_read(&[], Some(HeldIds { event, held_child })).unwrap()
 }
 
@@ -125,6 +125,43 @@ fn msaa_objects_are_the_same_only_by_equal_ids() {
     let of = |child| msaa_identity(msaa(child));
     assert!(!of(1).is(&of(2)));
     assert!(of(1).is(&of(1)));
+}
+
+/// Two objects whose identities name window 0 are the same by equal object
+/// and child ids, as NVDA compares 0 with 0 (`isDuplicateIAccessibleEvent`,
+/// `NVDAObjects/IAccessible/__init__.py` 863 to 872), and neither is one in
+/// a window. The window crosses the pipe as 0.
+#[test]
+fn msaa_objects_at_window_0_are_compared_by_their_other_ids() {
+    let at = |child| EventIds {
+        window: None,
+        object: -4,
+        child,
+    };
+    let identity = |child| {
+        let event = Some(at(child));
+        identity_read(
+            &[],
+            Some(HeldIds {
+                event,
+                held_child: 0,
+            }),
+        )
+        .unwrap()
+    };
+    assert!(identity(3).is(&identity(3)));
+    assert!(identity(3).repeats(&identity(3)));
+    assert!(!identity(3).is(&identity(4)));
+    assert!(!identity(3).is(&last_focus(3, 0)));
+    assert!(at(3).msaa_ids().is_none());
+    let json = r#"{"window":0,"object":-4,"child":3}"#;
+    assert_eq!(serde_json::to_string(&at(3)).unwrap(), json);
+    assert_eq!(serde_json::from_str::<EventIds>(json).unwrap(), at(3));
+    assert_eq!(
+        serde_json::to_string(&msaa(3).event_ids()).unwrap(),
+        serde_json::to_string(&msaa(3)).unwrap(),
+        "an object in a window crosses as its event's ids do"
+    );
 }
 
 /// A list gives a deleted item's child id to the next item.
@@ -187,17 +224,17 @@ fn a_node_reads_its_identity_by_its_references_api() {
         answer_to(ask(), answer).map(|found| found.unwrap().identity)
     };
     let held = Some(HeldIds {
-        event: Some(msaa(3)),
+        event: Some(msaa(3).event_ids()),
         held_child: 0,
     });
     let plain = || NodeRef::Window(sent(7, 1));
     let ia2 = || NodeRef::Msaa(MsaaNodeRef::Ia2(sent(7, 1)));
     let element = parsed(node(7, 1), &[runtime(Some(&[42, 1]))]);
-    assert!(element.unwrap().unwrap().msaa_ids().is_none());
+    assert!(element.unwrap().unwrap().event_ids().is_none());
     let object = parsed(msaa_node(7, 1), &[address(held)]).unwrap().unwrap();
-    assert_eq!(object.msaa_ids(), Some(msaa(3)));
+    assert_eq!(object.event_ids(), Some(msaa(3).event_ids()));
     let object = parsed(ia2(), &[address(held)]).unwrap().unwrap();
-    assert_eq!(object.msaa_ids(), Some(msaa(3)));
+    assert_eq!(object.event_ids(), Some(msaa(3).event_ids()));
     assert!(parsed(plain(), &[]).unwrap().is_none());
     for (node, identity) in [
         (node(7, 1), vec![runtime(Some(&[42, 1])), address(held)]),

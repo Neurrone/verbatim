@@ -3,7 +3,7 @@
 use super::batch::{Known, Malformed};
 use super::ids::NodeRef;
 use super::read::{PropertyReads, Reading};
-use verbatim_model::objects::{ElementKey, HeldIds, MsaaIds};
+use verbatim_model::objects::{ElementKey, EventIds, HeldIds, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_windows_calls::failure::AppFailure;
 
@@ -38,7 +38,7 @@ enum Which {
     Element(ElementKey),
     /// An MSAA object.
     Object {
-        ids: MsaaIds,
+        ids: EventIds,
         /// The child id its reader holds it by, `None` from an event.
         held_child: Option<i32>,
     },
@@ -56,7 +56,7 @@ impl Identity {
     /// The MSAA object an event names.
     pub(super) const fn object(ids: MsaaIds) -> Self {
         Self(Which::Object {
-            ids,
+            ids: ids.event_ids(),
             held_child: None,
         })
     }
@@ -167,7 +167,7 @@ impl Identity {
     /// An MSAA object's ids: those its event named, or the address it was
     /// read at; `None` for an element.
     #[must_use]
-    pub const fn msaa_ids(&self) -> Option<MsaaIds> {
+    pub const fn event_ids(&self) -> Option<EventIds> {
         match self.0 {
             Which::Object { ids, .. } => Some(ids),
             Which::Element(_) => None,

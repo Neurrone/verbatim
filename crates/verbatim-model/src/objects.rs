@@ -37,6 +37,56 @@ pub struct MsaaIds {
     pub child: i32,
 }
 
+impl MsaaIds {
+    /// These ids as an object made by them holds them.
+    #[must_use]
+    pub const fn event_ids(self) -> EventIds {
+        EventIds {
+            window: Some(self.window),
+            object: self.object,
+            child: self.child,
+        }
+    }
+}
+
+/// The event ids an MSAA object holds, NVDA's `event_windowHandle`,
+/// `event_objectID` and `event_childID`: those it was made by, or those its
+/// identity string names, all three taken together even where the string
+/// names window 0 (`NVDAObjects/IAccessible/__init__.py` 802 to 807, and
+/// 829, which replaces only a window never given). Two objects whose ids
+/// name no window are the same as NVDA's 0 equals 0
+/// (`isDuplicateIAccessibleEvent`, 863 to 872).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct EventIds {
+    /// The window, `None` where the identity string names 0; written as 0.
+    #[serde(with = "crate::event::window_or_zero")]
+    pub window: Option<WindowHandle>,
+    /// The object id.
+    pub object: i32,
+    /// The child id.
+    pub child: i32,
+}
+
+impl EventIds {
+    /// The ids Windows can be asked for the object by, `None` for ones that
+    /// name no window.
+    #[must_use]
+    pub fn msaa_ids(self) -> Option<MsaaIds> {
+        let (object, child) = (self.object, self.child);
+        self.window.map(|window| MsaaIds {
+            window,
+            object,
+            child,
+        })
+    }
+}
+
+impl From<MsaaIds> for EventIds {
+    fn from(ids: MsaaIds) -> Self {
+        ids.event_ids()
+    }
+}
+
 /// The MSAA ids a focus was read by, with the child id the outpost holds
 /// the object by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -50,7 +100,7 @@ pub struct HeldIds {
     /// as NVDA's object built with no event takes its ids from
     /// `IAccIdentity` or has none
     /// (`NVDAObjects/IAccessible/__init__.py` 799 to 808).
-    pub event: Option<MsaaIds>,
+    pub event: Option<EventIds>,
     /// The child id the outpost holds the object by.
     pub held_child: i32,
 }

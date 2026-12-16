@@ -245,7 +245,7 @@ macro_rules! kept {
                 $read.role().or_empty().copied(),
                 $read.window_class().or_empty().cloned(),
                 $read.text_pattern().or_empty().copied(),
-                $identity.and_then(Identity::msaa_ids),
+                $identity.and_then(Identity::event_ids),
             ),
         )
     };

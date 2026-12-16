@@ -1,6 +1,6 @@
 //! The values read from an MSAA object.
 
-use verbatim_model::objects::{HeldIds, MsaaIds};
+use verbatim_model::objects::{EventIds, HeldIds, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Pid, Rect, Role, State, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, NodeRef, ReadSet};
@@ -177,11 +177,14 @@ fn an_msaa_text_summary_has_no_value() {
 #[test]
 fn a_tree_view_items_child_count_walks_its_children_by_message() {
     let ids = HeldIds {
-        event: Some(MsaaIds {
-            window: WINDOW,
-            object: -4,
-            child: 7,
-        }),
+        event: Some(
+            MsaaIds {
+                window: WINDOW,
+                object: -4,
+                child: 7,
+            }
+            .event_ids(),
+        ),
         held_child: 0,
     };
     let mut script = scripted();
@@ -427,11 +430,14 @@ fn the_edit_of_a_named_combo_box_has_no_name() {
 #[test]
 fn a_multi_line_edit_window_gives_its_client_the_multi_line_state() {
     let client = HeldIds {
-        event: Some(MsaaIds {
-            window: WINDOW,
-            object: -4,
-            child: 0,
-        }),
+        event: Some(
+            MsaaIds {
+                window: WINDOW,
+                object: -4,
+                child: 0,
+            }
+            .event_ids(),
+        ),
         held_child: 0,
     };
     let styled = |class: &str, style: u32| {
@@ -533,11 +539,14 @@ fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
         PropertyId::Level,
     ];
     let at = |child| HeldIds {
-        event: Some(MsaaIds {
-            window: WINDOW,
-            object: -4,
-            child,
-        }),
+        event: Some(
+            MsaaIds {
+                window: WINDOW,
+                object: -4,
+                child,
+            }
+            .event_ids(),
+        ),
         held_child: child,
     };
     let count = |n: u32| Ok(Some(PropertyValue::Count(n)));
@@ -640,11 +649,14 @@ fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
 #[test]
 fn a_generic_clients_child_count_is_read_only_of_a_client() {
     let at = |object: i32| HeldIds {
-        event: Some(MsaaIds {
-            window: WINDOW,
-            object,
-            child: 0,
-        }),
+        event: Some(
+            MsaaIds {
+                window: WINDOW,
+                object,
+                child: 0,
+            }
+            .event_ids(),
+        ),
         held_child: 0,
     };
     let count = |ids: Option<HeldIds>, role: i32, count: Option<i32>| {
@@ -684,4 +696,88 @@ fn a_generic_clients_child_count_is_read_only_of_a_client() {
     assert_eq!(count(None, 18, None), [Ok(None)]);
     // The window's own object is no client.
     assert_eq!(count(Some(at(0)), 10, None), [Ok(None)]);
+}
+
+/// An object whose identity names window 0 keeps its object and child ids,
+/// as NVDA's does (`NVDAObjects/IAccessible/__init__.py` 802 to 807), so it
+/// is read as any other at those ids: a client has its children counted,
+/// and a list view's item its place by the child id its identity names.
+#[test]
+fn an_object_at_window_0_is_read_by_its_object_and_child_ids() {
+    let at = |child| HeldIds {
+        event: Some(EventIds {
+            window: None,
+            object: -4,
+            child,
+        }),
+        held_child: 0,
+    };
+    let mut script = scripted();
+    script
+        .world()
+        .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(10)))
+        .object_ids(el("o"), at(0))
+        .object_child_count(el("o"), Ok::<_, CallError>(3));
+    assert_eq!(
+        msaa(&mut script, &[PropertyId::ClientChildCount]),
+        [Ok(Some(PropertyValue::Count(3)))]
+    );
+    assert!(script.world().done(), "{script:?}");
+    let mut script = scripted();
+    script
+        .world()
+        .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(34)))
+        .window(WINDOW, Some(facts("SysListView32", true)))
+        .object_ids(el("o"), at(3))
+        .message(
+            WINDOW,
+            IntegerMessage::ListViewItemCount,
+            0,
+            0,
+            Ok::<_, CallError>(5_i64),
+        );
+    assert_eq!(
+        msaa(&mut script, &[PropertyId::PositionInSet]),
+        [Ok(Some(PropertyValue::Count(3)))]
+    );
+    assert!(script.world().done(), "{script:?}");
+}
+
+/// A window's own object is told by its object and child ids and its role
+/// (`NVDAObjects/IAccessible/__init__.py` 752 to 754), whatever window its
+/// identity names: the object above it is its parent window's client, and
+/// its `accParent` is not asked.
+#[test]
+fn a_window_object_at_window_0_is_left_by_its_parent_window() {
+    let at_window = EventIds {
+        window: None,
+        object: 0,
+        child: 0,
+    };
+    let mut script = scripted();
+    script
+        .world()
+        .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(42)))
+        .object_ids(el("o"), WHOLE)
+        .object_address(el("o"), None::<MsaaIds>)
+        .object_parent(el("o"), Ok::<_, CallError>(Some(el("w"))))
+        .object_window(el("w"), Ok::<_, CallError>(WINDOW))
+        .field(el("w"), Field::Role, Ok::<_, CallError>(Value::I4(9)))
+        .object_ids(el("w"), WHOLE)
+        .object_address(el("w"), Some(at_window))
+        .field(el("w"), Field::Role, Ok::<_, CallError>(Value::I4(9)))
+        .ancestor(WINDOW, Ancestor::Parent, Some(WindowHandle::of::<300>()))
+        .desktop(Some(WindowHandle::of::<1>()))
+        .object(
+            MsaaIds {
+                window: WindowHandle::of::<300>(),
+                object: -4,
+                child: 0,
+            },
+            Ok::<_, CallError>(el("c")),
+        )
+        .field(el("c"), Field::Role, Ok::<_, CallError>(Value::I4(46)))
+        .field(el("c"), Field::Name, Ok::<_, CallError>(text("File name:")));
+    assert_eq!(msaa(&mut script, &[PropertyId::Name]), [Ok(None)]);
+    assert!(script.world().done(), "{script:?}");
 }

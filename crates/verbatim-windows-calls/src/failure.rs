@@ -2,7 +2,7 @@
 //! once, where the call was made, from the code it failed with: the one
 //! error of the wrapper crates and the readers, so that the gate's refusal,
 //! a subject gone and a failure are apart from the start and no caller
-//! compares codes (`docs/design/failed-calls.md`).
+//! compares a code to tell them apart (`docs/design/failed-calls.md`).
 
 use std::fmt;
 use std::num::NonZeroI32;

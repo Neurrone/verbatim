@@ -1,7 +1,7 @@
 //! The answers a test scripts for MSAA's and `IAccessible2`'s calls.
 
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{HeldIds, MsaaIds};
+use verbatim_model::objects::{EventIds, HeldIds, MsaaIds};
 use verbatim_windows_calls::api::Call;
 use verbatim_windows_calls::api::msaa::{MsaaCall, Reached, TextField};
 use verbatim_windows_calls::object::ObjectId;
@@ -93,8 +93,9 @@ impl Script {
     pub(crate) fn object_address(
         &mut self,
         object: ObjectId,
-        answer: Option<MsaaIds>,
+        answer: Option<impl Into<EventIds>>,
     ) -> &mut Self {
+        let answer = answer.map(Into::into);
         let said = format!("object_address({object:?}): {answer:?}");
         // No address is what an object with no identity has, with no call.
         let fact = if answer.is_some() {
@@ -109,33 +110,17 @@ impl Script {
     /// Answers `object`'s identity and the address it names, by fact
     /// `fact`; `soft` when another fact may answer them instead.
     #[track_caller]
-    fn address(&mut self, fact: usize, object: ObjectId, answer: Option<MsaaIds>, soft: bool) {
+    fn address(&mut self, fact: usize, object: ObjectId, answer: Option<EventIds>, soft: bool) {
         let identity = self.identity_of(object);
         let query = Call::Msaa(MsaaCall::QueryIdentity { object });
         let call = Call::Msaa(MsaaCall::IdentityString { object });
-        let address = answer.map(|ids| (isize::from(ids.window), ids.object, ids.child));
+        let address = answer.map(|ids| (ids.window.map_or(0, isize::from), ids.object, ids.child));
         let named = Call::Msaa(MsaaCall::AddressOf {
             identity: identity.clone(),
         });
         self.enter(fact, &query, &Ok::<_, i32>(true), soft);
         self.enter(fact, &call, &Ok::<_, i32>(Some(identity)), soft);
         self.enter(fact, &named, &Ok::<_, i32>(address), soft);
-    }
-
-    /// `object`'s identity, naming an object in window 0.
-    #[track_caller]
-    pub(crate) fn object_in_window_0(&mut self, object: ObjectId) -> &mut Self {
-        let fact = self.fact(format!("object_in_window_0({object:?})"));
-        let identity = self.identity_of(object);
-        let query = Call::Msaa(MsaaCall::QueryIdentity { object });
-        let call = Call::Msaa(MsaaCall::IdentityString { object });
-        let named = Call::Msaa(MsaaCall::AddressOf {
-            identity: identity.clone(),
-        });
-        self.enter(fact, &query, &Ok::<_, i32>(true), false);
-        self.enter(fact, &call, &Ok::<_, i32>(Some(identity)), false);
-        self.enter(fact, &named, &Ok::<_, i32>(Some((0_isize, -4, 0))), false);
-        self
     }
 
     /// `object`'s held ids: for an object an event's ids made, the child id

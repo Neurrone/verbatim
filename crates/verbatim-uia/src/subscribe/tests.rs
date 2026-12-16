@@ -234,7 +234,7 @@ fn a_keyed_open_is_prepared_and_answered_on_the_registering_thread() {
 /// A reply dropped unanswered, as when the registering thread ends
 /// before it, answers that the registration failed, with `E_FAIL`.
 #[test]
-fn a_reply_dropped_unanswered_answers_that_the_thread_ended() {
+fn a_reply_dropped_unanswered_answers_a_failed_registration() {
     let (answered, answers) = std::sync::mpsc::channel();
     drop(super::Reply::new(move |result| {
         let _ = answered.send(result);

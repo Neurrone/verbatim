@@ -4,7 +4,7 @@
 //! acts, conditions, follows and references.
 
 use verbatim_model::ThreadId;
-use verbatim_model::objects::{FollowGroup, HeldIds, MsaaIds};
+use verbatim_model::objects::{EventIds, FollowGroup, HeldIds, MsaaIds};
 use verbatim_model::property::PropertyId;
 use verbatim_model::{Backend, Pid, TextMovement, TextUnit, WindowHandle};
 use verbatim_windows_calls::api::msaa::NavDir;
@@ -1015,7 +1015,7 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
     script.field(el("bin"), Field::Role, Ok::<_, CallError>(Value::I4(34)));
     script.field(el("bin"), Field::Name, Ok::<_, CallError>(name));
     let at = |child| HeldIds {
-        event: Some(MsaaIds { child, ..list }),
+        event: Some(MsaaIds { child, ..list }.event_ids()),
         held_child: child,
     };
     script.object_ids(el("bin"), at(1));
@@ -1038,12 +1038,12 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
     let plain = reader.ask(vec![read(subject(Redirect::No), set())]);
     let item = "PropertyReads([PropertyRead { id: Name, value: Ok(Some(Text(\"Recycle Bin\"))) }, \
                 PropertyRead { id: MsaaAddress, value: Ok(Some(MsaaAddress(HeldIds { event: \
-                Some(MsaaIds { window: WindowHandle(52), object: -4, child: 1 }), held_child: 1 \
+                Some(EventIds { window: Some(WindowHandle(52)), object: -4, child: 1 }), held_child: 1 \
                 }))) }])";
     assert_eq!(values(&redirected), item);
     let list = "PropertyReads([PropertyRead { id: Name, value: Ok(Some(Text(\"Desktop\"))) }, \
                 PropertyRead { id: MsaaAddress, value: Ok(Some(MsaaAddress(HeldIds { event: \
-                Some(MsaaIds { window: WindowHandle(52), object: -4, child: 0 }), held_child: 0 \
+                Some(EventIds { window: Some(WindowHandle(52)), object: -4, child: 0 }), held_child: 0 \
                 }))) }])";
     assert_eq!(values(&plain), list);
 }
@@ -1083,11 +1083,14 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
         }))
     };
     let at = |child| HeldIds {
-        event: Some(MsaaIds {
-            window: WindowHandle::of::<33>(),
-            object: -4,
-            child,
-        }),
+        event: Some(
+            MsaaIds {
+                window: WindowHandle::of::<33>(),
+                object: -4,
+                child,
+            }
+            .event_ids(),
+        ),
         held_child: child,
     };
     let script = reader.script();
@@ -1189,7 +1192,7 @@ fn two_msaa_objects_whose_windows_cannot_be_read_are_not_judged_one() {
         candidates: Candidates::Equal(kept, Vec::new()),
     }));
     let at = HeldIds {
-        event: Some(ids),
+        event: Some(ids.event_ids()),
         held_child: 5,
     };
     let script = reader.script();
@@ -1248,6 +1251,11 @@ fn place_in(script: &mut Script, (window, class, process): (WindowHandle, &str, 
 /// `probes`.
 fn walks_from_box(script: &mut Script, probes: bool) {
     walks_to_form(script);
+    walks_on_from_form(script, probes);
+}
+
+/// The rest of [`walks_from_box`], from the step into the form.
+fn walks_on_from_form(script: &mut Script, probes: bool) {
     script.hung(WindowHandle::of::<50>(), false);
     script.window(WindowHandle::of::<50>(), facts(FORM.1, NOTEPAD));
     script.ancestor(WindowHandle::of::<50>(), Ancestor::Root, Some(FORM.0));
@@ -1304,6 +1312,11 @@ fn msaa_ids(window: u64, object: i32, child: i32) -> Option<MsaaIds> {
 /// Scripts a walk up from the edit box's client object to its window
 /// object, whose parent window is the form's, up to the form's API.
 fn walks_to_form(script: &mut Script) {
+    walks_to_form_from(script, msaa_ids(51, 0, 0));
+}
+
+/// [`walks_to_form`], the box's window object at `box_window`.
+fn walks_to_form_from(script: &mut Script, box_window: Option<impl Into<EventIds>>) {
     let ids = msaa_ids;
     script.object(
         MsaaIds {
@@ -1326,7 +1339,7 @@ fn walks_to_form(script: &mut Script) {
     script.object_window(el("box_window"), Ok::<_, CallError>(BOX.0));
     place_in(script, BOX, 50);
     script.object_ids(el("box_window"), WHOLE);
-    script.object_address(el("box_window"), ids(51, 0, 0));
+    script.object_address(el("box_window"), box_window);
     script.field(
         el("box_window"),
         Field::Role,
@@ -1492,7 +1505,7 @@ fn a_window_objects_parent_is_its_parent_windows_client_by_event_ids() {
         child: 0,
     };
     let at_client = HeldIds {
-        event: Some(client),
+        event: Some(client.event_ids()),
         held_child: 0,
     };
     script.object_ids(el("form"), at_client);
@@ -1512,9 +1525,9 @@ fn a_window_objects_parent_is_its_parent_windows_client_by_event_ids() {
              {{ event: {event}, held_child: 0 }}))) }}])"
         )
     };
-    let form_client = "Some(MsaaIds { window: WindowHandle(50), object: -4, child: 0 })";
-    let box_window = "Some(MsaaIds { window: WindowHandle(51), object: 0, child: 0 })";
-    let form_window = "Some(MsaaIds { window: WindowHandle(50), object: 0, child: 0 })";
+    let form_client = "Some(EventIds { window: Some(WindowHandle(50)), object: -4, child: 0 })";
+    let box_window = "Some(EventIds { window: Some(WindowHandle(51)), object: 0, child: 0 })";
+    let form_window = "Some(EventIds { window: Some(WindowHandle(50)), object: 0, child: 0 })";
     let expected = [
         address(box_window),
         address(form_client),
@@ -3358,7 +3371,7 @@ fn a_focus_chain_follows_acc_focus_to_its_end_and_stops_on_a_repeat() {
     let subject = || Subject::<MsaaNodeRef>::event(client, Redirect::FocusChain).into();
     // Every object here is held by the client's ids, with no identity.
     let held = HeldIds {
-        event: Some(client),
+        event: Some(client.event_ids()),
         held_child: 0,
     };
     let in_window = (WindowHandle::of::<52>(), "Edit", NOTEPAD);
@@ -3974,6 +3987,39 @@ fn a_walk_down_crosses_into_a_child_window_by_its_address() {
     assert_eq!(windows_of(walked), [BOX.0, FORM.0]);
     assert_eq!(walked.probes, []);
     assert!(reader.worker.platform.world().done());
+}
+
+/// A child that is a window's own object but names window 0 is taken as it
+/// is, as NVDA takes it (`NVDAObjects/IAccessible/__init__.py` 1404 to
+/// 1407), no window being crossed into; and a walk up from a window's own
+/// object that names window 0 goes by its parent window (752 to 754).
+#[test]
+fn a_walk_meets_a_window_object_that_names_window_0() {
+    let at_window_0 = EventIds {
+        window: None,
+        object: 0,
+        child: 0,
+    };
+    let mut reader = Reader::new();
+    let script = reader.script();
+    starts_at_form(script, &["box_window"]);
+    script.object_address(el("box_window"), Some(at_window_0));
+    script.object_window(el("box_window"), Ok::<_, CallError>(BOX.0));
+    place_in(script, BOX, 50);
+    script.ancestor(WindowHandle::of::<51>(), Ancestor::Parent, Some(FORM.0));
+    let outcomes = reader.ask(vec![walk_down_form(Windows::Cross {
+        verdicts: Vec::new(),
+    })]);
+    let walked = descended(&outcomes);
+    assert_eq!(windows_of(walked), [BOX.0]);
+    assert!(reader.worker.platform.world().done());
+    let mut reader = Reader::new();
+    let script = reader.script();
+    walks_to_form_from(script, Some(at_window_0));
+    walks_on_from_form(script, true);
+    let outcomes = reader.ask(vec![walk_from_box(Vec::new(), Vec::new())]);
+    assert_eq!(self::walked(&outcomes).ancestors.len(), 3);
+    assert_eq!(self::walked(&outcomes).end, WalkEnd::Top);
 }
 
 /// Core's verdict that `window` is read through MSAA.

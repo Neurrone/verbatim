@@ -183,7 +183,7 @@ Each step comes before what is built on it, and everything that changes what a r
 - [ ] Generated tests and a fuzz target in CI for each parser (X12).
 - [x] One call error type through the `verbatim-ia2` and `verbatim-uia` wrappers' signatures. Built: 4dc6bfd84.
 - [x] `Pid` and `WindowHandle` non-zero, with no window and no process as their own variants. Built: e8716236e.
-- [ ] The hidden frame's window property removed, which only `verbatim-event-record` still reads.
+- [ ] The hidden frame's window property removed: `verbatim-gui` sets it and nothing reads it.
 
 ### Tests' rework, second part
 

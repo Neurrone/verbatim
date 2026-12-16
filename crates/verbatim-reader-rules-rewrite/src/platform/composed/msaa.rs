@@ -4,7 +4,7 @@
 use std::fmt::{self, Debug};
 use std::num::NonZeroI32;
 
-use verbatim_model::objects::{HeldIds, MsaaIds};
+use verbatim_model::objects::{EventIds, HeldIds, MsaaIds};
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::api::msaa::{IntegerMessage, Reached, TextField};
@@ -103,12 +103,15 @@ impl From<i32> for ChildId {
 
 #[cfg(test)]
 impl<A: Objects> MsaaObject<A> {
-    /// An object as a test holds it: by an event's ids, or reached with no
-    /// identity, at its held child id, plain.
-    pub(crate) fn held(object: A::Object, held: HeldIds) -> Self {
-        let acquired = held
-            .event
-            .map_or(Acquired::Reached(None), Acquired::ByEvent);
+    /// An object as a test holds it, at its held child id, plain: by an
+    /// event's ids; reached with the identity `identity`, for ids that name
+    /// no window, which no event has; or reached with none.
+    pub(crate) fn held(object: A::Object, held: HeldIds, identity: Vec<u8>) -> Self {
+        let acquired = match held.event.map(EventIds::msaa_ids) {
+            Some(Some(ids)) => Acquired::ByEvent(ids),
+            Some(None) => Acquired::Reached(Some(identity)),
+            None => Acquired::Reached(None),
+        };
         Self {
             kind: MsaaKind::Plain {
                 object,
@@ -329,7 +332,7 @@ impl<A: Apis> Platform<A> {
     /// An MSAA object's event ids and the child id it holds.
     pub fn object_ids(&mut self, object: &MsaaObject<A>) -> HeldIds {
         let event = match &object.acquired {
-            Acquired::ByEvent(ids) => Some(*ids),
+            Acquired::ByEvent(ids) => Some(ids.event_ids()),
             Acquired::Reached(_) => self.object_address(object),
         };
         HeldIds {
@@ -390,10 +393,10 @@ impl<A: Apis> Platform<A> {
     }
 
     /// The event ids an MSAA object's identity string names, `None` for
-    /// none. An address in window 0 is no address: NVDA goes on as for an
-    /// object that names no window (`NVDAObjects/IAccessible/__init__.py`
-    /// 809 to 812 and 1406 to 1407). A miss answers none.
-    pub fn object_address(&mut self, object: &MsaaObject<A>) -> Option<MsaaIds> {
+    /// none. Its object and child ids are its own where it names window 0,
+    /// as NVDA's are (`NVDAObjects/IAccessible/__init__.py` 802 to 807). A
+    /// miss answers none.
+    pub fn object_address(&mut self, object: &MsaaObject<A>) -> Option<EventIds> {
         let identity = self.object_identity(object)?;
         let (window, object, child) = match self.api.address_of(&identity) {
             Ok(Ok(address)) => address?,
@@ -408,8 +411,8 @@ impl<A: Apis> Platform<A> {
                 return None;
             }
         };
-        Some(MsaaIds {
-            window: WindowHandle::new(window)?,
+        Some(EventIds {
+            window: WindowHandle::new(window),
             object,
             child,
         })

@@ -1,10 +1,9 @@
-//! Marks Core's hidden 1x1 main frame so every outpost can recognize and
-//! suppress announcing it (`books/dev/src/explanation/architecture.md`, "The processes and what each owns", decision D9).
-//!
-//! The frame transits real focus during the prePopup show/raise/foreground
-//! dance around the Verbatim menu and the settings dialog (see
-//! [`crate::pre_popup`] and [`crate::post_popup`]); without a marker it can
-//! be announced as a nameless "Verbatim" window with role unknown. `mark` is
+//! Marks Core's hidden 1x1 main frame with a window property
+//! (`books/dev/src/explanation/architecture.md`, "The processes and what
+//! each owns", decision D9), which nothing reads: Core's rule for its own
+//! program's invisible windows silences the frame as it transits real focus
+//! around the Verbatim menu and the settings dialog (see
+//! [`crate::pre_popup`] and [`crate::post_popup`]). `mark` is
 //! called once, right after the frame is built; `unmark` is called at
 //! shutdown so the property does not outlive the window.
 
@@ -16,8 +15,7 @@ use windows::core::HSTRING;
 
 use verbatim_model::HIDDEN_FRAME_WINDOW_PROP;
 
-/// A non-null sentinel value for the property; outposts only test for the
-/// property's presence via `GetPropW`, never dereference it.
+/// A non-null value for the property, which nothing reads.
 fn sentinel() -> HANDLE {
     HANDLE(std::ptr::dangling_mut::<c_void>())
 }

@@ -5,7 +5,7 @@
 //! reader judges it through a method here, made at the moment of deciding,
 //! and none hands the value out, so none can keep it across a wait.
 
-use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::{EventIds, MsaaIds};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::{Identity, Kept, PeerGeneration, TokenRef};
 
@@ -156,7 +156,7 @@ impl LastQueuedFocus {
             Some(QueuedFocus::Element { root, .. }) => (*root, false),
             Some(QueuedFocus::Object { identity, root, .. }) => (
                 *root,
-                identity.as_ref().and_then(Identity::msaa_ids) == Some(ids),
+                identity.as_ref().and_then(Identity::event_ids) == Some(ids.event_ids()),
             ),
         };
         if root == window {
@@ -170,12 +170,12 @@ impl LastQueuedFocus {
 
     /// The MSAA object whose events the limiter always keeps, by its event
     /// ids (`IAccessibleHandler/__init__.py` 1025 to 1031).
-    pub(crate) fn always_allowed(&self) -> Option<MsaaIds> {
+    pub(crate) fn always_allowed(&self) -> Option<EventIds> {
         match self.focus() {
             Some(QueuedFocus::Object {
                 identity: Some(identity),
                 ..
-            }) => identity.msaa_ids(),
+            }) => identity.event_ids(),
             None
             | Some(QueuedFocus::Element { .. } | QueuedFocus::Object { identity: None, .. }) => {
                 None

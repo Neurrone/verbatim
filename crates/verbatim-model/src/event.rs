@@ -202,9 +202,11 @@ impl From<WindowHandle> for isize {
     }
 }
 
-/// A window that may be none, written as its handle with 0 for none, the
-/// control protocol's form of [`WindowFacts::foreground_window`].
-mod window_or_zero {
+/// A window that may be none, written as its handle with 0 for none: the
+/// control protocol's form of [`WindowFacts::foreground_window`], and the
+/// readers' messages' of an object's window
+/// ([`EventIds`](crate::objects::EventIds)).
+pub(crate) mod window_or_zero {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     use super::WindowHandle;
@@ -214,14 +216,14 @@ mod window_or_zero {
         clippy::trivially_copy_pass_by_ref,
         reason = "serde passes the field by reference"
     )]
-    pub(super) fn serialize<S: Serializer>(
+    pub(crate) fn serialize<S: Serializer>(
         window: &Option<WindowHandle>,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
         window.map_or(0, WindowHandle::get).serialize(serializer)
     }
 
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Option<WindowHandle>, D::Error> {
         u64::deserialize(deserializer).map(WindowHandle::numbered)

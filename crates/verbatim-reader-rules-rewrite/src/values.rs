@@ -466,7 +466,7 @@ enum WindowAnswer {
 /// `ppacc`), so it is held as itself, child 0.
 fn client_address(window: WindowHandle) -> PropertyValue {
     PropertyValue::MsaaAddress(HeldIds {
-        event: Some(crate::node::client_ids(window)),
+        event: Some(crate::node::client_ids(window).event_ids()),
         held_child: 0,
     })
 }

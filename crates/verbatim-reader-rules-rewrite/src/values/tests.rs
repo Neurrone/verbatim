@@ -243,11 +243,14 @@ fn a_window_set_is_only_of_the_windows_own_facts() {
             Ok(Some(PropertyValue::Window(WINDOW))),
             Ok(Some(PropertyValue::Flag(false))),
             Ok(Some(PropertyValue::MsaaAddress(HeldIds {
-                event: Some(MsaaIds {
-                    window: WINDOW,
-                    object: -4,
-                    child: 0
-                }),
+                event: Some(
+                    MsaaIds {
+                        window: WINDOW,
+                        object: -4,
+                        child: 0
+                    }
+                    .event_ids()
+                ),
                 held_child: 0
             }))),
         ]

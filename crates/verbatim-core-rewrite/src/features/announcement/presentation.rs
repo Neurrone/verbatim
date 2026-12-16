@@ -17,7 +17,7 @@
 // (`NVDAObjects/behaviors.py` 189 to 194; `NVDAObjects/IAccessible/__init__.py`
 // 2389 to 2398).
 
-use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::EventIds;
 use verbatim_model::{Role, State};
 
 use super::{Name, Presented};
@@ -37,7 +37,7 @@ pub enum Shape {
     /// An MSAA object at these ids.
     Object {
         /// Its ids.
-        at: MsaaIds,
+        at: EventIds,
         /// Whether its window has a system menu (`WS_SYSMENU`).
         system_menu: bool,
     },

@@ -1716,7 +1716,8 @@ pub struct CellPosition { pub row: u32, pub column: u32, pub table: Option<Table
 pub struct TableId(pub u64);                           // unchanged
 pub struct TableCounts { pub rows: u32, pub columns: u32 }  // unchanged
 pub enum TextSummary { Selected(String), Line(String) }  // unchanged
-pub struct HeldIds { pub event: Option<MsaaIds>, pub held_child: i32 }  // unchanged
+pub struct EventIds { pub window: Option<WindowHandle>, pub object: i32, pub child: i32 }  // as NVDA takes them, window 0 included
+pub struct HeldIds { pub event: Option<EventIds>, pub held_child: i32 }
 
 // Text answers: unchanged but for the reference names.
 pub struct CaretAt { pub caret: AnchorRef, pub selection: Option<HeldSelection>, pub held: BaselineRef,

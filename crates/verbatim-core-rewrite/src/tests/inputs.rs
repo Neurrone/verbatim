@@ -383,7 +383,7 @@ pub(super) fn addressed(mut read: NodeRead, ids: MsaaIds) -> NodeRead {
         Some(read.window.clone()),
     )));
     let held = HeldIds {
-        event: Some(ids),
+        event: Some(ids.event_ids()),
         held_child: ids.child,
     };
     read.values.0.push(PropertyRead {

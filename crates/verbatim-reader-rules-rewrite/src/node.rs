@@ -1020,14 +1020,14 @@ impl<P: Apis> Finder<'_, P> {
         cache: &[UiaPropertyId],
     ) -> Call<Option<Node<P>>> {
         let into = match &object {
-            Object::Msaa(child) => match self.platform.object_address(child) {
-                Some(ids)
-                    if ids.object == objid::WINDOW && ids.child == 0 && ids.window != subject =>
-                {
-                    Some((ids.window, None))
-                }
-                Some(_) | None => None,
-            },
+            // One that names window 0 stays the child it is (1407).
+            Object::Msaa(child) => self
+                .platform
+                .object_address(child)
+                .filter(|ids| ids.object == objid::WINDOW && ids.child == 0)
+                .and_then(|ids| ids.window)
+                .filter(|window| *window != subject)
+                .map(|window| (window, None)),
             Object::Uia(element) => match own_window(self.platform.api(), element) {
                 Some(window) if window != subject => Some((window, Some(object.clone()))),
                 Some(_) | None => None,
@@ -1333,7 +1333,7 @@ fn events_agree(ids: HeldIds, others: HeldIds) -> bool {
 #[cfg(test)]
 mod tests {
     use verbatim_model::WindowHandle;
-    use verbatim_model::objects::{HeldIds, MsaaIds};
+    use verbatim_model::objects::{EventIds, HeldIds};
 
     use super::events_agree;
 
@@ -1341,8 +1341,8 @@ mod tests {
     /// event, whose own child id it may differ from once normalised.
     #[test]
     fn event_ids_are_compared_only_when_both_objects_have_them() {
-        let event = |child| MsaaIds {
-            window: WindowHandle::of::<5>(),
+        let event = |child| EventIds {
+            window: Some(WindowHandle::of::<5>()),
             object: -4,
             child,
         };
@@ -1354,6 +1354,15 @@ mod tests {
         assert!(events_agree(held(None), held(Some(event(3)))));
         assert!(events_agree(held(Some(event(3))), held(Some(event(3)))));
         assert!(!events_agree(held(Some(event(3))), held(Some(event(4)))));
+        // NVDA compares a window of 0 as any other, 0 with 0.
+        let at_window_0 = |child| EventIds {
+            window: None,
+            ..event(child)
+        };
+        let windowless = held(Some(at_window_0(3)));
+        assert!(events_agree(windowless, windowless));
+        assert!(!events_agree(windowless, held(Some(at_window_0(4)))));
+        assert!(!events_agree(windowless, held(Some(event(3)))));
     }
 }
 

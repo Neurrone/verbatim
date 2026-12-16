@@ -1,7 +1,7 @@
 //! A node's reads: its failures, its identity, `IAccessible2` and its children.
 
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{HeldIds, MsaaIds, ProviderAnswer};
+use verbatim_model::objects::{EventIds, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::batch::{Done, Op, ReadSet, Redirect, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::focus_subject;
@@ -109,7 +109,7 @@ fn a_windows_provider_and_identity_are_read_with_no_object() {
     let set = vec![PropertyId::Name, PropertyId::MsaaAddress];
     let fetched = reader.ask(vec![read(tree(), set)]);
     let address = "PropertyRead { id: MsaaAddress, value: Ok(Some(MsaaAddress(HeldIds { \
-                   event: Some(MsaaIds { window: WindowHandle(33), object: -4, child: 0 }), \
+                   event: Some(EventIds { window: Some(WindowHandle(33)), object: -4, child: 0 }), \
                    held_child: 0 }))) }";
     let probe = "PropertyRead { id: UiaProvider, value: Ok(Some(Probe(Probe { \
                  window: WindowHandle(33), thread: ThreadId(8124), answer: NoProvider, began_us: 0 }))) }";
@@ -234,11 +234,14 @@ fn a_read_gone_refused_or_broken_fails_whole() {
 /// asked, and the string; an object with no interface is the query alone.
 #[test]
 fn an_identity_read_counts_its_query_and_its_string() {
-    let event = Some(MsaaIds {
-        window: WindowHandle::of::<1>(),
-        object: -4,
-        child: 0,
-    });
+    let event = Some(
+        MsaaIds {
+            window: WindowHandle::of::<1>(),
+            object: -4,
+            child: 0,
+        }
+        .event_ids(),
+    );
     let held = HeldIds {
         event,
         held_child: 0,
@@ -247,10 +250,10 @@ fn an_identity_read_counts_its_query_and_its_string() {
     platform
         .world()
         .object_identity(el("named"), Some(b"named".to_vec()));
-    let named = crate::platform::MsaaObject::held(el("named"), held);
+    let named = crate::platform::MsaaObject::held(el("named"), held, Vec::new());
     assert_eq!(platform.object_identity(&named), Some(b"named".to_vec()));
     assert_eq!(platform.take_counts().msaa, 2);
-    let none = crate::platform::MsaaObject::held(el("none"), held);
+    let none = crate::platform::MsaaObject::held(el("none"), held, Vec::new());
     assert_eq!(platform.object_identity(&none), None);
     assert_eq!(platform.take_counts().msaa, 1);
 }
@@ -319,14 +322,17 @@ fn a_failed_or_null_ia2_ask_is_a_plain_object() {
 fn each_read_of_an_objects_children_counts_every_call_it_makes() {
     use crate::platform::{MsaaObject, Step, Stepped};
     let held = HeldIds {
-        event: Some(MsaaIds {
-            window: WindowHandle::of::<1>(),
-            object: -4,
-            child: 0,
-        }),
+        event: Some(
+            MsaaIds {
+                window: WindowHandle::of::<1>(),
+                object: -4,
+                child: 0,
+            }
+            .event_ids(),
+        ),
         held_child: 0,
     };
-    let list = MsaaObject::held(el("list"), held);
+    let list = MsaaObject::held(el("list"), held, Vec::new());
     let mut platform = scripted();
     platform
         .world()
@@ -401,15 +407,21 @@ fn a_failed_message_is_gone_only_when_its_window_is() {
     assert_eq!(platform.take_counts().window_messages, 3);
 }
 
-/// An identity that names an object in window 0 is no event's address, as
-/// NVDA takes one (`NVDAObjects/IAccessible/__init__.py` 809 to 812 and
-/// 1406 to 1407).
+/// An identity that names an object in window 0 keeps the object and child
+/// ids it names, as NVDA takes all three
+/// (`NVDAObjects/IAccessible/__init__.py` 802 to 807), its window told as
+/// none.
 #[test]
-fn an_identity_in_window_0_is_no_address() {
+fn an_identity_in_window_0_keeps_its_object_and_child_ids() {
     let ids = MsaaIds {
         window: WindowHandle::of::<256>(),
         object: -4,
         child: 0,
+    };
+    let windowless = EventIds {
+        window: None,
+        object: -4,
+        child: 3,
     };
     let mut platform = scripted();
     platform
@@ -417,11 +429,23 @@ fn an_identity_in_window_0_is_no_address() {
         .object(ids, Ok::<_, CallError>(el("windowed")))
         .object_address(el("windowed"), Some(ids))
         .object(ids, Ok::<_, CallError>(el("windowless")))
-        .object_in_window_0(el("windowless"));
+        .object_address(el("windowless"), Some(windowless));
     let mut address = || {
         let object = platform.object(ids).expect("the object is there");
         platform.object_address(&object)
     };
-    assert_eq!(address(), Some(ids));
-    assert_eq!(address(), None);
+    assert_eq!(address(), Some(ids.event_ids()));
+    assert_eq!(address(), Some(windowless));
+    // Two such objects hold equal ids, which is what puts them at one address.
+    let reached = HeldIds {
+        event: Some(windowless),
+        held_child: 0,
+    };
+    let script = platform.world();
+    script
+        .object_ids(el("one"), reached)
+        .object_ids(el("other"), reached);
+    let (one, other) = (script.object_of(el("one")), script.object_of(el("other")));
+    assert_eq!(platform.object_ids(&one), reached);
+    assert_eq!(platform.object_ids(&other), reached);
 }

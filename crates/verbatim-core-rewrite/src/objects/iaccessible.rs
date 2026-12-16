@@ -8,7 +8,7 @@
 pub mod sys_tree_view32;
 
 use verbatim_model::Role;
-use verbatim_model::objects::{MsaaIds, objid};
+use verbatim_model::objects::{EventIds, objid};
 use verbatim_window_classes as class;
 
 use super::behaviours::{Behaviours, ClassRead, Is};
@@ -125,7 +125,7 @@ fn is_generic_client(read: &ClassRead, window_class: Option<&str>) -> bool {
 
 /// Whether the MSAA object at `msaa` is its window's client object, as
 /// NVDA's `event_objectID` is `OBJID_CLIENT` and its `event_childID` 0.
-fn is_client(msaa: Option<MsaaIds>) -> bool {
+fn is_client(msaa: Option<EventIds>) -> bool {
     msaa.is_some_and(|ids| ids.object == objid::CLIENT && ids.child == 0)
 }
 
@@ -141,7 +141,7 @@ pub(super) fn generic_client(presented: &mut Presented) {
 /// role map merges MSAA's client and pane into the pane role, so an MSAA
 /// pane at the client's place is taken for the client
 /// (`docs/parity/focus-context.md`).
-pub(crate) fn presentable(role: Option<Role>, at: MsaaIds, system_menu: bool) -> Option<bool> {
+pub(crate) fn presentable(role: Option<Role>, at: EventIds, system_menu: bool) -> Option<bool> {
     let client = role == Some(Role::Pane) && at.object == objid::CLIENT && at.child == 0;
     if client && system_menu {
         return Some(true);

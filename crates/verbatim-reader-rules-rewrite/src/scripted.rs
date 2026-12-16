@@ -323,7 +323,7 @@ impl Script {
                 held_child: 0,
             },
         };
-        MsaaObject::held(object, held)
+        MsaaObject::held(object, held, self.identity_of(object))
     }
 
     /// Whether every fact a call must read was read.

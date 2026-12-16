@@ -12,7 +12,7 @@
 //! [`Composed`]; any other control's are a value of its event, [`Judged`].
 
 use verbatim_model::Role;
-use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::EventIds;
 use verbatim_window_classes as class;
 
 use super::{iaccessible, uia, window};
@@ -178,7 +178,7 @@ pub struct ClassRead {
     role: Option<Role>,
     window_class: Option<String>,
     text_pattern: Option<bool>,
-    msaa: Option<MsaaIds>,
+    msaa: Option<EventIds>,
     client_children: Option<u32>,
 }
 
@@ -193,7 +193,7 @@ impl ClassRead {
         role: Option<Role>,
         window_class: Option<String>,
         text_pattern: Option<bool>,
-        msaa: Option<MsaaIds>,
+        msaa: Option<EventIds>,
     ) -> Self {
         Self {
             role,
@@ -229,7 +229,7 @@ impl ClassRead {
     }
 
     /// Its MSAA ids, for an MSAA object with an address.
-    pub(super) const fn msaa(&self) -> Option<MsaaIds> {
+    pub(super) const fn msaa(&self) -> Option<EventIds> {
         self.msaa
     }
 
@@ -469,7 +469,12 @@ mod tests {
             object,
             child,
         };
-        ClassRead::new(Some(role), Some(window_class.to_owned()), None, Some(ids))
+        ClassRead::new(
+            Some(role),
+            Some(window_class.to_owned()),
+            None,
+            Some(ids.event_ids()),
+        )
     }
 
     fn read(role: Role) -> FocusRead {

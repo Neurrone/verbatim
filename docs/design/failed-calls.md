@@ -209,7 +209,7 @@ and the shell's inputs to Core's reducer (`Input` in `crates/verbatim-core-rewri
 | `WindowFacet.process: Option<Pid>` | `tell.rs` 72 | a read of Windows; ruled (Claude, 2026-11-27, in its doc comment) |
 | `Checked.probe: Option<Probe>` | `Checked` in `peer/tell.rs` | `None` when none was needed or the window went (`standing_probe` in `event/check.rs`; `provider()` answers only gone or refused, `platform.rs` 603 to 610); Core takes no probe as "no provider", as NVDA's check does when its call fails (`native` in `focus/judge.rs`) |
 | `ProviderAnswer { Provider, NoProvider, TimedOut, Failed }` | `request.rs` 130 to 140 | the probe's answer, a window message's, each judged by NVDA's check (`docs/parity/backends.md`, "The UIA provider probe"); the failure's code is logged at the boundary (section 3) |
-| `HeldIds.event: Option<MsaaIds>` | `request.rs` 442 | `None` for an object with no identity string; a failed identity read gives none, as NVDA's (`IAccessible/__init__.py` 798 to 801), logged at the boundary (section 3) |
+| `HeldIds.event: Option<EventIds>` | `objects.rs` of `verbatim-model` | `None` for an object with no identity string; a failed identity read gives none, as NVDA's (`IAccessible/__init__.py` 798 to 801), logged at the boundary (section 3) |
 | The shell's inputs `LaunchFailed`, `Unopened`, `Integrity::Unreadable` | `Input` in `reducer/inputs.rs`; `Integrity` in `links.rs` | Core's launches and reads of Windows, not calls into an application |
 
 ## 5. Every place that takes a failure, and its log
@@ -522,7 +522,7 @@ The rewrite's messages get their own `PropertyRead`, `PropertyReads`, `Payload`,
 |---|---|---|
 | `CallError::Failed` with no reason | every match on it (section 5) | `Failed(AppFailure)`, each site in section 5 |
 | `CallError` as a message's error | `TellWindow`, `Read<bool>` and the walk's end through their makers | `NoAnswer`, through `sendable` |
-| `uia`, `msaa`, `failed` (`platform.rs` 749 to 776) | every call of the Windows platform; `events.rs` 405 and 440 | `failure(gone, error)` |
+| `uia`, `msaa`, `failed` (`platform.rs` 749 to 776) | every call of the Windows platform; `events.rs` 405 and 440 | `failure(api, code)` |
 | `verbatim_ia2::Unanswered::Failed` | `platform.rs` 632; `verbatim-ia2` tests (`edit.rs` 782) | `Failed(HRESULT)`; the tests match the new field |
 | `RawProbe::AccessDenied` | `probe.rs` 124 and its test at 250 | `Failed(code)` |
 | `identity_string -> Option<Vec<u8>>` | `platform.rs` 660 to 680; `acquire.rs` 1126, 1763 | a `Result`; the old callers `.ok().flatten()` |

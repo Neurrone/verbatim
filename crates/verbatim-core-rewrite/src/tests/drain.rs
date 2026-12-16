@@ -281,7 +281,7 @@ fn a_lists_focus_then_its_items_take_the_item_alone() {
         object_committed("c20")
     );
     assert_eq!(rig.decided(), ["skipped"]);
-    let item = "object Some(Identity(Object { ids: MsaaIds { window: WindowHandle(9), object: -4, child: 3 }, held_child: Some(3) }))";
+    let item = "object Some(Identity(Object { ids: EventIds { window: Some(WindowHandle(9)), object: -4, child: 3 }, held_child: Some(3) }))";
     assert_eq!(last_focus(&rig), item);
 }
 

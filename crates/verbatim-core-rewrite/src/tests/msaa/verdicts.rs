@@ -521,7 +521,7 @@ fn a_ui_automation_focus_is_committed_by_its_own_probe_though_a_timed_out_one_st
     ];
     assert_eq!(answers(&mut rig, taken), object_committed("c20"));
     let accepted = rig.read(|core| core.queue.last_focus().shown());
-    let ids = "MsaaIds { window: WindowHandle(9), object: -4, child: 0 }";
+    let ids = "EventIds { window: Some(WindowHandle(9)), object: -4, child: 0 }";
     let object = format!("Some(Identity(Object {{ ids: {ids}, held_child: Some(0) }}))");
     assert_eq!(accepted, format!("object {object}"));
     assert_eq!(

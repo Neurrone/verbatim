@@ -196,7 +196,7 @@ impl AncestryEntry {
     /// its window's system menu, a failed read of either taken as absent.
     pub(super) fn shape(&self) -> Shape {
         let flag = |read: Result<Option<&bool>, _>| read.or_empty() == Some(&true);
-        match self.identity.as_ref().map(Identity::msaa_ids) {
+        match self.identity.as_ref().map(Identity::event_ids) {
             Some(Some(at)) => Shape::Object {
                 at,
                 system_menu: flag(self.read.system_menu()),

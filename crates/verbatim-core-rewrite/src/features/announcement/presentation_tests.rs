@@ -23,7 +23,10 @@ fn msaa(object: i32, child: i32, system_menu: bool) -> Shape {
         object,
         child,
     };
-    Shape::Object { at, system_menu }
+    Shape::Object {
+        at: at.event_ids(),
+        system_menu,
+    }
 }
 
 #[test]

@@ -37,11 +37,14 @@ fn a_kept_window_is_fetched_only_by_a_step_that_needs_its_object() {
         Ok::<_, CallError>(el("folders")),
     );
     let fruit_ids = HeldIds {
-        event: Some(MsaaIds {
-            window: TREE,
-            object: -4,
-            child: 5,
-        }),
+        event: Some(
+            MsaaIds {
+                window: TREE,
+                object: -4,
+                child: 5,
+            }
+            .event_ids(),
+        ),
         held_child: 5,
     };
     script.object_ids(el("fruit"), fruit_ids);
@@ -205,11 +208,14 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
     let client = node(client);
     reader.fetches_fruit(true);
     let script = reader.script();
-    let at = Some(MsaaIds {
-        window: TREE,
-        object: -4,
-        child: 5,
-    });
+    let at = Some(
+        MsaaIds {
+            window: TREE,
+            object: -4,
+            child: 5,
+        }
+        .event_ids(),
+    );
     let held = HeldIds {
         event: at,
         held_child: 5,

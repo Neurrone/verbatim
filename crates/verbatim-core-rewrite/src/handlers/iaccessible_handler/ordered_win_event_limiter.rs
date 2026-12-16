@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::{EventIds, MsaaIds};
 use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::{EventKind, EventThread, WinEventTell};
 
@@ -177,7 +177,7 @@ impl Limiter {
     /// Every event, the menu slot's uncapped, the generic ones the newest
     /// ten per thread but for those of `always`, and the newest four focus
     /// events, in their order (`flushEvents`, 82 to 128).
-    pub(crate) fn flush(self, always: Option<MsaaIds>) -> Flushed {
+    pub(crate) fn flush(self, always: Option<EventIds>) -> Flushed {
         let mut events: Vec<(Counter, Rc<Heard>)> = self.menu.into_iter().collect();
         let mut capped = Vec::new();
         let mut generic: Vec<_> = self.generic.into_iter().collect();
@@ -187,7 +187,7 @@ impl Limiter {
             let count = per_thread.entry(key.thread).or_default();
             let before = *count;
             *count = count.saturating_add(1);
-            if before >= MAX_PER_THREAD && always != Some(key.ids) {
+            if before >= MAX_PER_THREAD && always != Some(key.ids.event_ids()) {
                 capped.push(entry);
                 continue;
             }

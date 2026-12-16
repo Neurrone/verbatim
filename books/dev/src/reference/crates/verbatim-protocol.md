@@ -87,7 +87,7 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   only. The model's `Matcher` stays for today's crates.
 - `Step` and `Asks` are sealed, so a feature asks only what `step.rs` declares.
 - The facts about objects that both the rewrite and today's messages carry
-  live in `verbatim-model`'s `objects` module: `MsaaIds`, `HeldIds`,
+  live in `verbatim-model`'s `objects` module: `MsaaIds`, `EventIds`, `HeldIds`,
   `RuntimeId`, `Probe` and its `ProviderAnswer`, `FollowGroup`, `Relation`
   and `ElementKey`, an element's identity, a runtime id never empty, parsed
   where it is read and where a tell is read. Today's `request`, `property`
