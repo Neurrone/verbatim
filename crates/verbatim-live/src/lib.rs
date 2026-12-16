@@ -346,7 +346,7 @@ forward!(ProcessApi {
     fn exit_code(&mut self, process: &Process) -> Result<Result<u32, i32>, Infallible>;
     fn created(&mut self, process: &Process) -> Result<Result<u64, i32>, Infallible>;
     fn image(&mut self, process: &Process) -> Result<Result<Utf16, i32>, Infallible>;
-    fn wait(&mut self, process: &Process, timeout: &u32) -> Result<Result<bool, i32>, Infallible>;
+    fn has_exited(&mut self, process: &Process) -> Result<Result<bool, i32>, Infallible>;
     fn integrity(&mut self, process: &Process) -> Result<Option<u32>, Infallible>;
 });
 

@@ -99,7 +99,7 @@ impl Exit {
 ///
 /// A read's miss.
 pub fn exit<A: ProcessApi>(api: &mut A, process: &A::Process) -> Result<Exit, A::Miss> {
-    Ok(match exited(api, process)? {
+    Ok(match api.has_exited(process)? {
         Ok(false) => Exit::Runs,
         Ok(true) => match api.exit_code(process)? {
             Ok(code) => Exit::Exited(code),
@@ -136,19 +136,6 @@ pub fn opening<A: ProcessApi>(api: &mut A, pid: Pid) -> Result<Opening<A::Proces
     })
 }
 
-/// Whether `process` has exited: a wait of zero on it, `Err` with the
-/// wait's code when it failed.
-///
-/// # Errors
-///
-/// A read's miss.
-pub fn exited<A: ProcessApi>(
-    api: &mut A,
-    process: &A::Process,
-) -> Result<Result<bool, i32>, A::Miss> {
-    api.wait(process, &0)
-}
-
 /// What the run `run` is, read through `api` by the one rule for "ended"
 /// ([`RunState`]).
 ///
@@ -170,7 +157,7 @@ pub fn run_state<A: ProcessApi>(
         Ok(_) => return Ok(RunState::Ended),
         Err(code) => return Ok(RunState::Failed(code)),
     }
-    Ok(match exited(api, &process)? {
+    Ok(match api.has_exited(&process)? {
         Ok(true) => RunState::Ended,
         Ok(false) => RunState::Runs(process),
         Err(code) => RunState::Failed(code),
@@ -191,7 +178,7 @@ pub fn process_state<A: ProcessApi>(api: &mut A, pid: Pid) -> Result<ProcessStat
         Opening::NoProcess => return Ok(ProcessState::Ended),
         Opening::Failed(code) => return Ok(ProcessState::Failed(code)),
     };
-    match exited(api, &process)? {
+    match api.has_exited(&process)? {
         Ok(true) => return Ok(ProcessState::Ended),
         Ok(false) => {}
         Err(code) => return Ok(ProcessState::Failed(code)),
@@ -563,8 +550,7 @@ mod tests {
             Ok(self.image.map(Utf16::from))
         }
 
-        fn wait(&mut self, (): &(), timeout: &u32) -> Result<Result<bool, i32>, Infallible> {
-            assert_eq!(*timeout, 0, "every rule waits for no time");
+        fn has_exited(&mut self, (): &()) -> Result<Result<bool, i32>, Infallible> {
             Ok(self.exited)
         }
 

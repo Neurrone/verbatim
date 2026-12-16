@@ -262,7 +262,7 @@ impl ProcessApi for Desk {
         )))
     }
 
-    fn wait(&mut self, pid: &Pid, _timeout: &u32) -> Result<Result<bool, i32>, Infallible> {
+    fn has_exited(&mut self, pid: &Pid) -> Result<Result<bool, i32>, Infallible> {
         Ok(Ok(self.processes[pid].exited))
     }
 

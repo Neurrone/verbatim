@@ -84,7 +84,7 @@ impl ProcessApi for Program {
         panic!("an outpost reads no image")
     }
 
-    fn wait(&mut self, _: &Pid, _: &u32) -> Result<Result<bool, i32>, Infallible> {
+    fn has_exited(&mut self, _: &Pid) -> Result<Result<bool, i32>, Infallible> {
         Ok(Ok(self.exited))
     }
 

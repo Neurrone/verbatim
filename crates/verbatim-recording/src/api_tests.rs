@@ -51,7 +51,7 @@ impl ProcessApi for Fake {
         Ok(Ok(Utf16::from(process.as_str())))
     }
 
-    fn wait(&mut self, _: &String, _: &u32) -> Result<Result<bool, i32>, Self::Miss> {
+    fn has_exited(&mut self, _: &String) -> Result<Result<bool, i32>, Self::Miss> {
         Ok(Ok(false))
     }
 

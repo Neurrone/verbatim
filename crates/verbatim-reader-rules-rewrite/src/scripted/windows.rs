@@ -64,12 +64,8 @@ impl Script {
             AppName::Read(name) => format!("C:\\{}.exe", name.as_str()),
             AppName::NotRead => String::new(),
         };
-        // A wait of zero on a process that runs times out.
-        let wait = Call::Process(ProcessCall::Wait {
-            process,
-            timeout: 0,
-        });
-        self.put(fact, &wait, &Ok::<bool, i32>(false));
+        let exited = Call::Process(ProcessCall::HasExited { process });
+        self.put(fact, &exited, &Ok::<bool, i32>(false));
         let created = Call::Process(ProcessCall::Created { process });
         self.put(fact, &created, &Ok::<_, i32>(run.created));
         let read = Call::Process(ProcessCall::Image { process });

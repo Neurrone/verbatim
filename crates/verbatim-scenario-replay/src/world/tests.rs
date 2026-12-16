@@ -74,7 +74,7 @@ impl ProcessApi for Fake {
         Ok(Ok(Utf16::from(format!("{pid}.exe").as_str())))
     }
 
-    fn wait(&mut self, process: &u32, _: &u32) -> Result<Result<bool, i32>, Infallible> {
+    fn has_exited(&mut self, process: &u32) -> Result<Result<bool, i32>, Infallible> {
         Ok(Ok(*process == EXITED.get()))
     }
 

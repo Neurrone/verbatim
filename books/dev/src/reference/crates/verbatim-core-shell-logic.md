@@ -45,7 +45,7 @@ that Core's shell runs over Windows' (`docs/design/recording.md`, section
   (`settings_of`), the keyboard hook's start from the settings
   (`KeysStart`), and the processes to ignore: `ignored_pids`, the one
   parse of `VERBATIM_IGNORE_PIDS` from `Start`, and `Ignored::hold`, which
-  holds each through `ProcessApi`'s recorded `open` and `wait`, leaving out
+  holds each through `ProcessApi`'s recorded `open` and `has_exited`, leaving out
   one that cannot be opened or has exited, so the replay holds exactly
   what live held; `Ignored::open_run` opens a program unless it is
   ignored.

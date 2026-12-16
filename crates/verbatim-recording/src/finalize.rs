@@ -209,7 +209,7 @@ fn core_exits(log: &Log, codes: &mut BTreeMap<(NonZeroU32, u64), u32>) {
                         }
                     }
                     ProcessCall::Image { .. }
-                    | ProcessCall::Wait { .. }
+                    | ProcessCall::HasExited { .. }
                     | ProcessCall::Integrity { .. } => {}
                 }
             }

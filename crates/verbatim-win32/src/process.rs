@@ -78,16 +78,15 @@ impl QueryHandle {
         image(self.handle(), MAX_PATH).map_err(|error| error.code().0)
     }
 
-    /// `WaitForSingleObject` for `timeout` milliseconds: whether the
-    /// process is signalled, which is whether it has exited. Local for a
-    /// wait of zero.
+    /// Whether the process is signalled, which is whether it has exited:
+    /// `WaitForSingleObject` for no time. Local.
     ///
     /// # Errors
     ///
     /// The wait's failure, as its `HRESULT`.
-    pub fn wait(&self, timeout: u32) -> Result<bool, i32> {
+    pub fn has_exited(&self) -> Result<bool, i32> {
         // SAFETY: an open handle with `SYNCHRONIZE` access.
-        let waited = unsafe { WaitForSingleObject(self.handle(), timeout) };
+        let waited = unsafe { WaitForSingleObject(self.handle(), 0) };
         if waited == WAIT_OBJECT_0 {
             Ok(true)
         } else if waited == WAIT_TIMEOUT {
@@ -180,12 +179,8 @@ impl ProcessApi for Live {
         Ok(process.image().map(|image| Utf16::from(image.as_str())))
     }
 
-    fn wait(
-        &mut self,
-        process: &QueryHandle,
-        timeout: &u32,
-    ) -> Result<Result<bool, i32>, Infallible> {
-        Ok(process.wait(*timeout))
+    fn has_exited(&mut self, process: &QueryHandle) -> Result<Result<bool, i32>, Infallible> {
+        Ok(process.has_exited())
     }
 
     fn integrity(&mut self, process: &QueryHandle) -> Result<Option<u32>, Infallible> {

@@ -1618,7 +1618,7 @@ Each use, found by searching the two shells' sources for `verbatim_process::`:
 | `scheduling` (`ThreadPriority`, `prioritize_role`) | both | `Live::start` for the main thread, and `Live`'s start of each thread the binary starts, as each is set now |
 | `child::end_without_detach` | both | `LinkApi::end(child)` |
 | The launch of a reader | Core | `LinkApi::launch(role, line)`, answering the child and its pipes, or the failure's code |
-| `held` (`IgnoredProcesses`, `BadPids`, `IGNORE_PIDS_ENV`) | Core, and the listener | the variable is part of `Start`; Core holds the processes it names by `ProcessApi`'s recorded `open` and `wait`, through the one parse and hold of `verbatim_core_shell_logic::start` (`ignored_pids`, `Ignored::hold`), which the replay runs over the same calls, so it holds exactly the processes live held; the listener takes the pids Core held from its command line, recorded in its `Start` |
+| `held` (`IgnoredProcesses`, `BadPids`, `IGNORE_PIDS_ENV`) | Core, and the listener | the variable is part of `Start`; Core holds the processes it names by `ProcessApi`'s recorded `open` and `has_exited`, through the one parse and hold of `verbatim_core_shell_logic::start` (`ignored_pids`, `Ignored::hold`), which the replay runs over the same calls, so it holds exactly the processes live held; the listener takes the pids Core held from its command line, recorded in its `Start` |
 | `guardian::page` (`GuardianLink`, `LinkMiss`, `CrashReason`, `crash::Claim`, `crash::Snapshot`) | Core | the page is opened by `Live::start` and is part of `Start`; its writes are `LinkApi` calls with an empty answer |
 | `guardian::page::crash` (`raise_access_violation`, `park_forever`) | Core | the test fault is part of `Start` (`Fault`), and its act is `LinkApi::fault`, recorded before it ends the process |
 | `event` (`set_named`, `Event::named`) | Core | the ready event is part of `Start`; its signal is `LinkApi::ready` |
@@ -1719,7 +1719,7 @@ Each item the door names, classified by following its uses in Core's shell (Clau
   - A `VARIANT` is answered as its type tag and payload. `Variant::of`'s rules (`crates/verbatim-uia/src/com.rs` 295 to 335) become `Platform`'s one parse, `answers::new_value`. `variant_bool`'s miss (`com.rs` 258) becomes an error, not `false`.
   - MSAA's children and steps are answered as the raw `VARIANT`s that `accNavigate`, `accChild`, `accParent` and `AccessibleChildren` give.
   - `ranges_of` and `elements_of` call `Length` and each `GetElement` through the API, so a failure is kept, not dropped (`crates/verbatim-uia/src/text.rs` 78 to 86, `element.rs` 316 to 323).
-- **One rule for "ended".** `ProcessApi` holds `open(pid, access)`, `created`, `exit_code`, `image`, `wait(handle, timeout)` and `close`. One neutral rule, `run_state`, decides over them: a run has ended when its id opens no process, or opens one created at another time, or a wait of zero on it is signalled; otherwise it runs. The rule uses a wait of zero, not `STILL_ACTIVE`, since a process may exit with code 259.
+- **One rule for "ended".** `ProcessApi` holds `open(pid, access)`, `created`, `exit_code`, `image`, `has_exited` and `close`. One neutral rule, `run_state`, decides over them: a run has ended when its id opens no process, or opens one created at another time, or a wait of zero on it is signalled; otherwise it runs. The rule uses a wait of zero, not `STILL_ACTIVE`, since a process may exit with code 259.
 
   It replaces five rules:
   - `check_run` and `open_to_wait` (`crates/verbatim-win32/src/process.rs` 262 to 361);

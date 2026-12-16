@@ -158,7 +158,7 @@ Public API:
   process's mandatory integrity level.
 - `process` — `Live`, kernel32's process calls as `ProcessApi`, each one
   call deciding nothing, with a `QueryHandle` as its process (made `From`
-  an `OwnedHandle` with `SYNCHRONIZE` and query rights), whose `wait` and
+  an `OwnedHandle` with `SYNCHRONIZE` and query rights), whose `has_exited` and
   `integrity` are `Live`'s `ProcessApi` calls; the rule for "ended" over
   these calls is the readers' own, applied by `verbatim_process::run`
   ([verbatim-process](verbatim-process.md));

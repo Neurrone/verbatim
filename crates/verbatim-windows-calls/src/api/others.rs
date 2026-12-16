@@ -28,9 +28,10 @@ api! {
         Created => fn created(process: Pr) -> Result<P<u64>, P<i32>>;
         /// `QueryFullProcessImageNameW`.
         Image => fn image(process: Pr) -> Result<P<Utf16>, P<i32>>;
-        /// `WaitForSingleObject` for `timeout` milliseconds: whether the
-        /// process is signalled, which is whether it has exited.
-        Wait => fn wait(process: Pr, timeout: P<u32>) -> Result<P<bool>, P<i32>>;
+        /// Whether the process is signalled, which is whether it has
+        /// exited: `WaitForSingleObject` for no time, so no caller of this
+        /// API can block on a process.
+        HasExited => fn has_exited(process: Pr) -> Result<P<bool>, P<i32>>;
         /// The integrity level of the process's token, its mandatory
         /// label's relative identifier; none when the token cannot be read.
         Integrity => fn integrity(process: Pr) -> P<Option<u32>>;

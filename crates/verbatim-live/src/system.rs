@@ -137,8 +137,8 @@ impl ProcessApi for System {
         verbatim_win32::process::Live.image(&process.0)
     }
 
-    fn wait(&mut self, process: &Process, timeout: &u32) -> Result<Result<bool, i32>, Infallible> {
-        verbatim_win32::process::Live.wait(&process.0, timeout)
+    fn has_exited(&mut self, process: &Process) -> Result<Result<bool, i32>, Infallible> {
+        verbatim_win32::process::Live.has_exited(&process.0)
     }
 
     fn integrity(&mut self, process: &Process) -> Result<Option<u32>, Infallible> {

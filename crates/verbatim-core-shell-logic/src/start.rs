@@ -106,8 +106,8 @@ impl<P> Ignored<P> {
             let Ok(process) = api.open(pid)? else {
                 continue;
             };
-            // Signalled is exited; a wait that fails leaves it held.
-            if api.wait(&process, &0)? != Ok(true) {
+            // One whose exit cannot be read stays held.
+            if api.has_exited(&process)? != Ok(true) {
                 held.push((*pid, process));
             }
         }
