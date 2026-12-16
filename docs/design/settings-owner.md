@@ -97,7 +97,7 @@ Listed by grep of `ConfigStore`, `settings_of`, `read_settings`, `SpeechStart`, 
 ### API changes
 
 - `verbatim-config`: `enum Loaded { File(Settings), Missing, Unreadable(LoadError) }`, `enum LoadError { Io(PathBuf, io::Error), Parse(PathBuf, toml::de::Error) }`, a not-found read giving `Missing` in one function; `ensure_files_exist` goes. The file seam `trait Disk` (create, write, flush, rename, remove, create_dir_all), `RealDisk`, and the two functions written over it: `write_atomic` (create, write, flush, drop, rename) and `first_act(disk, root, Loaded) -> Settings`. The test tool `ScriptedDisk`, behind a `fixtures` feature.
-- `verbatim-core-rewrite` depends on `verbatim-config` (a vocabulary crate, so the tier rule holds) for `Settings`. `Core::new` takes the whole `Settings`; `Settings::file()` returns the base's.
+- `verbatim-core-rewrite` takes `Settings` from a crate that does no file work, which one being settled when the settings owner is built: the determinism rule refuses `verbatim-config`, which reads and writes files and uses `toml`, `toml_edit` and `zip` (Claude, 2026-12-16). `Core::new` takes the whole `Settings`; `Settings::file()` returns the base's.
 - `Effect::Save(Settings)` (skeleton); `Effect::ApplySpeech(SpeechValues, Asked)` (product), `Input::SpeechApplied { layer, kind, asked, answer: Option<Applied> }`, `SpeechLayer` in each layer and `Effect::Profiles` going (product); `Effect::Exit` going, `Stepped` and `Shell::exit(Exit) -> !`.
 - The state plan's `Unreadable(ParseError)` widens to `Unreadable(LoadError)`, `File(Config)` is `File(Settings)`, and the speech reducer's `wanted` goes (`docs/porting/state.md` 103, 274).
 
