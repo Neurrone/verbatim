@@ -196,8 +196,13 @@ impl Uia {
                 return Ok((chain, Some(across), AncestorWalk::Complete));
             }
             hops = hops.saturating_add(1);
-            let parent = match current.walk(&walker, Direction::Parent, request) {
-                Ok(Some(parent)) => parent,
+            let step = match current.walk(&walker, Direction::Parent, request) {
+                Ok(Some(parent)) => Ok(parent),
+                Ok(None) => Err(FailedHop::NoParent),
+                Err(error) => Err(FailedHop::Error(error)),
+            };
+            let parent = match step {
+                Ok(parent) => parent,
                 // A hop that ran past the deadline is an incomplete chain.
                 // The root has no parent, which ends the chain as known;
                 // any other failed hop, UIA's transaction timeout among
@@ -205,7 +210,7 @@ impl Uia {
                 // the root leaves the chain unknown, as NVDA's parent read
                 // falls back to the window hierarchy when it fails, whatever
                 // the error. Telling the root is local, and asked only here.
-                missed @ (Ok(None) | Err(_)) => {
+                Err(hop) => {
                     chain.reverse();
                     if out_of_time() {
                         log(hops, "out of time");
@@ -219,7 +224,6 @@ impl Uia {
                         log(hops, "root");
                         return Ok((chain, None, AncestorWalk::Complete));
                     }
-                    let hop = missed.err().map_or(FailedHop::NoParent, FailedHop::Error);
                     tracing::debug!(
                         hops,
                         ?hop,

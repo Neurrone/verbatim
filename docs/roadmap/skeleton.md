@@ -181,8 +181,8 @@ Each step comes before what is built on it, and everything that changes what a r
 - [ ] The shared safe wrappers for the calls still made under a crate-level `unsafe` allow (design, section 5).
 - [ ] Bounds on walks, lists and strings applications control (U2 to U4), tested against a hostile provider.
 - [ ] Generated tests and a fuzz target in CI for each parser (X12).
-- [ ] One call error type through the `verbatim-ia2` and `verbatim-uia` wrappers' signatures.
-- [ ] `Pid` and `WindowHandle` non-zero, with no window and no process as their own variants.
+- [x] One call error type through the `verbatim-ia2` and `verbatim-uia` wrappers' signatures. Built: 4dc6bfd84.
+- [x] `Pid` and `WindowHandle` non-zero, with no window and no process as their own variants. Built: e8716236e.
 - [ ] The hidden frame's window property removed, which only `verbatim-event-record` still reads.
 
 ### Tests' rework, second part

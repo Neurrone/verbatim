@@ -162,4 +162,4 @@ crates/verbatim-win32/src/calls.rs 3
 # fact.
 crates/verbatim-win32/src/held_locks.rs 2
 crates/verbatim-win32/src/integrity.rs 1
-crates/verbatim-win32/src/window.rs 3
+crates/verbatim-win32/src/window.rs 2
