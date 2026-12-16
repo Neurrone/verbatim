@@ -120,7 +120,8 @@ fn choice_of(
 ///
 /// The manager depends on nothing above the pipeline: persistence and
 /// observability are injected, and drivers arrive as a [`SynthRegistry`], so
-/// this crate never reaches for config or the control plane directly.
+/// this crate never reaches for the settings file or the control plane
+/// directly.
 pub struct SpeechManagerConfig {
     /// The synth drivers available to switch between.
     pub registry: SynthRegistry,

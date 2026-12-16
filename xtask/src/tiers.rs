@@ -50,8 +50,9 @@ pub enum Tier {
     /// crates and not the Windows bindings (`CLAUDE.md`, "NVDA provenance and tiers").
     Vocabulary,
     /// Core, the readers' reducers, the keyboard decision machine and the
-    /// speech pipeline, which reach only vocabulary and
-    /// logic crates and not the Windows bindings, so the replay runs them.
+    /// speech pipeline, which reach only vocabulary and logic crates and not
+    /// the Windows bindings, so they run without Windows: the replay runs
+    /// all of them but the speech pipeline.
     Logic,
     /// Windows-specific.
     Windows,

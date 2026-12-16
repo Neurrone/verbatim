@@ -11,8 +11,8 @@
 //! queue, which passes them to the synth thread in order; a change's
 //! answer, numbered as the change was, goes to the settings GUI as well as
 //! into the mirror. Persistence is the synth thread's too, through the
-//! injected [`SpeechSettingsStore`]; this crate never depends on the config
-//! layer.
+//! injected [`SpeechSettingsStore`]; this crate never reads or writes the
+//! settings file.
 
 use std::sync::{Arc, Mutex, PoisonError};
 

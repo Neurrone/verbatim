@@ -263,8 +263,8 @@ gate.
 ### 4.3 What the compiler cannot check
 
 That a gate comes from the right indication is the one link the types
-cannot make, because the theme is in `verbatim-config`, a vocabulary
-crate that knows nothing of UI Automation. The mapping is one function per
+cannot make, because the theme types, in `verbatim-config`, know nothing
+of UI Automation. The mapping is one function per
 gated shape in `verbatim-outpost`, with one unit test per gated field:
 turning that one setting off turns off that one gate and no other.
 
