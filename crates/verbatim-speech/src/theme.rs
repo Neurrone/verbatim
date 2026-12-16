@@ -1,6 +1,6 @@
 //! The presentation stage (decision D12): the pipeline boundary where a
 //! [`ThemePresenter`] flattens a structured [`Utterance`](verbatim_model::Utterance) into a flat
-//! [`SpeechSequence`](crate::driver::SpeechSequence), as the active theme says (`books/dev/src/reference/crates/verbatim-model.md`,
+//! [`SpeechSequence`](crate::driver::SpeechSequence), as the active theme says (`books/dev/src/reference/crates/verbatim-config.md`,
 //! "Themes").
 //!
 //! The reducer composes announcements from semantic spans, never display
@@ -21,10 +21,11 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use tracing::warn;
 use verbatim_audio::{AudioError, Sound};
-use verbatim_model::{
-    Earcon, Indication, IndicationSetting, Presentation, SoundSource, Theme, ThemeOptions,
-    ThemeProblem, sound_gain,
+use verbatim_config::{
+    Indication, IndicationSetting, Presentation, SoundSource, Theme, ThemeOptions, ThemeProblem,
+    sound_gain,
 };
+use verbatim_model::Earcon;
 
 pub use presenter::ThemePresenter;
 use presenter::words_with;

@@ -187,7 +187,7 @@ pub enum SegmentContent {
     /// A change of formatting at this point of text being read: a spelling
     /// or grammar error starting or ending, or a font or color (milestone
     /// M4). How it is reported, if at all, is the theme's indication for it
-    /// (`crate::Indication`).
+    /// (`verbatim_config::Indication`).
     Format(TextFormat),
 }
 
@@ -313,7 +313,7 @@ pub enum Phrase {
     SpeakTypedWords(crate::TypingEcho),
     /// A terminal's output was too much to read, and this many lines of it
     /// were skipped: "skipped 120 lines". A theme can also mark it with a
-    /// sound (`crate::Indication::SkippedLines`).
+    /// sound (`verbatim_config::Indication::SkippedLines`).
     SkippedLines(u32),
     /// Terminal output was skipped, but how many lines is not known (the
     /// scrollback overflowed past what the reader could track): "skipped

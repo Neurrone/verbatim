@@ -47,7 +47,6 @@ pub mod steps;
 pub mod stroke;
 mod terminal;
 mod text;
-mod theme;
 mod tree;
 pub mod window;
 
@@ -78,11 +77,6 @@ pub use text::{
     MAX_SELECTION_TEXT_BYTES, MAX_SUMMARY_JSON_BYTES, Selection, SelectionChange,
     SelectionDifference, SentenceMoved, TextAnchor, TextAttributes, TextChunk, TextDetails,
     TextFailure, TextMovement, TextPoint, TextPosition, TextProvider, TextUnit, had_effect,
-};
-pub use theme::{
-    DEFAULT_GAIN, Indication, IndicationCategory, IndicationSetting, MAX_GAIN, Presentation,
-    ReportedDetails, SoundSource, SoundVolume, Theme, ThemeOptions, ThemeProblem, Tone, VoiceStyle,
-    is_plain_file_name, sound_gain,
 };
 pub use tree::{
     Backend, CellPosition, NodeDetails, NodeSnapshot, ObjectKey, Rect, Role, State, StateSet,

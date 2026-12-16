@@ -7,9 +7,9 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvError, Sender, unbounded};
 use verbatim_audio::{MixerBuilder, PcmFormat, PlaybackEvent, SpeechLane};
+use verbatim_config::{Theme, ThemeOptions};
 use verbatim_model::{
-    SpeechPriority, Theme, ThemeOptions, TraceId, Utterance, UtteranceEnding, UtteranceId,
-    UtteranceSegment,
+    SpeechPriority, TraceId, Utterance, UtteranceEnding, UtteranceId, UtteranceSegment,
 };
 use verbatim_speech::{
     ActiveTheme, IndexMark, SettingId, SettingValue, SettingsAnswer, SettingsHost, SpeakToken,

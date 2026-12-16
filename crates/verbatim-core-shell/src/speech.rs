@@ -28,11 +28,11 @@ use verbatim_recording::line::Recorded;
 use verbatim_recording::recorder::{Observed, Recorder};
 use verbatim_windows_calls::api::FilesApi;
 
+use verbatim_config::Indication;
 use verbatim_live::core_shell::door::link::{PortQueue, Poster};
 use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
 use verbatim_model::{
-    CallerUtteranceId, DEFECT_TARGET, Earcon, Indication, KeySeq, TraceId, UtteranceEnding,
-    UtteranceId,
+    CallerUtteranceId, DEFECT_TARGET, Earcon, KeySeq, TraceId, UtteranceEnding, UtteranceId,
 };
 use verbatim_speech::hosting::synth_ids;
 use verbatim_speech::{

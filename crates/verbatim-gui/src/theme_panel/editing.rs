@@ -5,7 +5,7 @@ use std::path::Path;
 
 use verbatim_audio::Sound;
 use verbatim_config::themes::{self, ThemeError};
-use verbatim_model::{IndicationSetting, Presentation, SoundSource, Theme};
+use verbatim_config::{IndicationSetting, Presentation, SoundSource, Theme};
 
 use super::preview::SAMPLE_TONE;
 use super::{Pending, SoundChoice, ThemePanel, edit_done, edit_failed, theme_error_text};
@@ -158,13 +158,13 @@ impl ThemePanel {
     /// a short sample plays at it.
     pub(crate) fn set_volume(&mut self, volume: i32) {
         self.options.sound_volume =
-            verbatim_model::SoundVolume::new(u8::try_from(volume.clamp(0, 100)).unwrap_or(100));
+            verbatim_config::SoundVolume::new(u8::try_from(volume.clamp(0, 100)).unwrap_or(100));
         self.host.set_options(self.options);
         let theme = self.current().theme;
         match Sound::tone(SAMPLE_TONE.frequency_hz, SAMPLE_TONE.duration_ms) {
             Ok(sound) => self.host.play(
                 &sound,
-                verbatim_model::sound_gain(&theme, &IndicationSetting::default(), self.options),
+                verbatim_config::sound_gain(&theme, &IndicationSetting::default(), self.options),
             ),
             Err(error) => tracing::warn!(%error, "the volume sample cannot be played"),
         }

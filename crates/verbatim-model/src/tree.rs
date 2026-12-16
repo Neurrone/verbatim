@@ -187,7 +187,7 @@ pub enum Role {
 
 impl Role {
     /// Every role, in declaration order: the roles of the indication
-    /// catalogue (`crate::Indication`). A role added to the enum is added
+    /// catalogue (`verbatim_config::Indication`). A role added to the enum is added
     /// here too.
     pub const ALL: [Role; 73] = [
         Role::Window,

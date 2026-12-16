@@ -269,8 +269,8 @@ pub fn theme_default_description() -> String {
 /// The localized name of an indication category, as the theme panel lists
 /// it ("Text formatting").
 #[must_use]
-pub fn indication_category_name(category: verbatim_model::IndicationCategory) -> String {
-    use verbatim_model::IndicationCategory;
+pub fn indication_category_name(category: verbatim_config::IndicationCategory) -> String {
+    use verbatim_config::IndicationCategory;
     let loader = loader();
     match category {
         IndicationCategory::Roles => i18n_embed_fl::fl!(loader, "indication-category-roles"),
@@ -292,8 +292,8 @@ pub fn indication_category_name(category: verbatim_model::IndicationCategory) ->
 /// role's or state's spoken name ("link", "not checked"), and the
 /// indication's own name otherwise ("spelling error").
 #[must_use]
-pub fn indication_name(indication: verbatim_model::Indication) -> String {
-    use verbatim_model::Indication;
+pub fn indication_name(indication: verbatim_config::Indication) -> String {
+    use verbatim_config::Indication;
     let loader = loader();
     match indication {
         Indication::Role(role) => role_name(role),
@@ -341,8 +341,8 @@ pub fn indication_name(indication: verbatim_model::Indication) -> String {
 /// The localized name of a way of reporting an indication ("speech and
 /// sound").
 #[must_use]
-pub fn presentation_name(presentation: verbatim_model::Presentation) -> String {
-    use verbatim_model::Presentation;
+pub fn presentation_name(presentation: verbatim_config::Presentation) -> String {
+    use verbatim_config::Presentation;
     let loader = loader();
     match presentation {
         Presentation::Off => i18n_embed_fl::fl!(loader, "presentation-off"),

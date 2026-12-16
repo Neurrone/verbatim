@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use verbatim_model::{SoundSource, Theme, is_plain_file_name};
+use crate::{SoundSource, Theme, is_plain_file_name};
 
 use super::{LoadedTheme, MANIFEST, ThemeError, is_valid_theme_id, load_theme, parse_theme};
 use crate::package;

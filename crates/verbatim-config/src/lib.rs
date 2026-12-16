@@ -3,7 +3,8 @@
 //! Verbatim is portable: everything lives next to `verbatim.exe`.
 //! `settings.toml` is the configuration: the Verbatim modifier keys, the
 //! locale, logging, and the speech, reader and theme sections.
-//! Configuration profiles are milestone M8.3's.
+//! Configuration profiles are milestone M8.3's. The crate root also holds
+//! the theme types, and [`themes`] the theme files.
 //!
 //! Writes are atomic: a temporary file, then a rename over the target.
 
@@ -34,12 +35,17 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-pub use verbatim_model::{
-    KeyboardLayout, ReaderSettings, SayAllUnit, ThemeOptions, TypingEcho, VerbatimKeys,
-};
+pub use verbatim_model::{KeyboardLayout, ReaderSettings, SayAllUnit, TypingEcho, VerbatimKeys};
 
 mod package;
+mod theme;
 pub mod themes;
+
+pub use theme::{
+    DEFAULT_GAIN, Indication, IndicationCategory, IndicationSetting, MAX_GAIN, Presentation,
+    ReportedDetails, SoundSource, SoundVolume, Theme, ThemeOptions, ThemeProblem, Tone, VoiceStyle,
+    is_plain_file_name, sound_gain,
+};
 
 /// Keyboard configuration within `settings.toml`. Exposed only in the file;
 /// a GUI choice arrives with M8.1's gesture-remapping work.
@@ -159,7 +165,7 @@ pub struct ThemeConfig {
 impl Default for ThemeConfig {
     fn default() -> Self {
         Self {
-            id: verbatim_model::Theme::DEFAULT_ID.to_owned(),
+            id: Theme::DEFAULT_ID.to_owned(),
             options: ThemeOptions::default(),
         }
     }

@@ -5,7 +5,7 @@
 //! author, description, version, gain, voice styles, and the indications
 //! where it differs from the default theme, beside its sound files. The
 //! built-in default theme has no directory: it is defined in code
-//! (`verbatim_model::Theme::builtin_default`), and its sounds are the
+//! (`crate::Theme::builtin_default`), and its sounds are the
 //! shared `sounds` folder beside the program. A theme names a sound by
 //! file name; a file the theme's directory does not have is looked for in
 //! the shared sounds.
@@ -42,7 +42,7 @@
 //! ```
 //!
 //! Indications are named by their catalogue ids
-//! (`verbatim_model::Indication::id`); `report` is `off`, `speech`,
+//! (`crate::Indication::id`); `report` is `off`, `speech`,
 //! `sound`, or `speech-and-sound`; `sound` is a file name or a tone;
 //! `gain` is in percent; `words` replaces the indication's words; `voice`
 //! names one of the theme's voice styles. An indication this version does
@@ -58,11 +58,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
-use verbatim_model::{
+use crate::{
     DEFAULT_GAIN, Indication, IndicationSetting, SoundSource, Theme, ThemeProblem, VoiceStyle,
     is_plain_file_name,
 };
+use serde::{Deserialize, Serialize};
 
 pub use edit::{add_sound, new_theme, remove_theme, rename_theme, save_theme, theme_id_for_name};
 pub use package::{export_theme, import_theme};
@@ -385,7 +385,8 @@ pub fn list_themes(themes_dir: &Path, sounds_dir: &Path) -> (Vec<LoadedTheme>, V
 
 #[cfg(test)]
 mod tests {
-    use verbatim_model::{Presentation, Role, Tone};
+    use crate::{Presentation, Tone};
+    use verbatim_model::Role;
     use verbatim_test_temp::TempFolder;
 
     use super::*;

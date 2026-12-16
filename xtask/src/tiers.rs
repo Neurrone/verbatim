@@ -49,7 +49,8 @@ pub enum Tier {
     /// The vocabulary every process speaks, which reaches only vocabulary
     /// crates and not the Windows bindings (`CLAUDE.md`, "NVDA provenance and tiers").
     Vocabulary,
-    /// Core and the readers' reducers, which reach only vocabulary and
+    /// Core, the readers' reducers, the keyboard decision machine and the
+    /// speech pipeline, which reach only vocabulary and
     /// logic crates and not the Windows bindings, so the replay runs them.
     Logic,
     /// Windows-specific.
@@ -67,10 +68,8 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-protocol",
             "verbatim-windows-calls",
             "verbatim-recording-line",
-            "verbatim-speech",
             "verbatim-config",
             "verbatim-i18n",
-            "verbatim-input",
             "verbatim-audio",
             "verbatim-text",
             "verbatim-recording",
@@ -95,6 +94,11 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-reader-rules-rewrite",
             "verbatim-outpost-logic-rewrite",
             "verbatim-listener-logic-rewrite",
+            // The keyboard decision machine.
+            "verbatim-input",
+            // The speech pipeline: queueing, presentation by the theme, and
+            // the synthesizers' driver trait.
+            "verbatim-speech",
             // NVDA's window-class rules that Core and the readers both
             // apply.
             "verbatim-window-classes",

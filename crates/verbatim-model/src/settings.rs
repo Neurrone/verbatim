@@ -236,8 +236,7 @@ mod tests {
         assert_eq!(settings.last_lines(), 30);
     }
 
-    /// Limits out of range in a file are read within it, and so is a sound
-    /// volume past 100.
+    /// Limits out of range in a file are read within it.
     #[test]
     fn bounded_settings_are_read_within_their_bounds() {
         let settings: ReaderSettings =
@@ -245,9 +244,6 @@ mod tests {
                 .unwrap();
         assert_eq!(settings.full_lines(), 1);
         assert_eq!(settings.last_lines(), usize::from(MAX_TERMINAL_LINES));
-        let options: crate::ThemeOptions =
-            serde_json::from_str(r#"{"sound_volume": 250}"#).unwrap();
-        assert_eq!(options.sound_volume.get(), 100);
     }
 
     #[test]

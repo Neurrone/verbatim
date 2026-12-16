@@ -60,9 +60,10 @@ use std::time::Instant;
 use crossbeam_channel::{bounded, unbounded};
 use tracing::{trace, warn};
 use verbatim_audio::{Lane, Mixer, MixerBuilder, PlaybackEvent};
+use verbatim_config::Indication;
 use verbatim_model::{
-    CallerUtteranceId, Earcon, Indication, KeySeq, SegmentContent, SpeechPriority, TraceId,
-    Utterance, UtteranceEnding, UtteranceId, UtteranceSegment,
+    CallerUtteranceId, Earcon, KeySeq, SegmentContent, SpeechPriority, TraceId, Utterance,
+    UtteranceEnding, UtteranceId, UtteranceSegment,
 };
 
 use crate::SettingsHost;
@@ -514,7 +515,8 @@ impl SpeechManager {
 
     /// A settings-GUI handle backed by this manager. A commit saves
     /// through the [`SpeechSettingsStore`] the manager was given, on the
-    /// synth thread; this crate never depends on the config layer.
+    /// synth thread; this crate never reads or writes the
+    /// settings file.
     #[must_use]
     pub fn settings_host(&self) -> SettingsHost {
         SettingsHost::new(Arc::clone(&self.inbox), Arc::clone(&self.mirror))

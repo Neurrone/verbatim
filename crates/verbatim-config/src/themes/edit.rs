@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use verbatim_model::{Theme, is_plain_file_name};
+use crate::{Theme, is_plain_file_name};
 
 use super::package::sound_files;
 use super::{

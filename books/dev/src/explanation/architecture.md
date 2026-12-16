@@ -260,7 +260,7 @@ decision without a name beside its date is listed for Dickson to credit.
 - **D12, utterances stay structured.** Core emits semantic spans, and only
   the pipeline's last stage flattens them through a theme whose default
   speaks and sounds as NVDA does by default, plus Verbatim's own cues
-  ([verbatim-model](../reference/crates/verbatim-model.md), "Themes"). Why:
+  ([verbatim-config](../reference/crates/verbatim-config.md), "Themes"). Why:
   earcons and voice styling become a theme swap. Decided 2026-10-07.
 - **D13, the focus listener.** One permanent listener process holds every
   desktop-wide registration: the UIA focus handler and global event group,
@@ -397,7 +397,7 @@ with its options and reasons.
 
 ## Where each area's detail lives
 
-- **The normalized model** (roles, states, node identity, events, themes):
+- **The normalized model** (roles, states, node identity, events):
   [verbatim-model](../reference/crates/verbatim-model.md).
   It holds names and vocabulary only: NVDA's window
   class rules that Core and the readers share are

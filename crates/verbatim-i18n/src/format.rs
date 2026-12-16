@@ -122,8 +122,8 @@ pub fn earcon_text(earcon: verbatim_model::Earcon) -> String {
 /// A problem found loading a theme, worded for the theme panel's
 /// description.
 #[must_use]
-pub fn theme_problem_text(problem: &verbatim_model::ThemeProblem) -> String {
-    use verbatim_model::ThemeProblem;
+pub fn theme_problem_text(problem: &verbatim_config::ThemeProblem) -> String {
+    use verbatim_config::ThemeProblem;
     let loader = loader();
     match problem {
         ThemeProblem::UnknownIndication { id } => {

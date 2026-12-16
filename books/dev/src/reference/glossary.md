@@ -276,8 +276,8 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   reported (off, speech, sound, or speech and sound), with its sounds,
   replacement words, and voice styles; verbosity, speech, and sounds in
   one model. The built-in default theme is complete; every other theme
-  holds only its differences. [verbatim-model](crates/verbatim-model.md)
-  and [verbatim-config](crates/verbatim-config.md).
+  holds only its differences.
+  [verbatim-config](crates/verbatim-config.md).
 - **Trace id** — the correlation id minted at the triggering input
   and carried through event, reducer, speech, and audio, making
   end-to-end latency timelines possible.

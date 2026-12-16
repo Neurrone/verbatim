@@ -1,10 +1,11 @@
 //! An event or a piece of text as the edited theme would present it.
 
 use verbatim_audio::Sound;
+use verbatim_config::{Indication, SoundSource, Tone};
 use verbatim_i18n::messages;
 use verbatim_model::{
-    BulletStyle, Earcon, Indication, LineStyle, Message, Phrase, SegmentContent, SoundSource,
-    SpeechPriority, TextFormat, Tone, TraceId, Utterance, UtteranceSegment,
+    BulletStyle, Earcon, LineStyle, Message, Phrase, SegmentContent, SpeechPriority, TextFormat,
+    TraceId, Utterance, UtteranceSegment,
 };
 
 use super::{ThemePanel, read_sound};
@@ -49,7 +50,7 @@ impl ThemePanel {
         match sound {
             Ok(sound) => self.host.play(
                 &sound,
-                verbatim_model::sound_gain(&current.theme, &setting, self.options),
+                verbatim_config::sound_gain(&current.theme, &setting, self.options),
             ),
             Err(error) => tracing::warn!(%error, "a theme sound cannot be played"),
         }

@@ -32,11 +32,12 @@ use std::sync::Arc;
 
 use verbatim_audio::Sound;
 use verbatim_config::themes::{self, LoadedTheme, ThemeError};
-use verbatim_i18n::messages::{self, ThemeLabels};
-use verbatim_model::{
-    Earcon, Indication, IndicationCategory, IndicationSetting, Presentation, SoundSource, Theme,
-    ThemeOptions, Tone, Utterance,
+use verbatim_config::{
+    Indication, IndicationCategory, IndicationSetting, Presentation, SoundSource, Theme,
+    ThemeOptions, Tone,
 };
+use verbatim_i18n::messages::{self, ThemeLabels};
+use verbatim_model::{Earcon, Utterance};
 
 use crate::bridge::ffi;
 use crate::plan::accessible_name;

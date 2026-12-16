@@ -3,11 +3,12 @@
 use std::sync::Arc;
 
 use verbatim_audio::Sound;
+use verbatim_config::Indication;
 use verbatim_i18n::{
     cell_column, cell_row, character_description, character_name, format_text, level, message_text,
     negated_state_name, phrase_text, position_in_set, role_name, state_name,
 };
-use verbatim_model::{Indication, SegmentContent, TextFormat, Utterance, UtteranceId};
+use verbatim_model::{SegmentContent, TextFormat, Utterance, UtteranceId};
 use verbatim_text::{composed, is_capital};
 
 use super::{ActiveTheme, CAPITAL_PITCH_OFFSET, ThemeHandle};

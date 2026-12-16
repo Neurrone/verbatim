@@ -1,7 +1,7 @@
 # CI per books/dev/src/explanation/architecture.md D3: GitHub-hosted Windows runners build and run
 # unit and provider tests, then the end-to-end suite runner-direct (the e2e
-# job below); a Linux runner lints and tests the vocabulary tier and
-# xtask (the ci-linux job).
+# job below); a Linux runner lints and tests the vocabulary and logic
+# tiers and xtask (the ci-linux job).
 #
 # The nvda/ submodule is reference material only and is deliberately not
 # checked out here (actions/checkout does not fetch submodules by default).
@@ -226,7 +226,7 @@ jobs:
 
   # `cargo xtask ci` on Linux: the dependency check, the scans and the
   # documentation check, then clippy and unit tests for the crates in
-  # LINUX_CRATES (xtask/src/ci.rs), the vocabulary tier and xtask,
+  # LINUX_CRATES (xtask/src/ci.rs), the vocabulary and logic tiers and xtask,
   # the tests instrumented: the vocabulary and logic crates' line
   # coverage must reach 90% (the coverage gate, books/dev/src/how-to/coverage.md).
   # Nothing names a target, so it builds for the runner's own architecture.

@@ -313,7 +313,7 @@ toggle-scroll-lock = scroll lock
 toggle-state-on = { $key } on
 toggle-state-off = { $key } off
 
-## Themes (books/dev/src/reference/crates/verbatim-model.md, "Themes"): the indication catalogue's
+## Themes (books/dev/src/reference/crates/verbatim-config.md, "Themes"): the indication catalogue's
 ## categories and entries as the theme
 ## panel lists them, how each is reported, the words for formatting and
 ## events, and the problems found loading a theme.

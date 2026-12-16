@@ -2002,6 +2002,7 @@ name = "verbatim-config"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
  "toml 1.1.2+spec-1.1.0",
  "toml_edit",
  "verbatim-model",
@@ -2194,6 +2195,7 @@ dependencies = [
  "i18n-embed-fl",
  "rust-embed",
  "unic-langid",
+ "verbatim-config",
  "verbatim-model",
  "verbatim-recording",
  "verbatim-text",
@@ -2477,6 +2479,7 @@ dependencies = [
  "serde_json",
  "tracing",
  "verbatim-audio",
+ "verbatim-config",
  "verbatim-i18n",
  "verbatim-model",
  "verbatim-recording",

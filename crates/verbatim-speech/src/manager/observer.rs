@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use crossbeam_channel::{Receiver, Sender};
-use verbatim_model::{Indication, TraceId, UtteranceEnding, UtteranceId};
+use verbatim_config::Indication;
+use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 
 use crate::driver::{IndexMark, SynthTiming};
 use crate::events::SpeechEvents;

@@ -12,6 +12,7 @@ Public API:
 - `Settings` — the `settings.toml` schema: `locale`, `log_filter`,
   `verbatim_keys`, `keyboard`, `uia`, `speech`, `reader`,
   and `theme` (see "Themes" below).
+- `Theme`, `Indication` and the other theme types ("Theme types" below).
 - `ReaderSettings`, `TypingEcho`, `SayAllUnit` — re-exported from
   `verbatim-model`, which the reducer reads them from; the `[reader]`
   section, every key with NVDA's default:
@@ -92,9 +93,8 @@ Public API:
 
 ## Themes
 
-What a user can set, as `settings.toml` and the themes folder hold it
-([verbatim-model](verbatim-model.md), "Themes", has the types). A theme decides, for everything Verbatim can report (each an
-indication: a role such as "link", a state such as "checked", a
+One model for verbosity, speech, and sounds. A theme decides, for
+everything Verbatim can report (each an indication: a role such as "link", a state such as "checked", a
 description, a spelling error, browse mode switching on, and so on),
 whether it is reported, and how: in words, by a sound, by both, or not at
 all. It also holds the sounds, replacement words, and voice styles that
@@ -145,7 +145,7 @@ default theme, with `report` (`off`, `speech`, `sound`, or
 (percent, 100 by default), `words` (spoken in place of the indication's
 own words, or before them when it carries content of its own, such as a
 description), and `voice` (a voice style's name). Indication ids are
-listed in [verbatim-model](verbatim-model.md), "Themes". A sound file the
+listed in "Theme types" below. A sound file the
 theme's directory does not have is looked for in the shared `sounds`
 folder. A theme is shared as a package, its directory zipped.
 
@@ -187,6 +187,76 @@ folder renamed by hand included), parse
 the documented example, list problems, list and find themes, and check
 new, rename, remove, add-sound, a package zipped as a folder, and that
 stray paths in a package are left out.
+
+### Theme types
+
+The types are in `theme.rs` and its folder, over the names of
+[verbatim-model](verbatim-model.md). The reducer puts every fact into the
+utterance as a typed span and consults the theme only to skip fetching
+what is off; the presentation stage,
+[verbatim-speech](verbatim-speech.md)'s, turns each span into words, a
+sound, both, or nothing.
+
+- `Indication`: one entry of the catalogue of everything Verbatim can
+  report, with a stable id (`id`, `from_id`) that theme files use, and a
+  `category` (`IndicationCategory`: roles, states, properties, text
+  formatting, structure, events). `Indication::catalogue()` lists them all
+  in display order: every role of `Role::ALL` (`role-link`), the spoken
+  states (`state-checked`) and those spoken by their absence
+  (`state-not-checked`), the properties (`description`, `shortcut`,
+  `position`, `level`, `cell-coordinates`), text formatting
+  (`spelling-error`, `grammar-error`, `font-name`, `font-size`, `color`,
+  `background-color`, `font-attributes`, `strikethrough`,
+  `underline-style`, `bullet-style`, `link`, `capital`), structure
+  (`blank`, `skipped-lines`), and events (`app-not-responding`, `start`,
+  `exit`, `error`, `browse-mode`, `focus-mode`, `suggestions-opened`,
+  `suggestions-closed`, `progress`). A role's or state's id is its variant
+  name in kebab case, so variants are never renamed. `of_segment` finds
+  the indication a span reports, `None` for content, which is always
+  spoken; `of_earcon` finds an event's.
+- `Presentation`: `Off`, `Speech`, `Sound`, or `SpeechAndSound`; `speaks`
+  and `sounds` read it.
+- `IndicationSetting`: `report`, `sound` (a `SoundSource`, a WAV file name
+  or a generated `Tone` of a frequency and duration), `gain` in percent
+  (`DEFAULT_GAIN` 100, up to `MAX_GAIN` 400), replacement `words`, and a
+  `voice` style's name.
+- `VoiceStyle`: a named change of relative pitch, rate, and volume; only
+  the pitch is applied.
+- `Theme`: id, name, author, description, version, overall gain, voice
+  styles, and the indications where it differs from the default.
+  `builtin_default()` is the built-in default theme, id `default`, each
+  indication with `Indication::default_setting`; `setting(indication)`
+  falls back to the default for anything not mentioned (no chains);
+  `differs` says whether an indication is changed; `problems` finds what
+  is wrong without reading files; `reported` gives the details it reports
+  (`ReportedDetails`).
+- The default theme matches NVDA's defaults: everything spoken as NVDA
+  speaks it; sounds where NVDA plays them by default (NVDA's files in the
+  top-level `sounds` directory); Verbatim's own cues as tones (an
+  application not responding, skipped terminal lines, and progress bars
+  rising three octaves from 220 Hz, the pitch `verbatim-speech` computes);
+  font name, size, color, background color, font attributes, and
+  strikethrough off;
+  links in text spoken; the kind of underline and bullet style off; and a
+  capital raised in pitch.
+- `ThemeProblem` and `is_plain_file_name`: what loading a theme found
+  wrong (an unknown indication id, sound alone with no sound, a sound
+  missing or unreadable, a sound file name that is not a plain name, an
+  unknown voice style, a gain too high); a theme with problems still
+  loads.
+- `ThemeOptions`: the settings that go with a theme, the `[theme]` keys
+  above but its `id`.
+  `sound_gain(theme, setting, options)` is the gain a sound plays at: the
+  theme's, the indication's and the sound volume together, for speech and
+  the Theme page alike.
+- `ReportedDetails`: the details the theme reports, each unless its
+  indication is off: the node details (a `NodeDetailSet` of description,
+  keyboard shortcut, position, level and a cell's row and column) and the
+  text details (`TextDetails`). Core keeps it and chooses each request's
+  details from it; no reader holds a copy. The property table names the
+  setting that switches each property (`PropertyEntry::detail`), so a
+  property set names its details (`NodeDetailSet::named_by`) and the
+  settings choose a set (`NodeDetailSet::choose`).
 
 ## Settings files
 

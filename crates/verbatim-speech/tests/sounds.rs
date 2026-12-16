@@ -23,9 +23,11 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{AudioTap, DeviceFormat, MixerBuilder, Sound};
+use verbatim_config::{
+    Indication, IndicationSetting, Presentation, SoundSource, Theme, ThemeOptions,
+};
 use verbatim_model::{
-    Earcon, Indication, IndicationSetting, Presentation, SegmentContent, SoundSource,
-    SpeechPriority, TextFormat, Theme, ThemeOptions, TraceId, Utterance, UtteranceEnding,
+    Earcon, SegmentContent, SpeechPriority, TextFormat, TraceId, Utterance, UtteranceEnding,
     UtteranceId, UtteranceSegment,
 };
 use verbatim_recording::files::Disk;

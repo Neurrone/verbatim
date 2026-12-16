@@ -196,7 +196,8 @@ fn role_and_state_names_resolve() {
 
 #[test]
 fn every_indication_and_category_has_a_name() {
-    use verbatim_model::{Indication, IndicationCategory, Presentation, Role, State};
+    use verbatim_config::{Indication, IndicationCategory, Presentation};
+    use verbatim_model::{Role, State};
     // A role or state is named as it is spoken, never by the id it would
     // fall back to; every other indication has a name of its own.
     let own_names = [
@@ -483,7 +484,8 @@ fn shell_phrases_are_worded() {
 
 #[test]
 fn theme_phrases_are_worded() {
-    use verbatim_model::{Indication, Phrase, ThemeProblem};
+    use verbatim_config::{Indication, ThemeProblem};
+    use verbatim_model::Phrase;
     assert_eq!(phrase_text(&Phrase::SkippedLines(1)), "skipped 1 line");
     assert_eq!(phrase_text(&Phrase::SkippedLines(120)), "skipped 120 lines");
     assert_eq!(phrase_text(&Phrase::SkippedUncountedLines), "skipped lines");

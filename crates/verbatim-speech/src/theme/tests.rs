@@ -1,9 +1,10 @@
 //! The theme's presenting of segments and events.
 
 use verbatim_audio::PcmFormat;
+use verbatim_config::{Tone, VoiceStyle};
 use verbatim_model::{
-    BulletStyle, LineStyle, Message, Role, SegmentContent, SpeechPriority, State, TextFormat, Tone,
-    TraceId, Utterance, UtteranceId, UtteranceSegment, VoiceStyle,
+    BulletStyle, LineStyle, Message, Role, SegmentContent, SpeechPriority, State, TextFormat,
+    TraceId, Utterance, UtteranceId, UtteranceSegment,
 };
 
 use super::*;
@@ -506,7 +507,7 @@ fn gains_multiply_and_switching_themes_applies_at_once() {
     let presenter = presenter_of(
         theme,
         ThemeOptions {
-            sound_volume: verbatim_model::SoundVolume::new(40),
+            sound_volume: verbatim_config::SoundVolume::new(40),
             ..ThemeOptions::default()
         },
     );

@@ -703,8 +703,8 @@ pub enum ReviewCommand {
 /// An event Verbatim indicates at once, outside the speech queue, named
 /// semantically so the active theme decides how it is reported: a sound
 /// played immediately on its own mixer source, words spoken, both, or
-/// nothing (`books/dev/src/reference/crates/verbatim-model.md`, "Themes"). Each is an indication of the
-/// catalogue's Events category ([`crate::Indication::of_earcon`]).
+/// nothing (`books/dev/src/reference/crates/verbatim-config.md`, "Themes"). Each is an indication of the
+/// catalogue's Events category (`verbatim_config::Indication::of_earcon`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Earcon {
     /// A deadline expired inside a cross-process accessibility call: the

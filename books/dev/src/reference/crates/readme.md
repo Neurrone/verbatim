@@ -39,8 +39,9 @@ deleted.
 - [verbatim-windows-calls](verbatim-windows-calls.md) — the API traits at
   Verbatim's boundary with Windows and applications, recorded and replayed
   by construction, and the values their calls carry.
+- [verbatim-config](verbatim-config.md) — settings schema and persistence,
+  and the themes (D12): their types and files.
 - [verbatim-i18n](verbatim-i18n.md) — Fluent localization (D10).
-- [verbatim-config](verbatim-config.md) — settings schema and persistence.
 - [verbatim-input](verbatim-input.md) — the pure gesture decision machine,
   key names, and gesture tables.
 - [verbatim-input-windows](verbatim-input-windows.md) — the keyboard hook
@@ -51,7 +52,7 @@ deleted.
   and the silent device (D5, D17).
 - [verbatim-audio-wasapi](verbatim-audio-wasapi.md) — the WASAPI device.
 - [verbatim-speech](verbatim-speech.md) — priority lanes, synth threads,
-  themes (D12), the settings host, and the synthesizer host protocol
+  presentation by the theme (D12), the settings host, and the synthesizer host protocol
   (D18).
 - [verbatim-synth-onecore](verbatim-synth-onecore.md) — the OneCore driver.
 - [verbatim-synth-espeak](verbatim-synth-espeak.md) — the eSpeak NG

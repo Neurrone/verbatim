@@ -1,5 +1,5 @@
 //! Themes: one model for verbosity, speech, and sounds
-//! (`books/dev/src/reference/crates/verbatim-model.md`, "Themes").
+//! (`books/dev/src/reference/crates/verbatim-config.md`, "Themes").
 //!
 //! The indication catalogue names every kind of thing Verbatim can report,
 //! each with a stable id and a category. A [`Theme`] says, for each
@@ -27,8 +27,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::property::{NodeDetail, NodeDetailSet};
-use crate::text::{FormatAttribute, FormatSet, TextDetails};
+use verbatim_model::property::{NodeDetail, NodeDetailSet};
+use verbatim_model::{FormatAttribute, FormatSet, TextDetails};
 
 pub use indication::{Indication, IndicationCategory};
 pub use options::{ReportedDetails, SoundVolume, ThemeOptions, sound_gain};
@@ -317,7 +317,7 @@ impl fmt::Display for ThemeProblem {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tree::Role;
+    use verbatim_model::Role;
 
     #[test]
     fn a_theme_falls_back_to_the_default_for_what_it_does_not_mention() {

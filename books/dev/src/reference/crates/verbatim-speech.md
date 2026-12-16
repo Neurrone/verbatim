@@ -208,7 +208,8 @@ Public API:
   values)`, a commit, with the values read from the driver and whether
   the active synthesizer is the user's choice (one started in place of
   the configured one is not, until one is chosen in the dialog), so this
-  crate never depends on the config layer.
+  crate never reads or writes the settings file; of `verbatim-config` it
+  uses the theme types alone.
 - `SettingsAnswer` and `SettingsAnswered` — the synth thread's answer,
   every value the driver has and the number of the latest change applied,
   and the callback that takes it.
@@ -243,7 +244,7 @@ Public API:
   the mixer's delivery thread, so every implementation must be cheap and
   non-blocking.
 - `ThemePresenter` — the presentation stage (decision
-  D12, [verbatim-model](verbatim-model.md), "Themes"): it flattens each structured utterance to the
+  D12, [verbatim-config](verbatim-config.md), "Themes"): it flattens each structured utterance to the
   `SpeechSequence` handed to the synthesizer, with `flatten(utterance,
   id)`, on the queue thread when the utterance is accepted, and resolves
   each span through the active theme of a `ThemeHandle`. Content is always spoken: labels,
@@ -256,7 +257,7 @@ Public API:
   where it stands, which is how the reducer's marks reach the mixer, which
   reports them as they are played (`SpeechEvents::mark_reached`; the shell
   turns each into `QueueInput::MarkReached` for say-all). A span that is an
-  indication (`verbatim_model::Indication::of_segment`: roles, states,
+  indication (`verbatim_config::Indication::of_segment`: roles, states,
   descriptions, shortcuts, positions, levels, formatting, "blank",
   skipped lines) is reported as the theme says: nothing for off; its
   words for speech (roles and states through `verbatim-i18n`, positions

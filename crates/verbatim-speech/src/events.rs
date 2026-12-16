@@ -8,7 +8,8 @@
 
 use std::time::Instant;
 
-use verbatim_model::{Indication, TraceId, UtteranceEnding, UtteranceId};
+use verbatim_config::Indication;
+use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 
 use crate::driver::{IndexMark, SynthTiming};
 

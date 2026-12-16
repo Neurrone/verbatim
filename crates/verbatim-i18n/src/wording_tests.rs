@@ -2,9 +2,8 @@
 //! formats, sounds and theme problems, each against its line of
 //! `i18n/en/verbatim.ftl`.
 
-use verbatim_model::{
-    Earcon, Indication, Message, Phrase, Presentation, State, TextFormat, ThemeProblem, TypingEcho,
-};
+use verbatim_config::{Indication, Presentation, ThemeProblem};
+use verbatim_model::{Earcon, Message, Phrase, State, TextFormat, TypingEcho};
 
 use crate::messages::{
     TerminalLabels, ThemeLabels, terminal_labels, theme_indication_summary, theme_labels,

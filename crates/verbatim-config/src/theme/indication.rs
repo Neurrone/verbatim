@@ -6,9 +6,7 @@ use std::fmt;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::presentation::{IndicationSetting, Presentation, SoundSource, Tone};
-use crate::event::Earcon;
-use crate::speech::{Message, Phrase, SegmentContent, TextFormat};
-use crate::tree::{Role, State};
+use verbatim_model::{Earcon, Message, Phrase, Role, SegmentContent, State, TextFormat};
 
 /// The categories of the catalogue, in the order the theme panel lists
 /// them.
@@ -481,7 +479,7 @@ fn kebab(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text::{BulletStyle, LineStyle};
+    use verbatim_model::{BulletStyle, LineStyle};
 
     #[test]
     fn every_catalogue_id_round_trips_and_is_unique() {
@@ -592,7 +590,7 @@ mod tests {
     /// one sound; content, and every other phrase or message, finds none.
     #[test]
     fn every_kind_of_span_finds_its_indication_or_none() {
-        use crate::speech::Phrase;
+        use verbatim_model::Phrase;
         let found = [
             (
                 SegmentContent::Role(Role::Button),

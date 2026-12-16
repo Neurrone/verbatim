@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use super::Theme;
 use super::presentation::{IndicationSetting, MAX_GAIN};
-use crate::property::NodeDetailSet;
-use crate::text::TextDetails;
+use verbatim_model::TextDetails;
+use verbatim_model::property::NodeDetailSet;
 
 /// The details the active theme reports ([`Theme::reported`]): Core's
 /// settings for what its reads fetch beyond what each always takes. The
@@ -94,4 +94,15 @@ impl<'de> Deserialize<'de> for SoundVolume {
 pub fn sound_gain(theme: &Theme, setting: &IndicationSetting, options: ThemeOptions) -> f32 {
     let percent = |gain: u16| f32::from(gain.min(MAX_GAIN)) / 100.0;
     percent(theme.gain) * percent(setting.gain) * f32::from(options.sound_volume.get()) / 100.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sound_volume_past_100_is_read_as_100() {
+        let options: ThemeOptions = serde_json::from_str(r#"{"sound_volume": 250}"#).unwrap();
+        assert_eq!(options.sound_volume.get(), 100);
+    }
 }
