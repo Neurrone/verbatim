@@ -10,7 +10,7 @@ use verbatim_model::objects::{MsaaIds, RuntimeId};
 use verbatim_protocol::peer::batch::{Batch, Done, Missing};
 use verbatim_protocol::peer::walk::{
     Ancestors, Budget, Depth, DepthAndPause, NodeReads, PathFrom, Relation, Resume, Subtree,
-    UiaControllerFor, UiaWalker, UpBy, WalkOrder,
+    UiaControllerFor, UiaWalker, WalkOrder,
 };
 use verbatim_protocol::peer::walk_answers::{
     PauseWhy, ReaderCrossingWalkAnswer, ReaderCrossingWalkEnd, ReaderNodeAnswer, ReaderPathAnswer,
@@ -128,7 +128,7 @@ impl<P: Apis> Segment<'_, P> {
     ) -> Answered<Done> {
         let Ancestors::Raw {
             start: _,
-            up: UpBy::Parent,
+            up,
             include_start,
             stop,
             reads,
@@ -159,9 +159,9 @@ impl<P: Apis> Segment<'_, P> {
             let node = if *include_start && taken == 0 {
                 last.clone()
             } else {
-                let up = (&last, taken);
+                let at = (&last, taken);
                 let mut finder = self.finder(platform);
-                match finder.step_up(from, up, &mut crossing, &reads.cache)? {
+                match finder.step_up((from, *up), at, &mut crossing, &reads.cache)? {
                     WalkStep::Take(node) => node,
                     WalkStep::End(end) => break end,
                 }

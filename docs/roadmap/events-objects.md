@@ -62,7 +62,7 @@ Waiting for Dickson: the objects' read set, approved as one list (a new kind of 
 - [ ] Class `IAccessible`: the MSAA and IAccessible2 object: its properties, events and position. `nvda/source/NVDAObjects/IAccessible/__init__.py:513`. Legacy: "Focus announcement".
 - [ ] Class `ContentGenericClient`: a generic client area with content. `nvda/source/NVDAObjects/IAccessible/__init__.py:2288`. Verbatim has its choice and its unknown role, `Is::GenericClient`, built ahead of the objects row as a part of it (Claude, 2026-12-11; `docs/design/live-focus.md`, section 13.7); its display-model text waits for the display model.
 - [ ] Class `GenericWindow`: a generic window. `nvda/source/NVDAObjects/IAccessible/__init__.py:2301`.
-- [ ] Class `WindowRoot`: the root of a top-level window. `nvda/source/NVDAObjects/IAccessible/__init__.py:2306`. Traversal: typed-protocol section A7.
+- [ ] Class `WindowRoot`: the root of a top-level window. `nvda/source/NVDAObjects/IAccessible/__init__.py:2306`. Traversal: typed-protocol section A7. Built: its container, the group box it is in (`crates/verbatim-reader-rules-rewrite/src/node/group_box.rs`). Remaining: the rest of the class.
 - [ ] Class `Groupbox`: a group box, its label read for its first control. `nvda/source/NVDAObjects/IAccessible/__init__.py:2376`. Legacy: "Native controls". Traversal: typed-protocol site 9.
 - [ ] Class `TrayClockWClass`: the taskbar clock. `nvda/source/NVDAObjects/IAccessible/__init__.py:2411`. Chosen by 2 class map entries (`nvda/source/NVDAObjects/IAccessible/__init__.py`, lines 2851 to 2852).
 - [ ] Class `OutlineItem`: a tree item read through MSAA. `nvda/source/NVDAObjects/IAccessible/__init__.py:2437`.

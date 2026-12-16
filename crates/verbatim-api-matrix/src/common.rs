@@ -43,8 +43,8 @@ pub use mock::MockApp;
 pub use reached::{Child, Reached};
 pub use reader::{Api, Reader};
 pub use walks::{
-    Nodes, Way, ancestors, ancestry, below, controller_for, element, path, path_name, paused,
-    walked,
+    Nodes, Way, above, ancestors, ancestry, below, controller_for, element, path, path_name,
+    paused, walked,
 };
 pub use worker::{Driver, OnWorker};
 

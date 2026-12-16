@@ -16,6 +16,8 @@ use crate::tests::rig::{Did, Rig};
 pub(in crate::tests) fn takes(rig: &mut Rig, ids: MsaaIds, number: u64) -> Did {
     assert_eq!(msaa_focus(rig, ids, "Edit"), ["ask 40 Read"]);
     drawn(rig, number, ids);
+    let climbs = Some("Container None Some(Steps(99))");
+    assert_eq!(rig.ends_at.as_deref(), climbs);
     answers(
         rig,
         vec![
@@ -86,7 +88,7 @@ fn an_msaa_focus_is_taken_only_if_it_or_an_ancestor_read_up_to_the_top_is_focuse
         assert_eq!(rig.until.as_deref(), Some("[]"));
         assert_eq!(
             rig.ends_at.as_deref(),
-            Some("Some(HasState(Focused)) Some(Steps(64))")
+            Some("Parent Some(HasState(Focused)) Some(Steps(99))")
         );
         let walked = if let Some(focused) = above {
             let end = if focused {

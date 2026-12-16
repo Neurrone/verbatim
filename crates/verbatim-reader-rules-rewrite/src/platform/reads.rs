@@ -47,6 +47,22 @@ impl<A: WindowsApi + ProcessApi + ClockApi> WindowReads<'_, A> {
     }
 }
 
+impl<A: WindowsApi> WindowReads<'_, A> {
+    /// The window before `window` among its siblings. A miss answers none.
+    pub fn previous_window(&mut self, window: WindowHandle) -> Option<WindowHandle> {
+        self.0.previous_window(&window).unwrap_or_else(none)
+    }
+
+    /// Whether `window` may be a group box ([`facts::may_be_group_box`]). A
+    /// miss answers that it may not.
+    pub fn may_be_group_box(&mut self, window: WindowHandle) -> bool {
+        facts::may_be_group_box(self.0, window).unwrap_or_else(|miss| {
+            let Missed = miss.into();
+            false
+        })
+    }
+}
+
 impl<A: WindowsApi> Windows for WindowReads<'_, A> {
     /// A miss answers no window.
     fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {

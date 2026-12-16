@@ -149,7 +149,7 @@ fn the_foreground_steps_run_when_the_walk_reaches_the_desktop_or_the_top_level_w
             "the most a walk takes",
             1,
             ReaderCrossingWalkEnd::Most,
-            false,
+            true,
         ),
     ];
     for (case, window, end, steps) in cases {
@@ -171,8 +171,18 @@ fn the_foreground_steps_run_when_the_walk_reaches_the_desktop_or_the_top_level_w
             expected.extend(["say c4", "cancel 40 Withdrawn"]);
         }
         assert_eq!(did, expected, "{case}");
+        let logged: &[&str] = if end == ReaderCrossingWalkEnd::Most {
+            &[NEVER_ENDING]
+        } else {
+            &[]
+        };
+        assert_eq!(rig.decided(), logged, "{case}");
     }
 }
+
+/// What Core logs of an ancestry that took the most ancestors it may, its
+/// outermost entry a control with no role or window class.
+const NEVER_ENDING: &str = "never ending ancestry None None";
 
 /// The desktop window, a ghost or a hung window in front is read plain by
 /// the focus listener, as NVDA's `objectInForeground` makes a plain
@@ -205,23 +215,18 @@ fn a_plain_window_in_front_is_read_by_the_listener() {
     }
 }
 
-/// An ancestry that ended below its top-level window, at a process boundary,
-/// holds nothing a later walk to the desktop meets; NVDA's chain went on to
-/// that window, so a focus whose walk reaches the desktop in the same
-/// top-level window is deeper than 1, and runs no foreground steps.
-#[test]
-fn a_walk_to_the_desktop_under_an_ancestry_cut_at_a_process_boundary_is_deeper() {
-    let mut rig = Rig::listening_with(&[APP]);
-    // Control 1 in window 5, a child of the top-level window 1, its walk
-    // stopped at a process boundary.
+/// Commits control 1 in window 5, a child of the top-level window 1, its
+/// walk ended at `end` with nothing above it.
+#[track_caller]
+fn commits_in_a_child(rig: &mut Rig, end: ReaderCrossingWalkEnd) {
     let in_child = |read: NodeRead| {
         windowed(read, |window| {
             window.top_level = WindowHandle::of::<1>();
             window.root_owner = WindowHandle::of::<1>();
         })
     };
-    let mut did = focuses(&mut rig, 1, 5);
-    let walk = super::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::ProcessBoundary);
+    let mut did = focuses(rig, 1, 5);
+    let walk = super::inputs::walk(Vec::new(), end);
     let steps = vec![
         StepOutcome::Done(Done::Read(in_child(super::inputs::control(1, 5)))),
         StepOutcome::Done(walk),
@@ -234,6 +239,16 @@ fn a_walk_to_the_desktop_under_an_ancestry_cut_at_a_process_boundary_is_deeper()
         super::inputs::answered(vec![StepOutcome::Done(Done::Read(found))]),
     ));
     assert_eq!(did, super::inputs::FOUND);
+}
+
+/// An ancestry that ended below its top-level window, at a process boundary,
+/// holds nothing a later walk to the desktop meets; NVDA's chain went on to
+/// that window, so a focus whose walk reaches the desktop in the same
+/// top-level window is deeper than 1, and runs no foreground steps.
+#[test]
+fn a_walk_to_the_desktop_under_an_ancestry_cut_at_a_process_boundary_is_deeper() {
+    let mut rig = Rig::listening_with(&[APP]);
+    commits_in_a_child(&mut rig, ReaderCrossingWalkEnd::ProcessBoundary);
     // Control 4 in the top-level window 1, its walk at the desktop.
     let mut did = focuses(&mut rig, 4, 1);
     did.push(hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Exhausted));
@@ -246,6 +261,86 @@ fn a_walk_to_the_desktop_under_an_ancestry_cut_at_a_process_boundary_is_deeper()
         "cancel 40 Withdrawn",
     ];
     assert_eq!(did, deeper);
+}
+
+/// An ancestry that took the most ancestors it may has the desktop above its
+/// outermost entry, whatever that one's window, so a focus whose walk
+/// reaches the desktop in the same top-level window meets only the desktop,
+/// NVDA's level of 1, and the foreground steps run: also when a focus
+/// between joined that ancestry.
+#[test]
+fn a_walk_to_the_desktop_under_an_ancestry_of_the_most_ancestors_meets_the_desktop_alone() {
+    for joined in [false, true] {
+        let mut rig = Rig::listening_with(&[APP]);
+        commits_in_a_child(&mut rig, ReaderCrossingWalkEnd::Most);
+        assert_eq!(rig.decided(), [NEVER_ENDING]);
+        if joined {
+            let mut did = focuses(&mut rig, 2, 1);
+            did.push(hears(&mut rig, 2, 1, &[], ReaderCrossingWalkEnd::Before(0)));
+            did.push(finds(&mut rig, 2, 1));
+            let inside = [
+                "ask Listener Read Ancestors",
+                "ask 40 Read",
+                "ask 40 Follow",
+                "say c2",
+                "cancel 40 Withdrawn",
+            ];
+            assert_eq!(did, inside);
+            assert_eq!(rig.decided(), [""; 0]);
+        }
+        let mut did = focuses(&mut rig, 4, 1);
+        did.push(hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Exhausted));
+        did.push(finds(&mut rig, 4, 1));
+        let mut at_the_desktop = vec![
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow",
+        ];
+        // Control 1 is the foreground object, whose speech is kept.
+        at_the_desktop.extend(joined.then_some("drop stale 2"));
+        at_the_desktop.extend([
+            "work FocusWindow(Foreground)",
+            "cancel 40 Withdrawn",
+            "stop all speech",
+            "say c4",
+        ]);
+        assert_eq!(did, at_the_desktop, "{joined}");
+    }
+}
+
+/// Two walks in one top-level window that met nothing, where only the desktop
+/// is in both of NVDA's chains (`api.py` 109 to 147), so the level is 1 and
+/// the foreground steps run: a walk that takes the most ancestors, over an
+/// ancestry cut at a process boundary, has the desktop next; and an ancestry
+/// that took the most ancestors below that window never held the window, which
+/// a walk ended at a process boundary or a plain window goes on to.
+#[test]
+fn a_chain_of_the_most_ancestors_meets_one_cut_below_its_top_at_the_desktop_alone() {
+    use ReaderCrossingWalkEnd::{Most, PlainFrom, ProcessBoundary};
+    let cases = [
+        (ProcessBoundary, Most),
+        (Most, ProcessBoundary),
+        (Most, PlainFrom(WindowHandle::of::<6>())),
+    ];
+    for (old, new) in cases {
+        let mut rig = Rig::listening_with(&[APP]);
+        commits_in_a_child(&mut rig, old);
+        let mut did = focuses(&mut rig, 4, 1);
+        did.push(hears(&mut rig, 4, 1, &[], new));
+        did.push(finds(&mut rig, 4, 1));
+        let at_the_desktop = [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "cancel 40 Withdrawn",
+            "stop all speech",
+            "say c4",
+        ];
+        assert_eq!(did, at_the_desktop, "{old:?} {new:?}");
+        // Each case has one walk of the most ancestors.
+        assert_eq!(rig.decided(), [NEVER_ENDING], "{old:?} {new:?}");
+    }
 }
 
 /// The node `number` of the outpost, in `read`'s window.

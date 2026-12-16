@@ -309,9 +309,10 @@ pub(crate) struct FixtureNode {
     /// page.
     pub(crate) page_lines: Option<usize>,
     /// The real control the node becomes instead of a scripted node:
-    /// `tree_view` for a comctl32 tree view ([`crate::tree_view`]), or
+    /// `tree_view` for a comctl32 tree view ([`crate::tree_view`]),
     /// `list_view` for a comctl32 list view in the report view
-    /// ([`crate::list_view`]).
+    /// ([`crate::list_view`]), or `group_box` for a group box and the push
+    /// buttons beside it ([`crate::group_box`]).
     pub(crate) native: Option<String>,
     /// The window class a real control is registered under, a superclass
     /// of the comctl32 one, as Windows Forms names its controls.

@@ -175,7 +175,11 @@ pub(super) async fn gain_drawn(mut cx: Cx, node: NodeRef) -> Result<(), GaveUp> 
 }
 
 /// Whether an ancestor of `node` is focused, its states read live up to the
-/// first that is, as `shouldAllowIAccessibleFocusEvent` walks its parents.
+/// first that is, as `shouldAllowIAccessibleFocusEvent` walks its parents,
+/// by `parent` and not `container`
+/// (`NVDAObjects/IAccessible/__init__.py` 874 to 892). NVDA's walk has no
+/// limit; this one ends where a focus's ancestry does, since each walk up
+/// names its most (`docs/design/security-model.md`, U2).
 async fn focused_above(cx: &mut Cx, node: &NodeRef) -> Result<bool, GaveUp> {
     let walk = Ancestors::<()> {
         start: Subject::from(node),

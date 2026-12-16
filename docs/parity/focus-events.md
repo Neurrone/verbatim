@@ -48,6 +48,12 @@ Verbatim stops waiting for a request whose window Windows reports hung, and watc
 - A key, command or focus whose request is stopped or refused as hung plays the "not responding" sound while its application holds attention, where NVDA plays nothing. **Approved**. It plays once, for the first window of its application to join the recovery set, and a window joining while another of its application is there plays nothing. **Pending** (Claude, 2026-11-21).
 - A window whose events are dropped as hung is reported to Core, where NVDA says nothing. While the application holds attention, "not responding" plays once, and the window's focus is read when it answers. The incident was `theme_panel` on GitHub (run 44883440325): the Remove Theme confirmation's events arrived while Verbatim's own GUI thread was flagged hung, and NVDA's drops left 75 s of silence. NVDA's speech there: nothing. Verbatim's: "not responding", then "Remove Theme dialog Remove the theme Default copy? This cannot be undone." and "No button Alt+N" about half a second after the window answers. An application in front whose UI thread updates its focused progress bar 20 times during a 20 s loop says "not responding" once, at the first change, where NVDA is silent. **Approved**.
 
+### An MSAA focus judged by its ancestors
+
+NVDA refuses an MSAA focus that has neither the focused state itself nor an ancestor with it, looking up its parents with no limit (`shouldAllowIAccessibleFocusEvent`, `NVDAObjects/IAccessible/__init__.py` 874 to 892).
+
+Verbatim, in the rewrite's Core: looks at most 99 parents up (`MOST_ANCESTORS`, `docs/design/security-model.md`, U2), so a focus whose only focused ancestor is further up is refused and not said, where NVDA says it. **Pending** (Claude, 2026-12-16).
+
 ### Reads of the focus NVDA makes itself
 
 NVDA reads the focus itself at the fake focus 50 ms after a menu or popup end that no valid focus followed, at the return from the secure desktop and at its start. When the window in front is the ghost Windows shows for a hung window, it makes a plain `Window` of it, says "hungwin (Not Responding)  window" with no sound, and object navigation from it reaches the desktop and the neighbouring top-level windows (`NVDAObjects/window/__init__.py` 255 to 267, 287 to 293).

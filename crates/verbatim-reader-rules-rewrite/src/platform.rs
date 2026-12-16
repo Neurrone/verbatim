@@ -200,6 +200,8 @@ impl Style {
     const SYSTEM_MENU: u32 = 0x0008_0000;
     /// `ES_MULTILINE`.
     const MULTILINE: u32 = 0x0004;
+    /// `BS_GROUPBOX`.
+    const GROUP_BOX: u32 = 0x0007;
 
     /// The style of a window's 64-bit style word, its low 32 bits.
     #[must_use]
@@ -218,6 +220,15 @@ impl Style {
     #[must_use]
     pub const fn multiline(self) -> bool {
         self.0 & Self::MULTILINE != 0
+    }
+
+    /// Whether a button of this style may be a group box, as NVDA tests it:
+    /// by a bit shared with `BS_GROUPBOX`, which check boxes, radio buttons
+    /// and default buttons have too
+    /// (`nvda/source/IAccessibleHandler/__init__.py` 1147).
+    #[must_use]
+    pub const fn may_be_group_box(self) -> bool {
+        self.0 & Self::GROUP_BOX != 0
     }
 }
 

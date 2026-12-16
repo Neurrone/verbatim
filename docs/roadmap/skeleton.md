@@ -26,7 +26,7 @@ Each step comes before what is built on it, and everything that changes what a r
 
 1. Core's four folders, the 1,000-line limit with its check, retiering, and `cargo xtask map`. A file a later step rewrites is an exception to the limit until that step splits it, and the UI Automation shapes, which are to be deleted, are not split.
 2. The types other work stands on: containment's `CallbackApis`, the calls a UI Automation callback may make (section 5.1), `Pid` and `WindowHandle` non-zero, and one call error type.
-3. The typed protocol: the focus ancestry as site 1.
+3. The typed protocol: the focus ancestry as site 1. Done.
 4. Tells and logging: logging's spans, then `Cached` with the one trace id, and `SpeechMark`.
 5. The control plane: the focus report's ancestors, then the control protocol's types with its serialized form pinned, then the event stream, whose frames carry the trace id.
 6. The caret wait's measurements, then classic edit text, whose read per pass they decide.
@@ -130,7 +130,7 @@ Each step comes before what is built on it, and everything that changes what a r
 - [ ] Event acceptance as NVDA's `shouldAcceptEvent` (`nvda/source/eventHandler.py` 481 to 599). Built: `machinery/acceptance.rs`. Remaining: the windowless Chromium rule, which needs a design, and the Windows Forms combo box.
 - [x] The foreground record, NVDA's foreground object (`nvda/source/eventHandler.py:402`). Built: `machinery/foreground.rs`, 3ae575e8e.
 - [x] The last queued focus, NVDA's `lastQueuedFocusObject` (`nvda/source/eventHandler.py:173`). Built: `machinery/queue/last_focus.rs`, e128177b7.
-- [ ] Focus speech, NVDA's `getPropertiesSpeech` (`nvda/source/speech/speech.py:2013`). Built: 3ae575e8e. Remaining: the focus ancestry as site 1, climbing by container with NVDA's 100 steps and jump to the desktop, not `MAX_DEPTH` 64.
+- [x] Focus speech, NVDA's `getPropertiesSpeech` (`nvda/source/speech/speech.py:2013`). Built: 3ae575e8e, and the focus ancestry as site 1 of the typed protocol, climbing by container with NVDA's limit (Claude, 2026-12-16).
 - [ ] Classic edit text, NVDA's `EditTextInfo` (`nvda/source/NVDAObjects/window/edit.py:166`): caret, selection and line by window messages, in the harness's text box ([classic edit](../design/classic-edit.md)). With it, the text a focus says (`nvda/source/speech/speech.py:905`) for UI Automation text too, so Notepad's document is read on focus before `dialog_in_notepad` and `switching_windows` are recorded.
 - [ ] Port NVDA's exact-output tests as tests of the existing ports: `nvda/tests/unit/test_speechShortcutKeys.py` (10) and the four of `nvda/tests/unit/test_controlTypes.py` in `TestProcessStates` and `TestStateOrder`.
 
@@ -282,6 +282,6 @@ Each kept crate is checked for unwritable invalid states, no value standing for 
 
 ## Progress
 
-Parity: 6 of 11 NVDA items in scope done.
+Parity: 7 of 11 NVDA items in scope done.
 
 Out of scope: 0 rows.

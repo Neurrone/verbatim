@@ -406,6 +406,16 @@ impl<A: Apis> Platform<A> {
     pub fn hung(&mut self, window: WindowHandle) -> bool {
         self.reads().hung(window)
     }
+
+    /// The window before `window` among its siblings.
+    pub fn previous_window(&mut self, window: WindowHandle) -> Option<WindowHandle> {
+        self.reads().previous_window(window)
+    }
+
+    /// Whether `window` may be a group box, by calls to Windows alone.
+    pub fn may_be_group_box(&mut self, window: WindowHandle) -> bool {
+        self.reads().may_be_group_box(window)
+    }
 }
 
 impl<A: Apis> Windows for Platform<A> {

@@ -35,6 +35,7 @@
 mod common_controls;
 mod edit;
 mod fixture;
+mod group_box;
 mod hits;
 mod list_view;
 mod msaa;

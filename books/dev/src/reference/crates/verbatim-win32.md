@@ -84,7 +84,7 @@ Public API:
 - `window` — queries by window handle, and `hwnd` and `handle_value`, which turn a handle value into an `HWND` and back. The general ones: `window_exists`,
   `window_is_visible`, `desktop_window`,
   `window_class_name`, `window_thread`, `thread_and_process`, `style`,
-  `rect` and `related`; `ancestor_by` and `top_level_of`,
+  `rect`, `related` and `previous`; `ancestor_by` and `top_level_of`,
   `foreground_window_handle`,
   `focus_window` (the window with the keyboard focus, else the active
   window) and `gui_thread(of)` (a thread's active and focus windows in

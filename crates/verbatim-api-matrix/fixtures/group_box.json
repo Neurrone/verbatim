@@ -1,0 +1,18 @@
+{
+  "id": "root",
+  "role": "window",
+  "name": "Matrix Window",
+  "children": [
+    {
+      "id": "colour",
+      "role": "group",
+      "name": "Colour",
+      "native": "group_box",
+      "location": [10, 10, 200, 100],
+      "children": [
+        { "id": "red", "role": "button", "name": "Red", "location": [20, 40, 80, 30] },
+        { "id": "close", "role": "button", "name": "Close", "location": [20, 150, 80, 30] }
+      ]
+    }
+  ]
+}

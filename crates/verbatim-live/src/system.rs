@@ -81,6 +81,14 @@ impl WindowsApi for System {
         Ok(ancestor.and_then(WindowHandle::new))
     }
 
+    fn previous_window(
+        &mut self,
+        window: &WindowHandle,
+    ) -> Result<Option<WindowHandle>, Infallible> {
+        let previous = verbatim_win32::window::previous(isize::from(*window));
+        Ok(previous.and_then(WindowHandle::new))
+    }
+
     fn desktop(&mut self) -> Result<Option<WindowHandle>, Infallible> {
         Ok(verbatim_win32::window::desktop_window().and_then(WindowHandle::new))
     }

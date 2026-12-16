@@ -70,7 +70,7 @@ pub(super) async fn read_and_commit(
         let read = plan.add(ReadStep::<ControlRead>::of(Subject::from(&node)).with_node());
         let ancestry = plan.add(Ancestors::<EnteredRead> {
             start: Subject::from(&node),
-            up: UpBy::Parent,
+            up: UpBy::Container,
             include_start: false,
             stop: held.stop(MOST_ANCESTORS),
             set: PhantomData,

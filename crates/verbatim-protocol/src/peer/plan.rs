@@ -404,7 +404,7 @@ pub fn of_event<S: PropertySet, A: PropertySet>(
     let element = plan.add(Read::<S>::of(subject()).with_node());
     let walked = plan.add(Ancestors::<A> {
         start: subject(),
-        up: UpBy::Parent,
+        up: UpBy::Container,
         include_start: false,
         stop,
         set: PhantomData,
@@ -452,7 +452,7 @@ pub fn completion<S: PropertySet, A: PropertySet>(
         plan.add(Read::<S>::of(Subject::<CoreRef<UiaNode>>::focus(SubjectSeal::new())).with_node());
     let walked = plan.add(Ancestors::<A> {
         start: Subject::<MsaaNodeRef>::window(window).into(),
-        up: UpBy::Parent,
+        up: UpBy::Container,
         include_start: true,
         stop,
         set: PhantomData,

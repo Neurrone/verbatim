@@ -272,6 +272,11 @@ pub struct UiaControllerFor {
 pub enum UpBy {
     /// `parent`.
     Parent,
+    /// `container`, which NVDA's focus ancestry goes by (`api.py` 109 to
+    /// 147): the group box a window is in, for the window's own MSAA object
+    /// (`NVDAObjects/IAccessible/__init__.py` 2336 to 2341), and the parent of
+    /// every other object, and of a window in none.
+    Container,
 }
 
 /// A start's ancestors, nearest first.

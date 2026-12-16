@@ -135,6 +135,7 @@ pub(crate) fn run(
             Some("list_view") => {
                 crate::list_view::create(hwnd, &node)?;
             }
+            Some("group_box") => crate::group_box::create(hwnd, &node)?,
             other => {
                 return Err(WindowError(format!(
                     "a fixture node is the native control {other:?}, which mockapp does not make"

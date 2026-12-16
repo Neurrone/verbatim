@@ -3,13 +3,20 @@
 
 use verbatim_model::Role;
 use verbatim_protocol::peer::batch::{Missing, StepOutcome};
+use verbatim_protocol::peer::walk::UpBy;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
 use crate::common::{
-    Api, Child, MockApp, after_gone, ancestors, ancestry, answer, hung, role, text,
+    Api, Child, MockApp, above, after_gone, ancestors, ancestry, answer, answer_alone, hung,
+    msaa_child, role, text,
 };
 
-/// Above the fixture's node: its client area, then the window's own object, then the desktop.
+/// Above the fixture's node: its client area, then the window's own object, then
+/// the desktop. By container, a real button inside a real group box has the box
+/// between its window's object and the host window, as NVDA's
+/// `findGroupboxObject` finds it, and one outside the box does not; by
+/// parent, neither has (`nvda/source/IAccessibleHandler/__init__.py` 1137 to
+/// 1164).
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
@@ -25,6 +32,24 @@ fn value() {
             ReaderCrossingWalkEnd::Exhausted
         )
     );
+    drop(app);
+    let app = MockApp::start_group_box();
+    let [_, red, close] = app.natives("Button")[..] else {
+        panic!("mockapp made other buttons");
+    };
+    let window = |name| vec![text(name), role(Role::Window)];
+    let host = || [window("Matrix Window"), window("Matrix Window")];
+    let group = vec![vec![text("Colour"), role(Role::Group)], window("Colour")];
+    for (button, name, up, group) in [
+        (red, "Red", UpBy::Container, group),
+        (red, "Red", UpBy::Parent, Vec::new()),
+        (close, "Close", UpBy::Container, Vec::new()),
+    ] {
+        let outcome = answer_alone(above(msaa_child(button, 0), up));
+        let expected = [vec![window(name)], group, host().into()].concat();
+        let end = ReaderCrossingWalkEnd::Exhausted;
+        assert_eq!(ancestry(&outcome), (expected, end), "{name} by {up:?}");
+    }
 }
 
 /// A walk from a node gone where it stands.

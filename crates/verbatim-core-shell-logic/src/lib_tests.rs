@@ -197,6 +197,10 @@ impl WindowsApi for Desk {
         }))
     }
 
+    fn previous_window(&mut self, _: &WindowHandle) -> Result<Option<WindowHandle>, Infallible> {
+        Ok(None)
+    }
+
     fn desktop(&mut self) -> Result<Option<WindowHandle>, Infallible> {
         Ok(Some(DESKTOP))
     }

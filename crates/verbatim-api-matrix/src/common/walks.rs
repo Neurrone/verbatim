@@ -82,9 +82,14 @@ pub fn controller_for(start: &Reached) -> Op {
 /// A walk up from `subject` to the top, reading each ancestor's name and
 /// role.
 pub fn ancestors(subject: impl Into<Subject<NodeRef>>) -> Op {
+    above(subject, UpBy::Parent)
+}
+
+/// [`ancestors`], by `up`.
+pub fn above(subject: impl Into<Subject<NodeRef>>, up: UpBy) -> Op {
     let step = Ancestors::Raw {
         start: subject.into(),
-        up: UpBy::Parent,
+        up,
         include_start: false,
         stop: WalkStop::default(),
         reads: NodeReads::always(ReadSet::of(&[PropertyId::Name, PropertyId::Role])),

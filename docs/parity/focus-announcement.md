@@ -57,7 +57,7 @@ NVDA speaks a dialog or group box entered on the way to the focus with its name,
 
 Verbatim, in the rewrite's Core:
 
-- An entered dialog says its name, its role and its text, as NVDA ("Dialog text, which NVDA reads on entering a dialog" above); an entered group box says its name, its role and its own description.
+- An entered dialog says its name, its role and its text, as NVDA ("Dialog text, which NVDA reads on entering a dialog" above); an entered group box says its name, its role and its own description. NVDA takes an MSAA group box's description from the static text that follows it (`Groupbox`, `NVDAObjects/IAccessible/__init__.py` 2389 to 2398), which is not built (`docs/design/typed-protocol.md`, site 9): a group box whose first control is a label is said without that text, and one with no name and such a label is not said.
 - An MSAA object of the pane role at a window's client place, in a window with a system menu, says its name, taken for the top-level client, as the role map merges client and pane.
 - A static text entered as an ancestor whose name is blank says nothing; no capture shows a static text holding the focus.
 

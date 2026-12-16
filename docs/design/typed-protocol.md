@@ -19,7 +19,7 @@ Site numbers are those of the audit of NVDA's 39 object-tree traversals (section
 - The walk kinds as listed in section 4, each one round trip and each an extension read op; a path of at most 10 relations, unbuildable over 10; the rule that a test in the reader looks at one node; the first build carries only what today's callers and site 4 need, with every deferred kind complete enough here to build from.
 - Typed values from the audit of invalid values; the node reference by API; the IA2 test once per object, carried in every answer; one tell type per source and kind; the stale `Backend` doc corrected.
 - An IAccessible2 object is an MSAA object, so every operation that takes an MSAA node takes an IAccessible2 node, and an IAccessible2-only operation takes only an IAccessible2 node; the same at the API crates.
-- A `WinEvent` tell carries no window facts, changing ADR 0003's ruling of 2026-11-12 that a tell carries the window facts the acceptance test reads; Core reads them at the drain. `Container` in the focus ancestry once the `WindowRoot` item ports A7; site 34's previous descends to the deepest last child.
+- A `WinEvent` tell carries no window facts, changing ADR 0003's ruling of 2026-11-12 that a tell carries the window facts the acceptance test reads; Core reads them at the drain. The focus ancestry climbs by `Container`, with NVDA's group box lookup (A7), ahead of the rest of the `WindowRoot` item; site 34's previous descends to the deepest last child.
 - Dickson's scope condition, 2026-12-11: the duplicate-type check covers every crate of the rewrite, the listener and the API crates included, not the old crates (`verbatim-core`, `verbatim-outpost`, `verbatim-listener`), which are being deleted. One trait per boundary.
 - Coordinator's rulings on the first review, 2026-12-11: no call NVDA never makes; a `WinEvent` tell carries the event's own arguments and only what NVDA's callback reads, plus what NVDA's pump reads for that kind where that is cheapest without repeating Core's drain; no process field on the tell; a destroy reads nothing; `RawWindows`, `ProcessRaw` and `ProcessState` merge into the API traits; a paused walk's reference is moved into `Resume`; `Barrier` is used if it covers the startup's need.
 - On the second revision:
@@ -392,7 +392,7 @@ Each is defined in the reader as NVDA defines it. A start that has gone answers 
 - **`StepMove`s in the simple view**: `simpleParent`, `simpleNext`, `simplePrevious`, `simpleFirstChild`, `simpleLastChild` (`NVDAObjects/__init__.py` 982 to 1046), each passing nodes the view leaves out.
 - **Steps along a UI Automation walker**: the walker's call with its condition, `GetParentElement` and the rest; `NormalizeElement` for `UiaNormalize`; `FindFirst` and `FindAll` with `TreeScope_Descendants` one call each.
 - **`children`, which `Subtree` walks**: MSAA `AccessibleChildren` (`IAccessible/__init__.py` 1372); UI Automation the cached children of NVDA's base cache request with `TreeScope_Children` (`UIA/__init__.py` 2211 to 2229), a request that sets no tree filter (no `TreeFilter` in NVDA's source) and so has UI Automation's default, the control view; each child in its window's API. So `Subtree::Raw` walks UI Automation children in the control view, as today's dialog walk does. In the simple view, simple first child then simple next; along a walker, its first child then next.
-- **`Container`**: `parent` (`NVDAObjects/__init__.py` 684), except an MSAA window root, whose container is `findGroupboxObject` (`IAccessibleHandler/__init__.py` 1137 to 1164; `IAccessible/__init__.py` 2336 to 2341): earlier sibling windows by `GW_HWNDPREV` until none or a self-loop, each window's class, `BS_GROUPBOX` style and visibility read by plain calls; for a candidate only, its client object's role and location; the first whose rectangle contains the subject's wins, else the parent. Lands with the `WindowRoot` item. Only on NVDA's raw relations.
+- **`Container`**: `parent` (`NVDAObjects/__init__.py` 684), except an MSAA window root, whose container is `findGroupboxObject` (`IAccessibleHandler/__init__.py` 1137 to 1164; `IAccessible/__init__.py` 2336 to 2341): earlier sibling windows by `GW_HWNDPREV` until none or a self-loop, each window's class, `BS_GROUPBOX` style and visibility read by plain calls, the style by a shared bit as NVDA tests it, so a check box, a radio button or a default button is a candidate too; for a candidate only, its client object's location, the subject's own location, read once, and the client's role; the first that is a grouping and whose rectangle contains the subject's wins, else the parent. A client object or a location that cannot be read gives up the search, as NVDA's bare `except` does, and so does a candidate whose window is hung, which is asked nothing (NVDA has no such check; Claude, 2026-12-16), and a role that cannot be read passes over the candidate. A window root is known from the address and role the step to its parent reads already. The list of siblings alone ends the search: windows reordered while it runs are read where they are then, and a window destroyed has no previous one. Built in `node/group_box.rs` of the reader rules. Only on NVDA's raw relations.
 - **`Child(i)`**: `accChild(i + 1)`, falling back to `children[i]` (`IAccessible/__init__.py` 1423 to 1431); UI Automation's `children[i]`; a plain window none.
 - **`LabelledBy`**: an IAccessible2 object's `LABELLED_BY` relation, else `accNavigate(NAVRELATION_LABELLED_BY)` (`IAccessible/__init__.py` 1209 to 1227); UI Automation's `LabeledBy` (`UIA/__init__.py` 2492 to 2503); the base's none (`NVDAObjects/__init__.py` 1088).
 - **`ActiveChild`**: MSAA `accFocus` (`IAccessible/__init__.py` 1744); the base's none (`NVDAObjects/__init__.py` 1054).
@@ -416,7 +416,7 @@ fn focus_ancestry(plan: &mut Plan, token: &CoreRef<Token>, seal: Seal, old: &Foc
     let focus = plan.add_read(Read::<FocusRead>::of(Subject::<CoreRef<UiaNode>>::token(token, seal).into()));
     plan.add_ancestors(Ancestors::Raw {
         start: Subject::earlier(focus.node()),
-        up: UpBy::Parent, // UpBy::Container once the WindowRoot item ports A7
+        up: UpBy::Container,
         include_start: false,
         stop: WalkStop { before: old.known(), at: None, most: Some(Steps::of::<99>()) },
         reads: NodeReads::always::<EnteredRead>(),
@@ -529,9 +529,9 @@ fn focus_tell(hwnd: isize, thread: u32, at: Time) -> Option<ListenerTell> {
 | --- | --- | --- |
 | A1 to A5, the relations | section 4.5 | n/a |
 | A6, `presentationType` | `SimpleView` (4.6) | n/a |
-| A7, `findGroupboxObject` | `Relation::Container`, `UpBy::Container` | n/a |
+| A7, `findGroupboxObject` (first) | `UpBy::Container`, and `Relation::Container` when a site asks for it | n/a |
 | G0, single property reads of a related object | `PathFrom::Raw` of one relation (first: the five `StepMove`s) | 1 |
-| 1, focus ancestry (first) | `Ancestors::Raw(UpBy::Parent, then UpBy::Container)` with the focus's `Read` | 1 |
+| 1, focus ancestry (first) | `Ancestors::Raw(UpBy::Container)` with the focus's `Read` | 1 |
 | 2, focus-entered speech | site 1's walk, per-class reads as `NodeReads.when` (IA role client, ids, `WS_SYSMENU`, a status bar's value) | 1 with site 1 |
 | 3, IAccessible focus acceptance (first, `focused_above`) | `Ancestors::Raw(UpBy::Parent, include_start: true, stop.at: focused)`, NVDA testing the object itself first (`IAccessible/__init__.py` 882 to 885) | 1 |
 | 4, dialog text (first) | section 5 | for each dialog, 4 for up to 8 texts, then 1 more for each further 16 names, 16 next names and 8 texts, plus 1 per focused node below the top level and per 4,096 nodes |
@@ -573,7 +573,7 @@ fn focus_tell(hwnd: isize, thread: u32, at: Time) -> Option<ListenerTell> {
 
 Sites above one round trip, and why: 4 (names after the sibling rules, next names after the names, texts after both), 5 and 6 (object speech of the chosen nodes), 9 (comparisons with the groupbox's own name), 10 (an action is not a read), 18 and 24 (a count sets an index or a bound), 31 and 37 (a neighbour rule failed), 34 (the range decides acceptance).
 
-The first build carries: the types of section 3; `PathFrom::Raw` with the five `StepMove`s; `Ancestors::Raw` with `UpBy::Parent`; `Subtree::Raw` and `Subtree::Uia` with walker `Raw`, with `Resume::Tree` and `Resume::UiaTree`; `UiaControllerFor`. Each deferred part, its sites, its roadmap items and its section here:
+The first build carries: the types of section 3; `PathFrom::Raw` with the five `StepMove`s; `Ancestors::Raw` with `UpBy::Parent` and `UpBy::Container`; `Subtree::Raw` and `Subtree::Uia` with walker `Raw`, with `Resume::Tree` and `Resume::UiaTree`; `UiaControllerFor`. Each deferred part, its sites, its roadmap items and its section here:
 
 | Deferred | Sites | Roadmap items | Section |
 | --- | --- | --- | --- |
@@ -581,7 +581,7 @@ The first build carries: the types of section 3; `PathFrom::Raw` with the five `
 | `Siblings`, `FirstChildren` | 6, 18, 19, 24, 25, 32, 35, 36, 39 | the items naming those sites | 4.2 |
 | `DocumentOrder`, `ChildAt` | 16, 34 | the in-flow moves; `UIAWebTreeInterceptor` (`docs/roadmap/browse.md`) | 4.5 |
 | `UiaNormalize`, `UiaFind`, `UiaWalker::Where`, `UiaCondition` on the wire, `Ancestors::Uia` | 28, 29, 34, 36 | `UIAWebTreeInterceptor`, `UIAWebTextInfo`; the selection in a list the focus controls (`docs/roadmap/focus.md`) | 4.2, 4.5 |
-| `Container` | 1, 31 | `WindowRoot` (`docs/roadmap/focus.md`); `event_gainFocus` on browse mode | 4.5 |
+| `Relation::Container`, and the membership walk by `UpBy::Container` | 31 | `event_gainFocus` on browse mode | 4.5 |
 | `MsaaRelated` | 9 | `Groupbox` (`docs/roadmap/focus.md`) | 4.5 |
 | `WalkOrder::Breadth` | 36 | VS Code's module (`docs/roadmap/browse.md`) | 4.2 |
 | `Child(i)`, `LabelledBy`, `ActiveChild`, `Flow`, the three IAccessible2 kinds, the Mozilla parent fallback | 18, 32, A2, A5 | LibreOffice's document (`docs/roadmap/office-second-set.md`), `RowWithFakeNavigation`, Mozilla, the IAccessible2 items | 4.5 |
@@ -679,7 +679,7 @@ Found by grep over the rewrite's crates for each type and field (`Related`, `Anc
 | --- | --- | --- |
 | `Related { relation, set }` | API matrix (`msaa/step_related.rs`, `common.rs`, `contract/mod.rs`), reader tests, `reader-windows/src/programs/table.rs` 28; no Core caller | `PathFrom::Raw` one relation; `UiaControllerFor`; `FirstSelectedItem` to the Excel item (section 6) |
 | `Ancestors.until`, today's `WalkEnd::Met(i)` | Core's focus ancestry (`peer/plan.rs` 375 `of_event`, via `cx.rs` 694), `read_and_commit` (`machinery/focus/reading.rs`), the completion (`plan.rs` 418) | `WalkStop.before`, `CrossingWalkEnd::Before(StopPlace)` |
-| `Ancestors.depth`, today's `WalkEnd::PlainFrom` | the focus ancestry | `WalkStop.most`, 64 until the focus ancestry climbs as site 1, then 99, NVDA's; `CrossingWalkEnd::Most`, judged as `PlainFrom` until then |
+| `Ancestors.depth`, today's `WalkEnd::PlainFrom` | the focus ancestry | `WalkStop.most`, 99, NVDA's 100 objects with the focus counted; `CrossingWalkEnd::Most`, after which the desktop is the topmost ancestor |
 | `Ancestors.include_subject` | `completion` (true) | `include_start` |
 | `Ancestors.verdicts`, `Windows::Cross { verdicts }`, `with_verdicts` | Core's verdicts | `Batch.verdicts` |
 | `Ancestry.probes`, `Descended.probes` | Core writes them as verdicts | `CrossingWalkAnswer.probes`, `TreeAnswer.probes` |
@@ -726,7 +726,8 @@ Beside sections 3, 4 and 7: `Walk.limit <= nodes` (one `Budget`); `Walk.view` wi
 | A dialog of more than 4,096 nodes | the whole text | a cut text | the whole text |
 | A dialog nested past 100 levels, or whose tree loops | the whole text, until Python's recursion fails | the text of the first 64 levels, or up to the repeat | the text up to the first object past 100 levels, or up to the repeat |
 | A text of a UI Automation dialog whose text pattern holds more than its name | the name, then the pattern's text; for a static text or label, the pattern's text alone | the name alone, or a read-only edit's value | as NVDA |
-| A focus ancestry deeper than 64 ancestors | 99 ancestors, then the desktop | 64, then plain windows | NVDA's |
+| A focus ancestry deeper than 99 ancestors | 99 ancestors, then the desktop | 64, then plain windows | as NVDA |
+| A focus on a classic control inside a group box, such as File Explorer Options' "Open each folder in the same window" | the group box, then the control | the control alone | as NVDA but for the group box's description (site 9, not built), which [Entered containers](../parity/focus-announcement.md#entered-containers) records as pending |
 | Site 34's previous item (when built) | the deepest last child in the walker (`UIAHandler/browseMode.py` 365 to 372) | not built | as NVDA |
 | Every other sequence | | | unchanged |
 

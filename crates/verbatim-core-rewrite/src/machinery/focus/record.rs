@@ -93,6 +93,9 @@ struct Live {
 struct Ancestry<N> {
     focus: AncestryEntry,
     ancestors: Vec<(AncestryEntry, N)>,
+    /// Whether its walk ended at [`MOST_ANCESTORS`], so that the desktop is
+    /// above its outermost entry, whatever that one's window.
+    limited: bool,
 }
 
 /// An ancestor's node, by which a later walk meets an MSAA ancestor, which

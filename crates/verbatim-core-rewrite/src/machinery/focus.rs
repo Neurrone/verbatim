@@ -48,7 +48,7 @@ use super::commands::{self, SayAllAtPress};
 use super::cx::Cx;
 use super::event::{Event, EventElement};
 use super::events::{self, Ended, Refocused, Start};
-use super::failure::GaveUp;
+use super::failure::{GaveUp, OrEmpty as _};
 use super::links::Each;
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, NotKept, Shared};
@@ -127,6 +127,23 @@ struct Commit<E = AncestryEntry> {
 }
 
 impl Commit<Unnamed> {
+    /// The outermost entry read, the 99th ancestor, when the walk took the
+    /// most ancestors it may. NVDA logs the object one above it, the 100th
+    /// ancestor, which it reads and then drops for the desktop (`api.py` 111
+    /// to 124); the walk here does not read that one. The entry's name is left
+    /// out: a log carries no content (`docs/design/security-model.md`, L3).
+    fn never_ending(&self) -> Option<Decision> {
+        if self.end != CrossingWalkEnd::Most {
+            return None;
+        }
+        let last = self.walked.last().map_or(&self.focus, |(entry, _)| entry);
+        Some(Decision::NeverEndingAncestry {
+            role: last.read.role().or_empty().copied(),
+            window_class: last.class.window_class().map(str::to_owned),
+            program: last.window.program.clone(),
+        })
+    }
+
     /// Names each entry's program as its answer read it
     /// (`docs/design/protocol.md`, change 19).
     fn named(self, own: ProcessRun) -> Commit {
@@ -194,11 +211,15 @@ impl Shared {
         found: NodeFound,
         commit: Commit<Unnamed>,
     ) -> Option<(Lent, Vec<UtteranceId>)> {
+        let never_ending = commit.never_ending();
         let commit = commit.named(self.core.own);
         let Some(next) = self.core.focus.next(&commit) else {
             self.log(Decision::NotFocused(NotKept::Walk));
             return None;
         };
+        if let Some(never_ending) = never_ending {
+            self.log(never_ending);
+        }
         let ended = matches!(found, NodeFound::ReaderEnded);
         let reach = match found {
             NodeFound::Node(node) => {

@@ -219,7 +219,7 @@ impl ClassRead {
     }
 
     /// Its nearest window's class, as read.
-    pub(super) fn window_class(&self) -> Option<&str> {
+    pub(crate) fn window_class(&self) -> Option<&str> {
         self.window_class.as_deref()
     }
 

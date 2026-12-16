@@ -136,6 +136,15 @@ impl<'a> HeldAncestry<'a> {
         }
     }
 
+    /// Whether the desktop is above its outermost entry since its walk took
+    /// the most ancestors it may.
+    pub(super) const fn limited(self) -> bool {
+        match self {
+            Self::Live(ancestry) => ancestry.limited,
+            Self::Detached(ancestry) => ancestry.limited,
+        }
+    }
+
     /// Its entries, the focus first, then each ancestor, nearest first.
     pub(super) fn entries(self) -> Box<dyn Iterator<Item = &'a AncestryEntry> + 'a> {
         match self {

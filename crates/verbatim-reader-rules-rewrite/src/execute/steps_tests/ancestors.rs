@@ -232,6 +232,19 @@ fn walks_to_form(script: &mut Script) {
 
 /// [`walks_to_form`], the box's window object at `box_window`.
 pub(super) fn walks_to_form_from(script: &mut Script, box_window: Option<impl Into<EventIds>>) {
+    walks_to_box_window(script, box_window);
+    goes_to_form(script);
+}
+
+/// The step from the box's window object to its parent window, the form.
+pub(super) fn goes_to_form(script: &mut Script) {
+    script.ancestor(WindowHandle::of::<51>(), Ancestor::Parent, Some(FORM.0));
+    script.desktop(Some(DESKTOP));
+}
+
+/// Scripts a walk up from the edit box's client object to its window
+/// object, at `box_window`.
+pub(super) fn walks_to_box_window(script: &mut Script, box_window: Option<impl Into<EventIds>>) {
     let ids = msaa_ids;
     script.object(
         MsaaIds {
@@ -260,8 +273,6 @@ pub(super) fn walks_to_form_from(script: &mut Script, box_window: Option<impl In
         Field::Role,
         Ok::<_, CallError>(Value::I4(9)),
     );
-    script.ancestor(WindowHandle::of::<51>(), Ancestor::Parent, Some(FORM.0));
-    script.desktop(Some(DESKTOP));
 }
 
 /// A walk into a hung window ends there, its API plain whatever its

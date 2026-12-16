@@ -4,7 +4,7 @@
 use verbatim_model::objects::objid;
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_protocol::peer::ServedBy;
-use verbatim_protocol::peer::walk::StepMove;
+use verbatim_protocol::peer::walk::{StepMove, UpBy};
 use verbatim_windows_calls::api::msaa::NavDir;
 use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
 
@@ -22,7 +22,7 @@ use crate::values::{Object, own_window, uia};
 
 impl<P: Apis> Finder<'_, P> {
     /// The object one step along one of NVDA's relations from `node`, `None`
-    /// at an edge. A parent is taken as [`Self::parent`] takes it; one the
+    /// at an edge. A parent is taken as [`Self::above`] takes it; one the
     /// step could not read in its own API is none.
     pub(crate) fn moved(
         &mut self,
@@ -33,7 +33,7 @@ impl<P: Apis> Finder<'_, P> {
     ) -> Call<Option<Node<P>>> {
         let (walk, navigate) = match step {
             StepMove::Parent => {
-                return Ok(match self.parent(node, crossing, cache)? {
+                return Ok(match self.above(node, UpBy::Parent, crossing, cache)? {
                     Parent::Node(parent) => Some(parent),
                     Parent::Top | Parent::Msaa(_) | Parent::Plain(_) => None,
                 });
@@ -172,8 +172,12 @@ impl<P: Apis> Finder<'_, P> {
         false
     }
 
-    /// The object above `node`, in the API of its window: NVDA's `parent`
-    /// with `correctAPIForRelation`. From an element, the API changes only
+    /// The object above `node` by `up`, in the API of its window: NVDA's
+    /// `parent` with `correctAPIForRelation`, or its `container`, which is the
+    /// parent (`NVDAObjects/__init__.py` 684 to 692) but for a window's own
+    /// MSAA object inside a group box
+    /// (`NVDAObjects/IAccessible/__init__.py` 2336 to 2341,
+    /// [`Self::group_box`]). From an element, the API changes only
     /// when the parent is its own window's root and that window is not the
     /// element's (`NVDAObjects/UIA/__init__.py` 2136 to 2154). From an MSAA
     /// object, a window's own object goes up by window
@@ -184,9 +188,10 @@ impl<P: Apis> Finder<'_, P> {
     /// `NVDAObjects/window/__init__.py` 319 to 330).
     // TODO(port): the parent of an object whose `accParent` skips its own
     // window's object (`NVDAObjects/IAccessible/__init__.py` 1245 to 1255).
-    pub(crate) fn parent(
+    pub(crate) fn above(
         &mut self,
         node: &Node<P>,
+        up: UpBy,
         crossing: &mut Crossing<'_>,
         cache: &[UiaPropertyId],
     ) -> Call<Parent<P>> {
@@ -219,6 +224,13 @@ impl<P: Apis> Finder<'_, P> {
                 // none, go up by window: NVDA's `super().parent` (1260 and
                 // 1261, `NVDAObjects/window/__init__.py` 287 to 293).
                 let above = if self.is_window_object(object) {
+                    let group = match up {
+                        UpBy::Parent => None,
+                        UpBy::Container => self.group_box(object, node.window.handle)?,
+                    };
+                    if let Some(group) = group {
+                        return Ok(Parent::Node(group));
+                    }
                     None
                 } else {
                     self.platform.object_parent(object)?
@@ -368,7 +380,7 @@ impl<P: Apis> Finder<'_, P> {
         })
     }
 
-    /// The node one step up from `last`, the last node of a walk that has
+    /// The node one step up by `up` from `last`, the last node of a walk that has
     /// taken `taken` from a start served by `from`, or where the walk ends:
     /// at the desktop, the edge of the start's process, a hung window, or for
     /// the listener's, a window read through MSAA.
@@ -379,13 +391,13 @@ impl<P: Apis> Finder<'_, P> {
     /// to go on from ([`after_failed_parent`]).
     pub(crate) fn step_up(
         &mut self,
-        from: ServedBy,
+        (from, up): (ServedBy, UpBy),
         (last, taken): (&Node<P>, usize),
         crossing: &mut Crossing<'_>,
         cache: &[UiaPropertyId],
     ) -> Call<WalkStep<Node<P>>> {
         let place = (last.window.handle, last.window.top_level);
-        let next = match self.parent(last, crossing, cache) {
+        let next = match self.above(last, up, crossing, cache) {
             Ok(next) => next,
             Err(error) => {
                 // A refused read stops the run. Any other ends the walk,

@@ -89,8 +89,10 @@ pub(in crate::machinery::focus) struct Walk {
     pub(in crate::machinery::focus) held: AsOf<Focus, Held>,
 }
 
-/// The most ancestors a walk up from a focus takes.
-pub(in crate::machinery::focus) const MOST_ANCESTORS: Steps = Steps::of::<64>();
+/// The most ancestors a walk up from a focus takes: NVDA's 100 objects, the
+/// focus counted, past which it takes the desktop as the topmost
+/// (`api.py` 109 to 147).
+pub(in crate::machinery::focus) const MOST_ANCESTORS: Steps = Steps::of::<99>();
 
 impl Walk {
     /// Where a walk that may take `most` ancestors more stops.

@@ -254,9 +254,9 @@ impl Rig {
                 self.verdicts = Some(format!("{:?}", batch.verdicts()));
             }
             if let Op::Ancestors(walk) = step {
-                let Ancestors::Raw { stop, .. } = &walk.step;
+                let Ancestors::Raw { up, stop, .. } = &walk.step;
                 self.until = Some(format!("{:?}", stop.before));
-                self.ends_at = Some(format!("{:?} {:?}", stop.at, stop.most));
+                self.ends_at = Some(format!("{up:?} {:?} {:?}", stop.at, stop.most));
             }
             if let Op::Read(read) = step {
                 self.read = Some(format!("{read:?}"));
@@ -417,6 +417,9 @@ pub(super) fn decision(decision: &Decision) -> String {
         Decision::NoDialogText(why) => format!("no dialog text {why:?}"),
         Decision::DialogTextCut(why) => format!("dialog text cut {why:?}"),
         Decision::DialogTextTooLong => "dialog text too long".to_owned(),
+        Decision::NeverEndingAncestry {
+            role, window_class, ..
+        } => format!("never ending ancestry {role:?} {window_class:?}"),
         Decision::Entry { .. }
         | Decision::Runs { .. }
         | Decision::Unmade { .. }

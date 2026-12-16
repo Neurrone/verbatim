@@ -689,6 +689,9 @@ api! {
         Text => fn text(window: P<WindowHandle>) -> P<Result<Utf16, i32>>;
         /// `GetAncestor`, none for none.
         Ancestor => fn ancestor(window: P<WindowHandle>, which: P<Ancestor>) -> P<Option<WindowHandle>>;
+        /// `GetWindow(GW_HWNDPREV)`: the window before it among its
+        /// siblings, none for none or for no window.
+        PreviousWindow => fn previous_window(window: P<WindowHandle>) -> P<Option<WindowHandle>>;
         /// `GetDesktopWindow`, none for none.
         Desktop => fn desktop() -> P<Option<WindowHandle>>;
         /// `GetForegroundWindow`, none for none.

@@ -2,13 +2,14 @@
 
 use std::mem::Discriminant;
 
+use verbatim_model::Role;
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::cause::TraceNumber;
 use verbatim_protocol::peer::batch::Malformed;
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::walk_answers::StopWhy;
 use verbatim_protocol::peer::{
-    Backwards, NoPlace, NotRead, PeerGeneration, RequestNumber, Unanswered,
+    Backwards, NoPlace, NotRead, PeerGeneration, ProgramOf, RequestNumber, Unanswered,
 };
 
 use super::inputs::Unopened;
@@ -132,6 +133,17 @@ pub enum Decision {
     /// One of a dialog's texts is longer than a step answers: its start is
     /// said (`docs/design/security-model.md`, U4).
     DialogTextTooLong,
+    /// A focus's ancestry took the most ancestors it may, so the desktop is
+    /// taken as the topmost, NVDA's "Never ending focus ancestry" (`api.py`
+    /// 111 to 118): the outermost entry read.
+    NeverEndingAncestry {
+        /// Its role.
+        role: Option<Role>,
+        /// Its window's class.
+        window_class: Option<String>,
+        /// Its window's program.
+        program: ProgramOf,
+    },
     /// A defect of Core's own.
     Defect(Defect),
 }
@@ -158,7 +170,10 @@ impl Decision {
     pub const fn severity(&self) -> Severity {
         match self {
             Self::Defect(_) | Self::Malformed(..) => Severity::Defect,
-            Self::ManyHeld(..) | Self::DialogTextCut(_) | Self::DialogTextTooLong => Severity::Warn,
+            Self::ManyHeld(..)
+            | Self::DialogTextCut(_)
+            | Self::DialogTextTooLong
+            | Self::NeverEndingAncestry { .. } => Severity::Warn,
             // Once per start or return to the user's desktop.
             Self::Ended(..) | Self::NotOpened(..) | Self::Exited(..) | Self::NoObject(_) => {
                 Severity::Info

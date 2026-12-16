@@ -118,16 +118,18 @@ impl Focus {
                     Reach::Watched { node, .. } => Kept::Node(node),
                     Reach::Unfound => Kept::Unkept,
                 };
+                let limited = ancestry.limited;
                 let entries = iter::once((ancestry.focus, node)).chain(ancestry.ancestors);
                 let mut late = if same { late } else { BTreeMap::new() };
                 late.retain(|slot, _| slot.outlives_a_repeat());
-                (Some(entries.collect::<Vec<_>>()), late)
+                (Some((entries.collect::<Vec<_>>(), limited)), late)
             }
             Now::Detached(ancestry) => {
+                let limited = ancestry.limited;
                 let ancestors = ancestry.ancestors.into_iter();
                 let entries = iter::once(ancestry.focus).chain(ancestors.map(|(entry, ())| entry));
                 let entries = entries.map(|entry| (entry, Kept::Unkept));
-                (Some(entries.collect()), BTreeMap::new())
+                (Some((entries.collect(), limited)), BTreeMap::new())
             }
         };
         let entered = walked
@@ -156,13 +158,20 @@ impl Focus {
             focus.composed.behaviours(),
         );
         let mut ancestors = walked;
-        if let (Some(held), Some(met)) = (held, met) {
+        let limited = if let (Some((held, limited)), Some(met)) = (held, met) {
             ancestors.extend(held.into_iter().skip(met));
-        }
+            limited
+        } else {
+            end == CrossingWalkEnd::Most
+        };
         let outermost = ancestors.last().map_or(&focus, |(entry, _)| entry);
         let outermost = (outermost.identity.clone(), outermost.window.clone());
         self.now = Now::Live(Box::new(Live {
-            ancestry: Ancestry { focus, ancestors },
+            ancestry: Ancestry {
+                focus,
+                ancestors,
+                limited,
+            },
             reach,
             late,
         }));
@@ -193,31 +202,41 @@ impl Focus {
             .last()
             .map_or(&focus.window, |(entry, _)| &entry.window);
         let to_desktop = match end {
-            CrossingWalkEnd::Exhausted | CrossingWalkEnd::ParentFailed { from: None, .. } => true,
+            // Past the most, NVDA takes the desktop as the topmost ancestor
+            // (`api.py` 111 to 118).
+            CrossingWalkEnd::Exhausted
+            | CrossingWalkEnd::Most
+            | CrossingWalkEnd::ParentFailed { from: None, .. } => true,
             // The parent of a top-level window is the desktop.
             CrossingWalkEnd::ParentFailed { from: Some(_), .. } => last.handle == last.top_level,
-            // Past the most, NVDA's chain goes on, as from a plain window.
-            CrossingWalkEnd::Most
-            | CrossingWalkEnd::Matched
+            CrossingWalkEnd::Matched
             | CrossingWalkEnd::ProcessBoundary
             | CrossingWalkEnd::PlainFrom(_)
             | CrossingWalkEnd::Msaa(_)
             | CrossingWalkEnd::Before(_) => false,
         };
-        let old = self.ancestry().map(|ancestry| {
-            let outermost = ancestry.entries().last().unwrap_or(ancestry.focus());
-            // An old ancestry that ended below its top-level window, at a
-            // process boundary, holds no entry a walk to the desktop could
-            // meet; NVDA's chain went on, and met it at that window.
-            let cut = outermost.window.handle != outermost.window.top_level;
-            (ancestry.focus().window.top_level, cut)
-        });
-        let same_top = |old_top: verbatim_model::WindowHandle| old_top == focus.window.top_level;
-        match old {
-            Some((old_top, true)) if same_top(old_top) => Level::Deeper,
-            Some((old_top, false)) if !to_desktop && same_top(old_top) => Level::Deeper,
-            Some(_) | None => Level::One,
+        let Some(old) = self.ancestry() else {
+            return Level::One;
+        };
+        if old.focus().window.top_level != focus.window.top_level {
+            return Level::One;
         }
+        // Whether NVDA's two chains, which each go on to the desktop, meet at
+        // the top-level window both are in.
+        let outermost = old.entries().last().unwrap_or(old.focus());
+        let below = outermost.window.handle != outermost.window.top_level;
+        let meets = match (below, old.limited()) {
+            // It took the most ancestors below that window, so NVDA's had the
+            // desktop next and never held the window.
+            (true, true) => false,
+            // It was cut at a process boundary below that window, which
+            // NVDA's went on to: a new chain meets it there, unless that took
+            // the most ancestors first.
+            (true, false) => end != CrossingWalkEnd::Most,
+            // It holds that window, which a walk to the desktop would have met.
+            (false, _) => !to_desktop,
+        };
+        if meets { Level::Deeper } else { Level::One }
     }
 
     /// The commit held now, or the record's start before the first.
@@ -308,6 +327,7 @@ impl Focus {
             ancestry: Ancestry {
                 focus: ancestry.focus,
                 ancestors: ancestors.map(|(entry, ())| (entry, Kept::Unkept)).collect(),
+                limited: ancestry.limited,
             },
             reach,
             late: BTreeMap::new(),
@@ -335,6 +355,7 @@ impl Focus {
                 Now::Detached(Box::new(Ancestry {
                     focus: ancestry.focus,
                     ancestors: ancestors.map(|(entry, _kept)| (entry, ())).collect(),
+                    limited: ancestry.limited,
                 }))
             }
             // A focus with no node to drop stays as it is.

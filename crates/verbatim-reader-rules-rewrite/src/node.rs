@@ -10,6 +10,7 @@ mod choice;
 #[cfg(test)]
 mod decision_tests;
 mod equality;
+mod group_box;
 mod relations;
 
 use verbatim_model::objects::ProviderAnswer;

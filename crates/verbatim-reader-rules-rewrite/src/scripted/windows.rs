@@ -260,6 +260,46 @@ impl Script {
         self
     }
 
+    /// The window before `window` among its siblings.
+    #[track_caller]
+    pub(crate) fn previous(
+        &mut self,
+        window: WindowHandle,
+        answer: Option<WindowHandle>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("previous({}): {answer:?}", window.get()));
+        let call = Call::Windows(WindowsCall::PreviousWindow { window });
+        self.put(fact, &call, &answer);
+        self
+    }
+
+    /// `window`'s class alone, as a search of siblings reads it.
+    #[track_caller]
+    pub(crate) fn class(&mut self, window: WindowHandle, class: &str) -> &mut Self {
+        let fact = self.fact(format!("class({}): {class}", window.get()));
+        let call = Call::Windows(WindowsCall::ClassName { window });
+        self.put(fact, &call, &Ok::<_, i32>(Utf16::from(class)));
+        self
+    }
+
+    /// `window`'s style word alone.
+    #[track_caller]
+    pub(crate) fn style(&mut self, window: WindowHandle, style: isize) -> &mut Self {
+        let fact = self.fact(format!("style({}): {style}", window.get()));
+        let call = Call::Windows(WindowsCall::Style { window });
+        self.put(fact, &call, &Ok::<_, i32>(style));
+        self
+    }
+
+    /// Whether `window` is visible, alone.
+    #[track_caller]
+    pub(crate) fn window_visible(&mut self, window: WindowHandle, visible: bool) -> &mut Self {
+        let fact = self.fact(format!("visible({}): {visible}", window.get()));
+        let call = Call::Windows(WindowsCall::Visible { window });
+        self.put(fact, &call, &visible);
+        self
+    }
+
     /// The desktop window.
     #[track_caller]
     pub(crate) fn desktop(&mut self, answer: Option<WindowHandle>) -> &mut Self {

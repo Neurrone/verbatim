@@ -273,6 +273,9 @@ fn the_pump_runs_when_only_the_outposts_completion_meets_the_focus() {
 /// no runtime id), then the outpost's MSAA ancestors 5 and 6 of window 5.
 fn completed(rig: &mut Rig) {
     assert_eq!(focuses(rig, 1, 1), ["ask Listener Read Ancestors"]);
+    // NVDA's 100 objects, the focus counted.
+    let climbs = Some("Container None Some(Steps(99))");
+    assert_eq!(rig.ends_at.as_deref(), climbs);
     let mut unnamed = control(3, 1);
     for answer in &mut unnamed.values.0 {
         if answer.id == PropertyId::RuntimeId {
@@ -292,7 +295,10 @@ fn completed(rig: &mut Rig) {
         ["ask 40 Read Ancestors"]
     );
     // The outpost walks on for what is left of the most a walk takes.
-    assert_eq!(rig.ends_at.as_deref(), Some("None Some(Steps(62))"));
+    assert_eq!(
+        rig.ends_at.as_deref(),
+        Some("Container None Some(Steps(97))")
+    );
     // The application's focus is another control: the focus is not found.
     let walked = vec![ancestor(5, 5, false), ancestor(6, 5, false)];
     assert_eq!(

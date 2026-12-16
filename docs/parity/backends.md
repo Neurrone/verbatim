@@ -44,15 +44,15 @@ What users hear: an element that path does not reach, such as a Windows Terminal
 
 **Pending**: follows from the decisions of record for one outpost per application and the focus listener, in [Architecture](../../books/dev/src/explanation/architecture.md), D9 and D13; no ruling on the speech is recorded.
 
-### A focus's ancestors read for at most two seconds
+### A focus whose ancestors take longer than 11 seconds
 
 NVDA reads a focus's ancestors until they meet the previous focus's chain, and waits for them however long the application takes.
 
-Verbatim: reads them the same way, but gives up after two seconds.
+Verbatim, in the rewrite's Core: reads them the same way, but every request of the focus's job shares one due time, 11 seconds from the job's first (`HANDLING_DEADLINE`). Past it the job is given up and the focus is not committed.
 
-What users hear: when the ancestors take longer, the focus is announced without them, where NVDA announces it late with them.
+What users hear: when the ancestors take longer, nothing of that focus, where NVDA announces it late with them.
 
-**Pending**: built with no recorded decision.
+**Pending** (Claude, 2026-12-16).
 
 ### Two UIA events of one element in one flush
 

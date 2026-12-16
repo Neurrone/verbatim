@@ -411,6 +411,28 @@ pub fn window_facts<A: WindowsApi>(
     }))
 }
 
+/// Whether `window` may be a group box, by calls that send it no message:
+/// its class is `Button`, its style passes NVDA's test
+/// ([`Style::may_be_group_box`]) and it is visible
+/// (`nvda/source/IAccessibleHandler/__init__.py` 1145 to 1148). Each is read
+/// only when the ones before it hold, so a window of another class costs one
+/// read.
+///
+/// # Errors
+///
+/// A read's miss.
+pub fn may_be_group_box<A: WindowsApi>(api: &mut A, window: WindowHandle) -> Result<bool, A::Miss> {
+    let class = after_found(api.class_name(&window)?, Utf16::default, "class");
+    if class.is_none_or(|class| class.lossy() != "Button") {
+        return Ok(false);
+    }
+    let style = after_found(api.style(&window)?, || 0, "style");
+    if !style.is_some_and(|style| Style::of(style).may_be_group_box()) {
+        return Ok(false);
+    }
+    api.visible(&window)
+}
+
 /// A window read's answer once `IsWindow` found the window: `None` when it
 /// failed as gone, the window having ended between the reads, and NVDA's
 /// answer, `failed`, when it failed otherwise, as NVDA's class, style and

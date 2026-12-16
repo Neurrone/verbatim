@@ -15,10 +15,10 @@ use windows::Win32::Foundation::{GetLastError, HWND, LPARAM, RECT, SetLastError,
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GA_PARENT, GA_ROOT, GA_ROOTOWNER, GET_ANCESTOR_FLAGS, GET_WINDOW_CMD,
-    GUITHREADINFO, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetDesktopWindow,
-    GetForegroundWindow, GetGUIThreadInfo, GetWindow, GetWindowLongPtrW, GetWindowLongW,
-    GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText, IsHungAppWindow, IsWindow,
-    IsWindowVisible,
+    GUITHREADINFO, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW,
+    GetDesktopWindow, GetForegroundWindow, GetGUIThreadInfo, GetWindow, GetWindowLongPtrW,
+    GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText,
+    IsHungAppWindow, IsWindow, IsWindowVisible,
 };
 use windows::core::{BOOL, s, w};
 
@@ -133,6 +133,13 @@ pub fn related(handle: isize, command: GET_WINDOW_CMD) -> Option<isize> {
         .ok()
         .map(handle_value)
         .filter(|&window| window != 0)
+}
+
+/// The window before `handle` among its siblings (`GetWindow` with
+/// `GW_HWNDPREV`), `None` for none.
+#[must_use]
+pub fn previous(handle: isize) -> Option<isize> {
+    related(handle, GW_HWNDPREV)
 }
 
 /// `handle`'s ancestor by `flags` (`GetAncestor`), `None` for none.

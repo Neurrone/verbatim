@@ -63,7 +63,19 @@ impl MockApp {
         Self::start_over(api, if deeper { "deeper.json" } else { "deep.json" })
     }
 
+    /// The same over a real group box, "Colour", with two push buttons made
+    /// after it in the same window (`fixtures/group_box.json`): "Red" inside
+    /// its place, and "Close" below it. The window is shown, since a search
+    /// for a group box passes over one that is not visible.
+    pub fn start_group_box() -> Self {
+        Self::start_as(Api::Msaa, "group_box.json", true)
+    }
+
     fn start_over(api: Api, fixture: &str) -> Self {
+        Self::start_as(api, fixture, false)
+    }
+
+    fn start_as(api: Api, fixture: &str, shown: bool) -> Self {
         let turn = turn();
         let exe = mockapp_exe();
         let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -79,6 +91,7 @@ impl MockApp {
             })
             .arg("--title")
             .arg("Matrix Window")
+            .args(shown.then_some("--show"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -130,16 +143,24 @@ impl MockApp {
     /// The child window of the class `class` in its window, among its
     /// children from the top of their order.
     pub fn native(&self, class: &str) -> WindowHandle {
+        self.natives(class)[0]
+    }
+
+    /// Every child window of the class `class` in its window, from the top
+    /// of their order.
+    pub fn natives(&self, class: &str) -> Vec<WindowHandle> {
         use verbatim_win32::window::{related, window_class_name};
         use windows::Win32::UI::WindowsAndMessaging::{GW_CHILD, GW_HWNDNEXT};
         let mut child = related(isize::from(self.window), GW_CHILD);
+        let mut found = Vec::new();
         while let Some(window) = child {
             if window_class_name(window) == class {
-                return WindowHandle::new(window).expect("a window");
+                found.push(WindowHandle::new(window).expect("a window"));
             }
             child = related(window, GW_HWNDNEXT);
         }
-        panic!("mockapp made no {class} window");
+        assert!(!found.is_empty(), "mockapp made no {class} window");
+        found
     }
 
     /// Applies a stdin command, which mockapp must acknowledge as applied.

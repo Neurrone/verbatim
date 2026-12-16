@@ -92,8 +92,8 @@ pub(super) struct Rig {
     pub(super) until: Option<String>,
     /// The last walk down the tree asked: its subject and its walk.
     pub(super) descended: Option<String>,
-    /// The node the last walk up ends at, and its most nodes, as Core wrote
-    /// them.
+    /// What the last walk up goes by, the node it ends at and its most nodes,
+    /// as Core wrote them.
     pub(super) ends_at: Option<String>,
     /// The verdicts the last walk sent was given.
     pub(super) verdicts: Option<String>,

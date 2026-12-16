@@ -171,14 +171,19 @@ failed, refused or missed ask, or a null answer, as a plain object. NVDA
 asks the same of every object it makes, so the reader's added call is one
 per MSAA object made at its own child id.
 
-`Finder::parent` is every parent step, NVDA's `parent` with
-`correctAPIForRelation`: from an element, the API changes only where the
+`Finder::above` is every step up, NVDA's `parent` with
+`correctAPIForRelation`, or, by `UpBy::Container`, its `container`: from an element, the API changes only where the
 parent is its own window's root and that window is not the element's; from
 an MSAA object, a simple child goes to its object at child 0 with no call,
 a window's own object and one whose `accParent` gives none go up by window,
 and any other by `accParent`, its API changed where its window differs. A
 UI Automation child or sibling that is its own window's root changes API
-as a parent does. A program's focus
+as a parent does. By container, a window's own MSAA object first looks for the
+group box it is in (`node/group_box.rs`, NVDA's `findGroupboxObject`): the
+siblings before it are read by calls to Windows alone, and only a visible
+button whose style may be a group box's costs calls into the application,
+four each, with one for the window's own place. One that is hung is asked
+nothing, and the search ends with none. A program's focus
 (`Finder::focus`) is UI Automation's focused element, with no choice of
 API: only a UI Automation focus job asks for it, once Core has judged the
 focus's window by its own verdict. A focus event's redirect to a list's
