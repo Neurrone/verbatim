@@ -17,6 +17,11 @@ Verbatim:
 - A window above the process boundary is described from Windows' state, as [Windows and processes](windows-and-processes.md), "Content hosted in another process's window", records.
 - The foreground object, the window in front read through its own API, is said when the focus ancestry changes just below the desktop, as NVDA says it, with or without a system menu (`docs/design/live-focus.md`, section 6.4).
 
+**Pending** (Claude, 2026-12-16): in two rare cases of 99 ancestors or more, Verbatim cuts speech and says the foreground object where NVDA does not, because Core's record does not show that NVDA would have met a window the two ancestries share:
+
+- The new focus has exactly 99 ancestors read, the last the top-level window's own object, and the old ancestry was cut at a process boundary.
+- The old ancestry has the most ancestors, and the new focus, in another process's window inside it, meets one of them above the boundary.
+
 ### Window announcement on switching applications
 
 NVDA keeps its last queued focus across a foreground change, so when no other focus was queued while the user was away it judges the return's focus against the focus it left. It speaks the window in front only when its focus difference level is at most 1, and drops a later foreground change as a repeat (`eventHandler.doPreGainFocus`, `eventHandler.py` 402 to 413).
