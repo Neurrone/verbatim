@@ -71,7 +71,7 @@ Each step comes before what is built on it, and everything that changes what a r
 - [x] Retiering: `verbatim-input` and `verbatim-speech` to the logic tier, and the model's theme types into `verbatim-config` (`crates/verbatim-config/src/theme.rs`). Built (Claude, 2026-12-16).
 - [x] Each Rust file under `crates/` and `xtask/` at most 1,000 lines, tests included, checked in `cargo xtask ci` with listed exceptions.
 - [x] The word "line" kept for text and for recording and log files, after that split: the key line renamed unsent keys (`UnsentKeys`), the focus line focus ancestry, and the job queue's `line()` `waiting()`, in code, documents and the glossary.
-- [ ] `cargo xtask map`: each module of the new crates with its line count and first doc line, printed on demand.
+- [x] `cargo xtask map`: each module of the new crates with its line count and first doc line, printed on demand. Built (Claude, 2026-12-16).
 - [ ] The control plane's event stream with `Frame::Event` for queue entries, so measurement can return on the rewrite.
 - [x] The harness's environment variables parsed once in Core's shell (`crates/verbatim-core-shell/src/harness.rs`); the recording process records the audio. Built: 82b9b6464.
 - [x] A failed call says why: `CallError::Failed` decoded once at the platform's boundary, and property reads as `Result<Option<T>, E>`. Built: 9bb8d1bbd.

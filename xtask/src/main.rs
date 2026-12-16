@@ -1,7 +1,7 @@
 //! Workspace automation, invoked as `cargo xtask <command>`.
 //!
-//! xtask builds on every host, but only `ci`, `docs`, `parity`,
-//! `recording`, `scenario replay`, `e2e-plan`, `coverage` and `ownership`
+//! xtask builds on every host, but only `ci`, `docs`, `map`,
+//! `parity`, `recording`, `scenario replay`, `e2e-plan`, `coverage` and `ownership`
 //! exist on all of them; every other command, with its module and
 //! dependencies, exists on Windows alone (`#[cfg(windows)]`), and on
 //! another host it gets the usage text, which lists only those.
@@ -49,6 +49,9 @@
 //! that `docs/readme.md` indexes every document under `docs/`, and that
 //! each published book under `books/` lists every page in its summary and
 //! links nothing outside itself. See `xtask/src/docs.rs`.
+//!
+//! `map` prints each module of the crates with its line count and its doc's
+//! first line. See `xtask/src/map.rs`.
 //!
 //! The commands below exist on Windows only.
 //!
@@ -144,6 +147,7 @@ mod docs;
 mod failures;
 mod file_length;
 mod items;
+mod map;
 mod markers;
 mod matrix;
 mod ownership;
@@ -236,6 +240,7 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("ci") => ci(),
         Some("docs") => docs::run(),
+        Some("map") => map::run(&args[1..]),
         Some("parity") => parity::run(&args[1..]),
         Some("scenario") if args.get(1).is_some_and(|verb| verb == "replay") => {
             replay::run("verbatim-scenario-replay", &args[2..])
@@ -309,6 +314,9 @@ fn usage() {
     );
     eprintln!(
         "  docs  check that the documents' links and backticked repository paths exist, that docs/readme.md indexes every document under docs, and that each book under books lists its pages and links nothing outside itself"
+    );
+    eprintln!(
+        "  map  print each module of the crates, or of one, with its line count and its doc's first line (cargo xtask map [<crate>])"
     );
     eprintln!(
         "  parity  print each phase's parity with NVDA from its phase file's checklist; --write writes each phase file's parity line (xtask/src/parity.rs)"

@@ -137,6 +137,10 @@ deleted.
 Two crates are stubs: `verbatim-ext` and `verbatim-ext-api`, the Wasm
 extension host and its WIT contract, which the extensions phase builds.
 
+`cargo xtask map` prints each module of the crates with its line count and
+its doc's first line, and `cargo xtask map <crate>` one crate's
+(`xtask/src/map.rs`).
+
 `xtask`, the workspace automation, is described in the tooling guides:
 `cargo xtask ci` in [setup](../../how-to/setup.md), `cargo xtask e2e` and
 `cargo xtask park` in [the end-to-end guide](../../how-to/e2e.md), and

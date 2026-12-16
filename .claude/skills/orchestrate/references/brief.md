@@ -27,7 +27,7 @@ How it works, stated in every implementation brief: read a file whole once
 rather than in windows; make one file's changes in one edit; change a type
 across many files by changing it and working through the compiler's errors in
 one pass; find a definition with the language-server tool or the code map
-(`cargo xtask map`, once it exists) rather than repeated searches; keep search
+(`cargo xtask map`, or `cargo xtask map <crate>` for one crate) rather than repeated searches; keep search
 output short; run the full check once, after the fast check passes. Each
 slice of part 2 took 300 to 440 turns of small reads and edits, each turn
 re-reading about 210,000 tokens of context.
